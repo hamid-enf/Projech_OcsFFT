@@ -1196,6 +1196,13 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Analysis
         // ==================================================================
+        // Keep the XAML entry point in its paired code-behind. The optional
+        // native preview implementation remains isolated in the partial file.
+        private void OnNativeSpectrumPreviewClicked(object sender, RoutedEventArgs e)
+        {
+            OnNativeSpectrumPreview(sender, e);
+        }
+
         private void OnAnalyze(object sender, RoutedEventArgs e)
         {
             RunAnalysis();

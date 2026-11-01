@@ -472,6 +472,29 @@ namespace Enf.OcsFFT.App.Services
             }
         }
 
+        /// <summary>Copy a Measurement Suite window and its software feed
+        /// position as one channel-locked snapshot. Reuse the same header,
+        /// subscription and frontend epoch guards as MSO, including latest
+        /// triggered-window and gap boundaries. A hub position is not a
+        /// physical timestamp or proof of acquisition continuity.</summary>
+        public int SnapshotLatestForMeasurement(double[] dest, ScopeTapRunHeader expected,
+            out long endWritten)
+        {
+            object ignoredWindow;
+            long ignoredVersion;
+            return SnapshotLatestForMeasurement(dest, expected, out endWritten, out ignoredWindow, out ignoredVersion);
+        }
+
+        /// <summary>Also return the logical trigger-window key and channel
+        /// mutation stamp for a conservative dual-channel comparison.</summary>
+        public int SnapshotLatestForMeasurement(double[] dest, ScopeTapRunHeader expected,
+            out long endWritten, out object windowId, out long snapshotVersion)
+        {
+            bool mismatch;
+            int taken = SnapshotLatestForMso(dest, expected, out endWritten, out mismatch, out windowId, out snapshotVersion);
+            return mismatch ? 0 : taken;
+        }
+
         /// <summary>
         /// Copy an MSO tail together with its feed position under this
         /// channel's lock. Reject a different ring run or last feed header;

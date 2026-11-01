@@ -1461,7 +1461,7 @@ namespace Enf.OcsFFT.App.Views
                     if (plan.CommandSpans[ci].VerifiedOk) verifiedCommands++;
                 }
                 string engineTag = plan.SingleAtomicDmaBuffer && !plan.PacedRepeat
-                    ? "1-Table HW DMA (0% CPU)"
+                    ? "1-table DMA plan"
                     : (plan.PacedRepeat
                         ? ("HW DMA + Pacer (" + plan.EffectiveRepeatRateHz.ToString("0.##", CultureInfo.InvariantCulture) + " Hz)")
                         : (plan.Segments.Count.ToString(CultureInfo.InvariantCulture) + "-Seg HW DMA"));
@@ -1479,9 +1479,9 @@ namespace Enf.OcsFFT.App.Views
                     + "\nPSC=" + plan.Clock.Psc + ", ARR=" + plan.Clock.Arr
                     + " \u00b7 " + plan.ActualBitRateHz.ToString("N1", CultureInfo.InvariantCulture) + " Hz"
                     + " \u00b7 active " + FormatDurationEngineering(plan.ActiveWireDurationSeconds)
-                    + "\nDecoder: " + (decOk
+                    + "\nSynthetic preview decoder: " + (decOk
                         ? ("PASS (" + verifiedCommands + "/" + plan.CommandCount + " commands, " + frames + " items, 1st: " + sampleFrame + ")")
-                        : "FAIL (" + decFailure + ")");
+                        : "FAIL (" + decFailure + ")") + " · pin waveform not measured";
                 if (HintText != null)
                 {
                     HintText.Text = "Encoder preview live \u2014 Left-drag to pan, Right-drag/wheel to zoom across bits & bytes ("
@@ -1596,10 +1596,21 @@ namespace Enf.OcsFFT.App.Views
                     if (!plan.CommandSpans[ci].HardwareAtomic)
                     {
                         throw new ArgumentException("Command #" + (ci + 1).ToString(CultureInfo.InvariantCulture)
-                            + " is visible and round-trip verified, but exceeds one 4,096-point DMA frame. For hardware TX, split it at a protocol-safe command boundary; host-paced stitching would insert an uncontrolled wire gap.");
+                            + " cannot fit one 4,096-point DMA frame. Preview is synthetic; hardware TX is refused because host-paced stitching would insert an uncontrolled wire gap. Split only at a protocol-safe command boundary.");
                     }
                 }
-                ProtocolEncoderEngine.VerifyDecodeRoundTrip(plan, parity, cpol, cpha);
+                DecoderResult verification = ProtocolEncoderEngine.VerifyDecodeRoundTrip(plan, parity, cpol, cpha);
+                if (plan.Protocol == EncoderProtocolKind.Spi)
+                {
+                    if (verification == null || !string.IsNullOrEmpty(verification.Error))
+                        throw new InvalidOperationException("SPI preview decode failed; hardware TX was not started.");
+                    for (int ci = 0; ci < plan.CommandSpans.Count; ci++)
+                    {
+                        if (!plan.CommandSpans[ci].VerifiedOk)
+                            throw new InvalidOperationException("SPI command #" + (ci + 1).ToString(CultureInfo.InvariantCulture)
+                                + " did not match its requested bytes/mode in the synthetic preview; hardware TX was not started.");
+                    }
+                }
                 PaintEncoderPlanOnPreview(plan, true);
             }
             catch (Exception ex)

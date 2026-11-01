@@ -241,6 +241,18 @@ namespace Enf.OcsFFT.Core
         }
 #endif
 
+        // Format finite Double values for both the strict reader and the
+        // Framework JavaScriptSerializer reader. Without an exponent the
+        // latter first parses fractional values as Decimal, whose conversion
+        // back to Double can change an ulp. This spelling remains JSON numeric.
+        internal static string FormatFiniteDouble(double value)
+        {
+            string number = value.ToString("G17", CultureInfo.InvariantCulture);
+            if (number.IndexOf('.') >= 0 && number.IndexOf('E') < 0 && number.IndexOf('e') < 0)
+                return number + "E0";
+            return number;
+        }
+
         // ------------------------------------------------------------------
         private static void WriteValue(StringBuilder sb, object value, int depth)
         {
@@ -268,7 +280,7 @@ namespace Enf.OcsFFT.Core
                 if (double.IsNaN(d)) sb.Append("NaN");
                 else if (d == double.PositiveInfinity) sb.Append("Infinity");
                 else if (d == double.NegativeInfinity) sb.Append("-Infinity");
-                else sb.Append(d.ToString("R", CultureInfo.InvariantCulture));
+                else sb.Append(FormatFiniteDouble(d));
                 return;
             }
 

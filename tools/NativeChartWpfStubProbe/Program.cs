@@ -431,7 +431,7 @@ internal static partial class Program
         ArbEditorNativeUiTests();
         MsoNativeUiTests();
         SignalLabTimeUiTests();
-        FilterDesignerPreviewUiTests();
+        FilterDesignerPreviewUiTests(); FftSpectrumNativeUiTests();
         FilterDesignerAtomicUiTests();
         PagedSpectrumUiTests();
         StftOwnershipUiTests();

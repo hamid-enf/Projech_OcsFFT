@@ -41676,6 +41676,27 @@ def check_r183_bench_upgrade():
     return problems
 
 
+def r183b_measurement_snapshot_problems(source):
+    """Preserve the old CS1061 guard while requiring the newer paired snapshot.
+
+    These source checks are not a physical synchronization or behavioral proof.
+    The focused MeasurementReferenceProbe supplies synthetic negative controls.
+    """
+    problems = []
+    if "_tap.Snapshot(" in source:
+        problems.append("R183b: obsolete Tap.Snapshot API must remain absent")
+    required = (
+        "int got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, header,",
+        "int got = reference.SnapshotLatestForMeasurement(buf, header,",
+        "referenceEnd != _measurementTapEnd",
+        "!ReferenceEquals(referenceWindow, _measurementTapWindow)",
+    )
+    for needle in required:
+        if needle not in source:
+            problems.append("R183b/MM-12: missing paired measurement snapshot guard " + needle)
+    return problems
+
+
 def check_r183a_object_initializer_guard():
     """R183a (0.1.304 == R282.304): SelfTestCases.cs CS0117/CS0200 object-initializer
     compile fix + whole-solution object-initializer member & setter static guard in
@@ -41699,8 +41720,7 @@ def check_r183a_object_initializer_guard():
             problems.append("R183a/b: tools/cs_member_model.py missing %r" % tok)
 
     ms_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "MeasurementSuiteWindow.xaml.cs")).decode("utf-8-sig")
-    if "_tap.Snapshot(" in ms_cs or "int got = ScopeTapHub.Channels[ch].SnapshotLatest(buf);" not in ms_cs:
-        problems.append("R183b: MeasurementSuiteWindow.xaml.cs ResolveReferenceWave must read ScopeTapHub.Channels[ch].SnapshotLatest(buf)")
+    problems.extend(r183b_measurement_snapshot_problems(ms_cs))
 
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
     if not app_version_at_least(ver, "0.1.305"):

@@ -2,7 +2,7 @@
 
 ## دامنه، منبع و درجهٔ اطمینان
 
-منبع مشترک [`Debugs_v0.1.zip`](../Debugs_v0.1.zip)، اندازهٔ ۳۷۰٬۷۲۰ بایت و SHA-256 `c5baefc8e805f11b0c0d420683618a79969f259542e702323bd3ffcbdfa97a0a` است. سه فایل ZIP داخلی جداگانه‌اند: سشن ۱ `ade0eb0a99c515261e92b3d8225eb7eceb03751c8f3ca786650aae7978e048e0`؛ سشن ۲ `4790a7d76999e8aef9b4ceffd089a362df4ccb736f6d30f60dc8213cf79b51ff`؛ سشن ۳ `ad6af4ebf86609350f52688cff758db35054356ebe5c4b4282015ccc3f8c8676`. استخراج با کنترل مسیر و بیرون از checkout انجام شد؛ محتوای اجرایی گزارش به پروژه کپی یا خودکار اجرا نشد. گزارش‌ها به checkout قدیمی‌تری مربوط‌اند؛ شماره‌خط‌های گزارش مرجع‌اند، نه تضمین کد جاری.
+منبع مشترک [`Debugs_v0.1.zip`](../Debugs_v0.1.zip)، اندازهٔ ۳۷۰٬۷۲۰ بایت و SHA-256 `c5baefc8e805f11b0c0d420683618a79969f259542e702323bd3ffcbdfa97a0a` است. سه فایل ZIP داخلی جداگانه‌اند: سشن ۱ `ade0eb0a99c515261e92b3d8225eb7eceb03751c8f3ca786650aae7978e048e0`؛ سشن ۲ `4790a7d76999e8aef9b4ceffd089a362df4ccb736f6d30f60dc8213cf79b51ff`؛ سشن ۳ `ad6af4ebf86609350f52688cff758db35054356ebe5c4b4282015ccc3f8c8676`. استخراج با کنترل مسیر و بیرون از checkout انجام شد؛ patch یا باینری آمادهٔ گزارش وارد محصول نشد. سورس C twin گزارش جداگانه در scratch کامپایل و اجرا شد؛ نتیجه و محدودیت آن پایین آمده است. گزارش‌ها به checkout قدیمی‌تری مربوط‌اند؛ شماره‌خط‌های گزارش مرجع‌اند، نه تضمین کد جاری.
 
 برای جلوگیری از تلقی هر ادعای گزارش به‌عنوان باگ تازه، این سند از چهار وضعیت استفاده می‌کند: **بازتولید** = اجرای مستقل روی کد واقعی موجود با ورودی مصنوعی؛ **سورس** = همان الگو در کد جاری دیده شده اما اثر/شدت runtime جدا اندازه‌گیری نشده؛ **باز** = ادعا یا طرح به بازتولید و بررسی بیشتری نیاز دارد؛ **اصلاح/جزئی** = تغییر این مجموعه یا بخشی از رفتار از قبل موجود است، بدون ادعای رفع کامل. تست‌های sandbox خود گزارش به نام گزارش ذکر می‌شوند و جای تست مستقل کد محصول یا برد نیستند. اصلاحات و تست‌های فعلی در [`CHART_LAB_PROGRESS_2026-11-01.md`](CHART_LAB_PROGRESS_2026-11-01.md) و روش بازسازی در [`AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md`](AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md) ثبت‌اند.
 
@@ -25,7 +25,7 @@
 | STR-2 | **محدودیت طراحی، نه اندازه‌گیری برد:** بودجهٔ نظری لینک ۱۰۰ Mbps گزارش حدود ۵٫۸۶ میلیون نمونهٔ ۱۶بیتی در ثانیهٔ aggregate با سربار فرض‌شده است؛ نرخ واقعی و ترکیب کانال باید جدا سنجیده و صریح اعلام شود. |
 | STR-6 | رفتارهای موجود drain/ledger، backpressure و عدم جعل continuity باید در هر اصلاح حفظ شوند؛ گزارش وجودشان را proof صفر loss در کل مسیر نمی‌داند. |
 | CUR-1…5، CRS-1 | `OscilloscopeWindow` هنوز `CursorDragHoldMs=800`، فراخوانی‌های `UpdateCursorReadout` و مسیر cursor دارد (**سورس**). شدت snap/crawl، تغییر s/div و exception باید با زمان/تست Windows بررسی شوند؛ بدون نمایش واقعی نتیجه قطعی نیست. |
-| TRG-1…7 | **TRG-1/2 اصلاح و مصنوعی:** مسیر paired و تبدیل مستقل frontend با Core **29/0**، segmented **13/0**، worker/tail **8/0** و history **4/0**؛ تنظیم نامعتبر live fieldها را نگه می‌دارد (**9/0**). WPF، برد و interleavingهای کامل بازند. Nth/Both، hysteresis، glitch/pulse polarity و نمایش انتظار جداگانه بازند؛ `_glitchPolarity` قبلاً خوانده می‌شد. جزئیات [`R434`](ACQUISITION_DIGITAL_2D_R434_2026-11-01.md). |
+| TRG-1…7 | **TRG-1/2/3/5 جزئی اصلاح و مصنوعی:** paired Setup/Hold، Nth/Both و Glitch polarity با migration و diagnostic در [`R440`](SPI_TRIGGER_MEASUREMENT_FFT_R440_2026-11-01.md)؛ Core/پیرامون ساختگی و runner فیلترشده پاس شده‌اند. hysteresis، Pulse Width، armed/waiting، Windows و برد بازند. |
 | AUT-1، RAT-1، CAL-1…3، HW-1 | autoset کامل، epoch نرخ زنده و calibration AC/invert/probe نیازمند قرارداد و آزمون هستند؛ تغییر نرخ در جریان بدون مرز epoch مجاز نیست. `HW-1` اطلاع/تخمین است نه اولویت مستقل. |
 | SM-1…5 | دامنهٔ search در برابر invert/AC، کهنگی mark، پاک‌شدن annotationهای دیگر، اسکن UI و hysteresis **باز**. `ClearMarkers` و `OnSearchMarkAll` در سورس وجود دارند؛ حذف/بازتولید هر اثر جداگانه لازم است. |
 | RF-1…5 / LEI | `RenderStreamWindow` و mirror فعلی در مسیر نمایش‌اند. هر بهینه‌سازی باید W1…W9، eviction، gap/seam، non-finite، ترتیب min/max، readers و locking را در shadow mode با legacy مقایسه کند؛ دادهٔ acquisition/measurement نباید حذف، فشرده یا جعل شود. GPU یا موتور بومی به‌تنهایی هزینهٔ ساخت داده را حذف نمی‌کند. |
@@ -47,9 +47,9 @@
 | CRS-1…4 | exception از callback، رقابت UI readout، توقف loop در exception trigger و race فرضی نرخ/رندر؛ گزارش پیشنهاد log/coalesce، پیام fault و epoch مرزبندی‌شده دارد. علت crash ثابت نیست. |
 | TRG-1 | در گزارش قدیمی مسیر normal/Single دادهٔ Setup/Hold را feed نمی‌کند؛ interface جفت و آزمون دوکانالهٔ مثبت/منفی پیشنهاد شده. مسیر فعلی و segmented جداگانه سنجیده شوند. |
 | TRG-2 | تبدیل threshold داده ممکن است frontend کلاک را استفاده کند؛ تبدیل مجزا برای هر channel با تست probe/scale/offset متفاوت. |
-| TRG-3 | UI قبلی Nth/Both را رد و engine آن را پشتیبانی می‌کرد؛ Run و file replay و event ordering مستقلاً بررسی شوند. |
+| TRG-3 | **اصلاح مصنوعی:** Nth/Both در UI پذیرفته و در stream/search شمارش می‌شود؛ diagnostic صفر با هر دو جهت. متد واقعی و کنترل ساختگی **15/0**؛ file replay و Windows/برد بازند. |
 | TRG-4 | hysteresis در خانواده‌های unified ممکن است اعمال نشود؛ تنظیم مشترک live/search و مرجع noise/threshold نیازمند طراحی است، نه اعمال مقدار حدسی. |
-| TRG-5 | گزارش قدیمی polarity glitch را dead می‌دانست؛ سورس جاری `_glitchPolarity` را می‌خواند، پس ادعای نبود کامل منسوخ است؛ برابری همهٔ engineها هنوز باید با positive/negative/either آزموده شود. |
+| TRG-5 | **اصلاح مصنوعی:** قبلاً جهت از UI خوانده می‌شد اما engine آن را برای Glitch نادیده می‌گرفت. Positive/Negative/Either با opt-in و migration preset قدیمی به Either، search/stream **9/0** و runner فیلترشدهٔ trigger **208/0، 189 skip**؛ frontend/invert و برد بازند. |
 | TRG-6 | polarity عرض پالس قبلاً از edge و با قرارداد احتمالی معکوس برداشت می‌شد؛ معیار positive/negative و تست چهار condition لازم است. |
 | TRG-7 | «armed و بدون trigger» ممکن است صفحهٔ خالی بدهد؛ وضعیت waiting، شمار examined و warning مبتنی بر داده پیشنهاد شده؛ window/runt/rise/fall/timeout تست شوند. |
 | AUT-1 | Rescue موجود با Full Auto-set پیشنهادی فرق دارد؛ پیشنهاد جداگانه بدون جابه‌جاکردن traceهای visible و با تست نرخ/trigger/timebase. |
@@ -99,9 +99,9 @@
 | MM-07 | باز: lag/phase و محدودیت skew دو کانال؛ هم‌زمانی ورودی ابتدا روشن شود. |
 | MM-08 | باز: محاسبهٔ سنگین روی UI و worker/cancel. |
 | MM-09 | **سورس:** `_deep` در فایل پنجره نوشته می‌شود ولی خوانش دیگری در همان فایل یافت نشد؛ اثر، مصرف در فایل‌های دیگر و صحت الگوریتم را جدا اثبات کن. |
-| MM-10 | **سورس/باز:** `RenderFullCapture` پس از refresh به `AccumulateCaptureStatistics` می‌رسد؛ اینکه چه رویدادهایی همان capture را دوباره می‌شمارند باید با fixture UI و identity capture سنجیده شود. |
+| MM-10 | **اصلاح مصنوعی:** redraw و polling پنجرهٔ تکراری دیگر N را افزایش نمی‌دهند، Reset صفر می‌گذارد، و پنجره‌های هم‌پوشان/σ population مشخص‌اند؛ متد واقعی با UI/hub ساختگی **8/0**. تغییر تنظیمات ممکن است تا Reset جمعیت را مخلوط کند؛ Windows باز است. |
 | MM-11 | **سورس/باز:** نمونه‌برداری stride در `UpdateRainflow` دیده می‌شود؛ اثر حذف قله و hysteresis با سیگنال مرجع تأیید شود. |
-| MM-12 | باز: reference هم‌زمان/هم‌تراز نیست؛ قبل از اختلاف یا فاز باید زمان و منشأ معتبر باشد. |
+| MM-12 | **محافظه‌کارانه و مصنوعی:** تطبیق run، subscription، نسخهٔ کانال، طول، نرخ و end-position و در triggered کلید window؛ reference فایل از همان فایل با نرخ/طول برابر. primary/reference واقعی استخراج‌شده با hub واقعی و feed ساختگی **13/0**؛ equal software position اثبات skew یا sync فیزیکی نیست. مرجع دمو تأخیر دوری تقریبی است، نه سیگنال مستقل. |
 | MM-13 | باز: تفاوت قرارداد NaN در ThresholdMath/Analyze، ورودی نامعتبر و پیام صریح. |
 | MM-14 | باز: هارمونیک alias، scalloping اسپور در SFDR و انتخاب بزرگ‌ترین bin به‌عنوان fundamental؛ مقیاس dB/Parseval در گزارش درست دانسته شده؛ مرجع طیفی مستقل لازم است. |
 | MM-15 | **جزئی:** `0*NaN` در cycle Vpp و واحد slew منفی بازتولید و اصلاح شدند؛ متد واقعی با host ساختگی **6/0**. واریانس histogram، تصحیح Sheppard و comment دمو بازند. |
@@ -147,9 +147,9 @@
 
 ### شواهد و مرزها
 
-گزارش‌های LA/DO، راهنماهای round 2…7، master spec، `backlog.csv` با B01…B30، `golden/vectors_all.json` با ۲۶ بردار، جدول بایت‌به‌بایت wire، و twin C همراه fuzz/encoder مستقل از پروژه مرور شدند. گزارش، **۲۶/۲۶** بردار و wire round-trip و fuzz با ASan/UBSan در محیط خودش را اعلام کرده؛ این سشن twin را روی firmware، برد یا decoderهای C# فعلی اجرا نکرده است. بیشتر بردارها internal-roundtrip و CAN-FD صریحاً provisional است؛ صرف round-trip یک generator/parser مشترک اثبات انطباق با استاندارد نیست. شمارش پروتکل‌های لایه‌ای با تعداد فایل‌های decoder یکسان فرض نشود. کاهش حجم ادعایی در خود گزارش اصلاح شده: بر بردارهای کوتاه RLE حدود ۱٫۷ تا ۱۶ برابر با header، نه ۲۰ تا ۱۰۰ برابر تضمین‌شده روی ترافیک واقعی.
+گزارش‌های LA/DO، راهنماهای round 2…7، master spec، `backlog.csv` با B01…B30، `golden/vectors_all.json` با ۲۶ بردار، جدول بایت‌به‌بایت wire، و twin C همراه fuzz/encoder مستقل از پروژه مرور شدند. در scratch، twin C گزارش با تخفیف دو هشدار NEC کامپایل و با ASan/UBSan اجرا شد: **27/0** شامل ۲۶ بردار و ۳۰۰ جریان fuzz، و wire **26/0**. مقایسهٔ محدود مستقیم C پیشنهادی با C# برای SPI، **11/11 assertion شامل ناسازگاری‌های عمدی** نشان داد؛ هیچ‌کدام firmware محصول یا برد نیست. بیشتر بردارها internal-roundtrip و CAN-FD صریحاً provisional است؛ صرف round-trip یک generator/parser مشترک اثبات انطباق با استاندارد نیست. شمارش پروتکل‌های لایه‌ای با تعداد فایل‌های decoder یکسان فرض نشود. کاهش حجم ادعایی در خود گزارش اصلاح شده: بر بردارهای کوتاه RLE حدود ۱٫۷ تا ۱۶ برابر با header، نه ۲۰ تا ۱۰۰ برابر تضمین‌شده روی ترافیک واقعی.
 
-از قبل در LA محصول گزینه‌های word spans، bit grid و bit values وجود دارد؛ گزارش اولیهٔ «عدم وجود کامل» را خود بسته اصلاح کرده است. `NativeProtocolGuides` در Lab بر metadata صریح تکیه دارد؛ مرز bit را با تقسیم دلخواه span، گروه را از هم‌پوشانی و continuity را از telemetry حدس نزن. نمایش `Reconstructed` را از دادهٔ raw، معین و provenanceدار جدا کن. Port H برد فعلی تنها گروه متصل است؛ Port D و خطوط بدون اتصال خاموش بمانند و پشتیبانی نرم‌افزاری ۱۶ lane حفظ شود. SPI پرسرعت از کار فعلی خارج است.
+از قبل در LA محصول گزینه‌های word spans، bit grid و bit values وجود دارد؛ گزارش اولیهٔ «عدم وجود کامل» را خود بسته اصلاح کرده است. `NativeProtocolGuides` در Lab بر metadata صریح تکیه دارد؛ مرز bit را با تقسیم دلخواه span، گروه را از هم‌پوشانی و continuity را از telemetry حدس نزن. نمایش `Reconstructed` را از دادهٔ raw، معین و provenanceدار جدا کن. Port H برد فعلی تنها گروه متصل است؛ Port D و خطوط بدون اتصال خاموش بمانند و پشتیبانی نرم‌افزاری ۱۶ lane حفظ شود. SPI، از جمله پرسرعت، یکی از مسیرهای فعال است؛ ظرفیت فیزیکی اندازه‌گیری نشده.
 
 ### شناسه‌های خام و موارد خارج از backlog نهایی
 
@@ -169,10 +169,10 @@
 | LA-HOST-04/07 | expand/کپی و هزینهٔ رسم/آمار → B16/B17/B18؛ pooling/LOD فقط پس از حفظ داده و سنجش allocation. |
 | DO-01 / DO-FW-01/02 | نسبت نرخ LA به الگو، حافظهٔ pattern و محدودیت چند تایمر → B19/B21؛ این مجموعه به نمونه‌برداری یا پین واقعی ادعا ندارد. |
 | DO-HOST-01/02 | downgrade/sync و رهاشدن hold → B20؛ اصلاح transport/UI با fixture مصنوعی انجام شده، callerهای دیگر و برد بازند. |
-| DO-HOST-03 | segmentation تراکنش SPI بلند؛ طبق دستور کاربر بررسی SPI پرسرعت فعلاً خارج از دامنه است، تغییر/ادعای پذیرش نشده. |
+| DO-HOST-03 | **جزئی اصلاح مصنوعی:** ۱۲۷ بایت در مدل فعلی در یک جدول جا می‌گیرد و ۱۲۸ بایت TX اتمیک رد می‌شود؛ preview مصنوعی byte/mode را مقایسه می‌کند. transaction طولانی‌تر، continuation بدون شکست CS و سرعت واقعی برد همچنان بازند. |
 | DO-HOST-04/05 | jitter زمان‌بندی میزبان و checksum ضعیف → B20؛ قرارداد زمان و integrity و سازگاری هر پروتکل جدا سنجیده شود. |
 | CAP-01…04 | discard در gap، سقف عمق، STOP میزبان/RTT و پیام خطا → B22/B04/B08؛ capture ناقص صریح و event پایان با حفظ دادهٔ پذیرفته‌شده بررسی شوند. |
-| DEC-01…06 | **جزئی:** 1-Wire seam، حضور ناقص و alignment پس از reset در بردار مصنوعی تقویت شد؛ Modbus/LIN/1-Wire جمعاً **19/0** و یک جهش. استقلال استاندارد و برد ثابت نشده؛ seam سایر decoderها، stateless، آمار activity و annotation همچنان بازند؛ SPI پرسرعت معوق. |
+| DEC-01…06 | **جزئی:** Modbus/LIN/1-Wire مصنوعی **19/0**؛ SPI چهار mode، ۱۱۲ ترکیب و gap/عدم‌قطعیت **42/0**. استقلال استاندارد، seam سایر decoderها و board بازند؛ SPI پرسرعت فعال است، نه تعویق. |
 | X-01…03 | مسیر recovery `0x06`، reset timer و تشخیص HAL → B08؛ refusalهای مجزای فعلی موجودند، reset/timing واقعی اثبات نشده. |
 | X-04…06 | هزینهٔ صف/LOH، محور زمان در gap و حد رسم به‌ازای عرض → B17/B05/B16؛ باید با gap و viewport مستقل آزمایش شوند. |
 | XFER K>8 | **اصلاح با fixture مصنوعی:** threshold متناسب با حداکثر payload قابل‌تولید، رد K>2048 پیش از arm و host SET، flush پنجرهٔ کامل و حساب tail، و هم‌ترازی پس از loss اجرا شدند؛ host **288/288** عادی و sanitizer، oracle مستقل **270 حالت** و mirror **154/154**. آزمایش board و نمونه‌های میان آخرین Poll و توقف فیزیکی بازند؛ MAXPERF در mirror نیست. |
@@ -206,7 +206,7 @@
 | B21 | باز: محل حافظهٔ pattern و cache/jitter بعد از اندازه‌گیری واقعی. |
 | B22 | باز: triggered capture، discontinuity و سقف deep capture با firmware/host و memory budget واقعی. |
 | B23 | باز: seam-aware برای پروتکل‌های نام‌برده؛ هیچ فریم نباید از gap نامعلوم عبور کند. |
-| B24 | **جزئی:** ۴ بردار UART/I²C گزارش با decoder و راهنمای C#، parity/ACK و gap و clock نامنظم **20/0**؛ جهش **3/3**. بردارها internal-roundtrip و نه مرجع استاندارد مستقل یا بردند. ۲۲ بردار دیگر، سازگاری، seam افزایشی و پروتکل‌های دیگر بازند؛ SPI پرسرعت خارج است. |
+| B24 | **جزئی:** ۱۱ بردار از ۲۶ بردار گزارش به C# داده شده‌اند: ۴ UART/I²C، ۴ SPI، ۳ Modbus/LIN/1-Wire؛ ۱۵ بردار دیگر از همین مسیر بازند. fixtures internal-roundtrip و نه گواه استاندارد/بردند. چهار mode SPI در fixture مستقل با twin C مقایسه شد، اما تفاوت‌های LSB، gap، CS و طول مانع parity/offload است؛ [`R440`](SPI_TRIGGER_MEASUREMENT_FFT_R440_2026-11-01.md). |
 | B25 | باز: trigger/search/statistics/detect سخت‌افزاری بعد از integrity و fixture مستقل. |
 | B26 | باز: LIN auto-baud/timeout، Modbus/DMX tick، CAN error، SMBus کامل و خلاصهٔ I²S/Parallel؛ ادعای پوشش twin کافی نیست. |
 | B27 | باز: بردار CAN-FD provisional با مرجع مستقل یا ضبط معتبر بازبینی شود؛ قبل از آن انطباق ادعا نشود. |
@@ -216,4 +216,4 @@
 
 ### ترتیب فنی مشروط
 
-۱. حل و آزمون conservation و gap در START/LA، همراه با محدودیت لینک و overflow آشکار؛ بعد recorder و shadow render. ۲. مقایسهٔ golden انتخاب‌شده با C#، سپس حداقل یک offload عمودی کوچک با version/caps/wire و fallback بدون حذف raw؛ افزایش پروتکل‌ها فقط بعد از برابری، seam و budget. ۳. native 2D موازی با provenance واقعی/recipe و امکان بازگشت، نه حذف SciChart. ۴. MSO/measurement/Signal Lab با fixture عددی و benchmark مستقل. این ترتیب مانع کار موازی نیست، اما هیچ‌کدام تضمین zero loss یا آمادگی hardware decode نیستند. 3D و رباتیک طبق دستور فعلی در فاز و تیم جدا متوقف‌اند.
+۱. حل و آزمون conservation و gap در START/LA، همراه با محدودیت لینک و overflow آشکار؛ بعد recorder و shadow render. ۲. مقایسهٔ golden انتخاب‌شده با C#، سپس حداقل یک offload عمودی کوچک با version/caps/wire و fallback بدون حذف raw؛ افزایش پروتکل‌ها فقط بعد از برابری، seam و budget. ۳. native 2D موازی با provenance واقعی/recipe و امکان بازگشت، نه حذف SciChart. ۴. MSO/measurement/Signal Lab با fixture عددی و benchmark مستقل. این ترتیب مانع کار موازی نیست، اما هیچ‌کدام تضمین zero loss یا آمادگی hardware decode نیستند. فقط چارت 3D رباتیک معوق است؛ 3D طیف/STFT غیررباتیک در دامنه باقی می‌ماند.

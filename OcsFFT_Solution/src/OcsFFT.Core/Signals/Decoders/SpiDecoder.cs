@@ -62,6 +62,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// 1..32 (default 8) — 12/16/24-bit sensors are the most common
         /// SPI peripheral class and used to be UNREADABLE.</summary>
         public const string BitsOption = "bits";
+        /// <summary>Stable row tag for an observed sampling-clock/data transition
+        /// in the same sample interval. Its ordering on the wire is unknown.</summary>
+        public const string UncertaintyPrefix = "[uncertain:";
+        public const string SamplingUncertaintyTag = "[uncertain: clock/data transition]";
+        public const string AlignmentUncertaintyTag = "[uncertain: frame alignment]";
 
         public string Name { get { return "SPI"; } }
         public string Description
@@ -186,22 +191,27 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 if ((cs != null && (mismatch0 || mismatchEnd))
                     || (cs == null && mismatch0 && mismatchEnd))
                 {
+                    // The start may match while only the END mismatches.
+                    // Report the level and endpoint that actually triggered
+                    // the warning, not the unrelated first sample.
+                    int observed = mismatch0 ? idleLevel : capture.Level(sclk.Value, n - 1);
                     result.Warnings.Add("SCLK idles "
-                        + (idleLevel == 1 ? "high" : "low") + " while CPOL=" + cpol
-                        + " — set CPOL=" + (1 - cpol)
-                        + " (checked where CS is deselected).");
+                        + (observed == 1 ? "high" : "low") + " while CPOL=" + cpol
+                        + " — check CPOL=" + (1 - cpol)
+                        + " (" + (mismatch0 ? "capture start" : "capture end")
+                        + (cs != null ? ", CS deselected" : ", no CS") + ").");
                 }
             }
 
             if (cs == null)
             {
                 result.Warnings.Add("SPI without CS: word alignment assumes the first sampled clock "
-                    + "belongs to the start of a word; verify it independently.");
+                    + "belongs to the start of a word. Rows are marked uncertain and cannot be used as verified byte matches.");
             }
             else if (capture.Level(cs.Value, 0) == csActive)
             {
                 result.Warnings.Add("SPI capture begins while CS is active: the initial word alignment "
-                    + "is unknown. Capture the preceding idle and CS assertion to verify it.");
+                    + "is unknown. Rows stay uncertain until an observed deselect/reselect; capture the preceding idle and CS assertion to verify it.");
             }
 
             int[] seams = LogicFilter.BuildSeamIndexArray(n, capture.SegmentLength,
@@ -219,11 +229,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             double samplesPerClock = EstimateSamplesPerClock(capture, sclk.Value, cs, csActive, seams);
             if (samplesPerClock > 0.0 && samplesPerClock < 8.0)
             {
-                result.Warnings.Add("SPI sampling is sparse: the observed SCLK has about "
+                result.Warnings.Add("SPI sampling is sparse: the shortest observed SCLK period has about "
                     + samplesPerClock.ToString("0.##", CultureInfo.InvariantCulture)
-                    + " samples per full clock period; 8 or more are recommended for reliable edge placement. "
+                    + " samples per full clock; 8 or more are recommended for edge placement. "
                     + "Increase Logic Analyzer sample rate (the capture rate is "
-                    + capture.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture) + " S/s).");
+                    + capture.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " S/s). A missing warning does not prove unobserved edges or physical timing are correct.");
             }
 
             if (mosi != null)
@@ -239,15 +250,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             return result;
         }
 
-        /// <summary>Estimate samples per complete SCLK period from rising-edge
-        /// spacing within active CS windows. The lower quartile avoids idle gaps
-        /// inflating the estimate when CS is not connected; at least four cycles
-        /// are required before reporting a sampling-quality warning.</summary>
+        /// <summary>Find the shortest observed full SCLK period inside active
+        /// CS windows over the whole capture. At least four periods are needed
+        /// for a warning. A glitch can conservatively trigger a warning; an
+        /// aliased or unseen edge can never be ruled out by this estimate.</summary>
         private static double EstimateSamplesPerClock(LogicCapture capture, int sclk,
             int? cs, int csActive, int[] seams)
         {
             if (capture == null || capture.SampleCount < 4) return 0.0;
-            var periods = new List<int>(256);
+            int periodCount = 0, shortestPeriod = int.MaxValue;
             int lastRise = -1;
             int previous = capture.Level(sclk, 0);
             int seamIndex = 0;
@@ -269,18 +280,20 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 int level = capture.Level(sclk, i);
                 if (previous == 0 && level == 1)
                 {
-                    if (lastRise >= 0 && periods.Count < 4096)
+                    if (lastRise >= 0)
                     {
                         int period = i - lastRise;
-                        if (period > 0) periods.Add(period);
+                        if (period > 0)
+                        {
+                            if (periodCount < 4) periodCount++;
+                            if (period < shortestPeriod) shortestPeriod = period;
+                        }
                     }
                     lastRise = i;
                 }
                 previous = level;
             }
-            if (periods.Count < 4) return 0.0;
-            periods.Sort();
-            return periods[(periods.Count - 1) / 4];
+            return periodCount < 4 ? 0.0 : shortestPeriod;
         }
 
         private static string CheckLane(LogicCapture capture, string role, int? lane)
@@ -314,11 +327,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         private const int MaxBitCellAnnotationsPerLane = 8192;
 
         private static void AddBitCellAnnotation(DecoderResult result, int lane, int startSample,
-            int endSample, int bitIndex, int bitValue, double sampleRate, ref int added)
+            int endSample, int bitIndex, int bitValue, bool uncertain, double sampleRate, ref int added)
         {
             if (added >= MaxBitCellAnnotationsPerLane || endSample <= startSample) return;
             string label = "b" + bitIndex.ToString(CultureInfo.InvariantCulture) + "="
-                + bitValue.ToString(CultureInfo.InvariantCulture);
+                + bitValue.ToString(CultureInfo.InvariantCulture) + (uncertain ? " ?" : "");
             result.BitAnnotations.Add(new DecoderAnnotation(startSample / sampleRate,
                 endSample / sampleRate, lane, label, 1));
             added++;
@@ -340,6 +353,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int pendingBitStart = -1;
             int pendingBitIndex = 0;
             int pendingBitValue = 0;
+            bool pendingBitUncertain = false;
+            bool wordUncertain = false;
+            bool wordAlignmentUncertain = false;
+            bool alignmentUncertain = cs == null || (n > 0 && capture.Level(cs.Value, 0) == csActive);
+            int samplingTransitions = 0;
+            int coincidentCsClock = 0;
             int launchStart = -1;
             bool pendingBit = false;
             int omittedBitAnnotations = 0;
@@ -360,12 +379,21 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     // point exists, so do not invent a new byte alignment.
                     bitCount = 0;
                     value = 0;
+                    wordUncertain = false;
+                    wordAlignmentUncertain = false;
                     if (pendingBit) omittedBitAnnotations++;
                     pendingBit = false;
                     pendingBitStart = -1;
                     launchStart = -1;
                     if (cs == null) unalignedWithoutCs = true;
-                    else waitForCsIdle = capture.Level(cs.Value, i) == csActive;
+                    else
+                    {
+                        waitForCsIdle = capture.Level(cs.Value, i) == csActive;
+                        // The first post-gap sample itself may already show
+                        // deselection. A later observed clean assertion can
+                        // then establish a new frame without an extra idle sample.
+                        if (!waitForCsIdle) alignmentUncertain = false;
+                    }
                     continue;
                 }
                 if (unalignedWithoutCs) continue;
@@ -384,6 +412,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 bool trailing = cpol == 0 ? falling : rising;
                 bool sampleEdge = cpha == 0 ? leading : trailing;
                 bool launchEdge = cpha == 0 ? trailing : leading;
+                // If assertion and any clock edge occur between the same two
+                // samples, their order cannot be recovered. Even subsequent
+                // whole words in this CS frame may be shifted by one bit.
+                if (cs != null && capture.Level(cs.Value, i - 1) != csActive
+                    && capture.Level(cs.Value, i) == csActive && (rising || falling))
+                {
+                    alignmentUncertain = true;
+                    coincidentCsClock++;
+                }
 
                 if (cs != null && capture.Level(cs.Value, i) != csActive)
                 {
@@ -394,13 +431,16 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         // still observed. CS by itself is not a clock-cell end.
                         if (launchEdge && pendingBitStart >= 0)
                             AddBitCellAnnotation(result, lane, pendingBitStart, i,
-                                pendingBitIndex, pendingBitValue, fs, ref bitAnnotationsAdded);
+                                pendingBitIndex, pendingBitValue, pendingBitUncertain, fs, ref bitAnnotationsAdded);
                         else omittedBitAnnotations++;
                         pendingBit = false;
                     }
                     launchStart = -1;
                     bitCount = 0;   // deselected: drop the partial
                     value = 0;
+                    wordUncertain = false;
+                    wordAlignmentUncertain = false;
+                    alignmentUncertain = false; // a later assertion can establish a new frame
                     continue;
                 }
                 if (waitForCsIdle) continue;
@@ -416,7 +456,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     {
                         if (pendingBitStart >= 0)
                             AddBitCellAnnotation(result, lane, pendingBitStart, i,
-                                pendingBitIndex, pendingBitValue, fs, ref bitAnnotationsAdded);
+                                pendingBitIndex, pendingBitValue, pendingBitUncertain, fs, ref bitAnnotationsAdded);
                         else omittedBitAnnotations++;
                         pendingBit = false;
                     }
@@ -425,11 +465,19 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 if (!sampleEdge) continue;
 
                 int bit = capture.Level(lane, i);
+                // Both transitions occurred somewhere between samples i-1
+                // and i. Their physical order cannot be recovered from the
+                // capture, even though the sampled level is retained.
+                bool transitionAtSample = capture.Level(lane, i - 1) != bit;
+                if (transitionAtSample) samplingTransitions++;
+                wordUncertain |= transitionAtSample;
+                wordAlignmentUncertain |= alignmentUncertain;
                 if (bitCount == 0) start = i;
                 pendingBit = true;
                 pendingBitStart = launchStart;
                 pendingBitIndex = msbFirst ? wordBits - 1 - bitCount : bitCount;
                 pendingBitValue = bit;
+                pendingBitUncertain = transitionAtSample || alignmentUncertain;
                 if (msbFirst)
                 {
                     value = (value << 1) | bit;
@@ -455,13 +503,31 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     // R81 (S17a4-01): the row carries its OWN lane — MOSI and
                     // MISO bytes are simultaneous (same StartSeconds) and the
                     // adapter's time-keyed map collapsed both onto MOSI.
+                    if (wordUncertain) text += " " + SamplingUncertaintyTag;
+                    if (wordAlignmentUncertain) text += " " + AlignmentUncertaintyTag;
                     result.Rows.Add(new DecoderRow(start / fs, i / fs, kind, text, lane));
-                    result.Annotations.Add(new DecoderAnnotation(start / fs, i / fs, lane, hex));
+                    result.Annotations.Add(new DecoderAnnotation(start / fs, i / fs, lane,
+                        hex + ((wordUncertain || wordAlignmentUncertain) ? " ?" : "")));
                     bitCount = 0;
                     value = 0;
+                    wordUncertain = false;
+                    wordAlignmentUncertain = false;
                 }
             }
             if (pendingBit) omittedBitAnnotations++;
+            if (coincidentCsClock > 0)
+            {
+                result.Warnings.Add("SPI D" + lane.ToString(CultureInfo.InvariantCulture)
+                    + ": CS assertion and SCLK changed in the same sample interval; order and frame alignment are unknown until CS is deselected.");
+            }
+            if (samplingTransitions > 0)
+            {
+                result.Warnings.Add("SPI D" + lane.ToString(CultureInfo.InvariantCulture) + ": "
+                    + samplingTransitions.ToString(CultureInfo.InvariantCulture)
+                    + " sampling edge(s) share a sample interval with a data transition; "
+                    + "physical edge order is unknown. Marked words/bits are uncertain; "
+                    + "even unmarked data are not a guarantee of setup/hold or capture integrity.");
+            }
             if (omittedBitAnnotations > 0)
             {
                 result.Warnings.Add("SPI D" + lane.ToString(CultureInfo.InvariantCulture) + ": "

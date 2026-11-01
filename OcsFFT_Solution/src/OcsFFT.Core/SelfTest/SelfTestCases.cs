@@ -3463,6 +3463,16 @@ namespace Enf.OcsFFT.Core
             SelfTest.CheckEqual(0.001, Dicts.AsDouble(numbersBack, "c", -1), "json small fractional round-trips");
             SelfTest.CheckEqual(1024.5, Dicts.AsDouble(numbersBack, "d", -1), "json large fractional round-trips");
             SelfTest.CheckEqual(48000.0, Dicts.AsDouble(numbersBack, "e", -1), "json integral round-trips");
+            // These ordinary finite values are deliberate Decimal-to-Double
+            // rounding counterexamples, not approximate tolerance checks.
+            double[] precisionValues = { -3.0980391997148518, 23.855785338140922, 1.3868373964851899 };
+            var preciseTree = new Dictionary<string, object> { { "values", precisionValues } };
+            var preciseBack = (IDictionary<string, object>)Json.Read(Json.Write(preciseTree));
+            object[] preciseRows = (object[])preciseBack["values"];
+            bool precise = preciseRows.Length == precisionValues.Length;
+            for (int p = 0; p < preciseRows.Length && p < precisionValues.Length; p++)
+                precise &= Convert.ToDouble(preciseRows[p], CultureInfo.InvariantCulture) == precisionValues[p];
+            SelfTest.Check(precise, "JSON finite double values survive Framework decimal-rounding counterexamples exactly");
 
             // --- Arbitrary tables keep fractional samples through JSON.
             var fracArb = new SignalRecipe { Kind = SignalRecipeKind.Arbitrary, SampleRateHz = 8000 };
@@ -21760,7 +21770,16 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(Indices(WaveformRules.FindAll(lowDip, fs,
                     new WaveformRule { Kind = WaveformRuleKind.Glitch, Level = 0.0, MaxSeconds = 0.0001 }, 0, 199),
                 60),
-                "wr glitch: polarity-free — a 60 us LOW dip at 60 is caught too");
+                "wr glitch: legacy either-polarity rule catches the 60 us LOW dip");
+            var positiveGlitch = new WaveformRule { Kind = WaveformRuleKind.Glitch, Level = 0.0,
+                MaxSeconds = 0.0001, Polarity = WaveformPolarity.Positive, GlitchPolarityEnabled = true };
+            var negativeGlitch = new WaveformRule { Kind = WaveformRuleKind.Glitch, Level = 0.0,
+                MaxSeconds = 0.0001, Polarity = WaveformPolarity.Negative, GlitchPolarityEnabled = true };
+            SelfTest.Check(Indices(WaveformRules.FindAll(glitched, fs, positiveGlitch, 0, 999), 300)
+                && WaveformRules.FindAll(lowDip, fs, positiveGlitch, 0, 199).Count == 0
+                && Indices(WaveformRules.FindAll(lowDip, fs, negativeGlitch, 0, 199), 60)
+                && WaveformRules.FindAll(glitched, fs, negativeGlitch, 0, 999).Count == 0,
+                "wr glitch: explicit Positive and Negative select the requested complete pulse polarity");
             SelfTest.Check(Indices(WaveformRules.FindAll(glitched, fs,
                     new WaveformRule
                     {
@@ -21949,7 +21968,16 @@ VAL_ 300 Bbb 0 ""x"" ;
                     new WaveformRule { Kind = WaveformRuleKind.Glitch, Level = 0.0, MaxSeconds = 0.0001 }), 305)
                 && Indices(RunStream(lowDip, fs,
                     new WaveformRule { Kind = WaveformRuleKind.Glitch, Level = 0.0, MaxSeconds = 0.0001 }), 66),
-                "rs glitch: the 50 us pulse completes at 305; the polarity-free low dip at 66");
+                "rs glitch: the 50 us pulse completes at 305; the legacy either-polarity low dip at 66");
+            var positiveGlitch = new WaveformRule { Kind = WaveformRuleKind.Glitch, Level = 0.0,
+                MaxSeconds = 0.0001, Polarity = WaveformPolarity.Positive, GlitchPolarityEnabled = true };
+            var negativeGlitch = new WaveformRule { Kind = WaveformRuleKind.Glitch, Level = 0.0,
+                MaxSeconds = 0.0001, Polarity = WaveformPolarity.Negative, GlitchPolarityEnabled = true };
+            SelfTest.Check(Indices(RunStream(glitched, fs, positiveGlitch), 305)
+                && RunStream(lowDip, fs, positiveGlitch).Count == 0
+                && Indices(RunStream(lowDip, fs, negativeGlitch), 66)
+                && RunStream(glitched, fs, negativeGlitch).Count == 0,
+                "rs glitch: explicit polarity selects closing edges; search anchors the corresponding openings");
             SelfTest.Check(Indices(RunStream(flatTail, fs,
                     new WaveformRule { Kind = WaveformRuleKind.Timeout, Level = 0.0, MinSeconds = 0.001 }), 1100),
                 "rs timeout: the flat tail completes at 1100 - the exact point the R152 search pinned");

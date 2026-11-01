@@ -104,6 +104,22 @@ namespace Enf.OcsFFT.App.Views
         private double[] _refSamples;
         private double _sampleRateHz = DemoFs;
         private string _sourceLabel = "synthetic demo";
+        // Hub-local identity prevents polling the same tail from incrementing
+        // multi-window statistics. It is not a physical capture timestamp.
+        private bool _hasStatsTapSnapshot;
+        private long _lastStatsTapRunId, _lastStatsTapEnd;
+        private int _lastStatsTapChannel = -1;
+        // These describe the displayed primary samples, not the currently
+        // selected combo. Equal software positions are not physical time sync.
+        private const int MeasurementSourceNone = 0, MeasurementSourceTap = 1,
+            MeasurementSourceFile = 2, MeasurementSourceDemo = 3;
+        private int _measurementSource = MeasurementSourceNone;
+        private ScopeTapRunHeader _measurementTapHeader;
+        private long _measurementTapEnd, _measurementTapVersion, _measurementTapSubscription;
+        private object _measurementTapWindow;
+        private int _measurementTapChannel = -1;
+        private UnifiedCapture _measurementFile;
+        private int _measurementFileChannel = -1;
         private UnifiedCapture _loadedUnified;
         private string _loadedFileName = "capture.enfcap";
         private bool _suppressEnfcapChannelChange;
@@ -250,33 +266,49 @@ namespace Enf.OcsFFT.App.Views
 
             if (idx >= 1 && idx <= 4)
             {
-                if (_tap == null) return null;
+                if (_tap == null || _measurementSource != MeasurementSourceTap) return null;
                 int ch = idx - 1;
-                ScopeTapRunHeader header = ScopeTapHub.Current;
-                if (header == null || !(header.SampleRateHz > 0.0) || ch < 0 || ch >= ScopeTapHub.Channels.Length)
-                {
-                    return null;
-                }
-                double fs = header.SampleRateHz;
+                ScopeTapRunHeader header = _measurementTapHeader;
+                if (header == null || !(header.SampleRateHz > 0.0) || header.SampleRateHz != _sampleRateHz
+                    || ch < 0 || ch >= ScopeTapHub.Channels.Length || _measurementTapChannel < 0
+                    || _measurementTapChannel >= ScopeTapHub.Channels.Length
+                    || !ReferenceEquals(header, ScopeTapHub.Current)
+                    || _measurementTapSubscription != ScopeTapHub.MsoSubscriptionEpoch) return null;
+                var primary = ScopeTapHub.Channels[_measurementTapChannel];
+                var reference = ScopeTapHub.Channels[ch];
+                if (!primary.IsMsoSnapshotCurrent(_measurementTapVersion)) return null;
                 var buf = new double[_samples.Length];
-                int got = ScopeTapHub.Channels[ch].SnapshotLatest(buf);
-                if (got < 16) return null;
-                if (got < buf.Length)
-                {
-                    var trimmed = new double[got];
-                    Array.Copy(buf, 0, trimmed, 0, got);
-                    return IeeePulseMetrics.ConditionWave(trimmed, fs > 0.0 ? fs : _sampleRateHz, SelectedDspMode());
-                }
-                return IeeePulseMetrics.ConditionWave(buf, fs > 0.0 ? fs : _sampleRateHz, SelectedDspMode());
+                long referenceEnd, referenceVersion;
+                object referenceWindow;
+                int got = reference.SnapshotLatestForMeasurement(buf, header,
+                    out referenceEnd, out referenceWindow, out referenceVersion);
+                // Counts and positions are necessary software checks, not a
+                // common physical timestamp. Triggered channels additionally
+                // need the very same producer-supplied logical window key.
+                if (got != buf.Length || referenceEnd != _measurementTapEnd
+                    || (string.Equals(header.Mode, "triggered", StringComparison.Ordinal)
+                        && (_measurementTapWindow == null || !ReferenceEquals(referenceWindow, _measurementTapWindow)))
+                    || !primary.IsMsoSnapshotCurrent(_measurementTapVersion)
+                    || !reference.IsMsoSnapshotCurrent(referenceVersion)
+                    || !ReferenceEquals(header, ScopeTapHub.Current)
+                    || _measurementTapSubscription != ScopeTapHub.MsoSubscriptionEpoch) return null;
+                return IeeePulseMetrics.ConditionWave(buf, header.SampleRateHz, SelectedDspMode());
             }
 
             if (idx == 5)
             {
-                if (_loadedUnified == null || _loadedUnified.Analog == null || _loadedUnified.Analog.Count < 2) return null;
-                int primIdx = EnfcapChannelCombo != null && EnfcapChannelCombo.SelectedIndex >= 0 ? EnfcapChannelCombo.SelectedIndex : 0;
-                int refIdx = (primIdx + 1) % _loadedUnified.Analog.Count;
-                AnalogChannel aCh = _loadedUnified.Analog[refIdx];
-                if (aCh.Samples == null || aCh.Samples.Length < 16) return null;
+                if (_measurementSource != MeasurementSourceFile || _measurementFile == null
+                    || _measurementFile.Analog == null || _measurementFile.Analog.Count < 2
+                    || _measurementFileChannel < 0 || _measurementFileChannel >= _measurementFile.Analog.Count) return null;
+                AnalogChannel primary = _measurementFile.Analog[_measurementFileChannel];
+                int refIdx = (_measurementFileChannel + 1) % _measurementFile.Analog.Count;
+                AnalogChannel aCh = _measurementFile.Analog[refIdx];
+                // Unified analog records do not carry a proven shared source
+                // clock. Equal lengths/rates permit an index comparison only.
+                if (primary == null || aCh == null || primary.Samples == null || aCh.Samples == null
+                    || primary.Samples.Length != _samples.Length || aCh.Samples.Length != _samples.Length
+                    || !(primary.SampleRateHz > 0) || double.IsInfinity(primary.SampleRateHz)
+                    || primary.SampleRateHz != _sampleRateHz || aCh.SampleRateHz != _sampleRateHz) return null;
                 double scale = aCh.ProbeScale == 0.0 ? 1.0 : aCh.ProbeScale;
                 var scaled = new double[aCh.Samples.Length];
                 for (int i = 0; i < scaled.Length; i++) scaled[i] = aCh.Samples[i] * scale;
@@ -285,15 +317,18 @@ namespace Enf.OcsFFT.App.Views
 
             if (idx == 6)
             {
-                // Exact synthetic -45 deg delayed reference (verifies quadrature lock-in Δφ & Δt on bench)
+                // Synthetic circular sample shift near -45 degrees. Rounding
+                // and wrapping make this approximate for arbitrary records;
+                // it is never an independently captured reference.
                 IeeeSpectralReport sp = IeeePulseMetrics.AnalyzeSpectralQuality(_samples, _sampleRateHz);
                 double f0 = (sp != null && sp.IsValid && sp.FundamentalHz > 0.0) ? sp.FundamentalHz : (_sampleRateHz / 64.0);
                 int shiftSamples = Math.Max(1, (int)Math.Round((_sampleRateHz / f0) * (45.0 / 360.0)));
+                shiftSamples %= _samples.Length;
                 var delayed = new double[_samples.Length];
                 for (int i = 0; i < delayed.Length; i++)
                 {
-                    int src = i + shiftSamples;
-                    if (src >= _samples.Length) src = src % _samples.Length;
+                    int src = i - shiftSamples;
+                    if (src < 0) src += _samples.Length;
                     delayed[i] = _samples[src] * 0.7071067811865476; // -3.01 dB reference
                 }
                 return delayed;
@@ -540,6 +575,7 @@ namespace Enf.OcsFFT.App.Views
             if (!IsLoaded || SourceCombo == null) return;
             int idx = SourceCombo.SelectedIndex;
             ResetAllStatAccumulators();
+            _hasStatsTapSnapshot = false;
             if (EnfcapChannelCombo != null && idx != SrcEnfcap)
             {
                 EnfcapChannelCombo.Visibility = Visibility.Collapsed;
@@ -640,6 +676,7 @@ namespace Enf.OcsFFT.App.Views
                     _samples = _rawSamples;
                     _sampleRateHz = DemoFs;
                     _sourceLabel = "Demo 48/64 Period Jitter";
+                    _measurementSource = MeasurementSourceDemo;
                 }
                 catch (Exception ex)
                 {
@@ -650,7 +687,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                     return;
                 }
-                RenderFullCapture(fitWaveform: !preserveZoomOnLive);
+                RenderFullCapture(fitWaveform: !preserveZoomOnLive, countAsCapture: true);
                 StatusText.Text = "Captured " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " samples (" + EngineeringFormat.Format(_samples.Length / _sampleRateHz, "s") + ") @ "
                     + EngineeringFormat.Format(_sampleRateHz, "S/s") + " — " + _sourceLabel;
@@ -693,7 +730,14 @@ namespace Enf.OcsFFT.App.Views
             if (!TryResolveRequestedSamples(header.SampleRateHz, !silentIfEmpty, out tapWant)) return false;
 
             var buf = new double[tapWant];
-            int got = ScopeTapHub.Channels[ch].SnapshotLatest(buf);
+            long endWritten, snapshotVersion;
+            object windowId;
+            long subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;
+            int got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, header,
+                out endWritten, out windowId, out snapshotVersion);
+            // The run/rate/mode/subscription may have changed while copying.
+            if (!ReferenceEquals(header, ScopeTapHub.Current)
+                || subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch) return false;
             if (got < 16)
             {
                 if (!silentIfEmpty)
@@ -718,7 +762,20 @@ namespace Enf.OcsFFT.App.Views
             }
             _sampleRateHz = header.SampleRateHz;
             _sourceLabel = "Scope Live Tap CH" + (ch + 1).ToString(CultureInfo.InvariantCulture);
-            RenderFullCapture(fitWaveform: !preserveZoom);
+            _measurementSource = MeasurementSourceTap;
+            _measurementTapHeader = header;
+            _measurementTapEnd = endWritten;
+            _measurementTapVersion = snapshotVersion;
+            _measurementTapWindow = windowId;
+            _measurementTapSubscription = subscriptionEpoch;
+            _measurementTapChannel = ch;
+            bool freshWindow = !_hasStatsTapSnapshot || _lastStatsTapRunId != header.RunId
+                || _lastStatsTapChannel != ch || _lastStatsTapEnd != endWritten;
+            RenderFullCapture(fitWaveform: !preserveZoom, countAsCapture: freshWindow);
+            _hasStatsTapSnapshot = true;
+            _lastStatsTapRunId = header.RunId;
+            _lastStatsTapChannel = ch;
+            _lastStatsTapEnd = endWritten;
             if (!silentIfEmpty)
             {
                 StatusText.Text = "Captured " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
@@ -763,7 +820,8 @@ namespace Enf.OcsFFT.App.Views
             _samples = samples;
             _sampleRateHz = fs;
             _sourceLabel = "Demo IEEE-181 3.3V Ringing Clock";
-            RenderFullCapture(fitWaveform: !preserveZoom);
+            _measurementSource = MeasurementSourceDemo;
+            RenderFullCapture(fitWaveform: !preserveZoom, countAsCapture: true);
         }
 
         private void LoadSyntheticAdcSineDemo(int sampleCount, bool preserveZoom)
@@ -790,7 +848,8 @@ namespace Enf.OcsFFT.App.Views
             _samples = samples;
             _sampleRateHz = fs;
             _sourceLabel = "Demo IEEE-1241 12-Bit ADC Sine";
-            RenderFullCapture(fitWaveform: !preserveZoom);
+            _measurementSource = MeasurementSourceDemo;
+            RenderFullCapture(fitWaveform: !preserveZoom, countAsCapture: true);
         }
 
         private void OnOpenEnfcap(object sender, RoutedEventArgs e)
@@ -885,9 +944,12 @@ namespace Enf.OcsFFT.App.Views
                 ? ("CH" + (chIdx + 1).ToString(CultureInfo.InvariantCulture))
                 : aCh.Name;
             _sourceLabel = _loadedFileName + " (" + name + ") " + DirectAnalysisIntegrity.UnverifiedLabel;
+            _measurementSource = MeasurementSourceFile;
+            _measurementFile = _loadedUnified;
+            _measurementFileChannel = chIdx;
             ResetAllStatAccumulators();
 
-            RenderFullCapture(fitWaveform: true);
+            RenderFullCapture(fitWaveform: true, countAsCapture: true);
             StatusText.Text = "Loaded " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
                 + " samples (" + EngineeringFormat.Format(_samples.Length / _sampleRateHz, "s") + ") @ "
                 + EngineeringFormat.Format(_sampleRateHz, "S/s") + " — " + _sourceLabel;
@@ -1087,7 +1149,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private void RenderFullCapture(bool fitWaveform)
+        private void RenderFullCapture(bool fitWaveform, bool countAsCapture = false)
         {
             if (_rawSamples != null && _rawSamples.Length > 0)
             {
@@ -1126,7 +1188,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             RefreshMeasurementsOnly();
-            AccumulateCaptureStatistics();
+            if (countAsCapture) AccumulateCaptureStatistics();
             UpdateCaptureStatsCard();
         }
 
@@ -1178,12 +1240,10 @@ namespace Enf.OcsFFT.App.Views
         private void OnResetCaptureStats(object sender, RoutedEventArgs e)
         {
             ResetAllStatAccumulators();
-            if (_ieee != null)
-            {
-                AccumulateCaptureStatistics();
-                UpdateCaptureStatsCard();
-            }
-            StatusText.Text = "Multi-capture Welford statistics (μ / σ / Min / Max / N) reset.";
+            // Reset really means N=0. The next NEW tap window or explicit
+            // demo/file analysis begins the population; the displayed old
+            // result is not silently pushed a second time.
+            StatusText.Text = "Measurement-window statistics reset; the next new window starts N at 1.";
         }
 
         private void OnStatsMetricChanged(object sender, SelectionChangedEventArgs e)
@@ -1242,14 +1302,14 @@ namespace Enf.OcsFFT.App.Views
             WelfordMetricAccumulator acc = _statAccums[idx];
             if (acc.Count <= 0)
             {
-                CaptureStatsText.Text = "N = 0 valid acquisitions for selected metric";
+                CaptureStatsText.Text = "N = 0 valid analyzed windows for selected metric";
                 return;
             }
             double span = acc.Max - acc.Min;
             CaptureStatsText.Text = "N = " + acc.Count.ToString("N0", CultureInfo.InvariantCulture)
                 + "  \u00b7  Now " + FormatStatMetricValue(idx, acc.Last)
                 + "\r\n\u03bc = " + FormatStatMetricValue(idx, acc.Mean)
-                + "  \u00b7  \u03c3 = " + FormatStatMetricValue(idx, acc.StdDev)
+                + "  \u00b7  \u03c3 (population) = " + FormatStatMetricValue(idx, acc.StdDev)
                 + "\r\nMin " + FormatStatMetricValue(idx, acc.Min)
                 + "  \u00b7  Max " + FormatStatMetricValue(idx, acc.Max)
                 + " (\u0394 " + FormatStatMetricValue(idx, span) + ")";
@@ -1443,7 +1503,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else if (_dualChannel == null || !_dualChannel.IsValid)
                 {
-                    DualChannelText.Text = "Ref channel has no data";
+                    DualChannelText.Text = "Ref unavailable or source/window/rate mismatch";
                 }
                 else
                 {
@@ -1459,7 +1519,10 @@ namespace Enf.OcsFFT.App.Views
                     string corrStr = double.IsNaN(_dualChannel.CorrelationR)
                         ? ""
                         : (" \u00b7 r=" + _dualChannel.CorrelationR.ToString("0.###", CultureInfo.InvariantCulture));
-                    DualChannelText.Text = phiStr + dtStr + gainStr + corrStr;
+                    string evidence = refSel <= 4 ? " · software-aligned only; physical skew unverified"
+                        : refSel == 5 ? " · file-index aligned only; physical skew unverified"
+                        : " · approximate circular synthetic reference";
+                    DualChannelText.Text = phiStr + dtStr + gainStr + corrStr + evidence;
                 }
             }
         }

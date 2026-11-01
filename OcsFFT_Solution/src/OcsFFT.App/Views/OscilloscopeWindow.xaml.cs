@@ -656,7 +656,7 @@ namespace Enf.OcsFFT.App.Views
         private double _trigLower;
         private double _trigUpper;
         private double _glitchMax;
-        private WaveformPolarity _glitchPolarity = WaveformPolarity.Positive;
+        private WaveformPolarity _glitchPolarity = WaveformPolarity.Either;
         private double _timeoutSeconds;
         private int _nthEdgeCount = 2;
         private double _rfMin;
@@ -4345,11 +4345,6 @@ namespace Enf.OcsFFT.App.Views
                 error = "Timeout must be > 0.";
                 return false;
             }
-            if (next_trigType == 6 && edgeIndex == 2)
-            {
-                error = "Nth edge needs Rising or Falling (not Both).";
-                return false;
-            }
             if ((next_trigType == 7 || next_trigType == 8) && (next_rfMin < 0 || next_rfMin > next_rfMax))
             {
                 error = "Rise/fall bounds: 0 <= min <= max.";
@@ -5851,6 +5846,7 @@ namespace Enf.OcsFFT.App.Views
             config["trig.runtdir"] = RuntDirCombo.SelectedIndex;
             config["trig.glitchmax"] = ParseScalar(GlitchMaxBox.Text);
             config["trig.glitchdir"] = GlitchPolarityCombo.SelectedIndex;
+            config["trig.glitchdir.active"] = 1; // older direction values were informational only
             config["trig.timeout"] = ParseScalar(TimeoutBox.Text);
             config["trig.nth"] = ParseScalar(NthCountBox.Text);
             config["trig.rfmin"] = ParseScalar(RfMinBox.Text);
@@ -6078,7 +6074,9 @@ namespace Enf.OcsFFT.App.Views
             if (config.ContainsKey("trig.windowevent")) WindowEventCombo.SelectedIndex = (int)CfgDouble(config, "trig.windowevent", 0);
             if (config.ContainsKey("trig.runtdir")) RuntDirCombo.SelectedIndex = (int)CfgDouble(config, "trig.runtdir", 0);
             if (config.ContainsKey("trig.glitchmax")) GlitchMaxBox.Text = CfgDouble(config, "trig.glitchmax", 0.0001).ToString("R", CultureInfo.InvariantCulture);
-            if (config.ContainsKey("trig.glitchdir")) GlitchPolarityCombo.SelectedIndex = (int)CfgDouble(config, "trig.glitchdir", 0);
+            // Old presets saved a direction that the engine ignored. Preserve
+            // their effective behavior (Either), not their decorative index.
+            GlitchPolarityCombo.SelectedIndex = RestoreGlitchPolarityIndex(config);
             if (config.ContainsKey("trig.timeout")) TimeoutBox.Text = CfgDouble(config, "trig.timeout", 0.001).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("trig.nth")) NthCountBox.Text = ((int)CfgDouble(config, "trig.nth", 2)).ToString(CultureInfo.InvariantCulture);
             if (config.ContainsKey("trig.rfmin")) RfMinBox.Text = CfgDouble(config, "trig.rfmin", 0).ToString("R", CultureInfo.InvariantCulture);
@@ -6224,6 +6222,13 @@ namespace Enf.OcsFFT.App.Views
                 CultureInfo.InvariantCulture, out value)
                 || double.IsNaN(value) || double.IsInfinity(value)) return 0.0;
             return value;
+        }
+
+        private static int RestoreGlitchPolarityIndex(Dictionary<string, object> config)
+        {
+            if (config == null || CfgDouble(config, "trig.glitchdir.active", 0) != 1) return 2;
+            double index = CfgDouble(config, "trig.glitchdir", 2);
+            return index == 0 || index == 1 || index == 2 ? (int)index : 2;
         }
 
         private static double CfgDouble(Dictionary<string, object> config, string key, double fallback)
@@ -11247,15 +11252,18 @@ namespace Enf.OcsFFT.App.Views
                 // Nth edge: the window's directed crossings vs N
                 double level = Parse(TrigLevelBox.Text, 0, ref err, "trigger level");
                 int nth = ParseInt(NthCountBox.Text, 2, 1, 1000000, ref err, "nth edge count");
-                bool rising = TrigEdgeCombo == null || TrigEdgeCombo.SelectedIndex != 1;
+                int edge = TrigEdgeCombo == null ? 0 : TrigEdgeCombo.SelectedIndex;
+                bool rising = edge != 1;
                 if (err == null)
                 {
                     int crossings = CountDirectedCrossings(view, level, rising);
+                    if (edge == 2) crossings += CountDirectedCrossings(view, level, false);
                     if (crossings < nth)
                     {
+                        string direction = edge == 2 ? "rising/falling" : rising ? "rising" : "falling";
                         return " \u2014 CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
                             + "'s window holds " + crossings.ToString(CultureInfo.InvariantCulture)
-                            + " " + (rising ? "rising" : "falling") + " crossing(s) at "
+                            + " " + direction + " crossing(s) at "
                             + level.ToString("0.###", CultureInfo.InvariantCulture) + " V; N="
                             + nth.ToString(CultureInfo.InvariantCulture) + " fires on every "
                             + OrdinalWord(nth) + " \u2014 widen the window (s/div) or lower N";
@@ -16684,6 +16692,7 @@ namespace Enf.OcsFFT.App.Views
                 Kind = WaveformRuleKind.Glitch,
                 Level = level,
                 Polarity = polarity,
+                GlitchPolarityEnabled = true,
                 MaxSeconds = maxSeconds
             };
         }

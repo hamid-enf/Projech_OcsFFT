@@ -1,6 +1,7 @@
 // Real App trigger-option parser and numeric helpers are inserted verbatim.
 // The controls and sources are stand-ins; this is not a WPF test.
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using Enf.OcsFFT.Core.Signals;
@@ -39,6 +40,10 @@ internal sealed class OptionsHarness
     // BEGIN_METHODS_INSERTED_HERE
     // END_METHODS_INSERTED_HERE
     public bool Read(out string error) { return TryReadTriggerOptions(out error); }
+    public WaveformRule CurrentNth() { return NthEdgeRule(_trigLevel, _trigEdge, _nthEdgeCount); }
+    public WaveformRule CurrentGlitch() { return GlitchRule(_trigLevel, _glitchPolarity, _glitchMax); }
+    public int RestoredGlitch(Dictionary<string, object> config) { return RestoreGlitchPolarityIndex(config); }
+    public string EmptyWhy(double[] view) { return SearchEmptyWhy(1000, view, 0); }
     public string Snapshot()
     {
         return string.Join("|", new object[] { _trigChannel, _trigType, _trigLevel, _trigEdge, _trigCoupling, _trigBand,
@@ -86,6 +91,39 @@ internal static class Program
         accepted = good.Read(out err);
         Check("valid edge edit commits channel and level", accepted && err == null && good._trigType == 0
             && good._trigChannel == 1 && good._trigLevel == .8, "error=" + err);
+        var nth = new OptionsHarness(); nth.TrigTypeCombo.SelectedIndex = 6; nth.TrigEdgeCombo.SelectedIndex = 2;
+        nth.TrigLevelBox.Text = ".5"; nth.NthCountBox.Text = "3";
+        bool nthAccepted = nth.Read(out err); var rule = nth.CurrentNth();
+        var input = new double[70]; for (int i = 10; i < 20; i++) input[i] = 1;
+        for (int i = 30; i < 40; i++) input[i] = 1; for (int i = 50; i < 60; i++) input[i] = 1;
+        var stream = new WaveformRuleStream(rule, 1000, 0); var fires = new System.Collections.Generic.List<long>();
+        for (int i = 0; i < input.Length; i++) { long fire = stream.Feed(i, input[i]); if (fire >= 0) fires.Add(fire); }
+        var search = WaveformRules.FindAll(input, 1000, rule, 0, input.Length - 1);
+        Check("Nth Both accepted and counts rising/falling for stream and search", nthAccepted && err == null
+            && rule.BothEdges && fires.Count == 2 && fires[0] == 30 && fires[1] == 60
+            && search.Count == 1 && search[0].SampleIndex == 30,
+            "accepted=" + nthAccepted + " error=" + err + " fires=" + string.Join(",", fires));
+        var nthInvalid = new OptionsHarness(); nthInvalid.TrigTypeCombo.SelectedIndex = 6; nthInvalid.TrigEdgeCombo.SelectedIndex = 2;
+        nthInvalid.NthCountBox.Text = "0"; RefusesUnchanged("Nth count zero remains refused without publishing settings", nthInvalid);
+        var nthWhy = new OptionsHarness(); nthWhy.TrigTypeCombo.SelectedIndex = 6; nthWhy.TrigEdgeCombo.SelectedIndex = 2;
+        nthWhy.TrigLevelBox.Text = ".5"; nthWhy.NthCountBox.Text = "3";
+        string diagnostic = nthWhy.EmptyWhy(new double[] { 0, 0, 1, 1, 0, 0 });
+        Check("Nth Both zero-fire diagnostic counts and names both directions", diagnostic.Contains("2 rising/falling crossing(s)"), diagnostic);
+        bool polarityWired = true;
+        foreach (int index in new[] { 0, 1, 2 })
+        {
+            var g = new OptionsHarness(); g.TrigTypeCombo.SelectedIndex = 4; g.GlitchPolarityCombo.SelectedIndex = index;
+            bool ok = g.Read(out err); var gr = g.CurrentGlitch();
+            polarityWired &= ok && gr.GlitchPolarityEnabled && gr.Polarity == (WaveformPolarity)index;
+        }
+        Check("Glitch Positive/Negative/Either options reach the actual rule factory", polarityWired);
+        var migration = new OptionsHarness();
+        var oldPreset = new Dictionary<string, object> { { "trig.glitchdir", 0 } };
+        var newPreset = new Dictionary<string, object> { { "trig.glitchdir", 1 }, { "trig.glitchdir.active", 1 } };
+        Check("old ignored Glitch setting migrates to Either; new setting is restored", migration.RestoredGlitch(oldPreset) == 2
+            && migration.RestoredGlitch(newPreset) == 1 && migration.RestoredGlitch(null) == 2);
+        newPreset["trig.glitchdir"] = double.NaN;
+        Check("invalid stored Glitch selection falls back to Either", migration.RestoredGlitch(newPreset) == 2);
         var concurrent = new OptionsHarness(); bool seeded = ApplyPair(concurrent, true); string a = concurrent.Snapshot();
         seeded &= ApplyPair(concurrent, false); string b = concurrent.Snapshot(); seeded &= ApplyPair(concurrent, true);
         int done = 0, torn = 0, reads = 0, writeFault = 0;

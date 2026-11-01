@@ -1214,8 +1214,8 @@
                 <StackPanel x:Name="GlitchTrigPanel" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
                     <TextBlock Text="Glitch:" VerticalAlignment="Center" Margin="0,0,6,0"
                                ToolTip="A pulse of the chosen family no longer than the limit (width &lt;= limit), at the Level above. Fires at the closing edge — the unified R152 engine." />
-                    <ComboBox x:Name="GlitchPolarityCombo" MinWidth="88" SelectedIndex="0"
-                              ToolTip="Informational only: the R152 glitch engine judges a pulse of EITHER polarity (documented) - the limit below is what decides. Kept for catalog symmetry with the pulse-width family." SelectionChanged="OnAcquisitionConfigChanged">
+                    <ComboBox x:Name="GlitchPolarityCombo" MinWidth="88" SelectedIndex="2"
+                              ToolTip="Positive selects high pulses; Negative selects low pulses; Either accepts both. A complete pulse must be no longer than the limit. Older presets migrate to Either." SelectionChanged="OnAcquisitionConfigChanged">
                         <ComboBoxItem Content="Positive" />
                         <ComboBoxItem Content="Negative" />
                         <ComboBoxItem Content="Either" />

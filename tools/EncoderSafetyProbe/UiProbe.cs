@@ -8,6 +8,7 @@ using System.Globalization;
 using System.Threading;
 using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Signals.Decoders;
 using Enf.OcsFFT.Transport;
 
 namespace Enf.OcsFFT.App.Views
@@ -62,6 +63,15 @@ internal static class EncoderUiProbe
         return ProtocolEncoderEngine.Compile(EncoderProtocolKind.Uart,
             new List<ProtocolQueueCommand> { new ProtocolQueueCommand { Payload = "45", PostGapTicks = 8 } },
             9600, 0, 0, 0, repeat, 1, new[] { 7 }, new[] { 5 }, new[] { true });
+    }
+    private static CompiledProtocolPlan Spi(int count)
+    {
+        var payload = new System.Text.StringBuilder();
+        for (int i = 0; i < count; i++) { if (i > 0) payload.Append(' '); payload.Append((i & 255).ToString("X2")); }
+        return ProtocolEncoderEngine.Compile(EncoderProtocolKind.Spi,
+            new List<ProtocolQueueCommand> { new ProtocolQueueCommand { Payload = payload.ToString(), PostGapTicks = 8 } },
+            250000, 0, 0, 0, EncoderRepeatMode.SingleShot, 1,
+            new[] { 0, 1, 2 }, new[] { 2, 3, 4 }, new[] { true, true, true });
     }
     private static CompiledProtocolPlan TwoWires()
     {
@@ -143,6 +153,31 @@ internal static class EncoderUiProbe
             bool done = PumpCompletion(ui);
             Check("success reports acknowledged upload, not measured completion", done && !ui.Running
                 && ui.Verdict.Contains("upload acknowledged") && ui.Verdict.Contains("Completion and pin waveform not measured"), ui.Verdict);
+        }
+        using (var b = new PatternBoard(PatternMode.Good))
+        using (var d = new EnfDevice(b, b, null))
+        {
+            d.Open(); var plan = Spi(4); int t = plan.CommandSpans[0].StartTick + 6;
+            plan.PreviewWords[t] ^= 1u << 1; plan.PreviewWords[t + 1] ^= 1u << 1;
+            var ui = new Enf.OcsFFT.App.Views.DigitalScopeWindow { Board = d, Plan = plan }; ui.UseCaps(); ui.Run();
+            Check("SPI preview mismatch refuses UI hardware TX before any upload", !ui.Running && b.Plans == 0
+                && ui.Verdict.Contains("did not match") && ui.Verdict.Contains("not started"), ui.Verdict);
+        }
+        using (var b = new PatternBoard(PatternMode.Good))
+        using (var d = new EnfDevice(b, b, null))
+        {
+            d.Open(); var ui = new Enf.OcsFFT.App.Views.DigitalScopeWindow { Board = d, Plan = Spi(128) }; ui.UseCaps(); ui.Run();
+            Check("128-byte SPI command refuses non-atomic hardware TX before upload", !ui.Running && b.Plans == 0
+                && ui.Verdict.Contains("cannot fit") && ui.Verdict.Contains("refused"), ui.Verdict);
+        }
+        using (var b = new PatternBoard(PatternMode.Good))
+        using (var d = new EnfDevice(b, b, null))
+        {
+            d.Open(); var ui = new Enf.OcsFFT.App.Views.DigitalScopeWindow { Board = d, Plan = Spi(127) }; ui.UseCaps(); ui.Run();
+            bool done = PumpCompletion(ui);
+            Check("127-byte SPI command reaches fake upload and synchronized start", done && !ui.Running && b.Plans == 3
+                && ui.Verdict.Contains("upload acknowledged") && ui.Verdict.Contains("not measured"),
+                "plans=" + b.Plans + " verdict=" + ui.Verdict);
         }
         Console.WriteLine("Encoder fake-UI probe: " + passed + " passed, " + failed + " failed");
         return failed == 0 ? 0 : 1;

@@ -64,7 +64,7 @@ def main():
         raise RuntimeError('failed to find encoder UI method boundary')
     generated = out/'EncoderUiMethods.cs'
     generated.write_text('using System;\nusing System.Diagnostics;\nusing System.Globalization;\nusing System.Threading;\n'
-                         'using Enf.OcsFFT.Core.Signals;\nusing Enf.OcsFFT.Transport;\n'
+                         'using Enf.OcsFFT.Core.Signals;\nusing Enf.OcsFFT.Core.Signals.Decoders;\nusing Enf.OcsFFT.Transport;\n'
                          'namespace Enf.OcsFFT.App.Views { public partial class DigitalScopeWindow {\n'
                          + source[start:end] + '\n} }\n', encoding='utf-8')
     ui_runner = out/'EncoderUiProbe.exe'

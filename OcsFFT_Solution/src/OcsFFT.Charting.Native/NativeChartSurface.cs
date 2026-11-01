@@ -429,7 +429,7 @@ namespace Enf.OcsFFT.Charting.Native
             SetDocumentCore(document, null, false);
         }
 
-        /// <summary>Display caller-supplied synthetic spectrum bins. This is
+        /// <summary>Display copied caller-supplied spectrum bins. This is
         /// only a frequency-domain presentation, not an FFT or measurement.</summary>
         public void SetSpectrum(NativeTrace trace, double dbMin, double dbMax)
         {

@@ -17,7 +17,16 @@ def main():
     app = (a.scope_source or ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs').read_text(encoding='utf-8-sig')
     signatures = ('private bool TryReadTriggerOptions(out string error)',
         'private static double Parse(string text, double fallback, ref string error, string field)',
-        'private static int ParseInt(string text, int fallback, int min, int max, ref string error, string field)')
+        'private static int ParseInt(string text, int fallback, int min, int max, ref string error, string field)',
+        'private static WaveformRule NthEdgeRule(double level, TriggerEdge edge, int nth)',
+        'private static WaveformRule GlitchRule(double level, WaveformPolarity polarity, double maxSeconds)',
+        'private static int RestoreGlitchPolarityIndex(Dictionary<string, object> config)',
+        'private static double CfgDouble(Dictionary<string, object> config, string key, double fallback)',
+        'private string SearchEmptyWhy(double fs, double[] view, int ch)',
+        'private static int CountDirectedCrossings(double[] view, double level, bool rising)',
+        'private static int LongestBRunAfterArm(double[] view,',
+        'private static bool FirstTransitionSpanMs(double[] view, double fs,',
+        'private static string OrdinalWord(int n)')
     methods = [block(app, app.index(s)) for s in signatures]
     harness = Path(__file__).with_name('LiveOptionsHarness.cs').read_text(encoding='utf-8')
     token = '// BEGIN_METHODS_INSERTED_HERE\n    // END_METHODS_INSERTED_HERE'

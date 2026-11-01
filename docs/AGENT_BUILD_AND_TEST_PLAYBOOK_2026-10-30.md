@@ -6,9 +6,45 @@
 
 1. ابتدا `docs/NEXT_AGENT_HANDOFF_2026-10-27.md`, `SESSION_LOG.md`, `TEST_QUEUE.md`, `MANUAL_TESTS.md`, `ROADMAP.md` و گزارش مرتبط را بخوان؛ اطلاعات قدیمی را با سورس/لاگ تطبیق بده. دستور تازهٔ کاربر مقدم است.
 2. فقط شاخهٔ Arena تعیین‌شدهٔ **همان سشن** را با `git status -sb` کنترل کن؛ شاخهٔ فعلی `arena/bd917ae7-projech-ocsfft` است. به `main` دست نزن، شاخه نساز/عوض نکن و فقط شاخهٔ مجاز را push کن. `reset`, `checkout`, `git add -A` نزن. قبل از commit و push، diff هر فایل مرتبط را جدا ببین و فقط همان مسیرها را صریح stage کن.
-3. کاربر درخواست کرده با «ادامه» ۵ تا ۱۰ راند مرتبط و با کیفیت جلو برود؛ آزمون هر مجموعه کوتاه، شماره‌دار و با انتظار روشن باشد. SPI پرسرعت واگذار است؛ LA فعلی فقط Port H دارد، Port D/خطوط بدون اتصال خاموش و نرم‌افزار ۱۶ خط را حفظ کن. هیچ سیگنال یا ابزار مرجع خارجی فرض نکن.
-4. لاگ `windows-unified.log` قبلی build net472 موفق و self-test **5055/1** با شکست STFT دارد و runner قبل fixture متوقف شده؛ این شکست رفع نشده و کاربر پیگیری آن دور را فعلاً معلق کرده است. نتیجهٔ جداگانهٔ net10 و skipها را با آن مخلوط نکن. فایل [`DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md`](DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md) برای فرصت بعدی است.
-5. بیشتر چارت جدید در **ENF Chart Lab** با دادهٔ مصنوعی رشد می‌کند؛ از `.415` پاسخ Filter Designer، از `.429` recipe زمانی Signal Lab و از `.432` جدول خام Arb نیز فقط به previewهای اختیاری و مستقل وصل‌اند. SciChart موجود و نمودارهای فعلی باقی می‌مانند؛ هیچ جایگزینی یا حذفی را بدون دستور بعدی کاربر فرض نکن. سه گزارش ZIP اکنون دریافت و جداگانه تطبیق شده‌اند؛ [`REPORTS_REVIEW_2026-11-01.md`](REPORTS_REVIEW_2026-11-01.md). توسعهٔ 3D و رباتیک فعلاً متوقف است.
+3. کاربر درخواست کرده با «ادامه» ۵ تا ۱۰ راند مرتبط و با کیفیت جلو برود؛ آزمون هر مجموعه کوتاه، شماره‌دار و با انتظار روشن باشد. SPI، از جمله پرسرعت، مسیر فعال است؛ LA فعلی فقط Port H دارد، Port D/خطوط بدون اتصال خاموش و نرم‌افزار ۱۶ خط را حفظ کن. هیچ سیگنال یا ابزار مرجع خارجی فرض نکن.
+4. لاگ `windows-unified.log` قبلی build net472 موفق و self-test **5055/1** با شکست STFT دارد و runner قبل fixture متوقف شده؛ مدل عددی Framework در R440 یک علت محتمل را پوشش می‌دهد، اما رفع در Windows هنوز تأیید نشده و کاربر تست معوق را کنار گذاشته است. نتیجهٔ جداگانهٔ net10 و skipها را با آن مخلوط نکن. فایل [`DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md`](DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md) برای فرصت بعدی است.
+5. بیشتر چارت جدید در **ENF Chart Lab** با دادهٔ مصنوعی رشد می‌کند؛ از `.415` پاسخ Filter Designer، از `.429` recipe زمانی Signal Lab و از `.432` جدول خام Arb نیز فقط به previewهای اختیاری و مستقل وصل‌اند. SciChart موجود و نمودارهای فعلی باقی می‌مانند؛ هیچ جایگزینی یا حذفی را بدون دستور بعدی کاربر فرض نکن. سه گزارش ZIP اکنون دریافت و جداگانه تطبیق شده‌اند؛ [`REPORTS_REVIEW_2026-11-01.md`](REPORTS_REVIEW_2026-11-01.md). فقط چارت 3D رباتیک فعلاً معوق است؛ 3D غیررباتیک ادامه دارد.
+
+## بازسازی بستهٔ جاری R282.435–440
+
+خروجی‌های زیر تازه و خارج checkout باشند. این دستورها بر Linux و دادهٔ مصنوعی‌اند؛ `WREF` متادیتای ثالث با اصالت مستقل تأییدنشده است، نه WPF/Windows یا firmware. NumPy/SciPy را طبق بخش نصب این سند در `ocsfft-pydeps` نصب کن. مراحل سنگین را ترتیبی اجرا کن.
+
+```bash
+R="$HOME/.cache/ocsfft-lab-tools"; D="$R/sdk/dotnet"; C="$R/sdk/sdk/3.1.102/Roslyn/bincore/csc.dll"
+RT="$R/sdk/shared/Microsoft.NETCore.App/3.1.2"; REF="$R/refs/v4.7.2"; WREF="$R/unverified-wpf-refs"
+O="$HOME/sessionwork/r440-recheck"; mkdir -p "$O"
+export LD_LIBRARY_PATH="$R/openssl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+export PYTHONPATH="$HOME/.cache/ocsfft-pydeps${PYTHONPATH:+:$PYTHONPATH}" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python3 tools/net472_compile_probe.py --dotnet "$D" --csc "$C" --refs "$REF" --out "$O/core"
+python3 tools/AppSyntheticCompileProbe/run_linux.py --dotnet "$D" --csc "$C" --refs "$WREF" --core-dir "$O/core" --out "$O/app"
+python3 tools/SpiAuditProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/spi"
+python3 tools/SpiTwinComparisonProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/spi-twin"
+python3 tools/EncoderSafetyProbe/run_linux.py --dotnet "$D" --csc "$C" --refs "$REF" --out "$O/encoder" --ui --wpf-refs "$WREF"
+python3 tools/GlitchPolarityProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/glitch"
+python3 tools/GlitchPolarityProbe/run_builtin.py --dotnet "$D" --csc "$C" --refs "$REF" --core-dir "$O/core" --out "$O/glitch-builtin"
+python3 tools/SetupHoldCaptureProbe/live_options_probe.py --dotnet "$D" --csc "$C" --refs "$REF" --core-dir "$O/core" --out "$O/options"
+python3 tools/SetupHoldCaptureProbe/options_mutations.py --dotnet "$D" --csc "$C" --refs "$REF" --core-dir "$O/core" --out "$O/options-mutants"
+python3 tools/MeasurementStatsProbe/run_linux.py --dotnet "$D" --csc "$C" --refs "$REF" --core-dir "$O/core" --out "$O/stats"
+python3 tools/MeasurementStatsProbe/run_hub_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/stats-hub"
+python3 tools/MeasurementReferenceProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/reference"
+python3 tools/MeasurementReferenceProbe/test_snapshot_guards.py
+python3 tools/verify_checkout.py
+python3 tools/FftJsonPrecisionProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/json"
+python3 tools/FftIndependentProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core "$O/core/Enf.OcsFFT.Core.dll" --out "$O/oracle"
+python3 tools/NativeChartProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/native"
+python3 tools/NativeChartProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/native-ui" --wpf-stubs
+python3 tools/NativeChartProbe/compile_wpf.py --dotnet "$D" --csc "$C" --refs "$WREF" --out "$O/native-meta"
+python3 tools/NativeChartProbe/mutation_probe.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/native-mutants" --contains 'fft snapshot 440'
+python3 tools/NativeChartProbe/test_fft_native_wiring.py
+python3 tools/Round440MutationProbe/run_linux.py --dotnet "$D" --csc "$C" --refs "$REF" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/mutants"
+```
+
+`SpiTwinComparisonProbe` از ZIP کاربر فقط دو سورس هش‌شده را در scratch استخراج می‌کند؛ ۱۱ assertion آن شامل موارد ناسازگار موردانتظار است، نه گواه parity. برای battery قبلی Setup/Hold/recorder/digital و دستور static، بخش `.434` پایین و [`R440`](SPI_TRIGGER_MEASUREMENT_FFT_R440_2026-11-01.md) را بخوان. `tools/static_checks.py --help` suite را اجرا می‌کند.
 
 ## آزمون‌های تازهٔ گزارش و START (R282.432)
 

@@ -380,9 +380,8 @@ namespace Enf.OcsFFT.Core.Fft
         /// null is the valid encoding for "no measurement".</summary>
         private static string JN(double value)
         {
-            return double.IsNaN(value) || double.IsInfinity(value)
-                ? "null"
-                : value.ToString("G17", CultureInfo.InvariantCulture);
+            if (double.IsNaN(value) || double.IsInfinity(value)) return "null";
+            return Json.FormatFiniteDouble(value);
         }
 
         private static void AppendArray(StringBuilder sb, double[] values)

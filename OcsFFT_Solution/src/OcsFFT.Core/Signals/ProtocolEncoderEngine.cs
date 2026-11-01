@@ -196,6 +196,9 @@ namespace Enf.OcsFFT.Core.Signals
         public string SummaryLabel = "";
         public string DecodedLabel = "";
         public bool VerifiedOk;
+        // The command's immutable-by-convention payload for a synthetic SPI
+        // byte-for-byte preview check; null for other protocols.
+        internal byte[] ExpectedSpiBytes;
         /// <summary>True only when this command fits one atomic hardware DMA table. Oversized commands remain fully previewable/decode-verifiable but cannot be sent as a false multi-burst approximation.</summary>
         public bool HardwareAtomic;
     }
@@ -203,6 +206,10 @@ namespace Enf.OcsFFT.Core.Signals
     public sealed class CompiledProtocolPlan
     {
         public EncoderProtocolKind Protocol;
+        // SPI mode used to generate PreviewWords; the verifier must not
+        // silently accept a different mode even when some bytes happen to match.
+        internal int PreviewSpiCpol;
+        internal int PreviewSpiCpha;
         public string[] Roles = new string[0];
         public int[] Outputs = new int[0];
         public int[] Timers = new int[0];
@@ -639,6 +646,8 @@ namespace Enf.OcsFFT.Core.Signals
             var plan = new CompiledProtocolPlan
             {
                 Protocol = kind,
+                PreviewSpiCpol = spiCpol != 0 ? 1 : 0,
+                PreviewSpiCpha = spiCpha != 0 ? 1 : 0,
                 Roles = roles,
                 Outputs = (int[])outputs.Clone(),
                 Timers = (int[])outputTimers.Clone(),
@@ -685,6 +694,7 @@ namespace Enf.OcsFFT.Core.Signals
                     SummaryLabel = "#" + (c + 1).ToString(CultureInfo.InvariantCulture) + " " + commands[c].Summary(kind),
                     DecodedLabel = "",
                     VerifiedOk = false,
+                    ExpectedSpiBytes = enc.ExpectedSpiBytes,
                     HardwareAtomic = enc.HardwareSlices.Count == 1 && enc.HardwareSlices[0].Length + leadTicks + 2 <= MaxDmaPoints
                 });
                 for (int ci = 0; ci < enc.Cycles.Count; ci++)
@@ -1021,6 +1031,7 @@ namespace Enf.OcsFFT.Core.Signals
             public readonly List<ProtocolCycleSpan> Cycles = new List<ProtocolCycleSpan>();
             public readonly List<ProtocolBitCell> Bits = new List<ProtocolBitCell>();
             public readonly List<uint[]> HardwareSlices = new List<uint[]>();
+            public byte[] ExpectedSpiBytes;
         }
 
         private static string FormatByteCycleLabel(string prefix, byte v)
@@ -1465,6 +1476,7 @@ namespace Enf.OcsFFT.Core.Signals
                     byte[] data = ParsePayloadBytes(cmd.Payload, false);
                     if (data.Length == 0) throw new ArgumentException("SPI command requires at least 1 byte.");
                     if (data.Length > maxBytesPerCommand) throw new ArgumentException("SPI command exceeds 4,096 bytes.");
+                    res.ExpectedSpiBytes = (byte[])data.Clone();
                     uint[] spiWords = SpiPattern.ToWords(data, 2, spiCpol != 0 ? 1 : 0, spiCpha != 0 ? 1 : 0);
                     w.AddRange(spiWords);
                     // SpiPattern(samplesPerBit=2): 2 idle words (CS=1) + 2 CS-setup words (CS=0) = 4 lead words before bit 0
@@ -1483,7 +1495,11 @@ namespace Enf.OcsFFT.Core.Signals
                         AddCycleSpan(res.Cycles, cmdIdx, bStart, spiOff,
                             FormatByteCycleLabel("MOSI B" + bi.ToString(CultureInfo.InvariantCulture), v), false);
                     }
-                    const int spiBytesPerSlice = 120;
+                    // 127 * 32 data ticks + 8 CS/idle ticks + the
+                    // four-tick lead and two reserved tail ticks fit 4096.
+                    // Longer commands stay previewable but HardwareAtomic
+                    // remains false; the UI must not transmit sliced CS frames.
+                    const int spiBytesPerSlice = 127;
                     if (data.Length <= spiBytesPerSlice)
                     {
                         res.HardwareSlices.Add(w.ToArray());
@@ -1803,9 +1819,9 @@ namespace Enf.OcsFFT.Core.Signals
             w.Add((uint)((sck & 1) | ((ws & 1) << 1) | ((sd & 1) << 2)));
         }
 
-        /// <summary>Feed the compiled hardware DMA table through a simulated oversampled
-        /// LogicCapture (8x per carrier tick, mirroring LA capture) and decode with the
-        /// real OcsFFT protocol decoder to prove 100% end-to-end framing validity.</summary>
+        /// <summary>Decode the synthetic, oversampled preview with the product
+        /// decoders. For SPI the resulting MOSI words are compared with the
+        /// requested bytes. This is not a measured waveform or hardware proof.</summary>
         public static DecoderResult VerifyDecodeRoundTrip(
             CompiledProtocolPlan plan, int uartParityMode, int spiCpol, int spiCpha)
         {
@@ -1894,11 +1910,15 @@ namespace Enf.OcsFFT.Core.Signals
                     break;
             }
             DecoderResult result = decoder.Decode(capture, cfg);
-            AttachCommandDecodeVerdicts(plan, result);
+            bool spiModeMismatch = plan.Protocol == EncoderProtocolKind.Spi
+                && (plan.PreviewSpiCpol != (spiCpol != 0 ? 1 : 0)
+                    || plan.PreviewSpiCpha != (spiCpha != 0 ? 1 : 0));
+            AttachCommandDecodeVerdicts(plan, result, spiModeMismatch);
             return result;
         }
 
-        private static void AttachCommandDecodeVerdicts(CompiledProtocolPlan plan, DecoderResult decoded)
+        private static void AttachCommandDecodeVerdicts(CompiledProtocolPlan plan, DecoderResult decoded,
+            bool spiModeMismatch)
         {
             if (plan == null || decoded == null || plan.Clock == null || plan.Clock.Fout <= 0.0) return;
             bool globalOk = string.IsNullOrEmpty(decoded.Error);
@@ -1909,6 +1929,9 @@ namespace Enf.OcsFFT.Core.Signals
                 double t1 = (span.EndTick + 2.5) / plan.Clock.Fout;
                 int rowCount = 0;
                 bool hasErr = !globalOk;
+                bool isSpi = plan.Protocol == EncoderProtocolKind.Spi;
+                byte[] expectedSpi = span.ExpectedSpiBytes;
+                bool spiMismatch = isSpi && (spiModeMismatch || expectedSpi == null || expectedSpi.Length == 0);
                 var sb = new StringBuilder();
                 if (decoded.Rows != null)
                 {
@@ -1918,6 +1941,21 @@ namespace Enf.OcsFFT.Core.Signals
                         if (row == null) continue;
                         if (row.EndSeconds < t0 || row.StartSeconds > t1) continue;
                         string k = row.Kind ?? string.Empty;
+                        if (isSpi)
+                        {
+                            // Match within the command's actual preview span,
+                            // not the broader visual-overlap tolerance.
+                            if (row.StartSeconds < span.StartTick / plan.Clock.Fout
+                                || row.EndSeconds > span.EndTick / plan.Clock.Fout) continue;
+                            if (k != "spi-mosi") continue;
+                            string expectedHex = expectedSpi != null && rowCount < expectedSpi.Length
+                                ? "0x" + expectedSpi[rowCount].ToString("X2", CultureInfo.InvariantCulture) : null;
+                            string value = row.Text ?? string.Empty;
+                            if (expectedHex == null || !value.StartsWith(expectedHex, StringComparison.Ordinal)
+                                || (value.Length > expectedHex.Length && value[expectedHex.Length] != ' ')
+                                || value.IndexOf(SpiDecoder.UncertaintyPrefix, StringComparison.Ordinal) >= 0)
+                                spiMismatch = true;
+                        }
                         if (k.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0)
                         {
                             hasErr = true;
@@ -1932,7 +1970,7 @@ namespace Enf.OcsFFT.Core.Signals
                         }
                     }
                 }
-                if (rowCount == 0 && decoded.Annotations != null)
+                if (!isSpi && rowCount == 0 && decoded.Annotations != null)
                 {
                     for (int a = 0; a < decoded.Annotations.Count; a++)
                     {
@@ -1947,12 +1985,13 @@ namespace Enf.OcsFFT.Core.Signals
                         }
                     }
                 }
-                span.VerifiedOk = !hasErr && rowCount > 0;
+                if (isSpi && (expectedSpi == null || rowCount != expectedSpi.Length)) spiMismatch = true;
+                span.VerifiedOk = !hasErr && rowCount > 0 && !spiMismatch;
                 string txt = sb.ToString();
                 if (txt.Length > 46) txt = txt.Substring(0, 43) + "...";
                 span.DecodedLabel = span.VerifiedOk
                     ? ("✓ " + (txt.Length > 0 ? txt : (rowCount.ToString(CultureInfo.InvariantCulture) + " items")))
-                    : (hasErr ? "✗ Decode Err" : "");
+                    : (hasErr ? "✗ Decode Err" : (spiMismatch ? "✗ SPI preview byte mismatch" : ""));
             }
         }
     }

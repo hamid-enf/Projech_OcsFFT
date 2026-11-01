@@ -388,7 +388,7 @@ namespace Enf.OcsFFT.Core.Signals
                     long fire = -1;
                     if (_hasLastCross)
                     {
-                        bool familyMatch = _rule.Kind == WaveformRuleKind.Glitch
+                        bool familyMatch = (_rule.Kind == WaveformRuleKind.Glitch && !_rule.GlitchPolarityEnabled)
                             || _rule.Polarity == WaveformPolarity.Either
                             || (_rule.Polarity == WaveformPolarity.Positive && _lastCrossRising)
                             || (_rule.Polarity == WaveformPolarity.Negative && !_lastCrossRising);

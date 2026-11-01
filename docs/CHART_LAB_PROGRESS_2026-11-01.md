@@ -1,5 +1,9 @@
 # پیشرفت چارت آزمایشی — ۱ نوامبر ۲۰۲۶
 
+## R282.440 — snapshot واقعیِ آخرین FFT، نه جایگزین SciChart
+
+دکمهٔ `Native spectrum…` کپی مستقل از binهای قابل‌دید آخرین `SpectrumResult` می‌سازد؛ با ۲ تا ۸۱۹۲ bin، index و مقدار اصلی، Hz/dB و gap نامتناهی محفوظ‌اند؛ نمای بزرگ‌تر به zoom نیاز دارد. منبع و محدودیت editor/mask و invalid input صریح‌اند. Fit، pan/zoom، max/bin، محور راست/چپ، grid، border، رنگ، mode و gutter فقط روی کپی‌اند. pure **647/0**، fake-WPF **1121/0** و شش جهش گرفته شدند؛ پس از رفع ناسازگاری دو guard با handlerِ partial، چهار کنترل wiring و type-check مصنوعی دوباره گذشت؛ Windows/WPF/DPI، benchmark و equivalence با SciChart تأیید نشده‌اند. FFT محصول، رندر اصلی و دادهٔ acquisition تغییر نکرده‌اند. فقط چارت 3D رباتیک معوق است؛ 3D طیف/STFT غیررباتیک از دامنه خارج نشده. [`R440`](SPI_TRIGGER_MEASUREMENT_FFT_R440_2026-11-01.md).
+
 ## R282.433 — شش مسیر هم‌زمان و آزمون هرکدام
 
 1. **START / Scope:** صف bounded و replay ترتیبی پس از SID؛ tap پیش از START و rollback. transport واقعی + Scope block استخراج‌شده با board مصنوعی **43/0**، static wiring **2/2**؛ STOP در شکست صرفاً best-effort است.

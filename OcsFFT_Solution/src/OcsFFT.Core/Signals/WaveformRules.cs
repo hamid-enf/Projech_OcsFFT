@@ -49,7 +49,8 @@ namespace Enf.OcsFFT.Core.Signals
         Edge,
         /// <summary>Pulse width inside or outside bounds.</summary>
         Width,
-        /// <summary>A pulse narrower than the limit (either polarity).</summary>
+        /// <summary>A pulse no longer than the limit; polarity is selectable
+        /// when explicitly enabled, otherwise legacy either-polarity applies.</summary>
         Glitch,
         /// <summary>No transition for at least a time.</summary>
         Timeout,
@@ -106,6 +107,9 @@ namespace Enf.OcsFFT.Core.Signals
         public double MaxSeconds;
         /// <summary>Width/Glitch polarity.</summary>
         public WaveformPolarity Polarity = WaveformPolarity.Positive;
+        /// <summary>When true, Glitch honors Polarity. False preserves the
+        /// original either-polarity behavior for existing rule callers.</summary>
+        public bool GlitchPolarityEnabled;
         /// <summary>Width: Inside or Outside the bounds.</summary>
         public WaveformWidthMode Mode = WaveformWidthMode.Inside;
         /// <summary>Runt / RiseTime / FallTime: the lower threshold (Low &lt; High).</summary>
@@ -198,7 +202,7 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     foreach (Pulse pulse in Pulses(samples, i0, i1, rule.Level,
                         rule.Hysteresis, rule.Polarity,
-                        rule.Kind == WaveformRuleKind.Glitch))
+                        rule.Kind == WaveformRuleKind.Glitch && !rule.GlitchPolarityEnabled))
                     {
                         double width = (pulse.End - pulse.Start) / sampleRateHz;
                         bool hit;

@@ -387,6 +387,11 @@ namespace Enf.OcsFFT.Core.Capture
         public static byte? ParseLabelByte(string label)
         {
             if (label == null) return null;
+            // Keep the observed SPI value visible in the event database, but
+            // do not promote an explicitly uncertain word into a verified
+            // byte match or sew a sequence across it.
+            if (label.IndexOf(Enf.OcsFFT.Core.Signals.Decoders.SpiDecoder.UncertaintyPrefix,
+                StringComparison.Ordinal) >= 0) return null;
             for (int i = 0; i + 1 < label.Length; i++)
             {
                 if (label[i] != '0' || (label[i + 1] != 'x' && label[i + 1] != 'X')) continue;

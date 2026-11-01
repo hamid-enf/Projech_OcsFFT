@@ -7,6 +7,16 @@ from pathlib import Path
 from segmented_probe import block
 ROOT = Path(__file__).resolve().parents[2]
 CASES = [
+    ('glitch rule does not enable explicit polarity', 'private static WaveformRule GlitchRule(',
+     'GlitchPolarityEnabled = true,', 'GlitchPolarityEnabled = false,',
+     'live_options_probe.py', 'Glitch Positive/Negative/Either options reach'),
+    ('old glitch presets silently change behavior', 'private static int RestoreGlitchPolarityIndex(',
+     'if (config == null || CfgDouble(config, "trig.glitchdir.active", 0) != 1) return 2;',
+     'if (config == null) return 2;',
+     'live_options_probe.py', 'old ignored Glitch setting migrates to Either'),
+    ('Nth Both empty diagnostic counts only rising', 'private string SearchEmptyWhy(',
+     'if (edge == 2) crossings += CountDirectedCrossings(view, level, false);', '',
+     'live_options_probe.py', 'Nth Both zero-fire diagnostic counts and names both directions'),
     ('unsynchronized publication', 'private bool TryReadTriggerOptions(',
      'lock (_triggerOptionsGate)', 'if (_triggerOptionsGate != null)',
      'live_options_probe.py', 'concurrent reader observes whole accepted trigger settings only'),

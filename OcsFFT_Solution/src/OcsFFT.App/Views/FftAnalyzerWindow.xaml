@@ -644,6 +644,9 @@
                     <!-- Stage 7.0: easy zoom + fit on every chart. -->
                     <charting:ZoomToolbar x:Name="SpectrumZoomBar" HorizontalAlignment="Right"
                                           VerticalAlignment="Top" Margin="0,6,8,0" />
+                    <Button Content="Native spectrum…" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                            Margin="0,0,8,8" Padding="8,4" Click="OnNativeSpectrumPreviewClicked"
+                            ToolTip="Open a separate copy of the visible last-computed FFT bins; no live refresh, no replacement of the existing chart." />
                     <!-- R78 (stage 7.3): the draggable A/B cursor readout —
                          frequencies, levels and delta-f live while you drag. -->
                     <Border x:Name="CursorReadout" HorizontalAlignment="Left" VerticalAlignment="Bottom"

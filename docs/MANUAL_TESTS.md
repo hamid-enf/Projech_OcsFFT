@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **کارت جاری اختیاری:** فقط preview دیجیتال مصنوعی MSO در `R282.434`؛ سیگنال خارجی لازم نیست. کارت‌های قبلی معوق‌اند و تحمیل نمی‌شوند؛ نتیجهٔ Windows این نسخه هنوز گزارش نشده است. توسعهٔ 3D/رباتیک متوقف است.
+> **کارت جاری اختیاری:** بستهٔ `R282.440`؛ هر بخش را فقط هنگام فرصت انجام بده. کارت‌های قدیمی معوق‌اند و تکرارشان لازم نیست. هیچ سیم‌کشی، سیگنال یا ابزار خارجی جدید لازم نیست؛ نتیجهٔ Windows هنوز گزارش نشده است. فقط چارت 3D رباتیک معوق است.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,29 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — اختیاری، فقط preview دیجیتال MSO (`R282.434`)
+## Current card — بستهٔ اختیاری SPI / Scope / Measurement / FFT (`R282.440`)
+
+**پیش‌نیاز مشترک ۰.** هر زمان فرصت داشتی، از ریشهٔ همین شاخه در Windows بساز:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. سپس `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` را اجرا کن. در صورت خطای build، همان خطا را بفرست و بقیه لازم نیست. خود این build در محیط ایجنت اجرا نشده است.
+
+**۱. SPI پیش‌نمایش، بدون فعال‌کردن خروجی.** از **View → Digital Output** وارد تب **Encoders** شو؛ `SPI Master (SCLK + MOSI + CS)` را انتخاب کن. preset دو command دارد. در `SPI Clock Mode`، Mode 0 را انتخاب و **Verify** را بزن؛ سپس Mode 1، 2 و 3 را یکی‌یکی انتخاب و Verify کن. **انتظار:** برای هر mode عبارت `Synthetic preview decoder: PASS` و `pin waveform not measured` دیده شود؛ داده و مرزها مربوط به پیش‌نمایش‌اند. **Run TX را نزن**؛ این گام روی پایهٔ برد چیزی اندازه نمی‌گیرد و نیازی به سیم‌کشی ندارد. اگر انتخاب pin/timer خطا داد، همان پیام را گزارش کن.
+
+**۲. تریگر Scope، کنترل بدون فرض موج معلوم.** در **View → Oscilloscope** و پنل Trigger، `Nth edge`، جهت `Both` و `N=2` را انتخاب کن. **انتظار:** پیام قبلی `Nth edge needs Rising or Falling (not Both)` دیده نشود. سپس نوع `Glitch` را انتخاب و گزینه‌های `Positive`، `Negative` و `Either` را ببین؛ **انتظار:** انتخاب‌ها قابل تغییر باشند و پیش‌فرض جدید Either است. برای این کنترل نیازی به Run یا پالس خارجی نیست؛ بدون پالس شناخته‌شده درستی trigger فیزیکی یا polarity در برابر invert اثبات نمی‌شود.
+
+**۳. Measurement دمو.** در **View → Measurement Suite**، اگر Live فعال است آن را متوقف کن؛ منبع `Demo: IEEE 1241 12-Bit Sine` و عمق پیش‌فرض را انتخاب و **Capture** بزن. اگر ستون راست پنهان است با **Hist & Log** آن را باز کن. در بخش `ACQUISITION STATISTICS`، `Frequency (Hz)` را انتخاب کن؛ **انتظار:** `N = 1` دیده شود. **Fit** یا تغییر `Ref` به `Demo ≈−45° Ref` نباید N را اضافه کند؛ برای مرجع دمو برچسب `approximate circular synthetic reference` انتظار می‌رود، نه مرجع واقعی. سپس **Reset Stats**: **انتظار:** `N = 0`؛ یک **Capture** تازه: `N = 1`. اگر به‌جای مرجع دمو، `Scope Tap CH1` را روی primary دمو انتخاب کنی، نتیجهٔ dual باید `unavailable or source/window/rate mismatch` باشد. دمو، تأیید هم‌زمانی دو کانال یا اندازه‌گیری فیزیکی نیست.
+
+**۴. FFT بومی اختیاری با دادهٔ موجود.** اگر Scope متصل همین حالا داده دارد، آن را Run کن و در **View → FFT Analyzer**، `Live scope ▶` را بزن؛ یا فایل `.enfcap` موجود خودت را باز و **Analyze** کن. با نمای طیفی حداکثر ۸۱۹۲ bin، **Native spectrum…** را بزن؛ **انتظار:** پنجرهٔ مستقل `R282.440` با `SOURCE: FFT ANALYSIS` و `Original bins …` باز شود و نمودار اصلی باقی بماند. drag چپ پنجرهٔ بومی را حرکت می‌دهد، drag راست zoom می‌کند؛ **Select max in view** شمارهٔ bin اصلی را می‌گوید. اگر محدوده بیش از ۸۱۹۲ bin است باید درخواست zoom ببینی، نه برش بی‌خبر. این صرفاً snapshot است و live update ندارد؛ دادهٔ برد و صحت فیزیکی را ثابت نمی‌کند.
+
+اگر بخشی را آزمودی و نتیجه متفاوت بود، فقط شمارهٔ بخش/گام و پیام یا رفتار دیده‌شده را بفرست. هیچ نتیجه‌ای را به‌جای کاربر پاس فرض نکن.
+
+---
+
+## کارت تاریخی — اختیاری، فقط preview دیجیتال MSO (`R282.434`)
 
 ۰. هر وقت فرصت داشتی، از ریشهٔ همین شاخه روی Windows اجرا کن:
 
