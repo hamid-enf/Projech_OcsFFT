@@ -429,6 +429,16 @@ def check(overlay=None, bom_overlay=None):
          and 'ROBOT TEST · OFFLINE SIMULATED SCHEMATIC' in lab
          and 'No device, telemetry, commands or safety validation.' in lab,
          'robot must remain an independent offline section after the heightfield')
+    robot_surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeRobotSurface.cs')
+    robot_model = read(BASE + 'src/OcsFFT.Charting.Native/NativeRobotModel.cs')
+    want('yawPlus.Click += delegate { robot.StepJoint(0, 1); };' in lab
+         and 'wristMinus.Click += delegate { robot.StepJoint(3, -1); };' in lab
+         and 'Dots are discrete synthetic TCP snapshots, no path, speed or timing; only changed poses are recorded.' in lab
+         and 'public const int MaximumHistory = 16;' in robot_surface
+         and 'NativeMeshView.TryPan(_pressView' in robot_surface
+         and 'NativeMeshView.TryZoom(_pressView' in robot_surface
+         and 'if (!Valid(yaw) || !Valid(shoulder) || !Valid(elbow) || !Valid(wrist)) return false;' in robot_model,
+         'robot gesture and pose controls must remain bounded offline display only')
     mesh = read(BASE + 'src/OcsFFT.Charting.Native/NativeMeshSurface.cs')
     mesh_model = read(BASE + 'src/OcsFFT.Charting.Native/NativeMesh3D.cs')
     want('drag3D.Click += delegate { mesh.ToggleDragMode(); };' in lab

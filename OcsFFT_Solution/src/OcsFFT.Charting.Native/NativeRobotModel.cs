@@ -26,6 +26,19 @@ namespace Enf.OcsFFT.Charting.Native
                 throw new ArgumentOutOfRangeException("angles", "Synthetic angles must be finite radians in [-π, π].");
             Yaw = yaw; Shoulder = shoulder; Elbow = elbow; Wrist = wrist;
         }
+        /// <summary>Step one simulated joint by 15 degrees in radians.
+        /// Out-of-demo-range values are refused, never wrapped or clamped.</summary>
+        public bool TryStep(int joint, int direction, out NativeRobotPose next)
+        {
+            next = this;
+            if (joint < 0 || joint > 3 || (direction != -1 && direction != 1)) return false;
+            double yaw = Yaw, shoulder = Shoulder, elbow = Elbow, wrist = Wrist;
+            double step = direction * (Math.PI / 12.0);
+            if (joint == 0) yaw += step; else if (joint == 1) shoulder += step;
+            else if (joint == 2) elbow += step; else wrist += step;
+            if (!Valid(yaw) || !Valid(shoulder) || !Valid(elbow) || !Valid(wrist)) return false;
+            next = new NativeRobotPose(yaw, shoulder, elbow, wrist); return true;
+        }
         private static bool Valid(double v) { return NativeTrace.IsFinite(v) && v >= -Math.PI && v <= Math.PI; }
         public static NativeRobotPose DemoA { get { return new NativeRobotPose(.5, .9, -1.25, .4); } }
         public static NativeRobotPose DemoB { get { return new NativeRobotPose(-.65, 1.15, -.55, -.8); } }

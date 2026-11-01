@@ -32,7 +32,7 @@ internal static partial class Program
             "three world directions, four links and four joints draw as finite schematic geometry");
         Check(AnyText(all, "ROBOT TEST · OFFLINE SIMULATED SCHEMATIC")
             && AnyText(all, "No device, telemetry, commands or safety validation")
-            && AnyText(all, "arbitrary scene units") && AnyText(all, "not real state or measurement"),
+            && AnyText(all, "arbitrary scene units") && AnyText(all, "Not real state or measurement"),
             "robot geometry is explicitly simulated, offline and uncalibrated");
         var meshView = mesh.View; var chartView = chart.Viewport; var tcpA = robot.Scene.Tcp;
         rotate.FakeClick(); var robotView = robot.View;

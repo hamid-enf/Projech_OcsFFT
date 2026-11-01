@@ -14,6 +14,10 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'yawPlus.Click += delegate { robot.StepJoint(0, 1); };', '', 'robot gesture and pose controls must remain bounded'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'Dots are discrete synthetic TCP snapshots, no path, speed or timing; only changed poses are recorded.', 'Live trajectory with speed and timing.', 'robot gesture and pose controls must remain bounded'),
+    (NATIVE + 'NativeRobotSurface.cs', 'public const int MaximumHistory = 16;', 'public const int MaximumHistory = 1600;', 'robot gesture and pose controls must remain bounded'),
+    (NATIVE + 'NativeRobotModel.cs', 'if (!Valid(yaw) || !Valid(shoulder) || !Valid(elbow) || !Valid(wrist)) return false;', 'if (!Valid(yaw)) return false;', 'robot gesture and pose controls must remain bounded'),
     (APP + 'Views/NativeChartLabWindow.cs', 'toRobot.Click += delegate { robotSection.BringIntoView(); };', '', 'robot must remain an independent offline section'),
     (APP + 'Views/NativeChartLabWindow.cs', 'No device, telemetry, commands or safety validation.', 'Connected robot control.', 'robot must remain an independent offline section'),
     (NATIVE + 'NativeRobotModel.cs', 'using System;', 'using System;\nusing SciChart.Core;', 'must not depend on SciChart'),

@@ -872,23 +872,60 @@ namespace Enf.OcsFFT.App.Views
             var robotControls = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
             var robotA = Button("Robot pose A TEST"); var robotB = Button("Robot pose B TEST");
             var robotRotate = Button("Robot view rotate +"); var robotReset = Button("Robot view reset");
+            var robotDrag = Button("Robot left: PAN");
+            var robotTop = Button("Robot top"); var robotFront = Button("Robot front");
+            var robotSide = Button("Robot side"); var robotOblique = Button("Robot oblique");
+            var robotHistory = Button("Robot dots: OFF"); var robotClear = Button("Robot dots clear");
+            var yawMinus = Button("SIM yaw −15°"); var yawPlus = Button("SIM yaw +15°");
+            var shoulderMinus = Button("SIM shoulder −15°"); var shoulderPlus = Button("SIM shoulder +15°");
+            var elbowMinus = Button("SIM elbow −15°"); var elbowPlus = Button("SIM elbow +15°");
+            var wristMinus = Button("SIM wrist −15°"); var wristPlus = Button("SIM wrist +15°");
+            yawMinus.ToolTip = yawPlus.ToolTip = shoulderMinus.ToolTip = shoulderPlus.ToolTip =
+                elbowMinus.ToolTip = elbowPlus.ToolTip = wristMinus.ToolTip = wristPlus.ToolTip =
+                "OFFLINE synthetic angles only. ±π radians is a numeric demo bound, not a physical limit or safety check.";
             robotA.Click += delegate { robot.SetPose(NativeRobotPose.DemoA); };
             robotB.Click += delegate { robot.SetPose(NativeRobotPose.DemoB); };
             robotRotate.Click += delegate { robot.RotateView(); }; robotReset.Click += delegate { robot.ResetView(); };
+            robotDrag.Click += delegate { robot.ToggleDragMode(); };
+            robotTop.Click += delegate { robot.ApplyPreset(NativeMeshPreset.Top); };
+            robotFront.Click += delegate { robot.ApplyPreset(NativeMeshPreset.Front); };
+            robotSide.Click += delegate { robot.ApplyPreset(NativeMeshPreset.Side); };
+            robotOblique.Click += delegate { robot.ApplyPreset(NativeMeshPreset.Oblique); };
+            robotHistory.Click += delegate { robot.ToggleHistory(); }; robotClear.Click += delegate { robot.ClearHistory(); };
+            yawMinus.Click += delegate { robot.StepJoint(0, -1); }; yawPlus.Click += delegate { robot.StepJoint(0, 1); };
+            shoulderMinus.Click += delegate { robot.StepJoint(1, -1); }; shoulderPlus.Click += delegate { robot.StepJoint(1, 1); };
+            elbowMinus.Click += delegate { robot.StepJoint(2, -1); }; elbowPlus.Click += delegate { robot.StepJoint(2, 1); };
+            wristMinus.Click += delegate { robot.StepJoint(3, -1); }; wristPlus.Click += delegate { robot.StepJoint(3, 1); };
             robotControls.Children.Add(robotA); robotControls.Children.Add(robotB);
-            robotControls.Children.Add(robotRotate); robotControls.Children.Add(robotReset);
+            robotControls.Children.Add(robotRotate); robotControls.Children.Add(robotReset); robotControls.Children.Add(robotDrag);
+            robotControls.Children.Add(robotTop); robotControls.Children.Add(robotFront); robotControls.Children.Add(robotSide); robotControls.Children.Add(robotOblique);
+            robotControls.Children.Add(robotHistory); robotControls.Children.Add(robotClear);
+            robotControls.Children.Add(yawMinus); robotControls.Children.Add(yawPlus);
+            robotControls.Children.Add(shoulderMinus); robotControls.Children.Add(shoulderPlus);
+            robotControls.Children.Add(elbowMinus); robotControls.Children.Add(elbowPlus);
+            robotControls.Children.Add(wristMinus); robotControls.Children.Add(wristPlus);
             robotSection.Children.Add(robotControls); robotSection.Children.Add(robot);
             var robotStatus = new TextBlock { Foreground = Solid(0xB6, 0xC4, 0xD4), TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 6, 0, 0) };
             robot.ViewChanged += delegate
             {
                 NativeRobotPose pose = robot.Scene.Pose; NativeRobotPoint tcp = robot.Scene.Tcp;
+                robotDrag.Content = "Robot left: " + (robot.RotateOnLeftDrag ? "ROTATE" : "PAN");
+                robotHistory.Content = "Robot dots: " + (robot.HistoryVisible ? "ON" : "OFF");
                 robotStatus.Text = "SIMULATED ONLY · yaw/shoulder/elbow/wrist " + pose.Yaw.ToString("0.###", CultureInfo.InvariantCulture)
                     + ", " + pose.Shoulder.ToString("0.###", CultureInfo.InvariantCulture) + ", " + pose.Elbow.ToString("0.###", CultureInfo.InvariantCulture)
                     + ", " + pose.Wrist.ToString("0.###", CultureInfo.InvariantCulture) + " rad · simulated TCP ("
                     + tcp.X.ToString("0.###", CultureInfo.InvariantCulture) + ", " + tcp.Y.ToString("0.###", CultureInfo.InvariantCulture)
                     + ", " + tcp.Z.ToString("0.###", CultureInfo.InvariantCulture) + ") scene units · camera yaw "
-                    + robot.View.Yaw.ToString("0", CultureInfo.InvariantCulture) + "° · not real state or measurement.";
+                    + robot.View.Yaw.ToString("0", CultureInfo.InvariantCulture) + "° / pitch "
+                    + robot.View.Pitch.ToString("0", CultureInfo.InvariantCulture) + "° / zoom "
+                    + robot.View.Zoom.ToString("0.00", CultureInfo.InvariantCulture) + "× · "
+                    + robot.HistoryCount.ToString(CultureInfo.InvariantCulture) + "/16 pose snapshots, "
+                    + (robot.HistoryDropped == long.MaxValue ? "≥" : "")
+                    + robot.HistoryDropped.ToString(CultureInfo.InvariantCulture) + " oldest dropped since clear. "
+                    + "Dots are discrete synthetic TCP snapshots, no path, speed or timing; only changed poses are recorded. "
+                    + "±π rad is a numeric demo bound, not a physical joint limit. "
+                    + "Left drag pans or rotates; right drag right/up zooms in. Not real state or measurement. " + robot.PoseMessage;
             };
             robotSection.Children.Add(robotStatus); robot.SetPose(NativeRobotPose.DemoA); page.Children.Add(robotSection);
 

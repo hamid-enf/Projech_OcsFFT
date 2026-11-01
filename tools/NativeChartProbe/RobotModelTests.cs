@@ -44,5 +44,21 @@ internal static partial class Program
             && Throws(delegate { new NativeRobotScene(null); }), "nonfinite, out-of-demo-range or missing poses are refused");
         Check(new NativeRobotScene(NativeRobotPose.DemoA).Tcp.X != new NativeRobotScene(NativeRobotPose.DemoB).Tcp.X,
             "two offline demo poses produce distinct simulated TCP points");
+        var pose = NativeRobotPose.DemoA; NativeRobotPose stepped; bool joints = true;
+        for (int joint = 0; joint < 4; joint++)
+        {
+            joints &= pose.TryStep(joint, 1, out stepped);
+            double[] before = { pose.Yaw, pose.Shoulder, pose.Elbow, pose.Wrist };
+            double[] after = { stepped.Yaw, stepped.Shoulder, stepped.Elbow, stepped.Wrist };
+            for (int k = 0; k < 4; k++) joints &= Math.Abs(after[k] - before[k] - (k == joint ? Math.PI / 12 : 0)) < 1e-12;
+        }
+        Check(joints, "each offline step changes exactly one original joint by 15 degrees in radians");
+        var limit = new NativeRobotPose(Math.PI, 0, 0, 0);
+        Check(!limit.TryStep(0, 1, out stepped) && ReferenceEquals(limit, stepped)
+            && !pose.TryStep(4, 1, out stepped) && ReferenceEquals(pose, stepped)
+            && !pose.TryStep(1, 0, out stepped) && ReferenceEquals(pose, stepped),
+            "demo bound and invalid indices refuse without wrapping, clamping or changing pose");
+        Check(pose.TryStep(2, -1, out stepped) && stepped.TryStep(2, 1, out stepped)
+            && Math.Abs(stepped.Elbow - pose.Elbow) < 1e-12, "opposite local steps return the original angle within floating precision");
     }
 }

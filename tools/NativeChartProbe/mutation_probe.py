@@ -30,6 +30,28 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('robot 410 step angle doubled', False, NATIVE / 'NativeRobotModel.cs',
+     'double step = direction * (Math.PI / 12.0);', 'double step = direction * (Math.PI / 6.0);'),
+    ('robot 410 yaw direction reversed', False, NATIVE / 'NativeRobotModel.cs',
+     'if (joint == 0) yaw += step; else if (joint == 1) shoulder += step;',
+     'if (joint == 0) yaw -= step; else if (joint == 1) shoulder += step;'),
+    ('robot 410 history discards newest', True, NATIVE / 'NativeRobotSurface.cs',
+     '_history.RemoveAt(0); if (_historyDropped < long.MaxValue) _historyDropped++;',
+     '_history.RemoveAt(_history.Count - 1); if (_historyDropped < long.MaxValue) _historyDropped++;'),
+    ('robot 410 history exceeds bound', True, NATIVE / 'NativeRobotSurface.cs',
+     'if (_history.Count == MaximumHistory)', 'if (_history.Count > MaximumHistory)'),
+    ('robot 410 pan reversed', True, NATIVE / 'NativeRobotSurface.cs',
+     'NativeMeshView.TryPan(_pressView, dx / _pressPlot.Width, dy / _pressPlot.Height, out next)',
+     'NativeMeshView.TryPan(_pressView, -dx / _pressPlot.Width, dy / _pressPlot.Height, out next)'),
+    ('robot 410 zoom reversed', True, NATIVE / 'NativeRobotSurface.cs',
+     '(_pressY - _pressPlot.Top) / _pressPlot.Height, dx, dy, out next)',
+     '(_pressY - _pressPlot.Top) / _pressPlot.Height, -dx, dy, out next)'),
+    ('robot 410 yaw button changes shoulder', True, APP / 'NativeChartLabWindow.cs',
+     'yawPlus.Click += delegate { robot.StepJoint(0, 1); };',
+     'yawPlus.Click += delegate { robot.StepJoint(1, 1); };'),
+    ('robot 410 history pretends trajectory', True, APP / 'NativeChartLabWindow.cs',
+     'Dots are discrete synthetic TCP snapshots, no path, speed or timing; only changed poses are recorded.',
+     'Dots show a measured robot trajectory with speed and timing.'),
     ('robot 409 yaw handedness reversed', False, NATIVE / 'NativeRobotModel.cs',
      'double yawX = Math.Cos(pose.Yaw), yawY = Math.Sin(pose.Yaw);',
      'double yawX = Math.Cos(pose.Yaw), yawY = -Math.Sin(pose.Yaw);'),
@@ -2303,7 +2325,7 @@ def main():
             if fake:
                 sources += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', NATIVE / 'NativeRobotSurface.cs', NATIVE / 'NativeHeatmapSurface.cs', NATIVE / 'NativeHeatmapSliceSurface.cs', APP / 'NativeChartLabWindow.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'MeshGestureUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs', STUB / 'HeatmapSliceUiTests.cs', STUB / 'ProtocolGuideUiTests.cs', STUB / 'ComputedSpectrumUiTests.cs', STUB / 'FilterResponseUiTests.cs', STUB / 'PagedSpectrumUiTests.cs', STUB / 'StftOwnershipUiTests.cs', STUB / 'RobotUiTests.cs', STUB / 'ComputedStftUiTests.cs', STUB / 'EncoderPreviewUiTests.cs', STUB / 'DecoderComparisonUiTests.cs', STUB / 'ComputedStftMeshUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'MeshGestureUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs', STUB / 'HeatmapSliceUiTests.cs', STUB / 'ProtocolGuideUiTests.cs', STUB / 'ComputedSpectrumUiTests.cs', STUB / 'FilterResponseUiTests.cs', STUB / 'PagedSpectrumUiTests.cs', STUB / 'StftOwnershipUiTests.cs', STUB / 'RobotUiTests.cs', STUB / 'RobotGestureUiTests.cs', STUB / 'ComputedStftUiTests.cs', STUB / 'EncoderPreviewUiTests.cs', STUB / 'DecoderComparisonUiTests.cs', STUB / 'ComputedStftMeshUiTests.cs']
             else:
                 sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs', ROOT / 'tools/NativeChartProbe/MeshViewTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumBarTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapColumnTests.cs', ROOT / 'tools/NativeChartProbe/ProtocolGuideTests.cs', ROOT / 'tools/NativeChartProbe/ComputedSpectrumTests.cs', ROOT / 'tools/NativeChartProbe/FilterResponseTests.cs', ROOT / 'tools/NativeChartProbe/PagedSpectrumTests.cs', ROOT / 'tools/NativeChartProbe/StftOwnershipTests.cs', ROOT / 'tools/NativeChartProbe/RobotModelTests.cs', ROOT / 'tools/NativeChartProbe/ComputedStftTests.cs', ROOT / 'tools/NativeChartProbe/EncoderPreviewTests.cs', ROOT / 'tools/NativeChartProbe/DecoderComparisonTests.cs', ROOT / 'tools/NativeChartProbe/ComputedStftMeshTests.cs']
             sources = [mutant if f == target else f for f in sources]
