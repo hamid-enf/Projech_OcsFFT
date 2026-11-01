@@ -47,7 +47,7 @@ internal static partial class Program
         kept = preview.ReplaceSnapshot(special, NativeFilterPreviewSource.FilterDesignerSnapshot, "last design", true);
         Check(!kept && chart.IsFullView && Near(chart.Viewport.YMin, -120) && Near(chart.Viewport.YMax, 8)
             && AnyText(all, "No finite dB: default empty view, not a data floor")
-            && AnyText(all, "SOURCE: FILTER DESIGNER · LAST SUCCESSFUL CALCULATION"),
+            && AnyText(all, "SOURCE: FILTER DESIGNER · EXPLICIT SNAPSHOT"),
             "all-special snapshot refits to a disclosed empty view with no invented finite values");
         var previous = chart.SpectrumTrace; old = chart.Viewport;
         bool badText = false, badSource = false, missing = false;
@@ -58,7 +58,7 @@ internal static partial class Program
         try { preview.ReplaceSnapshot(null, NativeFilterPreviewSource.SyntheticLab, "missing", true); }
         catch (ArgumentException) { missing = true; }
         Check(badText && badSource && missing && ReferenceEquals(previous, chart.SpectrumTrace)
-            && Near(chart.Viewport.XMin, old.XMin) && AnyText(all, "SOURCE: FILTER DESIGNER · LAST SUCCESSFUL CALCULATION"),
+            && Near(chart.Viewport.XMin, old.XMin) && AnyText(all, "SOURCE: FILTER DESIGNER · EXPLICIT SNAPSHOT"),
             "invalid source, description or snapshot cannot replace the prior displayed source or view");
 
         var lab = new NativeChartLabWindow(); var labItems = new List<UIElement>(); Collect((UIElement)lab.Content, labItems);

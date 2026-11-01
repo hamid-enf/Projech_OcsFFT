@@ -1,0 +1,99 @@
+// Actual Designer code-behind with fake generated controls, dialog and chart.
+// This does not execute XAML, SciChart or real Windows/WPF.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using Enf.OcsFFT.App.Views;
+using Enf.OcsFFT.Charting.Native;
+
+internal static partial class Program
+{
+    private static NativeChartSurface PreviewChart(NativeFilterPreviewWindow preview, out List<UIElement> all)
+    {
+        all = new List<UIElement>(); Collect((UIElement)preview.Content, all);
+        return all.Find(e => e is NativeChartSurface) as NativeChartSurface;
+    }
+    private static bool SameBits(double a, double b)
+    {
+        return BitConverter.DoubleToInt64Bits(a) == BitConverter.DoubleToInt64Bits(b);
+    }
+    private static void FilterDesignerPreviewUiTests()
+    {
+        var designer = new FilterDesignerWindow();
+        var shownBefore = Window.LastShown; designer.FakePreview();
+        Check(ReferenceEquals(shownBefore, Window.LastShown) && designer.HintText.Text.Contains("Compute a successful response"),
+            "product preview cannot open before a successful design");
+        designer.FakeCompute();
+        var sourceX = designer.ResponseChart.X; var sourceY = designer.ResponseChart.Y;
+        Check(sourceX != null && sourceX.Length == 257 && designer.ResponseChart.SetCount == 1
+            && designer.ResponseChart.FitCount == 1 && designer.ResponseChart.AutoStickyZoom
+            && ReferenceEquals(designer.ResponseZoomBar.Target, designer.ResponseChart),
+            "existing product response chart, automatic fit and toolbar remain active");
+        if (sourceX == null || sourceY == null) return;
+        string beforePath = Path.Combine(Path.GetTempPath(), "ocsfft-preview-before-" + Guid.NewGuid().ToString("N") + ".csv");
+        string afterPath = Path.Combine(Path.GetTempPath(), "ocsfft-preview-after-" + Guid.NewGuid().ToString("N") + ".csv");
+        try
+        {
+            Microsoft.Win32.SaveFileDialog.NextResult = true; Microsoft.Win32.SaveFileDialog.NextPath = beforePath;
+            designer.FakeSaveCsv(); var beforeCsv = File.ReadAllBytes(beforePath);
+            designer.CutoffBox.Text = "9000"; // editing controls is not a new computation
+            designer.FakePreview();
+            var first = Window.LastShown as NativeFilterPreviewWindow;
+            Check(first != null && first.IsShown && ReferenceEquals(first.Owner, designer)
+                && designer.ResponseChart.SetCount == 1 && designer.ResponseChart.FitCount == 1,
+                "explicit native preview is a separate owned window and never replaces or refits the existing chart");
+            if (first == null) return;
+            List<UIElement> all; var chart = PreviewChart(first, out all);
+            bool identical = chart != null && chart.SpectrumTrace.Count == 257;
+            if (chart != null)
+                for (int i = 0; i < sourceX.Length; i++) identical &= SameBits(chart.SpectrumTrace.XAt(i), sourceX[i])
+                    && SameBits(chart.SpectrumTrace.YAt(i), sourceY[i]);
+            Check(identical && AnyText(all, "SOURCE: FILTER DESIGNER · EXPLICIT SNAPSHOT")
+                && AnyText(all, "fc 6000 Hz") && AnyText(all, "Does not update automatically"),
+                "all 257 original Hz/dB values and the computed provenance are copied, not the edited controls");
+            Microsoft.Win32.SaveFileDialog.NextPath = afterPath; designer.FakeSaveCsv();
+            var afterCsv = File.ReadAllBytes(afterPath); bool bytesEqual = beforeCsv.Length == afterCsv.Length;
+            if (bytesEqual) for (int i = 0; i < beforeCsv.Length; i++) bytesEqual &= beforeCsv[i] == afterCsv[i];
+            string csv = System.Text.Encoding.UTF8.GetString(beforeCsv, 3, beforeCsv.Length - 3);
+            string[] rows = csv.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            bool csvMatches = beforeCsv.Length >= 3 && beforeCsv[0] == 0xef && beforeCsv[1] == 0xbb && beforeCsv[2] == 0xbf
+                && rows.Length == 258 && rows[0] == "freq_hz,mag_db";
+            for (int i = 0; i < sourceX.Length && csvMatches; i++)
+            {
+                string[] columns = rows[i + 1].Split(','); double x, y;
+                csvMatches &= columns.Length == 2 && double.TryParse(columns[0], NumberStyles.Float, CultureInfo.InvariantCulture, out x)
+                    && double.TryParse(columns[1], NumberStyles.Float, CultureInfo.InvariantCulture, out y)
+                    && SameBits(x, sourceX[i]) && SameBits(y, sourceY[i]);
+            }
+            Check(bytesEqual && csvMatches, "preview leaves the original BOM CSV bytes and every round-tripped value untouched");
+            designer.CutoffBox.Text = "0"; designer.FakeCompute(); designer.FakePreview();
+            var afterRefusal = Window.LastShown as NativeFilterPreviewWindow;
+            List<UIElement> refusedItems; var refusedChart = PreviewChart(afterRefusal, out refusedItems);
+            Check(!ReferenceEquals(afterRefusal, first) && SameBits(refusedChart.SpectrumTrace.YAt(32), sourceY[32])
+                && AnyText(refusedItems, "fc 6000 Hz"), "a refused design still previews the last successful snapshot and description");
+            designer.CutoffBox.Text = "9000"; designer.FakeCompute(); designer.FakePreview();
+            var newer = Window.LastShown as NativeFilterPreviewWindow;
+            List<UIElement> newerItems; var newerChart = PreviewChart(newer, out newerItems);
+            Check(designer.ResponseChart.SetCount == 2 && !SameBits(newerChart.SpectrumTrace.YAt(32), sourceY[32])
+                && SameBits(chart.SpectrumTrace.YAt(32), sourceY[32]) && AnyText(newerItems, "fc 9000 Hz"),
+                "a later successful design opens a new snapshot without silently changing an older preview");
+            designer.FsBox.Text = "4000000000"; designer.FakeCompute(); shownBefore = Window.LastShown; designer.FakePreview();
+            Check(ReferenceEquals(shownBefore, Window.LastShown) && designer.HintText.Text.Contains("Native preview unavailable")
+                && designer.HintText.Text.Contains("original chart and CSV are unchanged") && designer.ResponseChart.SetCount == 3,
+                "unsupported native coordinate limits are refused without changing the product result or CSV path");
+            designer.FsBox.Text = "48000"; designer.FakeCompute(); shownBefore = Window.LastShown;
+            Window.RejectNextShow = true; designer.FakePreview();
+            Check(ReferenceEquals(shownBefore, Window.LastShown) && designer.HintText.Text.Contains("Native preview unavailable")
+                && designer.ResponseChart.SetCount == 4, "window-show refusal is contained without changing the product chart");
+        }
+        finally
+        {
+            Microsoft.Win32.SaveFileDialog.NextPath = null; Microsoft.Win32.SaveFileDialog.NextResult = null;
+            if (File.Exists(beforePath)) File.Delete(beforePath);
+            if (File.Exists(afterPath)) File.Delete(afterPath);
+        }
+    }
+}

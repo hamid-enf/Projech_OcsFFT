@@ -78,8 +78,8 @@ namespace Enf.OcsFFT.App.Views
             finally { _updating = false; }
             _response = response; _hasFiniteRange = finite;
             _sourceText.Text = (source == NativeFilterPreviewSource.SyntheticLab
-                ? "SOURCE: SYNTHETIC LAB TEST" : "SOURCE: FILTER DESIGNER · LAST SUCCESSFUL CALCULATION")
-                + " · " + description + " · snapshot only, not acquired data or measurement.";
+                ? "SOURCE: SYNTHETIC LAB TEST" : "SOURCE: FILTER DESIGNER · EXPLICIT SNAPSHOT")
+                + " · " + description + " · snapshot only, not acquired data or measurement. Does not update automatically.";
             UpdateStatus();
             return retained;
         }

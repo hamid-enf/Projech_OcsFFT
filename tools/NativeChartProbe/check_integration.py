@@ -46,6 +46,7 @@ def check(overlay=None, bom_overlay=None):
         app = ET.fromstring(read(app_path))
         chart = ET.fromstring(read(chart_path))
         xaml = ET.fromstring(read(BASE + 'src/OcsFFT.App/MainWindow.xaml'))
+        designer_xaml = ET.fromstring(read(BASE + 'src/OcsFFT.App/Views/FilterDesignerWindow.xaml'))
     except (ET.ParseError, OSError) as exc:
         return ['invalid project/XAML: ' + str(exc)]
     want(not native.findall('.//Reference') and not native.findall('.//ProjectReference')
@@ -124,6 +125,17 @@ def check(overlay=None, bom_overlay=None):
          and '_chart.UpdateFilterResponse(response, dbMin, dbMax, retainView && finite)' in preview
          and 'No finite dB: default empty view, not a data floor.' in preview,
          'filter preview must stay opt-in, source-labelled and preserve special values')
+    designer = read(BASE + 'src/OcsFFT.App/Views/FilterDesignerWindow.xaml.cs')
+    want(any(e.get('Click') == 'OnNativePreview' for e in designer_xaml.iter())
+         and any(e.tag.endswith('}SimpleLineChart') and e.get(xname) == 'ResponseChart' for e in designer_xaml.iter())
+         and 'ResponseChart.SetParametricData(0, _freqs, _magDb);' in designer
+         and 'ResponseChart.ZoomExtents();' in designer
+         and '_previewFreqs = _freqs;' in designer and '_previewMagDb = _magDb;' in designer
+         and 'new NativeFilterResponse(_previewFreqs, _previewMagDb)' in designer
+         and 'NativeFilterPreviewSource.FilterDesignerSnapshot' in designer and 'preview.Show();' in designer
+         and 'builder.Append(_freqs[i].ToString("R",' in designer and 'builder.Append(_magDb[i].ToString("R",' in designer
+         and 'Does not update automatically.' in preview,
+         'parallel filter preview must keep the existing chart and original CSV source')
     analysis = read(BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs')
     want('fftHann.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hann); };' in lab
          and 'fftRect.Click += delegate { LoadCalculatedSpectrum(WindowKind.Rect); };' in lab

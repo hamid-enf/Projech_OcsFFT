@@ -115,7 +115,12 @@ namespace System.Windows
         public static Window LastShown { get; private set; }
         public Window Owner { get; set; }
         public bool IsShown { get; private set; }
-        public void Show() { LastShown = this; IsShown = true; }
+        public static bool RejectNextShow { get; set; }
+        public void Show()
+        {
+            if (RejectNextShow) { RejectNextShow = false; throw new InvalidOperationException("Fake show refusal."); }
+            LastShown = this; IsShown = true;
+        }
         public void FakeClose() { if (Closed != null) Closed(this, EventArgs.Empty); }
     }
     public class Application
@@ -155,6 +160,7 @@ namespace System.Windows.Controls
         public TextWrapping TextWrapping { get; set; }
     }
     public class TextBox : FrameworkElement { public string Text { get; set; } }
+    public class ComboBox : FrameworkElement { public int SelectedIndex { get; set; } }
     public class Button : FrameworkElement
     {
         public object Content { get; set; }

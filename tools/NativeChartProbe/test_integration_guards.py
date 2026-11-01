@@ -14,6 +14,15 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/FilterDesignerWindow.xaml', 'Click="OnNativePreview"', 'Click="Disconnected"', 'parallel filter preview must keep'),
+    (APP + 'Views/FilterDesignerWindow.xaml', 'charting:SimpleLineChart x:Name="ResponseChart"', 'charting:SimpleLineChart x:Name="OtherChart"', 'parallel filter preview must keep'),
+    (APP + 'Views/FilterDesignerWindow.xaml.cs', 'ResponseChart.SetParametricData(0, _freqs, _magDb);', 'ResponseChart.SetParametricData(0, _magDb, _freqs);', 'parallel filter preview must keep'),
+    (APP + 'Views/FilterDesignerWindow.xaml.cs', '_previewFreqs = _freqs;', '_previewFreqs = _magDb;', 'parallel filter preview must keep'),
+    (APP + 'Views/FilterDesignerWindow.xaml.cs', '_previewMagDb = _magDb;', '_previewMagDb = _freqs;', 'parallel filter preview must keep'),
+    (APP + 'Views/FilterDesignerWindow.xaml.cs', 'new NativeFilterResponse(_previewFreqs, _previewMagDb)', 'new NativeFilterResponse(_previewMagDb, _previewMagDb)', 'parallel filter preview must keep'),
+    (APP + 'Views/FilterDesignerWindow.xaml.cs', 'builder.Append(_freqs[i].ToString("R",', 'builder.Append(_magDb[i].ToString("R",', 'parallel filter preview must keep'),
+    (APP + 'Views/FilterDesignerWindow.xaml.cs', '                preview.Show();', '', 'parallel filter preview must keep'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', 'Does not update automatically.', 'Live updated.', 'parallel filter preview must keep'),
     (APP + 'Views/NativeChartLabWindow.cs', 'preview.Owner = this; preview.Show();', '', 'filter preview must stay opt-in'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', 'SOURCE: SYNTHETIC LAB TEST', 'SOURCE: LIVE BOARD', 'filter preview must stay opt-in'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', 'snapshot only, not acquired data or measurement.', 'live measurement.', 'filter preview must stay opt-in'),

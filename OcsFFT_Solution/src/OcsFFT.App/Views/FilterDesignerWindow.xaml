@@ -55,6 +55,9 @@
                 <Button Content="Save CSV…" MinWidth="100" Margin="8,0,0,0"
                         Click="OnSaveCsv"
                         ToolTip="Export the response sweep (freq_hz, mag_db) as CSV with a BOM." />
+                <Button Content="Native preview…" MinWidth="120" Margin="8,0,0,0"
+                        Click="OnNativePreview"
+                        ToolTip="Open a separate experimental snapshot of the last successful response; the existing chart and CSV stay unchanged." />
                 <TextBlock x:Name="SummaryText" Margin="14,0,0,0" VerticalAlignment="Center"
                            FontFamily="Consolas" FontSize="11"
                            Foreground="{DynamicResource Brush.TextDim}" Text="no design yet" />

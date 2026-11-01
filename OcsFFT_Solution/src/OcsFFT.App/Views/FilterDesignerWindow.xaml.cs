@@ -15,6 +15,7 @@ using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Charting.Views;
+using Enf.OcsFFT.Charting.Native;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -24,6 +25,11 @@ namespace Enf.OcsFFT.App.Views
 
         private double[] _freqs;
         private double[] _magDb;
+        // References to the last COMPLETED design, not editable controls or a
+        // partially populated next sweep. The native window clones on request.
+        private double[] _previewFreqs;
+        private double[] _previewMagDb;
+        private string _previewDescription;
 
         public FilterDesignerWindow()
         {
@@ -139,6 +145,33 @@ namespace Enf.OcsFFT.App.Views
             }
             SummaryText.Text = ModeName(mode) + " · fs "
                 + fs.ToString("0.###", CultureInfo.InvariantCulture) + " Hz";
+            _previewFreqs = _freqs;
+            _previewMagDb = _magDb;
+            _previewDescription = ModeName(mode) + " · fs " + fs.ToString("R", CultureInfo.InvariantCulture)
+                + " Hz · fc " + cutoff.ToString("R", CultureInfo.InvariantCulture) + " Hz · "
+                + (mode <= 1 ? taps.ToString(CultureInfo.InvariantCulture) + " taps · window index "
+                    + window.ToString(CultureInfo.InvariantCulture) : "Q " + q.ToString("R", CultureInfo.InvariantCulture));
+        }
+
+        private void OnNativePreview(object sender, RoutedEventArgs e)
+        {
+            if (_previewFreqs == null || _previewMagDb == null || _previewDescription == null)
+            {
+                HintText.Text = "Compute a successful response before opening the native preview.";
+                return;
+            }
+            try
+            {
+                var response = new NativeFilterResponse(_previewFreqs, _previewMagDb);
+                var preview = new NativeFilterPreviewWindow(response, NativeFilterPreviewSource.FilterDesignerSnapshot,
+                    _previewDescription);
+                preview.Owner = this;
+                preview.Show();
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+            {
+                HintText.Text = "Native preview unavailable: " + ex.Message + " The original chart and CSV are unchanged.";
+            }
         }
 
         private static string DbText(double db)
