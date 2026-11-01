@@ -78,6 +78,7 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeAnalogRenderMode _analogMode = NativeAnalogRenderMode.Line;
         private NativeAnnotationSet _annotations = new NativeAnnotationSet(new NativeAnnotation[0]);
         private bool _valueAxisRight = true;
+        private string _timeValueAxisTitle = "Y (a.u.)";
         private double _axisGutterExtra;
         private bool _showGrid = true, _showBorder = true;
         private int _paletteIndex;
@@ -834,6 +835,21 @@ namespace Enf.OcsFFT.Charting.Native
             if (!CanSnapProtocolBits) _protocolBitSnap = false;
             if (!CanSnapProtocolMarkers) _protocolMarkerSnap = false;
             _snapInfo = "";
+        }
+
+        /// <summary>Set a caller-provided time-domain Y title. This changes
+        /// layout only; it does not establish physical units or calibration.
+        /// Spectrum/filter and XY keep their own axis titles.</summary>
+        public void SetTimeValueAxisTitle(string title)
+        {
+            if (string.IsNullOrWhiteSpace(title) || title.Length > 48 || title != title.Trim())
+                throw new ArgumentException("A short single-line axis title is required.", "title");
+            foreach (char c in title)
+                if (char.IsControl(c)) throw new ArgumentException("Axis title must not contain control characters.", "title");
+            if (title == _timeValueAxisTitle) return;
+            _timeValueAxisTitle = title;
+            _cachedYGutterDpi = double.NaN;
+            Relayout();
         }
 
         /// <summary>Appearance changes affect display only. They never mutate
@@ -2235,7 +2251,7 @@ namespace Enf.OcsFFT.Charting.Native
 
         private string ValueAxisTitle()
         {
-            return IsFilterResponse ? "Magnitude (dB)" : (IsSpectrum ? "Level (dB)" : "Y (a.u.)");
+            return IsFilterResponse ? "Magnitude (dB)" : (IsSpectrum ? "Level (dB)" : (IsXy ? "Y (a.u.)" : _timeValueAxisTitle));
         }
 
         // The arrow tip lies on the view boundary, NOT at a fabricated dB
