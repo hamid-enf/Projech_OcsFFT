@@ -30,6 +30,21 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('lookup 420 button disconnected', True, APP / 'NativeFilterPreviewWindow.cs',
+     'findSample.Click += delegate { FindSample(); };', 'findSample.Click += delegate { };'),
+    ('lookup 420 nearest always zero', True, APP / 'NativeFilterPreviewWindow.cs',
+     '_sampleIndex = index; _sampleNotice = ""; UpdateSample();', '_sampleIndex = 0; _sampleNotice = ""; UpdateSample();'),
+    ('lookup 420 unknown becomes zero', True, APP / 'NativeFilterPreviewWindow.cs',
+     'kind == NativeResponseValueKind.Unknown ? "NaN (unknown)"', 'kind == NativeResponseValueKind.Unknown ? "0"'),
+    ('lookup 420 infinity loses sign', True, APP / 'NativeFilterPreviewWindow.cs',
+     'kind == NativeResponseValueKind.NegativeInfinity ? "−∞"', 'kind == NativeResponseValueKind.NegativeInfinity ? "+∞"'),
+    ('lookup 420 invalid clears selection', True, APP / 'NativeFilterPreviewWindow.cs',
+     '_sampleNotice = "Query refused: enter finite Hz within the snapshot domain; previous selection remains. ";',
+     '_sampleIndex = -1; _sampleNotice = "Query refused: enter finite Hz within the snapshot domain; previous selection remains. ";'),
+    ('lookup 420 replacement keeps stale selection', True, APP / 'NativeFilterPreviewWindow.cs',
+     '_sampleIndex = -1; _sampleNotice = "New snapshot: sample selection cleared. ";', '_sampleNotice = "New snapshot: sample selection cleared. ";'),
+    ('lookup 420 previous advances', True, APP / 'NativeFilterPreviewWindow.cs',
+     '_previousSample.Click += delegate { MoveSample(-1); };', '_previousSample.Click += delegate { MoveSample(1); };'),
     ('sample 419 accept nan query', False, NATIVE / 'NativeFilterResponse.cs',
      '!NativeTrace.IsFinite(frequencyHz)', 'double.IsInfinity(frequencyHz)'),
     ('sample 419 accept below domain', False, NATIVE / 'NativeFilterResponse.cs',

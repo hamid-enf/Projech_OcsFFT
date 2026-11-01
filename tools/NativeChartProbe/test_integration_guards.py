@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeFilterPreviewWindow.cs', 'findSample.Click += delegate { FindSample(); };', 'findSample.Click += delegate { };', 'filter sample inspection must use original'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', '_response.TryNearestSample(frequency, out index)', '_response.TryNearestSample(0, out index)', 'filter sample inspection must use original'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', 'previous selection remains.', 'selection deleted.', 'filter sample inspection must use original'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', 'Nearest original, ties lower; no interpolation or measurement.', 'Interpolated measurement.', 'filter sample inspection must use original'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', 'New snapshot: sample selection cleared.', 'Old selection kept.', 'filter sample inspection must use original'),
     (APP + 'Views/NativeChartLabWindow.cs', 'Floor grid is a synthetic visual reference, not a work envelope.', 'Floor grid is a measured work envelope.', 'robot visual references must be optional'),
     (APP + 'Views/NativeChartLabWindow.cs', 'robotGrid.Click += delegate { robot.ToggleGrid(); };', 'robotGrid.Click += delegate { };', 'robot visual references must be optional'),
     (APP + 'Views/NativeChartLabWindow.cs', 'robotLabels.Click += delegate { robot.ToggleLabels(); };', 'robotLabels.Click += delegate { };', 'robot visual references must be optional'),

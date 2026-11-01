@@ -34,12 +34,44 @@ internal static partial class Program
         var dc = new DrawingContext(); chart.FakeRender(dc);
         Check(!dc.NonFinitePoint && dc.ClipDepth == 0 && dc.Texts.Contains("Magnitude (dB)"),
             "special response values do not enter WPF coordinates and retain a dB axis");
+        var sampleInput = all.Find(e => e is TextBox && ((TextBox)e).ToolTip != null
+            && ((TextBox)e).ToolTip.ToString().Contains("snapshot frequency domain")) as TextBox;
+        var find = FindButton(all, "Find nearest"); var previousSample = FindButton(all, "Previous sample");
+        var nextSample = FindButton(all, "Next sample");
+        Check(sampleInput != null && find != null && previousSample != null && nextSample != null
+            && !previousSample.IsEnabled && !nextSample.IsEnabled && AnyText(all, "No sample selected"),
+            "sample lookup is explicit and navigation is disabled before selection");
+        if (sampleInput == null || find == null || previousSample == null || nextSample == null) return;
+        sampleInput.Text = "1.5"; find.FakeClick();
+        Check(AnyText(all, "index 1 of 5 (zero-based): 1 Hz · -5 dB")
+            && AnyText(all, "ties lower; no interpolation or measurement") && previousSample.IsEnabled && nextSample.IsEnabled,
+            "sample lookup shows the nearest original frequency and full round-trip finite value");
+        nextSample.FakeClick();
+        Check(AnyText(all, "index 2 of 5 (zero-based): 2 Hz · NaN (unknown) dB"),
+            "sample navigation does not skip or invent a value for an unknown gap");
+        sampleInput.Text = "4"; find.FakeClick();
+        Check(AnyText(all, "index 4 of 5 (zero-based): 4 Hz · +∞ dB") && !nextSample.IsEnabled,
+            "sample lookup preserves positive infinity and disables movement past the last sample");
+        sampleInput.Text = "-1"; find.FakeClick();
+        Check(AnyText(all, "Query refused") && AnyText(all, "index 4 of 5") && !nextSample.IsEnabled,
+            "outside-domain query refuses without changing the previous selection");
+        sampleInput.Text = "NaN"; find.FakeClick();
+        Check(AnyText(all, "Query refused") && AnyText(all, "index 4 of 5"),
+            "NaN frequency query is refused and does not change the selection");
+        previousSample.FakeClick();
+        Check(AnyText(all, "index 3 of 5 (zero-based): 3 Hz · 0 dB") && !AnyText(all, "Query refused"),
+            "previous sample changes exactly one index and clears the refusal notice");
+        sampleInput.Text = "0"; find.FakeClick();
+        Check(AnyText(all, "index 0 of 5 (zero-based): 0 Hz · −∞ dB") && !previousSample.IsEnabled,
+            "negative infinity remains distinct and the first sample has no predecessor");
         zoom.FakeClick(); var old = chart.Viewport;
         var other = new NativeFilterResponse(new[] { 0.0, 1.0, 2.0, 3.0, 4.0 }, new[] { 0.0, -1, -3, -2, 0 });
         bool kept = preview.ReplaceSnapshot(other, NativeFilterPreviewSource.SyntheticLab, "second fixture", true);
         Check(kept && Near(chart.Viewport.XMin, old.XMin) && Near(chart.Viewport.XMax, old.XMax)
             && ReferenceEquals(chart.SpectrumTrace, other.Trace) && AnyText(all, "custom view retained")
             && AnyText(all, "New values may be clipped"), "compatible refresh retains the exact view and discloses clipping");
+        Check(AnyText(all, "New snapshot: sample selection cleared") && !previousSample.IsEnabled && !nextSample.IsEnabled,
+            "successful replacement clears the old sample selection instead of relabelling it as a new sample");
         left.FakeClick(); Check(chart.NavigationMessage.Contains("View moved"), "preview navigation operates on its own chart");
         fit.FakeClick(); Check(chart.IsFullView, "preview Fit restores this snapshot's fit");
         zoom.FakeClick();
@@ -50,6 +82,7 @@ internal static partial class Program
             && AnyText(all, "No finite dB: default empty view, not a data floor")
             && AnyText(all, "SOURCE: FILTER DESIGNER · EXPLICIT SNAPSHOT"),
             "all-special snapshot refits to a disclosed empty view with no invented finite values");
+        sampleInput.Text = "1"; find.FakeClick();
         var previous = chart.SpectrumTrace; old = chart.Viewport;
         bool badText = false, badSource = false, missing = false;
         try { preview.ReplaceSnapshot(other, NativeFilterPreviewSource.SyntheticLab, "bad\nlabel", true); }
@@ -59,8 +92,9 @@ internal static partial class Program
         try { preview.ReplaceSnapshot(null, NativeFilterPreviewSource.SyntheticLab, "missing", true); }
         catch (ArgumentException) { missing = true; }
         Check(badText && badSource && missing && ReferenceEquals(previous, chart.SpectrumTrace)
-            && Near(chart.Viewport.XMin, old.XMin) && AnyText(all, "SOURCE: FILTER DESIGNER · EXPLICIT SNAPSHOT"),
-            "invalid source, description or snapshot cannot replace the prior displayed source or view");
+            && Near(chart.Viewport.XMin, old.XMin) && AnyText(all, "SOURCE: FILTER DESIGNER · EXPLICIT SNAPSHOT")
+            && AnyText(all, "index 1 of 5 (zero-based): 1 Hz · −∞ dB"),
+            "invalid source, description or snapshot cannot replace the prior displayed source, selection or view");
 
         var lab = new NativeChartLabWindow(); var labItems = new List<UIElement>(); Collect((UIElement)lab.Content, labItems);
         var entry = FindButton(labItems, "Filter preview TEST");

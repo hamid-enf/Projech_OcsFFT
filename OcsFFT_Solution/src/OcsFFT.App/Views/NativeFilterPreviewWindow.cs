@@ -16,8 +16,11 @@ namespace Enf.OcsFFT.App.Views
     public sealed class NativeFilterPreviewWindow : Window
     {
         private readonly NativeChartSurface _chart;
-        private readonly TextBlock _sourceText, _statusText;
-        private readonly Button _refreshButton;
+        private readonly TextBlock _sourceText, _statusText, _sampleText;
+        private readonly Button _refreshButton, _previousSample, _nextSample;
+        private readonly TextBox _sampleFrequency;
+        private int _sampleIndex = -1;
+        private string _sampleNotice = "";
         private NativeFilterResponse _response;
         private Action _refreshAction;
         private string _refreshNotice;
@@ -35,7 +38,9 @@ namespace Enf.OcsFFT.App.Views
             var root = new Grid { Margin = new Thickness(14) };
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Content = root;
             _sourceText = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap,
@@ -54,10 +59,23 @@ namespace Enf.OcsFFT.App.Views
             controls.Children.Add(fit); controls.Children.Add(zoomIn); controls.Children.Add(zoomOut);
             controls.Children.Add(left); controls.Children.Add(right); controls.Children.Add(_refreshButton);
             Grid.SetRow(controls, 1); root.Children.Add(controls);
-            Grid.SetRow(_chart, 2); root.Children.Add(_chart);
+            var sampleControls = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+            sampleControls.Children.Add(new TextBlock { Text = "Sample Hz: ", VerticalAlignment = VerticalAlignment.Center });
+            _sampleFrequency = new TextBox { Text = "0", Width = 105, Margin = new Thickness(0, 0, 6, 3),
+                ToolTip = "Query within the snapshot frequency domain; decimal point, not comma." };
+            var findSample = Button("Find nearest"); _previousSample = Button("Previous sample"); _nextSample = Button("Next sample");
+            findSample.Click += delegate { FindSample(); };
+            _previousSample.Click += delegate { MoveSample(-1); }; _nextSample.Click += delegate { MoveSample(1); };
+            sampleControls.Children.Add(_sampleFrequency); sampleControls.Children.Add(findSample);
+            sampleControls.Children.Add(_previousSample); sampleControls.Children.Add(_nextSample);
+            Grid.SetRow(sampleControls, 2); root.Children.Add(sampleControls);
+            Grid.SetRow(_chart, 3); root.Children.Add(_chart);
+            _sampleText = new TextBlock { FontSize = 11, TextWrapping = TextWrapping.Wrap,
+                Foreground = Solid(0xF0, 0xD0, 0x87), Margin = new Thickness(0, 6, 0, 0) };
+            Grid.SetRow(_sampleText, 4); root.Children.Add(_sampleText);
             _statusText = new TextBlock { FontSize = 11, TextWrapping = TextWrapping.Wrap,
                 Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(0, 6, 0, 0) };
-            Grid.SetRow(_statusText, 3); root.Children.Add(_statusText);
+            Grid.SetRow(_statusText, 5); root.Children.Add(_statusText);
             _chart.ViewportChanged += delegate { if (!_updating) UpdateStatus(); };
             ReplaceSnapshot(response, source, description, false);
         }
@@ -83,6 +101,8 @@ namespace Enf.OcsFFT.App.Views
             try { retained = _chart.UpdateFilterResponse(response, dbMin, dbMax, retainView && finite); }
             finally { _updating = false; }
             _response = response; _hasFiniteRange = finite; _refreshNotice = null;
+            _sampleIndex = -1; _sampleNotice = "New snapshot: sample selection cleared. ";
+            UpdateSample();
             _sourceText.Text = (source == NativeFilterPreviewSource.SyntheticLab
                 ? "SOURCE: SYNTHETIC LAB TEST" : "SOURCE: FILTER DESIGNER · EXPLICIT SNAPSHOT")
                 + " · " + description + " · snapshot only, not acquired data or measurement. Does not update automatically."
@@ -90,6 +110,42 @@ namespace Enf.OcsFFT.App.Views
                     ? " Refresh snapshot copies the latest successful design on request." : "");
             UpdateStatus();
             return retained;
+        }
+
+        private void FindSample()
+        {
+            double frequency; int index;
+            if (_sampleFrequency.Text == null || _sampleFrequency.Text.Length > 64
+                || !double.TryParse(_sampleFrequency.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out frequency)
+                || !_response.TryNearestSample(frequency, out index))
+            {
+                _sampleNotice = "Query refused: enter finite Hz within the snapshot domain; previous selection remains. ";
+                UpdateSample(); return;
+            }
+            _sampleIndex = index; _sampleNotice = ""; UpdateSample();
+        }
+
+        private void MoveSample(int direction)
+        {
+            int next = _sampleIndex + direction;
+            if (_sampleIndex < 0 || (direction != -1 && direction != 1) || next < 0 || next >= _response.Count) return;
+            _sampleIndex = next; _sampleNotice = ""; UpdateSample();
+        }
+
+        private void UpdateSample()
+        {
+            _previousSample.IsEnabled = _sampleIndex > 0;
+            _nextSample.IsEnabled = _sampleIndex >= 0 && _sampleIndex + 1 < _response.Count;
+            if (_sampleIndex < 0) { _sampleText.Text = _sampleNotice + "No sample selected."; return; }
+            double hz = _response.Trace.XAt(_sampleIndex), db = _response.Trace.YAt(_sampleIndex);
+            NativeResponseValueKind kind = _response.KindAt(_sampleIndex);
+            string value = kind == NativeResponseValueKind.Unknown ? "NaN (unknown)"
+                : (kind == NativeResponseValueKind.NegativeInfinity ? "−∞"
+                : (kind == NativeResponseValueKind.PositiveInfinity ? "+∞" : db.ToString("R", CultureInfo.InvariantCulture)));
+            _sampleText.Text = _sampleNotice + "Original sample index " + _sampleIndex.ToString(CultureInfo.InvariantCulture)
+                + " of " + _response.Count.ToString(CultureInfo.InvariantCulture) + " (zero-based): "
+                + hz.ToString("R", CultureInfo.InvariantCulture) + " Hz · " + value + " dB. "
+                + "Nearest original, ties lower; no interpolation or measurement. No plot marker yet.";
         }
 
         // The source owns refresh policy. No timer or background update is

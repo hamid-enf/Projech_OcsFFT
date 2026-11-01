@@ -125,6 +125,12 @@ def check(overlay=None, bom_overlay=None):
          and '_chart.UpdateFilterResponse(response, dbMin, dbMax, retainView && finite)' in preview
          and 'No finite dB: default empty view, not a data floor.' in preview,
          'filter preview must stay opt-in, source-labelled and preserve special values')
+    want('findSample.Click += delegate { FindSample(); };' in preview
+         and '_response.TryNearestSample(frequency, out index)' in preview
+         and 'previous selection remains.' in preview
+         and 'Nearest original, ties lower; no interpolation or measurement.' in preview
+         and 'New snapshot: sample selection cleared.' in preview,
+         'filter sample inspection must use original in-domain data, preserve refusals and clear on replacement')
     designer = read(BASE + 'src/OcsFFT.App/Views/FilterDesignerWindow.xaml.cs')
     want(any(e.get('Click') == 'OnNativePreview' for e in designer_xaml.iter())
          and any(e.tag.endswith('}SimpleLineChart') and e.get(xname) == 'ResponseChart' for e in designer_xaml.iter())
