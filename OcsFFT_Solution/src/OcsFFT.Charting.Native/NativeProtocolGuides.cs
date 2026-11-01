@@ -323,6 +323,26 @@ namespace Enf.OcsFFT.Charting.Native
             result = next; return true;
         }
 
+        /// <summary>Fit one explicit locally known bit with 12% context on
+        /// each side where the original fit permits it. Preserve Y and refuse
+        /// atomically if the true endpoints cannot both be represented.</summary>
+        public bool TryBitFit(int index, NativeViewport current, out NativeViewport result)
+        {
+            result = current;
+            if (!current.IsValid || index < 0 || index >= _items.Length || !_known[index]) return false;
+            if (_items[index].Shape != NativeProtocolShape.Bit) return false;
+            NativeProtocolGuide bit = _items[index]; NativeViewport fit = Document.Fit;
+            double bitSpan = bit.End - bit.Start;
+            double width = Math.Min(fit.XSpan, Math.Max(bitSpan * 1.24, Math.Max(NativeTrace.MinimumSpan, fit.XSpan / 10000.0)));
+            double centre = bit.Start + bitSpan * 0.5;
+            double leftEdge = Math.Max(fit.XMin, Math.Min(fit.XMax - width, centre - width * 0.5));
+            double rightEdge = Math.Min(fit.XMax, leftEdge + width);
+            leftEdge = Math.Max(fit.XMin, rightEdge - width);
+            NativeViewport bitView;
+            if (leftEdge > bit.Start || rightEdge < bit.End || !NativeViewport.TryCreate(leftEdge, rightEdge, current.YMin, current.YMax, out bitView)) return false;
+            result = bitView; return true;
+        }
+
         /// <summary>Inspect a supplied known bit under a visible time on one
         /// lane. Intervals are [start,end); at a shared boundary the bit that
         /// starts there owns it. A seam/gap at the hit is refused even when a

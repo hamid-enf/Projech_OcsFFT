@@ -580,4 +580,42 @@ internal static partial class Program
         }
         Check(oracle, "5000 independent viewport intersections preserve real endpoint flags");
     }
+    private static void BitFitTests()
+    {
+        var e = NativeProtocolSource.Encoder; var b = NativeProtocolShape.Bit;
+        var clean = ProtocolDocument(new[] { 0.0, 1.0, 2.0, 3.0 }, new[] { 0.0, 1.0, 0.0, 1.0 }, new[] { false, false, false, false });
+        var nav = new NativeProtocolGuides(clean, new[] {
+            new NativeProtocolGuide(e, b, 0, .5, .7, "bit"),
+            new NativeProtocolGuide(e, b, 0, 0, .1, "edge"),
+            new NativeProtocolGuide(e, b, 0, 1, 1.0000000001, "tiny"),
+            new NativeProtocolGuide(e, NativeProtocolShape.Frame, 0, .5, .7, "frame") });
+        NativeViewport start = View(0, 3, -2, 3), result;
+        Check(nav.TryBitFit(0, start, out result) && Near(result.XMin, .476) && Near(result.XMax, .724)
+            && result.YMin == -2 && result.YMax == 3, "bit fit uses only explicit endpoints, 12 percent context and preserves Y");
+        Check(nav.TryBitFit(1, start, out result) && result.XMin == 0 && result.XMax >= .1
+            && Near(result.XSpan, .124), "bit fit clips context at original data fit without clipping the bit");
+        Check(nav.TryBitFit(2, start, out result) && result.XMin <= 1 && result.XMax >= 1.0000000001
+            && Near(result.XSpan, .0003), "bit fit honors the fit-relative minimum zoom for a tiny cell");
+        Check(!nav.TryBitFit(3, start, out result) && result.XMin == start.XMin && result.XMax == start.XMax
+            && !nav.TryBitFit(-1, start, out result) && !nav.TryBitFit(4, start, out result)
+            && !nav.TryBitFit(0, default(NativeViewport), out result),
+            "bit fit refuses non-bit shapes, invalid indices and invalid current view atomically");
+        var seam = ProtocolDocument(new[] { 0.0, 1.0, 2.0, 3.0 }, new[] { 0.0, 1.0, 0.0, 1.0 }, new[] { false, false, true, false });
+        var unknown = new NativeProtocolGuides(seam, new[] { new NativeProtocolGuide(e, b, 0, .5, 2.5, "cross seam") });
+        Check(!unknown.TryBitFit(0, start, out result) && result.XMin == start.XMin && result.XMax == start.XMax,
+            "bit fit never promotes a seam-crossing suppressed bit into known metadata");
+        var rng = new Random(391); bool correct = true;
+        for (int i = 0; i < 2000; i++)
+        {
+            double a = rng.Next(0, 2900) / 1000.0, z = a + rng.Next(1, (int)((3.0 - a) * 1000.0)) / 1000.0;
+            var item = new NativeProtocolGuide(e, b, 0, a, z, "b");
+            var snapshot = new NativeProtocolGuides(clean, new[] { item });
+            if (!snapshot.TryBitFit(0, start, out result)) { correct = false; continue; }
+            double wanted = Math.Min(3.0, Math.Max((z - a) * 1.24, .0003));
+            double wantedMin = Math.Max(0.0, Math.Min(3.0 - wanted, (a + z) * .5 - wanted * .5));
+            correct &= Near(result.XMin, wantedMin) && Near(result.XSpan, wanted) && result.XMin <= a && result.XMax >= z
+                && result.YMin == start.YMin && result.YMax == start.YMax;
+        }
+        Check(correct, "2000 independently checked bit fits retain explicit endpoints and bounded context");
+    }
 }

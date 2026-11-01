@@ -887,6 +887,18 @@ namespace Enf.OcsFFT.Charting.Native
             _protocolBitGuideIndex = index; _protocolBitMessage = ""; NotifyViewportChanged(); return true;
         }
 
+        /// <summary>Fit the last selected, enabled, locally known bit. No
+        /// additional bit boundary or continuity is inferred.</summary>
+        public bool FitProtocolBit()
+        {
+            if (ProtocolBitFocus == null) return false;
+            NativeViewport view;
+            if (!_protocolGuides.TryBitFit(_protocolBitGuideIndex, _view, out view))
+                return RefuseNavigation("Cannot fit supplied bit precisely; view unchanged.");
+            CancelGesture();
+            return TryApplyView(view, "Fitted the supplied bit; continuity is not implied.", null);
+        }
+
         /// <summary>Highlight only the last selected visible known bit. The
         /// selection, source metadata, filters and viewport are not changed.</summary>
         public void ToggleProtocolBitHighlight()

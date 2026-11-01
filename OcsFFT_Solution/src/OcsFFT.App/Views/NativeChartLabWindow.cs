@@ -48,7 +48,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _cycleFirst, _cyclePrev, _cycleNext;
         private readonly TextBlock _cycleState;
         private readonly Button _markerFirst, _markerPrev, _markerNext;
-        private readonly Button _bitFirst, _bitPrev, _bitNext, _bitHighlight;
+        private readonly Button _bitFirst, _bitPrev, _bitNext, _bitFit, _bitHighlight;
         private readonly TextBlock _markerState;
         private readonly Button _palette;
         private readonly Button _grid;
@@ -287,6 +287,10 @@ namespace Enf.OcsFFT.App.Views
             _bitPrev.Click += delegate { _chart.FocusProtocolBit(-1); };
             _bitNext.Click += delegate { _chart.FocusProtocolBit(1); };
             navigation.Children.Add(_bitFirst); navigation.Children.Add(_bitPrev); navigation.Children.Add(_bitNext);
+            _bitFit = Button("Bit fit");
+            _bitFit.ToolTip = "Fit the selected explicit known bit, preserving Y. Endpoint context is display-only, not a continuity claim.";
+            _bitFit.Click += delegate { _chart.FitProtocolBit(); };
+            navigation.Children.Add(_bitFit);
             _bitHighlight = Button("Bit highlight: ON");
             _bitHighlight.ToolTip = "Outline the selected known bit; vertical caps mark only supplied endpoints, never viewport clip edges.";
             _bitHighlight.Click += delegate { _chart.ToggleProtocolBitHighlight(); };
@@ -1136,6 +1140,7 @@ namespace Enf.OcsFFT.App.Views
             _bitFirst.IsEnabled = bitCount > 0;
             _bitPrev.IsEnabled = bitPosition > 0;
             _bitNext.IsEnabled = bitCount > 0 && bitPosition < bitCount - 1;
+            _bitFit.IsEnabled = _chart.ProtocolBitFocus != null;
             _bitHighlight.IsEnabled = _chart.CanInspectProtocolBits;
             _bitHighlight.Content = "Bit highlight: " + (_chart.ProtocolBitHighlightEnabled ? "ON" : "OFF");
             int markerCount = _chart.ProtocolMarkerCount, markerPosition = _chart.ProtocolMarkerPosition;

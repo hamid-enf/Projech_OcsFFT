@@ -547,6 +547,13 @@ def check(overlay=None, bom_overlay=None):
          and '_bitNext.Click += delegate { _chart.FocusProtocolBit(1); };' in lab
          and 'Jumps can cross gaps and do not prove continuity.' in lab,
          'bit navigation must use explicit known spans, filters and disclose discontinuities')
+    want('public bool TryBitFit(int index, NativeViewport current' in protocol_guides
+         and 'leftEdge > bit.Start || rightEdge < bit.End' in protocol_guides
+         and 'if (ProtocolBitFocus == null) return false;' in surface
+         and '_protocolGuides.TryBitFit(_protocolBitGuideIndex, _view, out view)' in surface
+         and '_bitFit.Click += delegate { _chart.FitProtocolBit(); };' in lab
+         and '_bitFit.IsEnabled = _chart.ProtocolBitFocus != null;' in lab,
+         'bit fit must preserve explicit known endpoints, visible focus and Y')
     want('public struct NativeProtocolBitProjection' in protocol_guides
          and 'HasStartBoundary = bit.Start >= view.XMin, HasEndBoundary = bit.End <= view.XMax' in protocol_guides
          and 'if (p.HasStartBoundary) dc.DrawLine(ProtocolBitFocusPen' in surface

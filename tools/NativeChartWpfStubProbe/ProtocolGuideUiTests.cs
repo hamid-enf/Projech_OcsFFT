@@ -394,4 +394,30 @@ internal static partial class Program
         Check(chart.ProtocolBitFocus == null && ProtocolLines(dc, 0xFD, 0xF0).Count == 0,
             "a new snapshot never highlights stale bit metadata");
     }
+    private static void BitFitUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var chart = all.Find(element => element is NativeChartSurface) as NativeChartSurface;
+        var load = FindButton(all, "Protocol TEST"); var fit = FindButton(all, "Bit fit");
+        Check(chart != null && load != null && fit != null && !fit.IsEnabled,
+            "bit fit is present but disabled outside a selected protocol bit");
+        if (chart == null || load == null || fit == null) return;
+        chart.FakeResize(900, 480); load.FakeClick();
+        Check(!fit.IsEnabled, "bit fit stays disabled until a known bit is selected");
+        var plot = PlotRecord(Render(chart)).Rect; double x = plot.Left + plot.Width * .1, y = plot.Top + plot.Height * .25;
+        chart.FakeDown(Down(x, y)); chart.FakeUp(Up(x, y));
+        var bit = chart.ProtocolBitFocus; NativeViewport prior = chart.Viewport;
+        Check(fit.IsEnabled && bit != null && bit.Label == "G1 b0=1", "a selected explicit bit enables fit");
+        fit.FakeClick(); var after = chart.Viewport;
+        Check(ReferenceEquals(bit, chart.ProtocolBitFocus) && Near(after.XMin, .0692) && Near(after.XMax, .1808)
+            && after.YMin == prior.YMin && after.YMax == prior.YMax
+            && chart.ProtocolBitHighlightEnabled && ProtocolLines(Render(chart), 0xFD, 0xF0).Count == 4,
+            "bit fit zooms the selected supplied cell, retaining Y, focus and real endpoint outline");
+        chart.CycleProtocolGuides(); chart.CycleProtocolGuides();
+        NativeViewport hidden = chart.Viewport;
+        Check(!fit.IsEnabled && !chart.FitProtocolBit() && chart.Viewport.XMin == hidden.XMin && chart.Viewport.XMax == hidden.XMax,
+            "a filtered source hides the bit and cannot alter the viewport through fit");
+        load.FakeClick();
+        Check(chart.ProtocolBitFocus == null && !fit.IsEnabled, "rebound snapshot clears selection and disables fit");
+    }
 }

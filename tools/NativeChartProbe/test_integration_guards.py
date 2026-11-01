@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeProtocolGuides.cs', 'leftEdge > bit.Start || rightEdge < bit.End', 'false', 'bit fit must preserve explicit known endpoints'),
+    (NATIVE + 'NativeChartSurface.cs', 'if (ProtocolBitFocus == null) return false;', 'if (false) return false;', 'bit fit must preserve explicit known endpoints'),
+    (NATIVE + 'NativeChartSurface.cs', '_protocolGuides.TryBitFit(_protocolBitGuideIndex, _view, out view)', '_protocolGuides.TryBitFit(0, _view, out view)', 'bit fit must preserve explicit known endpoints'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_bitFit.Click += delegate { _chart.FitProtocolBit(); };', '', 'bit fit must preserve explicit known endpoints'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_bitFit.IsEnabled = _chart.ProtocolBitFocus != null;', '_bitFit.IsEnabled = true;', 'bit fit must preserve explicit known endpoints'),
     (BASE + 'src/OcsFFT.Core/BuildInfo.cs', 'public const string Id = "R282.', 'public const string Id = "R999.', 'build ID, tag first token and App version must name the same round'),
     (BASE + 'src/OcsFFT.Core/BuildInfo.cs', 'public const string Tag = "R282.', 'public const string Tag = "R999.', 'build ID, tag first token and App version must name the same round'),
     (BASE + 'src/OcsFFT.Core/BuildInfo.cs', 'public const string Id = "R282.', 'public const string Id = "R282.0', 'build ID, tag first token and App version must name the same round'),
