@@ -881,6 +881,22 @@ namespace Enf.OcsFFT.Charting.Native
             frequency = trace.XAt(index); level = trace.YAt(index); return true;
         }
 
+        public bool CanCenterSpectrumBin
+        {
+            get { int index; double frequency, level; return TryGetSpectrumBin(out index, out frequency, out level); }
+        }
+        /// <summary>Center the selected original frequency in the current X
+        /// scale; an unknown or Y-clipped bin is not promoted into a marker.</summary>
+        public bool CenterSpectrumBin()
+        {
+            if (!CanCenterSpectrumBin) return false;
+            NativeViewport view;
+            if (!NativeSpectrumInspector.TryCenterBin(_document.SeriesAt(0).Trace, _spectrumBinIndex, _view, out view))
+                return RefuseNavigation("Cannot center this bin precisely; view unchanged.");
+            CancelGesture();
+            return TryApplyView(view, "Centered original bin in X only; unknown values remain unknown.", null);
+        }
+
         /// <summary>Toggle display-only maxima of supplied spectrum bins.
         /// Source samples and the previous analog rendering mode are unchanged.</summary>
         public void ToggleSpectrumBars()

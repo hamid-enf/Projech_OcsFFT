@@ -212,4 +212,44 @@ internal static partial class Program
         Check(!previous.IsEnabled && !next.IsEnabled && !up.IsEnabled && !down.IsEnabled,
             "navigation never wraps past page boundaries");
     }
+    private static void HeatmapCellFitUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var heat = all.Find(e => e is NativeHeatmapSurface) as NativeHeatmapSurface;
+        var slice = all.Find(e => e is NativeHeatmapSliceSurface) as NativeHeatmapSliceSurface;
+        var fit = FindButton(all, "Cell fit"); var next = FindButton(all, "Cell T next");
+        var full = FindButton(all, "Heat fit"); var reload = FindButton(all, "STFT cells TEST");
+        Check(heat != null && slice != null && fit != null && next != null && full != null && reload != null && !fit.IsEnabled,
+            "STFT cell fit is disabled before selecting a page-local cell");
+        if (heat == null || slice == null || fit == null || next == null || full == null || reload == null) return;
+        heat.FakeResize(900, 320); var ctx = new DrawingContext(); heat.FakeRender(ctx); var plot = PlotRecord(ctx).Rect;
+        double x = plot.Left + plot.Width * (20.5 / 48), y = plot.Bottom - plot.Height * (7.5 / 32);
+        var data = heat.Data; heat.FakeDown(Down(x, y)); heat.FakeUp(Up(x, y)); next.FakeClick();
+        Check(fit.IsEnabled && heat.SelectedColumn == 21 && double.IsNaN(data.LevelAt(7, 21)) && slice.Column.Column == 21,
+            "adjacent UNKNOWN cell can be explicitly selected for fitting");
+        heat.FakeDown(Down(x, y)); fit.FakeClick(); ctx = new DrawingContext(); heat.FakeRender(ctx);
+        NativeViewport view = heat.Viewport; NativeHeatmapCellProjection p;
+        Check(!heat.IsMouseCaptured && ReferenceEquals(heat.Data, data) && heat.SelectedRow == 7 && heat.SelectedColumn == 21
+            && view.XMin <= data.TimeEdge(21) && view.XMax >= data.TimeEdge(22)
+            && view.YMin <= data.FrequencyEdge(7) && view.YMax >= data.FrequencyEdge(8)
+            && NativeHeatmapCellProjection.TryCreate(data, 7, 21, view, out p)
+            && p.HasTimeStart && p.HasTimeEnd && p.HasFrequencyStart && p.HasFrequencyEnd
+            && ctx.Lines.FindAll(l => l.Color.R == 0xFF && l.Color.G == 0xE4).Count == 4
+            && slice.Column.Column == 21 && slice.Column.GapCount == 32
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("UNKNOWN GAP") && ((TextBlock)e).Text.Contains("fully visible")),
+            "cell fit cancels drag and displays four supplied UNKNOWN edges while preserving its column slice");
+        next.FakeClick(); fit.FakeClick();
+        Check(heat.SelectedColumn == 22 && slice.Column.Column == 22 && double.IsNaN(data.LevelAt(7, 22))
+            && heat.Viewport.XMin <= data.TimeEdge(22) && heat.Viewport.XMax >= data.TimeEdge(23),
+            "fitting the next cell moves to the second UNKNOWN without skipping or changing pages");
+        next.FakeClick(); fit.FakeClick();
+        Check(heat.SelectedColumn == 23 && !double.IsNaN(data.LevelAt(7, 23)) && slice.Column.Column == 23,
+            "fitting the next finite cell preserves its original index and value");
+        full.FakeClick(); Check(SameView(data.Fit, heat.Viewport) && heat.SelectedColumn == 23,
+            "Heat fit restores the page view without clearing cell selection");
+        reload.FakeClick(); Check(heat.SelectedRow == -1 && heat.SelectedColumn == -1 && !fit.IsEnabled && slice.Column == null,
+            "new heatmap page clears stale selection and disables cell fit");
+    }
+
 }

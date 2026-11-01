@@ -207,6 +207,17 @@ def check(overlay=None, bom_overlay=None):
          and 'result.FrameStartSeconds[result.FrameCount - 1], result.SampleRateHz / 2.0' in analysis
          and 'heights[row, col] = 2.0 * (clipped - floorDb) / (ceilingDb - floorDb) - 1.0;' in analysis,
          '3D STFT mapping must retain gaps, physical extents and normalized clipping')
+    focus_heat = read(BASE + 'src/OcsFFT.Charting.Native/NativeHeatmap.cs')
+    focus_heat_surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeHeatmapSurface.cs')
+    focus_spectrum = read(BASE + 'src/OcsFFT.Charting.Native/NativeSpectrumBars.cs')
+    focus_chart = read(BASE + 'src/OcsFFT.Charting.Native/NativeChartSurface.cs')
+    want('cellWidth * 1.24' in focus_heat and 'lower <= start && upper >= end' in focus_heat
+         and 'if (_data == null || !_data.TryCellFit(_selectedRow, _selectedColumn, out next)) return false;' in focus_heat_surface
+         and 'cellFit.Click += delegate { heatmap.FitSelection(); };' in lab
+         and 'NativeSpectrumInspector.TryCenterBin(_document.SeriesAt(0).Trace, _spectrumBinIndex, _view, out view)' in focus_chart
+         and 'next.XMin > frequency || next.XMax < frequency' in focus_spectrum
+         and '_spectrumCenter.Click += delegate { _chart.CenterSpectrumBin(); };' in lab,
+         'STFT cell fit and spectrum bin center must retain supplied coordinates and unknowns')
     group_protocol = read(BASE + 'src/OcsFFT.Charting.Native/NativeProtocolGuides.cs')
     group_surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeChartSurface.cs')
     want('item.GroupId == frame.GroupId && item.Source == frame.Source && item.Lane == frame.Lane' in group_protocol

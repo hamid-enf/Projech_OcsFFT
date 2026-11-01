@@ -104,6 +104,34 @@ namespace Enf.OcsFFT.Charting.Native
                     throw new ArgumentException("Cell edges must be finite, bounded and strictly increasing; frequencies must be nonnegative.");
         }
 
+        /// <summary>Fit the supplied cell's exact time/frequency edges with
+        /// 12% display context per side, bounded to this page. Unknown cells
+        /// retain their geometry and remain unknown. This does not interpolate
+        /// values, infer resolution or move to another page.</summary>
+        public bool TryCellFit(int row, int column, out NativeViewport result)
+        {
+            result = default(NativeViewport);
+            if (row < 0 || row >= Rows || column < 0 || column >= Columns) return false;
+            double x0, x1, y0, y1;
+            if (!TryCellAxisFit(TimeEdge(column), TimeEdge(column + 1), Fit.XMin, Fit.XMax, out x0, out x1)
+                || !TryCellAxisFit(FrequencyEdge(row), FrequencyEdge(row + 1), Fit.YMin, Fit.YMax, out y0, out y1)) return false;
+            return NativeViewport.TryCreate(x0, x1, y0, y1, out result);
+        }
+        private static bool TryCellAxisFit(double start, double end, double minimum, double maximum, out double lower, out double upper)
+        {
+            double span = maximum - minimum, cellWidth = end - start;
+            double width = Math.Min(span, Math.Max(cellWidth * 1.24, Math.Max(NativeTrace.MinimumSpan, span / 10000.0)));
+            double center = start + cellWidth * .5;
+            lower = Math.Max(minimum, Math.Min(maximum - width, center - width * .5));
+            upper = Math.Min(maximum, lower + width);
+            lower = Math.Max(minimum, upper - width);
+            // Roundoff at a page boundary can otherwise clip a supplied edge
+            // by one ULP. The endpoints themselves are within this page.
+            lower = Math.Min(lower, start); upper = Math.Max(upper, end);
+            return NativeTrace.IsFinite(lower) && NativeTrace.IsFinite(upper)
+                && lower <= start && upper >= end && upper > lower;
+        }
+
         /// <summary>Explicit half-open cell ownership; the final edge belongs
         /// to the final cell. A selected NaN remains an unknown gap.</summary>
         public bool TryFindCell(double time, double frequency, out int row, out int column)

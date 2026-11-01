@@ -59,6 +59,18 @@ namespace Enf.OcsFFT.Charting.Native
             if (_data == null) return;
             CancelGesture(); _view = _fit; Publish();
         }
+        public bool CanFitSelection
+        {
+            get { NativeViewport next; return _data != null && _data.TryCellFit(_selectedRow, _selectedColumn, out next); }
+        }
+        /// <summary>Fit the selected supplied cell, including UNKNOWN cells,
+        /// without altering the data, selected identity or current page.</summary>
+        public bool FitSelection()
+        {
+            NativeViewport next;
+            if (_data == null || !_data.TryCellFit(_selectedRow, _selectedColumn, out next)) return false;
+            CancelGesture(); _view = next; Publish(); return true;
+        }
         /// <summary>Move one adjacent row OR column within the current page.
         /// Unknown cells remain selectable; never wrap, skip or move the viewport.</summary>
         public bool CanMoveSelection(int rowDelta, int columnDelta)

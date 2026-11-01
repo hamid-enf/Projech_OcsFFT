@@ -8,6 +8,22 @@ namespace Enf.OcsFFT.Charting.Native
     /// synthesized; this is not an interpolated, global or calibrated peak.</summary>
     public static class NativeSpectrumInspector
     {
+        /// <summary>Recenter an existing X scale on one original frequency
+        /// bin where navigation bounds permit. UNKNOWN values remain unknown;
+        /// Y, samples, bin identity and bandwidth are never changed or inferred.</summary>
+        public static bool TryCenterBin(NativeTrace trace, int index, NativeViewport current, out NativeViewport result)
+        {
+            result = current;
+            if (trace == null || trace.Mode != NativeTraceMode.Analog || trace.XAt(0) < 0
+                || index < 0 || index >= trace.Count || !current.IsValid) return false;
+            double frequency = trace.XAt(index);
+            double shift = frequency - (current.XMin + current.XSpan * .5);
+            NativeViewport next;
+            if (!NativeNavigation.TryPanX(current, trace.XAt(0), trace.XAt(trace.Count - 1), shift, out next)
+                || next.XMin > frequency || next.XMax < frequency) return false;
+            result = next; return true;
+        }
+
         public static bool TryMaxKnown(NativeTrace trace, double xMin, double xMax, out int index)
         {
             index = -1;

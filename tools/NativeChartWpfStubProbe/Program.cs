@@ -419,6 +419,7 @@ internal static partial class Program
         EditorBaselineUiTests();
         FrequencyUiTests();
         SpectrumBinInspectionUiTests();
+        SpectrumBinCenterUiTests();
         ComputedSpectrumUiTests();
         KaiserSpectrumUiTests();
         ComputedStftUiTests();
@@ -437,6 +438,7 @@ internal static partial class Program
         SpectrumBarUiTests();
         HeatmapUiTests();
         HeatmapSelectionNavigationUiTests();
+        HeatmapCellFitUiTests();
         HeatmapSliceUiTests();
         ProtocolGuideUiTests();
         FrameGroupMemberUiTests();

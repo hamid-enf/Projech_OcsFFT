@@ -43,7 +43,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _axisSide;
         private readonly Button _gutterLabel;
         private readonly Button _analogMode;
-        private readonly Button _spectrumBars, _spectrumMax, _spectrumPrev, _spectrumNext;
+        private readonly Button _spectrumBars, _spectrumMax, _spectrumPrev, _spectrumNext, _spectrumCenter;
         private readonly Button _protocolFilter;
         private readonly Button _protocolBands, _protocolBits, _protocolMarkers, _protocolBitGrid, _protocolBitBadges;
         private readonly Button _cycleFirst, _cyclePrev, _cycleNext;
@@ -262,6 +262,10 @@ namespace Enf.OcsFFT.App.Views
             _spectrumPrev.Click += delegate { _chart.MoveSpectrumBin(-1); };
             _spectrumNext.Click += delegate { _chart.MoveSpectrumBin(1); };
             navigation.Children.Add(_spectrumMax); navigation.Children.Add(_spectrumPrev); navigation.Children.Add(_spectrumNext);
+            _spectrumCenter = Button("Bin center");
+            _spectrumCenter.ToolTip = "Recenter on the selected original frequency while preserving X scale and Y. Bounds may limit centering; UNKNOWN or Y-clipped bins do not gain a marker. No bin width or measurement is inferred.";
+            _spectrumCenter.Click += delegate { _chart.CenterSpectrumBin(); };
+            navigation.Children.Add(_spectrumCenter);
             _protocolFilter = Button("Protocol: unavailable");
             _protocolFilter.ToolTip = "Cycle explicit synthetic guides: ALL, encoder, decoder, OFF. Gap-crossing guides are suppressed.";
             _protocolFilter.Click += delegate { _chart.CycleProtocolGuides(); };
@@ -538,6 +542,9 @@ namespace Enf.OcsFFT.App.Views
             var timePrev = Button("STFT T prev"); var timeNext = Button("STFT T next");
             var cellPrev = Button("Cell T prev"); var cellNext = Button("Cell T next");
             var cellDown = Button("Cell F down"); var cellUp = Button("Cell F up");
+            var cellFit = Button("Cell fit");
+            cellFit.ToolTip = "Fit the selected supplied page-local cell with display context, including UNKNOWN cells. No interpolation, resolution or measurement is inferred.";
+            cellFit.Click += delegate { heatmap.FitSelection(); };
             cellPrev.ToolTip = cellNext.ToolTip = cellDown.ToolTip = cellUp.ToolTip =
                 "Move one adjacent supplied cell in the current page; unknown cells are not skipped. No wrap, interpolation, page switch or view change.";
             cellPrev.Click += delegate { heatmap.MoveSelection(0, -1); };
@@ -573,7 +580,7 @@ namespace Enf.OcsFFT.App.Views
             heatButtons.Children.Add(heat256); heatButtons.Children.Add(heat1024); heatButtons.Children.Add(heat4096);
             heatButtons.Children.Add(heatPageGap); heatButtons.Children.Add(freqPrev); heatButtons.Children.Add(freqNext);
             heatButtons.Children.Add(timePrev); heatButtons.Children.Add(timeNext);
-            heatButtons.Children.Add(cellPrev); heatButtons.Children.Add(cellNext); heatButtons.Children.Add(cellDown); heatButtons.Children.Add(cellUp);
+            heatButtons.Children.Add(cellPrev); heatButtons.Children.Add(cellNext); heatButtons.Children.Add(cellDown); heatButtons.Children.Add(cellUp); heatButtons.Children.Add(cellFit);
             stftSection.Children.Add(heatButtons);
             var rangeInputs = new WrapPanel { Margin = new Thickness(0, 0, 0, 2) };
             rangeInputs.Children.Add(new TextBlock { Text = "Floor dB", VerticalAlignment = VerticalAlignment.Center });
@@ -610,6 +617,7 @@ namespace Enf.OcsFFT.App.Views
                 int row = heatmap.SelectedRow, col = heatmap.SelectedColumn;
                 cellPrev.IsEnabled = heatmap.CanMoveSelection(0, -1); cellNext.IsEnabled = heatmap.CanMoveSelection(0, 1);
                 cellDown.IsEnabled = heatmap.CanMoveSelection(-1, 0); cellUp.IsEnabled = heatmap.CanMoveSelection(1, 0);
+                cellFit.IsEnabled = heatmap.CanFitSelection;
                 if (col < 0) slice.Clear();
                 else if (slice.Column == null || !ReferenceEquals(slice.Column.Map, heatmap.Data) || slice.Column.Column != col)
                     slice.SetColumn(new NativeHeatmapColumn(heatmap.Data, col));
@@ -1205,6 +1213,7 @@ namespace Enf.OcsFFT.App.Views
             _spectrumBars.Content = "Spectrum bars: " + (_chart.SpectrumBarsEnabled ? "ON" : "OFF");
             _spectrumMax.IsEnabled = _chart.CanSelectSpectrumBin;
             _spectrumPrev.IsEnabled = _chart.CanMoveSpectrumBin(-1); _spectrumNext.IsEnabled = _chart.CanMoveSpectrumBin(1);
+            _spectrumCenter.IsEnabled = _chart.CanCenterSpectrumBin;
             _protocolFilter.IsEnabled = _chart.ProtocolGuideCount > 0;
             _protocolFilter.Content = "Protocol: " + (_chart.ProtocolGuideCount == 0 ? "unavailable"
                 : (_chart.ProtocolMask == 3 ? "ALL" : (_chart.ProtocolMask == 1 ? "ENC" : (_chart.ProtocolMask == 2 ? "DEC" : "OFF"))));

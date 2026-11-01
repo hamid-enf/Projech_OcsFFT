@@ -14,6 +14,13 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeHeatmap.cs', 'cellWidth * 1.24', 'cellWidth * 0.8', 'STFT cell fit and spectrum bin center must retain'),
+    (NATIVE + 'NativeHeatmap.cs', 'lower <= start && upper >= end', 'lower <= end', 'STFT cell fit and spectrum bin center must retain'),
+    (NATIVE + 'NativeHeatmapSurface.cs', 'if (_data == null || !_data.TryCellFit(_selectedRow, _selectedColumn, out next)) return false;', 'if (_data == null || !_data.TryCellFit(0, 0, out next)) return false;', 'STFT cell fit and spectrum bin center must retain'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'cellFit.Click += delegate { heatmap.FitSelection(); };', 'cellFit.Click += delegate { };', 'STFT cell fit and spectrum bin center must retain'),
+    (NATIVE + 'NativeChartSurface.cs', 'NativeSpectrumInspector.TryCenterBin(_document.SeriesAt(0).Trace, _spectrumBinIndex, _view, out view)', 'NativeSpectrumInspector.TryCenterBin(_document.SeriesAt(0).Trace, 0, _view, out view)', 'STFT cell fit and spectrum bin center must retain'),
+    (NATIVE + 'NativeSpectrumBars.cs', 'next.XMin > frequency || next.XMax < frequency', 'false', 'STFT cell fit and spectrum bin center must retain'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_spectrumCenter.Click += delegate { _chart.CenterSpectrumBin(); };', '_spectrumCenter.Click += delegate { };', 'STFT cell fit and spectrum bin center must retain'),
     (NATIVE + 'NativeProtocolGuides.cs', 'item.GroupId == frame.GroupId && item.Source == frame.Source && item.Lane == frame.Lane', 'item.GroupId == frame.GroupId', 'protocol group jumps must use explicit'),
     (NATIVE + 'NativeProtocolGuides.cs', 'frame.Shape != NativeProtocolShape.Frame || frame.GroupId == 0', 'frame.Shape != NativeProtocolShape.Frame', 'protocol group jumps must use explicit'),
     (NATIVE + 'NativeChartSurface.cs', 'TryFirstFrameGroupMember(_protocolFrameGuideIndex, shape, out index)', 'TryFirstFrameGroupMember(0, shape, out index)', 'protocol group jumps must use explicit'),

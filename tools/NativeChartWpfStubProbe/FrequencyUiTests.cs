@@ -120,4 +120,35 @@ internal static partial class Program
         max.FakeClick(); Check(chart.TryGetSpectrumBin(out index, out hz, out db) && index == 3 && db == -5.0,
             "re-running the search finds the newly visible finite source bin");
     }
+    private static void SpectrumBinCenterUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var chart = all.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var center = FindButton(all, "Bin center"); var max = FindButton(all, "Spectrum max known");
+        Check(chart != null && center != null && max != null && !center.IsEnabled,
+            "spectrum bin center is disabled until a source bin is selected");
+        if (chart == null || center == null || max == null) return;
+        chart.FakeResize(900, 480);
+        var sparse = new NativeTrace(new[] { 0.0, 1.0, 2.0, 3.0 }, new[] { -10.0, double.NaN, -15.0, 5.0 }, null, NativeTraceMode.Analog);
+        chart.SetSpectrum(sparse, -120, 0); max.FakeClick(); chart.ZoomIn(); chart.PanLeft();
+        var before = chart.Viewport; var plot = PlotRecord(Render(chart)).Rect;
+        chart.FakeDown(Down(plot.Left + plot.Width * .4, plot.Top + plot.Height * .4)); center.FakeClick();
+        int index; double hz, db; var view = chart.Viewport;
+        Check(!chart.IsMouseCaptured && chart.TryGetSpectrumBin(out index, out hz, out db) && index == 3
+            && Near(view.XMin + view.XSpan * .5, hz) && Near(view.XSpan, before.XSpan)
+            && view.YMin == before.YMin && view.YMax == before.YMax
+            && !Render(chart).EllipseRecords.Exists(v => v.Color.R == 0xFF && v.Color.G == 0xCE),
+            "bin center cancels drag, retains X scale and Y, and does not draw the Y-clipped value");
+        chart.MoveSpectrumBin(-1); chart.MoveSpectrumBin(-1); before = chart.Viewport; center.FakeClick(); view = chart.Viewport;
+        Check(chart.TryGetSpectrumBin(out index, out hz, out db) && index == 1 && hz == 1 && double.IsNaN(db)
+            && Near(view.XMin + view.XSpan * .5, hz) && Near(view.XSpan, before.XSpan)
+            && !Render(chart).EllipseRecords.Exists(v => v.Color.R == 0xFF && v.Color.G == 0xCE)
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text) && ((TextBlock)e).Text.Contains("UNKNOWN GAP")),
+            "centering an unknown bin preserves unknown status and never fabricates a marker");
+        chart.SetVisibleMask(0);
+        Check(!center.IsEnabled && !chart.CenterSpectrumBin(), "hidden spectrum disables bin center");
+        chart.SetVisibleMask(1); chart.SetSpectrum(sparse, -120, 0);
+        Check(!center.IsEnabled && !chart.CenterSpectrumBin(), "new spectrum snapshot clears bin selection and disables center");
+    }
+
 }

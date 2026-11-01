@@ -103,4 +103,33 @@ internal static partial class Program
         }
         Check(oracle, "1500 independent random frequency ranges select only original finite bin maxima");
     }
+    private static void SpectrumBinCenterTests()
+    {
+        var trace = new NativeTrace(new[] { 0.0, 1.0, 3.0, 8.0 },
+            new[] { -1.0, double.NaN, -20.0, 5.0 }, null, NativeTraceMode.Analog);
+        NativeViewport start = View(0, 2, -30, 0), next;
+        Check(NativeSpectrumInspector.TryCenterBin(trace, 2, start, out next) && next.XMin == 2 && next.XMax == 4
+            && next.YMin == start.YMin && next.YMax == start.YMax,
+            "spectrum bin center uses the supplied frequency and retains X scale and Y");
+        Check(NativeSpectrumInspector.TryCenterBin(trace, 1, start, out next) && next.XMin == 0 && next.XMax == 2
+            && double.IsNaN(trace.YAt(1)), "centering an unknown original bin leaves its value unknown");
+        Check(!NativeSpectrumInspector.TryCenterBin(null, 0, start, out next) && (start.XMin == next.XMin && start.XMax == next.XMax && start.YMin == next.YMin && start.YMax == next.YMax)
+            && !NativeSpectrumInspector.TryCenterBin(trace, -1, start, out next) && (start.XMin == next.XMin && start.XMax == next.XMax && start.YMin == next.YMin && start.YMax == next.YMax)
+            && !NativeSpectrumInspector.TryCenterBin(trace, 4, start, out next) && (start.XMin == next.XMin && start.XMax == next.XMax && start.YMin == next.YMin && start.YMax == next.YMax)
+            && !NativeSpectrumInspector.TryCenterBin(trace, 0, default(NativeViewport), out next),
+            "invalid spectrum bin centering requests are refused without replacing the previous view");
+        var rng = new Random(1404); bool correct = true;
+        for (int trial = 0; trial < 1500; trial++)
+        {
+            double span = .2 + rng.NextDouble() * 3, left = rng.NextDouble() * (8 - span);
+            NativeViewport current = View(left, left + span, -20, 2); int index = rng.Next(trace.Count);
+            bool ok = NativeSpectrumInspector.TryCenterBin(trace, index, current, out next);
+            double expectedMin = trace.XAt(index) - span * .5;
+            correct &= ok && Near(next.XMin, expectedMin) && Near(next.XSpan, span)
+                && next.YMin == current.YMin && next.YMax == current.YMax
+                && next.XMin <= trace.XAt(index) && next.XMax >= trace.XAt(index);
+        }
+        Check(correct, "1500 original irregular-bin recenterings match an independent X-only oracle");
+    }
+
 }

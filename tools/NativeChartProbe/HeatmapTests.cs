@@ -100,4 +100,51 @@ internal static partial class Program
         }
         Check(oracle, "3000 independent STFT-cell intersections retain exact edge flags and normalized coordinates");
     }
+    private static bool RefusesCellFit(NativeHeatmap map, int row, int column)
+    {
+        try { NativeViewport result; return !map.TryCellFit(row, column, out result) && !result.IsValid; }
+        catch (Exception) { return false; }
+    }
+    private static void HeatmapCellFitTests()
+    {
+        var map = new NativeHeatmap(new[] { 0.0, .1, .6, 1.0 }, new[] { 0.0, 100.0, 800.0 },
+            new double[,] { { -100, double.NaN, -50 }, { -80, -60, -40 } });
+        NativeViewport view;
+        Check(map.TryCellFit(0, 1, out view) && Near(view.XMin, .04) && Near(view.XMax, .66)
+            && view.YMin == 0 && Near(view.YMax, 124) && double.IsNaN(map.LevelAt(0, 1)),
+            "unknown nonuniform cell fits its exact edges and display context without changing the value");
+        Check(map.TryCellFit(1, 2, out view) && view.XMax == 1 && view.XMin <= .6
+            && view.YMin == 0 && view.YMax == 800 && view.YMin <= 100,
+            "last-cell padding is clamped to page bounds without losing an edge");
+        Check(RefusesCellFit(map, -1, 0) && RefusesCellFit(map, 0, -1)
+            && RefusesCellFit(map, map.Rows, 0) && RefusesCellFit(map, 0, map.Columns),
+            "invalid cell coordinates refuse an output viewport without throwing");
+        var tiny = new NativeHeatmap(new[] { 0.0, 1e-14, 1.0 }, new[] { 0.0, 1e-14, 1.0 }, new double[2, 2]);
+        Check(tiny.TryCellFit(0, 0, out view) && view.XSpan >= 1e-4 && view.YSpan >= 1e-4
+            && view.XMin <= 0 && view.XMax >= 1e-14 && view.YMin <= 0 && view.YMax >= 1e-14,
+            "tiny supplied cells use the fit-relative minimum navigation span without invented edges");
+        var boundary = new NativeHeatmap(new[] { 0.0, 4.58578166009196 },
+            new[] { 0.0, 160.67670528752575, 252.52206776105893 }, new double[2, 1]);
+        Check(boundary.TryCellFit(1, 0, out view) && view.YMax == boundary.FrequencyEdge(2),
+            "roundoff at the final frequency edge cannot clip or reject the supplied endpoint");
+        var rng = new Random(404); bool correct = true;
+        for (int trial = 0; trial < 2500; trial++)
+        {
+            int cols = rng.Next(1, 20), rows = rng.Next(1, 20); var t = new double[cols + 1]; var f = new double[rows + 1];
+            for (int c = 1; c <= cols; c++) t[c] = t[c - 1] + .01 + rng.NextDouble();
+            for (int r = 1; r <= rows; r++) f[r] = f[r - 1] + .1 + rng.NextDouble() * 100;
+            var data = new NativeHeatmap(t, f, new double[rows, cols]); int row = rng.Next(rows), col = rng.Next(cols);
+            double xWidth = Math.Min(t[cols], Math.Max((t[col + 1] - t[col]) * 1.24, t[cols] / 10000));
+            double yWidth = Math.Min(f[rows], Math.Max((f[row + 1] - f[row]) * 1.24, f[rows] / 10000));
+            double xMin = Math.Max(0, Math.Min(t[cols] - xWidth, (t[col] + t[col + 1] - xWidth) * .5));
+            double yMin = Math.Max(0, Math.Min(f[rows] - yWidth, (f[row] + f[row + 1] - yWidth) * .5));
+            bool ok = data.TryCellFit(row, col, out view);
+            correct &= ok && Near(view.XMin, xMin) && Near(view.XMax, xMin + xWidth)
+                && Near(view.YMin, yMin) && Near(view.YMax, yMin + yWidth)
+                && view.XMin <= t[col] && view.XMax >= t[col + 1]
+                && view.YMin <= f[row] && view.YMax >= f[row + 1];
+        }
+        Check(correct, "2500 nonuniform cell fits match independent bounded-context calculations");
+    }
+
 }
