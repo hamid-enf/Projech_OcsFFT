@@ -1,0 +1,74 @@
+// Fake-WPF snapshot and preview interactions; not real Windows rendering.
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Enf.OcsFFT.App.Views;
+using Enf.OcsFFT.Charting.Native;
+using Enf.OcsFFT.Core;
+
+internal static partial class Program
+{
+    private static void FilterPreviewUiTests()
+    {
+        double[] hz = { 0, 1, 2, 3, 4 };
+        double[] db = { double.NegativeInfinity, -5, double.NaN, 0, double.PositiveInfinity };
+        var source = new NativeFilterResponse(hz, db);
+        var preview = new NativeFilterPreviewWindow(source, NativeFilterPreviewSource.SyntheticLab, "demo FIR");
+        hz[1] = 123; db[1] = 999;
+        var all = new List<UIElement>(); Collect((UIElement)preview.Content, all);
+        var chart = all.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var fit = FindButton(all, "Fit response"); var zoom = FindButton(all, "Zoom +");
+        var left = FindButton(all, "Pan ←");
+        Check(preview.Title.Contains(BuildInfo.Id) && chart != null && fit != null && zoom != null && left != null,
+            "experimental preview title and basic controls are present");
+        if (chart == null || fit == null || zoom == null || left == null) return;
+        Check(AnyText(all, "SOURCE: SYNTHETIC LAB TEST") && AnyText(all, "snapshot only, not acquired data or measurement")
+            && AnyText(all, "finite 2 · −∞ 1 · +∞ 1 · unknown 1"),
+            "source, snapshot-only scope and the four original value classes are explicit");
+        Check(ReferenceEquals(chart.SpectrumTrace, source.Trace) && chart.SpectrumTrace.XAt(1) == 1
+            && chart.SpectrumTrace.YAt(1) == -5 && double.IsNaN(chart.SpectrumTrace.YAt(2)),
+            "preview draws the immutable copied source without changing or inventing values");
+        var dc = new DrawingContext(); chart.FakeRender(dc);
+        Check(!dc.NonFinitePoint && dc.ClipDepth == 0 && dc.Texts.Contains("Magnitude (dB)"),
+            "special response values do not enter WPF coordinates and retain a dB axis");
+        zoom.FakeClick(); var old = chart.Viewport;
+        var other = new NativeFilterResponse(new[] { 0.0, 1.0, 2.0, 3.0, 4.0 }, new[] { 0.0, -1, -3, -2, 0 });
+        bool kept = preview.ReplaceSnapshot(other, NativeFilterPreviewSource.SyntheticLab, "second fixture", true);
+        Check(kept && Near(chart.Viewport.XMin, old.XMin) && Near(chart.Viewport.XMax, old.XMax)
+            && ReferenceEquals(chart.SpectrumTrace, other.Trace) && AnyText(all, "custom view retained")
+            && AnyText(all, "New values may be clipped"), "compatible refresh retains the exact view and discloses clipping");
+        left.FakeClick(); Check(chart.NavigationMessage.Contains("View moved"), "preview navigation operates on its own chart");
+        fit.FakeClick(); Check(chart.IsFullView, "preview Fit restores this snapshot's fit");
+        zoom.FakeClick();
+        var special = new NativeFilterResponse(new[] { 0.0, 1.0, 2.0, 3.0, 4.0 },
+            new[] { double.NaN, double.NegativeInfinity, double.PositiveInfinity, double.NaN, double.NaN });
+        kept = preview.ReplaceSnapshot(special, NativeFilterPreviewSource.FilterDesignerSnapshot, "last design", true);
+        Check(!kept && chart.IsFullView && Near(chart.Viewport.YMin, -120) && Near(chart.Viewport.YMax, 8)
+            && AnyText(all, "No finite dB: default empty view, not a data floor")
+            && AnyText(all, "SOURCE: FILTER DESIGNER · LAST SUCCESSFUL CALCULATION"),
+            "all-special snapshot refits to a disclosed empty view with no invented finite values");
+        var previous = chart.SpectrumTrace; old = chart.Viewport;
+        bool badText = false, badSource = false, missing = false;
+        try { preview.ReplaceSnapshot(other, NativeFilterPreviewSource.SyntheticLab, "bad\nlabel", true); }
+        catch (ArgumentException) { badText = true; }
+        try { preview.ReplaceSnapshot(other, (NativeFilterPreviewSource)99, "unknown", true); }
+        catch (ArgumentException) { badSource = true; }
+        try { preview.ReplaceSnapshot(null, NativeFilterPreviewSource.SyntheticLab, "missing", true); }
+        catch (ArgumentException) { missing = true; }
+        Check(badText && badSource && missing && ReferenceEquals(previous, chart.SpectrumTrace)
+            && Near(chart.Viewport.XMin, old.XMin) && AnyText(all, "SOURCE: FILTER DESIGNER · LAST SUCCESSFUL CALCULATION"),
+            "invalid source, description or snapshot cannot replace the prior displayed source or view");
+
+        var lab = new NativeChartLabWindow(); var labItems = new List<UIElement>(); Collect((UIElement)lab.Content, labItems);
+        var entry = FindButton(labItems, "Filter preview TEST");
+        var mainChart = labItems.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var mainView = mainChart.Viewport; var last = Window.LastShown;
+        if (entry != null) entry.FakeClick();
+        var opened = Window.LastShown as NativeFilterPreviewWindow;
+        Check(entry != null && opened != null && !ReferenceEquals(opened, last) && opened.IsShown
+            && ReferenceEquals(opened.Owner, lab) && Near(mainChart.Viewport.XMin, mainView.XMin)
+            && !mainChart.IsFilterResponse, "lab opens an owned independent synthetic preview without replacing its main view");
+    }
+}

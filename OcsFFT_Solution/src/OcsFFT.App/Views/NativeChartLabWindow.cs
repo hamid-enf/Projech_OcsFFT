@@ -137,6 +137,7 @@ namespace Enf.OcsFFT.App.Views
             var spectrum = Button("Spectrum TEST");
             var filterResponse = Button("Filter response TEST");
             var filterUpdate = Button("Filter update TEST");
+            var filterPreview = Button("Filter preview TEST");
             var fft4k = Button("FFT 4k paged TEST"); var fft16k = Button("FFT 16k paged TEST");
             var fft64k = Button("FFT 64k paged TEST"); var fft256k = Button("FFT 256k paged TEST");
             var fftHann = Button("FFT Hann TEST");
@@ -175,6 +176,12 @@ namespace Enf.OcsFFT.App.Views
             filterResponse.Click += delegate { LoadFilterResponse(); };
             filterUpdate.ToolTip = "Synthetic alternate FIR; keep a custom view only when its frequency domain and new navigation limits permit it.";
             filterUpdate.Click += delegate { UpdateFilterResponseFixture(); };
+            filterPreview.Click += delegate
+            {
+                var preview = new NativeFilterPreviewWindow(ChartLabAnalysis.FilterResponseFixture(),
+                    NativeFilterPreviewSource.SyntheticLab, "FIR [1, -1] · fs 48000 Hz");
+                preview.Owner = this; preview.Show();
+            };
             fft4k.Click += delegate { LoadPagedSpectrum(4096); }; fft16k.Click += delegate { LoadPagedSpectrum(16384); };
             fft64k.Click += delegate { LoadPagedSpectrum(65536); }; fft256k.Click += delegate { LoadPagedSpectrum(262144); };
             fftHann.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hann); };
@@ -222,7 +229,7 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(analog);
             datasets.Children.Add(analogGap);
             datasets.Children.Add(spectrum);
-            datasets.Children.Add(filterResponse); datasets.Children.Add(filterUpdate);
+            datasets.Children.Add(filterResponse); datasets.Children.Add(filterUpdate); datasets.Children.Add(filterPreview);
             datasets.Children.Add(fft4k); datasets.Children.Add(fft16k); datasets.Children.Add(fft64k); datasets.Children.Add(fft256k);
             datasets.Children.Add(fftHann);
             datasets.Children.Add(fftRect);

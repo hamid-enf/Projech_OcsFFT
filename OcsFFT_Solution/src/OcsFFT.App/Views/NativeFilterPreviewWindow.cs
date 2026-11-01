@@ -1,0 +1,114 @@
+﻿// Experimental, display-only response preview. No acquisition, design or CSV authority.
+using System;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Enf.OcsFFT.Charting.Native;
+using Enf.OcsFFT.Core;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public enum NativeFilterPreviewSource { SyntheticLab, FilterDesignerSnapshot }
+
+    /// <summary>A separate, opt-in display of a copied filter response. It does
+    /// not calculate a filter, export data, or replace an existing chart.</summary>
+    public sealed class NativeFilterPreviewWindow : Window
+    {
+        private readonly NativeChartSurface _chart;
+        private readonly TextBlock _sourceText, _statusText;
+        private NativeFilterResponse _response;
+        private bool _updating, _hasFiniteRange;
+
+        public NativeFilterPreviewWindow(NativeFilterResponse response, NativeFilterPreviewSource source, string description)
+        {
+            Title = "ENF Native Filter Preview — Experimental · " + BuildInfo.Id;
+            Width = 880; Height = 600; MinWidth = 600; MinHeight = 440;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            Background = Solid(0x12, 0x17, 0x20); Foreground = Solid(0xE1, 0xE8, 0xF1);
+            if (Application.Current != null && Application.Current.MainWindow != null)
+                Icon = Application.Current.MainWindow.Icon;
+
+            var root = new Grid { Margin = new Thickness(14) };
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Content = root;
+            _sourceText = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap,
+                Foreground = Solid(0xF0, 0xB8, 0x65), Margin = new Thickness(0, 0, 0, 6) };
+            Grid.SetRow(_sourceText, 0); root.Children.Add(_sourceText);
+            var controls = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+            var fit = Button("Fit response"); var zoomIn = Button("Zoom +"); var zoomOut = Button("Zoom −");
+            var left = Button("Pan ←"); var right = Button("Pan →");
+            _chart = new NativeChartSurface { MinHeight = 180 };
+            fit.Click += delegate { _chart.Fit(); };
+            zoomIn.Click += delegate { _chart.ZoomIn(); }; zoomOut.Click += delegate { _chart.ZoomOut(); };
+            left.Click += delegate { _chart.PanLeft(); }; right.Click += delegate { _chart.PanRight(); };
+            controls.Children.Add(fit); controls.Children.Add(zoomIn); controls.Children.Add(zoomOut);
+            controls.Children.Add(left); controls.Children.Add(right);
+            Grid.SetRow(controls, 1); root.Children.Add(controls);
+            Grid.SetRow(_chart, 2); root.Children.Add(_chart);
+            _statusText = new TextBlock { FontSize = 11, TextWrapping = TextWrapping.Wrap,
+                Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(0, 6, 0, 0) };
+            Grid.SetRow(_statusText, 3); root.Children.Add(_statusText);
+            _chart.ViewportChanged += delegate { if (!_updating) UpdateStatus(); };
+            ReplaceSnapshot(response, source, description, false);
+        }
+
+        /// <summary>Replace the displayed immutable snapshot. Refusal leaves the
+        /// old source and view intact. Retention is optional and conservative;
+        /// a retained view can clip the new response without changing samples.</summary>
+        public bool ReplaceSnapshot(NativeFilterResponse response, NativeFilterPreviewSource source,
+            string description, bool retainView)
+        {
+            if (response == null) throw new ArgumentNullException("response");
+            if (source != NativeFilterPreviewSource.SyntheticLab && source != NativeFilterPreviewSource.FilterDesignerSnapshot)
+                throw new ArgumentOutOfRangeException("source");
+            if (string.IsNullOrWhiteSpace(description) || description.Length > 200)
+                throw new ArgumentException("A short source description is required.", "description");
+            foreach (char c in description)
+                if (char.IsControl(c)) throw new ArgumentException("Source description must not contain control characters.", "description");
+            double dbMin, dbMax;
+            bool finite = response.TryGetPaddedFiniteDbRange(out dbMin, out dbMax);
+            if (!finite) { dbMin = -120; dbMax = 8; }
+            bool retained;
+            _updating = true;
+            try { retained = _chart.UpdateFilterResponse(response, dbMin, dbMax, retainView && finite); }
+            finally { _updating = false; }
+            _response = response; _hasFiniteRange = finite;
+            _sourceText.Text = (source == NativeFilterPreviewSource.SyntheticLab
+                ? "SOURCE: SYNTHETIC LAB TEST" : "SOURCE: FILTER DESIGNER · LAST SUCCESSFUL CALCULATION")
+                + " · " + description + " · snapshot only, not acquired data or measurement.";
+            UpdateStatus();
+            return retained;
+        }
+
+        private void UpdateStatus()
+        {
+            if (_response == null) return;
+            NativeViewport v = _chart.Viewport;
+            _statusText.Text = _response.Count.ToString(CultureInfo.InvariantCulture) + " original points · finite "
+                + _response.FiniteCount.ToString(CultureInfo.InvariantCulture) + " · −∞ "
+                + _response.NegativeInfinityCount.ToString(CultureInfo.InvariantCulture) + " · +∞ "
+                + _response.PositiveInfinityCount.ToString(CultureInfo.InvariantCulture) + " · unknown "
+                + _response.UnknownCount.ToString(CultureInfo.InvariantCulture) + ". "
+                + (_hasFiniteRange ? "Y fit from finite values. " : "No finite dB: default empty view, not a data floor. ")
+                + "Infinity arrows are boundary symbols; NaN breaks the line. "
+                + "View " + v.XMin.ToString("G5", CultureInfo.InvariantCulture) + ".."
+                + v.XMax.ToString("G5", CultureInfo.InvariantCulture) + " Hz / "
+                + v.YMin.ToString("G5", CultureInfo.InvariantCulture) + ".."
+                + v.YMax.ToString("G5", CultureInfo.InvariantCulture) + " dB. "
+                + _chart.NavigationMessage;
+        }
+
+        private static Button Button(string text)
+        {
+            return new Button { Content = text, Padding = new Thickness(7, 3, 7, 3), Margin = new Thickness(0, 0, 6, 3) };
+        }
+        private static Brush Solid(byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b)); brush.Freeze(); return brush;
+        }
+    }
+}

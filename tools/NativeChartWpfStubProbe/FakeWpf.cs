@@ -112,6 +112,10 @@ namespace System.Windows
         public object Icon { get; set; }
         public object Content { get; set; }
         public event EventHandler Closed;
+        public static Window LastShown { get; private set; }
+        public Window Owner { get; set; }
+        public bool IsShown { get; private set; }
+        public void Show() { LastShown = this; IsShown = true; }
         public void FakeClose() { if (Closed != null) Closed(this, EventArgs.Empty); }
     }
     public class Application

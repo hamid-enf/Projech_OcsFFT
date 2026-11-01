@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'preview.Owner = this; preview.Show();', '', 'filter preview must stay opt-in'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', 'SOURCE: SYNTHETIC LAB TEST', 'SOURCE: LIVE BOARD', 'filter preview must stay opt-in'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', 'snapshot only, not acquired data or measurement.', 'live measurement.', 'filter preview must stay opt-in'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', '_chart.UpdateFilterResponse(response, dbMin, dbMax, retainView && finite)', '_chart.UpdateFilterResponse(response, dbMin, dbMax, false)', 'filter preview must stay opt-in'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', 'No finite dB: default empty view, not a data floor.', 'A floor of −120 dB.', 'filter preview must stay opt-in'),
     (APP + 'Views/ChartLabAnalysis.cs', 'hz[i] = OriginalFrequencyAt(start + i); double value = OriginalDbAt(start + i);',
      'hz[i] = _hz[start + i]; double value = _db[start + i];', 'FFT and robot drawing must use their original snapshot accessors'),
     (NATIVE + 'NativeRobotSurface.cs', 'dc.DrawEllipse(HistoryBrush, null, Project(HistoryAt(i), plot), 2.5, 2.5);',

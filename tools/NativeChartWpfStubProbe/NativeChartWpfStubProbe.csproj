@@ -30,5 +30,6 @@
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/StftAnalyzer.cs" Link="Core/StftAnalyzer.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/StftStreamer.cs" Link="Core/StftStreamer.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/NativeChartLabWindow.cs" Link="NativeChartLabWindow.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/NativeFilterPreviewWindow.cs" Link="NativeFilterPreviewWindow.cs" />
   </ItemGroup>
 </Project>

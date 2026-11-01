@@ -55,7 +55,7 @@ def main():
              'NativeDocumentProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativeFrequencyTicks.cs', 'NativeSpectrumBars.cs', 'NativeFilterResponse.cs', 'NativeHeatmap.cs', 'NativeProtocolGuides.cs', 'NativeMesh3D.cs', 'NativeRobotModel.cs', 'NativeAnnotations.cs', 'NativePoints.cs', 'NativeXy.cs', 'NativePersistence.cs', 'NativeEditor.cs', 'NativeDenseAnalog.cs', 'NativeDenseProjection.cs',
              'NativeChartSurface.cs', 'NativeMeshSurface.cs', 'NativeRobotSurface.cs', 'NativeHeatmapSurface.cs', 'NativeHeatmapSliceSurface.cs']],
         base + refargs + ['-r:' + str(native), '-r:' + str(core), '-out:' + str(window),
-            str(APP / 'ChartLabSamples.cs'), str(APP / 'ChartLabAnalysis.cs'), str(APP / 'ChartLabProtocol.cs'), str(APP / 'NativeChartLabWindow.cs'),
+            str(APP / 'ChartLabSamples.cs'), str(APP / 'ChartLabAnalysis.cs'), str(APP / 'ChartLabProtocol.cs'), str(APP / 'NativeChartLabWindow.cs'), str(APP / 'NativeFilterPreviewWindow.cs'),
             str(ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs')],
     ]
     for command, result in zip(commands, (core, native, window)):

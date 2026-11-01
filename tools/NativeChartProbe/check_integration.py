@@ -35,7 +35,7 @@ def check(overlay=None, bom_overlay=None):
         want(has_single_utf8_bom(data), path + ' must start with exactly one UTF-8 BOM')
 
     for path in [BASE + 'src/OcsFFT.App/Views/NativeChartLabWindow.cs',
-                 BASE + 'src/OcsFFT.App/Views/ChartLabSamples.cs', BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs', BASE + 'src/OcsFFT.App/Views/ChartLabProtocol.cs', BASE + 'src/OcsFFT.Core/BuildInfo.cs']:
+                 BASE + 'src/OcsFFT.App/Views/ChartLabSamples.cs', BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs', BASE + 'src/OcsFFT.App/Views/ChartLabProtocol.cs', BASE + 'src/OcsFFT.App/Views/NativeFilterPreviewWindow.cs', BASE + 'src/OcsFFT.Core/BuildInfo.cs']:
         check_source_bom(path)
 
     project_path = BASE + 'src/OcsFFT.Charting.Native/OcsFFT.Charting.Native.csproj'
@@ -118,6 +118,12 @@ def check(overlay=None, bom_overlay=None):
          and '_chart.SetSpectrum(trace, -120.0, 0.0);' in lab
          and 'synthetic frequency bins, not FFT output' in lab and 'not an FFT, instrument input, or measurement' in lab,
          'spectrum demo must be wired and explicitly synthetic')
+    preview = read(BASE + 'src/OcsFFT.App/Views/NativeFilterPreviewWindow.cs')
+    want('NativeFilterPreviewSource.SyntheticLab' in lab and 'preview.Owner = this; preview.Show();' in lab
+         and 'SOURCE: SYNTHETIC LAB TEST' in preview and 'snapshot only, not acquired data or measurement.' in preview
+         and '_chart.UpdateFilterResponse(response, dbMin, dbMax, retainView && finite)' in preview
+         and 'No finite dB: default empty view, not a data floor.' in preview,
+         'filter preview must stay opt-in, source-labelled and preserve special values')
     analysis = read(BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs')
     want('fftHann.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hann); };' in lab
          and 'fftRect.Click += delegate { LoadCalculatedSpectrum(WindowKind.Rect); };' in lab
