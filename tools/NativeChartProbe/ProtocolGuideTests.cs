@@ -618,4 +618,63 @@ internal static partial class Program
         }
         Check(correct, "2000 independently checked bit fits retain explicit endpoints and bounded context");
     }
+    private static void FrameNavigationTests()
+    {
+        var e = NativeProtocolSource.Encoder; var d = NativeProtocolSource.Decoder; var shape = NativeProtocolShape.Frame;
+        var doc = new NativeChartDocument(NativeChartLayout.DigitalLanes, new[] {
+            new NativeChartSeries("A", new NativeTrace(new[] { 0.0, 5.0 }, new[] { 0.0, 1.0 }, null, NativeTraceMode.DigitalStep)),
+            new NativeChartSeries("B", new NativeTrace(new[] { 0.0, 5.0 }, new[] { 1.0, 0.0 }, null, NativeTraceMode.DigitalStep)) }, -.2, 1.2);
+        var items = new[] {
+            new NativeProtocolGuide(e, shape, 1, 2, 3, "last", 2),
+            new NativeProtocolGuide(d, shape, 0, 1, 2, "decoder"),
+            new NativeProtocolGuide(e, shape, 0, 1, 2, "encoder", 4),
+            new NativeProtocolGuide(e, shape, 0, 0, 1, "first", 4),
+            new NativeProtocolGuide(e, shape, 0, 1, 1.5, "short", 0),
+            new NativeProtocolGuide(e, shape, 0, 1, 1.5, "duplicate", 0),
+            new NativeProtocolGuide(e, NativeProtocolShape.Bit, 0, 1, 2, "not frame", 4),
+            new NativeProtocolGuide(e, shape, 0, 4.5, 5.5, "unknown", 4) };
+        var nav = new NativeProtocolGuides(doc, items); int index;
+        int[] expected = { 3, 4, 5, 1, 2, 0 }; bool ordered = nav.KnownFrameCount(3, 3) == expected.Length;
+        for (int rank = 0; rank < expected.Length; rank++)
+            ordered &= nav.TryFrameIndex(3, 3, rank, out index) && index == expected[rank] && nav.FrameRank(3, 3, index) == rank;
+        Check(ordered && nav.FrameRank(3, 3, 6) == -1 && nav.FrameRank(3, 3, 7) == -1,
+            "frames enumerate supplied known shapes by start/end/lane/input without inventing group membership");
+        Check(nav.KnownFrameCount(1, 3) == 5 && nav.KnownFrameCount(2, 3) == 1
+            && nav.KnownFrameCount(3, 2) == 1 && nav.KnownFrameCount(0, 3) == 0 && nav.KnownFrameCount(4, 3) == 0
+            && !nav.TryFrameIndex(3, 3, -1, out index) && !nav.TryFrameIndex(3, 3, 6, out index),
+            "frame list respects source and lane masks and never wraps");
+        NativeViewport start = View(0, 3, -2, 3), result;
+        Check(nav.TryFrameView(4, start, out result) && Near(result.XMin, .94) && Near(result.XMax, 1.56)
+            && result.YMin == -2 && result.YMax == 3, "frame focus fits supplied boundaries with 12 percent context and preserves Y");
+        Check(!nav.TryFrameView(6, start, out result) && result.XMin == start.XMin && result.XMax == start.XMax
+            && !nav.TryFrameView(7, start, out result) && !nav.TryFrameView(-1, start, out result),
+            "frame focus refuses non-frame and unknown intervals atomically");
+        bool oracle = true; var rng = new Random(392);
+        for (int trial = 0; trial < 180; trial++)
+        {
+            int n = rng.Next(1, 55); var supplied = new NativeProtocolGuide[n];
+            for (int k = 0; k < n; k++)
+            {
+                int begin = rng.Next(0, 40), end = rng.Next(begin + 1, 51);
+                supplied[k] = new NativeProtocolGuide(rng.Next(2) == 0 ? e : d, shape, rng.Next(2), begin / 10.0, end / 10.0, "f" + k);
+            }
+            var snapshot = new NativeProtocolGuides(doc, supplied);
+            foreach (int sources in new[] { 1, 2, 3 }) foreach (int lanes in new[] { 1, 2, 3 })
+            {
+                var sorted = new System.Collections.Generic.List<int>();
+                for (int k = 0; k < n; k++) if ((sources & (int)supplied[k].Source) != 0 && (lanes & (1 << supplied[k].Lane)) != 0) sorted.Add(k);
+                sorted.Sort(delegate(int a, int b) {
+                    if (supplied[a].Start != supplied[b].Start) return supplied[a].Start < supplied[b].Start ? -1 : 1;
+                    if (supplied[a].End != supplied[b].End) return supplied[a].End < supplied[b].End ? -1 : 1;
+                    if (supplied[a].Lane != supplied[b].Lane) return supplied[a].Lane < supplied[b].Lane ? -1 : 1;
+                    return a.CompareTo(b);
+                });
+                oracle &= snapshot.KnownFrameCount(sources, lanes) == sorted.Count;
+                for (int r = 0; r < sorted.Count; r++)
+                    oracle &= snapshot.TryFrameIndex(sources, lanes, r, out index) && index == sorted[r]
+                        && snapshot.FrameRank(sources, lanes, sorted[r]) == r;
+            }
+        }
+        Check(oracle, "180 random frame snapshots match independent chronological source/lane oracle");
+    }
 }

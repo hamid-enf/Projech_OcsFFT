@@ -351,7 +351,7 @@ internal static partial class Program
 
     public static int Main()
     {
-        InputTests(); ProjectionTests(); NavigationTests(); RandomOracleTests(); FixtureAndWorkbenchTests(); DocumentTests(); DenseTests(); AxisTests(); GestureMathTests(); DisplayFeatureTests(); XyTests(); XyHitTests(); XyDensityTests(); XyTrailTests(); XyAspectTests(); PersistenceTests(); EditorTests(); FrequencyTests(); MeshTests(); MeshViewTests(); SpectrumBarTests(); HeatmapTests(); HeatmapColumnTests(); ProtocolGuideTests(); BitInspectionTests(); BitNavigationTests(); BitProjectionTests(); BitFitTests(); ComputedSpectrumTests(); KaiserSpectrumTests(); ComputedStftTests(); EncoderPreviewTests(); DecoderComparisonTests(); ComputedStftMeshTests();
+        InputTests(); ProjectionTests(); NavigationTests(); RandomOracleTests(); FixtureAndWorkbenchTests(); DocumentTests(); DenseTests(); AxisTests(); GestureMathTests(); DisplayFeatureTests(); XyTests(); XyHitTests(); XyDensityTests(); XyTrailTests(); XyAspectTests(); PersistenceTests(); EditorTests(); FrequencyTests(); MeshTests(); MeshViewTests(); SpectrumBarTests(); HeatmapTests(); HeatmapColumnTests(); ProtocolGuideTests(); BitInspectionTests(); BitNavigationTests(); BitProjectionTests(); BitFitTests(); FrameNavigationTests(); ComputedSpectrumTests(); KaiserSpectrumTests(); ComputedStftTests(); EncoderPreviewTests(); DecoderComparisonTests(); ComputedStftMeshTests();
         Console.WriteLine("NATIVE CHART PURE PROBE: " + _passed + " passed / " + _failed + " failed");
         Console.WriteLine("Not a Windows/WPF, SciChart, GPU, device or measurement test.");
         return _failed == 0 ? 0 : 1;

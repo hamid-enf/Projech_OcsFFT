@@ -436,6 +436,7 @@ internal static partial class Program
         BitNavigationUiTests();
         BitHighlightUiTests();
         BitFitUiTests();
+        FrameNavigationUiTests();
         ProtocolBitSnapUiTests();
         surface.ActualWidth = 40; surface.ActualHeight = 30;
         ctx = new DrawingContext(); surface.FakeRender(ctx);

@@ -57,6 +57,7 @@ namespace Enf.OcsFFT.Charting.Native
         private bool _protocolBitGrid = true, _protocolBitBadges = true;
         private int _protocolCycleGuideIndex = -1;
         private int _protocolMarkerGuideIndex = -1;
+        private int _protocolFrameGuideIndex = -1;
         private int _protocolBitGuideIndex = -1;
         private string _protocolBitMessage = "";
         private bool _protocolBitHighlight = true;
@@ -210,6 +211,22 @@ namespace Enf.OcsFFT.Charting.Native
         public int ProtocolCyclePosition { get { return _protocolGuides == null ? -1 : _protocolGuides.CycleRank(NativeProtocolSource.Encoder, ProtocolCycleLaneMask, _protocolCycleGuideIndex); } }
         public string ProtocolCycleLabel { get { return ProtocolCyclePosition < 0 ? "" : _protocolGuides.At(_protocolCycleGuideIndex).Label; } }
         public NativeProtocolGuide ProtocolCycleFocus { get { return ProtocolCyclePosition < 0 ? null : _protocolGuides.At(_protocolCycleGuideIndex); } }
+        private int ProtocolFrameLaneMask
+        {
+            get
+            {
+                if (_protocolGuides == null || _geometry == null || _geometry.Count == 0 || _protocolMask == 0) return 0;
+                if ((_protocolDetails & NativeProtocolDetails.Bands) == 0) return 0;
+                int lanes = 0;
+                for (int row = 0; row < _geometry.Count; row++)
+                    if (row + 1 > _laneWindow.Start && row < _laneWindow.Start + _laneWindow.Span)
+                        lanes |= 1 << _geometry.LayerAt(row).SeriesIndex;
+                return lanes;
+            }
+        }
+        public int ProtocolFrameCount { get { return _protocolGuides == null ? 0 : _protocolGuides.KnownFrameCount(_protocolMask, ProtocolFrameLaneMask); } }
+        public int ProtocolFramePosition { get { return _protocolGuides == null ? -1 : _protocolGuides.FrameRank(_protocolMask, ProtocolFrameLaneMask, _protocolFrameGuideIndex); } }
+        public NativeProtocolGuide ProtocolFrameFocus { get { return ProtocolFramePosition < 0 ? null : _protocolGuides.At(_protocolFrameGuideIndex); } }
         private int ProtocolMarkerLaneMask
         {
             get
@@ -534,6 +551,7 @@ namespace Enf.OcsFFT.Charting.Native
         {
             CancelGesture();
             _spectrum = false; _spectrumBarsEnabled = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;
+            _protocolFrameGuideIndex = -1;
             _protocolGuides = null; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false;
             _protocolBitGuideIndex = -1; _protocolBitMessage = "";
             _protocolMarkerGuideIndex = -1;
@@ -820,6 +838,7 @@ namespace Enf.OcsFFT.Charting.Native
             if (guides == null) throw new ArgumentNullException("guides");
             if (!IsDigital || !ReferenceEquals(guides.Document, _document))
                 throw new ArgumentException("Guides must belong to the current digital document.", "guides");
+            _protocolFrameGuideIndex = -1;
             CancelGesture(); _protocolGuides = guides; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false; _snapInfo = "";
             _protocolBitGuideIndex = -1; _protocolBitMessage = "";
             _protocolMarkerGuideIndex = -1;
@@ -867,6 +886,24 @@ namespace Enf.OcsFFT.Charting.Native
             CancelGesture();
             if (!TryApplyView(view, "Focused an explicit known marker; continuity is not implied.", null)) return false;
             _protocolMarkerGuideIndex = index; NotifyViewportChanged(); return true;
+        }
+
+        /// <summary>Fit first, previous or next explicit known frame on
+        /// visible lanes and sources. No wrap, group inference or continuity
+        /// across separate frames is implied.</summary>
+        public bool FocusProtocolFrame(int direction)
+        {
+            if (direction < -1 || direction > 1) throw new ArgumentOutOfRangeException("direction");
+            if (_protocolGuides == null) return false;
+            int lanes = ProtocolFrameLaneMask, count = _protocolGuides.KnownFrameCount(_protocolMask, lanes);
+            int rank = _protocolGuides.FrameRank(_protocolMask, lanes, _protocolFrameGuideIndex);
+            int target = direction == 0 || (direction > 0 && rank < 0) ? 0 : rank + direction;
+            int index; NativeViewport view;
+            if (target < 0 || target >= count || !_protocolGuides.TryFrameIndex(_protocolMask, lanes, target, out index)
+                || !_protocolGuides.TryFrameView(index, _view, out view)) return false;
+            CancelGesture();
+            if (!TryApplyView(view, "Fitted an explicit known frame; continuity is not implied.", null)) return false;
+            _protocolFrameGuideIndex = index; NotifyViewportChanged(); return true;
         }
 
         /// <summary>Focus the first, previous or next explicit known bit on

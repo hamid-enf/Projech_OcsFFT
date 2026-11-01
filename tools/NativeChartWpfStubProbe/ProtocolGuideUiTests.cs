@@ -420,4 +420,41 @@ internal static partial class Program
         load.FakeClick();
         Check(chart.ProtocolBitFocus == null && !fit.IsEnabled, "rebound snapshot clears selection and disables fit");
     }
+    private static void FrameNavigationUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var chart = all.Find(element => element is NativeChartSurface) as NativeChartSurface;
+        var load = FindButton(all, "Protocol TEST"); var first = FindButton(all, "Frame first");
+        var prev = FindButton(all, "Frame prev"); var next = FindButton(all, "Frame next");
+        Check(chart != null && load != null && first != null && prev != null && next != null && !first.IsEnabled,
+            "frame navigation exists and is disabled outside protocol fixtures");
+        if (chart == null || load == null || first == null || prev == null || next == null) return;
+        chart.FakeResize(900, 480); load.FakeClick(); var before = chart.Viewport;
+        Check(chart.ProtocolFrameCount == 2 && chart.ProtocolFramePosition == -1 && first.IsEnabled && next.IsEnabled && !prev.IsEnabled,
+            "only two explicit locally known frames are available, not suppressed gap-crossing spans");
+        first.FakeClick();
+        Check(chart.ProtocolFrameFocus != null && chart.ProtocolFrameFocus.Label == "ENC G1 0x5"
+            && chart.ProtocolFramePosition == 0 && !prev.IsEnabled && next.IsEnabled
+            && chart.Viewport.XMin <= .08 && chart.Viewport.XMax >= .38
+            && chart.Viewport.YMin == before.YMin && chart.Viewport.YMax == before.YMax
+            && all.Exists(v => v is TextBlock && !string.IsNullOrEmpty(((TextBlock)v).Text)
+                && ((TextBlock)v).Text.Contains("Frame: 1/2") && ((TextBlock)v).Text.Contains("group 1")
+                && ((TextBlock)v).Text.Contains("not measurement")),
+            "first frame fits explicit encoder boundaries and reports supplied group only");
+        next.FakeClick();
+        Check(chart.ProtocolFramePosition == 1 && chart.ProtocolFrameFocus.Label == "DEC G2 0x3"
+            && !next.IsEnabled && prev.IsEnabled && !chart.FocusProtocolFrame(1)
+            && all.Exists(v => v is TextBlock && !string.IsNullOrEmpty(((TextBlock)v).Text)
+                && ((TextBlock)v).Text.Contains("Frame: 2/2") && ((TextBlock)v).Text.Contains("group 2")),
+            "frame next goes to decoder without wrapping or asserting continuity");
+        prev.FakeClick(); chart.CycleProtocolGuides(); chart.CycleProtocolGuides();
+        Check(chart.ProtocolFrameCount == 1 && chart.ProtocolFrameFocus == null && !prev.IsEnabled && next.IsEnabled,
+            "source filter hides previous frame focus and only enables known visible decoder frame");
+        next.FakeClick(); chart.ToggleProtocolDetail(NativeProtocolDetails.Bands);
+        Check(chart.ProtocolFrameCount == 0 && chart.ProtocolFrameFocus == null && !first.IsEnabled,
+            "hiding frame bands disables frame navigation");
+        chart.ToggleProtocolDetail(NativeProtocolDetails.Bands); load.FakeClick();
+        Check(chart.ProtocolFrameFocus == null && chart.ProtocolFramePosition == -1,
+            "rebinding protocol snapshots clears prior frame identity");
+    }
 }

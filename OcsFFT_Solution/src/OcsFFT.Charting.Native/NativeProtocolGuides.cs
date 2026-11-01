@@ -92,6 +92,7 @@ namespace Enf.OcsFFT.Charting.Native
         private readonly int[] _cycleOrder;
         private readonly int[] _markerOrder;
         private readonly int[] _bitOrder;
+        private readonly int[] _frameOrder;
         public NativeChartDocument Document { get; private set; }
         public int Count { get { return _items.Length; } }
         public int Suppressed { get; private set; }
@@ -149,6 +150,18 @@ namespace Enf.OcsFFT.Charting.Native
                 return order != 0 ? order : a.CompareTo(b);
             });
             _bitOrder = bits.ToArray();
+            var frames = new List<int>();
+            for (int i = 0; i < copy.Length; i++)
+                if (known[i] && copy[i].Shape == NativeProtocolShape.Frame) frames.Add(i);
+            frames.Sort(delegate(int a, int b)
+            {
+                NativeProtocolGuide left = copy[a], right = copy[b];
+                int order = left.Start.CompareTo(right.Start);
+                if (order == 0) order = left.End.CompareTo(right.End);
+                if (order == 0) order = left.Lane.CompareTo(right.Lane);
+                return order == 0 ? a.CompareTo(b) : order;
+            });
+            _frameOrder = frames.ToArray();
         }
 
         private bool ValidMarkerFilter(int sourceMask, int laneMask)
@@ -273,6 +286,58 @@ namespace Enf.OcsFFT.Charting.Native
             if (min > item.Start || max < item.End || !NativeViewport.TryCreate(min, max, current.YMin, current.YMax, out view)) return false;
             result = view; return true;
         }
+        /// <summary>Enumerate only supplied, locally known frame intervals,
+        /// ordered by start/end/lane/input. Group identity is not inferred.</summary>
+        public int KnownFrameCount(int sourceMask, int laneMask)
+        {
+            if (!ValidMarkerFilter(sourceMask, laneMask)) return 0;
+            int count = 0;
+            foreach (int candidate in _frameOrder) if (MatchesMarker(candidate, sourceMask, laneMask)) count++;
+            return count;
+        }
+        public bool TryFrameIndex(int sourceMask, int laneMask, int rank, out int index)
+        {
+            index = -1;
+            if (rank < 0 || !ValidMarkerFilter(sourceMask, laneMask)) return false;
+            foreach (int candidate in _frameOrder)
+                if (MatchesMarker(candidate, sourceMask, laneMask))
+                {
+                    if (rank == 0) { index = candidate; return true; }
+                    rank--;
+                }
+            return false;
+        }
+        public int FrameRank(int sourceMask, int laneMask, int index)
+        {
+            if (!ValidMarkerFilter(sourceMask, laneMask)) return -1;
+            int rank = 0;
+            foreach (int candidate in _frameOrder)
+                if (MatchesMarker(candidate, sourceMask, laneMask))
+                {
+                    if (candidate == index) return rank;
+                    rank++;
+                }
+            return -1;
+        }
+        /// <summary>Fit one supplied frame with display-only context. Y is
+        /// preserved; separate frames may be separated by unknown time.</summary>
+        public bool TryFrameView(int index, NativeViewport current, out NativeViewport result)
+        {
+            result = current;
+            if (!current.IsValid || index < 0 || index >= _items.Length) return false;
+            if (!_known[index] || _items[index].Shape != NativeProtocolShape.Frame) return false;
+            NativeProtocolGuide frame = _items[index]; NativeViewport fit = Document.Fit;
+            double frameSpan = frame.End - frame.Start;
+            double frameWidth = Math.Min(fit.XSpan, Math.Max(frameSpan * 1.24, Math.Max(NativeTrace.MinimumSpan, fit.XSpan / 10000.0)));
+            double mid = frame.Start + frameSpan * 0.5;
+            double first = Math.Max(fit.XMin, Math.Min(fit.XMax - frameWidth, mid - frameWidth * 0.5));
+            double last = Math.Min(fit.XMax, first + frameWidth);
+            first = Math.Max(fit.XMin, last - frameWidth);
+            NativeViewport frameView;
+            if (first > frame.Start || last < frame.End || !NativeViewport.TryCreate(first, last, current.YMin, current.YMax, out frameView)) return false;
+            result = frameView; return true;
+        }
+
         /// <summary>Enumerate only explicit known bit spans in start/end/lane/
         /// supplied-index order. Filtering and jumping never assert continuity
         /// between separate bits, even when their timestamps are adjacent.</summary>

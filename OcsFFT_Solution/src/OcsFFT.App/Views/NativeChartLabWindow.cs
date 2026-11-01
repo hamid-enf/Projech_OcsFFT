@@ -48,6 +48,8 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _cycleFirst, _cyclePrev, _cycleNext;
         private readonly TextBlock _cycleState;
         private readonly Button _markerFirst, _markerPrev, _markerNext;
+        private readonly Button _frameFirst, _framePrev, _frameNext;
+        private readonly TextBlock _frameState;
         private readonly Button _bitFirst, _bitPrev, _bitNext, _bitFit, _bitHighlight;
         private readonly TextBlock _markerState;
         private readonly Button _palette;
@@ -280,6 +282,15 @@ namespace Enf.OcsFFT.App.Views
             _cycleState = new TextBlock { Text = "ENC cycle: no visible known spans", VerticalAlignment = VerticalAlignment.Center,
                 Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(5, 0, 10, 0) };
             navigation.Children.Add(_cycleFirst); navigation.Children.Add(_cyclePrev); navigation.Children.Add(_cycleNext); navigation.Children.Add(_cycleState);
+            _frameFirst = Button("Frame first"); _framePrev = Button("Frame prev"); _frameNext = Button("Frame next");
+            _frameFirst.ToolTip = _framePrev.ToolTip = _frameNext.ToolTip =
+                "Fit supplied known frames on visible sources and lanes. Group IDs are supplied only; gaps may lie between frames.";
+            _frameFirst.Click += delegate { _chart.FocusProtocolFrame(0); };
+            _framePrev.Click += delegate { _chart.FocusProtocolFrame(-1); };
+            _frameNext.Click += delegate { _chart.FocusProtocolFrame(1); };
+            _frameState = new TextBlock { Text = "Frame: no visible known spans", VerticalAlignment = VerticalAlignment.Center,
+                Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(5, 0, 10, 0) };
+            navigation.Children.Add(_frameFirst); navigation.Children.Add(_framePrev); navigation.Children.Add(_frameNext); navigation.Children.Add(_frameState);
             _bitFirst = Button("Bit first"); _bitPrev = Button("Bit prev"); _bitNext = Button("Bit next");
             _bitFirst.ToolTip = _bitPrev.ToolTip = _bitNext.ToolTip =
                 "Focus supplied known bits on visible sources and lanes, keeping the time scale; the selected cell may be clipped. Jumps can cross gaps and do not prove continuity.";
@@ -1136,6 +1147,18 @@ namespace Enf.OcsFFT.App.Views
                 + "/" + cycleCount.ToString(CultureInfo.InvariantCulture)
                 + (cyclePosition < 0 ? " · explicit preview" : " · " + _chart.ProtocolCycleLabel + " · last focus, preview only"
                     + " · lane " + (cycleFocus.Lane + 1).ToString(CultureInfo.InvariantCulture) + ": " + LaneProvenanceText(cycleFocus.LaneProvenance));
+            int frameCount = _chart.ProtocolFrameCount, framePosition = _chart.ProtocolFramePosition;
+            _frameFirst.IsEnabled = frameCount > 0;
+            _framePrev.IsEnabled = framePosition > 0;
+            _frameNext.IsEnabled = frameCount > 0 && framePosition < frameCount - 1;
+            NativeProtocolGuide frameFocus = _chart.ProtocolFrameFocus;
+            _frameState.Text = frameCount == 0 ? "Frame: no visible known spans" : "Frame: "
+                + (framePosition < 0 ? "—" : (framePosition + 1).ToString(CultureInfo.InvariantCulture))
+                + "/" + frameCount.ToString(CultureInfo.InvariantCulture)
+                + (frameFocus == null ? " · supplied spans" : " · " + (frameFocus.Source == NativeProtocolSource.Encoder ? "ENC" : "DEC")
+                    + " · lane " + (frameFocus.Lane + 1).ToString(CultureInfo.InvariantCulture) + " · " + frameFocus.Label
+                    + " · " + (frameFocus.GroupId == 0 ? "group unspecified" : "group " + frameFocus.GroupId.ToString(CultureInfo.InvariantCulture))
+                    + " · " + LaneProvenanceText(frameFocus.LaneProvenance) + " · supplied only, not measurement");
             int bitCount = _chart.ProtocolBitCount, bitPosition = _chart.ProtocolBitPosition;
             _bitFirst.IsEnabled = bitCount > 0;
             _bitPrev.IsEnabled = bitPosition > 0;

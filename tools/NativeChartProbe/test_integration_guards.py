@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeProtocolGuides.cs', 'if (known[i] && copy[i].Shape == NativeProtocolShape.Frame) frames.Add(i);', 'if (copy[i].Shape == NativeProtocolShape.Frame) frames.Add(i);', 'frame navigation must use supplied known spans'),
+    (NATIVE + 'NativeProtocolGuides.cs', 'first > frame.Start || last < frame.End', 'false', 'frame navigation must use supplied known spans'),
+    (NATIVE + 'NativeChartSurface.cs', '_protocolGuides.TryFrameIndex(_protocolMask, lanes, target, out index)', '_protocolGuides.TryFrameIndex(_protocolMask, lanes, 0, out index)', 'frame navigation must use supplied known spans'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_frameFirst.Click += delegate { _chart.FocusProtocolFrame(0); };', '', 'frame navigation must use supplied known spans'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'group unspecified', 'group inferred', 'frame navigation must use supplied known spans'),
     (NATIVE + 'NativeProtocolGuides.cs', 'leftEdge > bit.Start || rightEdge < bit.End', 'false', 'bit fit must preserve explicit known endpoints'),
     (NATIVE + 'NativeChartSurface.cs', 'if (ProtocolBitFocus == null) return false;', 'if (false) return false;', 'bit fit must preserve explicit known endpoints'),
     (NATIVE + 'NativeChartSurface.cs', '_protocolGuides.TryBitFit(_protocolBitGuideIndex, _view, out view)', '_protocolGuides.TryBitFit(0, _view, out view)', 'bit fit must preserve explicit known endpoints'),

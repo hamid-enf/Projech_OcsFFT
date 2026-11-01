@@ -547,6 +547,14 @@ def check(overlay=None, bom_overlay=None):
          and '_bitNext.Click += delegate { _chart.FocusProtocolBit(1); };' in lab
          and 'Jumps can cross gaps and do not prove continuity.' in lab,
          'bit navigation must use explicit known spans, filters and disclose discontinuities')
+    want('if (known[i] && copy[i].Shape == NativeProtocolShape.Frame) frames.Add(i);' in protocol_guides
+         and 'public bool TryFrameView(int index, NativeViewport current' in protocol_guides
+         and 'first > frame.Start || last < frame.End' in protocol_guides
+         and '_protocolGuides.TryFrameIndex(_protocolMask, lanes, target, out index)' in surface
+         and '_frameFirst.Click += delegate { _chart.FocusProtocolFrame(0); };' in lab
+         and '_frameNext.Click += delegate { _chart.FocusProtocolFrame(1); };' in lab
+         and 'group unspecified' in lab and 'supplied only, not measurement' in lab,
+         'frame navigation must use supplied known spans and preserve group provenance')
     want('public bool TryBitFit(int index, NativeViewport current' in protocol_guides
          and 'leftEdge > bit.Start || rightEdge < bit.End' in protocol_guides
          and 'if (ProtocolBitFocus == null) return false;' in surface
