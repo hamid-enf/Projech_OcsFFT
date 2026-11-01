@@ -68,6 +68,66 @@ internal static partial class Program
         var tag = dc.TextRecords.Find(r => r.Text == name);
         return tag != null && Near(tag.Point.X, anchor.X + 4) && Near(tag.Point.Y, anchor.Y + 2);
     }
+    private static TextBox RobotDraft(List<UIElement> all, string joint)
+    {
+        return all.Find(e => e is TextBox && ((TextBox)e).ToolTip != null
+            && ((TextBox)e).ToolTip.ToString().StartsWith("SIM " + joint + " draft degrees", StringComparison.Ordinal)) as TextBox;
+    }
+    private static void RobotPoseInputUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var robot = all.Find(e => e is NativeRobotSurface) as NativeRobotSurface;
+        var mesh = all.Find(e => e is NativeMeshSurface) as NativeMeshSurface;
+        var chart = all.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var yaw = RobotDraft(all, "yaw"); var shoulder = RobotDraft(all, "shoulder");
+        var elbow = RobotDraft(all, "elbow"); var wrist = RobotDraft(all, "wrist");
+        var load = FindButton(all, "Load SIM angles"); var apply = FindButton(all, "Apply SIM pose");
+        Check(robot != null && mesh != null && chart != null && yaw != null && shoulder != null && elbow != null
+            && wrist != null && load != null && apply != null && AnyText(all, "Draft changes nothing until Apply")
+            && AnyText(all, "not a physical limit") && AnyText(all, "no robot connection or motion"),
+            "offline robot exposes four explicitly local draft angles and apply/load controls");
+        if (robot == null || mesh == null || chart == null || yaw == null || shoulder == null || elbow == null
+            || wrist == null || load == null || apply == null) return;
+        robot.RotateView(); var view = robot.View; var meshView = mesh.View; var chartView = chart.Viewport;
+        var initial = robot.Scene; int history = robot.HistoryCount;
+        yaw.Text = "0"; shoulder.Text = "90"; elbow.Text = "-90"; wrist.Text = "0";
+        Check(ReferenceEquals(initial, robot.Scene) && robot.HistoryCount == history && SameMeshView(view, robot.View),
+            "editing degree fields alone does not change pose, history or independent camera");
+        apply.FakeClick();
+        Check(Near(robot.Scene.Pose.Yaw, 0) && Near(robot.Scene.Pose.Shoulder, Math.PI / 2)
+            && Near(robot.Scene.Pose.Elbow, -Math.PI / 2) && Near(robot.Scene.Pose.Wrist, 0)
+            && Near(robot.Scene.Tcp.X, .64) && Near(robot.Scene.Tcp.Y, 0) && Near(robot.Scene.Tcp.Z, .84)
+            && robot.HistoryCount == history + 1 && SameMeshView(view, robot.View)
+            && SameMeshView(meshView, mesh.View) && SameView(chartView, chart.Viewport)
+            && AnyText(all, "SIM pose applied locally only"),
+            "apply atomically updates four simulated angles and TCP while preserving all views");
+        var accepted = robot.Scene; history = robot.HistoryCount;
+        apply.FakeClick();
+        Check(robot.HistoryCount == history && SameMeshView(view, robot.View),
+            "applying an identical synthetic pose does not create a new history dot");
+        accepted = robot.Scene;
+        yaw.Text = "NaN"; shoulder.Text = "181"; apply.FakeClick();
+        Check(ReferenceEquals(accepted.Pose, robot.Scene.Pose) && robot.HistoryCount == history
+            && SameMeshView(view, robot.View) && SameMeshView(meshView, mesh.View) && SameView(chartView, chart.Viewport)
+            && yaw.Text == "NaN" && shoulder.Text == "181" && AnyText(all, "SIM pose refused")
+            && AnyText(all, "previous pose remains"),
+            "invalid draft keeps all four inputs, scene, history and cameras unchanged");
+        FindButton(all, "Robot grid: ON").FakeClick();
+        Check(AnyText(all, "SIM pose refused"), "validation refusal stays visible after an unrelated robot display toggle");
+        load.FakeClick();
+        NativeRobotPose loaded;
+        Check(NativeRobotPose.TryParseDegrees(yaw.Text, shoulder.Text, elbow.Text, wrist.Text, out loaded)
+            && Near(loaded.Yaw, robot.Scene.Pose.Yaw) && Near(loaded.Shoulder, robot.Scene.Pose.Shoulder)
+            && Near(loaded.Elbow, robot.Scene.Pose.Elbow) && Near(loaded.Wrist, robot.Scene.Pose.Wrist)
+            && ReferenceEquals(accepted.Pose, robot.Scene.Pose) && robot.HistoryCount == history
+            && SameMeshView(view, robot.View) && AnyText(all, "nothing applied or sent"),
+            "load copies current local angles into the draft without applying or sending them");
+        yaw.Text = "-180"; shoulder.Text = "180"; elbow.Text = "0"; wrist.Text = "0"; apply.FakeClick();
+        Check(robot.Scene.Pose.Yaw == -Math.PI && robot.Scene.Pose.Shoulder == Math.PI
+            && robot.HistoryCount == history + 1 && AnyText(all, "not a physical limit"),
+            "inclusive demo endpoints apply without wrap or physical-limit claim");
+    }
+
     private static void RobotVisualUiTests()
     {
         var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);

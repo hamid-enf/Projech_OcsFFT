@@ -14,6 +14,13 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'SIM pose draft in degrees (decimal point)', 'Robot controller commands', 'robot pose input must be explicit'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'Draft changes nothing until Apply', 'Draft immediately changes pose', 'robot pose input must be explicit'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'not a physical limit.', 'a physical limit.', 'robot pose input must be explicit'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'NativeRobotPose.TryParseDegrees(yawDraft.Text, shoulderDraft.Text, elbowDraft.Text, wristDraft.Text, out pose)', 'NativeRobotPose.TryParseDegrees(yawDraft.Text, elbowDraft.Text, shoulderDraft.Text, wristDraft.Text, out pose)', 'robot pose input must be explicit'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'SIM pose refused:', 'SIM pose changed:', 'robot pose input must be explicit'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'robot.SetPose(pose);', 'robot.SetPose(NativeRobotPose.DemoA);', 'robot pose input must be explicit'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'Draft loaded from current SIM pose; nothing applied or sent.', 'Pose transmitted.', 'robot pose input must be explicit'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', 'Display only; original response and CSV are unchanged.', 'Data are modified.', 'filter preview appearance controls'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', '_axisButton.Click += delegate { _chart.ToggleValueAxisSide(); };', '_axisButton.Click += delegate { };', 'filter preview appearance controls'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', '_gridButton.Click += delegate { _chart.ToggleGrid(); };', '_gridButton.Click += delegate { };', 'filter preview appearance controls'),

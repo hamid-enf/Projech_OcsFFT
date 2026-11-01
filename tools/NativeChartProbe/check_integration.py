@@ -499,6 +499,13 @@ def check(overlay=None, bom_overlay=None):
          and 'DrawTag(dc, "TCP (sim)", Project(_scene.Tcp, plot), LabelBrush, dpi, plot);' in robot_surface
          and 'if (!plot.Contains(anchor)) return;' in robot_surface,
          'robot visual references must be optional, anchored and explicitly synthetic')
+    want('SIM pose draft in degrees (decimal point)' in lab
+         and 'Draft changes nothing until Apply' in lab and 'not a physical limit.' in lab
+         and 'NativeRobotPose.TryParseDegrees(yawDraft.Text, shoulderDraft.Text, elbowDraft.Text, wristDraft.Text, out pose)' in lab
+         and 'SIM pose refused:' in lab and 'previous pose remains.' in lab
+         and 'robot.SetPose(pose);' in lab and 'SIM pose applied locally only' in lab
+         and 'Draft loaded from current SIM pose; nothing applied or sent.' in lab,
+         'robot pose input must be explicit, validated and synthetic-only')
     analysis = read(BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs')
     want('hz[i] = OriginalFrequencyAt(start + i); double value = OriginalDbAt(start + i);' in analysis
          and 'dc.DrawEllipse(HistoryBrush, null, Project(HistoryAt(i), plot), 2.5, 2.5);' in robot_surface,

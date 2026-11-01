@@ -30,6 +30,22 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('input 424 applies unrelated pose', True, APP / 'NativeChartLabWindow.cs',
+     'robot.SetPose(pose);', 'robot.SetPose(NativeRobotPose.DemoB);'),
+    ('input 424 wrong angles order', True, APP / 'NativeChartLabWindow.cs',
+     'yawDraft.Text, shoulderDraft.Text, elbowDraft.Text, wristDraft.Text, out pose',
+     'yawDraft.Text, elbowDraft.Text, shoulderDraft.Text, wristDraft.Text, out pose'),
+    ('input 424 applies preset instead', True, APP / 'NativeChartLabWindow.cs',
+     'robot.SetPose(pose);', 'robot.SetPose(NativeRobotPose.DemoA);'),
+    ('input 424 invalid moves pose', True, APP / 'NativeChartLabWindow.cs',
+     'poseInputNotice.Text = "SIM pose refused:', 'robot.SetPose(NativeRobotPose.DemoB); poseInputNotice.Text = "SIM pose refused:'),
+    ('input 424 load changes pose', True, APP / 'NativeChartLabWindow.cs',
+     'NativeRobotPose current = robot.Scene.Pose;', 'robot.SetPose(NativeRobotPose.DemoB); NativeRobotPose current = robot.Scene.Pose;'),
+    ('input 424 resets camera on apply', True, APP / 'NativeChartLabWindow.cs',
+     'robot.SetPose(pose);', 'robot.SetPose(pose); robot.ResetView();'),
+    ('input 424 degrees scaling lost on load', True, APP / 'NativeChartLabWindow.cs',
+     'return ((radians / Math.PI) * 180.0).ToString("R", CultureInfo.InvariantCulture);',
+     'return radians.ToString("R", CultureInfo.InvariantCulture);'),
     ('pose 423 wrong degrees scale', False, NATIVE / 'NativeRobotModel.cs',
      'radians = (degrees / 180.0) * Math.PI;', 'radians = (degrees / 180.0);'),
     ('pose 423 swap shoulder and elbow', False, NATIVE / 'NativeRobotModel.cs',

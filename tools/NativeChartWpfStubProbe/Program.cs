@@ -431,6 +431,7 @@ internal static partial class Program
         StftOwnershipUiTests();
         RobotUiTests();
         RobotVisualUiTests();
+        RobotPoseInputUiTests();
         RobotGestureUiTests();
         ManualCard411UiTests();
         ManualCard418UiTests();

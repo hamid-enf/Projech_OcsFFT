@@ -917,7 +917,42 @@ namespace Enf.OcsFFT.App.Views
             robotControls.Children.Add(shoulderMinus); robotControls.Children.Add(shoulderPlus);
             robotControls.Children.Add(elbowMinus); robotControls.Children.Add(elbowPlus);
             robotControls.Children.Add(wristMinus); robotControls.Children.Add(wristPlus);
-            robotSection.Children.Add(robotControls); robotSection.Children.Add(robot);
+            robotSection.Children.Add(robotControls);
+            robotSection.Children.Add(new TextBlock { Text = "SIM pose draft in degrees (decimal point): yaw, shoulder, elbow, wrist. Draft changes nothing until Apply; ±180° is a numeric demo bound, not a physical limit.",
+                Foreground = Solid(0xF0, 0xB8, 0x65), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 3) });
+            var poseInput = new WrapPanel { Margin = new Thickness(0, 0, 0, 3) };
+            var yawDraft = RobotDraftBox("yaw", robot.Scene.Pose.Yaw);
+            var shoulderDraft = RobotDraftBox("shoulder", robot.Scene.Pose.Shoulder);
+            var elbowDraft = RobotDraftBox("elbow", robot.Scene.Pose.Elbow);
+            var wristDraft = RobotDraftBox("wrist", robot.Scene.Pose.Wrist);
+            poseInput.Children.Add(new TextBlock { Text = "Yaw° ", VerticalAlignment = VerticalAlignment.Center }); poseInput.Children.Add(yawDraft);
+            poseInput.Children.Add(new TextBlock { Text = "Shoulder° ", VerticalAlignment = VerticalAlignment.Center }); poseInput.Children.Add(shoulderDraft);
+            poseInput.Children.Add(new TextBlock { Text = "Elbow° ", VerticalAlignment = VerticalAlignment.Center }); poseInput.Children.Add(elbowDraft);
+            poseInput.Children.Add(new TextBlock { Text = "Wrist° ", VerticalAlignment = VerticalAlignment.Center }); poseInput.Children.Add(wristDraft);
+            var loadPose = Button("Load SIM angles"); var applyPose = Button("Apply SIM pose");
+            poseInput.Children.Add(loadPose); poseInput.Children.Add(applyPose); robotSection.Children.Add(poseInput);
+            var poseInputNotice = new TextBlock { Text = "Draft only; no robot connection or motion.",
+                Foreground = Solid(0xB6, 0xC4, 0xD4), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
+            robotSection.Children.Add(poseInputNotice);
+            loadPose.Click += delegate
+            {
+                NativeRobotPose current = robot.Scene.Pose;
+                yawDraft.Text = RobotDegrees(current.Yaw); shoulderDraft.Text = RobotDegrees(current.Shoulder);
+                elbowDraft.Text = RobotDegrees(current.Elbow); wristDraft.Text = RobotDegrees(current.Wrist);
+                poseInputNotice.Text = "Draft loaded from current SIM pose; nothing applied or sent.";
+            };
+            applyPose.Click += delegate
+            {
+                NativeRobotPose pose;
+                if (!NativeRobotPose.TryParseDegrees(yawDraft.Text, shoulderDraft.Text, elbowDraft.Text, wristDraft.Text, out pose))
+                {
+                    poseInputNotice.Text = "SIM pose refused: enter four finite degree values within ±180, using a decimal point; previous pose remains.";
+                    return;
+                }
+                robot.SetPose(pose);
+                poseInputNotice.Text = "SIM pose applied locally only; not a physical limit, measurement or motion command.";
+            };
+            robotSection.Children.Add(robot);
             var robotStatus = new TextBlock { Foreground = Solid(0xB6, 0xC4, 0xD4), TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 6, 0, 0) };
             robot.ViewChanged += delegate
@@ -947,6 +982,16 @@ namespace Enf.OcsFFT.App.Views
             _chart.ViewportChanged += OnViewportChanged;
             _chart.PointerChanged += OnPointerChanged;
             LoadAnalog(false);
+        }
+
+        private static string RobotDegrees(double radians)
+        {
+            return ((radians / Math.PI) * 180.0).ToString("R", CultureInfo.InvariantCulture);
+        }
+        private static TextBox RobotDraftBox(string joint, double radians)
+        {
+            return new TextBox { Text = RobotDegrees(radians), Width = 76, Margin = new Thickness(0, 0, 8, 3),
+                ToolTip = "SIM " + joint + " draft degrees (decimal point; local only)." };
         }
 
         private static string StftMeshDescription(LabStftMesh data, bool gap)
