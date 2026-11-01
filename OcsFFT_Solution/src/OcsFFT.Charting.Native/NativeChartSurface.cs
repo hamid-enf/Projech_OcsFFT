@@ -52,6 +52,7 @@ namespace Enf.OcsFFT.Charting.Native
         private bool _spectrum;
         private bool _spectrumBarsEnabled;
         private NativeFilterResponse _filterResponse;
+        private int _selectedFilterSample = -1;
         private NativeProtocolGuides _protocolGuides;
         private int _protocolMask = 3;
         private NativeProtocolDetails _protocolDetails = NativeProtocolDetails.All;
@@ -149,6 +150,7 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Pen ProtocolMarkerFocusPen = PenOf(0xFE, 0x9A, 0x60, 2.0);
         private static readonly Pen ProtocolFrameFocusPen = PenOf(0x9A, 0xE5, 0xFF, 2.0);
         private static readonly Pen SpectrumBinPen = PenOf(0xFF, 0xCE, 0x69, 2.0);
+        private static readonly Pen FilterSamplePen = DashedPen(0xA9, 0xE9, 0xFF);
         private static readonly Brush ProtocolEncoderFill = BrushOf(0x1B, 0x43, 0x4C);
         private static readonly Brush ProtocolDecoderFill = BrushOf(0x42, 0x2D, 0x50);
         private static readonly Pen PointerPen = PenOf(0x99, 0xA9, 0xBB, 1.0);
@@ -198,6 +200,7 @@ namespace Enf.OcsFFT.Charting.Native
         public bool IsXy { get { return _xy != null; } }
         public bool IsSpectrum { get { return _spectrum; } }
         public bool IsFilterResponse { get { return _filterResponse != null; } }
+        public int SelectedFilterSample { get { return IsFilterResponse ? _selectedFilterSample : -1; } }
         /// <summary>The currently displayed immutable frequency trace, if any;
         /// page identity is used by the Lab to avoid stale navigation.</summary>
         public NativeTrace SpectrumTrace { get { return IsSpectrum && _document != null ? _document.SeriesAt(0).Trace : null; } }
@@ -601,6 +604,7 @@ namespace Enf.OcsFFT.Charting.Native
             CancelGesture();
             _spectrum = false; _filterResponse = null; _spectrumBarsEnabled = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;
             _spectrumBinIndex = -1; _spectrumBinMessage = "";
+            _selectedFilterSample = -1;
             _protocolFrameGuideIndex = -1; _protocolFrameInspect = false; _protocolFrameMessage = "";
             _protocolGuides = null; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false;
             _protocolBitGuideIndex = -1; _protocolBitMessage = "";
@@ -928,6 +932,15 @@ namespace Enf.OcsFFT.Charting.Native
                 return RefuseNavigation("Cannot center this bin precisely; view unchanged.");
             CancelGesture();
             return TryApplyView(view, "Selected original bin in X; bounds may limit centering; unknown values remain unknown.", null);
+        }
+
+        /// <summary>Select one original response index for display only. It
+        /// never changes the view, data, measurement or the source's value.</summary>
+        public bool SelectFilterSample(int index)
+        {
+            if (!IsFilterResponse || index < 0 || index >= _filterResponse.Count) return false;
+            CancelGesture(); _selectedFilterSample = index;
+            InvalidateVisual(); NotifyViewportChanged(); return true;
         }
 
         /// <summary>Toggle display-only maxima of supplied spectrum bins.
@@ -1600,6 +1613,7 @@ namespace Enf.OcsFFT.Charting.Native
             DrawSelectedEditorSample(dc, plot);
             DrawSelectedSpectrumBin(dc, plot);
             DrawResponseInfinities(dc, plot);
+            DrawSelectedFilterSample(dc, plot);
             if (_hasPointer)
             {
                 double x = plot.Left + _pointerXFraction * plot.Width;
@@ -1983,6 +1997,23 @@ namespace Enf.OcsFFT.Charting.Native
             double x = plot.Left + (frequency - _view.XMin) / _view.XSpan * plot.Width;
             double y = plot.Bottom - (level - _view.YMin) / _view.YSpan * plot.Height;
             dc.DrawEllipse(null, SpectrumBinPen, new Point(x, y), 5, 5);
+        }
+
+        // The vertical guide identifies only the original sample frequency.
+        // An ellipse is drawn only for a finite value inside the Y view: neither
+        // an unknown nor an infinity is placed at a fabricated Y coordinate.
+        private void DrawSelectedFilterSample(DrawingContext dc, Rect plot)
+        {
+            if (!IsFilterResponse || (_visibleMask & 1) == 0 || _selectedFilterSample < 0
+                || _selectedFilterSample >= _filterResponse.Count) return;
+            double hz = _filterResponse.Trace.XAt(_selectedFilterSample);
+            double level = _filterResponse.Trace.YAt(_selectedFilterSample);
+            if (hz < _view.XMin || hz > _view.XMax) return;
+            double x = plot.Left + (hz - _view.XMin) / _view.XSpan * plot.Width;
+            dc.DrawLine(FilterSamplePen, new Point(x, plot.Top), new Point(x, plot.Bottom));
+            if (!NativeTrace.IsFinite(level) || level < _view.YMin || level > _view.YMax) return;
+            double y = plot.Bottom - (level - _view.YMin) / _view.YSpan * plot.Height;
+            dc.DrawEllipse(null, FilterSamplePen, new Point(x, y), 5, 5);
         }
 
         private void DrawSelectedEditorSample(DrawingContext dc, Rect plot)

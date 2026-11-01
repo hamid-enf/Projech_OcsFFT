@@ -46,7 +46,22 @@ internal static partial class Program
         Check(AnyText(all, "index 1 of 5 (zero-based): 1 Hz · -5 dB")
             && AnyText(all, "ties lower; no interpolation or measurement") && previousSample.IsEnabled && nextSample.IsEnabled,
             "sample lookup shows the nearest original frequency and full round-trip finite value");
+        dc = new DrawingContext(); chart.FakeRender(dc); var plot = PlotRecord(dc).Rect;
+        double expectedX = plot.Left + plot.Width * .25;
+        double expectedY = plot.Bottom - (-5 - chart.Viewport.YMin) / chart.Viewport.YSpan * plot.Height;
+        Check(chart.SelectedFilterSample == 1 && dc.Lines.Exists(line => line.Dashed && line.Color.R == 0xA9
+                && Near(line.Start.X, expectedX) && Near(line.End.X, expectedX)
+                && Near(line.Start.Y, plot.Top) && Near(line.End.Y, plot.Bottom))
+            && dc.EllipseRecords.Exists(e => e.Color.R == 0xA9 && Near(e.Center.X, expectedX) && Near(e.Center.Y, expectedY))
+            && AnyText(all, "Frequency guide and finite point within current view"),
+            "selected finite sample draws a frequency guide and ellipse at its original coordinates");
         nextSample.FakeClick();
+        dc = new DrawingContext(); chart.FakeRender(dc);
+        Check(chart.SelectedFilterSample == 2 && dc.Lines.Exists(line => line.Dashed && line.Color.R == 0xA9
+                && Near(line.Start.X, plot.Left + plot.Width * .5))
+            && !dc.EllipseRecords.Exists(e => e.Color.R == 0xA9) && !dc.NonFinitePoint
+            && AnyText(all, "nonfinite value has no fabricated Y point"),
+            "unknown sample draws only an X guide and never fabricates a Y point");
         Check(AnyText(all, "index 2 of 5 (zero-based): 2 Hz · NaN (unknown) dB"),
             "sample navigation does not skip or invent a value for an unknown gap");
         sampleInput.Text = "4"; find.FakeClick();
@@ -61,16 +76,28 @@ internal static partial class Program
         previousSample.FakeClick();
         Check(AnyText(all, "index 3 of 5 (zero-based): 3 Hz · 0 dB") && !AnyText(all, "Query refused"),
             "previous sample changes exactly one index and clears the refusal notice");
+        double cx = plot.Left + plot.Width * .5, cy = plot.Top + plot.Height * .5;
+        chart.FakeRightDown(RightDown(cx, cy)); chart.FakeMove(RightMove(cx, cy - 240)); chart.FakeRightUp(RightUp(cx, cy - 240));
+        dc = new DrawingContext(); chart.FakeRender(dc);
+        Check(AnyText(all, "finite value outside current Y view") && dc.Lines.Exists(line => line.Color.R == 0xA9)
+            && !dc.EllipseRecords.Exists(e => e.Color.R == 0xA9),
+            "Y-clipped finite sample keeps its frequency guide but draws no fabricated visible point");
+        fit.FakeClick();
         sampleInput.Text = "0"; find.FakeClick();
         Check(AnyText(all, "index 0 of 5 (zero-based): 0 Hz · −∞ dB") && !previousSample.IsEnabled,
             "negative infinity remains distinct and the first sample has no predecessor");
         zoom.FakeClick(); var old = chart.Viewport;
+        dc = new DrawingContext(); chart.FakeRender(dc);
+        Check(chart.SelectedFilterSample == 0 && AnyText(all, "Frequency outside current X view")
+            && !dc.Lines.Exists(line => line.Color.R == 0xA9),
+            "offscreen sample keeps its selection without a misleading guide");
         var other = new NativeFilterResponse(new[] { 0.0, 1.0, 2.0, 3.0, 4.0 }, new[] { 0.0, -1, -3, -2, 0 });
         bool kept = preview.ReplaceSnapshot(other, NativeFilterPreviewSource.SyntheticLab, "second fixture", true);
         Check(kept && Near(chart.Viewport.XMin, old.XMin) && Near(chart.Viewport.XMax, old.XMax)
             && ReferenceEquals(chart.SpectrumTrace, other.Trace) && AnyText(all, "custom view retained")
             && AnyText(all, "New values may be clipped"), "compatible refresh retains the exact view and discloses clipping");
-        Check(AnyText(all, "New snapshot: sample selection cleared") && !previousSample.IsEnabled && !nextSample.IsEnabled,
+        Check(AnyText(all, "New snapshot: sample selection cleared") && chart.SelectedFilterSample == -1
+            && !previousSample.IsEnabled && !nextSample.IsEnabled,
             "successful replacement clears the old sample selection instead of relabelling it as a new sample");
         left.FakeClick(); Check(chart.NavigationMessage.Contains("View moved"), "preview navigation operates on its own chart");
         fit.FakeClick(); Check(chart.IsFullView, "preview Fit restores this snapshot's fit");
@@ -95,6 +122,17 @@ internal static partial class Program
             && Near(chart.Viewport.XMin, old.XMin) && AnyText(all, "SOURCE: FILTER DESIGNER · EXPLICIT SNAPSHOT")
             && AnyText(all, "index 1 of 5 (zero-based): 1 Hz · −∞ dB"),
             "invalid source, description or snapshot cannot replace the prior displayed source, selection or view");
+
+        chart.SetVisibleMask(0); dc = new DrawingContext(); chart.FakeRender(dc);
+        Check(chart.SelectedFilterSample == 1 && !dc.Lines.Exists(line => line.Color.R == 0xA9)
+            && !dc.EllipseRecords.Exists(e => e.Color.R == 0xA9),
+            "a hidden response suppresses its selected guide without changing selection");
+        chart.SetVisibleMask(1);
+        Check(!chart.SelectFilterSample(-1) && !chart.SelectFilterSample(5) && chart.SelectedFilterSample == 1,
+            "invalid sample indices leave the previous selected original sample unchanged");
+        chart.SetSpectrum(new NativeTrace(new[] { 0.0, 1.0 }, new[] { 0.0, 1.0 }, null, NativeTraceMode.Analog), -2, 2);
+        Check(chart.SelectedFilterSample == -1 && !chart.SelectFilterSample(0),
+            "response sample selection cannot leak to a different document mode");
 
         var lab = new NativeChartLabWindow(); var labItems = new List<UIElement>(); Collect((UIElement)lab.Content, labItems);
         var entry = FindButton(labItems, "Filter preview TEST");

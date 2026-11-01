@@ -76,7 +76,7 @@ namespace Enf.OcsFFT.App.Views
             _statusText = new TextBlock { FontSize = 11, TextWrapping = TextWrapping.Wrap,
                 Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(0, 6, 0, 0) };
             Grid.SetRow(_statusText, 5); root.Children.Add(_statusText);
-            _chart.ViewportChanged += delegate { if (!_updating) UpdateStatus(); };
+            _chart.ViewportChanged += delegate { if (!_updating) { UpdateStatus(); UpdateSample(); } };
             ReplaceSnapshot(response, source, description, false);
         }
 
@@ -122,14 +122,14 @@ namespace Enf.OcsFFT.App.Views
                 _sampleNotice = "Query refused: enter finite Hz within the snapshot domain; previous selection remains. ";
                 UpdateSample(); return;
             }
-            _sampleIndex = index; _sampleNotice = ""; UpdateSample();
+            _sampleIndex = index; _sampleNotice = ""; _chart.SelectFilterSample(_sampleIndex); UpdateSample();
         }
 
         private void MoveSample(int direction)
         {
             int next = _sampleIndex + direction;
             if (_sampleIndex < 0 || (direction != -1 && direction != 1) || next < 0 || next >= _response.Count) return;
-            _sampleIndex = next; _sampleNotice = ""; UpdateSample();
+            _sampleIndex = next; _sampleNotice = ""; _chart.SelectFilterSample(_sampleIndex); UpdateSample();
         }
 
         private void UpdateSample()
@@ -145,7 +145,13 @@ namespace Enf.OcsFFT.App.Views
             _sampleText.Text = _sampleNotice + "Original sample index " + _sampleIndex.ToString(CultureInfo.InvariantCulture)
                 + " of " + _response.Count.ToString(CultureInfo.InvariantCulture) + " (zero-based): "
                 + hz.ToString("R", CultureInfo.InvariantCulture) + " Hz · " + value + " dB. "
-                + "Nearest original, ties lower; no interpolation or measurement. No plot marker yet.";
+                + "Nearest original, ties lower; no interpolation or measurement. "
+                + (hz < _chart.Viewport.XMin || hz > _chart.Viewport.XMax
+                    ? "Frequency outside current X view; Fit response can reveal it."
+                    : (kind != NativeResponseValueKind.Finite ? "Frequency guide in view; nonfinite value has no fabricated Y point."
+                        : (db < _chart.Viewport.YMin || db > _chart.Viewport.YMax
+                            ? "Frequency guide in view; finite value outside current Y view."
+                            : "Frequency guide and finite point within current view.")));
         }
 
         // The source owns refresh policy. No timer or background update is

@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeFilterPreviewWindow.cs', '_sampleIndex = next; _sampleNotice = ""; _chart.SelectFilterSample(_sampleIndex); UpdateSample();', '_sampleIndex = next; _sampleNotice = ""; UpdateSample();', 'filter selection must show original X'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', 'Frequency outside current X view', 'Frequency in view', 'filter selection must show original X'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', 'nonfinite value has no fabricated Y point.', 'nonfinite value equals zero.', 'filter selection must show original X'),
+    (NATIVE + 'NativeChartSurface.cs', 'DrawSelectedFilterSample(dc, plot);', '', 'filter selection must show original X'),
+    (NATIVE + 'NativeChartSurface.cs', 'if (!NativeTrace.IsFinite(level) || level < _view.YMin || level > _view.YMax) return;', 'if (false) return;', 'filter selection must show original X'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', 'findSample.Click += delegate { FindSample(); };', 'findSample.Click += delegate { };', 'filter sample inspection must use original'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', '_response.TryNearestSample(frequency, out index)', '_response.TryNearestSample(0, out index)', 'filter sample inspection must use original'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', 'previous selection remains.', 'selection deleted.', 'filter sample inspection must use original'),

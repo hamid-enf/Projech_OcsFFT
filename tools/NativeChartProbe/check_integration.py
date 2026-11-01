@@ -131,6 +131,13 @@ def check(overlay=None, bom_overlay=None):
          and 'Nearest original, ties lower; no interpolation or measurement.' in preview
          and 'New snapshot: sample selection cleared.' in preview,
          'filter sample inspection must use original in-domain data, preserve refusals and clear on replacement')
+    native_surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeChartSurface.cs')
+    want('_sampleIndex = next; _sampleNotice = ""; _chart.SelectFilterSample(_sampleIndex); UpdateSample();' in preview
+         and 'Frequency outside current X view' in preview
+         and 'nonfinite value has no fabricated Y point.' in preview
+         and 'DrawSelectedFilterSample(dc, plot);' in native_surface
+         and 'if (!NativeTrace.IsFinite(level) || level < _view.YMin || level > _view.YMax) return;' in native_surface,
+         'filter selection must show original X and only finite in-view Y without fabricating a point')
     designer = read(BASE + 'src/OcsFFT.App/Views/FilterDesignerWindow.xaml.cs')
     want(any(e.get('Click') == 'OnNativePreview' for e in designer_xaml.iter())
          and any(e.tag.endswith('}SimpleLineChart') and e.get(xname) == 'ResponseChart' for e in designer_xaml.iter())
