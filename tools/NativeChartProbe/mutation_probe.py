@@ -20,16 +20,34 @@ CORE_FFT = [CORE_DIR / 'NumericGuard.cs'] + [CORE_DIR / 'Fft' / name for name in
     ['FftEngine.cs', 'WindowFunctions.cs', 'PeakInterpolation.cs', 'SpectrumPreprocess.cs',
      'SpectrumAnalyzer.cs', 'StftAnalyzer.cs', 'StftStreamer.cs']]
 CORE_PROTOCOL = [CORE_DIR / 'Channels/ChannelCatalog.cs'] + [CORE_DIR / 'Signals' / name for name in
-    ['ProtocolEncoderEngine.cs', 'PwmClockSolver.cs', 'PwmPatterns.cs', 'ProtocolPatterns.cs',
+    ['ProtocolEncoderEngine.cs', 'FilterDesign.cs', 'PwmClockSolver.cs', 'PwmPatterns.cs', 'ProtocolPatterns.cs',
      'LogicAnalyzer.cs', 'LogicFilter.cs']] + sorted((CORE_DIR / 'Signals/Decoders').glob('*.cs'))
 PURE = ROOT / 'tools/NativeChartProbe/Program.cs'
 STUB = ROOT / 'tools/NativeChartWpfStubProbe'
 MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'NativeGestureMath.cs', NATIVE / 'NativeDigitalEdges.cs', NATIVE / 'NativeProjection.cs',
          NATIVE / 'NativeChartDocument.cs', NATIVE / 'NativeDocumentProjection.cs', NATIVE / 'NativeAxisTicks.cs',
-         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeFrequencyTicks.cs', NATIVE / 'NativeSpectrumBars.cs', NATIVE / 'NativeHeatmap.cs', NATIVE / 'NativeProtocolGuides.cs', NATIVE / 'NativeMesh3D.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs', NATIVE / 'NativeEditor.cs',
+         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeFrequencyTicks.cs', NATIVE / 'NativeSpectrumBars.cs', NATIVE / 'NativeFilterResponse.cs', NATIVE / 'NativeHeatmap.cs', NATIVE / 'NativeProtocolGuides.cs', NATIVE / 'NativeMesh3D.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs', NATIVE / 'NativeEditor.cs',
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('filter 406 NaN becomes negative infinity', False, NATIVE / 'NativeFilterResponse.cs',
+     'if (double.IsNaN(value)) return NativeResponseValueKind.Unknown;',
+     'if (double.IsNaN(value)) return NativeResponseValueKind.NegativeInfinity;'),
+    ('filter 406 negative infinity becomes positive', False, NATIVE / 'NativeFilterResponse.cs',
+     'if (double.IsNegativeInfinity(value)) return NativeResponseValueKind.NegativeInfinity;',
+     'if (double.IsNegativeInfinity(value)) return NativeResponseValueKind.PositiveInfinity;'),
+    ('filter 406 computed zero floored', False, APP / 'ChartLabAnalysis.cs',
+     'db[i] = FirDesign.MagnitudeDb(taps, sampleRate, frequencies[i]);',
+     'db[i] = Math.Max(-120.0, FirDesign.MagnitudeDb(taps, sampleRate, frequencies[i]));'),
+    ('filter 406 signed arrows reversed', True, NATIVE / 'NativeChartSurface.cs',
+     'bool down = kind == NativeResponseValueKind.NegativeInfinity;',
+     'bool down = kind == NativeResponseValueKind.PositiveInfinity;'),
+    ('filter 406 NaN gets an infinity arrow', True, NATIVE / 'NativeChartSurface.cs',
+     'if (kind != NativeResponseValueKind.NegativeInfinity && kind != NativeResponseValueKind.PositiveInfinity) continue;',
+     'if (kind != NativeResponseValueKind.NegativeInfinity && kind != NativeResponseValueKind.PositiveInfinity && kind != NativeResponseValueKind.Unknown) continue;'),
+    ('filter 406 choice disconnected', True, APP / 'NativeChartLabWindow.cs',
+     'filterResponse.Click += delegate { LoadFilterResponse(); };',
+     'filterResponse.Click += delegate { };'),
     ('center 405 bound limitation concealed', True, NATIVE / 'NativeChartSurface.cs',
      'Selected original bin in X; bounds may limit centering; unknown values remain unknown.',
      'Centered original bin in X only; unknown values remain unknown.'),
@@ -2234,9 +2252,9 @@ def main():
             if fake:
                 sources += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', NATIVE / 'NativeHeatmapSurface.cs', NATIVE / 'NativeHeatmapSliceSurface.cs', APP / 'NativeChartLabWindow.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'MeshGestureUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs', STUB / 'HeatmapSliceUiTests.cs', STUB / 'ProtocolGuideUiTests.cs', STUB / 'ComputedSpectrumUiTests.cs', STUB / 'ComputedStftUiTests.cs', STUB / 'EncoderPreviewUiTests.cs', STUB / 'DecoderComparisonUiTests.cs', STUB / 'ComputedStftMeshUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'MeshGestureUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs', STUB / 'HeatmapSliceUiTests.cs', STUB / 'ProtocolGuideUiTests.cs', STUB / 'ComputedSpectrumUiTests.cs', STUB / 'FilterResponseUiTests.cs', STUB / 'ComputedStftUiTests.cs', STUB / 'EncoderPreviewUiTests.cs', STUB / 'DecoderComparisonUiTests.cs', STUB / 'ComputedStftMeshUiTests.cs']
             else:
-                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs', ROOT / 'tools/NativeChartProbe/MeshViewTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumBarTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapColumnTests.cs', ROOT / 'tools/NativeChartProbe/ProtocolGuideTests.cs', ROOT / 'tools/NativeChartProbe/ComputedSpectrumTests.cs', ROOT / 'tools/NativeChartProbe/ComputedStftTests.cs', ROOT / 'tools/NativeChartProbe/EncoderPreviewTests.cs', ROOT / 'tools/NativeChartProbe/DecoderComparisonTests.cs', ROOT / 'tools/NativeChartProbe/ComputedStftMeshTests.cs']
+                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs', ROOT / 'tools/NativeChartProbe/MeshViewTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumBarTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapColumnTests.cs', ROOT / 'tools/NativeChartProbe/ProtocolGuideTests.cs', ROOT / 'tools/NativeChartProbe/ComputedSpectrumTests.cs', ROOT / 'tools/NativeChartProbe/FilterResponseTests.cs', ROOT / 'tools/NativeChartProbe/ComputedStftTests.cs', ROOT / 'tools/NativeChartProbe/EncoderPreviewTests.cs', ROOT / 'tools/NativeChartProbe/DecoderComparisonTests.cs', ROOT / 'tools/NativeChartProbe/ComputedStftMeshTests.cs']
             sources = [mutant if f == target else f for f in sources]
             dll = temp / ('Mutant' + str(i) + '.dll')
             config = temp / ('Mutant' + str(i) + '.runtimeconfig.json')

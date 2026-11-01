@@ -3,6 +3,7 @@
 using System;
 using Enf.OcsFFT.Charting.Native;
 using Enf.OcsFFT.Core.Fft;
+using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -32,6 +33,23 @@ namespace Enf.OcsFFT.App.Views
     {
         public const int SpectrumSize = 1024;
         public const double SpectrumSampleRate = 48000.0;
+
+        /// <summary>Synthetic two-tap FIR [1, -1], evaluated by the same
+        /// product Core evaluator at the Filter Designer's 257 frequencies.
+        /// This is not a live Designer response or acquired data.</summary>
+        public static NativeFilterResponse FilterResponseFixture()
+        {
+            const int points = 257;
+            const double sampleRate = 48000.0;
+            var frequencies = new double[points]; var db = new double[points];
+            var taps = new[] { 1.0, -1.0 };
+            for (int i = 0; i < points; i++)
+            {
+                frequencies[i] = sampleRate / 2.0 * i / (points - 1);
+                db[i] = FirDesign.MagnitudeDb(taps, sampleRate, frequencies[i]);
+            }
+            return new NativeFilterResponse(frequencies, db);
+        }
 
         /// <summary>Generated waveform, not input from an instrument.</summary>
         public static double[] SpectrumFixture()

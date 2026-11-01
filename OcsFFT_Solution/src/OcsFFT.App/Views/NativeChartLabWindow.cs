@@ -128,6 +128,7 @@ namespace Enf.OcsFFT.App.Views
             var analog = Button("Analog clean");
             var analogGap = Button("Analog gap + peak");
             var spectrum = Button("Spectrum TEST");
+            var filterResponse = Button("Filter response TEST");
             var fftHann = Button("FFT Hann TEST");
             var fftRect = Button("FFT Rect TEST");
             var fftHamming = Button("FFT Hamming TEST"); var fftBlackman = Button("FFT Blackman TEST");
@@ -160,6 +161,7 @@ namespace Enf.OcsFFT.App.Views
             analog.Click += delegate { LoadAnalog(false); };
             analogGap.Click += delegate { LoadAnalog(true); };
             spectrum.Click += delegate { LoadSpectrum(); };
+            filterResponse.Click += delegate { LoadFilterResponse(); };
             fftHann.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hann); };
             fftRect.Click += delegate { LoadCalculatedSpectrum(WindowKind.Rect); };
             fftHamming.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hamming); };
@@ -204,6 +206,7 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(analog);
             datasets.Children.Add(analogGap);
             datasets.Children.Add(spectrum);
+            datasets.Children.Add(filterResponse);
             datasets.Children.Add(fftHann);
             datasets.Children.Add(fftRect);
             datasets.Children.Add(fftHamming); datasets.Children.Add(fftBlackman); datasets.Children.Add(fftFlatTop);
@@ -887,6 +890,21 @@ namespace Enf.OcsFFT.App.Views
             _chart.SetTrace(trace, testArtifacts ? -1.4 : -0.8, testArtifacts ? 1.4 : 0.8);
         }
 
+        private void LoadFilterResponse()
+        {
+            NativeFilterResponse response = ChartLabAnalysis.FilterResponseFixture();
+            _sampleName = "FILTER RESPONSE TEST: synthetic FIR [1, −1] · 48 kS/s · product Core evaluator · not board data";
+            _sampleCount = response.Count;
+            SetLegend("● RESP", Solid(0x57, 0xD5, 0xEC), "", null,
+                "Hz / dB · boundary arrows: −∞ / +∞, not finite floor values. NaN: unknown gap. "
+                + "−∞ " + response.NegativeInfinityCount.ToString(CultureInfo.InvariantCulture)
+                + " · +∞ " + response.PositiveInfinityCount.ToString(CultureInfo.InvariantCulture)
+                + " · unknown " + response.UnknownCount.ToString(CultureInfo.InvariantCulture)
+                + ". Synthetic only; not a product Designer view or measurement.");
+            ConfigureGroups(false, false);
+            _chart.SetFilterResponse(response, -120.0, 8.0);
+        }
+
         private void LoadSpectrum()
         {
             NativeTrace trace = ChartLabSamples.SpectrumDemo();
@@ -1224,7 +1242,7 @@ namespace Enf.OcsFFT.App.Views
             _axisSide.IsEnabled = _chart.Layout == NativeChartLayout.AnalogOverlay;
             _gutterLabel.Content = "Gutter +" + _chart.AxisGutterExtra.ToString("0", CultureInfo.InvariantCulture) + " DIP";
             _analogMode.IsEnabled = _chart.Layout == NativeChartLayout.AnalogOverlay && !_chart.IsXyDensity && !_chart.IsPersistence && !_chart.SpectrumBarsEnabled;
-            _spectrumBars.IsEnabled = _chart.IsSpectrum;
+            _spectrumBars.IsEnabled = _chart.IsSpectrum && !_chart.IsFilterResponse;
             _spectrumBars.Content = "Spectrum bars: " + (_chart.SpectrumBarsEnabled ? "ON" : "OFF");
             _spectrumMax.IsEnabled = _chart.CanSelectSpectrumBin;
             _spectrumPrev.IsEnabled = _chart.CanMoveSpectrumBin(-1); _spectrumNext.IsEnabled = _chart.CanMoveSpectrumBin(1);
@@ -1408,8 +1426,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateSpectrumBinText()
         {
-            _spectrumBinState.Visibility = _chart.IsSpectrum ? Visibility.Visible : Visibility.Collapsed;
-            if (!_chart.IsSpectrum) return;
+            _spectrumBinState.Visibility = _chart.IsSpectrum && !_chart.IsFilterResponse ? Visibility.Visible : Visibility.Collapsed;
+            if (!_chart.IsSpectrum || _chart.IsFilterResponse) return;
             int index; double frequency, level;
             if (!_chart.TryGetSpectrumBin(out index, out frequency, out level))
             {

@@ -51,6 +51,7 @@ namespace Enf.OcsFFT.Charting.Native
         private double _cachedFrequencyMin, _cachedFrequencyMax;
         private bool _spectrum;
         private bool _spectrumBarsEnabled;
+        private NativeFilterResponse _filterResponse;
         private NativeProtocolGuides _protocolGuides;
         private int _protocolMask = 3;
         private NativeProtocolDetails _protocolDetails = NativeProtocolDetails.All;
@@ -196,6 +197,7 @@ namespace Enf.OcsFFT.Charting.Native
         public int PersistenceMaskedSamples { get { return _persistenceMap == null ? 0 : _persistenceMap.MaskedSamples; } }
         public bool IsXy { get { return _xy != null; } }
         public bool IsSpectrum { get { return _spectrum; } }
+        public bool IsFilterResponse { get { return _filterResponse != null; } }
         public int ProtocolGuideCount { get { return _protocolGuides == null ? 0 : _protocolGuides.Count; } }
         public int ProtocolSuppressed { get { return _protocolGuides == null ? 0 : _protocolGuides.Suppressed; } }
         public int ProtocolMask { get { return _protocolGuides == null ? 0 : _protocolMask; } }
@@ -287,9 +289,9 @@ namespace Enf.OcsFFT.Charting.Native
         public bool CanInspectProtocolBits { get { return ProtocolBitLaneMask != 0; } }
         public bool ProtocolBitHighlightEnabled { get { return _protocolBitHighlight; } }
         public string ProtocolBitMessage { get { return _protocolBitMessage; } }
-        public bool SpectrumBarsEnabled { get { return IsSpectrum && _spectrumBarsEnabled; } }
+        public bool SpectrumBarsEnabled { get { return IsSpectrum && !IsFilterResponse && _spectrumBarsEnabled; } }
         public int SpectrumBinCount { get { return IsSpectrum ? _document.SeriesAt(0).Trace.Count : 0; } }
-        public bool CanSelectSpectrumBin { get { return IsSpectrum && (_visibleMask & 1) != 0; } }
+        public bool CanSelectSpectrumBin { get { return IsSpectrum && !IsFilterResponse && (_visibleMask & 1) != 0; } }
         public string SpectrumBinMessage { get { return _spectrumBinMessage; } }
         public int SpectrumBarCount
         {
@@ -432,7 +434,18 @@ namespace Enf.OcsFFT.Charting.Native
             SetDocumentCore(document, null, true);
         }
 
-        private void SetDocumentCore(NativeChartDocument document, NativeEditorSnapshot editor, bool spectrum)
+        /// <summary>Present exact dB values as line gaps plus signed infinity
+        /// boundary glyphs. No finite floor is substituted for infinity.</summary>
+        public void SetFilterResponse(NativeFilterResponse response, double dbMin, double dbMax)
+        {
+            if (response == null) throw new ArgumentNullException("response");
+            var document = new NativeChartDocument(NativeChartLayout.AnalogOverlay,
+                new[] { new NativeChartSeries("RESP", response.Trace) }, dbMin, dbMax);
+            SetDocumentCore(document, null, true, response);
+        }
+
+        private void SetDocumentCore(NativeChartDocument document, NativeEditorSnapshot editor, bool spectrum,
+            NativeFilterResponse response = null)
         {
             if (document == null) throw new ArgumentNullException("document");
             NativeViewport fit = document.Fit;
@@ -441,7 +454,7 @@ namespace Enf.OcsFFT.Charting.Native
             NativeSamplePoint[][] points = BuildPointLayers(document, fit, document.FullMask, _analogMode);
             bool hadPointer = CancelInputForNewRecord();
             _document = document;
-            _spectrum = spectrum; _cachedYGutterDpi = double.NaN;
+            _spectrum = spectrum; _filterResponse = response; _cachedYGutterDpi = double.NaN;
             _editor = editor;
             _dense = null;
             _editorHistory = editorHistory;
@@ -566,7 +579,7 @@ namespace Enf.OcsFFT.Charting.Native
         private bool CancelInputForNewRecord()
         {
             CancelGesture();
-            _spectrum = false; _spectrumBarsEnabled = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;
+            _spectrum = false; _filterResponse = null; _spectrumBarsEnabled = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;
             _spectrumBinIndex = -1; _spectrumBinMessage = "";
             _protocolFrameGuideIndex = -1; _protocolFrameInspect = false; _protocolFrameMessage = "";
             _protocolGuides = null; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false;
@@ -901,7 +914,7 @@ namespace Enf.OcsFFT.Charting.Native
         /// Source samples and the previous analog rendering mode are unchanged.</summary>
         public void ToggleSpectrumBars()
         {
-            if (!IsSpectrum) return;
+            if (!IsSpectrum || IsFilterResponse) return;
             CancelGesture();
             _spectrumBarsEnabled = !_spectrumBarsEnabled;
             InvalidateVisual(); NotifyViewportChanged();
@@ -1566,6 +1579,7 @@ namespace Enf.OcsFFT.Charting.Native
             DrawSelectedPersistenceCell(dc, plot);
             DrawSelectedEditorSample(dc, plot);
             DrawSelectedSpectrumBin(dc, plot);
+            DrawResponseInfinities(dc, plot);
             if (_hasPointer)
             {
                 double x = plot.Left + _pointerXFraction * plot.Width;
@@ -1579,7 +1593,7 @@ namespace Enf.OcsFFT.Charting.Native
             if (IsXy) DrawXyLabels(dc, XyTicksFor(_view), plot, dpi);
             else if (IsSpectrum) DrawFrequencyLabels(dc, FrequencyTicksFor(_view), plot, dpi);
             else DrawTimeLabels(dc, TimeTicksFor(_view), plot, dpi);
-            if (!lanes) DrawYLabels(dc, YTicksFor(_view), plot, dpi, _valueAxisRight, IsSpectrum ? "Level (dB)" : "Y (a.u.)");
+            if (!lanes) DrawYLabels(dc, YTicksFor(_view), plot, dpi, _valueAxisRight, ValueAxisTitle());
             if (lanes && rows > 0)
             {
                 double start = IsDigital ? _laneWindow.Start : 0.0;
@@ -2168,6 +2182,32 @@ namespace Enf.OcsFFT.Charting.Native
             return _cachedFrequencyTicks;
         }
 
+        private string ValueAxisTitle()
+        {
+            return IsFilterResponse ? "Magnitude (dB)" : (IsSpectrum ? "Level (dB)" : "Y (a.u.)");
+        }
+
+        // The arrow tip lies on the view boundary, NOT at a fabricated dB
+        // floor. A NaN remains an unmarked break, never a zero or infinity.
+        private void DrawResponseInfinities(DrawingContext dc, Rect plot)
+        {
+            if (_filterResponse == null || (_visibleMask & 1) == 0) return;
+            NativeTrace trace = _filterResponse.Trace;
+            for (int i = 0; i < trace.Count; i++)
+            {
+                NativeResponseValueKind kind = _filterResponse.KindAt(i);
+                if (kind != NativeResponseValueKind.NegativeInfinity && kind != NativeResponseValueKind.PositiveInfinity) continue;
+                double frequency = trace.XAt(i);
+                if (frequency < _view.XMin || frequency > _view.XMax) continue;
+                double x = plot.Left + (frequency - _view.XMin) / _view.XSpan * plot.Width;
+                bool down = kind == NativeResponseValueKind.NegativeInfinity;
+                double tip = down ? plot.Bottom - 1 : plot.Top + 1;
+                double wing = down ? tip - 7 : tip + 7;
+                dc.DrawLine(SpectrumBinPen, new Point(x - 4, wing), new Point(x, tip));
+                dc.DrawLine(SpectrumBinPen, new Point(x, tip), new Point(x + 4, wing));
+            }
+        }
+
         private double AnalogGutter(NativeViewport view, double dpi)
         {
             NativeAxisTicks ticks = YTicksFor(view);
@@ -2175,7 +2215,7 @@ namespace Enf.OcsFFT.Charting.Native
             double left = 50.0;
             for (int i = 0; i < ticks.Count; i++)
                 left = Math.Max(left, 12.0 + Label(ticks.LabelAt(i), dpi, TextBrush).Width);
-            left = Math.Max(left, 5.0 + Label(IsSpectrum ? "Level (dB)" : "Y (a.u.)", dpi, TextBrush).Width);
+            left = Math.Max(left, 5.0 + Label(ValueAxisTitle(), dpi, TextBrush).Width);
             _cachedYGutter = left; _cachedYGutterDpi = dpi;
             return left;
         }

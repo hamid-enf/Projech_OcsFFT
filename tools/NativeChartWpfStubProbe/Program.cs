@@ -421,6 +421,7 @@ internal static partial class Program
         SpectrumBinInspectionUiTests();
         SpectrumBinCenterUiTests();
         ComputedSpectrumUiTests();
+        FilterResponseUiTests();
         KaiserSpectrumUiTests();
         ComputedStftUiTests();
         StftHopUiTests();

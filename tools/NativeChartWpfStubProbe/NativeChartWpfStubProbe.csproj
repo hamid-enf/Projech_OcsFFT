@@ -14,6 +14,7 @@
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ChartLabProtocol.cs" Link="ChartLabProtocol.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Channels/ChannelCatalog.cs" Link="Core/ChannelCatalog.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/ProtocolEncoderEngine.cs" Link="Core/ProtocolEncoderEngine.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/FilterDesign.cs" Link="Core/FilterDesign.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/PwmClockSolver.cs" Link="Core/PwmClockSolver.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/PwmPatterns.cs" Link="Core/PwmPatterns.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/ProtocolPatterns.cs" Link="Core/ProtocolPatterns.cs" />
