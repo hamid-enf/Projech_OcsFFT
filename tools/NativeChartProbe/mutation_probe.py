@@ -30,6 +30,18 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('transaction 416 partial frequency published', True, APP / 'FilterDesignerWindow.xaml.cs',
+     'var nextFreqs = new double[SweepPoints];',
+     'var nextFreqs = new double[SweepPoints]; _freqs = nextFreqs;'),
+    ('transaction 416 partial magnitude published', True, APP / 'FilterDesignerWindow.xaml.cs',
+     'var nextMagDb = new double[SweepPoints];',
+     'var nextMagDb = new double[SweepPoints]; _magDb = nextMagDb;'),
+    ('transaction 416 frequency shifted', True, APP / 'FilterDesignerWindow.xaml.cs',
+     'nextFreqs[i] = f;', 'nextFreqs[i] = f + 1.0;'),
+    ('transaction 416 magnitude altered', True, APP / 'FilterDesignerWindow.xaml.cs',
+     'nextMagDb[i] = firTaps != null', 'nextMagDb[i] = firTaps == null'),
+    ('transaction 416 csv arrays swapped', True, APP / 'FilterDesignerWindow.xaml.cs',
+     '_freqs = nextFreqs; _magDb = nextMagDb;', '_freqs = nextMagDb; _magDb = nextFreqs;'),
     ('pilot 415 before-compute check lost', True, APP / 'FilterDesignerWindow.xaml.cs',
      'if (_previewFreqs == null || _previewMagDb == null || _previewDescription == null)',
      'if (_previewDescription == "invalid")'),

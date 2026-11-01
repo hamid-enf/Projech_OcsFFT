@@ -128,7 +128,7 @@ def check(overlay=None, bom_overlay=None):
     designer = read(BASE + 'src/OcsFFT.App/Views/FilterDesignerWindow.xaml.cs')
     want(any(e.get('Click') == 'OnNativePreview' for e in designer_xaml.iter())
          and any(e.tag.endswith('}SimpleLineChart') and e.get(xname) == 'ResponseChart' for e in designer_xaml.iter())
-         and 'ResponseChart.SetParametricData(0, _freqs, _magDb);' in designer
+         and 'ResponseChart.SetParametricData(0, nextFreqs, nextMagDb);' in designer
          and 'ResponseChart.ZoomExtents();' in designer
          and '_previewFreqs = _freqs;' in designer and '_previewMagDb = _magDb;' in designer
          and 'new NativeFilterResponse(_previewFreqs, _previewMagDb)' in designer
@@ -136,6 +136,13 @@ def check(overlay=None, bom_overlay=None):
          and 'builder.Append(_freqs[i].ToString("R",' in designer and 'builder.Append(_magDb[i].ToString("R",' in designer
          and 'Does not update automatically.' in preview,
          'parallel filter preview must keep the existing chart and original CSV source')
+    want('var nextFreqs = new double[SweepPoints];' in designer
+         and 'var nextMagDb = new double[SweepPoints];' in designer
+         and 'Previous response, CSV and native preview remain unchanged.' in designer
+         and 'ResponseChart.ZoomExtents();' in designer and '_freqs = nextFreqs; _magDb = nextMagDb;' in designer
+         and designer.index('ResponseChart.ZoomExtents();') < designer.index('_freqs = nextFreqs; _magDb = nextMagDb;')
+         and 'nextMagDb[i] = firTaps != null' in designer,
+         'filter response sweep must publish only after all original points complete')
     analysis = read(BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs')
     want('fftHann.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hann); };' in lab
          and 'fftRect.Click += delegate { LoadCalculatedSpectrum(WindowKind.Rect); };' in lab

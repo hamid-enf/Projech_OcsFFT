@@ -425,6 +425,7 @@ internal static partial class Program
         FilterStickyUiTests();
         FilterPreviewUiTests();
         FilterDesignerPreviewUiTests();
+        FilterDesignerAtomicUiTests();
         PagedSpectrumUiTests();
         StftOwnershipUiTests();
         RobotUiTests();

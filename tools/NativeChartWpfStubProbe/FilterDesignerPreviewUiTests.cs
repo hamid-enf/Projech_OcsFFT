@@ -8,6 +8,8 @@ using System.Windows;
 using System.Windows.Controls;
 using Enf.OcsFFT.App.Views;
 using Enf.OcsFFT.Charting.Native;
+using Enf.OcsFFT.Core.Fft;
+using Enf.OcsFFT.Core.Signals;
 
 internal static partial class Program
 {
@@ -39,6 +41,16 @@ internal static partial class Program
         {
             Microsoft.Win32.SaveFileDialog.NextResult = true; Microsoft.Win32.SaveFileDialog.NextPath = beforePath;
             designer.FakeSaveCsv(); var beforeCsv = File.ReadAllBytes(beforePath);
+            designer.FsBox.Text = "1e308"; designer.FakeCompute();
+            bool failedCleanly = designer.HintText.Text.Contains("Response failed:")
+                && designer.HintText.Text.Contains("Previous response, CSV and native preview remain unchanged")
+                && designer.ResponseChart.SetCount == 1 && designer.ResponseChart.FitCount == 1;
+            Microsoft.Win32.SaveFileDialog.NextPath = afterPath; designer.FakeSaveCsv();
+            var failedCsv = File.ReadAllBytes(afterPath); bool failedBytesEqual = beforeCsv.Length == failedCsv.Length;
+            if (failedBytesEqual) for (int i = 0; i < beforeCsv.Length; i++) failedBytesEqual &= beforeCsv[i] == failedCsv[i];
+            Check(failedCleanly && failedBytesEqual,
+                "overflow in the middle of a new sweep refuses cleanly and keeps the prior chart and CSV bytes");
+            designer.FsBox.Text = "48000";
             designer.CutoffBox.Text = "9000"; // editing controls is not a new computation
             designer.FakePreview();
             var first = Window.LastShown as NativeFilterPreviewWindow;
@@ -96,4 +108,35 @@ internal static partial class Program
             if (File.Exists(afterPath)) File.Delete(afterPath);
         }
     }
+    private static void FilterDesignerAtomicUiTests()
+    {
+        bool originalValues = true;
+        for (int mode = 0; mode < 4; mode++)
+        {
+            var designer = new FilterDesignerWindow(); designer.ModeCombo.SelectedIndex = mode; designer.FakeCompute();
+            double[] taps = mode <= 1 ? (mode == 0
+                ? FirDesign.LowPass(101, 6000, 48000, WindowKind.Hamming)
+                : FirDesign.HighPass(101, 6000, 48000, WindowKind.Hamming)) : null;
+            double[] biquad = mode > 1 ? (mode == 2
+                ? BiquadDesign.LowPass(6000, 48000, .7071)
+                : BiquadDesign.HighPass(6000, 48000, .7071)) : null;
+            originalValues &= designer.ResponseChart.X != null && designer.ResponseChart.Y != null
+                && designer.ResponseChart.X.Length == 257 && designer.ResponseChart.Y.Length == 257;
+            if (designer.ResponseChart.X == null || designer.ResponseChart.Y == null) continue;
+            for (int i = 0; i < 257; i++)
+            {
+                double hz = 48000.0 / 2.0 * i / 256.0;
+                double expected = taps != null ? FirDesign.MagnitudeDb(taps, 48000, hz)
+                    : BiquadDesign.MagnitudeDb(biquad, 48000, hz);
+                originalValues &= SameBits(designer.ResponseChart.X[i], hz) && SameBits(designer.ResponseChart.Y[i], expected);
+            }
+        }
+        Check(originalValues, "all 1028 original FIR and biquad sweep values match the Core evaluators bit-for-bit");
+        var empty = new FilterDesignerWindow(); empty.FsBox.Text = "1e308"; empty.FakeCompute();
+        var previous = Window.LastShown; empty.FakePreview();
+        Check(empty.ResponseChart.X == null && empty.ResponseChart.SetCount == 0
+            && ReferenceEquals(previous, Window.LastShown) && empty.HintText.Text.Contains("Compute a successful response"),
+            "a failed first sweep cannot publish a partial chart or a preview");
+    }
+
 }

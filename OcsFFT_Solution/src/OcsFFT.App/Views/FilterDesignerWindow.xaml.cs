@@ -83,18 +83,31 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Design failed: " + ex.Message;
                 return;
             }
-            _freqs = new double[SweepPoints];
-            _magDb = new double[SweepPoints];
-            for (int i = 0; i < SweepPoints; i++)
+            // Construct the whole sweep before publishing it to the chart or
+            // CSV. For extreme valid inputs intermediate frequency arithmetic
+            // can overflow; a refused point must not become a partial export.
+            var nextFreqs = new double[SweepPoints];
+            var nextMagDb = new double[SweepPoints];
+            try
             {
-                double f = fs / 2.0 * i / (SweepPoints - 1);
-                _freqs[i] = f;
-                _magDb[i] = firTaps != null
-                    ? FirDesign.MagnitudeDb(firTaps, fs, f)
-                    : BiquadDesign.MagnitudeDb(biquad, fs, f);
+                for (int i = 0; i < SweepPoints; i++)
+                {
+                    double f = fs / 2.0 * i / (SweepPoints - 1);
+                    nextFreqs[i] = f;
+                    nextMagDb[i] = firTaps != null
+                        ? FirDesign.MagnitudeDb(firTaps, fs, f)
+                        : BiquadDesign.MagnitudeDb(biquad, fs, f);
+                }
             }
-            ResponseChart.SetParametricData(0, _freqs, _magDb);
+            catch (ArgumentException ex)
+            {
+                HintText.Text = "Response failed: " + ex.Message
+                    + " Previous response, CSV and native preview remain unchanged.";
+                return;
+            }
+            ResponseChart.SetParametricData(0, nextFreqs, nextMagDb);
             ResponseChart.ZoomExtents();   // R198: every design refits both axes
+            _freqs = nextFreqs; _magDb = nextMagDb;
             double dc = firTaps != null
                 ? FirDesign.MagnitudeDb(firTaps, fs, 0.0)
                 : BiquadDesign.MagnitudeDb(biquad, fs, 0.0);
