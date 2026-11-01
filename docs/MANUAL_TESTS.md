@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **کارت جاری اختیاری:** فقط شش راند `R282.406` تا `R282.411` و دادهٔ مصنوعی Lab را می‌سنجد. SciChart محفوظ است؛ برد، ربات یا تجهیزات اضافه لازم نیست. کارت قبلی زیرِ این کارت فقط سابقهٔ معوق است؛ نتیجهٔ Windows گزارش نشده و انجام آن اکنون تحمیل نمی‌شود.
+> **کارت جاری اختیاری:** فقط پیش‌نمایش پاسخ محاسبه‌شدهٔ Filter Designer و ربات مصنوعی آفلاین در `R282.412` تا `R282.418` را می‌سنجد. SciChart محفوظ است؛ برد، ربات واقعی و تجهیزات اضافه لازم نیست. کارت‌های قبلی معوق‌اند و تکرارشان تحمیل نمی‌شود؛ نتیجهٔ Windows گزارش نشده است.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,29 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — اختیاری، شش راند 2D و ربات مصنوعی (`R282.406` تا `R282.411`)
+## Current card — اختیاری، پیش‌نمایش فیلتر و ربات آفلاین (`R282.412` تا `R282.418`)
+
+۰. هر وقت فرصت داشتی برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از ریشهٔ پروژه اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. اگر خطا دیدی، متن آن را بفرست و ادامه نده. سپس `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` را باز کن.
+
+۱. از منوی **View → Filter Designer**، پیش از محاسبه **Native preview…** را بزن؛ **انتظار:** پیام `Compute a successful response`. با مقادیر پیش‌فرض **Compute response** و سپس **Native preview…** را بزن؛ **انتظار:** نمودار اصلی باقی بماند و پنجرهٔ مجزای `R282.418` با `SOURCE: FILTER DESIGNER`، `fc 6000 Hz` و `257 original points` باز شود. این خروجی محاسبه است، نه دادهٔ برد یا measurement.
+
+۲. در پنجرهٔ جدید **Zoom +** را بزن؛ در Filter Designer مقدار `cutoff` را `9000` کن و **Compute response** را بزن. **انتظار:** پیش‌نمایش هنوز `fc 6000 Hz` را نشان دهد. در پیش‌نمایش **Refresh snapshot** را بزن؛ **انتظار:** `fc 9000 Hz` و `custom view retained` با هشدار احتمال `clipped` دیده شود. **Fit response** را بزن؛ **انتظار:** نمای کامل پاسخ جدید بازگردد.
+
+۳. در Filter Designer مقدار `fs` را `1e308` بگذار و **Compute response** را بزن؛ **انتظار:** پیام `Response failed` و نمودار قبلی باقی بماند. در پیش‌نمایش **Refresh snapshot** را بزن؛ **انتظار:** همچنان `fc 9000 Hz` دیده شود. مقدار `fs` را به `48000` برگردان. این ورودی فقط برای آزمون رد خطای عددی است.
+
+۴. از **View → ENF Chart Lab**، دکمهٔ **Filter preview TEST** را بزن؛ **انتظار:** پنجرهٔ مستقل، `SOURCE: SYNTHETIC LAB TEST`، تعداد `−∞ 1` و `unknown 0` و یک فلش پایین در DC داشته باشد و **Refresh snapshot** غیرفعال باشد. این داده مصنوعی است.
+
+۵. پنجرهٔ preview مصنوعی را ببند و در Lab **Robot TEST ↓** را بزن؛ **انتظار:** بخش جداگانهٔ ربات آفلاین با شبکه و برچسب‌های `BASE X/Y/Z` و `TCP (sim)` دیده شود. **Robot grid: ON** و **Robot labels: ON** را خاموش و دوباره روشن کن؛ **انتظار:** فقط شبکه و برچسب‌ها تغییر کنند، نه pose یا دوربین. شبکه مرز کاری یا ایمنی نیست.
+
+فقط شمارهٔ مرحله و `OK` یا آنچه متفاوت بود را بگو. برد، ربات واقعی، تجهیزات اضافی و تکرار تست‌های معوق لازم نیستند.
+
+## Previous card — معوق، شش راند 2D و ربات مصنوعی (`R282.406` تا `R282.411`)
 
 ۰. هر وقت فرصت داشتی برنامه را ببند، تغییرات همین شاخه را دریافت کن و از ریشهٔ پروژه در PowerShell اجرا کن:
 

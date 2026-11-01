@@ -8,12 +8,12 @@
 2. فقط شاخهٔ Arena تعیین‌شدهٔ **همان سشن** را با `git status -sb` کنترل کن؛ شاخهٔ فعلی `arena/bd917ae7-projech-ocsfft` است. به `main` دست نزن، شاخه نساز/عوض نکن و فقط شاخهٔ مجاز را push کن. `reset`, `checkout`, `git add -A` نزن. قبل از commit و push، diff هر فایل مرتبط را جدا ببین و فقط همان مسیرها را صریح stage کن.
 3. کاربر درخواست کرده با «ادامه» ۵ تا ۱۰ راند مرتبط و با کیفیت جلو برود؛ آزمون هر مجموعه کوتاه، شماره‌دار و با انتظار روشن باشد. SPI پرسرعت واگذار است؛ LA فعلی فقط Port H دارد، Port D/خطوط بدون اتصال خاموش و نرم‌افزار ۱۶ خط را حفظ کن. هیچ سیگنال یا ابزار مرجع خارجی فرض نکن.
 4. لاگ `windows-unified.log` قبلی build net472 موفق و self-test **5055/1** با شکست STFT دارد و runner قبل fixture متوقف شده؛ این شکست رفع نشده و کاربر پیگیری آن دور را فعلاً معلق کرده است. نتیجهٔ جداگانهٔ net10 و skipها را با آن مخلوط نکن. فایل [`DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md`](DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md) برای فرصت بعدی است.
-5. چارت جدید فقط در **ENF Chart Lab** با دادهٔ مصنوعی رشد می‌کند؛ SciChart موجود و همهٔ نمودارهای فعلی باقی می‌مانند. هیچ جایگزینی یا حذفی را بدون دستور بعدی کاربر فرض نکن. گزارش‌های دیگر ایجنت‌ها هنوز آماده نیستند.
+5. بیشتر چارت جدید در **ENF Chart Lab** با دادهٔ مصنوعی رشد می‌کند؛ از `.415` پاسخ محاسبه‌شدهٔ Filter Designer نیز فقط به preview موازی اختیاری وصل است. SciChart موجود و نمودارهای فعلی باقی می‌مانند؛ هیچ جایگزینی یا حذفی را بدون دستور بعدی کاربر فرض نکن. گزارش‌های دیگر ایجنت‌ها هنوز آماده نیستند.
 
 ## روش کار مؤثر، نه یک آزمون جادویی
 
 - تغییر کوچک را از قرارداد و سورس واقعی شروع کن؛ مسیر فایل، اتصال XAML/handler، قرارداد ورودی، وضعیت و مالکیت بافر و اثر جانبی روی داده را بررسی کن. موارد ناشناخته را فرض نکن. برای هر کد واقعی، آزمون boundary/خطا و یک مرجع مستقل بنویس؛ آزمایش happy path به‌تنهایی کافی نیست.
-- **type-check واقعی پیش از تحویل:** `tools/net472_compile_probe.py` چهار target غیر-WPF را با Roslyn و referenceهای Framework کامپایل می‌کند. برای چارت جدید `tools/NativeChartProbe/compile_wpf.py` علاوه بر آن فایل‌های فهرست‌شدهٔ موتور WPF (در `R282.359` تعداد ۲۵ فایل؛ فهرست جاری را از خود runner بخوان)، دو فایل پنجره و `BuildInfo` را مستقیماً با metadata ‏`PresentationFramework`, `PresentationCore`, `WindowsBase` type-check می‌کند؛ fallback این سشن از کپی ثالث با اصالت مستقل تأییدنشده است. به‌خاطر نبود MSBuild/Windows در این محیط، نه XAML build کامل و نه اجرای WPF ادعا نمی‌شود. `docs/NET472_COMPILE_PROBE.md` محدودیت probe عمومی را شرح می‌دهد.
+- **type-check واقعی پیش از تحویل:** `tools/net472_compile_probe.py` چهار target غیر-WPF را با Roslyn و referenceهای Framework کامپایل می‌کند. برای چارت جدید `tools/NativeChartProbe/compile_wpf.py` علاوه بر آن فایل‌های فهرست‌شدهٔ موتور WPF (در `R282.359` تعداد ۲۵ فایل؛ فهرست جاری را از خود runner بخوان)، فایل‌های پنجرهٔ فهرست‌شده در runner و `BuildInfo` را مستقیماً با metadata ‏`PresentationFramework`, `PresentationCore`, `WindowsBase` type-check می‌کند؛ fallback این سشن از کپی ثالث با اصالت مستقل تأییدنشده است. به‌خاطر نبود MSBuild/Windows در این محیط، نه XAML build کامل و نه اجرای WPF ادعا نمی‌شود. `docs/NET472_COMPILE_PROBE.md` محدودیت probe عمومی را شرح می‌دهد.
 - **رفتار واقعی با fixture مصنوعی:** probe منطق، سورس تولیدی را مستقیم کامپایل می‌کند؛ تست clipping از الگوریتم مرجع متفاوت استفاده می‌کند. برای event/UI، کد پنجرهٔ واقعی با اشیای WPF ساختگی اجرا شده تا wiring، وضعیت و دکمه‌ها بررسی شوند، نه اینکه رندر WPF واقعی شبیه‌سازی‌شده تلقی شود.
 - **آزمون کیفیت آزمون:** `mutation_probe.py` نسخه‌های معیوبِ موقتی می‌سازد، الزام می‌کند هر کدام کامپایل شوند و سپس assertion نام‌دار آنها را رد کند. guardهای ساختاری mutation جدا دارند. تستی که فقط موفق می‌شود اما تغییر خراب را نمی‌گیرد کافی نیست. جهش نامعتبر یا کامپایل‌نشده نباید «شناسایی رفتاری» حساب شود.
 - **ابزارهای محافظ:** `python3 tools/static_checks.py` کل suite را اجرا می‌کند؛ `--help` نیز کل suite را اجرا می‌کند. `python3 tools/verify_checkout.py` فقط markerهای checkout را چک می‌کند، نه build. `tools/NativeChartProbe/check_integration.py` و `test_integration_guards.py` مرز چارت موازی، ترتیب/نشان LAB و حفظ SciChart را بررسی می‌کنند. برای suite کامل، snapshot کد/اسناد را در طول اجرا تغییر نده و چند اجرای سنگین هم‌زمان راه نینداز.
@@ -454,3 +454,26 @@ PYTHON
 ```
 
 این قطعه به Python 3.8+ نیاز دارد و تابع‌های دیگری را که غیرمستقیم به اسناد وابسته‌اند لزوماً پیدا نمی‌کند؛ برای پوشش کامل خود `tools/static_checks.py` را اجرا و خروج و شمار آن را ببین. کارت ساختگی `ManualCard411UiTests.cs` ترتیب fixtureها را می‌سنجد، اما Windows/WPF واقعی را تأیید نمی‌کند.
+
+## هفت راند پایلوت فیلتر و ربات آفلاین — `R282.412` تا `R282.418`
+
+سورس نهایی محصول `fc3112d` است. پس از ثبت fixture پایدار کارت و اصلاح دو anchor جهش، pure **601/0**، fake-WPF **1000/0** شامل کارت ترتیبی **13/13**، integration و guard **506/506**، metadata WPF ثالث و چهار target غیر-WPF فقط type-check PASS شدند. ۴۴ جهش هفت راند به ترتیب **6/6، 6/6، 5/5، 6/6، 5/5، 7/7، 9/9** پس از اصلاح و ثبت کارت دوباره اجرا شدند؛ رگرسیون ربات قبلی **14/14**. preflight **1031/1031** فقط یکتایی anchor است و اجرای ۱۰۳۱ جهش را ادعا نمی‌کند.
+
+برای بازتولید از ریشه، پس از تنظیم `R`, `D`, `C`, `RT` در بخش Linux و انتخاب scratch خارج از Git:
+
+```bash
+O="$HOME/sessionwork/chart-recheck"
+mkdir -p "$O"
+python3 tools/NativeChartProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/pure"
+python3 tools/NativeChartProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/fake" --wpf-stubs
+python3 tools/NativeChartProbe/check_integration.py
+python3 tools/NativeChartProbe/test_integration_guards.py
+python3 tools/NativeChartProbe/compile_wpf.py --dotnet "$D" --csc "$C" --refs "$R/unverified-wpf-refs" --out "$O/wpf"
+for filter in 'fit 412' 'sticky 413' 'preview 414' 'pilot 415' 'transaction 416' 'refresh 417' 'robot 418'; do
+  python3 tools/NativeChartProbe/mutation_probe.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/mutants" --contains "$filter"
+done
+```
+
+`ManualCard418UiTests.cs` در همان runner fake مراحل کارت را به‌ترتیب اجرا می‌کند؛ کنترل‌ها، SciChart و dialog آن ساختگی‌اند و متن کارت یا Windows را اجرا نمی‌کنند. آزمون byte-for-byte CSV و ۲۵۷ مقدار، و شکست sweep با `1e308` در `FilterDesignerPreviewUiTests.cs` هستند. WPF refs ثالث اصالت مستقل تأییدشده ندارند. هیچ ابزار scratch یا DLL در Git ثبت نشده است.
+
+اجرای جامع `PYTHONPATH="$HOME/.cache/ocsfft-pydeps" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 tools/static_checks.py` روی snapshot `fc3112d` پیش از دو commit آزمونی و تغییر اسناد **533/533** و خروج صفر شد. fingerprint و hash لاگ در گزارش پیشرفت ثبت‌اند؛ mode را پوشش نمی‌دهند. پس از تغییر اسناد، **34/34** guard وابسته و ساختار مرحله‌ها، نام کنترل‌ها، لینک‌ها و BOM جدا پاس شدند؛ آنها جای suite کاملِ snapshot جدید نیستند. همهٔ این شواهد مصنوعی یا static هستند، نه Windows/WPF، برد، ربات، measurement یا benchmark.
