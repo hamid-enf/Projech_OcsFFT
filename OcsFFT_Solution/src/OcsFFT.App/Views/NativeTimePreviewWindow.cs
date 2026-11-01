@@ -108,7 +108,8 @@ namespace Enf.OcsFFT.App.Views
                     .Append(", breaks ").Append(_snapshot.BreakCountAt(i).ToString(CultureInfo.InvariantCulture));
             }
             _status.Text = _snapshot.SampleCount.ToString(CultureInfo.InvariantCulture) + " original samples per series · "
-                + _snapshot.SampleRateHz.ToString("R", CultureInfo.InvariantCulture) + " samples/s · source time i/fs · "
+                + _snapshot.SampleRateHz.ToString("R", CultureInfo.InvariantCulture) + " samples/s · source time "
+                + (_snapshot.FirstSampleIndex == 0 ? "i/fs" : "(" + _snapshot.FirstSampleIndex.ToString(CultureInfo.InvariantCulture) + "+i)/fs") + " · "
                 + counts + " · " + (_chart.IsFullView ? "FULL VIEW" : "CUSTOM VIEW")
                 + " · Gutter +" + _chart.AxisGutterExtra.ToString("0", CultureInfo.InvariantCulture) + " DIP. "
                 + (_snapshot.HasFiniteValues ? "Nonfinite values and explicit breaks remain gaps."

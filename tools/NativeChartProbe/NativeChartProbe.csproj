@@ -20,6 +20,7 @@
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeSpectrumBars.cs" Link="NativeSpectrumBars.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeFilterResponse.cs" Link="NativeFilterResponse.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeTimeSnapshot.cs" Link="NativeTimeSnapshot.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeMsoSlice.cs" Link="NativeMsoSlice.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeHeatmap.cs" Link="NativeHeatmap.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeProtocolGuides.cs" Link="NativeProtocolGuides.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeMesh3D.cs" Link="NativeMesh3D.cs" />

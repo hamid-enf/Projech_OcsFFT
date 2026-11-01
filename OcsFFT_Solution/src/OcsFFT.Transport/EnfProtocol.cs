@@ -2029,6 +2029,11 @@ namespace Enf.OcsFFT.Transport
         /// separate law the board enforces itself.</summary>
         public const double MaxTotalStreamSamplesPerSecond = 2.0e6;
 
+        /// <summary>Largest aggregate window that fits one bounded firmware
+        /// poll. Older firmware accepted larger K but could not make live
+        /// progress. This is a host safety limit, not a throughput promise.</summary>
+        public const ushort MaxAggregateWindowK = 2048;
+
         /// <summary>Does a stream of channelCount channels at sampleRateHz
         /// fit the board's sender? Degenerate asks (no channels, a
         /// non-positive rate) are refused — a refusal is always honest,

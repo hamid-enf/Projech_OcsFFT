@@ -8414,10 +8414,17 @@ def check_r282g_no_drop_law():
         problems.append("the SUM store no longer resets with the run")
 
     dev = read_text(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs")).decode("utf-8-sig", errors="replace")
-    if "if (live && TransferMode == EnfProtocol.TmSum)" not in dev:
-        problems.append("the SUM frame branch is gone (blank chart again)")
-    if dev.find("if (live && TransferMode == EnfProtocol.TmSum)") > dev.find("else if (live)"):
-        problems.append("the SUM branch no longer outranks the lockstep path")
+    # R433: both paths now require an accepted datagram belonging to the
+    # active SID. Keep the old SUM-first law while pinning the stronger gate.
+    sum_branch = "if (live && sessionPacket && TransferMode == EnfProtocol.TmSum)"
+    regular_branch = "else if (live && sessionPacket)"
+    packet_guard = "bool sessionPacket = accepted && _parser.LastAccepted != null"
+    if packet_guard not in dev or "_parser.LastAccepted.Sid == _sid;" not in dev:
+        problems.append("the accepted/current-SID frame guard is gone")
+    if sum_branch not in dev:
+        problems.append("the SUM frame branch or its current-SID guard is gone")
+    if regular_branch not in dev or not 0 <= dev.find(sum_branch) < dev.find(regular_branch):
+        problems.append("the SUM branch must outrank the guarded lockstep path")
     if "before[i] = TransferMode == EnfProtocol.TmSum" not in dev:
         problems.append("the state-aware before-counts are gone")
     if "LastSumWindow = sums[before[i] + count - 1];" not in dev:
@@ -16435,10 +16442,12 @@ def check_gpt_f02_f03_transactional_parser():
         problems.append("the staging pass must precede the commit pass (parse, validate, then commit)")
 
     pins("src/OcsFFT.Transport/EnfDevice.cs",
-        ["if (!_parser.Feed(dgram, length))",   # R55: the zero-alloc overload (the consumed-result law unchanged)
+        ["bool accepted = _parser.Feed(dgram, length);",   # R433: consumed on both error and data paths
+         "if (!accepted && !_malformedAnnounced",
+         "_parser.MalformedDatagrams != malformedBefore || _parser.Garbage != garbageBefore",
          "public event Action<EnfEndOfSession> EndOfSessionReceived;",
          "public int MalformedDatagrams { get { lock (_gate) { return _parser.MalformedDatagrams; } } }",
-         "_malformedAnnounced = false;   // GPT-F02: the naming resets with the session",
+         "_malformedAnnounced = false;",
          "eosWireLine = \"EOS: device produced=\"",
          "try { eosHandler(eos); }"],
         "the device: the Feed result is consumed, the EOS surfaces with the reconcile line")
@@ -29876,7 +29885,11 @@ def check_r31_honest_exit_round():
     # (1) S1-11 -- Stop's honest catch (the EnfDevice one -- UdpDatagramSource
     # owns the FIRST public void Stop() in the file; the documented no-op
     # comment is the unique anchor)
-    stop_body = method_body(dev, "public void Stop()\n        {\n            lock (_gate)\n            {\n                if (_state != DeviceState.Streaming) return;    // documented no-op")
+    # Scope the search to EnfDevice itself; the datagram source earlier in
+    # this file also has a public Stop. R433 allows cancellation while START
+    # is buffering, so its former first-line text is no longer the signature.
+    cls = dev.find("public sealed partial class EnfDevice :")
+    stop_body = method_body(dev[cls:], "public void Stop()") if cls >= 0 else ""
     if not stop_body:
         return ["EnfDevice.Stop vanished (R31)"]
     if "R31/V2 S1-11" not in stop_body:
@@ -29890,8 +29903,8 @@ def check_r31_honest_exit_round():
         catch_seg = stop_body[catch_i:rethrow_i + 10 if rethrow_i > 0 else len(stop_body)]
         if "_sid = 0;" not in catch_seg:
             problems.append("Stop's catch must kill the session id (R31 -- S1-11)")
-        if "if (_state == DeviceState.Streaming) _state = DeviceState.Idle;" not in catch_seg:
-            problems.append("Stop's catch must land Idle (R31 -- S1-11)")
+        if not re.search(r"if\s*\(\s*_state\s*==\s*DeviceState\.Streaming\s*\|\|\s*_state\s*==\s*DeviceState\.Armed\s*\)\s*_state\s*=\s*DeviceState\.Idle\s*;", catch_seg):
+            problems.append("Stop's catch must land Idle for Streaming or a cancelled Armed START (R31 -- S1-11)")
         if rethrow_i < 0:
             problems.append("Stop's catch must rethrow (R31 -- S1-11)")
         # the state fix must precede the rethrow inside the catch
@@ -32465,7 +32478,6 @@ def check_r62_stragglers_round():
     code = read_text(ed).decode('utf-8-sig') if os.path.exists(ed) else ''
     for tok in ('private int _inflightSeq = -1;',
                 'public long StaleResponsesDropped',
-                'lock (_respGate) { _pending.Clear(); _staleResponsesDropped = 0; }',
                 'if (_inflightSeq >= 0 && responses[i].Seq == (byte)_inflightSeq)',
                 'lock (_respGate) { _inflightSeq = seq; }',
                 'for (int i = _pending.Count - 1; i >= 0; i--)',
@@ -32473,6 +32485,14 @@ def check_r62_stragglers_round():
                 'if (staleSwept > 0) _staleResponsesDropped += staleSwept;'):
         if tok not in code:
             problems.append('the R62 mailbox law lost a piece (missing %r)' % tok)
+    # R433: each command sweeps its own response. A global Clear after
+    # START releases the FIFO could erase the next command's live answer.
+    start_i = code.find('public void Start()', code.find('public sealed partial class EnfDevice :'))
+    replay_i = code.find('private void ReplayStartupDatagrams()', start_i)
+    if start_i < 0 or replay_i < 0:
+        problems.append('the R433 START/mailbox boundary is missing')
+    elif '_pending.Clear()' in code[start_i:replay_i]:
+        problems.append('START must not clear a later in-flight command response')
     if '_pending.AddRange(responses)' in code:
         problems.append('the unfiltered mailbox append is back (the R62 DOOR: only the in-flight command\'s seq enters)')
     if code:

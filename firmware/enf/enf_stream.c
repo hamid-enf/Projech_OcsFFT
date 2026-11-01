@@ -380,9 +380,19 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count,
         if (wcount == 0) {
             break;
         }
-        if (!flush &&
-            (uint32_t)nch * (3u + (uint32_t)wcount * wb) < ENF_DG_EMIT_MIN) {
-            break;              /* R243k: under-filled datagram - HOLD the tail */
+        if (!flush) {
+            /* The coalescing target cannot exceed the most a bounded Poll
+             * can pack: otherwise K=16 MINMAX on one channel (515 bytes)
+             * and many larger K/mode/mask combinations never emit at all.
+             * START refuses K > the poll budget, so at least one complete
+             * window can make progress. Preserve the 700-byte target where
+             * attainable; retain smaller tails until a full bounded batch. */
+            uint32_t max_windows = ENF_POLL_BATCH_MAX / k;
+            uint32_t reachable = (uint32_t)nch * (3u + max_windows * wb);
+            uint32_t threshold = reachable < ENF_DG_EMIT_MIN ? reachable : ENF_DG_EMIT_MIN;
+            if ((uint32_t)nch * (3u + (uint32_t)wcount * wb) < threshold) {
+                break;
+            }
         }
         tstamp = dev->t0_us +
                  (uint64_t)n * 1000000ull / (uint64_t)cfg->rate;

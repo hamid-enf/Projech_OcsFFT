@@ -1,5 +1,16 @@
 # پیشرفت چارت آزمایشی — ۱ نوامبر ۲۰۲۶
 
+## R282.433 — شش مسیر هم‌زمان و آزمون هرکدام
+
+1. **START / Scope:** صف bounded و replay ترتیبی پس از SID؛ tap پیش از START و rollback. transport واقعی + Scope block استخراج‌شده با board مصنوعی **43/0**، static wiring **2/2**؛ STOP در شکست صرفاً best-effort است.
+2. **XFER:** threshold قابل‌دسترسی، cap K، حفظ grid و ledger تا آخرین Poll؛ firmware host **288/288** عادی و sanitizer با oracle مستقل **270 حالت**؛ FFTA هر backend **27/27**، port stub دوبار **187/187**، mirror **154/154**.
+3. **Measurement/MSO:** lane ناموجود، analog نامعتبر و multi-burst بدون زمان معتبر دیگر به correlation قابل‌اعتماد تبدیل نمی‌شوند؛ C# واقعی + UI block ساختگی **15/0** و static **2/2**. هم‌زمانی فیزیکی اثبات نشده.
+4. **دیجیتال:** چهار بردار انتخاب‌شدهٔ UART/I²C گزارش، parity/ACK، clock نامنظم و gap با decoder اصلی **20/0**؛ جهش **3/3**. این بردارها internal-roundtrip هستند، نه مرجع استاندارد یا سخت‌افزار.
+5. **Signal Lab:** parse اتمی سه جدول با decimal invariant و گزارش خطای توکن؛ C# **10/10**، wiring **2/2**. `1,25` دو مقدار است و UI هشدار می‌دهد.
+6. **2D بومی MSO:** snapshot اختیاری از analog aligned و viewport، مختصات اصلی و سقف 8192؛ مرز rounding از **632/1** به **633/0**، fake **1108/0**، integration، guard **558/558**، mutation **7/7** و wiring **2/2**. SciChart محفوظ؛ preview دادهٔ خام ADC یا اثبات زمان‌بندی نیست.
+
+ساخت چهار target غیر-WPF و type-check metadata WPF ثالث پاس شدند، نه build/اجرای Windows، XAML، DPI یا برد. روش بازسازی، خطرهای واقعی و بستهٔ نزدیک [`ACQUISITION_DIGITAL_2D_R433_2026-11-01.md`](ACQUISITION_DIGITAL_2D_R433_2026-11-01.md).
+
 راندهای `.406–.411` آزمایش مصنوعی Lab بودند. از `.415` یک پنجرهٔ موازی اختیاری به Filter Designer محصول وصل شده و `.416` شکست sweep را محافظت می‌کند؛ SciChart، acquisition و measurement جایگزین نشده‌اند. شرح هر راند تاریخ همان راند است؛ این گزارش جایگزین تأیید Windows، DPI، برد یا benchmark نیست.
 
 ## R282.406 — پاسخ فیلتر و مقادیر ویژه

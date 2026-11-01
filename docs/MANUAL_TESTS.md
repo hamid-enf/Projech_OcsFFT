@@ -15,7 +15,29 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — اختیاری، Arb و چارت موازی (`R282.432`)
+## Current card — اختیاری، MSO مصنوعی و جدول Signal Lab (`R282.433`)
+
+۰. فقط هر وقت فرصت داشتی، از ریشهٔ همین شاخه روی Windows بساز:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. این build هنوز انجام نشده است. برنامه را اجرا کن.
+
+۱. در **View → Mixed Signal**، `SOURCE` را روی **Synthetic Demo (777 Hz coherent)** و `DEPTH` را روی **Samples / 1024** بگذار و **Single** را بزن. **انتظار:** نمودار اصلی MSO دادهٔ دمو نشان دهد؛ این داده ساختگی است و به برد وابسته نیست.
+
+۲. **Native 2D · analog slice** را بزن. **انتظار:** پنجرهٔ جدا با `R282.433` و `SOURCE: MSO ALIGNED ANALOG VIEW` باز شود؛ نام دمو و هشدار timing/continuity نامعلوم دیده شوند و نمودار اصلی همچنان باقی بماند. اگر بیش از 8192 نمونه در نماست، پیام درخواست zoom انتظار می‌رود، نه برش پنهان.
+
+۳. در پنجرهٔ بومی، drag چپ را برای حرکت و drag راست را برای زوم امتحان کن؛ **انتظار:** فقط نمای کپی‌شده حرکت/زوم کند و نمودار اصلی و دادهٔ دمو تغییر نکنند. پنجره را ببند.
+
+۴. در **View → Signal Lab**، `Kind` را روی **Arbitrary (table)** بگذار و جدول را موقتاً `0, bad, 1` کن. **انتظار:** زیر جدول `Invalid table` و `item 2` ظاهر شود؛ مقدار بد نباید بی‌صدا حذف شود. سپس جدول را به `0, 0.5, 1` برگردان؛ خطا باید رفع شود. این تست خروجی برد را فعال نمی‌کند.
+
+اگر زمانی تست کردی و نتیجه متفاوت بود فقط شمارهٔ گام و پیام/رفتار را بگو. این کارت START، measurement دقیق، پیوستگی یا firmware برد را ثابت نمی‌کند.
+
+---
+
+## کارت تاریخی — اختیاری، Arb و چارت موازی (`R282.432`)
 
 ۰. فقط هر وقت فرصت داشتی، نسخهٔ همین شاخه را روی Windows بساز:
 

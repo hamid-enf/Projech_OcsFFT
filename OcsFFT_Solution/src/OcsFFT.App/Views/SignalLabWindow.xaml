@@ -464,7 +464,7 @@
                                 <Label Content="List (Hz)" />
                                 <TextBox Grid.Column="1" x:Name="SweepListBox" Text="100, 200, 400"
                                          TextChanged="OnParameterTextChanged"
-                                         ToolTip="Frequencies, comma or space separated" />
+                                         ToolTip="Frequencies separated by comma, semicolon or whitespace. Use a decimal point; commas separate values." />
                             </Grid>
                             <Grid x:Name="SweepDwellRow" Visibility="Collapsed" Margin="0,6,0,0">
                                 <Grid.ColumnDefinitions>
@@ -490,7 +490,8 @@
                             <TextBox x:Name="ArbTableBox" TextWrapping="Wrap" AcceptsReturn="True"
                                      Height="140" VerticalScrollBarVisibility="Auto"
                                      FontFamily="Consolas" FontSize="11"
-                                     Text="0&#xA;0.5&#xA;1&#xA;0.5" TextChanged="OnParameterTextChanged" />
+                                     Text="0&#xA;0.5&#xA;1&#xA;0.5" TextChanged="OnParameterTextChanged"
+                                     ToolTip="Values separated by comma, semicolon or whitespace. Use a decimal point; commas separate values. Invalid entries are rejected, not skipped." />
                             <TextBlock x:Name="ArbCountText" FontSize="11" Margin="0,4,0,0"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                         </StackPanel>
@@ -538,7 +539,7 @@
                                 <Label Content="FSK tones (Hz)" />
                                 <TextBox Grid.Column="1" x:Name="FskTonesBox" Text="500, 1000, 2000"
                                          TextChanged="OnParameterTextChanged"
-                                         ToolTip="The tone table, comma or space separated (level 0 = lowest tone, level 1 = highest). At least 2; use FSK for 2." />
+                                         ToolTip="The tone table uses comma, semicolon or whitespace separators (level 0 = lowest). Use a decimal point; commas separate values. At least 2; use FSK for 2." />
                             </Grid>
                             <Grid x:Name="MarkRow" Visibility="Collapsed" Margin="0,6,0,0">
                                 <Grid.ColumnDefinitions>

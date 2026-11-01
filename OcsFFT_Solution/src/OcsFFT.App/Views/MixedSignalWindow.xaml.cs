@@ -3395,12 +3395,25 @@ namespace Enf.OcsFFT.App.Views
             UpdateCorrelationBar();
         }
 
+        private void OnNativeMsoAnalogPreviewClicked(object sender, RoutedEventArgs e)
+        {
+            OnNativeMsoAnalogPreview(sender, e);
+        }
+
         private void UpdateCorrelationBar()
         {
             if (CorrelationText == null) return;
             if (_capture == null)
             {
                 CorrelationText.Text = "Capture or open a record to measure cross-domain \u0394t (Analog\u2191 \u2192 Digital edge) and sampled Analog V @ Digital strobe.";
+                return;
+            }
+            // The nominal stride marks separately acquired bursts, not the
+            // elapsed time between them. Do not count the seam as an edge or
+            // report cross-burst frequency, voltage, or delay statistics.
+            if (_captureSegmentLen > 0)
+            {
+                CorrelationText.Text = "Correlation unavailable for multi-burst data: time between bursts and cross-burst continuity are unknown.";
                 return;
             }
             int aCh = CorrAnalogCombo != null && CorrAnalogCombo.SelectedIndex >= 0 ? CorrAnalogCombo.SelectedIndex : 0;
@@ -3412,9 +3425,12 @@ namespace Enf.OcsFFT.App.Views
             var parts = new List<string>();
             if (aCh < _capture.AnalogChannelCount)
             {
-                parts.Add("CH" + (aCh + 1) + ": " + EngineeringFormat.Format(rep.AnalogVpp, "Vpp")
-                    + " (" + EngineeringFormat.Format(rep.AnalogVrms, "Vrms") + ")"
-                    + (double.IsNaN(rep.AnalogFreqHz) ? "" : " @ " + EngineeringFormat.Format(rep.AnalogFreqHz, "Hz")));
+                if (double.IsNaN(rep.AnalogVpp) || double.IsNaN(rep.AnalogVrms))
+                    parts.Add("CH" + (aCh + 1) + ": n/a (non-finite or excessive analog samples)");
+                else
+                    parts.Add("CH" + (aCh + 1) + ": " + EngineeringFormat.Format(rep.AnalogVpp, "Vpp")
+                        + " (" + EngineeringFormat.Format(rep.AnalogVrms, "Vrms") + ")"
+                        + (double.IsNaN(rep.AnalogFreqHz) ? "" : " @ " + EngineeringFormat.Format(rep.AnalogFreqHz, "Hz")));
             }
             else
             {

@@ -4,7 +4,7 @@ using System;
 namespace Enf.OcsFFT.Charting.Native
 {
     /// <summary>Copies original, equally sampled analog series using the source's
-    /// zero-based i/fs coordinates. The common Y fit covers finite values only;
+    /// source-index/fs coordinates (zero-based by default). The common Y fit covers finite values only;
     /// non-finite values and explicit breaks remain gaps, never replacement
     /// samples. The caller must not mutate inputs while this constructor runs.
     /// This is neither an acquisition buffer nor a measurement.</summary>
@@ -16,13 +16,19 @@ namespace Enf.OcsFFT.Charting.Native
         public NativeChartDocument Document { get; private set; }
         public double SampleRateHz { get; private set; }
         public int SampleCount { get; private set; }
+        public long FirstSampleIndex { get; private set; }
         public int SeriesCount { get { return Document.Count; } }
         public bool HasFiniteValues { get; private set; }
         public int NonFiniteCountAt(int series) { return _nonFiniteCounts[series]; }
         public int BreakCountAt(int series) { return _breakCounts[series]; }
 
         public NativeTimeSnapshot(double sampleRateHz, string[] names, double[][] values, bool[][] breaks)
+            : this(sampleRateHz, 0, names, values, breaks) { }
+
+        public NativeTimeSnapshot(double sampleRateHz, long firstSampleIndex,
+            string[] names, double[][] values, bool[][] breaks)
         {
+            if (firstSampleIndex < 0) throw new ArgumentOutOfRangeException("firstSampleIndex");
             if (!NativeTrace.IsFinite(sampleRateHz) || sampleRateHz <= 0.0)
                 throw new ArgumentOutOfRangeException("sampleRateHz");
             if (names == null) throw new ArgumentNullException("names");
@@ -35,8 +41,10 @@ namespace Enf.OcsFFT.Charting.Native
             int count = values[0].Length;
             if (count < 2 || count > NativeTrace.MaxSamples)
                 throw new ArgumentException("Each series requires 2..8192 original samples.", "values");
+            if (firstSampleIndex > long.MaxValue - (count - 1))
+                throw new ArgumentOutOfRangeException("firstSampleIndex", "The source index range overflows.");
             var times = new double[count];
-            for (int i = 0; i < count; i++) times[i] = i / sampleRateHz;
+            for (int i = 0; i < count; i++) times[i] = (firstSampleIndex + i) / sampleRateHz;
 
             var series = new NativeChartSeries[values.Length];
             var nonFinite = new int[values.Length];
@@ -71,6 +79,7 @@ namespace Enf.OcsFFT.Charting.Native
             Document = document;
             SampleRateHz = sampleRateHz;
             SampleCount = count;
+            FirstSampleIndex = firstSampleIndex;
             HasFiniteValues = anyFinite;
             _nonFiniteCounts = nonFinite;
             _breakCounts = explicitBreaks;

@@ -10,6 +10,22 @@
 
 #include "enf_internal.h"
 
+/* Finish only produced, complete windows; the residual incomplete window
+ * cannot be represented by the selected transfer family. Book it once as
+ * dropped before the STOP/MAXPERF finals; do not fabricate a padded window.
+ * This reconciles the known software cursor, not samples never observed by
+ * the engine between its last Poll and the physical stop. */
+static void flush_session_tail(ENF_Device *dev)
+{
+    if (dev->produced > dev->pack_pos) {
+        ENF_StreamDataBatch(dev, dev->pack_pos, dev->produced - dev->pack_pos, 1u);
+        if (dev->produced > dev->pack_pos) {
+            dev->dropped += dev->produced - dev->pack_pos;
+            dev->pack_pos = dev->produced;
+        }
+    }
+}
+
 /* ---- the parser --------------------------------------------------------- */
 
 static int find_sync(const uint8_t *buf, uint16_t len)
@@ -326,6 +342,13 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (dev->streaming) {
             return ENF_ST_ORDER;
         }
+        /* One aggregate window must fit the bounded per-poll work budget.
+         * Previously larger K values were accepted but the integer-aligned
+         * batch was always zero. CONFIG remains forward-compatible; START
+         * now refuses before any physical engine is armed. */
+        if (dev->cfg.transfer != ENF_TM_RAW && dev->cfg.k > ENF_POLL_BATCH_MAX) {
+            return ENF_ST_PARAM;
+        }
         if (dev->port->engine_start != NULL) {
             /* P1f (R250): THREE engines, one per channel — the mask may
              * be any subset of 0x07 (bits 0/1/2 = CH1/CH2/CH3; CONFIG
@@ -384,11 +407,8 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             return ENF_ST_BAD_LEN;
         }
         if (dev->streaming) {
-            /* R243k: flush the HELD tail so the finals are exact */
-            if (dev->produced > dev->pack_pos) {
-                ENF_StreamDataBatch(dev, dev->pack_pos,
-                                    dev->produced - dev->pack_pos, 1);
-            }
+            /* Flush complete windows and account an incomplete tail. */
+            flush_session_tail(dev);
             dev->streaming = 0;
             if (dev->port->engine_stop != NULL) {
                 dev->port->engine_stop(dev->port->ctx);  /* freeze W */
@@ -688,10 +708,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (en != 0u) {
             uint8_t c, m;
             if (dev->streaming) {
-                if (dev->produced > dev->pack_pos) {
-                    ENF_StreamDataBatch(dev, dev->pack_pos,
-                                        dev->produced - dev->pack_pos, 1);
-                }
+                flush_session_tail(dev);
                 dev->streaming = 0u;
                 if (dev->port != NULL && dev->port->engine_stop != NULL) {
                     dev->port->engine_stop(dev->port->ctx);

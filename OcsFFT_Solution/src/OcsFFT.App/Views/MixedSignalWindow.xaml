@@ -103,6 +103,9 @@
                                     ToolTip="Fit full record with vertical headroom (or double-click chart)." />
                             <Button Content="Auto V/div" MinWidth="76" Height="25" Margin="4,0,0,0" Click="OnAutoScaleAnalog"
                                     ToolTip="Auto-scale visible Analog and Math V/div with comfortable vertical margin." />
+                            <Button Content="Native 2D · analog slice" MinWidth="135" Height="25" Margin="4,0,0,0"
+                                    Click="OnNativeMsoAnalogPreviewClicked"
+                                    ToolTip="Open an experimental copy of the visible MSO aligned analog samples (2–8192). Zoom first if needed; no digital/math, multi-burst timing, live updates or source replacement." />
                         </StackPanel>
                     </Border>
 

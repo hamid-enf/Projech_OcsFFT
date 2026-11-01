@@ -20,5 +20,6 @@
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/ArbEditStack.cs" Link="Core/ArbEditStack.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/SequenceSource.cs" Link="Core/SequenceSource.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/ExpressionEvaluator.cs" Link="Core/ExpressionEvaluator.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/SignalTableParser.cs" Link="Core/SignalTableParser.cs" />
   </ItemGroup>
 </Project>

@@ -39,7 +39,7 @@ def main():
     if not enum or re.sub(r'\s+', '', enum.group(1)) != 'Auto,Trigger':
         raise RuntimeError('SequenceAdvanceMode shim differs from production')
     sources = [HERE / 'Program.cs', HERE / 'SequenceSupport.cs', CORE / 'NumericGuard.cs'] + [CORE / 'Signals' / name
-        for name in ['SignalGenerator.cs', 'PrbsGenerator.cs', 'ModulationMath.cs', 'IqSignal.cs', 'FaultInjection.cs', 'ArbEditStack.cs', 'SequenceSource.cs', 'ExpressionEvaluator.cs']]
+        for name in ['SignalGenerator.cs', 'PrbsGenerator.cs', 'ModulationMath.cs', 'IqSignal.cs', 'FaultInjection.cs', 'ArbEditStack.cs', 'SequenceSource.cs', 'ExpressionEvaluator.cs', 'SignalTableParser.cs']]
     refs = ['-r:' + str(path) for path in sorted(rt.glob('*.dll'))]
     command = [args.dotnet, args.csc, '-nologo', '-noconfig', '-nostdlib+',
                '-langversion:7.3', '-target:exe', '-warnaserror+', '-out:' + str(dll)]

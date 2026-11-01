@@ -31,8 +31,9 @@
 // datagram of the live session becomes ONE MULTI-CHANNEL DeviceFrame
 // (R251: every mask-selected channel's chunk of that datagram rides the
 // same frame, lockstep on the sample grid — analog values ALREADY in
-// volts, the interface contract), fired on the source's worker thread
-// in FirstSampleIndex order. Each datagram's samples are either emitted
+// volts, the interface contract), fired in FirstSampleIndex order. Most
+// callbacks run on the receive worker; the START prefix is replayed on the
+// START caller's thread before Start returns. Each datagram's samples are either emitted
 // or dropped flat — the parser's buffers never hold samples across
 // datagrams (its counters keep the accounting).
 // =====================================================================
@@ -362,6 +363,26 @@ namespace Enf.OcsFFT.Transport
         public string EchoedAcqSummary { get { lock (_gate) { return _echoedAcqSummary; } } }
         private byte _seq = 0x21;             // distinct seqs, cache-law safety
         private byte _sid;                    // 0 = none
+        // START has no known SID until its UDP control response is parsed.
+        // Retain bounded, owned datagram copies until then and during ordered
+        // replay. The shadow parser forwards control responses immediately;
+        // all other effects occur exactly once on the normal replay path.
+        private const int StartupPacketLimit = 4096;
+        private const int StartupByteLimit = 4 * 1024 * 1024;
+        private readonly Queue<byte[]> _startupPackets = new Queue<byte[]>();
+        private EnfStreamParser _startupControlParser;
+        private bool _startupBuffering, _startupCancelled, _startupOverflow, _starting;
+        private bool _configuring, _configurationCancelled, _closing;
+        private int _startupBytes, _startupBuffered, _startupReplayed, _startupPeakBytes;
+        private long _startupUnbuffered;
+        /// <summary>Actual datagrams retained during START/replay, including control packets.</summary>
+        public int StartupBufferedDatagrams { get { lock (_gate) { return _startupBuffered; } } }
+        /// <summary>Retained datagrams processed on the normal parser path, not a sample count.</summary>
+        public int StartupReplayedDatagrams { get { lock (_gate) { return _startupReplayed; } } }
+        /// <summary>Datagrams not retained after the bounded queue overflowed; sample count is unknown.</summary>
+        public long StartupUnbufferedDatagrams { get { lock (_gate) { return _startupUnbuffered; } } }
+        /// <summary>Peak payload bytes owned by the START queue, excluding object overhead.</summary>
+        public int StartupPeakBytes { get { lock (_gate) { return _startupPeakBytes; } } }
         private int _datagramsReceived;       // EVERY arrival, any content (diagnostics)
         private long _bytesReceived;          // R282: their payload bytes — the ethernet RX meter
         /// <summary>The mask-selected channels of the armed session, in caps
@@ -440,6 +461,8 @@ namespace Enf.OcsFFT.Transport
         /// command — late resend twins, pre-arrivals, wrapped-seq
         /// leftovers. Dropped at the door or swept at the exit, counted
         /// here; the mailbox holds only the living command's answers.
+        /// Cumulative for this device instance, not reset by START; take a
+        /// difference if a caller needs a particular run's observed count.
         /// </summary>
         public long StaleResponsesDropped { get { lock (_respGate) { return _staleResponsesDropped; } } }
         /// <summary>GPT-F02: the datagrams that carried a VALID header but
@@ -585,9 +608,9 @@ namespace Enf.OcsFFT.Transport
         {
             lock (_gate)
             {
-                if (_state != DeviceState.Disconnected)
+                if (_state != DeviceState.Disconnected || _closing || _configuring || _starting)
                 {
-                    throw new InvalidOperationException("Open: the device is already open ("
+                    throw new InvalidOperationException("Open: the device is already open or a close/configure/start is in progress ("
                         + _state + ").");
                 }
             }
@@ -720,6 +743,11 @@ namespace Enf.OcsFFT.Transport
                     "An aggregate transfer mode needs K >= 2 — K=1 " +
                     "(RAW itself for SKIP/AVG, or MINMAX doubling the bytes) is a misconfiguration.");
             }
+            if (transferMode != EnfProtocol.TmRaw && decimK > EnfStreamLimits.MaxAggregateWindowK)
+            {
+                throw new ArgumentException("An aggregate transfer window must fit the firmware's "
+                    + "2048-sample poll budget (K <= 2048); larger windows cannot make live progress.");
+            }
             if (transferMode == EnfProtocol.TmRaw && decimK != 1)
             {
                 throw new ArgumentException(
@@ -731,12 +759,24 @@ namespace Enf.OcsFFT.Transport
                 {
                     throw new InvalidOperationException("Configure: open the device first.");
                 }
-                if (_state == DeviceState.Streaming)
+                if (_starting || _configuring || _closing)
+                {
+                    throw new InvalidOperationException("Configure: START, Configure or Close is in progress.");
+                }
+                if (_state != DeviceState.Idle && _state != DeviceState.Armed)
                 {
                     throw new InvalidOperationException(
-                        "Configure: stop the running acquisition first.");
+                        "Configure: stop the running acquisition or close a faulted device first.");
                 }
+                _configuring = true;
+                _configurationCancelled = false;
             }
+            try { ConfigureCore(request, transferMode, decimK); }
+            finally { lock (_gate) { _configuring = false; } }
+        }
+
+        private void ConfigureCore(AcquisitionRequest request, byte transferMode, ushort decimK)
+        {
             string problem = request.Validate(_caps);
             if (problem != null) throw new ArgumentException(problem);
 
@@ -836,6 +876,17 @@ namespace Enf.OcsFFT.Transport
                 SampleTimeX10 = smpX10,
                 AdcPacing = _independentAdcTimers ? (byte)1 : (byte)0
             };
+            // Once SET can reach the board, the old echo is no longer safe
+            // to start from: a timeout or mismatched reply may still mean
+            // the board applied the new settings. Only a verified new echo
+            // can arm the host again.
+            lock (_gate)
+            {
+                if (_configurationCancelled || _closing
+                    || (_state != DeviceState.Idle && _state != DeviceState.Armed))
+                    throw new InvalidOperationException("Configure was cancelled before SET_ACQ_CONFIG.");
+                _state = DeviceState.Idle;
+            }
             EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetAcqConfig,
                 config.BuildSetPayload(), _options.CommandTimeoutMs, 2);
             RequireOk(response, "SET_ACQ_CONFIG");
@@ -878,7 +929,6 @@ namespace Enf.OcsFFT.Transport
                     (why ?? "values differ from the request") +
                     ") — a stale cached answer is suspected; re-Configure.");
             }
-            _lastAdcPacingEchoed = echoed.AdcPacingEchoed;
             // R278: the sample time's echo is OPTIONAL — an old flash
             // skips the tag and keeps its 8.5-cycle hardcode (flagged,
             // never fatal: a working board must keep working); a new
@@ -945,6 +995,8 @@ namespace Enf.OcsFFT.Transport
                             System.Globalization.CultureInfo.InvariantCulture));
             lock (_gate)
             {
+                if (_configurationCancelled || _closing || _state != DeviceState.Idle)
+                    throw new InvalidOperationException("Configure was cancelled before the verified echo could arm the host.");
                 _config = config;
                 _request = request;
                 _sessionChannels = sessionChannels.ToArray();
@@ -953,6 +1005,7 @@ namespace Enf.OcsFFT.Transport
                 // R64 (S1-19): one gate hold — every view of this group is
                 // a state that actually was.
                 _sampleTimeNotEchoed = sampleTimeNotEchoedR64;
+                _lastAdcPacingEchoed = echoed.AdcPacingEchoed;
                 _transferMode = transferModeR64;
                 _decimK = decimKR64;
                 _effectiveSampleRateHz = effectiveRateR64;
@@ -1482,38 +1535,104 @@ namespace Enf.OcsFFT.Transport
         {
             lock (_gate)
             {
-                if (_state != DeviceState.Armed)
+                if (_state != DeviceState.Armed || _starting || _configuring || _closing)
                 {
                     throw new InvalidOperationException(
-                        "Start: configure a request first (state " + _state + ").");
+                        "Start: configure a request first and wait for any prior START (state " + _state + ").");
                 }
+                // Open the window before START can be sent. The receive pump
+                // copies each actual datagram before its reusable buffer dies.
+                _startupPackets.Clear();
+                _startupBytes = _startupBuffered = _startupReplayed = _startupPeakBytes = 0;
+                _startupUnbuffered = 0;
+                _startupOverflow = _startupCancelled = false;
+                _startupControlParser = new EnfStreamParser();
+                _starting = true;
+                _startupBuffering = true;
             }
-            EnfCtlResponse response = SendCommand(EnfProtocol.CmdStart, null,
-                _options.CommandTimeoutMs, 2);
-            RequireOk(response, "START");
-            if (response.Body.Length < 1)
+            try
             {
-                throw new InvalidOperationException("START response carried no sid.");
-            }
-            lock (_gate)
-            {
-                _sid = response.Body[0];
-                if (_sid == 0)
-                {
+                EnfCtlResponse response = SendCommand(EnfProtocol.CmdStart, null,
+                    _options.CommandTimeoutMs, 2);
+                RequireOk(response, "START");
+                if (response.Body.Length < 1)
+                    throw new InvalidOperationException("START response carried no sid.");
+                if (response.Body[0] == 0)
                     throw new InvalidOperationException("START returned sid 0.");
+                lock (_gate)
+                {
+                    if (_startupCancelled || _state != DeviceState.Armed)
+                        throw new InvalidOperationException("START was cancelled before its SID was applied.");
+                    _sid = response.Body[0];
+                    _sessionEmitted = 0;
+                    _malformedAnnounced = false;
+                    _sessionWireIndex = 0;
+                    _wireGapSamples = 0;
+                    _prevDataT = 0;
+                    _prevDataTValid = false;
+                    _prevGridReal = 0;
+                    _parser.Reset();
+                    // Do not clear _pending here: the FIFO may already have
+                    // admitted another command, whose answer belongs to it.
+                    _state = DeviceState.Streaming;
                 }
-                _sessionEmitted = 0;
-                _malformedAnnounced = false;   // GPT-F02: the naming resets with the session
-                // GPT-F01: the continuity ledger resets with the run — the
-                // axis starts at zero, the tracker starts unarmed.
-                _sessionWireIndex = 0;
-                _wireGapSamples = 0;
-                _prevDataT = 0;
-                _prevDataTValid = false;
-                _prevGridReal = 0;
-                _parser.Reset();
-                lock (_respGate) { _pending.Clear(); _staleResponsesDropped = 0; }
-                _state = DeviceState.Streaming;
+                ReplayStartupDatagrams();
+            }
+            catch
+            {
+                lock (_gate)
+                {
+                    _startupBuffering = false;
+                    _startupControlParser = null;
+                    _startupPackets.Clear();
+                    _startupBytes = 0;
+                    _sid = 0;
+                    // Even a timed-out START might have run on the board;
+                    // STOP is best-effort and does not validate our old arm.
+                    // Require a fresh Configure before another START.
+                    if (_state == DeviceState.Streaming || _state == DeviceState.Armed)
+                        _state = DeviceState.Idle;
+                }
+                // START may have reached the board even when its answer was
+                // lost or invalid. A bounded, best-effort STOP is safer than
+                // leaving an unowned acquisition running; preserve the error.
+                try { SendCommand(EnfProtocol.CmdStop, null, 150, 1); }
+                catch (Exception) { }
+                throw;
+            }
+            finally
+            {
+                // Retain the transaction lease through failure cleanup too:
+                // an old best-effort STOP must not stop a newly started run.
+                lock (_gate) { _starting = false; }
+            }
+        }
+
+        private void ReplayStartupDatagrams()
+        {
+            while (true)
+            {
+                byte[] packet;
+                lock (_gate)
+                {
+                    if (_startupCancelled || _state != DeviceState.Streaming)
+                        throw new InvalidOperationException("START was interrupted while replaying its buffered data.");
+                    if (_startupPackets.Count == 0)
+                    {
+                        _startupBuffering = false;
+                        _startupControlParser = null;
+                        if (_startupOverflow)
+                            throw new InvalidOperationException("START buffer overflow: " + _startupUnbuffered
+                                + " datagram(s) were not retained; the run is incomplete. A best-effort STOP will be requested; board state is unconfirmed.");
+                        return;
+                    }
+                    packet = _startupPackets.Dequeue();
+                    _startupBytes -= packet.Length;
+                }
+                // No gate is held across callbacks. New arrivals remain in
+                // the FIFO, while their control responses can still pass.
+                OnDatagramCore(packet, packet.Length, true);
+                lock (_gate) { _startupReplayed++; }
             }
         }
 
@@ -1521,7 +1640,10 @@ namespace Enf.OcsFFT.Transport
         {
             lock (_gate)
             {
-                if (_state != DeviceState.Streaming) return;    // documented no-op
+                // Stop may race a pending START. Mark cancellation before
+                // queuing STOP so an eventual SID can never resurrect it.
+                if (_startupBuffering) _startupCancelled = true;
+                else if (_state != DeviceState.Streaming) return; // documented no-op
             }
             EnfCtlResponse response;
             try
@@ -1541,7 +1663,8 @@ namespace Enf.OcsFFT.Transport
                 lock (_gate)
                 {
                     _sid = 0;
-                    if (_state == DeviceState.Streaming) _state = DeviceState.Idle;
+                    if (_state == DeviceState.Streaming || _state == DeviceState.Armed)
+                        _state = DeviceState.Idle;
                 }
                 throw;
             }
@@ -1557,44 +1680,56 @@ namespace Enf.OcsFFT.Transport
             lock (_gate)
             {
                 _sid = 0;
-                if (_state == DeviceState.Streaming) _state = DeviceState.Idle;
+                if (_state == DeviceState.Streaming || _state == DeviceState.Armed)
+                    _state = DeviceState.Idle;
             }
         }
 
         public void Close()
         {
-            // The closing law: ALWAYS blind-STOP (a leftover session must not
-            // outlive the app — cache-safe, capable, best-effort).
-            try
-            {
-                SendCommand(EnfProtocol.CmdStop, null, 150, 1);
-            }
-            catch (Exception)
-            {
-                // a dead link at close is not worth masking the state over
-            }
-            _stream.Stop();
             lock (_gate)
             {
-                _request = null;
-                _config = null;
-                _sid = 0;
-                // R31/V2 S1-12: Faulted is not a grave — Close is the
-                // recovery. The instance returns to Disconnected (Open is
-                // legal again) and the one-error-per-connection latch
-                // re-arms. The old shape left a Faulted device unopenable
-                // FOREVER — "already open (Faulted)" — after a single
-                // consumer exception in DataAvailable.
-                _state = DeviceState.Disconnected;
-                _errorFired = false;
-                // R282: the transfer state dies with the session — a
-                // reused instance must not speak a closed session's grid
-                _transferMode = EnfProtocol.TmRaw;
-                _decimK = 1;
-                _effectiveSampleRateHz = 0;
-                _requestedRateHz = 0;
+                if (_closing) return;
+                _closing = true;
+                if (_starting) _startupCancelled = true;
+                if (_configuring) _configurationCancelled = true;
             }
-            try { _command.Close(); } catch (Exception) { }
+            try
+            {
+                // The closing law: ALWAYS blind-STOP (a leftover session must not
+                // outlive the app — cache-safe, capable, best-effort).
+                try
+                {
+                    SendCommand(EnfProtocol.CmdStop, null, 150, 1);
+                }
+                catch (Exception)
+                {
+                    // a dead link at close is not worth masking the state over
+                }
+                _stream.Stop();
+                lock (_gate)
+                {
+                    _request = null;
+                    _config = null;
+                    _sid = 0;
+                    // R31/V2 S1-12: Faulted is not a grave — Close is the
+                    // recovery. The instance returns to Disconnected (Open is
+                    // legal again) and the one-error-per-connection latch
+                    // re-arms. The old shape left a Faulted device unopenable
+                    // FOREVER — "already open (Faulted)" — after a single
+                    // consumer exception in DataAvailable.
+                    _state = DeviceState.Disconnected;
+                    _errorFired = false;
+                    // R282: the transfer state dies with the session — a
+                    // reused instance must not speak a closed session's grid
+                    _transferMode = EnfProtocol.TmRaw;
+                    _decimK = 1;
+                    _effectiveSampleRateHz = 0;
+                    _requestedRateHz = 0;
+                }
+                try { _command.Close(); } catch (Exception) { }
+            }
+            finally { lock (_gate) { _closing = false; } }
         }
 
         public void Dispose() { Close(); }
@@ -1689,7 +1824,26 @@ namespace Enf.OcsFFT.Transport
 
         private int[] _beforeCounts;   // R55: the reusable before-count scratch (pump thread)
 
+        private static void ClearStartupParserOutputs(EnfStreamParser parser)
+        {
+            // Keep its per-SID sequence ledger, but never retain parsed
+            // samples or emit events from this response-only shadow pass.
+            parser.CtlResponses.Clear();
+            parser.Stats.Clear();
+            parser.EndOfSession = null;
+            parser.FftResults.Clear();
+            parser.LogicStreamEvents.Clear();
+            parser.SumWindows.Clear();
+            parser.SumWindowsByChannel.Clear();
+            parser.Samples.Clear();
+        }
+
         private void OnDatagram(byte[] dgram, int length)
+        {
+            OnDatagramCore(dgram, length, false);
+        }
+
+        private void OnDatagramCore(byte[] dgram, int length, bool replay)
         {
             // R55 (S1-14): dgram is the pump's REUSED buffer — valid
             // only for this call; the parser reads by index and copies
@@ -1698,7 +1852,7 @@ namespace Enf.OcsFFT.Transport
             // R281: the wire tap — one line per arriving datagram, only
             // while subscribed (the guard is the cost law)
             Action<string> wireTap = WireLine;
-            if (wireTap != null)
+            if (wireTap != null && !replay)
             {
                 wireTap(DescribeDatagram(dgram, length));
             }
@@ -1710,220 +1864,264 @@ namespace Enf.OcsFFT.Transport
             EnfEndOfSession eos = null;       // GPT-F03: the session's own truth
             string eosWireLine = null;
             string gapWireLine = null;        // GPT-F01: the wire-hole naming (fires outside the lock)
+            string malformedWireLine = null;
             lock (_gate)
             {
-                _datagramsReceived++;   // every arrival counts — the diagnostic wire
-                _bytesReceived += length;   // R282: the RX meter — every byte, any content
-                // R251: the multi-channel law — snapshot every session
-                // channel's buffered count BEFORE the feed; what each gains
-                // through this datagram is one lockstep frame (the board
-                // packs every ACTIVE channel's chunk per datagram, on one
-                // sample grid).
-                DeviceChannel[] sessionChannels = _sessionChannels;
-                byte[] sessionChannelBytes = _sessionChannelBytes;
-                bool live = _state == DeviceState.Streaming && _sid != 0
-                    && sessionChannels != null && sessionChannelBytes != null;
-                // R55 (S1-14): the before-counts ride a REUSABLE scratch
-                // (pump-thread state; reallocated ONLY when the
-                // session's channel count changes — was a fresh int[]
-                // per datagram, ~5.5k/s). R59 (the console-debt round,
-                // part 2): the sizing rides the LIVENESS guard — during
-                // Open there is no session and sessionChannelBytes is
-                // null; the bare sizing read threw an NRE on EVERY
-                // datagram (after the received counter, before the
-                // matcher — the pump's catch swallowed it, the responses
-                // never reached _pending, and every command timed out:
-                // his bench's "4 received, 0 matched" Open hang).
-                int[] before = null;
-                if (live)
+                bool defer = false;
+                if (!replay)
                 {
-                    if (_beforeCounts == null
-                        || _beforeCounts.Length != sessionChannelBytes.Length)
+                    _datagramsReceived++;   // actual arrival once, never on replay
+                    _bytesReceived += length;
+                    if (_startupBuffering)
                     {
-                        _beforeCounts = new int[sessionChannelBytes.Length];
-                    }
-                    before = _beforeCounts;
-                    for (int i = 0; i < sessionChannelBytes.Length; i++)
-                    {
-                        // R282g: in SUM mode the frame's unit is a WINDOW —
-                        // the before-counts read the per-channel sum lists.
-                        before[i] = TransferMode == EnfProtocol.TmSum
-                            ? SumListOf(sessionChannelBytes[i]).Count
-                            : CountChannelSamples(sessionChannelBytes[i]);
+                        defer = true;
+                        bool validBuffer = dgram != null && length >= 0 && length <= dgram.Length;
+                        if (!_startupOverflow && validBuffer && _startupPackets.Count < StartupPacketLimit
+                            && length <= StartupByteLimit - _startupBytes)
+                        {
+                            var copy = new byte[length];
+                            Buffer.BlockCopy(dgram, 0, copy, 0, length);
+                            _startupPackets.Enqueue(copy);
+                            _startupBytes += length;
+                            _startupBuffered++;
+                            if (_startupBytes > _startupPeakBytes) _startupPeakBytes = _startupBytes;
+                        }
+                        else
+                        {
+                            // Once overflowed, retain only the prefix and
+                            // reject the run explicitly. Do not resume after
+                            // an unknowable hole or pretend a sample count.
+                            _startupOverflow = true;
+                            if (_startupUnbuffered < long.MaxValue) _startupUnbuffered++;
+                        }
+                        if (validBuffer && _startupControlParser != null)
+                        {
+                            _startupControlParser.Feed(dgram, length);
+                            if (_startupControlParser.CtlResponses.Count > 0)
+                                responses = new List<EnfCtlResponse>(_startupControlParser.CtlResponses);
+                            ClearStartupParserOutputs(_startupControlParser);
+                        }
                     }
                 }
-                // GPT-F02: the parser is TRANSACTIONAL — a rejected
-                // datagram leaves ZERO state behind (the old shape
-                // half-committed its valid chunks and this call site
-                // ignored the false, so the half-datagram EMITTED while
-                // being counted garbage). The result is consumed now: the
-                // malformed datagram is counted by the parser and named
-                // ONCE per session on the wire.
-                if (!_parser.Feed(dgram, length))
+                if (!defer)
                 {
-                    if (!_malformedAnnounced)
+                    // R251: the multi-channel law — snapshot every session
+                    // channel's buffered count BEFORE the feed; what each gains
+                    // through this datagram is one lockstep frame (the board
+                    // packs every ACTIVE channel's chunk per datagram, on one
+                    // sample grid).
+                    DeviceChannel[] sessionChannels = _sessionChannels;
+                    byte[] sessionChannelBytes = _sessionChannelBytes;
+                    bool live = _state == DeviceState.Streaming && _sid != 0
+                        && sessionChannels != null && sessionChannelBytes != null;
+                    // R55 (S1-14): the before-counts ride a REUSABLE scratch
+                    // (pump-thread state; reallocated ONLY when the
+                    // session's channel count changes — was a fresh int[]
+                    // per datagram, ~5.5k/s). R59 (the console-debt round,
+                    // part 2): the sizing rides the LIVENESS guard — during
+                    // Open there is no session and sessionChannelBytes is
+                    // null; the bare sizing read threw an NRE on EVERY
+                    // datagram (after the received counter, before the
+                    // matcher — the pump's catch swallowed it, the responses
+                    // never reached _pending, and every command timed out:
+                    // his bench's "4 received, 0 matched" Open hang).
+                    int[] before = null;
+                    if (live)
+                    {
+                        if (_beforeCounts == null
+                            || _beforeCounts.Length != sessionChannelBytes.Length)
+                        {
+                            _beforeCounts = new int[sessionChannelBytes.Length];
+                        }
+                        before = _beforeCounts;
+                        for (int i = 0; i < sessionChannelBytes.Length; i++)
+                        {
+                            // R282g: in SUM mode the frame's unit is a WINDOW —
+                            // the before-counts read the per-channel sum lists.
+                            before[i] = TransferMode == EnfProtocol.TmSum
+                                ? SumListOf(sessionChannelBytes[i]).Count
+                                : CountChannelSamples(sessionChannelBytes[i]);
+                        }
+                    }
+                    // GPT-F02: the parser is TRANSACTIONAL — a rejected
+                    // datagram leaves ZERO state behind (the old shape
+                    // half-committed its valid chunks and this call site
+                    // ignored the false, so the half-datagram EMITTED while
+                    // being counted garbage). The result is consumed now: the
+                    // malformed datagram is counted by the parser and named
+                    // ONCE per session on the wire.
+                    int malformedBefore = _parser.MalformedDatagrams;
+                    int garbageBefore = _parser.Garbage;
+                    bool accepted = _parser.Feed(dgram, length);
+                    // Duplicate/out-of-order packets are rejected by the
+                    // sequence ledger, not malformed; don't call them corrupt
+                    // or reuse LastAccepted for their continuity calculation.
+                    if (!accepted && !_malformedAnnounced
+                        && (_parser.MalformedDatagrams != malformedBefore || _parser.Garbage != garbageBefore))
                     {
                         _malformedAnnounced = true;
-                        if (wireTap != null)
+                        malformedWireLine = "ENF stream: a malformed datagram was rejected WHOLE (len "
+                            + length + ") — its valid chunks committed nothing; the count rides MalformedDatagrams";
+                    }
+                    if (_parser.CtlResponses.Count > 0)
+                    {
+                        // START-time responses already passed through the
+                        // shadow parser. Replaying them would create a stale
+                        // twin or satisfy an unrelated wrapped command.
+                        if (!replay) responses = new List<EnfCtlResponse>(_parser.CtlResponses);
+                        _parser.CtlResponses.Clear();
+                    }
+                    if (_parser.Stats.Count > 0)
+                    {
+                        stats = _parser.Stats[_parser.Stats.Count - 1];
+                        _parser.Stats.Clear();
+                        LastStatsValue = stats;
+                    }
+                    if (_parser.FftResults.Count > 0)
+                    {
+                        fftEvents = new List<EnfFftResults>(_parser.FftResults);
+                        _parser.FftResults.Clear();
+                    }
+                    if (_parser.LogicStreamEvents.Count > 0)
+                        DrainParserLogicPushLocked();
+                    // GPT-F03: consume the session's own truth — the board's
+                    // EOS (the FIRMWARE's shape: chunk len 8, SID from the
+                    // datagram header). Read and CLEARED under the lock: a
+                    // stale EOS never re-fires; the event and the reconcile
+                    // line ride below, beside the frames (the pump thread).
+                    if (_parser.EndOfSession != null)
+                    {
+                        eos = _parser.EndOfSession;
+                        _parser.EndOfSession = null;
+                        eosWireLine = "EOS: device produced=" + eos.Produced + " sent=" + eos.Sent
+                            + " — host datagrams=" + _datagramsReceived
+                            + " malformed=" + _parser.MalformedDatagrams
+                            + " dseqGaps=" + _parser.DseqGaps
+                            + " samplesEmitted=" + _sessionEmitted;
+                    }
+                    // GPT-F01: THE CONTINUITY LEDGER — before this datagram's
+                    // frame is built, the wire hole (if any) jumps the axis.
+                    // The old shape set FirstSampleIndex = _sessionEmitted (the
+                    // DELIVERED count): a lost datagram time-compressed the
+                    // stream — the post-gap samples landed where the lost ones
+                    // should have been, and the downstream (which detects
+                    // jumps, not losses) never saw a thing. The hole is now
+                    // MEASURED from the board's own timestamp when it can
+                    // arbitrate (it also catches the dseq-invisible BOARD-side
+                    // loss), else ESTIMATED from the dseq hole — never sewn.
+                    if (live)
+                    {
+                        // GPT build-fix (his compiler, CS0426): EnfDatagramInfo is
+                        // a namespace-level SIBLING of the static EnfProtocol, not a
+                        // nested type -- the qualified form never compiled.
+                        EnfDatagramInfo info = _parser.LastAccepted;
+                        if (accepted && info != null && info.HasData && info.Sid == _sid)
                         {
-                            wireTap("ENF stream: a malformed datagram was rejected WHOLE (len "
-                                + length + ") — its valid chunks committed nothing; the count rides MalformedDatagrams");
+                            bool gapMeasured;
+                            long gapAxis = ContinuityGapAxis(info, out gapMeasured);
+                            if (gapAxis > 0)
+                            {
+                                _sessionWireIndex += gapAxis;
+                                _wireGapSamples += gapAxis;
+                                gapWireLine = "ENF wire hole: " + gapAxis + " samples ("
+                                    + (gapMeasured ? "measured from the board's timestamp" : "estimated from the dseq hole")
+                                    + ") before index " + _sessionWireIndex + " — the axis jumps, nothing is sewn";
+                            }
                         }
                     }
-                }
-                if (_parser.CtlResponses.Count > 0)
-                {
-                    responses = new List<EnfCtlResponse>(_parser.CtlResponses);
-                    _parser.CtlResponses.Clear();
-                }
-                if (_parser.Stats.Count > 0)
-                {
-                    stats = _parser.Stats[_parser.Stats.Count - 1];
-                    _parser.Stats.Clear();
-                    LastStatsValue = stats;
-                }
-                if (_parser.FftResults.Count > 0)
-                {
-                    fftEvents = new List<EnfFftResults>(_parser.FftResults);
-                    _parser.FftResults.Clear();
-                }
-                if (_parser.LogicStreamEvents.Count > 0)
-                    DrainParserLogicPushLocked();
-                // GPT-F03: consume the session's own truth — the board's
-                // EOS (the FIRMWARE's shape: chunk len 8, SID from the
-                // datagram header). Read and CLEARED under the lock: a
-                // stale EOS never re-fires; the event and the reconcile
-                // line ride below, beside the frames (the pump thread).
-                if (_parser.EndOfSession != null)
-                {
-                    eos = _parser.EndOfSession;
-                    _parser.EndOfSession = null;
-                    eosWireLine = "EOS: device produced=" + eos.Produced + " sent=" + eos.Sent
-                        + " — host datagrams=" + _datagramsReceived
-                        + " malformed=" + _parser.MalformedDatagrams
-                        + " dseqGaps=" + _parser.DseqGaps
-                        + " samplesEmitted=" + _sessionEmitted;
-                }
-                // GPT-F01: THE CONTINUITY LEDGER — before this datagram's
-                // frame is built, the wire hole (if any) jumps the axis.
-                // The old shape set FirstSampleIndex = _sessionEmitted (the
-                // DELIVERED count): a lost datagram time-compressed the
-                // stream — the post-gap samples landed where the lost ones
-                // should have been, and the downstream (which detects
-                // jumps, not losses) never saw a thing. The hole is now
-                // MEASURED from the board's own timestamp when it can
-                // arbitrate (it also catches the dseq-invisible BOARD-side
-                // loss), else ESTIMATED from the dseq hole — never sewn.
-                if (live)
-                {
-                    // GPT build-fix (his compiler, CS0426): EnfDatagramInfo is
-                    // a namespace-level SIBLING of the static EnfProtocol, not a
-                    // nested type -- the qualified form never compiled.
-                    EnfDatagramInfo info = _parser.LastAccepted;
-                    if (info != null && info.HasData && info.Sid == _sid)
+                    bool sessionPacket = accepted && _parser.LastAccepted != null
+                        && _parser.LastAccepted.Sid == _sid;
+                    if (live && sessionPacket && TransferMode == EnfProtocol.TmSum)
                     {
-                        bool gapMeasured;
-                        long gapAxis = ContinuityGapAxis(info, out gapMeasured);
-                        if (gapAxis > 0)
-                        {
-                            _sessionWireIndex += gapAxis;
-                            _wireGapSamples += gapAxis;
-                            gapWireLine = "ENF wire hole: " + gapAxis + " samples ("
-                                + (gapMeasured ? "measured from the board's timestamp" : "estimated from the dseq hole")
-                                + ") before index " + _sessionWireIndex + " — the axis jumps, nothing is sewn";
-                        }
-                    }
-                }
-                if (live && TransferMode == EnfProtocol.TmSum)
-                {
-                    // R282g (his SUM bench verdict — the chart was BLANK in
-                    // SUM while the wire flowed): the sums never became
-                    // frames. Each i32 window now becomes ONE display sample
-                    // = the window MEAN (sum/K, rounded — the mean of K
-                    // i16s always fits i16, so the cast is honest to 1 LSB,
-                    // never the silent i32 cut the R280 law forbids). The
-                    // grid is EffectiveSampleRateHz = rate/K (the taps' own
-                    // law). The RAW i32 energy rides the census (Sigma=) —
-                    // his law: nothing discarded.
-                    int count = int.MaxValue;
-                    for (int i = 0; i < sessionChannelBytes.Length; i++)
-                    {
-                        int fresh = SumListOf(sessionChannelBytes[i]).Count - before[i];
-                        if (fresh < count) count = fresh;
-                    }
-                    if (count > 0)
-                    {
-                        var rawChannels = new short[sessionChannelBytes.Length][];
+                        // R282g (his SUM bench verdict — the chart was BLANK in
+                        // SUM while the wire flowed): the sums never became
+                        // frames. Each i32 window now becomes ONE display sample
+                        // = the window MEAN (sum/K, rounded — the mean of K
+                        // i16s always fits i16, so the cast is honest to 1 LSB,
+                        // never the silent i32 cut the R280 law forbids). The
+                        // grid is EffectiveSampleRateHz = rate/K (the taps' own
+                        // law). The RAW i32 energy rides the census (Sigma=) —
+                        // his law: nothing discarded.
+                        int count = int.MaxValue;
                         for (int i = 0; i < sessionChannelBytes.Length; i++)
                         {
-                            List<int> sums = SumListOf(sessionChannelBytes[i]);
-                            rawChannels[i] = new short[count];
-                            for (int j = 0; j < count; j++)
-                            {
-                                rawChannels[i][j] = (short)Math.Round(
-                                    sums[before[i] + j] / (double)DecimK);
-                            }
-                            if (i == 0)
-                            {
-                                LastSumWindow = sums[before[i] + count - 1];
-                            }
+                            int fresh = SumListOf(sessionChannelBytes[i]).Count - before[i];
+                            if (fresh < count) count = fresh;
                         }
-                        SumWindowsEmitted += count;
-                        frames = new List<PendingFrame>
+                        if (count > 0)
                         {
-                            new PendingFrame
+                            var rawChannels = new short[sessionChannelBytes.Length][];
+                            for (int i = 0; i < sessionChannelBytes.Length; i++)
                             {
-                                FirstSampleIndex = _sessionWireIndex,   // GPT-F01: the honest axis (emitted + gaps)
-                                Channels = sessionChannels,
-                                RawChannels = rawChannels
+                                List<int> sums = SumListOf(sessionChannelBytes[i]);
+                                rawChannels[i] = new short[count];
+                                for (int j = 0; j < count; j++)
+                                {
+                                    rawChannels[i][j] = (short)Math.Round(
+                                        sums[before[i] + j] / (double)DecimK);
+                                }
+                                if (i == 0)
+                                {
+                                    LastSumWindow = sums[before[i] + count - 1];
+                                }
                             }
-                        };
-                        _sessionEmitted += count;
-                        _sessionWireIndex += count;
+                            SumWindowsEmitted += count;
+                            frames = new List<PendingFrame>
+                            {
+                                new PendingFrame
+                                {
+                                    FirstSampleIndex = _sessionWireIndex,   // GPT-F01: the honest axis (emitted + gaps)
+                                    Channels = sessionChannels,
+                                    RawChannels = rawChannels
+                                }
+                            };
+                            _sessionEmitted += count;
+                            _sessionWireIndex += count;
+                        }
                     }
-                }
-                else if (live)
-                {
-                    // The lockstep law: the frame's length is the SHORTEST
-                    // fresh run across the session's channels (they ride one
-                    // grid; a channel that lagged a datagram paces the
-                    // frame, its own overhang drops with the buffers below
-                    // — the flat-memory law, the parser's counters keep the
-                    // accounting).
-                    int count = int.MaxValue;
-                    for (int i = 0; i < sessionChannelBytes.Length; i++)
+                    else if (live && sessionPacket)
                     {
-                        int fresh = CountChannelSamples(sessionChannelBytes[i]) - before[i];
-                        if (fresh < count) count = fresh;
-                    }
-                    if (count > 0)
-                    {
-                        var rawChannels = new short[sessionChannelBytes.Length][];
+                        // The lockstep law: the frame's length is the SHORTEST
+                        // fresh run across the session's channels (they ride one
+                        // grid; a channel that lagged a datagram paces the
+                        // frame, its own overhang drops with the buffers below
+                        // — the flat-memory law, the parser's counters keep the
+                        // accounting).
+                        int count = int.MaxValue;
                         for (int i = 0; i < sessionChannelBytes.Length; i++)
                         {
-                            rawChannels[i] = new short[count];
-                            ChannelSamples(sessionChannelBytes[i])
-                                .CopyTo(before[i], rawChannels[i], 0, count);
+                            int fresh = CountChannelSamples(sessionChannelBytes[i]) - before[i];
+                            if (fresh < count) count = fresh;
                         }
-                        frames = new List<PendingFrame>
+                        if (count > 0)
                         {
-                            new PendingFrame
+                            var rawChannels = new short[sessionChannelBytes.Length][];
+                            for (int i = 0; i < sessionChannelBytes.Length; i++)
                             {
-                                FirstSampleIndex = _sessionWireIndex,   // GPT-F01: the honest axis (emitted + gaps)
-                                Channels = sessionChannels,
-                                RawChannels = rawChannels
+                                rawChannels[i] = new short[count];
+                                ChannelSamples(sessionChannelBytes[i])
+                                    .CopyTo(before[i], rawChannels[i], 0, count);
                             }
-                        };
-                        _sessionEmitted += count;
-                        _sessionWireIndex += count;
+                            frames = new List<PendingFrame>
+                            {
+                                new PendingFrame
+                                {
+                                    FirstSampleIndex = _sessionWireIndex,   // GPT-F01: the honest axis (emitted + gaps)
+                                    Channels = sessionChannels,
+                                    RawChannels = rawChannels
+                                }
+                            };
+                            _sessionEmitted += count;
+                            _sessionWireIndex += count;
+                        }
                     }
+                    // The flat-memory law: whatever the parser buffered and we
+                    // did NOT emit above (unrequested channels, other sids,
+                    // data that arrived while not streaming) is dropped HERE —
+                    // the parser's counters keep the accounting, its buffers
+                    // hold no samples across datagrams.
+                    ClearLiveSamples();
                 }
-                // The flat-memory law: whatever the parser buffered and we
-                // did NOT emit above (unrequested channels, other sids,
-                // data that arrived while not streaming) is dropped HERE —
-                // the parser's counters keep the accounting, its buffers
-                // hold no samples across datagrams.
-                ClearLiveSamples();
             }
             if (responses != null)
             {
@@ -1949,6 +2147,7 @@ namespace Enf.OcsFFT.Transport
                     Monitor.PulseAll(_respGate);
                 }
             }
+            if (malformedWireLine != null && wireTap != null) wireTap(malformedWireLine);
             if (frames != null)
             {
                 foreach (PendingFrame frame in frames)

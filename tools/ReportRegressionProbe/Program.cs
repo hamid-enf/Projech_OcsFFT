@@ -306,9 +306,51 @@ internal static class Program
         Check("channel invalid rate names the correct parameter", correctParameter);
     }
 
+    private static bool ParseTableOk(string text, params double[] expected)
+    {
+        double[] values; string error;
+        return SignalTableParser.TryParse(text, out values, out error) && error == null && Same(values, expected);
+    }
+    private static bool ParseTableBad(string text, int item, string token)
+    {
+        double[] values; string error;
+        return !SignalTableParser.TryParse(text, out values, out error) && values != null && values.Length == 0
+            && error != null && error.Contains("item " + item) && error.Contains(token);
+    }
+    private static void Tables()
+    {
+        var prior = System.Threading.Thread.CurrentThread.CurrentCulture;
+        try
+        {
+            var commaCulture = (System.Globalization.CultureInfo)System.Globalization.CultureInfo.InvariantCulture.Clone();
+            commaCulture.NumberFormat.NumberDecimalSeparator = ",";
+            System.Threading.Thread.CurrentThread.CurrentCulture = commaCulture;
+            Check("numeric lists use invariant decimals under a comma-decimal culture",
+                System.Threading.Thread.CurrentThread.CurrentCulture.NumberFormat.NumberDecimalSeparator == "," && ParseTableOk("1.25, -2.5; .125\n1e3\t+4", 1.25, -2.5, .125, 1000, 4));
+            Check("comma is explicitly a separator rather than a guessed decimal", ParseTableOk("1,25", 1, 25));
+            Check("whitespace, repeated separators, empty and null have deterministic meaning",
+                ParseTableOk(" ,;\t\n -3 ; 2 \u2003 4 ,,", -3, 2, 4)
+                && ParseTableOk("") && ParseTableOk(null));
+            Check("invalid middle token refuses the entire list instead of dropping it", ParseTableBad("1, 2x, 3", 2, "2x"));
+            Check("invalid trailing token refuses the entire list", ParseTableBad("-4 2 blah", 3, "blah"));
+            Check("NaN and infinities are not accepted as table samples",
+                ParseTableBad("NaN 1", 1, "NaN") && ParseTableBad("1 Infinity", 2, "Infinity")
+                && ParseTableBad("1 -Infinity 2", 2, "-Infinity"));
+            Check("overflow exponent is refused with its token position", ParseTableBad("1 1e999", 2, "1e999"));
+            Check("hex, embedded signs and decimal-point mistakes are refused",
+                ParseTableBad("0x10", 1, "0x10") && ParseTableBad("1+2", 1, "1+2")
+                && ParseTableBad("1..2", 1, "1..2"));
+            Check("a long bad token is bounded in the diagnostic", ParseTableBad(new string('x', 1000), 1, new string('x', 40)));
+            string[] valid = { "1e-9", "-3.5E+2", "+1", ".5", "2." };
+            Check("signed scientific notation and fractional forms stay supported",
+                ParseTableOk(string.Join(";", valid), 1e-9, -350, 1, .5, 2));
+        }
+        finally { System.Threading.Thread.CurrentThread.CurrentCulture = prior; }
+    }
+
     private static int Main(string[] args)
     {
-        if (args.Length == 0) { Prbs(); Iq(); Fault(); Arb(); Sequence(); Format(); Expression(); }
+        if (args.Length == 0) { Prbs(); Iq(); Fault(); Arb(); Sequence(); Format(); Expression(); Tables(); }
         else if (args[0] == "prbs") Prbs();
         else if (args[0] == "iq") Iq();
         else if (args[0] == "fault") Fault();
@@ -316,6 +358,7 @@ internal static class Program
         else if (args[0] == "sequence") Sequence();
         else if (args[0] == "format") Format();
         else if (args[0] == "expression") Expression();
+        else if (args[0] == "tables") Tables();
         else
         {
             Console.Error.WriteLine("Unknown probe group: " + args[0]);

@@ -429,6 +429,7 @@ internal static partial class Program
         TimeAxisTitleUiTests();
         TimePreviewUiTests();
         ArbEditorNativeUiTests();
+        MsoNativeUiTests();
         SignalLabTimeUiTests();
         FilterDesignerPreviewUiTests();
         FilterDesignerAtomicUiTests();

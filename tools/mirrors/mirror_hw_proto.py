@@ -610,9 +610,10 @@ def build_data_dgrams(cfg, sid, dseq_start, n_start, n_count, t0_us, sample_fn,
         if wcount == 0:
             break
         payload = len(chans) * (per_chan_hdr + wcount * wb)
-        if not flush and payload < DG_EMIT_MIN and \
-                len(chans) * (per_chan_hdr + (wcount + 1) * wb) <= room:
-            break            # R243k: under-filled datagram — HOLD the tail
+        reachable = len(chans) * (per_chan_hdr + (POLL_BATCH_MAX // k) * wb)
+        threshold = min(DG_EMIT_MIN, reachable)
+        if not flush and payload < threshold:
+            break            # retain tail, but do not wait for an unreachable 700 B
         tstamp = t0_us + n * 1_000_000 // cfg.rate
         flags = 0x0001 | (cfg.fmt_code() << 1)
         body = dgram_header(sid, flags, dseq, tstamp)
@@ -934,6 +935,8 @@ class Device:
                 return ST_ORDER, b""
             if self.streaming:
                 return ST_ORDER, b""
+            if self.cfg.transfer != TM_RAW and self.cfg.k > POLL_BATCH_MAX:
+                return ST_PARAM, b""  # a full window cannot fit the poll budget
             if self.engine:
                 # P1f laws (R250): THREE engines, one per channel — the
                 # mask may be any subset of 0x07 (bits 0/1/2 = CH1/2/3);
@@ -1054,14 +1057,19 @@ class Device:
             # caps the SEND batch (there is no generate-and-drop here:
             # the backlog lives in the ring, bounded by it).
             w, lost = self.engine.status(now, self.pack_pos)
+            lost = min(lost, max(0, w - self.pack_pos))
             if lost:
                 self.dropped += lost
                 self.dma_overruns += lost
                 self.pack_pos += lost
                 self._maybe_overflow_event()
             self.produced = w
-            avail = self.produced - self.pack_pos
             k = self.cfg.k if self.cfg.transfer != TM_RAW else 1
+            if k > 1 and self.pack_pos < self.produced and self.pack_pos % k:
+                skip = min(k - self.pack_pos % k, self.produced - self.pack_pos)
+                self.pack_pos += skip
+                self.dropped += skip
+            avail = self.produced - self.pack_pos
             avail = (avail // k) * k
             if avail > POLL_BATCH_MAX:
                 avail = (POLL_BATCH_MAX // k) * k
@@ -1082,7 +1090,7 @@ class Device:
             backlog = (target - self.pack_pos)
             backlog = (backlog // k) * k
             if backlog > POLL_BATCH_MAX:
-                cut = ((backlog - POLL_BATCH_MAX) // k) * k
+                cut = backlog - (POLL_BATCH_MAX // k) * k
                 self.dropped += cut
                 self.pack_pos += cut          # the cursor skips the cut
                 self._maybe_overflow_event()

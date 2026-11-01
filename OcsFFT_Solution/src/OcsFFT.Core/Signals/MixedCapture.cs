@@ -520,10 +520,18 @@ namespace Enf.OcsFFT.Core.Signals
             return (int)raw;
         }
 
+        /// <summary>Compute statistics on a caller-stable, single-clock capture.
+        /// Non-finite or excessive analog samples leave analog and cross-domain
+        /// results unknown; digital statistics remain independent. Burst
+        /// seams or physical synchronization are not represented by this API.
+        /// The caller must prevent changes to the input arrays during analysis.</summary>
         public static MixedCorrelationReport Analyze(MixedCapture capture, int analogChannel, int digitalLane, bool risingDigitalEdge)
         {
             var r = new MixedCorrelationReport
             {
+                AnalogVpp = double.NaN,
+                AnalogVrms = double.NaN,
+                AnalogMidV = double.NaN,
                 AnalogFreqHz = double.NaN,
                 DigitalFreqHz = double.NaN,
                 DigitalDutyPercent = double.NaN,
@@ -540,47 +548,60 @@ namespace Enf.OcsFFT.Core.Signals
             double[] analog = (analogChannel >= 0 && analogChannel < capture.AnalogChannelCount)
                 ? capture.Analog[analogChannel] : null;
 
+            // The constructor accepts mutable arrays from multiple sources.
+            // Check in the existing statistics pass: a NaN/Infinity or RMS
+            // overflow risk must not be bridged as continuous analog data.
+            // Digital-only statistics remain available.
             System.Collections.Generic.List<double> analogRisings = null;
             if (analog != null && analog.Length >= 2)
             {
                 double vmin = analog[0], vmax = analog[0], sumSq = 0.0;
+                double safeMagnitude = 0.5 * Math.Sqrt(double.MaxValue / analog.Length);
                 for (int i = 0; i < analog.Length; i++)
                 {
                     double v = analog[i];
+                    if (double.IsNaN(v) || double.IsInfinity(v) || Math.Abs(v) > safeMagnitude)
+                    {
+                        analog = null;
+                        break;
+                    }
                     if (v < vmin) vmin = v;
                     if (v > vmax) vmax = v;
                     sumSq += v * v;
                 }
-                r.AnalogVpp = vmax - vmin;
-                r.AnalogVrms = Math.Sqrt(sumSq / analog.Length);
-                r.AnalogMidV = 0.5 * (vmin + vmax);
-
-                if (r.AnalogVpp > 1e-9)
+                if (analog != null)
                 {
-                    double hyst = 0.08 * r.AnalogVpp;
-                    double armLow = r.AnalogMidV - hyst;
-                    bool armed = analog[0] <= armLow;
-                    analogRisings = new System.Collections.Generic.List<double>();
-                    for (int i = 1; i < analog.Length; i++)
+                    r.AnalogVpp = vmax - vmin;
+                    r.AnalogVrms = Math.Sqrt(sumSq / analog.Length);
+                    r.AnalogMidV = 0.5 * (vmin + vmax);
+
+                    if (r.AnalogVpp > 1e-9)
                     {
-                        if (!armed && analog[i] <= armLow) armed = true;
-                        else if (armed && analog[i - 1] < r.AnalogMidV && analog[i] >= r.AnalogMidV)
+                        double hyst = 0.08 * r.AnalogVpp;
+                        double armLow = r.AnalogMidV - hyst;
+                        bool armed = analog[0] <= armLow;
+                        analogRisings = new System.Collections.Generic.List<double>();
+                        for (int i = 1; i < analog.Length; i++)
                         {
-                            double dv = analog[i] - analog[i - 1];
-                            double frac = dv > 1e-15 ? (r.AnalogMidV - analog[i - 1]) / dv : 0.0;
-                            analogRisings.Add((i - 1 + Math.Max(0.0, Math.Min(1.0, frac))) / fs);
-                            armed = false;
+                            if (!armed && analog[i] <= armLow) armed = true;
+                            else if (armed && analog[i - 1] < r.AnalogMidV && analog[i] >= r.AnalogMidV)
+                            {
+                                double dv = analog[i] - analog[i - 1];
+                                double frac = dv > 1e-15 ? (r.AnalogMidV - analog[i - 1]) / dv : 0.0;
+                                analogRisings.Add((i - 1 + Math.Max(0.0, Math.Min(1.0, frac))) / fs);
+                                armed = false;
+                            }
                         }
-                    }
-                    if (analogRisings.Count >= 2)
-                    {
-                        double span = analogRisings[analogRisings.Count - 1] - analogRisings[0];
-                        if (span > 0) r.AnalogFreqHz = (analogRisings.Count - 1) / span;
+                        if (analogRisings.Count >= 2)
+                        {
+                            double span = analogRisings[analogRisings.Count - 1] - analogRisings[0];
+                            if (span > 0) r.AnalogFreqHz = (analogRisings.Count - 1) / span;
+                        }
                     }
                 }
             }
 
-            if (capture.Words != null && capture.Words.Length >= 2 && digitalLane >= 0 && digitalLane < 31)
+            if (capture.Words != null && capture.Words.Length >= 2 && digitalLane >= 0 && digitalLane < capture.LaneCount)
             {
                 uint mask = 1u << digitalLane;
                 uint[] words = capture.Words;

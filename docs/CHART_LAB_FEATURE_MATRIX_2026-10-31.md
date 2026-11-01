@@ -1,6 +1,10 @@
 # Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.405`
 
-## R282.432 — وضعیت جاری 2D موازی
+## R282.433 — MSO aligned analog، preview موازی
+
+دکمهٔ اختیاری MSO از viewport آنالوگ aligned حداکثر 8192 نمونه را روی مختصات اصلی `index/fs` کپی می‌کند؛ multi-burst نامطمئن و پنجرهٔ بزرگ‌تر رد می‌شوند و احتمال interpolation، timing/continuity نامعلوم و نبود digital/math/auto-refresh آشکارند. دادهٔ خام ADC، measurement، SciChart و pipeline اصلی جایگزین نشده‌اند. pure **633/0**، fake **1108/0**، guard **558/558** و mutation **7/7**؛ Windows/WPF/DPI، benchmark و هم‌ارزی واقعی بازند. قرارداد و محدودیت‌ها [`ACQUISITION_DIGITAL_2D_R433_2026-11-01.md`](ACQUISITION_DIGITAL_2D_R433_2026-11-01.md).
+
+## R282.432 — وضعیت پیشین 2D موازی
 
 `NativeTimeSnapshot` از ۱ تا ۴ سری هم‌طول و ۲–۸۱۹۲ نمونهٔ اصلی یک کپی مستقل با `i/fs` و gap صریح می‌سازد. Signal Lab فقط snapshot آخرین preview موفق recipe در YT را می‌دهد، نه پخش، دادهٔ capture یا متن ویرایش‌نشدهٔ جدید. Arb از کانال فعال جدول خام و نرخ ذخیره‌شده را کپی می‌کند: پیش از scale/offset/invert/range fit، نه خروجی DAC؛ جداول خارج سقف بدون truncation رد می‌شوند. پنجره نمایش است، بدون auto-refresh، measurement، acquisition یا write-back. Y مشترک و واحد source است؛ سمت Y، gutter، border، grid، palette، line/points، pan چپ و zoom راست در Lab هستند. SciChart، خروجی و دادهٔ اصلی باقی‌اند؛ برابری Scope/MSO/Editor/Digital، live، Windows/DPI و benchmark بازند. راندها و تست‌ها [`CHART_LAB_PROGRESS_2026-11-01.md`](CHART_LAB_PROGRESS_2026-11-01.md). توسعهٔ 3D/رباتیک متوقف است؛ شرح‌های پایین تاریخی‌اند.
 

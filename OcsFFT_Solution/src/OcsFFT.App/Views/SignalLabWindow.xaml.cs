@@ -739,8 +739,8 @@ namespace Enf.OcsFFT.App.Views
                     recipe.SweepBidirectional = SweepBidirectionalCheck == null || SweepBidirectionalCheck.IsChecked == true;
                     if (recipe.SweepMode == SweepMode.List)
                     {
-                        recipe.SweepListHz = ParseTable(SweepListBox.Text);
-                        if (recipe.SweepListHz.Length == 0)
+                        recipe.SweepListHz = ParseTable(SweepListBox.Text, ref error, "sweep list");
+                        if (recipe.SweepListHz.Length == 0 && error == null)
                         {
                             error = "Sweep list needs at least one frequency.";
                         }
@@ -762,8 +762,8 @@ namespace Enf.OcsFFT.App.Views
                     break;
 
                 case SignalRecipeKind.Arbitrary:
-                    recipe.Table = ParseTable(ArbTableBox.Text);
-                    if (recipe.Table.Length == 0)
+                    recipe.Table = ParseTable(ArbTableBox.Text, ref error, "arbitrary table");
+                    if (recipe.Table.Length == 0 && error == null)
                     {
                         error = "Arbitrary table needs at least one number.";
                     }
@@ -785,7 +785,7 @@ namespace Enf.OcsFFT.App.Views
                         // R222: the tone table IS the carrier set; the first
                         // tone rides the (unused) carrier field so the family
                         // validation passes honestly.
-                        recipe.FskTonesHz = ParseTable(FskTonesBox.Text);
+                        recipe.FskTonesHz = ParseTable(FskTonesBox.Text, ref error, "FSK tones");
                         if (recipe.FskTonesHz.Length >= 1) recipe.CarrierHz = recipe.FskTonesHz[0];
                     }
                     recipe.CarrierAmplitude = Parse(CarrierAmpBox.Text, 1, ref error, "carrier amplitude");
@@ -1179,20 +1179,13 @@ namespace Enf.OcsFFT.App.Views
             return fallback;
         }
 
-        private static double[] ParseTable(string text)
+        private static double[] ParseTable(string text, ref string error, string field)
         {
-            var values = new List<double>();
-            if (string.IsNullOrEmpty(text)) return values.ToArray();
-            string normalized = text.Replace(',', ' ').Replace(';', ' ').Replace('\n', ' ').Replace('\r', ' ').Replace('\t', ' ');
-            foreach (string token in normalized.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
-            {
-                double value;
-                if (double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
-                {
-                    values.Add(value);
-                }
-            }
-            return values.ToArray();
+            double[] values;
+            string detail;
+            if (!SignalTableParser.TryParse(text, out values, out detail) && error == null)
+                error = "Invalid " + field + ": " + detail;
+            return values;
         }
 
         private void UpdateValidation()
@@ -2468,7 +2461,14 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateArbCount()
         {
             if (ArbCountText == null) return;
-            double[] table = ParseTable(ArbTableBox == null ? "" : ArbTableBox.Text);
+            string parseError = null;
+            double[] table = ParseTable(ArbTableBox == null ? "" : ArbTableBox.Text,
+                ref parseError, "arbitrary table");
+            if (parseError != null)
+            {
+                ArbCountText.Text = "Invalid table — " + parseError;
+                return;
+            }
             // R225: the loop-seam law on the OUTPUT table — the wrap step may
             // not exceed the table's own biggest natural step (ρ ≤ 1.05)
             string seam = "";

@@ -665,6 +665,277 @@ static int16_t doc_sample_fn(uint8_t ch, uint32_t n, uint8_t resolution)
     return doc_samples[n & 3u];
 }
 
+/* Independent wire-value oracle for the synthetic 3*n+7*channel engine.
+ * It checks every window/channel byte, not just the parser's shape/count. */
+static uint32_t read_u32_le_test(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+static int16_t read_i16_le_test(const uint8_t *p)
+{
+    uint16_t bits = (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+    return (int16_t)bits;
+}
+static uint32_t oracle_round_rms(uint64_t sum_squares, uint32_t k)
+{
+    /* Binary search on exact midpoints; no production isqrt or packer. */
+    uint32_t low = 0u, high = 32767u;
+    while (low < high) {
+        uint32_t mid = low + (high - low) / 2u;
+        uint64_t midpoint = (uint64_t)(2u * mid + 1u);
+        if (4u * sum_squares >= midpoint * midpoint * k) low = mid + 1u;
+        else high = mid;
+    }
+    return low;
+}
+static int oracle_xfer_contents(uint8_t mode, uint16_t k, uint8_t mask, uint32_t sent)
+{
+    uint32_t windows[3] = { 0u, 0u, 0u };
+    int di;
+    for (di = 0; di < dg_count; di++) {
+        const uint8_t *d = dg_store[di];
+        uint16_t off;
+        uint32_t start;
+        if (dg_len[di] < 20u || d[5] != dev.sid || (d[6] & 1u) == 0u) continue;
+        /* The fixture starts at t0=0 and the rate is exactly 1 MHz. */
+        start = read_u32_le_test(d + 12);
+        off = 20u;
+        while ((uint32_t)off + 3u <= dg_len[di]) {
+            uint8_t ch = d[off];
+            uint16_t len = (uint16_t)((uint16_t)d[off + 1u] | ((uint16_t)d[off + 2u] << 8));
+            uint16_t wb = (mode == ENF_TM_MINMAX || mode == ENF_TM_SUM) ? 4u : 2u;
+            uint32_t j;
+            off = (uint16_t)(off + 3u);
+            if (ch >= 3u || !(mask & (1u << ch)) || len % wb != 0u || (uint32_t)off + len > dg_len[di]) return 0;
+            for (j = 0u; j < (uint32_t)len / wb; j++) {
+                uint32_t sample = start + j * k, t;
+                int32_t mn = 32767, mx = -32768;
+                int64_t sum = 0;
+                uint64_t squares = 0u;
+                const uint8_t *wire = d + off + j * wb;
+                if (sample != windows[ch] * k) return 0;
+                for (t = 0u; t < k; t++) {
+                    int32_t v = (int16_t)((int32_t)(((sample + t) % 30000u) * 3u) + (int32_t)ch * 7);
+                    if (v < mn) mn = v;
+                    if (v > mx) mx = v;
+                    sum += v;
+                    squares += (uint64_t)((int64_t)v * v);
+                }
+                if (mode == ENF_TM_MINMAX) {
+                    if (read_i16_le_test(wire) != mn || read_i16_le_test(wire + 2) != mx) return 0;
+                } else if (mode == ENF_TM_SKIP) {
+                    if (read_i16_le_test(wire) != (int16_t)((sample % 30000u) * 3u + (uint32_t)ch * 7u)) return 0;
+                } else if (mode == ENF_TM_SUM) {
+                    if ((int32_t)read_u32_le_test(wire) != sum) return 0;
+                } else if (mode == ENF_TM_AVG) {
+                    int64_t expected = sum >= 0 ? (sum + k / 2u) / k : -((-sum + k / 2u) / k);
+                    if (read_i16_le_test(wire) != expected) return 0;
+                } else if (mode == ENF_TM_RMS) {
+                    if (read_i16_le_test(wire) != (int32_t)oracle_round_rms(squares, k)) return 0;
+                } else return 0;
+                windows[ch]++;
+            }
+            off = (uint16_t)(off + len);
+        }
+        if (off != dg_len[di]) return 0;
+    }
+    for (di = 0; di < 3; di++)
+        if (windows[di] != ((mask & (1u << di)) ? sent / k : 0u)) return 0;
+    return !dg_overflow;
+}
+
+/* XFER regressions: the production Poll/packer and a synthetic engine,
+ * not a board timing or link-throughput test. */
+static void xfer_live_progress_regressions(void)
+{
+    static const uint8_t modes[] = {
+        ENF_TM_MINMAX, ENF_TM_AVG, ENF_TM_SKIP, ENF_TM_RMS, ENF_TM_SUM
+    };
+    static const uint16_t ks[] = { 2u, 3u, 4u, 5u, 7u, 8u, 16u, 17u, 31u, 32u, 64u, 100u, 128u, 1023u, 1024u, 1500u, 2047u, 2048u };
+    static const uint8_t masks[] = { 1u, 3u, 7u };
+    int m, ki, ci, progress_ok = 1, ledger_ok = 1, wire_ok = 1, values_ok = 1;
+    unsigned cases = 0u;
+    engine_attach();
+    for (m = 0; m < (int)(sizeof(modes) / sizeof(modes[0])); m++) {
+        for (ki = 0; ki < (int)(sizeof(ks) / sizeof(ks[0])); ki++) {
+            for (ci = 0; ci < (int)(sizeof(masks) / sizeof(masks[0])); ci++) {
+                uint8_t cfg[32];
+                uint16_t n = 0u;
+                int j;
+                SParse parsed;
+                cases++;
+                mock_now_us = 0u;
+                eng_start_fail = 0;
+                dev_reset();
+                n = (uint16_t)(n + tlv_u8(cfg + n, ENF_TAG_CHANNELS, masks[ci]));
+                n = (uint16_t)(n + tlv_u8(cfg + n, ENF_TAG_RESOLUTION, 16u));
+                n = (uint16_t)(n + tlv_u32(cfg + n, ENF_TAG_RATE, 1000000u));
+                n = (uint16_t)(n + tlv_u8(cfg + n, ENF_TAG_TRANSFER, modes[m]));
+                n = (uint16_t)(n + tlv_u16(cfg + n, ENF_TAG_DECIM_K, ks[ki]));
+                feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 230u, cfg, n);
+                feed_cmd(ENF_CMD_START, 231u, NULL, 0u);
+                capture_reset();
+                eng_w = ENF_POLL_BATCH_MAX;
+                eng_lost_ret = 0u;
+                ENF_Poll(&dev);
+                if (dev.streaming != 1u || dev.sent == 0u || dev.sent > ENF_POLL_BATCH_MAX
+                    || dev.pack_pos != dev.sent || dev.dropped != 0u) {
+                    if (progress_ok) printf("  first XFER progress failure mode=%u K=%u mask=%u sent=%lu pos=%lu\n",
+                        (unsigned)modes[m], (unsigned)ks[ki], (unsigned)masks[ci],
+                        (unsigned long)dev.sent, (unsigned long)dev.pack_pos);
+                    progress_ok = 0;
+                }
+                /* A non-multiple catches the terminal partial-window ledger. */
+                eng_w = ENF_POLL_BATCH_MAX + 1u;
+                ENF_Poll(&dev);
+                feed_cmd(ENF_CMD_STOP, 232u, NULL, 0u);
+                if (dev.produced != ENF_POLL_BATCH_MAX + 1u
+                    || dev.produced != dev.sent + dev.dropped
+                    || dev.dropped != (dev.produced % ks[ki])) {
+                    if (ledger_ok) printf("  first XFER terminal ledger failure mode=%u K=%u mask=%u produced=%lu sent=%lu dropped=%lu pos=%lu\n",
+                        (unsigned)modes[m], (unsigned)ks[ki], (unsigned)masks[ci],
+                        (unsigned long)dev.produced, (unsigned long)dev.sent,
+                        (unsigned long)dev.dropped, (unsigned long)dev.pack_pos);
+                    ledger_ok = 0;
+                }
+                memset(&parsed, 0, sizeof(parsed));
+                for (j = 0; j < dg_count; j++) sp_feed(&parsed, dg_store[j], dg_len[j]);
+                if (parsed.garbage || parsed.dseq_gaps || parsed.eos_seen != 1
+                    || parsed.samples[1][0] != dev.sent / ks[ki]
+                    || ((masks[ci] & 2u) && parsed.samples[1][1] != dev.sent / ks[ki])
+                    || ((masks[ci] & 4u) && parsed.samples[1][2] != dev.sent / ks[ki])) wire_ok = 0;
+                if (!oracle_xfer_contents(modes[m], ks[ki], masks[ci], dev.sent)) {
+                    if (values_ok) printf("  first XFER numeric mismatch mode=%u K=%u mask=%u\n",
+                        (unsigned)modes[m], (unsigned)ks[ki], (unsigned)masks[ci]);
+                    values_ok = 0;
+                }
+            }
+        }
+    }
+    check("xfer: 270 mode/K/channel cases make live progress within the poll budget", progress_ok && cases == 270u);
+    check("xfer: 270 terminal partial windows are explicitly counted and reconcile", ledger_ok && cases == 270u);
+    check("xfer: 270 decoded wire shapes, channels and dseq reconcile", wire_ok && cases == 270u);
+    check("xfer: every numeric window/channel matches an independent synthetic-engine oracle", values_ok && cases == 270u);
+    {
+        uint8_t cfg[32]; uint16_t n = 0u; uint32_t starts_before;
+        mock_now_us = 0u; dev_reset();
+        n = (uint16_t)(n + tlv_u8(cfg + n, ENF_TAG_CHANNELS, 1u));
+        n = (uint16_t)(n + tlv_u8(cfg + n, ENF_TAG_TRANSFER, ENF_TM_AVG));
+        n = (uint16_t)(n + tlv_u16(cfg + n, ENF_TAG_DECIM_K, ENF_POLL_BATCH_MAX + 1u));
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 233u, cfg, n);
+        starts_before = eng_start_calls;
+        feed_cmd(ENF_CMD_START, 234u, NULL, 0u);
+        check("xfer: START refuses an aggregate window larger than the poll budget before arming",
+              dg_count > 0 && dg_store[dg_count - 1][17] == ENF_ST_PARAM
+              && !dev.streaming && eng_start_calls == starts_before);
+    }
+    {
+        uint8_t cfg[32]; uint16_t n = 0u;
+        mock_now_us = 0u; dev_reset();
+        n = (uint16_t)(n + tlv_u8(cfg + n, ENF_TAG_CHANNELS, 1u));
+        n = (uint16_t)(n + tlv_u8(cfg + n, ENF_TAG_TRANSFER, ENF_TM_MINMAX));
+        n = (uint16_t)(n + tlv_u16(cfg + n, ENF_TAG_DECIM_K, 64u));
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 235u, cfg, n);
+        feed_cmd(ENF_CMD_START, 236u, NULL, 0u);
+        capture_reset(); eng_w = ENF_POLL_BATCH_MAX; eng_lost_ret = 0u;
+        mock_send_fail_next = 1; ENF_Poll(&dev);
+        check("xfer: aggregate temporary TX pressure holds the entire first window without dseq/drop",
+              dev.pack_pos == 0u && dev.sent == 0u && dev.dropped == 0u && dev.ses_dseq == 0u);
+        ENF_Poll(&dev);
+        check("xfer: aggregate held data advances on the next successful poll",
+              dev.pack_pos == ENF_POLL_BATCH_MAX && dev.sent == ENF_POLL_BATCH_MAX && dev.dropped == 0u);
+        feed_cmd(ENF_CMD_STOP, 237u, NULL, 0u);
+    }
+    {
+        uint8_t cfg[32]; uint16_t n = 0u; int first_data = -1, j;
+        uint32_t first_time = 0u; int16_t first_min = 0, first_max = 0;
+        mock_now_us = 0u; dev_reset();
+        n = (uint16_t)(n + tlv_u8(cfg + n, ENF_TAG_CHANNELS, 1u));
+        n = (uint16_t)(n + tlv_u8(cfg + n, ENF_TAG_TRANSFER, ENF_TM_MINMAX));
+        n = (uint16_t)(n + tlv_u16(cfg + n, ENF_TAG_DECIM_K, 16u));
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 238u, cfg, n);
+        feed_cmd(ENF_CMD_START, 239u, NULL, 0u);
+        capture_reset();
+        eng_w = 5u; eng_lost_ret = 3u; ENF_Poll(&dev);
+        check("xfer: lap + partial alignment never advances beyond the produced cursor",
+              dev.produced == 5u && dev.pack_pos == 5u && dev.dropped == 5u && dev.dma_overruns == 3u);
+        eng_w = 16u; eng_lost_ret = 0u; ENF_Poll(&dev);
+        check("xfer: alignment resumes across polls and accounts the remaining incomplete window",
+              dev.produced == 16u && dev.pack_pos == 16u && dev.dropped == 16u && dev.dma_overruns == 3u);
+        eng_w = 2064u; ENF_Poll(&dev);
+        for (j = 0; j < dg_count; j++) {
+            if (dg_len[j] >= 27u && dg_store[j][5] == dev.sid && dg_store[j][20] == 0u) { first_data = j; break; }
+        }
+        if (first_data >= 0) {
+            const uint8_t *d = dg_store[first_data];
+            first_time = (uint32_t)d[12] | ((uint32_t)d[13] << 8)
+                       | ((uint32_t)d[14] << 16) | ((uint32_t)d[15] << 24);
+            first_min = (int16_t)((uint16_t)d[23] | ((uint16_t)d[24] << 8));
+            first_max = (int16_t)((uint16_t)d[25] | ((uint16_t)d[26] << 8));
+        }
+        check("xfer: first post-loss MINMAX window starts on the original K grid",
+              first_data >= 0 && first_time == 16u && first_min == 48 && first_max == 93
+              && dev.sent == 2048u && dev.pack_pos == 2064u);
+        feed_cmd(ENF_CMD_STOP, 240u, NULL, 0u);
+        check("xfer: post-loss finals count DMA loss and discarded partial window exactly once",
+              dev.produced == 2064u && dev.sent == 2048u && dev.dropped == 16u && dev.dma_overruns == 3u);
+    }
+    {
+        uint8_t cfg[32]; uint16_t n = 0u;
+        mock_now_us = 0u; dev_reset();
+        n = (uint16_t)(n + tlv_u8(cfg + n, ENF_TAG_CHANNELS, 3u));
+        n = (uint16_t)(n + tlv_u8(cfg + n, ENF_TAG_TRANSFER, ENF_TM_AVG));
+        n = (uint16_t)(n + tlv_u16(cfg + n, ENF_TAG_DECIM_K, 16u));
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 241u, cfg, n);
+        feed_cmd(ENF_CMD_START, 242u, NULL, 0u);
+        capture_reset();
+        /* Fast channel has lapped farther than the slowest has produced. */
+        eng_w = 5u; eng_lost_ret = 10u; ENF_Poll(&dev);
+        check("xfer: fastest-channel lap is bounded by the common produced grid",
+              dev.produced == 5u && dev.pack_pos == 5u && dev.dropped == 5u && dev.dma_overruns == 5u);
+        /* The engine reports the still-lost part again against our new read_pos. */
+        eng_w = 20u; eng_lost_ret = 5u; ENF_Poll(&dev);
+        check("xfer: deferred lap and alignment are accounted once when the slow grid advances",
+              dev.produced == 20u && dev.pack_pos == 16u && dev.dropped == 16u && dev.dma_overruns == 10u);
+        eng_w = 2064u; eng_lost_ret = 0u; ENF_Poll(&dev);
+        feed_cmd(ENF_CMD_STOP, 243u, NULL, 0u);
+        check("xfer: multichannel asymmetric-lap finals reconcile on the common grid",
+              dev.produced == 2064u && dev.sent == 2048u && dev.dropped == 16u);
+    }
+    engine_detach();
+    {
+        /* P0 has a generate/drop budget rather than the engine backlog.
+         * An odd K exposes floor((backlog-budget)/K) under-cutting. */
+        uint8_t cfg[32]; uint16_t n = 0u;
+        mock_now_us = 0u; dev_reset();
+        n = (uint16_t)(n + tlv_u8(cfg + n, ENF_TAG_CHANNELS, 1u));
+        n = (uint16_t)(n + tlv_u32(cfg + n, ENF_TAG_RATE, 1000000u));
+        n = (uint16_t)(n + tlv_u8(cfg + n, ENF_TAG_TRANSFER, ENF_TM_AVG));
+        n = (uint16_t)(n + tlv_u16(cfg + n, ENF_TAG_DECIM_K, 3u));
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 244u, cfg, n);
+        feed_cmd(ENF_CMD_START, 245u, NULL, 0u);
+        capture_reset(); mock_now_us = 2049u; ENF_Poll(&dev);
+        check("xfer: P0 odd K honors the poll budget and names the skipped whole window",
+              dev.produced == 2049u && dev.sent == 2046u && dev.dropped == 3u && dev.pack_pos == 2049u);
+        feed_cmd(ENF_CMD_STOP, 246u, NULL, 0u);
+        check("xfer: P0 odd-K terminal accounting closes",
+              dev.produced == dev.sent + dev.dropped && dev.pack_pos == dev.produced);
+    }
+    {
+        uint8_t cfg[32], enable = 1u; uint16_t n = 0u;
+        mock_now_us = 0u; dev_reset();
+        n = (uint16_t)(n + tlv_u8(cfg + n, ENF_TAG_CHANNELS, 1u));
+        n = (uint16_t)(n + tlv_u8(cfg + n, ENF_TAG_TRANSFER, ENF_TM_AVG));
+        n = (uint16_t)(n + tlv_u16(cfg + n, ENF_TAG_DECIM_K, 16u));
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 247u, cfg, n);
+        feed_cmd(ENF_CMD_START, 248u, NULL, 0u);
+        capture_reset(); mock_now_us = 2049u; ENF_Poll(&dev);
+        feed_cmd(ENF_CMD_LOGIC_MAXPERF, 249u, &enable, 1u);
+        check("xfer: MAXPERF teardown accounts the same terminal partial window as STOP",
+              !dev.streaming && dev.produced == dev.sent + dev.dropped && dev.pack_pos == dev.produced);
+    }
+}
+
 /* ========================================================================== */
 
 int main(void)
@@ -3308,6 +3579,8 @@ int main(void)
             dev_reset();
         }
     }
+
+    xfer_live_progress_regressions();
 
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;

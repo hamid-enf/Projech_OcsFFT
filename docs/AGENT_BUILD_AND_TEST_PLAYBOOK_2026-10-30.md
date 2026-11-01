@@ -505,3 +505,53 @@ done
 ### تصحیح یک منبع انتخاب — `R282.425`
 
 در snapshot `74dac6f`، suite جامع **532/533** بود: `mirror_r282w` برای `SelectedFilterSample` مصرف در corpus محصول نمی‌یافت. `.425` در `c375f93` readout و پیمایش preview را از همان property نمودار می‌خواند و فیلد تکراری را حذف می‌کند، نه whitelist. آزمون pure **610/0**، fake **1059/0**، guard **531/531**، mutation **5/5** و regression `.420/.421/.422` برابر **23/23** و census **7/7** هستند. **1079/1079 anchor** فقط preflight است. پس از تنظیم ابزار Linux، `python3 tools/mirrors/mirror_r282w.py` و همان فرمان `mutation_probe.py` با `--contains 'sync 425'` این دو دسته را جدا بازسازی می‌کنند. بازاجرای comprehensive روی `b16b623` با **533/533 و خروج صفر**، pure **610/0**، fake **1059/0**، چهار type-check غیر-WPF و metadata ثالث WPF PASS بود؛ `verify_checkout` صرفاً markerها را می‌سنجد. fingerprint ۲۴۲۴ فایل tracked شامل mode پیش/پس `256c6d3c484e6098aa98b826f4f1ad6fd6dcb605a21b112366cf5fe499eab8e2` بود؛ پس از اجرای suite فقط اسناد نتیجه تغییر کرده‌اند. hash لاگ و tree در گزارش پیشرفت ثبت‌اند. هیچ build/اجرای Windows ادعا نمی‌شود.
+
+## بازسازی R282.433 — START، XFER، دیجیتال و 2D/MSO
+
+این ابزارها مصنوعی‌اند. `.NET Core 3.1` و Roslyn و OpenSSL موجود در scratch و مراجع Framework طبق بخش نصب بالای همین سند لازم‌اند؛ کپی ثالث WPF فقط metadata با اصالت مستقل تأییدنشده است. همهٔ outputها خارج checkout باشند؛ `firmware/enf/tests/run.sh` فقط در `firmware/enf/tests/build` که نادیده گرفته شده می‌نویسد. خروج کد و تعداد هر بخش را جدا کنترل کن؛ sanitizer ممکن است در نبود پشتیبانی صریحاً SKIP شود و نباید PASS خوانده شود.
+
+```bash
+R="$HOME/.cache/ocsfft-lab-tools"
+D="$R/sdk/dotnet"; C="$R/sdk/sdk/3.1.102/Roslyn/bincore/csc.dll"
+RT="$R/sdk/shared/Microsoft.NETCore.App/3.1.2"
+REF="$R/refs/v4.7.2"; WREF="$R/unverified-wpf-refs"
+O="$HOME/sessionwork/r433-recheck"; mkdir -p "$O"
+export LD_LIBRARY_PATH="$R/openssl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+export PYTHONPATH="$HOME/.cache/ocsfft-pydeps" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+
+sh firmware/enf/tests/run.sh
+python3 tools/mirrors/mirror_hw_proto.py selftest
+python3 tools/net472_compile_probe.py --dotnet "$D" --csc "$C" --refs "$REF" --out "$O/net472"
+python3 tools/StartRaceProbe/run_linux.py --dotnet "$D" --csc "$C" --refs "$REF" --out "$O/net472"
+# Existing fake-board transport self-test + Power section; other sections skipped.
+python3 tools/StartRaceProbe/run_transport_selftest.py --dotnet "$D" --csc "$C" --refs "$REF" --out "$O/net472"
+python3 tools/StartRaceProbe/test_scope_wiring.py
+python3 tools/StartRaceProbe/test_sum_guard.py
+python3 tools/mirrors/mirror_r282g.py
+python3 tools/StartRaceProbe/test_static_pins.py
+python3 tools/StartRaceProbe/test_mirror_r31.py
+python3 tools/MsoCorrelationProbe/run_linux.py --dotnet "$D" --csc "$C" --refs "$REF" --out "$O/net472"
+python3 tools/MsoCorrelationProbe/test_ui_guard.py
+python3 tools/MsoLiveNumericIntegrityProbe/check_rms_bound.py
+python3 tools/DigitalGoldenProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/digital"
+python3 tools/DigitalGoldenProbe/mutation_probe.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/digital-mutants"
+python3 tools/ReportRegressionProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/signals"
+python3 tools/ReportRegressionProbe/test_table_contract.py
+python3 tools/NativeChartProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/native"
+python3 tools/NativeChartProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/native-ui" --wpf-stubs
+python3 tools/NativeChartProbe/check_integration.py
+python3 tools/NativeChartProbe/test_integration_guards.py
+python3 tools/NativeChartProbe/test_mso_native_wiring.py
+python3 tools/NativeChartProbe/compile_wpf.py --dotnet "$D" --csc "$C" --refs "$WREF" --out "$O/wpf"
+python3 tools/NativeChartProbe/mutation_probe.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/mutants" --contains 'mso 433'
+python3 -u tools/static_checks.py
+```
+
+`StartRaceProbe/run_linux.py` بلوک واقعی Scope را در scratch استخراج و به fieldهای ساختگی وصل می‌کند؛ خود `EnfDevice`، `DeviceStreamSource` و parser واقعی‌اند. `MsoCorrelationProbe` نوار UI واقعی را در scratch استخراج می‌کند، اما کنترل‌هایش fake هستند. `DigitalGoldenProbe` چهار بردار `vectors_uart_i2c.json` را به C# واقعی می‌دهد؛ نسخهٔ کامل و زیرمجموعه با SHA و ماهیت internal-roundtrip در [`ACQUISITION_DIGITAL_2D_R433_2026-11-01.md`](ACQUISITION_DIGITAL_2D_R433_2026-11-01.md) ثبت شده‌اند. پروژهٔ مستقل آن برای SDK 10 با فرمان `dotnet run --project tools/DigitalGoldenProbe/DigitalGoldenProbe.csproj -- tools/DigitalGoldenProbe/vectors_uart_i2c.json` قابل بازسازی است؛ اجرای SDK 10 در این محیط ادعا نمی‌شود. هیچ دستور بالا firmware ARM را build/flash یا دستگاه را آزمایش نمی‌کند.
+
+### ثبت snapshot و خروج نهایی R282.433
+
+اجرای ترتیبی در `~/sessionwork/report20261101/final-snapshot-433g/` با ۳۹ گام هدفمند و static جامع **535/535** پایان یافت؛ تمام ۴۰ stage خروج صفر، firmware host/sanitizer هر دو **288/288** و port stub/sanitizer هر دو **187/187** بودند. خروج Power + transport فقط **282/0 با 189 case skipped** به‌دلیل filter است، نه self-test جامع. گزارش Scope و LA محدود Linux با فقدان `System.Web.Extensions` و ۵ failure قبلی همچنان Windows PASS نیست. لاگ‌های این اجرا در `~/sessionwork/report20261101/final-433g/` و به‌صورت scratch هستند، نه فایل‌های نسخه‌شده؛ با فرمان‌های بالا بازسازی شوند. SHA-256 لاگ static `9ab5870c876bc7a3ed5e170c6ff0383e79b2fcfbd6d1605ba8768133e47d060c`، firmware `7a9f84c9a3579258f7b87b1c4c818cffd9dab43758db32a49f9d56ae8c895559` و START `c98b482e08aeae1c568aba83ad4888ee5c40796e2635d1c2a2cccccde8f0c2bc` است.
+
+روش fingerprint: `git ls-files --cached --others --exclude-standard -z`، مرتب‌سازی نام ۲۴۸۱ مسیر، و برای هر مسیر یک JSONL با کلیدهای مرتب `path`, `kind` (file/link), `mode` چهاررقمی octal و `sha256` محتوای فایل یا متن target لینک؛ JSON به‌صورت ASCII و بدون فاصله با newline پایانی. manifest کپی، پیش و پس از کپی منبع و پس از battery برابر و SHA-256 آن `385c0b6be67b3ce63d46c95f3f4cfbd1aac64617248bdf23aca2a0e59f9c42f8` بود. خروجی buildهای ignored در manifest نیست. پس از battery، فقط اسناد و `tools/ReportRegressionProbe/test_table_contract.py` تغییر کردند؛ کنترل منفی جدول روی فایل واقعی بازنویسی و **2/2** و ۳۴ بررسی مرتبط با اسناد **34/34** مستقلاً اجرا شدند. همهٔ سورس محصول، firmware و بقیهٔ ابزارها با snapshot برابرند. هیچ‌یک Windows/WPF، فلاش ARM یا برد واقعی را تأیید نمی‌کند.

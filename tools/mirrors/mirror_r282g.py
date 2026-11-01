@@ -18,6 +18,7 @@ Run: python3 tools/mirrors/mirror_r282g.py
 """
 
 import os
+import re
 import sys
 
 PASS = 0
@@ -343,6 +344,25 @@ def law_e_gate():
           "gate=[%.3f,%.3f]" % (a, b))
 
 
+def sum_branch_guarded(device_source):
+    """Pin the live accepted SID guard on both SUM and regular frames.
+
+    This is structural support for the executable foreign-SID fixture, not a
+    substitute for running the real C# transport/parser.
+    """
+    begin = device_source.find("private void OnDatagramCore(")
+    end = device_source.find("ClearLiveSamples();", begin)
+    if begin < 0 or end < 0:
+        return False
+    body = device_source[begin:end]
+    body = re.sub(r"/\*.*?\*/|//[^\n]*", " ", body, flags=re.S)
+    body = " ".join(body.split())
+    precondition = "bool sessionPacket = accepted && _parser.LastAccepted != null && _parser.LastAccepted.Sid == _sid;"
+    summed = "if (live && sessionPacket && TransferMode == EnfProtocol.TmSum)"
+    normal = "else if (live && sessionPacket)"
+    return precondition in body and 0 <= body.find(precondition) < body.find(summed) < body.find(normal)
+
+
 # ---------------------------------------------------------------------------
 # §D the text pins — where the laws live
 # ---------------------------------------------------------------------------
@@ -377,9 +397,7 @@ def law_d_pins():
 
     dev = src("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs")
     check("D5 the SUM branch exists and OUTRANKS the lockstep path",
-          "if (live && TransferMode == EnfProtocol.TmSum)" in dev
-          and dev.find("if (live && TransferMode == EnfProtocol.TmSum)")
-          < dev.find("else if (live)"))
+          sum_branch_guarded(dev))
     check("D6 the frame law: Math.Round(sum/K) to short, K from DecimK",
           "sums[before[i] + j] / (double)DecimK" in dev
           and "(short)Math.Round(" in dev)

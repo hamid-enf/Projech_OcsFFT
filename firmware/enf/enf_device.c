@@ -101,6 +101,12 @@ void ENF_Poll(ENF_Device *dev)
             uint32_t lost = 0;
             uint32_t w = dev->port->engine_status(dev->port->ctx,
                                                   dev->pack_pos, &lost);
+            /* The fastest channel can lap beyond the slowest channel's W.
+             * Only account the part on the common produced grid now. The
+             * engine will report the remainder against our new cursor on a
+             * later poll; advancing beyond W would underflow the backlog. */
+            uint32_t common = (w > dev->pack_pos) ? w - dev->pack_pos : 0u;
+            if (lost > common) lost = common;
             if (lost != 0u) {
                 dev->dropped += lost;
                 dev->dma_overruns += lost;
@@ -114,6 +120,21 @@ void ENF_Poll(ENF_Device *dev)
             {
                 uint16_t k = (dev->cfg.transfer != ENF_TM_RAW)
                              ? dev->cfg.k : 1;
+                /* A lap can cut through a K-sample window. Never silently
+                 * shift every subsequent aggregate onto a new grid: discard
+                 * only the already-produced suffix of that partial window,
+                 * count it separately from DMA loss, and finish aligning on
+                 * later polls if the rest has not been produced yet. */
+                if (k > 1u && dev->pack_pos < dev->produced) {
+                    uint32_t rem = dev->pack_pos % k;
+                    if (rem != 0u) {
+                        uint32_t skip = (uint32_t)k - rem;
+                        uint32_t present = dev->produced - dev->pack_pos;
+                        if (skip > present) skip = present;
+                        dev->pack_pos += skip;
+                        dev->dropped += skip;
+                    }
+                }
                 uint32_t avail = dev->produced - dev->pack_pos;
                 avail = (avail / k) * k;
                 if (avail > ENF_POLL_BATCH_MAX) {
@@ -129,7 +150,10 @@ void ENF_Poll(ENF_Device *dev)
              * the excess is generated-and-dropped, the cursor skips it. */
             uint32_t backlog = ((target - dev->pack_pos) / k) * k;
             if (backlog > ENF_POLL_BATCH_MAX) {
-                uint32_t cut = ((backlog - ENF_POLL_BATCH_MAX) / k) * k;
+                /* Both backlog and the allowed budget are whole windows.
+                 * Round the budget DOWN, not the excess down: for odd K the
+                 * latter could send more than ENF_POLL_BATCH_MAX per poll. */
+                uint32_t cut = backlog - (ENF_POLL_BATCH_MAX / k) * k;
                 dev->dropped += cut;
                 dev->pack_pos += cut;
                 if (!dev->overflow_evented) {

@@ -55,6 +55,7 @@ Run: python3 tools/mirrors/mirror_r31.py   (exit 0 = all proofs green)
 """
 
 import os
+import re
 import struct
 import sys
 
@@ -378,13 +379,24 @@ dev = rd("OcsFFT.Transport/EnfDevice.cs")
 serial = rd("OcsFFT.Transport/SerialPortTransport.cs")
 proto = rd("OcsFFT.Transport/EnfProtocol.cs")
 
-m7a = ("catch (Exception)\n            {\n                // R31/V2 S1-11" in dev
-       and "if (_state == DeviceState.Streaming) _state = DeviceState.Idle;\n                }\n                throw;" in dev)
+# R433: Stop also cancels a pending START, so an Armed host must end
+# Idle on STOP timeout too. Scope the pin to EnfDevice.Stop itself.
+class_at = dev.find("public sealed partial class EnfDevice :")
+stop_at = dev.find("public void Stop()", class_at)
+close_at = dev.find("public void Close()", stop_at)
+stop_body = dev[stop_at:close_at] if 0 <= class_at < stop_at < close_at else ""
+catch_at = stop_body.find("catch (Exception)")
+throw_at = stop_body.find("throw;", catch_at)
+catch_body = stop_body[catch_at:throw_at] if 0 <= catch_at < throw_at else ""
+m7a = ("R31/V2 S1-11" in catch_body and "_sid = 0;" in catch_body
+       and re.search(r"if\s*\(\s*_state\s*==\s*DeviceState\.Streaming\s*\|\|\s*_state\s*==\s*DeviceState\.Armed\s*\)\s*_state\s*=\s*DeviceState\.Idle\s*;", catch_body) is not None)
 check("M7a the Stop pin: the S1-11 catch — honest state, sid dead, "
       "rethrow", m7a)
 
-m7b = ("_state = DeviceState.Disconnected;\n                _errorFired = false;" in dev
-       and "if (_state != DeviceState.Faulted) _state = DeviceState.Disconnected;" not in dev)
+dispose_at = dev.find("public void Dispose()", close_at)
+close_body = dev[close_at:dispose_at] if 0 <= close_at < dispose_at else ""
+m7b = (re.search(r"_state\s*=\s*DeviceState\.Disconnected\s*;\s*_errorFired\s*=\s*false\s*;", close_body) is not None
+       and "if (_state != DeviceState.Faulted) _state = DeviceState.Disconnected;" not in close_body)
 check("M7b the Close pin: Faulted recovers through Close — always "
       "Disconnected, the latch re-arms (the old guard shape is gone)",
       m7b)

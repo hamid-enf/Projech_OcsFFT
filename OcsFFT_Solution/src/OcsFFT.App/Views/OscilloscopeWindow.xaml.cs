@@ -6491,25 +6491,54 @@ namespace Enf.OcsFFT.App.Views
                                 {
                                     ConfigHint.Text = "Expert Per-ADC Timers requested, but board firmware predates TLV 0x52 — reflash R185+ firmware to confirm ADC pacing echo.";
                                 }
-                                board.Start();
-                                _runDevice = board;
-                                // One tap per mapped channel: scope channel
-                                // enfChannels[k] plots board channel
-                                // boardChannels[k] (same name, same grid).
-                                for (int k = 0; k < boardChannels.Count; k++)
+                                // Install EVERY channel listener before START.
+                                // START may publish the buffered prefix while it
+                                // returns, and even the receive pump can run before
+                                // the next UI instruction. Creating taps afterwards
+                                // silently lost that prefix from Scope/measurement.
+                                var startingTaps = new List<DeviceStreamSource>();
+                                bool started = false;
+                                try
                                 {
-                                    // R282: the tap's grid is what the
-                                    // board ACTUALLY sends (the family's
-                                    // effective rate), never the raw clock —
-                                    // the sample axis must not lie.
-                                    var tap = new DeviceStreamSource(board,
-                                        boardChannels[k].Id, boardEffGrid,
-                                        DeviceStreamSource.DefaultCapacity);
-                                    _runDeviceTaps.Add(tap);
-                                    _runDeviceTapsFrozen = _runDeviceTaps.ToArray();   // R282at: publish the immutable copy
-                                    _sources[enfChannels[k]] = tap;
+                                    for (int k = 0; k < boardChannels.Count; k++)
+                                    {
+                                        startingTaps.Add(new DeviceStreamSource(board,
+                                            boardChannels[k].Id, boardEffGrid,
+                                            DeviceStreamSource.DefaultCapacity));
+                                    }
+                                    DeviceStreamSource[] frozenTaps = startingTaps.ToArray();
+                                    board.Start();
+                                    started = true;
+                                    _runDeviceTaps.AddRange(startingTaps);
+                                    for (int k = 0; k < startingTaps.Count; k++)
+                                        _sources[enfChannels[k]] = startingTaps[k];
+                                    _runDeviceTapsFrozen = frozenTaps;
+                                    _runDevice = board;
+                                    startingTaps.Clear(); // ownership passed to the run
+                                    board = null;   // BoardSession still owns the device
                                 }
-                                board = null;   // ownership passed to the run
+                                finally
+                                {
+                                    if (startingTaps.Count > 0)
+                                    {
+                                        // Construction, START or publication failed.
+                                        // Roll back subscribers and any partial mapping;
+                                        // if START returned, also stop the orphan run.
+                                        if (started)
+                                        {
+                                            try { board.Stop(); }
+                                            catch (Exception ex) { Log.Warn("Failed to stop incomplete Scope start: " + ex.Message); }
+                                        }
+                                        foreach (DeviceStreamSource tap in startingTaps)
+                                        {
+                                            _runDeviceTaps.Remove(tap);
+                                            for (int i = 0; i < _sources.Length; i++)
+                                                if (object.ReferenceEquals(_sources[i], tap)) _sources[i] = null;
+                                            tap.Dispose();
+                                        }
+                                        _runDeviceTapsFrozen = _runDeviceTaps.ToArray();
+                                    }
+                                }
                             }
                         }
                     }
@@ -7089,7 +7118,12 @@ namespace Enf.OcsFFT.App.Views
                     + enfUnaccounted.ToString(CultureInfo.InvariantCulture)
                     + " sample(s) unaccounted, "
                     + enfBoard.SamplesEmitted.ToString(CultureInfo.InvariantCulture)
-                    + " sample(s) emitted");
+                    + " sample(s) emitted; START queue: "
+                    + enfBoard.StartupBufferedDatagrams.ToString(CultureInfo.InvariantCulture)
+                    + " buffered, " + enfBoard.StartupReplayedDatagrams.ToString(CultureInfo.InvariantCulture)
+                    + " replayed, " + enfBoard.StartupUnbufferedDatagrams.ToString(CultureInfo.InvariantCulture)
+                    + " unbuffered datagram(s), peak " + enfBoard.StartupPeakBytes.ToString(CultureInfo.InvariantCulture)
+                    + " payload bytes");
                 // R255-b: a wire loss is never silent — the log line above
                 // always lands; a REAL loss (dseq gap, unaccounted samples)
                 // also surfaces in the hint from here (the UI thread is
