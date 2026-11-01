@@ -81,7 +81,8 @@ internal static partial class Program
         Check(Near(robot.Scene.Pose.Yaw, 0) && Near(robot.Scene.Pose.Shoulder, Math.PI / 2)
             && Near(robot.Scene.Pose.Elbow, -Math.PI / 2) && Near(robot.Scene.Pose.Wrist, 0)
             && Near(robot.Scene.Tcp.X, .64) && Near(robot.Scene.Tcp.Y, 0) && Near(robot.Scene.Tcp.Z, .84)
-            && AnyText(labItems, "SIM pose applied locally only"), "card 424/4 valid four-angle pose updates only the simulated TCP");
+            && AnyText(labItems, "SIM pose applied locally only") && AnyText(labItems, "simulated TCP (0.64, 0, 0.84) scene units"),
+            "card 424/4 valid four-angle pose updates only the simulated TCP");
         var pose = robot.Scene.Pose; int count = robot.HistoryCount;
         yaw.Text = "181"; FindButton(labItems, "Apply SIM pose").FakeClick();
         Check(ReferenceEquals(pose, robot.Scene.Pose) && count == robot.HistoryCount && AnyText(labItems, "SIM pose refused")

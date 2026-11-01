@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **کارت جاری اختیاری:** فقط پیش‌نمایش پاسخ محاسبه‌شدهٔ Filter Designer و ربات مصنوعی آفلاین در `R282.412` تا `R282.418` را می‌سنجد. SciChart محفوظ است؛ برد، ربات واقعی و تجهیزات اضافه لازم نیست. کارت‌های قبلی معوق‌اند و تکرارشان تحمیل نمی‌شود؛ نتیجهٔ Windows گزارش نشده است.
+> **کارت جاری اختیاری:** فقط انتخاب نمونه و ظاهر preview و ورود pose ربات مصنوعی در `R282.419` تا `R282.424` را می‌سنجد. SciChart محفوظ است؛ برد، ربات واقعی و تجهیزات اضافه لازم نیست. کارت‌های قبلی معوق‌اند و تکرارشان تحمیل نمی‌شود؛ نتیجهٔ Windows گزارش نشده است.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,29 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — اختیاری، پیش‌نمایش فیلتر و ربات آفلاین (`R282.412` تا `R282.418`)
+## Current card — اختیاری، بازرسی فیلتر و pose مصنوعی (`R282.419` تا `R282.424`)
+
+۰. هر وقت فرصت داشتی، برنامه را ببند و تغییرات همین شاخه را بگیر. در PowerShell از ریشهٔ پروژه اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. اگر خطا دیدی، متن آن را بفرست و ادامه نده. سپس `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` را باز کن؛ عنوان پنجرهٔ preview باید `R282.424` باشد.
+
+۱. از **View → ENF Chart Lab**، **Filter preview TEST** را بزن. در پنجرهٔ مستقل `Sample Hz` را `0` بگذار و **Find nearest** بزن؛ **انتظار:** منبع `SYNTHETIC LAB TEST`، تعداد `257 original points` و `index 0 ... 0 Hz · −∞ dB` دیده شود؛ راهنمای فرکانس هست، اما نقطهٔ Y ساختگی نیست. **Next sample** را بزن؛ **انتظار:** `index 1 ... 93.75 Hz` و نقطهٔ متناهی دیده شود. `-1` بنویس و دوباره **Find nearest** بزن؛ **انتظار:** `Query refused` و انتخاب نمونهٔ ۱ حفظ شود.
+
+۲. **Appearance: SHOW**، **Y axis: RIGHT**، **Gutter +**، **Grid: ON** و **Border: ON** را بزن؛ **انتظار:** محور به چپ برود، `Gutter +10 DIP` و Grid/Border خاموش شوند. **Palette: COOL** را دو بار و **Response: LINE** را یک بار بزن؛ **انتظار:** `PHOSPHOR` و `POINTS`؛ انتخاب نمونه و نمای قبلی بمانند. اینها فقط ظاهرند.
+
+۳. preview مصنوعی را ببند. از **View → Filter Designer** با مقادیر پیش‌فرض **Compute response** و سپس **Native preview…** را بزن؛ **انتظار:** نمودار اصلی بماند و preview مجزا `SOURCE: FILTER DESIGNER` و `fc 6000 Hz` نشان دهد. `Sample Hz` را `6000` بگذار و **Find nearest** بزن؛ **انتظار:** `index 64 ... 6000 Hz`. در Filter Designer مقدار cutoff را `9000` کن و **Compute response** بزن؛ **انتظار:** preview هنوز `fc 6000 Hz` باشد. سپس در preview **Refresh snapshot** را بزن؛ **انتظار:** `fc 9000 Hz` و `sample selection cleared`.
+
+۴. preview را ببند و در Lab **Robot TEST ↓** را بزن. زاویه‌های `Yaw`, `Shoulder`, `Elbow`, `Wrist` را به‌ترتیب `0`, `90`, `-90`, `0` بنویس و **Apply SIM pose** بزن؛ **انتظار:** پیام `SIM pose applied locally only` و در متن وضعیت `simulated TCP (0.64, 0, 0.84) scene units` دیده شود. این مختصات در واحد اختیاری صحنه است؛ نمای مصنوعی اتصال یا حرکت ربات نیست.
+
+۵. مقدار `Yaw` را `181` بگذار و **Apply SIM pose** بزن؛ **انتظار:** `SIM pose refused` و `previous pose remains`، بدون تغییر وضعیت. **Load SIM angles** را بزن؛ **انتظار:** چهار ورودی به `0`, `90`, `-90`, `0` برگردند و `nothing applied or sent` دیده شود. محدودهٔ ±۱۸۰ فقط حد عددی دمو است، نه حد فیزیکی.
+
+اگر خواستی فقط شمارهٔ مرحله و `OK` یا آنچه متفاوت بود را بگو. این کارت اختیاری است؛ برد، ربات واقعی، تجهیزات اضافه و تکرار تست‌های معوق لازم نیستند.
+
+## Previous card — معوق، پیش‌نمایش فیلتر و ربات آفلاین (`R282.412` تا `R282.418`)
 
 ۰. هر وقت فرصت داشتی برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از ریشهٔ پروژه اجرا کن:
 

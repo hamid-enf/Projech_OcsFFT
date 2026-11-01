@@ -477,3 +477,23 @@ done
 `ManualCard418UiTests.cs` در همان runner fake مراحل کارت را به‌ترتیب اجرا می‌کند؛ کنترل‌ها، SciChart و dialog آن ساختگی‌اند و متن کارت یا Windows را اجرا نمی‌کنند. آزمون byte-for-byte CSV و ۲۵۷ مقدار، و شکست sweep با `1e308` در `FilterDesignerPreviewUiTests.cs` هستند. WPF refs ثالث اصالت مستقل تأییدشده ندارند. هیچ ابزار scratch یا DLL در Git ثبت نشده است.
 
 اجرای جامع `PYTHONPATH="$HOME/.cache/ocsfft-pydeps" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 tools/static_checks.py` روی snapshot `fc3112d` پیش از دو commit آزمونی و تغییر اسناد **533/533** و خروج صفر شد. fingerprint و hash لاگ در گزارش پیشرفت ثبت‌اند؛ mode را پوشش نمی‌دهند. پس از تغییر اسناد، **34/34** guard وابسته و ساختار مرحله‌ها، نام کنترل‌ها، لینک‌ها و BOM جدا پاس شدند؛ آنها جای suite کاملِ snapshot جدید نیستند. همهٔ این شواهد مصنوعی یا static هستند، نه Windows/WPF، برد، ربات، measurement یا benchmark.
+
+## بازرسی نمونه و pose آفلاین — `R282.419` تا `R282.424`
+
+سورس نهایی محصول `a7c0852` است. fixture اختیاری کارت `ManualCard424UiTests.cs` در commit `f008e05` با همان runner fake به‌ترتیب **15/15** assertion دارد و مجموع fake **1052/0**، منطق pure **610/0**، guard **529/529** و metadata WPF ثالث PASS بوده‌اند. روی `f008e05`، ۴۳ جهش شش راند و ۴۴+۱۴ جهش رگرسیونی همه اجرا و رد شدند. `e03c70a` anchor قدیمی `.398` را یکتا کرد؛ همان گروه **11/11** اجرا شد و کل **1074/1074** anchor فقط از نظر یکتایی preflight شدند. اینها Windows واقعی، برد، ربات، measurement یا benchmark نیستند.
+
+از ریشه و پس از تنظیم `R`, `D`, `C`, `RT` و محیط Linux بالاتر:
+
+```bash
+O="$HOME/sessionwork/chart424-recheck"; mkdir -p "$O"
+python3 tools/NativeChartProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/pure"
+python3 tools/NativeChartProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/fake" --wpf-stubs
+python3 tools/NativeChartProbe/check_integration.py
+python3 tools/NativeChartProbe/test_integration_guards.py
+python3 tools/NativeChartProbe/compile_wpf.py --dotnet "$D" --csc "$C" --refs "$R/unverified-wpf-refs" --out "$O/wpf"
+for filter in 'sample 419' 'lookup 420' 'marker 421' 'appearance 422' 'pose 423' 'input 424' 'spectrum 398'; do
+  python3 tools/NativeChartProbe/mutation_probe.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/mutants" --contains "$filter"
+done
+```
+
+موارد `lookup 420` پس از marker دوباره اجرا شدند؛ preflight، کامپایل یا اجرای Windows نیست. نوع‌سنجی metadata ثالث تأیید اصالت مرجع یا رندر WPF نیست. جدول هر راند و محدودیت‌ها در [`CHART_LAB_PROGRESS_2026-11-01.md`](CHART_LAB_PROGRESS_2026-11-01.md) و تنها کارت اختیاری در [`MANUAL_TESTS.md`](MANUAL_TESTS.md) است. برای static جامع پس از پایان تغییرات، snapshot تمیز و hash و exit را جدا ثبت کن.
