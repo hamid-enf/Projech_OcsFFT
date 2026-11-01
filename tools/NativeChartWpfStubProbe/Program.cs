@@ -428,6 +428,7 @@ internal static partial class Program
         FilterSelectionSyncUiTests();
         TimeAxisTitleUiTests();
         TimePreviewUiTests();
+        SignalLabTimeUiTests();
         FilterDesignerPreviewUiTests();
         FilterDesignerAtomicUiTests();
         PagedSpectrumUiTests();

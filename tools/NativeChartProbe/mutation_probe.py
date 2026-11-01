@@ -9,6 +9,7 @@ import json
 import subprocess
 import tempfile
 from pathlib import Path
+from extract_signal_lab_preview import extract as extract_signal_preview
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting.Native'
@@ -30,6 +31,36 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('signal 429 swaps B for A', True, APP / 'SignalLabWindow.NativeTime.cs',
+     'values = new[] { b };', 'values = new[] { a };'),
+    ('signal 429 swaps Math for A', True, APP / 'SignalLabWindow.NativeTime.cs',
+     'values = new[] { math };', 'values = new[] { a };'),
+    ('signal 429 discards overlay Math', True, APP / 'SignalLabWindow.NativeTime.cs',
+     'values = new[] { a, b, math };', 'values = new[] { a, b, a };'),
+    ('signal 429 ignores overlay sum', True, APP / 'SignalLabWindow.NativeTime.cs',
+     'else if (viewMode == 4 || includeMath)', 'else if (viewMode == 4)'),
+    ('signal 429 publishes XY', True, APP / 'SignalLabWindow.NativeTime.cs',
+     'if (_xyMode || _playing || _previewShows != "recipe") return;', 'if (_playing || _previewShows != "recipe") return;'),
+    ('signal 429 allows XY window', True, APP / 'SignalLabWindow.NativeTime.cs',
+     'if (_playing || _xyMode || _previewShows != "recipe"', 'if (_playing || _previewShows != "recipe"'),
+    ('signal 429 allows playing window', True, APP / 'SignalLabWindow.NativeTime.cs',
+     'if (_playing || _xyMode || _previewShows != "recipe"', 'if (_xyMode || _previewShows != "recipe"'),
+    ('signal 429 allows other source', True, APP / 'SignalLabWindow.NativeTime.cs',
+     '_previewShows != "recipe"\n                || _nativeRecipeSnapshot', 'false\n                || _nativeRecipeSnapshot'),
+    ('signal 429 stale after failed attempt', True, APP / 'SignalLabWindow.xaml.cs',
+     '_nativeRecipeSnapshot = null;\n            _nativeRecipeDescription = null;', '/* invalidation omitted */'),
+    ('signal 429 swaps post-processed arrays', True, APP / 'SignalLabWindow.xaml.cs',
+     'enforceSeamless, mathOp, chA, chB, mathTrace);', 'enforceSeamless, mathOp, chB, chA, mathTrace);'),
+    ('signal 429 uses pre-continuity A', True, APP / 'SignalLabWindow.xaml.cs',
+     'enforceSeamless, mathOp, chA, chB, mathTrace);', 'enforceSeamless, mathOp, both[0], chB, mathTrace);'),
+    ('signal 429 replaces single samples', True, APP / 'SignalLabWindow.xaml.cs',
+     'mathOp, samples, null, null);', 'mathOp, new double[samples.Length], null, null);'),
+    ('signal 429 doubles sample rate', True, APP / 'SignalLabWindow.NativeTime.cs',
+     'new NativeTimeSnapshot(sampleRateHz, names, values, null)', 'new NativeTimeSnapshot(sampleRateHz * 2, names, values, null)'),
+    ('signal 429 leaks copy limit failure', True, APP / 'SignalLabWindow.NativeTime.cs',
+     'catch (ArgumentException)', 'catch (InvalidOperationException)'),
+    ('signal 429 hides stale edit warning', True, APP / 'SignalLabWindow.NativeTime.cs',
+     'not current edits; no auto-refresh', 'current edits and auto-refresh'),
     ('window 428 wrong series toggle', True, APP / 'NativeTimePreviewWindow.cs',
      '_chart.SetVisibleMask(_chart.VisibleMask ^ (1 << index));', '_chart.SetVisibleMask(_chart.VisibleMask ^ (1 << ((index + 1) % _seriesButtons.Length)));'),
     ('window 428 wrong legend colour', True, APP / 'NativeTimePreviewWindow.cs',
@@ -2607,9 +2638,12 @@ def main():
             mutant.write_text(text.replace(old, new, 1), encoding='utf-8')
             sources = list(COMMON)
             if fake:
+                preview_source = mutant if target == APP / 'SignalLabWindow.xaml.cs' else APP / 'SignalLabWindow.xaml.cs'
+                extracted = extract_signal_preview(temp / ('SignalLabPreview_' + str(i) + '.cs'), preview_source)
+                sources += [extracted, APP / 'SignalLabWindow.NativeTime.cs', STUB / 'SignalLabFakeCore.cs', STUB / 'SignalLabGenerated.cs']
                 sources += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', NATIVE / 'NativeRobotSurface.cs', NATIVE / 'NativeHeatmapSurface.cs', NATIVE / 'NativeHeatmapSliceSurface.cs', APP / 'NativeChartLabWindow.cs', APP / 'NativeFilterPreviewWindow.cs', APP / 'NativeTimePreviewWindow.cs', APP / 'FilterDesignerWindow.xaml.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'FakeSaveFileDialog.cs', STUB / 'FilterDesignerGenerated.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'MeshGestureUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs', STUB / 'HeatmapSliceUiTests.cs', STUB / 'ProtocolGuideUiTests.cs', STUB / 'ComputedSpectrumUiTests.cs', STUB / 'FilterResponseUiTests.cs', STUB / 'PagedSpectrumUiTests.cs', STUB / 'StftOwnershipUiTests.cs', STUB / 'RobotUiTests.cs', STUB / 'RobotGestureUiTests.cs', STUB / 'ManualCard411UiTests.cs', STUB / 'ManualCard418UiTests.cs', STUB / 'ManualCard424UiTests.cs', STUB / 'FilterPreviewUiTests.cs', STUB / 'TimeAxisTitleUiTests.cs', STUB / 'TimePreviewUiTests.cs', STUB / 'FilterDesignerPreviewUiTests.cs', STUB / 'ComputedStftUiTests.cs', STUB / 'EncoderPreviewUiTests.cs', STUB / 'DecoderComparisonUiTests.cs', STUB / 'ComputedStftMeshUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'FakeSaveFileDialog.cs', STUB / 'FilterDesignerGenerated.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'MeshGestureUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs', STUB / 'HeatmapSliceUiTests.cs', STUB / 'ProtocolGuideUiTests.cs', STUB / 'ComputedSpectrumUiTests.cs', STUB / 'FilterResponseUiTests.cs', STUB / 'PagedSpectrumUiTests.cs', STUB / 'StftOwnershipUiTests.cs', STUB / 'RobotUiTests.cs', STUB / 'RobotGestureUiTests.cs', STUB / 'ManualCard411UiTests.cs', STUB / 'ManualCard418UiTests.cs', STUB / 'ManualCard424UiTests.cs', STUB / 'FilterPreviewUiTests.cs', STUB / 'TimeAxisTitleUiTests.cs', STUB / 'TimePreviewUiTests.cs', STUB / 'SignalLabTimeUiTests.cs', STUB / 'FilterDesignerPreviewUiTests.cs', STUB / 'ComputedStftUiTests.cs', STUB / 'EncoderPreviewUiTests.cs', STUB / 'DecoderComparisonUiTests.cs', STUB / 'ComputedStftMeshUiTests.cs']
             else:
                 sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs', ROOT / 'tools/NativeChartProbe/MeshViewTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumBarTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapColumnTests.cs', ROOT / 'tools/NativeChartProbe/ProtocolGuideTests.cs', ROOT / 'tools/NativeChartProbe/ComputedSpectrumTests.cs', ROOT / 'tools/NativeChartProbe/FilterResponseTests.cs', ROOT / 'tools/NativeChartProbe/TimeSnapshotTests.cs', ROOT / 'tools/NativeChartProbe/PagedSpectrumTests.cs', ROOT / 'tools/NativeChartProbe/StftOwnershipTests.cs', ROOT / 'tools/NativeChartProbe/RobotModelTests.cs', ROOT / 'tools/NativeChartProbe/ComputedStftTests.cs', ROOT / 'tools/NativeChartProbe/EncoderPreviewTests.cs', ROOT / 'tools/NativeChartProbe/DecoderComparisonTests.cs', ROOT / 'tools/NativeChartProbe/ComputedStftMeshTests.cs']
             sources = [mutant if f == target else f for f in sources]

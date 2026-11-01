@@ -1,4 +1,4 @@
-// Bounded, immutable, display-only time-series snapshot. No acquisition authority.
+﻿// Bounded, immutable, display-only time-series snapshot. No acquisition authority.
 using System;
 
 namespace Enf.OcsFFT.Charting.Native

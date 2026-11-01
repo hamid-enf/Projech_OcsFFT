@@ -14,6 +14,16 @@ namespace Enf.OcsFFT.Charting.Views
         public double[] Y { get; private set; }
         public int SetCount { get; private set; }
         public int FitCount { get; private set; }
+        public double[][] Lines { get; } = new double[3][];
+        public double LineRate { get; private set; }
+        public int ThrowOnLine { get; set; } = -1;
+        public void ClearMarkers() { }
+        public void SetLineData(int line, double[] samples, double rate, int maxPoints)
+        {
+            if (line == ThrowOnLine) throw new InvalidOperationException("fake chart failure");
+            Lines[line] = (double[])samples.Clone(); LineRate = rate; SetCount++;
+        }
+        public void ClearLine(int line) { Lines[line] = null; }
         public void SetAxisStyle(string x, string y, AxisTickStyle xs, AxisTickStyle ys) { }
         public void SetParametricData(int line, double[] xs, double[] ys)
         {

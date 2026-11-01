@@ -8,6 +8,7 @@ import argparse
 import subprocess
 import sys
 from pathlib import Path
+from extract_signal_lab_preview import extract as extract_signal_preview
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting.Native'
@@ -48,6 +49,7 @@ def main():
     base = [args.dotnet, args.csc, '-nologo', '-noconfig', '-nostdlib+',
             '-langversion:7.3', '-target:library', '-warnaserror+']
     refargs = ['-r:' + str(path) for path in paths]
+    extracted = extract_signal_preview(out / 'SignalLabPreviewActual.cs')
     commands = [
         base + refargs + ['-out:' + str(core)] + list(map(str, CORE_FFT + CORE_PROTOCOL)),
         base + refargs + ['-out:' + str(native)] + [str(NATIVE / name) for name in
@@ -55,8 +57,9 @@ def main():
              'NativeDocumentProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativeFrequencyTicks.cs', 'NativeSpectrumBars.cs', 'NativeFilterResponse.cs', 'NativeTimeSnapshot.cs', 'NativeHeatmap.cs', 'NativeProtocolGuides.cs', 'NativeMesh3D.cs', 'NativeRobotModel.cs', 'NativeAnnotations.cs', 'NativePoints.cs', 'NativeXy.cs', 'NativePersistence.cs', 'NativeEditor.cs', 'NativeDenseAnalog.cs', 'NativeDenseProjection.cs',
              'NativeChartSurface.cs', 'NativeMeshSurface.cs', 'NativeRobotSurface.cs', 'NativeHeatmapSurface.cs', 'NativeHeatmapSliceSurface.cs']],
         base + refargs + ['-r:' + str(native), '-r:' + str(core), '-out:' + str(window),
-            str(APP / 'ChartLabSamples.cs'), str(APP / 'ChartLabAnalysis.cs'), str(APP / 'ChartLabProtocol.cs'), str(APP / 'NativeChartLabWindow.cs'), str(APP / 'NativeFilterPreviewWindow.cs'), str(APP / 'NativeTimePreviewWindow.cs'), str(APP / 'FilterDesignerWindow.xaml.cs'),
+            str(APP / 'ChartLabSamples.cs'), str(APP / 'ChartLabAnalysis.cs'), str(APP / 'ChartLabProtocol.cs'), str(APP / 'NativeChartLabWindow.cs'), str(APP / 'NativeFilterPreviewWindow.cs'), str(APP / 'NativeTimePreviewWindow.cs'), str(APP / 'SignalLabWindow.NativeTime.cs'), str(extracted), str(APP / 'FilterDesignerWindow.xaml.cs'),
             str(ROOT / 'tools/NativeChartWpfStubProbe/FilterDesignerGenerated.cs'),
+            str(ROOT / 'tools/NativeChartWpfStubProbe/SignalLabFakeCore.cs'), str(ROOT / 'tools/NativeChartWpfStubProbe/SignalLabGenerated.cs'),
             str(ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs')],
     ]
     for command, result in zip(commands, (core, native, window)):

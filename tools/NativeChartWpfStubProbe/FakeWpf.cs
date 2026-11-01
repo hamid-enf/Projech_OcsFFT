@@ -47,6 +47,16 @@ namespace System.Windows
     public enum Visibility { Visible, Hidden, Collapsed }
     public enum VerticalAlignment { Center }
     public class RoutedEventArgs : EventArgs { }
+    public enum MessageBoxButton { OK }
+    public enum MessageBoxImage { Information, Warning, Error }
+    public enum MessageBoxResult { OK }
+    public static class MessageBox
+    {
+        public static string LastMessage { get; private set; }
+        public static string LastTitle { get; private set; }
+        public static MessageBoxResult Show(Window owner, string text, string title, MessageBoxButton button, MessageBoxImage image)
+        { LastMessage = text; LastTitle = title; return MessageBoxResult.OK; }
+    }
     public delegate void RoutedEventHandler(object sender, RoutedEventArgs e);
     public class UIElement
     {
@@ -161,6 +171,7 @@ namespace System.Windows.Controls
     }
     public class TextBox : FrameworkElement { public string Text { get; set; } }
     public class ComboBox : FrameworkElement { public int SelectedIndex { get; set; } }
+    public class CheckBox : FrameworkElement { public bool? IsChecked { get; set; } }
     public class Button : FrameworkElement
     {
         public object Content { get; set; }

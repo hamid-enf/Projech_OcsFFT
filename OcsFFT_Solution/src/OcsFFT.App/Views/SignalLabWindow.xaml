@@ -1042,6 +1042,8 @@
                     <WrapPanel x:Name="TransportBar">
                         <Button Content="Preview" MinWidth="78" Height="27" Click="OnPreview"
                                 FontWeight="SemiBold" ToolTip="Synthesize and inspect the selected chart view immediately." />
+                        <Button Content="Native YT…" MinWidth="90" Height="27" Margin="6,0,0,0" Click="OnNativeTimePreview"
+                                ToolTip="Open a separate experimental copy of the last successful YT recipe preview, not current edits; no live, playback, capture or device data." />
                         <Button x:Name="PlayButton" Content="&#9654; Play" MinWidth="72" Height="27" Margin="6,0,0,0" Click="OnPlay"
                                 ToolTip="Continuous real-time stream on the chart (and PC speaker if ticked)." />
                         <Button Content="Clear" MinWidth="58" Height="27" Margin="6,0,0,0" Click="OnClearChart" />

@@ -45175,10 +45175,10 @@ CHECKS.append(("Native chart lab parallel-integration boundary (static only)", c
 def check_native_chart_lab_guards():
     probe = os.path.join(ROOT, "tools", "NativeChartProbe", "test_integration_guards.py")
     try:
-        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=90)
     except (OSError, subprocess.TimeoutExpired) as ex:
         return ["native chart lab static mutants could not run: %s" % ex]
-    if result.returncode != 0 or "NATIVE CHART STATIC GUARDS: 531/531 caught; 0 invalid." not in result.stdout:
+    if result.returncode != 0 or "NATIVE CHART STATIC GUARDS: 552/552 caught; 0 invalid." not in result.stdout:
         return ["native chart lab static mutants failed: " + (result.stdout + result.stderr)[-2000:]]
     return []
 

@@ -35,7 +35,9 @@ def check(overlay=None, bom_overlay=None):
         want(has_single_utf8_bom(data), path + ' must start with exactly one UTF-8 BOM')
 
     for path in [BASE + 'src/OcsFFT.App/Views/NativeChartLabWindow.cs',
-                 BASE + 'src/OcsFFT.App/Views/ChartLabSamples.cs', BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs', BASE + 'src/OcsFFT.App/Views/ChartLabProtocol.cs', BASE + 'src/OcsFFT.App/Views/NativeFilterPreviewWindow.cs', BASE + 'src/OcsFFT.Core/BuildInfo.cs']:
+                 BASE + 'src/OcsFFT.App/Views/ChartLabSamples.cs', BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs', BASE + 'src/OcsFFT.App/Views/ChartLabProtocol.cs', BASE + 'src/OcsFFT.App/Views/NativeFilterPreviewWindow.cs',
+                 BASE + 'src/OcsFFT.App/Views/NativeTimePreviewWindow.cs', BASE + 'src/OcsFFT.App/Views/SignalLabWindow.NativeTime.cs',
+                 BASE + 'src/OcsFFT.Charting.Native/NativeTimeSnapshot.cs', BASE + 'src/OcsFFT.Core/BuildInfo.cs']:
         check_source_bom(path)
 
     project_path = BASE + 'src/OcsFFT.Charting.Native/OcsFFT.Charting.Native.csproj'
@@ -47,6 +49,7 @@ def check(overlay=None, bom_overlay=None):
         chart = ET.fromstring(read(chart_path))
         xaml = ET.fromstring(read(BASE + 'src/OcsFFT.App/MainWindow.xaml'))
         designer_xaml = ET.fromstring(read(BASE + 'src/OcsFFT.App/Views/FilterDesignerWindow.xaml'))
+        signal_xaml = ET.fromstring(read(BASE + 'src/OcsFFT.App/Views/SignalLabWindow.xaml'))
     except (ET.ParseError, OSError) as exc:
         return ['invalid project/XAML: ' + str(exc)]
     want(not native.findall('.//Reference') and not native.findall('.//ProjectReference')
@@ -98,6 +101,43 @@ def check(overlay=None, bom_overlay=None):
          and sim_toggle is not None and sim_toggle.get('Content', '').startswith('Show SIM demos (')
          and 'ShowSimInstrumentsCheck.Content = "Show SIM demos (" + simCount + ")";' in mw,
          'simulation toggle must not imply it hides LAB')
+    signal = read(BASE + 'src/OcsFFT.App/Views/SignalLabWindow.xaml.cs')
+    signal_seam = read(BASE + 'src/OcsFFT.App/Views/SignalLabWindow.NativeTime.cs')
+    time_window = read(BASE + 'src/OcsFFT.App/Views/NativeTimePreviewWindow.cs')
+    start = '        private void OnPreview(object sender, RoutedEventArgs e)\n'
+    end = '        private void OnPlay(object sender, RoutedEventArgs e)\n'
+    method = signal.split(start, 1)[1].split(end, 1)[0] if signal.count(start) == signal.count(end) == 1 and signal.index(start) < signal.index(end) else ''
+    native_button = next((e for e in signal_xaml.iter() if e.get('Click') == 'OnNativeTimePreview'), None)
+    want(native_button is not None and 'last successful YT recipe preview' in native_button.get('ToolTip', '')
+         and 'not current edits' in native_button.get('ToolTip', '')
+         and 'private void OnNativeTimePreview(object sender, RoutedEventArgs e)' in signal
+         and 'ShowNativeRecipePreview();' in signal
+         and any(e.get('Click') == 'OnPreview' for e in signal_xaml.iter())
+         and any(e.tag.endswith('}SimpleLineChart') and e.get(xname) == 'PreviewChart' for e in signal_xaml.iter()),
+         'Signal Lab parallel preview must be opt-in, labelled and keep the existing product chart')
+    valid_return = method.find('MessageBox.Show(this, error, "Signal invalid"')
+    invalidate = method.find('_nativeRecipeSnapshot = null;')
+    stop = method.find('StopPlay();')
+    want(valid_return >= 0 and valid_return < invalidate < stop and method.count('_nativeRecipeSnapshot = null;') == 1
+         and '_nativeRecipeDescription = null;' in method and method.count('PublishNativeRecipe(') == 2
+         and method.find('PublishNativeRecipe(recipe.SampleRateHz, viewMode, recipe.ChannelBSumEnabled,') > method.find('UpdateStatus("preview ("')
+         and method.find('PublishNativeRecipe(recipe.SampleRateHz, 0, false, enforceSeamless, mathOp, samples, null, null);') > method.find('UpdateStatus("preview (Signal 1):'),
+         'Signal Lab YT must invalidate before a valid attempt and publish only after complete product previews')
+    want('if (_xyMode || _playing || _previewShows != "recipe") return;' in signal_seam
+         and 'if (_playing || _xyMode || _previewShows != "recipe"' in signal_seam
+         and '_nativeRecipeSnapshot == null || _nativeRecipeDescription == null)' in signal_seam
+         and 'values = new[] { a };' in signal_seam and 'values = new[] { b };' in signal_seam
+         and 'values = new[] { math };' in signal_seam and 'values = new[] { a, b, math };' in signal_seam
+         and 'values = new[] { a, b };' in signal_seam
+         and 'new NativeTimeSnapshot(sampleRateHz, names, values, null)' in signal_seam
+         and '_nativeRecipeSnapshot = next;' in signal_seam and 'catch (ArgumentException)' in signal_seam
+         and 'preview.Owner = this;' in signal_seam and 'preview.Show();' in signal_seam,
+         'Signal Lab YT snapshot must preserve selected recipe arrays, isolate failures and reject other sources')
+    want('last successful YT preview (' in signal_seam and 'not current edits; no auto-refresh' in signal_seam
+         and 'shared Y; Math units may differ' in signal_seam
+         and 'no acquisition or measurement; no live updates, playback or device commands.' in time_window
+         and not re.search(r'\b(BoardSession|ScopeTapHub|EnfDevice|CaptureFile|DllImport)\b', signal_seam),
+         'Signal Lab native provenance must disclose snapshot age, mixed units and synthetic-only authority')
     lab = read(BASE + 'src/OcsFFT.App/Views/NativeChartLabWindow.cs')
     want('SYNTHETIC DATA ONLY · NO BOARD INPUT' in lab, 'synthetic-only warning missing')
     want('ChartLabSamples.AnalogWithArtifacts()' in lab and 'ChartLabSamples.DigitalWithGaps()' in lab

@@ -14,6 +14,24 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/SignalLabWindow.xaml.cs', 'ShowNativeRecipePreview();', 'DisconnectedNative();', 'Signal Lab parallel preview must be opt-in'),
+    (APP + 'Views/SignalLabWindow.xaml', 'Click="OnNativeTimePreview"', 'Click="DisconnectedNative"', 'Signal Lab parallel preview must be opt-in'),
+    (APP + 'Views/SignalLabWindow.xaml', 'charting:SimpleLineChart x:Name="PreviewChart"', 'charting:SimpleLineChart x:Name="OtherPreview"', 'Signal Lab parallel preview must be opt-in'),
+    (APP + 'Views/SignalLabWindow.xaml', 'last successful YT recipe preview, not current edits', 'live data', 'Signal Lab parallel preview must be opt-in'),
+    (APP + 'Views/SignalLabWindow.xaml.cs', '_nativeRecipeSnapshot = null;', '', 'Signal Lab YT must invalidate'),
+    (APP + 'Views/SignalLabWindow.xaml.cs', '_nativeRecipeDescription = null;', '', 'Signal Lab YT must invalidate'),
+    (APP + 'Views/SignalLabWindow.xaml.cs', 'PublishNativeRecipe(recipe.SampleRateHz, viewMode, recipe.ChannelBSumEnabled,', 'PublishNativeRecipe(recipe.SampleRateHz, 0, recipe.ChannelBSumEnabled,', 'Signal Lab YT must invalidate'),
+    (APP + 'Views/SignalLabWindow.xaml.cs', 'PublishNativeRecipe(recipe.SampleRateHz, 0, false, enforceSeamless, mathOp, samples, null, null);', '', 'Signal Lab YT must invalidate'),
+    (APP + 'Views/SignalLabWindow.NativeTime.cs', 'if (_xyMode || _playing || _previewShows != "recipe") return;', 'if (_playing || _previewShows != "recipe") return;', 'Signal Lab YT snapshot must preserve'),
+    (APP + 'Views/SignalLabWindow.NativeTime.cs', 'if (_playing || _xyMode || _previewShows != "recipe"', 'if (_xyMode || _previewShows != "recipe"', 'Signal Lab YT snapshot must preserve'),
+    (APP + 'Views/SignalLabWindow.NativeTime.cs', 'values = new[] { b };', 'values = new[] { a };', 'Signal Lab YT snapshot must preserve'),
+    (APP + 'Views/SignalLabWindow.NativeTime.cs', 'values = new[] { math };', 'values = new[] { a };', 'Signal Lab YT snapshot must preserve'),
+    (APP + 'Views/SignalLabWindow.NativeTime.cs', 'values = new[] { a, b, math };', 'values = new[] { a, b, a };', 'Signal Lab YT snapshot must preserve'),
+    (APP + 'Views/SignalLabWindow.NativeTime.cs', 'new NativeTimeSnapshot(sampleRateHz, names, values, null)', 'new NativeTimeSnapshot(sampleRateHz * 2, names, values, null)', 'Signal Lab YT snapshot must preserve'),
+    (APP + 'Views/SignalLabWindow.NativeTime.cs', 'catch (ArgumentException)', 'catch (InvalidOperationException)', 'Signal Lab YT snapshot must preserve'),
+    (APP + 'Views/SignalLabWindow.NativeTime.cs', 'not current edits; no auto-refresh', 'current live edits', 'Signal Lab native provenance must disclose'),
+    (APP + 'Views/SignalLabWindow.NativeTime.cs', 'shared Y; Math units may differ', 'all units are volts', 'Signal Lab native provenance must disclose'),
+    (APP + 'Views/NativeTimePreviewWindow.cs', 'no acquisition or measurement; no live updates, playback or device commands.', 'live measurement.', 'Signal Lab native provenance must disclose'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', 'int current = _chart.SelectedFilterSample;', 'int current = 0;', 'filter preview readout and navigation'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', 'int selected = _chart.SelectedFilterSample;', 'int selected = 0;', 'filter preview readout and navigation'),
     (APP + 'Views/NativeChartLabWindow.cs', 'SIM pose draft in degrees (decimal point)', 'Robot controller commands', 'robot pose input must be explicit'),
@@ -594,6 +612,9 @@ def main():
         (APP + 'Views/ChartLabSamples.cs', 'missing'),
         (APP + 'Views/ChartLabAnalysis.cs', 'missing'),
         (APP + 'Views/ChartLabProtocol.cs', 'missing'),
+        (APP + 'Views/NativeTimePreviewWindow.cs', 'missing'),
+        (APP + 'Views/SignalLabWindow.NativeTime.cs', 'missing'),
+        (NATIVE + 'NativeTimeSnapshot.cs', 'missing'),
     ]
     bom = b'\xef\xbb\xbf'
     for path, kind in bom_cases:

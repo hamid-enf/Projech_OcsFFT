@@ -1270,6 +1270,10 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            // A valid new attempt invalidates the old native copy before any
+            // product rendering; a failed attempt cannot publish partial data.
+            _nativeRecipeSnapshot = null;
+            _nativeRecipeDescription = null;
             StopPlay();
             _previewShows = "recipe";
             PreviewChart.ClearMarkers();
@@ -1394,6 +1398,8 @@ namespace Enf.OcsFFT.App.Views
                     }
                     UpdateStatus("preview (" + ViewModeLabel(viewMode) + "): " + chA.Length + " samples @ " +
                                  Format.Points((int)Math.Min(int.MaxValue, recipe.SampleRateHz)) + " Hz");
+                    PublishNativeRecipe(recipe.SampleRateHz, viewMode, recipe.ChannelBSumEnabled,
+                        enforceSeamless, mathOp, chA, chB, mathTrace);
                 }
                 else
                 {
@@ -1417,12 +1423,18 @@ namespace Enf.OcsFFT.App.Views
                     PreviewStatus.Text = "Signal 1 (CH A): " + recipe.Describe();
                     UpdateStatus("preview (Signal 1): " + samples.Length + " samples @ " +
                                  Format.Points((int)Math.Min(int.MaxValue, recipe.SampleRateHz)) + " Hz");
+                    PublishNativeRecipe(recipe.SampleRateHz, 0, false, enforceSeamless, mathOp, samples, null, null);
                 }
             }
             catch (Exception ex)
             {
                 MessageBox.Show(this, ex.Message, "Preview failed", MessageBoxButton.OK, MessageBoxImage.Error);
             }
+        }
+
+        private void OnNativeTimePreview(object sender, RoutedEventArgs e)
+        {
+            ShowNativeRecipePreview();
         }
 
         private void OnPlay(object sender, RoutedEventArgs e)

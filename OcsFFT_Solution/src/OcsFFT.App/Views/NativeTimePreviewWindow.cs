@@ -1,4 +1,4 @@
-// Parallel, read-only synthetic Signal Lab recipe snapshot; no live/device path.
+﻿// Parallel, read-only synthetic Signal Lab recipe snapshot; no live/device path.
 using System;
 using System.Globalization;
 using System.Text;
