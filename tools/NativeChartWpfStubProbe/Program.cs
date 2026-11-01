@@ -66,6 +66,8 @@ internal static partial class Program
         var pointer = all.Find(x => x is TextBlock && ((TextBlock)x).Text != null
             && ((TextBlock)x).Text.Contains("Pointer:")) as TextBlock;
         Check(window.Title.Contains("Experimental") && window.Title.Contains(BuildInfo.Id) && ReferenceEquals(window.Icon, icon), "lab title and inherited icon");
+        Check(BuildInfo.Tag.StartsWith(BuildInfo.Id + " ", StringComparison.Ordinal),
+            "runtime title ID matches the first token of the build tag");
         Check(surface != null && analog != null && analogGap != null && digital != null && digitalGap != null
             && zoomIn != null && zoomOut != null && panLeft != null && panRight != null && fit != null,
             "surface and all explicit controls exist");

@@ -54,6 +54,14 @@ def check(overlay=None, bom_overlay=None):
          'native project must enable WPF')
     targets = ' '.join((x.text or '') for x in native.findall('.//TargetFrameworks'))
     want('net472' in targets and 'net10.0-windows' in targets, 'native project targets missing')
+    build = read(BASE + 'src/OcsFFT.Core/BuildInfo.cs')
+    build_id = re.search(r'public const string Id = "([^"]+)";', build)
+    build_tag = re.search(r'public const string Tag = "([^"]+)";', build)
+    round_id = re.fullmatch(r'R[0-9]+\.([0-9]+)', build_id.group(1)) if build_id else None
+    versions = [(x.text or '').strip() for x in app.findall('.//Version')]
+    want(bool(round_id and build_tag and build_tag.group(1).startswith(build_id.group(1) + ' ')
+              and versions == ['0.1.' + round_id.group(1)]),
+         'build ID, tag first token and App version must name the same round')
     app_refs = {x.get('Include', '').replace('\\', '/') for x in app.findall('.//ProjectReference')}
     want('../OcsFFT.Charting.Native/OcsFFT.Charting.Native.csproj' in app_refs, 'App must reference native lab project')
     want('../OcsFFT.Charting/OcsFFT.Charting.csproj' in app_refs, 'existing SciChart project reference must remain')

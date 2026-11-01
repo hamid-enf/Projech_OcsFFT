@@ -14,6 +14,10 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (BASE + 'src/OcsFFT.Core/BuildInfo.cs', 'public const string Id = "R282.', 'public const string Id = "R999.', 'build ID, tag first token and App version must name the same round'),
+    (BASE + 'src/OcsFFT.Core/BuildInfo.cs', 'public const string Tag = "R282.', 'public const string Tag = "R999.', 'build ID, tag first token and App version must name the same round'),
+    (BASE + 'src/OcsFFT.Core/BuildInfo.cs', 'public const string Id = "R282.', 'public const string Id = "R282.0', 'build ID, tag first token and App version must name the same round'),
+    (APP + 'OcsFFT.App.csproj', '<Version>0.1.', '<Version>0.2.', 'build ID, tag first token and App version must name the same round'),
     (NATIVE + 'NativeMesh3D.cs', 'public enum NativeMeshDirections { Both, XRows, YColumns }', 'public enum NativeMeshDirections { Both, XRows }', '3D wire directions must filter existing segments'),
     (NATIVE + 'NativeMesh3D.cs', 'if (lines[i].AlongRows) _rowCount++;', 'if (!lines[i].AlongRows) _rowCount++;', '3D wire directions must filter existing segments'),
     (NATIVE + 'NativeMeshSurface.cs', 'NativeMeshDirections.XRows && !line.AlongRows', 'NativeMeshDirections.XRows && line.AlongRows', '3D wire directions must filter existing segments'),

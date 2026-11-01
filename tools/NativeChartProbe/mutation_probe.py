@@ -30,6 +30,8 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('build 390 title id diverges from tag', True, CORE_DIR / 'BuildInfo.cs',
+     'public const string Id = "R282.', 'public const string Id = "R999.'),
     ('3d 390 row count uses column direction', False, NATIVE / 'NativeMesh3D.cs',
      'if (lines[i].AlongRows) _rowCount++;', 'if (!lines[i].AlongRows) _rowCount++;'),
     ('3d 390 column count duplicates rows', False, NATIVE / 'NativeMesh3D.cs',
