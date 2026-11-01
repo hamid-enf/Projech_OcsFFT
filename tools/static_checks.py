@@ -4495,8 +4495,22 @@ def check_xy_view_and_chart_scroll_wiring():
                                       "SignalLabWindow.xaml")).decode("utf-8-sig")
     lab = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                                  "SignalLabWindow.xaml.cs")).decode("utf-8-sig")
+    recipe = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "SignalLabWindow.RecipePreview.cs")).decode("utf-8-sig")
     xy = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
                                 "XyTraceChart.xaml.cs")).decode("utf-8-sig")
+
+    # The recipe preview moved to a partial file in R282.430. Inspect actual
+    # code, scoped to the real XAML wrapper and its delegated implementation;
+    # a comment or a call in some unrelated method cannot satisfy the guard.
+    lab_code, recipe_code = _mask_csharp(lab), _mask_csharp(recipe)
+    def body(code, signature):
+        if code.count(signature) != 1:
+            return ""
+        span = _balanced_block(code, code.index(signature) + len(signature))
+        return code[span[0]:span[1]] if span else ""
+    wrapper = body(lab_code, "private void OnPreview(object sender, RoutedEventArgs e)")
+    preview = body(recipe_code, "private void RenderRecipePreview(object sender, RoutedEventArgs e)")
 
     # (1) the scroll layout (R179 retired the bottom 420px digital lane chart)
     if 'x:Name="ChartScroll"' not in lab_xaml \
@@ -4539,7 +4553,8 @@ def check_xy_view_and_chart_scroll_wiring():
             or "private bool EnsureXyUsable" not in lab \
             or "XyChart.AppendTrail(both[0], both[1])" not in lab \
             or "XyChart.BeginTrail(20000)" not in lab \
-            or "XyChart.SetTrace(both[0], both[1]" not in lab \
+            or "RenderRecipePreview(sender, e);" not in wrapper \
+            or "XyChart.SetTrace(both[0], both[1]" not in preview \
             or "XyChart.ClearTrace()" not in lab:
         problems.append("the XY wiring must be complete: the mode swap "
                         "(V/div disabled in XY), the honest single-channel "
@@ -25286,14 +25301,55 @@ def check_r164_partial_members():
 # Split types are the risk zone: CaptureFile, DigitalScopeWindow, EnfDevice.
 # ---------------------------------------------------------------------------
 
+def _cs_generic_close(masked, open_at):
+    """Conservatively recognise a complete generic type-argument list.
+
+    A less-than comparison is NOT an angle bracket just because an identifier
+    precedes it. In particular, stop at the enclosing call's ')' and require
+    a valid generic-name follower after '>'; otherwise `F(x < y, z > w)` is
+    two arguments, and `F(x < y ? y : 0)` must not scan into later calls.
+    This is a lexical guard, not a replacement for the C# compiler.
+    """
+    depth = 0
+    tuple_depth = 0
+    for j in range(open_at, len(masked)):
+        ch = masked[j]
+        if ch == "<":
+            if j + 1 < len(masked) and masked[j + 1] in "<=":
+                return None
+            depth += 1
+        elif ch == ">":
+            depth -= 1
+            if depth == 0:
+                if tuple_depth:
+                    return None
+                k = j + 1
+                while k < len(masked) and masked[k].isspace():
+                    k += 1
+                if k == len(masked) or masked[k] in "([.,)?];{}>:!=":
+                    return j
+                return None
+        elif ch == "(":
+            tuple_depth += 1
+        elif ch == ")":
+            if tuple_depth == 0:
+                return None
+            tuple_depth -= 1
+        elif ch == ":":
+            if not ((j > open_at and masked[j - 1] == ":")
+                    or (j + 1 < len(masked) and masked[j + 1] == ":")):
+                return None
+        elif not (ch.isalnum() or ch.isspace() or ch in "_.,?[]*"):
+            return None
+    return None
+
+
 def _cs_arg_count(masked, original, open_at):
     """Arguments in the call whose '(' is at open_at (0 for `()`).
 
-    Two traps this must survive, both found on the real tree:
-      - a masked STRING is whitespace, so `Corrupt("reason")` looked empty --
-        content is decided from the ORIGINAL text as well;
-      - a generic `Dictionary<string, object>` carries a comma that is not an
-        argument separator, so `<...>` is tracked as its own depth."""
+    A masked STRING still counts as content; a generic's comma is not an
+    argument separator; relational `<`/`>` must remain ordinary operators.
+    """
     paren = 0
     angle = 0
     square = 0
@@ -25303,7 +25359,8 @@ def _cs_arg_count(masked, original, open_at):
     prev = ""
     for j in range(open_at, len(masked)):
         ch = masked[j]
-        if ch == "<" and (prev.isalnum() or prev in "_]>."):
+        if (ch == "<" and prev and (prev.isalnum() or prev in "_]>.")
+                and _cs_generic_close(masked, j) is not None):
             angle += 1
         elif ch == ">" and angle > 0:
             angle -= 1
@@ -25314,7 +25371,7 @@ def _cs_arg_count(masked, original, open_at):
         elif ch in ")]}":
             if ch == ")" and paren > 0:
                 paren -= 1
-                if paren == 0 and square == 0 and brace == 0 and angle == 0:
+                if paren == 0 and square == 0 and brace == 0:
                     return (commas + 1) if content else 0
             square -= ch == "]"
             brace -= ch == "}"
@@ -45198,6 +45255,21 @@ def check_r162a_math_receiver_fixtures():
 
 
 CHECKS.append(("R162a framework receiver and property-call fixtures", check_r162a_math_receiver_fixtures))
+
+
+def check_r282431_xy_partial_guard_fixtures():
+    """Exercise the R218 XY guard against the actual preview partial and overlays."""
+    probe = os.path.join(ROOT, "tools", "NativeChartProbe", "test_xy_partial_guard.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["Signal Lab XY partial guard fixtures could not run: %s" % ex]
+    if result.returncode != 0 or "R282.431 XY PARTIAL GUARD: 13/13 passed" not in result.stdout:
+        return ["Signal Lab XY partial guard fixtures failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("R282.431 Signal Lab XY partial guard fixtures", check_r282431_xy_partial_guard_fixtures))
 
 
 def main():

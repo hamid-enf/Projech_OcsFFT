@@ -19,6 +19,7 @@
 # =====================================================================
 import importlib.util
 import os
+import random
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -123,6 +124,59 @@ def main():
                 "{ return a + b; } } }",
     }
     check("types that do NOT span files are out of scope", problems(sc, two_types), [])
+
+    # R282.431: making SignalLabWindow a split type exposed a real scanner
+    # mistake, not a five-argument product call: `k < xs.Length ? ... : 0`
+    # was treated as an unterminated generic and consumed later calls. Keep
+    # both legal comparisons and actual arity faults discriminated, including
+    # nested generics, strings, tuples and shift operators.
+    counts = [
+        ('F()', 0),
+        ('F("masked < , >")', 1),
+        ('Num(k < xs.Length ? xs[k] : 0)', 1),
+        ('F(a < b, c > d)', 2),
+        ('F(a < b, c > d, extra)', 3),
+        ('F(x << 2, y <= 3)', 2),
+        ('F(new Dictionary<string, object>(), out k)', 2),
+        ('F(new Dictionary<string, List<int>>(), x < y, "z")', 3),
+        ('F(default(Dictionary<(int, string), float>), 42)', 2),
+        ('F(global::G<int, string>.Create(), other)', 2),
+        ('F(x < y ? y : 0); G(1, 2, 3)', 1),
+    ]
+    for source, want in counts:
+        masked = sc._mask_csharp(source)
+        check("R282.431 actual argument count: " + source,
+              sc._cs_arg_count(masked, source, masked.index('(')), want)
+
+    relational_legal = {
+        "A.cs": "namespace N { public partial class D { private void F(bool a, bool b) {} } }",
+        "B.cs": "namespace N { public partial class D { void G(int a, int b, int c, int d) "
+                "{ F(a < b, c > d); } } }",
+    }
+    check("relational comparisons remain separate legal arguments", problems(sc, relational_legal), [])
+    relational_wrong = dict(relational_legal)
+    relational_wrong["B.cs"] = relational_wrong["B.cs"].replace('F(a < b, c > d)', 'F(a < b, c > d, true)')
+    check("a real third argument with comparisons remains detectable",
+          problems(sc, relational_wrong), [("F", 3)])
+    conditional_legal = {
+        "A.cs": "namespace N { public partial class D { private string Num(double n) { return \"\"; } } }",
+        "B.cs": "namespace N { public partial class D { void G(int k, double[] xs) "
+                "{ Num(k < xs.Length ? xs[k] : 0); } } }",
+    }
+    check("Signal Lab's conditional array expression is one legal argument", problems(sc, conditional_legal), [])
+
+    atoms = ['k < xs.Length ? xs[k] : 0', '(k < limit)', 'other > 10',
+             'new Dictionary<string, List<int>>()', 'default(Dictionary<(int, string), float>)',
+             '"x, y < z"', 'M(1, 2)', 'flags << 2', 'k <= max', 'k < limit',
+             'c > d', 'new List<int>()', '1']
+    random_cases_ok = True
+    rng = random.Random(431)
+    for _ in range(5000):
+        arguments = [rng.choice(atoms) for _ in range(rng.randrange(7))]
+        source = 'F(' + ', '.join(arguments) + ')'
+        masked = sc._mask_csharp(source)
+        random_cases_ok &= sc._cs_arg_count(masked, source, masked.index('(')) == len(arguments)
+    check("5000 deterministic mixtures preserve the known argument counts", random_cases_ok, True)
 
     # 9) the real tree: 0 -----------------------------------------------------
     files = {}
