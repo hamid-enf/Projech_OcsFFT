@@ -18,6 +18,8 @@ namespace Enf.OcsFFT.App.Views
         private readonly NativeChartSurface _chart;
         private readonly TextBlock _sourceText, _statusText, _sampleText;
         private readonly Button _refreshButton, _previousSample, _nextSample;
+        private readonly Button _axisButton, _gridButton, _borderButton, _paletteButton, _modeButton;
+        private readonly TextBlock _gutterText;
         private readonly TextBox _sampleFrequency;
         private int _sampleIndex = -1;
         private string _sampleNotice = "";
@@ -36,6 +38,7 @@ namespace Enf.OcsFFT.App.Views
                 Icon = Application.Current.MainWindow.Icon;
 
             var root = new Grid { Margin = new Thickness(14) };
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -58,7 +61,26 @@ namespace Enf.OcsFFT.App.Views
             left.Click += delegate { _chart.PanLeft(); }; right.Click += delegate { _chart.PanRight(); };
             controls.Children.Add(fit); controls.Children.Add(zoomIn); controls.Children.Add(zoomOut);
             controls.Children.Add(left); controls.Children.Add(right); controls.Children.Add(_refreshButton);
+            var displayToggle = Button("Appearance: SHOW"); controls.Children.Add(displayToggle);
             Grid.SetRow(controls, 1); root.Children.Add(controls);
+            var appearance = new WrapPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 4) };
+            displayToggle.ToolTip = "Display only; original response and CSV are unchanged.";
+            displayToggle.Click += delegate
+            {
+                appearance.Visibility = appearance.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+                displayToggle.Content = appearance.Visibility == Visibility.Visible ? "Appearance: HIDE" : "Appearance: SHOW";
+            };
+            _axisButton = Button("Y axis: RIGHT"); _gridButton = Button("Grid: ON"); _borderButton = Button("Border: ON");
+            _paletteButton = Button("Palette: COOL"); _modeButton = Button("Response: LINE");
+            var less = Button("Gutter −"); var more = Button("Gutter +");
+            _gutterText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 3) };
+            _axisButton.Click += delegate { _chart.ToggleValueAxisSide(); };
+            _gridButton.Click += delegate { _chart.ToggleGrid(); }; _borderButton.Click += delegate { _chart.ToggleBorder(); };
+            _paletteButton.Click += delegate { _chart.CyclePalette(); }; _modeButton.Click += delegate { _chart.CycleAnalogRenderMode(); };
+            less.Click += delegate { _chart.AdjustAxisGutter(-1); }; more.Click += delegate { _chart.AdjustAxisGutter(1); };
+            appearance.Children.Add(_axisButton); appearance.Children.Add(less); appearance.Children.Add(more); appearance.Children.Add(_gutterText);
+            appearance.Children.Add(_gridButton); appearance.Children.Add(_borderButton); appearance.Children.Add(_paletteButton); appearance.Children.Add(_modeButton);
+            Grid.SetRow(appearance, 2); root.Children.Add(appearance);
             var sampleControls = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
             sampleControls.Children.Add(new TextBlock { Text = "Sample Hz: ", VerticalAlignment = VerticalAlignment.Center });
             _sampleFrequency = new TextBox { Text = "0", Width = 105, Margin = new Thickness(0, 0, 6, 3),
@@ -68,16 +90,17 @@ namespace Enf.OcsFFT.App.Views
             _previousSample.Click += delegate { MoveSample(-1); }; _nextSample.Click += delegate { MoveSample(1); };
             sampleControls.Children.Add(_sampleFrequency); sampleControls.Children.Add(findSample);
             sampleControls.Children.Add(_previousSample); sampleControls.Children.Add(_nextSample);
-            Grid.SetRow(sampleControls, 2); root.Children.Add(sampleControls);
-            Grid.SetRow(_chart, 3); root.Children.Add(_chart);
+            Grid.SetRow(sampleControls, 3); root.Children.Add(sampleControls);
+            Grid.SetRow(_chart, 4); root.Children.Add(_chart);
             _sampleText = new TextBlock { FontSize = 11, TextWrapping = TextWrapping.Wrap,
                 Foreground = Solid(0xF0, 0xD0, 0x87), Margin = new Thickness(0, 6, 0, 0) };
-            Grid.SetRow(_sampleText, 4); root.Children.Add(_sampleText);
+            Grid.SetRow(_sampleText, 5); root.Children.Add(_sampleText);
             _statusText = new TextBlock { FontSize = 11, TextWrapping = TextWrapping.Wrap,
                 Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(0, 6, 0, 0) };
-            Grid.SetRow(_statusText, 5); root.Children.Add(_statusText);
-            _chart.ViewportChanged += delegate { if (!_updating) { UpdateStatus(); UpdateSample(); } };
+            Grid.SetRow(_statusText, 6); root.Children.Add(_statusText);
+            _chart.ViewportChanged += delegate { if (!_updating) { UpdateStatus(); UpdateSample(); UpdateAppearance(); } };
             ReplaceSnapshot(response, source, description, false);
+            UpdateAppearance();
         }
 
         /// <summary>Replace the displayed immutable snapshot. Refusal leaves the
@@ -110,6 +133,17 @@ namespace Enf.OcsFFT.App.Views
                     ? " Refresh snapshot copies the latest successful design on request." : "");
             UpdateStatus();
             return retained;
+        }
+
+        private void UpdateAppearance()
+        {
+            _axisButton.Content = "Y axis: " + (_chart.ValueAxisOnRight ? "RIGHT" : "LEFT");
+            _gridButton.Content = "Grid: " + (_chart.ShowGrid ? "ON" : "OFF");
+            _borderButton.Content = "Border: " + (_chart.ShowBorder ? "ON" : "OFF");
+            _paletteButton.Content = "Palette: " + _chart.PaletteName;
+            _modeButton.Content = "Response: " + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Line ? "LINE"
+                : (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? "POINTS" : "LINE + POINTS"));
+            _gutterText.Text = "Gutter +" + _chart.AxisGutterExtra.ToString("0", CultureInfo.InvariantCulture) + " DIP";
         }
 
         private void FindSample()

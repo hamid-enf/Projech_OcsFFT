@@ -30,6 +30,21 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('appearance 422 panel stays closed', True, APP / 'NativeFilterPreviewWindow.cs',
+     'appearance.Visibility = appearance.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;',
+     'appearance.Visibility = Visibility.Collapsed;'),
+    ('appearance 422 axis changes grid', True, APP / 'NativeFilterPreviewWindow.cs',
+     '_axisButton.Click += delegate { _chart.ToggleValueAxisSide(); };', '_axisButton.Click += delegate { _chart.ToggleGrid(); };'),
+    ('appearance 422 grid changes border', True, APP / 'NativeFilterPreviewWindow.cs',
+     '_gridButton.Click += delegate { _chart.ToggleGrid(); };', '_gridButton.Click += delegate { _chart.ToggleBorder(); };'),
+    ('appearance 422 border changes grid', True, APP / 'NativeFilterPreviewWindow.cs',
+     '_borderButton.Click += delegate { _chart.ToggleBorder(); };', '_borderButton.Click += delegate { _chart.ToggleGrid(); };'),
+    ('appearance 422 wrong palette', True, APP / 'NativeFilterPreviewWindow.cs',
+     '_paletteButton.Click += delegate { _chart.CyclePalette(); };', '_paletteButton.Click += delegate { _chart.CyclePalette(); _chart.CyclePalette(); };'),
+    ('appearance 422 mode disconnected', True, APP / 'NativeFilterPreviewWindow.cs',
+     '_modeButton.Click += delegate { _chart.CycleAnalogRenderMode(); };', '_modeButton.Click += delegate { };'),
+    ('appearance 422 gutter reversed', True, APP / 'NativeFilterPreviewWindow.cs',
+     'more.Click += delegate { _chart.AdjustAxisGutter(1); };', 'more.Click += delegate { _chart.AdjustAxisGutter(-1); };'),
     ('marker 421 selection always zero', True, NATIVE / 'NativeChartSurface.cs',
      'CancelGesture(); _selectedFilterSample = index;', 'CancelGesture(); _selectedFilterSample = 0;'),
     ('marker 421 no frequency guide', True, NATIVE / 'NativeChartSurface.cs',

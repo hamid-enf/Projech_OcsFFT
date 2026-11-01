@@ -138,6 +138,13 @@ def check(overlay=None, bom_overlay=None):
          and 'DrawSelectedFilterSample(dc, plot);' in native_surface
          and 'if (!NativeTrace.IsFinite(level) || level < _view.YMin || level > _view.YMax) return;' in native_surface,
          'filter selection must show original X and only finite in-view Y without fabricating a point')
+    want('Display only; original response and CSV are unchanged.' in preview
+         and '_axisButton.Click += delegate { _chart.ToggleValueAxisSide(); };' in preview
+         and '_gridButton.Click += delegate { _chart.ToggleGrid(); };' in preview
+         and '_borderButton.Click += delegate { _chart.ToggleBorder(); };' in preview
+         and '_paletteButton.Click += delegate { _chart.CyclePalette(); };' in preview
+         and '_modeButton.Click += delegate { _chart.CycleAnalogRenderMode(); };' in preview,
+         'filter preview appearance controls must remain display only and independently wired')
     designer = read(BASE + 'src/OcsFFT.App/Views/FilterDesignerWindow.xaml.cs')
     want(any(e.get('Click') == 'OnNativePreview' for e in designer_xaml.iter())
          and any(e.tag.endswith('}SimpleLineChart') and e.get(xname) == 'ResponseChart' for e in designer_xaml.iter())

@@ -10,6 +10,65 @@ using Enf.OcsFFT.Core;
 
 internal static partial class Program
 {
+    private static void FilterAppearanceUiTests()
+    {
+        var source = new NativeFilterResponse(new[] { 0.0, 1.0, 2.0, 3.0 }, new[] { 0.0, -1.0, double.NaN, -2.0 });
+        var preview = new NativeFilterPreviewWindow(source, NativeFilterPreviewSource.SyntheticLab, "appearance fixture");
+        var all = new List<UIElement>(); Collect((UIElement)preview.Content, all);
+        var chart = all.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var show = FindButton(all, "Appearance: SHOW"); var axis = FindButton(all, "Y axis: RIGHT");
+        var grid = FindButton(all, "Grid: ON"); var border = FindButton(all, "Border: ON");
+        var palette = FindButton(all, "Palette: COOL"); var mode = FindButton(all, "Response: LINE");
+        var less = FindButton(all, "Gutter −"); var more = FindButton(all, "Gutter +");
+        var options = all.Find(e => e is WrapPanel && ((WrapPanel)e).Children.Contains(axis)) as WrapPanel;
+        Check(chart != null && show != null && axis != null && grid != null && border != null && palette != null
+            && mode != null && less != null && more != null && options != null && options.Visibility == Visibility.Collapsed,
+            "preview appearance controls are available but collapsed initially");
+        if (chart == null || show == null || axis == null || grid == null || border == null || palette == null
+            || mode == null || less == null || more == null || options == null) return;
+        var view = chart.Viewport; var trace = chart.SpectrumTrace; chart.SelectFilterSample(1);
+        show.FakeClick();
+        Check(options.Visibility == Visibility.Visible && show.Content.ToString() == "Appearance: HIDE",
+            "appearance controls expand explicitly");
+        var before = Render(chart); var right = PlotRecord(before).Rect;
+        axis.FakeClick(); var after = Render(chart); var left = PlotRecord(after).Rect;
+        var title = after.TextRecords.Find(x => x.Text == "Magnitude (dB)");
+        Check(!chart.ValueAxisOnRight && axis.Content.ToString() == "Y axis: LEFT" && left.Left > right.Left
+            && title != null && title.Point.X < left.Left && SameView(view, chart.Viewport)
+            && chart.SelectedFilterSample == 1, "axis side changes layout only and preserves original selection and viewport");
+        more.FakeClick(); more.FakeClick();
+        Check(chart.AxisGutterExtra == 20 && AnyText(all, "Gutter +20 DIP") && SameView(view, chart.Viewport),
+            "gutter increments in display-independent units without changing response view");
+        for (int i = 0; i < 20; i++) more.FakeClick();
+        Check(chart.AxisGutterExtra == 120, "preview gutter uses the existing bounded maximum");
+        for (int i = 0; i < 20; i++) less.FakeClick();
+        Check(chart.AxisGutterExtra == 0 && AnyText(all, "Gutter +0 DIP"), "preview gutter returns to zero without underflow");
+        grid.FakeClick(); border.FakeClick(); after = Render(chart);
+        Check(!chart.ShowGrid && !chart.ShowBorder && grid.Content.ToString() == "Grid: OFF"
+            && border.Content.ToString() == "Border: OFF" && !PlotRecord(after).HasPen
+            && !after.Lines.Exists(l => l.Color.R == 0x2D && l.Color.G == 0x3B),
+            "grid and border buttons change only their visual layers");
+        palette.FakeClick(); after = Render(chart);
+        Check(chart.PaletteName == "WARM" && palette.Content.ToString() == "Palette: WARM"
+            && after.Lines.Exists(l => l.Color.R == 0xF4 && l.Color.G == 0xA2),
+            "warm palette changes the displayed finite response stroke");
+        palette.FakeClick(); after = Render(chart);
+        Check(chart.PaletteName == "PHOSPHOR" && after.Lines.Exists(l => l.Color.R == 0x6E && l.Color.G == 0xF4),
+            "phosphor-inspired palette is a display stroke, not persistence");
+        mode.FakeClick(); after = Render(chart);
+        Check(chart.AnalogRenderMode == NativeAnalogRenderMode.Points && mode.Content.ToString() == "Response: POINTS"
+            && chart.DisplayPointCount == 3 && !after.NonFinitePoint,
+            "point mode shows only original finite values and does not invent a NaN point");
+        mode.FakeClick();
+        Check(chart.AnalogRenderMode == NativeAnalogRenderMode.LineAndPoints && mode.Content.ToString() == "Response: LINE + POINTS",
+            "line and original points can be displayed together");
+        show.FakeClick();
+        Check(options.Visibility == Visibility.Collapsed && show.Content.ToString() == "Appearance: SHOW"
+            && ReferenceEquals(trace, chart.SpectrumTrace) && SameView(view, chart.Viewport)
+            && chart.SelectedFilterSample == 1 && source.KindAt(2) == NativeResponseValueKind.Unknown,
+            "closing appearance controls preserves original data, gap, selection and viewport");
+    }
+
     private static void FilterPreviewUiTests()
     {
         double[] hz = { 0, 1, 2, 3, 4 };

@@ -14,6 +14,12 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeFilterPreviewWindow.cs', 'Display only; original response and CSV are unchanged.', 'Data are modified.', 'filter preview appearance controls'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', '_axisButton.Click += delegate { _chart.ToggleValueAxisSide(); };', '_axisButton.Click += delegate { };', 'filter preview appearance controls'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', '_gridButton.Click += delegate { _chart.ToggleGrid(); };', '_gridButton.Click += delegate { };', 'filter preview appearance controls'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', '_borderButton.Click += delegate { _chart.ToggleBorder(); };', '_borderButton.Click += delegate { };', 'filter preview appearance controls'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', '_paletteButton.Click += delegate { _chart.CyclePalette(); };', '_paletteButton.Click += delegate { };', 'filter preview appearance controls'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', '_modeButton.Click += delegate { _chart.CycleAnalogRenderMode(); };', '_modeButton.Click += delegate { };', 'filter preview appearance controls'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', '_sampleIndex = next; _sampleNotice = ""; _chart.SelectFilterSample(_sampleIndex); UpdateSample();', '_sampleIndex = next; _sampleNotice = ""; UpdateSample();', 'filter selection must show original X'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', 'Frequency outside current X view', 'Frequency in view', 'filter selection must show original X'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', 'nonfinite value has no fabricated Y point.', 'nonfinite value equals zero.', 'filter selection must show original X'),

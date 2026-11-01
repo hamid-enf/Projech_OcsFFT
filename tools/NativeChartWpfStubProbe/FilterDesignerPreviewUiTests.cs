@@ -70,6 +70,10 @@ internal static partial class Program
             Check(identical && AnyText(all, "SOURCE: FILTER DESIGNER · EXPLICIT SNAPSHOT")
                 && AnyText(all, "fc 6000 Hz") && AnyText(all, "Does not update automatically"),
                 "all 257 original Hz/dB values and the computed provenance are copied, not the edited controls");
+            FindButton(all, "Appearance: SHOW").FakeClick();
+            FindButton(all, "Grid: ON").FakeClick(); FindButton(all, "Y axis: RIGHT").FakeClick();
+            Check(!chart.ShowGrid && !chart.ValueAxisOnRight && designer.ResponseChart.SetCount == 1,
+                "product preview appearance changes leave the existing product chart untouched");
             Microsoft.Win32.SaveFileDialog.NextPath = afterPath; designer.FakeSaveCsv();
             var afterCsv = File.ReadAllBytes(afterPath); bool bytesEqual = beforeCsv.Length == afterCsv.Length;
             if (bytesEqual) for (int i = 0; i < beforeCsv.Length; i++) bytesEqual &= beforeCsv[i] == afterCsv[i];
