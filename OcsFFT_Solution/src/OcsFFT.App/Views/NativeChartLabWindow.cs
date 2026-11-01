@@ -48,7 +48,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _cycleFirst, _cyclePrev, _cycleNext;
         private readonly TextBlock _cycleState;
         private readonly Button _markerFirst, _markerPrev, _markerNext, _markerHighlight;
-        private readonly Button _frameFirst, _framePrev, _frameNext;
+        private readonly Button _frameFirst, _framePrev, _frameNext, _frameHighlight;
         private readonly TextBlock _frameState;
         private readonly Button _bitFirst, _bitPrev, _bitNext, _bitFit, _bitHighlight;
         private readonly TextBlock _markerState;
@@ -290,7 +290,11 @@ namespace Enf.OcsFFT.App.Views
             _frameNext.Click += delegate { _chart.FocusProtocolFrame(1); };
             _frameState = new TextBlock { Text = "Frame: no visible known spans", VerticalAlignment = VerticalAlignment.Center,
                 Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(5, 0, 10, 0) };
-            navigation.Children.Add(_frameFirst); navigation.Children.Add(_framePrev); navigation.Children.Add(_frameNext); navigation.Children.Add(_frameState);
+            _frameHighlight = Button("Frame highlight: ON");
+            _frameHighlight.ToolTip = "Accent the selected supplied known frame only. Viewport cuts are never drawn as frame boundaries.";
+            _frameHighlight.Click += delegate { _chart.ToggleProtocolFrameHighlight(); };
+            navigation.Children.Add(_frameFirst); navigation.Children.Add(_framePrev); navigation.Children.Add(_frameNext);
+            navigation.Children.Add(_frameHighlight); navigation.Children.Add(_frameState);
             _bitFirst = Button("Bit first"); _bitPrev = Button("Bit prev"); _bitNext = Button("Bit next");
             _bitFirst.ToolTip = _bitPrev.ToolTip = _bitNext.ToolTip =
                 "Focus supplied known bits on visible sources and lanes, keeping the time scale; the selected cell may be clipped. Jumps can cross gaps and do not prove continuity.";
@@ -1180,14 +1184,19 @@ namespace Enf.OcsFFT.App.Views
             _frameFirst.IsEnabled = frameCount > 0;
             _framePrev.IsEnabled = framePosition > 0;
             _frameNext.IsEnabled = frameCount > 0 && framePosition < frameCount - 1;
+            _frameHighlight.IsEnabled = frameCount > 0;
+            _frameHighlight.Content = "Frame highlight: " + (_chart.ProtocolFrameHighlightEnabled ? "ON" : "OFF");
             NativeProtocolGuide frameFocus = _chart.ProtocolFrameFocus;
+            NativeProtocolFrameProjection frameProjection;
+            string frameVisibility = frameFocus == null ? "" : !NativeProtocolFrameProjection.TryCreate(frameFocus, _chart.Viewport, out frameProjection)
+                ? " · offscreen" : frameProjection.HasStartBoundary && frameProjection.HasEndBoundary ? " · fully visible" : " · clipped";
             _frameState.Text = frameCount == 0 ? "Frame: no visible known spans" : "Frame: "
                 + (framePosition < 0 ? "—" : (framePosition + 1).ToString(CultureInfo.InvariantCulture))
                 + "/" + frameCount.ToString(CultureInfo.InvariantCulture)
                 + (frameFocus == null ? " · supplied spans" : " · " + (frameFocus.Source == NativeProtocolSource.Encoder ? "ENC" : "DEC")
                     + " · lane " + (frameFocus.Lane + 1).ToString(CultureInfo.InvariantCulture) + " · " + frameFocus.Label
                     + " · " + (frameFocus.GroupId == 0 ? "group unspecified" : "group " + frameFocus.GroupId.ToString(CultureInfo.InvariantCulture))
-                    + " · " + LaneProvenanceText(frameFocus.LaneProvenance) + " · supplied only, not measurement");
+                    + " · " + LaneProvenanceText(frameFocus.LaneProvenance) + frameVisibility + " · supplied only, not measurement");
             int bitCount = _chart.ProtocolBitCount, bitPosition = _chart.ProtocolBitPosition;
             _bitFirst.IsEnabled = bitCount > 0;
             _bitPrev.IsEnabled = bitPosition > 0;

@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeProtocolGuides.cs', 'HasStartBoundary = frame.Start >= view.XMin, HasEndBoundary = frame.End <= view.XMax', 'HasStartBoundary = true, HasEndBoundary = true', 'frame focus accent must retain supplied boundaries'),
+    (NATIVE + 'NativeChartSurface.cs', 'NativeProtocolFrameProjection.TryCreate(frame, _view, out p)', 'false', 'frame focus accent must retain supplied boundaries'),
+    (NATIVE + 'NativeChartSurface.cs', 'if (p.HasStartBoundary) dc.DrawLine(ProtocolFrameFocusPen', 'if (true) dc.DrawLine(ProtocolFrameFocusPen', 'frame focus accent must retain supplied boundaries'),
+    (NATIVE + 'NativeChartSurface.cs', 'if (p.HasEndBoundary) dc.DrawLine(ProtocolFrameFocusPen', 'if (true) dc.DrawLine(ProtocolFrameFocusPen', 'frame focus accent must retain supplied boundaries'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_frameHighlight.Click += delegate { _chart.ToggleProtocolFrameHighlight(); };', '', 'frame focus accent must retain supplied boundaries'),
     (NATIVE + 'NativeMesh3D.cs', 'if (double.IsNaN(mesh.HeightAt(row, col))) continue;', '', '3D points must retain only finite source vertices'),
     (NATIVE + 'NativeMesh3D.cs', 'vertices.Add(new NativeMeshVertex(px[row, col], py[row, col], row, col, mesh.HeightAt(row, col)));', '', '3D points must retain only finite source vertices'),
     (NATIVE + 'NativeMeshSurface.cs', 'NativeMeshVertex vertex = _geometry.VertexAt(i);', '', '3D points must retain only finite source vertices'),

@@ -79,6 +79,30 @@ namespace Enf.OcsFFT.Charting.Native
         }
     }
 
+    /// <summary>Clipped projection of one supplied frame; caps represent only
+    /// its supplied endpoints, never viewport cuts. The caller must first
+    /// check source/lane visibility and local coverage.</summary>
+    public struct NativeProtocolFrameProjection
+    {
+        public double StartFraction { get; private set; }
+        public double EndFraction { get; private set; }
+        public bool HasStartBoundary { get; private set; }
+        public bool HasEndBoundary { get; private set; }
+
+        public static bool TryCreate(NativeProtocolGuide frame, NativeViewport view, out NativeProtocolFrameProjection projection)
+        {
+            projection = default(NativeProtocolFrameProjection);
+            if (frame == null || frame.Shape != NativeProtocolShape.Frame || !view.IsValid
+                || frame.End <= view.XMin || frame.Start >= view.XMax) return false;
+            double start = Math.Max(frame.Start, view.XMin), end = Math.Min(frame.End, view.XMax);
+            double frameStart = (start - view.XMin) / view.XSpan, frameEnd = (end - view.XMin) / view.XSpan;
+            if (!NativeTrace.IsFinite(frameStart) || !NativeTrace.IsFinite(frameEnd) || frameStart < 0 || frameEnd > 1 || frameStart >= frameEnd) return false;
+            projection = new NativeProtocolFrameProjection { StartFraction = frameStart, EndFraction = frameEnd,
+                HasStartBoundary = frame.Start >= view.XMin, HasEndBoundary = frame.End <= view.XMax };
+            return true;
+        }
+    }
+
     /// <summary>Project one supplied marker time only. Callers must check
     /// local coverage and the source/lane filters before drawing it.</summary>
     public static class NativeProtocolMarkerProjection

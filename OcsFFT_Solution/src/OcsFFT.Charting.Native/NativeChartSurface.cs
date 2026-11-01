@@ -61,7 +61,7 @@ namespace Enf.OcsFFT.Charting.Native
         private int _protocolBitGuideIndex = -1;
         private string _protocolBitMessage = "";
         private bool _protocolBitHighlight = true;
-        private bool _protocolMarkerHighlight = true;
+        private bool _protocolMarkerHighlight = true, _protocolFrameHighlight = true;
         private NativeSpectrumBars _spectrumBars;
         private double _spectrumBarsMin, _spectrumBarsMax;
         private NativeAxisTicks _cachedYTicks;
@@ -142,6 +142,7 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Pen ProtocolMarkerPen = DashedPen(0xF8, 0xD2, 0x75);
         private static readonly Pen ProtocolBitFocusPen = PenOf(0xFD, 0xF0, 0x95, 2.0);
         private static readonly Pen ProtocolMarkerFocusPen = PenOf(0xFE, 0x9A, 0x60, 2.0);
+        private static readonly Pen ProtocolFrameFocusPen = PenOf(0x9A, 0xE5, 0xFF, 2.0);
         private static readonly Brush ProtocolEncoderFill = BrushOf(0x1B, 0x43, 0x4C);
         private static readonly Brush ProtocolDecoderFill = BrushOf(0x42, 0x2D, 0x50);
         private static readonly Pen PointerPen = PenOf(0x99, 0xA9, 0xBB, 1.0);
@@ -229,6 +230,7 @@ namespace Enf.OcsFFT.Charting.Native
         public int ProtocolFrameCount { get { return _protocolGuides == null ? 0 : _protocolGuides.KnownFrameCount(_protocolMask, ProtocolFrameLaneMask); } }
         public int ProtocolFramePosition { get { return _protocolGuides == null ? -1 : _protocolGuides.FrameRank(_protocolMask, ProtocolFrameLaneMask, _protocolFrameGuideIndex); } }
         public NativeProtocolGuide ProtocolFrameFocus { get { return ProtocolFramePosition < 0 ? null : _protocolGuides.At(_protocolFrameGuideIndex); } }
+        public bool ProtocolFrameHighlightEnabled { get { return _protocolFrameHighlight; } }
         private int ProtocolMarkerLaneMask
         {
             get
@@ -918,6 +920,14 @@ namespace Enf.OcsFFT.Charting.Native
             _protocolFrameGuideIndex = index; NotifyViewportChanged(); return true;
         }
 
+        /// <summary>Change only the selected frame's display accent.</summary>
+        public void ToggleProtocolFrameHighlight()
+        {
+            if (ProtocolFrameCount == 0) return;
+            _protocolFrameHighlight = !_protocolFrameHighlight;
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
         /// <summary>Focus the first, previous or next explicit known bit on
         /// enabled sources and visible lanes. This keeps X scale and Y/lane
         /// view, does not wrap, and cannot establish continuity across a jump.</summary>
@@ -1434,6 +1444,7 @@ namespace Enf.OcsFFT.Charting.Native
             }
             if (_editorDraftGeometry != null) DrawEditorPreview(dc, plot);
             if (lanes) DrawProtocolGuides(dc, plot, true);
+            if (lanes) DrawSelectedProtocolFrame(dc, plot);
             if (lanes) DrawSelectedProtocolBit(dc, plot);
             if (lanes) DrawSelectedProtocolMarker(dc, plot);
             DrawAnnotationLines(dc, plot, lanes);
@@ -1543,6 +1554,25 @@ namespace Enf.OcsFFT.Charting.Native
                             y + (bandHeight - text.Height) * 0.5));
                 }
             }
+        }
+
+        private void DrawSelectedProtocolFrame(DrawingContext dc, Rect plot)
+        {
+            NativeProtocolGuide frame = ProtocolFrameFocus; NativeProtocolFrameProjection p;
+            if (!_protocolFrameHighlight || frame == null || !NativeProtocolFrameProjection.TryCreate(frame, _view, out p)) return;
+            int row = -1;
+            for (int r = 0; r < _geometry.Count; r++)
+                if (_geometry.LayerAt(r).SeriesIndex == frame.Lane) { row = r; break; }
+            if (row < 0) return;
+            double height = plot.Height / _laneWindow.Span;
+            double top = plot.Top + (row - _laneWindow.Start) * height;
+            if (top >= plot.Bottom || top + height <= plot.Top) return;
+            double bandHeight = Math.Min(18.0, height * 0.12), y = top + height * 0.14;
+            double frameX0 = plot.Left + p.StartFraction * plot.Width, frameX1 = plot.Left + p.EndFraction * plot.Width;
+            dc.DrawLine(ProtocolFrameFocusPen, new Point(frameX0, y), new Point(frameX1, y));
+            dc.DrawLine(ProtocolFrameFocusPen, new Point(frameX0, y + bandHeight), new Point(frameX1, y + bandHeight));
+            if (p.HasStartBoundary) dc.DrawLine(ProtocolFrameFocusPen, new Point(frameX0, y), new Point(frameX0, y + bandHeight));
+            if (p.HasEndBoundary) dc.DrawLine(ProtocolFrameFocusPen, new Point(frameX1, y), new Point(frameX1, y + bandHeight));
         }
 
         private void DrawSelectedProtocolBit(DrawingContext dc, Rect plot)

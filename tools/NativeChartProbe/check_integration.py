@@ -562,6 +562,13 @@ def check(overlay=None, bom_overlay=None):
          and 'heatHop64Gap.Click += delegate { loadHop(64, true); };' in lab
          and 'last 32 input samples are outside complete frames' in lab,
          'STFT overlap presets must use their exact hop, preserve gaps and disclose the unused tail')
+    want('public struct NativeProtocolFrameProjection' in protocol_guides
+         and 'HasStartBoundary = frame.Start >= view.XMin, HasEndBoundary = frame.End <= view.XMax' in protocol_guides
+         and 'NativeProtocolFrameProjection.TryCreate(frame, _view, out p)' in surface
+         and 'if (p.HasStartBoundary) dc.DrawLine(ProtocolFrameFocusPen' in surface
+         and 'if (p.HasEndBoundary) dc.DrawLine(ProtocolFrameFocusPen' in surface
+         and '_frameHighlight.Click += delegate { _chart.ToggleProtocolFrameHighlight(); };' in lab,
+         'frame focus accent must retain supplied boundaries and disclose viewport clipping')
     want('public static class NativeProtocolMarkerProjection' in protocol_guides
          and 'marker.Start < view.XMin || marker.Start > view.XMax' in protocol_guides
          and 'NativeProtocolGuide marker = ProtocolMarkerFocus; double fraction;' in surface

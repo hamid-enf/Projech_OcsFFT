@@ -492,4 +492,40 @@ internal static partial class Program
         Check(chart.ProtocolMarkerFocus == null && ProtocolLines(Render(chart), 0xFE, 0x9A).Count == 0,
             "rebind never highlights the prior marker identity");
     }
+    private static void FrameHighlightUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var chart = all.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var load = FindButton(all, "Protocol TEST"); var first = FindButton(all, "Frame first");
+        var toggle = FindButton(all, "Frame highlight: ON");
+        Check(chart != null && load != null && first != null && toggle != null && !toggle.IsEnabled,
+            "frame highlight control is disabled outside a known frame source");
+        if (chart == null || load == null || first == null || toggle == null) return;
+        chart.FakeResize(900, 480); load.FakeClick();
+        Check(toggle.IsEnabled && ProtocolLines(Render(chart), 0x9A, 0xE5).Count == 0,
+            "no frame focus accent is invented before selection");
+        first.FakeClick(); var selected = chart.ProtocolFrameFocus; var view = chart.Viewport;
+        var lines = ProtocolLines(Render(chart), 0x9A, 0xE5);
+        Check(selected != null && selected.Label == "ENC G1 0x5" && lines.Count == 4
+            && lines.TrueForAll(l => !l.Dashed)
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("Frame: 1/2") && ((TextBlock)e).Text.Contains("fully visible")),
+            "selected frame draws four true boundaries and reports fully visible");
+        toggle.FakeClick();
+        Check(ProtocolLines(Render(chart), 0x9A, 0xE5).Count == 0 && chart.ProtocolFrameFocus == selected
+            && chart.Viewport.XMin == view.XMin && chart.Viewport.XMax == view.XMax
+            && toggle.Content.ToString() == "Frame highlight: OFF",
+            "frame highlight off changes only the accent, not selection or viewport");
+        toggle.FakeClick(); chart.ZoomIn(); lines = ProtocolLines(Render(chart), 0x9A, 0xE5);
+        Check(lines.Count == 2 && lines.TrueForAll(l => Near(l.Start.Y, l.End.Y))
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("Frame: 1/2") && ((TextBlock)e).Text.Contains("clipped")),
+            "clipped frame displays only horizontal accents, not viewport-edge caps");
+        chart.CycleProtocolGuides(); chart.CycleProtocolGuides();
+        Check(chart.ProtocolFrameFocus == null && ProtocolLines(Render(chart), 0x9A, 0xE5).Count == 0,
+            "source filtering hides the focused frame and its highlight");
+        load.FakeClick();
+        Check(chart.ProtocolFrameFocus == null && ProtocolLines(Render(chart), 0x9A, 0xE5).Count == 0,
+            "rebind clears frame focus rather than retaining stale identity");
+    }
 }

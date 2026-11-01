@@ -703,4 +703,39 @@ internal static partial class Program
         }
         Check(oracle, "5000 independent marker projections retain true time and offscreen refusal");
     }
+    private static void FrameProjectionTests()
+    {
+        var frame = new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Frame, 0, 1, 3, "frame");
+        var bit = new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Bit, 0, 1, 3, "bit");
+        NativeProtocolFrameProjection p;
+        Check(NativeProtocolFrameProjection.TryCreate(frame, View(0, 4, -1, 1), out p)
+            && p.StartFraction == .25 && p.EndFraction == .75 && p.HasStartBoundary && p.HasEndBoundary,
+            "frame projection preserves both explicit boundaries when fully visible");
+        Check(NativeProtocolFrameProjection.TryCreate(frame, View(2, 4, -1, 1), out p)
+            && p.StartFraction == 0 && p.EndFraction == .5 && !p.HasStartBoundary && p.HasEndBoundary
+            && NativeProtocolFrameProjection.TryCreate(frame, View(0, 2, -1, 1), out p)
+            && p.StartFraction == .5 && p.EndFraction == 1 && p.HasStartBoundary && !p.HasEndBoundary,
+            "frame projection marks viewport cuts as clipping rather than protocol endpoints");
+        Check(NativeProtocolFrameProjection.TryCreate(frame, View(1.5, 2.5, -1, 1), out p)
+            && !p.HasStartBoundary && !p.HasEndBoundary && p.StartFraction == 0 && p.EndFraction == 1
+            && !NativeProtocolFrameProjection.TryCreate(frame, View(3, 4, -1, 1), out p)
+            && !NativeProtocolFrameProjection.TryCreate(bit, View(0, 4, -1, 1), out p)
+            && !NativeProtocolFrameProjection.TryCreate(null, View(0, 4, -1, 1), out p)
+            && !NativeProtocolFrameProjection.TryCreate(frame, default(NativeViewport), out p),
+            "frame projection refuses offscreen, wrong shape and invalid inputs without inventing caps");
+        var rng = new Random(396); bool oracle = true;
+        for (int i = 0; i < 5000; i++)
+        {
+            double start = rng.Next(0, 990) / 100.0, end = start + rng.Next(1, 500) / 100.0;
+            double left = rng.Next(0, 990) / 100.0, right = left + rng.Next(1, 500) / 100.0;
+            var item = new NativeProtocolGuide(NativeProtocolSource.Decoder, NativeProtocolShape.Frame, 0, start, end, "f");
+            bool got = NativeProtocolFrameProjection.TryCreate(item, View(left, right, -1, 1), out p);
+            bool intersects = start < right && left < end;
+            oracle &= got == intersects;
+            if (got) oracle &= Near(p.StartFraction, (Math.Max(start, left) - left) / (right - left))
+                && Near(p.EndFraction, (Math.Min(end, right) - left) / (right - left))
+                && p.HasStartBoundary == (start >= left) && p.HasEndBoundary == (end <= right);
+        }
+        Check(oracle, "5000 independent frame intersections preserve explicit endpoint flags");
+    }
 }
