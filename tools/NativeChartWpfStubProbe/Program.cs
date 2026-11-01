@@ -427,6 +427,7 @@ internal static partial class Program
         FilterAppearanceUiTests();
         FilterSelectionSyncUiTests();
         TimeAxisTitleUiTests();
+        TimePreviewUiTests();
         FilterDesignerPreviewUiTests();
         FilterDesignerAtomicUiTests();
         PagedSpectrumUiTests();

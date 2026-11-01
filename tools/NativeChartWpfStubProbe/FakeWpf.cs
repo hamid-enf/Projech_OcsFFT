@@ -164,6 +164,7 @@ namespace System.Windows.Controls
     public class Button : FrameworkElement
     {
         public object Content { get; set; }
+        public Brush Foreground { get; set; }
         public Thickness Padding { get; set; }
         public event RoutedEventHandler Click;
         public void FakeClick() { if (IsEnabled && Click != null) Click(this, new RoutedEventArgs()); }
