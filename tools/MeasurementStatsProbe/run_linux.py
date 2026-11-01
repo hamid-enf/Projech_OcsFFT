@@ -29,11 +29,11 @@ def main():
     if out == ROOT or ROOT in out.parents or out.exists(): p.error('out must be new and outside checkout')
     if not core.is_file(): p.error('compile Core first')
     source = (a.source or ROOT/'OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs').read_text(encoding='utf-8-sig')
-    signatures = ('private sealed class WelfordMetricAccumulator',
+    signatures = ('private sealed class WelfordMetricAccumulator', 'private sealed class StatisticsContext',
                   'private void OnDspModeChanged(', 'private void OnRefChannelChanged(',
                   'private bool TryCaptureFromScopeTap(', 'private void RenderFullCapture(',
-                  'private void ResetAllStatAccumulators(', 'private void OnResetCaptureStats(',
-                  'private void AccumulateCaptureStatistics(')
+                  'private void ObserveStatisticsContext(', 'private void ResetAllStatAccumulators(',
+                  'private void OnResetCaptureStats(', 'private void AccumulateCaptureStatistics(')
     methods = '\n'.join(block(source, s) for s in signatures)
     template = (Path(__file__).parent/'Harness.cs').read_text(encoding='utf-8')
     if template.count('// INSERT_METHODS') != 1: raise ValueError('expected one insertion point')

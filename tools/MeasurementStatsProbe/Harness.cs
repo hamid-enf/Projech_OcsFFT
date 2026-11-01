@@ -21,14 +21,15 @@ internal sealed class ScopeTapRunHeader
 internal sealed class FakeTap
 {
     public readonly List<double> Samples = new List<double>();
-    public long RunId, Written; public int LastChunkLength; public Action AfterSnapshot;
-    public void Clear(long id) { Samples.Clear(); RunId = id; Written = 0; LastChunkLength = 0; }
+    public long RunId, Written, Epoch; public int LastChunkLength; public Action AfterSnapshot;
+    public void Clear(long id) { Samples.Clear(); RunId = id; Written = 0; LastChunkLength = 0; Epoch++; }
     public void Feed(double[] samples) { Samples.AddRange(samples); Written += samples.Length; LastChunkLength = samples.Length; }
+    public void Boundary() { Epoch++; Samples.Clear(); }
     public int SnapshotLatest(double[] dest) { return Copy(dest, false); }
     public int SnapshotLatestForMeasurement(double[] dest, ScopeTapRunHeader header, out long endWritten,
-        out object windowId, out long snapshotVersion)
+        out object windowId, out long snapshotVersion, out long measurementEpoch)
     {
-        endWritten = Written; windowId = null; snapshotVersion = Written;
+        endWritten = Written; windowId = null; snapshotVersion = Written; measurementEpoch = Epoch;
         if (header == null || RunId != header.RunId) return 0;
         return Copy(dest, string.Equals(header.Mode, "triggered", StringComparison.Ordinal));
     }
@@ -54,6 +55,7 @@ internal sealed class MeasurementHarness
 {
     private const int ChartMaxPoints = 8192;
     private readonly WelfordMetricAccumulator[] _statAccums = new WelfordMetricAccumulator[13];
+    private StatisticsContext _statisticsContext;
     private double[] _rawSamples, _samples, _refSamples;
     private double _sampleRateHz = 1000;
     private string _sourceLabel = "";
@@ -70,20 +72,25 @@ internal sealed class MeasurementHarness
     public bool _hasStatsTapSnapshot = false;
     public long _lastStatsTapRunId = 0, _lastStatsTapEnd = 0;
     public int _lastStatsTapChannel = -1;
-    public const int MeasurementSourceTap = 1;
-    public int _measurementSource, _measurementTapChannel;
+    public const int MeasurementSourceTap = 1, MeasurementSourceFile = 2, MeasurementSourceDemo = 3;
+    public int _measurementSource, _measurementTapChannel, _measurementFileChannel = -1;
+    public object _measurementFile = null;
     public ScopeTapRunHeader _measurementTapHeader;
-    public long _measurementTapEnd, _measurementTapVersion, _measurementTapSubscription;
+    public long _measurementTapEnd, _measurementTapVersion, _measurementTapSubscription, _measurementTapPopulationEpoch;
     public object _measurementTapWindow;
+    public DspConditionMode DspMode = DspConditionMode.Raw;
+    public IeeeReferenceMode ReferenceMode = IeeeReferenceMode.PeakMinMax;
+    public int GateStart = 0, GateEnd = -1;
     public MeasurementHarness() { for (int i = 0; i < _statAccums.Length; i++) _statAccums[i] = new WelfordMetricAccumulator(); }
-    private DspConditionMode SelectedDspMode() { return DspConditionMode.Raw; }
+    private DspConditionMode SelectedDspMode() { return DspMode; }
     private double[] ResolveReferenceWave() { return null; }
     private bool TryResolveRequestedSamples(double fs, bool interactive, out int want) { want = 64; return true; }
     private void MaybeAutoLog() { }
     private void UpdateCaptureStatsCard() { }
     private void RefreshMeasurementsOnly()
     {
-        // Stable fake measurement isolates duplicate accounting from DSP quality.
+        // Stable fake measurement isolates population ownership from DSP quality.
+        ObserveStatisticsContext(GateStart, GateEnd < 0 ? _samples.Length - 1 : GateEnd, ReferenceMode);
         _ieee = new IeeePulseReport { MeanFrequencyHz = 100, MeanPeriodSeconds = .01, MeanDuty = .5, Vpp = 1, Rms = 1 };
     }
     // INSERT_METHODS
@@ -92,13 +99,25 @@ internal sealed class MeasurementHarness
     public double First { get { return _rawSamples[0]; } }
     public void NewDemo()
     {
+        _measurementSource = MeasurementSourceDemo;
         _rawSamples = new double[32]; for (int i=0; i<32; i++) _rawSamples[i] = i % 2;
         // CAPTURE_CALL
     }
+    public void NewFile(object file, int channel, int count, double rate)
+    {
+        _measurementSource = MeasurementSourceFile; _measurementFile = file; _measurementFileChannel = channel;
+        _sampleRateHz = rate; _rawSamples = ChunkData(count); RenderFullCapture(false, true);
+    }
+    private static double[] ChunkData(int count)
+    { var data = new double[count]; for (int i = 0; i < count; i++) data[i] = i % 2; return data; }
     public void Dsp() { OnDspModeChanged(null, new SelectionChangedEventArgs()); }
     public void Ref() { OnRefChannelChanged(null, new SelectionChangedEventArgs()); }
+    public void ChangeThresholds() { _thresholds = ThresholdSet.Relative(20, 50, 80); RefreshMeasurementsOnly(); }
+    public void ChangeGate() { GateEnd = 15; RefreshMeasurementsOnly(); }
+    public void ChangeReferenceMode() { ReferenceMode = IeeeReferenceMode.Ieee181TopBase; RefreshMeasurementsOnly(); }
     public void Reset() { OnResetCaptureStats(null, new RoutedEventArgs()); }
     public bool Snapshot() { return TryCaptureFromScopeTap(0, true, true); }
+    public bool SnapshotChannel(int channel) { return TryCaptureFromScopeTap(channel, true, true); }
 }
 internal static class Program
 {
@@ -118,7 +137,30 @@ internal static class Program
         demo.Dsp(); demo.Dsp(); demo.Ref();
         Check("one demo analysis is not recounted by three DSP/reference redraws", once == 1 && demo.Count == 1, "N=" + demo.Count);
         demo.Reset(); Check("Reset clears statistics instead of pushing the old capture", demo.Count == 0, "N=" + demo.Count);
-        var live = new MeasurementHarness(); Start(4, "rolling"); var tap = ScopeTapHub.Channels[0]; tap.Feed(Chunk(2, 32));
+        var settings = new MeasurementHarness(); settings.NewDemo(); settings.DspMode = DspConditionMode.AcCoupled; settings.Dsp();
+        Check("changed conditioning retires the old population without recounting the displayed wave", settings.Count == 0);
+        settings.NewDemo(); settings.ChangeGate();
+        Check("changed measurement gate starts a fresh population", settings.Count == 0);
+        settings.NewDemo(); settings.ChangeThresholds();
+        Check("changed thresholds start a fresh population", settings.Count == 0);
+        settings.NewDemo(); settings.ChangeReferenceMode();
+        Check("changed IEEE reference mode starts a fresh population", settings.Count == 0);
+        settings.NewDemo(); settings.Dsp(); settings.Ref();
+        Check("unchanged settings and reference redraw preserve the population", settings.Count == 1);
+        var files = new MeasurementHarness(); files.GateEnd = 15; object f1 = new object(), f2 = new object();
+        files.NewFile(f1, 0, 32, 1000); files.NewFile(f1, 0, 32, 1000);
+        Check("same file identity and analysis contract may share a population", files.Count == 2);
+        files.NewFile(f2, 0, 32, 1000);
+        Check("a different file identity starts a new population", files.Count == 1);
+        files.NewFile(f2, 1, 32, 1000);
+        Check("a different primary file channel starts a new population", files.Count == 1);
+        files.NewFile(f2, 1, 48, 1000);
+        Check("a different sample count starts a new population", files.Count == 1);
+        files.NewFile(f2, 1, 48, 2000);
+        Check("a different sample rate starts a new population", files.Count == 1);
+        files.NewDemo();
+        Check("switching between file and demo starts a new population", files.Count == 1);
+        var live = new MeasurementHarness(); Start(4, "rolling"); var tap = ScopeTapHub.Channels[0]; tap.Feed(Chunk(2, 64));
         bool c1 = live.Snapshot(); int before = live.Count; bool c2 = live.Snapshot();
         Check("unchanged tap snapshot is not counted twice", c1 && c2 && before == 1 && live.Count == 1, "N=" + live.Count);
         tap.Feed(Chunk(3, 32)); bool c3 = live.Snapshot();
@@ -126,6 +168,16 @@ internal static class Program
         live.Reset(); live.Snapshot();
         Check("reset then same tap snapshot remains empty", live.Count == 0, "N=" + live.Count);
         tap.Feed(Chunk(4, 16)); live.Snapshot(); Check("new data after reset starts at N=1", live.Count == 1, "N=" + live.Count);
+        tap.Boundary(); tap.Feed(Chunk(5, 64)); live.Snapshot();
+        Check("primary observed gap/frontend epoch starts a new population", live.Count == 1, "N=" + live.Count);
+        tap.Feed(Chunk(6, 16)); live.Snapshot(); ScopeTapHub.Channels[1].Boundary(); live.Snapshot();
+        Check("an unrelated channel boundary does not reset the primary population", live.Count == 2, "N=" + live.Count);
+        ScopeTapHub.MsoSubscriptionEpoch++; tap.Feed(Chunk(6, 16)); live.Snapshot();
+        Check("a new subscriber epoch starts a new population", live.Count == 1, "N=" + live.Count);
+        ScopeTapHub.Channels[1].Clear(4); ScopeTapHub.Channels[1].Feed(Chunk(8, 64)); live.SnapshotChannel(1);
+        Check("a different live primary channel starts a new population", live.Count == 1, "N=" + live.Count);
+        Start(8, "rolling"); tap.Feed(Chunk(7, 64)); live.Snapshot();
+        Check("a new run does not combine with the previous population", live.Count == 1, "N=" + live.Count);
         var triggered = new MeasurementHarness(); Start(5, "triggered"); tap.Feed(Chunk(10, 32)); tap.Feed(Chunk(20, 32));
         bool tc = triggered.Snapshot();
         Check("triggered snapshot never sews two separate trigger windows", tc && triggered.SampleCount == 32 && triggered.First == 20,
@@ -135,6 +187,10 @@ internal static class Program
         bool captured = stale.Snapshot();
         Check("header change during copy is not published as a new measurement", !captured && stale.Count == 0 && stale.SampleCount == 0,
             "captured=" + captured + " N=" + stale.Count);
+        var staleSubscription = new MeasurementHarness(); Start(9, "rolling"); tap.Feed(Chunk(40, 32));
+        tap.AfterSnapshot = delegate { ScopeTapHub.MsoSubscriptionEpoch++; };
+        Check("subscription change during copy is not published", !staleSubscription.Snapshot()
+            && staleSubscription.Count == 0 && staleSubscription.SampleCount == 0);
         Console.WriteLine("MEASUREMENT STATS: " + pass + " passed / " + fail + " failed (fake hub/UI; no WPF or board)");
         return fail == 0 ? 0 : 1;
     }

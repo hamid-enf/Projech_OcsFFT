@@ -89,6 +89,20 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
         public DecoderResult Decode(LogicCapture capture, DecoderConfig config)
         {
+            return DecodeCore(capture, config, false);
+        }
+
+        /// <summary>Decode the same words and timing as <see cref="Decode"/>,
+        /// but retain the newest observed bit guides within the per-lane cap.
+        /// Intended for a bounded live display, not a complete capture export.
+        /// A cap warning identifies omitted earlier guides; no edge is invented.</summary>
+        public DecoderResult DecodeWithLatestBitGuides(LogicCapture capture, DecoderConfig config)
+        {
+            return DecodeCore(capture, config, true);
+        }
+
+        private DecoderResult DecodeCore(LogicCapture capture, DecoderConfig config, bool latestBitGuides)
+        {
             if (capture == null) throw new ArgumentNullException("capture");
             var result = new DecoderResult();
             if (config == null) config = new DecoderConfig();
@@ -240,12 +254,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (mosi != null)
             {
                 DecodeLane(capture, sclk.Value, mosi.Value, "spi-mosi", cs, csActive, cpol,
-                    cpha, bitOrder == "msb", wordBits, seams, result);
+                    cpha, bitOrder == "msb", wordBits, seams, result, latestBitGuides);
             }
             if (miso != null)
             {
                 DecodeLane(capture, sclk.Value, miso.Value, "spi-miso", cs, csActive, cpol,
-                    cpha, bitOrder == "msb", wordBits, seams, result);
+                    cpha, bitOrder == "msb", wordBits, seams, result, latestBitGuides);
             }
             return result;
         }
@@ -326,15 +340,76 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
         private const int MaxBitCellAnnotationsPerLane = 8192;
 
-        private static void AddBitCellAnnotation(DecoderResult result, int lane, int startSample,
-            int endSample, int bitIndex, int bitValue, bool uncertain, double sampleRate, ref int added)
+        private struct BitCell
         {
-            if (added >= MaxBitCellAnnotationsPerLane || endSample <= startSample) return;
-            string label = "b" + bitIndex.ToString(CultureInfo.InvariantCulture) + "="
-                + bitValue.ToString(CultureInfo.InvariantCulture) + (uncertain ? " ?" : "");
-            result.BitAnnotations.Add(new DecoderAnnotation(startSample / sampleRate,
-                endSample / sampleRate, lane, label, 1));
-            added++;
+            public int Start, End, Index, Value;
+            public bool Uncertain;
+        }
+
+        // The ordinary decoder retains the first guides as before. Live can
+        // retain the latest guides with a bounded per-lane ring of value
+        // records. String/annotation objects are built only for retained
+        // cells, so long transactions do not allocate one object per dropped
+        // cell. Both paths consume exactly the same observed boundaries.
+        private sealed class BitCellCollector
+        {
+            private readonly DecoderResult _result;
+            private readonly int _lane;
+            private readonly double _sampleRate;
+            private readonly bool _latest;
+            private BitCell[] _ring;
+            private int _count, _next;
+            private long _omitted;
+
+            public BitCellCollector(DecoderResult result, int lane, double sampleRate, bool latest)
+            {
+                _result = result;
+                _lane = lane;
+                _sampleRate = sampleRate;
+                _latest = latest;
+            }
+
+            public void Add(int start, int end, int index, int value, bool uncertain)
+            {
+                if (end <= start) return;
+                if (!_latest)
+                {
+                    if (_count >= MaxBitCellAnnotationsPerLane) { _omitted++; return; }
+                    Emit(new BitCell { Start = start, End = end, Index = index, Value = value, Uncertain = uncertain });
+                    _count++;
+                    return;
+                }
+                if (_ring == null) _ring = new BitCell[MaxBitCellAnnotationsPerLane];
+                _ring[_next] = new BitCell { Start = start, End = end, Index = index, Value = value, Uncertain = uncertain };
+                _next = (_next + 1) % MaxBitCellAnnotationsPerLane;
+                if (_count < MaxBitCellAnnotationsPerLane) _count++;
+                else _omitted++;
+            }
+
+            private void Emit(BitCell cell)
+            {
+                string label = "b" + cell.Index.ToString(CultureInfo.InvariantCulture) + "="
+                    + cell.Value.ToString(CultureInfo.InvariantCulture) + (cell.Uncertain ? " ?" : "");
+                _result.BitAnnotations.Add(new DecoderAnnotation(cell.Start / _sampleRate,
+                    cell.End / _sampleRate, _lane, label, 1));
+            }
+
+            public void Finish()
+            {
+                if (_latest && _count > 0)
+                {
+                    int first = _count == MaxBitCellAnnotationsPerLane ? _next : 0;
+                    for (int i = 0; i < _count; i++) Emit(_ring[(first + i) % MaxBitCellAnnotationsPerLane]);
+                }
+                if (_omitted > 0)
+                {
+                    _result.Warnings.Add("SPI D" + _lane.ToString(CultureInfo.InvariantCulture)
+                        + ": bit-cell chart guides are capped at the " + (_latest ? "latest " : "first ")
+                        + MaxBitCellAnnotationsPerLane.ToString(CultureInfo.InvariantCulture) + "; "
+                        + _omitted.ToString(CultureInfo.InvariantCulture)
+                        + (_latest ? " earlier" : " later") + " observed guide(s) omitted. Decoded words are unaffected.");
+                }
+            }
         }
 
         /// <summary>Decode one data lane (the mirror64 algorithm, R104-trued:
@@ -342,7 +417,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// and the word size ride the options).</summary>
         private static void DecodeLane(LogicCapture capture, int sclk, int lane, string kind,
             int? cs, int csActive, int cpol, int cpha, bool msbFirst, int wordBits,
-            int[] seams, DecoderResult result)
+            int[] seams, DecoderResult result, bool latestBitGuides)
         {
             double fs = capture.SampleRateHz;
             int n = capture.SampleCount;
@@ -362,7 +437,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int launchStart = -1;
             bool pendingBit = false;
             int omittedBitAnnotations = 0;
-            int bitAnnotationsAdded = 0;
+            var bitCells = new BitCellCollector(result, lane, fs, latestBitGuides);
             int seamIndex = 0;
             bool waitForCsIdle = false;
             bool unalignedWithoutCs = false;
@@ -430,8 +505,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         // A clock launch edge simultaneous with deselection is
                         // still observed. CS by itself is not a clock-cell end.
                         if (launchEdge && pendingBitStart >= 0)
-                            AddBitCellAnnotation(result, lane, pendingBitStart, i,
-                                pendingBitIndex, pendingBitValue, pendingBitUncertain, fs, ref bitAnnotationsAdded);
+                            bitCells.Add(pendingBitStart, i, pendingBitIndex, pendingBitValue, pendingBitUncertain);
                         else omittedBitAnnotations++;
                         pendingBit = false;
                     }
@@ -455,8 +529,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     if (pendingBit)
                     {
                         if (pendingBitStart >= 0)
-                            AddBitCellAnnotation(result, lane, pendingBitStart, i,
-                                pendingBitIndex, pendingBitValue, pendingBitUncertain, fs, ref bitAnnotationsAdded);
+                            bitCells.Add(pendingBitStart, i, pendingBitIndex, pendingBitValue, pendingBitUncertain);
                         else omittedBitAnnotations++;
                         pendingBit = false;
                     }
@@ -535,12 +608,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     + " bit-cell guide(s) omitted because a start or end boundary was not observed; "
                     + "decoded words are unaffected.");
             }
-            if (bitAnnotationsAdded >= MaxBitCellAnnotationsPerLane)
-            {
-                result.Warnings.Add("SPI bit-cell chart guides are capped at the first "
-                    + MaxBitCellAnnotationsPerLane.ToString(CultureInfo.InvariantCulture)
-                    + " per data lane; later cells may be missing, even in Live. Decoded words are unaffected.");
-            }
+            bitCells.Finish();
         }
     }
 }

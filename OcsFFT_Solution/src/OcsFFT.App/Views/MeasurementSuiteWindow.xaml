@@ -498,7 +498,7 @@
                                     </Grid.ColumnDefinitions>
                                     <ComboBox x:Name="StatsMetricCombo" Height="23" SelectedIndex="0"
                                               SelectionChanged="OnStatsMetricChanged"
-                                              ToolTip="Welford statistics for analyzed windows since reset; live windows may overlap and demos are synthetic. σ is population standard deviation. Reset after changing analysis settings to avoid mixing configurations.">
+                                              ToolTip="Welford statistics for analyzed windows in the current source and analysis context. Source, gate, thresholds, conditioning, reference, rate and observed tap-epoch changes reset the population. Live windows may overlap and demos are synthetic; σ is population standard deviation.">
                                         <ComboBoxItem Content="Frequency (Hz)" IsSelected="True" />
                                         <ComboBoxItem Content="Period (s)" />
                                         <ComboBoxItem Content="Duty (%)" />

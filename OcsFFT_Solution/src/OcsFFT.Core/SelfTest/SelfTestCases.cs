@@ -10128,6 +10128,23 @@ namespace Enf.OcsFFT.Core
                 SelfTest.Check(cutTimestampR67(streamedR67) == cutTimestampR67(Json.Write(documentR67)),
                     "R67 the streaming JSON twin: WriteJson is BYTE-IDENTICAL to the old ToJson (the document tree through the house Json.Write — indents, ': ', LFs, the trailing newline; only the self-stamped timestamp differs)",
                     streamedR67.Length.ToString(CultureInfo.InvariantCulture) + " chars streamed");
+                // This value exposed the Framework decimal-to-double ULP
+                // mismatch. Check the sample AND the metadata path, rather
+                // than merely parsing an easy integer-valued waveform.
+                double preciseR67 = -3.0980391997148518;
+                string preciseJsonR67 = ScopeExport.ToJson(new double[][] { new[] { preciseR67 } },
+                    new[] { "CH1" }, 2500.0, preciseR67, "precision");
+                var preciseRootR67 = Json.Read(preciseJsonR67) as IDictionary<string, object>;
+                var preciseChannelsR67 = preciseRootR67 != null
+                    ? Dicts.Get(preciseRootR67, "channels") as IList<object> : null;
+                var preciseChannelR67 = preciseChannelsR67 != null && preciseChannelsR67.Count == 1
+                    ? preciseChannelsR67[0] as IDictionary<string, object> : null;
+                var preciseSamplesR67 = preciseChannelR67 != null
+                    ? Dicts.Get(preciseChannelR67, "samples") as IList<object> : null;
+                SelfTest.Check(preciseRootR67 != null && preciseSamplesR67 != null && preciseSamplesR67.Count == 1
+                    && BitConverter.DoubleToInt64Bits(Dicts.AsDouble(preciseRootR67, "t0_s", 0)) == BitConverter.DoubleToInt64Bits(preciseR67)
+                    && BitConverter.DoubleToInt64Bits(Convert.ToDouble(preciseSamplesR67[0], CultureInfo.InvariantCulture)) == BitConverter.DoubleToInt64Bits(preciseR67),
+                    "R67 streaming JSON preserves exact double bits for metadata and a fractional sample");
                 object parsedR67 = Json.Read(streamedR67);
                 var docR67 = parsedR67 as IDictionary<string, object>;
                 var chansR67 = docR67 != null ? Dicts.Get(docR67, "channels") as IList<object> : null;
@@ -11726,6 +11743,25 @@ namespace Enf.OcsFFT.Core
                 "annotations: one per byte on the data lanes, hex labels",
                 r.Error ?? ("count " + r.Annotations.Count));
 
+            // The opposite fixture is deliberately ambiguous: CS assertion,
+            // SCLK and MOSI all change in the same observed interval. The
+            // value may be displayed, but neither ordering nor frame alignment
+            // is proved and the protocol matcher must not accept it as verified.
+            uint[] coincidentWire = (uint[])wire.Clone();
+            coincidentWire[14] |= 1u << 3;
+            coincidentWire[14] ^= 1u << 1;
+            DecoderResult coincident = spi.Decode(new LogicCapture(coincidentWire, Fs, 10), config);
+            SelfTest.Check(coincident.Error == null && coincident.Rows.Count == 4
+                && coincident.Rows[0].Text.Contains(SpiDecoder.SamplingUncertaintyTag)
+                && coincident.Rows[0].Text.Contains(SpiDecoder.AlignmentUncertaintyTag)
+                && coincident.Rows[1].Text.Contains(SpiDecoder.AlignmentUncertaintyTag)
+                && !ProtocolMatcher.ParseLabelByte(coincident.Rows[0].Text).HasValue
+                && coincident.Warnings.Exists(delegate(string warning)
+                { return warning.IndexOf("CS assertion and SCLK changed", StringComparison.Ordinal) >= 0; })
+                && coincident.Warnings.Exists(delegate(string warning)
+                { return warning.IndexOf("physical edge order is unknown", StringComparison.Ordinal) >= 0; }),
+                "SPI coincident CS/clock/data: preserve both uncertainty tags and refuse verified matching");
+
             uint[] sparseWire = new uint[(wire.Length + 1) / 2];
             for (int i = 0; i < sparseWire.Length; i++) sparseWire[i] = wire[i * 2];
             Enf.OcsFFT.Core.Signals.Decoders.DecoderResult sparseSpi = spi.Decode(
@@ -11825,7 +11861,8 @@ namespace Enf.OcsFFT.Core
                 // a clock-defined start for the first CPHA=0 bit cell.
                 var earlyCs = new uint[cellsWire.Length + 100];
                 Array.Copy(cellsWire, 0, earlyCs, 0, 6);
-                for (int i = 6; i < 106; i++) earlyCs[i] = 0u;
+                for (int i = 6; i < 105; i++) earlyCs[i] = 0u;
+                earlyCs[105] = cellsWire[5]; // drive first bit before the clock edge
                 Array.Copy(cellsWire, 6, earlyCs, 106, cellsWire.Length - 6);
                 DecoderResult earlyCsResult = spi.Decode(new LogicCapture(earlyCs, Fs, 10), cellsCfg);
                 SelfTest.Check(earlyCsResult.Error == null && earlyCsResult.Rows.Count == 1
@@ -11907,11 +11944,12 @@ namespace Enf.OcsFFT.Core
                 cellsNoCs.MapPin(SpiDecoder.MosiPin, 1);
                 DecoderResult noFirstBoundary = spi.Decode(new LogicCapture(cellsWire, Fs, 10), cellsNoCs);
                 SelfTest.Check(noFirstBoundary.Error == null && noFirstBoundary.Rows.Count == 1
+                    && noFirstBoundary.Rows[0].Text.Contains(SpiDecoder.AlignmentUncertaintyTag)
                     && noFirstBoundary.BitAnnotations.Count == 7
-                    && noFirstBoundary.BitAnnotations[0].Label == "b6=0"
+                    && noFirstBoundary.BitAnnotations[0].Label == "b6=0 ?"
                     && noFirstBoundary.Warnings.Exists(delegate(string warning)
                     { return warning.IndexOf("omitted", StringComparison.OrdinalIgnoreCase) >= 0; }),
-                    "LA audit: SPI without CS omits its first bit cell when no preceding launch edge was observed");
+                    "LA audit: SPI without CS marks alignment uncertain and omits the unobserved first bit-cell boundary");
 
                 for (int cpol = 0; cpol <= 1; cpol++)
                 for (int cpha = 0; cpha <= 1; cpha++)
@@ -12242,8 +12280,10 @@ namespace Enf.OcsFFT.Core
             noCs.MapPin("mosi", 1);
             r = spi.Decode(capture, noCs);
             SelfTest.Check(r.Error == null && r.Rows.Count == 2
-                && r.Rows[0].Text == "0x45 'E'",
-                "no cs mapped: bytes group continuously",
+                && r.Rows[0].Text == "0x45 'E' " + SpiDecoder.AlignmentUncertaintyTag
+                && r.Rows[1].Text == "0x4E 'N' " + SpiDecoder.AlignmentUncertaintyTag
+                && !ProtocolMatcher.ParseLabelByte(r.Rows[0].Text).HasValue,
+                "no cs mapped: bytes group continuously but alignment is uncertain and cannot match as verified data",
                 r.Error ?? ("rows " + r.Rows.Count));
             uint[] alreadyActive = new uint[wire.Length - 46];
             Array.Copy(wire, 46, alreadyActive, 0, alreadyActive.Length);
@@ -12354,6 +12394,11 @@ namespace Enf.OcsFFT.Core
                     {
                         for (int i = a; i < a + 10; i++) abortWords[i] &= ~(1u << 1);
                     }
+                    // Drive this bit before its sampling edge; assert CS
+                    // before the first edge of each separate transaction.
+                    abortWords[a - 1] = (abortWords[a - 1] & ~(1u << 1))
+                        | ((uint)byteBits[m < 3 ? m : m - 3] << 1);
+                    if (m == 0 || m == 3) abortWords[a - 1] &= ~(1u << 3);
                 }
                 var abortConfig = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
                 abortConfig.MapPin("sclk", 0);
@@ -12385,6 +12430,8 @@ namespace Enf.OcsFFT.Core
                     for (int i = a + 5; i < a + 10; i++) hiWords[i] = (1u << 1) | (1u << 3);
                     if (bit == 1) for (int i = a; i < a + 10; i++) hiWords[i] |= 1u << 1;
                     else for (int i = a; i < a + 10; i++) hiWords[i] &= ~(1u << 1);
+                    hiWords[a - 1] = (hiWords[a - 1] & ~(1u << 1)) | ((uint)bit << 1);
+                    if (m == 0) hiWords[a - 1] |= 1u << 3;
                 }
                 var hiConfig = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
                 hiConfig.MapPin("sclk", 0);
@@ -12411,6 +12458,8 @@ namespace Enf.OcsFFT.Core
                     for (int i = a + 5; i < a + 10; i++) words24[i] = 1u << 1;
                     if (bit == 1) for (int i = a; i < a + 10; i++) words24[i] |= 1u << 1;
                     else for (int i = a; i < a + 10; i++) words24[i] &= ~(1u << 1);
+                    words24[a - 1] = (words24[a - 1] & ~(1u << 1)) | ((uint)bit << 1);
+                    if (m == 0) words24[a - 1] &= ~(1u << 3);
                 }
                 r = spi.Decode(new LogicCapture(words24, Fs, 10), hiConfig);
                 var bits24 = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
@@ -12551,6 +12600,14 @@ namespace Enf.OcsFFT.Core
                     }
                 }
             }
+            // Assert CS during the idle clock level. In CPHA=0 the first
+            // data bit must also be present before the first sample edge;
+            // moving only this preceding sample keeps every existing clock
+            // and row timestamp in the golden vectors unchanged.
+            words[lo0 - 1] &= ~(1u << 3);
+            if (cpha == 0)
+                words[lo0 - 1] = (words[lo0 - 1] & ~((1u << 1) | (1u << 2)))
+                    | (words[lo0] & ((1u << 1) | (1u << 2)));
             return words;
         }
 
@@ -15287,7 +15344,7 @@ namespace Enf.OcsFFT.Core
         private static uint[] BuildSpiWords(int[] bytes)
         {
             var words = new List<uint>();
-            for (int i = 0; i < 8; i++) words.Add((1u << 3) | 1u);   // idle: cs high, data high
+            for (int i = 0; i < 8; i++) words.Add((1u << 3) | (1u << 1)); // idle: CS high, clock low, data high
             foreach (int value in bytes)
             {
                 for (int bit = 7; bit >= 0; bit--)
@@ -15299,7 +15356,7 @@ namespace Enf.OcsFFT.Core
                     words.Add(((uint)data << 1) | 1u);
                 }
             }
-            for (int i = 0; i < 8; i++) words.Add((1u << 3) | 1u);   // idle again
+            for (int i = 0; i < 8; i++) words.Add((1u << 3) | (1u << 1)); // idle again
             return words.ToArray();
         }
 
@@ -24927,6 +24984,19 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && zeroDur.Validate() != null && noMod.Validate() != null
                 && badPeriod.Validate() != null && badCount.Validate() != null,
                 "recipe validate: the honest rejections (no steps, 513 steps - the cap is 512, beyond both scan anchors, zero duration, nothing to gate, period < duration, count 0)");
+            var durationEdge = new SignalRecipe { Kind = SignalRecipeKind.Sequence, SampleRateHz = 48000 };
+            durationEdge.Steps.Add(new SequenceStepRecipe { Recipe = ToneStepRecipe(48000, 100), DurationSec = double.NaN, Repeats = 1 });
+            bool badDurations = durationEdge.Validate() != null;
+            durationEdge.Steps[0].DurationSec = double.PositiveInfinity; badDurations &= durationEdge.Validate() != null;
+            durationEdge.Steps[0].DurationSec = 0.5 / 48000; badDurations &= durationEdge.Validate() != null;
+            durationEdge.Steps[0].DurationSec = double.MaxValue; badDurations &= durationEdge.Validate() != null;
+            SelfTest.Check(badDurations, "sequence duration rejects non-finite, sub-sample and overflowing budgets before conversion");
+            SelfTest.CheckThrows<InvalidOperationException>(delegate { SignalFactory.Create(durationEdge); },
+                "sequence factory reports invalid duration as an invalid recipe");
+            var badBurstDuration = new SignalRecipe { Kind = SignalRecipeKind.Burst, SampleRateHz = 48000,
+                BurstDurationSec = 0.01, BurstPeriodSec = double.NaN, Modulator = ToneStepRecipe(48000, 100) };
+            SelfTest.Check(badBurstDuration.Validate() != null,
+                "burst rejects a non-finite period before converting to samples");
             bool factoryOk = seqRecipe.Validate() == null && burstRecipe.Validate() == null
                 && SignalFactory.Create(seqRecipe).Generate(32).Length == 32
                 && SignalFactory.Create(burstRecipe).Generate(32).Length == 32;
@@ -43368,21 +43438,31 @@ steps:
                     EnfCalFile.Save(tmpCalPath, vrefCal);
                     loadedCal = EnfCalFile.Load(tmpCalPath);
                     string jsonText = File.ReadAllText(tmpCalPath, Encoding.UTF8);
-                    string tampered = jsonText.Replace("\"nominal_vref_v\": 3.3", "\"nominal_vref_v\": 3.25");
-                    if (tampered == jsonText) tampered = jsonText.Replace("3.28", "3.27");
-                    try
+                    // Alter the parsed field, not a particular decimal spelling.
+                    // Keep the original integrity field so the valid document
+                    // must fail specifically on its canonical hash.
+                    var tamperedRoot = Json.Read(jsonText) as IDictionary<string, object>;
+                    if (tamperedRoot != null && tamperedRoot.ContainsKey("nominal_vref_v")
+                        && tamperedRoot.ContainsKey("integrity_fnv1a64"))
                     {
-                        EnfCalFile.Deserialize(tampered);
-                    }
-                    catch (InvalidDataException)
-                    {
-                        tamperCaught = true;
+                        tamperedRoot["nominal_vref_v"] = 3.25;
+                        string tampered = Json.Write(tamperedRoot);
+                        try
+                        {
+                            EnfCalFile.Deserialize(tampered);
+                        }
+                        catch (InvalidDataException ex)
+                        {
+                            tamperCaught = ex.Message.IndexOf("FNV-1a-64 mismatch", StringComparison.Ordinal) >= 0;
+                        }
                     }
                 }
                 finally
                 {
                     if (File.Exists(tmpCalPath)) File.Delete(tmpCalPath);
                 }
+                SelfTest.Check(tamperCaught,
+                    "R184 calibration: changing the parsed nominal VREF while keeping the original hash is rejected as a hash mismatch");
 
                 // Verify ScopeChannel provenance & .enfcap SourceParams stamping
                 var scCh = new ScopeChannel();

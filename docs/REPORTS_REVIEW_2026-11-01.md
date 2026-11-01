@@ -1,3 +1,11 @@
+> **به‌روزرسانی ۲۰۲۶-۱۱-۰۲ / R441:** جدول‌های سه سشن زیر همچنان ریز ادعاها و پیشنهادهای مستقل‌اند؛ یافته‌های جدیدِ واقعی و وضعیت متفاوت از تاریخ خود هر ردیف را این جدول بر آنها مقدم بدان. جزئیات، محدودیت‌ها و آزمون‌ها [`R441`](REPORTED_SELFTEST_R441_2026-11-02.md).
+>
+> | بسته | پیشرفت تازه | هنوز باز / شرط پذیرش |
+> |---|---|---|
+> | ۱ Scope | SM-3 تفکیک مالکیت search/mask با نمودار ساختگی **10/0**؛ JSON حساس به Framework با reader مدل‌شده اصلاح؛ file-trigger **1342/0 + 58/0 fake** و oracle **5000/5000**. | SM-1/2/4/5 شامل domain، freshness، worker و hysteresis؛ CUR، acquisition/drain واقعی، crash و Windows/SciChart. سرچ قدیمی پس از capture تازه warning دارد، پاک خودکار هنوز ندارد. |
+> | ۲ MSO/Measurement/Signal Lab | snapshot اتمی sample/end/epoch و reset جمعیت **25/0 + 18/0**؛ reference **13/0**؛ Sequence/Burst duration **16/0** و oracle ده‌هزار ورودی دقیق. | physical sync/calibration، هم‌پوشانی و frontend، raw/filtered، jitter/ENOB، UI و نرخ واقعی؛ هیچ هم‌زمانی فیزیکی ادعا نشده است. |
+> | ۳ LA/Digital Output/decoders | fixtureهای SPI سازگار با uncertainty و negative-control، راهنمای bit انتهای live با ring، **51/0**؛ C proposal و C# محدود **11/11 assertion شامل تفاوت‌های عمدی**. | high-speed روی برد، ۱۵ vector گزارش، قرارداد offload با نسخه/capability و continuation، raw/gap/provenance و ظرفیت و تطابق firmware؛ twin گواه parity یا zero-loss نیست. |
+
 # بررسی مستقل سه بستهٔ گزارش — ۱ نوامبر ۲۰۲۶
 
 ## دامنه، منبع و درجهٔ اطمینان

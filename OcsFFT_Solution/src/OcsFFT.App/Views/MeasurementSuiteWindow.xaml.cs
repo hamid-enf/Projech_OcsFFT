@@ -116,6 +116,7 @@ namespace Enf.OcsFFT.App.Views
         private int _measurementSource = MeasurementSourceNone;
         private ScopeTapRunHeader _measurementTapHeader;
         private long _measurementTapEnd, _measurementTapVersion, _measurementTapSubscription;
+        private long _measurementTapPopulationEpoch;
         private object _measurementTapWindow;
         private int _measurementTapChannel = -1;
         private UnifiedCapture _measurementFile;
@@ -132,6 +133,32 @@ namespace Enf.OcsFFT.App.Views
         private IeeeSineFitReport _sineFit;
         private IeeeDualChannelReport _dualChannel;
         private readonly WelfordMetricAccumulator[] _statAccums = CreateStatAccumulators();
+        private StatisticsContext _statisticsContext;
+
+        // An accumulated population must describe one analysis contract.
+        // A logical source/feed epoch is not a physical synchronization or
+        // continuity proof, and rolling analysis windows may still overlap.
+        private sealed class StatisticsContext
+        {
+            public int Source, Channel, SampleCount, GateStart, GateEnd;
+            public long RunId, TapEpoch, Subscription;
+            public object File;
+            public string Label;
+            public double Rate, Low, Mid, High;
+            public bool Absolute;
+            public DspConditionMode Dsp;
+            public IeeeReferenceMode Reference;
+
+            public bool SameAs(StatisticsContext other)
+            {
+                return other != null && Source == other.Source && Channel == other.Channel
+                    && SampleCount == other.SampleCount && GateStart == other.GateStart && GateEnd == other.GateEnd
+                    && RunId == other.RunId && TapEpoch == other.TapEpoch && Subscription == other.Subscription
+                    && ReferenceEquals(File, other.File) && string.Equals(Label, other.Label, StringComparison.Ordinal)
+                    && Rate == other.Rate && Low == other.Low && Mid == other.Mid && High == other.High
+                    && Absolute == other.Absolute && Dsp == other.Dsp && Reference == other.Reference;
+            }
+        }
 
         private static WelfordMetricAccumulator[] CreateStatAccumulators()
         {
@@ -575,6 +602,7 @@ namespace Enf.OcsFFT.App.Views
             if (!IsLoaded || SourceCombo == null) return;
             int idx = SourceCombo.SelectedIndex;
             ResetAllStatAccumulators();
+            _statisticsContext = null;
             _hasStatsTapSnapshot = false;
             if (EnfcapChannelCombo != null && idx != SrcEnfcap)
             {
@@ -730,11 +758,11 @@ namespace Enf.OcsFFT.App.Views
             if (!TryResolveRequestedSamples(header.SampleRateHz, !silentIfEmpty, out tapWant)) return false;
 
             var buf = new double[tapWant];
-            long endWritten, snapshotVersion;
+            long endWritten, snapshotVersion, populationEpoch;
             object windowId;
             long subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;
             int got = ScopeTapHub.Channels[ch].SnapshotLatestForMeasurement(buf, header,
-                out endWritten, out windowId, out snapshotVersion);
+                out endWritten, out windowId, out snapshotVersion, out populationEpoch);
             // The run/rate/mode/subscription may have changed while copying.
             if (!ReferenceEquals(header, ScopeTapHub.Current)
                 || subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch) return false;
@@ -766,6 +794,7 @@ namespace Enf.OcsFFT.App.Views
             _measurementTapHeader = header;
             _measurementTapEnd = endWritten;
             _measurementTapVersion = snapshotVersion;
+            _measurementTapPopulationEpoch = populationEpoch;
             _measurementTapWindow = windowId;
             _measurementTapSubscription = subscriptionEpoch;
             _measurementTapChannel = ch;
@@ -1199,6 +1228,7 @@ namespace Enf.OcsFFT.App.Views
             int gateStart, gateEnd;
             ResolveGateSampleSpan(out gateStart, out gateEnd);
             IeeeReferenceMode refMode = SelectedReferenceMode();
+            ObserveStatisticsContext(gateStart, gateEnd, refMode);
 
             if (gateStart == 0 && gateEnd == _samples.Length - 1)
             {
@@ -1226,6 +1256,35 @@ namespace Enf.OcsFFT.App.Views
             UpdateCaptureStatsCard();
             RefreshLogReadout();
             UpdateTrend();
+        }
+
+        private void ObserveStatisticsContext(int gateStart, int gateEnd, IeeeReferenceMode referenceMode)
+        {
+            bool tap = _measurementSource == MeasurementSourceTap && _measurementTapHeader != null;
+            bool file = _measurementSource == MeasurementSourceFile;
+            var next = new StatisticsContext
+            {
+                Source = _measurementSource,
+                Channel = tap ? _measurementTapChannel : (file ? _measurementFileChannel : -1),
+                RunId = tap ? _measurementTapHeader.RunId : 0,
+                TapEpoch = tap ? _measurementTapPopulationEpoch : 0,
+                Subscription = tap ? _measurementTapSubscription : 0,
+                File = file ? _measurementFile : null,
+                Label = _sourceLabel,
+                Rate = _sampleRateHz,
+                SampleCount = _samples.Length,
+                GateStart = gateStart,
+                GateEnd = gateEnd,
+                Dsp = SelectedDspMode(),
+                Reference = referenceMode,
+                Absolute = _thresholds.IsAbsolute,
+                Low = _thresholds.Low,
+                Mid = _thresholds.Mid,
+                High = _thresholds.High
+            };
+            if (_statisticsContext != null && !_statisticsContext.SameAs(next))
+                ResetAllStatAccumulators();
+            _statisticsContext = next;
         }
 
         private void ResetAllStatAccumulators()
@@ -1302,7 +1361,8 @@ namespace Enf.OcsFFT.App.Views
             WelfordMetricAccumulator acc = _statAccums[idx];
             if (acc.Count <= 0)
             {
-                CaptureStatsText.Text = "N = 0 valid analyzed windows for selected metric";
+                CaptureStatsText.Text = "N = 0 valid analyzed windows for selected metric\r\n"
+                    + "New source, gate or settings reset the population; next new window starts N at 1.";
                 return;
             }
             double span = acc.Max - acc.Min;
@@ -1312,7 +1372,8 @@ namespace Enf.OcsFFT.App.Views
                 + "  \u00b7  \u03c3 (population) = " + FormatStatMetricValue(idx, acc.StdDev)
                 + "\r\nMin " + FormatStatMetricValue(idx, acc.Min)
                 + "  \u00b7  Max " + FormatStatMetricValue(idx, acc.Max)
-                + " (\u0394 " + FormatStatMetricValue(idx, span) + ")";
+                + " (\u0394 " + FormatStatMetricValue(idx, span) + ")"
+                + "\r\nSame source/settings; live windows may overlap.";
         }
 
         private void UpdateLeftMeasurements(IeeePulseReport r, IeeeSpectralReport s)

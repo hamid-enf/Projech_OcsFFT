@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **کارت جاری اختیاری:** بستهٔ `R282.440`؛ هر بخش را فقط هنگام فرصت انجام بده. کارت‌های قدیمی معوق‌اند و تکرارشان لازم نیست. هیچ سیم‌کشی، سیگنال یا ابزار خارجی جدید لازم نیست؛ نتیجهٔ Windows هنوز گزارش نشده است. فقط چارت 3D رباتیک معوق است.
+> **کارت جاری اختیاری:** بستهٔ `R282.441`؛ هر بخش را فقط هنگام فرصت انجام بده. کارت‌های قدیمی معوق‌اند و تکرارشان لازم نیست. هیچ سیم‌کشی، سیگنال یا ابزار خارجی جدید لازم نیست؛ نتیجهٔ Windows هنوز گزارش نشده است. فقط چارت 3D رباتیک معوق است.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,23 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — بستهٔ اختیاری SPI / Scope / Measurement / FFT (`R282.440`)
+## Current card — فقط بازآزمایی self-test گزارش‌شده (`R282.441`)، اختیاری
+
+۱. هر زمان فرصت داشتی نسخهٔ تازهٔ همین شاخه را بگیر و از ریشهٔ مخزن روی Windows اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`؛ اگر خطا داد همان خطا را بفرست و ادامه لازم نیست. این build در sandbox اجرا نشده است.
+
+۲. `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` را اجرا کن، از **Tools → Run self-test…** در `Section` گزینهٔ **All sections (master)** را انتخاب و **Run tests** را بزن. **انتظار موردنظر، نه نتیجهٔ تأییدشده:** سربرگ `R282.441` و پایان `Failed: 0`. تعداد پاس‌ها را از خروجی واقعی بخوان؛ انتظار عدد ثابت نداریم. برد، سیم‌کشی و سیگنال خارجی برای خود تست لازم نیست.
+
+۳. اگر صفر بود فقط `green <passed>/0` را بفرست؛ در غیر این صورت **فقط بلوک انتهایی `FAILURES`** و شمارهٔ نسخه/جمع پاس و شکست را بفرست. اگر پنجره یا build خطا داد، گام و پیام را بفرست. کارت‌های قدیمی فعلاً لازم نیست و این آزمون تأیید capture یا کیفیت برد نیست.
+
+---
+
+## کارت تاریخی — اختیاری SPI / Scope / Measurement / FFT (`R282.440`)
 
 **پیش‌نیاز مشترک ۰.** هر زمان فرصت داشتی، از ریشهٔ همین شاخه در Windows بساز:
 

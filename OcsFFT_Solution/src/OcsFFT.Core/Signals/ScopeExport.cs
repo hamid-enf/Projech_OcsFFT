@@ -143,10 +143,10 @@ namespace Enf.OcsFFT.Core.Signals
             writer.Write("\"created_utc\": "); writer.Write(JsonString(DateTime.UtcNow.ToString("o")));
             writer.Write(',');
             writer.Write('\n'); IndentR67(writer, 1);
-            writer.Write("\"sample_rate\": "); writer.Write(R(sampleRateHz));
+            writer.Write("\"sample_rate\": "); writer.Write(Json.FormatDouble(sampleRateHz));
             writer.Write(',');
             writer.Write('\n'); IndentR67(writer, 1);
-            writer.Write("\"t0_s\": "); writer.Write(R(t0Seconds));
+            writer.Write("\"t0_s\": "); writer.Write(Json.FormatDouble(t0Seconds));
             writer.Write(',');
             writer.Write('\n'); IndentR67(writer, 1);
             writer.Write("\"source\": "); writer.Write(JsonString(sourceDescription ?? ""));
@@ -173,7 +173,7 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     if (i > 0) writer.Write(',');
                     writer.Write('\n'); IndentR67(writer, 4);
-                    writer.Write(R(channels[c][channels[c].Length - rows + i]));
+                    writer.Write(Json.FormatDouble(channels[c][channels[c].Length - rows + i]));
                     doneR67++;
                     if (progress != null && doneR67 >= nextProgressR67)
                     {

@@ -5197,12 +5197,15 @@ namespace Enf.OcsFFT.App.Views
                     }
                     ActivityDecoder activity = decoder as ActivityDecoder;
                     ParallelBusDecoder parallel = decoder as ParallelBusDecoder;
+                    SpiDecoder liveSpi = liveSnapshot ? decoder as SpiDecoder : null;
                     bool[] availableLanes = LaneVisibility();
                     result = activity != null
                         ? activity.Decode(decodeTarget, inst.Config, availableLanes)
                         : (parallel != null
                             ? parallel.Decode(decodeTarget, inst.Config, availableLanes)
-                            : decoder.Decode(decodeTarget, inst.Config));
+                            : (liveSpi != null
+                                ? liveSpi.DecodeWithLatestBitGuides(decodeTarget, inst.Config)
+                                : decoder.Decode(decodeTarget, inst.Config)));
                     // Multi-lane decoders can append all MOSI before MISO.
                     // Caps must be chronological, not insertion-order/lane caps.
                     DecoderDisplayOrder.SortChronologically(result);
@@ -5231,7 +5234,7 @@ namespace Enf.OcsFFT.App.Views
                         {
                             result.Warnings.Add("Live display kept up to the newest "
                                 + LiveDecodeMaxRowsPerInstance.ToString(CultureInfo.InvariantCulture)
-                                + " available rows/word/bit annotations; producer caps may omit later bit guides.");
+                                + " available rows/word/bit annotations; producer caps may omit other bit guides.");
                         }
                         bool producerCapped = result.Warnings.Exists(delegate(string warning)
                         {
@@ -5240,8 +5243,9 @@ namespace Enf.OcsFFT.App.Views
                         });
                         if (producerCapped)
                         {
-                            result.Warnings.Add("Use a shorter capture for later bit guides; "
-                                + "zoom alone cannot recover cells omitted by the producer cap.");
+                            result.Warnings.Add(liveSpi != null
+                                ? "Live SPI retains the latest available bit guides; use a shorter captured interval for earlier cells. Zoom alone cannot recover omitted guides."
+                                : "Use a shorter capture for later bit guides; zoom alone cannot recover cells omitted by the producer cap.");
                         }
                         result = OffsetDecoderResult(result, liveTimeOffset);
                     }

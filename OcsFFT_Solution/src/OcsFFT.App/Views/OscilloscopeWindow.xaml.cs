@@ -11044,8 +11044,7 @@ namespace Enf.OcsFFT.App.Views
         {
             // A refusal must not leave earlier marks looking like a result
             // for the current file, trigger or zone.
-            ScopeChart.ClearMarkers();
-            RestoreMaskCursors();
+            ScopeChart.ClearPointMarkers("scope.search");
             SearchStatusText.Text = "Search: refused.";
             ConfigHint.Text = "Search refused: " + reason;
         }
@@ -11194,7 +11193,7 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
-            ScopeChart.ClearMarkers();
+            ScopeChart.ClearPointMarkers("scope.search");
             if (times.Count > 0)
             {
                 var labels = new string[times.Count];
@@ -11202,9 +11201,8 @@ namespace Enf.OcsFFT.App.Views
                 {
                     labels[k] = "\u25B2";   // the fire mark
                 }
-                ScopeChart.SetPointMarkers(times.ToArray(), labels);
+                ScopeChart.SetPointMarkers("scope.search", times.ToArray(), labels);
             }
-            RestoreMaskCursors();
             SearchStatusText.Text = "Search: " + times.Count.ToString(CultureInfo.InvariantCulture)
                 + " fire(s) of '" + TriggerFamilyName(Math.Max(0, TrigTypeCombo.SelectedIndex))
                 + "' marked on the shown window"
@@ -11462,8 +11460,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnSearchClearMarks(object sender, RoutedEventArgs e)
         {
-            ScopeChart.ClearMarkers();
-            RestoreMaskCursors();
+            ScopeChart.ClearPointMarkers("scope.search");
             SearchStatusText.Text = "";
         }
 
@@ -14908,9 +14905,9 @@ namespace Enf.OcsFFT.App.Views
         // the DEDICATED chart line 6 (lines 2/3 retired with CH3/CH4 — R253);
         // (2) the static overlay redraws ONLY when the segment text
         // changes (signature-guarded) — per-window work is evaluate +
-        // verdict text; (3) band/fail annotations refresh at most 4x/s and
-        // the A/B cursors are RESTORED after every ClearMarkers (it wipes
-        // them — they are annotations too).
+        // verdict text; (3) band/fail annotations refresh at most 4x/s.
+        // Search and mask failures have distinct marker owners; updating one
+        // does not remove the other's points, regions, guides or cursors.
         // ------------------------------------------------------------------
         private void OnMaskSegmentsChanged(object sender, TextChangedEventArgs e)
         {
@@ -15267,7 +15264,7 @@ namespace Enf.OcsFFT.App.Views
                 if ((DateTime.UtcNow - _lastMaskMarkerRefresh).TotalSeconds >= MaskMarkerRefreshSeconds)
                 {
                     _lastMaskMarkerRefresh = DateTime.UtcNow;
-                    ScopeChart.ClearMarkers();
+                    ScopeChart.ClearPointMarkers("scope.mask-fail");
                     DrawMaskBands();
                     int marked = Math.Min(result.Failures.Count, MaskMaxFailMarkers);
                     if (marked > 0)
@@ -15279,9 +15276,8 @@ namespace Enf.OcsFFT.App.Views
                             times[i] = result.Failures[i].TimeSeconds;
                             marks[i] = "\u2715";   // ✕
                         }
-                        ScopeChart.SetPointMarkers(times, marks);
+                        ScopeChart.SetPointMarkers("scope.mask-fail", times, marks);
                     }
-                    RestoreMaskCursors();
                 }
             }
             catch (Exception ex)
@@ -15556,9 +15552,8 @@ namespace Enf.OcsFFT.App.Views
                 xs.Add(double.NaN);           ys.Add(double.NaN);
             }
             ScopeChart.SetParametricData(6, xs.ToArray(), ys.ToArray());   // the DEDICATED mask line
-            ScopeChart.ClearMarkers();
+            ScopeChart.ClearPointMarkers("scope.mask-fail"); // failures belonged to the previous mask
             DrawMaskBands();
-            RestoreMaskCursors();
         }
 
         private void DrawMaskBands()
@@ -15576,23 +15571,13 @@ namespace Enf.OcsFFT.App.Views
             ScopeChart.SetRegionMarkers(starts, ends, labels);
         }
 
-        /// <summary>ClearMarkers wipes the A/B cursor annotations too — put
-        /// them back from the stored cursor state.</summary>
-        private void RestoreMaskCursors()
-        {
-            if (ScopeChart == null || CursorsVerticalCheck == null || CursorsHorizontalCheck == null)
-            {
-                return;   // during InitializeComponent
-            }
-            ApplyCursors();
-        }
-
         private void ClearMaskOverlay(string note)
         {
             if (ScopeChart != null)
             {
                 ScopeChart.ClearLine(6);     // the dedicated mask line
-                ScopeChart.ClearMarkers();
+                ScopeChart.ClearPointMarkers("scope.mask-fail");
+                ScopeChart.ClearRegionMarkers();
             }
             _maskOverlaySignature = "";
             if (MaskStatusText != null)
@@ -15600,7 +15585,6 @@ namespace Enf.OcsFFT.App.Views
                 MaskStatusText.Text = note;
                 MaskStatusText.Foreground = Brushes.Gray;
             }
-            RestoreMaskCursors();
         }
 
         private void DrawReference()

@@ -63,6 +63,10 @@ namespace Enf.OcsFFT.App.Services
         // gaps, clears and metadata-only invalidation, including empty rings.
         // Never reset it on a run change. This is not a hardware timestamp.
         private long _msoSnapshotVersion;
+        // Separate channel-local population epoch: advances only for an
+        // observed run, gap, subscription, metadata or front-end boundary,
+        // not for ordinary feeds. It is not proof that no loss occurred.
+        private long _measurementEpochVersion;
 
         /// <summary>Total samples fed since the run started (the reader's cursor base).</summary>
         public long Written
@@ -124,6 +128,7 @@ namespace Enf.OcsFFT.App.Services
             {
                 unchecked { _msoSnapshotVersion++; }
                 ScopeTapHub.AdvanceMsoBoundaryEpoch();
+                unchecked { _measurementEpochVersion++; }
                 _ring.RemoveHead(int.MaxValue);
                 _written = 0;
                 _msoRingRunId = runId;
@@ -204,6 +209,7 @@ namespace Enf.OcsFFT.App.Services
                     || !ScopeTapHub.IsFeedStillActive(expected))) return false;
                 unchecked { _msoSnapshotVersion++; }
                 ScopeTapHub.AdvanceMsoBoundaryEpoch();
+                unchecked { _measurementEpochVersion++; }
                 _wireGapSeq++;
                 if (_wireGaps.Count > 0 && _wireGaps[_wireGaps.Count - 1].FedAt == _written)
                 {
@@ -317,6 +323,7 @@ namespace Enf.OcsFFT.App.Services
                     // second optimistic attempt. Ordinary same-state feeds
                     // do not touch this shared counter.
                     ScopeTapHub.AdvanceMsoBoundaryEpoch();
+                    unchecked { _measurementEpochVersion++; }
                     _msoEpochStart = _written;
                 }
                 _msoLastSubscriptionEpoch = subscriptionEpoch;
@@ -346,6 +353,7 @@ namespace Enf.OcsFFT.App.Services
                     || observedSubscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch) return false;
                 unchecked { _msoSnapshotVersion++; }
                 ScopeTapHub.AdvanceMsoBoundaryEpoch();
+                unchecked { _measurementEpochVersion++; }
                 _msoEpochStart = _written;
                 // Keep the captured epoch, even if a new subscriber arrives
                 // after the check: a retired marker must never relabel itself.
@@ -490,8 +498,21 @@ namespace Enf.OcsFFT.App.Services
         public int SnapshotLatestForMeasurement(double[] dest, ScopeTapRunHeader expected,
             out long endWritten, out object windowId, out long snapshotVersion)
         {
+            long ignoredEpoch;
+            return SnapshotLatestForMeasurement(dest, expected, out endWritten, out windowId,
+                out snapshotVersion, out ignoredEpoch);
+        }
+
+        /// <summary>Also return a channel-local observed population epoch in
+        /// the same locked copy as the samples. Ordinary feeds do not change
+        /// it; noted gaps and observed metadata/front-end boundaries do. This
+        /// software token cannot establish physical continuity.</summary>
+        public int SnapshotLatestForMeasurement(double[] dest, ScopeTapRunHeader expected,
+            out long endWritten, out object windowId, out long snapshotVersion, out long measurementEpoch)
+        {
             bool mismatch;
-            int taken = SnapshotLatestForMso(dest, expected, out endWritten, out mismatch, out windowId, out snapshotVersion);
+            int taken = SnapshotLatestForMso(dest, expected, out endWritten, out mismatch, out windowId,
+                out snapshotVersion, out measurementEpoch);
             return mismatch ? 0 : taken;
         }
 
@@ -525,15 +546,26 @@ namespace Enf.OcsFFT.App.Services
         public int SnapshotLatestForMso(double[] dest, ScopeTapRunHeader expected,
             out long endWritten, out bool identityMismatch, out object windowId, out long snapshotVersion)
         {
+            long ignoredEpoch;
+            return SnapshotLatestForMso(dest, expected, out endWritten, out identityMismatch,
+                out windowId, out snapshotVersion, out ignoredEpoch);
+        }
+
+        private int SnapshotLatestForMso(double[] dest, ScopeTapRunHeader expected,
+            out long endWritten, out bool identityMismatch, out object windowId,
+            out long snapshotVersion, out long measurementEpoch)
+        {
             endWritten = 0;
             identityMismatch = false;
             windowId = null;
             snapshotVersion = 0;
+            measurementEpoch = 0;
             if (dest == null || dest.Length == 0) return 0;
             lock (_gate)
             {
                 long entered = System.Diagnostics.Stopwatch.GetTimestamp();
                 snapshotVersion = _msoSnapshotVersion;
+                measurementEpoch = _measurementEpochVersion;
                 endWritten = _written;
                 long subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;
                 if (expected == null || _msoRingRunId != expected.RunId

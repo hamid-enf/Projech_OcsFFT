@@ -253,6 +253,16 @@ namespace Enf.OcsFFT.Core
             return number;
         }
 
+        // Shared by the tree writer and streaming exporters so that both
+        // the finite representation and legacy non-finite literals agree.
+        internal static string FormatDouble(double value)
+        {
+            if (double.IsNaN(value)) return "NaN";
+            if (value == double.PositiveInfinity) return "Infinity";
+            if (value == double.NegativeInfinity) return "-Infinity";
+            return FormatFiniteDouble(value);
+        }
+
         // ------------------------------------------------------------------
         private static void WriteValue(StringBuilder sb, object value, int depth)
         {
@@ -276,11 +286,7 @@ namespace Enf.OcsFFT.Core
 
             if (value is double)
             {
-                double d = (double)value;
-                if (double.IsNaN(d)) sb.Append("NaN");
-                else if (d == double.PositiveInfinity) sb.Append("Infinity");
-                else if (d == double.NegativeInfinity) sb.Append("-Infinity");
-                else sb.Append(FormatFiniteDouble(d));
+                sb.Append(FormatDouble((double)value));
                 return;
             }
 

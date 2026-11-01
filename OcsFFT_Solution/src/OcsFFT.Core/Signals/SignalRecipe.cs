@@ -994,13 +994,37 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
+        // Sequence and burst have always truncated a positive fractional
+        // sample budget. Preserve that convention, but never cast NaN,
+        // infinity, a sub-sample duration or a count at/above 2^63 to Int64.
+        // The bound is exactly representable as double; (double)long.MaxValue
+        // rounds UP to the same exclusive boundary.
+        internal static bool TryDurationSamples(double seconds, double sampleRateHz, out long samples)
+        {
+            samples = 0;
+            if (!(seconds > 0.0) || double.IsInfinity(seconds)
+                || !(sampleRateHz > 0.0) || double.IsInfinity(sampleRateHz)) return false;
+            double count = seconds * sampleRateHz;
+            if (!(count >= 1.0) || count >= 9223372036854775808.0) return false;
+            samples = (long)count;
+            return true;
+        }
+
+        internal static long RequireDurationSamples(double seconds, double sampleRateHz)
+        {
+            long samples;
+            if (!TryDurationSamples(seconds, sampleRateHz, out samples))
+                throw new InvalidOperationException("Sequence or burst duration must map to at least one sample and fewer than 2^63 samples.");
+            return samples;
+        }
+
         /// <summary>
         /// Full validation. Returns null when the recipe is buildable,
         /// otherwise a plain-language error (shown directly in the UI).
         /// </summary>
         public string Validate()
         {
-            if (SampleRateHz <= 0) return "Sample rate must be positive.";
+            if (!(SampleRateHz > 0) || double.IsInfinity(SampleRateHz)) return "Sample rate must be finite and positive.";
             // R282at-B24: the imperfections' own laws
             if (NoiseSigmaVolts < 0) return "Imperfection noise sigma must be >= 0.";
             if (DroopPercentPerSecond < 0) return "Imperfection droop must be >= 0 %/s.";
@@ -1163,7 +1187,9 @@ namespace Enf.OcsFFT.Core.Signals
                     foreach (SequenceStepRecipe step in Steps)
                     {
                         if (step == null || step.Recipe == null) return "Every sequence step needs a recipe.";
-                        if (step.DurationSec <= 0) return "Every sequence step needs a positive duration.";
+                        long stepSamples;
+                        if (!TryDurationSamples(step.DurationSec, SampleRateHz, out stepSamples))
+                            return "Every sequence step needs a finite duration of at least one sample and fewer than 2^63 samples.";
                         if (step.Repeats < 1) return "Every sequence step needs repeats >= 1.";
                         if (step.Recipe.SampleRateHz != SampleRateHz)
                             return "Step recipes must run at the sequence sample rate.";
@@ -1173,7 +1199,11 @@ namespace Enf.OcsFFT.Core.Signals
                     return null;
 
                 case SignalRecipeKind.Burst:
-                    if (BurstDurationSec <= 0) return "The burst length must be positive.";
+                    long burstSamples, periodSamples;
+                    if (!TryDurationSamples(BurstDurationSec, SampleRateHz, out burstSamples))
+                        return "The burst length must be finite, at least one sample and fewer than 2^63 samples.";
+                    if (!TryDurationSamples(BurstPeriodSec, SampleRateHz, out periodSamples))
+                        return "The burst period must be finite, at least one sample and fewer than 2^63 samples.";
                     if (BurstPeriodSec < BurstDurationSec) return "The burst period must be at least the burst length.";
                     if (BurstCount < 1 || BurstCount > 1000000)
                         return "The burst count must be 1..1000000 (the instrument anchor).";
@@ -1457,7 +1487,7 @@ namespace Enf.OcsFFT.Core.Signals
                         // engine steps (the live readout; routing to the 16
                         // output lines is the transport epoch's job).
                         var engineStep = SequenceStep.Waveform(Create(step.Recipe),
-                            (long)(step.DurationSec * recipe.SampleRateHz), step.Repeats);
+                            SignalRecipe.RequireDurationSamples(step.DurationSec, recipe.SampleRateHz), step.Repeats);
                         engineStep.SyncFlag = step.SyncFlag;
                         engineStep.MarkerFlag = step.MarkerFlag;
                         steps.Add(engineStep);
@@ -1467,8 +1497,8 @@ namespace Enf.OcsFFT.Core.Signals
 
                 case SignalRecipeKind.Burst:
                     return SequenceSource.Burst(Create(recipe.Modulator),
-                        (long)(recipe.BurstDurationSec * recipe.SampleRateHz),
-                        (long)(recipe.BurstPeriodSec * recipe.SampleRateHz),
+                        SignalRecipe.RequireDurationSamples(recipe.BurstDurationSec, recipe.SampleRateHz),
+                        SignalRecipe.RequireDurationSamples(recipe.BurstPeriodSec, recipe.SampleRateHz),
                         recipe.BurstCount, recipe.BurstIdleLevel);
 
                 case SignalRecipeKind.Pulse:

@@ -15,7 +15,7 @@ internal sealed class ReferenceHarness : IDisposable
     public const int MeasurementSourceNone = 0, MeasurementSourceTap = 1, MeasurementSourceFile = 2, MeasurementSourceDemo = 3;
     public int _measurementSource;
     public ScopeTapRunHeader _measurementTapHeader;
-    public long _measurementTapEnd, _measurementTapVersion, _measurementTapSubscription;
+    public long _measurementTapEnd, _measurementTapVersion, _measurementTapSubscription, _measurementTapPopulationEpoch;
     public object _measurementTapWindow;
     public int _measurementTapChannel = -1;
     public UnifiedCapture _measurementFile, _loadedUnified;

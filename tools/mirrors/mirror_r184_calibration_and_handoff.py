@@ -132,6 +132,25 @@ def test_5_end_to_end_calibration_and_handoff_wiring():
     assert "public void LoadExternalWave(" in arb_cs and "public void LoadExternalPair(" in arb_cs
 
 
+def tamper_fixture_is_guarded(source):
+    # R441: fixture edits a parsed value while preserving the old hash. Check
+    # this sequence, not a serializer-dependent spelling like literal 3.3.
+    steps = (
+        'var tamperedRoot = Json.Read(jsonText) as IDictionary<string, object>;',
+        'tamperedRoot.ContainsKey("nominal_vref_v")',
+        'tamperedRoot.ContainsKey("integrity_fnv1a64")',
+        'tamperedRoot["nominal_vref_v"] = 3.25;',
+        'string tampered = Json.Write(tamperedRoot);',
+        'EnfCalFile.Deserialize(tampered);',
+        'ex.Message.IndexOf("FNV-1a-64 mismatch", StringComparison.Ordinal) >= 0;',
+        'SelfTest.Check(tamperCaught,',
+    )
+    positions = [source.find(step) for step in steps]
+    return (min(positions) >= 0 and positions == sorted(positions)
+            and 'tamperedRoot["integrity_fnv1a64"] =' not in source
+            and 'tamperedRoot.Remove("integrity_fnv1a64")' not in source)
+
+
 def test_6_r184a_cross_runtime_json_dicts_and_arb_undo_arity():
     cal_cs = open(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core", "Calibration", "HardwareCalibration.cs"), encoding="utf-8-sig").read()
     for forbidden in ("Json.ReadObject", "Json.GetString", "Json.GetDouble", "Json.GetBool", "Json.GetInt", 'ToString("R"'):
@@ -140,7 +159,12 @@ def test_6_r184a_cross_runtime_json_dicts_and_arb_undo_arity():
 
     st_cs = open(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs"), encoding="utf-8-sig").read()
     assert "ToneComponent" not in st_cs
-    assert '"\\"nominal_vref_v\\": 3.3"' in st_cs
+    assert tamper_fixture_is_guarded(st_cs)
+    for token in ('tamperedRoot["nominal_vref_v"] = 3.25;',
+                  'tamperedRoot.ContainsKey("integrity_fnv1a64")',
+                  'ex.Message.IndexOf("FNV-1a-64 mismatch", StringComparison.Ordinal) >= 0;',
+                  'SelfTest.Check(tamperCaught,'):
+        assert st_cs.count(token) == 1 and not tamper_fixture_is_guarded(st_cs.replace(token, '', 1))
 
     arb_cs = open(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App", "Views", "ArbWaveEditorWindow.xaml.cs"), encoding="utf-8-sig").read()
     assert "_undoA.Push(_chA.Table)" not in arb_cs

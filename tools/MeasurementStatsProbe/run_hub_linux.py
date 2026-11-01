@@ -6,6 +6,7 @@ ROOT=Path(__file__).resolve().parents[2]
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     for arg in ('dotnet','csc','runtime-dir','core-dir','out'): p.add_argument('--'+arg,type=Path,required=True)
+    p.add_argument('--source', type=Path, help='isolated ScopeTapHub source for mutation tests')
     a=p.parse_args(); out=a.out.resolve(); rt=a.runtime_dir.resolve(); core=a.core_dir.resolve()/'Enf.OcsFFT.Core.dll'
     if out==ROOT or ROOT in out.parents or out.exists(): p.error('out must be new and outside checkout')
     if not core.is_file(): p.error('compile Core first')
@@ -14,7 +15,7 @@ def main():
     subprocess.run([str(a.dotnet),str(a.csc),'-nologo','-noconfig','-nostdlib+','-langversion:7.3',
         '-warnaserror+','-target:exe','-out:'+str(dll),'-r:'+str(core)]+refs+[
         str(ROOT/'tools/MeasurementStatsProbe/HubFixture.cs'),
-        str(ROOT/'OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs')],cwd=ROOT,check=True)
+        str(a.source or ROOT/'OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs')],cwd=ROOT,check=True)
     shutil.copyfile(core,out/core.name)
     (out/'MeasurementHub.runtimeconfig.json').write_text(json.dumps({'runtimeOptions':{
         'tfm':'netcoreapp3.1','framework':{'name':'Microsoft.NETCore.App','version':rt.name}}})+'\n')

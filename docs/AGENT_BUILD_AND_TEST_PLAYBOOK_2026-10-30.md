@@ -2,6 +2,41 @@
 
 این سند بنا به درخواست کاربر توضیح می‌دهد این سشن چگونه خطاها را زودتر پیدا کرد؛ «ترفند» تضمین صفر باگ نیست. فرمان‌های مصنوعی و type-check **جای build/اجرای واقعی Windows/WPF یا برد را نمی‌گیرند**. مخزن، سابقهٔ git و نتیجهٔ واقعی هر اجرا منابع حقیقت‌اند؛ ابزارهای موقتی ممکن است پس از بسته‌شدن سشن باقی نمانند.
 
+## بازسازی R441 و بازتولید گزارش Windows
+
+آخرین گزارش واقعی کاربر **5032/42** است؛ متن‌های پایین دربارهٔ 5055/1 تاریخی‌اند. اجرای Linux در بهترین حالت مدل محدود reader و subset است. خروجی‌ها باید تازه و خارج checkout باشند؛ `--help` برای static کل suite را اجرا می‌کند. محیط و hash ابزارها در همین سند پایین‌اند؛ محتوای `~/.cache` و `~/sessionwork` ممکن است حذف شود.
+
+```bash
+set -eu
+R="$HOME/.cache/ocsfft-lab-tools"; D="$R/sdk/dotnet"; C="$R/sdk/sdk/3.1.102/Roslyn/bincore/csc.dll"
+RT="$R/sdk/shared/Microsoft.NETCore.App/3.1.2"; REF="$R/refs/v4.7.2"; WREF="$R/unverified-wpf-refs"
+O="$HOME/sessionwork/r441-repro"; mkdir -p "$O"
+export LD_LIBRARY_PATH="$R/openssl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+export PYTHONPATH="$HOME/.cache/ocsfft-pydeps${PYTHONPATH:+:$PYTHONPATH}" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python3 tools/net472_compile_probe.py --dotnet "$D" --csc "$C" --refs "$REF" --out "$O/core"
+python3 tools/AppSyntheticCompileProbe/run_linux.py --dotnet "$D" --csc "$C" --refs "$WREF" --core-dir "$O/core" --out "$O/app"
+python3 tools/ReportedSelfTestProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/reported"
+python3 tools/ReportedSelfTestProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/signal" --section 'Signal Lab'
+python3 tools/SignalDurationProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/duration"
+python3 tools/ScopeMarkerProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/markers"
+python3 tools/FileTriggerProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/file-trigger"
+python3 tools/FileTriggerProbe/check_trigger_oracle.py --dotnet "$D" --assembly "$O/file-trigger/FileTrigger.dll"
+python3 tools/SpiAuditProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/spi"
+python3 tools/SpiAuditProbe/test_live_wiring.py
+python3 tools/MeasurementStatsProbe/run_linux.py --dotnet "$D" --csc "$C" --refs "$REF" --core-dir "$O/core" --out "$O/stats"
+python3 tools/MeasurementStatsProbe/run_hub_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/hub"
+python3 tools/MeasurementReferenceProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/reference"
+python3 tools/Round441MutationProbe/run_linux.py --dotnet "$D" --csc "$C" --refs "$REF" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/mutants"
+python3 tools/verify_checkout.py
+python3 tools/Round441StaticGuards/test_guards.py
+# فقط پس از ثابت‌کردن snapshot، جدا و بدون اجرای سنگین هم‌زمان:
+python3 tools/static_checks.py
+```
+
+برای بازتولید مبنای **396/42** یا certificate قدیمی، سورس Core را بدون تغییر checkout با `git archive d3b8ee232fbe3ab94413b81ffda4e101285cfc70 OcsFFT_Solution/src/OcsFFT.Core` یا `git archive d89effc4ca7e1c1c1b1a5f40f819125365a812d2 OcsFFT_Solution/src/OcsFFT.Core` در scratch استخراج و با Roslyn و refs `v4.7.2` مانند `tools/net472_compile_probe.py` کامپایل کن. اولی را به `ReportedSelfTestProbe --core-dir` بده؛ خروج **۱ با ۴۲ شکست** انتظار baseline است، نه پاس. برای legacy/current، دو فولدر Core تازه را به `tools/ReportedSelfTestProbe/run_certificate_compat.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --legacy-core-dir <legacy-core-dir> --core-dir "$O/core" --out "$O/certificate"` بده. فایل نمونه و DLL مدل صرفاً synthetic و خارج checkout است و نباید توزیع شود. تفاوت checksum notes و تغییر کوچک G12 به‌عمد به‌عنوان محدودیت دیده می‌شود، نه باگ رازداری/اصالت حل‌شده.
+
+`git status`, `git cat-file -e <sha>^{commit}` و manifest byte/mode راه تشخیص snapshot هستند؛ دست‌کاری index با `reset/checkout` یا stage انبوه ممنوع است. Platform/SCPI قبلاً hang شد؛ نتیجهٔ پاس ندارد. `.440` static قدیمی **531/535** بود و اجرای دوم تا 57/0 متوقف شد؛ اینها پاس نهایی نیستند.
+
 ## آغاز هر سشن و محدودیت‌ها
 
 1. ابتدا `docs/NEXT_AGENT_HANDOFF_2026-10-27.md`, `SESSION_LOG.md`, `TEST_QUEUE.md`, `MANUAL_TESTS.md`, `ROADMAP.md` و گزارش مرتبط را بخوان؛ اطلاعات قدیمی را با سورس/لاگ تطبیق بده. دستور تازهٔ کاربر مقدم است.

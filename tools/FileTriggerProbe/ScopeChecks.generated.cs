@@ -37,13 +37,20 @@ namespace FileTriggerProbe
     }
     public sealed class FakeChart
     {
-        public double[] Markers = new double[0], LastLine, ReferenceLine, ReferenceX, LastGapX, LastGapY;
+        public double[] Markers = new double[0], MaskMarkers = new double[0], LastLine, ReferenceLine, ReferenceX, LastGapX, LastGapY;
+        public bool RegionPresent, GuidePresent, CursorPresent;
         public int GapAwareDraws, LastGapLine = -1;
         public double LastT0, LastRate, ReferenceT0;
         public int ClearMarkersCalls;
         public void ClearAll() { LastLine = ReferenceLine = ReferenceX = null; Markers = new double[0]; }
         public void ClearLine(int line) { if (line == 4) ReferenceLine = ReferenceX = null; }
-        public void ClearMarkers() { ClearMarkersCalls++; Markers = new double[0]; }
+        public void ClearMarkers() { ClearMarkersCalls++; Markers = MaskMarkers = new double[0]; RegionPresent = GuidePresent = false; }
+        public void ClearPointMarkers(string owner)
+        {
+            if (owner == "scope.search") Markers = new double[0];
+            else if (owner == "scope.mask-fail") MaskMarkers = new double[0];
+            else throw new ArgumentException("unexpected marker owner");
+        }
         public void SetXRange(double start, double end) { }
         public void SetLineData(int line, double[] values, double rate, double t0, int max)
         {
@@ -66,6 +73,12 @@ namespace FileTriggerProbe
         public void SetCaptureSparseData(int line, double[] x, double[] y)
         { SetParametricData(line, x, y); }
         public void SetPointMarkers(double[] times, string[] labels) { Markers = times; }
+        public void SetPointMarkers(string owner, double[] times, string[] labels)
+        {
+            if (owner == "scope.search") Markers = times;
+            else if (owner == "scope.mask-fail") MaskMarkers = times;
+            else throw new ArgumentException("unexpected marker owner");
+        }
     }
     public sealed class FakeDispatcher
     {
@@ -600,8 +613,7 @@ namespace FileTriggerProbe
         {
             // A refusal must not leave earlier marks looking like a result
             // for the current file, trigger or zone.
-            ScopeChart.ClearMarkers();
-            RestoreMaskCursors();
+            ScopeChart.ClearPointMarkers("scope.search");
             SearchStatusText.Text = "Search: refused.";
             ConfigHint.Text = "Search refused: " + reason;
         }
@@ -749,7 +761,7 @@ namespace FileTriggerProbe
                 }
             }
 
-            ScopeChart.ClearMarkers();
+            ScopeChart.ClearPointMarkers("scope.search");
             if (times.Count > 0)
             {
                 var labels = new string[times.Count];
@@ -757,9 +769,8 @@ namespace FileTriggerProbe
                 {
                     labels[k] = "\u25B2";   // the fire mark
                 }
-                ScopeChart.SetPointMarkers(times.ToArray(), labels);
+                ScopeChart.SetPointMarkers("scope.search", times.ToArray(), labels);
             }
-            RestoreMaskCursors();
             SearchStatusText.Text = "Search: " + times.Count.ToString(CultureInfo.InvariantCulture)
                 + " fire(s) of '" + TriggerFamilyName(Math.Max(0, TrigTypeCombo.SelectedIndex))
                 + "' marked on the shown window"
@@ -1900,9 +1911,11 @@ namespace FileTriggerProbe
                     "CAP-D34: search marks only the real edge after the file seam");
                 Check(scope.SearchStatusText.Text.Contains("declared seams") && scope.SearchStatusText.Text.Contains("missing time not reconstructed"),
                     "CAP-D34: search names declared resets and does not invent missing time");
-                scope.Go(2); scope.Search();
+                scope.Go(2); scope.ScopeChart.MaskMarkers = new[] { 7.0 }; scope.ScopeChart.RegionPresent = true; scope.Search();
                 Check(scope._deepWindowFileStart == 2 && scope.ScopeChart.Markers.Length == 1 && Near(scope.ScopeChart.Markers[0], 0.3),
                     "CAP-D34: Go preserves the full-file start; a seam on the window edge does not block a local edge");
+                Check(scope.ScopeChart.MaskMarkers.Length == 1 && scope.ScopeChart.RegionPresent,
+                    "successful search replaces its own points without clearing mask failures or regions");
                 var interior = Full(new[] { 1.0, 1, -1, -1, 1, 1, -1, 1 }, 4, false);
                 interior.ModeCombo.SelectedIndex = 0; interior.Display(); interior.Go(2); interior.Search();
                 Check(interior._deepWindowFileStart == 2 && interior.ScopeChart.Markers.Length == 0,
@@ -1913,9 +1926,14 @@ namespace FileTriggerProbe
                     && flat.SearchStatusText.Text.Contains("synthetic empty diagnostic"),
                     "CAP-D34: zero-fire diagnostic runs only when there are no declared seams");
                 var nonFinite = Full(new[] { -1.0, double.NaN, 1, -1, 1 }, -1, false);
-                nonFinite.ModeCombo.SelectedIndex = 0; nonFinite.Display(); nonFinite.ScopeChart.Markers = new[] { 123.0 }; nonFinite.Search();
+                nonFinite.ModeCombo.SelectedIndex = 0; nonFinite.Display(); nonFinite.ScopeChart.Markers = new[] { 123.0 };
+                nonFinite.ScopeChart.MaskMarkers = new[] { 456.0 }; nonFinite.ScopeChart.RegionPresent = true;
+                nonFinite.ScopeChart.GuidePresent = true; nonFinite.ScopeChart.CursorPresent = true; nonFinite.Search();
                 Check(nonFinite.ScopeChart.Markers.Length == 0 && nonFinite.ConfigHint.Text.Contains("non-finite"),
                     "CAP-D34: a non-finite sample refuses the search and clears stale marks");
+                Check(nonFinite.ScopeChart.MaskMarkers.Length == 1 && nonFinite.ScopeChart.RegionPresent
+                    && nonFinite.ScopeChart.GuidePresent && nonFinite.ScopeChart.CursorPresent,
+                    "search refusal preserves unrelated mask, region, guide and cursor markers");
                 var bad = Full(new[] { -1.0, -1, 1, 1 }, 2, true);
                 bad.ModeCombo.SelectedIndex = 0; bad.Display(); bad.ScopeChart.Markers = new[] { 123.0 }; bad.Search();
                 Check(bad.ScopeChart.Markers.Length == 0 && bad.ConfigHint.Text.Contains("Search refused")

@@ -22,6 +22,40 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOLUTION = os.path.join(ROOT, "OcsFFT_Solution")
 FIRMWARE = os.path.join(ROOT, "firmware", "enf")
 
+
+def r53_marker_owner_problems(chart):
+    """The capped more-chip belongs to the same owner as the drawn points."""
+    required = ('SetPointMarkersCore(times, labels, _pointMarkerAnnotations);',
+                'SetPointMarkersCore(times, labels, group);',
+                'group.Add(line);', 'group.Add(chip);', 'group.Add(moreChip);')
+    return ['the R53 points and more-chip must stay in their selected marker owner (S9-05)'] if any(x not in chart for x in required) else []
+
+
+def r441_search_refusal_problems(refuse):
+    """Search refusal clears its own owner before status, not other groups."""
+    code = ''.join(ch for _kind, ch in scan_csharp(refuse))
+    order = [code.find(token) for token in ('ScopeChart.ClearPointMarkers();',
+                                           'SearchStatusText.Text =', 'ConfigHint.Text =')]
+    if (min(order) < 0 or order != sorted(order)
+            or 'ScopeChart.ClearPointMarkers("scope.search");' not in refuse
+            or 'ScopeChart.ClearMarkers();' in code):
+        return ['refused search must clear only its own earlier marks and explain the refusal']
+    return []
+
+
+def r75_scope_json_comma_problems(source):
+    """All six commas are separately written after their own values."""
+    sites = [
+        ('writer.Write("\\\"created_utc\\\": "); writer.Write(JsonString(DateTime.UtcNow.ToString("o")));\n            writer.Write(\',\');', 'created_utc'),
+        ('writer.Write("\\\"sample_rate\\\": "); writer.Write(Json.FormatDouble(sampleRateHz));\n            writer.Write(\',\');', 'sample_rate'),
+        ('writer.Write("\\\"t0_s\\\": "); writer.Write(Json.FormatDouble(t0Seconds));\n            writer.Write(\',\');', 't0_s'),
+        ('writer.Write("\\\"source\\\": "); writer.Write(JsonString(sourceDescription ?? ""));\n            writer.Write(\',\');', 'source'),
+        ('writer.Write("\\\"name\\\": "); writer.Write(JsonString(channelNames[c]));\n                writer.Write(\',\');', 'name'),
+        ('writer.Write(channels[c].Length.ToString(CultureInfo.InvariantCulture));\n                writer.Write(\',\');', 'full_count'),
+    ]
+    return ['ScopeExport.WriteJson: the container comma after "%s" must ride its own Write line (the R75 six)' % name
+            for pin, name in sites if pin not in source]
+
 # project dir name -> root namespace (assembly name == root namespace here)
 PROJECT_NS = {
     "OcsFFT.App": "Enf.OcsFFT.App",
@@ -31288,8 +31322,7 @@ def check_r33_using_coverage_round():
         problems.append('the R53 old uncapped count line must be GONE (the degree-2 item, S9-05)')
     if chart53.count('for (int i = 0; i < times.Length; i++)') != 0:
         problems.append('the R53 drawing loop must ride the capped count (never times.Length, S9-05)')
-    if '_pointMarkerAnnotations.Add(moreChip);' not in chart53:
-        problems.append('the R53 more-chip must live in the point-marker family group (cleared with the rest, S9-05)')
+    problems.extend(r53_marker_owner_problems(chart53))
     mirror53 = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r53_marker_cap.py')
     if not os.path.exists(mirror53):
         problems.append('tools/mirrors/mirror_r53_marker_cap.py must exist (mirror-first: the marker cap, R53)')
@@ -33655,17 +33688,7 @@ def check_r75_console_debt_round():
     se = os.path.join(core, 'Signals', 'ScopeExport.cs')
     with open(se, 'r', encoding='utf-8-sig') as f:
         secode = f.read()
-    comma_sites = [
-        ('writer.Write("\\"created_utc\\": "); writer.Write(JsonString(DateTime.UtcNow.ToString("o")));\n            writer.Write(\',\');', 'created_utc'),
-        ('writer.Write("\\"sample_rate\\": "); writer.Write(R(sampleRateHz));\n            writer.Write(\',\');', 'sample_rate'),
-        ('writer.Write("\\"t0_s\\": "); writer.Write(R(t0Seconds));\n            writer.Write(\',\');', 't0_s'),
-        ('writer.Write("\\"source\\": "); writer.Write(JsonString(sourceDescription ?? ""));\n            writer.Write(\',\');', 'source'),
-        ('writer.Write("\\"name\\": "); writer.Write(JsonString(channelNames[c]));\n                writer.Write(\',\');', 'name'),
-        ('writer.Write(channels[c].Length.ToString(CultureInfo.InvariantCulture));\n                writer.Write(\',\');', 'full_count'),
-    ]
-    for pin, what in comma_sites:
-        if pin not in secode:
-            problems.append('ScopeExport.WriteJson: the container comma after "%s" must ride its own Write line (the R75 six)' % what)
+    problems.extend(r75_scope_json_comma_problems(secode))
 
     # ---- (3) the envelope snapshot ----
     st = os.path.join(core, 'SelfTest', 'SelfTestCases.cs')
@@ -43543,7 +43566,7 @@ def check_scope_front_end_observation_contract():
             complete, "observed = null;", "(started & 1L) != 0", "SnapshotFrontEnd()",
             "if (started != Interlocked.Read(ref _frontEndRevision)) return false;", "observed = candidate;"):
             problems.append("front-end observation must reject in-progress or overlapping writes around the snapshot")
-        snap = module.extract(hub, "public int SnapshotLatestForMso(double[] dest, ScopeTapRunHeader expected,\n            out long endWritten, out bool identityMismatch, out object windowId, out long snapshotVersion)")
+        snap = module.extract(hub, "private int SnapshotLatestForMso(double[] dest, ScopeTapRunHeader expected,\n            out long endWritten, out bool identityMismatch, out object windowId,\n            out long snapshotVersion, out long measurementEpoch)")
         unknown = snap.find("if (_written > 0 && _frontEnd == null)")
         if unknown < 0 or not ordered(snap[unknown:], "if (_written > 0 && _frontEnd == null)",
                        "identityMismatch = true;", "return 0;", "long minimumStart = _msoEpochStart;"):
@@ -43698,7 +43721,7 @@ def check_mso_coherent_snapshot_contract():
                 problems.append("MSO %s must advance the version under the channel gate before mutation" % label)
         if hub.count(advance) != len(rules) or re.search(r"\b_msoSnapshotVersion\s*=(?!=)", hub):
             problems.append("MSO channel version must not reset on a new run or skip a covered mutation")
-        copied = extract(hub, "public int SnapshotLatestForMso(double[] dest, ScopeTapRunHeader expected,\n            out long endWritten, out bool identityMismatch, out object windowId, out long snapshotVersion)")
+        copied = extract(hub, "private int SnapshotLatestForMso(double[] dest, ScopeTapRunHeader expected,\n            out long endWritten, out bool identityMismatch, out object windowId,\n            out long snapshotVersion, out long measurementEpoch)")
         if not ordered(copied, "lock (_gate)", "snapshotVersion = _msoSnapshotVersion;",
                        "SnapshotLatestLocked(dest, minimumStart)", "return taken;"):
             problems.append("MSO copy must read the version under its channel gate")
@@ -44594,9 +44617,8 @@ def check_file_trigger_seam_wiring():
                        "double.IsInfinity(zs * fs)", "double.IsInfinity(ze * fs)",
                        "RefuseTriggerSearch(", "foreach (long fire in fires)"):
             problems.append("zone bounds must be validated and refused before testing candidates")
-        refuse = method(scope, "private void RefuseTriggerSearch(")
-        if not ordered(refuse, "ScopeChart.ClearMarkers();", "RestoreMaskCursors();", "SearchStatusText.Text =", "ConfigHint.Text ="):
-            problems.append("refused search must clear earlier marks and explain the refusal")
+        refuse = extract(scope, "private void RefuseTriggerSearch(")
+        problems.extend(r441_search_refusal_problems(refuse))
         go = method(scope, "private void OnGoSample(")
         if "SetFileMeasurementWindow(view, start);" not in go:
             problems.append("full and lazy Go windows must retain their source index")
@@ -44660,7 +44682,7 @@ def check_file_trigger_seam_wiring():
         if not re.search(lazy_notice, opening) or not re.search(full_notice, opening):
             problems.append("open banners must preserve both trigger-refusal notices")
         runner = read(ROOT, "tools", "FileTriggerProbe", "Program.cs")
-        if any(tok not in runner for tok in ("pins < 55", "fakePassed < 56", "CAP-D31..D37 PASS")):
+        if any(tok not in runner for tok in ("pins < 55", "fakePassed < 58", "CAP-D31..D37 PASS")):
             problems.append("focused trigger runner must enforce both test groups")
         test_registry = read(src, "OcsFFT.Core", "SelfTest", "SelfTest.cs")
         if "FileTriggerIntegrityTests.Run" not in test_registry or "ReferenceReadIntegrityTests.Run" not in test_registry:
@@ -45359,6 +45381,21 @@ def check_report_regression_wiring():
 
 
 CHECKS.append(("R282.432 report regression: Arb metadata and numeric readout wiring", check_report_regression_wiring))
+
+
+def check_r441_spi_live_wiring():
+    """Static dispatch guard with negative controls; no WPF or device execution."""
+    probe = os.path.join(ROOT, "tools", "SpiAuditProbe", "test_live_wiring.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["SPI live dispatch guard could not run: %s" % ex]
+    if result.returncode != 0 or "R441 SPI LIVE WIRING: 6/6 guards passed" not in result.stdout:
+        return ["SPI live dispatch guard failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("R282.441 live SPI latest-guide dispatch and fallback (static only)", check_r441_spi_live_wiring))
 
 
 def main():

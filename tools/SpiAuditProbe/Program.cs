@@ -362,6 +362,126 @@ internal static class SpiAuditProbe
         }
         Check("report fixture has expected full-duplex source bytes", mosi.Length == 4 && miso.Length == 4);
     }
+    private static uint[] LongMode0(int bits)
+    {
+        // Independent direct wire fixture, not the product encoder. 100 MS/s
+        // with eight samples per clock represents a synthetic 12.5 MHz SCLK;
+        // it makes no assertion about the user's board or analog timing.
+        var words = new List<uint>(bits * 8 + 15);
+        Emit(words, 0, 0, 0, 1, 5);
+        Emit(words, 0, 0, 0, 0, 5);
+        for (int i = 0; i < bits; i++)
+        {
+            int b = i / 8, shift = 7 - i % 8;
+            int m = (((b * 73 + 37) & 255) >> shift) & 1;
+            int s = (((b * 19 + 91) & 255) >> shift) & 1;
+            Emit(words, 0, m, s, 0, 4); // drive during inactive clock
+            Emit(words, 1, m, s, 0, 4); // sample on rising edge
+        }
+        Emit(words, 0, 0, 0, 1, 5); // observed final falling edge + deselect
+        return words.ToArray();
+    }
+    private static bool EqualRows(DecoderResult a, DecoderResult b)
+    {
+        if (a.Error != b.Error || a.Rows.Count != b.Rows.Count || a.Annotations.Count != b.Annotations.Count) return false;
+        for (int i = 0; i < a.Rows.Count; i++)
+        {
+            var x = a.Rows[i]; var y = b.Rows[i];
+            if (x.Lane != y.Lane || x.Kind != y.Kind || x.Text != y.Text
+                || x.StartSeconds != y.StartSeconds || x.EndSeconds != y.EndSeconds) return false;
+        }
+        for (int i = 0; i < a.Annotations.Count; i++)
+        {
+            var x = a.Annotations[i]; var y = b.Annotations[i];
+            if (x.Lane != y.Lane || x.Label != y.Label || x.StartSeconds != y.StartSeconds || x.EndSeconds != y.EndSeconds) return false;
+        }
+        return true;
+    }
+    private static bool EqualGuides(DecoderResult a, DecoderResult b)
+    {
+        if (a.BitAnnotations.Count != b.BitAnnotations.Count) return false;
+        for (int i = 0; i < a.BitAnnotations.Count; i++)
+        {
+            var x = a.BitAnnotations[i]; var y = b.BitAnnotations[i];
+            if (x.Lane != y.Lane || x.Label != y.Label || x.StartSeconds != y.StartSeconds || x.EndSeconds != y.EndSeconds) return false;
+        }
+        return true;
+    }
+    private static void LongTransactions()
+    {
+        const double fs = 100000000.0;
+        const int bytes = 3072, bits = bytes * 8, cap = 8192;
+        var decoder = new SpiDecoder(); var cfg = Config(0, 0);
+        uint[] wire = LongMode0(bits);
+        var capture = new LogicCapture(wire, fs, 4);
+        DecoderResult first = decoder.Decode(capture, cfg);
+        DecoderResult latest = decoder.DecodeWithLatestBitGuides(capture, cfg);
+        bool bytesOk = first.Error == null && first.Rows.Count == bytes * 2;
+        if (bytesOk) for (int lane = 0; lane < 2; lane++) for (int i = 0; i < bytes; i++)
+        {
+            DecoderRow row = first.Rows[lane * bytes + i];
+            int want = lane == 0 ? (i * 73 + 37) & 255 : (i * 19 + 91) & 255;
+            bytesOk &= row.Lane == lane + 1 && ProtocolMatcher.ParseLabelByte(row.Text) == want
+                && At(row.StartSeconds, fs, 10 + (i * 8) * 8 + 4)
+                && At(row.EndSeconds, fs, 10 + (i * 8 + 7) * 8 + 4);
+        }
+        Check("long CS-framed synthetic 12.5 MHz SPI preserves every duplex byte and sampled-edge span",
+            bytesOk && !Has(first, "sampling is sparse") && wire.Length < 250000,
+            "bytes/lane=" + bytes + " samples=" + wire.Length + "; physical device not measured");
+        Check("first/latest guide policy never changes decoded words, word annotations or timings", EqualRows(first, latest));
+        bool locations = first.BitAnnotations.Count == cap * 2 && latest.BitAnnotations.Count == cap * 2;
+        if (locations)
+        {
+            for (int lane = 0; lane < 2; lane++)
+            {
+                int start = lane * cap;
+                locations &= first.BitAnnotations[start].Lane == lane + 1
+                    && At(first.BitAnnotations[start].StartSeconds, fs, 18)
+                    && latest.BitAnnotations[start].Lane == lane + 1
+                    && At(latest.BitAnnotations[start].StartSeconds, fs, 10 + (bits - cap) * 8)
+                    && At(latest.BitAnnotations[start + cap - 1].EndSeconds, fs, 10 + bits * 8);
+            }
+        }
+        Check("bounded guides retain the first or latest observed cells, on both lanes", locations
+            && Has(first, "first 8192") && Has(first, "later")
+            && Has(latest, "latest 8192") && Has(latest, "earlier"),
+            "first=" + first.BitAnnotations.Count + " latest=" + latest.BitAnnotations.Count);
+        DecoderDisplayOrder.SortChronologically(latest);
+        bool clipped = DecoderDisplayOrder.KeepLatest(latest, cap);
+        bool tailOnBoth = false;
+        if (clipped && latest.BitAnnotations.Count == cap)
+        {
+            bool mosi = false, miso = false;
+            foreach (DecoderAnnotation a in latest.BitAnnotations) { mosi |= a.Lane == 1; miso |= a.Lane == 2; }
+            tailOnBoth = mosi && miso
+                && At(latest.BitAnnotations[latest.BitAnnotations.Count - 1].EndSeconds, fs, 10 + bits * 8);
+        }
+        Check("live chronological display cap includes recent guides on both lanes", tailOnBoth);
+        var shortCapture = new LogicCapture(LongMode0(64), fs, 4);
+        DecoderResult smallFirst = decoder.Decode(shortCapture, cfg), smallLatest = decoder.DecodeWithLatestBitGuides(shortCapture, cfg);
+        Check("below the cap, first/latest guide policies are exactly identical", EqualRows(smallFirst, smallLatest)
+            && EqualGuides(smallFirst, smallLatest) && !Has(smallLatest, "capped"));
+        var exactly = new LogicCapture(LongMode0(cap + 1), fs, 4);
+        DecoderResult exactFirst = decoder.Decode(exactly, cfg), exactLatest = decoder.DecodeWithLatestBitGuides(exactly, cfg);
+        Check("exactly 8192 observed guides do not claim that a cap dropped data", exactFirst.BitAnnotations.Count == cap * 2
+            && EqualGuides(exactFirst, exactLatest) && !Has(exactFirst, "capped") && !Has(exactLatest, "capped"));
+        var oneOver = new LogicCapture(LongMode0(cap + 2), fs, 4);
+        DecoderResult oneFirst = decoder.Decode(oneOver, cfg), oneLatest = decoder.DecodeWithLatestBitGuides(oneOver, cfg);
+        Check("one guide beyond the cap reports exactly one omitted per lane", Has(oneFirst, "1 later observed guide")
+            && Has(oneLatest, "1 earlier observed guide") && EqualRows(oneFirst, oneLatest)
+            && At(oneLatest.BitAnnotations[0].StartSeconds - oneFirst.BitAnnotations[0].StartSeconds, fs, 8));
+        int seam = 10 + 1001 * 8 + 4;
+        var discontinuous = new LogicCapture(wire, fs, 4) { SegmentStarts = new[] { seam } };
+        DecoderResult seamFirst = decoder.Decode(discontinuous, cfg), seamLatest = decoder.DecodeWithLatestBitGuides(discontinuous, cfg);
+        bool doesNotCross = EqualRows(seamFirst, seamLatest) && Has(seamLatest, "discontinuity");
+        foreach (DecoderRow row in seamLatest.Rows) if (row.EndSeconds * fs >= seam) doesNotCross = false;
+        foreach (DecoderAnnotation cell in seamLatest.BitAnnotations) if (cell.EndSeconds * fs >= seam) doesNotCross = false;
+        Check("latest-guide mode cannot bridge an unobserved seam or fabricate post-gap framing", doesNotCross);
+        DecoderResult unframed = decoder.DecodeWithLatestBitGuides(capture, Config(0, 0, false));
+        Check("long no-CS capture remains alignment-uncertain in latest-guide mode", unframed.Rows.Count == bytes * 2
+            && unframed.Rows[0].Text.Contains(SpiDecoder.AlignmentUncertaintyTag)
+            && ProtocolMatcher.ParseLabelByte(unframed.Rows[0].Text) == null);
+    }
     public static int Main(string[] args)
     {
         using (var doc = JsonDocument.Parse(File.ReadAllText(args[0])))
@@ -369,7 +489,7 @@ internal static class SpiAuditProbe
             JsonElement first = default(JsonElement); int count = 0;
             foreach (JsonElement v in doc.RootElement.EnumerateArray())
             { if (count == 0) first = v; Vector(v); count++; }
-            Check("exactly four report SPI modes exercised", count == 4); HandMatrix(); Safety(first);
+            Check("exactly four report SPI modes exercised", count == 4); HandMatrix(); Safety(first); LongTransactions();
         }
         Console.WriteLine("SPI AUDIT: " + passed + " passed / " + failed + " failed (synthetic only; no board/WPF)");
         return failed == 0 ? 0 : 1;

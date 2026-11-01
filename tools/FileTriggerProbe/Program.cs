@@ -42,7 +42,7 @@ internal static class Program
             }
             int fakeFailed;
             int fakePassed = FileTriggerProbe.ScopeChecks.Run(scratch, out fakeFailed);
-            if (fakePassed < 56 || fakeFailed != 0)
+            if (fakePassed < 58 || fakeFailed != 0)
             {
                 Console.WriteLine("CAP-D31..D37 FAIL");
                 return 1;

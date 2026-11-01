@@ -2118,6 +2118,10 @@ namespace Enf.OcsFFT.Charting.Views
         // ClearMarkers clears the marker families — NEVER the cursors.
         private readonly System.Collections.Generic.List<AnnotationBase> _pointMarkerAnnotations =
             new System.Collections.Generic.List<AnnotationBase>();
+        // Independent owners (for example Scope search and mask failures)
+        // must not replace each other's point markers on each refresh.
+        private readonly System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<AnnotationBase>> _namedPointMarkerAnnotations =
+            new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<AnnotationBase>>(StringComparer.Ordinal);
         private readonly System.Collections.Generic.List<AnnotationBase> _regionAnnotations =
             new System.Collections.Generic.List<AnnotationBase>();
         private readonly System.Collections.Generic.List<AnnotationBase> _guideAnnotations =
@@ -2140,12 +2144,35 @@ namespace Enf.OcsFFT.Charting.Views
         /// </summary>
         public void SetPointMarkers(double[] times, string[] labels)
         {
+            SetPointMarkersCore(times, labels, _pointMarkerAnnotations);
+        }
+
+        /// <summary>Replace one explicitly named point-marker owner, leaving
+        /// other named owners, the default point family, regions, guides and
+        /// cursors alone. Each owner has its own display cap.</summary>
+        public void SetPointMarkers(string owner, double[] times, string[] labels)
+        {
+            if (string.IsNullOrWhiteSpace(owner)) throw new ArgumentException("A marker owner is required.", "owner");
             if (times == null || labels == null) throw new ArgumentNullException("times");
-            RemoveAnnotationGroup(_pointMarkerAnnotations);
+            if (times.Length != labels.Length) throw new ArgumentException("times/labels must have equal length.");
+            System.Collections.Generic.List<AnnotationBase> group;
+            if (!_namedPointMarkerAnnotations.TryGetValue(owner, out group))
+            {
+                group = new System.Collections.Generic.List<AnnotationBase>();
+                _namedPointMarkerAnnotations.Add(owner, group);
+            }
+            SetPointMarkersCore(times, labels, group);
+        }
+
+        private void SetPointMarkersCore(double[] times, string[] labels,
+            System.Collections.Generic.List<AnnotationBase> group)
+        {
+            if (times == null || labels == null) throw new ArgumentNullException("times");
             if (times.Length != labels.Length)
             {
                 throw new ArgumentException("times/labels must have equal length.");
             }
+            RemoveAnnotationGroup(group);
             // R53 (the V2 audit's S9-05, degree-2): THE CHART OWNS THE
             // CAP. The lane assignment below is O(count^2 * lanes) and
             // every marker is TWO SciChart annotations — the search path
@@ -2266,7 +2293,7 @@ namespace Enf.OcsFFT.Charting.Views
                     StrokeDashArray = new DoubleCollection { 4, 3 }
                 };
                 Chart.Annotations.Add(line);
-                _pointMarkerAnnotations.Add(line);
+                group.Add(line);
                 // R227: stacked labels at the same height fell on each other —
                 // each marker gets its OWN lane plus a solid chip so the
                 // text reads over the trace.
@@ -2283,7 +2310,7 @@ namespace Enf.OcsFFT.Charting.Views
                     VerticalAnchorPoint = VerticalAnchorPoint.Top
                 };
                 Chart.Annotations.Add(chip);
-                _pointMarkerAnnotations.Add(chip);
+                group.Add(chip);
             }
             if (hiddenMarkers > 0)
             {
@@ -2305,7 +2332,7 @@ namespace Enf.OcsFFT.Charting.Views
                     VerticalAnchorPoint = VerticalAnchorPoint.Top
                 };
                 Chart.Annotations.Add(moreChip);
-                _pointMarkerAnnotations.Add(moreChip);
+                group.Add(moreChip);
             }
         }
 
@@ -2314,6 +2341,18 @@ namespace Enf.OcsFFT.Charting.Views
         public void ClearPointMarkers()
         {
             RemoveAnnotationGroup(_pointMarkerAnnotations);
+        }
+
+        /// <summary>Clear just the specified named point-marker owner.</summary>
+        public void ClearPointMarkers(string owner)
+        {
+            if (string.IsNullOrWhiteSpace(owner)) throw new ArgumentException("A marker owner is required.", "owner");
+            System.Collections.Generic.List<AnnotationBase> group;
+            if (_namedPointMarkerAnnotations.TryGetValue(owner, out group))
+            {
+                RemoveAnnotationGroup(group);
+                _namedPointMarkerAnnotations.Remove(owner);
+            }
         }
 
         /// <summary>
@@ -2380,6 +2419,9 @@ namespace Enf.OcsFFT.Charting.Views
         public void ClearMarkers()
         {
             RemoveAnnotationGroup(_pointMarkerAnnotations);
+            foreach (System.Collections.Generic.List<AnnotationBase> group in _namedPointMarkerAnnotations.Values)
+                RemoveAnnotationGroup(group);
+            _namedPointMarkerAnnotations.Clear();
             RemoveAnnotationGroup(_regionAnnotations);
             RemoveAnnotationGroup(_guideAnnotations);
         }
