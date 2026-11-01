@@ -54,8 +54,8 @@ def wiring_errors(source):
         auto = extract(source, "private void AutoSweep(")
         stop = extract(source, "private string StopRunDevice(")
         trigger_loop = extract(source, "private void TriggerLoop(")
-        collect = extract(source, "private void CollectTriggeredWindows(")
-        segmented = extract(source, "private void RunSegmentedCapture(")
+        collect = extract(source, "private bool CollectTriggeredWindows(")
+        segmented = extract(source, "private bool RunSegmentedCapture(")
         segment = extract(source, "private void PushSegmentHistory(")
         display_latest = extract(source, "private void DisplayLatestTriggered(")
         front_end = extract(source, "private ChannelFrontEndState[] ApplyChannelFrontEnd(")
@@ -86,7 +86,7 @@ def wiring_errors(source):
              "CollectTriggeredWindows(generation, producer)" in trigger_loop and
              "new TriggerDisplay(captured, generation, producer, capturedFrontEnds, capturedSubscriptionEpoch)" in collect and
              "DisplayTriggered(latest.Capture, true, latest.Producer, latest.FrontEnds, latest.SubscriptionEpoch)" in display_latest and
-             "PushSegmentHistory(collector, queues, pushed, generation, producer)" in segmented and
+             "PushSegmentHistory(collector, queues, pushed, generation, producer, segmentTriggerChannel, segmentTriggerType)" in segmented and
              "if (generation != _triggerGeneration) return;" in segment and
              "DisplayTriggered(captured, true, producer, capturedFrontEnds, capturedSubscriptionEpoch)" in segment and
              "DisplayTriggered(result, false, null, null, -1L)" in source,

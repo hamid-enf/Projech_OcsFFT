@@ -16,6 +16,8 @@
 
 ### وضعیت یافته‌ها در کد جاری
 
+آخرین اصلاحات و حدود شواهد: [`R434`](ACQUISITION_DIGITAL_2D_R434_2026-11-01.md). static جامع snapshot این مجموعه **535/535** است؛ Windows/برد اجرا نشده‌اند. جزئیات تاریخی پایین گزارش در زمان خود نوشته شده‌اند.
+
 | شناسه / موضوع | ارزیابی و مسیر بعدی |
 |---|---|
 | START | **اصلاح و آزمون مصنوعی:** نقص پیش از ACK و بستهٔ مختلط قبلاً مستقل بازتولید شد؛ صف bounded و replay ترتیبی با SID معتبر و rollback tap، START probe **43/0** و Scope wiring **2/2** دارند. STOP در شکست best-effort است؛ شمارش مشاهده‌شده، پیوستگی فیزیکی و صفر loss را ثابت نمی‌کند. patch گزارش اعمال نشده و آزمون Windows/برد باز است. جزئیات [`ACQUISITION_DIGITAL_2D_R433_2026-11-01.md`](ACQUISITION_DIGITAL_2D_R433_2026-11-01.md). |
@@ -23,12 +25,12 @@
 | STR-2 | **محدودیت طراحی، نه اندازه‌گیری برد:** بودجهٔ نظری لینک ۱۰۰ Mbps گزارش حدود ۵٫۸۶ میلیون نمونهٔ ۱۶بیتی در ثانیهٔ aggregate با سربار فرض‌شده است؛ نرخ واقعی و ترکیب کانال باید جدا سنجیده و صریح اعلام شود. |
 | STR-6 | رفتارهای موجود drain/ledger، backpressure و عدم جعل continuity باید در هر اصلاح حفظ شوند؛ گزارش وجودشان را proof صفر loss در کل مسیر نمی‌داند. |
 | CUR-1…5، CRS-1 | `OscilloscopeWindow` هنوز `CursorDragHoldMs=800`، فراخوانی‌های `UpdateCursorReadout` و مسیر cursor دارد (**سورس**). شدت snap/crawl، تغییر s/div و exception باید با زمان/تست Windows بررسی شوند؛ بدون نمایش واقعی نتیجه قطعی نیست. |
-| TRG-1…7 | Setup & Hold، conversion مستقل channel، Nth/Both، hysteresis، glitch/pulse polarity و نمایش انتظار: **باز**؛ وجود `SetupHoldFeed` و خواندن `_glitchPolarity` به‌تنهایی اثبات اتصال درست مسیر Run/Single نیست. ابتدا fixture دو کاناله و نقاط آستانه/نویز، بعد اصلاح. |
+| TRG-1…7 | **TRG-1/2 اصلاح و مصنوعی:** مسیر paired و تبدیل مستقل frontend با Core **29/0**، segmented **13/0**، worker/tail **8/0** و history **4/0**؛ تنظیم نامعتبر live fieldها را نگه می‌دارد (**9/0**). WPF، برد و interleavingهای کامل بازند. Nth/Both، hysteresis، glitch/pulse polarity و نمایش انتظار جداگانه بازند؛ `_glitchPolarity` قبلاً خوانده می‌شد. جزئیات [`R434`](ACQUISITION_DIGITAL_2D_R434_2026-11-01.md). |
 | AUT-1، RAT-1، CAL-1…3، HW-1 | autoset کامل، epoch نرخ زنده و calibration AC/invert/probe نیازمند قرارداد و آزمون هستند؛ تغییر نرخ در جریان بدون مرز epoch مجاز نیست. `HW-1` اطلاع/تخمین است نه اولویت مستقل. |
 | SM-1…5 | دامنهٔ search در برابر invert/AC، کهنگی mark، پاک‌شدن annotationهای دیگر، اسکن UI و hysteresis **باز**. `ClearMarkers` و `OnSearchMarkAll` در سورس وجود دارند؛ حذف/بازتولید هر اثر جداگانه لازم است. |
 | RF-1…5 / LEI | `RenderStreamWindow` و mirror فعلی در مسیر نمایش‌اند. هر بهینه‌سازی باید W1…W9، eviction، gap/seam، non-finite، ترتیب min/max، readers و locking را در shadow mode با legacy مقایسه کند؛ دادهٔ acquisition/measurement نباید حذف، فشرده یا جعل شود. GPU یا موتور بومی به‌تنهایی هزینهٔ ساخت داده را حذف نمی‌کند. |
 | F1…F5 و crash FFT | exception receiver، dispatcher swallow، teardown، faulted drain و bitness باید مستقل بررسی شوند؛ تشخیص crash مجهول است. پیشنهاد stress/flight-recorder و log exit، جایگزین شواهد واقعی crash نیست. |
-| REC-1 | **سورس:** `DeepRecorder.Append` همچنان به‌ازای هر `double`، `Buffer.BlockCopy` هشت‌بایتی می‌زند و `FlushBlock`/checkpoint در همان مسیر است. گزارش هم‌ارزی bulk-copy را فقط در مدل و ۳۰۰ ضبط آزموده؛ هنوز وارد محصول نشده. write-behind محدود با ترتیب/overflow/gap صریح جدا از بهینه‌سازی کپی بررسی شود. |
+| REC-1 | **اصلاح و مصنوعی:** bulk copy در little-endian با fallback پیشین big-endian؛ oracle **18/0** و جهش offset/hash. ترتیب checkpoint/FNV حفظ شده؛ speed، big-endian، خرابی برق و write-behind/backpressure هنوز تأیید نشده‌اند. [`R434`](ACQUISITION_DIGITAL_2D_R434_2026-11-01.md). |
 | DRN-1/2، FE-1، BS-1/2 | headroom و debt drain، snapshot اتمی front-end و قطع/ریست برد بازند. در کد گزارش شده drain worker و مصرف‌کننده‌های کپی‌کننده وجود دارند؛ بازخوانی و آزمون قطع/overflow لازم است. |
 
 ### ریز ادعاها و طرح‌های Scope برای پیگیری جداگانه
@@ -89,7 +91,7 @@
 | شناسه | ارزیابی جاری / اقدام لازم |
 |---|---|
 | MM-01 | **سورس:** `MeasurementSuiteWindow.RenderFullCapture` ابتدا `_rawSamples` را `ConditionWave` می‌کند و `RefreshMeasurementsOnly` از `_samples` استفاده می‌کند. تفکیک raw/filtered و نام‌گذاری مسیر باید قبل از تغییر با تست rise، overshoot و jitter تعیین شود. |
-| MM-02 | گزارش آزمایش Python sine→bimodal دارد؛ **باز** تا اجرای مستقل روی C# فعلی با sine/triangle/pulse و مرجع. آستانه‌های پیشنهادی گزارش الزاماً استاندارد نیستند. |
+| MM-02 | **اصلاح محافظه‌کار و مصنوعی:** sine کاذب مستقل در C# **4/4→8/0** با sine/triangle/pulse؛ dwell heuristic است، نه تعریف IEEE یا تضمین برای همهٔ duty/noise/undersampling. مرجع عملی و coverage بازند. |
 | MM-03 | باز: تعریف population/sample jitter و degrees-of-freedom، برچسب و مرجع آماری. |
 | MM-04 | باز: ENOB وابسته به full-scale و دامنه؛ ورود FS یا برچسب صحیح و fixture. |
 | MM-05 | باز: SineFit/alias/hint و معناداربودن SINAD؛ fixture موج‌های سینوسی و غیرسینوسی. |
@@ -102,7 +104,7 @@
 | MM-12 | باز: reference هم‌زمان/هم‌تراز نیست؛ قبل از اختلاف یا فاز باید زمان و منشأ معتبر باشد. |
 | MM-13 | باز: تفاوت قرارداد NaN در ThresholdMath/Analyze، ورودی نامعتبر و پیام صریح. |
 | MM-14 | باز: هارمونیک alias، scalloping اسپور در SFDR و انتخاب بزرگ‌ترین bin به‌عنوان fundamental؛ مقیاس dB/Parseval در گزارش درست دانسته شده؛ مرجع طیفی مستقل لازم است. |
-| MM-15 | باز: `0*NaN` در cycle Vpp، scaling منفی slew، واریانس histogram از مرکز bin بدون Sheppard و comment دمو؛ هرکدام مستقل بازتولید شوند. |
+| MM-15 | **جزئی:** `0*NaN` در cycle Vpp و واحد slew منفی بازتولید و اصلاح شدند؛ متد واقعی با host ساختگی **6/0**. واریانس histogram، تصحیح Sheppard و comment دمو بازند. |
 
 ### Signal Lab و Editor: SL-01…31
 
@@ -131,7 +133,7 @@
 | SL-21/22 | باز: کیفیت upsample صوت و ساخت spectrum روی UI؛ بنچ/worker و کیفیت قبل از تغییر. |
 | SL-23 | گزارش خود موارد SNR، WaveOut layout، speaker ring و چند مولد را صحیح ارزیابی کرده؛ باگ جدید محسوب نشوند، اما مستقلاً همه بازآزمایی نشدند. |
 | SL-24 | **اصلاح:** Undo/Redo جدول جاری را clone و نرخ/source note را همراه snapshot بازمی‌گرداند؛ C# **۱۳/۰** شامل مدل ۱۰٬۰۰۰ عملیات، fake-UI **۷/۰**، structural **۱۲/۱۲** و mirror **۱۷/۱۷**. history هر کانال جداست؛ copy مقصد، swap و tracked build هدف را invalidate می‌کنند. تنظیمات خروجی مانند scale/offset/invert/range fit داخل history نیستند و UI صریح می‌گوید. XAML/WPF واقعی اجرا نشده است. |
-| SL-25 | **سورس/باز:** در مسیر کوتاه `CutToFirstReturn` اولین تطبیق دو نقطه و شیب می‌تواند روی plateau قبول شود؛ square و مرجع period نیازمند بازتولید C# است. محدودکردن جستجو به k×period فقط وقتی estimate معتبر باشد. |
+| SL-25 | **اصلاح محافظه‌کار و مصنوعی:** بازگشت کاذب plateau در C# بازتولید و continuation/excursion به آن افزوده شد؛ **6/18→24/0** و دو جهش. cut معتبر ممکن است به‌دلیل شواهد ناکافی رد شود؛ period و pin واقعی بازند. |
 | SL-26 | باز: قرارداد resample حلقه‌ای در برابر endpoint-inclusive و حفظ سازگاری با مصرف‌کنندگان. |
 | SL-27 | باز: پیچیدگی moving average، لبه/phase و حالت دایره‌ای؛ قبل از تغییر benchmark و مرجع عددی. |
 | SL-28 | باز: توضیح پیش‌فرض DC shift، محدودیت و مقایسهٔ خروجی/جدول خام. |
@@ -170,7 +172,7 @@
 | DO-HOST-03 | segmentation تراکنش SPI بلند؛ طبق دستور کاربر بررسی SPI پرسرعت فعلاً خارج از دامنه است، تغییر/ادعای پذیرش نشده. |
 | DO-HOST-04/05 | jitter زمان‌بندی میزبان و checksum ضعیف → B20؛ قرارداد زمان و integrity و سازگاری هر پروتکل جدا سنجیده شود. |
 | CAP-01…04 | discard در gap، سقف عمق، STOP میزبان/RTT و پیام خطا → B22/B04/B08؛ capture ناقص صریح و event پایان با حفظ دادهٔ پذیرفته‌شده بررسی شوند. |
-| DEC-01…06 | seam هشت decoder، اجرای stateless، همگام‌شدن UART، آمار activity محدود، هشدار نمونه‌برداری SPI و سقف annotation → B23/B24/B26/B16؛ SPI پرسرعت معوق. |
+| DEC-01…06 | **جزئی:** 1-Wire seam، حضور ناقص و alignment پس از reset در بردار مصنوعی تقویت شد؛ Modbus/LIN/1-Wire جمعاً **19/0** و یک جهش. استقلال استاندارد و برد ثابت نشده؛ seam سایر decoderها، stateless، آمار activity و annotation همچنان بازند؛ SPI پرسرعت معوق. |
 | X-01…03 | مسیر recovery `0x06`، reset timer و تشخیص HAL → B08؛ refusalهای مجزای فعلی موجودند، reset/timing واقعی اثبات نشده. |
 | X-04…06 | هزینهٔ صف/LOH، محور زمان در gap و حد رسم به‌ازای عرض → B17/B05/B16؛ باید با gap و viewport مستقل آزمایش شوند. |
 | XFER K>8 | **اصلاح با fixture مصنوعی:** threshold متناسب با حداکثر payload قابل‌تولید، رد K>2048 پیش از arm و host SET، flush پنجرهٔ کامل و حساب tail، و هم‌ترازی پس از loss اجرا شدند؛ host **288/288** عادی و sanitizer، oracle مستقل **270 حالت** و mirror **154/154**. آزمایش board و نمونه‌های میان آخرین Poll و توقف فیزیکی بازند؛ MAXPERF در mirror نیست. |

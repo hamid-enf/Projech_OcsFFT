@@ -626,6 +626,7 @@ namespace Enf.OcsFFT.App.Views
         private volatile bool _singleAutoStopPending;
         private int _decimFactor = 1;         // R270: the low-rate path's board-to-dial ratio
         private int _captureCount;
+        private readonly object _triggerOptionsGate = new object();
         private int _trigChannel;
         private double _trigLevel;
         private TriggerEdge _trigEdge;
@@ -4147,11 +4148,45 @@ namespace Enf.OcsFFT.App.Views
         /// StartTriggered (a fresh run) and the LIVE update path (a running
         /// triggered run re-reads the panel on every change — the capture
         /// loop already reads the _trig* fields per capture, so the next
-        /// window fires on the new options with no restart). Writes the
-        /// fields; returns false + the reason on any refusal.</summary>
+        /// window fires on the new options with no restart). A complete
+        /// candidate is validated before the fields are published; on any
+        /// refusal the last accepted settings remain untouched.</summary>
         private bool TryReadTriggerOptions(out string error)
         {
             error = null;
+            // Stage the entire candidate before publishing it. A refused
+            // live edit must leave the last accepted trigger untouched.
+            var next_trigChannel = _trigChannel;
+            var next_trigType = _trigType;
+            var next_trigLevel = _trigLevel;
+            var next_trigEdge = _trigEdge;
+            var next_trigCoupling = _trigCoupling;
+            var next_trigBand = _trigBand;
+            var next_trigStable = _trigStable;
+            var next_pulseMin = _pulseMin;
+            var next_pulseMax = _pulseMax;
+            var next_pulseCondition = _pulseCondition;
+            var next_trigLower = _trigLower;
+            var next_trigUpper = _trigUpper;
+            var next_windowEvent = _windowEvent;
+            var next_runtDirection = _runtDirection;
+            var next_glitchMax = _glitchMax;
+            var next_glitchPolarity = _glitchPolarity;
+            var next_timeoutSeconds = _timeoutSeconds;
+            var next_nthEdgeCount = _nthEdgeCount;
+            var next_rfMin = _rfMin;
+            var next_rfMax = _rfMax;
+            var next_shSetup = _shSetup;
+            var next_shHold = _shHold;
+            var next_shDataLevel = _shDataLevel;
+            var next_shDataChannel = _shDataChannel;
+            var next_cmbLevelA = _cmbLevelA;
+            var next_cmbLevelB = _cmbLevelB;
+            var next_cmbRisingA = _cmbRisingA;
+            var next_cmbRisingB = _cmbRisingB;
+            var next_cmbWindowSeconds = _cmbWindowSeconds;
+            var next_cmbEvents = _cmbEvents;
+            var next_holdoffSeconds = _holdoffSeconds;
             // the channel pick + the disabled-channel refusal (the live path
             // validates a mid-run channel change against the run's sources
             // exactly like a fresh start).
@@ -4163,168 +4198,208 @@ namespace Enf.OcsFFT.App.Views
                     + " is disabled — enable it or pick another channel.";
                 return false;
             }
-            _trigChannel = newChannel;
+            next_trigChannel = newChannel;
             // R171: per-family parsing — only the boxes the selected family
             // actually uses are read (a stale number in a hidden panel no
             // longer blocks the run).
-            _trigType = Math.Max(0, TrigTypeCombo.SelectedIndex);
-            bool levelType = _trigType == 0 || _trigType == 1 || _trigType == 4
-                || _trigType == 5 || _trigType == 6
-                || _trigType == 11;   // R282at-B24: the setup&hold CLOCK level rides the main box
+            next_trigType = Math.Max(0, TrigTypeCombo.SelectedIndex);
+            bool levelType = next_trigType == 0 || next_trigType == 1 || next_trigType == 4
+                || next_trigType == 5 || next_trigType == 6
+                || next_trigType == 11;   // R282at-B24: the setup&hold CLOCK level rides the main box
             if (levelType)
             {
-                _trigLevel = Parse(TrigLevelBox.Text, 0, ref error, "trigger level");
+                next_trigLevel = Parse(TrigLevelBox.Text, 0, ref error, "trigger level");
             }
             int edgeIndex = TrigEdgeCombo.SelectedIndex;
-            _trigEdge = edgeIndex == 1 ? TriggerEdge.Falling : edgeIndex == 2 ? TriggerEdge.Both : TriggerEdge.Rising;
+            next_trigEdge = edgeIndex == 1 ? TriggerEdge.Falling : edgeIndex == 2 ? TriggerEdge.Both : TriggerEdge.Rising;
             // R180: the coupling (the Edge family only) + the reject knob
             int couplingIndex = Math.Max(0, TrigCouplingCombo.SelectedIndex);
-            _trigCoupling = couplingIndex == 1 ? TriggerCoupling.AC
+            next_trigCoupling = couplingIndex == 1 ? TriggerCoupling.AC
                 : couplingIndex == 2 ? TriggerCoupling.NoiseReject
                 : couplingIndex == 3 ? TriggerCoupling.HfReject
                 : TriggerCoupling.DC;
             UpdateCouplingUnit();
-            if (_trigType == 0 && _trigCoupling == TriggerCoupling.NoiseReject)
+            if (next_trigType == 0 && next_trigCoupling == TriggerCoupling.NoiseReject)
             {
-                _trigBand = Parse(TrigRejectBox.Text, 0.05, ref error, "noise-reject band");
-                if (error == null && _trigBand <= 0)
+                next_trigBand = Parse(TrigRejectBox.Text, 0.05, ref error, "noise-reject band");
+                if (error == null && next_trigBand <= 0)
                 {
                     error = "noise-reject band must be > 0";
                 }
             }
-            if (_trigType == 0 && _trigCoupling == TriggerCoupling.HfReject)
+            if (next_trigType == 0 && next_trigCoupling == TriggerCoupling.HfReject)
             {
-                _trigStable = ParseInt(TrigRejectBox.Text, 2, 1, 1000000, ref error, "HF-reject width");
+                next_trigStable = ParseInt(TrigRejectBox.Text, 2, 1, 1000000, ref error, "HF-reject width");
             }
-            if (_trigType == 1)
+            if (next_trigType == 1)
             {
-                _pulseMin = Parse(PulseMinBox.Text, 0.0001, ref error, "pulse width");
-                _pulseMax = Parse(PulseMaxBox.Text, 0.001, ref error, "pulse width max");
+                next_pulseMin = Parse(PulseMinBox.Text, 0.0001, ref error, "pulse width");
+                next_pulseMax = Parse(PulseMaxBox.Text, 0.001, ref error, "pulse width max");
                 switch (PulseCondCombo.SelectedIndex)
                 {
-                    case 1: _pulseCondition = PulseCondition.GreaterThan; break;
-                    case 2: _pulseCondition = PulseCondition.InRange; break;
-                    case 3: _pulseCondition = PulseCondition.OutOfRange; break;
-                    default: _pulseCondition = PulseCondition.LessThan; break;
+                    case 1: next_pulseCondition = PulseCondition.GreaterThan; break;
+                    case 2: next_pulseCondition = PulseCondition.InRange; break;
+                    case 3: next_pulseCondition = PulseCondition.OutOfRange; break;
+                    default: next_pulseCondition = PulseCondition.LessThan; break;
                 }
             }
-            if (_trigType == 2 || _trigType == 3 || _trigType == 7 || _trigType == 8)
+            if (next_trigType == 2 || next_trigType == 3 || next_trigType == 7 || next_trigType == 8)
             {
-                _trigLower = Parse(TrigLowerBox.Text, 0.1, ref error, "trigger lower level");
-                _trigUpper = Parse(TrigUpperBox.Text, 0.7, ref error, "trigger upper level");
+                next_trigLower = Parse(TrigLowerBox.Text, 0.1, ref error, "trigger lower level");
+                next_trigUpper = Parse(TrigUpperBox.Text, 0.7, ref error, "trigger upper level");
             }
-            if (_trigType == 2)
+            if (next_trigType == 2)
             {
-                _windowEvent = WindowEventCombo.SelectedIndex == 1 ? WindowEvent.Exit : WindowEvent.Enter;
+                next_windowEvent = WindowEventCombo.SelectedIndex == 1 ? WindowEvent.Exit : WindowEvent.Enter;
             }
-            if (_trigType == 3)
+            if (next_trigType == 3)
             {
-                _runtDirection = RuntDirCombo.SelectedIndex == 1 ? RuntDirection.Negative : RuntDirection.Positive;
+                next_runtDirection = RuntDirCombo.SelectedIndex == 1 ? RuntDirection.Negative : RuntDirection.Positive;
             }
-            if (_trigType == 4)
+            if (next_trigType == 4)
             {
-                _glitchMax = Parse(GlitchMaxBox.Text, 0.0001, ref error, "glitch limit");
-                _glitchPolarity = GlitchPolarityCombo.SelectedIndex == 1 ? WaveformPolarity.Negative
+                next_glitchMax = Parse(GlitchMaxBox.Text, 0.0001, ref error, "glitch limit");
+                next_glitchPolarity = GlitchPolarityCombo.SelectedIndex == 1 ? WaveformPolarity.Negative
                     : GlitchPolarityCombo.SelectedIndex == 2 ? WaveformPolarity.Either
                     : WaveformPolarity.Positive;
             }
-            if (_trigType == 5)
+            if (next_trigType == 5)
             {
-                _timeoutSeconds = Parse(TimeoutBox.Text, 0.001, ref error, "timeout");
+                next_timeoutSeconds = Parse(TimeoutBox.Text, 0.001, ref error, "timeout");
             }
-            if (_trigType == 6)
+            if (next_trigType == 6)
             {
-                _nthEdgeCount = ParseInt(NthCountBox.Text, 2, 1, 1000000, ref error, "nth edge count");
+                next_nthEdgeCount = ParseInt(NthCountBox.Text, 2, 1, 1000000, ref error, "nth edge count");
             }
-            if (_trigType == 7 || _trigType == 8)
+            if (next_trigType == 7 || next_trigType == 8)
             {
-                _rfMin = Parse(RfMinBox.Text, 0, ref error, "rise/fall lower bound");
-                _rfMax = Parse(RfMaxBox.Text, 0.0001, ref error, "rise/fall upper bound");
+                next_rfMin = Parse(RfMinBox.Text, 0, ref error, "rise/fall lower bound");
+                next_rfMax = Parse(RfMaxBox.Text, 0.0001, ref error, "rise/fall upper bound");
             }
-            if (_trigType == 11)
+            if (next_trigType == 11)
             {
-                _shSetup = Parse(ShSetupBox.Text, 0.000001, ref error, "setup time");
-                _shHold = Parse(ShHoldBox.Text, 0.000001, ref error, "hold time");
-                _shDataLevel = Parse(ShDataLevelBox.Text, 0.5, ref error, "data level");
-                _shDataChannel = Math.Max(0, ShDataChannelCombo.SelectedIndex);
-                if (error == null && _shSetup < 0) error = "setup time must be >= 0";
-                if (error == null && _shHold < 0) error = "hold time must be >= 0";
+                next_shSetup = Parse(ShSetupBox.Text, 0.000001, ref error, "setup time");
+                next_shHold = Parse(ShHoldBox.Text, 0.000001, ref error, "hold time");
+                next_shDataLevel = Parse(ShDataLevelBox.Text, 0.5, ref error, "data level");
+                next_shDataChannel = ShDataChannelCombo.SelectedIndex;
+                if (error == null && next_shSetup < 0) error = "setup time must be >= 0";
+                if (error == null && next_shHold < 0) error = "hold time must be >= 0";
+                if (error == null && (_sources == null || next_shDataChannel < 0
+                    || next_shDataChannel >= _sources.Length || next_shDataChannel == next_trigChannel
+                    || _sources[next_shDataChannel] == null))
+                    error = "Setup & hold needs a distinct enabled data channel; select and enable it.";
             }
-            if (_trigType == 9 || _trigType == 10)
+            if (next_trigType == 9 || next_trigType == 10)
             {
-                _cmbLevelA = Parse(CmbLevelABox.Text, 0.5, ref error, "A level");
-                _cmbLevelB = Parse(CmbLevelBBox.Text, 0.5, ref error, "B level");
-                _cmbRisingA = CmbEdgeACombo.SelectedIndex != 1;
-                _cmbRisingB = CmbEdgeBCombo.SelectedIndex != 1;
-                if (_trigType == 9)
+                next_cmbLevelA = Parse(CmbLevelABox.Text, 0.5, ref error, "A level");
+                next_cmbLevelB = Parse(CmbLevelBBox.Text, 0.5, ref error, "B level");
+                next_cmbRisingA = CmbEdgeACombo.SelectedIndex != 1;
+                next_cmbRisingB = CmbEdgeBCombo.SelectedIndex != 1;
+                if (next_trigType == 9)
                 {
                     // Empty (or "inf") = no window: B may fire any time after A.
-                    _cmbWindowSeconds = double.PositiveInfinity;
+                    next_cmbWindowSeconds = double.PositiveInfinity;
                     string windowText = (CmbWindowBox.Text ?? "").Trim();
                     if (windowText.Length > 0 && !windowText.Equals("inf", StringComparison.OrdinalIgnoreCase)
                         && windowText != "∞")
                     {
-                        _cmbWindowSeconds = Parse(windowText, double.PositiveInfinity, ref error, "A-B window");
+                        next_cmbWindowSeconds = Parse(windowText, double.PositiveInfinity, ref error, "A-B window");
                     }
                 }
-                if (_trigType == 10)
+                if (next_trigType == 10)
                 {
-                    _cmbEvents = ParseInt(CmbEventsBox.Text, 2, 1, 1000000, ref error, "event count");
+                    next_cmbEvents = ParseInt(CmbEventsBox.Text, 2, 1, 1000000, ref error, "event count");
                 }
             }
-            if (_trigType != 0 && _trigType != 2)
+            if (next_trigType != 0 && next_trigType != 2)
             {
-                _holdoffSeconds = Parse(TrigHoldoffBox.Text, 0, ref error, "trigger holdoff");
+                next_holdoffSeconds = Parse(TrigHoldoffBox.Text, 0, ref error, "trigger holdoff");
             }
             if (error != null)
             {
                 return false;
             }
-            if (_trigType == 1
-                && (_pulseMin < 0 || (PulseCondCombo.SelectedIndex >= 2 && _pulseMax < _pulseMin)))
+            if (next_trigType == 1
+                && (next_pulseMin < 0 || (PulseCondCombo.SelectedIndex >= 2 && next_pulseMax < next_pulseMin)))
             {
                 error = "Pulse width: min must be >= 0 and max >= min.";
                 return false;
             }
-            if (_trigType == 2 && _trigLower > _trigUpper)
+            if (next_trigType == 2 && next_trigLower > next_trigUpper)
             {
                 error = "Trigger lower level must not exceed the upper level.";
                 return false;
             }
-            if ((_trigType == 3 || _trigType == 7 || _trigType == 8) && _trigLower >= _trigUpper)
+            if ((next_trigType == 3 || next_trigType == 7 || next_trigType == 8) && next_trigLower >= next_trigUpper)
             {
                 error = "Runt / rise / fall thresholds must satisfy lower < upper (the unified engine is strict).";
                 return false;
             }
-            if (_trigType == 4 && _glitchMax <= 0)
+            if (next_trigType == 4 && next_glitchMax <= 0)
             {
                 error = "Glitch limit must be > 0.";
                 return false;
             }
-            if (_trigType == 5 && _timeoutSeconds <= 0)
+            if (next_trigType == 5 && next_timeoutSeconds <= 0)
             {
                 error = "Timeout must be > 0.";
                 return false;
             }
-            if (_trigType == 6 && edgeIndex == 2)
+            if (next_trigType == 6 && edgeIndex == 2)
             {
                 error = "Nth edge needs Rising or Falling (not Both).";
                 return false;
             }
-            if ((_trigType == 7 || _trigType == 8) && (_rfMin < 0 || _rfMin > _rfMax))
+            if ((next_trigType == 7 || next_trigType == 8) && (next_rfMin < 0 || next_rfMin > next_rfMax))
             {
                 error = "Rise/fall bounds: 0 <= min <= max.";
                 return false;
             }
-            if (_trigType == 9 && !double.IsPositiveInfinity(_cmbWindowSeconds) && _cmbWindowSeconds < 0)
+            if (next_trigType == 9 && !double.IsPositiveInfinity(next_cmbWindowSeconds) && next_cmbWindowSeconds < 0)
             {
                 error = "A-B window must be >= 0 (or empty for no window).";
                 return false;
             }
-            if (_trigType != 0 && _trigType != 2 && _holdoffSeconds < 0)
+            if (next_trigType != 0 && next_trigType != 2 && next_holdoffSeconds < 0)
             {
                 error = "Trigger holdoff must be >= 0.";
                 return false;
+            }
+            // The acquisition thread snapshots/builds under this same
+            // gate; it never sees a half-published set. No I/O holds it.
+            lock (_triggerOptionsGate)
+            {
+                _trigChannel = next_trigChannel;
+                _trigType = next_trigType;
+                _trigLevel = next_trigLevel;
+                _trigEdge = next_trigEdge;
+                _trigCoupling = next_trigCoupling;
+                _trigBand = next_trigBand;
+                _trigStable = next_trigStable;
+                _pulseMin = next_pulseMin;
+                _pulseMax = next_pulseMax;
+                _pulseCondition = next_pulseCondition;
+                _trigLower = next_trigLower;
+                _trigUpper = next_trigUpper;
+                _windowEvent = next_windowEvent;
+                _runtDirection = next_runtDirection;
+                _glitchMax = next_glitchMax;
+                _glitchPolarity = next_glitchPolarity;
+                _timeoutSeconds = next_timeoutSeconds;
+                _nthEdgeCount = next_nthEdgeCount;
+                _rfMin = next_rfMin;
+                _rfMax = next_rfMax;
+                _shSetup = next_shSetup;
+                _shHold = next_shHold;
+                _shDataLevel = next_shDataLevel;
+                _shDataChannel = next_shDataChannel;
+                _cmbLevelA = next_cmbLevelA;
+                _cmbLevelB = next_cmbLevelB;
+                _cmbRisingA = next_cmbRisingA;
+                _cmbRisingB = next_cmbRisingB;
+                _cmbWindowSeconds = next_cmbWindowSeconds;
+                _cmbEvents = next_cmbEvents;
+                _holdoffSeconds = next_holdoffSeconds;
             }
             return true;
         }
@@ -4375,6 +4450,9 @@ namespace Enf.OcsFFT.App.Views
             if (!TryReadTriggerOptions(out error))
             {
                 ConfigHint.Text = error;
+                // TryBuildSources may already have started the borrowed
+                // stream. A rejected trigger configuration must release it.
+                StopRunDevice();
                 return;
             }
 
@@ -4419,6 +4497,7 @@ namespace Enf.OcsFFT.App.Views
             if (error != null)
             {
                 ConfigHint.Text = error;
+                StopRunDevice();   // the borrowed stream was already started by TryBuildSources
                 return;
             }
 
@@ -4573,16 +4652,33 @@ namespace Enf.OcsFFT.App.Views
 
         private void TriggerLoop(int generation, ScopeTapProducer producer)
         {
-            if (_segmented)
+            bool faulted = false;
+            try
             {
-                // R106 (E1.5): sequence mode — one SegmentedCollector run.
-                RunSegmentedCapture(generation, producer);
+                if (_segmented)
+                {
+                    // R106 (E1.5): sequence mode — one SegmentedCollector run.
+                    faulted = RunSegmentedCapture(generation, producer);
+                }
+                else
+                {
+                    faulted = CollectTriggeredWindows(generation, producer);
+                }
             }
-            else
+            catch (Exception ex)
             {
-                CollectTriggeredWindows(generation, producer);
+                faulted = true;
+                string message = ex.Message;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (generation == _triggerGeneration) ConfigHint.Text = "Triggered acquisition failed: " + message;
+                }));
             }
-            TriggerLoopTail(generation);
+            finally
+            {
+                // Even a segmented trigger fault releases this run's device.
+                TriggerLoopTail(generation, faulted);
+            }
         }
 
         /// <summary>Normal triggered mode: one window per crossing, each
@@ -4613,8 +4709,9 @@ namespace Enf.OcsFFT.App.Views
             return RawLevel(_trigLevel);   // R282a: one law, every level rides it
         }
 
-        private void CollectTriggeredWindows(int generation, ScopeTapProducer producer)
+        private bool CollectTriggeredWindows(int generation, ScopeTapProducer producer)
         {
+            bool faulted = false;
             // R24/V2 S5-03: the generation rides the loop head — a task
             // that missed the stop flag's 250 ms window still exits at its
             // NEXT iteration once a newer arm owns the run (the old
@@ -4623,52 +4720,60 @@ namespace Enf.OcsFFT.App.Views
             while (!_stopTriggered && generation == _triggerGeneration)
             {
                 RefreshTriggerWindow();   // R255-b: the window follows the s/div knob live (per capture)
-                double rawLevel = RawTrigLevel();   // R269: the box's volts onto the pin's scale
                 TriggeredCaptureResult result = null;
+                int triggerChannel = -1, triggerType = 0;
                 try
                 {
-                    if (_trigType == 0 && _trigCoupling != TriggerCoupling.DC)
+                    double rawLevel;
+                    TriggerEdge edge;
+                    IStreamTrigger advanced = null;
+                    int pairedChannel = -1;
+                    // Snapshot and build together with the UI's publication.
+                    // The lock is released BEFORE waiting for any samples.
+                    lock (_triggerOptionsGate)
                     {
-                        // R180: the coupled edge rides the advanced path —
-                        // ONE engine (CoupledEdgeDetector) with the file
-                        // replay and the array Find. R256: AC runs LIVE —
-                        // the 10 Hz DC-blocker is causal, so the stream
-                        // couples exactly like a bench scope (no more
-                        // whole-capture-mean refusal).
-                        result = TriggeredAcquisition.CaptureMultiAdvanced(
-                            _sources, _trigChannel,
-                            new EdgeStreamTrigger(rawLevel, _trigEdge,
-                                _trigCoupling, _trigBand, _trigStable,
-                                _sources[_trigChannel].SampleRateHz),
-                            _preSamples, _postSamples, 4096,
-                            delegate { return _stopTriggered; });
+                        triggerChannel = _trigChannel;
+                        triggerType = _trigType;
+                        edge = _trigEdge;
+                        rawLevel = RawTrigLevel();
+                        if (triggerType == 0 && _trigCoupling != TriggerCoupling.DC)
+                        {
+                            advanced = new EdgeStreamTrigger(rawLevel, edge, _trigCoupling,
+                                _trigBand, _trigStable, _sources[triggerChannel].SampleRateHz);
+                        }
+                        else if (triggerType != 0)
+                        {
+                            advanced = BuildAdvancedTrigger(_sources[triggerChannel].SampleRateHz, rawLevel);
+                            if (advanced is IPairedStreamTrigger) pairedChannel = _setupHoldDataChannel;
+                        }
                     }
-                    else if (_trigType == 0)
+                    if (triggerType == 0 && advanced == null)
                     {
                         result = TriggeredAcquisition.CaptureMulti(
-                            _sources, _trigChannel, rawLevel, _trigEdge,
+                            _sources, triggerChannel, rawLevel, edge,
                             _preSamples, _postSamples, 4096,
-                            delegate { return _stopTriggered; });
+                            delegate { return _stopTriggered || generation != _triggerGeneration; });
                     }
                     else
                     {
-                        IStreamTrigger advanced = BuildAdvancedTrigger(
-                            _sources[_trigChannel].SampleRateHz, rawLevel);
                         result = TriggeredAcquisition.CaptureMultiAdvanced(
-                            _sources, _trigChannel, advanced,
+                            _sources, triggerChannel, advanced,
                             _preSamples, _postSamples, 4096,
-                            delegate { return _stopTriggered; });
+                            delegate { return _stopTriggered || generation != _triggerGeneration; },
+                            pairedChannel);
                     }
                 }
                 catch (Exception ex)
                 {
+                    faulted = true;
                     string message = ex.Message;
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
-                        ConfigHint.Text = "Triggered acquisition failed: " + message;
+                        if (generation == _triggerGeneration) ConfigHint.Text = "Triggered acquisition failed: " + message;
                     }));
                     break;
                 }
+                if (_stopTriggered || generation != _triggerGeneration) break;
 
                 TriggeredCaptureResult captured = result;
                 // R282m (the loop armor): an exception BELOW this line used
@@ -4681,7 +4786,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                 long capturedSubscriptionEpoch;
                 ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(result, out capturedSubscriptionEpoch);   // processing-time observations
-                PushCaptureHistory(result);   // R106: every triggered window lands in history
+                PushCaptureHistory(result, triggerChannel, triggerType);   // R106: every triggered window lands in history
                 // R255-b (the display-coalescing law — the freeze storm's
                 // drowning half): the loop USED to BeginInvoke a full
                 // DisplayTriggered (SetLineData + measurements + history
@@ -4707,6 +4812,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 catch (Exception ex)
                 {
+                    faulted = true;
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
                         if (generation == _triggerGeneration)
@@ -4723,6 +4829,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 System.Threading.Thread.Sleep(40); // re-arm pacing
             }
+            return faulted;
         }
 
         // Keep the capture, its arm generation and its producer in the same
@@ -4756,7 +4863,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>The shared post-run tail (Run button, status, busy report).</summary>
-        private void TriggerLoopTail(int generation)
+        private void TriggerLoopTail(int generation, bool faulted)
         {
             Dispatcher.BeginInvoke(new Action(delegate
             {
@@ -4781,7 +4888,7 @@ namespace Enf.OcsFFT.App.Views
                 // ends in silence reads as "the data went away" (his
                 // verdict); the held window's capture number and the next
                 // moves are one line away.
-                if (_singleShot)
+                if (_singleShot && !faulted && _captureCount > 0)
                 {
                     ConfigHint.Text = "Single \u2014 capture #" + _captureCount.ToString(CultureInfo.InvariantCulture)
                         + " held on screen (" + KnobFormat.Engineering(_lastWindowSpanSeconds, "s")
@@ -5129,20 +5236,34 @@ namespace Enf.OcsFFT.App.Views
         // history ring AND are displayed live through DisplayTriggered,
         // so XY/persistence/math/statistics all work on them for free.
         // ------------------------------------------------------------------
-        private void RunSegmentedCapture(int generation, ScopeTapProducer producer)
+        private bool RunSegmentedCapture(int generation, ScopeTapProducer producer)
         {
             // R255-b: the segmented run's windows are fixed at collector
             // construction — read the CURRENT knob once (a mid-run drag
             // re-arms the run through the debounce timer, as before).
             RefreshTriggerWindow();
-            double fs = _sources[_trigChannel].SampleRateHz;
-            double rawLevel = RawTrigLevel();   // R269: the box's volts onto the pin's scale
-            IStreamTrigger trigger = _trigType == 0
-                ? (_trigCoupling == TriggerCoupling.DC
-                    ? new EdgeStreamTrigger(rawLevel, _trigEdge)
-                    : new EdgeStreamTrigger(rawLevel, _trigEdge,
-                        _trigCoupling, _trigBand, _trigStable, fs))
-                : BuildAdvancedTrigger(fs, rawLevel);
+            int segmentTriggerChannel, segmentTriggerType, segmentDataChannel;
+            IStreamTrigger trigger;
+            // A segmented collector is armed once for its whole run. Freeze
+            // its channel, family and paired feed with that detector so a
+            // live edit cannot redirect later pulls or mislabel history.
+            lock (_triggerOptionsGate)
+            {
+                segmentTriggerChannel = _trigChannel;
+                segmentTriggerType = _trigType;
+                double fs = _sources[segmentTriggerChannel].SampleRateHz;
+                double rawLevel = RawTrigLevel();
+                trigger = segmentTriggerType == 0
+                    ? (_trigCoupling == TriggerCoupling.DC
+                        ? new EdgeStreamTrigger(rawLevel, _trigEdge)
+                        : new EdgeStreamTrigger(rawLevel, _trigEdge,
+                            _trigCoupling, _trigBand, _trigStable, fs))
+                    : BuildAdvancedTrigger(fs, rawLevel);
+                segmentDataChannel = _setupHoldDataChannel;
+            }
+            // The selected trigger owns its paired state for this run. A
+            // previous setup/hold run must not leak into a later edge run.
+            SetupHoldFeed segmentPair = trigger as SetupHoldFeed;
             int pre = Math.Max(0, _preSamples);
             int post = Math.Max(1, _postSamples);
             var collector = new SegmentedCollector(trigger, pre, post, _segmentCount, 0, 0);
@@ -5151,20 +5272,60 @@ namespace Enf.OcsFFT.App.Views
             var queues = new Queue<double>[channels];
             for (int ch = 0; ch < channels; ch++)
             {
-                queues[ch] = ch == _trigChannel ? null : new Queue<double>(windowLength + 1);
+                queues[ch] = ch == segmentTriggerChannel ? null : new Queue<double>(windowLength + 1);
             }
             long index = 0;
             int pushed = 0;
+            string pairFault = null;
             const int ChunkSize = 4096;
             // R24: the segmented pull loop carries the same generation law
             while (!collector.Finished && !_stopTriggered && generation == _triggerGeneration)
             {
+                if (segmentPair != null
+                    && _sources[segmentDataChannel].SamplesEmitted != _sources[segmentTriggerChannel].SamplesEmitted)
+                {
+                    pairFault = "Setup & hold stopped: clock and data source indices are not aligned.";
+                    collector.Stop(pairFault);
+                    break;
+                }
                 var chunks = new double[channels][];
                 bool exhausted = false;
-                for (int ch = 0; ch < channels; ch++)
+                if (segmentPair != null)
                 {
-                    chunks[ch] = _sources[ch] != null ? _sources[ch].Generate(ChunkSize) : new double[0];
-                    if (ch == _trigChannel && chunks[ch].Length == 0) exhausted = true;
+                    // Pull the clock first: an empty live poll must not
+                    // consume the data channel. Fill its real count from the
+                    // paired source, waiting for partial live chunks rather
+                    // than padding or abandoning them.
+                    chunks[segmentTriggerChannel] = _sources[segmentTriggerChannel].Generate(ChunkSize);
+                    int clockCount = chunks[segmentTriggerChannel].Length;
+                    exhausted = clockCount == 0;
+                    if (!exhausted)
+                    {
+                        double[] pairedChunk;
+                        bool complete = TriggeredAcquisition.TryFillPairedChunk(_sources[segmentDataChannel],
+                            clockCount, delegate { return _stopTriggered || generation != _triggerGeneration; }, out pairedChunk);
+                        chunks[segmentDataChannel] = pairedChunk;
+                        if (!complete)
+                        {
+                            if (!_stopTriggered && generation == _triggerGeneration)
+                            {
+                                pairFault = "Setup & hold stopped: data chunk is incomplete; no samples were substituted.";
+                                collector.Stop(pairFault);
+                            }
+                            break;
+                        }
+                        for (int ch = 0; ch < channels; ch++)
+                            if (ch != segmentTriggerChannel && ch != segmentDataChannel)
+                                chunks[ch] = _sources[ch] != null ? _sources[ch].Generate(clockCount) : new double[0];
+                    }
+                }
+                else
+                {
+                    for (int ch = 0; ch < channels; ch++)
+                    {
+                        chunks[ch] = _sources[ch] != null ? _sources[ch].Generate(ChunkSize) : new double[0];
+                        if (ch == segmentTriggerChannel && chunks[ch].Length == 0) exhausted = true;
+                    }
                 }
                 if (exhausted)
                 {
@@ -5174,7 +5335,7 @@ namespace Enf.OcsFFT.App.Views
                     // prompt) and pull again. A finite source (file replay,
                     // the simulator) keeps the honest exhausted stop.
                     Enf.OcsFFT.Core.Signals.ILiveSampleSource segLive =
-                        _sources[_trigChannel] as Enf.OcsFFT.Core.Signals.ILiveSampleSource;
+                        _sources[segmentTriggerChannel] as Enf.OcsFFT.Core.Signals.ILiveSampleSource;
                     if (segLive != null)
                     {
                         if (_stopTriggered) break;
@@ -5184,10 +5345,18 @@ namespace Enf.OcsFFT.App.Views
                     collector.Stop("source exhausted");
                     break;
                 }
-                int count = chunks[_trigChannel].Length;
+                int count = chunks[segmentTriggerChannel].Length;
+                if (segmentPair != null
+                    && (chunks[segmentDataChannel].Length != count
+                        || _sources[segmentDataChannel].SamplesEmitted != _sources[segmentTriggerChannel].SamplesEmitted))
+                {
+                    pairFault = "Setup & hold stopped: data chunk is short or not index-aligned; no samples were substituted.";
+                    collector.Stop(pairFault);
+                    break;
+                }
                 for (int i = 0; i < count; i++)
                 {
-                    double sample = chunks[_trigChannel][i];
+                    double sample = chunks[segmentTriggerChannel][i];
                     for (int ch = 0; ch < channels; ch++)
                     {
                         if (queues[ch] != null && i < chunks[ch].Length)
@@ -5198,16 +5367,14 @@ namespace Enf.OcsFFT.App.Views
                     // R282at-B24: setup&hold's pair law — the DATA channel's
                     // sample at THIS index rides beside the clock sample
                     // (SetData BEFORE Feed: the adapter's own contract)
-                    if (_setupHoldFeed != null)
+                    if (segmentPair != null)
                     {
-                        double[] dataChunk = chunks[_setupHoldDataChannel];
-                        _setupHoldFeed.SetData(dataChunk != null && i < dataChunk.Length
-                            ? dataChunk[i]
-                            : sample);
+                        double[] dataChunk = chunks[segmentDataChannel];
+                        segmentPair.SetData(dataChunk[i]);
                     }
                     if (collector.Feed(index, sample))
                     {
-                        PushSegmentHistory(collector, queues, pushed, generation, producer);
+                        PushSegmentHistory(collector, queues, pushed, generation, producer, segmentTriggerChannel, segmentTriggerType);
                         pushed++;
                     }
                     index++;
@@ -5223,7 +5390,7 @@ namespace Enf.OcsFFT.App.Views
             }
             while (pushed < collector.SegmentCount)
             {
-                PushSegmentHistory(collector, queues, pushed, generation, producer);
+                PushSegmentHistory(collector, queues, pushed, generation, producer, segmentTriggerChannel, segmentTriggerType);
                 pushed++;
             }
             Dispatcher.BeginInvoke(new Action(delegate
@@ -5232,22 +5399,24 @@ namespace Enf.OcsFFT.App.Views
                 _lastTriggerStatus = "SEGMENTED — " + collector.SegmentCount.ToString(CultureInfo.InvariantCulture)
                     + " segments · examined " + collector.Examined.ToString(CultureInfo.InvariantCulture)
                     + " samples · " + (collector.StopReason ?? "stopped");
+                if (pairFault != null) ConfigHint.Text = pairFault;
                 UpdateStatus();
                 RefreshHistoryList();
             }));
+            return pairFault != null;
         }
 
         /// <summary>Push one collected segment to history and display it.</summary>
         private void PushSegmentHistory(SegmentedCollector collector, Queue<double>[] queues,
-            int segmentIndex, int generation, ScopeTapProducer producer)
+            int segmentIndex, int generation, ScopeTapProducer producer, int triggerChannel, int triggerType)
         {
             AcquisitionSegment segment = collector.Segments()[segmentIndex];
             int channels = _sources.Length;
             var windows = new double[channels][];
-            windows[_trigChannel] = segment.Samples;   // exact, straight from the collector
+            windows[triggerChannel] = segment.Samples;   // exact, straight from the collector
             for (int ch = 0; ch < channels; ch++)
             {
-                if (ch == _trigChannel || _sources[ch] == null) continue;
+                if (ch == triggerChannel || _sources[ch] == null) continue;
                 double[] tail = QueueTail(queues[ch], segment.Samples.Length);
                 if (tail.Length > 0) windows[ch] = tail;
             }
@@ -5264,11 +5433,11 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             int offset = (int)Math.Min(int.MaxValue, Math.Max(0, segment.TriggerIndex - segment.StartIndex));
-            double fs = _sources[_trigChannel].SampleRateHz;
+            double fs = _sources[triggerChannel].SampleRateHz;
             HistoryEntry entry = _history.Add(dense.ToArray(), fs,
                 "seg " + (segmentIndex + 1).ToString(CultureInfo.InvariantCulture)
                     + "/" + _segmentCount.ToString(CultureInfo.InvariantCulture),
-                TriggerTypeName() + " CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
+                TriggerFamilyName(triggerType) + " CH" + (triggerChannel + 1).ToString(CultureInfo.InvariantCulture)
                     + " · T+" + offset.ToString(CultureInfo.InvariantCulture)
                     + " · " + segment.Samples.Length.ToString(CultureInfo.InvariantCulture) + " smp"
                     + (segment.Complete ? "" : " · partial"));
@@ -5356,7 +5525,7 @@ namespace Enf.OcsFFT.App.Views
             return observed;
         }
 
-        private void PushCaptureHistory(TriggeredCaptureResult result)
+        private void PushCaptureHistory(TriggeredCaptureResult result, int triggerChannel, int triggerType)
         {
             if (result == null || !result.Triggered || result.Windows == null) return;
             var dense = new List<double[]>();
@@ -5368,14 +5537,14 @@ namespace Enf.OcsFFT.App.Views
                 dense.Add(window);
                 map.Add(ch);
             }
-            if (dense.Count == 0 || result.Windows[_trigChannel] == null) return;
-            double fs = _sources[_trigChannel].SampleRateHz;
+            if (dense.Count == 0 || result.Windows[triggerChannel] == null) return;
+            double fs = _sources[triggerChannel].SampleRateHz;
             int offset = Math.Max(0, result.TriggerIndexInWindow);
             HistoryEntry entry = _history.Add(dense.ToArray(), fs,
                 "capture #" + (_history.TotalAdded + 1).ToString(CultureInfo.InvariantCulture),
-                TriggerTypeName() + " CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
+                TriggerFamilyName(triggerType) + " CH" + (triggerChannel + 1).ToString(CultureInfo.InvariantCulture)
                     + " · T+" + offset.ToString(CultureInfo.InvariantCulture)
-                    + " · " + result.Windows[_trigChannel].Length.ToString(CultureInfo.InvariantCulture) + " smp");
+                    + " · " + result.Windows[triggerChannel].Length.ToString(CultureInfo.InvariantCulture) + " smp");
             _historyChannelMap[entry.Id] = map.ToArray();
             _historyTriggerOffsets[entry.Id] = offset;
         }
@@ -16336,11 +16505,9 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>R259: re-read the trigger panel while a triggered run is
-        /// LIVE. The field writes are the same atomics the R255-b window
-        /// refresh uses (int/double writes on the UI thread, read per
-        /// capture on the capture task — a torn set is a one-capture
-        /// flicker at worst, and only while a box holds an invalid value;
-        /// the next keystroke re-parses).</summary>
+        /// LIVE. Invalid candidates leave the previous settings untouched;
+        /// normal captures snapshot the complete accepted set before arming.
+        /// A segmented collector keeps its armed settings until it ends.</summary>
         private void ApplyTriggerOptionsLive()
         {
             string error;
@@ -16359,7 +16526,9 @@ namespace Enf.OcsFFT.App.Views
                 + " " + typeName
                 + ", level " + _trigLevel.ToString("0.###", CultureInfo.InvariantCulture) + " V"
                 + ", " + _trigEdge
-                + " — the next capture fires on it (no restart needed).";
+                + (_segmented
+                    ? " — staged for the next segmented run; this collector keeps its armed settings."
+                    : " — the next capture fires on it (no restart needed).");
         }
 
         /// <summary>R180: the reject knob's unit label follows the coupling
@@ -16639,15 +16808,16 @@ namespace Enf.OcsFFT.App.Views
                     // feeding lives in the capture loop (SetData before
                     // every clock sample — SetupHoldFeed's own contract).
                     int dataChannel = _shDataChannel;
-                    if (dataChannel < 0 || dataChannel >= _sources.Length) dataChannel = 0;
-                    if (dataChannel == _trigChannel && _sources.Length > 1)
-                    {
-                        dataChannel = 1 - _trigChannel;   // never the clock itself
-                    }
+                    if (_sources == null || dataChannel < 0 || dataChannel >= _sources.Length
+                        || dataChannel == _trigChannel || _sources[dataChannel] == null
+                        || dataChannel >= _chanCfg.Length)
+                        throw new InvalidOperationException("Setup & hold needs a distinct enabled data channel.");
+                    if (_sources[dataChannel].SampleRateHz != sampleRateHz)
+                        throw new InvalidOperationException("Setup & hold needs matching channel sample rates.");
                     _setupHoldDataChannel = dataChannel;
                     _setupHoldFeed = new SetupHoldFeed(new SetupHoldTrigger(
                         sampleRateHz, _shSetup, _shHold, rawLevel,
-                        RawLevel(_shDataLevel), 0, _trigEdge));
+                        _chanCfg[dataChannel].RawFromVolts(_shDataLevel), 0, _trigEdge));
                     return _setupHoldFeed;
                 }
                 default:

@@ -555,3 +555,43 @@ python3 -u tools/static_checks.py
 اجرای ترتیبی در `~/sessionwork/report20261101/final-snapshot-433g/` با ۳۹ گام هدفمند و static جامع **535/535** پایان یافت؛ تمام ۴۰ stage خروج صفر، firmware host/sanitizer هر دو **288/288** و port stub/sanitizer هر دو **187/187** بودند. خروج Power + transport فقط **282/0 با 189 case skipped** به‌دلیل filter است، نه self-test جامع. گزارش Scope و LA محدود Linux با فقدان `System.Web.Extensions` و ۵ failure قبلی همچنان Windows PASS نیست. لاگ‌های این اجرا در `~/sessionwork/report20261101/final-433g/` و به‌صورت scratch هستند، نه فایل‌های نسخه‌شده؛ با فرمان‌های بالا بازسازی شوند. SHA-256 لاگ static `9ab5870c876bc7a3ed5e170c6ff0383e79b2fcfbd6d1605ba8768133e47d060c`، firmware `7a9f84c9a3579258f7b87b1c4c818cffd9dab43758db32a49f9d56ae8c895559` و START `c98b482e08aeae1c568aba83ad4888ee5c40796e2635d1c2a2cccccde8f0c2bc` است.
 
 روش fingerprint: `git ls-files --cached --others --exclude-standard -z`، مرتب‌سازی نام ۲۴۸۱ مسیر، و برای هر مسیر یک JSONL با کلیدهای مرتب `path`, `kind` (file/link), `mode` چهاررقمی octal و `sha256` محتوای فایل یا متن target لینک؛ JSON به‌صورت ASCII و بدون فاصله با newline پایانی. manifest کپی، پیش و پس از کپی منبع و پس از battery برابر و SHA-256 آن `385c0b6be67b3ce63d46c95f3f4cfbd1aac64617248bdf23aca2a0e59f9c42f8` بود. خروجی buildهای ignored در manifest نیست. پس از battery، فقط اسناد و `tools/ReportRegressionProbe/test_table_contract.py` تغییر کردند؛ کنترل منفی جدول روی فایل واقعی بازنویسی و **2/2** و ۳۴ بررسی مرتبط با اسناد **34/34** مستقلاً اجرا شدند. همهٔ سورس محصول، firmware و بقیهٔ ابزارها با snapshot برابرند. هیچ‌یک Windows/WPF، فلاش ARM یا برد واقعی را تأیید نمی‌کند.
+
+## بازسازی R282.434 — trigger، recorder، decoder، measurement و MSO/FFT
+
+روش نصب بالا، SDK 3.1.102، runtime 3.1.2، refs net472 و OpenSSL 1.1 لازم‌اند. `WREF` متادیتای شخص ثالث با اصالت مستقل نامشخص است؛ `AppSyntheticCompileProbe` از partialهای ساختگی XAML استفاده می‌کند، همهٔ WPF را در یک assembly می‌گذارد و Windows/MSBuild/XAML/assembly-link واقعی نیست. هر `--out` زیر یک پوشهٔ **تازه و خارج checkout** باشد. NumPy برای oracle FFT لازم است. اینها برد یا سیگنال واقعی نیستند.
+
+```bash
+R="$HOME/.cache/ocsfft-lab-tools"
+D="$R/sdk/dotnet"; C="$R/sdk/sdk/3.1.102/Roslyn/bincore/csc.dll"
+RT="$R/sdk/shared/Microsoft.NETCore.App/3.1.2"; REF="$R/refs/v4.7.2"
+WREF="$R/unverified-wpf-refs"; O="$HOME/sessionwork/r434-recheck"; mkdir -p "$O"
+export LD_LIBRARY_PATH="$R/openssl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+export PYTHONPATH="$HOME/.cache/ocsfft-pydeps${PYTHONPATH:+:$PYTHONPATH}" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python3 tools/net472_compile_probe.py --dotnet "$D" --csc "$C" --refs "$REF" --out "$O/core"
+python3 tools/AppSyntheticCompileProbe/run_linux.py --dotnet "$D" --csc "$C" --refs "$WREF" --core-dir "$O/core" --out "$O/app"
+for runner in run_linux.py run_builtin.py segmented_probe.py tail_probe.py history_probe.py live_options_probe.py options_mutations.py tail_mutations.py; do
+  python3 "tools/SetupHoldCaptureProbe/$runner" --dotnet "$D" --csc "$C" --refs "$REF" --core-dir "$O/core" --out "$O/${runner%.py}"
+done
+python3 tools/DeepRecorderProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/recorder"
+python3 tools/LoopSeamRegressionProbe/run_linux.py --dotnet "$D" --csc "$C" --refs "$REF" --core-dir "$O/core" --out "$O/loop"
+python3 tools/DigitalExternalProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/digital-external"
+python3 tools/MeasurementRegressionProbe/run_core.py --dotnet "$D" --csc "$C" --refs "$REF" --core-dir "$O/core" --out "$O/measurement-core"
+python3 tools/MeasurementRegressionProbe/run_linux.py --dotnet "$D" --csc "$C" --refs "$REF" --core-dir "$O/core" --out "$O/measurement-app"
+python3 tools/Round434MutationProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/mutants"
+python3 tools/FftIndependentProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core "$O/core/Enf.OcsFFT.Core.dll" --out "$O/fft-oracle"
+python3 tools/MsoFreshCaptureProbe/run_scope_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/mso-scope"
+python3 tools/NativeChartProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/native"
+python3 tools/NativeChartProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/native-ui" --wpf-stubs
+python3 tools/NativeChartProbe/compile_wpf.py --dotnet "$D" --csc "$C" --refs "$WREF" --out "$O/native-wpf-meta"
+python3 tools/NativeChartProbe/mutation_probe.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/native-mutants" --contains 'mso digital 434'
+python3 tools/NativeChartProbe/test_mso_native_wiring.py
+python3 -u tools/static_checks.py
+```
+
+`run_builtin.py` یک self-test واقعی را در runner فیلترشده صدا می‌زند؛ شمار موارد skipped را گزارش کن و به کل master تعمیم نده. جهش‌ها فقط کپی scratch را کامپایل می‌کنند و باید با assertion رفتاری نام‌دار رد شوند؛ CS compiler failure کافی نیست. FFT در دامنهٔ نزدیک صفر فاز را بی‌معنا می‌داند. `check_scope_producer.py` کپی generated را با source تطبیق می‌دهد و `run_scope_linux.py` منتخب واقعی Scope/hub را با fakes اجرا می‌کند. نتیجه‌ها و محدودیت‌های دقیق در [`ACQUISITION_DIGITAL_2D_R434_2026-11-01.md`](ACQUISITION_DIGITAL_2D_R434_2026-11-01.md) است؛ Platform/SCPI TCP که قبلاً متوقف شد کورکورانه تکرار نشود.
+
+
+### نتیجهٔ snapshot نهایی `.434`
+
+پس از ۳۵ مرحلهٔ هدفمند exit 0 روی checkout، صرفاً BOM دو سورس بازگردانده و snapshot `final-snapshot-434c` طبق روش manifest بالا ساخته شد. **۲۵۱۳ مسیر**، SHA-256 manifest برابر `1bfbc7f00b0178333575f35db44df8f8a244623fa031672f109fee1a76451442` و source/copy پیش/پس و copy پس از اجرای static یکسان بودند. با `PYTHONPATH="$HOME/.cache/ocsfft-pydeps"`، `OPENBLAS_NUM_THREADS=1` و `OMP_NUM_THREADS=1`، static **535/535، exit 0** و SHA-256 لاگ `9ab5870c876bc7a3ed5e170c6ff0383e79b2fcfbd6d1605ba8768133e47d060c` است. پس از snapshot فقط اسناد نتیجه تغییر کردند؛ Windows/WPF، برد و master self-test هنوز اجرا نشده‌اند. مراحل متوقف‌شده و failure محیطی NumPy/BOM در گزارش R434 صریح ثبت شده‌اند.

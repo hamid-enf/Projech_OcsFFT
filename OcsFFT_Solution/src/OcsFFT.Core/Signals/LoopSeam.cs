@@ -722,18 +722,45 @@ namespace Enf.OcsFFT.Core.Signals
         /// ground truth); longer tables go through the period windows.</summary>
         private const int FullScanLimit = 8192;
 
-        /// <summary>Cut the table at the signal's FIRST RETURN inside
-        /// [minLength, maxLength] (the ladder range). Every candidate cut
-        /// length s is judged by the wrap it would create:
-        /// ey = |x[0] - x[s]| (the wrap lands where the signal would have
-        /// been at s) and ex = |(x1-x0) - (xs1-xs)| (the slope after the
-        /// wrap vs the natural slope at the return). BOTH axes below one
-        /// DAC LSB = an EXACT return — no stationarity assumption needed.
-        /// Tables up to 8192 points are scanned in full (the literal first
-        /// return; the half-cycle crossings die on the slope axis); longer
-        /// tables use the period estimate with k·P ± 2% windows. Returns
-        /// null when refused (no identifiable return / nonstationary);
-        /// on a no-op the SAME array comes back.</summary>
+        // An initial plateau contains many identical adjacent pairs. A
+        // matching pair alone can be in the SAME plateau, or at the wrong
+        // phase of a later one. Require a visible excursion and matching
+        // continuation, and when the estimate is strong, a k*period window.
+        // This is evidence from the supplied table, not a proof about the
+        // physical output. The comparison budget bounds pathological inputs;
+        // when exhausted we prefer no cut/refusal to an invented return.
+        private static bool FlatReturnHasEvidence(double[] table, int s, int firstChange,
+            double period, double strength, ref long budget)
+        {
+            if (firstChange < 1 || s <= firstChange || firstChange >= table.Length - s)
+                return false;
+            int compareLength = s;
+            if (period > 0 && strength >= 0.75)
+            {
+                double cycles = Math.Round(s / period);
+                if (cycles < 1 || Math.Abs(s - cycles * period) > Math.Max(1.0, 0.02 * cycles * period))
+                    return false;
+                compareLength = Math.Max(firstChange + 1, (int)Math.Ceiling(period));
+            }
+            if (compareLength > table.Length - s) return false;
+            // Reject the common wrong phase in O(1), before a longer compare.
+            if (Math.Abs(table[firstChange] - table[s + firstChange]) > ExactReturnVolts)
+                return false;
+            for (int i = 0; i < compareLength; i++)
+            {
+                if (budget-- <= 0) return false;
+                if (Math.Abs(table[i] - table[s + i]) > ExactReturnVolts) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Cut at the first supported return inside the requested
+        /// range. Value and slope are checked at every short-table candidate;
+        /// an initial plateau also needs an excursion and matching later
+        /// samples, so another point in the same flat run is not a cycle.
+        /// Long tables use period windows. A lack of evidence can result in
+        /// refusal; a no-op returns the SAME array. Prefix samples are never
+        /// resampled or altered.</summary>
         public static double[] CutToFirstReturn(double[] table, int minLength, int maxLength,
             out FirstReturnReport report)
         {
@@ -756,20 +783,31 @@ namespace Enf.OcsFFT.Core.Signals
             report.Period = period;
             report.Strength = strength;
 
+            bool flatStart = Math.Abs(table[1] - table[0]) <= ExactReturnVolts;
+            int firstChange = -1;
+            if (flatStart)
+            {
+                for (int i = 1; i < n; i++)
+                {
+                    if (Math.Abs(table[i] - table[0]) > ExactReturnVolts) { firstChange = i; break; }
+                }
+            }
+            long flatBudget = Math.Max(8192L, (long)n * 8);
             double bestScore = double.PositiveInfinity;
             int bestS = -1;
             double bestEy = 0, bestEx = 0;
 
             if (n <= FullScanLimit)
             {
-                // THE GROUND TRUTH: every s, ascending — the literal first
-                // return (the count of exact hits is the cycle count only
-                // when nothing measurable exists; a non-integer period
-                // completes integrally — 1125 Hz is 3 cycles in 128
-                // samples, the returns sit 128 apart but K at 256 is SIX).
+                // Scan in ascending order. Exact-hit counting is used only
+                // when the period is unavailable; flat starts additionally
+                // require the observed continuation above.
                 int exactHits = 0;
                 for (int s = 8; s <= n - 2; s++)
                 {
+                    if (period > 0 && Math.Round(s / period) < 1) continue;
+                    if (flatStart && !FlatReturnHasEvidence(table, s, firstChange, period, strength, ref flatBudget))
+                        continue;
                     double ey = Math.Abs(table[0] - table[s]);
                     double ex = Math.Abs((table[1] - table[0]) - (table[s + 1] - table[s]));
                     if (ey <= ExactReturnVolts && ex <= ExactReturnVolts)
@@ -811,6 +849,8 @@ namespace Enf.OcsFFT.Core.Signals
                     for (int s = lo; s <= hi; s++)
                     {
                         if (s < minLength || s > maxLength) continue;
+                        if (flatStart && !FlatReturnHasEvidence(table, s, firstChange, period, strength, ref flatBudget))
+                            continue;
                         double ey = Math.Abs(table[0] - table[s]);
                         double ex = Math.Abs((table[1] - table[0]) - (table[s + 1] - table[s]));
                         if (ey <= ExactReturnVolts && ex <= ExactReturnVolts)

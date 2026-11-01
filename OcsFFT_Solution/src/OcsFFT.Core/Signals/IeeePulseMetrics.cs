@@ -357,9 +357,35 @@ namespace Enf.OcsFFT.Core.Signals
                 int minModeSupport = Math.Max(4, (int)(0.06 * validCount));
                 int smallerMode = Math.Min(loCnt, hiCnt);
 
+                // A sine's sample histogram is naturally U-shaped: peaks
+                // and an empty valley alone do not establish flat pulse
+                // states. Require sustained population near each candidate,
+                // relative to its own half of the histogram so an uneven
+                // pulse duty is not treated like a balanced one. This is a
+                // conservative waveform heuristic, not certification of
+                // IEEE conformance or a guarantee for undersampled signals.
+                long loPopulation = 0, hiPopulation = 0, loNear = 0, hiNear = 0;
+                double dwellBand = 0.08 * vpp;
+                for (int k = 0; k < StateHistogramBins; k++)
+                {
+                    double center = vmin + (k + 0.5) * binW;
+                    if (k < half)
+                    {
+                        loPopulation += counts[k];
+                        if (Math.Abs(center - candBase) <= dwellBand) loNear += counts[k];
+                    }
+                    else
+                    {
+                        hiPopulation += counts[k];
+                        if (Math.Abs(center - candTop) <= dwellBand) hiNear += counts[k];
+                    }
+                }
+
                 if ((candTop - candBase) >= 0.20 * vpp
                     && smallerMode >= minModeSupport
-                    && valleyCnt <= 0.45 * smallerMode)
+                    && valleyCnt <= 0.45 * smallerMode
+                    && loPopulation > 0 && hiPopulation > 0
+                    && loNear >= 0.55 * loPopulation && hiNear >= 0.55 * hiPopulation)
                 {
                     long wLo = 0;
                     double sLo = 0.0;

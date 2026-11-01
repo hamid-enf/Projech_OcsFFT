@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **کارت جاری اختیاری:** فقط Undo/Redo و preview خام Arb در `R282.432`؛ برد و سیگنال خارجی لازم نیست. کارت‌های قدیمی معوق‌اند و تحمیل نمی‌شوند؛ نتیجهٔ Windows گزارش نشده است. توسعهٔ 3D/رباتیک متوقف است.
+> **کارت جاری اختیاری:** فقط preview دیجیتال مصنوعی MSO در `R282.434`؛ سیگنال خارجی لازم نیست. کارت‌های قبلی معوق‌اند و تحمیل نمی‌شوند؛ نتیجهٔ Windows این نسخه هنوز گزارش نشده است. توسعهٔ 3D/رباتیک متوقف است.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,27 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — اختیاری، MSO مصنوعی و جدول Signal Lab (`R282.433`)
+## Current card — اختیاری، فقط preview دیجیتال MSO (`R282.434`)
+
+۰. هر وقت فرصت داشتی، از ریشهٔ همین شاخه روی Windows اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. برنامه را اجرا کن. این build هنوز اینجا اجرا نشده است.
+
+۱. در **View → Mixed Signal**، `SOURCE` را **Synthetic Demo (777 Hz coherent)** و `DEPTH` را **Samples / 1024** انتخاب و **Single** را بزن. **انتظار:** نمودار اصلی دمو را نشان دهد؛ داده مصنوعی است و سیگنال یا تجهیزات خارجی لازم ندارد.
+
+۲. **Native 2D · digital slice** را بزن. **انتظار:** پنجرهٔ جدا با `R282.434` و `SOURCE: MSO ALIGNED DIGITAL VIEW` باز شود؛ هشدار timing/continuity نامعلوم دیده شود و نمودار اصلی باقی بماند. روی برد فعلی Port D و خطوط بدون اتصال ظاهر فعال نگیرند. اگر نما بیش از 8192 نمونه دارد، پیام درخواست zoom انتظار می‌رود.
+
+۳. در پنجرهٔ جدید drag چپ برای حرکت و drag راست برای zoom را امتحان کن و یک بار `D0: ON` را بزن. **انتظار:** فقط نمای کپی حرکت/zoom کند و D0 در همین پنجره مخفی شود؛ نمودار اصلی و داده تغییر نکنند. پنجره را ببند.
+
+اگر تست کردی و نتیجه متفاوت بود، فقط شمارهٔ گام و آنچه دیدی را بگو. این کارت پیوستگی، دقت زمانی، decoder یا capture واقعی برد را اثبات نمی‌کند.
+
+---
+
+## کارت تاریخی — اختیاری، MSO مصنوعی و جدول Signal Lab (`R282.433`)
 
 ۰. فقط هر وقت فرصت داشتی، از ریشهٔ همین شاخه روی Windows بساز:
 

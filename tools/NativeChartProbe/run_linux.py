@@ -52,7 +52,7 @@ def main():
     if args.wpf_stubs:
         src += [APP / 'SignalLabWindow.RecipePreview.cs', APP / 'SignalLabWindow.NativeTime.cs', APP / 'ArbWaveEditorWindow.NativeTime.cs', APP / 'MixedSignalWindow.NativeTime.cs',
                 ROOT / 'tools/NativeChartWpfStubProbe/SignalLabFakeCore.cs', ROOT / 'tools/NativeChartWpfStubProbe/SignalLabGenerated.cs', ROOT / 'tools/NativeChartWpfStubProbe/ArbEditorGenerated.cs', ROOT / 'tools/NativeChartWpfStubProbe/MsoGenerated.cs']
-        src += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', NATIVE / 'NativeRobotSurface.cs', NATIVE / 'NativeHeatmapSurface.cs', NATIVE / 'NativeHeatmapSliceSurface.cs', APP / 'NativeChartLabWindow.cs', APP / 'NativeFilterPreviewWindow.cs', APP / 'NativeTimePreviewWindow.cs', APP / 'FilterDesignerWindow.xaml.cs',
+        src += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', NATIVE / 'NativeRobotSurface.cs', NATIVE / 'NativeHeatmapSurface.cs', NATIVE / 'NativeHeatmapSliceSurface.cs', APP / 'NativeChartLabWindow.cs', APP / 'NativeFilterPreviewWindow.cs', APP / 'NativeTimePreviewWindow.cs', APP / 'NativeDigitalPreviewWindow.cs', APP / 'FilterDesignerWindow.xaml.cs',
                 ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
                 ROOT / 'tools/NativeChartWpfStubProbe/FakeWpf.cs', ROOT / 'tools/NativeChartWpfStubProbe/FakeSaveFileDialog.cs', ROOT / 'tools/NativeChartWpfStubProbe/FilterDesignerGenerated.cs', ROOT / 'tools/NativeChartWpfStubProbe/Program.cs',
                 ROOT / 'tools/NativeChartWpfStubProbe/DenseUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/GestureUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/CursorUiTests.cs',

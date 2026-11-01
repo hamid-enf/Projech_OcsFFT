@@ -106,6 +106,9 @@
                             <Button Content="Native 2D · analog slice" MinWidth="135" Height="25" Margin="4,0,0,0"
                                     Click="OnNativeMsoAnalogPreviewClicked"
                                     ToolTip="Open an experimental copy of the visible MSO aligned analog samples (2–8192). Zoom first if needed; no digital/math, multi-burst timing, live updates or source replacement." />
+                            <Button Content="Native 2D · digital slice" MinWidth="135" Height="25" Margin="4,0,0,0"
+                                    Click="OnNativeMsoDigitalPreviewClicked"
+                                    ToolTip="Open an experimental copy of the visible MSO aligned digital samples (2–8192), limited to available board lanes. No analog/math/decode, multi-burst timing, live updates or source replacement." />
                         </StackPanel>
                     </Border>
 

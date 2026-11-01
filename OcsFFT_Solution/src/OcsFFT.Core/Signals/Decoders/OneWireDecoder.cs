@@ -27,9 +27,11 @@
 //     decoded last ROM byte equals RomCrc8 of the first seven - the
 //     self-consistency pin).
 //
-// All row texts/kinds/spans are the Python mirror's output
-// (mirror_r155c.py, computed BEFORE this file). Every error row carries
-// Kind "error" (the R155b contract).
+// Complete legacy vectors retain their rows. Known discontinuities are
+// processed as separate segments: a partial byte is not sewn together,
+// and a post-gap byte boundary needs a newly observed reset. An unobserved
+// presence window or slot sample is reported as incomplete, not guessed.
+// Every error row carries Kind "error" (the R155b contract).
 // =====================================================================
 
 using System;
@@ -122,7 +124,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             string slotText = config.Option(SlotOption, "70").Trim();
             double slotUs;
             if (!double.TryParse(slotText, NumberStyles.Float, CultureInfo.InvariantCulture, out slotUs)
-                || slotUs <= 0)
+                || double.IsNaN(slotUs) || double.IsInfinity(slotUs) || slotUs <= 0)
             {
                 result.Error = "1-Wire option '" + SlotOption + "' must be a positive number, got '"
                     + slotText + "'.";
@@ -131,7 +133,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             string resetText = config.Option(ResetOption, "480").Trim();
             double resetUs;
             if (!double.TryParse(resetText, NumberStyles.Float, CultureInfo.InvariantCulture, out resetUs)
-                || resetUs <= 0)
+                || double.IsNaN(resetUs) || double.IsInfinity(resetUs) || resetUs <= 0)
             {
                 result.Error = "1-Wire option '" + ResetOption + "' must be a positive number, got '"
                     + resetText + "'.";
@@ -141,114 +143,156 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             double slotSeconds = slotUs * 1e-6;
             double resetSeconds = resetUs * 1e-6;
 
-            // the low runs of the lane, in sample indices
+            double sampleOffsetDouble = Math.Round(SlotSampleFraction * slotSeconds * fs);
+            double resetSamples = resetSeconds * fs;
+            if (double.IsNaN(sampleOffsetDouble) || double.IsInfinity(sampleOffsetDouble)
+                || sampleOffsetDouble < 1 || sampleOffsetDouble > int.MaxValue
+                || double.IsNaN(resetSamples) || double.IsInfinity(resetSamples) || resetSamples < 1)
+            {
+                result.Error = "1-Wire timing cannot be resolved at this sample rate.";
+                return result;
+            }
+            int sampleOffset = (int)sampleOffsetDouble;
+            int[] seams = LogicFilter.BuildSeamIndexArray(capture.SampleCount,
+                capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
+            if (seams.Length > 0)
+                result.Warnings.Add("1-Wire capture has discontinuities: partial bytes are not joined; "
+                    + "after a gap byte alignment remains unknown until an observed reset.");
             uint[] words = capture.Words;
             uint mask = 1u << dio.Value;
-            int n = words.Length;
-            var runs = new List<KeyValuePair<long, long>>();
-            int i = 0;
-            while (i < n)
+            int segmentStart = 0;
+            for (int segment = 0; segment <= seams.Length; segment++)
             {
-                if ((words[i] & mask) == 0u)
-                {
-                    int j = i;
-                    while (j < n && (words[j] & mask) == 0u) j++;
-                    runs.Add(new KeyValuePair<long, long>(i, j));
-                    i = j;
-                }
-                else
-                {
-                    i++;
-                }
+                int segmentEnd = segment < seams.Length ? seams[segment] : words.Length;
+                DecodeSegment(words, mask, fs, dio.Value, segmentStart, segmentEnd,
+                    sampleOffset, resetSeconds, resetSamples, segment == 0, result);
+                segmentStart = segmentEnd;
             }
+            return result;
+        }
 
-            var rows = result.Rows;
-            var annotations = result.Annotations;
+        private struct LowRun
+        {
+            public int Start, End;
+            public bool ObservedStart, ObservedEnd;
+        }
+
+        private static void AddIncomplete(DecoderResult result, int lane, double fs,
+            long byteStart, long lastEnd, int bitCount)
+        {
+            string text = "byte incomplete (" + bitCount + " of 8 bits)";
+            result.Rows.Add(new DecoderRow(byteStart / fs, lastEnd / fs, "error", text));
+            result.Annotations.Add(new DecoderAnnotation(byteStart / fs, lastEnd / fs, lane, "ERR"));
+        }
+
+        private static void DecodeSegment(uint[] words, uint mask, double fs, int lane,
+            int segmentStart, int segmentEnd, int sampleOffset, double resetSeconds,
+            double resetSamples, bool aligned, DecoderResult result)
+        {
+            var runs = new List<LowRun>();
+            int pos = segmentStart;
+            while (pos < segmentEnd)
+            {
+                if ((words[pos] & mask) != 0u) { pos++; continue; }
+                int start = pos;
+                while (pos < segmentEnd && (words[pos] & mask) == 0u) pos++;
+                runs.Add(new LowRun { Start = start, End = pos,
+                    ObservedStart = start > segmentStart, ObservedEnd = pos < segmentEnd });
+            }
             var consumed = new HashSet<int>();
-            int bitCount = 0;
-            int current = 0;
-            long byteStart = 0;
-            long lastRunEnd = 0;
-
+            int bitCount = 0, current = 0;
+            long byteStart = 0, lastBitEnd = 0;
             for (int r = 0; r < runs.Count; r++)
             {
                 if (consumed.Contains(r)) continue;
-                long start = runs[r].Key;
-                long end = runs[r].Value;
-                lastRunEnd = end;
-                double lengthSeconds = (end - start) / fs;
+                LowRun run = runs[r];
+                // A low level at a segment boundary is not an observed edge.
+                if (!run.ObservedStart) continue;
+                if (!run.ObservedEnd)
+                {
+                    if (bitCount > 0) AddIncomplete(result, lane, fs, byteStart, lastBitEnd, bitCount);
+                    else if (aligned)
+                    {
+                        result.Rows.Add(new DecoderRow(run.Start / fs, run.End / fs, "error", "incomplete low pulse at capture boundary"));
+                        result.Annotations.Add(new DecoderAnnotation(run.Start / fs, run.End / fs, lane, "ERR"));
+                    }
+                    bitCount = 0; current = 0;
+                    continue;
+                }
+                double lengthSeconds = (run.End - run.Start) / fs;
                 if (lengthSeconds >= resetSeconds)
                 {
-                    // a RESET: flush any interrupted byte first
-                    if (bitCount % 8 != 0)
-                    {
-                        rows.Add(new DecoderRow(byteStart / fs, lastRunEnd / fs, "error",
-                            "byte incomplete (" + bitCount + " of 8 bits)"));
-                        annotations.Add(new DecoderAnnotation(byteStart / fs, lastRunEnd / fs,
-                            dio.Value, "ERR"));
-                    }
-                    bitCount = 0;
-                    current = 0;
-                    // the PRESENCE: the first run >= 15 us inside the window
+                    if (bitCount > 0) AddIncomplete(result, lane, fs, byteStart, lastBitEnd, bitCount);
+                    bitCount = 0; current = 0; aligned = true;
+                    double windowEnd = run.End + resetSamples;
+                    bool completeWindow = windowEnd <= segmentEnd;
+                    bool ambiguous = false;
                     int presence = -1;
-                    long windowEnd = (long)(end + resetSeconds * fs);
                     for (int r2 = r + 1; r2 < runs.Count; r2++)
                     {
-                        if (runs[r2].Key >= windowEnd) break;
-                        if ((runs[r2].Value - runs[r2].Key) / fs >= PresenceMinSeconds)
+                        LowRun candidate = runs[r2];
+                        if (candidate.Start >= windowEnd) break;
+                        if (!candidate.ObservedStart || !candidate.ObservedEnd)
                         {
-                            presence = r2;
-                            break;
+                            ambiguous = true;
+                            continue;
                         }
+                        double duration = (candidate.End - candidate.Start) / fs;
+                        if (duration >= resetSeconds) { ambiguous = true; break; }
+                        if (duration >= PresenceMinSeconds) { presence = r2; break; }
                     }
                     int resetUsWhole = (int)Math.Round(lengthSeconds * 1e6);
                     if (presence >= 0)
                     {
                         consumed.Add(presence);
-                        double presenceEnd = runs[presence].Value / fs;
-                        rows.Add(new DecoderRow(start / fs, presenceEnd, "reset",
+                        double presenceEnd = runs[presence].End / fs;
+                        result.Rows.Add(new DecoderRow(run.Start / fs, presenceEnd, "reset",
                             "reset " + resetUsWhole + " us + presence"));
-                        annotations.Add(new DecoderAnnotation(start / fs, presenceEnd,
-                            dio.Value, "RST"));
+                        result.Annotations.Add(new DecoderAnnotation(run.Start / fs, presenceEnd, lane, "RST"));
                     }
                     else
                     {
-                        rows.Add(new DecoderRow(start / fs, end / fs, "error",
-                            "reset " + resetUsWhole + " us \u2014 no presence"));
-                        annotations.Add(new DecoderAnnotation(start / fs, end / fs,
-                            dio.Value, "ERR"));
+                        string verdict = completeWindow && !ambiguous ? "no presence"
+                            : "presence unknown (observation incomplete)";
+                        result.Rows.Add(new DecoderRow(run.Start / fs, run.End / fs, "error",
+                            "reset " + resetUsWhole + " us \u2014 " + verdict));
+                        result.Annotations.Add(new DecoderAnnotation(run.Start / fs, run.End / fs, lane, "ERR"));
                     }
                     continue;
                 }
-                // a SLOT: the bit = the level at 30% of the slot after the fall
-                long sample = start + (long)Math.Round(SlotSampleFraction * slotSeconds * fs);
-                bool level = sample >= n || (words[sample] & mask) != 0u;
-                if (bitCount == 0) byteStart = start;
-                if (level) current |= 1 << (bitCount % 8);
+                // After a discontinuity only an observed reset restores the
+                // byte boundary. We cannot infer alignment from new slots.
+                if (!aligned) continue;
+                long sample = (long)run.Start + sampleOffset;
+                if (sample >= segmentEnd)
+                {
+                    if (bitCount > 0) AddIncomplete(result, lane, fs, byteStart, lastBitEnd, bitCount);
+                    else
+                    {
+                        result.Rows.Add(new DecoderRow(run.Start / fs, run.End / fs, "error", "slot incomplete at capture boundary"));
+                        result.Annotations.Add(new DecoderAnnotation(run.Start / fs, run.End / fs, lane, "ERR"));
+                    }
+                    bitCount = 0; current = 0;
+                    continue;
+                }
+                bool level = (words[sample] & mask) != 0u;
+                if (bitCount == 0) byteStart = run.Start;
+                if (level) current |= 1 << bitCount;
                 bitCount++;
-                if (bitCount % 8 == 0)
+                lastBitEnd = run.End;
+                if (bitCount == 8)
                 {
                     int value = current & 0xFF;
                     string command = OneWire.CommandName(value);
                     string text = command != null
-                        ? "0x" + value.ToString("X2", CultureInfo.InvariantCulture)
-                            + " '" + command + "'"
+                        ? "0x" + value.ToString("X2", CultureInfo.InvariantCulture) + " '" + command + "'"
                         : "0x" + value.ToString("X2", CultureInfo.InvariantCulture);
-                    rows.Add(new DecoderRow(byteStart / fs, end / fs, "byte", text));
-                    annotations.Add(new DecoderAnnotation(byteStart / fs, end / fs,
-                        dio.Value, text));
-                    bitCount = 0;
-                    current = 0;
+                    result.Rows.Add(new DecoderRow(byteStart / fs, run.End / fs, "byte", text));
+                    result.Annotations.Add(new DecoderAnnotation(byteStart / fs, run.End / fs, lane, text));
+                    bitCount = 0; current = 0;
                 }
             }
-            if (bitCount % 8 != 0)
-            {
-                rows.Add(new DecoderRow(byteStart / fs, lastRunEnd / fs, "error",
-                    "byte incomplete (" + bitCount + " of 8 bits)"));
-                annotations.Add(new DecoderAnnotation(byteStart / fs, lastRunEnd / fs,
-                    dio.Value, "ERR"));
-            }
-            return result;
+            if (bitCount > 0) AddIncomplete(result, lane, fs, byteStart, lastBitEnd, bitCount);
         }
     }
 }

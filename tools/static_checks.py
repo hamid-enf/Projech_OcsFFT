@@ -12066,7 +12066,8 @@ def check_r282at_b24_the_useful_ideas():
         return problems + ["Core/Signals/SetupHoldTrigger.cs must exist (the one new trigger)"]
     sh = read_text(sh_path).decode("utf-8-sig")
     for tok in ("public sealed class SetupHoldTrigger",
-                "public sealed class SetupHoldFeed : IStreamTrigger",
+                "public interface IPairedStreamTrigger : IStreamTrigger",
+                "public sealed class SetupHoldFeed : IPairedStreamTrigger",
                 "public void SetData(double data)"):
         if tok not in sh:
             problems.append("the setup&hold engine lost a law (missing %r)" % tok)
@@ -12078,11 +12079,27 @@ def check_r282at_b24_the_useful_ideas():
             problems.append("the trigger UI lost a setup&hold pin (%r)" % tok)
     for tok in ("case 11: return \"setup&hold\";",
                 "_setupHoldFeed = null;   // R282at-B24: only case 11 leaves it non-null",
-                "_setupHoldFeed.SetData(dataChunk != null && i < dataChunk.Length",
+                "SetupHoldFeed segmentPair = trigger as SetupHoldFeed;",
+                "segmentPair.SetData(dataChunk[i]);",
+                "TriggeredAcquisition.TryFillPairedChunk(_sources[segmentDataChannel]",
+                "if (advanced is IPairedStreamTrigger) pairedChannel = _setupHoldDataChannel;",
+                "segmentTriggerChannel = _trigChannel;",
+                "lock (_triggerOptionsGate)",
+                "_chanCfg[dataChannel].RawFromVolts(_shDataLevel)",
                 "new SetupHoldFeed(new SetupHoldTrigger(",
                 "not available on a single-channel file replay"):
         if tok not in ow:
             problems.append("the setup&hold wiring lost a pin (missing %r)" % tok)
+    tac = read_text(os.path.join(core, "src", "OcsFFT.Core", "Signals", "TriggeredAcquisition.cs")).decode("utf-8-sig")
+    for tok in ("IPairedStreamTrigger paired = trigger as IPairedStreamTrigger;",
+                "int pairedIndex = paired != null ? dataChannel : triggerChannel;",
+                "paired.SetData(chunks[pairedIndex][i]);",
+                "chunks[pairedIndex].Length != triggerChunk.Length",
+                "windows[triggerChannel].Length - triggerIndexInWindow < postTrigger",
+                "sources[dataChannel].SampleRateHz != fs",
+                "TryFillPairedChunk"):
+        if tok not in tac:
+            problems.append("paired acquisition lost an alignment guard (%r)" % tok)
     # the living tests (his no-dead-code law: every feature carries its test)
     ss = read_text(os.path.join(core, "src", "OcsFFT.Core", "SelfTest", "SelfTest.cs")).decode("utf-8-sig")
     for tok in ("ScpiTcpTests.Run", "FaultInjectionTests.Run", "SetupHoldTests.Run"):
@@ -20659,8 +20676,8 @@ def check_r269_units_trust_round():
          "_singleRollingPending = true;",
          "Single (rolling): one window captured",
          "private double RawTrigLevel()",
-         "new EdgeStreamTrigger(rawLevel, _trigEdge,",
-         "_sources, _trigChannel, rawLevel, _trigEdge",
+         "new EdgeStreamTrigger(rawLevel, edge, _trigCoupling,",
+         "_sources, triggerChannel, rawLevel, edge",
          "BuildAdvancedTrigger(fs, rawLevel)"],
         "the raw seed + the units + the rate gate + the rolling single + the level map")
     if "_singleRollingPending = false;" not in scope_code:
@@ -22127,7 +22144,8 @@ def check_r256_continuity():
             problems.append("OscilloscopeWindow still carries the mean-shift symbol '%s' (retired in R256)" % residue)
     if "AC trigger coupling needs the whole capture" in code:
         problems.append("the live-AC refusal is still in the window (R256 runs AC live)")
-    if code.count("new EdgeStreamTrigger(rawLevel, _trigEdge,") < 2:   # R269: the level maps onto the pin's scale
+    if ("new EdgeStreamTrigger(rawLevel, edge, _trigCoupling," not in code
+        or "new EdgeStreamTrigger(rawLevel, _trigEdge," not in code):
         problems.append("the live coupled EdgeStreamTrigger constructions must exist (trigger loop + segmented)")
     pins("SelfTestCases.cs", tests,
         ["coupling AC (R256): the 10 Hz DC-blocker",
@@ -29061,7 +29079,7 @@ def check_r23_setup_hold_surface_round():
     # (3) the wiring: the VISIBLE row and combo feed case 11's ctor (the
     # clock level IS the level row's rawLevel; the clock edge IS _trigEdge)
     for tok in ("sampleRateHz, _shSetup, _shHold, rawLevel,",
-                "RawLevel(_shDataLevel), 0, _trigEdge)"):
+                "_chanCfg[dataChannel].RawFromVolts(_shDataLevel), 0, _trigEdge)"):
         if tok not in scope:
             problems.append("the case-11 ctor wiring lost %r (R23 -- the visible inputs must be the wired inputs)" % tok)
 

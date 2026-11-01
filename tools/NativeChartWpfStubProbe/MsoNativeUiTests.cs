@@ -48,5 +48,38 @@ internal static partial class Program
         List<UIElement> fileElements; var fileDoc = SignalTimeDocument(fileWindow, out fileElements);
         Check(fileDoc != null && AnyText(fileElements, "file.enfcap source") && !ReferenceEquals(before, fileWindow),
             "file-source note remains distinguishable and control characters are sanitized");
+
+        var words = new uint[a.Length]; for (int i = 0; i < words.Length; i++) words[i] = (uint)(i ^ (i << 6));
+        mso.FakeSetMso(new[] { a }, 1000, 0, 2.0002, 2.0098, "synthetic digital demo");
+        mso.FakeSetDigital(words, 16, 7); mso.FakeNativeDigital();
+        var digitalWindow = Window.LastShown as NativeDigitalPreviewWindow;
+        var digitalElements = new List<UIElement>();
+        if (digitalWindow != null) Collect((UIElement)digitalWindow.Content, digitalElements);
+        var digitalChart = digitalElements.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var digitalDocField = typeof(NativeChartSurface).GetField("_document", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        var digitalDoc = digitalChart == null ? null : digitalDocField.GetValue(digitalChart) as NativeChartDocument;
+        Check(digitalWindow != null && digitalWindow.IsShown && ReferenceEquals(digitalWindow.Owner, mso)
+            && digitalDoc != null && digitalDoc.Count == 7 && digitalDoc.SeriesAt(6).Name == "D6"
+            && FindButton(digitalElements, "D7: ON") == null
+            && AnyText(digitalElements, "SOURCE: MSO ALIGNED DIGITAL VIEW")
+            && AnyText(digitalElements, "synthetic digital demo") && AnyText(digitalElements, "may be ZOH-aligned; timing/continuity unverified")
+            && AnyText(digitalElements, "aligned digital view indices 2001–2009 of 12000"),
+            "native digital preview is source-labelled, optional, and capped to seven authorized lanes");
+        bool digitalExact = digitalDoc != null && digitalDoc.SeriesAt(0).Trace.Count == 9;
+        if (digitalDoc != null) for (int lane = 0; lane < 7; lane++) for (int i = 0; i < 9; i++)
+            digitalExact &= digitalDoc.SeriesAt(lane).Trace.XAt(i) == (2001 + i) / 1000.0
+                && digitalDoc.SeriesAt(lane).Trace.YAt(i) == ((words[2001 + i] >> lane) & 1u);
+        Check(digitalExact, "digital UI forwards every aligned visible word bit at its original source time");
+        var d1 = FindButton(digitalElements, "D1: ON");
+        var digitalView = digitalChart == null ? default(NativeViewport) : digitalChart.Viewport;
+        if (d1 != null) d1.FakeClick();
+        Check(d1 != null && digitalChart.VisibleMask == 125 && d1.Content.ToString() == "D1: OFF"
+            && SameView(digitalView, digitalChart.Viewport), "digital visibility changes only the isolated preview mask");
+        double bit = digitalDoc == null ? -1 : digitalDoc.SeriesAt(0).Trace.YAt(0); words[2001] ^= 1;
+        Check(digitalDoc != null && digitalDoc.SeriesAt(0).Trace.YAt(0) == bit, "digital source mutation cannot alter the open snapshot");
+        Window oldDigital = Window.LastShown;
+        mso.FakeSetMso(new[] { a }, 1, 1000, 0, 8, "multi-burst"); mso.FakeSetDigital(words, 16, 7); mso.FakeNativeDigital();
+        Check(ReferenceEquals(oldDigital, Window.LastShown) && MessageBox.LastMessage.Contains("Multi-burst"),
+            "digital preview refuses unknown burst timing and leaves the existing view intact");
     }
 }

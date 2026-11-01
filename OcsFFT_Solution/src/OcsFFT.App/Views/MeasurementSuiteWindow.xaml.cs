@@ -1673,7 +1673,7 @@ namespace Enf.OcsFFT.App.Views
                 case "slew -": return c.FallingSlewVoltsPerSec;
                 case "tie jitter": return c.TieSeconds;
                 case "c2c jitter": return c.C2CJitterSeconds;
-                case "vpp": return c.Vpp + 0.0 * (c.Vmax - c.Vmin);
+                case "vpp": return c.Vpp;
                 case "mean": return c.Mean;
                 case "rms": return c.Rms;
                 case "area": return c.AreaVoltSeconds;
@@ -2101,9 +2101,10 @@ namespace Enf.OcsFFT.App.Views
         private static string FormatSlewRate(double voltsPerSec)
         {
             if (double.IsNaN(voltsPerSec) || double.IsInfinity(voltsPerSec)) return "—";
-            if (voltsPerSec >= 1e9) return (voltsPerSec * 1e-9).ToString("0.###", CultureInfo.InvariantCulture) + " V/ns";
-            if (voltsPerSec >= 1e6) return (voltsPerSec * 1e-6).ToString("0.###", CultureInfo.InvariantCulture) + " V/\u00b5s";
-            if (voltsPerSec >= 1e3) return (voltsPerSec * 1e-3).ToString("0.###", CultureInfo.InvariantCulture) + " V/ms";
+            double magnitude = Math.Abs(voltsPerSec);
+            if (magnitude >= 1e9) return (voltsPerSec * 1e-9).ToString("0.###", CultureInfo.InvariantCulture) + " V/ns";
+            if (magnitude >= 1e6) return (voltsPerSec * 1e-6).ToString("0.###", CultureInfo.InvariantCulture) + " V/\u00b5s";
+            if (magnitude >= 1e3) return (voltsPerSec * 1e-3).ToString("0.###", CultureInfo.InvariantCulture) + " V/ms";
             return voltsPerSec.ToString("0.###", CultureInfo.InvariantCulture) + " V/s";
         }
     }

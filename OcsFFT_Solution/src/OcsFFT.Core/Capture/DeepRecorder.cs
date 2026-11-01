@@ -236,12 +236,34 @@ namespace Enf.OcsFFT.Core.Capture
                         + (CaptureFile.MaxSamples / 1000000) + " M). Stop and start a new file.");
                 }
 
-                for (int i = 0; i < samples.Length; i++)
+                if (BitConverter.IsLittleEndian)
                 {
-                    _oneSample[0] = BitConverter.DoubleToInt64Bits(samples[i]);
-                    Buffer.BlockCopy(_oneSample, 0, _block, _blockFill, 8);
-                    _blockFill += 8;
-                    if (_blockFill == _block.Length) FlushBlock();
+                    // Preserve every original IEEE-754 bit, including NaN
+                    // payloads and signed zero, but copy at most one whole
+                    // block per call rather than one sample per call. The
+                    // input offset and block fill are always byte-aligned.
+                    int offset = 0;
+                    while (offset < samples.Length)
+                    {
+                        int take = Math.Min(samples.Length - offset, (_block.Length - _blockFill) / 8);
+                        Buffer.BlockCopy(samples, offset * 8, _block, _blockFill, take * 8);
+                        _blockFill += take * 8;
+                        offset += take;
+                        if (_blockFill == _block.Length) FlushBlock();
+                    }
+                }
+                else
+                {
+                    // Keep the previous host-endian behavior on untested
+                    // big-endian runtimes rather than silently changing the
+                    // on-disk byte convention there.
+                    for (int i = 0; i < samples.Length; i++)
+                    {
+                        _oneSample[0] = BitConverter.DoubleToInt64Bits(samples[i]);
+                        Buffer.BlockCopy(_oneSample, 0, _block, _blockFill, 8);
+                        _blockFill += 8;
+                        if (_blockFill == _block.Length) FlushBlock();
+                    }
                 }
                 _samplesWritten += samples.Length;
                 MaybeCheckpoint();

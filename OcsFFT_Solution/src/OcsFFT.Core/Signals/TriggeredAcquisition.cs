@@ -170,6 +170,17 @@ namespace Enf.OcsFFT.Core.Signals
             return true;
         }
 
+        /// <summary>Fill a paired data chunk to an already-observed clock
+        /// count. A live source may arrive in pieces; a finite short source
+        /// or cancellation returns false with the actual partial data. Never
+        /// pad or substitute clock samples.</summary>
+        public static bool TryFillPairedChunk(ISampleSource source, int count, Func<bool> cancel, out double[] chunk)
+        {
+            if (source == null) throw new ArgumentNullException("source");
+            if (count < 1) throw new ArgumentOutOfRangeException("count");
+            return FillChunk(source, count, cancel, out chunk) && chunk.Length == count;
+        }
+
         /// <summary>R144 (the live-wire demand law): pull the trigger
         /// channel's round chunk — ONE pull of `chunkSize`, and whatever
         /// arrived IS the round. A dry pull on a LIVE source waits one
@@ -423,6 +434,20 @@ namespace Enf.OcsFFT.Core.Signals
             int preTrigger, int postTrigger,
             int chunkSize, Func<bool> cancel)
         {
+            // Preserve the original public signature for single-input engines.
+            // A paired engine on this overload is explicitly refused below.
+            return CaptureMultiAdvanced(sources, triggerChannel, trigger, preTrigger,
+                postTrigger, chunkSize, cancel, -1);
+        }
+
+        /// <summary>Advanced capture with an optional explicitly selected
+        /// second channel. Paired triggers require a different, same-rate
+        /// source with aligned emitted indices and complete chunks.</summary>
+        public static TriggeredCaptureResult CaptureMultiAdvanced(
+            ISampleSource[] sources, int triggerChannel, IStreamTrigger trigger,
+            int preTrigger, int postTrigger,
+            int chunkSize, Func<bool> cancel, int dataChannel)
+        {
             if (sources == null) throw new ArgumentNullException("sources");
             if (trigger == null) throw new ArgumentNullException("trigger");
             if (sources.Length == 0) throw new ArgumentException("At least one source is required.");
@@ -436,6 +461,19 @@ namespace Enf.OcsFFT.Core.Signals
 
             int n = sources.Length;
             double fs = sources[triggerChannel].SampleRateHz;
+            IPairedStreamTrigger paired = trigger as IPairedStreamTrigger;
+            if (paired != null)
+            {
+                if (dataChannel < 0 || dataChannel >= n || dataChannel == triggerChannel || sources[dataChannel] == null)
+                    throw new ArgumentException("Paired trigger needs a distinct enabled data source.", "dataChannel");
+                if (sources[dataChannel].SampleRateHz != fs)
+                    throw new ArgumentException("Paired trigger sources must have the same sample rate.", "dataChannel");
+            }
+            else if (dataChannel != -1)
+                throw new ArgumentException("A data channel was supplied to a single-input trigger.", "dataChannel");
+            // Keep every later array index in range even for a single-input
+            // engine. The -1 public sentinel is never itself an array index.
+            int pairedIndex = paired != null ? dataChannel : triggerChannel;
 
             var preRings = new CaptureBuffer[n];
             var tailRings = new CaptureBuffer[n];
@@ -465,6 +503,9 @@ namespace Enf.OcsFFT.Core.Signals
             long examined = 0;
 
             EqualizeClocks(sources, chunkSize, cancel);   // R128 (A-08): one clock at the gate in
+            if (paired != null && (cancel == null || !cancel())
+                && sources[pairedIndex].SamplesEmitted != sources[triggerChannel].SamplesEmitted)
+                throw new InvalidOperationException("Paired trigger sources could not be aligned at entry.");
 
             while (true)
             {
@@ -498,17 +539,21 @@ namespace Enf.OcsFFT.Core.Signals
                     chunks[ch] = sibling;
                 }
                 if (roundCancelled) break;
+                if (paired != null && (chunks[pairedIndex].Length != triggerChunk.Length
+                    || sources[pairedIndex].SamplesEmitted != sources[triggerChannel].SamplesEmitted))
+                    throw new InvalidOperationException("Paired trigger data is short or not index-aligned; no samples were substituted.");
 
                 for (int ch = 0; ch < n; ch++)
                 {
                     if (chunks[ch].Length > 0) tailRings[ch].Append(chunks[ch]);
                 }
 
-                // Feed this chunk's trigger-channel samples; the first fire
-                // wins (single-shot semantics, like CaptureMulti).
+                // Feed paired data BEFORE the same-index clock sample. A
+                // single-input engine follows the unchanged path.
                 int local = -1;
                 for (int i = 0; i < triggerChunk.Length; i++)
                 {
+                    if (paired != null) paired.SetData(chunks[pairedIndex][i]);
                     if (trigger.Feed(examined + i, triggerChunk[i]) >= 0)
                     {
                         local = i;
@@ -591,6 +636,16 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                 }
 
+                if (paired != null && (windows[pairedIndex].Length != windows[triggerChannel].Length
+                    || triggerIndexInWindow < 0
+                    || windows[triggerChannel].Length - triggerIndexInWindow < postTrigger))
+                {
+                    // Equal but equally short paired windows are still not
+                    // the requested window, and this result has no partial
+                    // marker. Do not present them as a complete capture.
+                    if (cancel != null && cancel()) return result;
+                    throw new InvalidOperationException("Paired trigger post-window data is short; no samples were substituted.");
+                }
                 result.Windows = windows;
                 result.Triggered = true;
                 result.TriggerIndexInWindow = triggerIndexInWindow;

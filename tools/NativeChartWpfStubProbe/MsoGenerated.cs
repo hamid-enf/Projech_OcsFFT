@@ -7,6 +7,8 @@ namespace Enf.OcsFFT.App.Views
     internal sealed class FakeMsoCapture
     {
         public double[][] Analog;
+        public uint[] Words;
+        public int LaneCount;
         public double SampleRateHz;
         public int SampleCount { get { return Analog[0].Length; } }
     }
@@ -22,12 +24,17 @@ namespace Enf.OcsFFT.App.Views
         private FakeMsoCapture _capture;
         private readonly FakeMsoChart MsoChart = new FakeMsoChart();
         private int _captureSegmentLen;
+        private int _laneLimit = 7;
         private string _sourceNote = "";
+        private int ActiveDigitalLaneLimit() { return _laneLimit; }
         internal void FakeSetMso(double[][] analog, double rate, int segment, double min, double max, string source)
         {
-            _capture = analog == null ? null : new FakeMsoCapture { Analog = analog, SampleRateHz = rate };
+            _capture = analog == null ? null : new FakeMsoCapture { Analog = analog, Words = new uint[analog[0].Length], LaneCount = 7, SampleRateHz = rate };
             _captureSegmentLen = segment; MsoChart.Min = min; MsoChart.Max = max; _sourceNote = source;
         }
+        internal void FakeSetDigital(uint[] words, int captureLanes, int allowedLanes)
+        { _capture.Words = words; _capture.LaneCount = captureLanes; _laneLimit = allowedLanes; }
         internal void FakeNativeMso() { OnNativeMsoAnalogPreview(this, new RoutedEventArgs()); }
+        internal void FakeNativeDigital() { OnNativeMsoDigitalPreview(this, new RoutedEventArgs()); }
     }
 }

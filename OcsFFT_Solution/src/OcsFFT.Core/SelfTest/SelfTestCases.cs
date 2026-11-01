@@ -7124,8 +7124,18 @@ namespace Enf.OcsFFT.Core
                 && Convert.ToInt32(shape["bins"]) == st.Bins
                 && Convert.ToInt32(stftAnalysis["hop"]) == 64,
                 "STFT JSON metadata round-trips (frames/bins/hop)");
-            SelfTest.Check(Convert.ToDouble(((Dictionary<string, object>)stftRoot["measurements"])["maxDb"]) == st.MaxDb,
-                "STFT JSON strongest cell round-trips");
+            object stftMaxNode = ((Dictionary<string, object>)stftRoot["measurements"])["maxDb"];
+            double stftMaxRead = Convert.ToDouble(stftMaxNode, CultureInfo.InvariantCulture);
+            string stftMaxDetail = "source=" + st.MaxDb.ToString("G17", CultureInfo.InvariantCulture)
+                + " (0x" + BitConverter.DoubleToInt64Bits(st.MaxDb).ToString("X16", CultureInfo.InvariantCulture) + ")"
+                + "; read=" + stftMaxRead.ToString("G17", CultureInfo.InvariantCulture)
+                + " (0x" + BitConverter.DoubleToInt64Bits(stftMaxRead).ToString("X16", CultureInfo.InvariantCulture) + ")"
+                + "; node=" + (stftMaxNode == null ? "null" : stftMaxNode.GetType().FullName)
+                + "; export=" + stftJson.Substring(stftJson.IndexOf("\"measurements\"", StringComparison.Ordinal),
+                    stftJson.IndexOf("}", stftJson.IndexOf("\"measurements\"", StringComparison.Ordinal), StringComparison.Ordinal)
+                    - stftJson.IndexOf("\"measurements\"", StringComparison.Ordinal) + 1);
+            SelfTest.Check(stftMaxRead == st.MaxDb,
+                "STFT JSON strongest cell round-trips", stftMaxDetail);
 
             // ---- R52 (the V2 audit's S14-09 streaming half): the export
             // NEVER materializes the matrix. The laws are the Python
@@ -23349,8 +23359,24 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(intr.Error == null && intr.Rows.Count == 3
                 && intr.Rows[0].Kind == "reset"
                 && intr.Rows[1].Kind == "error" && intr.Rows[1].Text == "byte incomplete (3 of 8 bits)"
-                && intr.Rows[2].Kind == "error" && intr.Rows[2].Text == "reset 500 us \u2014 no presence",
-                "onewire interrupted byte: 3 slots then a new reset -> the honest incomplete-bit row, then the new reset");
+                && intr.Rows[2].Kind == "error" && intr.Rows[2].Text == "reset 500 us \u2014 presence unknown (observation incomplete)",
+                "onewire interrupted byte: 3 slots then a new reset -> the incomplete-bit row; a short capture tail cannot prove no presence");
+
+            // A known acquisition seam is not a legal 1-Wire bit, reset, or
+            // byte boundary. Do not decode post-gap slots until a new reset.
+            int wireSeam = 100 + 500 + 20 + 100 + 10 + 3 * 70 + 10;
+            var wireGap = new LogicCapture(full, fs, lanes) { SegmentStarts = new[] { wireSeam } };
+            DecoderResult wireGapResult = wire.Decode(wireGap, WireConfig());
+            bool noCross = wireGapResult.Warnings.Count > 0;
+            foreach (DecoderRow row in wireGapResult.Rows)
+            {
+                if (row.StartSeconds * fs < wireSeam && row.EndSeconds * fs > wireSeam) noCross = false;
+                if (row.Kind == "byte" && row.StartSeconds * fs >= wireSeam) noCross = false;
+            }
+            foreach (DecoderAnnotation annotation in wireGapResult.Annotations)
+                if (annotation.StartSeconds * fs < wireSeam && annotation.EndSeconds * fs > wireSeam) noCross = false;
+            SelfTest.Check(noCross,
+                "onewire gap: no row crosses the discontinuity and byte alignment stays unknown until an observed reset");
 
             // ---- refusals + fuzz --------------------------------------------------
             SelfTest.Check(lin.Decode(new LogicCapture(LinWire(new[] { frame }), fs, lanes),
@@ -39872,6 +39898,38 @@ steps:
                 "the adapter carries the data beside the clock (the b-case through the adapter)",
                 "fire=" + adapterFire);
 
+            // Exercise the actual multi-channel capture path, not only the
+            // adapter. The event and both windows must share the same index.
+            var pairedSources = new ISampleSource[] {
+                new ArbitrarySignal(clock, fs, false), new ArbitrarySignal(data, fs, false) };
+            var pairedFeed = new SetupHoldFeed(new SetupHoldTrigger(fs, 0.002, 0.003, 0.5, 0.5, 0, TriggerEdge.Rising));
+            var pairedCapture = TriggeredAcquisition.CaptureMultiAdvanced(pairedSources, 0, pairedFeed, 3, 4, 1, null, 1);
+            SelfTest.Check(pairedCapture.Triggered && pairedCapture.TriggerAbsoluteIndex == 10
+                && pairedCapture.TriggerIndexInWindow == 3
+                && pairedCapture.Windows[0].Length == 7 && pairedCapture.Windows[1].Length == 7
+                && pairedCapture.Windows[0][3] == clock[10] && pairedCapture.Windows[1][3] == data[10],
+                "setup & hold multi-channel capture feeds aligned data and clock at the committing sample");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                TriggeredAcquisition.CaptureMultiAdvanced(pairedSources, 0, pairedFeed, 3, 4, 1, null);
+            }, "setup & hold refuses the single-input overload instead of guessing a data channel");
+            double[] shortPair = new double[12]; Array.Copy(data, shortPair, shortPair.Length);
+            SelfTest.CheckThrows<InvalidOperationException>(delegate
+            {
+                TriggeredAcquisition.CaptureMultiAdvanced(new ISampleSource[] {
+                    new ArbitrarySignal(clock, fs, false), new ArbitrarySignal(shortPair, fs, false) }, 0,
+                    new SetupHoldFeed(new SetupHoldTrigger(fs, 0.002, 0.003, 0.5, 0.5, 0, TriggerEdge.Rising)),
+                    3, 4, 1, null, 1);
+            }, "setup & hold refuses a short data post-window without substituting clock samples");
+            double[] shortClock = new double[12]; Array.Copy(clock, shortClock, shortClock.Length);
+            SelfTest.CheckThrows<InvalidOperationException>(delegate
+            {
+                TriggeredAcquisition.CaptureMultiAdvanced(new ISampleSource[] {
+                    new ArbitrarySignal(shortClock, fs, false), new ArbitrarySignal(shortPair, fs, false) }, 0,
+                    new SetupHoldFeed(new SetupHoldTrigger(fs, 0.002, 0.003, 0.5, 0.5, 0, TriggerEdge.Rising)),
+                    3, 4, 1, null, 1);
+            }, "setup & hold refuses equally short post-windows rather than labelling them complete");
+
             // (f) Reset returns to the born state (R282at-B25c: `data` still
             // held the (e) VIOLATION stream — re-arm the LEGAL (d) stream
             // explicitly, or the refire is the test's own fault, not a leak)
@@ -42971,6 +43029,14 @@ steps:
                 }
                 IeeePulseReport ieeeSine = IeeePulseMetrics.Analyze(
                     sine1100, 48000.0, 0, sine1100.Length - 1, ThresholdSet.Relative10_50_90(), IeeeReferenceMode.PeakMinMax);
+                var denseSine = new double[8192];
+                for (int i = 0; i < denseSine.Length; i++)
+                    denseSine[i] = 1.7 + 0.7 * Math.Sin(2.0 * Math.PI * 17 * i / denseSine.Length + 0.31);
+                IeeePulseReport denseSineReport = IeeePulseMetrics.Analyze(
+                    denseSine, 48000.0, ThresholdSet.Relative10_50_90(), IeeeReferenceMode.Ieee181TopBase);
+                SelfTest.Check(!denseSineReport.IsBimodal && denseSineReport.Vbase == denseSineReport.Vmin
+                    && denseSineReport.Vtop == denseSineReport.Vmax && denseSineReport.OvershootPosPercent == 0,
+                    "pulse-state heuristic: dense sine peaks do not become artificial flat levels or overshoot");
 
                 var dcSine = new double[2000];
                 for (int i = 0; i < dcSine.Length; i++)

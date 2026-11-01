@@ -58,5 +58,39 @@ internal static partial class Program
                 oracle &= t.XAt(i) == (start + i) / fs && t.YAt(i) == b[start + i];
         }
         Check(oracle, "400 independent indexed viewport slices preserve every selected sample and source time");
+
+        var words = new uint[20000];
+        for (int i = 0; i < words.Length; i++) words[i] = (uint)((i * 257) ^ (i >> 2));
+        var digital = NativeMsoSlice.FromVisibleDigital(words, 1000, 16, 0, 2.0002, 2.0098);
+        bool digitalExact = digital.FirstSampleIndex == 2001 && digital.SampleCount == 9 && digital.LaneCount == 16
+            && digital.Document.Layout == NativeChartLayout.DigitalLanes;
+        for (int lane = 0; lane < digital.LaneCount; lane++)
+        {
+            var trace = digital.Document.SeriesAt(lane).Trace;
+            digitalExact &= digital.Document.SeriesAt(lane).Name == "D" + lane && trace.Mode == NativeTraceMode.DigitalStep;
+            for (int i = 0; i < digital.SampleCount; i++)
+                digitalExact &= trace.XAt(i) == (2001 + i) / 1000.0
+                    && trace.YAt(i) == ((words[2001 + i] >> lane) & 1u) && !trace.BreakBefore(i);
+        }
+        Check(digitalExact, "MSO digital slice preserves every selected source word bit and exact source index time across 16 lanes");
+        double savedBit = digital.Document.SeriesAt(15).Trace.YAt(0); words[2001] ^= 1u << 15;
+        Check(digital.Document.SeriesAt(15).Trace.YAt(0) == savedBit, "digital snapshot owns copied lane values");
+        var seven = NativeMsoSlice.FromVisibleDigital(words, 48000, 7, 0, 7.0 / 48000, 27.0 / 48000);
+        Check(seven.LaneCount == 7 && seven.FirstSampleIndex == 7 && seven.SampleCount == 21
+            && seven.Document.SeriesAt(6).Name == "D6", "authorized seven-lane view includes both exact source-time boundaries");
+        var maxDigital = NativeMsoSlice.FromVisibleDigital(words, 1, 1, 0, 0, 8191);
+        Check(maxDigital.SampleCount == 8192, "digital slice accepts the full 8192-sample limit");
+        Check(Throws(delegate { NativeMsoSlice.FromVisibleDigital(words, 1, 1, 0, 0, 8192); })
+            && Throws(delegate { NativeMsoSlice.FromVisibleDigital(words, 1, 1, 7, 0, 10); })
+            && Throws(delegate { NativeMsoSlice.FromVisibleDigital(words, 1, 1, -1, 0, 10); }),
+            "digital slice refuses oversized and unverified burst windows");
+        Check(Throws(delegate { NativeMsoSlice.FromVisibleDigital(words, 1, 0, 0, 0, 10); })
+            && Throws(delegate { NativeMsoSlice.FromVisibleDigital(words, 1, 17, 0, 0, 10); })
+            && Throws(delegate { NativeMsoSlice.FromVisibleDigital(null, 1, 1, 0, 0, 10); })
+            && Throws(delegate { NativeMsoSlice.FromVisibleDigital(words, double.NaN, 1, 0, 0, 10); }),
+            "digital slice rejects unavailable lane counts, invalid input and rate");
+        var edges = NativeProjection.Build(seven.Document.SeriesAt(0).Trace, seven.Document.Fit);
+        Check(edges.TrueForAll(e => Near(e.X0, e.X1) || Near(e.Y0, e.Y1)),
+            "digital slice renders steps, never invented diagonal edges");
     }
 }

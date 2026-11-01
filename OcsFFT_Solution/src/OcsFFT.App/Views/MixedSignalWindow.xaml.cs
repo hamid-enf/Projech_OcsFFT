@@ -3400,6 +3400,11 @@ namespace Enf.OcsFFT.App.Views
             OnNativeMsoAnalogPreview(sender, e);
         }
 
+        private void OnNativeMsoDigitalPreviewClicked(object sender, RoutedEventArgs e)
+        {
+            OnNativeMsoDigitalPreview(sender, e);
+        }
+
         private void UpdateCorrelationBar()
         {
             if (CorrelationText == null) return;

@@ -172,11 +172,18 @@ namespace Enf.OcsFFT.Core.Signals
         }
     }
 
+    /// <summary>A two-input trigger requires an independently supplied data
+    /// sample at the same index and rate before each clock sample.</summary>
+    public interface IPairedStreamTrigger : IStreamTrigger
+    {
+        void SetData(double data);
+    }
+
     /// <summary>The capture loop's pair-feeding adapter: the loop calls
     /// SetData with the DATA channel's sample at index i, THEN feeds the
-    /// clock sample at the same i. The ordering is the adapter's own
-    /// contract — the arm path guarantees it by construction.</summary>
-    public sealed class SetupHoldFeed : IStreamTrigger
+    /// clock sample at the same i. Missing or misaligned data must not be
+    /// replaced with the clock or a previous value.</summary>
+    public sealed class SetupHoldFeed : IPairedStreamTrigger
     {
         private readonly SetupHoldTrigger _engine;
         private double _data;

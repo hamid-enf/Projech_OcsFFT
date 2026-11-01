@@ -30,6 +30,17 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('mso digital 434 shifts time indices', False, NATIVE / 'NativeMsoSlice.cs',
+     'times[i] = (start + i) / sampleRateHz;', 'times[i] = i / sampleRateHz;'),
+    ('mso digital 434 copies wrong words', False, NATIVE / 'NativeMsoSlice.cs',
+     '(words[start + i] & mask)', '(words[i] & mask)'),
+    ('mso digital 434 swaps lane bits', False, NATIVE / 'NativeMsoSlice.cs',
+     'uint mask = 1u << lane;', 'uint mask = 1u << ((lane + 1) % 16);'),
+    ('mso digital 434 ignores active board lanes', True, APP / 'MixedSignalWindow.NativeTime.cs',
+     'Math.Min(_capture.LaneCount, ActiveDigitalLaneLimit())', '_capture.LaneCount'),
+    ('mso digital 434 toggles wrong lane', True, APP / 'NativeDigitalPreviewWindow.cs',
+     '_chart.SetVisibleMask(_chart.VisibleMask ^ (1 << index));',
+     '_chart.SetVisibleMask(_chart.VisibleMask ^ (1 << ((index + 1) % _lanes.Length)));'),
     ('mso 433 loses starting index', False, NATIVE / 'NativeMsoSlice.cs',
      'new NativeTimeSnapshot(sampleRateHz, start, names, values, null)', 'new NativeTimeSnapshot(sampleRateHz, 0, names, values, null)'),
     ('mso 433 excludes exact upper boundary', False, NATIVE / 'NativeMsoSlice.cs',
@@ -2662,7 +2673,7 @@ def main():
             sources = list(COMMON)
             if fake:
                 sources += [APP / 'SignalLabWindow.RecipePreview.cs', APP / 'SignalLabWindow.NativeTime.cs', APP / 'ArbWaveEditorWindow.NativeTime.cs', APP / 'MixedSignalWindow.NativeTime.cs', STUB / 'SignalLabFakeCore.cs', STUB / 'SignalLabGenerated.cs', STUB / 'ArbEditorGenerated.cs', STUB / 'MsoGenerated.cs']
-                sources += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', NATIVE / 'NativeRobotSurface.cs', NATIVE / 'NativeHeatmapSurface.cs', NATIVE / 'NativeHeatmapSliceSurface.cs', APP / 'NativeChartLabWindow.cs', APP / 'NativeFilterPreviewWindow.cs', APP / 'NativeTimePreviewWindow.cs', APP / 'FilterDesignerWindow.xaml.cs',
+                sources += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', NATIVE / 'NativeRobotSurface.cs', NATIVE / 'NativeHeatmapSurface.cs', NATIVE / 'NativeHeatmapSliceSurface.cs', APP / 'NativeChartLabWindow.cs', APP / 'NativeFilterPreviewWindow.cs', APP / 'NativeTimePreviewWindow.cs', APP / 'NativeDigitalPreviewWindow.cs', APP / 'FilterDesignerWindow.xaml.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
                             STUB / 'FakeWpf.cs', STUB / 'FakeSaveFileDialog.cs', STUB / 'FilterDesignerGenerated.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'MeshGestureUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs', STUB / 'HeatmapSliceUiTests.cs', STUB / 'ProtocolGuideUiTests.cs', STUB / 'ComputedSpectrumUiTests.cs', STUB / 'FilterResponseUiTests.cs', STUB / 'PagedSpectrumUiTests.cs', STUB / 'StftOwnershipUiTests.cs', STUB / 'RobotUiTests.cs', STUB / 'RobotGestureUiTests.cs', STUB / 'ManualCard411UiTests.cs', STUB / 'ManualCard418UiTests.cs', STUB / 'ManualCard424UiTests.cs', STUB / 'FilterPreviewUiTests.cs', STUB / 'TimeAxisTitleUiTests.cs', STUB / 'TimePreviewUiTests.cs', STUB / 'ArbEditorNativeUiTests.cs', STUB / 'MsoNativeUiTests.cs', STUB / 'SignalLabTimeUiTests.cs', STUB / 'FilterDesignerPreviewUiTests.cs', STUB / 'ComputedStftUiTests.cs', STUB / 'EncoderPreviewUiTests.cs', STUB / 'DecoderComparisonUiTests.cs', STUB / 'ComputedStftMeshUiTests.cs']
             else:

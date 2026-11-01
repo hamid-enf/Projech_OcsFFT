@@ -45,6 +45,42 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private void OnNativeMsoDigitalPreview(object sender, RoutedEventArgs e)
+        {
+            if (_capture == null || MsoChart == null)
+            {
+                MessageBox.Show(this, "Capture or open an MSO view first. The native copy is not an acquisition.",
+                    "Native MSO digital slice", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            try
+            {
+                double min, max;
+                if (!MsoChart.TryGetVisibleXRange(out min, out max))
+                    throw new ArgumentException("The existing MSO chart has no valid visible time range.");
+                // Board/profile and capture widths are intersected; this must
+                // never revive disconnected Port D on the current H-only board.
+                int laneCount = Math.Min(_capture.LaneCount, ActiveDigitalLaneLimit());
+                NativeDigitalSnapshot snapshot = NativeMsoSlice.FromVisibleDigital(_capture.Words,
+                    _capture.SampleRateHz, laneCount, _captureSegmentLen, min, max);
+                string description = "aligned digital view indices "
+                    + snapshot.FirstSampleIndex.ToString(CultureInfo.InvariantCulture) + "–"
+                    + (snapshot.FirstSampleIndex + snapshot.SampleCount - 1).ToString(CultureInfo.InvariantCulture)
+                    + " of " + _capture.SampleCount.ToString(CultureInfo.InvariantCulture)
+                    + " · " + ShortSourceNote(_sourceNote)
+                    + " · may be ZOH-aligned; timing/continuity unverified; no analog/math; no auto-refresh";
+                var preview = new NativeDigitalPreviewWindow(snapshot, description);
+                preview.Owner = this;
+                preview.Show();
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+            {
+                MessageBox.Show(this, "Native MSO digital slice unavailable: " + ex.Message
+                    + " The existing MSO chart and capture are unchanged.",
+                    "Native MSO digital slice", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+
         private static string ShortSourceNote(string note)
         {
             if (string.IsNullOrWhiteSpace(note)) return "source not specified";
