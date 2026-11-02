@@ -29,9 +29,9 @@ uint16_t ENF_WindowWireBytes(uint8_t mode, uint16_t k, uint8_t resolution)
     }
 }
 
-/* Candidate RAW ADC codec, intentionally NOT connected to the stream path.
- * A future opt-in wire version must negotiate format and exact chunk count
- * first. Input is normalized signed I16, with no non-ADC low bits; output
+/* Bounded RAW ADC codec used by the session-guarded format-7 sender.
+ * Until START negotiation is wired the sender is not armed in production.
+ * Input is normalized signed I16, with no non-ADC low bits; output
  * is unsigned N-bit offset-binary, LSB-first, with zero padding per chunk.
  * I8 and I16 existing formats remain signed and unchanged. */
 static int packed_adc_bits_ok(unsigned bits)

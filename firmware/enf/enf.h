@@ -155,6 +155,7 @@ extern "C" {
 #define ENF_FMT_AVG16        3
 #define ENF_FMT_RMS16        5
 #define ENF_FMT_SUM32        6
+#define ENF_FMT_PACKED_RAW   7   /* negotiated v1 RAW, never aggregate */
 
 /* TLV tags */
 #define ENF_TAG_BOARD_ID     0x01
@@ -903,6 +904,8 @@ typedef struct enf_device {
 
     /* session */
     uint8_t    streaming;
+    /* Session-only opt-in. No START sets this until negotiation is wired. */
+    uint8_t    packed_raw;
     uint8_t    sid;                 /* 0 = none; >=1 after START */
     uint32_t   ses_dseq, ctl_dseq;
     uint32_t   produced, sent, dropped, dma_overruns;
@@ -945,6 +948,10 @@ typedef struct enf_device {
     uint16_t resp_body_len;
     uint8_t  dg[ENF_MTU_PAYLOAD];   /* datagram under construction */
     uint16_t dg_len;
+    /* Snapshot once before encoding. Sized for the worst-case 16-bit escape,
+     * so even a non-quantized input can be emitted bit-exact without a
+     * second read from a live DMA ring or an unbounded stack allocation. */
+    int16_t  adc_packed_scratch[ENF_MTU_PAYLOAD / 2];
 } ENF_Device;
 
 /* ---- public API -------------------------------------------------------- */

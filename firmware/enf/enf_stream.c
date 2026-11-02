@@ -344,6 +344,98 @@ uint16_t ENF_PackWindow(uint8_t mode, uint16_t k, const int16_t *vals,
                            out, cap);
 }
 
+/* v1 packed RAW uses exact per-channel sample counts. Size every packet for
+ * the worst-case 16-bit escape, snapshot each sample ONCE before encoding,
+ * then try the selected width. If any low bit is meaningful, or the helper
+ * unexpectedly refuses, re-emit the SAME snapshot as 16-bit offset-binary.
+ * No ADC bit is discarded and no source is re-read during that fallback. */
+static void stream_packed_raw(ENF_Device *dev, uint32_t n_from, uint32_t n_count,
+                              uint8_t flush)
+{
+    const ENF_Config *cfg = &dev->cfg;
+    uint8_t chans[3], nch = 0, ci;
+    uint32_t n = n_from, end = n_from + n_count;
+    uint32_t max_count, max_reachable, threshold;
+    unsigned shift, mask;
+    if (cfg->resolution != 10u && cfg->resolution != 12u && cfg->resolution != 14u)
+        return;
+    for (ci = 0; ci < 3u; ci++)
+        if (cfg->channels & (1u << ci)) chans[nch++] = ci;
+    if (nch == 0u || (cfg->channels & ~0x07u) != 0u || cfg->rate == 0u)
+        return;
+    /* [20-byte header] + nch * ([3-byte chunk header][4-byte metadata]
+     * + count * 2) fits both the UDP MTU and the scratch snapshot. */
+    max_count = ((ENF_MTU_PAYLOAD - 20u) / nch - 7u) / 2u;
+    if (max_count == 0u || max_count * nch > ENF_MTU_PAYLOAD / 2u) return;
+    max_reachable = max_count < ENF_POLL_BATCH_MAX ? max_count : ENF_POLL_BATCH_MAX;
+    threshold = (uint32_t)nch * (7u + (max_reachable * cfg->resolution + 7u) / 8u);
+    if (threshold > ENF_DG_EMIT_MIN) threshold = ENF_DG_EMIT_MIN;
+    shift = 16u - cfg->resolution;
+    mask = (1u << shift) - 1u;
+    while (n < end) {
+        uint32_t count = end - n, w;
+        uint16_t h;
+        uint8_t wire_bits = cfg->resolution, failed;
+        uint64_t tstamp;
+        if (count > max_count) count = max_count;
+        if (!flush && (uint32_t)nch * (7u + (count * cfg->resolution + 7u) / 8u) < threshold)
+            break;                          /* hold tail; STOP flushes it */
+        for (ci = 0; ci < nch; ci++) {
+            for (w = 0; w < count; w++) {
+                int16_t v = dev->sample_fn(chans[ci], n + w, cfg->resolution);
+                dev->adc_packed_scratch[(uint32_t)ci * count + w] = v;
+                if (((uint16_t)v & mask) != 0u) wire_bits = 16u;
+            }
+        }
+        tstamp = dev->t0_us + (uint64_t)n * 1000000ull / (uint64_t)cfg->rate;
+        do {
+            failed = 0u;
+            h = dgram_header(dev->sid, (uint16_t)(0x0001u | (ENF_FMT_PACKED_RAW << 1)),
+                             dev->ses_dseq, &tstamp, dev->dg);
+            for (ci = 0; ci < nch; ci++) {
+                uint16_t clen = (uint16_t)(4u + (count * wire_bits + 7u) / 8u);
+                uint16_t o = (uint16_t)(h + 3u);
+                const int16_t *samples = dev->adc_packed_scratch + (uint32_t)ci * count;
+                dev->dg[h] = chans[ci];
+                wr16(dev->dg + h + 1u, clen);
+                dev->dg[o] = 1u;
+                dev->dg[o + 1u] = wire_bits;
+                wr16(dev->dg + o + 2u, (uint16_t)count);
+                if (wire_bits == 16u) {
+                    for (w = 0; w < count; w++)
+                        wr16(dev->dg + o + 4u + 2u * w, (uint16_t)samples[w] ^ 0x8000u);
+                } else {
+                    size_t written = 0;
+                    if (ENF_RawAdcPack(wire_bits, samples, count, dev->dg + o + 4u,
+                                       (size_t)(ENF_MTU_PAYLOAD - o - 4u), &written) != 0
+                        || written != (size_t)(clen - 4u)) {
+                        failed = 1u;
+                        break;
+                    }
+                }
+                h = (uint16_t)(h + 3u + clen);
+            }
+            if (failed) wire_bits = 16u;    /* lossless retry from scratch */
+        } while (failed);
+        if (enf_tx(dev, dev->dg, h) != 0) {
+            if (!flush && dev->port != NULL && dev->port->engine_status != NULL)
+                break;                      /* live backpressure: keep cursor */
+            dev->ses_dseq++;
+            dev->dropped += count;           /* once per grid, not per channel */
+            if (!dev->overflow_evented) {
+                dev->overflow_evented = 1;
+                (void)ENF_EmitOverflowEvent(dev);
+            }
+        } else {
+            dev->ses_dseq++;
+            dev->sent += count;
+        }
+        n += count;
+    }
+    dev->pack_pos = n;
+    if (dev->produced < n) dev->produced = n;
+}
+
 void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count,
                          uint8_t flush)
 {
@@ -355,6 +447,10 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count,
     uint32_t n = n_from, end = n_from + n_count;
     uint8_t fmt = ENF_FmtCode(cfg);
 
+    if (dev->packed_raw && cfg->transfer == ENF_TM_RAW) {
+        stream_packed_raw(dev, n_from, n_count, flush);
+        return;
+    }
     for (ci = 0; ci < 8; ci++) {
         if (cfg->channels & (1u << ci)) {
             if (nch < 3) {

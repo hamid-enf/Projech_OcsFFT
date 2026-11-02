@@ -24,7 +24,8 @@ implemented here; they must not be inferred from RAW.
 contains the internal accumulator-based `EnfPackedAdc.Decode`. A versioned,
 strictly session-guarded parser for the candidate format is now under test,
 but the ordinary acquisition session does not yet negotiate or enable it.
-The encoder helper has no caller in the active firmware stream at this point.
+The firmware has a guarded format-7 sender, but ordinary START does not yet
+arm it, so the live stream remains legacy.
 The C helper accepts normalized 16-bit RAW samples; the current 8-bit
 `port_engine_sample` returns signed 8-bit values, so a future integration
 must explicitly adapt that path or retain legacy I8. No performance or

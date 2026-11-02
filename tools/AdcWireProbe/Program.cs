@@ -2,6 +2,7 @@
 // Independent bit writer; NOT an STM32, Windows or throughput test.
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
 using Enf.OcsFFT.Transport;
 
@@ -93,7 +94,7 @@ internal static class Program
             && p.CtlResponses.Count == controls && object.ReferenceEquals(last, p.LastAccepted)
             && p.Garbage == g + 1 && p.MalformedDatagrams == m + 1);
     }
-    static void Main()
+    static void Main(string[] args)
     {
         byte[] small = Packet(9, 0, 7, Chunk(0, 10, Codes(10, 3, 0, 0)));
         var unarmed = new EnfStreamParser();
@@ -163,7 +164,61 @@ internal static class Program
             Check("legacy I16 control", p.Feed(legacy) && p.Samples[3][0][0] == short.MinValue
                 && p.Samples[3][0][1] == short.MaxValue);
         }
+        if (args.Length == 1) CheckFirmwareFixture(args[0]);
+        else Check("fixture arguments", args.Length == 0);
         Finish();
+    }
+    static void CheckFirmwareFixture(string path)
+    {
+        using (var reader = new BinaryReader(File.OpenRead(path)))
+        {
+            Check("C fixture magic", new string(reader.ReadChars(4)) == "EWF1");
+            uint sessions = reader.ReadUInt32();
+            Check("C fixture sessions", sessions == 36);
+            for (int session = 0; session < sessions; session++)
+            {
+                byte bits = reader.ReadByte(), mask = reader.ReadByte(), unalignedCh = reader.ReadByte();
+                uint unalignedAt = reader.ReadUInt32(), total = reader.ReadUInt32();
+                int packets = reader.ReadUInt16();
+                var parser = new EnfStreamParser(); Enable(parser, 9, mask, bits);
+                int cursor = 0; bool valid = true, sawEscape = false;
+                for (int packet = 0; packet < packets; packet++)
+                {
+                    int length = reader.ReadUInt16();
+                    byte[] data = reader.ReadBytes(length);
+                    if (data.Length != length || length < 27 || length > 1472 || !parser.Feed(data))
+                    { valid = false; continue; }
+                    int count = SampleCount(parser.LastAccepted);
+                    if (count <= 0 || parser.LastAccepted.Dseq != (uint)packet
+                        || !parser.LastAccepted.TimestampPresent
+                        || parser.LastAccepted.TimestampUs != (ulong)(2000000 + cursor)) valid = false;
+                    int wireBits = data[24];
+                    bool shouldEscape = unalignedCh != 255 && unalignedAt >= cursor && unalignedAt < cursor + count;
+                    if (wireBits == 16) sawEscape = true;
+                    if (wireBits != (shouldEscape ? 16 : bits)) valid = false;
+                    cursor += count;
+                }
+                if (cursor != (int)total || parser.DataDatagrams != packets || parser.DseqGaps != 0
+                    || sawEscape != (unalignedCh != 255)) valid = false;
+                Dictionary<byte, List<short>> byChannel;
+                if (!parser.Samples.TryGetValue(9, out byChannel) || byChannel.Count != Popcount(mask)) valid = false;
+                else for (byte ch = 0; ch < 3; ch++) if ((mask & (1 << ch)) != 0)
+                {
+                    List<short> values;
+                    if (!byChannel.TryGetValue(ch, out values) || values.Count != total) { valid = false; continue; }
+                    int[] codes = Codes(bits, (int)total, ch, 12);
+                    for (int i = 0; i < values.Count; i++)
+                    {
+                        short expected = (short)((codes[i] << (16 - bits)) - 32768);
+                        if (ch == unalignedCh && i == unalignedAt) expected = (short)((ushort)expected | 1);
+                        if (values[i] != expected) { valid = false; break; }
+                    }
+                }
+                Check("real C sender to Transport parser", valid,
+                    bits + "/" + mask + "/" + total + " packets=" + packets + " cursor=" + cursor);
+            }
+            Check("C fixture consumed exactly", reader.BaseStream.Position == reader.BaseStream.Length);
+        }
     }
     static void Finish()
     {
