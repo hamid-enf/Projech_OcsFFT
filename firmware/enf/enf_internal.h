@@ -66,7 +66,7 @@ uint16_t ENF_PackWindow(uint8_t mode, uint16_t k, const int16_t *vals,
 uint16_t ENF_WindowWireBytes(uint8_t mode, uint16_t k, uint8_t resolution);
 
 /* Bounded RAW ADC codec. The experimental format-7 stream uses it only
- * when its session-only packed_raw flag is armed; START does not yet arm it.
+ * when its session-only packed_raw flag is armed by a negotiated START.
  * Input/output must not overlap. Accepts only
  * normalized RAW samples whose low (16-bits) bits are zero. Valid widths:
  * 8/10/12/14/16. Offset-binary N-bit codes, little-endian bit order, zero

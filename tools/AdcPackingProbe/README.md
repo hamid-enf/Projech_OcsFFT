@@ -1,6 +1,6 @@
-# Experimental ADC packing helpers — NOT connected to product streaming
+# Experimental ADC packing helper and independent oracle
 
-This is a **cross-language experiment plus inactive product helpers** for `Debugs_v0.11.zip`,
+This is a **cross-language experiment and product helper test** for `Debugs_v0.11.zip`,
 `session_3_logic/OcsFFT_Debug_Package.zip` →
 `OcsFFT_Debug_Package/LA_Round3_HW_Decode_ADC_Guide_fa.md`, section **E.4**.
 The final digital master explicitly excluded ADC from its own work scope;
@@ -22,14 +22,14 @@ implemented here; they must not be inferred from RAW.
 `firmware/enf/enf_pack.c` now also contains the bounded
 `ENF_RawAdcPackSize`/`ENF_RawAdcPack` helpers, and the Transport assembly
 contains the internal accumulator-based `EnfPackedAdc.Decode`. A versioned,
-strictly session-guarded parser for the candidate format is now under test,
-but the ordinary acquisition session does not yet negotiate or enable it.
-The firmware has a guarded format-7 sender, but ordinary START does not yet
-arm it, so the live stream remains legacy.
-The C helper accepts normalized 16-bit RAW samples; the current 8-bit
-`port_engine_sample` returns signed 8-bit values, so a future integration
-must explicitly adapt that path or retain legacy I8. No performance or
-real-time budget is established by the accumulator implementation.
+strictly session-guarded format-7 parser and the portable firmware sender are
+now connected via an opt-in START negotiated for RAW10/12/14. Legacy START
+and the Scope option's default remain unchanged. See the actual wire tests in
+[`AdcWireProbe`](../AdcWireProbe/README.md) and command-plane integration in
+[`AdcHandshakeProbe`](../AdcHandshakeProbe/README.md). This helper experiment
+alone is not that product integration. RAW8 remains signed legacy I8, as the
+current 8-bit `port_engine_sample` returns signed 8-bit values. No performance,
+real-time budget, ARM link or physical-board acceptance is established.
 
 ## Why a versioned wire code is required
 

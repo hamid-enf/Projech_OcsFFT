@@ -335,6 +335,8 @@ namespace Enf.OcsFFT.Transport
         private readonly EnfStreamParser _parser = new EnfStreamParser();
 
         private DeviceCapabilities _caps;
+        private byte _packedRawWidths;
+        private bool _packedRawActive;
         private DeviceState _state = DeviceState.Disconnected;
         private AcquisitionRequest _request;
         private EnfAcqConfig _config;
@@ -443,6 +445,12 @@ namespace Enf.OcsFFT.Transport
                     SourceIp = sourceIp
                 });
         }
+
+        /// <summary>Widths advertised by the opened board: bits 0/1/2 = 10/12/14.</summary>
+        public byte PackedRawWidths { get { lock (_gate) { return _packedRawWidths; } } }
+        /// <summary>True only for a still-streaming session whose packed START
+        /// received the exact ACK; an error no longer claims an active wire.</summary>
+        public bool PackedRawActive { get { lock (_gate) { return _packedRawActive && _state == DeviceState.Streaming; } } }
 
         public DeviceCapabilities Capabilities
         {
@@ -700,6 +708,7 @@ namespace Enf.OcsFFT.Transport
                     _options.CommandTimeoutMs, 2);
                 RequireOk(info, "GET_INFO");
                 _caps = BuildCapabilities(info.Body, fw);
+                _packedRawWidths = ReadPackedRawWidths(info.Body);
             }
             catch (Exception)
             {
@@ -1531,14 +1540,31 @@ namespace Enf.OcsFFT.Transport
         /// law as the group.</summary>
         public uint RequestedRateHz { get { lock (_gate) { return _requestedRateHz; } } }
 
-        public void Start()
+        /// <summary>Legacy START: never opt into a new wire format.</summary>
+        public void Start() { Start(false); }
+
+        /// <summary>Optionally request packed RAW for this START only. Older
+        /// firmware, RAW8/16 and aggregates remain on their legacy formats.</summary>
+        public void Start(bool preferPackedRaw)
         {
+            byte packedBits = 0, packedMask = 0;
             lock (_gate)
             {
                 if (_state != DeviceState.Armed || _starting || _configuring || _closing)
                 {
                     throw new InvalidOperationException(
                         "Start: configure a request first and wait for any prior START (state " + _state + ").");
+                }
+                _packedRawActive = false;
+                if (preferPackedRaw && _config != null && _config.Transfer == EnfProtocol.TmRaw)
+                {
+                    int widthFlag = _config.ResolutionBits == 10 ? 1
+                        : _config.ResolutionBits == 12 ? 2 : _config.ResolutionBits == 14 ? 4 : 0;
+                    if (widthFlag != 0 && (_packedRawWidths & widthFlag) != 0)
+                    {
+                        packedBits = (byte)_config.ResolutionBits;
+                        packedMask = _config.ChannelsMask;
+                    }
                 }
                 // Open the window before START can be sent. The receive pump
                 // copies each actual datagram before its reusable buffer dies.
@@ -1552,13 +1578,31 @@ namespace Enf.OcsFFT.Transport
             }
             try
             {
-                EnfCtlResponse response = SendCommand(EnfProtocol.CmdStart, null,
+                bool packed = packedBits != 0;
+                byte[] startPayload = packed
+                    ? new byte[] { (byte)'P', (byte)'K', EnfProtocol.PackedRawVersion, packedBits }
+                    : null;
+                EnfCtlResponse response = SendCommand(EnfProtocol.CmdStart, startPayload,
                     _options.CommandTimeoutMs, 2);
+                // These statuses explicitly refuse the extended command before
+                // START; a stale capability / older flash may safely retry the
+                // legacy empty START. Never retry PARAM, timeout or an OK with
+                // a malformed ACK: the board may be running, so STOP and fail.
+                if (packed && response != null && (response.Status == EnfProtocol.StBadLen
+                    || response.Status == EnfProtocol.StUnsupported))
+                {
+                    packed = false;
+                    response = SendCommand(EnfProtocol.CmdStart, null, _options.CommandTimeoutMs, 2);
+                }
                 RequireStartOk(response);
                 if (response.Body.Length < 1)
                     throw new InvalidOperationException("START response carried no sid.");
                 if (response.Body[0] == 0)
                     throw new InvalidOperationException("START returned sid 0.");
+                if (packed && (response.Body.Length != 5 || response.Body[1] != (byte)'P'
+                    || response.Body[2] != (byte)'K' || response.Body[3] != EnfProtocol.PackedRawVersion
+                    || response.Body[4] != packedBits))
+                    throw new InvalidOperationException("Packed RAW START ACK did not confirm the requested version and width.");
                 lock (_gate)
                 {
                     if (_startupCancelled || _state != DeviceState.Armed)
@@ -1572,6 +1616,8 @@ namespace Enf.OcsFFT.Transport
                     _prevDataTValid = false;
                     _prevGridReal = 0;
                     _parser.Reset();
+                    if (packed) _parser.ConfigurePackedRaw(_sid, packedMask, packedBits);
+                    _packedRawActive = packed;
                     // Do not clear _pending here: the FIFO may already have
                     // admitted another command, whose answer belongs to it.
                     _state = DeviceState.Streaming;
@@ -1587,6 +1633,7 @@ namespace Enf.OcsFFT.Transport
                     _startupPackets.Clear();
                     _startupBytes = 0;
                     _sid = 0;
+                    _packedRawActive = false;
                     // Even a timed-out START might have run on the board;
                     // STOP is best-effort and does not validate our old arm.
                     // Require a fresh Configure before another START.
@@ -1663,6 +1710,7 @@ namespace Enf.OcsFFT.Transport
                 lock (_gate)
                 {
                     _sid = 0;
+                    _packedRawActive = false;
                     if (_state == DeviceState.Streaming || _state == DeviceState.Armed)
                         _state = DeviceState.Idle;
                 }
@@ -1680,6 +1728,7 @@ namespace Enf.OcsFFT.Transport
             lock (_gate)
             {
                 _sid = 0;
+                _packedRawActive = false;
                 if (_state == DeviceState.Streaming || _state == DeviceState.Armed)
                     _state = DeviceState.Idle;
             }
@@ -1712,6 +1761,8 @@ namespace Enf.OcsFFT.Transport
                     _request = null;
                     _config = null;
                     _sid = 0;
+                    _packedRawActive = false;
+                    _packedRawWidths = 0;
                     // R31/V2 S1-12: Faulted is not a grave — Close is the
                     // recovery. The instance returns to Disconnected (Open is
                     // legal again) and the one-error-per-connection latch
@@ -2280,7 +2331,8 @@ namespace Enf.OcsFFT.Transport
             // the axis unit: the minmax envelope doubles its windows; the
             // aggregates ride K real samples per axis point
             long gapAxis;
-            if (info.Format == EnfProtocol.FmtI16 || info.Format == EnfProtocol.FmtI8)
+            if (info.Format == EnfProtocol.FmtI16 || info.Format == EnfProtocol.FmtI8
+                || info.Format == EnfProtocol.FmtPackedRaw)
             {
                 gapAxis = gapReal;
             }
@@ -2720,6 +2772,23 @@ namespace Enf.OcsFFT.Transport
                 case EnfProtocol.StOverrun: return "overrun";
                 default: return "unknown";
             }
+        }
+
+        // Reject duplicate, malformed or future-version descriptors rather
+        // than accidentally negotiating on an ambiguous capability.
+        private static byte ReadPackedRawWidths(byte[] infoBody)
+        {
+            List<KeyValuePair<byte, byte[]>> tlvs;
+            if (infoBody == null || !EnfProtocol.TryParseTlvs(infoBody, 0, infoBody.Length, out tlvs)) return 0;
+            byte[] found = null;
+            foreach (var item in tlvs)
+            {
+                if (item.Key != EnfProtocol.TagPackedRawCaps) continue;
+                if (found != null) return 0;
+                found = item.Value;
+            }
+            if (found == null || found.Length != 2 || found[0] != EnfProtocol.PackedRawVersion) return 0;
+            return (byte)(found[1] & 0x07);
         }
 
         internal static DeviceCapabilities BuildCapabilities(byte[] infoBody, string fw)

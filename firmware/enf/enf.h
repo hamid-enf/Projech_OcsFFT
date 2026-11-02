@@ -331,6 +331,11 @@ extern "C" {
 #define ENF_TAG_LA_PIN_NAMES   0x46  /* char[]: R183 NUL-separated LA pin labels ("PH8\0PH9\0PH11\0PH12\0PH13\0PH14\0PH15") */
 #define ENF_TAG_LA_GROUPS      0x47  /* u8: R183 board-supported capture group mask (ENF_BOARD_LA_GROUPS = 0x01 on STM32H743 Port H) */
 #define ENF_TAG_VREF_MEAS_UV   0x48  /* u32: R184 factory-trimmed VREFINT (0x1FF1E860) measured VDDA in uV */
+/* GET_INFO packed RAW descriptor: [wire version=1][width flags: 10/12/14].
+ * This tag is outside all currently defined ENF TLV tags. */
+#define ENF_TAG_PACKED_RAW_CAPS 0x60
+#define ENF_PACKED_RAW_VERSION 1u
+#define ENF_PACKED_RAW_WIDTHS  0x07u
 #define ENF_VREFINT_CAL_UV     3300000u /* RM0433 s25.4.32: ST factory VREFINT calibration rail (3.300000 V @ 30 C) */
 #define ENF_PWM_FLAG_COMP      0x01u
 #define ENF_PWM_FLAG_IS_N      0x02u
@@ -904,7 +909,7 @@ typedef struct enf_device {
 
     /* session */
     uint8_t    streaming;
-    /* Session-only opt-in. No START sets this until negotiation is wired. */
+    /* Set only by an explicitly negotiated START, cleared after STOP. */
     uint8_t    packed_raw;
     uint8_t    sid;                 /* 0 = none; >=1 after START */
     uint32_t   ses_dseq, ctl_dseq;

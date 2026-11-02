@@ -120,6 +120,9 @@ namespace Enf.OcsFFT.Transport
         public const byte TagLaGroups = 0x47;
         /// <summary>R184: factory-trimmed silicon VREFINT (0x1FF1E860 / ADC3_INP19) measured VDDA in uV.</summary>
         public const byte TagVrefMeasUv = 0x48;
+        /// <summary>Optional GET_INFO descriptor [version=1][width flags: 10/12/14].</summary>
+        public const byte TagPackedRawCaps = 0x60;
+        public const byte PackedRawVersion = 1;
 
         // ---- config TLV tags (the value set the C# side sends/verifies) ---
         public const byte TagChannels = 0x10;

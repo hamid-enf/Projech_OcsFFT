@@ -26,6 +26,13 @@ static void flush_session_tail(ENF_Device *dev)
     }
 }
 
+/* A port without a live sample engine remains byte-for-byte legacy. */
+static int packed_raw_available(const ENF_Device *dev)
+{
+    return dev->port != NULL && dev->port->engine_start != NULL
+        && dev->port->engine_status != NULL && dev->port->engine_sample != NULL;
+}
+
 /* ---- the parser --------------------------------------------------------- */
 
 static int find_sync(const uint8_t *buf, uint16_t len)
@@ -271,6 +278,12 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                 }
             }
         }
+        if (packed_raw_available(dev)) {
+            v[0] = ENF_PACKED_RAW_VERSION;
+            v[1] = ENF_PACKED_RAW_WIDTHS;
+            o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                       ENF_TAG_PACKED_RAW_CAPS, v, 2));
+        }
         break;
     }
 
@@ -333,14 +346,29 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
     }
 
     case ENF_CMD_START: {
-        if (len != 0) {
+        uint8_t wants_packed = 0u;
+        if (len != 0u && len != 4u) {
             return ENF_ST_BAD_LEN;
+        }
+        if (len == 4u) {
+            if (payload == NULL || payload[0] != 'P' || payload[1] != 'K'
+                || payload[2] != ENF_PACKED_RAW_VERSION) {
+                return ENF_ST_PARAM;
+            }
+            wants_packed = 1u;
         }
         if (!dev->has_config) {
             return ENF_ST_ORDER;                 /* the config-first law */
         }
         if (dev->streaming) {
             return ENF_ST_ORDER;
+        }
+        if (wants_packed) {
+            if (dev->cfg.transfer != ENF_TM_RAW || payload[3] != dev->cfg.resolution
+                || (payload[3] != 10u && payload[3] != 12u && payload[3] != 14u)) {
+                return ENF_ST_PARAM;
+            }
+            if (!packed_raw_available(dev)) return ENF_ST_UNSUPPORTED;
         }
         /* One aggregate window must fit the bounded per-poll work budget.
          * Previously larger K values were accepted but the integer-aligned
@@ -390,6 +418,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                                         * arms nothing either. */
             }
         }
+        dev->packed_raw = wants_packed;  /* never sticky across STARTs */
         dev->streaming = 1;
         dev->sid = (dev->sid < 255) ? (uint8_t)(dev->sid + 1) : 1;
         dev->ses_dseq = 0;
@@ -414,6 +443,10 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
          * stay idempotent; everything older is gone.) */
         dev->cache_valid = 0;
         b[o++] = dev->sid;
+        if (wants_packed) {             /* bind ACK to this START and width */
+            b[o++] = 'P'; b[o++] = 'K';
+            b[o++] = ENF_PACKED_RAW_VERSION; b[o++] = dev->cfg.resolution;
+        }
         break;
     }
 
@@ -432,6 +465,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             /* R244a: a session STOP clears the cache too (same epoch law) */
             dev->cache_valid = 0;
         }
+        dev->packed_raw = 0u;          /* only after the packed tail flush */
         /* idempotent: already-stopped reports the last session's finals */
         o = stats_body(dev, b);
         break;
@@ -724,6 +758,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             uint8_t c, m;
             if (dev->streaming) {
                 flush_session_tail(dev);
+                dev->packed_raw = 0u;
                 dev->streaming = 0u;
                 if (dev->port != NULL && dev->port->engine_stop != NULL) {
                     dev->port->engine_stop(dev->port->ctx);

@@ -34,6 +34,26 @@ internal static class ScopeStagingTests
                 && exact, "samples=" + (samples == null ? -1 : samples.Length));
             if (tap != null) tap.Dispose();
         }
+        var oldBoard = new RaceBoard(1, false);
+        using (var d = StartRaceProbe.Open(oldBoard))
+        {
+            var ui = new ScopeStagingBlock { packedRawRequested = true };
+            ui.Execute(d, new List<DeviceChannel> { channel }, new List<int> { 0 }, 1000000);
+            StartRaceProbe.Check("Scope requested packing with an old board explicitly reports legacy",
+                ui.SeenRequested && !ui.SeenPacked && ui._runDevice == d && d.State == DeviceState.Streaming);
+            StartRaceProbe.Check("Scope running hint displays confirmed legacy rather than requested packing",
+                ui.WireHint().Contains("ADC wire: legacy."));
+            // Only presentation state is injected here: negotiation and its ACK
+            // are separately exercised with the actual firmware C fixture.
+            var active = typeof(EnfDevice).GetField("_packedRawActive", BindingFlags.Instance | BindingFlags.NonPublic);
+            active.SetValue(d, true);
+            StartRaceProbe.Check("Scope running hint displays only confirmed packed state",
+                ui.WireHint().Contains("ADC wire: packed RAW v1 confirmed."));
+            active.SetValue(d, false);
+            d.Stop();
+            StartRaceProbe.Check("Scope wire hint does not claim an active format after stop", ui.WireHint() == "");
+            foreach (var tap in ui._runDeviceTaps) tap.Dispose();
+        }
         var failureBoard = new RaceBoard(2, false);
         using (var d = StartRaceProbe.Open(failureBoard))
         {

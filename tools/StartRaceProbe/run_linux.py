@@ -27,8 +27,11 @@ def main():
     begin = scope.index('                                var startingTaps = new List<DeviceStreamSource>();')
     end = scope.index('\n                            }\n                        }\n                    }', begin)
     source = scope[begin:end]
-    if 'tap.Dispose();' not in source or 'board.Start();' not in source:
+    if 'tap.Dispose();' not in source or 'board.Start(packedRawRequested);' not in source:
         raise RuntimeError('Scope staging extraction omitted START or cleanup')
+    hint_begin = scope.index('        private string ConfirmedPackedWireHint()')
+    hint_end = scope.index('\n        /// <summary>R264', hint_begin)
+    hint_method = scope[hint_begin:hint_end]
     generated = out / 'ScopeStagingBlock.cs'
     generated.write_text("""using System;
 using System.Collections.Generic;
@@ -38,11 +41,14 @@ using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Transport;
 internal sealed class ScopeStagingBlock {
   public EnfDevice _runDevice;
+  public bool packedRawRequested, SeenPacked, SeenRequested;
+  public void OnPackedWireSelected(bool active, bool requested) { SeenPacked = active; SeenRequested = requested; }
   public readonly List<DeviceStreamSource> _runDeviceTaps = new List<DeviceStreamSource>();
   public DeviceStreamSource[] _runDeviceTapsFrozen = new DeviceStreamSource[0];
   public ISampleSource[] _sources = new ISampleSource[4];
   public void Execute(EnfDevice board, List<DeviceChannel> boardChannels, List<int> enfChannels, double boardEffGrid) {
-""" + source + '\n  }\n}\n', encoding='utf-8')
+""" + source + '\n  }\n' + hint_method +
+        '\n  public string WireHint() { return ConfirmedPackedWireHint(); }\n}\n', encoding='utf-8')
     exe = out/'StartRaceProbe.exe'
     cmd = [str(a.dotnet), str(a.csc), '-nologo', '-nostdlib+', '-langversion:7.3', '-target:exe', '-out:'+str(exe)]
     cmd += ['-r:'+str(a.refs/(r+'.dll')) for r in ('mscorlib','System','System.Core')]

@@ -1,0 +1,199 @@
+// Product EnfDevice integration assertions; fake command plane + real C fixture.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Enf.OcsFFT.Core.Devices;
+using Enf.OcsFFT.Transport;
+
+internal static class Program
+{
+    private static int pass, fail;
+    private static void Check(string name, bool ok, string detail = "")
+    {
+        Console.WriteLine((ok ? "PASS " : "FAIL ") + name + " " + detail);
+        if (ok) pass++; else fail++;
+    }
+    private static List<WireSession> ReadSessions(string path)
+    {
+        var sessions = new List<WireSession>();
+        using (var r = new BinaryReader(File.OpenRead(path)))
+        {
+            if (new string(r.ReadChars(4)) != "EWF1") throw new Exception("invalid C fixture");
+            uint count = r.ReadUInt32();
+            for (int i = 0; i < count; i++)
+            {
+                var s = new WireSession { Bits = r.ReadByte(), Mask = r.ReadByte(), UnalignedChannel = r.ReadByte(),
+                    UnalignedIndex = r.ReadUInt32(), Total = r.ReadUInt32() };
+                int packets = r.ReadUInt16();
+                for (int p = 0; p < packets; p++) { int n = r.ReadUInt16(); var data = r.ReadBytes(n); if (data.Length != n) throw new Exception("short fixture"); s.Packets.Add(data); }
+                sessions.Add(s);
+            }
+            if (r.BaseStream.Position != r.BaseStream.Length) throw new Exception("extra fixture bytes");
+        }
+        return sessions;
+    }
+    private static AcquisitionRequest Request(int bits, byte mask)
+    {
+        var r = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = bits };
+        for (int ch = 0; ch < 3; ch++) if ((mask & (1 << ch)) != 0)
+            r.Channels.Add(new ChannelRequest { ChannelId = "CH" + (ch + 1) });
+        return r;
+    }
+    private static bool CorrectFrames(List<DeviceFrame> frames, WireSession s)
+    {
+        int cursor = 0;
+        foreach (var f in frames)
+        {
+            if (f.FirstSampleIndex != cursor || f.Channels.Count != Popcount(s.Mask) || f.SampleRateHz != 1000000) return false;
+            int count = f.Channels[0].Analog.Length, channelIndex = 0;
+            for (int ch = 0; ch < 3; ch++) if ((s.Mask & (1 << ch)) != 0)
+            {
+                var channel = f.Channels[channelIndex++];
+                if (channel.ChannelId != "CH" + (ch + 1) || channel.Analog.Length != count) return false;
+                for (int i = 0; i < count; i++)
+                {
+                    uint index = (uint)(cursor + i);
+                    int code = (int)((index * 731u + (uint)ch * 193u + 12u * 17u) & ((1u << s.Bits) - 1));
+                    short sample = (short)((code << (16 - s.Bits)) - 32768);
+                    if (ch == s.UnalignedChannel && index == s.UnalignedIndex) sample = (short)((ushort)sample | 1);
+                    double expected = (sample + 32768.0) / 65535.0 * 3.3;
+                    if (Math.Abs(channel.Analog[i] - expected) > 1e-12) return false;
+                }
+            }
+            cursor += count;
+        }
+        return cursor == s.Total;
+    }
+    private static int Popcount(int n) { int c = 0; while (n != 0) { c += n & 1; n >>= 1; } return c; }
+    private static void CStreamSessions(List<WireSession> sessions)
+    {
+        foreach (var s in sessions)
+        {
+            if (s.Total != 2300) continue;
+            var board = new HandshakeBoard { Session = s };
+            var frames = new List<DeviceFrame>();
+            using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 40 }))
+            {
+                dev.Open(); dev.Configure(Request(s.Bits, s.Mask));
+                dev.DataAvailable += delegate(object sender, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+                dev.Start(true);
+                bool payload = board.Requests.Count == 1 && board.Requests[0].Length == 4
+                    && board.Requests[0][0] == 'P' && board.Requests[0][1] == 'K'
+                    && board.Requests[0][2] == 1 && board.Requests[0][3] == s.Bits;
+                Check("firmware C packets survive real START, early replay and volts conversion",
+                    dev.PackedRawWidths == 7 && dev.PackedRawActive && payload && CorrectFrames(frames, s)
+                    && dev.SamplesEmitted == s.Total && dev.DseqGaps == 0 && dev.WireGapSamples == 0
+                    && dev.StartupReplayedDatagrams == s.Packets.Count + 1,
+                    "bits=" + s.Bits + " mask=" + s.Mask + " packets=" + s.Packets.Count);
+                dev.Stop();
+                bool cleared = !dev.PackedRawActive;
+                dev.Configure(Request(s.Bits, s.Mask));
+                dev.Start();  // normal interface START is a fresh legacy session
+                Check("packed permission is per-START; next normal START is legacy",
+                    cleared && !dev.PackedRawActive && board.Requests.Count == 2 && board.Requests[1].Length == 0);
+                dev.Stop();
+            }
+        }
+    }
+    private static void LegacyCase(string name, byte[] caps, bool prefer, int bits, byte transfer, byte status)
+    {
+        var board = new HandshakeBoard { ExtraInfo = caps, ExtendedStatus = status };
+        using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 40 }))
+        {
+            dev.Open();
+            if (transfer == EnfProtocol.TmRaw) dev.Configure(Request(bits, 1));
+            else dev.Configure(Request(bits, 1), transfer, 4);
+            dev.Start(prefer);
+            bool fallback = status != EnfProtocol.StOk && prefer && caps != null && bits == 10 && transfer == EnfProtocol.TmRaw;
+            bool requests = fallback
+                ? board.Requests.Count == 2 && board.Requests[0].Length == 4 && board.Requests[1].Length == 0
+                : board.Requests.Count == 1 && board.Requests[0].Length == 0;
+            Check(name, requests && !dev.PackedRawActive && dev.State == DeviceState.Streaming);
+            dev.Stop();
+        }
+    }
+    private static void LegacyAndFailures(WireSession s)
+    {
+        byte[] cap = { 0x60, 2, 1, 7 };
+        LegacyCase("old firmware without capability uses legacy START", null, true, 10, 0, 0);
+        LegacyCase("new firmware but preference off uses legacy START", cap, false, 10, 0, 0);
+        LegacyCase("future descriptor version uses legacy START", new byte[] { 0x60, 2, 2, 7 }, true, 10, 0, 0);
+        LegacyCase("duplicate capability uses legacy START", new byte[] { 0x60, 2, 1, 7, 0x60, 2, 1, 7 }, true, 10, 0, 0);
+        LegacyCase("wrong descriptor length uses legacy START", new byte[] { 0x60, 1, 1 }, true, 10, 0, 0);
+        LegacyCase("unsupported advertised width uses legacy START", new byte[] { 0x60, 2, 1, 6 }, true, 10, 0, 0);
+        LegacyCase("RAW8 remains legacy I8", cap, true, 8, 0, 0);
+        LegacyCase("RAW16 remains legacy I16", cap, true, 16, 0, 0);
+        for (byte mode = 1; mode <= 5; mode++) LegacyCase("aggregate remains legacy mode=" + mode, cap, true, 10, mode, 0);
+        LegacyCase("old firmware rejecting extended length falls back explicitly", cap, true, 10, 0, EnfProtocol.StBadLen);
+        LegacyCase("firmware rejecting feature falls back explicitly", cap, true, 10, 0, EnfProtocol.StUnsupported);
+
+        {
+            // A subscriber fault can end a streaming session after its ACK.
+            // Never report the no-longer-active session as packed.
+            var board = new HandshakeBoard();
+            using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 40 }))
+            {
+                dev.Open(); dev.Configure(Request(s.Bits, s.Mask)); dev.Start(true);
+                bool initiallyActive = dev.PackedRawActive;
+                dev.DataAvailable += delegate { throw new InvalidOperationException("synthetic subscriber failure"); };
+                board.EmitCaptured(s);
+                Check("packed state is false immediately on a faulted session",
+                    initiallyActive && dev.State == DeviceState.Faulted && !dev.PackedRawActive);
+            }
+        }
+
+        foreach (byte[] badAck in new[] {
+            new byte[] { 9 }, new byte[] { 0, (byte)'P', (byte)'K', 1, s.Bits },
+            new byte[] { 9, (byte)'P', (byte)'K', 2, s.Bits },
+            new byte[] { 9, (byte)'P', (byte)'K', 1, (byte)(s.Bits + 2) },
+            new byte[] { 9, (byte)'P', (byte)'K', 1, s.Bits, 0 }
+        })
+        {
+            var board = new HandshakeBoard { Session = s, OverrideAck = badAck };
+            int frames = 0;
+            using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 40 }))
+            {
+                dev.Open(); dev.Configure(Request(s.Bits, s.Mask)); int before = board.Stops;
+                dev.DataAvailable += delegate { frames++; };
+                bool rejected = false;
+                try { dev.Start(true); } catch (InvalidOperationException) { rejected = true; }
+                Check("invalid packed ACK never publishes buffered data and attempts STOP",
+                    rejected && frames == 0 && board.Requests.Count == 1 && board.Stops == before + 1
+                    && !dev.PackedRawActive && dev.State == DeviceState.Idle);
+            }
+        }
+        {
+            var board = new HandshakeBoard { ExtendedStatus = EnfProtocol.StParam };
+            using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 40 }))
+            {
+                dev.Open(); dev.Configure(Request(10, 1)); int before = board.Stops;
+                bool refused = false; string message = "";
+                try { dev.Start(true); } catch (InvalidOperationException ex) { refused = true; message = ex.Message; }
+                Check("ADC parameter failure never retries legacy or conceals cause", refused && message.Contains("status 0x03")
+                    && board.Requests.Count == 1 && board.Stops == before + 1 && dev.State == DeviceState.Idle);
+            }
+        }
+        {
+            var board = new HandshakeBoard { DisableReply = true };
+            using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 20 }))
+            {
+                dev.Open(); dev.Configure(Request(10, 1)); int before = board.Stops;
+                bool timeout = false;
+                try { dev.Start(true); } catch (TimeoutException) { timeout = true; }
+                Check("unconfirmed packed START times out, never legacy-retries, and attempts STOP", timeout
+                    && board.Requests.Count == 2 && board.Requests[0].Length == 4 && board.Requests[1].Length == 4
+                    && board.Stops == before + 1 && dev.State == DeviceState.Idle);
+            }
+        }
+    }
+    private static void Main(string[] args)
+    {
+        if (args.Length != 1) throw new Exception("expected C fixture");
+        var sessions = ReadSessions(args[0]);
+        Check("C firmware fixture has 36 sessions", sessions.Count == 36);
+        CStreamSessions(sessions);
+        LegacyAndFailures(sessions.Find(s => s.Total == 2300 && s.Bits == 10 && s.Mask == 1));
+        Console.WriteLine("Negotiated START + C firmware + actual EnfDevice: " + pass + " passed, " + fail + " failed (synthetic)");
+        Environment.ExitCode = fail == 0 ? 0 : 1;
+    }
+}

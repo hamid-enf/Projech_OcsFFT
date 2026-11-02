@@ -2809,6 +2809,28 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private void OnPackedWireSelected(bool active, bool requested)
+        {
+            _runAcqCensusToken += active ? " wire=PACKED-v1" : " wire=LEGACY";
+            if (requested && ConfigHint != null)
+            {
+                string outcome = active ? "ADC wire: packed RAW v1 confirmed."
+                    : "ADC wire: legacy (unsupported firmware, 8/16-bit, or non-RAW mode).";
+                ConfigHint.Text = (ConfigHint.Text ?? "") + "  " + outcome;
+            }
+        }
+
+        // The Run/Single code replaces ConfigHint with TransferHint after
+        // START. Compose the confirmed session state there instead of letting
+        // that replacement silently erase the packing result.
+        private string ConfirmedPackedWireHint()
+        {
+            var enf = _runDevice as Enf.OcsFFT.Transport.EnfDevice;
+            if (enf == null || enf.State != DeviceState.Streaming) return "";
+            return enf.PackedRawActive ? "  ADC wire: packed RAW v1 confirmed."
+                : "  ADC wire: legacy.";
+        }
+
         /// <summary>R264 (the FULL chain, his ask: «نمی‌خوام فقط شبیه‌سازی
         /// باشه»): the ADC resolution combo — the H7's NATIVE set
         /// 8/10/12/14/16 (his first recollection said 6..16, but the H7 has
@@ -4141,7 +4163,7 @@ namespace Enf.OcsFFT.App.Views
             _cursorOffsetsValid = false;   // R47: re-adopt cursor offsets for the new run
             _cursorUserPlaced = false;     // R282: the new run's axis re-anchors — the old placement is stale by definition
             RunButton.Content = "Stop";
-            ConfigHint.Text = TransferHint();   // R282: the honest numbers (transfer / low-rate), written once
+            ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();   // verified wire, not the checkbox request
             RefreshTransferPendingBadge();   // R119: this run adopted the queued XFER (or the queue never existed)
             _streamTimer.Start();
             // R282at part B (law 8): the START order's last step — the
@@ -4562,7 +4584,7 @@ namespace Enf.OcsFFT.App.Views
             BeginLiveView();   // triggered and Single starts retire the file-view owner too
             _running = true;
             RunButton.Content = "Stop";
-            ConfigHint.Text = TransferHint();   // R282: the honest numbers (transfer / low-rate), written once
+            ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();   // verified wire, not the checkbox request
             RefreshTransferPendingBadge();   // R119: this run adopted the queued XFER (or the queue never existed)
             int generation = ++_triggerGeneration;
             ScopeTapProducer triggerProducer = _tapProducer;
@@ -6704,6 +6726,7 @@ namespace Enf.OcsFFT.App.Views
                                 // returns, and even the receive pump can run before
                                 // the next UI instruction. Creating taps afterwards
                                 // silently lost that prefix from Scope/measurement.
+                                bool packedRawRequested = PackedRawCheck != null && PackedRawCheck.IsChecked == true;
                                 var startingTaps = new List<DeviceStreamSource>();
                                 bool started = false;
                                 try
@@ -6715,8 +6738,9 @@ namespace Enf.OcsFFT.App.Views
                                             DeviceStreamSource.DefaultCapacity));
                                     }
                                     DeviceStreamSource[] frozenTaps = startingTaps.ToArray();
-                                    board.Start();
+                                    board.Start(packedRawRequested);
                                     started = true;
+                                    OnPackedWireSelected(board.PackedRawActive, packedRawRequested);
                                     _runDeviceTaps.AddRange(startingTaps);
                                     for (int k = 0; k < startingTaps.Count; k++)
                                         _sources[enfChannels[k]] = startingTaps[k];

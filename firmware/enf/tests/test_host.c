@@ -3325,13 +3325,25 @@ int main(void)
             uint32_t cal_3280 = ENF_CalcVrefUv(24075u, 24222u);
             uint32_t cal_exact = ENF_CalcVrefUv(24075u, 24075u);
             uint32_t cal_bad = ENF_CalcVrefUv(24075u, 500u);
-            uint16_t rlen;
+            uint16_t rlen, pos;
+            int vref_found = 0;
             dev_reset();
             cal_port.vref_measure_uv = mock_vref_measure;
             mock_vref_uv_ret = 3284000u; /* 0x00321C20 LE = 20 1C 32 00 */
             dev.port = &cal_port;
             feed_cmd(ENF_CMD_GET_INFO, 194, NULL, 0u);
             rlen = (uint16_t)(dg_len[dg_count - 1] - 18u); /* 12B dgram + 3B chunk + 3B (cmd,seq,status) */
+            /* GET_INFO is extensible: check the actual TLV rather than
+             * assuming VREF remains the descriptor's final field. */
+            for (pos = 0u; pos + 2u <= rlen;) {
+                uint8_t tag = dev.resp_body[pos], len = dev.resp_body[pos + 1u];
+                if ((uint16_t)(pos + 2u + len) > rlen) break;
+                if (tag == ENF_TAG_VREF_MEAS_UV && len == 4u
+                    && dev.resp_body[pos + 2u] == 0x20u && dev.resp_body[pos + 3u] == 0x1Cu
+                    && dev.resp_body[pos + 4u] == 0x32u && dev.resp_body[pos + 5u] == 0x00u)
+                    vref_found++;
+                pos = (uint16_t)(pos + 2u + len);
+            }
             check("r184: ENF_CalcVrefUv + GET_INFO TagVrefMeasUv (0x48) report calibrated VDDA",
                   cal_exact == 3300000u
                   && cal_3280 == 3279973u
@@ -3339,13 +3351,7 @@ int main(void)
                   && ENF_CalcVrefUv(0u, 24075u) == 0u
                   && ENF_CalcVrefUv(24075u, 0u) == 0u
                   && dg_store[dg_count - 1][17] == ENF_ST_OK
-                  && rlen >= 6u
-                  && dev.resp_body[rlen - 6u] == ENF_TAG_VREF_MEAS_UV
-                  && dev.resp_body[rlen - 5u] == 4u
-                  && dev.resp_body[rlen - 4u] == 0x20u
-                  && dev.resp_body[rlen - 3u] == 0x1Cu
-                  && dev.resp_body[rlen - 2u] == 0x32u
-                  && dev.resp_body[rlen - 1u] == 0x00u
+                  && pos == rlen && vref_found == 1
                   && dev.cfg.vref_uv == 3284000u);
             dev_reset();
         }

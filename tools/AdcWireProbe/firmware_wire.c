@@ -16,6 +16,7 @@ static uint32_t unaligned_index;
 static uint8_t failed_packet[ENF_MTU_PAYLOAD];
 static uint16_t failed_length;
 static unsigned force_helper_fail;
+static unsigned engine_starts, engine_stops, reject_engine_start;
 static uint32_t seed = 12u;
 
 /* The reference compiler uses --wrap for this test-only fault injection.
@@ -50,6 +51,9 @@ static int16_t engine_sample(uint8_t ch, uint32_t n, uint8_t bits)
 static uint32_t engine_status(void *ctx, uint32_t read_pos, uint32_t *lost)
 { (void)ctx; (void)read_pos; *lost = 0; return 0; }
 static uint64_t now_us(void *ctx) { (void)ctx; return 1000000ull; }
+static int start_engine(void *ctx, uint32_t rate, uint8_t bits, uint16_t sample_time)
+{ (void)ctx; (void)rate; (void)bits; (void)sample_time; engine_starts++; return reject_engine_start ? -1 : 0; }
+static void stop_engine(void *ctx) { (void)ctx; engine_stops++; }
 static int send_packet(void *ctx, const uint8_t *dgram, uint16_t len)
 {
     (void)ctx;
@@ -68,12 +72,15 @@ static const ENF_Port port = {
     .stream_send = send_packet,
     .now_us = now_us,
     .engine_status = engine_status,
-    .engine_sample = engine_sample
+    .engine_sample = engine_sample,
+    .engine_start = start_engine,
+    .engine_stop = stop_engine
 };
 static void setup(uint8_t bits, uint8_t mask)
 {
     ENF_Init(&device, &port, "packed-probe");
     packets_count = reads = fail_next = force_helper_fail = 0;
+    engine_starts = engine_stops = reject_engine_start = 0;
     failed_length = 0;
     unaligned_ch = -1; unaligned_index = 0;
     device.cfg.resolution = bits;
@@ -187,6 +194,92 @@ static void behavior(void)
         && ((read16(packets[0]+6) >> 1) & 7u) == ENF_FMT_I16
         && (int16_t)read16(packets[0]+23) == sample_value(0,0,10));
 }
+static int response(unsigned index, uint8_t cmd, uint8_t seq, uint8_t status, unsigned body_len)
+{
+    return index < packets_count && lengths[index] >= 18u + body_len
+        && packets[index][5] == 0 && packets[index][12] == ENF_CH_CTL_RESPONSE
+        && read16(packets[index]+13) == 3u + body_len
+        && packets[index][15] == (uint8_t)(cmd | 0x80u)
+        && packets[index][16] == seq && packets[index][17] == status;
+}
+static int advertised(unsigned index)
+{
+    unsigned o = 18u;
+    if (!response(index, ENF_CMD_GET_INFO, 1, ENF_ST_OK, lengths[index]-18u)) return 0;
+    while (o + 2u <= lengths[index]) {
+        unsigned tag = packets[index][o], len = packets[index][o+1u];
+        o += 2u;
+        if (o + len > lengths[index]) return 0;
+        if (tag == 0x60u) return len == 2u && packets[index][o] == 1u && packets[index][o+1u] == 7u;
+        o += len;
+    }
+    return 0;
+}
+static void handshake(void)
+{
+    static const uint8_t pack10[] = {'P','K',1,10};
+    static const uint8_t pack12[] = {'P','K',1,12};
+    static const uint8_t pack8[] = {'P','K',1,8};
+    static const uint8_t invalid[] = {'P','K',2,10};
+    static const ENF_Port old_port = { .stream_send = send_packet, .now_us = now_us };
+    setup(10,3); device.packed_raw = 0; device.has_config = 1;
+    ENF_CtlDispatch(&device, ENF_CMD_GET_INFO, 1, NULL, 0);
+    check("GET_INFO advertises version and supported widths", packets_count == 1 && advertised(0));
+    packets_count=0;
+    ENF_CtlDispatch(&device, ENF_CMD_START, 2, NULL, 0);
+    check("legacy START has only SID and never enables packing", response(0, ENF_CMD_START,2,ENF_ST_OK,1)
+        && device.streaming && !device.packed_raw && engine_starts == 1);
+    packets_count=0;
+    ENF_CtlDispatch(&device,ENF_CMD_STOP,3,NULL,0);
+    check("legacy STOP clears session permission", !device.streaming && !device.packed_raw && engine_stops == 1);
+
+    packets_count=0;
+    ENF_CtlDispatch(&device,ENF_CMD_START,4,pack10,sizeof(pack10));
+    check("packed START verifies explicit request and echoes selection", response(0,ENF_CMD_START,4,ENF_ST_OK,5)
+        && device.streaming && device.packed_raw && packets[0][19]=='P' && packets[0][20]=='K'
+        && packets[0][21]==1 && packets[0][22]==10 && engine_starts == 2);
+    packets_count=0;
+    ENF_CtlDispatch(&device,ENF_CMD_START,4,pack10,sizeof(pack10));
+    check("packed START retry uses cached echo without rearming", response(0,ENF_CMD_START,4,ENF_ST_OK,5)
+        && engine_starts==2 && device.packed_raw);
+    packets_count=0; reads=0; device.produced=5; device.pack_pos=0;
+    ENF_CtlDispatch(&device,ENF_CMD_STOP,5,NULL,0);
+    check("STOP flushes packed tail before disabling the session", packets_count == 3
+        && ((read16(packets[0]+6)>>1)&7u)==7u && read16(packets[0]+25)==5u
+        && response(1,ENF_CMD_STOP,5,ENF_ST_OK,12) && !device.streaming && !device.packed_raw
+        && device.sent==5 && device.dropped==0 && reads==10 && engine_stops==2);
+    packets_count=0;
+    ENF_CtlDispatch(&device,ENF_CMD_START,6,NULL,0);
+    check("old host START after packed STOP is legacy without reconfiguration",
+        response(0,ENF_CMD_START,6,ENF_ST_OK,1) && device.streaming && !device.packed_raw);
+    packets_count=0; ENF_CtlDispatch(&device,ENF_CMD_STOP,7,NULL,0);
+
+    packets_count=0; ENF_CtlDispatch(&device,ENF_CMD_START,8,invalid,sizeof(invalid));
+    check("unknown START version refuses before engine", response(0,ENF_CMD_START,8,ENF_ST_PARAM,0)
+        && !device.streaming && !device.packed_raw && engine_starts==3);
+    packets_count=0; ENF_CtlDispatch(&device,ENF_CMD_START,9,pack12,sizeof(pack12));
+    check("START width must match echoed config", response(0,ENF_CMD_START,9,ENF_ST_PARAM,0)
+        && !device.streaming && engine_starts==3);
+    packets_count=0; ENF_CtlDispatch(&device,ENF_CMD_START,10,pack8,sizeof(pack8));
+    check("RAW8 cannot opt into incompatible packed form", response(0,ENF_CMD_START,10,ENF_ST_PARAM,0)
+        && !device.streaming && engine_starts==3);
+    device.cfg.transfer = ENF_TM_AVG;
+    packets_count=0; ENF_CtlDispatch(&device,ENF_CMD_START,11,pack10,sizeof(pack10));
+    check("aggregate modes cannot opt into RAW packing", response(0,ENF_CMD_START,11,ENF_ST_PARAM,0)
+        && !device.streaming && engine_starts==3);
+    device.cfg.transfer = ENF_TM_RAW; reject_engine_start=1;
+    packets_count=0; ENF_CtlDispatch(&device,ENF_CMD_START,12,pack10,sizeof(pack10));
+    check("engine refusal never arms packed session", response(0,ENF_CMD_START,12,ENF_ST_PARAM,0)
+        && !device.streaming && !device.packed_raw);
+
+    ENF_Init(&device,&old_port,"old-port"); packets_count=0;
+    ENF_CtlDispatch(&device,ENF_CMD_GET_INFO,1,NULL,0);
+    check("port without ADC engine does not advertise packing", packets_count==1 && !advertised(0));
+    device.has_config=1; device.cfg.resolution=10; device.cfg.transfer=ENF_TM_RAW;
+    packets_count=0; ENF_CtlDispatch(&device,ENF_CMD_START,2,pack10,sizeof(pack10));
+    check("unsupported engine refuses opt-in", response(0,ENF_CMD_START,2,ENF_ST_UNSUPPORTED,0)
+        && !device.streaming && !device.packed_raw);
+}
 static void wr16_file(FILE *f, unsigned x)
 { fputc((int)(x & 255u),f); fputc((int)((x >> 8) & 255u),f); }
 static void wr32_file(FILE *f, uint32_t x)
@@ -213,7 +306,7 @@ static int write_fixture(const char *path)
 }
 int main(int argc, char **argv)
 {
-    matrix(); behavior();
+    matrix(); behavior(); handshake();
     if (argc == 2) check("write firmware-produced fixture", write_fixture(argv[1]));
     printf("Packed firmware sender host: %u passed, %u failed (synthetic)\n",assertions-errors,errors);
     return errors ? 1 : 0;

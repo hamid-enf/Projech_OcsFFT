@@ -13,9 +13,10 @@ ADC widths; a whole-datagram `16` escape preserves every original I16 bit if a
 source sample is not aligned. This escape is not the legacy signed-I16 wire.
 The payload for 8 and 16 bit *normal* acquisitions remains the legacy I8/I16.
 This format is enabled for a SID only through an internal per-session guard;
-`Reset()` removes the permission. The firmware sender is connected behind a
-session-only flag, but **there is no product START negotiation yet**, so normal
-acquisition does not set it. An old session cannot opt into it accidentally.
+`Reset()` removes the permission. An opt-in START now negotiates the capability
+for one SID and arms the sender/parser; the ordinary empty START remains legacy.
+The experimental Scope option is off by default. An old session cannot opt in
+accidentally; see [`AdcHandshakeProbe`](../AdcHandshakeProbe/README.md).
 
 Every expected selected channel must appear once, with the same count and
 width. A bad packet — including any mixed control chunk — is discarded
@@ -41,9 +42,9 @@ requires a matching successful control, compiles each changed Transport DLL
 outside the checkout and requires a **named** assertion failure, never a
 build/setup failure. Before implementation the probe exposed the invalid
 length exception and missing parser guard; its final result and mutations
-must be reported from the actual run, not assumed. Handshake, firmware TX,
-old/new endpoint compatibility, real ADC acquisition, loss, STOP/restart,
-CPU/network budgets and hardware acceptance still require independent tests.
+must be reported from the actual run, not assumed. Synthetic handshake, firmware
+TX and old/new endpoint tests exist separately; real ADC acquisition, loss,
+STOP/restart, CPU/network budgets and hardware acceptance remain unproven.
 
 ## Portable firmware → product parser
 
