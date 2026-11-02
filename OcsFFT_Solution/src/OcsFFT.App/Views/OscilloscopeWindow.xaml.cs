@@ -7160,11 +7160,20 @@ namespace Enf.OcsFFT.App.Views
             _runDevice = null;
             int gaps = 0;
             long gapSamples = 0, dropped = 0, duplicates = 0, invalidRateFrames = 0, rateChanges = 0;
+            long invalidIndexFrames = 0, invalidIndexSamples = 0;
+            bool gapsAtLeast = false, gapSamplesAtLeast = false, invalidIndexAtLeast = false;
             DeviceStreamSource[] taps = _runDeviceTaps.ToArray();
             foreach (DeviceStreamSource tap in taps)
             {
-                gaps += tap.GapCount;
-                gapSamples += tap.GapSamples;
+                int tapGaps = tap.GapCount;
+                if (gaps > int.MaxValue - tapGaps) { gaps = int.MaxValue; gapsAtLeast = true; }
+                else gaps += tapGaps;
+                gapsAtLeast |= tap.GapCountSaturated;
+                gapSamples = AddIndexAccounting(gapSamples, tap.GapSamples, ref gapSamplesAtLeast);
+                gapSamplesAtLeast |= tap.GapSamplesSaturated;
+                invalidIndexFrames = AddIndexAccounting(invalidIndexFrames, tap.InvalidIndexFrames, ref invalidIndexAtLeast);
+                invalidIndexSamples = AddIndexAccounting(invalidIndexSamples, tap.InvalidIndexSamples, ref invalidIndexAtLeast);
+                invalidIndexAtLeast |= tap.InvalidIndexCountersSaturated;
                 dropped += tap.OverflowDroppedSamples;
                 duplicates += tap.DuplicatesSkipped;
                 invalidRateFrames += tap.InvalidRateMetadataFrames;
@@ -7190,12 +7199,23 @@ namespace Enf.OcsFFT.App.Views
                 TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit);
             });
             RegisterDeviceTeardown(_deviceTeardown);   // R8-2: the App's exit drain sees it — the window's close never waits
-            if (gaps == 0 && dropped == 0 && duplicates == 0 && invalidRateFrames == 0 && rateChanges == 0) return "";
-            return "Device stream accounting — " + gaps + " gap(s) / " + gapSamples
-                + " sample(s) lost, " + dropped + " overflow-dropped, " + duplicates
+            if (gaps == 0 && gapSamples == 0 && dropped == 0 && duplicates == 0 && invalidRateFrames == 0 && rateChanges == 0
+                && invalidIndexFrames == 0 && invalidIndexSamples == 0
+                && !gapsAtLeast && !gapSamplesAtLeast && !invalidIndexAtLeast) return "";
+            return "Device stream accounting — " + (gapsAtLeast ? "at least " : "") + gaps + " gap(s) / "
+                + (gapSamplesAtLeast ? "at least " : "") + gapSamples
+                + " gap sample(s), " + dropped + " overflow-dropped, " + duplicates
                 + " duplicate frame(s) skipped; " + invalidRateFrames + " accepted frame(s) with invalid/unknown rate metadata, "
-                + rateChanges + " observed rate change(s). Timing across anomalies is unverified "
-                + "(the ENF wire verdict is in the log).";
+                + rateChanges + " observed rate change(s); " + (invalidIndexAtLeast ? "at least " : "")
+                + invalidIndexFrames + " channel-frame(s) / " + (invalidIndexAtLeast ? "at least " : "")
+                + invalidIndexSamples + " channel sample(s) rejected for invalid index (may overlap gap counts). "
+                + "Timing across anomalies is unverified (the ENF wire verdict is in the log).";
+        }
+
+        private static long AddIndexAccounting(long total, long amount, ref bool atLeast)
+        {
+            if (total > long.MaxValue - amount) { atLeast = true; return long.MaxValue; }
+            return total + amount;
         }
 
         /// <summary>R255-b: the device border teardown, OFF the UI thread.
@@ -12993,6 +13013,17 @@ namespace Enf.OcsFFT.App.Views
             if (statMs > _secStatMax) _secStatMax = statMs;
         }
 
+        private bool HasDeviceIndexIntegrityAnomaly()
+        {
+            DeviceStreamSource[] taps = _runDeviceTapsFrozen;
+            for (int i = 0; i < taps.Length; i++)
+            {
+                DeviceStreamSource tap = taps[i];
+                if (tap.IndexIntegrityAnomaly) return true;
+            }
+            return false;
+        }
+
         private void UpdateStatusInner()
         {
             string tier = _profile.Tier.Label();
@@ -13040,6 +13071,9 @@ namespace Enf.OcsFFT.App.Views
                           + (_recorder.BytesWritten / 1048576.0).ToString("F1", CultureInfo.InvariantCulture) + " MB"
                         : "");
             }
+
+            if (_running && HasDeviceIndexIntegrityAnomaly())
+                StatusText.Text += "  |  DATA INDEX ERROR — samples rejected or accounting inexact; see stop summary";
 
             for (int ch = 0; ch < ChannelCatalog.AnalogInputCount; ch++)
             {
@@ -17537,11 +17571,15 @@ namespace Enf.OcsFFT.App.Views
                 bool timingAnomaly = direct != null
                     ? direct.InvalidRateMetadataFrames > 0 || direct.ObservedRateChanges > 0
                     : pumped != null && (pumped.InvalidRateMetadataFrames > 0 || pumped.ObservedRateChanges > 0);
+                bool indexAnomaly = direct != null ? direct.IndexIntegrityAnomaly
+                    : pumped != null && pumped.IndexIntegrityAnomaly;
                 if (!string.Equals(physicalChannel, "CH1", StringComparison.OrdinalIgnoreCase)
                     || !sameDevice || (pumped != null && pumped.PumpFaulted))
                     reason = "Scope CH1 must be the active, unfaulted source of this board; no trim applied.";
                 else if (timingAnomaly)
                     reason = "CH1 rate metadata was invalid or changed during this run; window timing is unverified; no trim applied.";
+                else if (indexAnomaly)
+                    reason = "CH1 sample index was rejected or its accounting saturated; window continuity is unverified; no trim applied.";
                 else
                 {
                     long revision = _chanCfg[0].BeginFrontEndObservation();

@@ -147,6 +147,8 @@ namespace Enf.OcsFFT.Core.Devices
         /// sample timing or turn the exposed compatibility rate into proof.</summary>
         public long InvalidRateMetadataFrames { get { return _tap.InvalidRateMetadataFrames; } }
         public long ObservedRateChanges { get { return _tap.ObservedRateChanges; } }
+        /// <summary>Staging cannot repair a rejected/uncertain source index.</summary>
+        public bool IndexIntegrityAnomaly { get { return _tap.IndexIntegrityAnomaly; } }
 
         public long SamplesEmitted
         {

@@ -87,7 +87,7 @@
 | <code dir="ltr">X1</code> | بررسی | **باز** | بسته crash هنگام Stop/Start با FFT را گزارش کرده، اما علت روشن نیست؛ فقط با شواهد واقعی می‌توان تعیین تکلیف کرد. |
 | <code dir="ltr">R1</code> | بررسی | **در صف** | بخش‌های خوانده‌نشدهٔ گزارش شامل بعضی transferها، math/XY، reboot و پهنای SDRAM در نوبت بررسی مستقل‌اند. |
 
-نقص overflow مصنوعی شاخص نزدیک <code dir="ltr">long.MaxValue</code> در <code dir="ltr">DeviceStreamSource</code> هم **باز** است: شاخص و <code dir="ltr">GapSamples</code> منفی می‌شوند. این ورودی مخدوش در تست ساخته شده؛ وقوع آن روی برد اثبات نشده است. اصلاح XFER و بخشی از tail/loss با oracle و firmware host تست شده، اما پذیرش برد و مسیر ۸بیتی بالا همچنان بازند.
+overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</code> تا حد مشخصی سخت شده است: بازهٔ منفی یا پایان انحصاریِ خارج از <code dir="ltr">Int64</code> پیش از دست‌زدن به داده و نرخ رد و تعداد channel-frame/sample آن ثبت می‌شود؛ جمع gap در سرریز با برچسب «حداقل» اشباع می‌شود و مختصات داخلی ring بدون تغییر نمونه یا مرز gap بازپایه می‌شوند. Scope هنگام run هشدار و هنگام Stop شمارندهٔ رد/عدم‌قطعیت را نشان می‌دهد و auto-trim در این حالت رد می‌شود؛ شمارش رد ممکن است با gap هم‌پوشانی داشته باشد. آزمون مرزی synthetic **13/0** و mutation **6/6** است؛ ورودی نزدیک <code dir="ltr">long.MaxValue</code> ساختگی است، نه رخداد اثبات‌شده روی برد. producerهای بالادست، همهٔ شمارنده‌های دیگر و پذیرش فیزیکی هنوز بررسی کامل نشده‌اند؛ این تغییر اثبات بی‌وقفگی capture نیست.
 
 ## سشن ۲: Mixed Signal
 
@@ -381,7 +381,7 @@ PY
 
 ## ترتیب نزدیک کار و معیار پذیرش
 
-۱. اول یکپارچگی داده: قرارداد نمونهٔ ۸بیتی در شش mode، overflow شاخص، provenance/rate epoch، queue و retention با تست مرزی و سازگاری نسخه؛ هیچ gap نامعلوم به طول ساختگی تبدیل نشود.
+۱. اول یکپارچگی داده: قرارداد پنج mode تجمیعی ۸بیتی، مرزهای producer و شمارنده‌های باقی‌مانده، provenance/rate epoch، queue و retention با تست مرزی و سازگاری نسخه؛ هیچ gap نامعلوم به طول ساختگی تبدیل نشود.
 ۲. Scope و recorder/trigger هم‌زمان با LA: START/Stop، tail، چندکاناله، نرخ و disk-pressure؛ موازنهٔ کیفیت داده مقدم بر FPS است.
 ۳. SPI معمولی و پرسرعت در هر دو سمت: چهار mode، CS واقعی، تراکنش طولانی، sampling/phase، gap و عدم‌قطعیت؛ wire version/caps، continuation، فشار صف، fallback raw و ظرفیت قبل از offload برد.
 ۴. Mixed/Measurement/Signal Lab و FFT/STFT: نرخ و clock native، provenance/sync، leakage/pulse، آمار و decoder/encoder و نشانگر واقعی در کنار رندر. بازتولید CAN-FD و Manchester با مرجع مستقل.

@@ -138,6 +138,13 @@ internal static class Program
         Check("a skipped differently rated duplicate does not manufacture a rate transition",Enf.OcsFFT.App.Services.BoardSession.Applies==1);
         h=Fresh(); h.OnRead=()=>((FakeDevice)h._runDevice).PushRate(0,double.PositiveInfinity); h.Auto();
         Check("rate metadata becoming invalid during the window read is refused",Unchanged(h));
+        h=Fresh(); ((FakeDevice)h._runDevice).PushRate(long.MaxValue,32000); h.Auto();
+        Check("invalid CH1 index makes auto-trim unavailable",Unchanged(h) && h.Status.Contains("index"));
+        h=Fresh(); var pumpIndex=new PumpedSampleSource((DeviceStreamSource)h._sources[0],64); h._sources[0]=pumpIndex;
+        ((FakeDevice)h._runDevice).PushRate(-1,32000); h.Auto();
+        Check("pumped CH1 invalid index makes auto-trim unavailable",Unchanged(h) && h.Status.Contains("index"));
+        h=Fresh(); h.OnRead=()=>((FakeDevice)h._runDevice).PushRate(long.MaxValue,32000); h.Auto();
+        Check("index becoming invalid during the window read is refused",Unchanged(h));
         h=Fresh(); h._triggerMode=true; h.Auto(); Check("triggered window is not assumed live rolling",Unchanged(h));
         h=Fresh(); h._deepWindow[0]=h.Window; h.Auto(); Check("retained deep window is refused",Unchanged(h));
         h=Fresh(); h._acquireMode=AcquireMode.HighRes; h.Auto(); Check("processed acquisition mode is refused",Unchanged(h));

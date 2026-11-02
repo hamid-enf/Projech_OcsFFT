@@ -18,7 +18,7 @@ def main():
     for flag in ('dotnet', 'csc', 'runtime-dir', 'core-dir', 'out'):
         p.add_argument('--' + flag, type=Path, required=True)
     p.add_argument('--index-overflow-diagnostic', action='store_true',
-                   help='known negative diagnostic: fail on wrapped sample index or gap count')
+                   help='run adversarial index, saturation and local-ring boundary regression')
     a = p.parse_args()
     out = a.out.resolve(); rt = a.runtime_dir.resolve()
     core = a.core_dir.resolve() / 'Enf.OcsFFT.Core.dll'

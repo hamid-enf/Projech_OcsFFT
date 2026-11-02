@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Index-integrity UI wiring and deliberately broken controls; lexical only.
+
+This is not WPF execution, firmware or a board test. Behavioral ring tests run
+separately through run_linux.py --index-overflow-diagnostic.
+"""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools/CaptureGapProbe'))
+from check_scope_stub import extract_method  # noqa: E402
+
+SCOPE = ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs'
+CORE = ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Devices/DeviceStreamSource.cs'
+PUMP = ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Devices/StreamPump.cs'
+
+
+def check(scope, core, pump):
+    stop = extract_method(scope, 'private string StopRunDevice(')
+    pre = extract_method(scope, 'private bool TryAutoTrimPa4Preconditions(')
+    status = extract_method(scope, 'private void UpdateStatusInner(')
+    live = extract_method(scope, 'private bool HasDeviceIndexIntegrityAnomaly(')
+    frame = extract_method(core, 'private void OnFrame(')
+    required_stop = ('tap.GapCountSaturated', 'tap.GapSamplesSaturated',
+                     'tap.InvalidIndexFrames', 'tap.InvalidIndexSamples',
+                     'tap.InvalidIndexCountersSaturated', 'ref invalidIndexAtLeast',
+                     'invalidIndexFrames == 0', 'invalidIndexSamples == 0',
+                     'gapSamples == 0', 'may overlap gap counts')
+    return (all(x in stop for x in required_stop)
+            and 'direct.IndexIntegrityAnomaly' in pre
+            and 'pumped.IndexIntegrityAnomaly' in pre
+            and 'else if (indexAnomaly)' in pre
+            and 'DeviceStreamSource[] taps = _runDeviceTapsFrozen;' in live
+            and 'tap.IndexIntegrityAnomaly' in live
+            and '_running && HasDeviceIndexIntegrityAnomaly()' in status
+            and 'DATA INDEX ERROR' in status
+            and 'IndexIntegrityAnomaly { get { return _tap.IndexIntegrityAnomaly; } }' in pump
+            and frame.index('first < 0 || first > long.MaxValue - total')
+                < frame.index('RebaseLocalIndicesIfNeeded(total)')
+                < frame.index('double rate = frame.SampleRateHz;'))
+
+
+def main():
+    scope = SCOPE.read_text(encoding='utf-8-sig')
+    core = CORE.read_text(encoding='utf-8-sig')
+    pump = PUMP.read_text(encoding='utf-8-sig')
+    if not check(scope, core, pump):
+        raise RuntimeError('current index-integrity wiring incomplete')
+    print('PASS: index rejection/saturation reaches live status, stop accounting and trim refusal')
+    controls = [
+        ('live warning', scope, '_running && HasDeviceIndexIntegrityAnomaly()'),
+        ('live tap check', scope, 'tap.IndexIntegrityAnomaly'),
+        ('frozen live tap snapshot', scope, 'DeviceStreamSource[] taps = _runDeviceTapsFrozen;'),
+        ('direct trim guard', scope, 'direct.IndexIntegrityAnomaly'),
+        ('pumped trim guard', scope, 'pumped.IndexIntegrityAnomaly'),
+        ('trim refusal', scope, 'else if (indexAnomaly)'),
+        ('rejected frames', scope, 'tap.InvalidIndexFrames'),
+        ('rejected samples', scope, 'tap.InvalidIndexSamples'),
+        ('rejected-sample clean guard', scope, 'invalidIndexSamples == 0'),
+        ('gap-sample clean guard', scope, 'gapSamples == 0'),
+        ('gap saturation', scope, 'tap.GapSamplesSaturated'),
+        ('count saturation', scope, 'tap.GapCountSaturated'),
+        ('no double-count claim', scope, 'may overlap gap counts'),
+        ('pump propagation', pump, 'IndexIntegrityAnomaly { get { return _tap.IndexIntegrityAnomaly; } }'),
+    ]
+    for label, text, anchor in controls:
+        if text.count(anchor) != 1:
+            raise RuntimeError('ambiguous negative control: ' + label)
+        mutated = text.replace(anchor, '/* removed */', 1)
+        args = (mutated if text is scope else scope,
+                mutated if text is core else core,
+                mutated if text is pump else pump)
+        if check(*args):
+            raise RuntimeError('negative control missed: ' + label)
+        print('CAUGHT: ' + label)
+    print('INDEX WIRING: 1/1 current and 14/14 negative controls; lexical only')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

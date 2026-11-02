@@ -57,6 +57,9 @@ namespace Enf.OcsFFT.Core.Devices
         private bool _sawIndex;
         private int _gapCount;
         private long _gapSamples;
+        private bool _gapCountSaturated, _gapSamplesSaturated;
+        private long _invalidIndexFrames, _invalidIndexSamples;
+        private bool _invalidIndexCountersSaturated;
         private long _overflowDropped;
         private long _duplicatesSkipped;
         private double _sampleRateHz;
@@ -172,6 +175,46 @@ namespace Enf.OcsFFT.Core.Devices
             get { lock (_gate) { return _gapSamples; } }
         }
 
+        /// <summary>True when cumulative gap diagnostics exceed their
+        /// representable range. Their maximum values then mean "at least",
+        /// never an exact count or a wrapped negative number.</summary>
+        public bool GapCountSaturated
+        {
+            get { lock (_gate) { return _gapCountSaturated; } }
+        }
+
+        public bool GapSamplesSaturated
+        {
+            get { lock (_gate) { return _gapSamplesSaturated; } }
+        }
+
+        /// <summary>Frames and channel samples rejected whole because their
+        /// index is negative or the exclusive end cannot fit in Int64. These
+        /// are run-cumulative across Reset and may overlap later gap counts;
+        /// never add them together as independent proven losses.</summary>
+        public long InvalidIndexFrames
+        {
+            get { lock (_gate) { return _invalidIndexFrames; } }
+        }
+
+        public long InvalidIndexSamples
+        {
+            get { lock (_gate) { return _invalidIndexSamples; } }
+        }
+
+        public bool InvalidIndexCountersSaturated
+        {
+            get { lock (_gate) { return _invalidIndexCountersSaturated; } }
+        }
+
+        /// <summary>Known index rejection or inexact index/gap accounting;
+        /// false is not proof of continuous physical capture.</summary>
+        public bool IndexIntegrityAnomaly
+        {
+            get { lock (_gate) { return _invalidIndexFrames > 0 || _gapCountSaturated
+                || _gapSamplesSaturated || _invalidIndexCountersSaturated; } }
+        }
+
         /// <summary>Samples dropped because the consumer could not keep up
         /// (the ring overflowed; the OLDEST went first, counted — never silent).</summary>
         public long OverflowDroppedSamples
@@ -212,12 +255,35 @@ namespace Enf.OcsFFT.Core.Devices
                 _framesReceived++;
 
                 long first = frame.FirstSampleIndex;
+                // All downstream cursors use the exclusive end. Refuse an
+                // invalid interval BEFORE rate, continuity or ring state can
+                // change; count every withheld channel sample explicitly.
+                if (first < 0 || first > long.MaxValue - total)
+                {
+                    if (_invalidIndexFrames < long.MaxValue) _invalidIndexFrames++;
+                    else _invalidIndexCountersSaturated = true;
+                    if (_invalidIndexSamples > long.MaxValue - total)
+                    {
+                        _invalidIndexSamples = long.MaxValue;
+                        _invalidIndexCountersSaturated = true;
+                    }
+                    else _invalidIndexSamples += total;
+                    return;
+                }
+                RebaseLocalIndicesIfNeeded(total);
                 if (_sawIndex)
                 {
                     if (first > _nextIndex)
                     {
-                        _gapCount++;
-                        _gapSamples += first - _nextIndex;
+                        if (_gapCount < int.MaxValue) _gapCount++;
+                        else _gapCountSaturated = true;
+                        long gap = first - _nextIndex;
+                        if (_gapSamples > long.MaxValue - gap)
+                        {
+                            _gapSamples = long.MaxValue;
+                            _gapSamplesSaturated = true;
+                        }
+                        else _gapSamples += gap;
                         // R282ac: the hole's boundary rides the ledger when
                         // the ring still holds un-emitted samples (an empty
                         // ring re-arms the emit base instead — below)
@@ -308,6 +374,25 @@ namespace Enf.OcsFFT.Core.Devices
                 // waiter sleeping on data that already arrived).
                 Monitor.PulseAll(_gate);
             }
+        }
+
+        // The local ring coordinates need not share the wire's absolute
+        // origin. Before they overflow, subtract a whole number of ring
+        // rotations: modulo positions, buffered data and every pending wire
+        // boundary are preserved. Caller holds _gate. This is not a wire
+        // index rebase and cannot conceal a missing sample.
+        private void RebaseLocalIndicesIfNeeded(int incoming)
+        {
+            if (_appended <= long.MaxValue - incoming) return;
+            long shift = (_drained / _ring.Length) * (long)_ring.Length;
+            if (shift <= 0) throw new InvalidOperationException("Invalid stream ring coordinates cannot be rebased.");
+            _appended -= shift;
+            _drained -= shift;
+            if (_emitWireArmed) _wireCursorLocal -= shift;
+            else _wireCursorLocal = 0;
+            int boundaries = _segLocal.Count;
+            for (int i = 0; i < boundaries; i++)
+                _segLocal.Enqueue(_segLocal.Dequeue() - shift);
         }
 
         /// <summary>R20 (V2 S5-01 — the live-source law): the device wire
@@ -474,7 +559,8 @@ namespace Enf.OcsFFT.Core.Devices
         /// <summary>Documented stream semantics: discards whatever arrived
         /// but was not yet consumed, and zeroes the emission counter. The
         /// run-cumulative honesty counters (gaps / overflows / duplicates
-        /// and rate metadata anomalies) are KEPT — a reset must never launder losses. The device itself
+        /// rate/index metadata anomalies and saturation flags) are KEPT —
+        /// a reset must never launder losses. The device itself
         /// is untouched.</summary>
         public void Reset()
         {
