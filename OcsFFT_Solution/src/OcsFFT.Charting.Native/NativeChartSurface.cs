@@ -89,6 +89,7 @@ namespace Enf.OcsFFT.Charting.Native
         private bool _zoomDrag;
         private double _pressX;
         private double _pressY;
+        private double _lastGestureX, _lastGestureY;
         private Rect _pressPlot;
         private NativeViewport _pressView;
         private NativeLaneWindow _pressLanes;
@@ -2524,6 +2525,8 @@ namespace Enf.OcsFFT.Charting.Native
                     ? SeriesAt(pos, plot) : -1;
                 _pressX = pos.X;
                 _pressY = pos.Y;
+                _lastGestureX = pos.X;
+                _lastGestureY = pos.Y;
                 _pressPlot = plot;
                 _pressView = _view;
                 _pressLanes = _laneWindow;
@@ -2557,14 +2560,25 @@ namespace Enf.OcsFFT.Charting.Native
                 if (hadDraft) RefuseNavigation("Draw canceled: button released without a matching event.");
                 return;
             }
+            if (ApplyGesturePosition(pos))
+            {
+                _lastGestureX = pos.X;
+                _lastGestureY = pos.Y;
+                e.Handled = true;
+            }
+        }
+
+        // Evaluate from the press-time view, for both moves and the final
+        // button-up position. A dispatcher may coalesce the final MouseMove.
+        private bool ApplyGesturePosition(Point pos)
+        {
             double dx = pos.X - _pressX, dy = pos.Y - _pressY;
-            if (!NativeTrace.IsFinite(dx) || !NativeTrace.IsFinite(dy)) return;
+            if (!NativeTrace.IsFinite(dx) || !NativeTrace.IsFinite(dy)) return false;
             if (!_dragging && (Math.Abs(dx) > DragThreshold || Math.Abs(dy) > DragThreshold)) _dragging = true;
             if (_dragging && _activeCursor != CursorTarget.None)
             {
                 MoveCursor(pos);
-                e.Handled = true;
-                return;
+                return true;
             }
             if (_dragging && !_zoomDrag && EditorDrawEnabled)
             {
@@ -2574,8 +2588,7 @@ namespace Enf.OcsFFT.Charting.Native
                     RefuseNavigation("Draw canceled: pointer left the plot.");
                 }
                 else UpdateEditorStroke(pos);
-                e.Handled = true;
-                return;
+                return true;
             }
             if (_dragging)
             {
@@ -2627,7 +2640,7 @@ namespace Enf.OcsFFT.Charting.Native
                 }
                 else RefuseNavigation("Gesture exceeds safe limits; previous view kept.");
             }
-            e.Handled = true;
+            return true;
         }
 
         private bool TryEditorPoint(Point pos, out int index, out double value)
@@ -2687,6 +2700,20 @@ namespace Enf.OcsFFT.Charting.Native
         {
             if (!_pressPending || _zoomDrag != zoom) return;
             Point pos = e.GetPosition(this);
+            if (pos.X != _lastGestureX || pos.Y != _lastGestureY)
+            {
+                if (!zoom && EditorDrawEnabled && !_pressPlot.Contains(pos))
+                {
+                    // Preserve the existing whole-draft cancellation on an
+                    // outside release; do not interpolate outside the plot.
+                    double dx = pos.X - _pressX, dy = pos.Y - _pressY;
+                    if (NativeTrace.IsFinite(dx) && NativeTrace.IsFinite(dy)
+                        && (Math.Abs(dx) > DragThreshold || Math.Abs(dy) > DragThreshold)) _dragging = true;
+                }
+                else ApplyGesturePosition(pos);
+                // Notifications during the final update can cancel capture.
+                if (!_pressPending) { e.Handled = true; return; }
+            }
             bool click = !zoom && !_dragging && _activeCursor == CursorTarget.None
                 && Math.Abs(pos.X - _pressX) <= DragThreshold && Math.Abs(pos.Y - _pressY) <= DragThreshold;
             bool select = click && IsXy;

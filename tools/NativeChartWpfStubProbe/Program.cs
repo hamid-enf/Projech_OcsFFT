@@ -170,10 +170,11 @@ internal static partial class Program
         Check(Near(before.XMin, surface.Viewport.XMin) && Near(before.XSpan, surface.Viewport.XSpan)
             && surface.Viewport.YMin > before.YMin && state.Text.Contains("View moved."),
             "vertical left drag pans Y without changing X");
-        fit.FakeClick(); surface.FakeDown(Down(center, middleY));
+        fit.FakeClick(); before = surface.Viewport; surface.FakeDown(Down(center, middleY));
         surface.FakeUp(Up(center + 8, middleY));
-        Check(surface.IsFullView, "large down/up displacement without a move event does not click-zoom");
-        surface.FakeDown(Down(center, middleY));
+        Check(Near(surface.Viewport.XSpan, before.XSpan) && surface.Viewport.XMin < before.XMin,
+            "large release-only displacement pans instead of click-zooming");
+        fit.FakeClick(); surface.FakeDown(Down(center, middleY));
         right = Down(center, middleY); surface.FakeRightDown(right);
         Check(!right.Handled && surface.IsFullView, "right click while left drag is pending is ignored");
         surface.FakeLostCapture();

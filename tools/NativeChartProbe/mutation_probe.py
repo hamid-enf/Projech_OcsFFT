@@ -30,6 +30,15 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('release 489 ignores final position', True, NATIVE / 'NativeChartSurface.cs',
+     'else ApplyGesturePosition(pos);', 'else { }'),
+    ('release 489 ignores cursor and editor endpoints', True, NATIVE / 'NativeChartSurface.cs',
+     'else ApplyGesturePosition(pos);', 'else if (_activeCursor == CursorTarget.None && !EditorDrawEnabled) ApplyGesturePosition(pos);'),
+    ('release 489 requires earlier drag', True, NATIVE / 'NativeChartSurface.cs',
+     'else ApplyGesturePosition(pos);', 'else if (_dragging) ApplyGesturePosition(pos);'),
+    ('release 489 requires movement on both axes', True, NATIVE / 'NativeChartSurface.cs',
+     'if (pos.X != _lastGestureX || pos.Y != _lastGestureY)',
+     'if (pos.X != _lastGestureX && pos.Y != _lastGestureY)'),
     ('dense-title 482 uses outgoing axis for dense bins', True, NATIVE / 'NativeChartSurface.cs',
      'DenseBinsFor(fit, _timeValueAxisTitle)', 'DenseBinsFor(fit)'),
     ('fft snapshot 440 shifts first bin', False, NATIVE / 'NativeSpectrumSlice.cs',
@@ -2658,6 +2667,18 @@ CASES = [
 ]
 
 
+RELEASE_FAILURES = {
+    'release 489 ignores final position': ('left pan uses release coordinates after a coalesced final move',
+                                           'editor commits release-only stroke through its actual endpoint'),
+    'release 489 ignores cursor and editor endpoints': ('cursor consumes release-only endpoint without moving viewport',
+                                                        'editor commits release-only stroke through its actual endpoint'),
+    'release 489 requires earlier drag': ('right zoom uses release coordinates even without intermediate move',
+                                          'editor commits release-only stroke through its actual endpoint'),
+    'release 489 requires movement on both axes': ('digital rows use release-only zoom without changing level scale',
+                                                   'cursor consumes release-only endpoint without moving viewport'),
+}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--dotnet', required=True)
@@ -2706,6 +2727,9 @@ def main():
             result = subprocess.run([args.dotnet, str(dll)], cwd=str(ROOT), capture_output=True, text=True)
             if result.returncode == 0 or 'FAIL:' not in result.stdout:
                 raise RuntimeError(name + ': mutant was not rejected by a named assertion\n' + result.stdout + result.stderr)
+            for expected in RELEASE_FAILURES.get(name, ()):
+                if 'FAIL: ' + expected not in result.stdout:
+                    raise RuntimeError(name + ': missing targeted failure ' + expected + '\n' + result.stdout + result.stderr)
             if name.startswith('dense-title 482') and (
                     'FAIL: switching spectrum to dense uses the incoming time-title gutter for bucket planning' not in result.stdout
                     or 'FAIL: switching XY to dense with the other Y-axis side uses the new time layout' not in result.stdout):

@@ -35,6 +35,14 @@ internal static partial class Program
         Check(Near(chart.CursorA, .25) && chart.CursorSnapInfo.Contains("ENC explicit bit end")
             && chart.CursorSnapInfo.Contains("G1 b1=0"), "drag snaps to a supplied bit boundary with encoder provenance");
         chart.FakeDown(Down(plot.Left + plot.Width * chart.CursorA, y0));
+        chart.FakeUp(Up(plot.Left + plot.Width * .25 + 13, y0));
+        bool releaseFree = Near(chart.CursorA, .25 + 13 / plot.Width)
+            && chart.CursorSnapInfo.Contains("no nearby visible bit boundary; free");
+        chart.FakeDown(Down(plot.Left + plot.Width * chart.CursorA, y0));
+        chart.FakeUp(Up(plot.Left + plot.Width * .25 + 2, y0));
+        Check(releaseFree && Near(chart.CursorA, .25) && chart.CursorSnapInfo.Contains("ENC explicit bit end"),
+            "release-only cursor uses the supplied bit boundary and existing snap tolerance");
+        chart.FakeDown(Down(plot.Left + plot.Width * chart.CursorA, y0));
         chart.FakeMove(Move(plot.Left + plot.Width * .25 + 13, y0, MouseButtonState.Pressed));
         chart.FakeUp(Up(plot.Left + plot.Width * .25 + 13, y0));
         Check(Near(chart.CursorA, .25 + 13 / plot.Width) && chart.CursorSnapInfo.Contains("no nearby visible bit boundary; free"),
@@ -177,6 +185,12 @@ internal static partial class Program
         Check(Near(surface.CursorA, .2) && Near(surface.CursorB, .6) && surface.IsFullView
             && Near(before.XMin, surface.Viewport.XMin) && readout.Text.Contains("0.4 s"),
             "dragging A moves marker, not viewport or samples");
+        surface.FakeDown(Down(left + width * .2, y)); surface.FakeUp(Up(left + width * .25, y));
+        Check(Near(surface.CursorA, .25) && surface.IsFullView,
+            "cursor consumes release-only endpoint without moving viewport");
+        surface.FakeDown(Down(left + width * surface.CursorA, y));
+        surface.FakeMove(Move(left + width * .2, y, MouseButtonState.Pressed));
+        surface.FakeUp(Up(left + width * .2, y));
         var twice = Down(left + width * .2, y); twice.ClickCount = 2; surface.FakeDown(twice);
         Check(twice.Handled && surface.IsMouseCaptured, "editable marker hit has priority over double-click fit");
         surface.FakeUp(Up(left + width * .2, y));

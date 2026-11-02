@@ -33,6 +33,19 @@ internal static partial class Program
         Check(doubleClick.Handled && surface.IsFullView && !surface.IsMouseCaptured, "double left click fits both axes");
 
         before = surface.Viewport;
+        surface.FakeDown(Down(x, y)); surface.FakeMove(Move(x + 40, y + 10, MouseButtonState.Pressed));
+        surface.FakeUp(Up(x + 83.8, y + 43.8));
+        Check(Near(surface.Viewport.XMin, before.XMin - .1 * before.XSpan)
+            && Near(surface.Viewport.YMin, before.YMin + .1 * before.YSpan),
+            "left pan uses release coordinates after a coalesced final move");
+        fit.FakeClick(); before = surface.Viewport;
+        surface.FakeRightDown(RightDown(x, y)); surface.FakeRightUp(RightUp(x + 120, y - 120));
+        Check(Near(surface.Viewport.XSpan, before.XSpan * Math.Exp(-.5))
+            && Near(surface.Viewport.YSpan, before.YSpan * Math.Exp(-.5)),
+            "right zoom uses release coordinates even without intermediate move");
+        fit.FakeClick();
+
+        before = surface.Viewport;
         surface.FakeRightDown(RightDown(x, y));
         surface.FakeMove(RightMove(x + 120, y - 120));
         double factor = Math.Exp(-.5);
@@ -86,6 +99,11 @@ internal static partial class Program
         surface.CanCaptureMouse = true;
 
         lanes.FakeClick(); before = surface.Viewport;
+        surface.FakeRightDown(RightDown(x, y)); surface.FakeRightUp(RightUp(x, y - 240));
+        Check(surface.HasLaneWindow && Near(surface.LaneWindow.Span, 16 * Math.Exp(-1))
+            && surface.Viewport.YMin == before.YMin && surface.Viewport.YMax == before.YMax,
+            "digital rows use release-only zoom without changing level scale");
+        fit.FakeClick(); before = surface.Viewport;
         surface.FakeRightDown(RightDown(x, y)); surface.FakeMove(RightMove(x, y - 240));
         surface.FakeRightUp(RightUp(x, y - 240));
         double expectedSpan = 16 * Math.Exp(-1);

@@ -50,6 +50,15 @@ line overlay, so isolated baseline samples are not drawn as points. These are
 not the production editor, DAC output, hardware data or real WPF rendering.
 The independent randomized oracles cover selection, paint, history, transforms,
 and baseline counts; fake-WPF tests exercise actual control handlers only.
+The chart now also processes a distinct button-up coordinate if the final move
+was coalesced: two-axis pan/zoom, digital row zoom, cursor snap, and synthetic
+editor strokes share the same press-time gesture calculation. A release outside
+the editor still cancels, and a final segment across a gap is refused rather
+than joining it. Before the change the fake suite was **1125/5**; afterward it
+was **1134/0** with **4/4** targeted compilable mutants caught. This does not
+prove actual WPF event delivery, rendering, or acquisition integrity. Run those
+mutants with `mutation_probe.py ... --contains 'release 489'` using the tooling
+below.
 See [`docs/CHART_LAB_EDITOR_2026-10-31.md`](../../docs/CHART_LAB_EDITOR_2026-10-31.md).
 
 On a machine with the .NET 10 SDK:

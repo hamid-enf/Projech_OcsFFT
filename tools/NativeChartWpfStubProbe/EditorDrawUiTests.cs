@@ -142,6 +142,37 @@ internal static partial class Program
         demo.FakeClick();
         Check(!surface.EditorDrawEnabled && Near(surface.EditorSnapshot.Trace.YAt(45), ChartLabSamples.EditorTable().YAt(45)),
             "reopening the fixture resets synthetic edits and defaults to NAV");
+        draw.FakeClick(); before = surface.Viewport; plot = PlotRecord(Render(surface)).Rect;
+        x0 = EditorPx(plot, before, 30.0 / 256); x1 = EditorPx(plot, before, 60.0 / 256);
+        y0 = EditorPy(plot, before, -.5); y1 = EditorPy(plot, before, .5);
+        original = surface.EditorSnapshot;
+        surface.FakeDown(Down(x0, y0)); surface.FakeUp(Up(x1, y1));
+        Check(!ReferenceEquals(original, surface.EditorSnapshot)
+            && Near(surface.EditorSnapshot.Trace.YAt(30), -.5)
+            && Near(surface.EditorSnapshot.Trace.YAt(45), 0)
+            && Near(surface.EditorSnapshot.Trace.YAt(60), .5),
+            "editor commits release-only stroke through its actual endpoint");
+        x0 = EditorPx(plot, before, 70.0 / 256); x1 = EditorPx(plot, before, 90.0 / 256);
+        double mid = EditorPx(plot, before, 80.0 / 256);
+        y0 = EditorPy(plot, before, -.5); y1 = EditorPy(plot, before, .5);
+        surface.FakeDown(Down(x0, y0));
+        surface.FakeMove(Move(mid, EditorPy(plot, before, 0), MouseButtonState.Pressed));
+        surface.FakeUp(Up(x1, y1));
+        Check(Near(surface.EditorSnapshot.Trace.YAt(70), -.5) && Near(surface.EditorSnapshot.Trace.YAt(80), 0)
+            && Near(surface.EditorSnapshot.Trace.YAt(90), .5),
+            "editor appends the coalesced final segment before committing");
+        original = surface.EditorSnapshot;
+        surface.FakeDown(Down(x0, y0)); surface.FakeUp(Up(plot.Right + 5, y1));
+        Check(ReferenceEquals(original, surface.EditorSnapshot) && surface.NavigationMessage.Contains("release outside"),
+            "release-only draw outside the plot cancels without modifying samples");
+        x0 = EditorPx(plot, before, 100.0 / 256); mid = EditorPx(plot, before, 110.0 / 256);
+        acrossGap = EditorPx(plot, before, 130.0 / 256);
+        surface.FakeDown(Down(x0, y0)); surface.FakeMove(Move(mid, y1, MouseButtonState.Pressed));
+        surface.FakeUp(Up(acrossGap, y1));
+        Check(Near(surface.EditorSnapshot.Trace.YAt(100), -.5) && Near(surface.EditorSnapshot.Trace.YAt(110), .5)
+            && double.IsNaN(surface.EditorSnapshot.Trace.YAt(118))
+            && Near(surface.EditorSnapshot.Trace.YAt(130), original.Trace.YAt(130)),
+            "coalesced release across a gap preserves the prior legal segment only");
         window.FakeClose();
     }
 }
