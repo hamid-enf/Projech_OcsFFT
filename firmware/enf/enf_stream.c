@@ -121,10 +121,10 @@ int ENF_EmitStats(ENF_Device *dev)
     uint16_t h = dgram_header(dev->sid, 0x0010u, dev->ses_dseq, 0, dev->dg);
     dev->dg[h] = ENF_CH_STATS;
     wr16(dev->dg + h + 1, 16);
-    wr32(dev->dg + h + 3, dev->produced);
-    wr32(dev->dg + h + 7, dev->sent);
-    wr32(dev->dg + h + 11, dev->dropped);
-    wr32(dev->dg + h + 15, dev->dma_overruns);
+    wr32(dev->dg + h + 3, (uint32_t)dev->produced);
+    wr32(dev->dg + h + 7, (uint32_t)dev->sent);
+    wr32(dev->dg + h + 11, (uint32_t)dev->dropped);
+    wr32(dev->dg + h + 15, (uint32_t)dev->dma_overruns);
     dev->ses_dseq++;
     return enf_tx(dev, dev->dg, (uint16_t)(h + 19));
 }
@@ -152,8 +152,8 @@ int ENF_EmitEndOfSession(ENF_Device *dev)
     uint16_t h = dgram_header(dev->sid, 0x0000u, dev->ses_dseq, 0, dev->dg);
     dev->dg[h] = ENF_CH_END_OF_SESSION;
     wr16(dev->dg + h + 1, 8);
-    wr32(dev->dg + h + 3, dev->produced);
-    wr32(dev->dg + h + 7, dev->sent);
+    wr32(dev->dg + h + 3, (uint32_t)dev->produced);
+    wr32(dev->dg + h + 7, (uint32_t)dev->sent);
     dev->ses_dseq++;
     return enf_tx(dev, dev->dg, (uint16_t)(h + 11));
 }
@@ -166,11 +166,11 @@ int ENF_EmitOverflowEvent(ENF_Device *dev)
     /* context TLVs: produced / sent / dropped (doc §2.4, R243 TLV ruling) */
     {
         uint8_t v[4];
-        wr32(v, dev->produced);
+        wr32(v, (uint32_t)dev->produced);
         o = (uint16_t)(o + ENF_Tlv(ctx + o, sizeof(ctx) - o, ENF_TAG_STAT_PRODUCED, v, 4));
-        wr32(v, dev->sent);
+        wr32(v, (uint32_t)dev->sent);
         o = (uint16_t)(o + ENF_Tlv(ctx + o, sizeof(ctx) - o, ENF_TAG_STAT_SENT, v, 4));
-        wr32(v, dev->dropped);
+        wr32(v, (uint32_t)dev->dropped);
         o = (uint16_t)(o + ENF_Tlv(ctx + o, sizeof(ctx) - o, ENF_TAG_STAT_DROPPED, v, 4));
     }
     h = dgram_header(0, 0x0000u, dev->ctl_dseq, 0, dev->dg);
@@ -185,10 +185,10 @@ int ENF_EmitOverflowEvent(ENF_Device *dev)
 /* ---- the data batch ------------------------------------------------------ */
 
 /* the sample-source adapter: array-fed (tests) or generator-fed (device) */
-typedef int16_t (*ENF_SampleSrc)(void *ctx, uint8_t ch, uint32_t n,
+typedef int16_t (*ENF_SampleSrc)(void *ctx, uint8_t ch, uint64_t n,
                                  uint8_t resolution);
 
-static int16_t src_array(void *ctx, uint8_t ch, uint32_t n, uint8_t resolution)
+static int16_t src_array(void *ctx, uint8_t ch, uint64_t n, uint8_t resolution)
 {
     const int16_t *vals = (const int16_t *)ctx;
     (void)ch;
@@ -196,10 +196,10 @@ static int16_t src_array(void *ctx, uint8_t ch, uint32_t n, uint8_t resolution)
     return vals[n];
 }
 
-static int16_t src_device(void *ctx, uint8_t ch, uint32_t n, uint8_t resolution)
+static int16_t src_device(void *ctx, uint8_t ch, uint64_t n, uint8_t resolution)
 {
     ENF_Device *dev = (ENF_Device *)ctx;
-    return dev->sample_fn(ch, n, resolution);
+    return ENF_DeviceSample(dev, ch, n, resolution);
 }
 
 /* integer-exact rounding helpers (shared with enf_pack.c semantics) */
@@ -256,7 +256,7 @@ static uint16_t wr_i32(uint8_t *out, int32_t v)
 
 /* One window straight from the source (no materialization: K is unbounded) */
 static uint16_t pack_window_src(uint8_t mode, uint16_t k, uint8_t ch,
-                                uint32_t n0, uint8_t resolution,
+                                uint64_t n0, uint8_t resolution,
                                 ENF_SampleSrc src, void *ctx,
                                 uint8_t *out, uint16_t cap)
 {
@@ -349,13 +349,28 @@ uint16_t ENF_PackWindow(uint8_t mode, uint16_t k, const int16_t *vals,
  * then try the selected width. If any low bit is meaningful, or the helper
  * unexpectedly refuses, re-emit the SAME snapshot as 16-bit offset-binary.
  * No ADC bit is discarded and no source is re-read during that fallback. */
-static void stream_packed_raw(ENF_Device *dev, uint32_t n_from, uint32_t n_count,
+/* Exact first-sample timestamp without n*1e6 overflowing at long epochs.
+ * Saturation is only relevant once the u64 microsecond wire itself is full. */
+static uint64_t grid_timestamp(uint64_t t0, uint64_t n, uint32_t rate)
+{
+    uint64_t seconds, fraction, base;
+    if (rate == 0u) return t0;
+    seconds = n / rate;
+    fraction = ((n % rate) * 1000000ull) / rate;
+    if (seconds > (UINT64_MAX - t0) / 1000000ull) return UINT64_MAX;
+    base = t0 + seconds * 1000000ull;
+    return fraction > UINT64_MAX - base ? UINT64_MAX : base + fraction;
+}
+
+static void stream_packed_raw(ENF_Device *dev, uint64_t n_from, uint64_t n_count,
                               uint8_t flush)
 {
     const ENF_Config *cfg = &dev->cfg;
     uint8_t chans[3], nch = 0, ci;
-    uint32_t n = n_from, end = n_from + n_count;
+    uint64_t n = n_from, end;
     uint32_t max_count, max_reachable, threshold;
+    if (n_count > UINT64_MAX - n_from) return;
+    end = n_from + n_count;
     unsigned shift, mask;
     if (cfg->resolution != 10u && cfg->resolution != 12u && cfg->resolution != 14u)
         return;
@@ -373,7 +388,7 @@ static void stream_packed_raw(ENF_Device *dev, uint32_t n_from, uint32_t n_count
     shift = 16u - cfg->resolution;
     mask = (1u << shift) - 1u;
     while (n < end) {
-        uint32_t count = end - n, w;
+        uint32_t count = end - n > max_count ? max_count : (uint32_t)(end - n), w;
         uint16_t h;
         uint8_t wire_bits = cfg->resolution, failed;
         uint64_t tstamp;
@@ -382,12 +397,12 @@ static void stream_packed_raw(ENF_Device *dev, uint32_t n_from, uint32_t n_count
             break;                          /* hold tail; STOP flushes it */
         for (ci = 0; ci < nch; ci++) {
             for (w = 0; w < count; w++) {
-                int16_t v = dev->sample_fn(chans[ci], n + w, cfg->resolution);
+                int16_t v = ENF_DeviceSample(dev, chans[ci], n + w, cfg->resolution);
                 dev->adc_packed_scratch[(uint32_t)ci * count + w] = v;
                 if (((uint16_t)v & mask) != 0u) wire_bits = 16u;
             }
         }
-        tstamp = dev->t0_us + (uint64_t)n * 1000000ull / (uint64_t)cfg->rate;
+        tstamp = grid_timestamp(dev->t0_us, n, cfg->rate);
         do {
             failed = 0u;
             h = dgram_header(dev->sid, (uint16_t)(0x0001u | (ENF_FMT_PACKED_RAW << 1)),
@@ -418,7 +433,7 @@ static void stream_packed_raw(ENF_Device *dev, uint32_t n_from, uint32_t n_count
             if (failed) wire_bits = 16u;    /* lossless retry from scratch */
         } while (failed);
         if (enf_tx(dev, dev->dg, h) != 0) {
-            if (!flush && dev->port != NULL && dev->port->engine_status != NULL)
+            if (!flush && dev->port != NULL && (dev->port->engine_status != NULL || dev->port->engine_status64 != NULL))
                 break;                      /* live backpressure: keep cursor */
             dev->ses_dseq++;
             dev->dropped += count;           /* once per grid, not per channel */
@@ -436,7 +451,7 @@ static void stream_packed_raw(ENF_Device *dev, uint32_t n_from, uint32_t n_count
     if (dev->produced < n) dev->produced = n;
 }
 
-void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count,
+void ENF_StreamDataBatch(ENF_Device *dev, uint64_t n_from, uint64_t n_count,
                          uint8_t flush)
 {
     const ENF_Config *cfg = &dev->cfg;
@@ -444,8 +459,10 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count,
     uint8_t nch = 0, ci;
     uint16_t k = (cfg->transfer != ENF_TM_RAW) ? cfg->k : 1;
     uint16_t wb = ENF_WindowWireBytes(cfg->transfer, k, cfg->resolution);
-    uint32_t n = n_from, end = n_from + n_count;
+    uint64_t n = n_from, end;
     uint8_t fmt = ENF_FmtCode(cfg);
+    if (n_count > UINT64_MAX - n_from) return;
+    end = n_from + n_count;
 
     if (dev->packed_raw && cfg->transfer == ENF_TM_RAW) {
         stream_packed_raw(dev, n_from, n_count, flush);
@@ -465,12 +482,12 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count,
         uint64_t tstamp;
         uint32_t w;
 
-        if (cfg->transfer != ENF_TM_RAW && (n + k) > end) {
+        if (cfg->transfer != ENF_TM_RAW && end - n < k) {
             break;                          /* incomplete window: not sent */
         }
         while ((uint32_t)nch * (3u + (uint32_t)(wcount + 1) * wb) <=
                    (ENF_MTU_PAYLOAD - 20u) &&
-               (n + (uint32_t)(wcount + 1) * k) <= end) {
+               ((uint64_t)(wcount + 1) * k) <= end - n) {
             wcount++;
         }
         if (wcount == 0) {
@@ -490,8 +507,7 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count,
                 break;
             }
         }
-        tstamp = dev->t0_us +
-                 (uint64_t)n * 1000000ull / (uint64_t)cfg->rate;
+        tstamp = grid_timestamp(dev->t0_us, n, cfg->rate);
         h = dgram_header(dev->sid, (uint16_t)(0x0001u | (uint16_t)(fmt << 1)),
                          dev->ses_dseq, &tstamp, dev->dg);
         for (ci = 0; ci < nch; ci++) {
@@ -516,7 +532,7 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count,
             return;
         }
         if (enf_tx(dev, dev->dg, h) != 0) {
-            if (!flush && dev->port != NULL && dev->port->engine_status != NULL) {
+            if (!flush && dev->port != NULL && (dev->port->engine_status != NULL || dev->port->engine_status64 != NULL)) {
                 /* R186: transient UDP TX backpressure (e.g. LwIP pbuf pool
                  * temporarily full) during live hardware streaming — HOLD n
                  * in the deep SDRAM staging ring without advancing ses_dseq or

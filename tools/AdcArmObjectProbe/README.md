@@ -2,11 +2,15 @@
 
 This probe uses a pinned Zig/Clang cross compiler to compile **ten portable ENF
 C files** to unlinked Cortex-M7 hard-float ELF objects. It checks the ARM ELF
-attributes and measures `sizeof(ENF_Device)` against the pre-packing header in
-Git revision `4965fd1` using object symbol sizes. The added packed scratch is
-also measured independently. A compilable negative control adds one element
+attributes and measures `sizeof(ENF_Device)` and `sizeof(ENF_Port)` against
+pre-packing Git revision `4965fd1` using object symbol sizes. The added packed
+scratch is measured independently. The current observed sizes are device
+40056 → 41560 bytes, scratch 1472 bytes, port 144 → 152 bytes on this ABI;
+the device's additional 32 bytes beyond scratch include wide counters and
+per-START FFT cadence. A compilable negative control adds one scratch element
 and must trip the named ABI assertion even when alignment hides the change in
-the whole struct size.
+the whole struct size. These are separate structures, not a total firmware RAM
+budget; every port and firmware must be rebuilt for the appended callbacks.
 
 **Not a production firmware build:** no linker, CubeIDE/ARM GCC, actual HAL,
 lwIP, C library implementation, FFTA engine, executable, flash, device,
@@ -48,3 +52,31 @@ all ten objects and requires a specific size assertion, not a setup or
 compiler failure. The output manifest is scratch and is not committed. For
 project status and the observed ARM-ABI numbers see
 [`docs/ADC_START_PACKING_2026-11-02.md`](../../docs/ADC_START_PACKING_2026-11-02.md).
+
+## Actual H743 HAL headers and optional CRC adapter
+
+The user's `projeh_ocs_fft_v0.21.zip` contains the real H743 HAL/CMSIS and
+`Core/Inc`, but lacks the full lwIP middleware. With the same pinned `Z`, GCC,
+Python and `readelf`, the additional probe verifies the ZIP's SHA-256, extracts
+only those headers, and compiles the real `enf_stm32_port.c` to unlinked ARM
+objects both with and without `ENF_CRC_HW`. The expected ZIP SHA-256 is
+`032fb4d30ab2ee83a96dfc8261b0c5d2b7abf81a79ce462af6c1fb098c01bc87`. Its logged include trace must
+contain the archive's HAL and the repository's **fake** lwIP header; `stdio`,
+`string`, and `math` are also declaration-only test headers.
+
+```sh
+python3 tools/AdcArmObjectProbe/run_port_hal.py --zig "$Z" \
+  --cube-zip projeh_ocs_fft_v0.21.zip \
+  --out "$HOME/sessionwork/adc-port-hal-fresh"
+```
+
+Separately, the script runs the production optional CRC adapter against a
+small fake HAL (normal and ASan/UBSan): configuration, two boot self-check
+vectors, unaligned byte payloads, and software fallback on HAL failure or
+either vector mismatch. Five compilable mutants must fail named behavioral
+assertions. The fake uses a software CRC oracle, not the STM32 peripheral;
+a passing fake cannot establish silicon behavior. This is not a CubeIDE/ARM
+GCC build, link, production lwIP/libc build, board CRC test, map or speed test.
+The existing self-check is performed at initialization, not a continuous
+per-packet proof; verify board logs and results independently before enabling
+the optional hardware path in production.

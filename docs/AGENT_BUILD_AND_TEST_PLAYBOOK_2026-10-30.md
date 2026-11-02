@@ -2,6 +2,53 @@
 
 این سند بنا به درخواست کاربر توضیح می‌دهد این سشن چگونه خطاها را زودتر پیدا کرد؛ «ترفند» تضمین صفر باگ نیست. فرمان‌های مصنوعی و type-check **جای build/اجرای واقعی Windows/WPF یا برد را نمی‌گیرند**. مخزن، سابقهٔ git و نتیجهٔ واقعی هر اجرا منابع حقیقت‌اند؛ ابزارهای موقتی ممکن است پس از بسته‌شدن سشن باقی نمانند.
 
+## کنترل پورت با HAL واقعی و CRC اختیاری
+
+پورت را علاوه بر probe ده-object قابل‌حمل، با فرمان `tools/AdcArmObjectProbe/run_port_hal.py` در [README](../tools/AdcArmObjectProbe/README.md#actual-h743-hal-headers-and-optional-crc-adapter) روی ZIP و Zig سنجاق‌شده و خروجی تازه و خارج checkout کنترل کن. هر دو variant بدون/با `ENF_CRC_HW` به Cortex-M7 object می‌رسند؛ lwIP و libc ساختگی، و CRC رفتاری fake است. **12/12** هر دو حالت عادی/sanitizer و **5/5** mutant سند Cube link یا اجرای برد نیستند؛ بعد از تغییر محصول باید probeهای مرتبط دوباره اجرا شوند.
+
+## بازسازی و حدود STOP
+
+اگر mirrorهای static خروجی خالی دارند، stderr را جدا بررسی کن: در اجرای هدفمند v7، چهار کنترل R278/F05/R33/R61 به‌خاطر `ModuleNotFoundError: numpy` شکست خوردند و اجرا ناتمام ماند؛ برای NumPy/SciPy محلی `PYTHONPATH="$HOME/.cache/ocsfft-pydeps" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1` لازم بود. شکست پنجم آن اجرا، حذف marker تاریخی `R31/V2 S1-11` در catch بازآرایی‌شده بود؛ marker و anchor آزمون منفی بازیابی و mirror و دو تست منفی اجرا شدند. هیچ suite ناتمام را پاس اعلام نکن.
+
+[STOP lifecycle probe](../tools/StartRaceProbe/README.md) تداخل STOP/Close/Open و START را با همان DLL محصول و جهش‌های قابل‌کامپایل بازسازی می‌کند؛ پیش از محافظ، دو STOP می‌توانستند هم‌زمان در صف باشند. برای بررسی finals کهنه و timeout، [handshake probe](../tools/AdcHandshakeProbe/README.md) نیز لازم است. [diagnostic انتهای firmware](../tools/AdcWireProbe/README.md#known-stop-tail-gap-expected-failure-diagnostic) عمداً **چهار شکست و خروج executable برابر ۱** را انتظار دارد: نمونه‌های مدل‌شدهٔ بین آخرین poll و STOP در totals دیده نمی‌شوند. runner صرفاً بازتولید همین نقص را exit صفر می‌دهد. در میزبان، بستهٔ دیررس بعد از پاسخ STOP نیز از دست می‌رود؛ این دو مسیر مستقل‌اند. هیچ‌یک تأیید برد، cache، UDP واقعی یا راه‌حل کامل drain نیست.
+
+## static انتخابی ADC و محدودیت آن
+
+روی snapshot v8 کنترل انتخابیِ زیر **227/227 و exit صفر** بود، نه static جامع. انتخاب بر اساس ارجاع مستقیم به برخی فایل‌های محصول تغییرکرده در فهرست زیر و `check_bom` است، نه تمام فایل‌ها و وابستگی‌های غیرمستقیم؛ `check_r162_scope_class` و `check_r167_member_exists` سطح‌بالا عمداً حذف‌اند، هرچند بعضی کنترل‌های انتخاب‌شده خود mirror r167 را اجرا می‌کنند. تعداد و انطباق انتخاب را برای تغییرات آینده دوباره بسنج:
+
+```bash
+export PYTHONPATH="$HOME/.cache/ocsfft-pydeps" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+mkdir -p "$HOME/sessionwork"
+python3 -u - <<'PY' > "$HOME/sessionwork/adc-static-selected.log" 2>&1
+import inspect, sys
+from tools import static_checks as checks
+needles = ('EnfDevice.cs', 'EnfProtocol.cs', 'OscilloscopeWindow.xaml.cs',
+           'OscilloscopeWindow.xaml', 'OcsFFT.App.csproj', 'enf_stm32_port.c')
+exclude = {'check_r162_scope_class', 'check_r167_member_exists'}
+selected = []
+for title, fn in checks.CHECKS:
+    try: source = inspect.getsource(fn)
+    except (OSError, TypeError): continue
+    if fn.__name__ not in exclude and (fn.__name__ == 'check_bom' or any(n in source for n in needles)):
+        selected.append((title, fn))
+failed = 0
+for title, fn in selected:
+    try: problems = fn()
+    except Exception as exc: problems = ['crashed: ' + repr(exc)]
+    if problems:
+        failed += 1; print('FAIL', title, problems, flush=True)
+    else: print('PASS', title, flush=True)
+print('TARGETED RESULT', len(selected) - failed, '/', len(selected), flush=True)
+sys.exit(1 if failed else 0)
+PY
+```
+
+این خروجی باید همراه با exit و log بررسی شود و جای همهٔ کنترل‌های `tools/static_checks.py` را نمی‌گیرد. مسیرهای scratch پایدار نیستند.
+
+## بازسازی wrap و epoch در ADC
+
+در snapshot ثابت و مسیرهای خروجی تازه و خارج checkout، `python3 tools/AdcWireProbe/run_wrap.py --out "$HOME/sessionwork/wrap-fresh"` و `python3 tools/AdcWireProbe/run_fft_epoch.py --out "$HOME/sessionwork/fft-epoch-fresh"` را اجرا کن. اولی firmware portable و STM32 port/fake-HAL را عادی و ASan/UBSan با جهش‌هایی که باید با assertion نام‌دار شکست بخورند می‌آزماید؛ دومی FFTA واقعی روی host و mutant قابل‌کامپایل START/SID است. هیچ‌کدام Cube link، اجرای برد یا throughput نیست. manifest runner همهٔ سربرگ‌های nested مربوط به fake-lwIP را نیز hash می‌کند. oracle مستقل timestamp و P0 از ضرب ۱۲۸بیتی استفاده می‌کند تا آزمونِ سرریز ضرب ۶۴بیتی خودش سرریز نشود؛ پیاده‌سازی firmware تقسیم/باقیمانده دارد. port جدید با callbackهای عریض باید دوباره build شود؛ low32 wire، مالکیت تک‌رشته‌ای و ناتوانی NDTR در تشخیص دور کامل بین pollها در [قرارداد](ADC_START_PACKING_2026-11-02.md) ثبت‌اند.
+
 ## بازسازی START و codec بسته‌بندی ADC
 
 [گزارش فارسی](ADC_START_PACKING_2026-11-02.md)، [probe revision/HAL](../tools/AdcRevisionProbe/README.md) و [فرمان‌های کامل reference و helper محصول](../tools/AdcPackingProbe/README.md) مرجع این ادامه‌اند. از پوشهٔ خروجی تازه و خارج checkout استفاده کنید؛ دستورهای codec پیش/پس hash سورس و hash بردار را ثبت و decoder داخلی DLL تازهٔ Transport را اجرا می‌کنند. برای START علاوه بر `sh firmware/enf/tests/run.sh`، جهش‌های `tools/AdcRevisionProbe/run_mutations.py` و `tools/AdcStartDiagnosticProbe/run_mutations.py` باید با خروجی تازه اجرا شوند؛ baseline، خروج و محدودیت‌ها را ثبت کنید. کنترل HAL روی میزبان است، build ARM یا برد نیست. چهار target غیر WPF و WPF metadata شخص ثالث، build رسمی Windows نیستند. sender/parser در سورس از START اختیاری و capability نسخه‌دار استفاده می‌کنند و پیش‌فرض legacy است؛ [فرمان‌های C→parser→EnfDevice، legacy و mutation](../tools/AdcHandshakeProbe/README.md) را با یک snapshot و خروجی تازه اجرا کن. در battery همچنین رگرسیون handshake، parser، sender، Scope START، هشدار نرخ SPI و native LA اضافه شده است؛ legacy به‌علت نیاز به Git جداست. برای [LA بومی و SPI](NATIVE_LOGIC_SPI_R485_2026-11-02.md) راهنمای جدا وجود دارد. [cross-object محدود ARM و اندازهٔ ABI](../tools/AdcArmObjectProbe/README.md) قابل بازسازی است، اما Cube/GCC، RAM map، board، Windows و CPU/throughput هنوز نپذیرفته‌اند.

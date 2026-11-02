@@ -216,9 +216,6 @@
                             <ComboBoxItem Content="RMS" />
                             <ComboBoxItem Content="SUM" />
                         </ComboBox>
-                        <CheckBox x:Name="PackedRawCheck" Content="Packed RAW (experimental)"
-                                  IsChecked="False" Margin="10,0,0,0" VerticalAlignment="Center"
-                                  ToolTip="While checked, requests packing at each Scope START; never changes a running session. Negotiates lossless packed 10/12/14-bit RAW only with supporting firmware; 8/16-bit, aggregates and old firmware stay legacy. The run status reports what was actually confirmed. This experimental path still needs board throughput and continuity validation." />
                         <TextBlock Text="K:" VerticalAlignment="Center" Margin="10,0,6,0"
                                    Foreground="{DynamicResource Brush.TextDim}" />
                         <ComboBox x:Name="TransferKCombo" MinWidth="56" SelectedIndex="0" IsEnabled="False" SelectionChanged="OnTransferKChanged"
@@ -230,6 +227,12 @@
                             <ComboBoxItem Content="&#247;32" />
                             <ComboBoxItem Content="&#247;64" />
                         </ComboBox>
+                        <CheckBox x:Name="PackedRawCheck" Content="Packed RAW (experimental)"
+                                  IsChecked="False" Margin="10,0,0,0" VerticalAlignment="Center"
+                                  ToolTip="Requests packing at the next Scope START, not during an existing run. Check the ADC wire status after Run: packed RAW v1 confirmed means the firmware accepted the negotiated format; legacy means it did not. Individual packets may use a lossless 16-bit escape, so a confirmed negotiation alone does not prove bandwidth savings. Only RAW 10/12/14 can opt in; 8/16, aggregates and older firmware use legacy. Board continuity and throughput remain to be validated." />
+                        <TextBlock x:Name="PackedRawStatusText" Text="wire: idle" Margin="10,0,0,0"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}"
+                                   ToolTip="Accepted packet widths in this session, counted as shared-grid samples per selected channel. Packed and 16-bit escape counts are observed payloads, not proof of lossless acquisition or throughput." />
                         <!-- R119 (his question: is the mid-run XFER queue a bug?
                              Answer: BY DESIGN — the firmware refuses SET_ACQ_CONFIG
                              while streaming (ST_ORDER) because a session is one

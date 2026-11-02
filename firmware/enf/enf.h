@@ -686,6 +686,17 @@ typedef struct ENF_Port {
     /* Optional evidence after engine_start returned nonzero; 1 = a valid
      * fault, 0 = unavailable. Old/other ports leave this NULL. */
     int (*engine_start_fault)(void *ctx, ENF_AdcStartFault *out);
+    /* Optional long-session engine interface, appended for source-compatible
+     * positional initializers. The same owner/thread that calls ENF_Poll
+     * alone updates and reads the 64-bit cursor: it is NOT IRQ-atomic on a
+     * 32-bit MCU. Status returns the common produced grid and the oldest
+     * overwritten grid count against read_pos, both since this START.
+     * A legacy u32 status remains supported, but cannot prove long-session
+     * loss accounting across wrap. A sample64 hook is optional; otherwise
+     * sample_fn receives the low 32 bits (valid for the STM32's power-of-two
+     * rings and the P0 pattern, not for arbitrary modulo ring sizes). */
+    uint64_t (*engine_status64)(void *ctx, uint64_t read_pos, uint64_t *lost);
+    int16_t  (*engine_sample64)(uint8_t ch, uint64_t n, uint8_t resolution);
 } ENF_Port;
 
 /* R184: exact rounded 64-bit integer VDDA calculation from ST factory
@@ -913,8 +924,12 @@ typedef struct enf_device {
     uint8_t    packed_raw;
     uint8_t    sid;                 /* 0 = none; >=1 after START */
     uint32_t   ses_dseq, ctl_dseq;
-    uint32_t   produced, sent, dropped, dma_overruns;
-    uint32_t   pack_pos;               /* R243k: packing cursor (held tail) */
+    /* Session-local grid counters and cursor are main-loop owned. Legacy
+     * STATS/STOP/EOS carry their low 32 bits; their wire layouts do not
+     * become 64-bit just because these internal values are widened. */
+    uint64_t   produced, sent, dropped, dma_overruns;
+    uint64_t   pack_pos;               /* R243k: packing cursor (held tail) */
+    uint64_t   fft_last_cursor;         /* per-device, reset for every START */
     uint64_t   t0_us, last_stats_us;
     uint8_t    overflow_evented;
     uint8_t    eos_pending;
@@ -1013,8 +1028,8 @@ uint16_t ENF_FftConfigChecksum(const ENF_FftConfig *cfg);
 /* Pack the results into the 47-byte ENF_EV_FFT_RESULTS payload. */
 int ENF_FftResultsPacket(const ENF_FftResults *r, uint8_t *out, uint16_t cap);
 /* The compute engine: reads the LAST cfg.size grid samples of cfg.channel
- * through dev->sample_fn (the same hook the packer pulls - random access by
- * absolute grid index, no extra ring), converts them to volts (the border
+ * through the same wide/legacy source selection as the packer (random
+ * access by absolute grid index, no extra ring), converts them to volts (the border
  * law: (raw+32768)/65535*VREF), runs FFTA, and emits the results event.
  * Call from the port's poll. Returns 1 when an analysis was emitted. */
 int ENF_FftEngineTick(ENF_Device *dev);

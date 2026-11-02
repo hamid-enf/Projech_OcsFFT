@@ -50,6 +50,10 @@ static int16_t engine_sample(uint8_t ch, uint32_t n, uint8_t bits)
 { reads++; return sample_value(ch, n, bits); }
 static uint32_t engine_status(void *ctx, uint32_t read_pos, uint32_t *lost)
 { (void)ctx; (void)read_pos; *lost = 0; return 0; }
+static uint64_t engine_status64(void *ctx, uint64_t read_pos, uint64_t *lost)
+{ (void)ctx; (void)read_pos; *lost = 0; return 0; }
+static int16_t engine_sample64(uint8_t ch, uint64_t n, uint8_t bits)
+{ return engine_sample(ch, (uint32_t)n, bits); }
 static uint64_t now_us(void *ctx) { (void)ctx; return 1000000ull; }
 static int start_engine(void *ctx, uint32_t rate, uint8_t bits, uint16_t sample_time)
 { (void)ctx; (void)rate; (void)bits; (void)sample_time; engine_starts++; return reject_engine_start ? -1 : 0; }
@@ -222,6 +226,14 @@ static void handshake(void)
     static const uint8_t pack8[] = {'P','K',1,8};
     static const uint8_t invalid[] = {'P','K',2,10};
     static const ENF_Port old_port = { .stream_send = send_packet, .now_us = now_us };
+    static const ENF_Port unpaired_port = { .stream_send = send_packet, .now_us = now_us,
+        .engine_start = start_engine, .engine_status = engine_status, .engine_sample64 = engine_sample64 };
+    static const ENF_Port wide_port = { .stream_send = send_packet, .now_us = now_us,
+        .engine_start = start_engine, .engine_status64 = engine_status64, .engine_sample64 = engine_sample64 };
+    static const ENF_Port status_only_port = { .stream_send = send_packet, .now_us = now_us,
+        .engine_start = start_engine, .engine_status64 = engine_status64 };
+    static const ENF_Port hybrid_port = { .stream_send = send_packet, .now_us = now_us,
+        .engine_start = start_engine, .engine_status64 = engine_status64, .engine_sample = engine_sample };
     setup(10,3); device.packed_raw = 0; device.has_config = 1;
     ENF_CtlDispatch(&device, ENF_CMD_GET_INFO, 1, NULL, 0);
     check("GET_INFO advertises version and supported widths", packets_count == 1 && advertised(0));
@@ -279,6 +291,36 @@ static void handshake(void)
     packets_count=0; ENF_CtlDispatch(&device,ENF_CMD_START,2,pack10,sizeof(pack10));
     check("unsupported engine refuses opt-in", response(0,ENF_CMD_START,2,ENF_ST_UNSUPPORTED,0)
         && !device.streaming && !device.packed_raw);
+
+    ENF_Init(&device,&unpaired_port,"unpaired"); packets_count=0;
+    ENF_CtlDispatch(&device,ENF_CMD_GET_INFO,1,NULL,0);
+    check("status32 plus sample64 without status64 is not advertised", packets_count==1 && !advertised(0));
+    device.has_config=1; device.cfg.resolution=10; device.cfg.transfer=ENF_TM_RAW;
+    packets_count=0; ENF_CtlDispatch(&device,ENF_CMD_START,2,pack10,sizeof(pack10));
+    check("unpaired sample64 refuses packed START", response(0,ENF_CMD_START,2,ENF_ST_UNSUPPORTED,0)
+        && !device.streaming && !device.packed_raw);
+    packets_count=0; ENF_CtlDispatch(&device,ENF_CMD_START,3,NULL,0);
+    check("unpaired sample64 refuses legacy START rather than emitting P0", response(0,ENF_CMD_START,3,ENF_ST_UNSUPPORTED,0)
+        && !device.streaming);
+
+    ENF_Init(&device,&status_only_port,"status-only"); packets_count=0;
+    device.has_config=1; device.cfg.resolution=10; device.cfg.transfer=ENF_TM_RAW;
+    ENF_CtlDispatch(&device,ENF_CMD_START,2,NULL,0);
+    check("status64 without any sample hook refuses legacy START", response(0,ENF_CMD_START,2,ENF_ST_UNSUPPORTED,0)
+        && !device.streaming);
+
+    reject_engine_start=0;
+    ENF_Init(&device,&wide_port,"wide"); packets_count=0;
+    ENF_CtlDispatch(&device,ENF_CMD_GET_INFO,1,NULL,0);
+    check("paired status64 and sample64 advertise packing", packets_count==1 && advertised(0));
+    device.has_config=1; device.cfg.resolution=10; device.cfg.transfer=ENF_TM_RAW;
+    packets_count=0; ENF_CtlDispatch(&device,ENF_CMD_START,2,pack10,sizeof(pack10));
+    check("paired wide callbacks allow packed START", response(0,ENF_CMD_START,2,ENF_ST_OK,5)
+        && device.streaming && device.packed_raw);
+
+    ENF_Init(&device,&hybrid_port,"hybrid"); packets_count=0;
+    ENF_CtlDispatch(&device,ENF_CMD_GET_INFO,1,NULL,0);
+    check("wide status with legacy sample still advertises packing", packets_count==1 && advertised(0));
 }
 static void wr16_file(FILE *f, unsigned x)
 { fputc((int)(x & 255u),f); fputc((int)((x >> 8) & 255u),f); }

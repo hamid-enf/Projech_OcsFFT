@@ -18,6 +18,10 @@ internal sealed class RaceBoard : ITransport, IEnfDatagramSource
     public byte[] StartBody;  // optional board evidence; null preserves legacy fixture behavior
     public bool EmptySid;
     public ManualResetEvent StartEntered, AllowResponse, ConfigureEntered, AllowConfigureResponse, StopEntered, AllowStopResponse;
+    // Hold a particular STOP independently of the first one to expose an
+    // old queued command surviving the preceding STOP's transition to Idle.
+    public ManualResetEvent HeldStopEntered, AllowHeldStopResponse;
+    public int HeldStopOrdinal;
     public bool NoConfigureResponse, NoStopResponse;
     public int Stops, Configures, Starts;
     public event Action<byte[], int> DatagramReceived;
@@ -76,7 +80,13 @@ internal sealed class RaceBoard : ITransport, IEnfDatagramSource
         if (!EnfProtocol.TryDecodeFrame(frame, out cmd, out seq, out payload)) throw new Exception("fixture expects one full frame");
         if (cmd == EnfProtocol.CmdStop)
         {
-            Interlocked.Increment(ref Stops);
+            int stopOrdinal = Interlocked.Increment(ref Stops);
+            if (stopOrdinal == HeldStopOrdinal)
+            {
+                if (HeldStopEntered != null) HeldStopEntered.Set();
+                if (AllowHeldStopResponse != null && !AllowHeldStopResponse.WaitOne(5000))
+                    throw new Exception("fixture timed out waiting to answer the held STOP");
+            }
             if (StopEntered != null) StopEntered.Set();
             if (AllowStopResponse != null && !AllowStopResponse.WaitOne(5000))
                 throw new Exception("fixture timed out waiting to answer STOP");
@@ -478,6 +488,121 @@ internal static class StartRaceProbe
                 "failed=" + failed + " idle=" + idle + " refused=" + refused + " starts=" + b.Starts + " recovered=" + recovered);
         }
     }
+    private static void DuplicateStopMustNotOutliveItsEpoch()
+    {
+        var b = new RaceBoard(0, false);
+        using (var d = Open(b))
+        {
+            d.Start(); int before = b.Stops;
+            b.StopEntered = new ManualResetEvent(false);
+            b.AllowStopResponse = new ManualResetEvent(false);
+            b.HeldStopOrdinal = before + 2;
+            b.HeldStopEntered = new ManualResetEvent(false);
+            b.AllowHeldStopResponse = new ManualResetEvent(false);
+            Exception firstError = null, duplicateError = null, configError = null;
+            var first = new Thread(delegate() { try { d.Stop(); } catch (Exception ex) { firstError = ex; } });
+            var duplicate = new Thread(delegate() { try { d.Stop(); } catch (Exception ex) { duplicateError = ex; } });
+            first.IsBackground = duplicate.IsBackground = true;
+            first.Start(); bool entered = b.StopEntered.WaitOne(2000);
+            duplicate.Start();
+            bool duplicatePrompt = duplicate.Join(500);
+            bool queued = SpinWait.SpinUntil(delegate { return d.CommandQueueDepth >= 2; }, 500);
+            b.AllowStopResponse.Set();
+            bool firstJoined = first.Join(3000);
+            bool oldStopInFlight = b.HeldStopEntered.WaitOne(500);
+            bool configureQueuedBehindOldStop = false;
+            Thread configure = null;
+            if (oldStopInFlight)
+            {
+                configure = new Thread(delegate() { try { d.Configure(Request()); } catch (Exception ex) { configError = ex; } });
+                configure.IsBackground = true; configure.Start();
+                configureQueuedBehindOldStop = SpinWait.SpinUntil(delegate { return d.CommandQueueDepth >= 2; }, 1000);
+            }
+            b.AllowHeldStopResponse.Set();
+            bool duplicateJoined = duplicate.Join(3000);
+            bool configureJoined = configure == null || configure.Join(3000);
+            // On the old implementation the held second STOP is demonstrably
+            // still in flight after the first STOP has already returned Idle,
+            // and a new Configure can enter its command queue behind it. This
+            // assertion requires the duplicate to be refused, not merely to
+            // rely on timing between response delivery and state cleanup.
+            Check("overlapping STOP cannot issue an old command into a later epoch",
+                entered && firstJoined && duplicateJoined && configureJoined && duplicatePrompt
+                && !queued && !oldStopInFlight && !configureQueuedBehindOldStop
+                && firstError == null && duplicateError is InvalidOperationException
+                && configError == null && b.Stops == before + 1 && d.State == DeviceState.Idle,
+                "entered=" + entered + " prompt=" + duplicatePrompt + " queued=" + queued
+                + " oldInFlightAfterFirst=" + oldStopInFlight + " configureQueued=" + configureQueuedBehindOldStop
+                + " stopWrites=" + (b.Stops - before));
+        }
+    }
+    private static void StopLeaseAndCloseInterleavings()
+    {
+        var b = new RaceBoard(0, false);
+        using (var d = Open(b))
+        {
+            // Model the narrow post-response cleanup window deterministically:
+            // no wall-clock scheduling assumptions. The field is only touched
+            // by this fixture and is restored before any real operation.
+            var lease = typeof(EnfDevice).GetField("_stopping", BindingFlags.Instance | BindingFlags.NonPublic);
+            bool startRefused = false, configureRefused = false, openRefused = false;
+            lease.SetValue(d, true);
+            try { d.Start(); } catch (InvalidOperationException) { startRefused = true; }
+            lease.SetValue(d, false);
+            if (!startRefused && d.State == DeviceState.Streaming) { d.Stop(); d.Configure(Request()); }
+            d.Start(); d.Stop();
+            lease.SetValue(d, true);
+            try { d.Configure(Request()); } catch (InvalidOperationException) { configureRefused = true; }
+            lease.SetValue(d, false);
+            d.Close();
+            lease.SetValue(d, true);
+            try { d.Open(); } catch (InvalidOperationException) { openRefused = true; }
+            lease.SetValue(d, false);
+            if (!openRefused && d.State != DeviceState.Disconnected) d.Close();
+            d.Open(); d.Configure(Request());
+            Check("STOP cleanup lease blocks new Open, Configure and START until released",
+                startRefused && configureRefused && openRefused && d.State == DeviceState.Armed);
+        }
+        var closing = new RaceBoard(0, false);
+        using (var d = Open(closing))
+        {
+            d.Start(); int before = closing.Stops;
+            closing.StopEntered = new ManualResetEvent(false);
+            closing.AllowStopResponse = new ManualResetEvent(false);
+            Exception closeError = null;
+            var close = new Thread(delegate() { try { d.Close(); } catch (Exception ex) { closeError = ex; } });
+            close.IsBackground = true; close.Start(); bool entered = closing.StopEntered.WaitOne(2000);
+            bool refused = false;
+            var extra = new Thread(delegate() { try { d.Stop(); } catch (InvalidOperationException) { refused = true; } catch (Exception) { } });
+            extra.IsBackground = true; extra.Start(); bool prompt = extra.Join(500);
+            closing.AllowStopResponse.Set(); bool joined = close.Join(3000), extraJoined = extra.Join(3000);
+            Check("Close in flight rejects an extra STOP rather than queueing it after close",
+                entered && refused && prompt && joined && extraJoined && closeError == null && closing.Stops == before + 1
+                && d.State == DeviceState.Disconnected,
+                "entered=" + entered + " prompt=" + prompt + " refused=" + refused + " stopWrites=" + (closing.Stops - before));
+        }
+        var pendingStop = new RaceBoard(0, false);
+        using (var d = Open(pendingStop))
+        {
+            d.Start(); int before = pendingStop.Stops;
+            pendingStop.StopEntered = new ManualResetEvent(false);
+            pendingStop.AllowStopResponse = new ManualResetEvent(false);
+            Exception stopError = null, closeError = null;
+            var stop = new Thread(delegate() { try { d.Stop(); } catch (Exception ex) { stopError = ex; } });
+            var close = new Thread(delegate() { try { d.Close(); } catch (Exception ex) { closeError = ex; } });
+            stop.IsBackground = close.IsBackground = true; stop.Start(); bool entered = pendingStop.StopEntered.WaitOne(2000);
+            close.Start(); bool closeWaited = !close.Join(100);
+            pendingStop.AllowStopResponse.Set();
+            bool stopped = stop.Join(3000), closed = close.Join(3000);
+            bool reopened = true;
+            try { d.Open(); d.Configure(Request()); } catch (Exception) { reopened = false; }
+            Check("Close still completes its blind STOP after a pending STOP and permits later reopen",
+                entered && closeWaited && stopped && closed && stopError == null && closeError == null
+                && pendingStop.Stops >= before + 3 /* STOP, close blind STOP, reopen blind STOP */
+                && reopened && d.State == DeviceState.Armed,
+                "entered=" + entered + " waited=" + closeWaited + " stopped=" + stopped + " closed=" + closed + " reopened=" + reopened);
+        }
+    }
     private static void PendingConfiguration()
     {
         var b = new RaceBoard(0, false);
@@ -558,7 +683,7 @@ internal static class StartRaceProbe
         Failure("missing SID", EnfProtocol.StOk, 1, true, false, false);
         Failure("timeout", EnfProtocol.StOk, 1, false, true, false);
         Failure("malformed mixed response", EnfProtocol.StOk, 1, false, false, true);
-        Overflow(); Cancellation(false); Cancellation(true); HostAggregateLimit(); ScopeStagingTests.Run(); PendingConfiguration(); StartFailureContext(); PendingFailureCleanup(); FailedStartCannotRearmUnknownBoard();
+        Overflow(); Cancellation(false); Cancellation(true); HostAggregateLimit(); ScopeStagingTests.Run(); PendingConfiguration(); StartFailureContext(); PendingFailureCleanup(); FailedStartCannotRearmUnknownBoard(); DuplicateStopMustNotOutliveItsEpoch(); StopLeaseAndCloseInterleavings();
         Console.WriteLine("START transport + tap probe: " + passed + " passed / " + failed + " failed (synthetic, not a board)");
         return failed == 0 ? 0 : 1;
     }

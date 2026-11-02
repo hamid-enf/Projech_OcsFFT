@@ -72,34 +72,67 @@ fresh product Transport parser and compared sample-by-sample. Mutation and
 same-source/fixture hashes are recorded in the scratch outputs. There is no
 ARM link/map-size measurement, MCU timing, real network or hardware proof.
 
-## Known failure: 32-bit acquisition cursor wrap (not a passing test)
+## Cross-wrap regression and bounded evidence
 
-The firmware still uses 32-bit production/read positions. A fake engine
-initialised just below `UINT32_MAX` reproduces a real source-level failure in
-**both** the pre-existing legacy batch and the negotiated packed batch. The
-nearby non-wrapping controls send 600 samples; crossing the boundary sends
-zero, reports zero dropped and does not advance the cursor, even after two
-`ENF_Poll` calls. The diagnostic is expected to exit **1**, not pass. At a
-constant 1 MS/s per channel, 2^32 samples correspond to about 71 min 35 s;
-this is arithmetic, not a measured board run or a safe acquisition-duration
-guarantee. The MCU engine's own 32-bit per-channel `w` and its min/oldest
-comparisons also need a coherent rollover design. A modulo-only patch to the
-sender cannot establish continuity, timestamps, ring retention, or loss reports.
-
-Reproduce outside the checkout; the GNU linker wrapper is the same test-only
-wrapper used by the portable firmware fixture:
+Before the 64-bit changes, a fake engine just below `UINT32_MAX` reproduced a
+real source-level failure in **both** legacy and packed batches: 600 samples
+were sent by the non-wrap control, but crossing the boundary sent zero and
+reported zero dropped after two polls. That was a historical failing test, not
+an observation from a board. The current expected-success runner compiles the
+actual portable firmware and, separately, the real STM32 port against fake
+HAL. It tests normal and ASan/UBSan builds, with wide RAW/packed reads,
+independent timestamps (including a product that exceeds u64), multichannel
+ring order, K=7 alignment, backpressure/loss, START/STOP and legacy fallback.
+Nine mutants must **compile** and trigger named behavioral assertions; setup
+or compiler failure is never a catch. A separate FFTA probe tests an actual
+START even when the 8-bit SID repeats and proves a missing epoch reset is
+caught. Use new scratch paths outside the checkout:
 
 ```sh
-D="$HOME/sessionwork/adc-u32-wrap-diagnostic"
-mkdir -p "$D"
-gcc -std=c99 -Wall -Wextra -Werror -O2 -Ifirmware/enf \
-  firmware/enf/{enf_crc.c,enf_config.c,enf_pack.c,enf_stream.c,enf_ctl.c,enf_device.c,enf_fft.c,enf_dac.c,enf_pwm.c,enf_logic.c} \
-  tools/AdcWireProbe/wrap_diagnostic.c -Wl,--wrap=ENF_RawAdcPack -o "$D/wrap"
-"$D/wrap"  # currently expected exit 1; output includes non-wrapping controls
+python3 tools/AdcWireProbe/run_wrap.py --out "$HOME/sessionwork/adc64-wrap-fresh"
+python3 tools/AdcWireProbe/run_fft_epoch.py --out "$HOME/sessionwork/adc64-fft-epoch-fresh"
 ```
 
-The same source was also checked with `-O1 -g -fsanitize=address,undefined`.
-This remains an **open data-integrity defect**, not an expected-success CI
-check and not fixed by the packing work. A future fix needs explicit
-long-session counter/epoch and wire/timestamp semantics plus one-/multi-channel,
-ring-lap, backpressure, loss, STOP/restart and wrap tests before board claims.
+The portable control observed **161/161** and the fake-HAL port **20/20**,
+normal and sanitized; **9/9** mutants were caught. The portable FFTA epoch
+control observed **34/34**, with **1/1** epoch mutant caught. Logs and
+source hashes are written to the requested scratch folders. Other hardware,
+performance and legacy-port behaviors are not thereby proven.
+
+The optional `engine_status64` and `engine_sample64` hooks are appended to
+`ENF_Port`; firmware and all port implementations must be rebuilt. The STM32
+port and device assume one main-loop owner: u64 reads/writes are **not atomic**
+on a 32-bit MCU. Old u32 callbacks are best-effort compatibility, not a
+long-session loss guarantee. `GET_STATUS`, STATS, STOP and EOS still encode
+only low 32-bit words; even consistent-looking finals cannot reveal a fully
+hidden wrap. Aggregate display-axis counts are not raw ADC grid counts, so
+the host refuses that subtraction. NDTR cannot reveal one or more complete
+DMA laps between polls; for the default 16384-sample ring the half-ring time
+is about 8.192 ms at 1 MS/s. Stopping and CPU/network/cache behavior remain
+unverified on real hardware. At 1 MS/s, 2^32 samples are about 71 min 35 s:
+this is arithmetic, not a measured board run or safe-duration guarantee.
+
+## Known STOP tail gap (expected-failure diagnostic)
+
+`run_stop_diagnostic.py` compiles the actual portable firmware with a fake
+engine/TX in normal and ASan/UBSan configurations. In each configuration,
+four controls with no simulated progress since the last poll show consistent
+finals. Four other cases advance the fake engine by 23 samples just after that
+poll and before STOP: the wire finals and software ledger still report 100
+produced, 100 sent, 0 dropped while the fake engine reached 123. Legacy and
+packed modes, one and three channels are covered. The diagnostic executables
+intentionally exit **1**, with **12 passed / 4 failed**; the runner exits zero
+only if exactly that known gap is reproduced. This is evidence of an open
+source-level limitation, not a passing acquisition, a measured board loss or
+proof of a particular physical DMA behavior. A future fix must change the
+diagnostic to expect conservation, with a separately designed and tested
+freeze/NDTR/cache/ordering contract.
+
+```sh
+python3 tools/AdcWireProbe/run_stop_diagnostic.py --out "$HOME/sessionwork/adc-stop-tail-fresh"
+```
+
+This firmware gap is independent of the separate host diagnostic in
+[`AdcHandshakeProbe`](../AdcHandshakeProbe/README.md): a datagram already sent
+before the STOP response can arrive later and be discarded by the host after it
+has returned to Idle. A post-STOP sleep is not a proven drain.

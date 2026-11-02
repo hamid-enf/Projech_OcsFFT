@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Transport;
 
@@ -65,6 +66,82 @@ internal static class Program
         return cursor == s.Total;
     }
     private static int Popcount(int n) { int c = 0; while (n != 0) { c += n & 1; n >>= 1; } return c; }
+    private static void FinalsEvidence()
+    {
+        long estimate;
+        var f = new EnfSessionFinals { Valid = true, Produced = 1000, Sent = 990, Dropped = 10 };
+        Check("u32 finals support a bounded pre-wrap estimate",
+            EnfSessionFinalsCheck.TryEstimate(f, 980, 0, EnfProtocol.TmRaw, out estimate) && estimate == 10);
+        Check("u32 finals do not invent zero when observed samples crossed wrap",
+            !EnfSessionFinalsCheck.TryEstimate(f, (1L << 32) + 1, 0, EnfProtocol.TmRaw, out estimate));
+        Check("u32 finals refuse a wrap visible only via the gap axis",
+            !EnfSessionFinalsCheck.TryEstimate(f, 100, (1L << 32) - 100, EnfProtocol.TmRaw, out estimate));
+        Check("u32 finals refuse inconsistent/hot-started or missing evidence",
+            !EnfSessionFinalsCheck.TryEstimate(f, 1001, 0, EnfProtocol.TmRaw, out estimate)
+            && !EnfSessionFinalsCheck.TryEstimate(new EnfSessionFinals(), 0, 0, EnfProtocol.TmRaw, out estimate)
+            && !EnfSessionFinalsCheck.TryEstimate(f, -1, 0, EnfProtocol.TmRaw, out estimate));
+        var inconsistent = new EnfSessionFinals { Valid = true, Produced = 1000, Sent = 900, Dropped = 10 };
+        Check("u32 finals reject inconsistent sent or visible gap totals",
+            !EnfSessionFinalsCheck.TryEstimate(inconsistent, 900, 0, EnfProtocol.TmRaw, out estimate)
+            && !EnfSessionFinalsCheck.TryEstimate(f, 980, 21, EnfProtocol.TmRaw, out estimate));
+        for (byte mode = EnfProtocol.TmMinmax; mode <= EnfProtocol.TmSum; mode++)
+            Check("aggregate finals never mix axis points with ADC grid units",
+                !EnfSessionFinalsCheck.TryEstimate(f, 100, 0, mode, out estimate), "mode=" + mode);
+    }
+    private static void FinalsLifecycleAndLateStopDiagnostic()
+    {
+        var board = new HandshakeBoard();
+        using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 20, StopRetries = 1 }))
+        {
+            dev.Open(); dev.Configure(Request(10, 1));
+            dev.LastFinals = new EnfSessionFinals { Valid = true, Produced = 100, Sent = 100 };
+            dev.Start();
+            Check("new START invalidates the previous session's STOP finals", !dev.LastFinals.Valid);
+            // Simulate a stale previous value at the boundary as well: a lost
+            // STOP reply must not make ANY older finals valid for this run.
+            dev.LastFinals = new EnfSessionFinals { Valid = true, Produced = 100, Sent = 100 };
+            board.SuppressStopReply = true;
+            bool timeout = false;
+            try { dev.Stop(); } catch (TimeoutException) { timeout = true; }
+            Check("STOP timeout leaves finals unavailable rather than stale", timeout
+                && !dev.LastFinals.Valid && dev.State == DeviceState.Idle);
+            board.SuppressStopReply = false;
+            bool recovered = true;
+            try { dev.Configure(Request(10, 1)); dev.Start(); dev.Stop(); }
+            catch (Exception) { recovered = false; }
+            Check("STOP timeout releases its lifecycle lease for a fresh configured run",
+                recovered && dev.State == DeviceState.Idle && dev.LastFinals.Valid);
+        }
+        {
+            // Diagnostic, not a passing claim of tail continuity. A valid,
+            // distinct same-SID packet after the STOP reply is accepted by
+            // the parser but is cleared while the host is Idle; only its
+            // arrival count advances. This pre-existing limitation remains
+            // open until a bounded drain/epoch protocol is designed.
+            var lateBoard = new HandshakeBoard();
+            var frames = new List<DeviceFrame>();
+            using (var dev = new EnfDevice(lateBoard, lateBoard, new EnfDeviceOptions { CommandTimeoutMs = 20 }))
+            {
+                dev.Open(); dev.Configure(Request(10, 1));
+                dev.DataAvailable += delegate(object sender, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+                dev.Start(); lateBoard.EmitLegacy();
+                dev.Stop();
+                var final = dev.LastFinals;
+                dev.Stop(); // the documented idle no-op must preserve the final
+                Check("successful STOP publishes its own finals and idle no-op keeps them", final.Valid
+                    && final.Produced == 440000u && final.Sent == 439000u && final.Dropped == 1000u
+                    && dev.LastFinals.Valid && dev.LastFinals.Produced == final.Produced);
+                long emitted = dev.SamplesEmitted; int frameCount = frames.Count, arrivals = dev.DatagramsReceived;
+                lateBoard.EmitLegacySequence(1);
+                var parser = (EnfStreamParser)typeof(EnfDevice).GetField("_parser", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(dev);
+                Check("known STOP gap: valid late packet accepted but not emitted while Idle",
+                    frameCount > 0 && parser.LastAccepted != null && parser.LastAccepted.Sid == 1
+                    && parser.LastAccepted.Dseq == 1 && parser.LastAccepted.HasData
+                    && dev.DatagramsReceived == arrivals + 1 && frames.Count == frameCount
+                    && dev.SamplesEmitted == emitted && dev.State == DeviceState.Idle);
+            }
+        }
+    }
     private static void CStreamSessions(List<WireSession> sessions)
     {
         foreach (var s in sessions)
@@ -85,12 +162,44 @@ internal static class Program
                     && dev.SamplesEmitted == s.Total && dev.DseqGaps == 0 && dev.WireGapSamples == 0
                     && dev.StartupReplayedDatagrams == s.Packets.Count + 1,
                     "bits=" + s.Bits + " mask=" + s.Mask + " packets=" + s.Packets.Count);
+                // Independent header/chunk inspection of the firmware-produced
+                // frames. A datagram has a common width/count for all channels;
+                // these counters are per grid, not multiplied by mask popcount.
+                long expectedNarrow = 0, expectedEscape = 0;
+                foreach (var packet in s.Packets)
+                {
+                    int wireBits = packet[24], count = packet[25] | (packet[26] << 8);
+                    if (wireBits == 16) expectedEscape += count;
+                    else if (wireBits == s.Bits) expectedNarrow += count;
+                    else throw new Exception("invalid fixture width");
+                }
+                var seen = dev.PackedWireObservation;
+                Check("actual committed packet widths distinguish negotiated bits and escape",
+                    seen.Streaming && seen.Negotiated && seen.ConfiguredBits == s.Bits
+                    && seen.NarrowSamples == expectedNarrow && seen.Escape16Samples == expectedEscape
+                    && expectedNarrow + expectedEscape == s.Total,
+                    "bits=" + s.Bits + " mask=" + s.Mask + " narrow=" + expectedNarrow + " escape=" + expectedEscape);
+                board.EmitCaptured(s); // duplicate/late packet cannot inflate observed counts
+                int beforeMalformed = dev.MalformedDatagrams;
+                byte[] malformed = new byte[s.Packets[0].Length + 2];
+                Buffer.BlockCopy(s.Packets[0], 0, malformed, 0, s.Packets[0].Length);
+                uint next = (uint)s.Packets.Count;
+                malformed[8] = (byte)next; malformed[9] = (byte)(next >> 8);
+                malformed[10] = (byte)(next >> 16); malformed[11] = (byte)(next >> 24);
+                malformed[malformed.Length - 2] = 0xFC; malformed[malformed.Length - 1] = 1;
+                board.EmitRaw(malformed); // valid data followed by an incomplete chunk
+                var afterReject = dev.PackedWireObservation;
+                Check("duplicate and malformed packed packets cannot inflate observed widths",
+                    afterReject.NarrowSamples == expectedNarrow && afterReject.Escape16Samples == expectedEscape
+                    && dev.MalformedDatagrams == beforeMalformed + 1);
                 dev.Stop();
                 bool cleared = !dev.PackedRawActive;
                 dev.Configure(Request(s.Bits, s.Mask));
                 dev.Start();  // normal interface START is a fresh legacy session
+                var fresh = dev.PackedWireObservation;
                 Check("packed permission is per-START; next normal START is legacy",
-                    cleared && !dev.PackedRawActive && board.Requests.Count == 2 && board.Requests[1].Length == 0);
+                    cleared && !dev.PackedRawActive && board.Requests.Count == 2 && board.Requests[1].Length == 0
+                    && fresh.Streaming && !fresh.Negotiated && fresh.NarrowSamples == 0 && fresh.Escape16Samples == 0);
                 dev.Stop();
             }
         }
@@ -208,6 +317,8 @@ internal static class Program
         if (args.Length != 1) throw new Exception("expected C fixture");
         var sessions = ReadSessions(args[0]);
         Check("C firmware fixture has 36 sessions", sessions.Count == 36);
+        FinalsEvidence();
+        FinalsLifecycleAndLateStopDiagnostic();
         CStreamSessions(sessions);
         LegacyAndFailures(sessions.Find(s => s.Total == 2300 && s.Bits == 10 && s.Mask == 1));
         Console.WriteLine("Negotiated START + C firmware + actual EnfDevice: " + pass + " passed, " + fail + " failed (synthetic)");

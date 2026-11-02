@@ -30,7 +30,9 @@ static void flush_session_tail(ENF_Device *dev)
 static int packed_raw_available(const ENF_Device *dev)
 {
     return dev->port != NULL && dev->port->engine_start != NULL
-        && dev->port->engine_status != NULL && dev->port->engine_sample != NULL;
+        && (dev->port->engine_status != NULL || dev->port->engine_status64 != NULL)
+        && (dev->port->engine_sample != NULL ||
+            (dev->port->engine_status64 != NULL && dev->port->engine_sample64 != NULL));
 }
 
 /* ---- the parser --------------------------------------------------------- */
@@ -149,9 +151,9 @@ static uint16_t wr32b(uint8_t *p, uint32_t v)
 static uint16_t stats_body(ENF_Device *dev, uint8_t *out)
 {
     uint16_t o = 0;
-    o = (uint16_t)(o + wr32b(out + o, dev->produced));
-    o = (uint16_t)(o + wr32b(out + o, dev->sent));
-    o = (uint16_t)(o + wr32b(out + o, dev->dropped));
+    o = (uint16_t)(o + wr32b(out + o, (uint32_t)dev->produced));
+    o = (uint16_t)(o + wr32b(out + o, (uint32_t)dev->sent));
+    o = (uint16_t)(o + wr32b(out + o, (uint32_t)dev->dropped));
     return o;
 }
 
@@ -296,11 +298,11 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (mbps_x10 > 255u) {
             mbps_x10 = 255u;
         }
-        wr32b(v, dev->produced);
+        wr32b(v, (uint32_t)dev->produced);
         o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_STAT_PRODUCED, v, 4));
-        wr32b(v, dev->sent);
+        wr32b(v, (uint32_t)dev->sent);
         o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_STAT_SENT, v, 4));
-        wr32b(v, dev->dropped);
+        wr32b(v, (uint32_t)dev->dropped);
         o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_STAT_DROPPED, v, 4));
         v[0] = (uint8_t)mbps_x10;
         o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_STAT_MBPS, v, 1));
@@ -363,6 +365,14 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (dev->streaming) {
             return ENF_ST_ORDER;
         }
+        /* A newly supplied but unpaired wide callback must not silently
+         * fall back to the synthetic P0 source, including on legacy START.
+         * Old ports with no wide callbacks retain their existing behavior. */
+        if ((dev->port->engine_status64 != NULL || dev->port->engine_sample64 != NULL)
+            && dev->port->engine_sample == NULL
+            && (dev->port->engine_status64 == NULL || dev->port->engine_sample64 == NULL)) {
+            return ENF_ST_UNSUPPORTED;
+        }
         if (wants_packed) {
             if (dev->cfg.transfer != ENF_TM_RAW || payload[3] != dev->cfg.resolution
                 || (payload[3] != 10u && payload[3] != 12u && payload[3] != 14u)) {
@@ -423,6 +433,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         dev->sid = (dev->sid < 255) ? (uint8_t)(dev->sid + 1) : 1;
         dev->ses_dseq = 0;
         dev->produced = dev->sent = dev->dropped = 0;
+        dev->fft_last_cursor = 0;          /* START epoch, even when SID repeats */
         dev->pack_pos = 0;                 /* R245a: the cursor is
                                              * SESSION-SCOPED. The twin
                                              * always reset it; the C

@@ -50,7 +50,8 @@ void ENF_Init(ENF_Device *dev, const ENF_Port *port, const char *fw_version)
     dev->sample_fn = ENF_P0Sample;
     /* P1 (R246): an engine-bearing port swaps the sample source through
      * the same hook — the packer and the protocol stay untouched. */
-    if (port->engine_status != NULL && port->engine_sample != NULL) {
+    if ((port->engine_status != NULL || port->engine_status64 != NULL)
+        && port->engine_sample != NULL) {
         dev->sample_fn = port->engine_sample;
     }
 
@@ -63,6 +64,17 @@ void ENF_Init(ENF_Device *dev, const ENF_Port *port, const char *fw_version)
 void ENF_CtlFeed(ENF_Device *dev, const uint8_t *data, uint16_t len)
 {
     ENF_CtlParse(&dev->parser, data, len, on_frame, dev);
+}
+
+/* P0 only. Split before multiplying: elapsed_us*rate overflowed after
+ * roughly 107 days at 2 MS/s even though the session cursor was u64. */
+static uint64_t p0_target(uint64_t elapsed_us, uint32_t rate)
+{
+    uint64_t seconds = elapsed_us / 1000000ull;
+    uint64_t fraction = ((elapsed_us % 1000000ull) * rate) / 1000000ull;
+    if (rate == 0u) return 0u;
+    if (seconds > (UINT64_MAX - fraction) / rate) return UINT64_MAX;
+    return seconds * rate + fraction;
 }
 
 void ENF_Poll(ENF_Device *dev)
@@ -81,31 +93,35 @@ void ENF_Poll(ENF_Device *dev)
     /* 2. the session (P0: pattern-source catch-up; P1: the ADC engine) */
     if (dev->streaming) {
         uint64_t now = dev->port->now_us(dev->port->ctx);
-        uint32_t target = (uint32_t)(((now - dev->t0_us) *
-                                      (uint64_t)dev->cfg.rate) / 1000000ull);
         if (dev->pack_pos > dev->produced) {
-            /* R245a: a packing cursor may NEVER exceed the generation
-             * counter — resync a stale/poisoned cursor instead of letting
-             * the u32 backlog arithmetic wrap (see the START handler for
-             * the board story). Belt and braces: the reset at START is
-             * the cure, this guard is the immunity. */
+            /* START resets both; a poisoned cursor must not underflow. */
             dev->pack_pos = dev->produced;
         }
-        if (dev->port->engine_status != NULL) {
-            /* P1 (R246): the engine OWNS production — W is the ADC/DMA
-             * write cursor, not time arithmetic. Ring laps are honest
-             * loss (dropped + dma_overruns, the cursor skips); the
-             * per-poll budget caps the SEND batch (there is no
-             * generate-and-drop here: the backlog lives in the ring,
-             * bounded by it). */
-            uint32_t lost = 0;
-            uint32_t w = dev->port->engine_status(dev->port->ctx,
-                                                  dev->pack_pos, &lost);
-            /* The fastest channel can lap beyond the slowest channel's W.
-             * Only account the part on the common produced grid now. The
-             * engine will report the remainder against our new cursor on a
-             * later poll; advancing beyond W would underflow the backlog. */
-            uint32_t common = (w > dev->pack_pos) ? w - dev->pack_pos : 0u;
+        if (dev->port->engine_status64 != NULL || dev->port->engine_status != NULL) {
+            uint64_t lost = 0u, w, common;
+            if (dev->port->engine_status64 != NULL) {
+                w = dev->port->engine_status64(dev->port->ctx, dev->pack_pos, &lost);
+                /* A broken or stale port must not move an epoch backwards. */
+                if (w < dev->produced) { w = dev->produced; lost = 0u; }
+            } else {
+                uint32_t lost32 = 0u;
+                uint32_t w32 = dev->port->engine_status(dev->port->ctx,
+                                                        (uint32_t)dev->pack_pos, &lost32);
+                uint32_t delta = w32 - (uint32_t)dev->produced;
+                /* Best effort for old ports: unwrap only a forward movement
+                 * smaller than half the u32 domain. A legacy loss callback
+                 * still cannot prove correct ring-lap accounting at wrap. */
+                if (delta <= 0x7FFFFFFFu && dev->produced <= UINT64_MAX - delta) {
+                    w = dev->produced + delta;
+                    lost = lost32;
+                } else {
+                    w = dev->produced;
+                    lost = 0u;
+                }
+            }
+            /* The fastest channel may lap beyond the slowest W. Account
+             * only the common produced grid; report the rest on a later poll. */
+            common = (w > dev->pack_pos) ? w - dev->pack_pos : 0u;
             if (lost > common) lost = common;
             if (lost != 0u) {
                 dev->dropped += lost;
@@ -118,55 +134,47 @@ void ENF_Poll(ENF_Device *dev)
             }
             dev->produced = w;
             {
-                uint16_t k = (dev->cfg.transfer != ENF_TM_RAW)
-                             ? dev->cfg.k : 1;
-                /* A lap can cut through a K-sample window. Never silently
-                 * shift every subsequent aggregate onto a new grid: discard
-                 * only the already-produced suffix of that partial window,
-                 * count it separately from DMA loss, and finish aligning on
-                 * later polls if the rest has not been produced yet. */
+                uint16_t k = (dev->cfg.transfer != ENF_TM_RAW) ? dev->cfg.k : 1;
+                uint64_t avail;
+                /* After a lap, discard only the produced part of the
+                 * partial K window; keep the original, wide grid origin. */
                 if (k > 1u && dev->pack_pos < dev->produced) {
-                    uint32_t rem = dev->pack_pos % k;
+                    uint32_t rem = (uint32_t)(dev->pack_pos % k);
                     if (rem != 0u) {
                         uint32_t skip = (uint32_t)k - rem;
-                        uint32_t present = dev->produced - dev->pack_pos;
-                        if (skip > present) skip = present;
+                        uint64_t present = dev->produced - dev->pack_pos;
+                        if (skip > present) skip = (uint32_t)present;
                         dev->pack_pos += skip;
                         dev->dropped += skip;
                     }
                 }
-                uint32_t avail = dev->produced - dev->pack_pos;
+                avail = dev->produced - dev->pack_pos;
                 avail = (avail / k) * k;
-                if (avail > ENF_POLL_BATCH_MAX) {
+                if (avail > ENF_POLL_BATCH_MAX)
                     avail = (ENF_POLL_BATCH_MAX / k) * k;
-                }
-                if (avail != 0u) {
+                if (avail != 0u)
                     ENF_StreamDataBatch(dev, dev->pack_pos, avail, 0);
-                }
             }
-        } else if (target > dev->produced) {
-            uint16_t k = (dev->cfg.transfer != ENF_TM_RAW) ? dev->cfg.k : 1;
-            /* R243j/R243k: bound the BACKLOG (held tail + fresh deficit);
-             * the excess is generated-and-dropped, the cursor skips it. */
-            uint32_t backlog = ((target - dev->pack_pos) / k) * k;
-            if (backlog > ENF_POLL_BATCH_MAX) {
-                /* Both backlog and the allowed budget are whole windows.
-                 * Round the budget DOWN, not the excess down: for odd K the
-                 * latter could send more than ENF_POLL_BATCH_MAX per poll. */
-                uint32_t cut = backlog - (ENF_POLL_BATCH_MAX / k) * k;
-                dev->dropped += cut;
-                dev->pack_pos += cut;
-                if (!dev->overflow_evented) {
-                    dev->overflow_evented = 1;
-                    (void)ENF_EmitOverflowEvent(dev);
+        } else {
+            uint64_t elapsed = now >= dev->t0_us ? now - dev->t0_us : 0u;
+            uint64_t target = p0_target(elapsed, dev->cfg.rate);
+            if (target > dev->produced) {
+                uint16_t k = (dev->cfg.transfer != ENF_TM_RAW) ? dev->cfg.k : 1;
+                uint64_t backlog = ((target - dev->pack_pos) / k) * k;
+                if (backlog > ENF_POLL_BATCH_MAX) {
+                    uint64_t cut = backlog - (ENF_POLL_BATCH_MAX / k) * k;
+                    dev->dropped += cut;
+                    dev->pack_pos += cut;
+                    if (!dev->overflow_evented) {
+                        dev->overflow_evented = 1;
+                        (void)ENF_EmitOverflowEvent(dev);
+                    }
                 }
-            }
-            dev->produced = target;         /* full generation (R243j) */
-            {
-                uint32_t attempt = dev->produced - dev->pack_pos;
-                attempt = (attempt / k) * k;
-                if (attempt) {
-                    ENF_StreamDataBatch(dev, dev->pack_pos, attempt, 0);
+                dev->produced = target;
+                {
+                    uint64_t attempt = dev->produced - dev->pack_pos;
+                    attempt = (attempt / k) * k;
+                    if (attempt) ENF_StreamDataBatch(dev, dev->pack_pos, attempt, 0);
                 }
             }
         }

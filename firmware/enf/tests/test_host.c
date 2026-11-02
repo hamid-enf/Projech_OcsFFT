@@ -297,7 +297,8 @@ static ENF_Port mock_port = {
     NULL, NULL,                   /* R186: logic_stream_peek/commit_rle hooks */
     NULL, NULL, NULL, NULL,       /* R189: lane_mask / pat_ex / sync hooks */
     NULL, NULL,                   /* no physical LA profile: generic protocol */
-    NULL                          /* no optional ADC START failure evidence */
+    NULL,                         /* no optional ADC START failure evidence */
+    NULL, NULL                    /* optional long-session engine hooks */
 };
 
 static uint32_t mock_vref_uv_ret = 3284000u;
@@ -3019,7 +3020,7 @@ int main(void)
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -3179,7 +3180,7 @@ int main(void)
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -3205,7 +3206,7 @@ int main(void)
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;

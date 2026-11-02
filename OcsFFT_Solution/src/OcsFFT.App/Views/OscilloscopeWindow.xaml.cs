@@ -2814,7 +2814,7 @@ namespace Enf.OcsFFT.App.Views
             _runAcqCensusToken += active ? " wire=PACKED-v1" : " wire=LEGACY";
             if (requested && ConfigHint != null)
             {
-                string outcome = active ? "ADC wire: packed RAW v1 confirmed."
+                string outcome = active ? "ADC wire: packed RAW v1 confirmed (16-bit escape possible)."
                     : "ADC wire: legacy (unsupported firmware, 8/16-bit, or non-RAW mode).";
                 ConfigHint.Text = (ConfigHint.Text ?? "") + "  " + outcome;
             }
@@ -2827,8 +2827,22 @@ namespace Enf.OcsFFT.App.Views
         {
             var enf = _runDevice as Enf.OcsFFT.Transport.EnfDevice;
             if (enf == null || enf.State != DeviceState.Streaming) return "";
-            return enf.PackedRawActive ? "  ADC wire: packed RAW v1 confirmed."
+            return enf.PackedRawActive ? "  ADC wire: packed RAW v1 confirmed (16-bit escape possible)."
                 : "  ADC wire: legacy.";
+        }
+
+        // Render one atomic transport snapshot. ACK alone is not data: the
+        // two counts describe only accepted packets, in grid samples/channel.
+        private static string FormatPackedWireStatus(Enf.OcsFFT.Transport.EnfPackedWireObservation observation)
+        {
+            if (!observation.Streaming) return "wire: idle";
+            if (!observation.Negotiated) return "wire: LEGACY";
+            if (observation.NarrowSamples == 0 && observation.Escape16Samples == 0)
+                return "wire: PACKED-v1 / waiting for data";
+            return "wire: PACKED-v1 / " + observation.ConfiguredBits.ToString(CultureInfo.InvariantCulture)
+                + "b " + observation.NarrowSamples.ToString(CultureInfo.InvariantCulture)
+                + " · escape 16b " + observation.Escape16Samples.ToString(CultureInfo.InvariantCulture)
+                + " samples/ch";
         }
 
         /// <summary>R264 (the FULL chain, his ask: «نمی‌خوام فقط شبیه‌سازی
@@ -7320,13 +7334,11 @@ namespace Enf.OcsFFT.App.Views
                     {
                         if (device == null) return;   // GPT-F06: a device-less run — the machine retired its drain + bundle all the same
                         try { device.Stop(); } catch (Exception) { }
-            // R256 (the settle beat): the last in-flight UDP datagrams can
-            // still be crossing the wire when Stop returns — reading
-            // SamplesEmitted immediately books them as "unaccounted" (the
-            // finals say produced; the receive thread has not parsed the
-            // last datagrams yet). A quarter-second settle lets the
-            // receive loop drain what the board actually sent; what
-            // remains unaccounted AFTER that is a real loss.
+            // R256: retain the existing quarter-second teardown pause, but
+            // it is NOT a proven drain. EnfDevice.Stop has already cleared
+            // the SID and set Idle: a valid packet arriving after the reply
+            // is not emitted during this wait. Reconciliation below is only
+            // a bounded estimate; late-tail/STOP ordering remains open.
             System.Threading.Thread.Sleep(250);
             // R248 (phase 3): the ENF board's own wire accounting — the
             // finals (produced/sent/dropped) arrive in the STOP response,
@@ -7336,6 +7348,7 @@ namespace Enf.OcsFFT.App.Views
             int enfWireGaps = 0, enfGarbage = 0;
             int enfOverflowEvents = 0;
             long enfUnaccounted = 0;
+            bool enfUnaccountedKnown = false;
             Enf.OcsFFT.Transport.EnfDevice enfBoard =
                 device as Enf.OcsFFT.Transport.EnfDevice;
             if (enfBoard != null)
@@ -7349,29 +7362,31 @@ namespace Enf.OcsFFT.App.Views
                 // the dseq counter can only see losses of FRAMED datagrams
                 // that carried sequential numbers. The board's own finals
                 // see more: every sample it PRODUCED minus the ones it
-                // names as dropped must arrive at this host — when finals
-                // are valid, produced != emitted is a real loss even with
-                // a spotless dseq (the 2x1M round: produced 25,652,851 vs
-                // emitted 25,646,677 — 6,174 gone, wire stamped
-                // "0 gap"). "0 gap" is only ever claimed for losses no
-                // instrument can see; this difference IS an instrument.
-                if (enfBoard.LastFinals.Valid)
-                {
-                    enfUnaccounted = (long)enfBoard.LastFinals.Produced
-                        - enfBoard.LastFinals.Dropped
-                        - enfBoard.SamplesEmitted;
-                    if (enfUnaccounted < 0) enfUnaccounted = 0;   // a hot-started finals read cannot invent loss
-                }
+                // names as dropped should arrive at this host. For RAW
+                // only, compare equal-unit sample counts (the 2x1M round:
+                // produced 25,652,851 vs emitted 25,646,677). Aggregate
+                // display-axis points are not raw ADC grid units, so their
+                // comparison is unknown rather than a fabricated loss.
+                // This comparison is evidence, not proof that no other loss
+                // occurred, and u32 finals do not reveal an unobserved wrap.
+                // The legacy finals are u32 low words. If the observed grid
+                // has crossed 2^32, or the evidence is inconsistent, do not
+                // clamp a negative comparison to a false zero-loss result.
+                // Even an apparently consistent estimate cannot rule out a
+                // completely unobserved wrap or physical DMA loss.
+                enfUnaccountedKnown = Enf.OcsFFT.Transport.EnfSessionFinalsCheck.TryEstimate(
+                    enfBoard.LastFinals, enfBoard.SamplesEmitted, enfBoard.WireGapSamples,
+                    enfBoard.TransferMode, out enfUnaccounted);
                 Log.Info("ENF board finals — produced "
                     + enfBoard.LastFinals.Produced.ToString(CultureInfo.InvariantCulture)
                     + ", sent " + enfBoard.LastFinals.Sent.ToString(CultureInfo.InvariantCulture)
                     + ", dropped " + enfBoard.LastFinals.Dropped.ToString(CultureInfo.InvariantCulture)
-                    + " (finals " + (enfBoard.LastFinals.Valid ? "valid" : "not reported")
+                    + " (finals " + (enfBoard.LastFinals.Valid ? "valid u32 low words" : "not reported")
                     + "); wire: " + enfWireGaps.ToString(CultureInfo.InvariantCulture)
                     + " dseq gap(s), " + enfGarbage.ToString(CultureInfo.InvariantCulture)
                     + " garbage datagram(s), " + enfOverflowEvents.ToString(CultureInfo.InvariantCulture)
                     + " overflow event(s), "
-                    + enfUnaccounted.ToString(CultureInfo.InvariantCulture)
+                    + (enfUnaccountedKnown ? enfUnaccounted.ToString(CultureInfo.InvariantCulture) : "unknown (u32/mode/inconsistent)")
                     + " sample(s) unaccounted, "
                     + enfBoard.SamplesEmitted.ToString(CultureInfo.InvariantCulture)
                     + " sample(s) emitted; START queue: "
@@ -7380,19 +7395,19 @@ namespace Enf.OcsFFT.App.Views
                     + " replayed, " + enfBoard.StartupUnbufferedDatagrams.ToString(CultureInfo.InvariantCulture)
                     + " unbuffered datagram(s), peak " + enfBoard.StartupPeakBytes.ToString(CultureInfo.InvariantCulture)
                     + " payload bytes");
-                // R255-b: a wire loss is never silent — the log line above
-                // always lands; a REAL loss (dseq gap, unaccounted samples)
-                // also surfaces in the hint from here (the UI thread is
+                // R255-b: the log line above always lands; a dseq gap,
+                // unknown comparison or nonzero estimate also surfaces in
+                // the hint from here (the UI thread is
                 // free; the garbage-datagram count stays log-only — one
                 // benign datagram per run is the documented steady state).
-                if (enfWireGaps > 0 || enfUnaccounted > 0)
+                if (enfWireGaps > 0 || !enfUnaccountedKnown || enfUnaccounted > 0)
                 {
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
                         ConfigHint.Text = "ENF wire (run just closed): "
                             + enfWireGaps.ToString(CultureInfo.InvariantCulture)
                             + " dseq gap(s), "
-                            + enfUnaccounted.ToString(CultureInfo.InvariantCulture)
+                            + (enfUnaccountedKnown ? enfUnaccounted.ToString(CultureInfo.InvariantCulture) : "unknown (u32/mode/inconsistent)")
                             + " sample(s) unaccounted — details in the log.";
                     }));
                 }
@@ -10974,6 +10989,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 _autoPausedByMaxPerf = false;
                 OnRunStop(this, new RoutedEventArgs());
+            }
+            if (PackedRawStatusText != null)
+            {
+                var board = _runDevice as Enf.OcsFFT.Transport.EnfDevice;
+                string wire = board == null ? "wire: idle" : FormatPackedWireStatus(board.PackedWireObservation);
+                if (PackedRawStatusText.Text != wire) PackedRawStatusText.Text = wire;
             }
             UpdateStatus();
             Enf.OcsFFT.Core.UiStallTrail.Mark("ui-tick-end");

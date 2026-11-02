@@ -35,6 +35,7 @@ def main():
     generated = out / 'ScopeStagingBlock.cs'
     generated.write_text("""using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Signals;
@@ -48,7 +49,8 @@ internal sealed class ScopeStagingBlock {
   public ISampleSource[] _sources = new ISampleSource[4];
   public void Execute(EnfDevice board, List<DeviceChannel> boardChannels, List<int> enfChannels, double boardEffGrid) {
 """ + source + '\n  }\n' + hint_method +
-        '\n  public string WireHint() { return ConfirmedPackedWireHint(); }\n}\n', encoding='utf-8')
+        '\n  public string WireHint() { return ConfirmedPackedWireHint(); }\n'
+        '  public string WireStatus(EnfPackedWireObservation observation) { return FormatPackedWireStatus(observation); }\n}\n', encoding='utf-8')
     exe = out/'StartRaceProbe.exe'
     cmd = [str(a.dotnet), str(a.csc), '-nologo', '-nostdlib+', '-langversion:7.3', '-target:exe', '-out:'+str(exe)]
     cmd += ['-r:'+str(a.refs/(r+'.dll')) for r in ('mscorlib','System','System.Core')]

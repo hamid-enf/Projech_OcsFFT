@@ -62,14 +62,17 @@ static void enf_crc_hw_init(void)
     uint32_t got;
     __HAL_RCC_CRC_CLK_ENABLE();
     hwcrc.Instance = CRC;
-    hwcrc.Init.DefaultPolynomialUse    = DISABLE;
-    hwcrc.Init.Polynomial              = 0x8005u;   /* MODBUS, MSB-first form */
+    /* The H7 HAL uses DEFAULT_*_DISABLE == 1, not the unrelated DISABLE
+     * peripheral switch. Polynomial belongs to Init; input format belongs
+     * to the handle itself (as in the Cube H743 CRC header). */
+    hwcrc.Init.DefaultPolynomialUse    = DEFAULT_POLYNOMIAL_DISABLE;
+    hwcrc.Init.GeneratingPolynomial    = 0x8005u;   /* MODBUS, MSB-first form */
     hwcrc.Init.CRCLength               = CRC_POLYLENGTH_16B;
-    hwcrc.Init.DefaultInitValueUse     = DISABLE;
+    hwcrc.Init.DefaultInitValueUse     = DEFAULT_INIT_VALUE_DISABLE;
     hwcrc.Init.InitValue               = 0xFFFFu;
     hwcrc.Init.InputDataInversionMode  = CRC_INPUTDATA_INVERSION_BYTE;   /* reflected-in */
     hwcrc.Init.OutputDataInversionMode = CRC_OUTPUTDATA_INVERSION_ENABLE; /* reflected-out */
-    hwcrc.Init.InputDataFormatMode     = CRC_INPUTDATA_FORMAT_BYTES;
+    hwcrc.InputDataFormat              = CRC_INPUTDATA_FORMAT_BYTES;
     if (HAL_CRC_Init(&hwcrc) != HAL_OK) {
         hwcrc_ok = 0;
     } else {
@@ -366,7 +369,9 @@ static uint64_t port_now_us(void *ctx)
  *     ~0x30004A00 RX pool, 0x30006000 + 16 KiB heap): 0x3000C000 /
  *     0x30014000 / 0x3001C000. DMA1 reaches all of D2. If the Cube
  *     memory map ever moves, move the three bases with it. LAW: the
- *     main loop must poll faster than ring_time/2 (16.4 ms at 1 MHz).
+ *     main loop must poll faster than ring_time/2 (~8.192 ms at 1 MHz;
+ *     ~4.096 ms at 2 MHz). NDTR alone cannot reveal one or more complete
+ *     DMA laps between polls, regardless of cursor width.
  *   - D-cache: the CPU never writes the rings, so invalidate-before-read
  *     is ALWAYS line-safe (R243h); invalidation is gated on NDTR
  *     movement and covers only the newly written span (the helper
@@ -449,7 +454,7 @@ typedef struct {
     ADC_HandleTypeDef hadc;                /* ours, not Cube's */
     DMA_HandleTypeDef hdma;
     TIM_HandleTypeDef htim;
-    uint32_t w;                            /* absolute samples since START */
+    uint64_t w;                            /* absolute grid samples since START; poll-owned */
     uint32_t prev_pos;                     /* ring position at last status */
     uint8_t  running;
 } enf_engine_t;
@@ -898,10 +903,10 @@ static void port_engine_stop(void *ctx)
  * has it — the slowest W paces the session; and a grid index is LOST when
  * the FASTEST engine's ring has lapped past it. Each lost sample is
  * reported exactly once (the reader cursor skips it on the caller side). */
-static uint32_t port_engine_status(void *ctx, uint32_t read_pos,
-                                   uint32_t *lost)
+static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
+                                     uint64_t *lost)
 {
-    uint32_t w_min = 0u, oldest_max = 0u;
+    uint64_t w_min = 0u, oldest_max = 0u;
     uint8_t any_running = 0;
     int i;
 
@@ -911,7 +916,7 @@ static uint32_t port_engine_status(void *ctx, uint32_t read_pos,
     }
     for (i = 0; i < 3; i++) {
         enf_engine_t *e = &enf_eng[i];
-        uint32_t w, oldest;
+        uint64_t w, oldest;
         if (e->running) {
             uint32_t ndtr = __HAL_DMA_GET_COUNTER(&e->hdma);
             uint32_t pos = ENF_ADC_RING - ndtr;
@@ -925,7 +930,8 @@ static uint32_t port_engine_status(void *ctx, uint32_t read_pos,
                 adc_invalidate_span(enf_hw[i].ring, e->prev_pos,
                                     pos);   /* before ANY read (R243h) */
                 if (adc_stage_on != 0u) {
-                    adc_stage_copy_span(i, e->w, delta);
+                    /* Both rings have power-of-two sizes dividing 2^32. */
+                    adc_stage_copy_span(i, (uint32_t)e->w, delta);
                 }
                 e->w += delta;
                 e->prev_pos = pos;
@@ -953,6 +959,17 @@ static uint32_t port_engine_status(void *ctx, uint32_t read_pos,
     return w_min;
 }
 
+/* Keep the old port slot for existing callers/tests. It exposes only the low
+ * word and saturates a loss that cannot fit; long-session ENF_Poll always
+ * selects the wide callback instead. */
+static uint32_t port_engine_status(void *ctx, uint32_t read_pos, uint32_t *lost)
+{
+    uint64_t lost64 = 0u;
+    uint64_t w = port_engine_status64(ctx, read_pos, &lost64);
+    if (lost != NULL) *lost = lost64 > UINT32_MAX ? UINT32_MAX : (uint32_t)lost64;
+    return (uint32_t)w;
+}
+
 static int16_t port_engine_sample(uint8_t ch, uint32_t n, uint8_t resolution)
 {
     uint16_t raw;
@@ -973,6 +990,13 @@ static int16_t port_engine_sample(uint8_t ch, uint32_t n, uint8_t resolution)
     }
     v = (int16_t)((uint16_t)raw ^ 0x8000u);  /* offset binary -> signed */
     return (resolution == 8u) ? (int16_t)(v >> 8) : v;
+}
+
+static int16_t port_engine_sample64(uint8_t ch, uint64_t n, uint8_t resolution)
+{
+    /* STM32's 16,384/65,536 rings divide 2^32, so low bits select
+     * precisely the same slot on both sides of a 32-bit wrap. */
+    return port_engine_sample(ch, (uint32_t)n, resolution);
 }
 
 /* ---- R148: the PWM output engine (SET_PWM) + the board table ---------
@@ -3729,7 +3753,9 @@ static const ENF_Port stm32_port = {
     port_pwm_pattern_is_running,  /* R189: DMA_NORMAL burst completion reap */
     port_logic_supported_groups,
     port_logic_supported_lanes,
-    port_engine_start_fault
+    port_engine_start_fault,
+    port_engine_status64,
+    port_engine_sample64
 };
 
 const ENF_Port *ENF_STM32_Port(void)

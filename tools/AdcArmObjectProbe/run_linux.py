@@ -106,13 +106,20 @@ def main():
         obj = out / (label + '-size.o')
         invoke(flags + ['-I' + str(out / label), '-c', size_source, '-o', obj])
         verify_arm(obj); sizes[label] = symbol_size(obj, 'device_size')
+    port_source = out / 'port-size.c'
+    port_source.write_text('#include "enf.h"\nconst unsigned char port_size[sizeof(ENF_Port)] = {0};\n')
+    for label in ('old', 'current'):
+        obj = out / (label + '-port-size.o')
+        invoke(flags + ['-I' + str(out / label), '-c', port_source, '-o', obj])
+        verify_arm(obj); sizes[label + '_port'] = symbol_size(obj, 'port_size')
+    sizes['port_delta'] = sizes['current_port'] - sizes['old_port']
     scratch_source = out / 'scratch-size.c'
     scratch_source.write_text('#include "enf.h"\nconst unsigned char scratch_size[sizeof(((ENF_Device *)0)->adc_packed_scratch)] = {0};\n')
     scratch_obj = out / 'scratch-size.o'
     invoke(flags + ['-I' + str(out / 'current'), '-c', scratch_source, '-o', scratch_obj])
     verify_arm(scratch_obj); sizes['scratch'] = symbol_size(scratch_obj, 'scratch_size')
     sizes['delta'] = sizes['current'] - sizes['old']
-    if sizes['scratch'] != 1472 or sizes['delta'] != 1472:
+    if sizes['scratch'] != 1472 or sizes['delta'] != 1504 or sizes['port_delta'] != 8:
         raise RuntimeError('unexpected ARM scratch/structure delta: ' + repr(sizes))
     if before != source_hashes(): raise RuntimeError('source changed during cross-object probe')
     if compiler_before != sha(zig): raise RuntimeError('compiler changed during cross-object probe')
@@ -123,6 +130,7 @@ def main():
                 'limits': 'unlinked Cortex-M7 objects, stub string declarations; no HAL/lwIP, Cube link, execution or throughput'}
     (out / 'manifest.json').write_text(json.dumps(metadata, indent=2, sort_keys=True) + '\n')
     print('ARM ABI sizeof(ENF_Device): old {old}, current {current}, delta {delta}; scratch {scratch} bytes'.format(**sizes))
+    print('ARM ABI sizeof(ENF_Port): old {old_port}, current {current_port}, delta {port_delta} bytes'.format(**sizes))
     print('ARM CROSS-OBJECT PROBE: {0}/{0} objects + ABI check passed; NOT a firmware build or board test'.format(len(NAMES)))
     return 0
 

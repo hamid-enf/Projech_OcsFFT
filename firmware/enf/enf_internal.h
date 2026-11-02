@@ -93,8 +93,18 @@ int ENF_EmitLogicStream(ENF_Device *dev, uint16_t push_seq,
  * tstamp of the first sample, <= ENF_MTU_PAYLOAD per datagram) and send.
  * Updates produced/sent/dropped + session DSEQ. Mirrors the twin's
  * build_data_dgrams + poll accounting. */
-void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count,
+void ENF_StreamDataBatch(ENF_Device *dev, uint64_t n_from, uint64_t n_count,
                          uint8_t flush);
+
+/* The wide optional engine hook keeps non-power-of-two port rings correct.
+ * The legacy hook receives the low 32 bits; STM32 rings divide 2^32. */
+static inline int16_t ENF_DeviceSample(const ENF_Device *dev, uint8_t ch,
+                                       uint64_t n, uint8_t resolution)
+{
+    if (dev->port->engine_status64 != NULL && dev->port->engine_sample64 != NULL)
+        return dev->port->engine_sample64(ch, n, resolution);
+    return dev->sample_fn(ch, (uint32_t)n, resolution);
+}
 
 /* Format code for the session's transfer mode (FLAGS bits 1..3). */
 uint8_t ENF_FmtCode(const ENF_Config *cfg);

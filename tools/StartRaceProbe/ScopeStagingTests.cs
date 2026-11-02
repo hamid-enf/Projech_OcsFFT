@@ -48,7 +48,17 @@ internal static class ScopeStagingTests
             var active = typeof(EnfDevice).GetField("_packedRawActive", BindingFlags.Instance | BindingFlags.NonPublic);
             active.SetValue(d, true);
             StartRaceProbe.Check("Scope running hint displays only confirmed packed state",
-                ui.WireHint().Contains("ADC wire: packed RAW v1 confirmed."));
+                ui.WireHint().Contains("ADC wire: packed RAW v1 confirmed (16-bit escape possible)."));
+            var waiting = new EnfPackedWireObservation { Streaming = true, Negotiated = true, ConfiguredBits = 10 };
+            StartRaceProbe.Check("Scope width label distinguishes ACK from observed data",
+                ui.WireStatus(waiting).Contains("waiting for data"));
+            var observed = new EnfPackedWireObservation { Streaming = true, Negotiated = true,
+                ConfiguredBits = 10, NarrowSamples = 320, Escape16Samples = 24 };
+            StartRaceProbe.Check("Scope width label names accepted narrow and 16-bit escape grids",
+                ui.WireStatus(observed).Contains("10b 320") && ui.WireStatus(observed).Contains("escape 16b 24"));
+            StartRaceProbe.Check("Scope label does not claim a packed wire for legacy or idle",
+                ui.WireStatus(new EnfPackedWireObservation { Streaming = true }) == "wire: LEGACY"
+                && ui.WireStatus(new EnfPackedWireObservation()) == "wire: idle");
             active.SetValue(d, false);
             d.Stop();
             StartRaceProbe.Check("Scope wire hint does not claim an active format after stop", ui.WireHint() == "");

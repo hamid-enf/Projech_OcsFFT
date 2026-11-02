@@ -38,7 +38,7 @@
 #include <string.h>
 #include <math.h>
 
-#include "enf.h"
+#include "enf_internal.h"
 
 #include "ffta_types.h"
 #include "ffta_status.h"
@@ -97,7 +97,6 @@ static FFTA_Context _fft_ctx;
 static uint32_t _fft_key_size, _fft_key_rate;
 static uint8_t  _fft_key_window, _fft_key_dc;
 static uint8_t  _fft_ctx_ready;
-static uint32_t _fft_last_cursor;   /* dev->produced at the last analysis */
 
 /* the i16->volts border law (the wire's own volts law, one place) */
 static float enf_fft_volts(int16_t raw, float vref)
@@ -109,7 +108,8 @@ static float enf_fft_volts(int16_t raw, float vref)
 
 int ENF_FftEngineTick(ENF_Device *dev)
 {
-    uint32_t n, bins, i, cursor, start;
+    uint32_t n, bins, i;
+    uint64_t cursor, start;
     uint8_t ch, res;
     float vref;
     FFTA_Config fc;
@@ -133,7 +133,8 @@ int ENF_FftEngineTick(ENF_Device *dev)
         return 0;    /* the configured channel is not in the session */
     }
     cursor = dev->produced;         /* grid samples per channel since START */
-    if (cursor < n || cursor - _fft_last_cursor < n) {
+    if (cursor < dev->fft_last_cursor) dev->fft_last_cursor = 0u;
+    if (cursor < n || cursor - dev->fft_last_cursor < n) {
         return 0;                   /* not a full NEW window yet */
     }
 
@@ -201,7 +202,7 @@ int ENF_FftEngineTick(ENF_Device *dev)
         _fft_key_rate = dev->cfg.rate;
         _fft_key_window = dev->fft.window;
         _fft_key_dc = dev->fft.remove_dc;
-        _fft_last_cursor = 0;       /* the new shape starts fresh */
+        dev->fft_last_cursor = 0;  /* the new shape starts fresh */
         if (cursor < n) {
             return 0;
         }
@@ -214,7 +215,7 @@ int ENF_FftEngineTick(ENF_Device *dev)
     res = dev->cfg.resolution;
     vref = (float)dev->cfg.vref_uv / 1000000.0f;
     for (i = 0; i < n; i++) {
-        _fft_time[i] = enf_fft_volts(dev->sample_fn(ch, start + i, res), vref);
+        _fft_time[i] = enf_fft_volts(ENF_DeviceSample(dev, ch, start + i, res), vref);
     }
 
     /* the RMS law = the C# TotalRms law: the time-domain RMS of the RAW
@@ -254,6 +255,6 @@ int ENF_FftEngineTick(ENF_Device *dev)
     while ((bins & 1u) == 0u) { bins >>= 1; out.size_log2++; }
     out.flags = dev->fft.remove_dc ? 1u : 0u;
 
-    _fft_last_cursor = cursor;
+    dev->fft_last_cursor = cursor;
     return ENF_EmitFftResults(dev, &out) == 0 ? 1 : 0;
 }

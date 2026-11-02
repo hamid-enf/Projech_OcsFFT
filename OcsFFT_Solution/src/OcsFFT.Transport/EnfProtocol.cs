@@ -566,6 +566,10 @@ namespace Enf.OcsFFT.Transport
         /// <summary>Real samples per channel for validated FmtPackedRaw;
         /// zero for other formats. Do not infer this from padded byte length.</summary>
         public int PackedSampleCount;
+        /// <summary>Validated width actually used in this data datagram:
+        /// the negotiated 10/12/14 or the lossless 16-bit escape. Zero for
+        /// non-packed data. Set only when the whole datagram commits.</summary>
+        public int PackedWireBits;
     }
 
     public sealed class EnfStreamParser
@@ -1122,6 +1126,7 @@ namespace Enf.OcsFFT.Transport
                 TimestampUs = tstamp,
                 FirstChunkLen = stFirstChunkLen,
                 PackedSampleCount = stPackedCount,
+                PackedWireBits = stPackedWireBits,
                 HoleBeforeData = 0
             };
             if (sid >= 1 && ledger != null && hasData)

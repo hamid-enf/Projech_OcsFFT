@@ -24,7 +24,7 @@ internal sealed class HandshakeBoard : ITransport, IEnfDatagramSource
     public int BeforeAck = 2, Stops;
     public byte ExtendedStatus = EnfProtocol.StOk;
     public byte[] OverrideAck = null;
-    public bool DisableReply = false;
+    public bool DisableReply = false, SuppressStopReply = false;
     public readonly List<byte[]> Requests = new List<byte[]>();
     public event Action<byte[], int> DatagramReceived;
     public HandshakeBoard()
@@ -71,7 +71,11 @@ internal sealed class HandshakeBoard : ITransport, IEnfDatagramSource
         byte cmd, seq; byte[] payload;
         if (!EnfProtocol.TryDecodeFrame(frame, out cmd, out seq, out payload)) throw new Exception("bad command fixture");
         if (cmd == EnfProtocol.CmdGetInfo) infoPending = true;
-        if (cmd == EnfProtocol.CmdStop) Stops++;
+        if (cmd == EnfProtocol.CmdStop)
+        {
+            Stops++;
+            if (SuppressStopReply) return; // deterministic lost STOP response
+        }
         if (cmd != EnfProtocol.CmdStart) { fake.Write(b, o, n); return; }
         Requests.Add((byte[])payload.Clone());
         if (DisableReply) return;
@@ -89,11 +93,13 @@ internal sealed class HandshakeBoard : ITransport, IEnfDatagramSource
             for (int i = Math.Min(BeforeAck, Session.Packets.Count); i < Session.Packets.Count; i++) Emit(Session.Packets[i]);
     }
     public void EmitCaptured(WireSession s) { Emit(s.Packets[0]); }
-    public void EmitLegacy()
+    public void EmitRaw(byte[] packet) { Emit(packet); }
+    public void EmitLegacy() { EmitLegacySequence(0); }
+    public void EmitLegacySequence(uint dseq)
     {
         var ts = new byte[] { 0x40, 0x42, 0x0f, 0, 0, 0, 0, 0 }; // 1,000,000 us
         var samples = new byte[] { 0, 0x80, 0, 0, 0xff, 0x7f };
-        Emit(Concat(EnfProtocol.StreamHeader(1, 1, 0), ts, EnfProtocol.Chunk(0, samples)));
+        Emit(Concat(EnfProtocol.StreamHeader(1, 1, dseq), ts, EnfProtocol.Chunk(0, samples)));
     }
     public string Description { get { return "synthetic negotiated START fixture"; } }
     public bool IsOpen { get { return fake.IsOpen; } }

@@ -254,7 +254,8 @@ static ENF_Port mock_port = {
     NULL, NULL,            /* R186: no logic_stream_peek/commit_rle hooks */
     NULL, NULL, NULL, NULL, /* R189: no lane_mask / pat_ex / sync hooks */
     NULL, NULL,            /* no physical LA profile */
-    NULL                   /* no optional ADC START failure evidence */
+    NULL,                  /* no optional ADC START failure evidence */
+    NULL, NULL             /* optional long-session engine hooks */
 };
 
 static ENF_Device dev;
@@ -294,6 +295,20 @@ static int16_t fx_sample_fn(uint8_t ch, uint32_t n, uint8_t resolution)
 {
     (void)ch; (void)resolution;
     return fx_i16[n % FX_N];
+}
+
+static uint64_t fft_next_wide;
+static unsigned fft_wide_reads, fft_bad_index;
+static uint64_t fft_status64(void *ctx, uint64_t read_pos, uint64_t *lost)
+{
+    (void)ctx; (void)read_pos; *lost = 0u; return dev.produced;
+}
+static int16_t fft_sample64(uint8_t ch, uint64_t n, uint8_t resolution)
+{
+    if (n != fft_next_wide) fft_bad_index++;
+    fft_next_wide = n + 1u;
+    fft_wide_reads++;
+    return fx_sample_fn(ch, (uint32_t)n, resolution);
 }
 
 /* parse the 47-B results payload back out (the reader's law) */
@@ -481,6 +496,50 @@ int main(void)
                 check("pipeline: no FFT events while not streaming", ev == 0);
             }
         }
+    }
+
+    /* The real FFT engine must read the correct wide grid on both sides
+     * of carry and reset its cadence on a new session. Fake samples/port. */
+    {
+        const uint64_t edge = (1ull << 32) - 128u;
+        ENF_Init(&dev, &mock_port, "fft-wide-fixture");
+        mock_port.engine_status64 = fft_status64;
+        mock_port.engine_sample64 = fft_sample64;
+        dev.sample_fn = fx_sample_fn;
+        dev.streaming = 1u; dev.sid = 201u;
+        dev.cfg.channels = 1u; dev.cfg.resolution = 16u; dev.cfg.rate = 10000u;
+        dev.fft.enable = 1u; dev.fft.size = 256u; dev.fft.channel = 0u;
+        dev.produced = edge; fft_next_wide = edge - 256u;
+        fft_wide_reads = fft_bad_index = 0u; dg_count = 0;
+        check("fft-wide: pre-wrap full window uses wide source indices",
+              ENF_FftEngineTick(&dev) == 1 && fft_wide_reads == 256u && fft_bad_index == 0u);
+        dev.produced = edge + 256u;
+        fft_next_wide = edge; fft_wide_reads = fft_bad_index = 0u;
+        check("fft-wide: next full window crosses carry without silence or truncation",
+              ENF_FftEngineTick(&dev) == 1 && fft_wide_reads == 256u && fft_bad_index == 0u);
+        fft_wide_reads = 0u;
+        check("fft-wide: no second FFT from the same window",
+              ENF_FftEngineTick(&dev) == 0 && fft_wide_reads == 0u);
+        dev.sid = 202u; dev.produced = 256u; fft_next_wide = 0u;
+        fft_wide_reads = fft_bad_index = 0u;
+        check("fft-wide: lower cursor restarts cadence at the first complete window",
+              ENF_FftEngineTick(&dev) == 1 && fft_wide_reads == 256u && fft_bad_index == 0u);
+        dev.produced = 512u; fft_next_wide = 256u;
+        fft_wide_reads = fft_bad_index = 0u;
+        check("fft-wide: old epoch cadence reaches 512", ENF_FftEngineTick(&dev) == 1
+              && fft_wide_reads == 256u && fft_bad_index == 0u);
+        /* A SID can recur after 255 STARTs while FFT polling is disabled.
+         * Simulate that alias: new cursor 600 > old 512, but their delta is
+         * smaller than one FFT window. SID/cursor comparison alone fails. */
+        dev.streaming = 0u; dev.has_config = 1u; dev.sid = 201u;
+        ENF_CtlDispatch(&dev, ENF_CMD_START, 99u, NULL, 0u);
+        check("fft-wide: actual START resets the cadence despite repeated SID",
+              dev.streaming && dev.sid == 202u && dev.fft_last_cursor == 0u);
+        dev.produced = 600u; fft_next_wide = 344u;
+        fft_wide_reads = fft_bad_index = 0u;
+        check("fft-wide: repeated SID emits first new-epoch window without waiting",
+              ENF_FftEngineTick(&dev) == 1 && fft_wide_reads == 256u && fft_bad_index == 0u);
+        mock_port.engine_status64 = NULL; mock_port.engine_sample64 = NULL;
     }
 
     printf("\nfirmware/enf FFTA parity tests: %d/%d\n", g_pass, g_total);

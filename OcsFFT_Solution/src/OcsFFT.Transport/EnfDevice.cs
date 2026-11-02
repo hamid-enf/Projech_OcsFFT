@@ -288,11 +288,49 @@ namespace Enf.OcsFFT.Transport
         public string SourceIp = "192.168.137.2";
     }
 
-    /// <summary>The finals a STOP response carries (produced/sent/dropped).</summary>
+    /// <summary>The legacy STOP response carries the low 32 bits of each
+    /// session counter; Valid means a response arrived, not that wrap or
+    /// physical loss can be ruled out.</summary>
     public struct EnfSessionFinals
     {
         public uint Produced, Sent, Dropped;
         public bool Valid;
+    }
+
+    /// <summary>Conservative comparison with legacy 32-bit STOP finals.
+    /// A successful comparison is still only an estimate: a missed full
+    /// counter wrap or unobserved physical DMA loss cannot be ruled out.</summary>
+    public static class EnfSessionFinalsCheck
+    {
+        public static bool TryEstimate(EnfSessionFinals finals, long emitted, long observedGap,
+                                       byte transferMode, out long unaccounted)
+        {
+            unaccounted = 0;
+            const long modulus = 1L << 32;
+            // Transport's emitted/gap counters are display-axis points. In
+            // aggregate modes they are NOT the board's raw grid units (and
+            // MINMAX emits two points per window). Never subtract unlike units.
+            if (transferMode != EnfProtocol.TmRaw || !finals.Valid || emitted < 0 || observedGap < 0 || emitted >= modulus
+                || observedGap >= modulus - emitted || emitted > finals.Produced
+                || finals.Dropped > finals.Produced || finals.Sent > finals.Produced)
+                return false;
+            long expected = (long)finals.Produced - finals.Dropped;
+            if (finals.Sent != expected || emitted > expected
+                || observedGap > (long)finals.Produced - emitted)
+                return false; // hot start, wrap, or inconsistent evidence
+            unaccounted = expected - emitted;
+            return true;
+        }
+    }
+
+    /// <summary>Accepted packed-v1 payload evidence for this START/SID.
+    /// Counts are grid samples per selected channel, not totals across
+    /// channels, and do not establish that no packets or samples were lost.</summary>
+    public struct EnfPackedWireObservation
+    {
+        public bool Streaming, Negotiated;
+        public int ConfiguredBits;
+        public long NarrowSamples, Escape16Samples;
     }
 
     public sealed partial class EnfDevice : IAcquisitionDevice
@@ -337,6 +375,7 @@ namespace Enf.OcsFFT.Transport
         private DeviceCapabilities _caps;
         private byte _packedRawWidths;
         private bool _packedRawActive;
+        private long _packedNarrowSamples, _packedEscape16Samples;
         private DeviceState _state = DeviceState.Disconnected;
         private AcquisitionRequest _request;
         private EnfAcqConfig _config;
@@ -374,7 +413,7 @@ namespace Enf.OcsFFT.Transport
         private readonly Queue<byte[]> _startupPackets = new Queue<byte[]>();
         private EnfStreamParser _startupControlParser;
         private bool _startupBuffering, _startupCancelled, _startupOverflow, _starting;
-        private bool _configuring, _configurationCancelled, _closing;
+        private bool _configuring, _configurationCancelled, _closing, _stopping;
         private int _startupBytes, _startupBuffered, _startupReplayed, _startupPeakBytes;
         private long _startupUnbuffered;
         /// <summary>Actual datagrams retained during START/replay, including control packets.</summary>
@@ -449,6 +488,32 @@ namespace Enf.OcsFFT.Transport
         /// <summary>True only for a still-streaming session whose packed START
         /// received the exact ACK; an error no longer claims an active wire.</summary>
         public bool PackedRawActive { get { lock (_gate) { return _packedRawActive && _state == DeviceState.Streaming; } } }
+
+        private static long AddPackedSamples(long current, int samples)
+        {
+            return samples > 0 && current > long.MaxValue - samples
+                ? long.MaxValue : current + Math.Max(0, samples);
+        }
+
+        /// <summary>One atomic snapshot: START acknowledgement and actual
+        /// accepted packet widths are deliberately separate evidence.</summary>
+        public EnfPackedWireObservation PackedWireObservation
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return new EnfPackedWireObservation
+                    {
+                        Streaming = _state == DeviceState.Streaming,
+                        Negotiated = _packedRawActive && _state == DeviceState.Streaming,
+                        ConfiguredBits = _config == null ? 0 : _config.ResolutionBits,
+                        NarrowSamples = _packedNarrowSamples,
+                        Escape16Samples = _packedEscape16Samples
+                    };
+                }
+            }
+        }
 
         public DeviceCapabilities Capabilities
         {
@@ -614,9 +679,9 @@ namespace Enf.OcsFFT.Transport
         {
             lock (_gate)
             {
-                if (_state != DeviceState.Disconnected || _closing || _configuring || _starting)
+                if (_state != DeviceState.Disconnected || _closing || _configuring || _starting || _stopping)
                 {
-                    throw new InvalidOperationException("Open: the device is already open or a close/configure/start is in progress ("
+                    throw new InvalidOperationException("Open: the device is already open or a close/configure/start/stop is in progress ("
                         + _state + ").");
                 }
             }
@@ -766,9 +831,9 @@ namespace Enf.OcsFFT.Transport
                 {
                     throw new InvalidOperationException("Configure: open the device first.");
                 }
-                if (_starting || _configuring || _closing)
+                if (_starting || _configuring || _closing || _stopping)
                 {
-                    throw new InvalidOperationException("Configure: START, Configure or Close is in progress.");
+                    throw new InvalidOperationException("Configure: START, STOP, Configure or Close is in progress.");
                 }
                 if (_state != DeviceState.Idle && _state != DeviceState.Armed)
                 {
@@ -1548,11 +1613,14 @@ namespace Enf.OcsFFT.Transport
             byte packedBits = 0, packedMask = 0;
             lock (_gate)
             {
-                if (_state != DeviceState.Armed || _starting || _configuring || _closing)
+                if (_state != DeviceState.Armed || _starting || _configuring || _closing || _stopping)
                 {
                     throw new InvalidOperationException(
                         "Start: configure a request first and wait for any prior START (state " + _state + ").");
                 }
+                // Finals belong to one completed STOP only. Once a fresh
+                // START is attempted, an older response cannot describe it.
+                LastFinals = default(EnfSessionFinals); // START epoch
                 _packedRawActive = false;
                 if (preferPackedRaw && _config != null && _config.Transfer == EnfProtocol.TmRaw)
                 {
@@ -1607,6 +1675,7 @@ namespace Enf.OcsFFT.Transport
                         throw new InvalidOperationException("START was cancelled before its SID was applied.");
                     _sid = response.Body[0];
                     _sessionEmitted = 0;
+                    _packedNarrowSamples = _packedEscape16Samples = 0;
                     _malformedAnnounced = false;
                     _sessionWireIndex = 0;
                     _wireGapSamples = 0;
@@ -1685,50 +1754,65 @@ namespace Enf.OcsFFT.Transport
         {
             lock (_gate)
             {
+                // Never enqueue a second STOP behind the first: it can
+                // outlive the first transition to Idle and target a later run.
+                // A synchronous caller gets an explicit refusal, not a
+                // false claim that the still-pending STOP has completed.
+                if (_stopping || _closing)
+                    throw new InvalidOperationException("Stop: STOP or Close is already in progress.");
                 // Stop may race a pending START. Mark cancellation before
                 // queuing STOP so an eventual SID can never resurrect it.
                 if (_startupBuffering) _startupCancelled = true;
                 else if (_state != DeviceState.Streaming) return; // documented no-op
+                _stopping = true;
+                // Invalidate before waiting: a timeout or failed STOP cannot
+                // leave an earlier session's finals looking current.
+                LastFinals = default(EnfSessionFinals); // before STOP command
             }
-            EnfCtlResponse response;
             try
             {
-                response = SendCommand(EnfProtocol.CmdStop, null,
-                    _options.CommandTimeoutMs, _options.StopRetries);
-            }
-            catch (Exception)
-            {
-                // R31/V2 S1-11: the board never confirmed the stop — the
-                // HOST still ends its session honestly (Idle, sid dead:
-                // the frames stop emitting, Stop stays callable, and the
-                // blind STOP at Close remains the board-side net). The
-                // old shape left state = Streaming forever — the UI
-                // believed a live stream that was already abandoned;
-                // the caller hears the timeout, never a silent lie.
+                EnfCtlResponse response;
+                try
+                {
+                    response = SendCommand(EnfProtocol.CmdStop, null,
+                        _options.CommandTimeoutMs, _options.StopRetries);
+                }
+                catch (Exception)
+                {
+                    // R31/V2 S1-11: the board never confirmed STOP. End the HOST session,
+                    // preserve the timeout for the caller, and require a new
+                    // configuration; Close still sends its blind STOP.
+                    lock (_gate)
+                    {
+                        _sid = 0;
+                        _packedRawActive = false;
+                        if (_state == DeviceState.Streaming || _state == DeviceState.Armed)
+                            _state = DeviceState.Idle;
+                    }
+                    throw;
+                }
                 lock (_gate)
                 {
+                    LastFinals = default(EnfSessionFinals);
+                    if (response != null && response.Status == EnfProtocol.StOk
+                        && response.Body.Length >= 12)
+                    {
+                        LastFinals.Produced = ReadU32(response.Body, 0);
+                        LastFinals.Sent = ReadU32(response.Body, 4);
+                        LastFinals.Dropped = ReadU32(response.Body, 8);
+                        LastFinals.Valid = true;
+                    }
                     _sid = 0;
                     _packedRawActive = false;
                     if (_state == DeviceState.Streaming || _state == DeviceState.Armed)
                         _state = DeviceState.Idle;
                 }
-                throw;
             }
-            LastFinals = default(EnfSessionFinals);
-            if (response != null && response.Status == EnfProtocol.StOk
-                && response.Body.Length >= 12)
+            finally
             {
-                LastFinals.Produced = ReadU32(response.Body, 0);
-                LastFinals.Sent = ReadU32(response.Body, 4);
-                LastFinals.Dropped = ReadU32(response.Body, 8);
-                LastFinals.Valid = true;
-            }
-            lock (_gate)
-            {
-                _sid = 0;
-                _packedRawActive = false;
-                if (_state == DeviceState.Streaming || _state == DeviceState.Armed)
-                    _state = DeviceState.Idle;
+                // Keep the lifecycle lease through state/final publication;
+                // no new Open/Configure/START may overtake its cleanup.
+                lock (_gate) { _stopping = false; }
             }
         }
 
@@ -2043,7 +2127,7 @@ namespace Enf.OcsFFT.Transport
                         eos = _parser.EndOfSession;
                         _parser.EndOfSession = null;
                         eosWireLine = "EOS: device produced=" + eos.Produced + " sent=" + eos.Sent
-                            + " — host datagrams=" + _datagramsReceived
+                            + " (u32 low words) — host datagrams=" + _datagramsReceived
                             + " malformed=" + _parser.MalformedDatagrams
                             + " dseqGaps=" + _parser.DseqGaps
                             + " samplesEmitted=" + _sessionEmitted;
@@ -2066,6 +2150,17 @@ namespace Enf.OcsFFT.Transport
                         EnfDatagramInfo info = _parser.LastAccepted;
                         if (accepted && info != null && info.HasData && info.Sid == _sid)
                         {
+                            // The parser has validated and committed the whole
+                            // data packet and its one shared width. Count one
+                            // grid, not once per channel; reject/duplicate and
+                            // START replay must never be double-counted.
+                            if (_packedRawActive && info.Format == EnfProtocol.FmtPackedRaw)
+                            {
+                                if (info.PackedWireBits == 16)
+                                    _packedEscape16Samples = AddPackedSamples(_packedEscape16Samples, info.PackedSampleCount);
+                                else
+                                    _packedNarrowSamples = AddPackedSamples(_packedNarrowSamples, info.PackedSampleCount);
+                            }
                             bool gapMeasured;
                             long gapAxis = ContinuityGapAxis(info, out gapMeasured);
                             if (gapAxis > 0)

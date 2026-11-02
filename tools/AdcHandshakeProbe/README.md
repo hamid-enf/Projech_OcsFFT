@@ -19,7 +19,19 @@ The fixture checks selected widths/masks, numerical values and per-channel
 sample counts from portable C, startup replay/sequence, ordinary subsequent
 START, descriptors of unknown/duplicate/bad form, RAW8/16 and aggregate
 fallback, bad replies, timeout, explicit unsupported replies, and the packed
-status becoming false immediately if a streaming consumer faults. For the
+status becoming false immediately if a streaming consumer faults. It also
+counts accepted narrow/16-bit-escape packet widths without counting duplicate
+or malformed data, resets the observation at START, rejects incoherent wide
+port hooks rather than emitting a synthetic source, and refuses to compare
+aggregate display-axis points with raw-grid STOP counters. It also forces a
+lost STOP reply and verifies that prior-session finals are invalidated both
+on a fresh START and before waiting for STOP; an idle no-op preserves a
+successfully received final. A separate **known-gap diagnostic** confirms a
+valid, distinct same-SID packet arriving after the STOP reply is parsed but
+not emitted, because the host is already Idle. It is deliberately documenting
+an open limitation, not claiming a successful drain; a safe fix needs a
+bounded epoch/ordering contract. Legacy finals are low32; even a consistent
+RAW estimate cannot rule out hidden full wraps or physical DMA loss. For the
 opposite compatibility direction `run_legacy.py` compiles the Transport
 sources from Git revision `4965fd1`, and sends it a **synthetic** additive
 capability and legacy frames. This is not an old-host/new-board physical test.

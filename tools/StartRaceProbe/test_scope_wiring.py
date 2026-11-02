@@ -4,9 +4,11 @@ The executable START fixture tests real transport/taps, not this WPF method.
 """
 from pathlib import Path
 import unittest
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 PATH = ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs'
+XAML = ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml'
 
 
 def violations(text):
@@ -37,16 +39,51 @@ def wire_display_violations(text):
     required = (
         'enf.State != DeviceState.Streaming',
         'enf.PackedRawActive',
-        'ADC wire: packed RAW v1 confirmed.',
+        'ADC wire: packed RAW v1 confirmed (16-bit escape possible).',
         'ADC wire: legacy.',
     )
     missing = [item for item in required if item not in method]
     if text.count('ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();') != 2:
         missing.append('both rolling and triggered runs must keep confirmed wire status after TransferHint')
+    if 'FormatPackedWireStatus(board.PackedWireObservation)' not in text:
+        missing.append('live status must consume the transport observation')
+    for item in ('waiting for data', 'observation.NarrowSamples', 'observation.Escape16Samples'):
+        if item not in method:
+            missing.append('wire status does not distinguish ACK, narrow and escape: ' + item)
     return missing
 
 
+def layout_violations(text):
+    root = ET.fromstring(text)
+    name = '{http://schemas.microsoft.com/winfx/2006/xaml}Name'
+    controls = ('TransferModeCombo', 'TransferKCombo', 'PackedRawCheck', 'PackedRawStatusText')
+    for parent in root.iter():
+        children = list(parent)
+        names = [child.get(name) for child in children]
+        if all(control in names for control in controls):
+            return [] if (names.index(controls[0]) < names.index(controls[1])
+                          < names.index(controls[2]) < names.index(controls[3])) else ['packed checkbox and status must follow K']
+    return ['transfer controls must share a parent']
+
+
 class ScopeWiring(unittest.TestCase):
+    def test_checkbox_follows_k_and_detects_regression(self):
+        text = XAML.read_text(encoding='utf-8-sig')
+        self.assertEqual([], layout_violations(text))
+        root = ET.fromstring(text)
+        name = '{http://schemas.microsoft.com/winfx/2006/xaml}Name'
+        for parent in root.iter():
+            children = list(parent)
+            names = [child.get(name) for child in children]
+            if 'TransferKCombo' in names and 'PackedRawCheck' in names:
+                checkbox = children[names.index('PackedRawCheck')]
+                parent.remove(checkbox)
+                parent.insert(names.index('TransferKCombo'), checkbox)
+                break
+        else:
+            self.fail('missing K/packed siblings')
+        self.assertTrue(layout_violations(ET.tostring(root, encoding='unicode')))
+
     def test_current_order_and_cleanup(self):
         self.assertEqual([], violations(PATH.read_text(encoding='utf-8-sig')))
 
@@ -57,7 +94,7 @@ class ScopeWiring(unittest.TestCase):
             ('ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();', 'ConfigHint.Text = TransferHint();'),
             ('enf.State != DeviceState.Streaming', 'enf.State == DeviceState.Streaming'),
             ('enf.PackedRawActive', 'true'),
-            ('return enf.PackedRawActive ? \"  ADC wire: packed RAW v1 confirmed.\"', 'return enf.PackedRawActive ? \"  ADC wire: unknown.\"'),
+            ('return enf.PackedRawActive ? \"  ADC wire: packed RAW v1 confirmed (16-bit escape possible).\"', 'return enf.PackedRawActive ? \"  ADC wire: unknown.\"'),
         ):
             self.assertIn(old, text)
             self.assertTrue(wire_display_violations(text.replace(old, new, 1)))

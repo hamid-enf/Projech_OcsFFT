@@ -32,8 +32,8 @@ class MirrorR31(unittest.TestCase):
             self.assertIn('[FAIL] ' + named, result.stdout)
 
     def test_lost_timeout_state_is_caught(self):
-        self.run_mutant('if (_state == DeviceState.Streaming || _state == DeviceState.Armed)\n                        _state = DeviceState.Idle;\n                }\n                throw;',
-                        'if (_state == DeviceState.Streaming || _state == DeviceState.Armed)\n                        _state = DeviceState.Armed;\n                }\n                throw;', 'M7a')
+        self.run_mutant('if (_state == DeviceState.Streaming || _state == DeviceState.Armed)\n                            _state = DeviceState.Idle;\n                    }\n                    throw;',
+                        'if (_state == DeviceState.Streaming || _state == DeviceState.Armed)\n                            _state = DeviceState.Armed;\n                    }\n                    throw;', 'M7a')
 
     def test_lost_close_latch_reset_is_caught(self):
         self.run_mutant('_state = DeviceState.Disconnected;\n                    _errorFired = false;',
