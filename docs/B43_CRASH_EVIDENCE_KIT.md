@@ -1,143 +1,81 @@
-# کیت شواهد کرش B43 — راهنمای گام‌به‌گام (‏R282at-B29b)
+<div dir="rtl" align="right">
 
-> **قانون این کیت:** اسم exe از سورس راستی‌آزمایی شده است: ‏`Enf.OcsFFT.App.exe`
-> (از `<AssemblyName>` در ‏`OcsFFT.App.csproj`؛ تأییدشده با ‏`docs/BUILD.md`).
-> سند z.ai و نسخهٔ اول کارت B43 می‌گفتند `OcsFFT.App.exe` — کلید با آن اسم
-> **هیچ dump‌ای نمی‌نوشت و بی‌صدا شکست می‌خورد** (دقیقاً همان کلاس خطای خاموشی
-> که این پروژه ممنوع کرده). چک #225 این قرارداد را پین کرده: اسم کلید WER
-> باید با `AssemblyName` ‏csproj یکی باشد، وگرنه باتری قرمز می‌شود.
+# کیت شواهد کرش B43 — گردآوری اختیاری و امن
 
----
+> این راهنما گردآوری شواهد را آسان‌تر می‌کند، اما **رفع کرش یا تشخیص علت را تضمین نمی‌کند**. `error.txt` فعلی لاگ R282.486 است و تطبیق زمانی آن با رویداد ۲ نوامبر بدون تاریخ، timezone و PID قطعی نیست؛ فایل قدیمی هم‌نام و dump اکتبر جداگانه‌اند. [جزئیات R282.487](CRASH_STOP_EVIDENCE_2026-11-02.md).
 
-## گام ۱ — فعال‌سازی dump ‏(یک‌بار، ۲ دقیقه، بدون تغییر کد، بدون ریبوت)
+**حریم خصوصی:** dump کامل می‌تواند چند گیگابایت و شامل داده‌های حافظه، مسیرها و اطلاعات خصوصی باشد؛ خروجی debugger هم ممکن است اطلاعات حساس داشته باشد. قبل از ارسال بازبینی کن. آن را در مخزن یا Release عمومی بارگذاری نکن. نگهداری پنج dump می‌تواند جایگزینی فایل قدیمی در همان پوشه را به همراه داشته باشد؛ فضای دیسک و نسخهٔ پشتیبان شواهد مهم را در نظر بگیر.
 
-### راه A (پیشنهادی): چهار خط در PowerShell ادمین
+## گام ۱ — ابتدا دنبال dump موجود بگرد
 
-1. راست‌کلیک روی دکمهٔ **Start** → **Terminal (Admin)** (در ویندوز ۱۰: ‏**Windows PowerShell (Admin)**) → روی **Yes** کلیک کن.
-2. این چهار خط را paste کن و Enter بزن:
+اگر dump قبلاً فعال بوده، تنظیم مجدد برای رخدادی که گذشته لازم نیست. نام برنامه از `<AssemblyName>` در `OcsFFT.App.csproj` برابر **`Enf.OcsFFT.App.exe`** است. پوشهٔ قبلی پروژه `C:\OcsFFT-Dumps` و پوشهٔ پیش‌فرض WER، `%LOCALAPPDATA%\CrashDumps` را بررسی کن؛ محل سفارشی ممکن است فرق کند. نام و **زمان، PID و نسخه** را با رخداد مطابقت بده؛ تازه‌ترین dump لزوماً متعلق به این کرش نیست و PID قابل استفادهٔ مجدد است.
+
+برای Event 1000 جدید، PID به‌شکل hex برابر `0xb89c` و در مبنای ده برابر `47260` است؛ زمان رخداد `2026-11-02T18:38:54Z` است. این عدد کمک جست‌وجوست، نه اثبات هویت فایل. از پوشه‌ها فقط فهرست بگیر؛ فایل‌ها را پاک نکن. اگر مطمئن نیستی، نام فایل، اندازه و زمانش را بفرست.
+
+## گام ۲ — فقط اگر برای کرش بعدی dump لازم است
+
+تنظیم **اختیاری، machine-wide و نیازمند Administrator** است. پیش از تغییر، اگر کلید زیر از قبل وجود دارد، مقادیر فعلی را یادداشت یا export کن تا در صورت نیاز قابل بازیابی باشند. به‌طور خودکار اجرا نمی‌شود و کرش گذشته را بازسازی نمی‌کند.
+
+در PowerShell ادمین ۶۴بیتی در ریشهٔ ریپو، یکی از راه‌های زیر را انتخاب کن:
 
 ```powershell
-reg add "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Enf.OcsFFT.App.exe" /v DumpFolder /t REG_SZ /d "C:\OcsFFT-Dumps" /f
+# راه A: اسکریپت؛ full پیش‌فرض است، -Kind mini اختیاری است.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\diagnostics\Enable-CrashDumps.ps1
+```
+
+یا این چهار دستور را اجرا کن:
+
+```powershell
+reg add "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Enf.OcsFFT.App.exe" /v DumpFolder /t REG_EXPAND_SZ /d "C:\OcsFFT-Dumps" /f
 reg add "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Enf.OcsFFT.App.exe" /v DumpCount /t REG_DWORD /d 5 /f
 reg add "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Enf.OcsFFT.App.exe" /v DumpType /t REG_DWORD /d 2 /f
 New-Item -ItemType Directory -Force -Path "C:\OcsFFT-Dumps" | Out-Null
 ```
 
-3. راستی‌آزمایی — این را بزن:
+راه دیگر import فایل `tools/diagnostics/Enf.OcsFFT-WER-LocalDumps.reg` است؛ آن فایل **پوشه را نمی‌سازد**. می‌توان با `regedit` نیز کلید `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Enf.OcsFFT.App.exe` را ساخت: `DumpFolder` از نوع **Expandable String Value**، `DumpCount` و `DumpType` از نوع DWORD با مقدار ۵ و ۲.
+
+برای دیدن تنظیمات:
 
 ```powershell
 reg query "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Enf.OcsFFT.App.exe"
 ```
 
-انتظار: سه مقدار `DumpCount REG_DWORD 0x5` و `DumpFolder REG_SZ C:\OcsFFT-Dumps` و `DumpType REG_DWORD 0x2`. اگر هر سه آمدند، تمام است.
+انتظار: `DumpFolder REG_EXPAND_SZ C:\OcsFFT-Dumps`، ‏`DumpCount REG_DWORD 0x5` و `DumpType REG_DWORD 0x2`. پس از تنظیم، با حساب عادی‌ای که برنامه را اجرا می‌کند از مجوز نوشتن آن پوشه مطمئن شو؛ اسکریپت ACL را تغییر نمی‌دهد. در صورت استفاده از مسیر دلخواه، آن مسیر را هم به تحلیل‌گر بده. Full dump شامل حافظه است و در موارد خرابی heap معمولاً از mini مفیدتر است، اما به‌تنهایی علت را ثابت نمی‌کند.
 
-- **ریبوت لازم نیست.**
-- **DumpCount=5 (نه ۱۰ که سند z.ai می‌گفت):** هر dump کامل تقریباً به‌اندازهٔ حافظهٔ پروسه است (چند صد MB تا ~۱.۵GB)؛ روی VM فضای دیسک گران است. ۵ کرش آخر نگه داشته می‌شود — کافی است.
+## گام ۳ — اجرای معمول و محدودیت WER
 
-### راه B: فایل آمادهٔ ریپو
+پس از آماده‌سازی، برنامه را در حالت عادی اجرا کن؛ **لازم نیست عمداً کرش را تکرار کنی**. دیباگر متصل می‌تواند exception را بگیرد؛ تنظیم automatic debugging برای application crash طبق مستندات WER مانع LocalDumps می‌شود. همچنین گزارش‌گر کرش سفارشی یا مجوز پوشه می‌تواند بر جمع‌آوری اثر بگذارد. پس نبود dump نه اثبات سلامت است و نه موفقیت تنظیم. برای مشخصات دقیق، [مستند Microsoft دربارهٔ LocalDumps](https://learn.microsoft.com/en-us/windows/win32/wer/collecting-user-mode-dumps) را ببین.
 
-بعد از `git pull` (یا اجرای `sync-workspace.bat`) روی همان ماشین ویندوزی، فایل
-`tools/diagnostics/Enf.OcsFFT-WER-LocalDumps.reg` را **دابل‌کلیک** کن → ‏**Yes** به سؤال UAC و **Yes** به هشدار Registry Editor. همان سه مقدار را می‌نویسد.
+## گام ۴ — Event Viewer و لاگ هم‌زمان
 
-### راه C: ‏regedit دستی (فقط اگر خواستی خودت ببینی)
+‏Win+R → `eventvwr` → **Windows Logs → Application** → رویداد **Application Error** با ID 1000 در زمان موردنظر. در متن دنبال `Faulting module name`، ‏`Exception code`، ‏offset، نسخه، PID و زمان بگرد. Event 1023 ‏`.NET Runtime` و Event 1001 نیز اگر هم‌زمان‌اند مفیدند. ابتدا جزئیات خصوصی را بازبینی کن.
 
-1. ‏Win+R → تایپ `regedit` → Enter → ‏Yes.
-2. این مسیر را در نوار آدرست برو: ‏`HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps`
-3. راست‌کلیک روی `LocalDumps` → **New → Key** → اسمش را دقیقاً بگذار: ‏`Enf.OcsFFT.App.exe`
-4. داخل آن کلید سه مقدار بساز:
-   - **New → String Value** → نام `DumpFolder` → مقدار `C:\OcsFFT-Dumps`
-   - **New → DWORD (32-bit) Value** → نام `DumpCount` → مقدار `5`
-   - **New → DWORD (32-bit) Value** → نام `DumpType` → مقدار `2`
-5. پوشهٔ `C:\OcsFFT-Dumps` را دستی بساز.
-
----
-
-## گام ۲ — اجرا (مهم‌ترین شرط)
-
-**exe را standalone اجرا کن — نه زیر Visual Studio.** زیر دیباگرِ وصل‌شده، ‏WER
-هرگز dump نمی‌نویسد (دیباگر خودش exception را می‌گیرد و جلوی WER را می‌گیرد).
-
-- مسیر: دابل‌کلیک روی `bin\Debug\net472\Enf.OcsFFT.App.exe` — ‏VS باز نباشد / attach نباشد، ‏WinDbg هم نه.
-- این دقیقاً همان **سشن ۱ کارت B31** است — دو هدف با یک اجرا: ‏dump بومی + آزمونِ «بدون دیباگر». (یادآوری B31: تا امروز **همهٔ مرگ‌های شناخته‌شده زیر دیباگرِ وصل‌شده** رخ داده‌اند و یک بنچ EXE-تمیز هرگز اجرا نشده است.)
-- بعدش همان سناریوی نردبان همیشگی.
-
----
-
-## گام ۳ — بعد از کرش
-
-1. پنجرهٔ «Enf.OcsFFT.App has stopped working» ظاهر می‌شود؛ **۳۰ تا ۶۰ ثانیه صبر کن** (نوشتن dump کامل روی دیسک زمان می‌برد) بعد ببند.
-2. برو به `C:\OcsFFT-Dumps` → فایل‌هایی به شکل `Enf.OcsFFT.App.exe.12345.dmp` (عدد = شناسهٔ پروسه).
-3. **چه بفرستی:** خود فایل dump بهترین است؛ ولی اگر انتقال فایل بزرگ سخت است، گام ۴ به‌تنهایی برای رأی اولیه کافی است.
-
----
-
-## گام ۴ — ‏Event Viewer ‏(جای همان دو فیلد)
-
-1. ‏Win+R → تایپ کن: ‏`eventvwr` → Enter.
-2. در درخت سمت چپ: **Windows Logs → Application**.
-3. در لیست وسط، نزدیک زمان کرش، دنبال ردیف **قرمز (Error)** بگرد که ستون **Source** آن **Application Error** است (‏Event ID = **1000**). ردیف‌های 1001 با Source=Windows Error Reporting هم مفیدند.
-4. **دابل‌کلیک** روی آن → در تب **General** متنی مثل این می‌بینی:
-
-```
-Faulting application name: Enf.OcsFFT.App.exe, version: 1.0.0.0, ...
-Faulting module name: ntdll.dll, version: ...
-Exception code: 0xc0000374
-Fault offset: 0x0000000000xxxxxx
-```
-
-5. **دو چیزی که لازم دارم:** مقدار **`Exception code`** و **`Faulting module name`**.
-6. کل متن را کپی کن: راست‌کلیک روی event → **Copy → Copy Details as Text** — و در همان لاگی که می‌فرستی بگذار.
-
-### میان‌بر بدون Event Viewer (یک خط PowerShell — ادمین هم لازم ندارد)
+برای فهرست اجمالی (ممکن است رخداد برنامه‌های دیگر را هم نشان دهد):
 
 ```powershell
 Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000} -MaxEvents 3 | Format-List
 ```
 
-۳ کرش آخر برنامه‌ها را با همهٔ فیلدها چاپ می‌کند — همان خروجی را کپی کن.
+`0xc0000005` یعنی access violation؛ نام DLL محل مشاهده است و به‌تنهایی مقصر واقعی را تعیین نمی‌کند. کد، PID و offset سرنخ‌اند، نه stack یا اثبات فساد heap. فایل `crash-*.txt` مدیریت‌شده و لاگ `ocsfft-*.log` فقط اگر مربوط به **همان زمان و build** باشند مکمل‌اند. مسیر لاگ معمولاً `%APPDATA%\ENF\OcsFFT\logs` است؛ حالت portable می‌تواند فرق داشته باشد.
 
----
+## گام ۵ — تحلیل محلی dump
 
-## معنِ کدها — رأی اولیه بین دو فرضیهٔ زنده
-
-| چه می‌بینی | یعنی چه |
-|---|---|
-| `Exception code: 0xc0000374` | **heap corruption** — فرضیهٔ UIA/GC (سند z.ai، ‏H1) جلو می‌افتد |
-| `0xc0000005` + ماژول گرافیکی (d3d11 / dxgi / درایور GPU / ‏Parallels) | فرضیهٔ رندر native (حکم B28) جلو می‌افتد |
-| `Faulting module` = یکی از DLLهای SciChart | مستقیم‌تر از هر دو — خود کتابخانه |
-| `Faulting module: unknown` یا خالی | کرش در کد native در حال انتشار — dump حیاتی می‌شود |
-
----
-
-## ضمیمه — اگر WER روی VM غیرفعال بود
-
-اگر بعد از کرش نه dump آمد و نه event: ‏Sysinternals **procdump** را دانلود کن و قبل از اجرای برنامه این را بزن (اسم درستِ exe!):
+اگر فایل مناسب موجود است و ابزار debugger را داری، از پوشهٔ ریپو:
 
 ```powershell
-procdump -ma -e 1 -x C:\OcsFFT-Dumps Enf.OcsFFT.App.exe
+# نسخهٔ net10، صریحاً با مسیر dump مرتبط؛ خروجی در C:\OcsFFT-Dumps
+.\tools\diagnostics\analyze-dump.bat "C:\OcsFFT-Dumps\Enf.OcsFFT.App.exe.47260.dmp" net10
+# برای .NET Framework، آرگومان دوم net472 است.
 ```
 
-اولین exception را full-dump می‌کند. (این پچ از سند z.ai با نامِ درست.)
+بدون آرگومان، بات جدیدترین dump با نام همین برنامه در `C:\OcsFFT-Dumps` را انتخاب و **net10** فرض می‌کند؛ حتماً هویت آن را با رخداد کنترل کن. برای `net10` فرمان `.loadby sos coreclr` و برای `net472` فرمان `.loadby sos clr` انتخاب می‌شود. نخست `!analyze -v` و `.ecxr`/`kv` اجرا می‌شوند و بعد SOS؛ ممکن است نمادها، نسخهٔ صحیح SOS یا اتصال به سرور symbol لازم باشند. `!verifyheap` می‌تواند طولانی شود یا مثلاً وسط GC ناموفق بماند و به‌تنهایی مسبب را نام نمی‌برد. exit code صفر هم اثبات موفقیت همهٔ دستورها نیست؛ خطاها را در متن بررسی کن. برای SOS نسخهٔ .NET جدید، [راهنمای رسمی dotnet-sos](https://learn.microsoft.com/en-us/dotnet/core/diagnostics/dotnet-sos) را ببین.
 
-## ضمیمه — حذف تنظیمات (اگر روزی خواستی)
+اگر debugger موجود نیست، نصب آن اختیاری است: `winget install --id Microsoft.WinDbg -e --accept-source-agreements --accept-package-agreements` یا WinDbg مایکروسافت از Store. ابزار مسیر `%LOCALAPPDATA%\Microsoft\WindowsApps\cdbX64.exe` و مسیرهای معمول Windows Kits را بررسی می‌کند. اجرای واقعی، symbol و SOS باید روی همان ویندوز جداگانه تأیید شوند.
 
-```powershell
-reg delete "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Enf.OcsFFT.App.exe" /f
-```
+**اگر تصمیم به اشتراک گرفتی:** `C:\OcsFFT-Dumps\analysis-<نام-dump>.txt` را ابتدا از نظر اطلاعات خصوصی بازبینی کن؛ dump خام را فقط با رضایت و در کانال خصوصی مناسب ارسال کن. عدم ارسال به معنی توقف کار نیست؛ از شواهد موجود فقط نتیجهٔ محدود گرفته می‌شود.
 
+## بازگردانی تنظیمات
 
----
+مقادیر قبلی‌ای را که پیش از تغییر ذخیره کرده‌ای بازگردان. حذف کل کلید با `reg delete` هر تنظیم قبلی همان برنامه را هم حذف می‌کند و نباید خودکار یا بدون بررسی انجام شود.
 
-## گام ۵ — تحلیل dump محلی (وقتی فایل *.dmp گرفتی)
-
-فایل dump کامل (~1.7GB) از کانال چت رد نمی‌شود؛ به‌جایش **خروجی متنی تحلیلش** را می‌فرستی:
-
-1. بعد از pull، در `tools\diagnostics` فایل **`analyze-dump.bat`** را دابل‌کلیک کن (همان dump جدید را خودش پیدا می‌کند؛ یا مسیر فایل را به‌عنوان آرگومان بده).
-2. چند دقیقه صبر کن (آخرین مرحله کل heap را برای خرابیِ کاشته‌شده می‌گردد). علامت پایان: نوشته **DONE**.
-3. فایل `C:\OcsFFT-Dumps\analysis-<اسم-dump>.txt` را بفرست — کوچک است.
-
-این bat چه می‌کند: ‏cdb (ابزار رسمی دیباگ ویندوز) را پیدا می‌کند، سمبل‌ها را از سرور مایکروسافت می‌گیرد و چهار فرمان حکم را اجرا می‌کند: `!analyze -v` (حکم بومی: استکِ لحظهٔ مرگ)، `!pe` (شیء exception مدیریت‌شده — همان ExecutionEngineException)، `!clrstack` (استک مدیریت‌شدهٔ تردِ خطادار)، `!verifyheap` (بازرسی کل heap برای یافتن خرابی کاشته‌شده — همین یکی اسم subsystem باغبان را می‌گوید).
-
-**اگر debugger پیدا نشد (نسخهٔ v2 پیام دقیق می‌دهد):** در PowerShell این یک خط را بزن: `winget install --id Microsoft.WinDbg -e --accept-source-agreements --accept-package-agreements` — یا از Microsoft Store برنامهٔ WinDbg مایکروسافت (رایگان ~۱۰۰MB). بعد Settings ← Apps ← ‏App execution aliases چک کن `cdbX64.exe` روشن باشد، و دوباره bat را اجرا کن (نسخهٔ v2 مسیر `%LOCALAPPDATA%\Microsoft\WindowsApps\cdbX64.exe` را می‌شناسد). راه جایگزین: ‏Windows SDK با گزینهٔ Debugging Tools for Windows — دانلود بزرگ‌تر.
-
-**اگر خروجی مبهم بود:** خود فایل dump را می‌توان از طریق GitHub Release هم فرستاد (سقف فایل ۲GB است؛ اول zip کن) — فقط اگر لازم شد.
+</div>

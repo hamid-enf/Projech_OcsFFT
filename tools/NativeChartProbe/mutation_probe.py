@@ -30,6 +30,12 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('logic seam 487 hides count', False, NATIVE / 'NativeLogicSlice.cs',
+     'if (breaks[i]) recordBreaks++;', 'if (breaks[i]) recordBreaks += 0;'),
+    ('logic seam 487 double-counts', False, NATIVE / 'NativeLogicSlice.cs',
+     'if (breaks[i]) recordBreaks++;', 'if (breaks[i]) recordBreaks += 2;'),
+    ('logic seam 487 labels zero', True, APP / 'NativeDigitalPreviewWindow.cs',
+     '_snapshot.RecordBreaks.ToString(CultureInfo.InvariantCulture)', '(0).ToString(CultureInfo.InvariantCulture)'),
     ('logic slice 485 includes hidden lanes', False, NATIVE / 'NativeLogicSlice.cs',
      'if ((laneMask & bit) == 0) continue;', 'if (lane < 0) continue;'),
     ('logic slice 485 shifts lane bits', False, NATIVE / 'NativeLogicSlice.cs',
@@ -2720,6 +2726,9 @@ RELEASE_FAILURES = {
 
 
 RELEASE_FAILURES.update({
+    'logic seam 487 hides count': ('LA internal seam count is unique across lanes and ignores duplicate or out-of-view markers',),
+    'logic seam 487 double-counts': ('LA internal seam count is unique across lanes and ignores duplicate or out-of-view markers',),
+    'logic seam 487 labels zero': ('native LA preview uses only authorized sparse lanes and labels its filtered record source',),
     'logic slice 485 includes hidden lanes': ('LA sparse authorized lanes preserve filtered bits, exact source times, and explicit seams',),
     'logic slice 485 shifts lane bits': ('LA sparse authorized lanes preserve filtered bits, exact source times, and explicit seams',),
     'logic slice 485 loses explicit seams': ('LA sparse authorized lanes preserve filtered bits, exact source times, and explicit seams',),

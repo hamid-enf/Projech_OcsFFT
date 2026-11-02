@@ -136,3 +136,26 @@ This firmware gap is independent of the separate host diagnostic in
 [`AdcHandshakeProbe`](../AdcHandshakeProbe/README.md): a datagram already sent
 before the STOP response can arrive later and be discarded by the host after it
 has returned to Idle. A post-STOP sleep is not a proven drain.
+
+
+## Real-port STOP freeze diagnostic (expected failures)
+
+`run_port_stop_diagnostic.py` calls the **actual** `enf_stm32_port.c` through
+a fake HAL with a fake NDTR cursor, four staging/pacing combinations and
+normal plus ASan/UBSan compilation. With simulated NDTR advanced from 100 to
+123 after the last poll, STOP leaves the status cursor at 100 and, when
+staged, the mock tail uncopied. A distinct poll-to-123, advance-to-130 case
+shows why a non-atomic live poll before STOP cannot certify a tail. The fake
+HAL does not run a converter, physical DMA, IRQ, cache, Cube link or board.
+
+```sh
+python3 tools/AdcWireProbe/run_port_stop_diagnostic.py --out "$HOME/sessionwork/adc-port-stop-fresh"
+```
+
+Both diagnostic executables **must exit 1** with 40 controls passing and 12
+expected failures (8 cursor, 4 staging). The runner exits 0 only after it
+recognizes those precise failures in both builds; exit 0 means successful
+reproduction, **not a fixed STOP**. See
+[`CRASH_STOP_EVIDENCE_2026-11-02.md`](../../docs/CRASH_STOP_EVIDENCE_2026-11-02.md).
+A real design needs a verified atomic conversion/DMA freeze, error and NDTR
+contract, cache handling, multi-lap accounting, and coordinated host drain.

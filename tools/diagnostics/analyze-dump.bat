@@ -1,34 +1,44 @@
 @echo off
-setlocal
+setlocal DisableDelayedExpansion
 REM =====================================================================
-REM ENF OcsFFT - dump analyzer v2 (the B43 evidence kit, step 5).
+REM ENF OcsFFT - dump analyzer v3 (the B43 evidence kit, step 5).
 REM Finds the debugger (cdb / cdbX64), runs the verdict command set on
 REM the crash dump, and writes a SMALL text file you can send.
 REM
-REM Usage:   analyze-dump.bat [path-to-dump]
-REM          (no argument = the NEWEST .dmp in C:\OcsFFT-Dumps)
+REM Usage:   analyze-dump.bat [path-to-dump] [net10 or net472]
+REM          No path = newest Enf.OcsFFT.App.exe.*.dmp in C:\OcsFFT-Dumps.
+REM          The default is net10; for Framework use e.g. "" net472.
+REM          Verify PID and time against the event: newest is NOT a match.
+REM          net10 uses .loadby sos coreclr; net472 uses .loadby sos clr.
 REM
 REM v2: the Store/winget WinDbg puts its command-line debugger in
 REM     %LOCALAPPDATA%\Microsoft\WindowsApps under the NEW per-arch
 REM     name cdbX64.exe - searched first, then the classic Windows
 REM     Kits locations, then PATH.
 REM
-REM Expect several minutes on a 1.7 GB dump. !verifyheap at the end is
-REM the slow part - it walks the whole managed heap looking for the
-REM planted corruption. Keep the window open until DONE.
+REM The native analysis precedes SOS. !verifyheap can take minutes and
+REM can fail (for example mid-GC); it does not identify a corruptor by itself.
+REM Full dumps AND analysis may contain private data. Review before sharing.
 REM =====================================================================
 
 set "DUMPS=C:\OcsFFT-Dumps"
+set "SOSCOMMAND=.loadby sos coreclr"
+if /I "%~2"=="net472" set "SOSCOMMAND=.loadby sos clr"
+if not "%~2"=="" if /I not "%~2"=="net10" if /I not "%~2"=="net472" (
+    echo [ERROR] runtime must be net10 or net472.
+    pause
+    exit /b 2
+)
 
 REM ---- resolve the dump ----
 if "%~1"=="" (
     set "DUMP="
-    for /f "delims=" %%F in ('dir /b /o-d "%DUMPS%\*.dmp" 2^>nul') do if not defined DUMP set "DUMP=%DUMPS%\%%F"
+    for /f "delims=" %%F in ('dir /b /a:-d /o-d "%DUMPS%\Enf.OcsFFT.App.exe.*.dmp" 2^>nul') do if not defined DUMP set "DUMP=%DUMPS%\%%F"
 ) else (
     set "DUMP=%~1"
 )
 if not defined DUMP (
-    echo [ERROR] no .dmp found in %DUMPS% - pass the dump path as an argument.
+    echo [ERROR] no matching Enf.OcsFFT.App.exe dump found in %DUMPS% - pass the dump path.
     pause
     exit /b 1
 )
@@ -37,9 +47,17 @@ if not exist "%DUMP%" (
     pause
     exit /b 1
 )
+if not exist "%DUMPS%\" mkdir "%DUMPS%" 2>nul
+if not exist "%DUMPS%\" (
+    echo [ERROR] cannot create the output folder %DUMPS%.
+    pause
+    exit /b 1
+)
 for %%F in ("%DUMP%") do set "OUT=%DUMPS%\analysis-%%~nF.txt"
-echo === Dump: %DUMP% ===
-echo === Output: %OUT% ===
+echo === Dump: "%DUMP%" ===
+echo === Output: "%OUT%" ===
+echo === SOS command: %SOSCOMMAND% ===
+echo Check the dump PID and time against the event before interpreting it.
 
 REM ---- find the debugger ----
 set "CDB="
@@ -70,11 +88,21 @@ echo === Debugger: %CDB% ===
 echo.
 
 REM ---- the verdict commands, in order ----
-"%CDB%" -z "%DUMP%" -y "srv*C:\OcsFFT-Dumps\symbols*https://msdl.microsoft.com/download/symbols" -logo "%OUT%" -c ".reload; .loadby sos clr; !analyze -v; !pe; !clrstack; !verifyheap; q"
-
+"%CDB%" -z "%DUMP%" -y "srv*C:\OcsFFT-Dumps\symbols*https://msdl.microsoft.com/download/symbols" -logo "%OUT%" -c ".reload; !analyze -v; .ecxr; kv; %SOSCOMMAND%; !pe; !clrstack; !verifyheap; q"
+set "CDB_RC=%ERRORLEVEL%"
+if not "%CDB_RC%"=="0" (
+    echo [ERROR] cdb exited with code %CDB_RC%. Inspect any partial output: "%OUT%"
+    pause
+    exit /b %CDB_RC%
+)
+if not exist "%OUT%" (
+    echo [ERROR] cdb returned without producing "%OUT%".
+    pause
+    exit /b 1
+)
 echo.
-echo === DONE. Send this text file - it is small: ===
-echo    %OUT%
-echo If a line inside says "SOS not loaded" or similar, send it anyway -
-echo the native verdict alone already answers half the question.
+echo === cdb exited; output: "%OUT%" ===
+echo Exit code zero does NOT prove symbol, SOS or heap analysis succeeded.
+echo Review for errors and private data before sharing. The dump is sensitive.
 pause
+exit /b 0

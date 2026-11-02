@@ -94,6 +94,7 @@ namespace Enf.OcsFFT.App.Views
                 _lanes[i].Foreground = _chart.SeriesBrush(i);
             }
             _status.Text = _snapshot.SampleCount.ToString(CultureInfo.InvariantCulture) + " display samples per lane · "
+                + _snapshot.RecordBreaks.ToString(CultureInfo.InvariantCulture) + " annotated internal break(s) (gap duration and unmarked gaps unknown) · "
                 + _snapshot.SampleRateHz.ToString("R", CultureInfo.InvariantCulture) + " samples/s · source time ("
                 + _snapshot.FirstSampleIndex.ToString(CultureInfo.InvariantCulture) + "+i)/fs · "
                 + (_chart.IsFullView ? "FULL VIEW" : "CUSTOM VIEW")

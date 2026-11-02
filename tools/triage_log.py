@@ -133,7 +133,27 @@ def declared_near(path, line, name):
 MEMBER_HITS = []
 
 
+def has_locatable_evidence(text):
+    """Whether the existing parsers could locate any compiler or stack entry.
+
+    Timestamped first-chance messages and a Windows Event without a managed
+    stack are not, by themselves, a fatal exception stack.  Keep their verdict
+    UNKNOWN and avoid building the expensive source model when no supported
+    input is present.  Warnings still count as candidates for normal output.
+    """
+    has_exception = False
+    has_frame = False
+    for raw in text.splitlines():
+        if ERR.match(raw.strip()):
+            return True
+        has_exception = has_exception or bool(STACK_EX.match(raw.strip()))
+        has_frame = has_frame or bool(STACK_FRAME.match(raw))
+    return has_exception and has_frame
+
+
 def triage(text):
+    if not has_locatable_evidence(text):
+        return []
     index_sources()
     member_surfaces()
     global MEMBER_HITS
@@ -299,7 +319,8 @@ def main(argv):
                   "\nline number: re-run the link and read the new byte count.")
         print("-" * 70)
     if not errors:
-        print("VERDICT: UNKNOWN (no located compiler ERROR in this log)")
+        print("VERDICT: UNKNOWN (no error located by this tool; first-chance "
+              "messages alone are not a fatal verdict)")
         return 0
     live = [f for f in errors if f[4] == "LIVE"]
     if live:

@@ -162,6 +162,8 @@ def main():
     add('adc-handshake-firmware-mutations', 'tools/AdcHandshakeProbe/run_firmware_mutations.py', ['--control', adc, '--out', out / 'adc-handshake-firmware-mutations'])
     add('start-race', 'tools/StartRaceProbe/run_linux.py', ref + ['--out', core])
     add('scope-start-wiring', 'tools/StartRaceProbe/test_scope_wiring.py')
+    add('scope-tail-warning', 'tools/StartRaceProbe/test_scope_tail_warning.py')
+    add('crash-log-triage', 'tools/CrashEvidenceProbe/test_triage_gate.py')
     stages.append(('firmware-host', ['sh', str(ROOT / 'firmware/enf/tests/run.sh')]))
     if not a.skip_static:
         add('static-comprehensive', 'tools/static_checks.py')

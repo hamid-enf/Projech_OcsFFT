@@ -30,7 +30,13 @@ successfully received final. A separate **known-gap diagnostic** confirms a
 valid, distinct same-SID packet arriving after the STOP reply is parsed but
 not emitted, because the host is already Idle. It is deliberately documenting
 an open limitation, not claiming a successful drain; a safe fix needs a
-bounded epoch/ordering contract. Legacy finals are low32; even a consistent
+bounded epoch/ordering contract. A second diagnostic contrasts a subscribed
+`DeviceStreamSource` tap with one detached before STOP: in both cases a valid
+pre-reply frame raises the transport sample count, but only the still-attached
+tap receives it. Scope currently detaches before `device.Stop()`. This is
+independent of the post-reply late-packet gap and does not quantify physical
+loss. See `tools/StartRaceProbe/test_scope_tail_warning.py` and
+`docs/CRASH_STOP_EVIDENCE_2026-11-02.md`. Legacy finals are low32; even a consistent
 RAW estimate cannot rule out hidden full wraps or physical DMA loss. For the
 opposite compatibility direction `run_legacy.py` compiles the Transport
 sources from Git revision `4965fd1`, and sends it a **synthetic** additive

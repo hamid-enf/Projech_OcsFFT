@@ -68,6 +68,11 @@ namespace Enf.OcsFFT.Charting.Native
                     if (((long)start + i + segmentOffset) % segmentLength == 0)
                         breaks[i] = true;
             }
+            // Count each internal record break once, not once per displayed
+            // lane. No elapsed duration or physical loss can be inferred.
+            int recordBreaks = 0;
+            for (int i = 1; i < breaks.Length; i++)
+                if (breaks[i]) recordBreaks++;
             var series = new List<NativeChartSeries>();
             for (int lane = 0; lane < laneCount; lane++)
             {
@@ -79,7 +84,7 @@ namespace Enf.OcsFFT.Charting.Native
                     new NativeTrace(times, values, breaks, NativeTraceMode.DigitalStep)));
             }
             return new NativeDigitalSnapshot(new NativeChartDocument(NativeChartLayout.DigitalLanes,
-                series.ToArray(), -0.2, 1.2), sampleRateHz, start, count);
+                series.ToArray(), -0.2, 1.2), sampleRateHz, start, count, recordBreaks);
         }
     }
 }

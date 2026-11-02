@@ -7343,8 +7343,8 @@ namespace Enf.OcsFFT.App.Views
             // R248 (phase 3): the ENF board's own wire accounting — the
             // finals (produced/sent/dropped) arrive in the STOP response,
             // so they are read AFTER Stop and BEFORE Close/Dispose.
-            // Logged every run (the bench habit); folded into the hint
-            // only when the wire itself lost something.
+            // Logged every run. The hint separately reports wire anomalies
+            // and the unverified Scope tail even if the wire estimate is zero.
             int enfWireGaps = 0, enfGarbage = 0;
             int enfOverflowEvents = 0;
             long enfUnaccounted = 0;
@@ -7377,6 +7377,12 @@ namespace Enf.OcsFFT.App.Views
                 enfUnaccountedKnown = Enf.OcsFFT.Transport.EnfSessionFinalsCheck.TryEstimate(
                     enfBoard.LastFinals, enfBoard.SamplesEmitted, enfBoard.WireGapSamples,
                     enfBoard.TransferMode, out enfUnaccounted);
+                // The resources stage disposes the Scope taps BEFORE this
+                // device STOP. Transport may still count frames after their
+                // subscribers left, and a later same-SID packet can arrive
+                // after the STOP reply. Neither a zero wire estimate nor the
+                // 250 ms pause proves the acquisition tail reached the Scope.
+                bool scopeTailUnverified = taps.Length > 0;
                 Log.Info("ENF board finals — produced "
                     + enfBoard.LastFinals.Produced.ToString(CultureInfo.InvariantCulture)
                     + ", sent " + enfBoard.LastFinals.Sent.ToString(CultureInfo.InvariantCulture)
@@ -7387,28 +7393,33 @@ namespace Enf.OcsFFT.App.Views
                     + " garbage datagram(s), " + enfOverflowEvents.ToString(CultureInfo.InvariantCulture)
                     + " overflow event(s), "
                     + (enfUnaccountedKnown ? enfUnaccounted.ToString(CultureInfo.InvariantCulture) : "unknown (u32/mode/inconsistent)")
-                    + " sample(s) unaccounted, "
+                    + " sample(s) unaccounted (wire estimate), "
                     + enfBoard.SamplesEmitted.ToString(CultureInfo.InvariantCulture)
-                    + " sample(s) emitted; START queue: "
+                    + " sample(s) emitted by transport (not proof of acquisition delivery); START queue: "
                     + enfBoard.StartupBufferedDatagrams.ToString(CultureInfo.InvariantCulture)
                     + " buffered, " + enfBoard.StartupReplayedDatagrams.ToString(CultureInfo.InvariantCulture)
                     + " replayed, " + enfBoard.StartupUnbufferedDatagrams.ToString(CultureInfo.InvariantCulture)
                     + " unbuffered datagram(s), peak " + enfBoard.StartupPeakBytes.ToString(CultureInfo.InvariantCulture)
                     + " payload bytes");
-                // R255-b: the log line above always lands; a dseq gap,
-                // unknown comparison or nonzero estimate also surfaces in
-                // the hint from here (the UI thread is
-                // free; the garbage-datagram count stays log-only — one
-                // benign datagram per run is the documented steady state).
-                if (enfWireGaps > 0 || !enfUnaccountedKnown || enfUnaccounted > 0)
+                if (scopeTailUnverified)
+                    Log.Warn("Scope acquisition tail unverified: taps were detached before device STOP; transport counts cannot certify delivery.");
+                // A wire estimate can be useful, but it must not conceal the
+                // separate Scope teardown limitation, even when it is zero.
+                if (scopeTailUnverified || enfWireGaps > 0 || !enfUnaccountedKnown || enfUnaccounted > 0)
                 {
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
+                        // A queued verdict belongs to the closed run. Do not
+                        // overwrite the hint of a run that already restarted;
+                        // the previous run's full account remains in the log.
+                        if (_running) return;
                         ConfigHint.Text = "ENF wire (run just closed): "
                             + enfWireGaps.ToString(CultureInfo.InvariantCulture)
                             + " dseq gap(s), "
                             + (enfUnaccountedKnown ? enfUnaccounted.ToString(CultureInfo.InvariantCulture) : "unknown (u32/mode/inconsistent)")
-                            + " sample(s) unaccounted — details in the log.";
+                            + " sample(s) unaccounted (wire estimate). "
+                            + (scopeTailUnverified ? "Scope acquisition tail is unverified: taps detached before STOP. " : "")
+                            + "Details in the log.";
                     }));
                 }
             }

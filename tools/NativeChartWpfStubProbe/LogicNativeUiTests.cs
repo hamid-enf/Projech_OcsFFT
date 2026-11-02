@@ -26,7 +26,8 @@ internal static partial class Program
             && doc.SeriesAt(2).Name == "D6" && FindButton(all, "D7: ON") == null
             && AnyText(all, "SOURCE: LOGIC ANALYZER FILTERED CAPTURE")
             && AnyText(all, "filtered record indices 2001–2009 of 12000")
-            && AnyText(all, "inter-burst time and continuity unknown"),
+            && AnyText(all, "inter-burst time and continuity unknown")
+            && AnyText(all, "2 annotated internal break(s) (gap duration and unmarked gaps unknown)"),
             "native LA preview uses only authorized sparse lanes and labels its filtered record source");
         bool exact = doc != null && doc.SeriesAt(0).Trace.Count == 9;
         if (doc != null) for (int i = 0; i < 9; i++)

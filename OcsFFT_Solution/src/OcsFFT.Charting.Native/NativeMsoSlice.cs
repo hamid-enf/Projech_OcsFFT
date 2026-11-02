@@ -9,12 +9,15 @@ namespace Enf.OcsFFT.Charting.Native
     /// MSO view. It is not a physical timing or continuity guarantee.</summary>
     public sealed class NativeDigitalSnapshot
     {
-        internal NativeDigitalSnapshot(NativeChartDocument document, double rate, int start, int count)
-        { Document = document; SampleRateHz = rate; FirstSampleIndex = start; SampleCount = count; }
+        internal NativeDigitalSnapshot(NativeChartDocument document, double rate, int start, int count, int breaks)
+        { Document = document; SampleRateHz = rate; FirstSampleIndex = start; SampleCount = count; RecordBreaks = breaks; }
         public NativeChartDocument Document { get; private set; }
         public double SampleRateHz { get; private set; }
         public int FirstSampleIndex { get; private set; }
         public int SampleCount { get; private set; }
+        /// <summary>Explicit internal breaks between copied record samples,
+        /// not elapsed gap time, physical loss, or a count per lane.</summary>
+        public int RecordBreaks { get; private set; }
         public int LaneCount { get { return Document.Count; } }
     }
 
@@ -89,7 +92,7 @@ namespace Enf.OcsFFT.Charting.Native
                     new NativeTrace(times, values, null, NativeTraceMode.DigitalStep));
             }
             var doc = new NativeChartDocument(NativeChartLayout.DigitalLanes, series, -0.2, 1.2);
-            return new NativeDigitalSnapshot(doc, sampleRateHz, start, count);
+            return new NativeDigitalSnapshot(doc, sampleRateHz, start, count, 0);
         }
 
         private static void FindVisibleRange(int total, double sampleRateHz,

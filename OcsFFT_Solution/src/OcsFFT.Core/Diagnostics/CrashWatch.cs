@@ -18,10 +18,10 @@
 // exception that ended the run — the file to send, not the whole log.
 //
 // HONEST LIMIT (stated in the file itself): a NATIVE death (an access
-// violation inside a chart/DirectX driver, a stack overflow) never
-// runs managed code after the fault. For those the app cannot write
-// anything; scripts\Enable-CrashDumps.ps1 turns on Windows' own local
-// dumps so the next one leaves a .dmp in %LOCALAPPDATA%\CrashDumps.
+// violation or a stack overflow) may not reach a managed fatal handler.
+// Windows' optional WER LocalDumps can collect a future native crash;
+// see tools\diagnostics\Enable-CrashDumps.ps1. Collection is not guaranteed,
+// requires an administrator and write access, and can expose private memory.
 // =====================================================================
 
 using System;
@@ -127,7 +127,18 @@ namespace Enf.OcsFFT.Core.Diagnostics
                 sb.AppendLine("ENF OcsFFT — crash report");
                 sb.AppendLine("when    : " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
                 sb.AppendLine("where   : " + (where ?? "?"));
-                sb.AppendLine("version : " + typeof(CrashWatch).Assembly.GetName().Version);
+                // The Core assembly is not the executable. Its version can
+                // stay 0.1.0.0 while Event 1000 names a newer App. Never
+                // attribute the crash to Core's version as the entry build.
+                Version entryVersion = null;
+                try
+                {
+                    System.Reflection.Assembly entry = System.Reflection.Assembly.GetEntryAssembly();
+                    if (entry != null) entryVersion = entry.GetName().Version;
+                }
+                catch (Exception) { } // retain the report when the entry assembly is unavailable
+                sb.AppendLine("version : " + (entryVersion != null ? entryVersion.ToString() : "unknown") + " (entry assembly)");
+                sb.AppendLine("core    : " + typeof(CrashWatch).Assembly.GetName().Version);
                 sb.AppendLine();
                 sb.AppendLine("FATAL");
                 if (fatal != null)
@@ -151,9 +162,10 @@ namespace Enf.OcsFFT.Core.Diagnostics
                 sb.AppendLine("LAST " + ring.Length + " FIRST-CHANCE EXCEPTIONS (oldest first)");
                 foreach (string line in ring) sb.AppendLine(line);
                 sb.AppendLine();
-                sb.AppendLine("NOTE: a NATIVE crash (access violation / stack overflow) writes no managed");
-                sb.AppendLine("report. Run scripts\\Enable-CrashDumps.ps1 once (elevated) — Windows then");
-                sb.AppendLine("leaves the next one in %LOCALAPPDATA%\\CrashDumps\\.");
+                sb.AppendLine("NOTE: a NATIVE crash may not reach a managed report handler.");
+                sb.AppendLine("Optional WER setup: tools\\diagnostics\\Enable-CrashDumps.ps1 (Administrator).");
+                sb.AppendLine("Default dump folder: C:\\OcsFFT-Dumps. A future dump is not guaranteed.");
+                sb.AppendLine("Full dumps and analysis may contain private data; review before sharing.");
                 File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
                 try { Log.Warn("crash report written: " + path); } catch (Exception) { }
                 return path;

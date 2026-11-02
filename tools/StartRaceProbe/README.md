@@ -39,3 +39,14 @@ proof. `run_firmware.py` separately builds the C sender under normal and
 ASan/UBSan settings. The companion handshake test records the **still-open**
 post-STOP late-packet issue: a valid packet can arrive after the reply but be
 cleared while the host is Idle; the Scope pause is not a demonstrated drain.
+
+Another ownership issue occurs **before** STOP: Scope disposes its taps first,
+and the handshake probe shows `SamplesEmitted` can rise without a detached
+tap receiving those samples. The product now labels the tail unverified
+rather than reporting a zero wire estimate as delivery proof.
+`python3 tools/StartRaceProbe/test_scope_tail_warning.py` guards the warning,
+current ordering and the `_running` check that keeps an old verdict from
+replacing an active run's hint. It uses source and negative tests only, not a
+WPF scheduler or full generation proof. When the order is replaced with a
+real bounded drain, replace the guard with an end-to-end proof; do not preserve
+the unsafe order just to satisfy this test.

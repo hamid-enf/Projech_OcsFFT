@@ -25,6 +25,7 @@ internal static partial class Program
                     && t.BreakBefore(i) == (i + 1 == 3 || i + 1 == 5);
             }
         Check(exact, "LA sparse authorized lanes preserve filtered bits, exact source times, and explicit seams");
+        Check(s.RecordBreaks == 2, "LA internal seam count is unique across lanes and ignores duplicate or out-of-view markers");
         if (s.LaneCount != ids.Length) return; // keep malformed mutants a named failure, not a probe crash
         words[1] = 0; explicitSeams[0] = 4;
         Check(s.Document.SeriesAt(0).Trace.YAt(0) == 1 && s.Document.SeriesAt(0).Trace.BreakBefore(4),
@@ -37,6 +38,8 @@ internal static partial class Program
         var empty = NativeLogicSlice.FromVisibleWords(words, 1000, 7, 1, 4, 2, new int[0], 0, .009);
         bool emptyOk = true; for (int i = 0; i < 10; i++) emptyOk &= !empty.Document.SeriesAt(0).Trace.BreakBefore(i);
         Check(emptyOk, "explicit empty seams override uniform metadata rather than inventing breaks");
+        Check(uniform.RecordBreaks == 2 && empty.RecordBreaks == 0,
+            "LA seam count respects uniform metadata and explicit empty override");
         uint[] edgeWords = { 0, 0, 1, 1, 1, 0, 0, 1, 1 };
         var seam = NativeLogicSlice.FromVisibleWords(edgeWords, 1000, 1, 1, 0, 0, new[] { 2, 5 }, 0, .008);
         double edge;
@@ -76,8 +79,14 @@ internal static partial class Program
             oracle &= snap.FirstSampleIndex == from && snap.SampleCount == to - from + 1
                 && snap.LaneCount == 3 && snap.Document.SeriesAt(0).Name == "D1"
                 && snap.Document.SeriesAt(1).Name == "D12" && snap.Document.SeriesAt(2).Name == "D15";
+            int expectedInternal = 0;
             for (int i = 1; i < snap.SampleCount; i++)
-                oracle &= trace.BreakBefore(i) == (Array.IndexOf(expected, from + i) >= 0);
+            {
+                bool expectedBreak = Array.IndexOf(expected, from + i) >= 0;
+                if (expectedBreak) expectedInternal++;
+                oracle &= trace.BreakBefore(i) == expectedBreak;
+            }
+            oracle &= snap.RecordBreaks == expectedInternal;
         }
         Check(oracle, "400 LA slices match independent Core seam metadata including sparse 16-lane maps");
         SpiNativeEdgeIntegration();

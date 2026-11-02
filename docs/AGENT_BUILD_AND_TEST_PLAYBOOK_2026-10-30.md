@@ -2,6 +2,10 @@
 
 این سند بنا به درخواست کاربر توضیح می‌دهد این سشن چگونه خطاها را زودتر پیدا کرد؛ «ترفند» تضمین صفر باگ نیست. فرمان‌های مصنوعی و type-check **جای build/اجرای واقعی Windows/WPF یا برد را نمی‌گیرند**. مخزن، سابقهٔ git و نتیجهٔ واقعی هر اجرا منابع حقیقت‌اند؛ ابزارهای موقتی ممکن است پس از بسته‌شدن سشن باقی نمانند.
 
+## شواهد کرش و سه مرز STOP — R282.487
+
+[گزارش شواهد و دستورهای جدا](CRASH_STOP_EVIDENCE_2026-11-02.md)، [CrashEvidenceProbe](../tools/CrashEvidenceProbe/README.md)، [پورت STOP با fake HAL](../tools/AdcWireProbe/README.md#real-port-stop-freeze-diagnostic-expected-failures) و [Scope ownership](../tools/StartRaceProbe/README.md) را روی snapshot ثابت اجرا کنید. خروج صفر دو runner diagnostic یعنی **شناخت دقیق شکست‌های موردانتظار**، نه رفع acquisition. PowerShell/registry، WER، cdb/SOS/DAC و Windows/board اجرا نشده‌اند؛ parser اختیاری PowerShell فقط syntax را می‌سنجد. tree-sitter نسخهٔ `0.26.0` و grammar نسخهٔ `0.26.4` خارج checkout با PyPI در cache نصب شد و ممکن است از بین برود. لاگ قدیمی و جدید یا crash ناپیوسته را مخلوط نکنید؛ build بازتولید و خروجی آن را ثبت کنید.
+
 ## کنترل پورت با HAL واقعی و CRC اختیاری
 
 پورت را علاوه بر probe ده-object قابل‌حمل، با فرمان `tools/AdcArmObjectProbe/run_port_hal.py` در [README](../tools/AdcArmObjectProbe/README.md#actual-h743-hal-headers-and-optional-crc-adapter) روی ZIP و Zig سنجاق‌شده و خروجی تازه و خارج checkout کنترل کن. هر دو variant بدون/با `ENF_CRC_HW` به Cortex-M7 object می‌رسند؛ lwIP و libc ساختگی، و CRC رفتاری fake است. **12/12** هر دو حالت عادی/sanitizer و **5/5** mutant سند Cube link یا اجرای برد نیستند؛ بعد از تغییر محصول باید probeهای مرتبط دوباره اجرا شوند.

@@ -142,6 +142,35 @@ internal static class Program
             }
         }
     }
+    private static void ScopeTapBeforeStopDiagnostic()
+    {
+        // Mirrors the Scope's existing resource-before-device teardown. The
+        // fake sends a valid packet BEFORE the STOP response (the separate
+        // after-response/Idle limitation is tested above). This proves only
+        // the host ownership gap, not physical loss on a board.
+        for (int detached = 0; detached <= 1; detached++)
+        {
+            var board = new HandshakeBoard();
+            using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 20 }))
+            {
+                dev.Open(); dev.Configure(Request(10, 1));
+                var tap = new DeviceStreamSource(dev, "CH1", 1000000, 64);
+                dev.Start(); board.EmitLegacy();
+                int before = tap.BufferedCount;
+                if (detached != 0) tap.Dispose();
+                board.EmitLegacyBeforeStopReply = true;
+                dev.Stop();
+                bool sameWireCount = dev.SamplesEmitted == 6 && before == 3;
+                if (detached != 0)
+                    Check("known Scope STOP gap: transport counts samples after tap detaches",
+                        sameWireCount && tap.BufferedCount == 3 && tap.FramesReceived == 1);
+                else
+                    Check("control: a still-subscribed tap receives the pre-reply packet",
+                        sameWireCount && tap.BufferedCount == 6 && tap.FramesReceived == 2);
+                tap.Dispose();
+            }
+        }
+    }
     private static void CStreamSessions(List<WireSession> sessions)
     {
         foreach (var s in sessions)
@@ -319,6 +348,7 @@ internal static class Program
         Check("C firmware fixture has 36 sessions", sessions.Count == 36);
         FinalsEvidence();
         FinalsLifecycleAndLateStopDiagnostic();
+        ScopeTapBeforeStopDiagnostic();
         CStreamSessions(sessions);
         LegacyAndFailures(sessions.Find(s => s.Total == 2300 && s.Bits == 10 && s.Mask == 1));
         Console.WriteLine("Negotiated START + C firmware + actual EnfDevice: " + pass + " passed, " + fail + " failed (synthetic)");

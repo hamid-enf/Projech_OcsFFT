@@ -1,0 +1,2 @@
+# The Windows debugger helper is intentionally stored with CRLF line endings.
+tools/diagnostics/analyze-dump.bat whitespace=cr-at-eol

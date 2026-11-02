@@ -12355,9 +12355,18 @@ def check_r282at_b29b_crash_evidence_kit():
         problems.append("the WER reg key must be exactly %s (the csproj contract)" % exe)
     if "LocalDumps\\OcsFFT.App.exe" in reg:
         problems.append("the reg file still carries the WRONG key name (OcsFFT.App.exe writes no dump)")
-    for tok in ('"DumpFolder"="C:\\\\OcsFFT-Dumps"', '"DumpType"=dword:00000002'):
+    for tok in ('"DumpType"=dword:00000002', '"DumpCount"=dword:00000005'):
         if tok not in reg:
             problems.append("the WER reg file lost a value (missing %r)" % tok)
+    # Microsoft specifies REG_EXPAND_SZ for DumpFolder. Decode the actual
+    # UTF-16LE value from the .reg file instead of pinning an obsolete REG_SZ.
+    folder = re.search(r'^"DumpFolder"=hex\(2\):([0-9a-fA-F,]+)\r?$', reg, re.MULTILINE)
+    try:
+        folder_value = bytes.fromhex(folder.group(1).replace(',', ' ')).decode('utf-16le') if folder else None
+    except (ValueError, UnicodeDecodeError):
+        folder_value = None
+    if folder_value != 'C:\\OcsFFT-Dumps\0':
+        problems.append("the WER DumpFolder must be a terminated REG_EXPAND_SZ for C:\\OcsFFT-Dumps")
     kit_path = os.path.join(ROOT, "docs", "B43_CRASH_EVIDENCE_KIT.md")
     if not os.path.exists(kit_path):
         problems.append("docs/B43_CRASH_EVIDENCE_KIT.md must exist (his step-by-step how-to)")
@@ -25654,6 +25663,24 @@ def check_r165_partial_call_arity():
     return problems
 
 
+def r166_triage_result_problems(returncode, output):
+    """Validate the tool's protocol, not the content of the operator's log.
+
+    LIVE is the triage tool's intentional exit 1; STALE and UNKNOWN exit 0.
+    A mutable error.txt may contain a runtime/first-chance log with no
+    locatable fatal stack.  UNKNOWN is honest for that input, not a broken
+    static suite or an assertion that the crash did not occur.
+    """
+    match = re.search(r"^VERDICT: (LIVE|STALE|UNKNOWN)\b", output, re.M)
+    if match is None:
+        return ["triage_log must return a recognized VERDICT for error.txt"]
+    expected = 1 if match.group(1) == "LIVE" else 0
+    if returncode != expected:
+        return ["triage_log returned exit %s for %s (expected %s)"
+                % (returncode, match.group(1), expected)]
+    return []
+
+
 def check_r166_sdram_section():
     """R166 — his two orders in one round:
 
@@ -25760,9 +25787,10 @@ def check_r166_sdram_section():
                         "pointer — place it with ENF_SECTION_SDRAM instead (%s)"
                         % ", ".join(offend[:5]))
 
-    # the triage tool: exists, dates his current log, and still says LIVE when
-    # a location really matches this tree (a tool that always says STALE is
-    # worthless — the R165 discrimination law)
+    # The operator's error.txt is mutable evidence, not a fixed compiler-log
+    # fixture. UNKNOWN is valid for an unlocated runtime log. Independently
+    # retain the LIVE/STALE fixtures below so a tool that always says UNKNOWN
+    # or STALE cannot satisfy the R165 discrimination law.
     triage = os.path.join(ROOT, "tools", "triage_log.py")
     if not os.path.exists(triage):
         problems.append("tools/triage_log.py must exist (a log is dated before "
@@ -25772,12 +25800,7 @@ def check_r166_sdram_section():
         if os.path.exists(err):
             run = subprocess.run([sys.executable, triage, err, "--quiet"],
                                  capture_output=True, text=True, timeout=120)
-            if "VERDICT:" not in run.stdout:
-                problems.append("triage_log must return a VERDICT for error.txt")
-            elif "UNKNOWN" in run.stdout:
-                # his log locates an error we cannot place: say it out loud
-                problems.append("triage_log could not place error.txt's errors "
-                                "— the log's paths no longer resolve")
+            problems.extend(r166_triage_result_problems(run.returncode, run.stdout))
         # Derive a current declaration line instead of freezing line 2627: source
         # edits move it. Test both a genuine LIVE location and an out-of-range
         # STALE location, so the dating tool cannot pass by always saying LIVE.
@@ -25803,9 +25826,11 @@ def check_r166_sdram_section():
                         fh.write(fixture)
                     run = subprocess.run([sys.executable, triage, probe, "--quiet"],
                                          capture_output=True, text=True, timeout=120)
-                    if "VERDICT: " + expected not in run.stdout:
-                        problems.append("triage_log must classify the %s fixture correctly (answered: %s)"
-                                        % (expected, run.stdout.strip()[:120]))
+                    if ("VERDICT: " + expected not in run.stdout
+                            or run.returncode != (1 if expected == "LIVE" else 0)):
+                        problems.append("triage_log must classify the %s fixture and exit correctly "
+                                        "(exit %s, answered: %s)"
+                                        % (expected, run.returncode, run.stdout.strip()[:120]))
 
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
     if not app_version_at_least(ver, "0.1.268"):

@@ -25,6 +25,7 @@ internal sealed class HandshakeBoard : ITransport, IEnfDatagramSource
     public byte ExtendedStatus = EnfProtocol.StOk;
     public byte[] OverrideAck = null;
     public bool DisableReply = false, SuppressStopReply = false;
+    public bool EmitLegacyBeforeStopReply = false;
     public readonly List<byte[]> Requests = new List<byte[]>();
     public event Action<byte[], int> DatagramReceived;
     public HandshakeBoard()
@@ -74,6 +75,11 @@ internal sealed class HandshakeBoard : ITransport, IEnfDatagramSource
         if (cmd == EnfProtocol.CmdStop)
         {
             Stops++;
+            if (EmitLegacyBeforeStopReply)
+            {
+                EmitLegacyBeforeStopReply = false;
+                EmitLegacySequence(1); // a real host path, synthetic data before the STOP reply
+            }
             if (SuppressStopReply) return; // deterministic lost STOP response
         }
         if (cmd != EnfProtocol.CmdStart) { fake.Write(b, o, n); return; }

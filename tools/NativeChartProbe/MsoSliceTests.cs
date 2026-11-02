@@ -73,6 +73,7 @@ internal static partial class Program
                     && trace.YAt(i) == ((words[2001 + i] >> lane) & 1u) && !trace.BreakBefore(i);
         }
         Check(digitalExact, "MSO digital slice preserves every selected source word bit and exact source index time across 16 lanes");
+        Check(digital.RecordBreaks == 0, "aligned MSO slice reports no annotated internal breaks, not a continuity guarantee");
         double savedBit = digital.Document.SeriesAt(15).Trace.YAt(0); words[2001] ^= 1u << 15;
         Check(digital.Document.SeriesAt(15).Trace.YAt(0) == savedBit, "digital snapshot owns copied lane values");
         var seven = NativeMsoSlice.FromVisibleDigital(words, 48000, 7, 0, 7.0 / 48000, 27.0 / 48000);
