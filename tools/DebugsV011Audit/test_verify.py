@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Negative controls for the v0.11 read-only audit; no product or board run."""
+import contextlib
+import io
+import stat
+import unittest
+import warnings
+import zipfile
+from pathlib import Path
+
+import verify as audit
+
+
+class AuditControls(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = audit.DOC.read_text(encoding='utf-8')
+        cls.history = (audit.ROOT / 'docs/REPORTS_REVIEW_2026-11-01.md').read_text(encoding='utf-8')
+
+    def check_doc(self, value):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return audit.document_audit(value)
+
+    def check_history(self, value):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return audit.historical_audit(value)
+
+    def test_original_documents(self):
+        self.check_doc(self.doc)
+        self.check_history(self.history)
+
+    def test_missing_id(self):
+        line = next(line for line in self.doc.splitlines() if '<code dir="ltr">MS-03</code>' in line)
+        with self.assertRaisesRegex(ValueError, 'Mixed'):
+            self.check_doc(self.doc.replace(line + '\n', '', 1))
+
+    def test_duplicate_id_in_same_session(self):
+        line = next(line for line in self.doc.splitlines() if '<code dir="ltr">MS-03</code>' in line)
+        with self.assertRaisesRegex(ValueError, 'Mixed'):
+            self.check_doc(self.doc.replace(line, line + '\n' + line, 1))
+
+    def test_bad_status_and_malformed_row(self):
+        line = next(line for line in self.doc.splitlines() if '<code dir="ltr">SL-09</code>' in line)
+        with self.assertRaisesRegex(ValueError, 'bad status'):
+            self.check_doc(self.doc.replace(line, line.replace('**باز**', '**نامعلوم**'), 1))
+        with self.assertRaisesRegex(ValueError, 'malformed status row'):
+            self.check_doc(self.doc.replace(line, line.replace(' | خرابی |', ' ||'), 1))
+
+    def test_stale_summary_and_broken_link(self):
+        with self.assertRaisesRegex(ValueError, 'stale summary'):
+            self.check_doc(self.doc.replace('| ۱: Scope | ۲ | ۱۹ | ۶ | ۲۷ |', '| ۱: Scope | ۳ | ۱۹ | ۶ | ۲۷ |', 1))
+        with self.assertRaisesRegex(ValueError, 'broken local document link'):
+            self.check_doc(self.doc.replace('../Debugs_v0.11.zip', '../nonexistent-v011-input.zip', 1))
+
+    def test_old_findings_must_not_regress(self):
+        line = next(line for line in self.history.splitlines() if line.startswith('| MM-11 |'))
+        with self.assertRaisesRegex(ValueError, 'MM-11'):
+            self.check_history(self.history.replace(line, '| MM-11 | stride remains. |', 1))
+        line = next(line for line in self.history.splitlines() if line.startswith('| B24 |'))
+        with self.assertRaisesRegex(ValueError, 'B24'):
+            self.check_history(self.history.replace(line, line + '\n' + line, 1))
+
+    def test_report_vector_digest(self):
+        with self.assertRaisesRegex(ValueError, 'vector JSON SHA changed'):
+            audit.vector_audit({'OcsFFT_Debug_Package/golden/vectors_all.json': b'[]'})
+
+    def test_reject_traversal(self):
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, 'w') as archive:
+            archive.writestr('../outside.txt', b'not extracted')
+        with zipfile.ZipFile(io.BytesIO(stream.getvalue())) as archive:
+            with self.assertRaisesRegex(ValueError, 'unsafe member name'):
+                audit.checked_members(archive, 'fixture')
+
+    def test_reject_symlink_and_duplicate(self):
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, 'w') as archive:
+            link = zipfile.ZipInfo('link')
+            link.create_system = 3
+            link.external_attr = (stat.S_IFLNK | 0o777) << 16
+            archive.writestr(link, '../outside')
+        with zipfile.ZipFile(io.BytesIO(stream.getvalue())) as archive:
+            with self.assertRaisesRegex(ValueError, 'symlink'):
+                audit.checked_members(archive, 'fixture')
+        stream = io.BytesIO()
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', UserWarning)
+            with zipfile.ZipFile(stream, 'w') as archive:
+                archive.writestr('same', b'one')
+                archive.writestr('same', b'two')
+        with zipfile.ZipFile(io.BytesIO(stream.getvalue())) as archive:
+            with self.assertRaisesRegex(ValueError, 'duplicate member'):
+                audit.checked_members(archive, 'fixture')
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

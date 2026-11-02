@@ -1,4 +1,6 @@
-> **وضعیت مقدم R477–R484:** گزارش کاربر **Core 5115/0** با build و skipped نامعلوم است؛ جدول‌های تاریخی پایین حفظ شده‌اند. [`R484`](SCOPE_MSO_SPI_INTEGRITY_R484_2026-11-02.md) و کد جاری را بر snapshotهای قبلی مقدم بدانید.
+> **مرجع به‌روز v0.11 و self-test ۲۰۲۶-۱۱-۰۲:** [سند سه سشن و وضعیت تک‌تک شناسه‌ها](DEBUGS_V011_REFERENCE_2026-11-02.md) را بر تاریخچهٔ پایین مقدم بدانید. گزارش کاربر **R282.484، 5127/0** است، اما دو placeholder مربوط به FFTA و Script Lab در همان شمارش **skipped** هستند؛ آزمون Windows/WPF یا برد فرض نشود. ممیزی تازه اختلاف مقیاس ۸بیتی RAW و پنج حالت انتقال دیگر را در `EnfDevice` با برد ساختگی بازتولید کرد؛ diagnostic با **exit 1** باز است.
+>
+> **وضعیت تاریخی R477–R484:** گزارش پیشین کاربر **Core 5115/0** با build و skipped نامعلوم بود؛ جدول‌های تاریخی پایین حفظ شده‌اند. [`R484`](SCOPE_MSO_SPI_INTEGRITY_R484_2026-11-02.md) و کد جاری را بر snapshotهای قبلی مقدم بدانید.
 >
 > | گزارش جداگانه | پیشرفت این بسته | بازماندهٔ اصلی |
 > |---|---|---|
@@ -6,7 +8,7 @@
 > | ۲ MSO/Measurement/Signal Lab | Welch تمام‌نرخ و FFT نزدیک carrier، **19/0** مصنوعی؛ چارت native transition با **1125/0 fake** و SciChart محفوظ. | leakage و peakهای رقیب، نرخ segment-aware، provenance/sync، Measurement و FFT/STFT واقعی، WPF/DPI. |
 > | ۳ LA/Digital Output/SPI | نمونهٔ C آزمایشی خارج firmware، **240/240** تطابق host و **112/112** oracle ماتریس؛ حالت‌ها، CS، chunk و gap مصنوعی. | wire version/caps، firmware، retention/capacity، raw fallback و SPI پرسرعت واقعی؛ Port H تنها خطوط متصل فعلی است. |
 >
-> **وضعیت جاری R467–R476:** کاربر **Core 5106/0** گزارش کرده است؛ build و skipped نامعلوم. نتایج پایین synthetic/modelled/static هستند، نه Windows یا برد. جدول تفصیلی هر سه گزارش همچنان در ادامه است؛ [`R476`](MSO_SCOPE_SPI_INTEGRITY_R476_2026-11-02.md) تغییرات و روش بازسازی را جداگانه دارد.
+> **وضعیت تاریخی R467–R476:** کاربر **Core 5106/0** گزارش کرده است؛ build و skipped نامعلوم. نتایج پایین synthetic/modelled/static هستند، نه Windows یا برد. جدول تفصیلی هر سه گزارش همچنان در ادامه است؛ [`R476`](MSO_SCOPE_SPI_INTEGRITY_R476_2026-11-02.md) تغییرات و روش بازسازی را جداگانه دارد.
 >
 > | گزارش | انجام‌شده | باز / شرط پذیرش |
 > |---|---|---|
@@ -14,7 +16,7 @@
 > | ۲ MSO / Measurement / Signal Lab | Peeler/Math **50/0**، زنجیره **23/0**، منشأ نمودار/native **15/0** و فایل **69/0** در harness مصنوعی/مدل‌شده؛ SciChart محفوظ. | sidebandهای strided، قله‌های نزدیک، sync/metrology، FFT/STFT و renderer واقعی؛ فایل قدیمی و false-flag اثبات hardware نیستند. |
 > | ۳ LA / Digital Output / SPI | index ناوبری synthetic **10/0** و ۹۰٬۰۰۰ زمان grid؛ کنترل منفی. | SPI پرسرعت host/firmware، نسخه/caps/continuation و overflow، برد/ظرفیت، CRC CAN-FD و Manchester؛ firmware offload هنوز وجود ندارد. |
 
-> **وضعیت جاری R458–R466:** گزارش کاربر **Core 5095/0** با build/skip نامعلوم است. جزئیات و محدودیت‌ها [`R466`](DATA_INTEGRITY_SPI_SCOPE_R466_2026-11-02.md)؛ همهٔ شواهد زیر مصنوعی، مدل‌شده یا static‌اند و نه Windows/برد. جدول‌های جداگانهٔ گزارش‌ها در ادامه حفظ شده‌اند.
+> **وضعیت تاریخی R458–R466:** گزارش کاربر **Core 5095/0** با build/skip نامعلوم است. جزئیات و محدودیت‌ها [`R466`](DATA_INTEGRITY_SPI_SCOPE_R466_2026-11-02.md)؛ همهٔ شواهد زیر مصنوعی، مدل‌شده یا static‌اند و نه Windows/برد. جدول‌های جداگانهٔ گزارش‌ها در ادامه حفظ شده‌اند.
 >
 > | بسته | انجام‌شده | باز / پذیرش |
 > |---|---|---|
@@ -121,7 +123,7 @@
 |---|---|
 | MS-01 | **سورس:** `MixedSignalWindow.ReevaluateAllMathCards` از کنترل‌های ظاهری و `Render` فراخوانی و `MsoSignalPeeler.Process` همگام اجرا می‌شود. جداسازی reconfigure/DSP، cache و worker دارای generation/cancel با تست UI و نتایج stale باز است. زمان انجماد ادعایی اندازه‌گیری نشده. |
 | MS-02 | **سورس:** `MixedCapture` از `max(analogFs,digitalFs)` و interpolation استفاده می‌کند. حفظ داده/clock native و هم‌ترازی دیجیتال روی شبکهٔ آنالوگ برای محاسبه طرح است؛ skew واقعی نامعلوم بماند. |
-| MS-03 | **سورس:** coarse search در `MsoSignalPeeler.LockToneFrequencyHz` stride دارد؛ alias مؤلفهٔ خارج‌باند باید با سیگنال مرجع و طیف بازتولید شود، سپس anti-alias یا coarse مناسب. |
+| MS-03 | **جزئی/باز:** `MsoSignalPeeler` اکنون coarse/Welch تمام‌نرخ و FFT نزدیک حامل دارد؛ alias ناشی از stride هدفمند اصلاح و **19/0 مصنوعی** بررسی شد. leakage، رقابت قله‌ها و fallback رکورد بلند هنوز نیازمند مرجع مستقل‌اند؛ [`R484`](SCOPE_MSO_SPI_INTEGRITY_R484_2026-11-02.md). |
 | MS-04 | باز: Cancel Ref و DC/intercept، ridge و delay؛ ورودی DC معلوم + reference + تأخیر و مرجع مستقل لازم است. |
 | MS-05 | باز: ابهام π، timing و طول خروجی BPSK؛ DBPSK/sync word، BER و baud offset پیشنهادند، نه وعدهٔ سازگاری فعلی. |
 | MS-06 | باز: ارتباط deviation، پهنای FM و LPF؛ قرارداد فیلدها و تست دامنه برای narrow/wide FM. |
@@ -148,7 +150,7 @@
 | MM-08 | باز: محاسبهٔ سنگین روی UI و worker/cancel. |
 | MM-09 | **سورس:** `_deep` در فایل پنجره نوشته می‌شود ولی خوانش دیگری در همان فایل یافت نشد؛ اثر، مصرف در فایل‌های دیگر و صحت الگوریتم را جدا اثبات کن. |
 | MM-10 | **اصلاح مصنوعی:** redraw و polling پنجرهٔ تکراری دیگر N را افزایش نمی‌دهند، Reset صفر می‌گذارد، و پنجره‌های هم‌پوشان/σ population مشخص‌اند؛ متد واقعی با UI/hub ساختگی **8/0**. تغییر تنظیمات ممکن است تا Reset جمعیت را مخلوط کند؛ Windows باز است. |
-| MM-11 | **سورس/باز:** نمونه‌برداری stride در `UpdateRainflow` دیده می‌شود؛ اثر حذف قله و hysteresis با سیگنال مرجع تأیید شود. |
+| MM-11 | **جزئی/باز:** `UpdateRainflow` اکنون نمونه‌های تمام‌نرخ را با `AnalyzeBounded` مصرف می‌کند و بالاتر از سقف صریحاً رد می‌کند، نه stride؛ **12/0 و oracle 5001/5001**. threshold نویز و پذیرش ASTM/مرجع عملی بازند؛ [`R457`](MEASUREMENT_DECODERS_SPI_R457_2026-11-02.md). |
 | MM-12 | **محافظه‌کارانه و مصنوعی:** تطبیق run، subscription، نسخهٔ کانال، طول، نرخ و end-position و در triggered کلید window؛ reference فایل از همان فایل با نرخ/طول برابر. primary/reference واقعی استخراج‌شده با hub واقعی و feed ساختگی **13/0**؛ equal software position اثبات skew یا sync فیزیکی نیست. مرجع دمو تأخیر دوری تقریبی است، نه سیگنال مستقل. |
 | MM-13 | باز: تفاوت قرارداد NaN در ThresholdMath/Analyze، ورودی نامعتبر و پیام صریح. |
 | MM-14 | باز: هارمونیک alias، scalloping اسپور در SFDR و انتخاب بزرگ‌ترین bin به‌عنوان fundamental؛ مقیاس dB/Parseval در گزارش درست دانسته شده؛ مرجع طیفی مستقل لازم است. |
@@ -166,7 +168,7 @@
 | SL-06 | باز: دامنهٔ مؤثر AM و فرکانس آنی FM/PM در برابر Nyquist؛ اعتبارسنجی و تست لبه‌ها. |
 | SL-07 | **اصلاح:** فقط uniform دقیقاً صفر به midpoint غیرصفر نگاشت می‌شود؛ پارامترهای non-finite رد می‌شوند. C# **۵/۰**؛ باقی توزیع و seed تغییر داده نشده است. |
 | SL-08 | **اصلاح:** `Sample` در اولین NaN/Infinity با index خطای صریح می‌دهد و جدول ناقص بازنمی‌گرداند؛ scalar و hold-last کانالی حفظ شدند. C# **۸/۰**. |
-| SL-09 | **سورس/باز:** تبدیل مدت به `(long)` در `SignalFactory` باقی است؛ قرارداد rounding، مقادیر نیم‌نمونه و overflow قبل از تغییر لازم است. |
+| SL-09 | **جزئی/باز:** `SignalRecipe.TryDurationSamples` برای مقدار non-finite و کران `2^63` guard دارد و **16/0** آزموده شده؛ truncation تاریخی عمداً حفظ است. درخواست rounding و جلوگیری از drift، با قرارداد نیم‌نمونه و سازگاری قبلی هنوز تعیین تکلیف نشده است؛ [`R441`](REPORTED_SELFTEST_R441_2026-11-02.md). |
 | SL-10 | باز: RMS نویز پس از فیلتر باید با پنجره و seed مشخص اندازه‌گیری شود. |
 | SL-11 | باز: دورهٔ اعشاری sweep و مبدأ فاز. |
 | SL-12 | باز: اختلاف phase تعریف مثلث و alias شکل‌های naive؛ نیازمند قرارداد فاز و تست bin/coherence. |
@@ -254,7 +256,7 @@
 | B21 | باز: محل حافظهٔ pattern و cache/jitter بعد از اندازه‌گیری واقعی. |
 | B22 | باز: triggered capture، discontinuity و سقف deep capture با firmware/host و memory budget واقعی. |
 | B23 | باز: seam-aware برای پروتکل‌های نام‌برده؛ هیچ فریم نباید از gap نامعلوم عبور کند. |
-| B24 | **جزئی:** اکنون ۱۴ بردار از ۲۶ بردار گزارش به C# داده شده‌اند: ۴ UART/I²C، ۴ SPI، ۳ Modbus/LIN/1-Wire، یک PS/2 و دو Parallel؛ **۱۲ بردار دیگر** از همین مسیر بازند. مقایسهٔ مقدار گزارش است نه الزاماً تطبیق تک‌تک metadata؛ fixtures internal-roundtrip و نه گواه استاندارد/بردند. چهار mode SPI در fixture مستقل با twin C مقایسه شد، اما تفاوت‌های LSB، gap، CS و طول مانع parity/offload است؛ [`R440`](SPI_TRIGGER_MEASUREMENT_FFT_R440_2026-11-01.md)، [`R448`](DIGITAL_SCOPE_DAC_R448_2026-11-02.md). |
+| B24 | **جزئی/باز:** هر ۲۶ بردار گزارش به probeهای C# رسیده‌اند: ۱۴ بردار قبلی و ۱۲ بردار دیگر با **12/0 assertion**؛ دو assertion عمداً اختلاف CRC17 مربوط به CAN-FD و نام Manchester را ثبت می‌کنند، نه انطباق استاندارد. هفت بردار انتخابی UART/I²C و Modbus/LIN/1-Wire و چهار SPI از نظر ساختار JSON با v0.11 برابرند؛ همهٔ metadata، استاندارد و برد مستقل تأیید نشده‌اند. چهار mode SPI، LSB، gap، CS و طول همچنان برای parity/offload مهم‌اند؛ [مرجع v0.11](DEBUGS_V011_REFERENCE_2026-11-02.md)، [`R457`](MEASUREMENT_DECODERS_SPI_R457_2026-11-02.md). |
 | B25 | باز: trigger/search/statistics/detect سخت‌افزاری بعد از integrity و fixture مستقل. |
 | B26 | باز: LIN auto-baud/timeout، Modbus/DMX tick، CAN error، SMBus کامل و خلاصهٔ I²S/Parallel؛ ادعای پوشش twin کافی نیست. |
 | B27 | باز: بردار CAN-FD provisional با مرجع مستقل یا ضبط معتبر بازبینی شود؛ قبل از آن انطباق ادعا نشود. |

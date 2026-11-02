@@ -1,0 +1,392 @@
+<div dir="rtl" align="right">
+
+# مرجع وضعیت سه سشن Debugs v0.11
+
+**تاریخ:** ۲۰۲۶-۱۱-۰۲. **مبنای بررسی محصول:** commit <code dir="ltr">1a917e5</code>؛ دو commit بعدی <code dir="ltr">3a00a03</code> و <code dir="ltr">6467b05</code> بسته و self-test کاربر را اضافه کرده‌اند. این سند جای متن‌های تاریخی با عنوان «وضعیت جاری» را می‌گیرد، نه جای خود کد یا گزارش آزمایش. سه سشن مستقل‌اند و هیچ‌یک از دیگری کم‌اهمیت‌تر نیست.
+
+## روش خواندن وضعیت‌ها
+
+| وضعیت | معنی دقیق |
+|---|---|
+| **انجام‌شده** | بخش مشخص‌شده در همان سطر در محصول یا ابزار بررسی انجام و با شاهد ذکرشده بررسی شده است؛ به‌تنهایی به معنی پذیرش کامل قابلیت، Windows یا برد نیست. |
+| **باز** | نقص بازتولید شده، یا پیاده‌سازی جزئی است، یا شرط مهمی از درخواست هنوز باقی است. ادعای گزارش قدیمی بدون بازتولید امروزی قطعی شمرده نمی‌شود. |
+| **در صف** | قابلیت، بهینه‌سازی یا تحقیق هنوز به سطح اجرای خواسته‌شده نرسیده است؛ در صف بودن به معنی لغو آن نیست. |
+
+نوع ستون دوم فرق **خرابی، قابلیت، بهینه‌سازی، بررسی و آزمون** را مشخص می‌کند. برای هر بسته علاوه بر سطرهای انجام‌شده، پذیرش سیستم و سخت‌افزار جداگانه باز است. شناسه‌های مشابه در سشن‌های متفاوت یکی نیستند: <code dir="ltr">B1</code> آنالوگ با <code dir="ltr">B01</code> و <code dir="ltr">B-1</code> دیجیتال فرق دارد؛ حتی <code dir="ltr">B10</code> تا <code dir="ltr">B14</code> آنالوگ و backlog دیجیتال هم با وجود املای یکسان، دو سطر مستقل‌اند.
+
+| سشن | انجام‌شده | باز | در صف | جمع ردیف‌ها |
+|---|---:|---:|---:|---:|
+| ۱: Scope | ۲ | ۱۹ | ۶ | ۲۷ |
+| ۲: Mixed / Measurement / Signal Lab | ۱۰ | ۴۷ | ۳ | ۶۰ |
+| ۳: LA / Digital Output / offload | ۱ | ۵۰ | ۲۴ | ۷۵ |
+| جمع | ۱۳ | ۱۱۶ | ۳۳ | ۱۶۲ |
+
+اینها **تعداد ردیف‌های ردیابی** هستند، نه ۱۶۲ کار مستقل: بعضی نیازمندی‌ها، باگ‌ها و ردیف‌های backlog عمداً به یک مسیر مشترک اشاره می‌کنند؛ شناسه‌ها برای جلوگیری از گم‌شدن درخواست‌ها جدا مانده‌اند.
+
+## اسناد ورودی و حدود شواهد
+
+- [بستهٔ اصلی Debugs_v0.11.zip](../Debugs_v0.11.zip) شامل master آنالوگ و دیجیتال و سه ZIP مستقل است؛ هر دو master بیرونی با نسخهٔ داخل سشن مربوطه **byte-identical** هستند. هش SHA-256 فایل بیرونی: <code dir="ltr">270a8bc307bb9b6b3579fc3c8814c5f507bcb03410757deb4f1806b495306cd3</code>.
+- هر سه ZIP از نظر CRC و مسیر بررسی شدند: **۳۸ فایل آنالوگ، ۶ فایل Mixed، ۳۵ فایل دیجیتال**؛ [فهرست ۷۹ فایل و هش](../tools/DebugsV011Audit/manifest.json) و [بازرس قابل تکرار](../tools/DebugsV011Audit/verify.py) در مخزن هستند. master آنالوگ <code dir="ltr">session_1_analog/OcsFFT_MASTER_WORK_ORDER.md</code> و master دیجیتال <code dir="ltr">session_3_logic/AGENT_WORK_ORDER.md</code>، علاوه بر نسخه‌های داخلی، خوانده شده‌اند.
+- مقایسهٔ byte-level با v0.1: در آنالوگ از ۳۷ فایل قدیمی **۳۵ یکسان**، دو index/README فقط دارای ارجاع master و یک master تازه؛ در Mixed هر **۶ فایل یکسان**؛ در دیجیتال از ۳۴ فایل قدیمی **۳۳ یکسان**، خلاصه فقط دارای پیوند master و یک master تازه است. این همسانی دلیل بی‌نیازی از تطبیق دوبارهٔ محصول نیست.
+- خود بستهٔ آنالوگ، wiring کامل LEI و نتایج board را تحویل نداده است؛ بستهٔ دیجیتال twin و wire را نمونهٔ میزبان می‌داند؛ گزارش Mixed نیز صریحاً بخش‌هایی از UI/grade را نخوانده است. ادعای نویسندهٔ بسته با نتیجهٔ بازاجرای ما و محصول جاری مخلوط نشود.
+- [selftest.txt](../selftest.txt) گزارش کاربر با سربرگ **R282.484، 5127 passed / 0 failed** و دقیقاً ۵۱۲۷ خط <code dir="ltr">[PASS]</code> است. با این حال دو خط <code dir="ltr">[PASS]</code> در واقع **skip** هستند: پل native مربوط به FFTA به‌علت <code dir="ltr">DllNotFoundException</code> و Script Lab در build شرطی <code dir="ltr">net10.0</code>. این گزارش اثبات اجرای آن دو مورد، commit دقیق، build کل WPF یا آزمون برد نیست؛ **جایگزین آخرین گزارش قدیمی 5115/0 است**، نه اثبات آزمون‌های مغفول.
+- در این بررسی Core، Transport، Licensing و Core.Tests با referenceهای net472 کامپایل شدند؛ این **build کامل Windows/WPF نیست**. تست‌های زیر host/synthetic/fake هستند. آخرین باتری تاریخی R484: **85/85** در snapshot v4، ولی static همان snapshot **535/538 و خروج ۱**؛ static در snapshot v6 جداگانه **538/538** شد. محصول و firmware دو snapshot برابر بودند، نه کل snapshotها؛ [جزئیات](SCOPE_MSO_SPI_INTEGRITY_R484_2026-11-02.md).
+- بر اساس خواستهٔ مالک، **SPI معمولی و پرسرعت، چارت بومی آزمایشی و 3D غیررباتیک فعال‌اند**؛ فقط چارت 3D رباتیک فعلاً معوق است. SciChart و مسیر rollback محفوظ‌اند. برد LA فعلی فقط **Port H** متصل دارد؛ Port D و خطوط بی‌اتصال خاموش بمانند و پشتیبانی نرم‌افزاری ۱۶ خط حذف نشود. کیفیت و پیوستگی acquisition و اندازه‌گیری بر سرعت نمایش مقدم است.
+
+### نقشهٔ منابع هر سشن
+
+مسیرهای داخل ستون «بسته» درون [ZIP اصلی](../Debugs_v0.11.zip) و ZIP داخلی همان سشن هستند؛ لینک‌های ستون سوم مستقیم به کد همین مخزن می‌روند.
+
+| سشن | گزارش‌ها و اقلام اصلی داخل بسته | نمونهٔ مسیر محصول برای بررسی |
+|---|---|---|
+| Scope | <code dir="ltr">session_1_analog/OcsFFT_Debug_Package.zip</code>، پوشهٔ <code dir="ltr">01_Reports/</code> شامل پنج گزارش Round5، Search/Integrity، LEI، ارزیابی renderer و Run/Stop؛ پوشه‌های LEI، START، flight recorder و drain. | [Scope window](../OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs)، [EnfDevice](../OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs)، [firmware port](../firmware/enf/enf_stm32_port.c). |
+| Mixed / Measurement / Signal Lab | <code dir="ltr">session_2/ocsfft_review.zip</code>، دو گزارش <code dir="ltr">report1_mixed_signal_measurement_suite.md</code> و <code dir="ltr">report2_supplement_and_signal_lab.md</code> و سه برنامهٔ verification. | [MsoSignalPeeler](../OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoSignalPeeler.cs)، [Measurement window](../OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs)، [SignalRecipe](../OcsFFT_Solution/src/OcsFFT.Core/Signals/SignalRecipe.cs). |
+| LA / Digital Output | <code dir="ltr">session_3_logic/OcsFFT_Debug_Package.zip</code>، گزارش اولیه و Round2 تا Round7، <code dir="ltr">backlog.csv</code>، <code dir="ltr">golden/</code> و <code dir="ltr">twin/</code>. | [Logic transport](../OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs)، [SPI decoder](../OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/SpiDecoder.cs)، [Logic window](../OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs)، [SPI host prototype](../tools/SpiOffloadPrototype/README.md). |
+
+## یافتهٔ جدید مهم: مقیاس ADC در حالت ۸ بیت
+
+**باز، اولویت بالا.** در کد فعلی، نمونهٔ signed هشت‌بیتی <code dir="ltr">-128…127</code> در parser حفظ می‌شود و <code dir="ltr">EnfDevice.EmitFrame</code> آن را بدون تبدیل دامنه به قانون ولتاژ signed شانزده‌بیتی می‌دهد. تست قدیمی parser که <code dir="ltr">-128,+127</code> را انتظار دارد فقط byte-decoding را می‌سنجد و به‌خودی‌خود غلط نیست؛ تبدیل نهایی به ولتاژ پوشش داده نشده است. در کد firmware کنونی نیز <code dir="ltr">port_engine_sample</code> برای ۸ بیت همین دامنه را تولید می‌کند و قالب‌های تجمیعی آن را مصرف می‌کنند.
+
+[آزمون تشخیصی](../tools/DebugsV011Audit/Adc8BitDiagnostic.cs) متد واقعی <code dir="ltr">EnfDevice</code> را با FakeEnfBoard، پیکربندی و فریم‌های مصنوعی مطابق بسته‌بندی firmware اجرا می‌کند؛ کنترل ۱۶بیتی همهٔ شش حالت پاس شد، ولی مقایسهٔ ۸ بیت در **RAW، MINMAX، AVG، SKIP، RMS و SUM** شکست خورد. برای RAW تعداد **255/256** مقدار اختلاف دارد؛ با <code dir="ltr">Vref=3.3 V</code> مقدار <code dir="ltr">-128</code> به‌جای <code dir="ltr">0 V</code> حدود <code dir="ltr">1.643580 V</code> و <code dir="ltr">+127</code> به‌جای <code dir="ltr">3.287160 V</code> حدود <code dir="ltr">1.656420 V</code> حاصل شد. آزمون با **exit 1** شکست را گزارش می‌کند، نه pass. برای کنترل حساسیت، یک تغییر سادهٔ مقیاس فقط در کپی scratch و فقط برای همین fixture هر شش مقایسه را سبز کرد؛ این کپی راه‌حل تأییدشده نیست و محدودیت‌هایی مانند اشباع RMS را پوشش نمی‌دهد. فریم‌ها ساختگی‌اند: firmware واقعی، ولتاژ فیزیکی و تعریف فیزیکی RMS آزموده نشده‌اند. قبل از اصلاح، قرارداد نسخه/فرمت، سازگاری firmware قدیمی، تمام شش mode، کالیبراسیون و کنترل ۱۰/۱۲/۱۴/۱۶ بیت باید جدا سنجیده شوند؛ به‌خصوص حفظ قرارداد parser و جلوگیری از تبدیل دوباره لازم است. [روش بازتولید](#reproduce).
+
+## سشن ۱: Scope — قابلیت‌ها و ایده‌ها
+
+| شناسه | نوع | وضعیت | آنچه واقعاً انجام شده / گام باقی‌مانده |
+|---|---|---|---|
+| <code dir="ltr">F1</code> | بهینه‌سازی | **باز** | کلاس LEI بسته جداگانه **25/0** شد؛ اتصال W1–W9 به محصول، shadow comparison، pacing و سنجش عملکرد واقعی انجام نشده‌اند. |
+| <code dir="ltr">F2</code> | قابلیت | **در صف** | دکمهٔ موجود Rescue است؛ Full Auto-set مستقل با time/div، نرخ، V/div، موقعیت و trigger لازم است. |
+| <code dir="ltr">F3</code> | قابلیت | **در صف** | انتخاب هوشمند نرخ با فرکانس مرجع و سقف لینک/برد؛ وابسته به قرارداد F4. |
+| <code dir="ltr">F4</code> | قابلیت | **باز** | نرخ finite فریم و شمارندهٔ تغییر وجود دارد؛ epoch نرخ برای همهٔ مصرف‌کننده‌ها و تغییر بی‌وقفه با مرز صادقانه کامل نیست. |
+| <code dir="ltr">F5</code> | قابلیت | **در صف** | Hold فقط نمایش را ثابت کند و acquisition ادامه داشته باشد؛ snapshot و cursor/measurement ثابت باید جدا طراحی شوند. |
+| <code dir="ltr">F6</code> | قابلیت | **باز** | تغذیهٔ Setup/Hold و چند polarity اصلاح مصنوعی شده؛ hysteresis، وضعیت انتظار، AUTO و تمام خانواده‌ها/Windows باقی‌اند. |
+| <code dir="ltr">F7</code> | قابلیت | **باز** | نگه‌داری ۸۰۰ میلی‌ثانیه‌ای بعد از drag موجود است؛ لنگر صفحه و clock واحد برای rolling، zoom و data تازه پذیرش نشده‌اند. |
+| <code dir="ltr">F8</code> | آزمون | **در صف** | flight recorder و stress در بسته‌اند، نه یکپارچهٔ محصول؛ علت crash اثبات نشده و اجرای بلندمدت واقعی لازم است. |
+| <code dir="ltr">F9</code> | آزمون | **باز** | START، gap، overflow و recorder فیکسچر دارند؛ zero-loss سرتاسری، فشار پایدار، ذخیره و قطع/وصل روی برد اثبات نشده‌اند. |
+| <code dir="ltr">F10</code> | قابلیت | **باز** | موتور native آزمایشی موازی و fake-WPF موجود است؛ SciChart فعلی محفوظ، benchmark و قابلیت‌های عملی پیش از هر تصمیم جایگزینی لازم‌اند. |
+| <code dir="ltr">F11</code> | بررسی | **باز** | inverse/identity/CAS مصنوعی تقویت شده؛ freshness، race بعد از بررسی، AC/GND/BW و calibration/clock فیزیکی بازند. |
+
+### Scope — باگ‌ها و موارد بررسی
+
+| شناسه | نوع | وضعیت | آنچه واقعاً انجام شده / گام باقی‌مانده |
+|---|---|---|---|
+| <code dir="ltr">B1</code> | خرابی | **انجام‌شده** | صف محدود و replay پس از ACK با تست START/Scope مصنوعی **43/0** پیاده شده؛ overflow صریح است و تضمین zero-loss یا پذیرش برد نیست. |
+| <code dir="ltr">B2</code> | خرابی | **باز** | محاسبهٔ lap و شمارندهٔ برخی مسیرهای firmware وجود دارد؛ چند lap، زمان‌بندی ISR و عدم splice فیزیکی نیازمند بررسی بردند. |
+| <code dir="ltr">B3</code> | سخت‌سازی | **باز** | فرمول aggregate و سربار واقعی لینک/تعداد کانال باید در guard و بنچ تأیید شوند؛ عدد تخمینی بسته ظرفیت اندازه‌گیری‌شده نیست. |
+| <code dir="ltr">B4</code> | خرابی | **باز** | گیرنده هنوز exception مصرف‌کننده را می‌بلعد؛ CPU spin، diagnostics و جداسازی callback باید بازتولید/اصلاح شوند. |
+| <code dir="ltr">B5</code> | بهینه‌سازی | **باز** | bulk copy recorder در محصول و آزمون مصنوعی وجود دارد؛ مدل بسته **۳۰۰ ضبط و ۹٬۹۳۴٬۷۹۹ نمونه byte-identical** شد. disk I/O همگام، صف bounded و drain در فشار بازند. |
+| <code dir="ltr">B6</code> | سخت‌سازی | **در صف** | <code dir="ltr">PlatformTarget</code> در پروژه App صریح نیست؛ bitness واقعی build/installer و dependencyها باید بررسی شود، نه صرفاً حدس زده شود. |
+| <code dir="ltr">B7</code> | خرابی | **انجام‌شده** | اتصال data-channel و تبدیل frontend مستقل Setup/Hold و مسیر segmented با تست مصنوعی اصلاح شدند؛ رفتار فیزیکی و Windows جداگانه باز است. |
+| <code dir="ltr">B8</code> | خرابی | **باز** | چند polarity و Nth/Both تست مصنوعی دارند؛ wiring hysteresis و پوشش کامل خانواده‌ها/برد هنوز باز است. |
+| <code dir="ltr">B9</code> | سخت‌سازی | **باز** | استثناهای UI، teardown معطل و fault در drain باید با fault injection و حساب نمونه بررسی شوند. |
+| <code dir="ltr">B10</code> | خرابی | **باز** | tail پردازش FFT، lifecycle و تخصیص‌ها به ممیزی جدا نیاز دارند؛ FFTA skipped تازه پاس محسوب نمی‌شود. |
+| <code dir="ltr">B11</code> | خرابی | **باز** | inverse و guardها اصلاح جزئی دارند؛ دوباره‌اعمال trim، دامنهٔ AC، freshness و صحت فیزیکی روشن نشده‌اند. |
+| <code dir="ltr">B12</code> | خرابی | **باز** | search owner/marks و invert در بخش‌هایی اصلاح شده؛ domain کامل، پاک‌کردن هدفمند، worker و hysteresis باقی‌اند. |
+| <code dir="ltr">B13</code> | بهینه‌سازی | **باز** | timestamp برد مستقل فرض نمی‌شود؛ بودجهٔ RX، عمق ring، overload و نگهداری نمونه باید اندازه‌گیری شوند. |
+| <code dir="ltr">B14</code> | سخت‌سازی | **باز** | snapshot اتمی coupling/BW/filter برای هر chunk و provenance همهٔ تغییرات هنوز باید اثبات شود. |
+| <code dir="ltr">X1</code> | بررسی | **باز** | بسته crash هنگام Stop/Start با FFT را گزارش کرده، اما علت روشن نیست؛ فقط با شواهد واقعی می‌توان تعیین تکلیف کرد. |
+| <code dir="ltr">R1</code> | بررسی | **در صف** | بخش‌های خوانده‌نشدهٔ گزارش شامل بعضی transferها، math/XY، reboot و پهنای SDRAM در نوبت بررسی مستقل‌اند. |
+
+نقص overflow مصنوعی شاخص نزدیک <code dir="ltr">long.MaxValue</code> در <code dir="ltr">DeviceStreamSource</code> هم **باز** است: شاخص و <code dir="ltr">GapSamples</code> منفی می‌شوند. این ورودی مخدوش در تست ساخته شده؛ وقوع آن روی برد اثبات نشده است. اصلاح XFER و بخشی از tail/loss با oracle و firmware host تست شده، اما پذیرش برد و مسیر ۸بیتی بالا همچنان بازند.
+
+## سشن ۲: Mixed Signal
+
+| شناسه | نوع | وضعیت | آنچه واقعاً انجام شده / گام باقی‌مانده |
+|---|---|---|---|
+| <code dir="ltr">MS-01</code> | بهینه‌سازی | **باز** | DSP همگام به تغییرات UI گره دارد؛ worker با generation/cancel و جداسازی style از محاسبه لازم است. |
+| <code dir="ltr">MS-02</code> | خرابی | **باز** | شبکهٔ مشترک و interpolation وجود دارد؛ محاسبه روی نرخ native آنالوگ، provenance و skew ناشناخته حفظ شوند. |
+| <code dir="ltr">MS-03</code> | خرابی | **باز** | coarse و Welch حالا تمام‌نرخ‌اند و نزدیک حامل FFT دارد؛ alias ناشی از stride هدفمند اصلاح شده، اما leakage، پیک‌های رقیب و fallback رکورد بلند باقی‌اند. |
+| <code dir="ltr">MS-04</code> | خرابی | **باز** | Cancel Ref، DC، ridge و delay با مرجع مستقل بررسی شوند. |
+| <code dir="ltr">MS-05</code> | قابلیت | **باز** | ابهام فاز BPSK، clock recovery و BER واقعی باید با بردار مرجع سنجیده شوند. |
+| <code dir="ltr">MS-06</code> | بررسی | **باز** | bandwidth و deviation در FM و قرارداد LPF باید آزموده شوند. |
+| <code dir="ltr">MS-07</code> | سخت‌سازی | **باز** | کیفیت lock و fallback/non-finite باید صریح بمانند، نه خروجی مطمئن جعلی. |
+| <code dir="ltr">MS-08</code> | بررسی | **باز** | زمان، واحد مشتق/انتگرال، تقسیم و NaN در math با تست سازگار بررسی شوند. |
+| <code dir="ltr">MS-09</code> | خرابی | **باز** | ترتیب و چرخهٔ وابستگی کارت‌ها پس از حذف/افزودن کامل تأیید نشده است. |
+| <code dir="ltr">MS-10</code> | سخت‌سازی | **باز** | هم‌زمانی واقعی آنالوگ/دیجیتال بدون trigger و clock مشترک مفروض نیست؛ فایل قدیمی ممکن است provenance نداشته باشد. |
+| <code dir="ltr">MS-11</code> | بهینه‌سازی | **باز** | ثابت‌های جست‌وجو، padding و leakage نیازمند benchmark و مرجع‌اند. |
+| <code dir="ltr">MS-12</code> | خرابی | **باز** | رد correlation نامعتبر مصنوعی **15/0**؛ delay منفی، offset و هم‌زمانی فیزیکی باقی‌اند. |
+| <code dir="ltr">MS-13</code> | خرابی | **انجام‌شده** | فرمت <code dir="ltr">0.1</code> نامناسب اصلاح و تست C# و guard هر کدام **2/2** شدند. |
+| <code dir="ltr">MS-14</code> | بررسی | **در صف** | یادآوری اولویت‌های سه مورد نخست است، نه باگ مستقل؛ پیگیری همان سطرها ادامه دارد. |
+
+### Measurement Suite
+
+| شناسه | نوع | وضعیت | آنچه واقعاً انجام شده / گام باقی‌مانده |
+|---|---|---|---|
+| <code dir="ltr">MM-01</code> | خرابی | **باز** | تفکیک raw و conditioned برای اندازه‌گیری rise، overshoot و jitter روشن و تست شود. |
+| <code dir="ltr">MM-02</code> | خرابی | **باز** | تشخیص کاذب sine محافظه‌کارانه بهبود و مصنوعی تست شده؛ heuristic معادل پذیرش IEEE و همهٔ duty/noise نیست. |
+| <code dir="ltr">MM-03</code> | بررسی | **باز** | تعریف population/sample jitter و درجات آزادی مستقل تعیین شود. |
+| <code dir="ltr">MM-04</code> | خرابی | **باز** | full-scale و دامنه برای ENOB مشخص و برچسب‌گذاری شوند. |
+| <code dir="ltr">MM-05</code> | بررسی | **باز** | SineFit، hint، alias و SINAD با ورودی مرجع و غیرسینوسی سنجیده شوند. |
+| <code dir="ltr">MM-06</code> | بهینه‌سازی | **باز** | notch ثابت و padding در مقابل drift بررسی شوند. |
+| <code dir="ltr">MM-07</code> | بررسی | **باز** | lag/phase دو کانال بدون اثبات sync فیزیکی گزارش قطعی نشود. |
+| <code dir="ltr">MM-08</code> | بهینه‌سازی | **باز** | محاسبهٔ سنگین UI به worker با cancellation و کنترل stale نیاز دارد. |
+| <code dir="ltr">MM-09</code> | بررسی | **باز** | مصرف و صحت خروجی <code dir="ltr">DeepMeasure</code> خارج از پنجره جدا بررسی شود. |
+| <code dir="ltr">MM-10</code> | خرابی | **باز** | شمارش دوبارهٔ redraw با fake **8/0** اصلاح شده؛ تغییر پیکربندی و اختلاط جمعیت تا Reset باز است. |
+| <code dir="ltr">MM-11</code> | خرابی | **باز** | <code dir="ltr">UpdateRainflow</code> اکنون full-rate و با refusal سقف است، نه stride؛ **12/0 و oracle 5001/5001**. threshold نویز و پذیرش ASTM/عملی بازند. |
+| <code dir="ltr">MM-12</code> | سخت‌سازی | **باز** | تطبیق run/کانال/طول و نرخ با feed مصنوعی **13/0** است؛ هم‌زمانی و skew فیزیکی از آن نتیجه نمی‌شوند. |
+| <code dir="ltr">MM-13</code> | بررسی | **باز** | قرارداد NaN در <code dir="ltr">ThresholdMath</code> و <code dir="ltr">Analyze</code> یکسان و صریح شود. |
+| <code dir="ltr">MM-14</code> | بررسی | **باز** | alias هارمونیک، scalloping اسپور و انتخاب fundamental به مرجع طیفی نیاز دارند. |
+| <code dir="ltr">MM-15</code> | خرابی | **باز** | <code dir="ltr">0*NaN</code> و مقیاس slew منفی با fake **6/0** اصلاح شدند؛ variance histogram و توضیح دمو باقی‌اند. |
+
+### Signal Lab و Arb Editor
+
+| شناسه | نوع | وضعیت | آنچه واقعاً انجام شده / گام باقی‌مانده |
+|---|---|---|---|
+| <code dir="ltr">SL-01</code> | خرابی | **انجام‌شده** | maskهای PRBS23/25/30 در محصول اصلاح شدند؛ جبر GF(2) **46/46** و بازاجرای C بسته دورهٔ بیشینه را نشان داد. سازگاری BERT یا خروجی برد ثابت نیست. |
+| <code dir="ltr">SL-02</code> | خرابی | **انجام‌شده** | reset جفت I/Q و seed با C# **9/0** اصلاح و آزموده شد. |
+| <code dir="ltr">SL-03</code> | سخت‌سازی | **باز** | mailbox/reset مستند و تست شده؛ فراخوانی دو view با count و ترتیب نامساوی هنوز بررسی می‌خواهد. |
+| <code dir="ltr">SL-04</code> | قابلیت | **باز** | synthesis coherent و اثر seam/crossfade بر فرکانس و اسپور کامل نشده است. |
+| <code dir="ltr">SL-05</code> | سخت‌سازی | **باز** | سقف نرخ پس از افزایش جدول و افت/پیش‌جبران ZOH نیازمند قرارداد و مرجع‌اند. |
+| <code dir="ltr">SL-06</code> | خرابی | **باز** | دامنهٔ مؤثر AM و فرکانس آنی FM/PM نسبت به Nyquist اعتبارسنجی کامل می‌خواهند. |
+| <code dir="ltr">SL-07</code> | خرابی | **انجام‌شده** | uniform صفر برای Gaussian و پارامترهای non-finite با C# **5/0** محافظت شدند. |
+| <code dir="ltr">SL-08</code> | خرابی | **انجام‌شده** | خروجی non-finite جدول در <code dir="ltr">Sample</code> با index رد می‌شود؛ C# **8/0**. |
+| <code dir="ltr">SL-09</code> | خرابی | **باز** | guard متناهی و کران <code dir="ltr">2^63</code> اضافه و **16/0** بررسی شده؛ truncation تاریخی عمداً حفظ است، پس درخواست rounding/drift هنوز تعیین تکلیف نشده است. |
+| <code dir="ltr">SL-10</code> | بررسی | **باز** | RMS نویز محدودباند باید با پنجره و seed مشخص سنجیده شود. |
+| <code dir="ltr">SL-11</code> | بررسی | **باز** | دورهٔ اعشاری sweep و مبدأ فاز با fixture تست شوند. |
+| <code dir="ltr">SL-12</code> | بررسی | **باز** | قرارداد phase و alias شکل‌های naive مستقل تثبیت شود. |
+| <code dir="ltr">SL-13</code> | بهینه‌سازی | **باز** | تولید live روی UI، ring و underrun به worker قابل‌اندازه‌گیری نیاز دارند. |
+| <code dir="ltr">SL-14</code> | سخت‌سازی | **باز** | tail ورودی کوتاه B، عمق AM و قرارداد clip/واحد مشخص شوند. |
+| <code dir="ltr">SL-15</code> | بررسی | **باز** | EVM/MER، CCDF و نگاشت QPSK/APSK با مرجع مستقل سنجیده شوند. |
+| <code dir="ltr">SL-16</code> | خرابی | **انجام‌شده** | guard و جست‌وجوی مجاز divider، min/max و NDTR با oracle **160/160** و جدول **6/6** اصلاح شدند؛ clock و pin فیزیکی بازند. |
+| <code dir="ltr">SL-17</code> | بهینه‌سازی | **باز** | period estimation و interpolation نیازمند ضد alias و معیار خطا هستند. |
+| <code dir="ltr">SL-18</code> | بررسی | **باز** | coherence خطوط، فعال‌شدن B و خروجی unipolar PWM روشن شوند. |
+| <code dir="ltr">SL-19</code> | خرابی | **انجام‌شده** | burst با دوره برابر مدت، بدون فاصله و بدون <code dir="ltr">Wait(0)</code> با تست **9/0** اصلاح شد. |
+| <code dir="ltr">SL-20</code> | سخت‌سازی | **باز** | hold در شمارنده آمده؛ reset یا phase-continuous بودن تکرار هنوز تصمیم قرارداد است. |
+| <code dir="ltr">SL-21</code> | بهینه‌سازی | **باز** | کیفیت upsample صوت و underrun/overrun به benchmark نیاز دارد. |
+| <code dir="ltr">SL-22</code> | بهینه‌سازی | **باز** | ساخت spectrum روی UI و امکان worker باید با حفظ داده سنجیده شود. |
+| <code dir="ltr">SL-23</code> | بررسی | **در صف** | گزارش چند جزء SNR، speaker و مولد را سالم دانسته، نه باگ؛ همه مستقلاً بازآزمایی نشده‌اند. |
+| <code dir="ltr">SL-24</code> | خرابی | **انجام‌شده** | Undo/Redo snapshot و metadata با مدل **10000** عملیات و fake UI اصلاح شدند؛ تنظیمات خروجی خارج history و WPF واقعی جدا هستند. |
+| <code dir="ltr">SL-25</code> | خرابی | **انجام‌شده** | برش plateau کاذب محافظه‌کارانه رفع و **24/0** شد؛ ممکن است cut معتبر با شواهد ناکافی رد شود. |
+| <code dir="ltr">SL-26</code> | بررسی | **باز** | قرارداد resample حلقه‌ای و endpoint-inclusive با مصرف‌کنندگان مقایسه شود. |
+| <code dir="ltr">SL-27</code> | بهینه‌سازی | **باز** | moving average، مرزها، phase و حالت حلقه‌ای با مرجع و benchmark بررسی شوند. |
+| <code dir="ltr">SL-28</code> | قابلیت | **باز** | توضیح DC shift و مقایسهٔ جدول خام و خروجی لازم است. |
+| <code dir="ltr">SL-29</code> | خرابی | **انجام‌شده** | parser نامعتبر/non-finite را با index رد می‌کند؛ comma جداکننده است و tooltip دارد؛ **10/10** و wiring **2/2** مصنوعی. |
+| <code dir="ltr">SL-30</code> | بررسی | **باز** | تعریف Smooth، anchor و seam بدون شکستن قرارداد روشن شود. |
+| <code dir="ltr">SL-31</code> | بررسی | **در صف** | presets/UI آموزشی و منطق grade به‌طور کامل در گزارش اولیه خوانده نشده‌اند؛ باگ اثبات‌شده نیست. |
+
+## سشن ۳: LA، Digital Output و hardware decode
+
+### خواسته‌های master دیجیتال
+
+| شناسه | نوع | وضعیت | آنچه واقعاً انجام شده / گام باقی‌مانده |
+|---|---|---|---|
+| <code dir="ltr">R-01</code> | قابلیت | **باز** | دادهٔ خام، gap و storage در بخشی از مسیر وجود دارند؛ حفظ بی‌وقفه در فشار نامحدود و صفر loss اثبات نشده است. |
+| <code dir="ltr">R-02</code> | قابلیت | **باز** | نرخ‌های ۲/۵/۱۰/۲۰ MS/s و Deep Capture نیازمند ظرفیت واقعی، DMA، پهنای باند و سنجش بردند. |
+| <code dir="ltr">R-03</code> | قابلیت | **باز** | SPI host prototype فعال است؛ scheduler، decoderهای firmware، budget و قرارداد version/caps هنوز کامل نیستند. |
+| <code dir="ltr">R-04</code> | قابلیت | **باز** | نماهای Raw/Decoded/Timing و waveform بازسازی‌شده با provenance و انتقال بدون restart کامل نشده‌اند. |
+| <code dir="ltr">R-05</code> | قابلیت | **باز** | trigger/search/stats PC وجود دارند؛ offload و برابری واجد شرایط با دادهٔ خام باقی است. |
+| <code dir="ltr">R-06</code> | قابلیت | **باز** | guideهای فعلی و metadata واقعی نگهداری شده‌اند؛ پوشش تمام پروتکل‌ها، مرز مشاهده‌شده و کارایی chart باقی‌اند. |
+| <code dir="ltr">R-07</code> | قابلیت | **باز** | هم‌پوشانی Digital Output/LA، CS و خطای sync جزئی محافظت شده؛ ریل پرسرعت و سخت‌افزار باز است. |
+| <code dir="ltr">R-08</code> | آزمون | **باز** | همهٔ ۲۶ بردار به آزمون‌های C# رسیده‌اند، اما CAN-FD و Manchester اختلاف ثبت‌شده دارند؛ پذیرش مستقل استاندارد و برد نیست. |
+| <code dir="ltr">R-09</code> | بررسی | **باز** | کارایی firmware شامل SDRAM، DMA، IRQ و حلقهٔ اصلی و بودجهٔ چند decoder باید روی برد اندازه‌گیری شود؛ توقف صامت موتورهای فعال پذیرفته نیست. |
+| <code dir="ltr">R-10</code> | مستندسازی | **انجام‌شده** | گزارش حاضر، roadmap و handoff وضعیت هر دو ریل را ردیابی می‌کنند؛ نگهداری آنها کار جاری است. |
+
+### ممیزی firmware در master دیجیتال
+
+| شناسه | نوع | وضعیت | آنچه واقعاً انجام شده / گام باقی‌مانده |
+|---|---|---|---|
+| <code dir="ltr">A-FW-01</code> | بررسی | **باز** | پیشنهاد MPU/cache با تنظیمات Cube و سخت‌افزار واقعی بررسی شود؛ تغییر یک bit بدون سنجش coherence مجاز نیست. |
+| <code dir="ltr">A-FW-02</code> | خرابی | **باز** | ring فعلی و lap چندگانه؛ طرح SDRAM/DBM/TC-IRQ و شمارندهٔ دقیق نیازمند قرارداد و بنچ است. |
+| <code dir="ltr">A-FW-03</code> | خرابی | **باز** | <code dir="ltr">la_rle_discard_queue</code> همچنان در firmware دیده می‌شود؛ نگهداری صف و گزارش loss واقعی لازم است. |
+| <code dir="ltr">A-FW-04</code> | خرابی | **باز** | شمارندهٔ دقیق به جای تخمین زمان×نرخ، با رفتار wrap و stop باید پیاده/اندازه‌گیری شود. |
+| <code dir="ltr">A-FW-05</code> | بهینه‌سازی | **باز** | بودجهٔ ارسال، صف و link-pressure با ظرفیت واقعی سنجیده شوند؛ zero loss ادعا نشود. |
+| <code dir="ltr">A-FW-06</code> | بهینه‌سازی | **در صف** | descriptor و pbuf/zero-copy نیازمند پیکربندی lwIP و سنجش دستگاه‌اند. |
+| <code dir="ltr">A-FW-07</code> | خرابی | **باز** | flush tail هنگام Stop و ترتیب توقف باید روی مسیر واقعی شمرده شود. |
+| <code dir="ltr">A-FW-08</code> | بررسی | **باز** | linker فعلی، ناحیهٔ SDRAM و اندازهٔ قطعه با نقشهٔ واقعی برد تطبیق شوند؛ فرض فایل قدیمی کافی نیست. |
+| <code dir="ltr">A-FW-09</code> | خرابی | **باز** | host توضیح برخی refusalها را دارد؛ زیرمرحله/خطای HAL، reset و چرخه‌های واقعی arm/stop کامل نیستند. |
+| <code dir="ltr">A-FW-10</code> | بررسی | **باز** | backend printf و delay مسیر DAC روی firmware ساخت واقعی بررسی شوند؛ نبود سورس Cube به معنی رخداد قطعی نیست. |
+| <code dir="ltr">A-FW-11</code> | بهینه‌سازی | **در صف** | اولویت IRQها و زمان ISR بر پیکربندی واقعی اندازه‌گیری و بعد تنظیم شوند. |
+| <code dir="ltr">A-FW-12</code> | بهینه‌سازی | **در صف** | محل جدول pattern و تداخل حافظه/جیتِر با سنجش و نقشهٔ واقعی تعیین شود. |
+| <code dir="ltr">A-FW-13</code> | بهینه‌سازی | **در صف** | عرض DMA، FIFO، burst و alignment با GPIO و محدودیت حافظهٔ واقعی بررسی شوند. |
+| <code dir="ltr">A-FW-14</code> | بررسی | **در صف** | refresh، mode-register و زمان FMC با دیتاشیت قطعهٔ واقعی سنجیده شوند. |
+
+### ممیزی PC در master دیجیتال
+
+| شناسه | نوع | وضعیت | آنچه واقعاً انجام شده / گام باقی‌مانده |
+|---|---|---|---|
+| <code dir="ltr">A-PC-01</code> | خرابی | **باز** | <code dir="ltr">netGap</code> استفاده می‌شود؛ sequence نامعلوم یا overflow هنوز throw می‌کند و طول نامعلوم نباید جعل شود. |
+| <code dir="ltr">A-PC-02</code> | خرابی | **باز** | gap طول‌دار/absolute index بخشی از مسیر است؛ فایل قدیمی، export و ادامهٔ timeline کامل بررسی شوند. |
+| <code dir="ltr">A-PC-03</code> | بهینه‌سازی | **باز** | decoder افزایشی background و پردازش کل جریان به‌جای صرفاً پنجرهٔ محدود لازم است. |
+| <code dir="ltr">A-PC-04</code> | بهینه‌سازی | **باز** | allocation/expand و GC زیر فشار؛ ذخیرهٔ فشرده و pool با نگهداری داده آزمایش شوند. |
+| <code dir="ltr">A-PC-05</code> | خرابی | **باز** | queue overflow فعلی و backpressure/retention صریح؛ drop پنهان پذیرفتنی نیست. |
+| <code dir="ltr">A-PC-06</code> | قابلیت | **باز** | decode و نمایش segment-aware پس از gap بدون دوخت جعلی کامل شود. |
+| <code dir="ltr">A-PC-07</code> | بهینه‌سازی | **باز** | edge pyramid، single-pass و شمارندهٔ افزایشی به benchmark و حفظ raw نیاز دارند. |
+| <code dir="ltr">A-PC-08</code> | خرابی | **باز** | refusal توصیف می‌شود؛ Deep Capture و ادامهٔ صادقانه با gap/ظرفیت واقعی تکمیل نشده‌اند. |
+| <code dir="ltr">A-PC-09</code> | خرابی | **باز** | seam در چند decoder با fixture تقویت شده؛ تمام پروتکل‌ها، continuation و نرخ بالا هنوز کامل نیستند. |
+| <code dir="ltr">A-PC-10</code> | خرابی | **باز** | خطا و timer-release در مسیرهایی محافظت شده؛ chunk طولانی SPI، CS، sync و checksum/CRC کامل سنجیده نشده‌اند. |
+| <code dir="ltr">A-PC-11</code> | سخت‌سازی | **باز** | SPI decoder زیر ۸ نمونه در هر clock هشدار دارد؛ پیشنهاد نرخ یکپارچهٔ Output→LA و phase/برد باز است. |
+
+### قابلیت‌های پیشنهادی master دیجیتال
+
+| شناسه | نوع | وضعیت | آنچه واقعاً انجام شده / گام باقی‌مانده |
+|---|---|---|---|
+| <code dir="ltr">B-1</code> | قابلیت | **باز** | pipeline حفظ raw و gap جزئی است؛ retention، backpressure و ظرفیت سر‌به‌سر لازم‌اند. |
+| <code dir="ltr">B-2</code> | قابلیت | **در صف** | edge FIFO، slot/scheduler و budget firmware هنوز به محصول منتقل نشده‌اند. |
+| <code dir="ltr">B-3</code> | قابلیت | **باز** | SPI C prototype میزبان وجود دارد؛ سایر decoderهای firmware و صحت مستقل هرکدام در صف‌اند. |
+| <code dir="ltr">B-4</code> | قابلیت | **در صف** | جدول و encoder wire در twin هستند؛ نسخه/caps، طول، continuation و سازگاری محصول تعریف/پیاده شوند. |
+| <code dir="ltr">B-5</code> | قابلیت | **در صف** | منبع hardware/software، fallback، نمایش <code dir="ltr">Reconstructed</code> و raw-window صادقانه لازم‌اند. |
+| <code dir="ltr">B-6</code> | قابلیت | **باز** | نماهای raw و decode فعلی مقداری دارند؛ Timing مستقل، سوئیچ بی‌وقفه و provenance کامل نیست. |
+| <code dir="ltr">B-7</code> | قابلیت | **باز** | guideهای word/bit فعلی حفظ شده‌اند؛ boundary فقط از clock/sampling مشاهده‌شده، نه تقسیم حدسی span. |
+| <code dir="ltr">B-8</code> | قابلیت | **در صف** | trigger/search/stats/detect سخت‌افزاری با برچسب منبع PC/HW و مرجع مشترک لازم است. |
+| <code dir="ltr">B-9</code> | قابلیت | **در صف** | deep capture، قفل ناحیه و MaxPerf با retention و سنجش واقعی ظرفیت مانده‌اند. |
+| <code dir="ltr">B-10</code> | قابلیت | **باز** | ایمنی sync و هشدار نمونه‌برداری جزئی است؛ اتصال دیجیتال و رفتار high-speed هنوز باز است. |
+
+### Backlog دیجیتال: سی ردیف مستقل
+
+| شناسه | نوع | وضعیت | آنچه واقعاً انجام شده / گام باقی‌مانده |
+|---|---|---|---|
+| <code dir="ltr">B01</code> | بررسی | **باز** | MPU/cache و چرخهٔ واقعی RLE؛ نگاشت <code dir="ltr">A-FW-01</code>. |
+| <code dir="ltr">B02</code> | قابلیت | **در صف** | ring بزرگ/TC-IRQ و شمارندهٔ قابل‌اتکا؛ ظرفیت و آزمون طولانی برد. |
+| <code dir="ltr">B03</code> | خرابی | **باز** | discard صف RLE هنوز دیده می‌شود؛ اول حفظ داده و حساب loss معلوم. |
+| <code dir="ltr">B04</code> | خرابی | **باز** | <code dir="ltr">netGap</code> موجود است اما overflow/sequence نامعلوم throw می‌کند؛ ادامه بدون طول جعلی. |
+| <code dir="ltr">B05</code> | قابلیت | **باز** | gap طول‌دار، index، محور و CSV/VCD سرتاسری و فایل قدیمی بررسی شوند. |
+| <code dir="ltr">B06</code> | بهینه‌سازی | **در صف** | decoder افزایشی background و snapshot کم‌قفل با coverage کل جریان. |
+| <code dir="ltr">B07</code> | بررسی | **باز** | printf و <code dir="ltr">HAL_Delay</code> در build واقعی؛ حذف بلوک بدون حدس به backend. |
+| <code dir="ltr">B08</code> | خرابی | **باز** | تشخیص arm بهتر شده؛ HAL detail و ۵۰ تکرار فیزیکی هنوز باقی است. |
+| <code dir="ltr">B09</code> | بهینه‌سازی | **در صف** | اولویت IRQ و اندازه‌گیری زمان ISR؛ وابسته به B02. |
+| <code dir="ltr">B10</code> | بهینه‌سازی | **در صف** | width/FIFO/burst DMA پس از تطبیق پین و محدودیت فیزیکی. |
+| <code dir="ltr">B11</code> | بررسی | **در صف** | FMC/SDRAM و benchmark حافظه با مشخصات واقعی قطعه. |
+| <code dir="ltr">B12</code> | بهینه‌سازی | **باز** | pool، descriptor، بودجهٔ شبکه و صف؛ فرض zero-copy آماده نیست. |
+| <code dir="ltr">B13</code> | قابلیت | **باز** | SPI prototype C میزبان آمادهٔ مقایسه است؛ edge/scheduler در firmware و بودجهٔ measured نیست. |
+| <code dir="ltr">B14</code> | قابلیت | **در صف** | encoder wire فقط twin است؛ port با نسخه/caps و backward compatibility لازم است. |
+| <code dir="ltr">B15</code> | قابلیت | **در صف** | <code dir="ltr">HardwareDecodeSource</code>، fallback، برچسب بازسازی و raw retention لازم‌اند. |
+| <code dir="ltr">B16</code> | بهینه‌سازی | **باز** | guide فعلی حفظ شده؛ renderer سریع، سبک مشترک و ۱۰هزار cell واقعی benchmark نشده‌اند. |
+| <code dir="ltr">B17</code> | بهینه‌سازی | **در صف** | store فشرده، pooling و آمار edge بدون حذف acquisition. |
+| <code dir="ltr">B18</code> | بهینه‌سازی | **در صف** | edge pyramid و رندر تک‌پیمایشی با oracle داده و کارایی. |
+| <code dir="ltr">B19</code> | سخت‌سازی | **باز** | هشدار کم‌نمونه در decoder SPI موجود است؛ پیشنهاد نرخ end-to-end و phase-aware باقی است. |
+| <code dir="ltr">B20</code> | خرابی | **باز** | خطای sync و release در مسیرهایی پوشش دارند؛ fallback و failure همهٔ مسیرها هنوز ممیزی شوند. |
+| <code dir="ltr">B21</code> | بهینه‌سازی | **در صف** | انتقال table به حافظهٔ مناسب تنها با نقشه و jitter سنجیده‌شده. |
+| <code dir="ltr">B22</code> | قابلیت | **باز** | capture، refusal و gap جزئی‌اند؛ deep 12M و push فیزیکی آماده نیستند. |
+| <code dir="ltr">B23</code> | خرابی | **باز** | seam چند decoder تست شده؛ هر هشت پروتکل و resync کامل/استاندارد تأیید نشده‌اند. |
+| <code dir="ltr">B24</code> | آزمون | **باز** | ۲۶ بردار در probeهای C# اجرا شده‌اند، نه ۱۴؛ دو اختلاف CAN-FD CRC17 و نام Manchester آشکار ثبت شده‌اند. metadata کامل، استاندارد و برد پذیرفته نشده‌اند. |
+| <code dir="ltr">B25</code> | قابلیت | **در صف** | trigger/search/stats/protocol detection سخت‌افزاری و equality با مرجع. |
+| <code dir="ltr">B26</code> | قابلیت | **در صف** | timeout/tick، LIN auto-baud، خطاهای CAN و حالت‌های SMBus/I²S/Parallel firmware. |
+| <code dir="ltr">B27</code> | آزمون | **باز** | CAN-FD vector فعلاً provisional؛ CRC17 گزارش <code dir="ltr">0xC893</code> در برابر محصول <code dir="ltr">0x18E21</code>، مرجع مستقل لازم است. |
+| <code dir="ltr">B28</code> | آزمون | **در صف** | جدول DWT و ظرفیت واقعی board، نه تخمین host. |
+| <code dir="ltr">B29</code> | آزمون | **باز** | build اصلی twin این محیط روی sign-compare با <code dir="ltr">-Werror</code> شکست خورد؛ با تخفیف فقط همان warning تست شد، CI و fuzz ده‌میلیونی باقی‌اند. |
+| <code dir="ltr">B30</code> | بررسی | **در صف** | DMA/TIM/ADC/USART و timing FFT/DAC/PWM با اندازه‌گیری فیزیکی. |
+
+### نتیجهٔ بازآزمایی بردارها و twin
+
+از ۲۶ بردار بسته، چهار UART/I²C در probe **20/0**، چهار SPI در **53/0**، سه Modbus/LIN/1-Wire در **19/0**، PS/2 در **7/0**، دو Parallel در **8/0** و ۱۲ بردار دیگر در probe **12/0 assertion** اجرا شدند. چهار بردار UART/I²C و سه بردار Modbus/LIN/1-Wire پس از parse از نظر همهٔ فیلدها با JSON بسته برابرند؛ چهار بردار SPI نیز از نظر ساختار داده برابرند، نه لزوماً نمایش متنی فایل JSON. دو probe اضافی I2S **10/0** و JTAG **12/0** کنترل‌های integrity دارند. اعداد assertion جمعِ تعداد vector نیستند؛ بعضی assertionها عمداً **وجود اختلاف** CAN-FD و Manchester را تأیید می‌کنند، نه تطابقشان را.
+
+metadata بسته ۳ بردار را <code dir="ltr">external-known</code>، تعداد ۲۲ را <code dir="ltr">internal-roundtrip</code> و یکی را <code dir="ltr">provisional</code> می‌نامد؛ ما اصالت مستقل همهٔ metadata را ثابت نکرده‌ایم. twin و wire با GCC اصلی به‌علت دو هشدار <code dir="ltr">sign-compare</code> در <code dir="ltr">enf_dec_proto.c</code> زیر <code dir="ltr">-Werror</code> ساخته نشدند. همان سورس در scratch با <code dir="ltr">-Wno-error=sign-compare</code> و ASan/UBSan، twin **27/0** شامل **۳۰۰ جریان fuzz × ۱۶ decoder** و wire **26/0** داشت. این نتیجه نه build اصلی سبز است، نه firmware محصول و نه آزمون board. نسخهٔ wire و جدول بایت‌به‌بایت در بسته نمونهٔ پیشنهادی‌اند؛ اطلاعات میانگین/min/max دوره برای بازسازی jitter یا مرز bit واقعی کافی نیست.
+
+<a id="reproduce"></a>
+
+## روش بازتولید و خروجی‌های واقعی
+
+۱. ممیزی فقط‌خواندنی ZIP، هش، تطبیق masterها، هفت vector و پوشش تمام شناسه‌های همین سند، بدون SDK و بدون استخراج در مخزن:
+
+<div dir="ltr" align="left">
+
+```bash
+python3 tools/DebugsV011Audit/verify.py
+python3 tools/DebugsV011Audit/test_verify.py
+python3 tools/DebugsV011Audit/test_adc8_runner.py
+PYTHONPATH="$PWD:$HOME/.cache/ocsfft-pydeps" python3 tools/DebugsV011Audit/run_docguards.py
+```
+
+</div>
+
+بازرسی ZIP/شناسه‌ها و **۹/۹ آزمون audit شامل کنترل‌های منفی** گذشتند. کنترل ساختگیِ ایمنی runner تشخیصی نیز **۵/۵** بود و رد خروجی موجود و تفکیک خطای runtime از mismatch را می‌سنجد، نه خود محصول را. guardهای قدیمی مرتبط با اسناد، در اجرای نخست بدون NumPy **43/44** و خروج ۱ داشتند؛ با <code dir="ltr">PYTHONPATH</code> بالا و NumPy/SciPy نسخه‌های pinned به **44/44** رسیدند. این ۴۴ مورد اجرای دوبارهٔ تمام static suite نیست. کنترل منفی تاریخی <code dir="ltr">Round441StaticGuards/test_guards.py</code> نیز **7/7** بود. خروجی GitHub Markdown API برای سند، **۱۳ جدول** و پنج بلوک فرمان چپ‌به‌راست را واقعاً render کرد؛ این آزمونِ ظاهر برنامهٔ Windows نیست.
+
+۲. پیش‌نیازهای pinned برای ابزارهای C# و شیوهٔ ساخت چهار هدف غیر-WPF در [playbook](AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md) و <code dir="ltr">tools/net472_compile_probe.py</code> ثبت‌اند. با ابزار بازسازی‌شدهٔ آن playbook، خروجی جدا و تازهٔ Core/Transport را مبنای diagnostic زیر قرار بده. مسیرهای مثال همگی خارج از مخزن‌اند:
+
+<div dir="ltr" align="left">
+
+```bash
+T="$HOME/.cache/ocsfft-lab-tools"
+mkdir -p "$HOME/sessionwork"
+W="$(mktemp -d "$HOME/sessionwork/v011-repro.XXXXXX")"
+export LD_LIBRARY_PATH="$T/openssl/lib" DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+mkdir -p "$W/core"
+python3 tools/net472_compile_probe.py --dotnet "$T/sdk/dotnet" \
+  --csc "$T/sdk/sdk/3.1.102/Roslyn/bincore/csc.dll" \
+  --refs "$T/refs/v4.7.2" --out "$W/core"
+python3 tools/DebugsV011Audit/run_adc8_linux.py --dotnet "$T/sdk/dotnet" \
+  --csc "$T/sdk/sdk/3.1.102/Roslyn/bincore/csc.dll" \
+  --refs "$T/refs/v4.7.2" --core-dir "$W/core" --out "$W/adc8"
+```
+
+</div>
+
+در مبنای این گزارش دستور آخر **exit 1** و شش mismatch چاپ می‌کند؛ exit 2 خطای setup/build است. خروج ۱ را به pass تبدیل نکن. بعد از اصلاح واقعی، دوباره از DLL تازه اجرا کن و برای هر mode کنترل ۱۶بیتی و مقایسهٔ ۸بیتی را ببین. در صورت تغییر عمدی قرارداد wire، fixture و مستند نسخه باید هم‌زمان بازبینی شوند.
+
+۳. بعد از آماده‌سازی <code dir="ltr">T</code>، <code dir="ltr">W</code> و Core در بند قبل، هشت probe مصنوعی را با runner زیر تکرار کن؛ هر بار <code dir="ltr">--work</code> باید مسیری تازه و خارج مخزن باشد:
+
+<div dir="ltr" align="left">
+
+```bash
+python3 tools/DebugsV011Audit/run_vectors_linux.py --dotnet "$T/sdk/dotnet" \
+  --csc "$T/sdk/sdk/3.1.102/Roslyn/bincore/csc.dll" \
+  --runtime-dir "$T/sdk/shared/Microsoft.NETCore.App/3.1.2" \
+  --core-dir "$W/core" --work "$W/vectors"
+```
+
+</div>
+
+<code dir="ltr">ReportDecoderVectorsProbe</code> و چند probe دیگر مسیر ساختاری v0.1 می‌خواهند؛ runner یک ZIP موقت خارج مخزن می‌سازد که ZIP داخلی دیجیتال v0.11 را **بدون تغییر** در مسیر مورد انتظار قرار می‌دهد و هر دو SHA را کنترل می‌کند. SHA-256 <code dir="ltr">vectors_all.json</code> برابر <code dir="ltr">2d2458b2244fff3ba55b49765349940e2fec0d627b9ee28c2fcf77e47149ffc5</code> است. این alias گزارش جدید یا نسخهٔ firmware نیست. اجرای runner تازه **8/8 exit صفر** داشت؛ لاگ مستقل هر probe در همان <code dir="ltr">work</code> است و 12/0 شامل ثبت دو اختلاف باز است.
+
+۴. بازسازی مدل‌های مرجع بستهٔ آنالوگ با همان محیط و یک پوشهٔ تازه، بدون ادغام در محصول:
+
+<div dir="ltr" align="left">
+
+```bash
+python3 tools/DebugsV011Audit/run_package_models_linux.py --dotnet "$T/sdk/dotnet" \
+  --csc "$T/sdk/sdk/3.1.102/Roslyn/bincore/csc.dll" \
+  --runtime-dir "$T/sdk/shared/Microsoft.NETCore.App/3.1.2" --work "$W/models"
+```
+
+</div>
+
+دو فایل LEI بسته با stub کوچک <code dir="ltr">SelfTest.Section/Check</code> روی .NET Core 3.1، **25/0** شدند؛ ادغام محصول/Windows اجرا نشد. مدل <code dir="ltr">RecPatchTest.cs</code> بسته **۳۰۰ ضبط و ۹٬۹۳۴٬۷۹۹ نمونهٔ برابر** داشت؛ هشدار compiler مربوط به <code dir="ltr">CS0675</code> در لاگ مانده و مدل، disk واقعی نیست. برنامه‌های C مربوط به mask و Python histogram نیز اجرا شدند؛ سینوس bimodal و مثلث non-bimodal مشاهده شد، نه تأیید IEEE.
+
+۵. برای بازتولید twin، این دستور ابتدا اعضای ZIP را با همان audit بررسی می‌کند و فقط زیرپوشه‌های <code dir="ltr">twin/</code> و <code dir="ltr">golden/</code> را در scratch می‌نویسد. build اصلی و build با تخفیف **جداگانه** لاگ می‌شوند؛ کد محصول تغییر نمی‌کند:
+
+<div dir="ltr" align="left">
+
+```bash
+TW="$(mktemp -d "$W/twin.XXXXXX")"; export TW
+mkdir -p "$TW/input" "$TW/out" "$TW/tmp"
+python3 - <<'PY'
+import os
+from pathlib import Path
+from tools.DebugsV011Audit.verify import package_audit
+root = Path(os.environ['TW']) / 'input'
+for name, data in package_audit().items():
+    if name.startswith(('OcsFFT_Debug_Package/twin/', 'OcsFFT_Debug_Package/golden/')):
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+PY
+(
+  set -e
+  export OUT="$TW/out" TMPDIR="$TW/tmp"
+  cd "$TW/input/OcsFFT_Debug_Package/twin"
+  if sh build.sh 300 > "$TW/upstream.log" 2>&1; then
+    echo 'Original build succeeded; inspect compiler/version.'
+  else
+    echo 'Original build failed; inspect upstream.log.'
+  fi
+  sed 's/-Werror /-Werror -Wno-error=sign-compare /' build.sh > relaxed-build.sh
+  sh relaxed-build.sh 300 > "$TW/relaxed.log" 2>&1
+  tail -5 "$TW/relaxed.log"
+)
+```
+
+</div>
+
+روی GCC این محیط، اصل با دو خطای <code dir="ltr">-Werror=sign-compare</code> متوقف شد؛ فقط پس از آن تخفیف، twin با sanitizer **27/0** و wire **26/0** شدند. رگرسیون واقعی، برد یا سازگاری استاندارد از این نتیجه استنباط نمی‌شود.
+
+## ترتیب نزدیک کار و معیار پذیرش
+
+۱. اول یکپارچگی داده: قرارداد نمونهٔ ۸بیتی در شش mode، overflow شاخص، provenance/rate epoch، queue و retention با تست مرزی و سازگاری نسخه؛ هیچ gap نامعلوم به طول ساختگی تبدیل نشود.
+۲. Scope و recorder/trigger هم‌زمان با LA: START/Stop، tail، چندکاناله، نرخ و disk-pressure؛ موازنهٔ کیفیت داده مقدم بر FPS است.
+۳. SPI معمولی و پرسرعت در هر دو سمت: چهار mode، CS واقعی، تراکنش طولانی، sampling/phase، gap و عدم‌قطعیت؛ wire version/caps، continuation، فشار صف، fallback raw و ظرفیت قبل از offload برد.
+۴. Mixed/Measurement/Signal Lab و FFT/STFT: نرخ و clock native، provenance/sync، leakage/pulse، آمار و decoder/encoder و نشانگر واقعی در کنار رندر. بازتولید CAN-FD و Manchester با مرجع مستقل.
+۵. موتور native آزمایشی برای Scope، Signal Lab، Editor و Digital Input/Output: drag چپ X/Y، drag راست zoom، واحد X، Y سمت راست، حاشیه، border، style، رنگ، فسفری و عملکرد؛ SciChart و rollback تا ارزیابی واقعی حفظ شوند. فقط 3D رباتیک معوق است.
+۶. آزمون‌های Windows/WPF و برد فقط در بسته‌های محدود و قابل‌تکرار؛ برد فعلی Port H دارد، فرض تجهیزات یا سیگنال خارجی لازم نیست. هیچ self-test تازه‌ای به‌دلیل این ممیزی تکرار اجباری ندارد.
+
+برآورد برای **بستهٔ اولویت‌دار نزدیک**، نه پایان همهٔ موارد یا پذیرش استاندارد/برد: حدود **۵ تا ۹ راند دیگر**، مشروط به نتایج آزمون‌های بعدی و وضعیت واقعی firmware. شواهد تازه می‌توانند این بازه را تغییر دهند.
+
+</div>

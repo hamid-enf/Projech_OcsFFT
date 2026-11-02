@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **کارت جاری اختیاری:** بستهٔ `R282.484`؛ گزارش کاربر **Core 5115/0** با build و skipped نامعلوم ثبت است. تکرار master یا کارت‌های قدیمی لازم نیست. این کارت فقط یک بخش نرم‌افزاری است و به سیگنال خارجی نیاز ندارد؛ پذیرش برد یا کالیبراسیون نیست.
+> **وضعیت جاری:** گزارش تازهٔ `selftest.txt` برابر **R282.484، 5127/0** است، با دو placeholder skipped مربوط به FFTA و Script Lab؛ تکرار self-test یا کارت‌های پیشین لازم نیست. فقط در صورت تمایل، کارت زیر سلامت سند و ZIP را می‌سنجد، نه Windows/WPF، decoder، firmware یا برد. جزئیات [مرجع v0.11](DEBUGS_V011_REFERENCE_2026-11-02.md).
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,21 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — Signal Lab و sideband، `R282.484`، اختیاری
+## Current card — کنترل اختیاری سلامت ZIP و جدول v0.11
+
+۱. اگر Python 3 روی Windows نصب است و هر زمان مایل بودی، نسخهٔ تازهٔ همین شاخه را بگیر و در PowerShell از ریشهٔ مخزن اجرا کن:
+
+```powershell
+py -3 tools\DebugsV011Audit\verify.py
+```
+
+**انتظار:** پایان خروجی `AUDIT PASS` و ردیف `162 status rows` دیده شود؛ این فقط CRC/hash، تطبیق ورودی و پوشش سند است. نبود Python، یا اجرا نکردن این کارت، مشکل یا failure محصول نیست.
+
+۲. فقط اگر برنامه خطا داد، خط `[FAIL]` را بفرست؛ نیازی به self-test مجدد، اتصال اضافه یا ارسال log کامل نیست. این کارت کارکرد نرم‌افزار یا سخت‌افزار را تأیید نمی‌کند.
+
+---
+
+## کارت تاریخی — Signal Lab و sideband، `R282.484`، اختیاری
 
 ۱. هر زمان فرصت داشتی آخرین نسخهٔ همین شاخه را بگیر و در Windows از ریشهٔ مخزن اجرا کن:
 
