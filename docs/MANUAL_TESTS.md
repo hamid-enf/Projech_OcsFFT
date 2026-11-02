@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **کارت جاری اختیاری:** بستهٔ `R282.457`؛ کاربر **Core 5092/0** گزارش کرده ولی build، section و skip معلوم نیستند. بازتکرار master یا کارت‌های قدیمی لازم نیست. فقط هنگام فرصت، یک بخش مرتبط با تغییرات جدید را بررسی کن؛ برد، سیم‌کشی و سیگنال خارجی جدید لازم نیستند. این کارت تأیید سخت‌افزار نیست. تنها چارت 3D رباتیک معوق است.
+> **کارت جاری اختیاری:** بستهٔ `R282.466`؛ گزارش کاربر **Core 5095/0** با build و skip نامعلوم ثبت شد و تکرار master یا کارت‌های قدیمی لازم نیست. فقط در صورت فرصت، آزمون نرم‌افزاری بخش جدید SPI زیر را انجام بده؛ برد یا سیگنال خارجی لازم نیست. این کارت پذیرش سخت‌افزار نیست. تنها چارت 3D رباتیک معوق است.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,25 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — بخش decoder برای `R282.457`، فقط در صورت فرصت
+## Current card — فقط بخش نرم‌افزاری SPI / decoder در `R282.466`، اختیاری
+
+۱. هر زمان فرصت داشتی نسخهٔ تازهٔ همین شاخه را بگیر و از ریشهٔ مخزن در Windows اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. اگر خطا بود، همان خطا را بفرست و ادامه لازم نیست. این build در sandbox اجرا نشده است.
+
+۲. `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` را اجرا کن؛ از **Tools → Run self-test…**، در `Section` گزینهٔ **Logic analyzer & decoders** را انتخاب و **Run tests** را بزن.
+
+**انتظار، نه نتیجهٔ تأییدشده:** سربرگ `R282.466` و پایان `Failed: 0`؛ skipped شدن بخش‌های دیگر در این اجرای فیلترشده طبیعی است. این گام تست فیزیکی SPI، throughput یا برد نیست.
+
+۳. اگر موفق بود `R282.466، Logic، <passed>/0، <skipped> skipped` را بفرست؛ در صورت شکست، فقط بلوک پایانی `FAILURES` و نسخه را بفرست. اگر build یا باز شدن پنجره خطا داشت، شمارهٔ گام و پیام کافی است.
+
+---
+
+## کارت تاریخی — بخش decoder برای `R282.457`
 
 ۱. نسخهٔ تازهٔ همین شاخه را بگیر و از ریشهٔ مخزن روی Windows اجرا کن:
 
@@ -1576,6 +1594,8 @@ dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
 ---
 
 ## Previous card — R259 (the hands-on round — the user owns the view)
+
+> **R465 correction to this historical card:** its row 10 overclaimed immediate adoption. A normal capture already armed keeps its old trigger until it finishes; an armed segmented collector keeps its original settings for the run. New options are staged. If the old condition never fires, manual re-arming is a workaround; true in-flight no-restart adoption without losing data remains open. The current hint reports the staging instead of the old promise.
 
 **What changed, in one breath:** **(1) Your zoom is YOURS now:** the X span has a third mode — MANUAL. The moment you zoom or pan the spectrum chart (wheel, rubber band, the toolbar arrows), the span flips to MANUAL and every live refresh leaves your view alone (the hint says so once). The **From [Hz] To [Hz] Set span** boxes in the options panel do the same by the numbers — type the band, Set, it holds. **Fit signal / Full (fs/2)** hand the axis back to the auto modes. **(2) The window proof:** 16 new console tests verify every window against its own law (coefficients, ENBW, the parametric forms) AND the two end-to-end laws: switching windows NEVER changes the calibrated amplitude (a 0.5 V tone reads 0.5 V under Rect/Hann/B-H) and it DOES change the leakage skirt (>25 dB) — that skirt is what to look at when you switch. **(3) The measurement panel is rebuilt:** three sections — SIGNAL / SPECTRUM / HARMONICS — one measurement per line, aligned, plus a WINDOW line (name + ENBW) that visibly changes with every window switch. **(4) The edit-hold is now unmistakable:** while live holds your spectrum edit, the LIVE BUTTON itself reads «Live ⏸ edit held» (it was working — it just looked dead). **(5) The mask's orange trace explained + proven:** the orange waveform is your signal AFTER the filter (the IFFT round-trip); on your 1 kHz under a 1500 Hz low-pass it sits EXACTLY on the cyan — that is the filter PASSING your tone, and a new console test proves the filter filters (1 kHz untouched within 0.05 dB, 5 kHz killed by ≥40 dB). **(6) The STFT slice never goes empty anymore (BUG-023):** the time marker starts at the first frame and RIDES the scrolling waterfall — outside the data it jumps to the centre, inside it stays where you drag it. **(7) Each channel's front end (coupling / probe / invert / BW / deskew) lives under its OWN panel on the right** — the shared top bar is retired, the top deck shrinks. **(8a) The standard display modes:** a **Display** selector on both analyzers — **Trace (line)** as before, **Bars** (the RTA bar graph: 48 bars over the visible span, each bar = its bucket's loudest bin — the positive-peak detector, engine in Core + 4 console tests), and **Bars + peak hold** (a second bar trace with the per-bar maximum — the classic meter caps). **(8) The trigger options apply LIVE:** change the level/edge/channel/type/family while a triggered run is running — the next capture fires on it, no Stop/Run (only the run MODE switch still restarts).
 

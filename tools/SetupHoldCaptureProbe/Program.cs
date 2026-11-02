@@ -63,6 +63,21 @@ internal static class SetupHoldCaptureProbe
     {
         foreach (int chunk in new[] { 1, 5, 16, 32 })
         { Case(19, true, 20, chunk); Case(20, true, 20, chunk); Case(22, true, 22, chunk); Case(10, false, -1, chunk); }
+        foreach (int chunk in new[] { 1, 5, 16, 32 })
+        {
+            var gapClock = Edge(80, 20); var gapData = Edge(80, 19); gapData[19] = double.NaN;
+            var gapResult = Capture(new ISampleSource[] { new Source(gapClock, 1000), new Source(gapData, 1000) }, 0, Feed(), chunk, 1);
+            Check("nonfinite paired data cannot fabricate setup across chunk " + chunk, !gapResult.Triggered);
+            gapClock = Edge(80, 20); gapData = Edge(80, 19); gapClock[19] = double.PositiveInfinity;
+            gapResult = Capture(new ISampleSource[] { new Source(gapClock, 1000), new Source(gapData, 1000) }, 0, Feed(), chunk, 1);
+            Check("nonfinite clock cannot fabricate setup across chunk " + chunk, !gapResult.Triggered);
+            // A later, entirely observed setup violation must still be found.
+            gapClock = Edge(80, 20); for (int i=30;i<50;i++) gapClock[i]=0;
+            gapData = Edge(80, 19); gapData[19]=double.NaN; for (int i=45;i<49;i++) gapData[i]=0;
+            gapResult = Capture(new ISampleSource[] { new Source(gapClock, 1000), new Source(gapData, 1000) }, 0, Feed(), chunk, 1);
+            Check("valid setup after nonfinite gap remains capturable, chunk " + chunk,
+                gapResult.Triggered && gapResult.TriggerAbsoluteIndex==50, "fired="+gapResult.Triggered+" at="+gapResult.TriggerAbsoluteIndex);
+        }
         var c = Edge(50, 20); var d = Edge(50, 19);
         Check("missing paired channel is refused", Refuses(new ISampleSource[] { new Source(c, 1000), null }, 0, Feed(), 1));
         Check("same clock/data channel is refused", Refuses(new ISampleSource[] { new Source(c, 1000), new Source(d, 1000) }, 0, Feed(), 0));

@@ -365,8 +365,8 @@ def main():
     check("A3a F-03 fixed: the ONE resolver exists and the level box delegates to it",
           "private double RawLevel(double displayedVolts)" in win
           and "return RawLevel(_trigLevel);" in win)
-    for tok in ("RawLevel(_trigLower)", "RawLevel(_trigUpper)",
-                "RawLevel(_cmbLevelA)", "RawLevel(_cmbLevelB)"):
+    for tok in ("OrientedLevel(_trigLower)", "OrientedLevel(_trigUpper)",
+                "OrientedLevel(_cmbLevelA)", "OrientedLevel(_cmbLevelB)"):
         check("A3b F-03 fixed: %s rides the front end" % tok, tok in win)
     # no unconverted level survives inside BuildAdvancedTrigger
     bat_start = win.find("private IStreamTrigger BuildAdvancedTrigger")

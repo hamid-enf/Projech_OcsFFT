@@ -24,7 +24,7 @@ CASES = [
      'lane, null, transactionStart));', 'lane, null, null));',
      'SpiByteEligibilityProbe', 'byte matcher must not join adjacent', None),
     ('SPI matcher ignores CS identity', CORE / 'Capture/ProtocolMatcher.cs',
-     '&& string.Equals(entry.FrameGroup, runFrameGroup, StringComparison.Ordinal);', ';',
+     'Stream = stream; Group = group;', 'Stream = stream; Group = "collapsed";',
      'SpiByteEligibilityProbe', 'byte matcher must not join adjacent', None),
     ('SPI event adapter loses CS identity', CORE / 'Capture/DecodeEvents.cs',
      'FrameGroup = row.TransactionStartSeconds.HasValue', 'FrameGroup = false && row.TransactionStartSeconds.HasValue',

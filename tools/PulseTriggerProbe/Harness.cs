@@ -57,9 +57,9 @@ internal static class Program
         Check("DC, non-inverted front-end level maps back to raw", Math.Abs(channel.RawFromVolts(displayed) - raw) < 1e-12);
         channel.Configure(10, ChannelCoupling.DC, false, true, 2, 3);
         displayed = channel.Process(new[] { raw })[0];
-        Check("OPEN diagnostic: current inverted front-end inverse differs from raw", Math.Abs(channel.RawFromVolts(displayed) - raw) > 1e-6,
-            "display=" + displayed + " inverse=" + channel.RawFromVolts(displayed) + "; not a pass for inverted triggering");
-        Console.WriteLine("PULSE TRIGGER: " + passed + " passed / " + failed + " failed assertions; invert limitation remains open; synthetic only");
+        Check("DC inverted front-end level maps back to raw", Math.Abs(channel.RawFromVolts(displayed) - raw) < 1e-12,
+            "display=" + displayed + " inverse=" + channel.RawFromVolts(displayed));
+        Console.WriteLine("PULSE TRIGGER: " + passed + " passed / " + failed + " failed assertions; synthetic only");
         return failed == 0 ? 0 : 1;
     }
 }

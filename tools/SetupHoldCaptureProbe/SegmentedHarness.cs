@@ -47,7 +47,7 @@ internal sealed class SegmentedHarness
     public ISampleSource[] _sources;
     public int _trigChannel = 0, _shDataChannel = 1, _trigType = 11, _setupHoldDataChannel;
     public int _preSamples = 4, _postSamples = 5, _segmentCount = 1, _triggerGeneration = 7, _trigStable = 2;
-    public double _shSetup = .003, _shHold = .003, _shDataLevel = 2, _trigBand = .05;
+    public double _shSetup = .003, _shHold = .003, _shDataLevel = 2, _trigBand = .05, _trigLevel = 2;
     public TriggerEdge _trigEdge = TriggerEdge.Rising;
     public TriggerCoupling _trigCoupling = TriggerCoupling.DC;
     public ScopeChannel[] _chanCfg;
@@ -69,7 +69,6 @@ internal sealed class SegmentedHarness
         _chanCfg = new[] { c, d };
     }
     private void RefreshTriggerWindow() { }
-    private double RawTrigLevel() { return .5; }
     private void UpdateStatus() { }
     private void RefreshHistoryList() { }
     private bool CollectTriggeredWindows(int generation, ScopeTapProducer producer) { throw new Exception("unexpected normal path"); }
@@ -111,6 +110,26 @@ internal static class Program
         Check("actual segmented method triggers on the data channel's own volts transform", aligned,
             "segments=" + h.Captures.Count + "; status=" + h._lastTriggerStatus);
         Check("normal segmented completion calls the trigger tail", h.TailRan);
+        for (int mask = 1; mask <= 3; mask++)
+        {
+            bool flipClock = (mask & 1) != 0, flipData = (mask & 2) != 0;
+            var rawClock = new double[clock.Length]; var rawData = new double[data.Length];
+            for (int i = 0; i < clock.Length; i++)
+            {
+                rawClock[i] = flipClock ? -clock[i] - 1.0 : clock[i];
+                rawData[i] = flipData ? -data[i] + .1 : data[i];
+            }
+            var inverted = new SegmentedHarness(new SampleSource(rawClock), new SampleSource(rawData));
+            inverted._chanCfg[0].Configure(1, ChannelCoupling.DC, false, flipClock, 2, 1);
+            inverted._chanCfg[1].Configure(10, ChannelCoupling.DC, false, flipData, 4, -2);
+            inverted.Run();
+            bool correct = inverted.Captures.Count == 1 && inverted.Captures[0].Complete
+                && inverted.Captures[0].TriggerIndex == 20 && inverted.DataWindows[0].Length == 9;
+            for (int i = 0; correct && i < 9; i++)
+                correct &= inverted.Captures[0].Samples[i] == rawClock[16 + i]
+                    && inverted.DataWindows[0][i] == rawData[16 + i];
+            Check("segmented setup/hold independently orients clock/data mask=" + mask, correct);
+        }
         h._trigType = 0; h._sources = new ISampleSource[] { new SampleSource(clock), null }; h.Run();
         Check("rearming segmented edge after setup/hold does not reuse a stale paired feed",
             h.Captures.Count == 2 && h.Captures[1].Complete && h.Captures[1].TriggerIndex == 20,
@@ -136,11 +155,16 @@ internal static class Program
 
         var changeClock = new EmptyFirstClock(clock);
         var frozen = new SegmentedHarness(changeClock, new SampleSource(data));
-        changeClock.OnWait = delegate { lock (frozen._triggerOptionsGate) { frozen._trigChannel = 1; frozen._trigType = 0; } };
+        changeClock.OnWait = delegate { lock (frozen._triggerOptionsGate) {
+            frozen._trigChannel = 1; frozen._trigType = 0;
+            frozen._chanCfg[0].Configure(1, ChannelCoupling.DC, false, true, 2, 1);
+        } };
         frozen.Run();
         Check("segmented collector freezes clock, pair and history identity across a live edit",
             frozen.Captures.Count == 1 && frozen.Captures[0].Complete && frozen.Captures[0].TriggerIndex == 20
             && frozen.HistoryChannels[0] == 0 && frozen.HistoryTypes[0] == 11 && frozen.DataWindows[0][3] == data[19]);
+        Check("segmented collector retains its armed orientation after a live front-end invert",
+            frozen._chanCfg[0].Invert && frozen.Captures.Count == 1 && frozen.Captures[0].TriggerIndex == 20);
 
         var bad = new SegmentedHarness(new SampleSource(clock), new SampleSource(data)); bad._shDataChannel = 0;
         Check("same data and clock channel is refused", Invalid(bad));

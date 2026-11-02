@@ -3583,6 +3583,29 @@ namespace Enf.OcsFFT.Core
         {
             SelfTest.Section("Scope / running measurements + digital bus");
 
+            var invertedChannel = new ScopeChannel();
+            invertedChannel.Configure(10, ChannelCoupling.DC, false, true, 2, 3);
+            double invertedDisplay = invertedChannel.Process(new[] { 0.2 })[0];
+            SelfTest.Check(Math.Abs(invertedChannel.RawFromVolts(invertedDisplay) - 0.2) < 1e-12,
+                "inverted DC channel inverse recovers the pin value with probe, scale and offset");
+            IStreamTrigger invertedEdge = ScopeTriggerInput.Orient(
+                new EdgeStreamTrigger(invertedChannel.TriggerLevelFromVolts(-5), TriggerEdge.Rising), true, false);
+            invertedEdge.Feed(0, 0.2);
+            SelfTest.Check(invertedEdge.Feed(1, 0.1) == 1,
+                "inverted channel trigger preserves the displayed rising crossing at an exact threshold");
+            var extremeChannel = new ScopeChannel();
+            extremeChannel.Configure(1000, ChannelCoupling.DC, false, false, 1e306, 0);
+            double extremePin = 1e-307;
+            double extremeDisplay = extremeChannel.Process(new[] { extremePin })[0];
+            SelfTest.Check(Math.Abs(extremeDisplay / 100.0 - 1.0) < 1e-12
+                && Math.Abs(extremeChannel.RawFromVolts(extremeDisplay) / extremePin - 1.0) < 1e-12
+                && Math.Abs(extremeChannel.RawDeltaFromVolts(100.0) / extremePin - 1.0) < 1e-12,
+                "Scope inverse and band recover finite values even when probe times scale overflows");
+            extremeChannel.Configure(1, ChannelCoupling.DC, false, false, 1e308, -1e308);
+            SelfTest.Check(Math.Abs(extremeChannel.RawFromVolts(1e308) - 2.0) < 1e-12,
+                "Scope inverse divides separately when opposite finite endpoints would overflow subtraction");
+
+
             // --------------------------------------------------------------
             // RunningMeasurements — pure sine, exactly 1000 periods.
             // --------------------------------------------------------------
@@ -12266,6 +12289,19 @@ namespace Enf.OcsFFT.Core
                 && ProtocolMatcher.Find(new EventDatabase(scopedCapture), spanningFrames).Count == 0;
             SelfTest.Check(instanceSeparated,
                 "SPI event search: identical CS times from distinct scoped decoder results never combine");
+
+            instanceA.Rows.Add(new DecoderRow(0.30, 0.31, "spi-mosi", "0x33", 1, null, 0.05));
+            instanceB.Rows.Clear();
+            instanceB.Rows.Add(new DecoderRow(0.20, 0.21, "spi-mosi", "0x99", 1, null, 0.05));
+            scopedCapture = new UnifiedCapture();
+            DecodeEvents.AddTo(scopedCapture, "SPI", instanceA, "timeline:0");
+            DecodeEvents.AddTo(scopedCapture, "SPI", instanceB, "timeline:1");
+            SelfTest.Check(ProtocolMatcher.Find(new EventDatabase(scopedCapture), spanningFrames).Count == 1,
+                "SPI event search: interleaved independent decoder bytes do not hide a valid same-frame match");
+            var unknown = scopedCapture.AddSpanEvent(0.25, 0.26, "decode", "spi-mosi", "unknown content");
+            unknown.Lane = 1;
+            SelfTest.Check(ProtocolMatcher.Find(new EventDatabase(scopedCapture), spanningFrames).Count == 0,
+                "SPI event search: ambiguous unscoped content on the same lane breaks a scoped frame");
 
             // ---- the other three modes --------------------------------------
             uint[] w1 = BuildSpiStream(new[] { 0x45, 0x4E }, null, 0, 1);
@@ -40317,6 +40353,20 @@ steps:
             SelfTest.Check(s12PairFires == 1 && s12PairFirst == 1000,
                 "S12-01 the audit's pair: a data edge 1 us before the clock edge with setup 2 us fires EXACTLY once, AT the clock sample (index 1000)",
                 "fires=" + s12PairFires + " first=" + s12PairFirst);
+
+            var gapPair = new SetupHoldTrigger(fs, 0.002, 0.003, 0.5, 0.5, 0, TriggerEdge.Rising);
+            gapPair.Feed(0, 0, 0); gapPair.Feed(1, 0, double.NaN);
+            SelfTest.Check(gapPair.Feed(2, 1, 1) < 0,
+                "setup & hold: unknown data breaks the pending clock and data histories");
+            gapPair.Reset(); gapPair.Feed(0, 0, 0); gapPair.Feed(1, 0, 1);
+            SelfTest.Check(gapPair.Feed(3, 1, 1) < 0,
+                "setup & hold: a missing sample index cannot manufacture a setup violation");
+            var noData = new SetupHoldFeed(new SetupHoldTrigger(fs, 0.002, 0.003, 0.5, 0.5, 0, TriggerEdge.Rising));
+            SelfTest.CheckThrows<InvalidOperationException>(delegate { noData.Feed(0, 0); },
+                "setup & hold: paired feed refuses a clock without fresh data (caller supplies alignment)");
+            SelfTest.CheckThrows<ArgumentOutOfRangeException>(delegate
+            { new SetupHoldTrigger(fs, double.NaN, 0.003, 0.5, 0.5, 0, TriggerEdge.Rising); },
+                "setup & hold: a non-finite setup duration is refused");
         }
     }
 
@@ -41276,6 +41326,11 @@ steps:
             SelfTest.Check(streamerRefused && analyzerRefused,
                 "GPT-F11: the API boundary — the streamer's ctor and the batch analyzer both refuse an all-zero custom window before any window state exists",
                 "streamer=" + streamerRefused + " analyzer=" + analyzerRefused);
+
+            double[] shortWindow = new double[N - 1];
+            SelfTest.Check(RefusesBad(delegate { new Fft.StftStreamer(N, 64, Fft.WindowKind.Rect, 1000.0, null, false, false, shortWindow); })
+                && RefusesBad(delegate { Fft.StftAnalyzer.Analyze(new double[N], 1000.0, Fft.WindowKind.Rect, N, 64, null, false, false, shortWindow); }),
+                "STFT custom window: both batch and streamer refuse a short coefficient array at their API boundary");
 
             // (3) THE SURVIVOR LAW — a refused construction leaves the
             // PREVIOUS valid streamer running (the live swap's own law:

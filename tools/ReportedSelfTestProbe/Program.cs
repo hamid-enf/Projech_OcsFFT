@@ -24,11 +24,26 @@ internal static class ReportedSelfTestProbe
             }
             filter = "Power & machines";
         }
+        else if (args.Length == 1 && args[0] == "--master") filter = null;
         else if (args.Length == 2 && args[0] == "--section") filter = args[1];
-        else { Console.Error.WriteLine("Usage: ReportedSelfTestProbe [--section <workbench section>]"); return 2; }
+        else if (args.Length == 4 && args[0] == "--section" && args[2] == "--extra-class")
+        {
+            filter = args[1];
+            // Reuse the product's case via reflection while avoiding the
+            // unrelated Linux-incompatible SCPI/TCP case in Platform.
+            string name = args[3];
+            Type type = typeof(SelfTest).Assembly.GetType("Enf.OcsFFT.Core." + name, true);
+            MethodInfo run = type.GetMethod("Run", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+            if (run == null) throw new Exception("Missing production test " + name);
+            SelfTest.RegisterExternal("Synthetic isolated " + name, filter, delegate {
+                try { run.Invoke(null, null); }
+                catch (TargetInvocationException ex) { throw ex.InnerException ?? ex; }
+            });
+        }
+        else { Console.Error.WriteLine("Usage: ReportedSelfTestProbe [--master | --section <section> [--extra-class <case>]]"); return 2; }
         SelfTestResult result = SelfTest.RunAll(Console.WriteLine, filter);
         Console.WriteLine("REPORTED CASES / SECTION: " + result.Passed + " passed / " + result.Failed
-            + " failed / " + result.SkippedCases + " skipped cases; Framework reader MODEL, not Windows/master/board");
+            + " failed / " + result.SkippedCases + " skipped cases; Framework reader MODEL, not Windows/board");
         return result.Failed == 0 ? 0 : 1;
     }
 }

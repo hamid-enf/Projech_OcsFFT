@@ -225,16 +225,50 @@ namespace Enf.OcsFFT.Core.Signals
 
         /// <summary>R269 (his external front end meets the trigger): the
         /// INVERSE of the linear stage — the raw PIN volts that display as
-        /// v. The trigger comparator sits on the RAW stream (before the
-        /// front end — the hardware's own comparator position), while the
-        /// level box speaks DISPLAYED volts; this maps the box onto the
-        /// comparator's scale. The coupling stages are not inverted (the
-        /// trigger engines carry their own AC blocker — the map covers the
-        /// divider/bias algebra, the part the user wires).</summary>
+        /// v. The software trigger comparator is fed the raw stream (before
+        /// the display front end), not proof of an on-board comparator, while the
+        /// level box speaks DISPLAYED volts. In DC with no BW limiter the
+        /// last-stage invert is undone before the divider and bias. This is
+        /// only a static algebraic map: AC, GND and the stateful BW filter
+        /// cannot be recovered from one displayed value.</summary>
         public double RawFromVolts(double v)
         {
-            double k = _probe * _scale;
-            return k != 0 ? (v - _offset) / k : v;
+            double beforeInvert = _invert ? -v : v;
+            double delta = beforeInvert - _offset;
+            // Opposite, finite endpoints can overflow on subtraction even
+            // when the final divided result is representable. Divide the
+            // terms separately only in that exceptional case; keep the
+            // normal path's exact rounding and threshold semantics.
+            if (double.IsInfinity(delta) && !double.IsInfinity(beforeInvert) && !double.IsNaN(beforeInvert))
+                return DivideByFrontEnd(beforeInvert, _probe, _scale) - DivideByFrontEnd(_offset, _probe, _scale);
+            return DivideByFrontEnd(delta, _probe, _scale);
+        }
+
+        private static double DivideByFrontEnd(double value, double probe, double scale)
+        {
+            double k = probe * scale;
+            // probe*scale may overflow although the source's sequential
+            // multiplication and its inverse are both finite. Since probe
+            // is >= 1 and scale is positive, dividing by scale first avoids
+            // an artificial infinite denominator without changing normal k.
+            if (double.IsInfinity(k)) return (value / scale) / probe;
+            return k != 0 ? value / k : value;
+        }
+
+        /// <summary>Threshold for a comparator fed raw pin samples, negated
+        /// when this channel is inverted. Keeping the comparator oriented like
+        /// the display preserves direction and exact-threshold semantics.</summary>
+        public double TriggerLevelFromVolts(double v)
+        {
+            double raw = RawFromVolts(v);
+            return _invert ? -raw : raw;
+        }
+
+        /// <summary>Map a displayed voltage difference to raw scale. Supply a
+        /// nonnegative magnitude for a band; offset and invert do not affect it.</summary>
+        public double RawDeltaFromVolts(double v)
+        {
+            return DivideByFrontEnd(v, _probe, _scale);
         }
 
         /// <summary>R267: the external front end's offset (the bias

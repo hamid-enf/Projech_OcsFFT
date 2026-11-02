@@ -1,3 +1,11 @@
+> **وضعیت جاری R458–R466:** گزارش کاربر **Core 5095/0** با build/skip نامعلوم است. جزئیات و محدودیت‌ها [`R466`](DATA_INTEGRITY_SPI_SCOPE_R466_2026-11-02.md)؛ همهٔ شواهد زیر مصنوعی، مدل‌شده یا static‌اند و نه Windows/برد. جدول‌های جداگانهٔ گزارش‌ها در ادامه حفظ شده‌اند.
+>
+> | بسته | انجام‌شده | باز / پذیرش |
+> |---|---|---|
+> | ۱ Scope | inverse و جهت trigger در DC، band و ورودی دوکاناله؛ **21/0** مرجع و مرز عددی، oracle ده‌هزار مورد و **17/0+10/0** مسیرهای App fake و هشدار تنظیم زنده **9/0**؛ setup/hold **16/0** و capture **41/0**. | epoch پنجرهٔ calibration ممکن است کهنه باشد؛ اعمال بی‌وقفهٔ تنظیم trigger در capture مسلح، AC/GND/BW، drain، search/cursor، WPF و برد باز. |
+> | ۲ MSO / Measurement / Signal Lab | STFT custom **8/0**، DFT **1116** cell و FFT مستقل **72 حالت/80320 cell**؛ native edge oracle **۲۰٬۰۰۰+۱۲٬۰۰۰**. | sync و metrology واقعی، منبع/epoch، renderer WPF، واحد/سبک/کارایی؛ SciChart محفوظ. |
+> | ۳ LA / Digital Output / hardware decode | SPI frameهای interleaved و start-order با **17/0 و مدل 500 جریان**، bus/UI fake **15/0** و guard جهشی. | SPI پرسرعت، host/firmware/caps/continuation و ظرفیت/overflow؛ CRC CAN-FD، Manchester و فایل‌های قدیمی؛ zero-loss اثبات نشده. |
+
 > **به‌روزرسانی ۲۰۲۶-۱۱-۰۲ / R449–R457:** گزارش کاربر **Core 5092/0** است؛ build، section و skip نامعلوم و آزمون برد نیست. جدول‌های تفصیلی سه گزارش در ادامه حفظ شده‌اند. نتایج تازه و روش بازتولید [`R457`](MEASUREMENT_DECODERS_SPI_R457_2026-11-02.md).
 >
 > | بسته | نتیجهٔ تازه | همچنان باز |

@@ -21,7 +21,9 @@ def main():
     app_path = a.scope_source or ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs'
     app = app_path.read_text(encoding='utf-8-sig')
     signatures = ('private bool CollectTriggeredWindows(int generation, ScopeTapProducer producer)',
-                  'private void TriggerLoopTail(int generation, bool faulted)')
+                  'private void TriggerLoopTail(int generation, bool faulted)',
+                  'private double RawLevel(', 'private double RawTrigLevel(', 'private double OrientedLevel(',
+                  'private IStreamTrigger OrientTrigger(', 'private IStreamTrigger BuildEdgeStream(')
     methods = [block(app, app.index(s)) for s in signatures]
     harness = Path(__file__).with_name('TriggerTailHarness.cs').read_text(encoding='utf-8')
     token = '// BEGIN_METHODS_INSERTED_HERE\n    // END_METHODS_INSERTED_HERE'

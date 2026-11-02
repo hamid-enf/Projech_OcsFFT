@@ -2,6 +2,22 @@
 
 این سند بنا به درخواست کاربر توضیح می‌دهد این سشن چگونه خطاها را زودتر پیدا کرد؛ «ترفند» تضمین صفر باگ نیست. فرمان‌های مصنوعی و type-check **جای build/اجرای واقعی Windows/WPF یا برد را نمی‌گیرند**. مخزن، سابقهٔ git و نتیجهٔ واقعی هر اجرا منابع حقیقت‌اند؛ ابزارهای موقتی ممکن است پس از بسته‌شدن سشن باقی نمانند.
 
+## بازسازی بستهٔ R458–R466
+
+در checkout یا snapshot ثابت، ابتدا با `git status -sb` شاخه و سورس را تأیید کن. همهٔ runnerها به خروجی تازه و خارج checkout نیاز دارند. اینها Windows/WPF، Framework واقعی یا برد نیستند؛ metadata WPF ثالث مستقل تأیید نشده و DLL مدل reader نباید منتشر شود. نسخهٔ پایهٔ ابزارها و hash منابع در بخش‌های بعدی این سند است.
+
+```bash
+R="$HOME/.cache/ocsfft-lab-tools"; D="$R/sdk/dotnet"; C="$R/sdk/sdk/3.1.102/Roslyn/bincore/csc.dll"
+RT="$R/sdk/shared/Microsoft.NETCore.App/3.1.2"; REF="$R/refs/v4.7.2"; WREF="$R/unverified-wpf-refs"
+export LD_LIBRARY_PATH="$R/openssl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+export PYTHONPATH="$HOME/.cache/ocsfft-pydeps${PYTHONPATH:+:$PYTHONPATH}" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python3 tools/Round464Battery/run_linux.py --dotnet "$D" --csc "$C" --refs "$REF" --wpf-refs "$WREF" --runtime-dir "$RT" --out "$HOME/sessionwork/r466-recheck"
+```
+
+هر مرحله در `results.jsonl` و `logs/` ثبت و در نخستین خطا متوقف می‌شود؛ نتیجهٔ ناقص پاس نیست. گزینهٔ `--skip-static` فقط battery ناقص می‌دهد؛ برای اجرای موازی سریع، روی همان snapshot ثابت `python3 -u tools/static_checks.py` را جدا اجرا و خروج هر دو و manifest را بررسی کن. بدون static جداگانه آن را suite کامل ننام. `ScopeInvertProbe`، calibration و `ScopeTriggerLiveNoticeProbe` متدهای App را با stub اجرا می‌کنند؛ segmented و tail فقط WPF fake دارند. `ScopeInverseNumericProbe` مرجع Decimal مستقل و parity bit به bit برای مسیر معمول، `ScopedMatcherProbe` مدل مستقل و parity legacy، `SetupHoldIntegrityProbe` پیوستگی، `StftCustomWindowProbe` DFT مستقیم و `NativeEdgeSearchProbe` oracle ترتیبی دارند. `Round464MutationProbe` فقط mutant کامپایل‌شده با assertion نام‌دار را می‌پذیرد و hook کنترل‌شدهٔ پس از کپی را فقط در Core scratch قرار می‌دهد. `Round464StaticGuards/test_guards.py` برای حذف anchor و comment decoy کنترل منفی دارد. `ReportedSelfTestProbe --section 'Oscilloscope' --extra-class SetupHoldTests` case واقعی را جدا اجرا می‌کند تا Platform/SCPI نامرتبط را دور بزند؛ همهٔ آنها subset و reader مدل‌شده‌اند. `--master --timeout 120` فقط تلاش مدل‌شده است؛ timeout، پاس نیست. `tools/static_checks.py --help` نیز کل suite را اجرا می‌کند.
+
+در `R457 final-v4` battery قبلی **49/49 و static 537/537** بود؛ R466 بدون static **63/63** است و static جداگانه هنگام ثبت هنوز تأیید نشده؛ نتیجهٔ نهایی را از لاگ و [`R466`](DATA_INTEGRITY_SPI_SCOPE_R466_2026-11-02.md) بخوان. نام مسیرهای `Round464*` تاریخی است و runner اکنون R466 را نیز شامل می‌شود. خطر epoch پنجرهٔ calibration، محدودیت trigger مسلح، سه وضعیت گزارش و باقی‌مانده در همان سند آمده است.
+
 ## بازسازی R449–R457 و battery ترتیبی
 
 متدهای واقعی محصول با ورودی مصنوعی و reader مدل‌شده اجرا می‌شوند؛ WPF refs فقط metadata ثالث با ناشر تأییدنشده‌اند. ZIP گزارش با hash مشخص باید حاضر باشد. فقط snapshot ثابت را اجرا کن؛ فولدر خروجی باید تازه و خارج از checkout باشد. اسکریپت ابتدا Core و App مصنوعی را type-check و سپس probeهای جدید، regression قدیم، mutation، firmware host و static را **ترتیبی** اجرا می‌کند و در اولین شکست متوقف می‌شود. هر log و خروجی در `results.jsonl` ثبت می‌شود؛ شمارش مرحله را از همان فایل بخوان، نه از راند قبلی.

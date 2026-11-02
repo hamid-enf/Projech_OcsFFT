@@ -122,9 +122,8 @@ internal sealed class SpiByteEligibility
         var sameInstance = new List<KeyValuePair<string, DecoderResult>> { new KeyValuePair<string, DecoderResult>("SPI", eight) };
         ui.RebuildTimeline(sameInstance);
         Check("one timeline decoder instance can still match bytes within its frame", Matches(ui._eventCapture, "55 33") == 1);
-        // OPEN diagnostic, not a behavior pass: a foreign BYTE currently
-        // resets the single active matcher run even when it belongs to a
-        // separately scoped decoder. A valid match in instance A can vanish.
+        // A foreign byte from an independent decoder must not hide a match
+        // in the first instance, even with rows interleaved in the timeline.
         var interloper = new DecoderResult();
         double between = (eight.Rows[0].EndSeconds + eight.Rows[1].StartSeconds) / 2.0;
         interloper.Rows.Add(new DecoderRow(between, between, "spi-mosi", "0x99", 1, null,
@@ -133,8 +132,8 @@ internal sealed class SpiByteEligibility
             new KeyValuePair<string, DecoderResult>("SPI", eight),
             new KeyValuePair<string, DecoderResult>("SPI", interloper) };
         ui.RebuildTimeline(interleavedStack);
-        Check("OPEN diagnostic: interleaved foreign bytes currently hide a same-instance match",
-            Matches(ui._eventCapture, "55 33") == 0, "known false-negative, not a pass for multi-instance search");
+        Check("interleaved foreign bytes do not hide a same-instance match",
+            Matches(ui._eventCapture, "55 33") == 1);
         var noKind = new DecoderResult(); noKind.Rows.Add(new DecoderRow(0.0, 0.0, "", "0x11", 1, null, 0.0));
         ui.RebuildTimeline(new List<KeyValuePair<string, DecoderResult>> { new KeyValuePair<string, DecoderResult>("custom-source", noKind) });
         Check("timeline frame scope never changes the event source fallback", ui._eventCapture.Events.Count == 1

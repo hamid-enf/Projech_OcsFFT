@@ -14,13 +14,27 @@ namespace Enf.OcsFFT.Charting.Native
             edge = double.NaN;
             if (trace == null || trace.Mode != NativeTraceMode.DigitalStep || !NativeTrace.IsFinite(time)
                 || !NativeTrace.IsFinite(maxDistance) || maxDistance < 0.0) return false;
+            // X is strictly increasing. Find the first sample whose actual
+            // floating-point distance could fit the requested radius, rather
+            // than rescanning all 8192 points on every cursor movement. Use
+            // the same subtraction as the final test: time-radius can round
+            // past an exactly admissible boundary at large offsets.
+            int lo = 1, hi = trace.Count;
+            while (lo < hi)
+            {
+                int mid = lo + (hi - lo) / 2;
+                double x = trace.XAt(mid);
+                if (x < time && Math.Abs(x - time) > maxDistance) lo = mid + 1;
+                else hi = mid;
+            }
             double best = maxDistance;
             bool found = false;
-            for (int i = 1; i < trace.Count; i++)
+            for (int i = lo; i < trace.Count; i++)
             {
+                double x = trace.XAt(i), distance = Math.Abs(x - time);
+                if (x > time && distance > best) break;
                 double a = trace.YAt(i - 1), b = trace.YAt(i);
                 if (trace.BreakBefore(i) || !NativeTrace.IsFinite(a) || !NativeTrace.IsFinite(b) || a == b) continue;
-                double x = trace.XAt(i), distance = Math.Abs(x - time);
                 if (distance <= best && (!found || distance < best))
                 {
                     found = true; best = distance; edge = x;

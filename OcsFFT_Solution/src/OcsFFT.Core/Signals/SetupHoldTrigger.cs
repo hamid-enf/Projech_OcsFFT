@@ -25,6 +25,8 @@
 //   * S12-01 (the V2 audit's first-sample item): the first sample SEEDS
 //     the band state — an unknown start side is not an edge. A static
 //     clock and a static data line never fire at index 0.
+//   * a non-finite input or a missing/reordered index invalidates both
+//     channels' edge and pending-window state; fresh samples must re-seed.
 //
 // The honest limits, documented: the two streams are sampled at the SAME
 // rate and are index-aligned (the adapter's own precondition); a
@@ -53,18 +55,23 @@ namespace Enf.OcsFFT.Core.Signals
         private long _lastDataEdge;   // -1 = none seen
         private long _lastClockEdge;  // -1 = none seen
         private long _holdDeadline;   // -1 = no open window
+        private bool _haveLastIndex;
+        private long _lastIndex;
 
         public SetupHoldTrigger(double sampleRateHz, double setupSeconds,
             double holdSeconds, double clockLevel, double dataLevel,
             double hysteresis, TriggerEdge clockEdge)
         {
             NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
-            if (setupSeconds < 0) throw new ArgumentOutOfRangeException("setupSeconds");
-            if (holdSeconds < 0) throw new ArgumentOutOfRangeException("holdSeconds");
-            if (hysteresis < 0) throw new ArgumentOutOfRangeException("hysteresis");
+            if (double.IsNaN(clockLevel) || double.IsInfinity(clockLevel))
+                throw new ArgumentOutOfRangeException("clockLevel");
+            if (double.IsNaN(dataLevel) || double.IsInfinity(dataLevel))
+                throw new ArgumentOutOfRangeException("dataLevel");
+            if (double.IsNaN(hysteresis) || double.IsInfinity(hysteresis) || hysteresis < 0)
+                throw new ArgumentOutOfRangeException("hysteresis");
             _sampleRateHz = sampleRateHz;
-            _setupSamples = (long)Math.Ceiling(setupSeconds * sampleRateHz);
-            _holdSamples = (long)Math.Ceiling(holdSeconds * sampleRateHz);
+            _setupSamples = DurationSamples(setupSeconds, sampleRateHz, "setupSeconds");
+            _holdSamples = DurationSamples(holdSeconds, sampleRateHz, "holdSeconds");
             _clockLevel = clockLevel;
             _dataLevel = dataLevel;
             _hysteresis = hysteresis;
@@ -72,11 +79,31 @@ namespace Enf.OcsFFT.Core.Signals
             Reset();
         }
 
+        private static long DurationSamples(double seconds, double rate, string name)
+        {
+            if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0)
+                throw new ArgumentOutOfRangeException(name);
+            double samples = Math.Ceiling(seconds * rate);
+            // long.MaxValue rounds to 2^63 as a double; equality is already
+            // outside the representable positive Int64 range.
+            if (double.IsInfinity(samples) || samples >= long.MaxValue)
+                throw new ArgumentOutOfRangeException(name, "Duration exceeds the sample-index range.");
+            return (long)samples;
+        }
+
         /// <summary>One sample pair (same index, same rate). Returns the
         /// index of the committing sample when a violation occurs, else
         /// -1.</summary>
         public long Feed(long index, double clock, double data)
         {
+            if (_haveLastIndex && (_lastIndex == long.MaxValue || index != _lastIndex + 1)) Reset();
+            if (double.IsNaN(clock) || double.IsInfinity(clock) || double.IsNaN(data) || double.IsInfinity(data))
+            {
+                Reset();
+                return -1;
+            }
+            _haveLastIndex = true;
+            _lastIndex = index;
             // the data edge detector runs first: a transition on THIS
             // sample must be visible to the setup window of a clock edge
             // on the SAME sample (the closed-right rule above)
@@ -90,7 +117,7 @@ namespace Enf.OcsFFT.Core.Signals
             if (clockEdgeNow)
             {
                 _lastClockEdge = index;
-                _holdDeadline = index + _holdSamples;
+                _holdDeadline = index > long.MaxValue - _holdSamples ? long.MaxValue : index + _holdSamples;
                 // SETUP: a data transition in (c - setup, c]
                 if (_lastDataEdge >= 0
                     && _lastDataEdge > index - _setupSamples
@@ -120,6 +147,8 @@ namespace Enf.OcsFFT.Core.Signals
             _lastDataEdge = -1;
             _lastClockEdge = -1;
             _holdDeadline = -1;
+            _haveLastIndex = false;
+            _lastIndex = 0;
         }
 
         private enum EdgeDir { Rising, Falling, Either }
@@ -187,6 +216,7 @@ namespace Enf.OcsFFT.Core.Signals
     {
         private readonly SetupHoldTrigger _engine;
         private double _data;
+        private bool _hasData;
 
         public SetupHoldFeed(SetupHoldTrigger engine)
         {
@@ -199,15 +229,23 @@ namespace Enf.OcsFFT.Core.Signals
         public void SetData(double data)
         {
             _data = data;
+            _hasData = true;
         }
 
         public long Feed(long index, double clock)
         {
+            if (!_hasData)
+            {
+                _engine.Reset();
+                throw new InvalidOperationException("Setup & hold requires fresh data before each clock sample.");
+            }
+            _hasData = false;
             return _engine.Feed(index, clock, _data);
         }
 
         public void Reset()
         {
+            _hasData = false;
             _engine.Reset();
         }
     }

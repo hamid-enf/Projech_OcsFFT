@@ -152,9 +152,13 @@ namespace Enf.OcsFFT.Core.Fft
                 // ~0/non-positive gain never reaches the dB loop, where it
                 // used to turn every cell into the DISPLAY FLOOR (an error
                 // masquerading as a very weak signal).
+                if (customWindow.Length < fftSize)
+                    throw new ArgumentException("The custom window must hold fftSize samples.");
                 var custom = new double[fftSize];
-                for (int i = 0; i < fftSize; i++) custom[i] = customWindow[i];
-                _windowSet = new WindowSet(custom, WindowFunctions.ValidateCustomWindow(customWindow, fftSize));
+                Array.Copy(customWindow, custom, fftSize);
+                // Validate the owned coefficients, not the caller's array:
+                // the gain and FFT must use the very same snapshot.
+                _windowSet = new WindowSet(custom, WindowFunctions.ValidateCustomWindow(custom, fftSize));
             }
             else
             {

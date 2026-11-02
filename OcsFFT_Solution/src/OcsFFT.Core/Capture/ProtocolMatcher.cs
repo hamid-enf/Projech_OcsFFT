@@ -9,9 +9,10 @@
 // one stream: "where does 48 69 appear on the UART RX lane?".
 //
 // Matching contract (documented, honest):
-//   * one stream = consecutive decode events sharing (source, lane) in
-//     time order; an event whose label carries no parseable 0xNN byte
-//     BREAKS the run — a sequence never matches across unknown content;
+//   * legacy events use consecutive (source, lane) runs. Scoped events
+//     keep separate (source, lane, frame group) runs even when interleaved;
+//     unknown content on the same run, or unscoped ambiguous content on
+//     its source/lane, BREAKS the run;
 //   * the byte value comes from the FIRST 0xNN token of the label
 //     (the decoders' stable row format: "0x48 'H'", "0x2A '*' ACK");
 //   * a match of N bytes spans N events: StartSeconds = the first
@@ -200,6 +201,13 @@ namespace Enf.OcsFFT.Core.Capture
                 string.IsNullOrEmpty(pattern.Source) ? null : pattern.Source,
                 null, null, fromSeconds, toSeconds);
 
+            // Keep the established single-run path byte-for-byte for old
+            // captures without frame identity. Only scoped captures need
+            // independent, lazily allocated per-frame rolling state.
+            for (int i = 0; i < events.Count; i++)
+                if (events[i].FrameGroup != null)
+                    return FindScoped(events, database, pattern.Bytes, maxGapSeconds);
+
             var matches = new List<ProtocolMatch>();
             byte[] needle = pattern.Bytes;
             int n = needle.Length;
@@ -369,6 +377,188 @@ namespace Enf.OcsFFT.Core.Capture
                         });
                     }
                 }
+            }
+            return matches;
+        }
+
+        // A scoped frame is an independent sequence even when rows from
+        // another decoder instance are interleaved in the time-sorted view.
+        // Legacy, unscoped events keep the original single-run behavior.
+        private struct StreamKey : IEquatable<StreamKey>
+        {
+            private readonly string _streamSourceKey;
+            private readonly int _streamLaneKey;
+            internal StreamKey(string source, int lane) { _streamSourceKey = source; _streamLaneKey = lane; }
+            public bool Equals(StreamKey other)
+            { return _streamLaneKey == other._streamLaneKey && string.Equals(_streamSourceKey, other._streamSourceKey, StringComparison.Ordinal); }
+            public override bool Equals(object obj) { return obj is StreamKey && Equals((StreamKey)obj); }
+            public override int GetHashCode()
+            { unchecked { return ((_streamSourceKey == null ? 0 : StringComparer.Ordinal.GetHashCode(_streamSourceKey)) * 397) ^ _streamLaneKey; } }
+        }
+
+        private struct FrameKey : IEquatable<FrameKey>
+        {
+            internal readonly StreamKey Stream;
+            internal readonly string Group;
+            internal FrameKey(StreamKey stream, string group) { Stream = stream; Group = group; }
+            public bool Equals(FrameKey other)
+            { return Stream.Equals(other.Stream) && string.Equals(Group, other.Group, StringComparison.Ordinal); }
+            public override bool Equals(object obj) { return obj is FrameKey && Equals((FrameKey)obj); }
+            public override int GetHashCode()
+            { unchecked { return (Stream.GetHashCode() * 397) ^ (Group == null ? 0 : StringComparer.Ordinal.GetHashCode(Group)); } }
+        }
+
+        // Grow a frame's rolling window only with observed bytes. Allocating a
+        // pattern-sized array per frame can exhaust memory for captures with
+        // many short SPI transactions and a long search pattern.
+        private sealed class ScopedRun
+        {
+            private readonly int _length;
+            private byte[] _window = new byte[0];
+            private double[] _starts = new double[0];
+            private int _count;
+            private int _next;
+            private double _prevStart = double.NaN;
+            private double _prevEnd = double.NaN;
+            private double _lastInterval = double.NaN;
+            internal int LastIndex = -1;
+
+            internal ScopedRun(int length) { _length = length; }
+            internal void Reset()
+            {
+                _count = 0;
+                _next = 0;
+                _prevStart = double.NaN;
+                _prevEnd = double.NaN;
+                _lastInterval = double.NaN;
+            }
+
+            private void EnsureRoom()
+            {
+                if (_count < _window.Length || _count == _length) return;
+                int capacity = _window.Length == 0 ? Math.Min(4, _length)
+                    : _window.Length <= _length / 2 ? _window.Length * 2 : _length;
+                var bytes = new byte[capacity];
+                var starts = new double[capacity];
+                int old = _next;
+                for (int i = 0; i < _count; i++)
+                {
+                    bytes[i] = _window[old];
+                    starts[i] = _starts[old];
+                    old++;
+                    if (old == _window.Length) old = 0;
+                }
+                _window = bytes;
+                _starts = starts;
+                _next = _count;
+            }
+
+            internal void Feed(CaptureEvent entry, byte? value, EventDatabase database,
+                double? maxGapSeconds, byte[] needle, List<ProtocolMatch> matches)
+            {
+                if (!value.HasValue || (entry.EndSeconds.HasValue
+                    && database.HasDiscontinuity(entry.TimeSeconds, entry.EndSeconds.Value, false)))
+                { Reset(); return; }
+                if (!double.IsNaN(_prevStart)
+                    && database.HasDiscontinuity(_prevStart, entry.TimeSeconds, true)) Reset();
+                if (!double.IsNaN(_prevEnd))
+                {
+                    double interval = entry.TimeSeconds - _prevEnd;
+                    bool breakRun = maxGapSeconds.HasValue ? interval > maxGapSeconds.Value
+                        : !double.IsNaN(_lastInterval) && _lastInterval > 0
+                            && interval > InterByteGapFactor * _lastInterval;
+                    if (breakRun) Reset();
+                    else if (interval > 0) _lastInterval = interval;
+                    else if (!(_lastInterval > 0))
+                    {
+                        double span = entry.EndSeconds.HasValue ? entry.EndSeconds.Value - entry.TimeSeconds : 0.0;
+                        if (span > 0) _lastInterval = span;
+                    }
+                }
+                EnsureRoom();
+                _window[_next] = value.Value;
+                _starts[_next] = entry.TimeSeconds;
+                _next++;
+                if (_next == _window.Length) _next = 0;
+                if (_count < _length) _count++;
+                double end = entry.EndSeconds.HasValue ? entry.EndSeconds.Value : entry.TimeSeconds;
+                _prevStart = entry.TimeSeconds;
+                _prevEnd = end;
+                if (_count != _length) return;
+                int slot = _next;
+                for (int i = 0; i < _length; i++)
+                {
+                    if (_window[slot] != needle[i]) return;
+                    slot++;
+                    if (slot == _length) slot = 0;
+                }
+                matches.Add(new ProtocolMatch { StartSeconds = _starts[_next], EndSeconds = end,
+                    Source = entry.Source, Lane = entry.Lane, ByteCount = _length });
+            }
+        }
+
+        private static List<ProtocolMatch> FindScoped(List<CaptureEvent> events, EventDatabase database,
+            byte[] needle, double? maxGapSeconds)
+        {
+            var matches = new List<ProtocolMatch>();
+            var frames = new Dictionary<FrameKey, ScopedRun>();
+            // Last unscoped event on each source/lane: its origin is ambiguous,
+            // so it is a wall for all scoped frames on that stream. An event
+            // explicitly belonging to a different frame is not such a wall.
+            var barriers = new Dictionary<StreamKey, int>();
+            var legacy = new ScopedRun(needle.Length);
+            StreamKey legacyKey = default(StreamKey);
+            bool haveLegacy = false;
+            for (int i = 0; i < events.Count; i++)
+            {
+                CaptureEvent entry = events[i];
+                byte? value = ParseLabelByte(entry.Label);
+                var stream = new StreamKey(entry.Source, entry.Lane);
+                if (entry.FrameGroup != null)
+                {
+                    // Preserve the legacy single-run rule: a foreign byte
+                    // ends it, while a foreign valueless marker is invisible.
+                    if (value.HasValue) { legacy.Reset(); haveLegacy = false; }
+                    var key = new FrameKey(stream, entry.FrameGroup);
+                    ScopedRun run;
+                    if (!frames.TryGetValue(key, out run))
+                    {
+                        run = new ScopedRun(needle.Length);
+                        frames.Add(key, run);
+                    }
+                    int barrier;
+                    if (barriers.TryGetValue(stream, out barrier) && barrier > run.LastIndex) run.Reset();
+                    run.Feed(entry, value, database, maxGapSeconds, needle, matches);
+                    run.LastIndex = i;
+                    continue;
+                }
+
+                barriers[stream] = i;
+                if (value.HasValue && entry.EndSeconds.HasValue
+                    && database.HasDiscontinuity(entry.TimeSeconds, entry.EndSeconds.Value, false))
+                { legacy.Reset(); haveLegacy = false; continue; }
+                bool same = haveLegacy && stream.Equals(legacyKey);
+                if (!value.HasValue && haveLegacy && !same) continue;
+                if (!same) { legacy.Reset(); legacyKey = stream; haveLegacy = true; }
+                legacy.Feed(entry, value, database, maxGapSeconds, needle, matches);
+            }
+            // A long frame may complete after a later-starting frame.
+            // Search navigation and FindNext must still follow start time;
+            // preserve completion order when starts tie. Most captures need
+            // no sort at all, so do not allocate the index unless necessary.
+            bool outOfOrder = false;
+            for (int i = 1; i < matches.Count; i++)
+                if (matches[i].StartSeconds < matches[i - 1].StartSeconds) { outOfOrder = true; break; }
+            if (outOfOrder)
+            {
+                var order = new List<KeyValuePair<int, ProtocolMatch>>(matches.Count);
+                for (int i = 0; i < matches.Count; i++) order.Add(new KeyValuePair<int, ProtocolMatch>(i, matches[i]));
+                order.Sort((a, b) =>
+                {
+                    int byStart = a.Value.StartSeconds.CompareTo(b.Value.StartSeconds);
+                    return byStart != 0 ? byStart : a.Key.CompareTo(b.Key);
+                });
+                for (int i = 0; i < matches.Count; i++) matches[i] = order[i].Value;
             }
             return matches;
         }

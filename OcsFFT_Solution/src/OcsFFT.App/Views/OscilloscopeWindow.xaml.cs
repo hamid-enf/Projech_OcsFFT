@@ -2636,8 +2636,11 @@ namespace Enf.OcsFFT.App.Views
                         + offset.ToString("0.######", CultureInfo.InvariantCulture) + ".";
                 }
             }
-            _chanCfg[ch].Configure(probe, coupling, bwCheck.IsChecked == true, invertCheck.IsChecked == true,
-                scale, offset);
+            lock (_triggerOptionsGate)
+            {
+                _chanCfg[ch].Configure(probe, coupling, bwCheck.IsChecked == true, invertCheck.IsChecked == true,
+                    scale, offset);
+            }
             if (DisplayHint != null)
             {
                 DisplayHint.Text = "CH" + (ch + 1) + ": coupling " + coupling
@@ -2646,8 +2649,16 @@ namespace Enf.OcsFFT.App.Views
                     + ", probe " + probe.ToString("0", CultureInfo.InvariantCulture) + "X"
                     + ", scale ×" + _chanCfg[ch].Scale.ToString("0.######", CultureInfo.InvariantCulture)
                     + ", offset " + _chanCfg[ch].Offset.ToString("+0.######;-0.######", CultureInfo.InvariantCulture) + " V"
-                    + " — v = raw × probe × scale + offset"
-                    + (coupling == ChannelCoupling.GND ? " — the front end is GROUNDED (0 V)" : "");
+                    + " — linear stage: raw × probe × scale + offset"
+                    + (_chanCfg[ch].Invert ? " — polarity inverted after coupling/BW" : "")
+                    + (coupling == ChannelCoupling.GND ? " — GROUNDED display; the trigger still uses the raw input"
+                        : coupling == ChannelCoupling.AC || _chanCfg[ch].BwLimit
+                            ? " — AC/BW is stateful; raw trigger need not match the filtered display" : "")
+                    + (_running && _triggerMode
+                        ? (_segmented
+                            ? " — this segmented run keeps its armed trigger settings; re-arm to use the changed front end for triggering."
+                            : " — the armed capture keeps its trigger settings until it finishes; re-arm if it remains waiting on the old condition.")
+                        : "");
             }
         }
 
@@ -4704,6 +4715,28 @@ namespace Enf.OcsFFT.App.Views
             return RawLevel(_trigLevel);   // R282a: one law, every level rides it
         }
 
+        private double OrientedLevel(double displayedVolts)
+        {
+            int ch = Math.Max(0, Math.Min(_chanCfg.Length - 1, _trigChannel));
+            return _chanCfg[ch].TriggerLevelFromVolts(displayedVolts);
+        }
+
+        private IStreamTrigger OrientTrigger(IStreamTrigger trigger)
+        {
+            int ch = Math.Max(0, Math.Min(_chanCfg.Length - 1, _trigChannel));
+            bool dataInvert = trigger is IPairedStreamTrigger && _setupHoldDataChannel >= 0
+                && _setupHoldDataChannel < _chanCfg.Length && _chanCfg[_setupHoldDataChannel].Invert;
+            return ScopeTriggerInput.Orient(trigger, _chanCfg[ch].Invert, dataInvert);
+        }
+
+        private IStreamTrigger BuildEdgeStream(double sampleRateHz, double level, TriggerEdge edge)
+        {
+            if (_trigCoupling == TriggerCoupling.DC) return new EdgeStreamTrigger(level, edge);
+            int ch = Math.Max(0, Math.Min(_chanCfg.Length - 1, _trigChannel));
+            double band = _chanCfg[ch].RawDeltaFromVolts(_trigBand);
+            return new EdgeStreamTrigger(level, edge, _trigCoupling, band, _trigStable, sampleRateHz);
+        }
+
         private bool CollectTriggeredWindows(int generation, ScopeTapProducer producer)
         {
             bool faulted = false;
@@ -4731,14 +4764,15 @@ namespace Enf.OcsFFT.App.Views
                         triggerType = _trigType;
                         edge = _trigEdge;
                         rawLevel = RawTrigLevel();
-                        if (triggerType == 0 && _trigCoupling != TriggerCoupling.DC)
+                        if (triggerType == 0 && (_trigCoupling != TriggerCoupling.DC || _chanCfg[triggerChannel].Invert))
                         {
-                            advanced = new EdgeStreamTrigger(rawLevel, edge, _trigCoupling,
-                                _trigBand, _trigStable, _sources[triggerChannel].SampleRateHz);
+                            advanced = OrientTrigger(BuildEdgeStream(_sources[triggerChannel].SampleRateHz,
+                                OrientedLevel(_trigLevel), edge));
                         }
                         else if (triggerType != 0)
                         {
-                            advanced = BuildAdvancedTrigger(_sources[triggerChannel].SampleRateHz, rawLevel);
+                            advanced = OrientTrigger(BuildAdvancedTrigger(_sources[triggerChannel].SampleRateHz,
+                                OrientedLevel(_trigLevel)));
                             if (advanced is IPairedStreamTrigger) pairedChannel = _setupHoldDataChannel;
                         }
                     }
@@ -5250,18 +5284,15 @@ namespace Enf.OcsFFT.App.Views
                 segmentTriggerChannel = _trigChannel;
                 segmentTriggerType = _trigType;
                 double fs = _sources[segmentTriggerChannel].SampleRateHz;
-                double rawLevel = RawTrigLevel();
-                trigger = segmentTriggerType == 0
-                    ? (_trigCoupling == TriggerCoupling.DC
-                        ? new EdgeStreamTrigger(rawLevel, _trigEdge)
-                        : new EdgeStreamTrigger(rawLevel, _trigEdge,
-                            _trigCoupling, _trigBand, _trigStable, fs))
-                    : BuildAdvancedTrigger(fs, rawLevel);
+                double triggerLevel = OrientedLevel(_trigLevel);
+                trigger = OrientTrigger(segmentTriggerType == 0
+                    ? BuildEdgeStream(fs, triggerLevel, _trigEdge)
+                    : BuildAdvancedTrigger(fs, triggerLevel));
                 segmentDataChannel = _setupHoldDataChannel;
             }
             // The selected trigger owns its paired state for this run. A
             // previous setup/hold run must not leak into a later edge run.
-            SetupHoldFeed segmentPair = trigger as SetupHoldFeed;
+            IPairedStreamTrigger segmentPair = trigger as IPairedStreamTrigger;
             int pre = Math.Max(0, _preSamples);
             int post = Math.Max(1, _postSamples);
             var collector = new SegmentedCollector(trigger, pre, post, _segmentCount, 0, 0);
@@ -16534,13 +16565,13 @@ namespace Enf.OcsFFT.App.Views
             {
                 typeName = ((ComboBoxItem)TrigTypeCombo.SelectedItem).Content.ToString();
             }
-            ConfigHint.Text = "Trigger updated LIVE: CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
+            ConfigHint.Text = "Trigger options accepted: CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
                 + " " + typeName
                 + ", level " + _trigLevel.ToString("0.###", CultureInfo.InvariantCulture) + " V"
                 + ", " + _trigEdge
                 + (_segmented
                     ? " — staged for the next segmented run; this collector keeps its armed settings."
-                    : " — the next capture fires on it (no restart needed).");
+                    : " — staged for the next arm: the currently armed capture keeps its previous settings. If it remains waiting, stop and re-arm to apply now.");
         }
 
         /// <summary>R180: the reject knob's unit label follows the coupling
@@ -16775,13 +16806,13 @@ namespace Enf.OcsFFT.App.Views
                     return new WaveformRuleStream(PulseWidthRule(rawLevel, _trigEdge,
                         _pulseCondition, _pulseMin, _pulseMax), sampleRateHz, _holdoffSeconds);
                 case 2:
-                    // R282a (F-03): Window/Runt/Rise-Fall/sequence/video
-                    // levels ride RawLevel like the main level always has
-                    return new WindowTrigger(RawLevel(_trigLower), RawLevel(_trigUpper),
+                    // Thresholds are in the comparator's display-oriented
+                    // raw scale; its input sign is adapted once at the edge.
+                    return new WindowTrigger(OrientedLevel(_trigLower), OrientedLevel(_trigUpper),
                         _windowEvent);
                 case 3:
                     return new WaveformRuleStream(
-                        RuntRule(RawLevel(_trigLower), RawLevel(_trigUpper), _runtDirection),
+                        RuntRule(OrientedLevel(_trigLower), OrientedLevel(_trigUpper), _runtDirection),
                         sampleRateHz, _holdoffSeconds);
                 case 4:
                     return new WaveformRuleStream(GlitchRule(rawLevel, _glitchPolarity, _glitchMax),
@@ -16796,22 +16827,22 @@ namespace Enf.OcsFFT.App.Views
                 case 7:
                 case 8:
                     return new WaveformRuleStream(RiseFallTimeRule(_trigType == 7,
-                        RawLevel(_trigLower), RawLevel(_trigUpper), _rfMin, _rfMax),
+                        OrientedLevel(_trigLower), OrientedLevel(_trigUpper), _rfMin, _rfMax),
                         sampleRateHz, _holdoffSeconds);
                 case 9:
                 {
                     IStreamTrigger arm = new WaveformRuleStream(
-                        EdgeRule(RawLevel(_cmbLevelA), _cmbRisingA), sampleRateHz, 0);
+                        EdgeRule(OrientedLevel(_cmbLevelA), _cmbRisingA), sampleRateHz, 0);
                     IStreamTrigger fire = new WaveformRuleStream(
-                        EdgeRule(RawLevel(_cmbLevelB), _cmbRisingB), sampleRateHz, 0);
+                        EdgeRule(OrientedLevel(_cmbLevelB), _cmbRisingB), sampleRateHz, 0);
                     return new SequenceTrigger(arm, fire, _cmbWindowSeconds, sampleRateHz, _holdoffSeconds);
                 }
                 case 10:
                 {
                     IStreamTrigger arm = new WaveformRuleStream(
-                        EdgeRule(RawLevel(_cmbLevelA), _cmbRisingA), sampleRateHz, 0);
+                        EdgeRule(OrientedLevel(_cmbLevelA), _cmbRisingA), sampleRateHz, 0);
                     IStreamTrigger fire = new WaveformRuleStream(
-                        EdgeRule(RawLevel(_cmbLevelB), _cmbRisingB), sampleRateHz, 0);
+                        EdgeRule(OrientedLevel(_cmbLevelB), _cmbRisingB), sampleRateHz, 0);
                     return new EventCountTrigger(arm, fire, _cmbEvents, sampleRateHz, _holdoffSeconds);
                 }
                 case 11:
@@ -16830,7 +16861,7 @@ namespace Enf.OcsFFT.App.Views
                     _setupHoldDataChannel = dataChannel;
                     _setupHoldFeed = new SetupHoldFeed(new SetupHoldTrigger(
                         sampleRateHz, _shSetup, _shHold, rawLevel,
-                        _chanCfg[dataChannel].RawFromVolts(_shDataLevel), 0, _trigEdge));
+                        _chanCfg[dataChannel].TriggerLevelFromVolts(_shDataLevel), 0, _trigEdge));
                     return _setupHoldFeed;
                 }
                 default:
@@ -17278,6 +17309,18 @@ namespace Enf.OcsFFT.App.Views
             int idx = (CalChannelCombo != null && CalChannelCombo.SelectedIndex >= 0) ? CalChannelCombo.SelectedIndex : 0;
             if (idx > 2) idx = 0;
             channelId = "CH" + (idx + 1).ToString(CultureInfo.InvariantCulture);
+            if (!_running)
+            {
+                error = "Live calibration needs a running acquisition; stopped or retained windows cannot prove current settings. Enter the measurement manually.";
+                return false;
+            }
+            ScopeChannel channel = _chanCfg != null && idx < _chanCfg.Length ? _chanCfg[idx] : null;
+            if (channel == null)
+            {
+                error = "Channel front-end settings are unavailable; cannot infer raw calibration samples.";
+                return false;
+            }
+            long observation = channel.BeginFrontEndObservation();
             BumpMeterWindow();
             double t0, span;
             double[] win = MeterWindowCached(idx, out t0, out span);
@@ -17289,15 +17332,37 @@ namespace Enf.OcsFFT.App.Views
             double sum = 0.0;
             for (int i = 0; i < win.Length; i++) sum += win[i];
             double meanCond = sum / win.Length;
-            double afterAdcCal = (_chanCfg != null && idx < _chanCfg.Length && _chanCfg[idx] != null)
-                ? _chanCfg[idx].RawFromVolts(meanCond)
-                : meanCond;
+            ChannelFrontEndState observed;
+            if (double.IsNaN(meanCond) || double.IsInfinity(meanCond)
+                || !channel.TryCompleteFrontEndObservation(observation, out observed))
+            {
+                error = "Live calibration samples are non-finite or the channel changed during sampling. Reacquire and retry.";
+                return false;
+            }
+            if (observed.Coupling != ChannelCoupling.DC || observed.BwLimit)
+            {
+                error = "Live calibration sampling needs DC coupling and BW limit off; AC/GND/BW output has no static raw inverse. Reacquire after changing the channel.";
+                return false;
+            }
+            double k = observed.Probe * observed.Scale;
+            double afterAdcCal = ((observed.Invert ? -meanCond : meanCond) - observed.Offset) / k;
+            if (double.IsNaN(afterAdcCal) || double.IsInfinity(afterAdcCal) || double.IsInfinity(k) || k <= 0)
+            {
+                error = "Channel scale or live calibration mean is not representable; cannot infer raw calibration samples.";
+                return false;
+            }
             CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
             AdcChannelCal prev = cal.FindAdc(channelId);
             if (prev != null && !prev.IsIdentity && prev.ProbeTrim != 0.0 && prev.GainTrim != 0.0)
                 rawPinVolts = ((afterAdcCal / prev.ProbeTrim) - prev.OffsetVolts) / prev.GainTrim;
             else
                 rawPinVolts = afterAdcCal;
+            if (double.IsNaN(rawPinVolts) || double.IsInfinity(rawPinVolts))
+            {
+                rawPinVolts = 0.0;
+                error = "The inverse ADC calibration is not representable; cannot infer raw calibration samples.";
+                return false;
+            }
             error = null;
             return true;
         }
@@ -17312,7 +17377,8 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             if (CalMeasLowBox != null) CalMeasLowBox.Text = rawV.ToString("0.00000", CultureInfo.InvariantCulture);
-            SetCalStudioStatus(chId + " Low point sampled: " + rawV.ToString("0.00000", CultureInfo.InvariantCulture) + " V (enter DMM Low V on right).", 1);
+            SetCalStudioStatus(chId + " Low point sampled: " + rawV.ToString("0.00000", CultureInfo.InvariantCulture)
+                + " V. Window history is unverified; reacquire after setting changes and verify independently. Enter DMM Low V on right.", 2);
         }
 
         private void OnReadCalHighLive(object sender, RoutedEventArgs e)
@@ -17325,7 +17391,8 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             if (CalMeasHighBox != null) CalMeasHighBox.Text = rawV.ToString("0.00000", CultureInfo.InvariantCulture);
-            SetCalStudioStatus(chId + " High point sampled: " + rawV.ToString("0.00000", CultureInfo.InvariantCulture) + " V (enter DMM High V on right).", 1);
+            SetCalStudioStatus(chId + " High point sampled: " + rawV.ToString("0.00000", CultureInfo.InvariantCulture)
+                + " V. Window history is unverified; reacquire after setting changes and verify independently. Enter DMM High V on right.", 2);
         }
 
         private void OnSolveApplyChannelCal(object sender, RoutedEventArgs e)

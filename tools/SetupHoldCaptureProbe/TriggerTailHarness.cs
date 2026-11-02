@@ -54,8 +54,10 @@ internal sealed class TailHarness
     public int _triggerGeneration = 5, _trigChannel = 0, _trigType = 0, _trigStable = 1, _preSamples = 4, _postSamples = 5;
     public int _setupHoldDataChannel = 1, _displayQueued, _captureCount, Published, History, Stops, Badge, Busy;
     public int HistoryChannel = -1, HistoryType = -1;
+    public bool HistoryTriggered; public long HistoryTriggerIndex = -1;
     public bool _stopTriggered = false, _singleShot = true, _viewLocked = false, _running = true, DisplayFault;
-    public double _trigBand = 0, _lastWindowT0 = -1, _lastWindowSpanSeconds = 2;
+    public double _trigBand = .05, _trigLevel = .5, _lastWindowT0 = -1, _lastWindowSpanSeconds = 2;
+    public ScopeChannel[] _chanCfg = { new ScopeChannel() };
     public TriggerEdge _trigEdge = TriggerEdge.Rising;
     public TriggerCoupling _trigCoupling = TriggerCoupling.DC;
     public readonly DelayedDispatcher Dispatcher = new DelayedDispatcher();
@@ -64,11 +66,11 @@ internal sealed class TailHarness
     public readonly Chart ScopeChart = new Chart();
     public TailHarness(ISampleSource source) { _sources = new[] { source }; }
     private void RefreshTriggerWindow() { }
-    private double RawTrigLevel() { return .5; }
     private IStreamTrigger BuildAdvancedTrigger(double rate, double level) { throw new InvalidOperationException("unused advanced fixture"); }
     private ChannelFrontEndState[] ApplyChannelFrontEnd(TriggeredCaptureResult result, out long epoch)
     { epoch = 0; if (DisplayFault) throw new InvalidOperationException("fixture-display-fault"); return null; }
-    private void PushCaptureHistory(TriggeredCaptureResult r, int channel, int type) { History++; HistoryChannel = channel; HistoryType = type; }
+    private void PushCaptureHistory(TriggeredCaptureResult r, int channel, int type)
+    { History++; HistoryChannel = channel; HistoryType = type; HistoryTriggered = r.Triggered; HistoryTriggerIndex = r.TriggerAbsoluteIndex; }
     private bool TryPublishTriggeredDisplay(TriggerDisplay d) { Published++; return true; }
     private void DisplayLatestTriggered() { _captureCount++; }
     private void StopRunDevice() { Stops++; }
@@ -97,12 +99,25 @@ internal static class Program
         Check("successful single tail stops the device and reports held capture", !success._running && success.Stops == 1
             && (string)success.RunButton.Content == "Run" && success._captureCount == 1
             && success.ConfigHint.Text.Contains("held on screen") && success.ScopeChart.Ranges == 1);
+        var invData = new double[50]; for (int i = 20; i < invData.Length; i++) invData[i] = -1;
+        var inverted = new TailHarness(new Source(invData));
+        inverted._chanCfg[0].Configure(1, ChannelCoupling.DC, false, true);
+        inverted.Run(5); inverted.Dispatcher.Flush();
+        Check("normal capture uses the displayed rising edge for an inverted channel",
+            inverted.Published == 1 && inverted.History == 1 && inverted.Stops == 1);
         var edgeData = new double[50]; for (int i = 20; i < edgeData.Length; i++) edgeData[i] = 1;
         var editSource = new EditDuringCapture(edgeData); var edited = new TailHarness(editSource);
         editSource.OnGenerate = delegate { lock (edited._triggerOptionsGate) { edited._trigChannel = 1; edited._trigType = 11; } };
         edited.Run(5); edited.Dispatcher.Flush();
         Check("normal capture and history keep the armed channel and family during live edit",
             edited.Published == 1 && edited.History == 1 && edited.HistoryChannel == 0 && edited.HistoryType == 0 && edited.Stops == 1);
+        var invertSource = new EditDuringCapture(edgeData); var invertEdited = new TailHarness(invertSource);
+        invertSource.OnGenerate = delegate { lock (invertEdited._triggerOptionsGate)
+        { invertEdited._chanCfg[0].Configure(1, ChannelCoupling.DC, false, true); invertEdited._trigLevel = 2; } };
+        invertEdited.Run(5); invertEdited.Dispatcher.Flush();
+        Check("front-end and threshold edits during an armed capture do not replace the armed comparator",
+            invertEdited._chanCfg[0].Invert && invertEdited._trigLevel == 2 && invertEdited.HistoryTriggered
+            && invertEdited.HistoryTriggerIndex == 20 && invertEdited.Stops == 1);
         var bad = new TailHarness(new ThrowingSource()); bad._captureCount = 2; bad.Run(5); bad.Dispatcher.Flush();
         Check("acquisition fault stops device and is not overwritten by success text", !bad._running && bad.Stops == 1
             && bad.ConfigHint.Text.Contains("fixture-acquisition-fault") && !bad.ConfigHint.Text.Contains("held on screen"));

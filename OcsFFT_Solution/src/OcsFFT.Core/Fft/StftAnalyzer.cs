@@ -225,11 +225,12 @@ namespace Enf.OcsFFT.Core.Fft
                 // DISPLAY FLOOR (an error masquerading as a very weak
                 // signal, the report's exact catch). The gain law is
                 // unchanged: the mean of the coefficients.
-                for (int i = 0; i < n; i++)
-                {
-                    w[i] = customWindow[i];
-                }
-                cg = WindowFunctions.ValidateCustomWindow(customWindow, n);
+                if (customWindow.Length < n)
+                    throw new ArgumentException("The custom window must hold fftSize samples.");
+                Array.Copy(customWindow, w, n);
+                // Validate the exact owned coefficients used by every frame;
+                // a later caller mutation cannot desynchronize gain and FFT.
+                cg = WindowFunctions.ValidateCustomWindow(w, n);
             }
             else
             {

@@ -7557,8 +7557,10 @@ def check_r282a_audit_fixes():
     win = pins("src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
         ["private double RawLevel(double displayedVolts)",
          "return RawLevel(_trigLevel);",
-         "RawLevel(_trigLower)", "RawLevel(_trigUpper)",
-         "RawLevel(_cmbLevelA)", "RawLevel(_cmbLevelB)"],
+         "OrientedLevel(_trigLower)", "OrientedLevel(_trigUpper)",
+         "OrientedLevel(_cmbLevelA)", "OrientedLevel(_cmbLevelB)",
+         "_chanCfg[ch].TriggerLevelFromVolts(displayedVolts)",
+         "ScopeTriggerInput.Orient(trigger, _chanCfg[ch].Invert, dataInvert)"],
         "F-03: the resolver + the lost levels (R282l: the video slice left with its family)")
     bat_start = win.find("private IStreamTrigger BuildAdvancedTrigger")
     bat_end = win.find("private void ConfigChanged()")
@@ -12125,13 +12127,13 @@ def check_r282at_b24_the_useful_ideas():
             problems.append("the trigger UI lost a setup&hold pin (%r)" % tok)
     for tok in ("case 11: return \"setup&hold\";",
                 "_setupHoldFeed = null;   // R282at-B24: only case 11 leaves it non-null",
-                "SetupHoldFeed segmentPair = trigger as SetupHoldFeed;",
+                "IPairedStreamTrigger segmentPair = trigger as IPairedStreamTrigger;",
                 "segmentPair.SetData(dataChunk[i]);",
                 "TriggeredAcquisition.TryFillPairedChunk(_sources[segmentDataChannel]",
                 "if (advanced is IPairedStreamTrigger) pairedChannel = _setupHoldDataChannel;",
                 "segmentTriggerChannel = _trigChannel;",
                 "lock (_triggerOptionsGate)",
-                "_chanCfg[dataChannel].RawFromVolts(_shDataLevel)",
+                "_chanCfg[dataChannel].TriggerLevelFromVolts(_shDataLevel)",
                 "new SetupHoldFeed(new SetupHoldTrigger(",
                 "not available on a single-channel file replay"):
         if tok not in ow:
@@ -13998,7 +14000,7 @@ def check_e2_stft_session_law():
     # batch analyzer and the streamer's ctor both call; the MEAN LAW is
     # unchanged, the validator adds the finite/gain-floor rejection the
     # report demanded)
-    if "cg = WindowFunctions.ValidateCustomWindow(customWindow, n);" not in analyzer:
+    if "cg = WindowFunctions.ValidateCustomWindow(w, n);" not in analyzer:
         problems.append("the batch analyzer must take the custom window's OWN coherent gain (its mean — the F-04 law, now via the shared GPT-F11 validator)")
     if "E-2 F-04: a CUSTOM window streams BIT-IDENTICAL to the batch" not in tests:
         problems.append("the F-04 parity self-test is missing")
@@ -17563,9 +17565,9 @@ def check_gpt_f11_custom_window_validation():
         streamer = rd("OcsFFT.Core/Fft/StftStreamer.cs")
     except Exception as ex:
         return ["GPT-F11 read failed: " + str(ex)]
-    if "cg = WindowFunctions.ValidateCustomWindow(customWindow, n);" not in analyzer:
+    if "cg = WindowFunctions.ValidateCustomWindow(w, n);" not in analyzer:
         problems.append("the batch analyzer's custom path must call the shared validator (GPT-F11)")
-    if "WindowFunctions.ValidateCustomWindow(customWindow, fftSize)" not in streamer:
+    if "WindowFunctions.ValidateCustomWindow(custom, fftSize)" not in streamer:
         problems.append("the streamer's ctor custom path must call the shared validator (GPT-F11)")
     # the old unchecked shapes must be GONE
     for banned in ("double customSum = 0;", "for (int i = 0; i < fftSize; i++) sum += custom[i];"):
@@ -20722,9 +20724,10 @@ def check_r269_units_trust_round():
          "_singleRollingPending = true;",
          "Single (rolling): one window captured",
          "private double RawTrigLevel()",
-         "new EdgeStreamTrigger(rawLevel, edge, _trigCoupling,",
+         "new EdgeStreamTrigger(level, edge, _trigCoupling, band, _trigStable, sampleRateHz)",
          "_sources, triggerChannel, rawLevel, edge",
-         "BuildAdvancedTrigger(fs, rawLevel)"],
+         "BuildEdgeStream(fs, triggerLevel, _trigEdge)",
+         "BuildAdvancedTrigger(fs, triggerLevel)"],
         "the raw seed + the units + the rate gate + the rolling single + the level map")
     if "_singleRollingPending = false;" not in scope_code:
         problems.append("OscilloscopeWindow: the pending one-window single must be cancellable (Run/triggered paths clear it)")
@@ -22190,9 +22193,10 @@ def check_r256_continuity():
             problems.append("OscilloscopeWindow still carries the mean-shift symbol '%s' (retired in R256)" % residue)
     if "AC trigger coupling needs the whole capture" in code:
         problems.append("the live-AC refusal is still in the window (R256 runs AC live)")
-    if ("new EdgeStreamTrigger(rawLevel, edge, _trigCoupling," not in code
-        or "new EdgeStreamTrigger(rawLevel, _trigEdge," not in code):
-        problems.append("the live coupled EdgeStreamTrigger constructions must exist (trigger loop + segmented)")
+    if ("new EdgeStreamTrigger(level, edge, _trigCoupling, band, _trigStable, sampleRateHz)" not in code
+        or "OrientTrigger(BuildEdgeStream(_sources[triggerChannel].SampleRateHz," not in code
+        or "BuildEdgeStream(fs, triggerLevel, _trigEdge)" not in code):
+        problems.append("the shared coupled edge factory must be used by normal and segmented paths")
     pins("SelfTestCases.cs", tests,
         ["coupling AC (R256): the 10 Hz DC-blocker",
          "AC constructs and runs LIVE"],
@@ -22494,8 +22498,9 @@ def check_r259_hands_on():
         ["private bool TryReadTriggerOptions(out string error)",   # the ONE shared reader
          "private void ApplyTriggerOptionsLive()",
          "ReferenceEquals(sender, ModeCombo)",                      # the run mode still restarts
-         "the next capture fires on it (no restart needed)"],
-        "the live trigger law (ENF: no more re-run after touching the trigger panel)")
+         "staged for the next arm: the currently armed capture keeps its previous settings",
+         "this collector keeps its armed settings"],
+        "accepted trigger options are staged honestly (true in-flight no-restart adoption remains open)")
 
     scopex = read_text(scope_xaml).decode("utf-8-sig", errors="replace")
     for n in (1, 2):
@@ -28395,7 +28400,7 @@ def check_r19_wire_grid_rate():
     # the trigger/history/session readers must keep reading the SOURCE's
     # rate (now the effective one) -- the audit's fix was at the emitter,
     # not at N scattered readers
-    for tok in ("new EdgeStreamTrigger(rawLevel, _trigEdge,",
+    for tok in ("BuildEdgeStream(fs, triggerLevel, _trigEdge)",
                 "BuildAdvancedTrigger("):
         if tok not in read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                                              "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig", errors="replace"):
@@ -29125,7 +29130,7 @@ def check_r23_setup_hold_surface_round():
     # (3) the wiring: the VISIBLE row and combo feed case 11's ctor (the
     # clock level IS the level row's rawLevel; the clock edge IS _trigEdge)
     for tok in ("sampleRateHz, _shSetup, _shHold, rawLevel,",
-                "_chanCfg[dataChannel].RawFromVolts(_shDataLevel), 0, _trigEdge)"):
+                "_chanCfg[dataChannel].TriggerLevelFromVolts(_shDataLevel), 0, _trigEdge)"):
         if tok not in scope:
             problems.append("the case-11 ctor wiring lost %r (R23 -- the visible inputs must be the wired inputs)" % tok)
 
@@ -45440,6 +45445,58 @@ def check_r446_scope_parallel_wiring():
 
 
 CHECKS.append(("R282.446 Scope freshness and Parallel options wiring (static only)", check_r446_scope_parallel_wiring))
+
+
+def r464_stft_snapshot_problems(analyzer, streamer):
+    """Length-check, copy and validate the *owned* FFT coefficients, in order.
+
+    This is a lexical guard, not a proof of concurrency or runtime semantics.
+    Strip comments/strings so a pasted decoy cannot satisfy the check.
+    """
+    problems = []
+    for label, text, tokens in (
+        ("batch", analyzer, ("if (customWindow.Length < n)",
+                            "Array.Copy(customWindow, w, n);",
+                            "cg = WindowFunctions.ValidateCustomWindow(w, n);")),
+        ("streamer", streamer, ("if (customWindow.Length < fftSize)",
+                                "Array.Copy(customWindow, custom, fftSize);",
+                                "WindowFunctions.ValidateCustomWindow(custom, fftSize)")),
+    ):
+        code = _strip_comments_strings(text)
+        positions = [code.find(tok) for tok in tokens]
+        if any(code.count(tok) != 1 for tok in tokens) or positions != sorted(positions):
+            problems.append(label + " must length-check, copy and validate its owned custom coefficients in order")
+    return problems
+
+
+def r464_scope_orientation_problems(source):
+    """Small wiring guard; the behavioral oracle owns trigger semantics."""
+    code = _strip_comments_strings(source)
+    problems = []
+    begin = code.find("private IStreamTrigger BuildAdvancedTrigger(")
+    end = code.find("private void ConfigChanged()", begin)
+    advanced = code[begin:end] if begin >= 0 and end > begin else ""
+    for token in ("OrientedLevel(_trigLower)", "OrientedLevel(_trigUpper)",
+                  "OrientedLevel(_cmbLevelA)", "OrientedLevel(_cmbLevelB)",
+                  "_chanCfg[dataChannel].TriggerLevelFromVolts(_shDataLevel)"):
+        if token not in advanced: problems.append("advanced trigger lost " + token)
+    for token in ("ScopeTriggerInput.Orient(trigger, _chanCfg[ch].Invert, dataInvert)",
+                  "_chanCfg[_setupHoldDataChannel].Invert",
+                  "IPairedStreamTrigger segmentPair = trigger as IPairedStreamTrigger;",
+                  "OrientTrigger(BuildEdgeStream(_sources[triggerChannel].SampleRateHz,"):
+        if token not in code: problems.append("trigger path lost " + token)
+    return problems
+
+
+def check_r464_new_wiring():
+    base = os.path.join(SOLUTION, "src")
+    def rd(*rel): return read_text(os.path.join(base, *rel)).decode("utf-8-sig", errors="replace")
+    return r464_stft_snapshot_problems(rd("OcsFFT.Core", "Fft", "StftAnalyzer.cs"),
+        rd("OcsFFT.Core", "Fft", "StftStreamer.cs")) + r464_scope_orientation_problems(
+        rd("OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs"))
+
+
+CHECKS.append(("R282.464 STFT owned window and Scope trigger orientation wiring (static only)", check_r464_new_wiring))
 
 
 def main():
