@@ -1,3 +1,11 @@
+> **به‌روزرسانی ۲۰۲۶-۱۱-۰۲ / R449–R457:** گزارش کاربر **Core 5092/0** است؛ build، section و skip نامعلوم و آزمون برد نیست. جدول‌های تفصیلی سه گزارش در ادامه حفظ شده‌اند. نتایج تازه و روش بازتولید [`R457`](MEASUREMENT_DECODERS_SPI_R457_2026-11-02.md).
+>
+> | بسته | نتیجهٔ تازه | همچنان باز |
+> |---|---|---|
+> | ۱ Scope | بررسی Pulse متد واقعی **27/0 مصنوعی شامل diagnostic نقص**؛ inverse و جهت trigger با invert ناسازگارند، نه رفع‌شده. | invert/AC/BW و edge/bounds چندکاناله/segmented، search/cursor، drain، WPF و برد. |
+> | ۲ MSO / Measurement / Signal Lab | Rainflow full-rate و حدود صریح **12/0 + oracle 5001/5001**؛ داده decimate نمی‌شود. | ASTM، sync و calibration واقعی، clock/provenance، FFT/STFT، adapterهای native و UI/برد. |
+> | ۳ LA / Digital Output / offload | I2S **10/0**، JTAG **12/0**، دوازده vector **12/0 assertion**، SPI byte/frame و جداسازی instanceها **14/0**، diagnostic نقص باز interleaving و merge بدون حذف داده **13/0**. | false-negative جست‌وجو در decoderهای درهم‌رفته؛ CRC CAN-FD و نام Manchester با مرجع مستقل؛ SPI پرسرعت/firmware و قرارداد caps/continuation، زمان‌بندی و ظرفیت برد؛ فایل‌های SPI قدیمی group ندارند. |
+
 > **به‌روزرسانی ۲۰۲۶-۱۱-۰۲ / R442–R448:** مرور جداگانهٔ سه بسته و همهٔ موارد بازِ جدول‌های زیر همچنان معتبر است؛ این به‌روزرسانی بر عبارت‌های تاریخی مقدم است. Scope freshness به‌طور محدود و مصنوعی اصلاح شد؛ PS/2 و Parallel seam/enable/عدم‌قطعیت و SPI deselect با oracle و جهش سنجیده شدند؛ SL-16 divider/guard و min/max/NDTR اصلاح شد. جزئیات و نتیجهٔ هر آزمون [`R448`](DIGITAL_SCOPE_DAC_R448_2026-11-02.md). Windows/برد هنوز تأیید نشده‌اند؛ فقط 3D رباتیک معوق است و SPI پرسرعت فعال می‌ماند.
 >
 > | بسته | پیشرفت R442–R448 | همچنان باز |

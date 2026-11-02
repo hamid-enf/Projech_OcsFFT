@@ -11947,7 +11947,7 @@ namespace Enf.OcsFFT.Core
                 fourBitCfg.SetOption(SpiDecoder.BitsOption, "4");
                 DecoderResult fourBitResult = spi.Decode(new LogicCapture(cellsWire, Fs, 10), fourBitCfg);
                 SelfTest.Check(fourBitResult.Error == null && fourBitResult.Rows.Count == 2
-                    && fourBitResult.Rows[0].Text == "0xA" && fourBitResult.Rows[1].Text == "0x5"
+                    && fourBitResult.Rows[0].Text == "0xA [non-byte: 4-bit SPI word]" && fourBitResult.Rows[1].Text == "0x5 [non-byte: 4-bit SPI word]"
                     && fourBitResult.BitAnnotations.Count == 7
                     && fourBitResult.BitAnnotations[0].Label == "b2=0"
                     && fourBitResult.BitAnnotations[3].Label == "b3=0",
@@ -11960,7 +11960,7 @@ namespace Enf.OcsFFT.Core
                 uint[] wideWire = BuildSpiStream(new[] { 0xA5, 0x5A, 0x3C, 0x69 }, null, 0, 0, 2);
                 DecoderResult wideResult = spi.Decode(new LogicCapture(wideWire, Fs, 10), wideCfg);
                 SelfTest.Check(wideResult.Error == null && wideResult.Rows.Count == 1
-                    && wideResult.Rows[0].Text == "0xA55A3C69"
+                    && wideResult.Rows[0].Text == "0xA55A3C69 [non-byte: 32-bit SPI word]"
                     && wideResult.BitAnnotations.Count == 31
                     && wideResult.BitAnnotations[0].Label == "b30=0"
                     && wideResult.BitAnnotations[30].Label == "b0=1",
@@ -12232,6 +12232,41 @@ namespace Enf.OcsFFT.Core
                 "R81 the matcher's lane (his test): searching 41 42 on the MOSI stream -> one match, Lane = 1; searching 00 00 on the MISO stream -> one match, Lane = 2 — the old verdict named the FIRST lane for the MISO match (the bytes rode the other line)",
                 "mosi " + mosiMatch81.Count + "/miso " + misoMatch81.Count);
 
+            // Two nearby SPI transactions must not become a single byte
+            // match merely because an adaptive gap threshold has not armed.
+            uint[] txA = BuildSpiStream(new[] { 0x55 }, null, 0, 0);
+            uint[] txB = BuildSpiStream(new[] { 0x33 }, null, 0, 0);
+            var separateFrames = new uint[txA.Length + txB.Length];
+            Array.Copy(txA, 0, separateFrames, 0, txA.Length);
+            Array.Copy(txB, 0, separateFrames, txA.Length, txB.Length);
+            var oneLane = new DecoderConfig();
+            oneLane.MapPin("sclk", 0); oneLane.MapPin("mosi", 1); oneLane.MapPin("cs", 3);
+            DecoderResult frames = spi.Decode(new LogicCapture(separateFrames, Fs, 10), oneLane);
+            var framesCapture = new UnifiedCapture();
+            DecodeEvents.AddTo(framesCapture, "spi-frame-test", frames);
+            var spanningFrames = ProtocolPattern.Parse("55 33"); spanningFrames.Source = "spi-mosi";
+            bool frameSeparated = frames.Error == null && framesCapture.Events.Count == 2
+                && !string.IsNullOrEmpty(framesCapture.Events[0].FrameGroup)
+                && !string.IsNullOrEmpty(framesCapture.Events[1].FrameGroup)
+                && framesCapture.Events[0].FrameGroup != framesCapture.Events[1].FrameGroup
+                && ProtocolMatcher.Find(new EventDatabase(framesCapture), spanningFrames).Count == 0;
+            SelfTest.Check(frameSeparated,
+                "SPI event search: distinct observed CS frames cannot satisfy one byte sequence");
+
+            var instanceA = new DecoderResult();
+            var instanceB = new DecoderResult();
+            instanceA.Rows.Add(new DecoderRow(0.10, 0.11, "spi-mosi", "0x55", 1, null, 0.05));
+            instanceB.Rows.Add(new DecoderRow(0.20, 0.21, "spi-mosi", "0x33", 1, null, 0.05));
+            var scopedCapture = new UnifiedCapture();
+            DecodeEvents.AddTo(scopedCapture, "SPI", instanceA, "timeline:0");
+            DecodeEvents.AddTo(scopedCapture, "SPI", instanceB, "timeline:1");
+            bool instanceSeparated = scopedCapture.Events.Count == 2
+                && scopedCapture.Events[0].Source == "spi-mosi" && scopedCapture.Events[1].Source == "spi-mosi"
+                && scopedCapture.Events[0].FrameGroup != scopedCapture.Events[1].FrameGroup
+                && ProtocolMatcher.Find(new EventDatabase(scopedCapture), spanningFrames).Count == 0;
+            SelfTest.Check(instanceSeparated,
+                "SPI event search: identical CS times from distinct scoped decoder results never combine");
+
             // ---- the other three modes --------------------------------------
             uint[] w1 = BuildSpiStream(new[] { 0x45, 0x4E }, null, 0, 1);
             var mode1 = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
@@ -12468,8 +12503,8 @@ namespace Enf.OcsFFT.Core
                 hiConfig.SetOption("bits", "16");
                 r = spi.Decode(new LogicCapture(hiWords, Fs, 10), hiConfig);
                 SelfTest.Check(r.Error == null && r.Rows.Count == 1
-                    && r.Rows[0].Text == "0x1234" && r.Annotations.Count == 1
-                    && r.Annotations[0].Label == "0x1234"
+                    && r.Rows[0].Text == "0x1234 [non-byte: 16-bit SPI word]" && r.Annotations.Count == 1
+                    && r.Annotations[0].Label == "0x1234 [non-byte: 16-bit SPI word]"
                     && r.Warnings.TrueForAll(delegate(string warning) { return warning.Contains("bit-cell"); }),
                     "R104/the options: an ACTIVE-HIGH CS gating a 16-bit word decodes (0x1234 — the old decoder could not even express it)",
                     r.Error ?? (r.Rows.Count + " rows"));
@@ -12496,9 +12531,22 @@ namespace Enf.OcsFFT.Core
                 bits24.SetOption("bits", "24");
                 r = spi.Decode(new LogicCapture(words24, Fs, 10), bits24);
                 SelfTest.Check(r.Error == null && r.Rows.Count == 1
-                    && r.Rows[0].Text == "0xABCD12",
+                    && r.Rows[0].Text == "0xABCD12 [non-byte: 24-bit SPI word]",
                     "R104/the options: a 24-bit sensor word renders at its OWN hex width (0xABCD12)",
                     r.Error ?? (r.Rows.Count + " rows"));
+
+                var sevenBit = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+                sevenBit.MapPin("sclk", 0);
+                sevenBit.MapPin("mosi", 1);
+                sevenBit.MapPin("cs", 3);
+                sevenBit.SetOption("bits", "7");
+                DecoderResult sevenResult = spi.Decode(capture, sevenBit);
+                bool sevenNotBytes = sevenResult.Error == null && sevenResult.Rows.Count > 0;
+                foreach (DecoderRow word in sevenResult.Rows)
+                    sevenNotBytes &= word.Text.Contains("[non-byte: 7-bit SPI word]")
+                        && !ProtocolMatcher.ParseLabelByte(word.Text).HasValue;
+                SelfTest.Check(sevenNotBytes,
+                    "SPI word width: seven-bit words stay visible but never match as verified bytes");
 
                 var badBits0 = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
                 badBits0.MapPin("sclk", 0);

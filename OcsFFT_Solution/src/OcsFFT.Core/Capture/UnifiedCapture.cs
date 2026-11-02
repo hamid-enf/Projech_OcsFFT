@@ -72,6 +72,9 @@ namespace Enf.OcsFFT.Core.Capture
         public string Source;
         /// <summary>Human-readable text.</summary>
         public string Label;
+        /// <summary>Optional observed protocol transaction identity. Null is
+        /// legacy/unknown, not evidence of a shared transaction.</summary>
+        public string FrameGroup;
         /// <summary>Digital lane the event belongs to (-1 = none).</summary>
         public int Lane = -1;
         /// <summary>Analog channel index the event belongs to (-1 = none).</summary>

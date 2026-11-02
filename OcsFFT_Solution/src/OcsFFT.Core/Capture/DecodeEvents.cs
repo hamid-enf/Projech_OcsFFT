@@ -25,6 +25,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using Enf.OcsFFT.Core.Signals.Decoders;
 
 namespace Enf.OcsFFT.Core.Capture
@@ -41,11 +43,24 @@ namespace Enf.OcsFFT.Core.Capture
         /// </summary>
         public static List<CaptureEvent> FromDecoderResult(string source, DecoderResult result)
         {
+            return FromDecoderResult(source, result, null);
+        }
+
+        /// <summary>Convert rows while assigning an optional caller-owned frame
+        /// scope. Distinct decoder results in the same capture need distinct
+        /// scopes; null retains the historical source-based scope. The event
+        /// Source itself is not changed.</summary>
+        public static List<CaptureEvent> FromDecoderResult(string source, DecoderResult result,
+            string frameScope)
+        {
             if (string.IsNullOrWhiteSpace(source))
             {
                 throw new ArgumentException("Decoder source name must not be blank.");
             }
             if (result == null) throw new ArgumentNullException("result");
+            if (frameScope != null && string.IsNullOrWhiteSpace(frameScope))
+                throw new ArgumentException("Frame scope must not be blank.");
+            string frameOwner = frameScope ?? source;
             var events = new List<CaptureEvent>();
             if (result.Error != null) return events;   // failed decode: nothing to index
 
@@ -70,7 +85,15 @@ namespace Enf.OcsFFT.Core.Capture
                     // ("uart-rx"/"spi-mosi" stay separable — the granularity
                     // this mapping was built for).
                     Source = row.Stream ?? (string.IsNullOrWhiteSpace(row.Kind) ? source : row.Kind),
-                    Label = row.Text
+                    Label = row.Text,
+                    // Scope the actually observed CS assertion to this caller's
+                    // decoder result, not to an estimated bit boundary. An
+                    // explicit scope keeps multiple instances apart even when
+                    // their human-readable source and CS timestamps coincide.
+                    FrameGroup = row.TransactionStartSeconds.HasValue
+                        ? frameOwner.Length.ToString(CultureInfo.InvariantCulture) + ":" + frameOwner
+                            + "@" + row.TransactionStartSeconds.Value.ToString("R", CultureInfo.InvariantCulture)
+                        : null
                 };
                 if (row.EndSeconds > row.StartSeconds)
                 {
@@ -103,9 +126,57 @@ namespace Enf.OcsFFT.Core.Capture
         /// </summary>
         public static int AddTo(UnifiedCapture capture, string source, DecoderResult result)
         {
+            return AddTo(capture, source, result, null);
+        }
+
+        /// <summary>Append with an optional caller-owned frame scope. Supply a
+        /// distinct scope for each decoder result sharing the same capture;
+        /// null keeps the original source-based grouping behavior.</summary>
+        public static int AddTo(UnifiedCapture capture, string source, DecoderResult result,
+            string frameScope)
+        {
             if (capture == null) throw new ArgumentNullException("capture");
+            List<CaptureEvent> incoming = FromDecoderResult(source, result, frameScope);
+            if (incoming.Count == 0) return 0;
+            bool incomingOrdered;
+            if (CanMerge(capture.Events, incoming, out incomingOrdered))
+            {
+                // The decoder may emit an entire MOSI track before MISO.
+                // Repeated sorted insertion then shifts the same tail for
+                // every event. A stable batch merge retains EVERY event and
+                // exactly preserves existing-first and arrival-order ties.
+                // The UI can already supply chronological rows: do not sort
+                // them again, and append whole batches after the existing tail.
+                List<CaptureEvent> sorted = incomingOrdered
+                    ? incoming : incoming.OrderBy(e => e.TimeSeconds).ToList();
+                if (capture.Events.Count == 0
+                    || capture.Events[capture.Events.Count - 1].TimeSeconds <= sorted[0].TimeSeconds)
+                {
+                    capture.Events.AddRange(sorted);
+                    return incoming.Count;
+                }
+                var merged = new List<CaptureEvent>(capture.Events.Count + sorted.Count);
+                int oldIndex = 0, newIndex = 0;
+                while (oldIndex < capture.Events.Count && newIndex < sorted.Count)
+                {
+                    if (capture.Events[oldIndex].TimeSeconds <= sorted[newIndex].TimeSeconds)
+                        merged.Add(capture.Events[oldIndex++]);
+                    else merged.Add(sorted[newIndex++]);
+                }
+                while (oldIndex < capture.Events.Count) merged.Add(capture.Events[oldIndex++]);
+                while (newIndex < sorted.Count) merged.Add(sorted[newIndex++]);
+                // Keep the public list identity; existing event objects also
+                // remain the very same instances.
+                capture.Events.Clear();
+                capture.Events.AddRange(merged);
+                return incoming.Count;
+            }
+
+            // Public callers can hand-edit the existing list or provide an
+            // invalid row. Preserve historical insertion, validation, error
+            // and partial-insertion behavior instead of silently repairing it.
             int added = 0;
-            foreach (CaptureEvent entry in FromDecoderResult(source, result))
+            foreach (CaptureEvent entry in incoming)
             {
                 CaptureEvent stored;
                 if (entry.EndSeconds.HasValue)
@@ -118,9 +189,35 @@ namespace Enf.OcsFFT.Core.Capture
                     stored = capture.AddEvent(entry.TimeSeconds, entry.Kind, entry.Source, entry.Label);
                 }
                 stored.Lane = entry.Lane;
+                stored.FrameGroup = entry.FrameGroup;
                 added++;
             }
             return added;
+        }
+
+        private static bool CanMerge(List<CaptureEvent> existing, List<CaptureEvent> incoming,
+            out bool incomingOrdered)
+        {
+            incomingOrdered = true;
+            if (existing == null) return false;
+            double last = double.NegativeInfinity;
+            foreach (CaptureEvent entry in existing)
+            {
+                if (entry == null || double.IsNaN(entry.TimeSeconds)
+                    || double.IsInfinity(entry.TimeSeconds) || entry.TimeSeconds < last) return false;
+                last = entry.TimeSeconds;
+            }
+            double incomingLast = double.NegativeInfinity;
+            foreach (CaptureEvent entry in incoming)
+            {
+                if (entry == null || double.IsNaN(entry.TimeSeconds) || double.IsInfinity(entry.TimeSeconds)
+                    || entry.TimeSeconds < 0.0 || string.IsNullOrWhiteSpace(entry.Kind)
+                    || (entry.EndSeconds.HasValue && (double.IsNaN(entry.EndSeconds.Value)
+                        || entry.EndSeconds.Value < entry.TimeSeconds))) return false;
+                if (entry.TimeSeconds < incomingLast) incomingOrdered = false;
+                incomingLast = entry.TimeSeconds;
+            }
+            return true;
         }
     }
 }

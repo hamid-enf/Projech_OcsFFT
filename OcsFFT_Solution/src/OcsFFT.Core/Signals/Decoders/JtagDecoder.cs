@@ -27,7 +27,11 @@
 //     still reports its bit count — the TMS walk is observable);
 //   * entering Test-Logic-Reset mid-stream is its own row, once, on
 //     ENTRY (the self-loop does not repeat it);
-//   * a TCK period under 4 samples refuses the whole decode.
+//   * a TCK period under 4 samples refuses the whole decode;
+//   * gaps and coincident TMS/TCK invalidate TAP state until a new reset;
+//     coincident data and truncated shifts are labeled uncertain;
+//   * shifts up to 65536 bits retain every bit; larger shifts are omitted
+//     with a warning instead of silently wrapping machine-word shifts.
 //
 // All semantics were verified by the Python mirror (mirror_r189.py,
 // 18/18 pins) BEFORE this file existed — state walk, texts, spans
@@ -54,6 +58,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         public const string TdiPin = "tdi";
         /// <summary>Pin role of the test data output (optional).</summary>
         public const string TdoPin = "tdo";
+
+        // Bound one retained shift; longer transactions are explicitly omitted.
+        private const int MaxShiftBits = 65536;
 
         private const int StTlr = 0, StRunIdle = 1, StSelDr = 2, StCapDr = 3,
             StShDr = 4, StEx1Dr = 5, StPauseDr = 6, StEx2Dr = 7, StUpdDr = 8,
@@ -156,9 +163,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             double fs = capture.SampleRateHz;
             uint[] words = capture.Words;
 
+            int[] seams = LogicFilter.BuildSeamIndexArray(words.Length,
+                capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
             var rising = new List<int>();
+            int seamScan = 0;
             for (int s = 1; s < words.Length; s++)
             {
+                if (seamScan < seams.Length && s == seams[seamScan])
+                {
+                    seamScan++;
+                    continue;  // the transition across a gap was not observed
+                }
                 if (((words[s - 1] >> tck.Value) & 1) == 0
                     && ((words[s] >> tck.Value) & 1) == 1)
                 {
@@ -170,6 +185,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 int minPeriod = int.MaxValue;
                 for (int e = 1; e < rising.Count; e++)
                 {
+                    int segmentStart, segmentEnd;
+                    LogicFilter.SegmentBoundsAt(words.Length, rising[e], seams, out segmentStart, out segmentEnd);
+                    if (rising[e - 1] < segmentStart) continue;
                     int period = rising[e] - rising[e - 1];
                     if (period < minPeriod) minPeriod = period;
                 }
@@ -187,19 +205,49 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int state = -1;             // -1 = unknown (mid-capture start)
             int onesRun = 0;
             int unknownEdges = 0;
+            int unknownStart = 0;
             int shiftState = 0;         // 0 = not collecting
             int shiftStart = 0;
+            bool shiftUncertain = false;
+            bool shiftOverflow = false;
+            bool sawTie = false;
+            bool sawOverflow = false;
+            bool sawCut = false;
             var tdiBits = new List<int>();
             var tdoBits = new List<int>();
+            int seamIndex = 0;
 
             for (int e = 0; e < rising.Count; e++)
             {
                 int edge = rising[e];
+                while (seamIndex < seams.Length && seams[seamIndex] <= edge)
+                {
+                    // The TAP state and any open shift are not continuous
+                    // across a loss. A new five-clock reset is required.
+                    state = -1; onesRun = 0; unknownEdges = 0; shiftState = 0;
+                    shiftUncertain = false; shiftOverflow = false;
+                    tdiBits.Clear(); tdoBits.Clear(); seamIndex++;
+                }
+                uint changed = words[edge - 1] ^ words[edge];
+                bool tmsTied = (changed & (1u << tms.Value)) != 0;
+                bool dataTied = (haveTdi && (changed & (1u << tdi.Value)) != 0)
+                    || (haveTdo && (changed & (1u << tdo.Value)) != 0);
+                if (tmsTied)
+                {
+                    // The FSM transition cannot be established from a TMS
+                    // change coincident with its sampling edge.
+                    sawTie = true;
+                    state = -1; onesRun = 0; unknownEdges = 0; shiftState = 0;
+                    shiftUncertain = false; shiftOverflow = false;
+                    tdiBits.Clear(); tdoBits.Clear();
+                    continue;
+                }
                 int tmsBit = (int)((words[edge] >> tms.Value) & 1);
                 int tdiBit = haveTdi ? (int)((words[edge] >> tdi.Value) & 1) : 0;
                 int tdoBit = haveTdo ? (int)((words[edge] >> tdo.Value) & 1) : 0;
                 if (state < 0)
                 {
+                    if (unknownEdges == 0) unknownStart = edge;
                     unknownEdges++;
                     if (tmsBit == 1)
                     {
@@ -207,7 +255,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         if (onesRun == 5)
                         {
                             state = StTlr;
-                            result.Rows.Add(new DecoderRow(rising[0] / fs,
+                            result.Rows.Add(new DecoderRow(unknownStart / fs,
                                 (edge + 1) / fs, "jtag-resync",
                                 "resynced after " + unknownEdges.ToString(
                                     CultureInfo.InvariantCulture)
@@ -222,21 +270,29 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 if (state == StShIr || state == StShDr)
                 {
-                    // in Shift: this edge shifts a bit (the ENTER edge was
-                    // the previous one - it clocked the capture register)
                     if (shiftState == 0)
                     {
                         shiftState = state;
                         shiftStart = edge;
                     }
-                    tdiBits.Add(tdiBit);
-                    tdoBits.Add(tdoBit);
+                    if (dataTied) { shiftUncertain = true; sawTie = true; }
+                    if (!shiftOverflow && tdiBits.Count >= MaxShiftBits)
+                    {
+                        shiftOverflow = true; sawOverflow = true;
+                        tdiBits.Clear(); tdoBits.Clear();
+                    }
+                    if (!shiftOverflow)
+                    {
+                        tdiBits.Add(tdiBit);
+                        tdoBits.Add(tdoBit);
+                    }
                     int next = Next[state, tmsBit];
                     if (next != state)
                     {
-                        CloseShift(result, shiftState, shiftStart, edge,
-                            tdiBits, tdoBits, haveTdi, haveTdo, tms.Value, fs);
-                        shiftState = 0;
+                        if (!shiftOverflow)
+                            CloseShift(result, shiftState, shiftStart, edge, tdiBits, tdoBits,
+                                haveTdi, haveTdo, tms.Value, fs, shiftUncertain, false);
+                        shiftState = 0; shiftUncertain = false; shiftOverflow = false;
                     }
                     state = next;
                     continue;
@@ -249,57 +305,62 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 state = nextState;
             }
-            if (shiftState != 0 && rising.Count > 0)
+            // A seam after the last observed clock also breaks the open shift.
+            if (seamIndex < seams.Length) shiftState = 0;
+            if (shiftState != 0 && rising.Count > 0 && !shiftOverflow)
             {
+                sawCut = true;
                 CloseShift(result, shiftState, shiftStart, rising[rising.Count - 1],
-                    tdiBits, tdoBits, haveTdi, haveTdo, tms.Value, fs);
+                    tdiBits, tdoBits, haveTdi, haveTdo, tms.Value, fs, true, true);
             }
+            if (seams.Length > 0)
+                result.Warnings.Add("JTAG capture discontinuity: partial shifts were dropped; TAP state requires a new observed five-clock reset.");
+            if (sawTie)
+                result.Warnings.Add("JTAG TCK and TMS/data changed in the same sample; physical edge order is unknown and affected shifts/state are uncertain.");
+            if (sawOverflow)
+                result.Warnings.Add("JTAG shifts exceeding " + MaxShiftBits.ToString(CultureInfo.InvariantCulture)
+                    + " bits are omitted, not wrapped or truncated into verified values.");
+            if (sawCut)
+                result.Warnings.Add("JTAG capture ended before the shift exited; the partial value is uncertain.");
             return result;
         }
 
         private static void CloseShift(DecoderResult result, int shiftState,
             int startEdge, int endEdge, List<int> tdiBits, List<int> tdoBits,
-            bool haveTdi, bool haveTdo, int tmsLane, double fs)
+            bool haveTdi, bool haveTdo, int tmsLane, double fs, bool uncertain, bool cut)
         {
             bool isIr = shiftState == StShIr;
             string which = isIr ? "IR" : "DR";
             int count = tdiBits.Count;
-            long tdiValue = 0;
-            long tdoValue = 0;
-            for (int k = 0; k < count; k++)
-            {
-                if (tdiBits[k] != 0) tdiValue |= 1L << k;
-                if (tdoBits[k] != 0) tdoValue |= 1L << k;
-            }
+            string tdiHex = Hex(tdiBits);
+            string tdoHex = Hex(tdoBits);
+            string uncertainty = cut ? " [uncertain: capture ended before shift exit]"
+                : uncertain ? " [uncertain: clock/data transition]" : "";
             string text = which + " shift: "
                 + count.ToString(CultureInfo.InvariantCulture) + " bits";
-            if (haveTdi)
-            {
-                text += ", TDI " + Hex(tdiValue, count);
-            }
-            if (haveTdo)
-            {
-                text += (haveTdi ? " \u00b7 " : ", ") + "TDO " + Hex(tdoValue, count);
-            }
+            if (haveTdi) text += ", TDI " + tdiHex;
+            if (haveTdo) text += (haveTdi ? " · " : ", ") + "TDO " + tdoHex;
             result.Rows.Add(new DecoderRow(startEdge / fs, (endEdge + 1) / fs,
-                isIr ? "jtag-ir" : "jtag-dr", text));
-            string label = which + " "
-                + (haveTdi ? Hex(tdiValue, count) : Hex(tdoValue, count));
+                isIr ? "jtag-ir" : "jtag-dr", text + uncertainty));
+            string label = which + " " + (haveTdi ? tdiHex : tdoHex) + uncertainty;
             result.Annotations.Add(new DecoderAnnotation(startEdge / fs,
                 (endEdge + 1) / fs, tmsLane, label));
             tdiBits.Clear();
             tdoBits.Clear();
         }
 
-        private static string Hex(long value, int bits)
+        // Build hex by nibbles, so bit indices >=64 cannot wrap the language's
+        // masked Int64 shift count and silently fold later bits into earlier ones.
+        private static string Hex(List<int> bits)
         {
-            int digits = Math.Max(1, (bits + 3) / 4);
-            string raw = value.ToString("X", CultureInfo.InvariantCulture);
-            if (raw.Length < digits)
-            {
-                raw = new string('0', digits - raw.Length) + raw;
-            }
-            return "0x" + raw;
+            int digits = Math.Max(1, (bits.Count + 3) / 4);
+            var nibbles = new byte[digits];
+            for (int k = 0; k < bits.Count; k++)
+                if (bits[k] != 0) nibbles[digits - 1 - k / 4] |= (byte)(1 << (k % 4));
+            const string symbols = "0123456789ABCDEF";
+            var chars = new char[digits];
+            for (int k = 0; k < digits; k++) chars[k] = symbols[nibbles[k]];
+            return "0x" + new string(chars);
         }
     }
 }

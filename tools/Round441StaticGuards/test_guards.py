@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Negative controls for the four R441 static guard updates; not runtime/WPF."""
+"""Negative controls for selected R441/R448/R457 static guards; not runtime/WPF."""
 import sys
 import tempfile
 import unittest
@@ -79,6 +79,21 @@ class StaticGuardControls(unittest.TestCase):
         for old, new in changes:
             self.assertEqual(source.count(old), 1)
             self.assertTrue(checks.r448_dac_cap_problems(source.replace(old, new, 1)), old)
+
+    def test_spi_row_lane_and_frame(self):
+        source = text('OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/SpiDecoder.cs')
+        call = ('result.Rows.Add(new DecoderRow(start / fs, i / fs, kind, text,\n'
+                '                        lane, null, transactionStart));')
+        self.assertEqual(source.count(call), 1)
+        self.assertEqual([], checks.r457_spi_row_lane_problems(source))
+        for replacement in (call.replace('lane, null, transactionStart', '-1, null, transactionStart'),
+                            call.replace('lane, null, transactionStart', 'lane, null, null'),
+                            '', '/* ' + call + ' */'):
+            mutant = source.replace(call, replacement, 1)
+            self.assertTrue(checks.r457_spi_row_lane_problems(mutant), replacement)
+        # A correct-looking copy in a comment/string cannot hide a missing call.
+        mutant = source.replace(call, '', 1) + '\n// ' + call.replace('\n', '\n// ') + '\n'
+        self.assertTrue(checks.r457_spi_row_lane_problems(mutant))
 
     def test_manual_card_and_history(self):
         manual = text('docs/MANUAL_TESTS.md'); log = text('docs/SESSION_LOG.md')

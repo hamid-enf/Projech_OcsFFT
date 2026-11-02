@@ -210,6 +210,7 @@ namespace Enf.OcsFFT.Core.Capture
             double ends = 0;
             int filled = 0;
             string runSource = null;
+            string runFrameGroup = null;
             int? runLane = null;
             bool haveRun = false;
             double prevEndSeconds = double.NaN;      // R96 (S17a4-05): the previous byte's end
@@ -231,7 +232,8 @@ namespace Enf.OcsFFT.Core.Capture
                     lastIntervalSeconds = double.NaN;
                     continue;
                 }
-                bool sameRun = haveRun && entry.Source == runSource && entry.Lane == runLane;
+                bool sameRun = haveRun && entry.Source == runSource && entry.Lane == runLane
+                    && string.Equals(entry.FrameGroup, runFrameGroup, StringComparison.Ordinal);
                 // R116 (his bench — the R103 whole-stream search, 'whole
                 // 0'): THE INVISIBLE-CONDITIONS LAW. A FOREIGN event
                 // carrying no byte value (an I2C START/STOP marker on
@@ -252,6 +254,7 @@ namespace Enf.OcsFFT.Core.Capture
                 {
                     filled = 0;
                     runSource = entry.Source;
+                    runFrameGroup = entry.FrameGroup;
                     runLane = entry.Lane;
                     haveRun = true;
                     prevStartSeconds = double.NaN;
@@ -388,10 +391,12 @@ namespace Enf.OcsFFT.Core.Capture
         {
             if (label == null) return null;
             // Keep the observed SPI value visible in the event database, but
-            // do not promote an explicitly uncertain word into a verified
-            // byte match or sew a sequence across it.
+            // do not promote an explicitly uncertain word or a non-eight-bit
+            // SPI word into a byte match or sew a sequence across it.
             if (label.IndexOf(Enf.OcsFFT.Core.Signals.Decoders.SpiDecoder.UncertaintyPrefix,
-                StringComparison.Ordinal) >= 0) return null;
+                StringComparison.Ordinal) >= 0
+                || label.IndexOf(Enf.OcsFFT.Core.Signals.Decoders.SpiDecoder.NonByteWordPrefix,
+                    StringComparison.Ordinal) >= 0) return null;
             for (int i = 0; i + 1 < label.Length; i++)
             {
                 if (label[i] != '0' || (label[i + 1] != 'x' && label[i + 1] != 'X')) continue;

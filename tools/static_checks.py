@@ -34189,6 +34189,17 @@ CHECKS.extend([
 
 
 
+def r457_spi_row_lane_problems(spi):
+    """R81 lane pin with R457's transaction metadata; code only, not comments."""
+    code = _strip_comments_strings(spi)
+    pattern = (r"\bresult\s*\.\s*Rows\s*\.\s*Add\s*\(\s*new\s+DecoderRow\s*\(\s*"
+               r"start\s*/\s*fs\s*,\s*i\s*/\s*fs\s*,\s*kind\s*,\s*text\s*,\s*"
+               r"lane\s*,\s*null\s*,\s*transactionStart\s*\)\s*\)\s*;")
+    if len(re.findall(pattern, code)) != 1:
+        return ['SpiDecoder must tag its rows with the lane and observed transaction (the deciding call)']
+    return []
+
+
 def check_r81_row_lane_and_validate_first_round():
     """R81 (S17a4-01 + S17a4-02 from his V2 line-by-line report).
     ROOT 1 (S17a4-01): FromDecoderResult built its laneByStart map
@@ -34230,8 +34241,7 @@ def check_r81_row_lane_and_validate_first_round():
         problems.append('the 4-arg DecoderRow constructor must chain with lane = -1 (the 46 existing sites unchanged)')
     with open(os.path.join(core, 'Signals', 'Decoders', 'SpiDecoder.cs'), 'r', encoding='utf-8-sig') as f:
         spi = f.read()
-    if spi.count('new DecoderRow(start / fs, i / fs, kind, text, lane)') != 1:
-        problems.append('SpiDecoder must tag its rows with the lane (the deciding line)')
+    problems.extend(r457_spi_row_lane_problems(spi))
     with open(os.path.join(core, 'Capture', 'DecodeEvents.cs'), 'r', encoding='utf-8-sig') as f:
         de = f.read()
     if de.count('if (row.Lane >= 0)') != 1 or de.count('entry.Lane = row.Lane;') != 1:

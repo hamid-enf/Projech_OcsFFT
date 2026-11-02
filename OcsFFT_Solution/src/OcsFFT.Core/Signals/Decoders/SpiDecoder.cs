@@ -67,6 +67,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         public const string UncertaintyPrefix = "[uncertain:";
         public const string SamplingUncertaintyTag = "[uncertain: clock/data transition]";
         public const string AlignmentUncertaintyTag = "[uncertain: frame alignment]";
+        /// <summary>Stable tag that keeps a non-eight-bit word visible without
+        /// promoting it to a byte-pattern match.</summary>
+        public const string NonByteWordPrefix = "[non-byte:";
 
         public string Name { get { return "SPI"; } }
         public string Description
@@ -442,6 +445,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int seamIndex = 0;
             bool waitForCsIdle = false;
             bool unalignedWithoutCs = false;
+            double? transactionStart = null;
 
             for (int i = 1; i < n; i++)
             {
@@ -461,6 +465,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     pendingBit = false;
                     pendingBitStart = -1;
                     launchStart = -1;
+                    transactionStart = null; // never carry a CS identity over a gap
                     if (cs == null) unalignedWithoutCs = true;
                     else
                     {
@@ -488,11 +493,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 bool trailing = cpol == 0 ? falling : rising;
                 bool sampleEdge = cpha == 0 ? leading : trailing;
                 bool launchEdge = cpha == 0 ? trailing : leading;
-                // If assertion and any clock edge occur between the same two
-                // samples, their order cannot be recovered. Even subsequent
-                // whole words in this CS frame may be shifted by one bit.
-                if (cs != null && capture.Level(cs.Value, i - 1) != csActive
-                    && capture.Level(cs.Value, i) == csActive && (rising || falling))
+                // The only transaction identity is a CS assertion actually
+                // observed within this contiguous segment. Initial active CS,
+                // absent CS and post-gap active CS remain unidentified.
+                bool asserted = cs != null && capture.Level(cs.Value, i - 1) != csActive
+                    && capture.Level(cs.Value, i) == csActive;
+                if (asserted) transactionStart = i / fs;
+                // An assertion simultaneous with a clock has unknown order;
+                // the frame identity does not make its data trustworthy.
+                if (asserted && (rising || falling))
                 {
                     alignmentUncertain = true;
                     coincidentCsClock++;
@@ -520,6 +529,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     wordUncertain = false;
                     wordAlignmentUncertain = false;
                     alignmentUncertain = false; // a later assertion can establish a new frame
+                    transactionStart = null;
                     continue;
                 }
                 if (waitForCsIdle) continue;
@@ -581,11 +591,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     // R81 (S17a4-01): the row carries its OWN lane — MOSI and
                     // MISO bytes are simultaneous (same StartSeconds) and the
                     // adapter's time-keyed map collapsed both onto MOSI.
+                    string widthTag = wordBits == 8 ? "" : " " + NonByteWordPrefix
+                        + " " + wordBits.ToString(CultureInfo.InvariantCulture) + "-bit SPI word]";
+                    text += widthTag;
                     if (wordUncertain) text += " " + SamplingUncertaintyTag;
                     if (wordAlignmentUncertain) text += " " + AlignmentUncertaintyTag;
-                    result.Rows.Add(new DecoderRow(start / fs, i / fs, kind, text, lane));
+                    result.Rows.Add(new DecoderRow(start / fs, i / fs, kind, text,
+                        lane, null, transactionStart));
                     result.Annotations.Add(new DecoderAnnotation(start / fs, i / fs, lane,
-                        hex + ((wordUncertain || wordAlignmentUncertain) ? " ?" : "")));
+                        hex + widthTag + ((wordUncertain || wordAlignmentUncertain) ? " ?" : "")));
                     bitCount = 0;
                     value = 0;
                     wordUncertain = false;

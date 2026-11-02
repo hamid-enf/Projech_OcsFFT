@@ -4310,6 +4310,21 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // R99 (Epoch 1.2): the EVENT TIMELINE pipeline
         // ==================================================================
+        /// <summary>Give each decoder result a distinct frame namespace in
+        /// this newly rebuilt timeline. The normal event source is unchanged;
+        /// only the observed-CS group gets the instance-local namespace.</summary>
+        private static void AddTimelineDecoderEvents(UnifiedCapture capture,
+            List<KeyValuePair<string, DecoderResult>> results)
+        {
+            for (int i = 0; i < results.Count; i++)
+            {
+                KeyValuePair<string, DecoderResult> item = results[i];
+                if (item.Value != null && item.Value.Error == null)
+                    DecodeEvents.AddTo(capture, item.Key, item.Value,
+                        "timeline:" + i.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+
         /// <summary>Rebuild the event capture + database (whole replacement):
         /// the logic capture bridged to UnifiedCapture, plus the decode
         /// output as typed events. Null capture clears.</summary>
@@ -4322,13 +4337,7 @@ namespace Enf.OcsFFT.App.Views
                 // D-1: every stack instance's rows join the SAME event
                 // timeline (an error result contributes nothing — its rows
                 // never existed).
-                foreach (KeyValuePair<string, DecoderResult> kv in results)
-                {
-                    if (kv.Value != null && kv.Value.Error == null)
-                    {
-                        DecodeEvents.AddTo(_eventCapture, kv.Key, kv.Value);
-                    }
-                }
+                AddTimelineDecoderEvents(_eventCapture, results);
             }
             _events = _eventCapture == null ? null : new EventDatabase(_eventCapture);
             _patternMatches.Clear();   // R118: a new decode invalidates the old matches
@@ -5071,7 +5080,9 @@ namespace Enf.OcsFFT.App.Views
             foreach (DecoderRow row in source.Rows)
             {
                 shifted.Rows.Add(new DecoderRow(row.StartSeconds + offsetSeconds,
-                    row.EndSeconds + offsetSeconds, row.Kind, row.Text, row.Lane, row.Stream));
+                    row.EndSeconds + offsetSeconds, row.Kind, row.Text, row.Lane, row.Stream,
+                    row.TransactionStartSeconds.HasValue
+                        ? (double?)(row.TransactionStartSeconds.Value + offsetSeconds) : null));
             }
             foreach (DecoderAnnotation annotation in source.Annotations)
             {

@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Serial synthetic regression battery for R449-R457 and inherited guards.
+
+Run on an unchanged source snapshot. Each step has an individual log and the
+script stops at the first failure. Synthetic assemblies and logs stay in a new
+caller-supplied directory outside the source tree. These checks do NOT build or
+run Windows/WPF/SciChart, execute a real Framework self-test, flash ARM, test a
+board, or establish hardware throughput/loss/parity. Supplied WPF references
+are third-party metadata whose publisher has not been independently verified.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    for name in ('dotnet', 'csc', 'refs', 'wpf-refs', 'runtime-dir', 'out'):
+        ap.add_argument('--' + name, type=Path, required=True)
+    a = ap.parse_args()
+    out = a.out.resolve()
+    if out == ROOT or ROOT in out.parents or out.exists():
+        ap.error('out must be a new directory outside the source tree')
+    for path in (a.dotnet, a.csc, a.refs, a.wpf_refs, a.runtime_dir):
+        if not path.exists():
+            ap.error('missing prerequisite: ' + str(path))
+    out.mkdir(parents=True)
+    logs = out / 'logs'
+    logs.mkdir()
+    core = out / 'core'
+    py = sys.executable
+    base = ['--dotnet', str(a.dotnet), '--csc', str(a.csc)]
+    rt = base + ['--runtime-dir', str(a.runtime_dir)]
+    ref = base + ['--refs', str(a.refs)]
+    runtime_core = rt + ['--core-dir', str(core)]
+    refs_core = ref + ['--core-dir', str(core)]
+    stages = []
+
+    def add(name, relative, args=()):
+        stages.append((name, [py, str(ROOT / relative)] + [str(v) for v in args]))
+
+    def runtime_probe(name, folder, extra=()):
+        add(name, 'tools/' + folder + '/run_linux.py', runtime_core + ['--out', out / name] + list(extra))
+
+    add('core', 'tools/net472_compile_probe.py', ref + ['--out', core])
+    add('app-synthetic', 'tools/AppSyntheticCompileProbe/run_linux.py', base + ['--refs', a.wpf_refs, '--core-dir', core, '--out', out / 'app'])
+    runtime_probe('reported', 'ReportedSelfTestProbe')
+    for name, section in [('logic', 'Logic analyzer & decoders'), ('signal-lab', 'Signal Lab'), ('scope', 'Oscilloscope')]:
+        runtime_probe(name, 'ReportedSelfTestProbe', ['--section', section])
+    runtime_probe('rainflow', 'RainflowIntegrityProbe')
+    add('rainflow-oracle', 'tools/RainflowIntegrityProbe/oracle.py', ['--dotnet', a.dotnet, '--assembly', out / 'rainflow/RainflowIntegrity.dll'])
+    runtime_probe('i2s-integrity', 'I2sIntegrityProbe')
+    runtime_probe('jtag-integrity', 'JtagIntegrityProbe')
+    runtime_probe('report-vectors', 'ReportDecoderVectorsProbe')
+    runtime_probe('pulse-diagnostic', 'PulseTriggerProbe')
+    runtime_probe('spi-byte-frame', 'SpiByteEligibilityProbe')
+    runtime_probe('decode-event-batch', 'DecodeEventBatchProbe', ['--benchmark'])
+    add('r457-mutations', 'tools/Round457MutationProbe/run_linux.py', runtime_core + ['--out', out / 'r457-mutations'])
+    runtime_probe('spi-audit', 'SpiAuditProbe')
+    add('spi-wiring', 'tools/SpiAuditProbe/test_live_wiring.py')
+    runtime_probe('spi-twin', 'SpiTwinComparisonProbe')
+    add('encoder', 'tools/EncoderSafetyProbe/run_linux.py', ref + ['--out', out / 'encoder', '--ui', '--wpf-refs', a.wpf_refs])
+    runtime_probe('parallel-seams', 'ParallelSeamProbe')
+    runtime_probe('parallel-enable', 'ParallelEnableProbe')
+    add('parallel-wiring', 'tools/ParallelEnableProbe/test_wiring.py')
+    runtime_probe('ps2', 'Ps2SeamProbe')
+    runtime_probe('dac', 'DacClockProbe')
+    add('dac-exact', 'tools/DacClockProbe/exact_oracle.py', ['--dotnet', a.dotnet, '--probe', out / 'dac/DacClock.dll'])
+    add('dac-selection', 'tools/DacClockProbe/selection_oracle.py', ['--dotnet', a.dotnet, '--probe', out / 'dac/DacClock.dll'])
+    add('dac-timing', 'tools/DacClockProbe/run_linux.py', runtime_core + ['--out', out / 'dac-timing', '--benchmark'])
+    runtime_probe('file-trigger', 'FileTriggerProbe')
+    add('trigger-oracle', 'tools/FileTriggerProbe/check_trigger_oracle.py', ['--dotnet', a.dotnet, '--assembly', out / 'file-trigger/FileTrigger.dll'])
+    runtime_probe('lazy-capture', 'LazyCaptureProbe')
+    add('scope-freshness', 'tools/ScopeSearchFreshnessProbe/test_wiring.py')
+    add('scope-markers', 'tools/ScopeMarkerProbe/run_linux.py', rt + ['--out', out / 'scope-markers'])
+    add('measurement', 'tools/MeasurementStatsProbe/run_linux.py', refs_core + ['--out', out / 'measurement'])
+    add('measurement-hub', 'tools/MeasurementStatsProbe/run_hub_linux.py', runtime_core + ['--out', out / 'measurement-hub'])
+    runtime_probe('measurement-reference', 'MeasurementReferenceProbe')
+    add('measurement-guards', 'tools/MeasurementReferenceProbe/test_snapshot_guards.py')
+    runtime_probe('duration', 'SignalDurationProbe')
+    runtime_probe('fft-json', 'FftJsonPrecisionProbe')
+    add('fft-independent', 'tools/FftIndependentProbe/run_linux.py', rt + ['--core', core / 'Enf.OcsFFT.Core.dll', '--out', out / 'fft-independent'])
+    add('native-pure', 'tools/NativeChartProbe/run_linux.py', rt + ['--out', out / 'native-pure'])
+    add('native-fake-wpf', 'tools/NativeChartProbe/run_linux.py', rt + ['--out', out / 'native-fake-wpf', '--wpf-stubs'])
+    add('native-metadata', 'tools/NativeChartProbe/compile_wpf.py', base + ['--refs', a.wpf_refs, '--out', out / 'native-metadata'])
+    add('r441-mutations', 'tools/Round441MutationProbe/run_linux.py', refs_core + ['--runtime-dir', a.runtime_dir, '--out', out / 'r441-mutations'])
+    add('r446-r447-mutations', 'tools/Round446MutationProbe/run_linux.py', runtime_core + ['--out', out / 'r446-r447-mutations'])
+    add('r448-mutations', 'tools/Round448MutationProbe/run_linux.py', runtime_core + ['--out', out / 'r448-mutations'])
+    add('static-negative-controls', 'tools/Round441StaticGuards/test_guards.py')
+    add('dac-mirror', 'tools/mirrors/mirror_r282m.py')
+    stages.append(('firmware-host', ['sh', str(ROOT / 'firmware/enf/tests/run.sh')]))
+    add('static-comprehensive', 'tools/static_checks.py')
+
+    results = out / 'results.jsonl'
+    for number, (name, command) in enumerate(stages, 1):
+        log = logs / ('%02d-%s.log' % (number, name))
+        print('START %02d/%02d %s' % (number, len(stages), name), flush=True)
+        started = time.monotonic()
+        with log.open('w', encoding='utf-8') as stream:
+            try:
+                result = subprocess.run(command, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT,
+                                        timeout=2400, env=os.environ.copy())
+                rc = result.returncode
+            except subprocess.TimeoutExpired:
+                rc = 124
+                stream.write('\nTIMEOUT after 2400 seconds\n')
+        record = {'stage': name, 'exit': rc, 'seconds': round(time.monotonic() - started, 3), 'log': str(log)}
+        with results.open('a', encoding='utf-8') as stream:
+            stream.write(json.dumps(record, sort_keys=True) + '\n')
+        print('%s %02d/%02d %s (%.2fs)' % ('PASS' if rc == 0 else 'FAIL', number, len(stages), name, record['seconds']), flush=True)
+        if rc:
+            print('\n'.join(log.read_text(encoding='utf-8', errors='replace').splitlines()[-30:]), flush=True)
+            return rc if 0 < rc < 126 else 1
+    print('R449-R457 BATTERY: %d/%d exit zero; synthetic/modelled/static only' % (len(stages), len(stages)))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

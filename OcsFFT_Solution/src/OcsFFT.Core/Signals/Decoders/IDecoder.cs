@@ -129,6 +129,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// default) keeps the old rule — the kind is the source
         /// ("uart-rx"/"spi-mosi" stay separable).</summary>
         public readonly string Stream;
+        /// <summary>Observed SPI CS assertion in capture time, when known.
+        /// Null means no verified transaction identity, not frame zero.</summary>
+        public readonly double? TransactionStartSeconds;
         public DecoderRow(double startSeconds, double endSeconds, string kind, string text)
             : this(startSeconds, endSeconds, kind, text, -1)
         {
@@ -140,6 +143,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         }
         public DecoderRow(double startSeconds, double endSeconds, string kind, string text,
             int lane, string stream)
+            : this(startSeconds, endSeconds, kind, text, lane, stream, null)
+        {
+        }
+        public DecoderRow(double startSeconds, double endSeconds, string kind, string text,
+            int lane, string stream, double? transactionStartSeconds)
         {
             StartSeconds = startSeconds;
             EndSeconds = endSeconds;
@@ -147,6 +155,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             Text = text ?? "";
             Lane = lane;
             Stream = stream;
+            TransactionStartSeconds = transactionStartSeconds;
         }
     }
 

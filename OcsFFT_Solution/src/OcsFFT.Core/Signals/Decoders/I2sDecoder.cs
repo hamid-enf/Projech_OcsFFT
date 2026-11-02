@@ -23,8 +23,9 @@
 //   * slot padding (e.g. 16-bit words in 32-bit slots) is IGNORED, not
 //     folded into the next word — extra clocks inside one WS phase
 //     after a completed word simply carry no data;
-//   * a capture that starts mid-word yields a partial first word —
-//     honestly dropped, never guessed;
+//   * wait for an observed WS transition in each continuous segment;
+//     partial words are dropped and a seam never invents an edge;
+//   * a data/WS change on the sampling edge marks the word uncertain;
 //   * config problems (missing pins, pins sharing a lane, a bad format,
 //     word bits outside 4..32) go to DecoderResult.Error BEFORE any
 //     decoding — never a silent misdecode (the R120 doctrine).
@@ -150,64 +151,100 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int bitPos = -1;          // -1 = the pending i2s delay slot
             int wordWs = 0;
             bool wordOpen = false;
+            bool wordUncertain = false;
+            bool sawUncertain = false;
             int value = 0;
             int bitCount = 0;
             long startRise = 0;
             long lastRise = 0;
             int prevRiseWs = -1;
             bool havePrevRiseWs = false;
+            int seamIndex = 0;
 
             for (int i = 1; i < n; i++)
             {
+                if (seamIndex < seams.Length && i == seams[seamIndex])
+                {
+                    // Neither the edge at the seam nor a partial word across
+                    // it was observed. Reacquire on a later WS transition.
+                    seamIndex++;
+                    bitPos = -1;
+                    wordOpen = false;
+                    wordUncertain = false;
+                    bitCount = 0;
+                    havePrevRiseWs = false;
+                    continue;
+                }
                 if (capture.Level(sck.Value, i - 1) != 0 || capture.Level(sck.Value, i) != 1)
                 {
-                    continue;          // only SCK rising edges matter
+                    continue;
                 }
                 int wsNow = capture.Level(ws.Value, i);
-                if (!havePrevRiseWs || wsNow != prevRiseWs)
+                bool wsTied = capture.Level(ws.Value, i - 1) != wsNow;
+                bool dataTied = capture.Level(sd.Value, i - 1) != capture.Level(sd.Value, i);
+                if (!havePrevRiseWs)
                 {
+                    // The first clock in a segment does not establish where
+                    // its word began. Wait until a WS transition is observed.
+                    prevRiseWs = wsNow;
+                    havePrevRiseWs = true;
+                    continue;
+                }
+                if (wsNow != prevRiseWs)
+                {
+                    // In Philips I2S, WS changes one clock before the NEW
+                    // word's MSB. With no slot padding this very edge can be
+                    // the PREVIOUS word's final data bit; don't throw it away.
+                    if (format == "i2s" && wordOpen && bitPos >= 0 && bitCount < wordBits)
+                        SampleWord(i, dataTied || wsTied);
                     CloseWord();
                     wordWs = wsNow;
                     wordOpen = true;
+                    wordUncertain = wsTied;
+                    if (wsTied) sawUncertain = true;
                     bitPos = format == "i2s" ? -1 : 0;
                 }
                 if (wordOpen)
                 {
                     if (bitPos == -1)
                     {
-                        bitPos = 0;    // the i2s delay slot: consumed, not sampled
+                        bitPos = 0;    // new word's one-clock delay slot
                     }
                     else if (bitPos < wordBits)
                     {
-                        if (bitPos == 0)
-                        {
-                            startRise = i;
-                            value = 0;
-                            bitCount = 0;
-                        }
-                        wordEdges[bitCount] = i;
-                        value = (value << 1) | capture.Level(sd.Value, i);
-                        bitCount++;
-                        lastRise = i;
-                        bitPos++;
-                        if (bitPos == wordBits)
-                        {
-                            CloseWord();
-                        }
+                        SampleWord(i, dataTied || wsTied);
                     }
-                    // bitPos >= wordBits: slot padding - ignored
                 }
                 prevRiseWs = wsNow;
-                havePrevRiseWs = true;
             }
             CloseWord();
+            if (seams.Length > 0)
+                result.Warnings.Add("I2S capture discontinuity: partial words were dropped and decoding waits for a new WS transition.");
+            if (sawUncertain)
+                result.Warnings.Add("I2S clock, data or WS changed in the same sample; physical edge order and affected word values are uncertain.");
             if (omittedGuides > 0)
-                result.Warnings.Add("I2S bit guides omitted where both clock-cell boundaries "
-                    + "were not observed within one continuous segment or the display cap was reached.");
+                result.Warnings.Add("I2S bit guides omitted for uncertain words, missing clock-cell boundaries, "
+                    + "discontinuous segments or the display cap.");
             if (result.BitAnnotations.Count >= ObservedClockBitGuide.MaxAnnotations)
                 result.Warnings.Add("I2S bit guides are capped at the first "
                     + ObservedClockBitGuide.MaxAnnotations + "; later cells may be missing, even in Live.");
             return result;
+
+            void SampleWord(int sampleEdge, bool tied)
+            {
+                if (bitCount == 0)
+                {
+                    startRise = sampleEdge;
+                    value = 0;
+                }
+                wordEdges[bitCount] = sampleEdge;
+                value = (value << 1) | capture.Level(sd.Value, sampleEdge);
+                bitCount++;
+                lastRise = sampleEdge;
+                bitPos++;
+                if (tied) { wordUncertain = true; sawUncertain = true; }
+                if (bitCount == wordBits) CloseWord();
+            }
 
             void CloseWord()
             {
@@ -223,12 +260,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         channel = wordWs == 1 ? "L" : "R";
                     }
                     string hex = "0x" + value.ToString("X", CultureInfo.InvariantCulture);
+                    string uncertainty = wordUncertain ? " [uncertain: clock/data or WS transition]" : "";
                     result.Rows.Add(new DecoderRow(startRise / fs, (lastRise + 1) / fs,
                         "i2s-word", channel + " " + hex + " · "
-                        + value.ToString(CultureInfo.InvariantCulture)));
+                        + value.ToString(CultureInfo.InvariantCulture) + uncertainty));
                     result.Annotations.Add(new DecoderAnnotation(startRise / fs,
-                        (lastRise + 1) / fs, sd.Value, channel + " " + hex));
-                    if (ObservedClockBitGuide.SameSegment(capture, wordEdges[0],
+                        (lastRise + 1) / fs, sd.Value, channel + " " + hex + uncertainty));
+                    if (!wordUncertain && ObservedClockBitGuide.SameSegment(capture, wordEdges[0],
                         wordEdges[wordBits - 1], seams))
                     {
                         for (int b = 0; b < wordBits; b++)
@@ -242,6 +280,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 bitPos = -1;
                 wordOpen = false;
+                wordUncertain = false;
                 bitCount = 0;
             }
         }

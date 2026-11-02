@@ -47,6 +47,9 @@ namespace Enf.OcsFFT.App.Views
         private const int HorizontalBins = 32;
         private const int ChartMaxPoints = 32768;
         private const int MaxRainflowSamples = 262144;
+        // Full-rate input scan is bounded separately from retained reversals so
+        // very large gates cannot monopolize the UI thread without a warning.
+        private const int MaxRainflowScanSamples = 4194304;
 
         private const int SrcScopeCh1 = 0;
         private const int SrcScopeCh2 = 1;
@@ -1594,9 +1597,20 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateRainflow(int gateStart, int gateEnd)
         {
             if (RainflowText == null) return;
-            if (_samples == null || gateEnd - gateStart < 3)
+            if (_samples == null || _samples.Length == 0)
             {
                 RainflowText.Text = "no capture yet";
+                return;
+            }
+            if (gateStart < 0 || gateEnd < gateStart || gateEnd >= _samples.Length)
+            {
+                RainflowText.Text = "Refused: Rainflow gate is outside the capture.";
+                return;
+            }
+            int len = gateEnd - gateStart + 1;
+            if (len < 3)
+            {
+                RainflowText.Text = "no capture yet (Rainflow needs at least 3 points)";
                 return;
             }
             if (ReferenceEquals(_rainflowRef, _samples) && _rainflowStart == gateStart && _rainflowEnd == gateEnd)
@@ -1607,60 +1621,53 @@ namespace Enf.OcsFFT.App.Views
             _rainflowStart = gateStart;
             _rainflowEnd = gateEnd;
 
-            int len = gateEnd - gateStart + 1;
-            double[] slice;
-            if (gateStart == 0 && len == _samples.Length && len <= MaxRainflowSamples)
+            if (len > MaxRainflowScanSamples)
             {
-                slice = _samples;
+                RainflowText.Text = "Refused: gate exceeds the full-rate Rainflow scan limit ("
+                    + MaxRainflowScanSamples.ToString(CultureInfo.InvariantCulture)
+                    + " samples); narrow the gate. No samples were skipped to compute a result.";
+                return;
             }
-            else
-            {
-                int step = len > MaxRainflowSamples ? ((len + MaxRainflowSamples - 1) / MaxRainflowSamples) : 1;
-                int outLen = (len + step - 1) / step;
-                slice = new double[outLen];
-                for (int i = 0; i < outLen; i++)
-                {
-                    slice[i] = _samples[gateStart + i * step];
-                }
-            }
-
             try
             {
-                RainflowReport report = RainflowAnalysis.Analyze(slice);
+                // Scan the complete gated waveform and retain its actual turning
+                // points. Refuse excess reversals; never invent a stride-based
+                // fatigue count or silently drop an isolated spike/NaN.
+                RainflowReport r = RainflowAnalysis.AnalyzeBounded(_samples, gateStart, len, MaxRainflowSamples);
+                int full = r.FullCycles;
+                int half = r.HalfCycles;
+                double eq = r.EquivalentCycles;
+                double maxRange = r.MaxRange;
+                var top = new List<RainflowCycle>(r.Cycles);
+                top.Sort(delegate(RainflowCycle a, RainflowCycle b) { return b.Range.CompareTo(a.Range); });
                 var sb = new StringBuilder();
-                sb.Append("cycles: ").Append(report.FullCycles.ToString(CultureInfo.InvariantCulture))
-                    .Append(" full + ").Append(report.HalfCycles.ToString(CultureInfo.InvariantCulture))
-                    .Append(" half = ").Append(report.EquivalentCycles.ToString("0.##", CultureInfo.InvariantCulture))
-                    .Append(" eq\r\nmax range: ").Append(EngineeringFormat.Format(report.MaxRange, "V"))
-                    .Append(" · ").Append(report.ReversalCount.ToString(CultureInfo.InvariantCulture))
-                    .Append(" reversals");
-                var top = new List<RainflowCycle>(report.Cycles);
-                top.Sort(delegate (RainflowCycle a, RainflowCycle b)
-                {
-                    return b.Range.CompareTo(a.Range);
-                });
+                DspConditionMode mode = SelectedDspMode();
+                sb.Append("input: ").Append(mode == DspConditionMode.Raw ? "raw" : "conditioned (" + mode.ToString() + ")")
+                  .Append(" · full-rate gate ").Append(len.ToString(CultureInfo.InvariantCulture)).Append(" samples\n");
+                sb.Append("cycles: ").Append(full.ToString(CultureInfo.InvariantCulture)).Append(" full + ")
+                  .Append(half.ToString(CultureInfo.InvariantCulture)).Append(" half = ")
+                  .Append(eq.ToString("0.##", CultureInfo.InvariantCulture)).Append(" eq\n");
+                sb.Append("max range: ").Append(EngineeringFormat.Format(maxRange, "V"))
+                  .Append(" · ").Append(r.ReversalCount.ToString(CultureInfo.InvariantCulture)).Append(" reversals");
                 int shown = Math.Min(4, top.Count);
                 if (shown > 0)
                 {
-                    sb.Append("\r\ntop: ");
+                    sb.Append("\ntop: ");
                     for (int i = 0; i < shown; i++)
                     {
-                        if (i > 0) sb.Append(" · ");
-                        sb.Append(top[i].Range.ToString("0.###", CultureInfo.InvariantCulture)).Append(" V")
-                            .Append(" (×").Append(top[i].Count.ToString("0.#", CultureInfo.InvariantCulture)).Append(")");
+                        if (i > 0) sb.Append(" / ");
+                        sb.Append(EngineeringFormat.Format(top[i].Range, "V"))
+                          .Append(" (×").Append(top[i].Count.ToString("0.#", CultureInfo.InvariantCulture)).Append(")");
                     }
                 }
                 RainflowText.Text = sb.ToString();
             }
             catch (ArgumentException ex)
             {
-                RainflowText.Text = "Refused — " + ex.Message;
+                RainflowText.Text = "Refused: " + ex.Message;
             }
         }
 
-        // ------------------------------------------------------------------
-        // Cached Vertical & Horizontal Histograms (O(bins) resize redraw)
-        // ------------------------------------------------------------------
         private void UpdateHistograms(int gateStart, int gateEnd)
         {
             if (_samples == null || gateEnd < gateStart) return;

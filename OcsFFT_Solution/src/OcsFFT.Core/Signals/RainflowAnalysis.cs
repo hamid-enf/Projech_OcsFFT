@@ -90,7 +90,67 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
 
-            List<double> reversals = ReversalsOf(series);
+            return CountReversals(ReversalsOf(series));
+        }
+
+        /// <summary>Analyze an inclusive full-rate window without stride sampling.
+        /// Reversals are retained up to maxReversals; if that bound is exceeded,
+        /// no partial report is returned. The caller may also bound count to keep
+        /// the synchronous scan within its own latency budget.</summary>
+        public static RainflowReport AnalyzeBounded(double[] series, int start, int count, int maxReversals)
+        {
+            if (series == null || series.Length == 0)
+                throw new ArgumentException("Rainflow needs a series.");
+            if (start < 0 || count < 0 || start > series.Length - count)
+                throw new ArgumentException("Rainflow gate is outside the series.");
+            if (count < 3)
+                throw new ArgumentException("Rainflow needs at least 3 points.");
+            if (maxReversals < 2)
+                throw new ArgumentOutOfRangeException("maxReversals");
+
+            // The same distinct-neighbor predicate as ReversalsOf, evaluated in
+            // one pass. Every input point is checked, including plateau samples.
+            // Only the peak/valley sequence is retained, not a decimated wave.
+            var reversals = new List<double>(Math.Min(maxReversals, Math.Min(count, 1024)));
+            double a = series[start];
+            if (double.IsNaN(a) || double.IsInfinity(a))
+                throw new ArgumentException("The series values must be finite.");
+            AddBoundedReversal(reversals, a, maxReversals);
+            double b = a;
+            bool hasSecond = false;
+            int end = start + count;
+            for (int i = start + 1; i < end; i++)
+            {
+                double c = series[i];
+                if (double.IsNaN(c) || double.IsInfinity(c))
+                    throw new ArgumentException("The series values must be finite.");
+                if (c == b) continue;
+                if (!hasSecond)
+                {
+                    b = c;
+                    hasSecond = true;
+                    continue;
+                }
+                if (IsTurningPoint(a, b, c))
+                    AddBoundedReversal(reversals, b, maxReversals);
+                a = b;
+                b = c;
+            }
+            // A constant series deliberately has two identical endpoints, as
+            // does the original ReversalsOf implementation.
+            AddBoundedReversal(reversals, b, maxReversals);
+            return CountReversals(reversals);
+        }
+
+        private static void AddBoundedReversal(List<double> reversals, double point, int maxReversals)
+        {
+            if (reversals.Count >= maxReversals)
+                throw new ArgumentException("Too many reversals for the Rainflow limit; narrow the gate.");
+            reversals.Add(point);
+        }
+
+        private static RainflowReport CountReversals(List<double> reversals)
+        {
             var report = new RainflowReport();
             report.ReversalCount = reversals.Count;
 
@@ -104,14 +164,14 @@ namespace Enf.OcsFFT.Core.Signals
                     double p2 = stack[stack.Count - 3];
                     double p3 = stack[stack.Count - 2];
                     double p4 = stack[stack.Count - 1];
-                    double r1 = Math.Abs(p2 - p1);
-                    double r2 = Math.Abs(p3 - p2);
-                    double r3 = Math.Abs(p4 - p3);
+                    double r1 = FiniteRange(p1, p2);
+                    double r2 = FiniteRange(p2, p3);
+                    double r3 = FiniteRange(p3, p4);
                     if (r2 <= r1 && r2 <= r3)
                     {
                         var cycle = new RainflowCycle();
                         cycle.Range = r2;
-                        cycle.Mean = 0.5 * (p2 + p3);
+                        cycle.Mean = FiniteMean(p2, p3);
                         cycle.Count = 1.0;
                         report.Cycles.Add(cycle);
                         // remove the MIDDLE pair: p3 then p2 —
@@ -129,8 +189,8 @@ namespace Enf.OcsFFT.Core.Signals
             for (int i = 0; i + 1 < stack.Count; i++)
             {
                 var cycle = new RainflowCycle();
-                cycle.Range = Math.Abs(stack[i + 1] - stack[i]);
-                cycle.Mean = 0.5 * (stack[i] + stack[i + 1]);
+                cycle.Range = FiniteRange(stack[i], stack[i + 1]);
+                cycle.Mean = FiniteMean(stack[i], stack[i + 1]);
                 cycle.Count = 0.5;
                 report.Cycles.Add(cycle);
             }
@@ -156,6 +216,29 @@ namespace Enf.OcsFFT.Core.Signals
             return report;
         }
 
+        // Sign comparisons avoid an underflowing/overflowing product of
+        // successive deltas. Consecutive plateau values are already collapsed.
+        private static bool IsTurningPoint(double a, double b, double c)
+        {
+            return (b > a && b > c) || (b < a && b < c);
+        }
+
+        private static double FiniteRange(double a, double b)
+        {
+            double range = Math.Abs(b - a);
+            if (double.IsInfinity(range) || double.IsNaN(range))
+                throw new ArgumentException("A Rainflow range exceeds the finite numeric limit.");
+            return range;
+        }
+
+        private static double FiniteMean(double a, double b)
+        {
+            double sum = a + b;
+            // Same-sign large values can overflow the sum while their mean
+            // is representable; scale the operands first in that case only.
+            return double.IsInfinity(sum) ? a * 0.5 + b * 0.5 : sum * 0.5;
+        }
+
         /// <summary>Peak/valley only: plateaus collapse, turning points
         /// stay, the first and last points always stay.</summary>
         private static List<double> ReversalsOf(double[] series)
@@ -178,7 +261,7 @@ namespace Enf.OcsFFT.Core.Signals
                     double a = distinct[i - 1];
                     double b = distinct[i];
                     double c = distinct[i + 1];
-                    if ((b - a) * (c - b) < 0)
+                    if (IsTurningPoint(a, b, c))
                     {
                         reversals.Add(b);
                     }

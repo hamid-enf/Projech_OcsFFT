@@ -494,6 +494,10 @@ namespace Enf.OcsFFT.Core.Capture
                 {
                     record["end"] = entry.EndSeconds.Value;   // R98 span events — additive key
                 }
+                if (!string.IsNullOrEmpty(entry.FrameGroup))
+                {
+                    record["frame_group"] = entry.FrameGroup; // optional observed transaction identity
+                }
                 list.Add(record);
             }
             return list;
@@ -521,6 +525,7 @@ namespace Enf.OcsFFT.Core.Capture
                     Kind = kind,
                     Source = Dicts.AsString(entry, "source", ""),
                     Label = Dicts.AsString(entry, "label", ""),
+                    FrameGroup = Dicts.AsString(entry, "frame_group", null),
                     Lane = Dicts.AsInt(entry, "lane", -1),
                     Channel = Dicts.AsInt(entry, "channel", -1)
                 });

@@ -2,6 +2,20 @@
 
 این سند بنا به درخواست کاربر توضیح می‌دهد این سشن چگونه خطاها را زودتر پیدا کرد؛ «ترفند» تضمین صفر باگ نیست. فرمان‌های مصنوعی و type-check **جای build/اجرای واقعی Windows/WPF یا برد را نمی‌گیرند**. مخزن، سابقهٔ git و نتیجهٔ واقعی هر اجرا منابع حقیقت‌اند؛ ابزارهای موقتی ممکن است پس از بسته‌شدن سشن باقی نمانند.
 
+## بازسازی R449–R457 و battery ترتیبی
+
+متدهای واقعی محصول با ورودی مصنوعی و reader مدل‌شده اجرا می‌شوند؛ WPF refs فقط metadata ثالث با ناشر تأییدنشده‌اند. ZIP گزارش با hash مشخص باید حاضر باشد. فقط snapshot ثابت را اجرا کن؛ فولدر خروجی باید تازه و خارج از checkout باشد. اسکریپت ابتدا Core و App مصنوعی را type-check و سپس probeهای جدید، regression قدیم، mutation، firmware host و static را **ترتیبی** اجرا می‌کند و در اولین شکست متوقف می‌شود. هر log و خروجی در `results.jsonl` ثبت می‌شود؛ شمارش مرحله را از همان فایل بخوان، نه از راند قبلی.
+
+```bash
+R="$HOME/.cache/ocsfft-lab-tools"; D="$R/sdk/dotnet"; C="$R/sdk/sdk/3.1.102/Roslyn/bincore/csc.dll"
+RT="$R/sdk/shared/Microsoft.NETCore.App/3.1.2"; REF="$R/refs/v4.7.2"; WREF="$R/unverified-wpf-refs"
+export LD_LIBRARY_PATH="$R/openssl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+export PYTHONPATH="$HOME/.cache/ocsfft-pydeps${PYTHONPATH:+:$PYTHONPATH}" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python3 tools/Round457Battery/run_linux.py --dotnet "$D" --csc "$C" --refs "$REF" --wpf-refs "$WREF" --runtime-dir "$RT" --out "$HOME/sessionwork/r457-recheck"
+```
+
+جزئیات بردارها، اختلاف CAN-FD/Manchester، fixtureهای مستقل، diagnostic رفع‌نشدهٔ invert و محدودیت فایل قدیمی SPI در [`R457`](MEASUREMENT_DECODERS_SPI_R457_2026-11-02.md) ثبت‌اند. DLL مدل و WPF metadata را توزیع نکن. این روش Windows، board، انطباق استاندارد یا throughput فیزیکی نیست.
+
 ## بازسازی R442–R448 و battery ترتیبی
 
 منابع و حدود نتیجه [`R448`](DIGITAL_SCOPE_DAC_R448_2026-11-02.md) است. این runner خروجی را فقط در فولدر **تازه و خارج از source tree** می‌گذارد، ۴۰ مرحله را پشت‌سرهم اجرا و برای هر مرحله log و exit در `results.jsonl` ثبت می‌کند؛ اولین شکست یا timeout را متوقف می‌کند. `static_checks.py --help` هم کل suite را اجرا می‌کند. پیش از اجرا، با روش manifest مسیر/نوع/mode/SHA256 پایین همین سند از tracked و untracked مجاز snapshot ثابت بگیر و اصل/کپی را پیش و پس مقایسه کن؛ اسناد پس از ثبت نتیجه ممکن است عمداً با snapshot تفاوت داشته باشند. فایل‌های build موقت ignored هستند و نباید commit شوند.
@@ -18,7 +32,7 @@ python3 tools/Round448Battery/run_linux.py --dotnet "$D" --csc "$C" --refs "$REF
 
 ## بازسازی R441 و بازتولید گزارش Windows
 
-آخرین گزارش واقعی کاربر **5032/42** است؛ متن‌های پایین دربارهٔ 5055/1 تاریخی‌اند. اجرای Linux در بهترین حالت مدل محدود reader و subset است. خروجی‌ها باید تازه و خارج checkout باشند؛ `--help` برای static کل suite را اجرا می‌کند. محیط و hash ابزارها در همین سند پایین‌اند؛ محتوای `~/.cache` و `~/sessionwork` ممکن است حذف شود.
+گزارش **5032/42** تاریخی است؛ کاربر سپس Core **5092/0** گزارش کرد، با build/section/skip نامشخص. متن‌های پایین دربارهٔ 5055/1 نیز تاریخی‌اند. اجرای Linux در بهترین حالت مدل محدود reader و subset است. خروجی‌ها باید تازه و خارج checkout باشند؛ `--help` برای static کل suite را اجرا می‌کند. محیط و hash ابزارها در همین سند پایین‌اند؛ محتوای `~/.cache` و `~/sessionwork` ممکن است حذف شود.
 
 ```bash
 set -eu
