@@ -246,12 +246,22 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             double samplesPerClock = EstimateSamplesPerClock(capture, sclk.Value, cs, csActive, seams);
             if (samplesPerClock > 0.0 && samplesPerClock < 8.0)
             {
+                // Estimate only from the shortest *observed* full period; a
+                // missing/aliased edge, glitch, or actual device limit cannot
+                // be recovered from this capture. Divide first so very large
+                // finite sample rates are not needlessly overflowed.
+                double rateTarget = (capture.SampleRateHz / samplesPerClock) * 8.0;
+                string target = double.IsInfinity(rateTarget)
+                    ? "The 8-samples/observed-clock target exceeds representable range. "
+                    : "For this observed clock, target at least "
+                        + rateTarget.ToString("R", CultureInfo.InvariantCulture) + " S/s; ";
                 result.Warnings.Add("SPI sampling is sparse: the shortest observed SCLK period has about "
                     + samplesPerClock.ToString("0.##", CultureInfo.InvariantCulture)
                     + " samples per full clock; 8 or more are recommended for edge placement. "
                     + "Increase Logic Analyzer sample rate (the capture rate is "
                     + capture.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture)
-                    + " S/s). A missing warning does not prove unobserved edges or physical timing are correct.");
+                    + " S/s). " + target + "the target may exceed hardware limits and does not prove timing. "
+                    + "A missing warning does not prove unobserved edges or physical timing are correct.");
             }
 
             if (mosi != null)

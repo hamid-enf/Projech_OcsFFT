@@ -200,6 +200,32 @@ internal static class SpiAuditProbe
         DecoderResult dense = decoder.Decode(new LogicCapture(good, fs, 4), cfg8);
         Check("low sampled SPI clock warns; sufficiently dense synthetic clock clears only that warning",
             Has(slow, "sampling is sparse") && !Has(dense, "sampling is sparse") && slow.Rows.Count == 2 && dense.Rows.Count == 2);
+        // Same observed four-sample period at two rates. This is an
+        // arithmetic target for the observed clock, not a physical guarantee.
+        DecoderResult high = decoder.Decode(new LogicCapture(sparse, 20000000.0, 4), cfg8);
+        DecoderResult enormous = decoder.Decode(new LogicCapture(sparse, double.MaxValue, 4), cfg8);
+        Check("SPI sparse rate target uses actual observed clock and never promises hardware support",
+            Has(slow, "target at least 2000000 S/s") && Has(high, "target at least 40000000 S/s")
+            && Has(high, "may exceed hardware limits") && high.Rows.Count == slow.Rows.Count
+            && Has(enormous, "target exceeds representable range"));
+        // Apparent short interval is only across a known discontinuity.
+        // Within each half, all *observed* full periods are ten samples.
+        var seamClock = new List<uint>(); Emit(seamClock, 0, 0, 0, 1, 3); Emit(seamClock, 0, 0, 0, 0, 5);
+        for (int i = 0; i < 5; i++) { Emit(seamClock, 1, 0, 0, 0, 5); if (i < 4) Emit(seamClock, 0, 0, 0, 0, 5); }
+        int clockSeam = seamClock.Count; Emit(seamClock, 0, 0, 0, 0, 1);
+        for (int i = 0; i < 5; i++) { Emit(seamClock, 1, 0, 0, 0, 5); Emit(seamClock, 0, 0, 0, 0, 5); }
+        Emit(seamClock, 0, 0, 0, 1, 3);
+        uint[] seamWords = seamClock.ToArray();
+        var across = new LogicCapture(seamWords, fs, 4);
+        var separated = new LogicCapture(seamWords, fs, 4) { SegmentStarts = new[] { clockSeam } };
+        Check("SPI sample-rate target never measures a clock period across a seam",
+            Has(decoder.Decode(across, cfg8), "sampling is sparse")
+            && !Has(decoder.Decode(separated, cfg8), "sampling is sparse"));
+        var tooFew = new List<uint>(); Emit(tooFew, 0, 0, 0, 1, 3); Emit(tooFew, 0, 0, 0, 0, 3);
+        for (int i = 0; i < 4; i++) { Emit(tooFew, 1, 0, 0, 0, 2); Emit(tooFew, 0, 0, 0, 0, 2); }
+        Emit(tooFew, 0, 0, 0, 1, 3);
+        Check("SPI sparse target requires four observed full periods",
+            !Has(decoder.Decode(new LogicCapture(tooFew.ToArray(), fs, 4), cfg8), "sampling is sparse"));
         var changingRate = new List<uint>(); Emit(changingRate, 0, 0, 0, 1, 5); Emit(changingRate, 0, 0, 0, 0, 5);
         for (int i = 0; i < 5000; i++) { Emit(changingRate, 1, 0, 0, 0, 10); Emit(changingRate, 0, 0, 0, 0, 10); }
         for (int i = 0; i < 8; i++) { Emit(changingRate, 1, 0, 0, 0, 2); Emit(changingRate, 0, 0, 0, 0, 2); }
