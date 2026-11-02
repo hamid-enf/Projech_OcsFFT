@@ -69,6 +69,8 @@ namespace System.Windows
         public object ToolTip { get; set; }
         public bool IsMouseCaptured { get; private set; }
         public bool CanCaptureMouse { get; set; }
+        // Synthetic callback at the routed lost-capture notification point.
+        public Action FakeLostCaptureCallback { get; set; }
         public UIElement() { CanCaptureMouse = true; IsEnabled = true; }
         public bool CaptureMouse() { if (!CanCaptureMouse) return false; IsMouseCaptured = true; return true; }
         public void ReleaseMouseCapture() { IsMouseCaptured = false; OnLostMouseCapture(new MouseEventArgs()); }
@@ -82,7 +84,8 @@ namespace System.Windows
         protected virtual void OnMouseMove(MouseEventArgs e) { }
         protected virtual void OnMouseLeave(MouseEventArgs e) { }
         protected virtual void OnRenderSizeChanged(SizeChangedInfo e) { }
-        protected virtual void OnLostMouseCapture(MouseEventArgs e) { }
+        protected virtual void OnLostMouseCapture(MouseEventArgs e)
+        { if (FakeLostCaptureCallback != null) FakeLostCaptureCallback(); }
         public void FakeRender(DrawingContext dc) { OnRender(dc); }
         public void FakeWheel(MouseWheelEventArgs e) { OnMouseWheel(e); }
         public void FakeDown(MouseButtonEventArgs e) { OnMouseLeftButtonDown(e); }

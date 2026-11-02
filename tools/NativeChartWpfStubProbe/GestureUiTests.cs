@@ -185,6 +185,51 @@ internal static partial class Program
             && surface.Viewport.YMax == before.YMax && surface.SetVisibleMask(1)
             && surface.HasLaneWindow && Near(surface.LaneWindow.Span, 1),
             "all hidden digital rows keep level scale fixed while time still pans and a row can reappear");
-        analog.FakeClick();
+        analog.FakeClick(); fit.FakeClick();
+        // Notifications are public callbacks and may synchronously cancel a
+        // gesture and start another one. The old input event must not finish,
+        // move, or mark the last position of the replacement gesture.
+        bool replaced = false;
+        EventHandler replaceDuringRelease = delegate
+        {
+            if (replaced) return;
+            replaced = true; surface.Fit(); surface.FakeDown(Down(x, y));
+        };
+        surface.ViewportChanged += replaceDuringRelease;
+        surface.FakeDown(Down(x - 100, y)); surface.FakeUp(Up(x - 60, y));
+        surface.ViewportChanged -= replaceDuringRelease;
+        Check(replaced && surface.IsMouseCaptured && surface.IsFullView,
+            "reentrant release cannot end a newly captured gesture");
+        surface.FakeUp(Up(x, y)); fit.FakeClick();
+
+        replaced = false;
+        EventHandler replaceDuringMove = delegate
+        {
+            if (replaced) return;
+            replaced = true; surface.Fit(); surface.FakeDown(Down(x, y));
+        };
+        surface.ViewportChanged += replaceDuringMove;
+        surface.FakeDown(Down(x - 100, y)); surface.FakeMove(Move(x - 50, y, MouseButtonState.Pressed));
+        surface.ViewportChanged -= replaceDuringMove;
+        before = surface.Viewport;
+        bool capturedReplacement = replaced && surface.IsMouseCaptured && surface.IsFullView;
+        surface.FakeUp(Up(x - 50, y));
+        Check(capturedReplacement && !surface.IsMouseCaptured
+            && Near(surface.Viewport.XMin, before.XMin + 50.0 / width * before.XSpan),
+            "reentrant move cannot overwrite the replacement gesture's release endpoint");
+        fit.FakeClick();
+
+        replaced = false;
+        EventHandler replaceDuringPointer = delegate
+        {
+            if (replaced) return;
+            replaced = true; surface.Fit(); surface.FakeDown(Down(x, y));
+        };
+        surface.PointerChanged += replaceDuringPointer;
+        surface.FakeDown(Down(x - 100, y)); surface.FakeMove(Move(x - 50, y, MouseButtonState.Pressed));
+        surface.PointerChanged -= replaceDuringPointer;
+        Check(replaced && surface.IsMouseCaptured && surface.IsFullView,
+            "reentrant pointer notification cannot apply the old move to a new gesture");
+        surface.FakeUp(Up(x, y)); fit.FakeClick();
     }
 }

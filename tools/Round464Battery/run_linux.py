@@ -138,6 +138,7 @@ def main():
     add('native-fake-wpf', 'tools/NativeChartProbe/run_linux.py', rt + ['--out', out / 'native-fake-wpf', '--wpf-stubs'])
     add('native-dense-title-mutation', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-dense-title-mutation', '--contains', 'dense-title 482'])
     add('native-release-mutations', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-release-mutations', '--contains', 'release 489'])
+    add('native-reentrancy-mutations', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-reentrancy-mutations', '--contains', 'reentrant 490'])
     add('native-metadata', 'tools/NativeChartProbe/compile_wpf.py', base + ['--refs', a.wpf_refs, '--out', out / 'native-metadata'])
     add('r441-mutations', 'tools/Round441MutationProbe/run_linux.py', refs_core + ['--runtime-dir', a.runtime_dir, '--out', out / 'r441-mutations'])
     add('r446-r447-mutations', 'tools/Round446MutationProbe/run_linux.py', runtime_core + ['--out', out / 'r446-r447-mutations'])

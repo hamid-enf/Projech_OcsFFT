@@ -85,6 +85,9 @@ namespace Enf.OcsFFT.Charting.Native
         private int _paletteIndex;
         private int _visibleMask;
         private bool _pressPending;
+        // Distinguishes a reentrant replacement capture from the gesture
+        // whose notification is currently on the stack.
+        private ulong _gestureGeneration;
         private bool _dragging;
         private bool _zoomDrag;
         private double _pressX;
@@ -2517,6 +2520,7 @@ namespace Enf.OcsFFT.Charting.Native
             }
             if (CaptureMouse())
             {
+                unchecked { _gestureGeneration++; }
                 _pressPending = true;
                 _dragging = false;
                 _zoomDrag = zoom;
@@ -2550,8 +2554,14 @@ namespace Enf.OcsFFT.Charting.Native
         {
             base.OnMouseMove(e);
             Point pos = e.GetPosition(this);
+            ulong generation = _gestureGeneration;
+            bool hadGesture = _pressPending;
             UpdatePointer(pos, PlotRect());
-            if (!_pressPending) return;
+            if (!_pressPending || generation != _gestureGeneration)
+            {
+                if (hadGesture) e.Handled = true;
+                return;
+            }
             bool pressed = _zoomDrag ? e.RightButton == MouseButtonState.Pressed : e.LeftButton == MouseButtonState.Pressed;
             if (!pressed)
             {
@@ -2562,6 +2572,7 @@ namespace Enf.OcsFFT.Charting.Native
             }
             if (ApplyGesturePosition(pos))
             {
+                if (!_pressPending || generation != _gestureGeneration) { e.Handled = true; return; }
                 _lastGestureX = pos.X;
                 _lastGestureY = pos.Y;
                 e.Handled = true;
@@ -2572,6 +2583,7 @@ namespace Enf.OcsFFT.Charting.Native
         // button-up position. A dispatcher may coalesce the final MouseMove.
         private bool ApplyGesturePosition(Point pos)
         {
+            ulong generation = _gestureGeneration;
             double dx = pos.X - _pressX, dy = pos.Y - _pressY;
             if (!NativeTrace.IsFinite(dx) || !NativeTrace.IsFinite(dy)) return false;
             if (!_dragging && (Math.Abs(dx) > DragThreshold || Math.Abs(dy) > DragThreshold)) _dragging = true;
@@ -2634,6 +2646,9 @@ namespace Enf.OcsFFT.Charting.Native
                     }
                     else TryApplyView(next, _zoomDrag ? "Drag zoom." : "View moved.",
                         hasLanes ? laneNext : (NativeLaneWindow?)null);
+                    // A viewport callback may replace the gesture entirely.
+                    // Do not send its stale position into the new capture.
+                    if (!_pressPending || generation != _gestureGeneration) return true;
                     // Y tick text can change the plot gutter. Rebase the
                     // crosshair against the new rectangle, not the old one.
                     UpdatePointer(pos, PlotRect());
@@ -2699,6 +2714,9 @@ namespace Enf.OcsFFT.Charting.Native
         private void FinishGesture(MouseButtonEventArgs e, bool zoom)
         {
             if (!_pressPending || _zoomDrag != zoom) return;
+            ulong generation = _gestureGeneration;
+            NativeChartDocument document = _document;
+            NativeEditorSnapshot editor = _editor;
             Point pos = e.GetPosition(this);
             if (pos.X != _lastGestureX || pos.Y != _lastGestureY)
             {
@@ -2712,7 +2730,7 @@ namespace Enf.OcsFFT.Charting.Native
                 }
                 else ApplyGesturePosition(pos);
                 // Notifications during the final update can cancel capture.
-                if (!_pressPending) { e.Handled = true; return; }
+                if (!_pressPending || generation != _gestureGeneration) { e.Handled = true; return; }
             }
             bool click = !zoom && !_dragging && _activeCursor == CursorTarget.None
                 && Math.Abs(pos.X - _pressX) <= DragThreshold && Math.Abs(pos.Y - _pressY) <= DragThreshold;
@@ -2724,6 +2742,11 @@ namespace Enf.OcsFFT.Charting.Native
             bool outside = finishDraw && !_pressPlot.Contains(pos);
             NativeEditorSnapshot draft = finishDraw && !outside ? _editorDraft : null;
             CancelGesture();
+            // ReleaseMouseCapture can itself invoke external handlers. Do not
+            // apply this gesture's selection/draft to a replacement capture
+            // or a newly loaded document/table.
+            if (generation != _gestureGeneration || !ReferenceEquals(document, _document)
+                || !ReferenceEquals(editor, _editor)) { e.Handled = true; return; }
             if (draft != null && !ReferenceEquals(draft, _editor))
             {
                 NativeEditorHistory history = _editorHistory.Commit(draft);

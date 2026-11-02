@@ -59,6 +59,15 @@ was **1134/0** with **4/4** targeted compilable mutants caught. This does not
 prove actual WPF event delivery, rendering, or acquisition integrity. Run those
 mutants with `mutation_probe.py ... --contains 'release 489'` using the tooling
 below.
+
+A subsequent fake-WPF check reproduces three reentrant callback failures and
+verifies that cancelling/restarting capture during pointer, viewport, release,
+DRAW, or simulated lost-capture notifications cannot consume a newer gesture
+or apply an old draft to a new editor document. The extended suite is **1141/0**;
+five targeted, compilable mutants are caught **5/5** with
+`mutation_probe.py ... --contains 'reentrant 490'`. The lost-capture callback is
+simulated by the stub; actual routed-event behavior and rendering on Windows
+remain untested.
 See [`docs/CHART_LAB_EDITOR_2026-10-31.md`](../../docs/CHART_LAB_EDITOR_2026-10-31.md).
 
 On a machine with the .NET 10 SDK:

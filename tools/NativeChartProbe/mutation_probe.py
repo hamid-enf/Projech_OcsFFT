@@ -30,6 +30,21 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('reentrant 490 pointer move crosses gesture generation', True, NATIVE / 'NativeChartSurface.cs',
+     'if (!_pressPending || generation != _gestureGeneration)\n            {\n                if (hadGesture)',
+     'if (!_pressPending)\n            {\n                if (hadGesture)'),
+    ('reentrant 490 move overwrites replacement endpoint', True, NATIVE / 'NativeChartSurface.cs',
+     'if (!_pressPending || generation != _gestureGeneration) { e.Handled = true; return; }\n                _lastGestureX',
+     'if (!_pressPending) { e.Handled = true; return; }\n                _lastGestureX'),
+    ('reentrant 490 release ends replacement gesture', True, NATIVE / 'NativeChartSurface.cs',
+     'if (!_pressPending || generation != _gestureGeneration) { e.Handled = true; return; }\n            }\n            bool click',
+     'if (!_pressPending) { e.Handled = true; return; }\n            }\n            bool click'),
+    ('reentrant 490 lost capture commits to new gesture', True, NATIVE / 'NativeChartSurface.cs',
+     'if (generation != _gestureGeneration || !ReferenceEquals(document, _document)',
+     'if (!ReferenceEquals(document, _document)'),
+    ('reentrant 490 lost capture commits to new document', True, NATIVE / 'NativeChartSurface.cs',
+     'if (generation != _gestureGeneration || !ReferenceEquals(document, _document)\n                || !ReferenceEquals(editor, _editor))',
+     'if (generation != _gestureGeneration || (!ReferenceEquals(document, _document) && false)\n                || (!ReferenceEquals(editor, _editor) && false))'),
     ('release 489 ignores final position', True, NATIVE / 'NativeChartSurface.cs',
      'else ApplyGesturePosition(pos);', 'else { }'),
     ('release 489 ignores cursor and editor endpoints', True, NATIVE / 'NativeChartSurface.cs',
@@ -2668,6 +2683,11 @@ CASES = [
 
 
 RELEASE_FAILURES = {
+    'reentrant 490 pointer move crosses gesture generation': ('reentrant pointer notification cannot apply the old move to a new gesture',),
+    'reentrant 490 move overwrites replacement endpoint': ('reentrant move cannot overwrite the replacement gesture\'s release endpoint',),
+    'reentrant 490 release ends replacement gesture': ('reentrant release cannot end a newly captured gesture',),
+    'reentrant 490 lost capture commits to new gesture': ('lost-capture callback starting a fresh stroke cannot commit the old draft',),
+    'reentrant 490 lost capture commits to new document': ('lost-capture document replacement cannot receive an old table draft',),
     'release 489 ignores final position': ('left pan uses release coordinates after a coalesced final move',
                                            'editor commits release-only stroke through its actual endpoint'),
     'release 489 ignores cursor and editor endpoints': ('cursor consumes release-only endpoint without moving viewport',

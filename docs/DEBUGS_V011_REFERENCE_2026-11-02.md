@@ -63,7 +63,7 @@
 | <code dir="ltr">F7</code> | قابلیت | **باز** | نگه‌داری ۸۰۰ میلی‌ثانیه‌ای بعد از drag موجود است؛ لنگر صفحه و clock واحد برای rolling، zoom و data تازه پذیرش نشده‌اند. |
 | <code dir="ltr">F8</code> | آزمون | **در صف** | flight recorder و stress در بسته‌اند، نه یکپارچهٔ محصول؛ علت crash اثبات نشده و اجرای بلندمدت واقعی لازم است. |
 | <code dir="ltr">F9</code> | آزمون | **باز** | START، gap، overflow و recorder فیکسچر دارند؛ zero-loss سرتاسری، فشار پایدار، ذخیره و قطع/وصل روی برد اثبات نشده‌اند. |
-| <code dir="ltr">F10</code> | قابلیت | **باز** | موتور native آزمایشی موازی است؛ drag و editor اکنون مختصات نهایی release را نیز لحاظ می‌کنند: fake-WPF **1134/0** و mutation هدفمند **4/4**، نه Windows واقعی. SciChart و rollback محفوظ؛ benchmark و قابلیت‌های عملی پیش از تصمیم جایگزینی لازم‌اند. |
+| <code dir="ltr">F10</code> | قابلیت | **باز** | موتور native آزمایشی موازی است؛ drag و editor مختصات نهایی release را لحاظ می‌کنند و در سناریوهای آزموده‌شده callback بازگشتی gesture یا سند تازه را با عملیات قدیمی تغییر نمی‌دهد. fake-WPF **1141/0**؛ جهش‌های release **4/4** و reentrancy **5/5**، نه Windows واقعی. SciChart و rollback محفوظ؛ benchmark و قابلیت‌های عملی پیش از تصمیم جایگزینی لازم‌اند. |
 | <code dir="ltr">F11</code> | بررسی | **باز** | inverse/identity/CAS مصنوعی تقویت شده؛ freshness، race بعد از بررسی، AC/GND/BW و calibration/clock فیزیکی بازند. |
 
 ### Scope — باگ‌ها و موارد بررسی
