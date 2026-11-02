@@ -434,6 +434,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             bool alignmentUncertain = cs == null || (n > 0 && capture.Level(cs.Value, 0) == csActive);
             int samplingTransitions = 0;
             int coincidentCsClock = 0;
+            int coincidentDeselectClock = 0;
             int launchStart = -1;
             bool pendingBit = false;
             int omittedBitAnnotations = 0;
@@ -497,6 +498,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     coincidentCsClock++;
                 }
 
+                bool deselectWithClock = cs != null && capture.Level(cs.Value, i - 1) == csActive
+                    && capture.Level(cs.Value, i) != csActive && (rising || falling);
+                if (deselectWithClock) coincidentDeselectClock++;
                 if (cs != null && capture.Level(cs.Value, i) != csActive)
                 {
                     waitForCsIdle = false;
@@ -505,7 +509,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         // A clock launch edge simultaneous with deselection is
                         // still observed. CS by itself is not a clock-cell end.
                         if (launchEdge && pendingBitStart >= 0)
-                            bitCells.Add(pendingBitStart, i, pendingBitIndex, pendingBitValue, pendingBitUncertain);
+                            bitCells.Add(pendingBitStart, i, pendingBitIndex, pendingBitValue,
+                                pendingBitUncertain || deselectWithClock);
                         else omittedBitAnnotations++;
                         pendingBit = false;
                     }
@@ -592,6 +597,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             {
                 result.Warnings.Add("SPI D" + lane.ToString(CultureInfo.InvariantCulture)
                     + ": CS assertion and SCLK changed in the same sample interval; order and frame alignment are unknown until CS is deselected.");
+            }
+            if (coincidentDeselectClock > 0)
+            {
+                result.Warnings.Add("SPI D" + lane.ToString(CultureInfo.InvariantCulture)
+                    + ": CS deselection and SCLK changed in the same sample interval; physical edge order is unknown. "
+                    + "A sampling edge there is omitted and any partial word may be incomplete; coincident ending guides are uncertain.");
             }
             if (samplingTransitions > 0)
             {

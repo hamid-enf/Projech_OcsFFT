@@ -2,6 +2,20 @@
 
 این سند بنا به درخواست کاربر توضیح می‌دهد این سشن چگونه خطاها را زودتر پیدا کرد؛ «ترفند» تضمین صفر باگ نیست. فرمان‌های مصنوعی و type-check **جای build/اجرای واقعی Windows/WPF یا برد را نمی‌گیرند**. مخزن، سابقهٔ git و نتیجهٔ واقعی هر اجرا منابع حقیقت‌اند؛ ابزارهای موقتی ممکن است پس از بسته‌شدن سشن باقی نمانند.
 
+## بازسازی R442–R448 و battery ترتیبی
+
+منابع و حدود نتیجه [`R448`](DIGITAL_SCOPE_DAC_R448_2026-11-02.md) است. این runner خروجی را فقط در فولدر **تازه و خارج از source tree** می‌گذارد، ۴۰ مرحله را پشت‌سرهم اجرا و برای هر مرحله log و exit در `results.jsonl` ثبت می‌کند؛ اولین شکست یا timeout را متوقف می‌کند. `static_checks.py --help` هم کل suite را اجرا می‌کند. پیش از اجرا، با روش manifest مسیر/نوع/mode/SHA256 پایین همین سند از tracked و untracked مجاز snapshot ثابت بگیر و اصل/کپی را پیش و پس مقایسه کن؛ اسناد پس از ثبت نتیجه ممکن است عمداً با snapshot تفاوت داشته باشند. فایل‌های build موقت ignored هستند و نباید commit شوند.
+
+```bash
+R="$HOME/.cache/ocsfft-lab-tools"; D="$R/sdk/dotnet"; C="$R/sdk/sdk/3.1.102/Roslyn/bincore/csc.dll"
+RT="$R/sdk/shared/Microsoft.NETCore.App/3.1.2"; REF="$R/refs/v4.7.2"; WREF="$R/unverified-wpf-refs"
+export LD_LIBRARY_PATH="$R/openssl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+export PYTHONPATH="$HOME/.cache/ocsfft-pydeps${PYTHONPATH:+:$PYTHONPATH}" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+python3 tools/Round448Battery/run_linux.py --dotnet "$D" --csc "$C" --refs "$REF" --wpf-refs "$WREF" --runtime-dir "$RT" --out "$HOME/sessionwork/r448-recheck"
+```
+
+خروجی buildهای ساختگی، مدل reader و DLLها را توزیع نکن. refs ثالث WPF تنها metadata و ناشرشان مستقلاً تأیید نشده است؛ این روش build واقعی Windows/ARM یا آزمایش برد نیست. oracle جداگانهٔ DAC با `tools/DacClockProbe/{exact_oracle.py,selection_oracle.py}` از `DacClock.dll` همان battery استفاده می‌کند؛ معیارها و خطاها داخل خود اسکریپت‌اند. ابزارها در cache و لاگ‌ها در sessionwork ممکن است بعد از بازسازی sandbox پاک شوند.
+
 ## بازسازی R441 و بازتولید گزارش Windows
 
 آخرین گزارش واقعی کاربر **5032/42** است؛ متن‌های پایین دربارهٔ 5055/1 تاریخی‌اند. اجرای Linux در بهترین حالت مدل محدود reader و subset است. خروجی‌ها باید تازه و خارج checkout باشند؛ `--help` برای static کل suite را اجرا می‌کند. محیط و hash ابزارها در همین سند پایین‌اند؛ محتوای `~/.cache` و `~/sessionwork` ممکن است حذف شود.

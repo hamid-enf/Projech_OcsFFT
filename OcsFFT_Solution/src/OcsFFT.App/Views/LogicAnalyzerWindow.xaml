@@ -700,14 +700,37 @@
 </StackPanel>
                     </WrapPanel>
                 </StackPanel>
-                <!-- Parallel bus width is explicit: the current board has seven
-                     lanes, while future board profiles may expose up to 16. -->
+                <!-- Optional pins are mapped in the decoder pin map. The
+                     current board profile limits active lanes; the engine
+                     still supports up to 16 software lanes. -->
                 <StackPanel x:Name="ParallelOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
                     <WrapPanel>
-                        <TextBlock Text="bus width (1–16):" VerticalAlignment="Center" Margin="0,0,6,0" />
-                        <TextBox x:Name="ParallelWidthBox" Width="48" Text="7"
-                                 ToolTip="Consecutive lanes from the mapped d0; every lane and optional clock must be enabled." />
+                        <StackPanel Width="90" Margin="0,0,10,6">
+                            <TextBlock Text="width (1–16)" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="ParallelWidthBox" Width="48" HorizontalAlignment="Left" Text="7"
+                                     ToolTip="Consecutive enabled lanes from mapped d0. Optional clk and en must also be enabled." />
+                        </StackPanel>
+                        <StackPanel Width="100" Margin="0,0,10,6">
+                            <TextBlock Text="clock edge" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="ParallelEdgeCombo" SelectedIndex="0" ToolTip="Used only when clk is mapped.">
+                                <ComboBoxItem Content="Rising" /><ComboBoxItem Content="Falling" />
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Width="90" Margin="0,0,10,6">
+                            <TextBlock Text="format" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="ParallelFormatCombo" SelectedIndex="0">
+                                <ComboBoxItem Content="Hex" /><ComboBoxItem Content="Decimal" /><ComboBoxItem Content="Binary" />
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Width="112" Margin="0,0,10,6">
+                            <TextBlock Text="enable active" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="ParallelEnableCombo" SelectedIndex="0" ToolTip="Used only when en is mapped in the pin map.">
+                                <ComboBoxItem Content="High" /><ComboBoxItem Content="Low" />
+                            </ComboBox>
+                        </StackPanel>
                     </WrapPanel>
+                    <TextBlock Text="Optional en gates bus samples. Same-sample en/clock changes are omitted; data/clock changes are marked uncertain. Clocked spans hold the last sampled value."
+                               FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
                 </StackPanel>
                 <!-- Manchester options (R193): polarity convention + explicit
                      first-edge phase for captures that begin at a bit boundary. -->

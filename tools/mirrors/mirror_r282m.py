@@ -255,7 +255,9 @@ def law_b_planner():
     # collapsed every sine to N=16)
     dac = src("OcsFFT_Solution/src/OcsFFT.Core/Signals/DacClock.cs")
     check("B8: the cap law is the capability ceiling (the cap-bug fix is in)",
-          "int cap = Math.Max(16, maxPoints);" in dac
+          "int cap = Math.Min(maxPoints, NdtrMax);" in dac
+          and "if (minimum > cap)" in dac
+          and "int lo = pass == 0 ? floor : minimum;" in dac
           and "Math.Min(Math.Max(minPoints, 16)" not in dac)
 
     # B9 the below-floor DIRECTION: pass 1 scans DESCENDING (largest N
@@ -322,8 +324,8 @@ def law_d_sources():
     check("D4: the port hands NDTR = N (HAL_DMA_Start with points)",
           "awg_dhr[channel], points) != HAL_OK" in port)
 
-    check("D5: ch B rides TIM2 (TSEL 1) alongside ch A's TIM7 (TSEL 6)",
-          "TIM2" in port and "DAC_CR_TSEL1_0) | DAC_CR_TEN1 | DAC_CR_DMAEN1) << 16" in port)
+    check("D5: ch B rides TIM2 (TSEL 2) alongside ch A's TIM7 (TSEL 6)",
+          "TIM2" in port and "DAC_CR_TSEL1_1) | DAC_CR_TEN1 | DAC_CR_DMAEN1) << 16" in port)
 
     # R282aa evolved D6: the port's wall is GONE (his bench — the editor
     # lift left every >1 MHz plan dying HERE, silently keeping the old

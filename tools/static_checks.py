@@ -43,6 +43,19 @@ def r441_search_refusal_problems(refuse):
     return []
 
 
+def r448_dac_cap_problems(source):
+    """Capability minimum, maximum, NDTR and actual-rate checks must hold together."""
+    code = ''.join(ch for _kind, ch in scan_csharp(source))
+    pins = ('int minimum = Math.Max(16, minPoints);',
+            'int cap = Math.Min(maxPoints, NdtrMax);',
+            'if (minimum > cap)',
+            'int lo = pass == 0 ? floor : minimum;',
+            'if (plan.Path ==  || plan.RateAboveSpec) continue;')
+    if any(pin not in code for pin in pins):
+        return ['SelectPoints must honor both capability bounds, NDTR and actual sample-rate limit']
+    return []
+
+
 def r75_scope_json_comma_problems(source):
     """All six commas are separately written after their own values."""
     sites = [
@@ -9134,8 +9147,7 @@ def check_r282m_awg_main_phase():
         problems.append("the dead convergence line is back (the strict law is the one law)")
 
     # the planner's round-bug fixes stay fixed
-    if "int cap = Math.Max(16, maxPoints);" not in dac:
-        problems.append("the SelectPoints cap must be the capability ceiling (the cap bug)")
+    problems.extend(r448_dac_cap_problems(dac))
     if "int step = pass == 0 ? 1 : -1;" not in dac:
         problems.append("pass 1 must scan descending (the below-floor direction bug)")
     for needle in ("WaveShapeKind", "QualityFloor", "GenerateShape", "EncodeCodes",
@@ -44682,7 +44694,7 @@ def check_file_trigger_seam_wiring():
         if not re.search(lazy_notice, opening) or not re.search(full_notice, opening):
             problems.append("open banners must preserve both trigger-refusal notices")
         runner = read(ROOT, "tools", "FileTriggerProbe", "Program.cs")
-        if any(tok not in runner for tok in ("pins < 55", "fakePassed < 58", "CAP-D31..D37 PASS")):
+        if any(tok not in runner for tok in ("pins < 55", "fakePassed < 62", "CAP-D31..D37 PASS")):
             problems.append("focused trigger runner must enforce both test groups")
         test_registry = read(src, "OcsFFT.Core", "SelfTest", "SelfTest.cs")
         if "FileTriggerIntegrityTests.Run" not in test_registry or "ReferenceReadIntegrityTests.Run" not in test_registry:
@@ -45396,6 +45408,28 @@ def check_r441_spi_live_wiring():
 
 
 CHECKS.append(("R282.441 live SPI latest-guide dispatch and fallback (static only)", check_r441_spi_live_wiring))
+
+
+def check_r446_scope_parallel_wiring():
+    """Source-level freshness/options guards with deliberate negative controls."""
+    cases = (
+        ("ScopeSearchFreshnessProbe/test_wiring.py", "R442 SCOPE FRESHNESS WIRING: 8/8 controls passed"),
+        ("ParallelEnableProbe/test_wiring.py", "PARALLEL UI WIRING: 10/10"),
+    )
+    problems = []
+    for name, expected in cases:
+        script = os.path.join(ROOT, "tools", *name.split("/"))
+        try:
+            result = subprocess.run([sys.executable, script], cwd=ROOT, capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as ex:
+            problems.append(name + " could not run: " + str(ex))
+            continue
+        if result.returncode != 0 or expected not in result.stdout:
+            problems.append(name + " failed: " + (result.stdout + result.stderr)[-2000:])
+    return problems
+
+
+CHECKS.append(("R282.446 Scope freshness and Parallel options wiring (static only)", check_r446_scope_parallel_wiring))
 
 
 def main():

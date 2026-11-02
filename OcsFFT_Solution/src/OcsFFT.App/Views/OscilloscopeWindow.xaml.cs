@@ -4942,6 +4942,7 @@ namespace Enf.OcsFFT.App.Views
                 // BuildFileTrigger consumer and the search judge. (The old
                 // "raw window" comment was stale since R260 and misled the
                 // external audit's F-04 into a false positive.)
+                InvalidateSearchForNewWindow();
                 _deepWindow[ch] = window;
                 _deepWindowFullRate = true;   // R173: the triggered window is full-rate
                 _frozenRecord[ch] = window;   // R278: the whole record outlives the drawn slice
@@ -5147,6 +5148,7 @@ namespace Enf.OcsFFT.App.Views
                             -preOut / _activeSampleRate + XPosSeconds(ch),
                             _profile.ScopeMaxPointsPerRender);
                     }
+                    InvalidateSearchForNewWindow();
                     _deepWindow[ch] = slice;   // the consumers ride the DRAWN window
                     _deepWindowFullRate = true;
                     if (!any)
@@ -5205,6 +5207,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (got >= 2)
                 {
+                    InvalidateSearchForNewWindow();
                     _deepWindow[ch] = tail;   // a fresh array per channel (see the triggered branch)
                 }
             }
@@ -10694,6 +10697,7 @@ namespace Enf.OcsFFT.App.Views
         /// denotes an empty file or display-only sparse preview.</summary>
         private void SetFileMeasurementWindow(double[] view, long retainedStart)
         {
+            InvalidateSearchForNewWindow();
             for (int ch = 0; ch < _deepWindow.Length; ch++)
             {
                 _deepWindow[ch] = null;
@@ -11040,10 +11044,24 @@ namespace Enf.OcsFFT.App.Views
         // a UI. The zone volt bounds are DISPLAY units (the mask
         // convention); the trigger itself always feeds RAW samples.
         // ==================================================================
+        private bool _searchHasDisplayedResult;
+
+        // Marks belong to the shown sample window, not merely the time axis.
+        // A new capture/slice/file must retire them without touching other
+        // annotation owners. This does not alter acquisition or measurements.
+        private void InvalidateSearchForNewWindow()
+        {
+            if (!_searchHasDisplayedResult) return;
+            _searchHasDisplayedResult = false;
+            if (ScopeChart != null) ScopeChart.ClearPointMarkers("scope.search");
+            if (SearchStatusText != null) SearchStatusText.Text = "Search cleared: the shown window changed; mark again.";
+        }
+
         private void RefuseTriggerSearch(string reason)
         {
             // A refusal must not leave earlier marks looking like a result
             // for the current file, trigger or zone.
+            _searchHasDisplayedResult = false;
             ScopeChart.ClearPointMarkers("scope.search");
             SearchStatusText.Text = "Search: refused.";
             ConfigHint.Text = "Search refused: " + reason;
@@ -11194,6 +11212,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             ScopeChart.ClearPointMarkers("scope.search");
+            _searchHasDisplayedResult = true;
             if (times.Count > 0)
             {
                 var labels = new string[times.Count];
@@ -11215,13 +11234,11 @@ namespace Enf.OcsFFT.App.Views
                 + (seams.Length > 0
                     ? " (trigger reset at declared seams; retained-sample positions, missing time not reconstructed)"
                     : "")
-                // R256: while the trigger loop runs, say WHICH capture the
-                // marks belong to — the window advances under them and the
-                // marks stay until re-marked or cleared (they are screen
-                // overlays, the scope's mask style).
+                // Marks are valid for this capture only; a new displayed
+                // window clears them rather than presenting a stale result.
                 + (_running && _triggerMode
                     ? " (capture #" + _captureCount.ToString(CultureInfo.InvariantCulture)
-                      + "; marks stay until re-marked or cleared)"
+                      + "; marks clear on the next window)"
                     : "")
                 // R282j (his «NTH/RISETIME/FALLTIME/A&B مارک نمی‌کنن» —
                 // the honest empty): a zero-fire search now SAYS ITS
@@ -11460,6 +11477,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnSearchClearMarks(object sender, RoutedEventArgs e)
         {
+            _searchHasDisplayedResult = false;
             ScopeChart.ClearPointMarkers("scope.search");
             SearchStatusText.Text = "";
         }
@@ -13143,6 +13161,7 @@ namespace Enf.OcsFFT.App.Views
             // 930 kS/s dropping while the mode was on. A mode change now
             // starts the view CLEAN: every line detaches, stream positions
             // reset, and the new mode's renderer owns an empty chart.
+            if (mode != 0) InvalidateSearchForNewWindow();
             if (mode != 0) ScopeChart.ClearAll();
             if (mode != 0) ClearMaskOverlay("mask needs the YT (time) display");   // R123
             else if (MaskCheck != null && MaskCheck.IsChecked == true) DrawMaskOverlay();   // R123b
@@ -13225,6 +13244,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void ResetDisplayBuffers()
         {
+            InvalidateSearchForNewWindow();
             if (_persistRings != null)
             {
                 for (int i = 0; i < _persistRings.Length; i++) _persistRings[i].Clear();

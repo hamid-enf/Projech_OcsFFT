@@ -226,6 +226,7 @@ namespace FileTriggerProbe
         internal readonly FakeMeasurement[] _measurements = { new FakeMeasurement(), new FakeMeasurement() };
         internal readonly double[][] _deepWindow = new double[2][], _frozenRecord = new double[2][];
         internal bool _deepWindowFullRate, _running, _triggerMode, _zoomOn, _lazyDisplayFailed;
+        private bool _searchHasDisplayedResult;
         private readonly CapturePyramidSlot _fileZoomPyramid = new CapturePyramidSlot();
         internal double[] _deepWindowFileSamples; internal double _deepWindowFileRate;
         internal long _deepWindowFileStart = -1, _captureCount;
@@ -439,6 +440,7 @@ namespace FileTriggerProbe
         }
         private void SetFileMeasurementWindow(double[] view, long retainedStart)
         {
+            InvalidateSearchForNewWindow();
             for (int ch = 0; ch < _deepWindow.Length; ch++)
             {
                 _deepWindow[ch] = null;
@@ -609,10 +611,18 @@ namespace FileTriggerProbe
             UpdateCursorReadout();   // stage 4.4: fresh window under the cursors
             if (_zoomOn) DrawZoom();
         }
+        private void InvalidateSearchForNewWindow()
+        {
+            if (!_searchHasDisplayedResult) return;
+            _searchHasDisplayedResult = false;
+            if (ScopeChart != null) ScopeChart.ClearPointMarkers("scope.search");
+            if (SearchStatusText != null) SearchStatusText.Text = "Search cleared: the shown window changed; mark again.";
+        }
         private void RefuseTriggerSearch(string reason)
         {
             // A refusal must not leave earlier marks looking like a result
             // for the current file, trigger or zone.
+            _searchHasDisplayedResult = false;
             ScopeChart.ClearPointMarkers("scope.search");
             SearchStatusText.Text = "Search: refused.";
             ConfigHint.Text = "Search refused: " + reason;
@@ -762,6 +772,7 @@ namespace FileTriggerProbe
             }
 
             ScopeChart.ClearPointMarkers("scope.search");
+            _searchHasDisplayedResult = true;
             if (times.Count > 0)
             {
                 var labels = new string[times.Count];
@@ -783,13 +794,11 @@ namespace FileTriggerProbe
                 + (seams.Length > 0
                     ? " (trigger reset at declared seams; retained-sample positions, missing time not reconstructed)"
                     : "")
-                // R256: while the trigger loop runs, say WHICH capture the
-                // marks belong to — the window advances under them and the
-                // marks stay until re-marked or cleared (they are screen
-                // overlays, the scope's mask style).
+                // Marks are valid for this capture only; a new displayed
+                // window clears them rather than presenting a stale result.
                 + (_running && _triggerMode
                     ? " (capture #" + _captureCount.ToString(CultureInfo.InvariantCulture)
-                      + "; marks stay until re-marked or cleared)"
+                      + "; marks clear on the next window)"
                     : "")
                 // R282j (his «NTH/RISETIME/FALLTIME/A&B مارک نمی‌کنن» —
                 // the honest empty): a zero-fire search now SAYS ITS
@@ -802,6 +811,12 @@ namespace FileTriggerProbe
                 // the numbers just never reached the user.
                 + (times.Count == 0 && seams.Length == 0 ? SearchEmptyWhy(fs, view, searchChannel) : "")
                 + ".";
+        }
+        private void OnSearchClearMarks(object sender, RoutedEventArgs e)
+        {
+            _searchHasDisplayedResult = false;
+            ScopeChart.ClearPointMarkers("scope.search");
+            SearchStatusText.Text = "";
         }
         private void DisplayLazyCapture()
         {
@@ -1642,6 +1657,8 @@ namespace FileTriggerProbe
         internal void RefreshReference() { DrawReference(); }
         internal void Clear() { OnClear(this, new RoutedEventArgs()); }
         internal void Search() { OnSearchMarkAll(this, new RoutedEventArgs()); }
+        internal void SearchClear() { OnSearchClearMarks(this, new RoutedEventArgs()); }
+        internal void SimulateNewWindow() { InvalidateSearchForNewWindow(); }
         internal void Go(long start) { GoSampleBox.Text = start.ToString(CultureInfo.InvariantCulture); OnGoSample(this, new RoutedEventArgs()); }
         internal void StartScan(long count) { StartLazyTriggerScan(FileTriggerFingerprint(), _loadedCapture.SampleRateHz, count); }
         internal void Retire() { RetireFileViewJobs(); }
@@ -1911,7 +1928,14 @@ namespace FileTriggerProbe
                     "CAP-D34: search marks only the real edge after the file seam");
                 Check(scope.SearchStatusText.Text.Contains("declared seams") && scope.SearchStatusText.Text.Contains("missing time not reconstructed"),
                     "CAP-D34: search names declared resets and does not invent missing time");
-                scope.Go(2); scope.ScopeChart.MaskMarkers = new[] { 7.0 }; scope.ScopeChart.RegionPresent = true; scope.Search();
+                scope.ScopeChart.MaskMarkers = new[] { 7.0 }; scope.ScopeChart.RegionPresent = true;
+                scope.ScopeChart.GuidePresent = true; scope.ScopeChart.CursorPresent = true;
+                scope.Go(2);
+                Check(scope.ScopeChart.Markers.Length == 0 && scope.SearchStatusText.Text.Contains("window changed")
+                    && scope.ScopeChart.MaskMarkers.Length == 1 && scope.ScopeChart.RegionPresent
+                    && scope.ScopeChart.GuidePresent && scope.ScopeChart.CursorPresent,
+                    "R442: a new file window retires only search marks and names the reason");
+                scope.Search();
                 Check(scope._deepWindowFileStart == 2 && scope.ScopeChart.Markers.Length == 1 && Near(scope.ScopeChart.Markers[0], 0.3),
                     "CAP-D34: Go preserves the full-file start; a seam on the window edge does not block a local edge");
                 Check(scope.ScopeChart.MaskMarkers.Length == 1 && scope.ScopeChart.RegionPresent,
@@ -1947,6 +1971,16 @@ namespace FileTriggerProbe
                 live._deepWindow[0] = new[] { -1.0, -1, 1, 1, -1, 1 }; live.Search();
                 Check(live.ScopeChart.Markers.Length == 2 && Near(live.ScopeChart.Markers[0], .2)
                     && Near(live.ScopeChart.Markers[1], .5), "CAP-D34: the existing live trigger search is unchanged");
+                Check(live.SearchStatusText.Text.Contains("marks clear on the next window"),
+                    "R442: live search states the lifetime of its marks");
+                live.ScopeChart.MaskMarkers = new[] { 8.0 }; live.ScopeChart.CursorPresent = true;
+                live.SimulateNewWindow();
+                Check(live.ScopeChart.Markers.Length == 0 && live.ScopeChart.MaskMarkers.Length == 1
+                    && live.ScopeChart.CursorPresent && live.SearchStatusText.Text.Contains("window changed"),
+                    "R442: a new triggered window clears only the old search owner");
+                live.Search(); live.SearchClear(); live.SearchStatusText.Text = "manual clear"; live.SimulateNewWindow();
+                Check(live.SearchStatusText.Text == "manual clear" && live.ScopeChart.MaskMarkers.Length == 1,
+                    "R442: a manual clear makes later invalidation a no-op");
                 var zone = Full(new[] { -1.0, 1, 1, 1, 1, 1 }, 3, false);
                 zone.ModeCombo.SelectedIndex = 0; zone.Display(); SetZone(zone, false, .2, .4); zone.Search();
                 Check(zone.ScopeChart.Markers.Length == 0 && zone.SearchStatusText.Text.Contains("incomplete"),

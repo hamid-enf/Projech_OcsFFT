@@ -67,6 +67,19 @@ class StaticGuardControls(unittest.TestCase):
             self.assertFalse(tamper_fixture_is_guarded(source.replace(token, '', 1)), token)
         self.assertFalse(tamper_fixture_is_guarded(source + '\ntamperedRoot.Remove("integrity_fnv1a64");'))
 
+    def test_dac_capability_and_sample_rate(self):
+        source = text('OcsFFT_Solution/src/OcsFFT.Core/Signals/DacClock.cs')
+        self.assertEqual([], checks.r448_dac_cap_problems(source))
+        changes = (('int minimum = Math.Max(16, minPoints);', 'int minimum = 16;'),
+                   ('int cap = Math.Min(maxPoints, NdtrMax);', 'int cap = Math.Max(16, maxPoints);'),
+                   ('if (minimum > cap)', 'if (minPoints > cap)'),
+                   ('int lo = pass == 0 ? floor : minimum;', 'int lo = pass == 0 ? floor : 16;'),
+                   ('if (plan.Path == "refused" || plan.RateAboveSpec) continue;',
+                    'if (plan.Path == "refused") continue;'))
+        for old, new in changes:
+            self.assertEqual(source.count(old), 1)
+            self.assertTrue(checks.r448_dac_cap_problems(source.replace(old, new, 1)), old)
+
     def test_manual_card_and_history(self):
         manual = text('docs/MANUAL_TESTS.md'); log = text('docs/SESSION_LOG.md')
         with tempfile.TemporaryDirectory(prefix='r441-static-guard-') as tmp:

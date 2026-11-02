@@ -406,6 +406,9 @@ namespace Enf.OcsFFT.App.Views
             BitOrderCombo.SelectionChanged += OnPageSettingSelected;
             SpiCsPolarityCombo.SelectionChanged += OnPageSettingSelected;
             I2sFormatCombo.SelectionChanged += OnPageSettingSelected;
+            ParallelEdgeCombo.SelectionChanged += OnPageSettingSelected;
+            ParallelFormatCombo.SelectionChanged += OnPageSettingSelected;
+            ParallelEnableCombo.SelectionChanged += OnPageSettingSelected;
             ManchesterConventionCombo.SelectionChanged += OnPageSettingSelected;
             ManchesterStartCombo.SelectionChanged += OnPageSettingSelected;
             NecActiveLevelCombo.SelectionChanged += OnPageSettingSelected;
@@ -5537,6 +5540,10 @@ namespace Enf.OcsFFT.App.Views
             if (parallel != null)
             {
                 config.SetOption(ParallelBusDecoder.WidthOption, ParallelWidthBox.Text.Trim());
+                config.SetOption(ParallelBusDecoder.EdgeOption, ParallelEdgeCombo.SelectedIndex == 1 ? "falling" : "rising");
+                config.SetOption(ParallelBusDecoder.FormatOption, ParallelFormatCombo.SelectedIndex == 1 ? "dec"
+                    : (ParallelFormatCombo.SelectedIndex == 2 ? "bin" : "hex"));
+                config.SetOption(ParallelBusDecoder.EnableLevelOption, ParallelEnableCombo.SelectedIndex == 1 ? "low" : "high");
             }
             NecIrDecoder necIr = decoder as NecIrDecoder;
             if (necIr != null)
@@ -5786,6 +5793,10 @@ namespace Enf.OcsFFT.App.Views
             NecActiveLevelCombo.SelectedIndex =
                 config.Option(NecIrDecoder.ActiveLevelOption, "low") == "high" ? 1 : 0;
             ParallelWidthBox.Text = config.Option(ParallelBusDecoder.WidthOption, ParallelWidthBox.Text);
+            ParallelEdgeCombo.SelectedIndex = config.Option(ParallelBusDecoder.EdgeOption, "rising") == "falling" ? 1 : 0;
+            string parallelFormat = config.Option(ParallelBusDecoder.FormatOption, "hex");
+            ParallelFormatCombo.SelectedIndex = parallelFormat == "dec" ? 1 : (parallelFormat == "bin" ? 2 : 0);
+            ParallelEnableCombo.SelectedIndex = config.Option(ParallelBusDecoder.EnableLevelOption, "high") == "low" ? 1 : 0;
             DmxBaudBox.Text = config.Option(DmxDecoder.BaudOption, DmxBaudBox.Text);
             FdArbBox.Text = config.Option(CanFdWireDecoder.BitrateOption, FdArbBox.Text);
             FdDataBox.Text = config.Option(CanFdWireDecoder.DataBitrateOption, FdDataBox.Text);

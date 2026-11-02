@@ -62,6 +62,7 @@ namespace LazyCaptureProbe
         }
         public void SetXRange(double start, double end) { XStart = start; XEnd = end; }
         public void SetLineVisible(int line, bool visible) { }
+        public void ClearPointMarkers(string owner) { }
         public void SetParametricData(int line, double[] x, double[] y) { Draws++; LastX = x; LastY = y; }
         public int CaptureSparseBucketBudget(int requested)
         {
@@ -141,7 +142,8 @@ namespace LazyCaptureProbe
         private const long MaxWindowSamples = 2000000;
         internal readonly FakeDispatcher Dispatcher = new FakeDispatcher();
         internal readonly FakeProfile _profile = new FakeProfile();
-        internal readonly FakeText ConfigHint = new FakeText(), CaptureTraceHint = new FakeText();
+        internal readonly FakeText ConfigHint = new FakeText(), CaptureTraceHint = new FakeText(), SearchStatusText = new FakeText();
+        private bool _searchHasDisplayedResult;
         internal readonly FakeButton RefButton = new FakeButton(), ZoomButton = new FakeButton();
         internal readonly FakePanel ZoomPanel = new FakePanel();
         internal readonly FakeText DisplayHint = new FakeText();
@@ -307,8 +309,16 @@ namespace LazyCaptureProbe
             }
             return sentence + ").";
         }
+        private void InvalidateSearchForNewWindow()
+        {
+            if (!_searchHasDisplayedResult) return;
+            _searchHasDisplayedResult = false;
+            if (ScopeChart != null) ScopeChart.ClearPointMarkers("scope.search");
+            if (SearchStatusText != null) SearchStatusText.Text = "Search cleared: the shown window changed; mark again.";
+        }
         private void SetFileMeasurementWindow(double[] view, long retainedStart)
         {
+            InvalidateSearchForNewWindow();
             for (int ch = 0; ch < _deepWindow.Length; ch++)
             {
                 _deepWindow[ch] = null;

@@ -84,9 +84,8 @@ namespace Enf.OcsFFT.Core.Signals
 
         /// <summary>Solve the integer clock law for the target frequency:
         /// d = K·TIMxCLK/(S·f*) must be a positive integer that factors
-        /// into (PSC+1)·(ARR+1). Exact when it is (the error is identically
-        /// zero); otherwise the nearest factorable divider with the error
-        /// reported honestly.</summary>
+        /// into (PSC+1)·(ARR+1). The reported error is in the numerical
+        /// model; actual clock accuracy and pin behaviour require a device test.</summary>
         public static DacClockPlan Solve(double timclkHz, double targetHz,
             int loopLength, int cycles)
         {
@@ -107,13 +106,14 @@ namespace Enf.OcsFFT.Core.Signals
                     + NdtrMax.ToString("N0") + ")";
                 return plan;
             }
-            if (targetHz <= 0 || timclkHz <= 0 || cycles < 1)
+            if (!(targetHz > 0) || double.IsInfinity(targetHz)
+                || !(timclkHz > 0) || double.IsInfinity(timclkHz) || cycles < 1)
             {
-                plan.Refusal = "the target, the clock and the cycle count must be positive";
+                plan.Refusal = "the target, the clock and the cycle count must be finite and positive";
                 return plan;
             }
 
-            double dIdeal = cycles * timclkHz / (loopLength * targetHz);
+            double dIdeal = (timclkHz / targetHz) * (cycles / (double)loopLength);
             if (dIdeal < 1)
             {
                 plan.Refusal = "the target is above the loop's ceiling (f* > K·TIMxCLK/S = "
@@ -128,7 +128,6 @@ namespace Enf.OcsFFT.Core.Signals
                 return plan;
             }
 
-            int d0 = (int)Math.Round(dIdeal);
             var singleUseCache = new Dictionary<int, int[]>(8);
             return SolveCore(timclkHz, targetHz, loopLength, cycles,
                 singleUseCache);
@@ -152,37 +151,69 @@ namespace Enf.OcsFFT.Core.Signals
             plan.TargetHz = targetHz;
             plan.LoopLength = loopLength;
             plan.Cycles = cycles;
-            double dIdeal = cycles * timclkHz / (loopLength * targetHz);
+            // SelectPoints calls this core directly, so repeat the public
+            // validation before any floating-point-to-int conversion.
+            if (loopLength < 16 || loopLength > NdtrMax || cycles < 1
+                || !(timclkHz > 0) || double.IsInfinity(timclkHz)
+                || !(targetHz > 0) || double.IsInfinity(targetHz))
+            {
+                plan.Refusal = "the loop, clock, target and cycle count are outside the finite supported range";
+                return plan;
+            }
+            double ratio = cycles / (double)loopLength;
+            double dIdeal = (timclkHz / targetHz) * ratio;
+            if (!(dIdeal >= 1) || double.IsInfinity(dIdeal) || dIdeal > int.MaxValue - 8)
+            {
+                plan.Refusal = "the target is outside the timer's supported integer divider reach";
+                return plan;
+            }
             int d0 = (int)Math.Round(dIdeal);
             double bestErr = double.PositiveInfinity;
-            int bestD = -1, bestA = 0, bestB = 0;
-            double bestFs = 0, bestF = 0;
+            int bestD = -1;
             for (int off = -2; off <= 2; off++)
             {
                 int d = d0 + off;
                 if (d < 1) continue;
                 int a, b;
                 if (!TryFactor16Cached(d, factorCache, out a, out b)) continue;
-                double fs = timclkHz / d;
-                double f = cycles * fs / loopLength;
-                double err = Math.Abs(f - targetHz);
-                if (err <= 1e-9 * targetHz)
-                {
-                    bestErr = 0; bestD = d; bestA = a; bestB = b; bestFs = fs; bestF = f;
-                    break;      // the unique exact divider — take it
-                }
-                if (err < bestErr)
-                {
-                    bestErr = err; bestD = d; bestA = a; bestB = b; bestFs = fs; bestF = f;
-                }
-            }
-            if (bestD < 0)
-            {
-                plan.Refusal = "no factorable divider near d = " + d0 + " (not a product of two 16-bit values)";
-                return plan;
+                double err = Math.Abs((timclkHz / d) * ratio - targetHz);
+                if (err < bestErr) { bestErr = err; bestD = d; }
+                if (err == 0) break;
             }
 
-            plan.Path = bestErr <= 0 ? "exact" : "approx";
+            // The five-divisor shortcut is safe only when even the nearest
+            // unexamined integer on BOTH sides cannot improve the result.
+            // Frequency is monotone on each side of dIdeal. If that bound
+            // fails, examine the two adjacent ARR candidates for every PSC;
+            // this bounded fallback covers all representable register pairs.
+            double below = d0 > 3 ? Math.Abs((timclkHz / (d0 - 3)) * ratio - targetHz) : double.PositiveInfinity;
+            double above = Math.Abs((timclkHz / (d0 + 3)) * ratio - targetHz);
+            if (bestD < 0 || below < bestErr || above < bestErr)
+            {
+                for (int a = 1; a <= TimerMax; a++)
+                {
+                    int maxB = Math.Min(TimerMax, int.MaxValue / a);
+                    if (maxB < 1) break;
+                    double idealB = dIdeal / a;
+                    int lower = idealB < 1 ? 1 : (idealB >= maxB ? maxB : (int)Math.Floor(idealB));
+                    int upper = Math.Min(maxB, lower + 1);
+                    for (int b = lower; b <= upper; b++)
+                    {
+                        int d = (int)((long)a * b);
+                        double err = Math.Abs((timclkHz / d) * ratio - targetHz);
+                        if (err < bestErr) { bestErr = err; bestD = d; }
+                    }
+                }
+            }
+            int bestA, bestB;
+            if (bestD < 1 || !TryFactor16Cached(bestD, factorCache, out bestA, out bestB))
+            {
+                plan.Refusal = "no representable finite timer divider was found";
+                return plan;
+            }
+            double bestFs = timclkHz / bestD;
+            double bestF = bestFs * ratio;
+            plan.Path = bestF == targetHz ? "exact" : "approx";
             plan.Psc = bestA - 1;
             plan.Arr = bestB - 1;
             plan.Fs = bestFs;
@@ -192,6 +223,28 @@ namespace Enf.OcsFFT.Core.Signals
             plan.RateAboveSpec = bestFs > SpecMaxFs;
             plan.DmaBytes = loopLength * 2;
             return plan;
+        }
+
+        /// <summary>Lower bound before factoring: evaluate the integer
+        /// dividers surrounding the ideal real-valued divider. Frequency is
+        /// monotone on either side; the extra neighbours protect against
+        /// rounding at the integer boundary. Infinity means unreachable.</summary>
+        private static double BestIntegerError(double timclkHz, double targetHz, int loopLength)
+        {
+            double ratio = 1.0 / loopLength;
+            double ideal = (timclkHz / targetHz) * ratio;
+            if (!(ideal >= 1) || double.IsInfinity(ideal) || ideal > int.MaxValue - 8)
+                return double.PositiveInfinity;
+            int center = (int)Math.Floor(ideal);
+            double best = double.PositiveInfinity;
+            for (int off = -1; off <= 2; off++)
+            {
+                int d = center + off;
+                if (d < 1) continue;
+                double error = Math.Abs((timclkHz / d) * ratio - targetHz);
+                if (error < best) best = error;
+            }
+            return best;
         }
 
         /// <summary>R107 (S17c-01): TryFactor16 behind the pure-function
@@ -460,20 +513,20 @@ namespace Enf.OcsFFT.Core.Signals
         {
             var sel = new PointSelection();
             sel.QualityFloor = QualityFloor(shape);
-            int floor = Math.Max(16, Math.Max(minPoints, sel.QualityFloor));
-            // the cap is the CAPABILITY ceiling (maxPoints, never below 16) —
-            // NOT clamped by minPoints (the R282m numeric sim caught the old
-            // Math.Min collapsing the whole quality window to 16 whenever
-            // minPoints >= 16: every sine then planned N=16 below its floor)
-            int cap = Math.Max(16, maxPoints);
-            if (minPoints > cap)
+            int minimum = Math.Max(16, minPoints);
+            int floor = Math.Max(minimum, sel.QualityFloor);
+            // Hardware capability and NDTR are hard bounds, including in the
+            // below-quality-floor fallback. Never promote a max below 16.
+            int cap = Math.Min(maxPoints, NdtrMax);
+            if (minimum > cap)
             {
-                sel.Refusal = "the capability window is empty (min " + minPoints + ", max " + maxPoints + ")";
+                sel.Refusal = "the capability window is empty (min " + minimum + ", max " + cap + ")";
                 return sel;
             }
-            if (targetHz <= 0 || timclkHz <= 0)
+            if (!(targetHz > 0) || double.IsInfinity(targetHz)
+                || !(timclkHz > 0) || double.IsInfinity(timclkHz))
             {
-                sel.Refusal = "the target and the clock must be positive";
+                sel.Refusal = "the target and the clock must be finite and positive";
                 return sel;
             }
 
@@ -482,7 +535,7 @@ namespace Enf.OcsFFT.Core.Signals
             // N <= spec/f squeezes high targets down).
             for (int pass = 0; pass < 2; pass++)
             {
-                int lo = pass == 0 ? floor : 16;
+                int lo = pass == 0 ? floor : minimum;
                 int hi = pass == 0 ? cap : Math.Min(cap, floor - 1);
                 if (hi < lo) continue;
                 DacClockPlan best = null;
@@ -510,8 +563,11 @@ namespace Enf.OcsFFT.Core.Signals
                     // any within-spec candidate exists — skip the overspec
                     // Ns entirely in the search (they are only a fallback)
                     if (n * targetHz > SpecMaxFs) continue;
+                    // Even a hypothetical unrestricted integer divider cannot
+                    // beat this pass's current plan: factoring cannot help.
+                    if (best != null && BestIntegerError(timclkHz, targetHz, n) >= Math.Abs(best.ErrorHz)) continue;
                     DacClockPlan plan = SolveCore(timclkHz, targetHz, n, 1, factorCache);
-                    if (plan.Path == "refused") continue;
+                    if (plan.Path == "refused" || plan.RateAboveSpec) continue;
                     if (best == null) { best = plan; bestN = n; }
                     else
                     {
@@ -524,7 +580,7 @@ namespace Enf.OcsFFT.Core.Signals
                         bool better = false;
                         if (plan.Path == "exact" && best.Path != "exact") better = true;
                         else if (plan.Path == "approx" && best.Path == "approx"
-                            && Math.Abs(plan.ErrorHz) < Math.Abs(best.ErrorHz) - 1e-12) better = true;
+                            && Math.Abs(plan.ErrorHz) < Math.Abs(best.ErrorHz)) better = true;
                         if (better) { best = plan; bestN = n; }
                     }
                     // R107 (S17c-01): THE EARLY EXACT — the scan's own
@@ -545,13 +601,14 @@ namespace Enf.OcsFFT.Core.Signals
                     {
                         sel.Note = "N=" + bestN + " is below the " + shape + " quality floor ("
                             + sel.QualityFloor + ") \u2014 the DAC's 1 Msps spec caps this frequency at N\u2264"
-                            + (int)(SpecMaxFs / targetHz) + "; the clock is still " + best.Path + ".";
+                            + (SpecMaxFs / targetHz).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
+                            + "; the clock is still " + best.Path + ".";
                     }
                     else
                     {
                         sel.Note = best.Path == "exact"
-                            ? "exact clock: " + best.Fout.ToString("0.########", System.Globalization.CultureInfo.InvariantCulture)
-                                + " Hz (error identically zero; PSC=" + best.Psc + ", ARR=" + best.Arr + ")"
+                            ? "exact clock in the numeric model: " + best.Fout.ToString("0.########", System.Globalization.CultureInfo.InvariantCulture)
+                                + " Hz (modeled error zero; PSC=" + best.Psc + ", ARR=" + best.Arr + ")"
                             : "best integer clock: error " + best.ErrorHz.ToString("+0.######;-0.######", System.Globalization.CultureInfo.InvariantCulture)
                                 + " Hz (" + best.ErrorPpm.ToString("+0.0;-0.0", System.Globalization.CultureInfo.InvariantCulture) + " ppm)";
                     }
@@ -571,8 +628,8 @@ namespace Enf.OcsFFT.Core.Signals
             }
             else
             {
-                sel.Refusal = "no factorable clock found for the target in N = 16.." + cap
-                    + " (the timer's integer divisors do not reach it) \u2014 try a nearby frequency.";
+                sel.Refusal = "no in-spec reachable clock was found for N = " + minimum + ".." + cap
+                    + " \u2014 check the actual sample rate and try a nearby frequency.";
             }
             return sel;
         }

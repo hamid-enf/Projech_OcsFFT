@@ -35,6 +35,10 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         public const string D0Pin = "d0";
         /// <summary>Optional pin role of the clock lane.</summary>
         public const string ClkPin = "clk";
+        /// <summary>Optional validity gate. Unmapped preserves ungated behaviour.</summary>
+        public const string EnablePin = "en";
+        /// <summary>Option: enable polarity high/low (default "high").</summary>
+        public const string EnableLevelOption = "enable_level";
         /// <summary>Option: bus width 1..16 (default "8").</summary>
         public const string WidthOption = "width";
         /// <summary>Option: clock edge rising/falling (default "rising").</summary>
@@ -49,11 +53,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         public string Name { get { return "Parallel bus"; } }
         public string Description
         {
-            get { return "A width-bit bus on consecutive lanes from d0: free-running value changes, or clocked sampling on an optional clock lane."; }
+            get { return "A width-bit bus on consecutive lanes from d0: free-running or clocked, with an optional enable gate."; }
         }
         public DecoderPin[] Pins
         {
-            get { return new[] { new DecoderPin(D0Pin, true), new DecoderPin(ClkPin, false) }; }
+            get { return new[] { new DecoderPin(D0Pin, true), new DecoderPin(ClkPin, false),
+                new DecoderPin(EnablePin, false) }; }
         }
 
         public DecoderResult Decode(LogicCapture capture, DecoderConfig config)
@@ -89,6 +94,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 return result;
             }
 
+            int? enable = config.LaneOf(EnablePin);
+            if (enable != null && (enable.Value < 0 || enable.Value >= capture.LaneCount))
+            {
+                result.Error = EnablePin + " lane " + enable.Value + " is outside this capture's 0.."
+                    + (capture.LaneCount - 1) + " lanes.";
+                return result;
+            }
             string widthText = config.Option(WidthOption, "8").Trim();
             int width;
             if (!int.TryParse(widthText, NumberStyles.Integer, CultureInfo.InvariantCulture, out width)
@@ -101,6 +113,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             {
                 result.Error = "The bus needs lanes " + d0.Value + ".." + (d0.Value + width - 1)
                     + " but this capture has " + capture.LaneCount + " lanes.";
+                return result;
+            }
+            if (enable != null && ((enable.Value >= d0.Value && enable.Value < d0.Value + width)
+                || (clk != null && enable.Value == clk.Value)))
+            {
+                result.Error = "The enable lane must differ from the bus lanes and clock.";
                 return result;
             }
             if (laneMask != null)
@@ -118,6 +136,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     result.Error = "Clock lane D" + clk.Value + " is not enabled.";
                     return result;
                 }
+                if (enable != null && (enable.Value >= laneMask.Length || !laneMask[enable.Value]))
+                {
+                    result.Error = "Enable lane D" + enable.Value + " is not enabled.";
+                    return result;
+                }
+            }
+            string enableLevel = config.Option(EnableLevelOption, "high").Trim();
+            if (enableLevel != "high" && enableLevel != "low")
+            {
+                result.Error = "The 'enable_level' option must be high/low (got '" + enableLevel + "').";
+                return result;
             }
             string format = config.Option(FormatOption, "hex").Trim();
             if (format != "hex" && format != "dec" && format != "bin")
@@ -136,56 +165,87 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             uint[] words = capture.Words;
             int n = words.Length;
 
-            // The value spans: (first sample, value), consecutive repeats collapsed.
-            var spans = new List<KeyValuePair<long, int>>();
-            if (clk == null)
+            // A seam is not an observed bus or clock transition. End the
+            // old span at the boundary; free-running values can start from
+            // the first retained sample, but clocked values need a new edge
+            // observed wholly inside the next segment. Keep at most RowCap
+            // completed spans: an additional span proves the visible cap.
+            int[] seams = LogicFilter.BuildSeamIndexArray(n, capture.SegmentLength,
+                capture.SegmentOffset, capture.SegmentStarts);
+            if (seams.Length > 0)
+                result.Warnings.Add("Parallel bus has discontinuities: spans stop at known seams and clock edges across gaps are not inferred; missing time is unknown.");
+            var spans = new List<BusSpan>();
+            int activeStart = -1, activeValue = -1, seamCursor = 0;
+            bool activeUncertain = false;
+            bool previousClock = clk != null && ((words[0] >> clk.Value) & 1u) != 0u;
+            int coincidentEnableEdges = 0, coincidentDataEdges = 0;
+            bool capped = false;
+            for (int i = 0; i < n; i++)
             {
-                int last = -1;
-                for (int i = 0; i < n; i++)
+                bool boundary = seamCursor < seams.Length && i == seams[seamCursor];
+                if (boundary)
                 {
-                    int value = (int)((words[i] >> d0.Value) & mask);
-                    if (value != last)
+                    seamCursor++;
+                    if (activeStart >= 0)
                     {
-                        spans.Add(new KeyValuePair<long, int>(i, value));
-                        last = value;
+                        spans.Add(new BusSpan(activeStart, i, activeValue, activeUncertain));
+                        activeStart = -1;
                     }
                 }
-            }
-            else
-            {
-                bool prev = ((words[0] >> clk.Value) & 1u) != 0u;
-                int last = -1;
-                for (int i = 1; i < n; i++)
+                bool observed = clk == null;
+                if (clk != null)
                 {
                     bool level = ((words[i] >> clk.Value) & 1u) != 0u;
-                    bool isEdge = edge == "rising" ? (!prev && level) : (prev && !level);
-                    if (isEdge)
+                    observed = i > 0 && !boundary
+                        && (edge == "rising" ? (!previousClock && level) : (previousClock && !level));
+                    previousClock = level;
+                    if (observed && enable != null
+                        && ((words[i - 1] ^ words[i]) & (1u << enable.Value)) != 0)
                     {
-                        int value = (int)((words[i] >> d0.Value) & mask);
-                        if (value != last)
-                        {
-                            spans.Add(new KeyValuePair<long, int>(i, value));
-                            last = value;
-                        }
+                        // At this resolution the gate and sampling-edge order
+                        // is unknown; omit this ambiguous value rather than guess.
+                        observed = false;
+                        coincidentEnableEdges++;
                     }
-                    prev = level;
+                }
+                bool enabled = enable == null
+                    || ((((words[i] >> enable.Value) & 1u) != 0u) == (enableLevel == "high"));
+                if (!enabled && activeStart >= 0)
+                {
+                    spans.Add(new BusSpan(activeStart, i, activeValue, activeUncertain));
+                    activeStart = -1;
+                }
+                if (!observed || !enabled) continue;
+                int value = (int)((words[i] >> d0.Value) & mask);
+                // A bus level changing in the sampling interval is visible,
+                // but the physical order of clock and data is not. Separate
+                // certainty changes even for equal adjacent sampled values.
+                bool uncertain = clk != null
+                    && (((words[i - 1] ^ words[i]) >> d0.Value) & (uint)mask) != 0;
+                if (uncertain) coincidentDataEdges++;
+                if (activeStart < 0 || value != activeValue || uncertain != activeUncertain)
+                {
+                    if (activeStart >= 0) spans.Add(new BusSpan(activeStart, i, activeValue, activeUncertain));
+                    if (spans.Count >= RowCap) { capped = true; break; }
+                    activeStart = i;
+                    activeValue = value;
+                    activeUncertain = uncertain;
                 }
             }
+            if (!capped && activeStart >= 0) spans.Add(new BusSpan(activeStart, n, activeValue, activeUncertain));
 
+            if (coincidentEnableEdges > 0)
+                result.Warnings.Add("Parallel bus enable and clock changed in the same sample; physical edge order is unknown, so ambiguous samples were omitted.");
+            if (coincidentDataEdges > 0)
+                result.Warnings.Add("Parallel bus data and clock changed in the same sample; physical edge order is unknown, so affected values are uncertain.");
             double fs = capture.SampleRateHz;
-            bool capped = false;
             for (int k = 0; k < spans.Count; k++)
             {
-                if (result.Rows.Count == RowCap)
-                {
-                    capped = true;
-                    break;
-                }
-                long endSample = k + 1 < spans.Count ? spans[k + 1].Key : n;
-                string text = FormatValue(spans[k].Value, width, format);
-                result.Rows.Add(new DecoderRow(spans[k].Key / fs, endSample / fs, "bus", text));
-                result.Annotations.Add(new DecoderAnnotation(spans[k].Key / fs,
-                    endSample / fs, d0.Value, text));
+                BusSpan span = spans[k];
+                string text = FormatValue(span.Value, width, format)
+                    + (span.Uncertain ? " [uncertain: clock/data transition]" : "");
+                result.Rows.Add(new DecoderRow(span.Start / fs, span.End / fs, "bus", text));
+                result.Annotations.Add(new DecoderAnnotation(span.Start / fs, span.End / fs, d0.Value, text));
             }
             if (capped && result.Rows.Count > 0)
             {
@@ -195,6 +255,14 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     "row cap reached (" + RowCap + ") — the rest of the capture was not decoded"));
             }
             return result;
+        }
+
+        private struct BusSpan
+        {
+            public readonly int Start, End, Value;
+            public readonly bool Uncertain;
+            public BusSpan(int start, int end, int value, bool uncertain)
+            { Start = start; End = end; Value = value; Uncertain = uncertain; }
         }
 
         private static string FormatValue(int value, int width, string format)

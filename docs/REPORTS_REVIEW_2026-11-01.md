@@ -1,3 +1,11 @@
+> **به‌روزرسانی ۲۰۲۶-۱۱-۰۲ / R442–R448:** مرور جداگانهٔ سه بسته و همهٔ موارد بازِ جدول‌های زیر همچنان معتبر است؛ این به‌روزرسانی بر عبارت‌های تاریخی مقدم است. Scope freshness به‌طور محدود و مصنوعی اصلاح شد؛ PS/2 و Parallel seam/enable/عدم‌قطعیت و SPI deselect با oracle و جهش سنجیده شدند؛ SL-16 divider/guard و min/max/NDTR اصلاح شد. جزئیات و نتیجهٔ هر آزمون [`R448`](DIGITAL_SCOPE_DAC_R448_2026-11-02.md). Windows/برد هنوز تأیید نشده‌اند؛ فقط 3D رباتیک معوق است و SPI پرسرعت فعال می‌ماند.
+>
+> | بسته | پیشرفت R442–R448 | همچنان باز |
+> |---|---|---|
+> | ۱ Scope | Search owner روی پنجرهٔ تازه پاک می‌شود؛ فایل **62/0 fake + 1342/0 بخش Capture** و lazy **102/0 fake**. | WPF، domain invert/AC، cursor/hysteresis/worker، crash و حفظ نمونهٔ واقعی. |
+> | ۲ Measurement / Signal Lab / MSO | SL-16 جست‌وجوی timer و حدود سخت‌افزار با oracle **160/160** و **6/6 sweep**؛ Measurement/FFT regression جدا پاس مصنوعی. | metrology، clock واقعی، raw/filtered، jitter/ENOB، timing/sync و UI/برد. |
+> | ۳ LA / Digital Output / offload | Parallel seam **7/0**، enable **8/0** و PS/2 **7/0**؛ SPI **53/0** و twin **11/11 assertion با تفاوت‌های عمدی**. | SPI پرسرعت روی برد، ۱۲ بردار دیگر و قرارداد نسخه/caps/continuation و مقایسهٔ C#/firmware؛ zero-loss اثبات نشده. |
+
 > **به‌روزرسانی ۲۰۲۶-۱۱-۰۲ / R441:** جدول‌های سه سشن زیر همچنان ریز ادعاها و پیشنهادهای مستقل‌اند؛ یافته‌های جدیدِ واقعی و وضعیت متفاوت از تاریخ خود هر ردیف را این جدول بر آنها مقدم بدان. جزئیات، محدودیت‌ها و آزمون‌ها [`R441`](REPORTED_SELFTEST_R441_2026-11-02.md).
 >
 > | بسته | پیشرفت تازه | هنوز باز / شرط پذیرش |
@@ -35,7 +43,7 @@
 | CUR-1…5، CRS-1 | `OscilloscopeWindow` هنوز `CursorDragHoldMs=800`، فراخوانی‌های `UpdateCursorReadout` و مسیر cursor دارد (**سورس**). شدت snap/crawl، تغییر s/div و exception باید با زمان/تست Windows بررسی شوند؛ بدون نمایش واقعی نتیجه قطعی نیست. |
 | TRG-1…7 | **TRG-1/2/3/5 جزئی اصلاح و مصنوعی:** paired Setup/Hold، Nth/Both و Glitch polarity با migration و diagnostic در [`R440`](SPI_TRIGGER_MEASUREMENT_FFT_R440_2026-11-01.md)؛ Core/پیرامون ساختگی و runner فیلترشده پاس شده‌اند. hysteresis، Pulse Width، armed/waiting، Windows و برد بازند. |
 | AUT-1، RAT-1، CAL-1…3، HW-1 | autoset کامل، epoch نرخ زنده و calibration AC/invert/probe نیازمند قرارداد و آزمون هستند؛ تغییر نرخ در جریان بدون مرز epoch مجاز نیست. `HW-1` اطلاع/تخمین است نه اولویت مستقل. |
-| SM-1…5 | دامنهٔ search در برابر invert/AC، کهنگی mark، پاک‌شدن annotationهای دیگر، اسکن UI و hysteresis **باز**. `ClearMarkers` و `OnSearchMarkAll` در سورس وجود دارند؛ حذف/بازتولید هر اثر جداگانه لازم است. |
+| SM-1…5 | **جزئی:** مالک `scope.search` پس از تغییر پنجرهٔ نمایش پاک می‌شود و mask/cursor جدا می‌مانند، fixture ساختگی در R442؛ دامنهٔ invert/AC، تمام مسیرهای freshness، اسکن UI، hysteresis و WPF واقعی بازند. |
 | RF-1…5 / LEI | `RenderStreamWindow` و mirror فعلی در مسیر نمایش‌اند. هر بهینه‌سازی باید W1…W9، eviction، gap/seam، non-finite، ترتیب min/max، readers و locking را در shadow mode با legacy مقایسه کند؛ دادهٔ acquisition/measurement نباید حذف، فشرده یا جعل شود. GPU یا موتور بومی به‌تنهایی هزینهٔ ساخت داده را حذف نمی‌کند. |
 | F1…F5 و crash FFT | exception receiver، dispatcher swallow، teardown، faulted drain و bitness باید مستقل بررسی شوند؛ تشخیص crash مجهول است. پیشنهاد stress/flight-recorder و log exit، جایگزین شواهد واقعی crash نیست. |
 | REC-1 | **اصلاح و مصنوعی:** bulk copy در little-endian با fallback پیشین big-endian؛ oracle **18/0** و جهش offset/hash. ترتیب checkpoint/FNV حفظ شده؛ speed، big-endian، خرابی برق و write-behind/backpressure هنوز تأیید نشده‌اند. [`R434`](ACQUISITION_DIGITAL_2D_R434_2026-11-01.md). |
@@ -133,7 +141,7 @@
 | SL-13 | باز: بودجهٔ تولید live روی DispatcherTimer و underrun؛ پخش را بدون جعل زمان/نمونه به worker و ring قابل‌اندازه‌گیری منتقل کن. |
 | SL-14 | باز: `ComputeMath` با B کوتاه، tail صفر می‌شود؛ عمق AM و سقف soft clip ثابت‌اند. قرارداد طول/واحد و تست tail لازم است. |
 | SL-15 | باز: نرمال‌سازی EVM/MER، CCDF سمبل در برابر waveform، نگاشت QPSK و فاز APSK؛ سازگاری استاندارد مستقل سنجیده شود. |
-| SL-16 | باز: guard سرریز divisor در `DacClock.SolveCore` و کفایت جستجوی ±۲؛ مرجع brute-force/مرز int لازم است. |
+| SL-16 | **اصلاح عددی/مصنوعی R448:** guard و کران NDTR/min/max، جست‌وجوی تضمین‌شدهٔ عامل‌های مجاز در دامنهٔ int حفظ‌شده و پرهیز از exact کاذب؛ oracle گویا **160/160** و انتخاب جدول **6/6**. نرخ، clock و pin فیزیکی هنوز اندازه‌گیری نشده‌اند. |
 | SL-17 | باز: درون‌یابی خطی و period estimation با decimation/لبهٔ parabolic؛ anti-alias و resample جایگزین فقط با معیار خطا. |
 | SL-18 | باز: coherence خطوط `SpectrumSynthesizer`، فعال‌شدن پنهان B هنگام upload و ماهیت unipolar PWM؛ قرارداد خروجی/آزمون UI لازم است. |
 | SL-19 | **اصلاح:** دورهٔ برابر مدت burst به‌جای `Wait(0)` بدون فاصله تولید می‌شود؛ C# **۹/۰** همراه SL-20، شامل مساوی، فاصلهٔ مثبت، chunk و reset. |
@@ -214,7 +222,7 @@
 | B21 | باز: محل حافظهٔ pattern و cache/jitter بعد از اندازه‌گیری واقعی. |
 | B22 | باز: triggered capture، discontinuity و سقف deep capture با firmware/host و memory budget واقعی. |
 | B23 | باز: seam-aware برای پروتکل‌های نام‌برده؛ هیچ فریم نباید از gap نامعلوم عبور کند. |
-| B24 | **جزئی:** ۱۱ بردار از ۲۶ بردار گزارش به C# داده شده‌اند: ۴ UART/I²C، ۴ SPI، ۳ Modbus/LIN/1-Wire؛ ۱۵ بردار دیگر از همین مسیر بازند. fixtures internal-roundtrip و نه گواه استاندارد/بردند. چهار mode SPI در fixture مستقل با twin C مقایسه شد، اما تفاوت‌های LSB، gap، CS و طول مانع parity/offload است؛ [`R440`](SPI_TRIGGER_MEASUREMENT_FFT_R440_2026-11-01.md). |
+| B24 | **جزئی:** اکنون ۱۴ بردار از ۲۶ بردار گزارش به C# داده شده‌اند: ۴ UART/I²C، ۴ SPI، ۳ Modbus/LIN/1-Wire، یک PS/2 و دو Parallel؛ **۱۲ بردار دیگر** از همین مسیر بازند. مقایسهٔ مقدار گزارش است نه الزاماً تطبیق تک‌تک metadata؛ fixtures internal-roundtrip و نه گواه استاندارد/بردند. چهار mode SPI در fixture مستقل با twin C مقایسه شد، اما تفاوت‌های LSB، gap، CS و طول مانع parity/offload است؛ [`R440`](SPI_TRIGGER_MEASUREMENT_FFT_R440_2026-11-01.md)، [`R448`](DIGITAL_SCOPE_DAC_R448_2026-11-02.md). |
 | B25 | باز: trigger/search/statistics/detect سخت‌افزاری بعد از integrity و fixture مستقل. |
 | B26 | باز: LIN auto-baud/timeout، Modbus/DMX tick، CAN error، SMBus کامل و خلاصهٔ I²S/Parallel؛ ادعای پوشش twin کافی نیست. |
 | B27 | باز: بردار CAN-FD provisional با مرجع مستقل یا ضبط معتبر بازبینی شود؛ قبل از آن انطباق ادعا نشود. |

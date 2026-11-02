@@ -482,6 +482,42 @@ internal static class SpiAuditProbe
             && unframed.Rows[0].Text.Contains(SpiDecoder.AlignmentUncertaintyTag)
             && ProtocolMatcher.ParseLabelByte(unframed.Rows[0].Text) == null);
     }
+    private static void CoincidentDeselect()
+    {
+        var decoder = new SpiDecoder(); bool safe = true; int cases = 0;
+        for (int cpol = 0; cpol <= 1; cpol++) for (int cpha = 0; cpha <= 1; cpha++)
+        for (int active = 0; active <= 1; active++)
+        {
+            List<int> samples; uint[] wire = HandBuilt(cpol, cpha, true, active, 16, 0xA55Au, 0x3CC3u, 4, out samples);
+            int last = samples[15];
+            for (int i = last; i < wire.Length; i++)
+                wire[i] = active == 0 ? wire[i] | 8u : wire[i] & ~8u;
+            DecoderConfig cfg = Config(cpol, cpha); cfg.SetOption("cs-polarity", active == 0 ? "low" : "high");
+            DecoderResult r = decoder.Decode(new LogicCapture(wire, 100000000.0, 4), cfg);
+            safe &= r.Error == null && r.Rows.Count == 2 && Has(r, "deselection and SCLK")
+                && Has(r, "physical edge order") && Has(r, "partial word");
+            foreach (DecoderRow row in r.Rows) safe &= row.EndSeconds * 100000000.0 < last;
+            cases++;
+        }
+        Check("CS deassertion at a sampling edge warns and never completes the partial word", safe, "modes/polarities=" + cases);
+        bool guideSafe = true; int guideCases = 0;
+        for (int cpol = 0; cpol <= 1; cpol++) for (int active = 0; active <= 1; active++)
+        {
+            List<int> samples; uint[] wire = HandBuilt(cpol, 0, true, active, 8, 0xA5u, 0x3Cu, 4, out samples);
+            int launch = samples[7] + 1;
+            while (launch < wire.Length && Level(wire[launch - 1], 0) == Level(wire[launch], 0)) launch++;
+            if (launch >= wire.Length) throw new InvalidDataException("missing last launch boundary");
+            for (int i = launch; i < wire.Length; i++) wire[i] = active == 0 ? wire[i] | 8u : wire[i] & ~8u;
+            DecoderConfig cfg = Config(cpol, 0); cfg.SetOption("cs-polarity", active == 0 ? "low" : "high");
+            DecoderResult r = decoder.Decode(new LogicCapture(wire, 100000000.0, 4), cfg);
+            int uncertainGuides = 0;
+            foreach (DecoderAnnotation guide in r.BitAnnotations)
+                if (At(guide.EndSeconds, 100000000.0, launch) && guide.Label.EndsWith(" ?", StringComparison.Ordinal)) uncertainGuides++;
+            guideSafe &= r.Error == null && r.Rows.Count == 2 && uncertainGuides == 2 && Has(r, "deselection and SCLK");
+            guideCases++;
+        }
+        Check("a bit guide ending at coincident CS deassertion stays visible but uncertain", guideSafe, "polarities=" + guideCases);
+    }
     public static int Main(string[] args)
     {
         using (var doc = JsonDocument.Parse(File.ReadAllText(args[0])))
@@ -489,7 +525,7 @@ internal static class SpiAuditProbe
             JsonElement first = default(JsonElement); int count = 0;
             foreach (JsonElement v in doc.RootElement.EnumerateArray())
             { if (count == 0) first = v; Vector(v); count++; }
-            Check("exactly four report SPI modes exercised", count == 4); HandMatrix(); Safety(first); LongTransactions();
+            Check("exactly four report SPI modes exercised", count == 4); HandMatrix(); Safety(first); LongTransactions(); CoincidentDeselect();
         }
         Console.WriteLine("SPI AUDIT: " + passed + " passed / " + failed + " failed (synthetic only; no board/WPF)");
         return failed == 0 ? 0 : 1;

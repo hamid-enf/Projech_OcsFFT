@@ -1389,6 +1389,17 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(dcNdtr.Path == "refused" && dcNdtr.Refusal.Contains("NDTR")
                 && dcCeil.Path == "refused" && dcCeil.Refusal.Contains("ceiling"),
                 "H7 clock truth: the honest refusals — the DMA's 16-bit NDTR caps the table at 65,535 points, and a target above the loop's ceiling (f* > K·TIMxCLK/S) is refused, not faked");
+            DacClock.DacClockPlan dcWide = DacClock.Solve(240000000.0, 240000000.0 / (16.0 * 1590248465.0), 16, 1);
+            DacClock.DacClockPlan dcNearly = DacClock.Solve(240000000.0, 1000.0000005, 16, 1);
+            SelfTest.Check(dcWide.Path == "approx" && (long)(dcWide.Psc + 1) * (dcWide.Arr + 1) == 1590248462L
+                && dcNearly.Path == "approx" && dcNearly.ErrorHz != 0,
+                "H7 clock: search past two divider neighbours and never label a nonzero numerical error exact");
+            DacClock.PointSelection dcTiny = DacClock.SelectPoints(240000000.0, 1e-300, DacClock.WaveShapeKind.Sine, 16, 16);
+            DacClock.PointSelection dcCap = DacClock.SelectPoints(240000000.0, 1000, DacClock.WaveShapeKind.Sine, 1, 15);
+            DacClock.PointSelection dcMinSelection = DacClock.SelectPoints(240000000.0, 20000, DacClock.WaveShapeKind.Square, 1000, 4096);
+            DacClock.PointSelection dcRate = DacClock.SelectPoints(1010000, 60000, DacClock.WaveShapeKind.Sine, 16, 16);
+            SelfTest.Check(!dcTiny.Ok && !dcCap.Ok && !dcMinSelection.Ok && (!dcRate.Ok || !dcRate.Plan.RateAboveSpec),
+                "H7 planner: unreachable, empty and below-hardware-minimum tables refuse; an actual overspec clock is not published");
             int dcA, dcB;
             bool dcF5000 = DacClock.TryFactor16(5000, out dcA, out dcB);
             int dcFa = dcA, dcFb = dcB;
@@ -11761,6 +11772,22 @@ namespace Enf.OcsFFT.Core
                 && coincident.Warnings.Exists(delegate(string warning)
                 { return warning.IndexOf("physical edge order is unknown", StringComparison.Ordinal) >= 0; }),
                 "SPI coincident CS/clock/data: preserve both uncertainty tags and refuse verified matching");
+            uint[] deselectAtSample = (uint[])wire.Clone();
+            for (int i = 165; i < deselectAtSample.Length; i++) deselectAtSample[i] |= 1u << 3;
+            DecoderResult deselected = spi.Decode(new LogicCapture(deselectAtSample, Fs, 10), config);
+            SelfTest.Check(deselected.Error == null && deselected.Rows.Count == 2
+                && deselected.Warnings.Exists(delegate(string warning)
+                { return warning.IndexOf("CS deselection and SCLK", StringComparison.Ordinal) >= 0
+                    && warning.IndexOf("partial word", StringComparison.Ordinal) >= 0; }),
+                "SPI coincident CS deselection/sample: drop incomplete words and warn of unknown ordering");
+            uint[] deselectAtLaunch = (uint[])wire.Clone();
+            for (int i = 170; i < deselectAtLaunch.Length; i++) deselectAtLaunch[i] |= 1u << 3;
+            DecoderResult launchEnd = spi.Decode(new LogicCapture(deselectAtLaunch, Fs, 10), config);
+            int uncertainEnds = 0;
+            foreach (DecoderAnnotation guide in launchEnd.BitAnnotations)
+                if (Math.Abs(guide.EndSeconds - 170 / Fs) < 1e-12 && guide.Label.EndsWith(" ?", StringComparison.Ordinal)) uncertainEnds++;
+            SelfTest.Check(launchEnd.Error == null && launchEnd.Rows.Count == 4 && uncertainEnds == 2,
+                "SPI coincident CS deselection/launch: retain both ending guides as uncertain");
 
             uint[] sparseWire = new uint[(wire.Length + 1) / 2];
             for (int i = 0; i < sparseWire.Length; i++) sparseWire[i] = wire[i * 2];
@@ -23055,6 +23082,62 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && clockedRows.Rows[3].Text == "0xFF" && clockedRows.Rows[3].StartSeconds == 450e-6,
                 "parallel clocked: sampled on the clock's rising edges (the 6.1 edge rule) -> 0x00, 0xA5, 0x5A, 0xFF",
                 clockedRows.Error ?? ("rows " + clockedRows.Rows.Count));
+            // A retained seam is not a continuous bus observation. Even
+            // equal values must have separate spans, and a clock change
+            // across the seam is not a sampling edge.
+            var gapBusConfig = new DecoderConfig();
+            gapBusConfig.MapPin(ParallelBusDecoder.D0Pin, 0);
+            gapBusConfig.SetOption(ParallelBusDecoder.WidthOption, "1");
+            var gapBusCapture = new LogicCapture(new uint[] { 0, 0, 0, 0, 0, 0, 1, 1 }, 1, 2)
+                { SegmentStarts = new[] { 4 } };
+            DecoderResult gapBus = bus.Decode(gapBusCapture, gapBusConfig);
+            SelfTest.Check(gapBus.Error == null && gapBus.Rows.Count == 3
+                && gapBus.Rows[0].StartSeconds == 0 && gapBus.Rows[0].EndSeconds == 4
+                && gapBus.Rows[1].StartSeconds == 4 && gapBus.Rows[1].EndSeconds == 6
+                && gapBus.Warnings.Count > 0,
+                "parallel bus splits identical value spans at declared seams");
+            gapBusConfig.MapPin(ParallelBusDecoder.ClkPin, 1);
+            var seamClockCapture = new LogicCapture(new uint[] { 0, 2, 2, 0, 3, 1, 3, 3 }, 1, 2)
+                { SegmentStarts = new[] { 4 } };
+            DecoderResult seamClock = bus.Decode(seamClockCapture, gapBusConfig);
+            SelfTest.Check(seamClock.Error == null && seamClock.Rows.Count == 2
+                && seamClock.Rows[0].StartSeconds == 1 && seamClock.Rows[0].EndSeconds == 4
+                && seamClock.Rows[1].StartSeconds == 6 && seamClock.Rows[1].EndSeconds == 8
+                && seamClock.Rows[1].Text == "0x1" && seamClock.Warnings.Count > 0,
+                "parallel bus does not invent a clock sampling edge across a declared seam");
+            var gatedBus = new DecoderConfig();
+            gatedBus.MapPin(ParallelBusDecoder.D0Pin, 0);
+            gatedBus.MapPin(ParallelBusDecoder.EnablePin, 1);
+            gatedBus.SetOption(ParallelBusDecoder.WidthOption, "1");
+            var gatedCapture = new LogicCapture(new uint[] { 2, 2, 3, 1, 1, 2, 3 }, 1, 2);
+            DecoderResult gatedResult = bus.Decode(gatedCapture, gatedBus);
+            SelfTest.Check(gatedResult.Error == null && gatedResult.Rows.Count == 4
+                && gatedResult.Rows[1].EndSeconds == 3 && gatedResult.Rows[2].StartSeconds == 5,
+                "parallel bus enable closes spans while the gate is inactive");
+            DecoderResult gatedDisabled = bus.Decode(gatedCapture, gatedBus, new[] { true, false });
+            gatedBus.MapPin(ParallelBusDecoder.EnablePin, 0);
+            DecoderResult gatedOverlap = bus.Decode(gatedCapture, gatedBus);
+            SelfTest.Check(gatedDisabled.Error != null && gatedOverlap.Error != null,
+                "parallel bus refuses disabled or overlapping enable lanes");
+            var edgeGate = new DecoderConfig();
+            edgeGate.MapPin(ParallelBusDecoder.ClkPin, 0);
+            edgeGate.MapPin(ParallelBusDecoder.D0Pin, 1);
+            edgeGate.MapPin(ParallelBusDecoder.EnablePin, 2);
+            edgeGate.SetOption(ParallelBusDecoder.WidthOption, "1");
+            DecoderResult edgeGateResult = bus.Decode(new LogicCapture(new uint[] { 0, 5, 6, 7, 6, 7 }, 1, 3), edgeGate);
+            SelfTest.Check(edgeGateResult.Error == null && edgeGateResult.Rows.Count == 1
+                && edgeGateResult.Rows[0].StartSeconds == 3 && edgeGateResult.Warnings.Count > 0,
+                "parallel bus omits an enable transition coincident with a clock sampling edge");
+            var uncertainBusConfig = new DecoderConfig();
+            uncertainBusConfig.MapPin(ParallelBusDecoder.ClkPin, 0);
+            uncertainBusConfig.MapPin(ParallelBusDecoder.D0Pin, 1);
+            uncertainBusConfig.SetOption(ParallelBusDecoder.WidthOption, "1");
+            DecoderResult uncertainBus = bus.Decode(new LogicCapture(new uint[] { 0, 1, 1, 0, 3, 3, 2, 3, 3, 2, 3 }, 1, 2), uncertainBusConfig);
+            SelfTest.Check(uncertainBus.Error == null && uncertainBus.Rows.Count == 3
+                && uncertainBus.Rows[1].Text.Contains("[uncertain: clock/data transition]")
+                && ProtocolMatcher.ParseLabelByte(uncertainBus.Rows[1].Text) == null
+                && uncertainBus.Rows[2].Text == "0x1",
+                "parallel bus marks same-sample data changes and separates equal values of different certainty");
             var decConfig = new DecoderConfig();
             decConfig.MapPin(ParallelBusDecoder.D0Pin, 0);
             decConfig.SetOption(ParallelBusDecoder.FormatOption, "dec");
@@ -28949,6 +29032,25 @@ VAL_ 300 Bbb 0 ""x"" ;
             DecoderResult splitPs2Result = ps2.Decode(splitPs2, Ps2Config());
             SelfTest.Check(splitPs2Result.BitAnnotations.Count == 0 && splitPs2Result.Warnings.Count > 0,
                 "ps2 bit guides: a frame crossing a seam produces no claimed cells");
+            var ps2Gap = new LogicCapture(Ps2Words(new int[][]
+            {
+                new[] { 0x24, -1, 1 }, new[] { 0x31, -1, 1 }
+            }, 0), fs, lanes) { SegmentStarts = new[] { 1800 } };
+            DecoderResult ps2AfterGap = ps2.Decode(ps2Gap, Ps2Config());
+            SelfTest.Check(ps2AfterGap.Error == null && ps2AfterGap.Rows.Count == 2
+                && ProtocolMatcher.ParseLabelByte(ps2AfterGap.Rows[0].Text) == 0x24
+                && ps2AfterGap.Rows[1].Text.IndexOf("[uncertain: frame alignment]", StringComparison.Ordinal) >= 0
+                && ProtocolMatcher.ParseLabelByte(ps2AfterGap.Rows[1].Text) == null
+                && ps2AfterGap.Annotations[1].Label.IndexOf("[uncertain:", StringComparison.Ordinal) >= 0,
+                "ps2: post-gap apparent bytes remain visible but cannot become verified matches");
+            uint[] ps2Coincident = Ps2Words(new int[][] { new[] { 0x24, -1, 1 } }, 0);
+            ps2Coincident[799] ^= 2u; // data also changes at the following sampling edge
+            DecoderResult ps2Ambiguous = ps2.Decode(new LogicCapture(ps2Coincident, fs, lanes), Ps2Config());
+            SelfTest.Check(ps2Ambiguous.Error == null && ps2Ambiguous.Rows.Count == 1
+                && ps2Ambiguous.Rows[0].Text.IndexOf("[uncertain: clock/data transition]", StringComparison.Ordinal) >= 0
+                && ProtocolMatcher.ParseLabelByte(ps2Ambiguous.Rows[0].Text) == null
+                && ps2Ambiguous.BitAnnotations.Count == 0,
+                "ps2: same-sample data/clock transition is not a verified byte or bit guide");
 
             DecoderResult enf = ps2.Decode(
                 new LogicCapture(Ps2Words(new int[][]
@@ -29128,6 +29230,9 @@ VAL_ 300 Bbb 0 ""x"" ;
                 bits[10] = frames[f][2];
                 for (int i = 0; i < 11; i++)
                 {
+                    // Set up data while the clock is still high. A change
+                    // at the sampling edge is a separate uncertainty test.
+                    dat[dat.Count - 1] = bits[i];
                     for (int s = 0; s < 50; s++) { clk.Add(0); dat.Add(bits[i]); }
                     for (int s = 0; s < 50; s++) { clk.Add(1); dat.Add(bits[i]); }
                 }

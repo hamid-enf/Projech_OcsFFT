@@ -61,6 +61,7 @@ namespace LazyCaptureProbe
         }
         public void SetXRange(double start, double end) { XStart = start; XEnd = end; }
         public void SetLineVisible(int line, bool visible) { }
+        public void ClearPointMarkers(string owner) { }
         public void SetParametricData(int line, double[] x, double[] y) { Draws++; LastX = x; LastY = y; }
         public int CaptureSparseBucketBudget(int requested)
         {
@@ -140,7 +141,8 @@ namespace LazyCaptureProbe
         private const long MaxWindowSamples = 2000000;
         internal readonly FakeDispatcher Dispatcher = new FakeDispatcher();
         internal readonly FakeProfile _profile = new FakeProfile();
-        internal readonly FakeText ConfigHint = new FakeText(), CaptureTraceHint = new FakeText();
+        internal readonly FakeText ConfigHint = new FakeText(), CaptureTraceHint = new FakeText(), SearchStatusText = new FakeText();
+        private bool _searchHasDisplayedResult;
         internal readonly FakeButton RefButton = new FakeButton(), ZoomButton = new FakeButton();
         internal readonly FakePanel ZoomPanel = new FakePanel();
         internal readonly FakeText DisplayHint = new FakeText();
@@ -278,6 +280,7 @@ namespace LazyCaptureProbe
         }
 
         %HOLES%
+        %SEARCH_INVALIDATE%
         %FILE_WINDOW%
         %FILE_TRACE%
         %TRACE_NOTICES%
