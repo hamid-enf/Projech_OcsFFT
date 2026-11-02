@@ -1,6 +1,21 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **وضعیت جاری:** گزارش تازهٔ `selftest.txt` برابر **R282.484، 5127/0** است، با دو placeholder skipped مربوط به FFTA و Script Lab؛ تکرار self-test یا کارت‌های پیشین لازم نیست. فقط در صورت تمایل، کارت زیر سلامت سند و ZIP را می‌سنجد، نه Windows/WPF، decoder، firmware یا برد. جزئیات [مرجع v0.11](DEBUGS_V011_REFERENCE_2026-11-02.md) و [ادامهٔ فنی](INTEGRITY_CONTINUATION_2026-11-02.md).
+> **وضعیت تازه:** [گزارش START و ADC](ADC_START_PACKING_2026-11-02.md) از وضعیت‌های تاریخی پایین جدیدتر است. گزارش فعلی کاربر **5127/0** نسخه/skip را ذکر نکرده؛ فایل قدیمی R282.484 با دو skip جداست. تنها کارت زیر اختیاری است و تست‌های قبلی را دوباره درخواست نمی‌کند.
+
+### کارت اختیاری: build ویندوز و بررسی START هشت‌بیت
+
+۱. آخرین نسخهٔ شاخهٔ <code dir="ltr">arena/bd917ae7-projech-ocsfft</code> را بدون از دست دادن تغییرات محلی دریافت کنید. در ریشهٔ مخزن می‌توانید <code dir="ltr">git branch --show-current</code> و <code dir="ltr">git log --oneline -10</code> را بررسی کنید؛ منبع اصلاح‌شده باید commitهای <code dir="ltr">49d7476</code>، <code dir="ltr">caf2453</code> و <code dir="ltr">aebc46e</code> را در تاریخچه داشته باشد. سپس از ریشه در Windows اجرا کنید:
+
+```powershell
+cd OcsFFT_Solution
+dotnet build -c Debug -p:EnableNet10=true
+```
+
+انتظار: build موفق و آن شش <code dir="ltr">CS0649</code> تکرارشده برای دو target دیگر ظاهر نشوند؛ اگر هشدار دیگری ماند، متن کاملش را جداگانه ثبت کنید. این فقط PC را می‌سازد و firmware برد را عوض نمی‌کند. نیازی به خودآزمایی مجدد نیست.
+
+۲. **فقط اگر workflow ساخت و flash خودتان آماده است:** از پروژهٔ Cube و هر تغییر محلی آن نسخهٔ پشتیبان بگیرید و تفاوت‌ها را بررسی کنید. فایل‌های سطح اصلی <code dir="ltr">*.c</code> و <code dir="ltr">*.h</code> در <code dir="ltr">firmware/enf/</code> را با نسخه‌های متناظر پوشهٔ <code dir="ltr">enf/</code> پروژهٔ Cube یکسان کنید؛ پوشهٔ <code dir="ltr">tests</code> مربوط به میزبان است و وارد build برد نشود. طبق workflow فعلی خودتان Cube را build و فقط در صورت build موفق flash کنید؛ راهنمای ادغام پایه [firmware/enf](../firmware/enf/README.md) است. اگر workflow آماده نیست از این گام و بررسی برد صرف‌نظر کنید.
+
+۳. با همان برد و تنظیمات قبلی Scope، ADC را روی **۸ بیت** و همان کانال/نرخ قبلی بگذارید و <code dir="ltr">Start</code> را یک بار بزنید. به سیگنال خارجی یا تجهیزات تازه نیازی نیست؛ وضعیت خط شناور معیار دقت ولتاژ نیست. انتظار: START بدون <code dir="ltr">0x03</code> پذیرفته شود. اگر نشد، متن کامل خطا/تصویر شامل stage و revision/readback در صورت نمایش، نرخ/کانال پذیرفته‌شده و اینکه firmware جدید واقعاً flash شده یا نه را بفرستید. نبود بدنهٔ تشخیصی در firmware قدیمی طبیعی است و از روی 0x03 به‌تنهایی علت قطعی معلوم نمی‌شود.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the

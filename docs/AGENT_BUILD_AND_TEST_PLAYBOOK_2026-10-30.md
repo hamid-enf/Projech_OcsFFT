@@ -2,6 +2,10 @@
 
 این سند بنا به درخواست کاربر توضیح می‌دهد این سشن چگونه خطاها را زودتر پیدا کرد؛ «ترفند» تضمین صفر باگ نیست. فرمان‌های مصنوعی و type-check **جای build/اجرای واقعی Windows/WPF یا برد را نمی‌گیرند**. مخزن، سابقهٔ git و نتیجهٔ واقعی هر اجرا منابع حقیقت‌اند؛ ابزارهای موقتی ممکن است پس از بسته‌شدن سشن باقی نمانند.
 
+## بازسازی START و codec بسته‌بندی ADC
+
+[گزارش فارسی](ADC_START_PACKING_2026-11-02.md)، [probe revision/HAL](../tools/AdcRevisionProbe/README.md) و [فرمان‌های کامل reference و helper محصول](../tools/AdcPackingProbe/README.md) مرجع این ادامه‌اند. از پوشهٔ خروجی تازه و خارج checkout استفاده کنید؛ دستورهای codec پیش/پس hash سورس و hash بردار را ثبت و decoder داخلی DLL تازهٔ Transport را اجرا می‌کنند. برای START علاوه بر `sh firmware/enf/tests/run.sh`، جهش‌های `tools/AdcRevisionProbe/run_mutations.py` و `tools/AdcStartDiagnosticProbe/run_mutations.py` باید با خروجی تازه اجرا شوند؛ baseline، خروج و محدودیت‌ها را ثبت کنید. کنترل HAL روی میزبان است، build ARM یا برد نیست. چهار target غیر WPF و WPF metadata شخص ثالث، build رسمی Windows نیستند. packing هنوز در مسیر stream فراخوانی یا wire فعال ندارد؛ قبل از اتصال، version/capability، تعداد، padding، سازگاری، gap/restart و بودجهٔ کارایی باید قرارداد و آزمون شوند.
+
 ## بازسازی ادامهٔ v0.11 — integrity و رگرسیون جامع
 
 جزئیات وابستگی، مبنای ثابت و حدود شواهد در [گزارش ادامه](INTEGRITY_CONTINUATION_2026-11-02.md) است. runner زیر در بخش بعد اکنون probeهای RAW، index، push، RLE، finite record، SPI seam، native و دو کنترل سیاست ZIP/API را نیز اجرا می‌کند. از snapshot ثابت، Core/Transport تازه و پوشهٔ خروجی تازه خارج از checkout استفاده کن. اگر از `--skip-static` استفاده شد، فقط بعد از پایان موفق `python3 -u tools/static_checks.py` روی همان snapshot و بررسی خروج هر دو، نتیجهٔ کامل اعلام شود. تغییر صرف اسناد پس از snapshot جدا گزارش شود.
