@@ -2,16 +2,23 @@
 
 > **وضعیت تازه:** کاربر گزارش کرده مشکل ۸‌بیت برطرف شده و <code dir="ltr">Core self-test — Passed: 5127 Failed: 0</code> است؛ نسخه، skipها، revision و firmware معلوم نیستند. [گزارش ADC](ADC_START_PACKING_2026-11-02.md) این گزارش را از فایل قدیمی با دو skip جدا می‌کند. تکرار START یا self-test خواسته نمی‌شود.
 
-### کارت اختیاری: بررسی شش هشدار در build ویندوز
+## Current card — build ویندوز و یک نمای Logic، اختیاری
 
-۱. فقط در صورت فرصت، آخرین نسخهٔ شاخهٔ <code dir="ltr">arena/bd917ae7-projech-ocsfft</code> را بدون از دست دادن تغییرات محلی دریافت و از ریشه اجرا کنید:
+۱. در صورت فرصت، آخرین نسخهٔ شاخهٔ <code dir="ltr">arena/bd917ae7-projech-ocsfft</code> را بدون از دست دادن تغییرات محلی بگیرید و در PowerShell از ریشهٔ مخزن اجرا کنید:
 
 ```powershell
-cd OcsFFT_Solution
-dotnet build -c Debug -p:EnableNet10=true
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Debug -p:EnableNet10=true
 ```
 
-انتظار: build موفق و آن شش هشدار <code dir="ltr">CS0649</code> تکرارشده برای دو target دیگر ظاهر نشوند. اگر نتیجه متفاوت بود، متن کامل خروجی را بفرستید. این build فقط PC است؛ firmware برد را تغییر نمی‌دهد و نیازی به فلش یا تکرار آزمون ۸‌بیت نیست.
+**انتظار:** build موفق و شش هشدار `CS0649` قبلی دیگر تکرار نشوند. اگر خطا بود، فقط شمارهٔ گام و متن خطا را بفرستید و گام ۲ لازم نیست. این build فقط PC است؛ firmware برد را تغییر نمی‌دهد و فلش خواسته نشده است.
+
+۲. برنامهٔ ساخته‌شده را اجرا کنید. در Logic Analyzer اگر Live روشن است آن را متوقف کنید؛ در بخش Capture، منبع `Board capture — live, the logic engine` و عمق `1,000` را انتخاب و اگر `trigger` تیک دارد خاموش کنید. یک `Capture` بگیرید و پس از نمایش رکورد، `Native snapshot` را بزنید. اگر پیام سقف 8192 نمونه آمد، کمی بیشتر zoom و دوباره همان دکمه را بزنید.
+
+```powershell
+& ".\OcsFFT_Solution\src\OcsFFT.App\bin\Debug\net472\Enf.OcsFFT.App.exe"
+```
+
+**انتظار:** پنجرهٔ مستقل با `SOURCE: LOGIC ANALYZER FILTERED CAPTURE` باز شود، چارت اصلی باقی بماند و فقط خطوط مجاز/نمایان Port H دیده شوند؛ Port D و خطوط بدون اتصال فعال نشوند. drag چپ برای جابه‌جایی و drag راست برای zoom کار کند. نیازی به سیگنال یا تجهیزات خارجی نیست؛ ثابت بودن خطوط بی‌سیگنال طبیعی است. فقط نتیجهٔ همین کارت یا شمارهٔ گام و تفاوت مشاهده‌شده کافی است؛ آزمون‌های قبلی یا self-test تکرار نمی‌شوند.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -26,7 +33,7 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — کنترل اختیاری سلامت ZIP و جدول v0.11
+## کارت تاریخی — کنترل اختیاری سلامت ZIP و جدول v0.11
 
 ۱. اگر Python 3 روی Windows نصب است و هر زمان مایل بودی، نسخهٔ تازهٔ همین شاخه را بگیر و در PowerShell از ریشهٔ مخزن اجرا کن:
 
