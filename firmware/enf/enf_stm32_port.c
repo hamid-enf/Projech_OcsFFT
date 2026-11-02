@@ -531,6 +531,22 @@ static uint32_t port_adc_resolution(uint8_t bits)
     }
 }
 
+/* STM32H743 Cube HAL keeps the public 8-bit constant at RES=100 for
+ * compatibility with Rev.Y, but HAL_ADC_Init writes RES=111 for silicon
+ * revisions above Y. Compare the register with the field HAL actually
+ * writes, not the nominal API constant. All other resolutions retain the
+ * exact comparison, and an unexpected field still refuses the arm. */
+static uint32_t port_adc_expected_res_field(uint8_t bits)
+{
+    uint32_t field = port_adc_resolution(bits);
+#if defined(ADC_VER_V5_X)
+    if (bits == 8u && HAL_GetREVID() > REV_ID_Y) {
+        field |= ADC_CFGR_RES_1 | ADC_CFGR_RES_0;
+    }
+#endif
+    return field & ADC_CFGR_RES;
+}
+
 /* R278: the requested tenths-of-a-cycle -> the H7's SMPR constant. The
  * SET layer already confines asks to the eight rungs; anything else
  * reaching this far still arms NOTHING (the honest -1 law). */
@@ -635,18 +651,12 @@ static int engine_arm(int i, uint32_t arr, uint8_t resolution,
     if (HAL_ADC_Init(&e->hadc) != HAL_OK) {
         return -1;
     }
-    /* R265 (his «مطمئن بشیم» ask — is the C REALLY configuring the ADC?):
-     * the register READBACK. HAL_ADC_Init landed Init.Resolution in the
-     * ADC's CFGR RES field; read the field back and REQUIRE it to equal
-     * the ask. If the write did not stick (an unclocked instance, a
-     * stalled write, a wrong define) the engine REFUSES to arm — a
-     * running stream is thereby PROOF that the ADC really samples at the
-     * requested resolution, never a label. The comparison is
-     * field-vs-field (both sides masked with ADC_CFGR_RES — the H7's
-     * LL/HAL resolution constants ARE the in-place field values), so it
-     * holds on any header generation regardless of the field's position. */
+    /* Read back CFGR RES after HAL_ADC_Init and refuse an unexpected field.
+     * The expected physical field accounts for the project's H743 HAL
+     * revision-specific 8-bit translation (100 on Rev.Y, 111 above Y).
+     * A matching register is not proof of physical sample fidelity. */
     if ((e->hadc.Instance->CFGR & ADC_CFGR_RES)
-        != (port_adc_resolution(resolution) & ADC_CFGR_RES)) {
+        != port_adc_expected_res_field(resolution)) {
         return -1;
     }
     __HAL_LINKDMA(&e->hadc, DMA_Handle, e->hdma);

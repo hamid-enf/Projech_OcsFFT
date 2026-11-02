@@ -39,6 +39,7 @@ extern struct netif  stub_netif;
 extern int        stub_netif_set_addr_calls;
 extern ip4_addr_t stub_netif_ip, stub_netif_nm, stub_netif_gw;
 extern int        stub_alloc_fail, stub_send_result;
+extern uint32_t   stub_hal_revision;
 extern uint16_t   stub_bind_port;
 extern int        stub_bind_calls;
 extern uint8_t    stub_sent_bytes[2048];
@@ -124,6 +125,7 @@ static void reset_stubs(void)
     stub_gpio_init_alt = 0;
     stub_adc_init_calls = stub_adc_cal_calls = 0;
     stub_adc_res_corrupt = 0;                 /* R265: the readback hook */
+    stub_hal_revision = REV_ID_Y;
     stub_adc1.CFGR = stub_adc2.CFGR = stub_adc3.CFGR = 0;   /* R265 */
     stub_adc_startdma_calls = stub_adc_stopdma_calls = 0;
     stub_adc_chan = stub_adc_dma_len = 0;
@@ -159,6 +161,12 @@ static void reset_stubs(void)
     memset(stub_gpiof_modes, 0, sizeof(stub_gpiof_modes));
     memset(stub_gpioh_modes, 0, sizeof(stub_gpioh_modes));
     stub_dma_init_calls = 0;
+    /* Isolate the bounded operation trace between sections. Otherwise ADC
+     * matrix tests can fill it before the later LA DeInit/Init assertion. */
+    stub_dma_deinit_calls = 0;
+    stub_dma_op_n = 0;
+    memset(stub_dma_op_kind, 0, sizeof(stub_dma_op_kind));
+    memset(stub_dma_op_stream, 0, sizeof(stub_dma_op_stream));
     memset(stub_dma_req, 0, sizeof(stub_dma_req));
     memset(stub_dma_mode, 0, sizeof(stub_dma_mode));
     memset(stub_dma_dir, 0, sizeof(stub_dma_dir));
@@ -518,6 +526,44 @@ int main(void)
         check("engine: a 12-bit code normalizes into the 16-bit container",
               port->engine_sample(0, 2u, 12) == 0 &&
               port->engine_sample(0, 3u, 12) == 32752);
+
+        /* Project HAL: a stable 8-bit API value (100) becomes 111 in
+         * CFGR for silicon revisions above Y. Exercise both revisions and
+         * all rungs through the real port, not just a calculation. */
+        {
+            const uint8_t bits[] = {8u, 10u, 12u, 14u, 16u};
+            const uint32_t fields[] = {ADC_RESOLUTION_8B, ADC_RESOLUTION_10B,
+                ADC_RESOLUTION_12B, ADC_RESOLUTION_14B, ADC_RESOLUTION_16B};
+            unsigned r, k;
+            char name[100];
+            port->engine_stop(NULL);
+            for (r = 0; r < 2u; r++) {
+                stub_hal_revision = r == 0u ? REV_ID_Y : 0x2003u;
+                for (k = 0; k < sizeof(bits) / sizeof(bits[0]); k++) {
+                    uint32_t want = fields[k];
+                    int started;
+                    if (r == 1u && bits[k] == 8u) {
+                        want |= ADC_CFGR_RES_1 | ADC_CFGR_RES_0;
+                    }
+                    started = port->engine_start(NULL, 200000u, bits[k], 85u);
+                    snprintf(name, sizeof(name),
+                             "engine: HAL Rev-%s %u-bit arms with exact RES readback",
+                             r ? "V" : "Y", (unsigned)bits[k]);
+                    check(name, started == 0 &&
+                          (stub_adc1.CFGR & ADC_CFGR_RES) == want &&
+                          (stub_adc2.CFGR & ADC_CFGR_RES) == want &&
+                          (stub_adc3.CFGR & ADC_CFGR_RES) == want);
+                    if (started == 0) { port->engine_stop(NULL); }
+                }
+                stub_adc_res_corrupt = 1;
+                snprintf(name, sizeof(name),
+                         "engine: HAL Rev-%s rejects corrupted 8-bit readback",
+                         r ? "V" : "Y");
+                check(name, port->engine_start(NULL, 200000u, 8u, 85u) == -1);
+                stub_adc_res_corrupt = 0;
+            }
+            stub_hal_revision = REV_ID_Y;
+        }
 
         /* R265 (his «مطمئن بشیم» ask — is the C REALLY configuring the
          * ADC?): the register READBACK. The engine reads the CFGR RES

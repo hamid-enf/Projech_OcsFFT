@@ -161,6 +161,11 @@ typedef struct { ADC_TypeDef *Instance; ADC_InitTypeDef Init; void *DMA_Handle; 
  * stub's STAND-IN — the real stm32h7xx.h supplies the real one on the
  * board build; the port references the MACROS only (the -p1a law), so
  * both builds read the same field either way. */
+/* STM32H743 / ADC_VER_V5_X as in the project Cube headers. */
+#define ADC_VER_V5_X                  1
+#define REV_ID_Y                      0x1003u
+uint32_t HAL_GetREVID(void);
+
 #define ADC_CFGR_RES_Pos              2u
 #define ADC_CFGR_RES                  (0x7u << ADC_CFGR_RES_Pos)
 #define ADC_CFGR_RES_0                (0x1u << ADC_CFGR_RES_Pos)

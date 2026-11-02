@@ -20253,11 +20253,11 @@ def check_r265_ifft_realtime_round():
         R264 killer's sibling). The frame now keeps its own arrays.
     (3) THE RENDER/panel BELTS — a modified editor with a null frame must
         never kill the render or the diff panel again.
-    (4) THE ADC REGISTER READBACK — his «مطمئن بشیم» ask: the engine
-        reads the CFGR RES field back after HAL_ADC_Init and REFUSES to
-        arm on a mismatch (a running stream is proof the register holds
-        the ask). The stub's resolution constants now mirror the REAL
-        HAL convention (in-place CFGR field values, the LL law).
+    (4) THE ADC REGISTER READBACK — the engine reads CFGR RES after
+        HAL_ADC_Init and refuses an unexpected field. On H743 the HAL
+        translates 8-bit RES=100 to RES=111 above Rev.Y; the expected
+        physical field follows that translation. A matching register
+        is not proof of physical sampling or a board test.
     (5) THE AUTO-SCALE Y MOVE — his layout verdict: the checkbox was the
         acquisition row's last item and wrapped directly under Run/Stop
         with zero gap; it is a DISPLAY toggle and now lives beside
@@ -20288,9 +20288,13 @@ def check_r265_ifft_realtime_round():
     # (4) the firmware readback
     port_c = read_text(os.path.join(fw, "enf_stm32_port.c")).decode("utf-8-sig", errors="replace")
     pins("enf_stm32_port.c", port_c,
-        ["!= (port_adc_resolution(resolution) & ADC_CFGR_RES)",
-         "the register READBACK"],
-        "the ADC register readback (a running stream is proof)")
+        ["static uint32_t port_adc_expected_res_field(uint8_t bits)",
+         "#if defined(ADC_VER_V5_X)",
+         "if (bits == 8u && HAL_GetREVID() > REV_ID_Y)",
+         "field |= ADC_CFGR_RES_1 | ADC_CFGR_RES_0;",
+         "return field & ADC_CFGR_RES;",
+         "!= port_adc_expected_res_field(resolution)"],
+        "revision-aware ADC register readback; a mismatch still refuses")
     hal_h = read_text(os.path.join(fw, "tests", "stubs", "stm32h7xx_hal.h")).decode("utf-8-sig", errors="replace")
     pins("stm32h7xx_hal.h", hal_h,
         ["#define ADC_RESOLUTION_12B            (ADC_CFGR_RES_1)",
@@ -20301,8 +20305,11 @@ def check_r265_ifft_realtime_round():
     pins("test_port_stub.c", stub_t,
         ["a 10-bit arm reads back 10B on all three ADC CFGRs",
          "a corrupted register write REFUSES to arm (readback)",
-         "after the refusal a clean 16-bit arm still runs"],
-        "the readback host tests")
+         "after the refusal a clean 16-bit arm still runs",
+         "stub_hal_revision = r == 0u ? REV_ID_Y : 0x2003u;",
+         "HAL Rev-%s %u-bit arms with exact RES readback",
+         "HAL Rev-%s rejects corrupted 8-bit readback"],
+        "the old/new revision and corrupted-register host tests")
 
     # (5) the Auto-scale Y move (the display row, after Zoom, before Overview)
     scope_xaml = read_text(os.path.join(app, "Views", "OscilloscopeWindow.xaml")).decode("utf-8-sig", errors="replace")

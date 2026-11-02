@@ -28,6 +28,9 @@ volatile uint16_t  stub_vrefint_cal = 24075u; /* 1.212 V @ 3.300 V, 16-bit */
 uint16_t           stub_vrefint_raw = 24075u;
 int                stub_vref_poll_calls = 0;
 int                stub_adc_res_corrupt = 0;   /* R265: the readback test hook */
+uint32_t           stub_hal_revision = REV_ID_Y;
+
+uint32_t HAL_GetREVID(void) { return stub_hal_revision; }
 DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream3,
                    stub_dma1_stream4, stub_dma1_stream5;
 DMA_Stream_TypeDef stub_dma2_stream0, stub_dma2_stream1,
@@ -113,8 +116,17 @@ HAL_StatusTypeDef HAL_ADC_Init(ADC_HandleTypeDef *hadc)
      * so the port's register READBACK exercises the same arithmetic on
      * the host. The corrupt hook lets a test simulate a write that did
      * not stick — the readback must then refuse to arm. */
-    hadc->Instance->CFGR = (hadc->Instance->CFGR & ~ADC_CFGR_RES)
-                         | (hadc->Init.Resolution & ADC_CFGR_RES);
+    {
+        uint32_t field = hadc->Init.Resolution;
+        /* Match the STM32H743 HAL_ADC_Init shipped in Cube v0.21:
+         * after Rev.Y, the 8-bit physical RES field is 111, while the
+         * stable public ADC_RESOLUTION_8B constant remains 100. */
+        if (stub_hal_revision > REV_ID_Y && field == ADC_RESOLUTION_8B) {
+            field |= ADC_CFGR_RES_1 | ADC_CFGR_RES_0;
+        }
+        hadc->Instance->CFGR = (hadc->Instance->CFGR & ~ADC_CFGR_RES)
+                             | (field & ADC_CFGR_RES);
+    }
     if (stub_adc_res_corrupt) {
         hadc->Instance->CFGR ^= ADC_CFGR_RES;   /* the field lies now */
     }
