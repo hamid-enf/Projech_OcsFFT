@@ -403,7 +403,13 @@ namespace Enf.OcsFFT.Transport
                 if (netGap > 0)
                 {
                     ulong sum = (ulong)droppedSamples + netGap;
-                    droppedSamples = sum > uint.MaxValue ? uint.MaxValue : (uint)sum;
+                    // The public loss count is UInt32; clipping would make a
+                    // larger loss indistinguishable from exactly MaxValue.
+                    // Reject before committing sequence/index so the caller
+                    // cannot treat the block or its accounting as complete.
+                    if (sum > uint.MaxValue)
+                        throw new InvalidOperationException("Logic push loss exceeds the UInt32 representable range; the block was discarded and continuity is unverified.");
+                    droppedSamples = (uint)sum;
                 }
             }
             _logicPushHasSequence = true;

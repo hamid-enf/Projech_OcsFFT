@@ -204,7 +204,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 
 | شناسه | نوع | وضعیت | آنچه واقعاً انجام شده / گام باقی‌مانده |
 |---|---|---|---|
-| <code dir="ltr">A-PC-01</code> | خرابی | **باز** | <code dir="ltr">netGap</code> استفاده می‌شود؛ sequence نامعلوم یا overflow هنوز throw می‌کند و طول نامعلوم نباید جعل شود. |
+| <code dir="ltr">A-PC-01</code> | خرابی | **باز** | در push، مجموع loss بیش از <code dir="ltr">uint.MaxValue</code> اکنون پیش از ثبت sequence/index صریحاً رد می‌شود، نه clip؛ مقدار دقیقاً سقف پذیرفته است. fake-board **8/0** و mutation **2/2**، نه آزمون برد. sequence نامعلوم و سازگاری seam نسخه‌های قدیمی همچنان بازند. |
 | <code dir="ltr">A-PC-02</code> | خرابی | **باز** | gap طول‌دار/absolute index بخشی از مسیر است؛ فایل قدیمی، export و ادامهٔ timeline کامل بررسی شوند. |
 | <code dir="ltr">A-PC-03</code> | بهینه‌سازی | **باز** | decoder افزایشی background و پردازش کل جریان به‌جای صرفاً پنجرهٔ محدود لازم است. |
 | <code dir="ltr">A-PC-04</code> | بهینه‌سازی | **باز** | allocation/expand و GC زیر فشار؛ ذخیرهٔ فشرده و pool با نگهداری داده آزمایش شوند. |
@@ -238,7 +238,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 | <code dir="ltr">B01</code> | بررسی | **باز** | MPU/cache و چرخهٔ واقعی RLE؛ نگاشت <code dir="ltr">A-FW-01</code>. |
 | <code dir="ltr">B02</code> | قابلیت | **در صف** | ring بزرگ/TC-IRQ و شمارندهٔ قابل‌اتکا؛ ظرفیت و آزمون طولانی برد. |
 | <code dir="ltr">B03</code> | خرابی | **باز** | discard صف RLE هنوز دیده می‌شود؛ اول حفظ داده و حساب loss معلوم. |
-| <code dir="ltr">B04</code> | خرابی | **باز** | <code dir="ltr">netGap</code> موجود است اما overflow/sequence نامعلوم throw می‌کند؛ ادامه بدون طول جعلی. |
+| <code dir="ltr">B04</code> | خرابی | **باز** | <code dir="ltr">netGap</code> موجود است؛ overflow مجموع اکنون صریحاً رد می‌شود و sequence نامعلوم همچنان throw می‌کند. بازیابی، قرارداد loss و برد باقی‌اند؛ retry مصنوعی تضمین retry واقعی نیست. |
 | <code dir="ltr">B05</code> | قابلیت | **باز** | gap طول‌دار، index، محور و CSV/VCD سرتاسری و فایل قدیمی بررسی شوند. |
 | <code dir="ltr">B06</code> | بهینه‌سازی | **در صف** | decoder افزایشی background و snapshot کم‌قفل با coverage کل جریان. |
 | <code dir="ltr">B07</code> | بررسی | **باز** | printf و <code dir="ltr">HAL_Delay</code> در build واقعی؛ حذف بلوک بدون حدس به backend. |
