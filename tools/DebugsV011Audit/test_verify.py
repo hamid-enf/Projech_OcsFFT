@@ -31,17 +31,22 @@ class AuditControls(unittest.TestCase):
         self.check_doc(self.doc)
         self.check_history(self.history)
 
-    def test_packing_proposal_is_not_lost_or_declared_integrated(self):
+    def test_packing_proposal_remains_open_with_current_integration_limits(self):
         with contextlib.redirect_stdout(io.StringIO()):
             audit.packing_proposal_audit(self.digital, self.doc)
         for old, new in (
             ('**وضعیت: باز', '**وضعیت: انجام‌شده'),
-            ('هنوز یکپارچه یا فعال نیست', 'کاملاً پیاده و فعال است'),
+            ('پیش‌فرض legacy است', 'پیش‌فرض packed است'),
+            ('فقط با گزینهٔ آزمایشی Scope', 'به صورت پیش‌فرض'),
             ('فقط سه بیت', 'چهار بیت'),
-            ('این نمونه به مسیر واقعی داده متصل نیست', 'این نمونه در محصول فعال است'),
+            ('فقط رد صریح', 'تمام خطاها'),
+            ('۱۴۷۲ بایت RAM اضافی', 'بدون RAM اضافی'),
+            ('Windows و برد واقعی باقی‌اند', 'Windows و برد واقعی پاس شده‌اند'),
         ):
-            with self.subTest(mutation=old), self.assertRaisesRegex(ValueError, 'packing proposal'):
-                audit.packing_proposal_audit(self.digital, self.doc.replace(old, new, 1))
+            with self.subTest(mutation=old):
+                self.assertIn(old, self.doc)
+                with self.assertRaisesRegex(ValueError, 'packing proposal'):
+                    audit.packing_proposal_audit(self.digital, self.doc.replace(old, new, 1))
         changed = dict(self.digital)
         key = 'OcsFFT_Debug_Package/LA_Round3_HW_Decode_ADC_Guide_fa.md'
         changed[key] = changed[key].replace(b'FMT_P12=8', b'FMT_P12=6')

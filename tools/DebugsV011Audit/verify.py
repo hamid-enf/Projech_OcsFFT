@@ -278,9 +278,10 @@ def packing_proposal_audit(members, text=None):
             'packing proposal tracking missing or misplaced')
     section = text[text.index(heading):text.index('## سشن ۱:')]
     for token in ('**وضعیت: باز', 'ADC-PACK-E4', '۱۶۲ ردیف تاریخی',
-                  'هنوز یکپارچه یا فعال نیست', 'فقط سه بیت', '۸ و ۹',
-                  '../tools/AdcPackingProbe/README.md', 'فقط synthetic',
-                  'این نمونه به مسیر واقعی داده متصل نیست'):
+                  'پیش‌فرض legacy است', 'فقط با گزینهٔ آزمایشی Scope',
+                  'فقط سه بیت', '۸ و ۹', 'فقط رد صریح', '۱۴۷۲ بایت RAM اضافی',
+                  '../tools/AdcHandshakeProbe/README.md', 'build ARM/Cube',
+                  'Windows و برد واقعی باقی‌اند'):
         require(token in section, 'packing proposal detail missing: ' + token)
     print('[PASS] omitted E.4 packing proposal tracked OPEN separately; original scope and limits preserved')
 

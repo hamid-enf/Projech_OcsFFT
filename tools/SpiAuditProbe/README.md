@@ -15,6 +15,13 @@ assertions (53/3); the corrected version passes 56/0 in both ordinary and
 negative phases, a shifted seam, and an unnecessary final increment. These cases prove only the
 specified synthetic host behavior; they do not prove acquisition continuity,
 physical timing, firmware throughput, or that gap metadata was reported.
+The observed-rate warning also reports an arithmetic 8-samples-per-clock target
+using the shortest measured period, with hardware/aliasing caveats. It never
+measures across a seam, requires four full periods and handles overflow. At
+20 MS/s and a four-sample observed period, for example, the target is 40 MS/s;
+that is not a claim the board supports it. `run_rate_mutations.py` rebuilds a
+fresh checked control and six compilable named negative controls; its manifest
+hashes inputs and its logs stay outside the checkout.
 
 Build Core with `tools/net472_compile_probe.py`, then use the fresh build and a
 new output directory outside the checkout:
@@ -30,6 +37,10 @@ python3 tools/SpiAuditProbe/run_seam_mutations.py \
   --dotnet "$T/sdk/dotnet" --csc "$T/sdk/sdk/3.1.102/Roslyn/bincore/csc.dll" \
   --runtime-dir "$T/sdk/shared/Microsoft.NETCore.App/3.1.2" \
   --core-dir /absolute/fresh/build --out /new/path/mutations
+python3 tools/SpiAuditProbe/run_rate_mutations.py \
+  --dotnet "$T/sdk/dotnet" --csc "$T/sdk/sdk/3.1.102/Roslyn/bincore/csc.dll" \
+  --runtime-dir "$T/sdk/shared/Microsoft.NETCore.App/3.1.2" \
+  --core-dir /absolute/fresh/build --out /new/path/rate-mutations
 ```
 
 The mutation runner requires `OcsFFT.Core.rsp` from that same checkout and

@@ -112,6 +112,7 @@ def main():
     add('r457-mutations', 'tools/Round457MutationProbe/run_linux.py', runtime_core + ['--out', out / 'r457-mutations'])
     runtime_probe('spi-audit', 'SpiAuditProbe')
     add('spi-seam-phase-mutations', 'tools/SpiAuditProbe/run_seam_mutations.py', runtime_core + ['--out', out / 'spi-seam-phase-mutations'])
+    add('spi-observed-rate-mutations', 'tools/SpiAuditProbe/run_rate_mutations.py', runtime_core + ['--out', out / 'spi-observed-rate-mutations'])
     add('spi-wiring', 'tools/SpiAuditProbe/test_live_wiring.py')
     runtime_probe('spi-twin', 'SpiTwinComparisonProbe')
     add('encoder', 'tools/EncoderSafetyProbe/run_linux.py', ref + ['--out', out / 'encoder', '--ui', '--wpf-refs', a.wpf_refs])
@@ -140,6 +141,8 @@ def main():
     add('native-dense-title-mutation', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-dense-title-mutation', '--contains', 'dense-title 482'])
     add('native-release-mutations', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-release-mutations', '--contains', 'release 489'])
     add('native-reentrancy-mutations', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-reentrancy-mutations', '--contains', 'reentrant 490'])
+    add('native-logic-mutations', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-logic-mutations', '--contains', 'logic slice 485'])
+    add('native-logic-sdk-links', 'tools/NativeChartProbe/test_logic_integration.py')
     add('native-metadata', 'tools/NativeChartProbe/compile_wpf.py', base + ['--refs', a.wpf_refs, '--out', out / 'native-metadata'])
     add('r441-mutations', 'tools/Round441MutationProbe/run_linux.py', refs_core + ['--runtime-dir', a.runtime_dir, '--out', out / 'r441-mutations'])
     add('r446-r447-mutations', 'tools/Round446MutationProbe/run_linux.py', runtime_core + ['--out', out / 'r446-r447-mutations'])
@@ -148,6 +151,17 @@ def main():
     add('archive-policy-controls', 'tools/ReportRegressionProbe/test_static_policy.py')
     add('public-api-census-controls', 'tools/MsoFreshCaptureProbe/test_census_roots.py')
     add('dac-mirror', 'tools/mirrors/mirror_r282m.py')
+    # Same-snapshot C sender -> product parser -> EnfDevice and targeted
+    # negative controls. These remain synthetic and never substitute for ARM.
+    adc = out / 'adc-wire'
+    add('adc-wire-integration', 'tools/AdcWireProbe/run_firmware.py', ref + ['--out', adc])
+    add('adc-handshake', 'tools/AdcHandshakeProbe/run_linux.py', ref + ['--control', adc])
+    add('adc-parser-mutations', 'tools/AdcWireProbe/run_mutations.py', base + ['--control', adc / 'product', '--out', out / 'adc-parser-mutations'])
+    add('adc-sender-mutations', 'tools/AdcWireProbe/run_firmware_mutations.py', ['--control', adc, '--out', out / 'adc-sender-mutations'])
+    add('adc-handshake-host-mutations', 'tools/AdcHandshakeProbe/run_mutations.py', base + ['--control', adc, '--out', out / 'adc-handshake-host-mutations'])
+    add('adc-handshake-firmware-mutations', 'tools/AdcHandshakeProbe/run_firmware_mutations.py', ['--control', adc, '--out', out / 'adc-handshake-firmware-mutations'])
+    add('start-race', 'tools/StartRaceProbe/run_linux.py', ref + ['--out', core])
+    add('scope-start-wiring', 'tools/StartRaceProbe/test_scope_wiring.py')
     stages.append(('firmware-host', ['sh', str(ROOT / 'firmware/enf/tests/run.sh')]))
     if not a.skip_static:
         add('static-comprehensive', 'tools/static_checks.py')
