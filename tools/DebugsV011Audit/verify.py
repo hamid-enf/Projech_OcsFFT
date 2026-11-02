@@ -257,6 +257,34 @@ def document_audit(text=None):
     print('[PASS] 162 status rows, exact per-session summaries and local links')
 
 
+def packing_proposal_audit(members, text=None):
+    """Track the formerly omitted E.4 proposal separately from 162 IDs.
+
+    This verifies report/document provenance, NOT the experimental codec or
+    product integration. The published digital master excludes ADC; a later
+    owner request makes it active without changing that historical fact.
+    """
+    if text is None:
+        text = DOC.read_text(encoding='utf-8')
+    report = members['OcsFFT_Debug_Package/LA_Round3_HW_Decode_ADC_Guide_fa.md'].decode('utf-8')
+    master = members['OcsFFT_Debug_Package/AGENT_WORK_ORDER.md'].decode('utf-8')
+    require('### E.۴ بسته‌بندی بیتی ۱۰/۱۲/۱۴ بیت' in report
+            and all(x in report for x in ('FMT_P10=7', 'FMT_P12=8', 'FMT_P14=9')),
+            'packing proposal provenance or original codes changed')
+    require('Out of scope (handled in other sessions): ADC' in master
+            and 'ignore ADC part' in master, 'digital master ADC exclusion changed')
+    heading = '## مورد تکمیلی که از فهرست اولیه جا مانده بود: بسته‌بندی ADC'
+    require(text.count(heading) == 1 and text.index(heading) < text.index('## سشن ۱:'),
+            'packing proposal tracking missing or misplaced')
+    section = text[text.index(heading):text.index('## سشن ۱:')]
+    for token in ('**وضعیت: باز', 'ADC-PACK-E4', '۱۶۲ ردیف تاریخی',
+                  'هنوز یکپارچه یا فعال نیست', 'فقط سه بیت', '۸ و ۹',
+                  '../tools/AdcPackingProbe/README.md', 'فقط synthetic',
+                  'این نمونه به مسیر واقعی داده متصل نیست'):
+        require(token in section, 'packing proposal detail missing: ' + token)
+    print('[PASS] omitted E.4 packing proposal tracked OPEN separately; original scope and limits preserved')
+
+
 def historical_audit(text=None):
     if text is None:
         text = (ROOT / 'docs/REPORTS_REVIEW_2026-11-01.md').read_text(encoding='utf-8')
@@ -278,6 +306,7 @@ def main():
         vector_audit(digital)
         selftest_audit()
         document_audit()
+        packing_proposal_audit(digital)
         historical_audit()
     except (ValueError, KeyError, OSError, zipfile.BadZipFile, json.JSONDecodeError) as exc:
         print('[FAIL] ' + str(exc), file=sys.stderr)

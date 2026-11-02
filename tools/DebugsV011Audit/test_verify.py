@@ -16,6 +16,8 @@ class AuditControls(unittest.TestCase):
     def setUpClass(cls):
         cls.doc = audit.DOC.read_text(encoding='utf-8')
         cls.history = (audit.ROOT / 'docs/REPORTS_REVIEW_2026-11-01.md').read_text(encoding='utf-8')
+        with contextlib.redirect_stdout(io.StringIO()):
+            cls.digital = audit.package_audit()
 
     def check_doc(self, value):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -28,6 +30,23 @@ class AuditControls(unittest.TestCase):
     def test_original_documents(self):
         self.check_doc(self.doc)
         self.check_history(self.history)
+
+    def test_packing_proposal_is_not_lost_or_declared_integrated(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            audit.packing_proposal_audit(self.digital, self.doc)
+        for old, new in (
+            ('**وضعیت: باز', '**وضعیت: انجام‌شده'),
+            ('هنوز یکپارچه یا فعال نیست', 'کاملاً پیاده و فعال است'),
+            ('فقط سه بیت', 'چهار بیت'),
+            ('این نمونه به مسیر واقعی داده متصل نیست', 'این نمونه در محصول فعال است'),
+        ):
+            with self.subTest(mutation=old), self.assertRaisesRegex(ValueError, 'packing proposal'):
+                audit.packing_proposal_audit(self.digital, self.doc.replace(old, new, 1))
+        changed = dict(self.digital)
+        key = 'OcsFFT_Debug_Package/LA_Round3_HW_Decode_ADC_Guide_fa.md'
+        changed[key] = changed[key].replace(b'FMT_P12=8', b'FMT_P12=6')
+        with self.assertRaisesRegex(ValueError, 'proposal provenance'):
+            audit.packing_proposal_audit(changed, self.doc)
 
     def test_missing_id(self):
         line = next(line for line in self.doc.splitlines() if '<code dir="ltr">MS-03</code>' in line)
