@@ -2,6 +2,10 @@
 
 این سند بنا به درخواست کاربر توضیح می‌دهد این سشن چگونه خطاها را زودتر پیدا کرد؛ «ترفند» تضمین صفر باگ نیست. فرمان‌های مصنوعی و type-check **جای build/اجرای واقعی Windows/WPF یا برد را نمی‌گیرند**. مخزن، سابقهٔ git و نتیجهٔ واقعی هر اجرا منابع حقیقت‌اند؛ ابزارهای موقتی ممکن است پس از بسته‌شدن سشن باقی نمانند.
 
+## کنترل پیوستگی و warning — R282.488
+
+[راهنمای AdcTimelineProbe](../tools/AdcTimelineProbe/README.md) دارای فرمان‌های control هش‌دار، ۲۴ mutant و diagnostic **دو محدودیت باز** است. خروج صفر diagnostic به معنی رفع نیست. runnerها به نام‌گذاری مشابه `run_linux.py` در دو پوشه حساس‌اند: بارگذاری مجزا اکنون صریح است و پس از تغییر هر source هش‌شده باید control جدید با پوشهٔ scratch تازه ساخته شود. هشدار Scope ایستا و Native fake-WPF نیز جدا اجرا می‌شوند؛ Windows/WPF/برد نیستند. [گزارش نتایج و مرزها](ADC_TIMELINE_NATIVE_R488_2026-11-02.md).
+
 ## شواهد کرش و سه مرز STOP — R282.487
 
 [گزارش شواهد و دستورهای جدا](CRASH_STOP_EVIDENCE_2026-11-02.md)، [CrashEvidenceProbe](../tools/CrashEvidenceProbe/README.md)، [پورت STOP با fake HAL](../tools/AdcWireProbe/README.md#real-port-stop-freeze-diagnostic-expected-failures) و [Scope ownership](../tools/StartRaceProbe/README.md) را روی snapshot ثابت اجرا کنید. خروج صفر دو runner diagnostic یعنی **شناخت دقیق شکست‌های موردانتظار**، نه رفع acquisition. PowerShell/registry، WER، cdb/SOS/DAC و Windows/board اجرا نشده‌اند؛ parser اختیاری PowerShell فقط syntax را می‌سنجد. tree-sitter نسخهٔ `0.26.0` و grammar نسخهٔ `0.26.4` خارج checkout با PyPI در cache نصب شد و ممکن است از بین برود. لاگ قدیمی و جدید یا crash ناپیوسته را مخلوط نکنید؛ build بازتولید و خروجی آن را ثبت کنید.

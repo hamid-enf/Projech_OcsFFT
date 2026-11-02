@@ -6,8 +6,8 @@
 // raw waveforms. The wire can carry MINMAX (a [min,max] PAIR per window —
 // the conventional min-then-max ORDER FABRICATES a waveform: every pair
 // rises), AVG (a boxcar low-pass at an effective rate), RMS (a
-// non-negative block statistic — sign and phase are GONE), SUM (the
-// window's energy statistic), and SKIP (decimation with NO anti-alias
+// centered-code block statistic — sign and phase are GONE), SUM (the
+// window's signed code sum, not energy), and SKIP (decimation with NO anti-alias
 // filter); the software acquire modes add PeakDetect/Envelope (min/max
 // pairs), HighRes (a boxcar-2 mean that halves the rate) and the
 // exponential Average; the low-rate path adds its ÷D averaging decimator.
@@ -53,7 +53,7 @@ namespace Enf.OcsFFT.Core.Signals
         Average = 3,  // the boxcar mean per K window
         Skip = 4,     // every K-th sample — NO anti-alias filter
         Rms = 5,      // the non-negative block statistic
-        Sum = 6       // the window's energy statistic (sum/K draws a mean for display)
+        Sum = 6       // signed source-code sum (sum/K draws a mean, not energy)
     }
 
     /// <summary>What the stream's samples actually ARE, after the whole
@@ -68,7 +68,7 @@ namespace Enf.OcsFFT.Core.Signals
         BlockMean = 2,       // boxcar mean per K (wire AVG / HighRes / the ÷D decimator)
         MinMaxEnvelope = 3,  // wire MINMAX: [min,max] pairs — the ordering FABRICATES a waveform
         RmsEnvelope = 4,     // wire RMS: non-negative block statistic, phase and sign gone
-        BlockSum = 5,        // wire SUM: the window's energy statistic (the census Sigma= path)
+        BlockSum = 5,        // wire SUM: signed code sum (the census Sigma= path)
         PeakEnvelope = 6,    // software PeakDetect/Envelope: min/max pairs at the full rate
         ExponentialMean = 7  // software Average: the one-pole running mean (alpha = 2/(N+1))
     }
@@ -169,8 +169,8 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>THE COMPOSITE CLASSIFIER — the strongest artifact
         /// wins. A min/max pair ordering (wire MINMAX, software
         /// PeakDetect/Envelope) fabricates a waveform: it beats every
-        /// mean. RMS and SUM are block statistics: sign/phase/energy,
-        /// not waveforms. SKIP's unattenuated aliasing beats an IIR
+        /// mean. RMS and SUM are centered-code block statistics, not
+        /// original waveforms or physical energy. SKIP's aliasing beats an IIR
         /// mean. Every boxcar stage (wire AVG, HighRes, the ÷D
         /// decimator) folds into ONE BlockMean — cascaded boxcars are
         /// still a boxcar response, just narrower.</summary>
@@ -388,9 +388,9 @@ namespace Enf.OcsFFT.Core.Signals
         ///     draws the same stream); the quality numbers are BARRED —
         ///     the pair ordering FABRICATES harmonics, the RMS statistic
         ///     has no sign or phase;
-        ///   BlockSum — NO spectrum: the window's energy statistic is
-        ///     the power-profiler's path (the census Sigma= readout),
-        ///     not a waveform.</summary>
+        ///   BlockSum — NO spectrum: the signed source-code sum is a
+        ///     window statistic (census Sigma=), not physical energy and
+        ///     not the original waveform.</summary>
         public static SpectrumEligibilityVerdict Evaluate(AcquisitionProvenance p)
         {
             if (p == null) throw new ArgumentNullException("p");
@@ -445,14 +445,14 @@ namespace Enf.OcsFFT.Core.Signals
                         "the min/max pair ordering FABRICATES a waveform (every pair rises); its harmonics are the ENCODING's, not the signal's.");
                 case SampleRepresentation.RmsEnvelope:
                     return new SpectrumEligibilityVerdict(true, false, band, "RMS envelope",
-                        "the per-window RMS statistic (÷" + p.TransferK.ToString(CultureInfo.InvariantCulture)
-                            + "): non-negative — sign and phase are gone" + bandText + ".",
-                        "RMS is a non-negative block statistic — the sign and phase of the wave are GONE at the source; a waveform spectrum of it is not the signal's spectrum.");
+                        "the per-window centered-code RMS statistic (÷" + p.TransferK.ToString(CultureInfo.InvariantCulture)
+                            + "): sign and phase are gone; conversion of this code statistic is not necessarily the physical voltage RMS" + bandText + ".",
+                        "RMS is a block statistic — the sign and phase of the wave are GONE at the source; a waveform spectrum of it is not the signal's spectrum.");
                 case SampleRepresentation.BlockSum:
                     return new SpectrumEligibilityVerdict(false, false, band, "SUM statistic",
                         "the per-window SUM statistic (÷" + p.TransferK.ToString(CultureInfo.InvariantCulture)
-                            + "): an energy/window statistic — sum÷K draws a MEAN for display, but it never returns the detail inside the block.",
-                        "SUM is the power-profiler's path, not a waveform: the census Sigma= readout carries the energy; no spectrum is drawn for it.");
+                            + "): a signed source-code sum, not energy — sum÷K draws a MEAN for display, but cannot return the detail inside the block.",
+                        "SUM is not a waveform or a physical energy measurement: the census Sigma= readout carries the signed code sum; no spectrum is drawn for it.");
                 default:
                     throw new InvalidOperationException(
                         "unknown SampleRepresentation " + (int)p.Representation);

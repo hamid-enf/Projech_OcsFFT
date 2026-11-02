@@ -1,0 +1,378 @@
+// Product EnfDevice + real portable-C-produced datagrams + synthetic command
+// board. Assertions cover host grid arithmetic and SUM display values only.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Enf.OcsFFT.Core.Devices;
+using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Transport;
+
+internal sealed class Scenario
+{
+    public byte Mode, Bits, Mask;
+    public ushort K;
+    public readonly List<byte[]> Packets = new List<byte[]>();
+}
+internal static class Program
+{
+    private static int pass, fail;
+    private static void Check(string name, bool ok, string detail)
+    {
+        Console.WriteLine((ok ? "PASS " : "FAIL ") + name + " " + detail);
+        if (ok) pass++; else fail++;
+    }
+    private static List<Scenario> Read(string path)
+    {
+        var result = new List<Scenario>();
+        using (var r = new BinaryReader(File.OpenRead(path)))
+        {
+            if (new string(r.ReadChars(4)) != "ETA1") throw new Exception("bad fixture magic");
+            int count = r.ReadByte();
+            for (int i = 0; i < count; i++)
+            {
+                var s = new Scenario { Mode = r.ReadByte(), Bits = r.ReadByte(), Mask = r.ReadByte(), K = r.ReadUInt16() };
+                int packets = r.ReadByte();
+                for (int p = 0; p < packets; p++)
+                {
+                    int n = r.ReadUInt16(); byte[] b = r.ReadBytes(n);
+                    if (b.Length != n) throw new Exception("truncated fixture");
+                    s.Packets.Add(b);
+                }
+                result.Add(s);
+            }
+            if (r.BaseStream.Position != r.BaseStream.Length) throw new Exception("extra fixture bytes");
+        }
+        return result;
+    }
+    private static AcquisitionRequest Request(Scenario s)
+    {
+        var r = new AcquisitionRequest { SampleRateHz = 1000000, ResolutionBits = s.Bits };
+        for (int ch = 0; ch < 3; ch++) if ((s.Mask & (1 << ch)) != 0)
+            r.Channels.Add(new ChannelRequest { ChannelId = "CH" + (ch + 1) });
+        return r;
+    }
+    private static byte[] WithoutTime(byte[] original, uint sequence)
+    {
+        if ((original[6] & 1) == 0 || original.Length < 20) throw new Exception("expected firmware timestamp");
+        var b = new byte[original.Length - 8];
+        Buffer.BlockCopy(original, 0, b, 0, 12);
+        b[6] &= 0xfe;
+        b[8] = (byte)sequence; b[9] = (byte)(sequence >> 8);
+        b[10] = (byte)(sequence >> 16); b[11] = (byte)(sequence >> 24);
+        Buffer.BlockCopy(original, 20, b, 12, b.Length - 12);
+        return b;
+    }
+    private static void Run(Scenario s, bool withTime)
+    {
+        var board = new HandshakeBoard();
+        var frames = new List<DeviceFrame>();
+        string id = "mode=" + s.Mode + " bits=" + s.Bits + " mask=" + s.Mask + " K=" + s.K
+            + (withTime ? " timestamp" : " dseq fallback");
+        using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+        {
+            dev.Open(); dev.Configure(Request(s), s.Mode, s.K);
+            Check("ADC8 aggregate scale is explicitly unverified",
+                dev.Aggregate8ScalingUnverified == (s.Bits == 8 && s.Mode != EnfProtocol.TmRaw), id);
+            dev.DataAvailable += delegate(object sender, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+            dev.Start();
+            for (int p = 0; p < s.Packets.Count; p++)
+                board.EmitRaw(withTime ? s.Packets[p] : WithoutTime(s.Packets[p], (uint)(p == 2 ? 3 : p)));
+            int mult = s.Mode == EnfProtocol.TmMinmax ? 2 : 1;
+            bool axis = frames.Count == 3 && frames[0].FirstSampleIndex == 0
+                && frames[1].FirstSampleIndex == 3 * mult && frames[2].FirstSampleIndex == 9 * mult
+                && dev.WireGapSamples == 3 * mult;
+            int channelCount = 0;
+            for (int ch = 0; ch < 3; ch++) if ((s.Mask & (1 << ch)) != 0) channelCount++;
+            double expectedRate = 1000000.0 * mult / s.K;
+            foreach (var frame in frames)
+            {
+                axis &= frame.Channels.Count == channelCount && Math.Abs(frame.SampleRateHz - expectedRate) < 1e-8;
+                foreach (var channel in frame.Channels) axis &= channel.Analog.Length == 3 * mult;
+            }
+            string actual = " frames=" + frames.Count + " gap=" + dev.WireGapSamples;
+            foreach (var f in frames) actual += " " + f.FirstSampleIndex;
+            Check("axis keeps contiguous packets and represents one missing packet", axis, id + actual);
+            bool estimation = frames.Count == 3 && frames[0].SampleIndexEstimated == !withTime
+                && frames[1].SampleIndexEstimated == !withTime && frames[2].SampleIndexEstimated == !withTime
+                && dev.WireAxisEstimated == !withTime;
+            Check("dseq-only gap marks the axis estimate without deleting samples", estimation, id);
+            if ((s.Mode == EnfProtocol.TmRaw || s.Mode == EnfProtocol.TmSkip) && withTime && frames.Count == 3)
+            {
+                bool values = true;
+                for (int p = 0; p < 3; p++)
+                {
+                    int first = (p == 0 ? 0 : p == 1 ? 3 : 9) * s.K;
+                    int channelIndex = 0;
+                    for (int ch = 0; ch < 3; ch++) if ((s.Mask & (1 << ch)) != 0)
+                    {
+                        var actualChannel = frames[p].Channels[channelIndex++];
+                        for (int i = 0; i < 3; i++)
+                        {
+                            int source = ((first + i * s.K) * 3 + ch * 7) % 100 - 50;
+                            int code = s.Mode == EnfProtocol.TmRaw && s.Bits == 8 ? source * 256 : source;
+                            double expected = (code + 32768.0) / 65535.0 * 3.3;
+                            values &= Math.Abs(actualChannel.Analog[i] - expected) < 1e-12;
+                        }
+                    }
+                }
+                Check("RAW or SKIP values follow the current legacy code interpretation", values, id);
+            }
+            if (s.Mode == EnfProtocol.TmSum && withTime && frames.Count == 3)
+            {
+                bool precise = true;
+                int lastSum = 0;
+                for (int p = 0; p < 3; p++)
+                {
+                    int first = (p == 0 ? 0 : p == 1 ? 3 : 9) * s.K;
+                    int channelIndex = 0;
+                    for (int ch = 0; ch < 3; ch++) if ((s.Mask & (1 << ch)) != 0)
+                    {
+                        var actualChannel = frames[p].Channels[channelIndex++];
+                        for (int i = 0; i < 3; i++)
+                        {
+                            int sum = 0;
+                            for (int j = 0; j < s.K; j++)
+                                sum += ((first + i * s.K + j) * 3 + ch * 7) % 100 - 50;
+                            double expected = (sum / (double)s.K + 32768.0) / 65535.0 * 3.3;
+                            precise &= Math.Abs(actualChannel.Analog[i] - expected) < 1e-12;
+                            if (ch == 0 && p == 2 && i == 2) lastSum = sum;
+                        }
+                    }
+                }
+                Check("SUM retains fractional code mean and original integer sum", precise && dev.LastSumWindow == lastSum,
+                    id + " last=" + dev.LastSumWindow + " expected=" + lastSum);
+            }
+            dev.Stop();
+        }
+    }
+    private static byte[] WithSequence(byte[] packet, uint seq)
+    {
+        var b = (byte[])packet.Clone();
+        for (int i = 0; i < 4; i++) b[8 + i] = (byte)(seq >> (8 * i));
+        return b;
+    }
+    private static byte[] WithTime(byte[] packet, ulong time, uint seq)
+    {
+        var b = WithSequence(packet, seq);
+        if ((b[6] & 1) == 0 || b.Length < 20) throw new Exception("timestamp fixture missing");
+        for (int i = 0; i < 8; i++) b[12 + i] = (byte)(time >> (8 * i));
+        return b;
+    }
+    private static void HalfRange(Scenario raw)
+    {
+        var parser = new EnfStreamParser();
+        bool first = parser.Feed(raw.Packets[0]);
+        bool ambiguous = parser.Feed(WithSequence(raw.Packets[1], 0x80000000u));
+        bool reason = parser.LastRejectedAmbiguous;
+        bool next = parser.Feed(raw.Packets[1]);
+        Check("half-range dseq rejects whole without moving the ledger", first && !ambiguous && next
+            && reason && !parser.LastRejectedAmbiguous && parser.AmbiguousSequenceDatagrams == 1 && parser.DseqGaps == 0
+            && parser.OutOfOrderDatagrams == 0 && parser.DuplicateDatagrams == 0
+            && parser.LastAccepted.Dseq == 1, "actual parser with C-produced packets");
+        parser.AmbiguousSequenceDatagrams = int.MaxValue;
+        bool saturated = !parser.Feed(WithSequence(raw.Packets[2], 0x80000001u))
+            && parser.AmbiguousSequenceCountSaturated && parser.AmbiguousSequenceDatagrams == int.MaxValue
+            && parser.LastRejectedAmbiguous;
+        bool again = !parser.Feed(WithSequence(raw.Packets[2], 0x80000001u)) && parser.LastRejectedAmbiguous;
+        parser.Reset();
+        Check("half-range counter saturates and resets explicitly", saturated && again && parser.AmbiguousSequenceDatagrams == 0
+            && !parser.AmbiguousSequenceCountSaturated && !parser.LastRejectedAmbiguous, "never wraps negative");
+        var board = new HandshakeBoard(); var frames = new List<DeviceFrame>(); var lines = new List<string>();
+        using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+        {
+            dev.WireLine += delegate(string line) { lines.Add(line); };
+            dev.Open(); dev.Configure(Request(raw));
+            dev.DataAvailable += delegate(object sender, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+            dev.Start(); board.EmitRaw(raw.Packets[0]);
+            board.EmitRaw(WithSequence(raw.Packets[1], 0x80000000u));
+            int afterAmbiguous = frames.Count;
+            board.EmitRaw(raw.Packets[1]);
+            bool named = lines.Exists(x => x.Contains("dseq is exactly half-range") && x.Contains("ordering unknown"));
+            Check("device names ambiguous sequence and does not emit the rejected packet", afterAmbiguous == 1
+                && frames.Count == 2 && frames[1].FirstSampleIndex == 3 && frames[1].SampleIndexEstimated
+                && dev.WireAxisEstimated && dev.AmbiguousSequenceDatagrams == 1
+                && !dev.AmbiguousSequenceCountSaturated && named, "synthetic command plane");
+            dev.Stop();
+        }
+    }
+    private static byte[] Stats(uint seq)
+    {
+        byte[] h = EnfProtocol.StreamHeader(1, 0, seq);
+        byte[] c = EnfProtocol.Chunk(EnfProtocol.ChStats, new byte[16]);
+        byte[] result = new byte[h.Length + c.Length];
+        Buffer.BlockCopy(h, 0, result, 0, h.Length);
+        Buffer.BlockCopy(c, 0, result, h.Length, c.Length);
+        return result;
+    }
+    private static void MissingCounts(Scenario raw)
+    {
+        var p = new EnfStreamParser();
+        bool ok = p.Feed(raw.Packets[0]) && p.Feed(Stats(0x7fffffffu)) && p.Feed(Stats(0xfffffffeu))
+            && p.Feed(WithoutTime(raw.Packets[1], 0xffffffffu));
+        bool first = ok && p.DseqGaps == int.MaxValue && p.DseqGapsSaturated
+            && p.LastAccepted.HoleBeforeData == int.MaxValue && p.LastAccepted.HoleBeforeDataSaturated;
+        bool next = p.Feed(WithoutTime(raw.Packets[2], 0u)) && p.LastAccepted.HoleBeforeData == 0
+            && !p.LastAccepted.HoleBeforeDataSaturated && p.DseqGapsSaturated;
+        p.Reset();
+        Check("large dseq holes saturate and label both counters", first && next && p.DseqGaps == 0
+            && !p.DseqGapsSaturated, "actual parser; no negative wrap, pending resets on data");
+
+        p = new EnfStreamParser();
+        bool exact = p.Feed(raw.Packets[0]) && p.Feed(Stats(0x7fffffffu)) && p.Feed(Stats(0x80000001u))
+            && p.Feed(WithoutTime(raw.Packets[1], 0x80000002u));
+        exact &= p.DseqGaps == int.MaxValue && !p.DseqGapsSaturated
+            && p.LastAccepted.HoleBeforeData == int.MaxValue && !p.LastAccepted.HoleBeforeDataSaturated;
+        bool after = p.Feed(Stats(0x80000004u)) && p.Feed(WithoutTime(raw.Packets[2], 0x80000005u));
+        after &= p.DseqGapsSaturated && p.LastAccepted.HoleBeforeData == 1 && !p.LastAccepted.HoleBeforeDataSaturated;
+        Check("exact max remains exact and later saturation does not taint a fresh pending hole", exact && after,
+            "per-SID pending and global total have distinct saturation state");
+
+        var initialBoard = new HandshakeBoard(); var initialFrames = new List<DeviceFrame>();
+        using (var initial = new EnfDevice(initialBoard, initialBoard, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+        {
+            initial.Open(); initial.Configure(Request(raw));
+            initial.DataAvailable += delegate(object sender, DeviceDataEventArgs e) { initialFrames.Add(e.Frame); };
+            initial.Start(); initialBoard.EmitRaw(Stats(0)); initialBoard.EmitRaw(Stats(2));
+            initialBoard.EmitRaw(WithSequence(raw.Packets[0], 3));
+            Check("initial dseq fallback marks the first data index as an estimate",
+                initialFrames.Count == 1 && initialFrames[0].FirstSampleIndex == 3
+                && initialFrames[0].SampleIndexEstimated && initial.WireAxisEstimated,
+                "synthetic stats gap before first timestamped data");
+            initial.Stop();
+        }
+
+        var b = new HandshakeBoard(); var frames = new List<DeviceFrame>(); var lines = new List<string>();
+        using (var dev = new EnfDevice(b, b, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+        {
+            dev.WireLine += delegate(string line) { lines.Add(line); };
+            dev.Open(); dev.Configure(Request(raw));
+            using (var tap = new DeviceStreamSource(dev, "CH1", 1000000, 64))
+            {
+                dev.DataAvailable += delegate(object sender, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+                dev.Start(); b.EmitRaw(WithoutTime(raw.Packets[0], 0));
+                b.EmitRaw(Stats(0x7fffffffu)); b.EmitRaw(Stats(0xfffffffeu));
+                b.EmitRaw(WithoutTime(raw.Packets[1], 0xffffffffu));
+                b.EmitRaw(WithoutTime(raw.Packets[2], 0u));
+                bool named = lines.Exists(x => x.Contains("missing-datagram count saturated") && x.Contains("exact gap unknown"));
+                bool displayed = frames.Count == 3 && frames[0].SampleIndexEstimated && frames[1].SampleIndexEstimated
+                    && frames[2].SampleIndexEstimated && frames[1].FirstSampleIndex == 3L + 3L * int.MaxValue
+                    && dev.DseqGaps == int.MaxValue && dev.DseqGapsSaturated && dev.WireAxisEstimated && named;
+                bool preserved = tap.EstimatedIndexFrames == 3 && tap.IndexIntegrityAnomaly
+                    && tap.Generate(64).Length == 9 && tap.InvalidIndexFrames == 0;
+                tap.Reset();
+                Check("saturated fallback marks later indices and preserves delivered samples", displayed && preserved
+                    && tap.EstimatedIndexFrames == 3 && tap.IndexIntegrityAnomaly,
+                    "synthetic board and CH1 tap; sample loss not inferred");
+                dev.Stop();
+            }
+        }
+    }
+    private static void TimestampCases(Scenario raw, Scenario skip)
+    {
+        var b = new HandshakeBoard(); var frames = new List<DeviceFrame>(); var lines = new List<string>();
+        using (var dev = new EnfDevice(b, b, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+        {
+            dev.WireLine += delegate(string line) { lines.Add(line); };
+            dev.Open(); dev.Configure(Request(raw));
+            using (var tap = new DeviceStreamSource(dev, "CH1", 1000000, 64))
+            {
+                dev.DataAvailable += delegate(object s, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+                dev.Start(); b.EmitRaw(raw.Packets[0]); b.EmitRaw(WithTime(raw.Packets[1], ulong.MaxValue, 1));
+                b.EmitRaw(WithTime(raw.Packets[2], 1000006u, 2));
+                bool named = lines.Exists(x => x.Contains("timestamp missing, inconsistent or unrepresentable")
+                    && x.Contains("exact gap unknown"));
+                Check("unrepresentable timestamp is untrusted without discarding samples", frames.Count == 3
+                    && !frames[0].SampleIndexEstimated && frames[1].SampleIndexEstimated && frames[2].SampleIndexEstimated
+                    && frames[1].FirstSampleIndex == 3 && frames[2].FirstSampleIndex == 6
+                    && dev.WireGapSamples == 0 && dev.WireAxisEstimated && named
+                    && tap.EstimatedIndexFrames == 2 && tap.IndexIntegrityAnomaly && tap.Generate(64).Length == 9,
+                    "synthetic uint64 max; the displayed gap remains unknown, not verified zero");
+                dev.Stop();
+            }
+        }
+        b = new HandshakeBoard(); frames = new List<DeviceFrame>();
+        using (var dev = new EnfDevice(b, b, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+        {
+            dev.Open(); dev.Configure(Request(raw));
+            dev.DataAvailable += delegate(object s, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+            dev.Start(); b.EmitRaw(raw.Packets[0]); b.EmitRaw(WithoutTime(raw.Packets[1], 1));
+            b.EmitRaw(WithTime(raw.Packets[2], 1000006u, 2));
+            Check("missing middle timestamp disarms stale adjacent-time comparison", frames.Count == 3
+                && frames[1].SampleIndexEstimated && frames[2].SampleIndexEstimated
+                && frames[2].FirstSampleIndex == 6 && dev.WireGapSamples == 0 && dev.WireAxisEstimated,
+                "no false measured gap from comparing non-adjacent timestamps");
+            dev.Stop();
+        }
+        b = new HandshakeBoard(); frames = new List<DeviceFrame>();
+        using (var dev = new EnfDevice(b, b, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+        {
+            dev.Open(); dev.Configure(Request(raw));
+            dev.DataAvailable += delegate(object s, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+            dev.Start(); b.EmitRaw(raw.Packets[0]); b.EmitRaw(WithTime(raw.Packets[1], 999999u, 1));
+            b.EmitRaw(WithTime(raw.Packets[2], 1000006u, 2));
+            Check("backward timestamp disarms and flags later indices", frames.Count == 3
+                && frames[1].SampleIndexEstimated && frames[2].SampleIndexEstimated
+                && frames[2].FirstSampleIndex == 6 && dev.WireGapSamples == 0 && dev.WireAxisEstimated,
+                "synthetic clock regression; no claim about its physical cause");
+            dev.Stop();
+        }
+        b = new HandshakeBoard(); frames = new List<DeviceFrame>();
+        using (var dev = new EnfDevice(b, b, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+        {
+            dev.Open(); dev.Configure(Request(raw));
+            dev.DataAvailable += delegate(object s, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+            ulong epoch = (1UL << 63) + 1000;
+            dev.Start(); b.EmitRaw(WithTime(raw.Packets[0], epoch, 0));
+            b.EmitRaw(WithTime(raw.Packets[1], epoch + 3, 1)); b.EmitRaw(WithTime(raw.Packets[2], epoch + 9, 2));
+            Check("large absolute timestamps retain small integer microsecond differences", frames.Count == 3
+                && frames[0].FirstSampleIndex == 0 && frames[1].FirstSampleIndex == 3
+                && frames[2].FirstSampleIndex == 9 && dev.WireGapSamples == 3
+                && !dev.WireAxisEstimated && !frames[2].SampleIndexEstimated,
+                "synthetic epoch above 2^63; not real elapsed capture");
+            dev.Stop();
+        }
+        b = new HandshakeBoard(); frames = new List<DeviceFrame>(); lines = new List<string>();
+        using (var dev = new EnfDevice(b, b, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+        {
+            dev.WireLine += delegate(string line) { lines.Add(line); };
+            dev.Open(); dev.Configure(Request(skip), skip.Mode, skip.K);
+            using (var tap = new DeviceStreamSource(dev, "CH1", 250000, 64))
+            {
+                dev.DataAvailable += delegate(object s, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+                dev.Start(); b.EmitRaw(skip.Packets[0]); b.EmitRaw(WithTime(skip.Packets[1], 1000015u, 1));
+                b.EmitRaw(WithTime(skip.Packets[2], 1000027u, 2));
+                bool named = lines.Exists(x => x.Contains("aggregate gap is not aligned to K") && x.Contains("exact position unknown"));
+                Check("fractional aggregate phase is flagged without inventing a boundary", frames.Count == 3
+                    && frames[1].FirstSampleIndex == 3 && frames[1].SampleIndexEstimated && frames[2].SampleIndexEstimated
+                    && dev.WireGapSamples == 0 && dev.WireAxisEstimated && named
+                    && tap.EstimatedIndexFrames == 2 && tap.IndexIntegrityAnomaly && tap.Generate(64).Length == 9,
+                    "K=4, synthetic 3-real-sample shift; phase remains unrepresentable");
+                dev.Stop();
+            }
+        }
+    }
+    private static void RepresentationLabels()
+    {
+        var rms = SpectrumEligibility.Evaluate(new AcquisitionProvenance(1, 1000, 250,
+            WireFamily.Rms, 4, AcquireMode.Sample, 16, 1, 0));
+        var sum = SpectrumEligibility.Evaluate(new AcquisitionProvenance(1, 1000, 250,
+            WireFamily.Sum, 4, AcquireMode.Sample, 16, 1, 0));
+        Check("RMS provenance does not assert physical voltage RMS", rms.Disclaimer.Contains("not necessarily the physical voltage RMS")
+            && !rms.MetrologyAllowed, "product eligibility policy");
+        Check("SUM provenance does not call signed code sum energy", sum.Disclaimer.Contains("not energy")
+            && !sum.SpectrumAllowed && !sum.MetrologyAllowed, "product eligibility policy");
+    }
+    public static int Main(string[] args)
+    {
+        RepresentationLabels();
+        var scenarios = Read(args[0]);
+        foreach (var s in scenarios) { Run(s, true); Run(s, false); }
+        var raw = scenarios.Find(s => s.Mode == EnfProtocol.TmRaw && s.Bits == 16 && s.Mask == 3);
+        HalfRange(raw);
+        MissingCounts(raw);
+        var skip = scenarios.Find(s => s.Mode == EnfProtocol.TmSkip && s.Bits == 16 && s.Mask == 3 && s.K == 4);
+        TimestampCases(raw, skip);
+        Console.WriteLine("timeline: " + pass + " passed, " + fail + " failed");
+        return fail == 0 ? 0 : 1;
+    }
+}

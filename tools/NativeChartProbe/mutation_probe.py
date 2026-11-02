@@ -30,6 +30,14 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('digital cursors 488 time button disconnected', True, APP / 'NativeDigitalPreviewWindow.cs',
+     '_timeCursors.Click += delegate { _chart.ToggleTimeCursors(); };', '_timeCursors.Click += delegate { };'),
+    ('digital cursors 488 snap button disconnected', True, APP / 'NativeDigitalPreviewWindow.cs',
+     '_edgeSnap.Click += delegate { _chart.ToggleEdgeSnap(); };', '_edgeSnap.Click += delegate { };'),
+    ('digital cursors 488 removes timing caveat', True, APP / 'NativeDigitalPreviewWindow.cs',
+     'elapsed time across breaks is unknown, not a signal measurement', 'elapsed time is confirmed'),
+    ('digital cursors 488 treats seam as edge', True, NATIVE / 'NativeDigitalEdges.cs',
+     'trace.BreakBefore(i) || !NativeTrace.IsFinite(a)', '!NativeTrace.IsFinite(a)'),
     ('logic seam 487 hides count', False, NATIVE / 'NativeLogicSlice.cs',
      'if (breaks[i]) recordBreaks++;', 'if (breaks[i]) recordBreaks += 0;'),
     ('logic seam 487 double-counts', False, NATIVE / 'NativeLogicSlice.cs',
@@ -2728,6 +2736,10 @@ RELEASE_FAILURES = {
 RELEASE_FAILURES.update({
     'logic seam 487 hides count': ('LA internal seam count is unique across lanes and ignores duplicate or out-of-view markers',),
     'logic seam 487 double-counts': ('LA internal seam count is unique across lanes and ignores duplicate or out-of-view markers',),
+    'digital cursors 488 time button disconnected': ('LA cursor does not snap to a seam or claim measured elapsed time',),
+    'digital cursors 488 snap button disconnected': ('LA cursor does not snap to a seam or claim measured elapsed time',),
+    'digital cursors 488 removes timing caveat': ('LA cursor does not snap to a seam or claim measured elapsed time',),
+    'digital cursors 488 treats seam as edge': ('LA cursor does not snap to a seam or claim measured elapsed time',),
     'logic seam 487 labels zero': ('native LA preview uses only authorized sparse lanes and labels its filtered record source',),
     'logic slice 485 includes hidden lanes': ('LA sparse authorized lanes preserve filtered bits, exact source times, and explicit seams',),
     'logic slice 485 shifts lane bits': ('LA sparse authorized lanes preserve filtered bits, exact source times, and explicit seams',),

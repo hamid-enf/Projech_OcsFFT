@@ -438,8 +438,12 @@ namespace Enf.OcsFFT.Transport
         private byte[] _sessionChannelBytes;
         private long _sessionEmitted;         // samples handed to the app this session
         private bool _malformedAnnounced;     // GPT-F02: the once-per-session malformed naming
+        private bool _ambiguousSequenceAnnounced;
+        private bool _timestampUnusableAnnounced;
+        private bool _fractionalGapAnnounced;
         // ---- GPT-F01: the continuity ledger (the honest sample axis) ------
         private long _sessionWireIndex;       // the axis frames land on: emitted + wire gaps
+        private bool _wireAxisEstimated;       // sticky: a guessed gap/order affects later absolute indices
         private long _wireGapSamples;         // total axis samples lost to wire/board holes
         private double _boardRateHz;          // the echoed cfg->rate — the firmware's own tstamp grid
         private ulong _prevDataT;             // the previous data datagram's first-sample timestamp
@@ -489,6 +493,15 @@ namespace Enf.OcsFFT.Transport
         /// received the exact ACK; an error no longer claims an active wire.</summary>
         public bool PackedRawActive { get { lock (_gate) { return _packedRawActive && _state == DeviceState.Streaming; } } }
 
+        /// <summary>Legacy aggregate formats do not declare whether ADC8
+        /// source codes were narrow or full-scale. Do not silently assert a
+        /// voltage scale until a versioned contract proves it.</summary>
+        public bool Aggregate8ScalingUnverified
+        {
+            get { lock (_gate) { return _config != null && _config.ResolutionBits == 8
+                && _transferMode != EnfProtocol.TmRaw; } }
+        }
+
         private static long AddPackedSamples(long current, int samples)
         {
             return samples > 0 && current > long.MaxValue - samples
@@ -527,6 +540,14 @@ namespace Enf.OcsFFT.Transport
 
         // ---- honesty accounting (read after Stop; parser counters) --------
         public int DseqGaps { get { lock (_gate) { return _parser.DseqGaps; } } }
+        public bool DseqGapsSaturated { get { lock (_gate) { return _parser.DseqGapsSaturated; } } }
+        /// <summary>A presumed gap or ambiguous ordering has made later
+        /// absolute indices estimates. False is not proof of continuity.</summary>
+        public bool WireAxisEstimated { get { lock (_gate) { return _wireAxisEstimated; } } }
+        /// <summary>Rejected half-range dseq comparisons; not a count of
+        /// samples lost. A saturated counter is a lower bound.</summary>
+        public int AmbiguousSequenceDatagrams { get { lock (_gate) { return _parser.AmbiguousSequenceDatagrams; } } }
+        public bool AmbiguousSequenceCountSaturated { get { lock (_gate) { return _parser.AmbiguousSequenceCountSaturated; } } }
         public int GarbageDatagrams { get { lock (_gate) { return _parser.Garbage; } } }
         /// <summary>R62 (S1-17): responses that arrived for no in-flight
         /// command — late resend twins, pre-arrivals, wrapped-seq
@@ -1677,7 +1698,11 @@ namespace Enf.OcsFFT.Transport
                     _sessionEmitted = 0;
                     _packedNarrowSamples = _packedEscape16Samples = 0;
                     _malformedAnnounced = false;
+                    _ambiguousSequenceAnnounced = false;
+                    _timestampUnusableAnnounced = false;
+                    _fractionalGapAnnounced = false;
                     _sessionWireIndex = 0;
+                    _wireAxisEstimated = false;
                     _wireGapSamples = 0;
                     _prevDataT = 0;
                     _prevDataTValid = false;
@@ -1998,6 +2023,9 @@ namespace Enf.OcsFFT.Transport
             string eosWireLine = null;
             string gapWireLine = null;        // GPT-F01: the wire-hole naming (fires outside the lock)
             string malformedWireLine = null;
+            string ambiguousWireLine = null;
+            string timestampWireLine = null;
+            string fractionalGapWireLine = null;
             lock (_gate)
             {
                 bool defer = false;
@@ -2086,6 +2114,15 @@ namespace Enf.OcsFFT.Transport
                     int malformedBefore = _parser.MalformedDatagrams;
                     int garbageBefore = _parser.Garbage;
                     bool accepted = _parser.Feed(dgram, length);
+                    bool ambiguous = !accepted && _parser.LastRejectedAmbiguous;
+                    if (ambiguous && live && length >= 6 && dgram[5] == _sid)
+                        _wireAxisEstimated = true;
+                    if (ambiguous && !_ambiguousSequenceAnnounced)
+                    {
+                        _ambiguousSequenceAnnounced = true;
+                        ambiguousWireLine = "ENF stream: dseq is exactly half-range from the ledger; packet rejected whole (ordering unknown). "
+                            + "See AmbiguousSequenceDatagrams; this is not a sample-loss count.";
+                    }
                     // Duplicate/out-of-order packets are rejected by the
                     // sequence ledger, not malformed; don't call them corrupt
                     // or reuse LastAccepted for their continuity calculation.
@@ -2129,7 +2166,7 @@ namespace Enf.OcsFFT.Transport
                         eosWireLine = "EOS: device produced=" + eos.Produced + " sent=" + eos.Sent
                             + " (u32 low words) — host datagrams=" + _datagramsReceived
                             + " malformed=" + _parser.MalformedDatagrams
-                            + " dseqGaps=" + _parser.DseqGaps
+                            + " dseqGaps=" + (_parser.DseqGapsSaturated ? ">=" : "") + _parser.DseqGaps
                             + " samplesEmitted=" + _sessionEmitted;
                     }
                     // GPT-F01: THE CONTINUITY LEDGER — before this datagram's
@@ -2161,15 +2198,39 @@ namespace Enf.OcsFFT.Transport
                                 else
                                     _packedNarrowSamples = AddPackedSamples(_packedNarrowSamples, info.PackedSampleCount);
                             }
-                            bool gapMeasured;
-                            long gapAxis = ContinuityGapAxis(info, out gapMeasured);
+                            bool gapMeasured, timestampUnusable, fractionalGap;
+                            long gapAxis = ContinuityGapAxis(info, out gapMeasured, out timestampUnusable, out fractionalGap);
+                            if (timestampUnusable)
+                            {
+                                _wireAxisEstimated = true;
+                                if (!_timestampUnusableAnnounced)
+                                {
+                                    _timestampUnusableAnnounced = true;
+                                    timestampWireLine = "ENF stream: timestamp missing, inconsistent or unrepresentable; "
+                                        + "continuity is estimated, not verified; exact gap unknown.";
+                                }
+                            }
+                            if (fractionalGap)
+                            {
+                                _wireAxisEstimated = true;
+                                if (!_fractionalGapAnnounced)
+                                {
+                                    _fractionalGapAnnounced = true;
+                                    fractionalGapWireLine = "ENF stream: aggregate gap is not aligned to K; "
+                                        + "integer axis cannot represent its phase, exact position unknown.";
+                                }
+                            }
+                            if (!gapMeasured && info.HoleBeforeData > 0)
+                                _wireAxisEstimated = true; // missing dgrams may have been stats, not samples
                             if (gapAxis > 0)
                             {
                                 _sessionWireIndex += gapAxis;
                                 _wireGapSamples += gapAxis;
                                 gapWireLine = "ENF wire hole: " + gapAxis + " samples ("
                                     + (gapMeasured ? "measured from the board's timestamp" : "estimated from the dseq hole")
-                                    + ") before index " + _sessionWireIndex + " — the axis jumps, nothing is sewn";
+                                    + (!gapMeasured && info.HoleBeforeDataSaturated
+                                        ? "; missing-datagram count saturated, exact gap unknown" : "")
+                                    + ") before index " + _sessionWireIndex + " — the axis jumps";
                             }
                         }
                     }
@@ -2177,15 +2238,12 @@ namespace Enf.OcsFFT.Transport
                         && _parser.LastAccepted.Sid == _sid;
                     if (live && sessionPacket && TransferMode == EnfProtocol.TmSum)
                     {
-                        // R282g (his SUM bench verdict — the chart was BLANK in
-                        // SUM while the wire flowed): the sums never became
-                        // frames. Each i32 window now becomes ONE display sample
-                        // = the window MEAN (sum/K, rounded — the mean of K
-                        // i16s always fits i16, so the cast is honest to 1 LSB,
-                        // never the silent i32 cut the R280 law forbids). The
-                        // grid is EffectiveSampleRateHz = rate/K (the taps' own
-                        // law). The RAW i32 energy rides the census (Sigma=) —
-                        // his law: nothing discarded.
+                        // SUM contains the signed i32 sum of K source codes,
+                        // not energy. Keep each sum intact until conversion:
+                        // rounding the mean to i16 here threw away fractional
+                        // code precision before the linear volts/calibration
+                        // conversion. This does not restore the samples within
+                        // a window, nor resolve legacy ADC8 source scaling.
                         int count = int.MaxValue;
                         for (int i = 0; i < sessionChannelBytes.Length; i++)
                         {
@@ -2194,16 +2252,12 @@ namespace Enf.OcsFFT.Transport
                         }
                         if (count > 0)
                         {
-                            var rawChannels = new short[sessionChannelBytes.Length][];
+                            var sumChannels = new int[sessionChannelBytes.Length][];
                             for (int i = 0; i < sessionChannelBytes.Length; i++)
                             {
                                 List<int> sums = SumListOf(sessionChannelBytes[i]);
-                                rawChannels[i] = new short[count];
-                                for (int j = 0; j < count; j++)
-                                {
-                                    rawChannels[i][j] = (short)Math.Round(
-                                        sums[before[i] + j] / (double)DecimK);
-                                }
+                                sumChannels[i] = new int[count];
+                                sums.CopyTo(before[i], sumChannels[i], 0, count);
                                 if (i == 0)
                                 {
                                     LastSumWindow = sums[before[i] + count - 1];
@@ -2215,8 +2269,10 @@ namespace Enf.OcsFFT.Transport
                                 new PendingFrame
                                 {
                                     FirstSampleIndex = _sessionWireIndex,   // GPT-F01: the honest axis (emitted + gaps)
+                                    SampleIndexEstimated = _wireAxisEstimated,
                                     Channels = sessionChannels,
-                                    RawChannels = rawChannels
+                                    SumChannels = sumChannels,
+                                    SumK = DecimK
                                 }
                             };
                             _sessionEmitted += count;
@@ -2251,6 +2307,7 @@ namespace Enf.OcsFFT.Transport
                                 new PendingFrame
                                 {
                                     FirstSampleIndex = _sessionWireIndex,   // GPT-F01: the honest axis (emitted + gaps)
+                                    SampleIndexEstimated = _wireAxisEstimated,
                                     Channels = sessionChannels,
                                     RawChannels = rawChannels,
                                     // EmitFrame runs outside _gate; capture this
@@ -2296,6 +2353,9 @@ namespace Enf.OcsFFT.Transport
                 }
             }
             if (malformedWireLine != null && wireTap != null) wireTap(malformedWireLine);
+            if (ambiguousWireLine != null && wireTap != null) wireTap(ambiguousWireLine);
+            if (timestampWireLine != null && wireTap != null) wireTap(timestampWireLine);
+            if (fractionalGapWireLine != null && wireTap != null) wireTap(fractionalGapWireLine);
             if (frames != null)
             {
                 foreach (PendingFrame frame in frames)
@@ -2354,7 +2414,11 @@ namespace Enf.OcsFFT.Transport
             int k = DecimK > 0 ? DecimK : 1;
             switch (fmt)
             {
-                case EnfProtocol.FmtI16: return chunkLen / 2;
+                // SKIP shares FmtI16 with RAW16: the format alone does not
+                // identify its real ADC-grid step. One SKIP value represents
+                // the first sample of each K-wide input window.
+                case EnfProtocol.FmtI16:
+                    return (long)(chunkLen / 2) * (TransferMode == EnfProtocol.TmSkip ? k : 1);
                 case EnfProtocol.FmtI8: return chunkLen;
                 case EnfProtocol.FmtMinmax32: return (long)(chunkLen / 4) * k;
                 case EnfProtocol.FmtAvg16:
@@ -2376,65 +2440,97 @@ namespace Enf.OcsFFT.Transport
         /// samples before packing (its own overrun — invisible to dseq,
         /// caught here). THE FALLBACK — no usable timestamp (absent, zero,
         /// or non-monotonic): the dseq hole's datagrams are PRESUMED data
-        /// (the steady packing law) — the honest choice between fabricating
-        /// continuity and showing the hole; a hole is never sewn shut. The
-        /// µs-rounding tolerance keeps integer timestamps from fabricating
-        /// sub-sample gaps. Called under _gate.</summary>
+        /// (the steady packing law); the result is an estimate, not proof
+        /// of a precise sample loss. Missing/inconsistent timestamps and
+        /// fractional aggregate-grid shifts mark the index as uncertain;
+        /// an integer axis cannot represent every phase. The µs tolerance
+        /// avoids attributing rounding noise to a gap. Called under _gate.</summary>
         // GPT build-fix (his compiler, CS0426 at this signature): the parameter
         // type named the datagram info THROUGH the static EnfProtocol -- but
         // EnfDatagramInfo is a namespace-level SIBLING of it (declared beside
         // EnfStreamParser), not a nested type; the bare sibling is the name.
-        private long ContinuityGapAxis(EnfDatagramInfo info, out bool measured)
+        private long ContinuityGapAxis(EnfDatagramInfo info, out bool measured, out bool timestampUnusable, out bool fractionalGap)
         {
             measured = false;
+            fractionalGap = false;
+            bool timestampPresent = info.TimestampPresent && info.TimestampUs > 0;
+            timestampUnusable = !timestampPresent;
             // Packed RAW carries an exact real-sample count; rounded bytes
             // include header/padding and cannot determine the grid advance.
             long gridReal = info.Format == EnfProtocol.FmtPackedRaw
                 ? info.PackedSampleCount : GridRealSamples(info.Format, info.FirstChunkLen);
             long gapReal = -1;
-            if (info.TimestampPresent && info.TimestampUs > 0 && _prevDataTValid
-                && info.TimestampUs > _prevDataT)
+            if (timestampPresent && _prevDataTValid)
             {
                 double fs = _boardRateHz > 0 ? _boardRateHz
                     : (_request != null ? _request.SampleRateHz : 0.0);
-                if (fs > 0)
+                if (info.TimestampUs <= _prevDataT || fs <= 0 || double.IsNaN(fs) || double.IsInfinity(fs))
+                    timestampUnusable = true;
+                else
                 {
-                    double expectedUs = (double)_prevDataT + (double)_prevGridReal * 1e6 / fs;
-                    double du = (double)info.TimestampUs - expectedUs;
+                    // Subtract u64 timestamps BEFORE converting to double;
+                    // large absolute epochs otherwise lose adjacent µs.
+                    double elapsedUs = (double)(info.TimestampUs - _prevDataT);
+                    double expectedUs = (double)_prevGridReal * 1e6 / fs;
+                    double du = elapsedUs - expectedUs;
                     double tolUs = 1.0 + 1e6 / fs;   // the u64 µs rounding + one sample
-                    if (du > tolUs)
+                    if (double.IsNaN(du) || double.IsInfinity(du) || double.IsInfinity(tolUs))
+                        timestampUnusable = true;
+                    else if (du > tolUs)
                     {
-                        gapReal = (long)Math.Round(du * fs / 1e6);
-                        measured = true;
+                        double sampleGap = Math.Round(du * fs / 1e6);
+                        // (double)long.MaxValue rounds to 2^63; converting
+                        // that value or more would wrap on some runtimes.
+                        if (double.IsNaN(sampleGap) || double.IsInfinity(sampleGap)
+                            || sampleGap >= 9223372036854775808.0)
+                            timestampUnusable = true;
+                        else
+                        {
+                            gapReal = (long)sampleGap;
+                            measured = true;
+                        }
                     }
                     else if (du >= -tolUs)
                     {
                         gapReal = 0;                  // contiguous — the timestamp ARBITRATED
                         measured = true;
                     }
-                    // du < -tolUs: the clock went backward — unusable, the fallback speaks
+                    else timestampUnusable = true;   // grid/clock inconsistency, not proof of continuity
                 }
+            }
+            // A MINMAX axis has two points per window. A measured real-grid
+            // gap whose doubled value cannot be represented is not usable.
+            if (measured && info.Format == EnfProtocol.FmtMinmax32 && gapReal > long.MaxValue / 2)
+            {
+                timestampUnusable = true;
+                measured = false;
             }
             if (!measured)
             {
                 // THE DSEQ PRESUMPTION: without an arbitrating timestamp the
-                // hole's datagrams are presumed data.
+                // hole's datagrams are presumed data, not proven sample loss.
                 gapReal = (long)info.HoleBeforeData * gridReal;
             }
             // the axis unit: the minmax envelope doubles its windows; the
             // aggregates ride K real samples per axis point
             long gapAxis;
-            if (info.Format == EnfProtocol.FmtI16 || info.Format == EnfProtocol.FmtI8
-                || info.Format == EnfProtocol.FmtPackedRaw)
+            if ((info.Format == EnfProtocol.FmtI16 && TransferMode != EnfProtocol.TmSkip)
+                || info.Format == EnfProtocol.FmtI8 || info.Format == EnfProtocol.FmtPackedRaw)
             {
                 gapAxis = gapReal;
             }
             else
             {
                 int k = DecimK > 0 ? DecimK : 1;
+                // An integer output-grid jump cannot encode a fractional K
+                // window. Keep the existing display index but flag it; do
+                // not invent a phase boundary or call it continuous.
+                fractionalGap = measured && gapReal % k != 0;
                 gapAxis = gapReal * (info.Format == EnfProtocol.FmtMinmax32 ? 2 : 1) / k;
             }
-            if (info.TimestampPresent && info.TimestampUs > 0)
+            if (timestampUnusable)
+                _prevDataTValid = false; // never compare a later packet to a non-adjacent/invalid timestamp
+            else if (timestampPresent)
             {
                 _prevDataT = info.TimestampUs;
                 _prevDataTValid = true;
@@ -2450,6 +2546,7 @@ namespace Enf.OcsFFT.Transport
             var deviceFrame = new DeviceFrame
             {
                 FirstSampleIndex = pending.FirstSampleIndex,
+                SampleIndexEstimated = pending.SampleIndexEstimated,
                 // R19/V2 S2-01 (the wire-grid law, the audit's P1): the
                 // frame's own grid is the EFFECTIVE stream — the resolved
                 // echo rate for RAW, rate/K for AVG/RMS/SUM/SKIP, 2*rate/K
@@ -2473,18 +2570,21 @@ namespace Enf.OcsFFT.Transport
             for (int c = 0; c < pending.Channels.Length; c++)
             {
                 DeviceChannel channel = pending.Channels[c];
-                short[] raw = pending.RawChannels[c];
-                double[] analog = new double[raw.Length];
+                int[] sums = pending.SumChannels != null ? pending.SumChannels[c] : null;
+                short[] raw = sums == null ? pending.RawChannels[c] : null;
+                int length = sums != null ? sums.Length : raw.Length;
+                double[] analog = new double[length];
                 SensorProfile profile = channel.Profile;
                 AdcChannelCal adcTrim = activeCal != null ? activeCal.FindAdc(channel.Id) : null;
                 bool hasTrim = adcTrim != null && !adcTrim.IsIdentity;
-                for (int i = 0; i < raw.Length; i++)
+                for (int i = 0; i < length; i++)
                 {
                     // FmtI8 explicitly carries the signed high byte of the
-                    // firmware's left-aligned i16 code. Restore that grid
-                    // before calibration; the public parser keeps wire codes.
-                    short code = pending.RawI8 ? (short)(raw[i] << 8) : raw[i];
-                    double volts = EnfVolts.ToVolts(code, effVref);
+                    // firmware's left-aligned i16 code. SUM instead retains
+                    // its fractional mean until after the linear volts map.
+                    double code = sums != null ? sums[i] / (double)pending.SumK
+                        : pending.RawI8 ? raw[i] * 256.0 : raw[i];
+                    double volts = EnfVolts.ToVoltsCode(code, effVref);
                     if (hasTrim) volts = adcTrim.ApplyPinVolts(volts);
                     analog[i] = profile != null ? profile.ToEngineering(volts) : volts;
                 }
@@ -2525,11 +2625,11 @@ namespace Enf.OcsFFT.Transport
         private static readonly List<int> EmptySums = new List<int>();
 
         /// <summary>R282g: the last emitted SUM window (i32, the first
-        /// session channel's) — the census's Sigma= readout. The raw
-        /// energy, never truncated, never hidden.</summary>
+        /// session channel's) — the census's Sigma= readout. It is a raw
+        /// signed code sum, not energy.</summary>
         public int LastSumWindow { get; private set; }
-        /// <summary>R282g: total SUM windows emitted this session — the
-        /// conservation account's numerator for the energy path.</summary>
+        /// <summary>Total SUM windows emitted this session; this count does
+        /// not establish raw sample delivery or physical continuity.</summary>
         public long SumWindowsEmitted { get; private set; }
 
         private int CountChannelSamples(byte channelByte)
@@ -3205,10 +3305,15 @@ namespace Enf.OcsFFT.Transport
         private struct PendingFrame
         {
             public long FirstSampleIndex;
+            public bool SampleIndexEstimated;
             /// <summary>The session's channels (caps order) this frame
             /// carries — one DeviceChannelData per entry, lockstep.</summary>
             public DeviceChannel[] Channels;
             public short[][] RawChannels;
+            // SUM values and K must travel together: EmitFrame is outside the
+            // device gate, where a later STOP/configure could change the K.
+            public int[][] SumChannels;
+            public ushort SumK;
             public bool RawI8;
         }
     }

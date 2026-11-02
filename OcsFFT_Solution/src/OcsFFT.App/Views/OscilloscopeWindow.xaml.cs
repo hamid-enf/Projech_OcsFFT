@@ -3061,7 +3061,10 @@ namespace Enf.OcsFFT.App.Views
                     // saw a blank chart and did not know it was the mode's
                     // own shape. Now it is impossible to miss.
                     + (enf.TransferMode == Enf.OcsFFT.Transport.EnfProtocol.TmSum
-                        ? " — SUM: the trace draws each window's MEAN (sum÷K); the raw i32 energy rides the census Sigma= readout"
+                        ? " — SUM: the trace draws each window's MEAN (sum÷K); Sigma= is the signed i32 code sum, not energy"
+                        : "")
+                    + (enf.Aggregate8ScalingUnverified
+                        ? " — WARNING: legacy 8-bit aggregate voltage scaling is unverified"
                         : "")
                     + (_decimFactor > 1
                         ? " and averages \u00d7" + _decimFactor.ToString(CultureInfo.InvariantCulture)
@@ -6552,8 +6555,8 @@ namespace Enf.OcsFFT.App.Views
                             ? (enfChannels.Count == 2
                                   ? "Drop to 1 channel or a lower rate rung, or lift it with the transfer family: "
                                   : "Drop to fewer channels or a lower rate rung, or lift it with the transfer family: ")
-                              + "XFER MINMAX \u00f74 packs 4 samples per window and keeps every peak at a quarter of the wire."
-                            : "Raise K on the acquisition row — the wire shrinks 1/K.");
+                              + "XFER MINMAX \u00f74 sends a minimum and maximum per window, not the intervening samples or their order."
+                            : "Raising K reduces aggregate output values; it does not preserve the individual input samples.");
                     return false;
                 }
                 // R282am: freeze the run's acquisition law for the census
@@ -7198,8 +7201,8 @@ namespace Enf.OcsFFT.App.Views
             _runDevice = null;
             int gaps = 0;
             long gapSamples = 0, dropped = 0, duplicates = 0, invalidRateFrames = 0, rateChanges = 0;
-            long invalidIndexFrames = 0, invalidIndexSamples = 0;
-            bool gapsAtLeast = false, gapSamplesAtLeast = false, invalidIndexAtLeast = false;
+            long invalidIndexFrames = 0, invalidIndexSamples = 0, estimatedIndexFrames = 0;
+            bool gapsAtLeast = false, gapSamplesAtLeast = false, invalidIndexAtLeast = false, estimatedIndexAtLeast = false;
             DeviceStreamSource[] taps = _runDeviceTaps.ToArray();
             foreach (DeviceStreamSource tap in taps)
             {
@@ -7212,6 +7215,8 @@ namespace Enf.OcsFFT.App.Views
                 invalidIndexFrames = AddIndexAccounting(invalidIndexFrames, tap.InvalidIndexFrames, ref invalidIndexAtLeast);
                 invalidIndexSamples = AddIndexAccounting(invalidIndexSamples, tap.InvalidIndexSamples, ref invalidIndexAtLeast);
                 invalidIndexAtLeast |= tap.InvalidIndexCountersSaturated;
+                estimatedIndexFrames = AddIndexAccounting(estimatedIndexFrames, tap.EstimatedIndexFrames, ref estimatedIndexAtLeast);
+                estimatedIndexAtLeast |= tap.EstimatedIndexFramesSaturated;
                 dropped += tap.OverflowDroppedSamples;
                 duplicates += tap.DuplicatesSkipped;
                 invalidRateFrames += tap.InvalidRateMetadataFrames;
@@ -7238,15 +7243,17 @@ namespace Enf.OcsFFT.App.Views
             });
             RegisterDeviceTeardown(_deviceTeardown);   // R8-2: the App's exit drain sees it — the window's close never waits
             if (gaps == 0 && gapSamples == 0 && dropped == 0 && duplicates == 0 && invalidRateFrames == 0 && rateChanges == 0
-                && invalidIndexFrames == 0 && invalidIndexSamples == 0
-                && !gapsAtLeast && !gapSamplesAtLeast && !invalidIndexAtLeast) return "";
+                && invalidIndexFrames == 0 && invalidIndexSamples == 0 && estimatedIndexFrames == 0
+                && !gapsAtLeast && !gapSamplesAtLeast && !invalidIndexAtLeast && !estimatedIndexAtLeast) return "";
             return "Device stream accounting — " + (gapsAtLeast ? "at least " : "") + gaps + " gap(s) / "
                 + (gapSamplesAtLeast ? "at least " : "") + gapSamples
                 + " gap sample(s), " + dropped + " overflow-dropped, " + duplicates
                 + " duplicate frame(s) skipped; " + invalidRateFrames + " accepted frame(s) with invalid/unknown rate metadata, "
                 + rateChanges + " observed rate change(s); " + (invalidIndexAtLeast ? "at least " : "")
                 + invalidIndexFrames + " channel-frame(s) / " + (invalidIndexAtLeast ? "at least " : "")
-                + invalidIndexSamples + " channel sample(s) rejected for invalid index (may overlap gap counts). "
+                + invalidIndexSamples + " channel sample(s) rejected for invalid index (may overlap gap counts); "
+                + (estimatedIndexAtLeast ? "at least " : "") + estimatedIndexFrames
+                + " channel-frame(s) with estimated indices (not a loss count). "
                 + "Timing across anomalies is unverified (the ENF wire verdict is in the log).";
         }
 
@@ -7346,7 +7353,8 @@ namespace Enf.OcsFFT.App.Views
             // Logged every run. The hint separately reports wire anomalies
             // and the unverified Scope tail even if the wire estimate is zero.
             int enfWireGaps = 0, enfGarbage = 0;
-            int enfOverflowEvents = 0;
+            int enfOverflowEvents = 0, enfAmbiguousSequence = 0;
+            bool enfAmbiguousSaturated = false, enfDseqSaturated = false, enfAxisEstimated = false;
             long enfUnaccounted = 0;
             bool enfUnaccountedKnown = false;
             Enf.OcsFFT.Transport.EnfDevice enfBoard =
@@ -7354,7 +7362,11 @@ namespace Enf.OcsFFT.App.Views
             if (enfBoard != null)
             {
                 enfWireGaps = enfBoard.DseqGaps;
+                enfDseqSaturated = enfBoard.DseqGapsSaturated;
+                enfAxisEstimated = enfBoard.WireAxisEstimated;
                 enfGarbage = enfBoard.GarbageDatagrams;
+                enfAmbiguousSequence = enfBoard.AmbiguousSequenceDatagrams;
+                enfAmbiguousSaturated = enfBoard.AmbiguousSequenceCountSaturated;
                 // R280: the board's own overflow EVENTS (once silently
                 // counted as garbage — the audit's silent-drop, fixed).
                 enfOverflowEvents = enfBoard.OverflowEvents;
@@ -7377,6 +7389,8 @@ namespace Enf.OcsFFT.App.Views
                 enfUnaccountedKnown = Enf.OcsFFT.Transport.EnfSessionFinalsCheck.TryEstimate(
                     enfBoard.LastFinals, enfBoard.SamplesEmitted, enfBoard.WireGapSamples,
                     enfBoard.TransferMode, out enfUnaccounted);
+                if (enfAmbiguousSequence > 0 || enfAmbiguousSaturated || enfDseqSaturated || enfAxisEstimated)
+                    enfUnaccountedKnown = false; // ordering/count/axis may be inexact
                 // The resources stage disposes the Scope taps BEFORE this
                 // device STOP. Transport may still count frames after their
                 // subscribers left, and a later same-SID packet can arrive
@@ -7388,11 +7402,12 @@ namespace Enf.OcsFFT.App.Views
                     + ", sent " + enfBoard.LastFinals.Sent.ToString(CultureInfo.InvariantCulture)
                     + ", dropped " + enfBoard.LastFinals.Dropped.ToString(CultureInfo.InvariantCulture)
                     + " (finals " + (enfBoard.LastFinals.Valid ? "valid u32 low words" : "not reported")
-                    + "); wire: " + enfWireGaps.ToString(CultureInfo.InvariantCulture)
-                    + " dseq gap(s), " + enfGarbage.ToString(CultureInfo.InvariantCulture)
+                    + "); wire: " + (enfDseqSaturated ? "at least " : "") + enfWireGaps.ToString(CultureInfo.InvariantCulture)
+                    + " dseq gap(s), " + (enfAxisEstimated ? "axis positions estimated, " : "") + enfGarbage.ToString(CultureInfo.InvariantCulture)
                     + " garbage datagram(s), " + enfOverflowEvents.ToString(CultureInfo.InvariantCulture)
-                    + " overflow event(s), "
-                    + (enfUnaccountedKnown ? enfUnaccounted.ToString(CultureInfo.InvariantCulture) : "unknown (u32/mode/inconsistent)")
+                    + " overflow event(s), " + (enfAmbiguousSaturated ? "at least " : "")
+                    + enfAmbiguousSequence.ToString(CultureInfo.InvariantCulture) + " ambiguous dseq packet(s), "
+                    + (enfUnaccountedKnown ? enfUnaccounted.ToString(CultureInfo.InvariantCulture) : "unknown (u32/mode/inconsistent/order/estimated axis)")
                     + " sample(s) unaccounted (wire estimate), "
                     + enfBoard.SamplesEmitted.ToString(CultureInfo.InvariantCulture)
                     + " sample(s) emitted by transport (not proof of acquisition delivery); START queue: "
@@ -7414,10 +7429,11 @@ namespace Enf.OcsFFT.App.Views
                         // the previous run's full account remains in the log.
                         if (_running) return;
                         ConfigHint.Text = "ENF wire (run just closed): "
-                            + enfWireGaps.ToString(CultureInfo.InvariantCulture)
-                            + " dseq gap(s), "
-                            + (enfUnaccountedKnown ? enfUnaccounted.ToString(CultureInfo.InvariantCulture) : "unknown (u32/mode/inconsistent)")
+                            + (enfDseqSaturated ? "at least " : "") + enfWireGaps.ToString(CultureInfo.InvariantCulture)
+                            + " dseq gap(s), " + (enfAxisEstimated ? "axis positions estimated, " : "")
+                            + (enfUnaccountedKnown ? enfUnaccounted.ToString(CultureInfo.InvariantCulture) : "unknown (u32/mode/inconsistent/order/estimated axis)")
                             + " sample(s) unaccounted (wire estimate). "
+                            + (enfAmbiguousSequence > 0 || enfAmbiguousSaturated ? "Ambiguous dseq packet ordering was rejected. " : "")
                             + (scopeTailUnverified ? "Scope acquisition tail is unverified: taps detached before STOP. " : "")
                             + "Details in the log.";
                     }));
@@ -12958,13 +12974,19 @@ namespace Enf.OcsFFT.App.Views
                             ? " fftms=" + ScopeTapHub.LiveTickMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms"   // R282at-B9: the FFT live tick's own worst cost (the B8 tax: fps 44->32 with fft=1) — owned or alibied
                             : "")
                         + " drop=" + FormatRate(dropRate) + "S/s"
-                        + " wire=" + wireGaps.ToString(CultureInfo.InvariantCulture) + "g"
+                        + " wire=" + (censusBoard != null && censusBoard.DseqGapsSaturated ? ">=" : "")
+                          + wireGaps.ToString(CultureInfo.InvariantCulture) + "g"
+                        + (censusBoard != null && censusBoard.WireAxisEstimated ? " index=estimated" : "")
+                        + (censusBoard != null && (censusBoard.AmbiguousSequenceDatagrams > 0 || censusBoard.AmbiguousSequenceCountSaturated)
+                            ? " ambiguousDseq=" + (censusBoard.AmbiguousSequenceCountSaturated ? ">=" : "")
+                              + censusBoard.AmbiguousSequenceDatagrams.ToString(CultureInfo.InvariantCulture)
+                            : "")
                         + (censusBoard != null
                             ? " rx=" + ((int)((rxDg - _censusDgramBase) / seconds)).ToString(CultureInfo.InvariantCulture) + "dg"
                               + "/" + FormatRate((rxBytes - _censusByteBase) / seconds) + "B/s"
                               + " ovf=" + censusBoard.OverflowEvents.ToString(CultureInfo.InvariantCulture)
                             : "")
-                        // R282g: SUM's own readout — the raw i32 energy the
+                        // R282g: SUM's own readout — the raw signed i32 code sum the
                         // wire carries (never truncated, never hidden; his
                         // data-integrity law). The trace shows the window
                         // MEAN; this is the sum itself.
@@ -13129,7 +13151,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             if (_running && HasDeviceIndexIntegrityAnomaly())
-                StatusText.Text += "  |  DATA INDEX ERROR — samples rejected or accounting inexact; see stop summary";
+                StatusText.Text += "  |  DATA INDEX ERROR/UNCERTAIN — estimated/rejected index or inexact accounting; see stop summary";
 
             for (int ch = 0; ch < ChannelCatalog.AnalogInputCount; ch++)
             {
@@ -17635,7 +17657,7 @@ namespace Enf.OcsFFT.App.Views
                 else if (timingAnomaly)
                     reason = "CH1 rate metadata was invalid or changed during this run; window timing is unverified; no trim applied.";
                 else if (indexAnomaly)
-                    reason = "CH1 sample index was rejected or its accounting saturated; window continuity is unverified; no trim applied.";
+                    reason = "CH1 sample index was estimated or rejected, or its accounting saturated; window continuity is unverified; no trim applied.";
                 else
                 {
                     long revision = _chanCfg[0].BeginFrontEndObservation();

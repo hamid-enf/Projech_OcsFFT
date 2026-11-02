@@ -10,7 +10,7 @@ The C# law (this round):
   * SpectrumEligibility.Evaluate — the ONE policy: a raw uniform waveform
     earns the full law (spectrum AND metrology); every mean/skip/envelope
     class is a NAMED visualization (spectrum yes, THD/SINAD/ENOB barred);
-    SUM is the energy path (no spectrum at all).
+    SUM is a signed-code window statistic (no spectrum at all).
   * The F-04 session cursor retires the block + the mask on a SIGNATURE
     change (the report's acceptance: a transfer/K/mode change is a new
     session; a mask with incompatible bin meaning retires).
@@ -234,7 +234,7 @@ def main():
         if got != want or abs(p.band_hz - eff / 2) > 1e-12:
             m_ok = False
             m_why = "transfer=%d mode=%d: got %r want %r" % (transfer, mode, got, want)
-    ok &= check("T1 the eligibility matrix — raw earns the full law, the mean/skip/envelope classes are NAMED visualizations (quality barred), SUM is the energy path, the band is the effective Nyquist",
+    ok &= check("T1 the eligibility matrix — raw earns the full law, the mean/skip/envelope classes are NAMED visualizations (quality barred), SUM is a code statistic, the band is the effective Nyquist",
                 m_ok, m_why)
 
     # T2: the composite classifier ---------------------------------------
@@ -389,7 +389,7 @@ def main():
     # T9: the SUM bar -------------------------------------------------------
     sum_p = Provenance(7, 1000, 125, WireFamily.Sum, 8, AcquireMode.Sample, 16, 1, 0)
     spec, metro, name = evaluate(sum_p)
-    ok &= check("T9 the SUM bar — no spectrum for the energy statistic (the census Sigma= readout is its path; sum/K draws a mean for display)",
+    ok &= check("T9 the SUM bar — no spectrum for the signed-code statistic (Sigma= is its code sum; sum/K draws a mean)",
                 spec is False and metro is False and name == "SUM statistic")
 
     # T10: the RawUniform regression ----------------------------------------

@@ -21,7 +21,8 @@ The C# law (EnfProtocol.EnfStreamParser + EnfDevice, this round):
     skipped before packing — invisible to dseq). The µs-rounding tolerance
     (1µs + one sample) keeps integer timestamps from fabricating
     sub-sample gaps. THE FALLBACK (no usable timestamp): the dseq hole's
-    datagrams are PRESUMED data (the steady packing law) — never sewn.
+    datagrams are PRESUMED data; the resulting position is estimated and
+    does not prove continuity or a sample-loss count.
   * THE AXIS: FirstSampleIndex = emitted + gaps (the old shape used the
     delivered count alone — a lost datagram TIME-COMPRESSED the stream:
     0/16/32 instead of 0/16/48, and the downstream, which detects JUMPS
@@ -46,6 +47,7 @@ Proofs:
      (time compression) — the proof the change is real
 """
 
+import math
 import struct
 import sys
 
@@ -97,6 +99,9 @@ class Ledger(object):
         self.duplicates = 0
         self.out_of_order = 0
         self.missing_since_data = 0
+        self.missing_saturated = False
+        self.pending_saturated = False
+        self.last_hole_saturated = False
 
     def pre_class(self, dseq):
         """Returns 'accept' (with the forward diff) or the reject class."""
@@ -106,6 +111,8 @@ class Ledger(object):
         if diff == 0:
             self.duplicates += 1
             return "duplicate", 0
+        if diff == 0x80000000:
+            return "ambiguous", 0  # exactly half-range has no serial order
         if diff > 0x80000000:
             self.out_of_order += 1
             return "out_of_order", 0
@@ -114,32 +121,41 @@ class Ledger(object):
     def commit(self, dseq, diff, has_data):
         if self.has_last and diff > 1:
             miss = diff - 1
-            self.missing += miss
-            self.missing_since_data += miss
+            total = self.missing + miss
+            pending = self.missing_since_data + miss
+            self.missing_saturated |= total > 0x7FFFFFFF
+            self.pending_saturated |= pending > 0x7FFFFFFF
+            self.missing = min(0x7FFFFFFF, total)
+            self.missing_since_data = min(0x7FFFFFFF, pending)
         self.last = dseq
         self.has_last = True
         hole = 0
         if has_data:
             hole = self.missing_since_data
+            self.last_hole_saturated = self.pending_saturated
             self.missing_since_data = 0
+            self.pending_saturated = False
         return hole
 
 
 class Tracker(object):
     """The EnfDevice continuity twin (GridRealSamples + ContinuityGapAxis)."""
 
-    def __init__(self, board_rate_hz, decim_k=1):
+    def __init__(self, board_rate_hz, decim_k=1, skip=False):
         self.fs = float(board_rate_hz)
         self.k = int(decim_k)
+        self.skip = skip
         self.prev_t = None
         self.prev_grid = 0
+        self.timestamp_unusable = False
+        self.fractional_gap = False
 
     def grid_real(self, fmt, chunk_len):
         if chunk_len <= 0:
             return 0
         k = self.k if self.k > 0 else 1
         if fmt == FMT_I16:
-            return chunk_len // 2
+            return (chunk_len // 2) * (k if self.skip else 1)
         if fmt == FMT_I8:
             return chunk_len
         if fmt == FMT_MINMAX:
@@ -155,27 +171,44 @@ class Tracker(object):
         grid = self.grid_real(fmt, chunk_len)
         gap_real = -1
         measured = False
-        if tstamp is not None and tstamp > 0 and self.prev_t is not None \
-                and tstamp > self.prev_t and self.fs > 0:
-            expected = self.prev_t + self.prev_grid * 1e6 / self.fs
-            du = tstamp - expected
-            tol = 1.0 + 1e6 / self.fs
-            if du > tol:
-                gap_real = int(round(du * self.fs / 1e6))
-                measured = True
-            elif du >= -tol:
-                gap_real = 0
-                measured = True
-            # du < -tol: the clock went backward — the fallback speaks
+        present = tstamp is not None and tstamp > 0
+        self.timestamp_unusable = not present
+        self.fractional_gap = False
+        if present and self.prev_t is not None:
+            if tstamp <= self.prev_t or not math.isfinite(self.fs) or self.fs <= 0:
+                self.timestamp_unusable = True
+            else:
+                # Integer subtraction happens before conversion to float.
+                elapsed = float(tstamp - self.prev_t)
+                expected = self.prev_grid * 1e6 / self.fs
+                du = elapsed - expected
+                tol = 1.0 + 1e6 / self.fs
+                if not math.isfinite(du) or not math.isfinite(tol):
+                    self.timestamp_unusable = True
+                elif du > tol:
+                    sample_gap = du * self.fs / 1e6
+                    if not math.isfinite(sample_gap) or round(sample_gap) >= 2**63:
+                        self.timestamp_unusable = True
+                    else:
+                        gap_real = int(round(sample_gap))
+                        measured = True
+                elif du >= -tol:
+                    gap_real = 0
+                    measured = True
+                else:
+                    self.timestamp_unusable = True
+        if measured and fmt == FMT_MINMAX and gap_real > (2**63 - 1) // 2:
+            self.timestamp_unusable = True
+            measured = False
         if not measured:
             gap_real = hole_before_data * grid
-        if fmt in (FMT_I16, FMT_I8):
+        if fmt == FMT_I8 or (fmt == FMT_I16 and not self.skip):
             gap_axis_val = gap_real
         else:
             k = self.k if self.k > 0 else 1
+            self.fractional_gap = measured and gap_real % k != 0
             gap_axis_val = gap_real * (2 if fmt == FMT_MINMAX else 1) // k
-        if tstamp is not None and tstamp > 0:
-            self.prev_t = tstamp
+        self.prev_t = None if self.timestamp_unusable else tstamp
         self.prev_grid = grid
         return (gap_axis_val if gap_axis_val > 0 else 0, measured)
 
@@ -190,6 +223,7 @@ class Session(object):
         self.wire_index = 0
         self.wire_gap = 0
         self.frames = []          # (FirstSampleIndex, count)
+        self.axis_estimated = False
         self.dseq_missing = 0     # the parser's aggregate DseqGaps twin
         self.duplicates = 0
         self.out_of_order = 0
@@ -205,6 +239,7 @@ class Session(object):
             or (len(dgram) > (20 if flags & 1 else 12) and dgram[20 if flags & 1 else 12] <= 0xFB)
         verdict, diff = self.ledger.pre_class(dseq)
         if verdict != "accept":
+            if verdict == "ambiguous": self.axis_estimated = True
             self.duplicates = self.ledger.duplicates
             self.out_of_order = self.ledger.out_of_order
             return False
@@ -221,6 +256,8 @@ class Session(object):
             if off < len(dgram) and dgram[off] <= 0xFB:
                 chunk_len = dgram[off + 1] | (dgram[off + 2] << 8)
             gap, _meas = self.tracker.gap_axis(fmt, chunk_len, tstamp, hole)
+            if self.tracker.timestamp_unusable or self.tracker.fractional_gap or (not _meas and hole > 0):
+                self.axis_estimated = True
             if gap > 0:
                 self.wire_index += gap
                 self.wire_gap += gap
@@ -305,6 +342,23 @@ def main():
     hole = led2.commit(7, diff, True)
     ok &= check("L4 the missing count lands ONCE at the accept (a malformed in the hole never double-counts)",
                 led2.missing == 1 and hole == 1)
+    verdict, _ = led2.pre_class((led2.last + 0x80000000) & 0xFFFFFFFF)
+    ok &= check("L5 exact half-range is unordered, never forward or backward", verdict == "ambiguous")
+    wide = Ledger()
+    for seq, data in ((0, True), (0x7fffffff, False), (0xfffffffe, False), (0xffffffff, True)):
+        v, d = wide.pre_class(seq)
+        if v != "accept": raise RuntimeError("saturation test sequence invalid")
+        hole = wide.commit(seq, d, data)
+    ok &= check("L6 missing datagram and pending hole saturate rather than wrap negative",
+                wide.missing == 0x7fffffff and wide.missing_saturated
+                and hole == 0x7fffffff and wide.last_hole_saturated and not wide.pending_saturated)
+    exact = Ledger()
+    for seq, data in ((0, True), (0x7fffffff, False), (0x80000001, False), (0x80000002, True)):
+        v, d = exact.pre_class(seq)
+        if v != "accept": raise RuntimeError("exact-boundary sequence invalid")
+        exact.commit(seq, d, data)
+    ok &= check("L7 exact int max is not incorrectly labelled saturated",
+                exact.missing == 0x7fffffff and not exact.missing_saturated and not exact.last_hole_saturated)
 
     # ---- the tracker: the raw 1 MS/s scenarios (the C# self-tests) ------
     s = Session(1_000_000)
@@ -336,7 +390,7 @@ def main():
     s4.feed(data_dg(1, 1, S16, tstamp=0))
     s4.feed(data_dg(1, 3, S16, tstamp=0))          # the dseq hole, no arbitrator
     ok &= check("T4 the fallback presumption (no usable timestamp): 0/16/48, estimated",
-                [f[0] for f in s4.frames] == [0, 16, 48] and s4.wire_gap == 16,
+                [f[0] for f in s4.frames] == [0, 16, 48] and s4.wire_gap == 16 and s4.axis_estimated,
                 "frames=%r gap=%d" % ([f[0] for f in s4.frames], s4.wire_gap))
 
     s5 = Session(1_000_000)
@@ -358,6 +412,28 @@ def main():
     ok &= check("T6b AVG K=8: 64 real samples -> 8 axis points",
                 g3 == 8, "gap=%d" % g3)
 
+    skip = Tracker(1_000_000, decim_k=4, skip=True)
+    skip.gap_axis(FMT_I16, 6, 10_000_000, 0)
+    gskip1, _ = skip.gap_axis(FMT_I16, 6, 10_000_012, 0)
+    gskip2, _ = skip.gap_axis(FMT_I16, 6, 10_000_036, 0)
+    ok &= check("T6c SKIP K=4 uses real-grid advance and axis-window gaps",
+                gskip1 == 0 and gskip2 == 3, "gaps=%d/%d" % (gskip1, gskip2))
+    phase = Tracker(1_000_000, decim_k=4, skip=True)
+    phase.gap_axis(FMT_I16, 6, 10_000_000, 0)
+    gphase, _ = phase.gap_axis(FMT_I16, 6, 10_000_015, 0)
+    ok &= check("T6d fractional K gap is flagged, not an exact axis position",
+                gphase == 0 and phase.fractional_gap)
+    invalid = Tracker(1_000_000)
+    invalid.gap_axis(FMT_I16, 6, 1_000_000, 0)
+    invalid.gap_axis(FMT_I16, 6, 2**64 - 1, 0)
+    ok &= check("T6e unrepresentable timestamp is untrusted and disarms the previous epoch",
+                invalid.timestamp_unusable and invalid.prev_t is None)
+    large = Tracker(1_000_000)
+    epoch = 2**63 + 1000
+    large.gap_axis(FMT_I16, 6, epoch, 0)
+    gap, measured = large.gap_axis(FMT_I16, 6, epoch + 3, 0)
+    ok &= check("T6f integer timestamp difference preserves adjacent µs at huge epochs",
+                measured and gap == 0 and not large.timestamp_unusable)
     t7 = Tracker(1_000_000, decim_k=4)
     grid = [t7.grid_real(FMT_I16, 32), t7.grid_real(FMT_I8, 20),
             t7.grid_real(FMT_MINMAX, 16), t7.grid_real(FMT_AVG, 4),

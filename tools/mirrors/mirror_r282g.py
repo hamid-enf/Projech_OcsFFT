@@ -179,32 +179,25 @@ def law_a_growth():
 # §B the SUM frame law — the window MEAN, numerically
 # ---------------------------------------------------------------------------
 def law_b_sum_frames():
-    # B1: the mean of K i16s ALWAYS fits i16 — exhaustively over the
-    # extremes and randomly in between, with .NET Math.Round semantics
-    # (MidpointRounding.ToEven — the C# call has no second argument).
+    # A double mean remains inside its source window's extrema. This model
+    # independently checks arithmetic; it does not execute the product path.
     import random
     rnd = random.Random(2827)
     worst_hi, worst_lo = -1 << 40, 1 << 40
     for _ in range(20000):
         K = rnd.choice([1, 2, 4, 16, 64, 400, 1024, 4096])
         vals = [rnd.randint(-32768, 32767) for _ in range(K)]
-        m = net_round(sum(vals) / float(K))
+        m = sum(vals) / float(K)
         worst_hi = max(worst_hi, m - max(vals))
         worst_lo = min(worst_lo, m - min(vals))
-    check("B1 the rounded window mean never leaves [min,max] of its own window",
+    check("B1 the fractional window mean stays within its own extrema",
           worst_hi <= 0 and worst_lo >= 0,
-          "above-max by %d, below-min by %d" % (worst_hi, worst_lo))
-    # the exact extremes: all-max, all-min, one-of-each
-    check("B2 all-32767 window rounds to 32767 (not 32768)",
-          net_round(32767.0) == 32767)
-    check("B3 all--32768 window rounds to -32768",
-          net_round(-32768.0) == -32768)
-    check("B4 K=1 SUM degenerates to the sample itself",
-          net_round(sum([-12345]) / 1.0) == -12345)
-    # .NET midpoint law: 0.5 → the EVEN neighbour (Python's round agrees;
-    # the pin is that the C# has no AwayFromZero argument to break it)
-    check("B5 the .NET midpoint law (0.5→even) is what the twin models",
-          net_round(2.5) == 2 and net_round(3.5) == 4 and round(2.5) == 2)
+          "above-max by %.4g, below-min by %.4g" % (worst_hi, worst_lo))
+    check("B2 all-32767 window maps to 32767", sum([32767] * 16) / 16.0 == 32767)
+    check("B3 all--32768 window maps to -32768", sum([-32768] * 16) / 16.0 == -32768)
+    check("B4 K=1 SUM degenerates to the sample itself", sum([-12345]) / 1.0 == -12345)
+    check("B5 signed fractional means are not prematurely rounded",
+          sum([2, 3]) / 2.0 == 2.5 and sum([-2, -3]) / 2.0 == -2.5)
 
     # B2: a full SUM frame walk — two channels, K=4, three windows each
     # (per-channel lists, as the R282g parser stores them): the frame is
@@ -214,13 +207,13 @@ def law_b_sum_frames():
     ch_sums = [[100, 200, 300, 400, -100, -200, -300, -400, 1000, 1000, 1000, 1000],
                [4000, 0, 4000, 0, 8000, 0, 8000, 0, 16000, 16000, 16000, 16000]]
     n_win = len(ch_sums[0]) // K
-    frame = [[net_round(sum(ch_sums[c][w * K:(w + 1) * K]) / float(K))
+    frame = [[sum(ch_sums[c][w * K:(w + 1) * K]) / float(K)
               for w in range(n_win)] for c in range(2)]
-    check("B6 the SUM frame is the per-window mean (i32 sums → i16 grid)",
+    check("B6 the SUM frame is the fractional per-window code mean",
           frame == [[250, -250, 1000], [2000, 4000, 16000]],
           "frame=%s" % frame)
-    check("B7 LastSumWindow seeds channel 0's newest RAW sum (the Σ= face)",
-          ch_sums[0][-1] == 1000 and frame[0][-1] == 1000)
+    check("B7 LastSumWindow is channel 0's newest raw sum (the Σ= face)",
+          sum(ch_sums[0][-K:]) == 4000 and frame[0][-1] == 1000)
     check("B8 the SUM grid runs at rate/K (the taps' own law)",
           rate // K == 2500)
 
@@ -234,11 +227,6 @@ def law_b_sum_frames():
           count == 3 and fresh[0] == 3,
           "fresh=%s frame=%d" % (fresh, count))
 
-
-def net_round(x):
-    """Python's round() IS .NET's default Math.Round(double) — banker's
-    rounding to even. The C# call: Math.Round(sum/K) — no mode argument."""
-    return round(x)
 
 
 # ---------------------------------------------------------------------------
@@ -398,9 +386,11 @@ def law_d_pins():
     dev = src("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs")
     check("D5 the SUM branch exists and OUTRANKS the lockstep path",
           sum_branch_guarded(dev))
-    check("D6 the frame law: Math.Round(sum/K) to short, K from DecimK",
-          "sums[before[i] + j] / (double)DecimK" in dev
-          and "(short)Math.Round(" in dev)
+    check("D6 the frame snapshots integer sums and K, converts the unrounded mean",
+          "sums.CopyTo(before[i], sumChannels[i], 0, count);" in dev
+          and "SumK = DecimK" in dev
+          and "sums[i] / (double)pending.SumK" in dev
+          and "EnfVolts.ToVoltsCode(code, effVref)" in dev)
     check("D7 LastSumWindow/SumWindowsEmitted seeded in the branch",
           "LastSumWindow = sums[before[i] + count - 1];" in dev
           and "SumWindowsEmitted += count;" in dev)

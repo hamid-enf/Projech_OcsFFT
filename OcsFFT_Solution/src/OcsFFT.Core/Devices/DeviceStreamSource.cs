@@ -60,6 +60,8 @@ namespace Enf.OcsFFT.Core.Devices
         private bool _gapCountSaturated, _gapSamplesSaturated;
         private long _invalidIndexFrames, _invalidIndexSamples;
         private bool _invalidIndexCountersSaturated;
+        private long _estimatedIndexFrames;
+        private bool _estimatedIndexFramesSaturated;
         private long _overflowDropped;
         private long _duplicatesSkipped;
         private double _sampleRateHz;
@@ -207,12 +209,25 @@ namespace Enf.OcsFFT.Core.Devices
             get { lock (_gate) { return _invalidIndexCountersSaturated; } }
         }
 
-        /// <summary>Known index rejection or inexact index/gap accounting;
-        /// false is not proof of continuous physical capture.</summary>
+        /// <summary>Frames whose producer position is explicitly estimated.
+        /// This is not a count of lost frames or samples; retained across Reset.</summary>
+        public long EstimatedIndexFrames
+        {
+            get { lock (_gate) { return _estimatedIndexFrames; } }
+        }
+
+        public bool EstimatedIndexFramesSaturated
+        {
+            get { lock (_gate) { return _estimatedIndexFramesSaturated; } }
+        }
+
+        /// <summary>Known index rejection, estimated positions, or inexact
+        /// accounting; false is not proof of continuous physical capture.</summary>
         public bool IndexIntegrityAnomaly
         {
             get { lock (_gate) { return _invalidIndexFrames > 0 || _gapCountSaturated
-                || _gapSamplesSaturated || _invalidIndexCountersSaturated; } }
+                || _gapSamplesSaturated || _invalidIndexCountersSaturated
+                || _estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated; } }
         }
 
         /// <summary>Samples dropped because the consumer could not keep up
@@ -253,6 +268,11 @@ namespace Enf.OcsFFT.Core.Devices
             {
                 if (_disposed) return;
                 _framesReceived++;
+                if (frame.SampleIndexEstimated)
+                {
+                    if (_estimatedIndexFrames < long.MaxValue) _estimatedIndexFrames++;
+                    else _estimatedIndexFramesSaturated = true;
+                }
 
                 long first = frame.FirstSampleIndex;
                 // All downstream cursors use the exclusive end. Refuse an

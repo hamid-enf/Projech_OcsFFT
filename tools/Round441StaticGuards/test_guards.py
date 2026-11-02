@@ -15,6 +15,20 @@ def text(path):
 
 
 class StaticGuardControls(unittest.TestCase):
+    def test_wire_census_saturation_and_count(self):
+        source = text('OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs')
+        label = '" wire=" + (censusBoard != null && censusBoard.DseqGapsSaturated ? ">=" : "")'
+        value = 'wireGaps.ToString(CultureInfo.InvariantCulture) + "g"'
+        self.assertEqual(source.count(label), 1)
+        self.assertEqual(source.count(value), 1)
+        self.assertEqual([], checks.r251p_wire_census_problems(source))
+        for mutant in (source.replace(label, '" wire=" + ""', 1),
+                       source.replace(label, label.replace('">="', '""'), 1),
+                       source.replace(value, '"g"', 1),
+                       source.replace(label, '" wire=" + ""', 1)
+                           + '\n// ' + label + ' + ' + value + '\n'):
+            self.assertTrue(checks.r251p_wire_census_problems(mutant))
+
     def test_marker_owner(self):
         source = text('OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs')
         self.assertEqual([], checks.r53_marker_owner_problems(source))

@@ -29,6 +29,8 @@ def problems(text):
                 'sample(s) unaccounted (wire estimate)',
                 'sample(s) emitted by transport (not proof of acquisition delivery)',
                 'Scope acquisition tail unverified: taps were detached before device STOP',
+                'if (enfAmbiguousSequence > 0 || enfAmbiguousSaturated || enfDseqSaturated || enfAxisEstimated)\n                    enfUnaccountedKnown = false;',
+                'Ambiguous dseq packet ordering was rejected.',
                 'if (_running) return;\n                        ConfigHint.Text = "ENF wire (run just closed): "')
     return ['missing tail warning: ' + item for item in required if item not in block]
 
@@ -49,6 +51,15 @@ class ScopeTailWarning(unittest.TestCase):
         old = 'sample(s) emitted by transport (not proof of acquisition delivery)'
         self.assertIn(old, text)
         self.assertTrue(problems(text.replace(old, 'sample(s) acquired losslessly', 1)))
+
+    def test_ambiguous_order_cannot_claim_a_known_wire_estimate(self):
+        text = SCOPE.read_text(encoding='utf-8-sig')
+        guard = 'if (enfAmbiguousSequence > 0 || enfAmbiguousSaturated || enfDseqSaturated || enfAxisEstimated)\n                    enfUnaccountedKnown = false;'
+        self.assertIn(guard, text)
+        for condition in ('enfAmbiguousSequence > 0 || ', 'enfAmbiguousSaturated || ',
+                          'enfDseqSaturated || ', ' || enfAxisEstimated'):
+            self.assertIn(condition, guard)
+            self.assertTrue(problems(text.replace(guard, guard.replace(condition, '', 1), 1)))
 
     def test_old_verdict_cannot_replace_an_active_run_hint(self):
         text = SCOPE.read_text(encoding='utf-8-sig')

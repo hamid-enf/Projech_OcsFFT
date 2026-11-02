@@ -35,6 +35,33 @@ internal static partial class Program
                 && doc.SeriesAt(0).Trace.YAt(i) == (words[2001 + i] & 1u)
                 && doc.SeriesAt(0).Trace.BreakBefore(i) == (i == 3 || i == 6);
         Check(exact, "LA product handler preserves every filtered visible word and explicit seams");
+        var cursors = FindButton(all, "A/B time: OFF");
+        var snap = FindButton(all, "Edge snap: OFF");
+        Check(cursors != null && snap != null && chart != null, "LA preview exposes optional position cursors and edge snap");
+        if (cursors != null && snap != null && chart != null)
+        {
+            chart.FakeResize(900, 480);
+            cursors.FakeClick(); snap.FakeClick();
+            var plot = PlotRecord(Render(chart)).Rect;
+            double laneY = plot.Top + plot.Height / 6.0;
+            double cursorX = plot.Left + plot.Width * (chart.CursorA - chart.Viewport.XMin) / chart.Viewport.XSpan;
+            double seamX = plot.Left + plot.Width * (.004 + 2.0 - chart.Viewport.XMin) / chart.Viewport.XSpan + 2;
+            chart.FakeDown(Down(cursorX, laneY));
+            chart.FakeMove(Move(seamX, laneY, System.Windows.Input.MouseButtonState.Pressed));
+            chart.FakeUp(Up(seamX, laneY));
+            Check(chart.TimeCursorsVisible && chart.EdgeSnapEnabled && chart.CursorSnapInfo.Contains("no nearby edge; free")
+                && Math.Abs(chart.CursorA - 2.004) > 1e-9
+                && AnyText(all, "elapsed time across breaks is unknown, not a signal measurement"),
+                "LA cursor does not snap to a seam or claim measured elapsed time");
+            cursorX = plot.Left + plot.Width * (chart.CursorA - chart.Viewport.XMin) / chart.Viewport.XSpan;
+            double realEdgeX = plot.Left + plot.Width * (.003 + 2.0 - chart.Viewport.XMin) / chart.Viewport.XSpan + 2;
+            chart.FakeDown(Down(cursorX, laneY));
+            chart.FakeMove(Move(realEdgeX, laneY, System.Windows.Input.MouseButtonState.Pressed));
+            chart.FakeUp(Up(realEdgeX, laneY));
+            Check(Math.Abs(chart.CursorA - 2.003) < 1e-12 && chart.CursorSnapInfo.Contains("D0: actual sample edge")
+                && AnyText(all, "D0: actual sample edge") && words[2003] == (uint)(2003 ^ (2003 << 6)),
+                "LA cursor snaps to the selected lane's actual filtered edge without modifying capture");
+        }
         Window previous = Window.LastShown;
         la.FakeSetLogic(capture, true, visible, 2.0002, 2.0098); la.FakeNativeLogic();
         Check(ReferenceEquals(previous, Window.LastShown) && MessageBox.LastMessage.Contains("Stop Live"),

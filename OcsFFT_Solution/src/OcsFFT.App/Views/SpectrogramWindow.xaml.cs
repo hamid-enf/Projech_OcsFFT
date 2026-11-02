@@ -639,10 +639,10 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             // GPT-F05 (the one policy): the STFT is a spectrum — a stream
-            // the policy refuses a spectrum for (the SUM energy statistic)
+            // the policy refuses a spectrum for (the SUM code statistic)
             // never starts a session. The scope's own chart still draws
-            // sum÷K as a MEAN trace and the census Sigma= readout carries
-            // the energy — the waterfall is not that stream's surface.
+            // sum÷K as a MEAN trace and Sigma= carries the signed code sum,
+            // not energy — the waterfall is not that stream's surface.
             Enf.OcsFFT.Core.Signals.SpectrumEligibilityVerdict eligibility =
                 Enf.OcsFFT.Core.Signals.SpectrumEligibility.Evaluate(header.Provenance);
             if (!eligibility.SpectrumAllowed)

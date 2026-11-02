@@ -40410,7 +40410,7 @@ steps:
             // (1) THE MATRIX — every representation's verdict, in one law.
             // Raw earns the full law; every mean/skip/envelope class is a
             // NAMED visualization (spectrum yes, quality numbers barred);
-            // SUM is the energy path (no spectrum at all). The band is the
+            // SUM is a signed-code window statistic (no spectrum at all). The band is the
             // effective Nyquist in every case.
             bool matrixOk = true;
             string matrixWhy = "";
@@ -40462,7 +40462,7 @@ steps:
                 }
             }
             SelfTest.Check(matrixOk,
-                "GPT-F05: the eligibility matrix — raw earns the full law, the mean/skip/envelope classes are NAMED visualizations (quality barred), SUM is the energy path (no spectrum), the band is the effective Nyquist",
+                "GPT-F05: the eligibility matrix — raw earns the full law, the mean/skip/envelope classes are NAMED visualizations (quality barred), SUM is a code statistic (no spectrum), the band is the effective Nyquist",
                 matrixWhy);
 
             // (2) THE COMPOSITE CLASSIFIER — the strongest artifact wins:

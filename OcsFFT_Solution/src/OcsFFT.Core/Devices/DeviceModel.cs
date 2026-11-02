@@ -332,6 +332,10 @@ namespace Enf.OcsFFT.Core.Devices
     {
         /// <summary>Global sample index of the first sample in this frame.</summary>
         public long FirstSampleIndex;
+        /// <summary>Index is a continuity estimate, not an exact recovered
+        /// position (for example, a dseq-only hole or ambiguous ordering).
+        /// False does not prove physical continuity or an accurate timestamp.</summary>
+        public bool SampleIndexEstimated;
         public double SampleRateHz;
         public List<DeviceChannelData> Channels = new List<DeviceChannelData>();
     }

@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Serial synthetic regression battery for R458-R476 and inherited guards.
 
-Run on an unchanged source snapshot. Each step has an individual log and the
-script stops at the first failure. Synthetic assemblies and logs stay in a new
-caller-supplied directory outside the source tree. These checks do NOT build or
-run Windows/WPF/SciChart, execute a real Framework self-test, flash ARM, test a
-board, or establish hardware throughput/loss/parity. Supplied WPF references
-are third-party metadata whose publisher has not been independently verified.
+Run on an unchanged disposable source snapshot. Each step has an individual
+log and the script stops at the first failure. Logs and most probe outputs go
+to a new caller-supplied directory outside the source tree. The inherited
+firmware-host stage also writes ignored firmware/enf/tests/build inside the
+snapshot; Python may create ignored __pycache__ directories there. These checks
+do NOT build or run Windows/WPF/SciChart, execute a real Framework self-test,
+flash ARM, test a board, or establish hardware throughput/loss/parity. Supplied
+WPF references are third-party metadata whose publisher has not been independently
+verified.
 """
 import argparse
 import json
@@ -142,6 +145,7 @@ def main():
     add('native-release-mutations', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-release-mutations', '--contains', 'release 489'])
     add('native-reentrancy-mutations', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-reentrancy-mutations', '--contains', 'reentrant 490'])
     add('native-logic-mutations', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-logic-mutations', '--contains', 'logic slice 485'])
+    add('native-digital-cursor-mutations', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-digital-cursor-mutations', '--contains', 'digital cursors 488'])
     add('native-logic-sdk-links', 'tools/NativeChartProbe/test_logic_integration.py')
     add('native-metadata', 'tools/NativeChartProbe/compile_wpf.py', base + ['--refs', a.wpf_refs, '--out', out / 'native-metadata'])
     add('r441-mutations', 'tools/Round441MutationProbe/run_linux.py', refs_core + ['--runtime-dir', a.runtime_dir, '--out', out / 'r441-mutations'])
@@ -160,6 +164,12 @@ def main():
     add('adc-sender-mutations', 'tools/AdcWireProbe/run_firmware_mutations.py', ['--control', adc, '--out', out / 'adc-sender-mutations'])
     add('adc-handshake-host-mutations', 'tools/AdcHandshakeProbe/run_mutations.py', base + ['--control', adc, '--out', out / 'adc-handshake-host-mutations'])
     add('adc-handshake-firmware-mutations', 'tools/AdcHandshakeProbe/run_firmware_mutations.py', ['--control', adc, '--out', out / 'adc-handshake-firmware-mutations'])
+    timeline = out / 'adc-timeline'
+    add('adc-timeline', 'tools/AdcTimelineProbe/run_linux.py', ref + ['--out', timeline])
+    add('adc-timeline-mutations', 'tools/AdcTimelineProbe/run_mutations.py', base + ['--control', timeline, '--out', out / 'adc-timeline-mutations'])
+    add('adc-aggregate-warning', 'tools/AdcTimelineProbe/test_scope_warning.py')
+    # The separate run_diagnostic.py intentionally reproduces OPEN failures;
+    # do not count its zero exit as a passing repair stage in this battery.
     add('start-race', 'tools/StartRaceProbe/run_linux.py', ref + ['--out', core])
     add('scope-start-wiring', 'tools/StartRaceProbe/test_scope_wiring.py')
     add('scope-tail-warning', 'tools/StartRaceProbe/test_scope_tail_warning.py')

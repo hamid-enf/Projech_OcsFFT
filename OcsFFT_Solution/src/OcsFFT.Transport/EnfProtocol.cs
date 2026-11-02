@@ -557,8 +557,10 @@ namespace Enf.OcsFFT.Transport
         /// <summary>The missing datagrams between the previous ACCEPTED
         /// data datagram on this sid and this one (the dseq ledger's
         /// accumulation) — the fallback presumption's input when no
-        /// usable timestamp arbitrates.</summary>
+        /// usable timestamp arbitrates. If HoleBeforeDataSaturated is true,
+        /// this is only a lower bound on missing datagrams, not samples.</summary>
         public int HoleBeforeData;
+        public bool HoleBeforeDataSaturated;
         /// <summary>The first data chunk's DATA BYTE length — with the
         /// format and K it gives the datagram's REAL-sample grid advance
         /// (every session channel rides one packing grid).</summary>
@@ -589,6 +591,20 @@ namespace Enf.OcsFFT.Transport
             public int Duplicates;
             public int OutOfOrder;
             public int MissingSinceData;  // missing accumulated since the last accepted DATA datagram
+            public bool MissingSaturated, MissingSinceDataSaturated;
+        }
+
+        // The legacy public counters stay int for compatibility. A positive
+        // forward jump must never wrap them negative; a saturation flag says
+        // the published count is only a lower bound, not an exact total.
+        private static int AddMissing(int current, int added, ref bool saturated)
+        {
+            if (current > int.MaxValue - added)
+            {
+                saturated = true;
+                return int.MaxValue;
+            }
+            return current + added;
         }
 
         private readonly Dictionary<byte, EnfSidLedger> _ledgers =
@@ -615,7 +631,8 @@ namespace Enf.OcsFFT.Transport
         public EnfEndOfSession EndOfSession;   // the last one seen
 
         public int Garbage;       // malformed datagrams (skipped whole)
-        public int DseqGaps;      // per sid: MISSING datagrams on forward jumps (counted once, at the revealing accept)
+        public int DseqGaps;      // total missing datagrams, counted at the revealing accept
+        public bool DseqGapsSaturated; // DseqGaps is then only a lower bound
         public int DataDatagrams; // datagrams that carried sample chunks
         public int UnknownEvents;   // 0xFC events this build does not know
         public int OverflowEvents;  // the board's overflow reports (ev 0x01)
@@ -634,6 +651,14 @@ namespace Enf.OcsFFT.Transport
         /// counted when the head passed them, and committing them now
         /// would scramble the sample order (no reorder buffer in v1).</summary>
         public int OutOfOrderDatagrams;
+        /// <summary>Exactly half a uint32 sequence space apart has no
+        /// unambiguous forward/backward ordering. Those datagrams are
+        /// rejected whole without advancing the ledger; the count saturates.</summary>
+        public int AmbiguousSequenceDatagrams;
+        public bool AmbiguousSequenceCountSaturated;
+        /// <summary>Reason for the most recent Feed, even after the count
+        /// saturated. It resets at the start of each call.</summary>
+        public bool LastRejectedAmbiguous { get; private set; }
         /// <summary>GPT-F01: the metadata of the most recently ACCEPTED
         /// datagram (set at its commit). The device's continuity tracker
         /// reads it right after a successful Feed.</summary>
@@ -645,7 +670,7 @@ namespace Enf.OcsFFT.Transport
         /// <summary>R186: autonomous Logic Analyzer stream push events (0xFC/0x06).</summary>
         public readonly List<EnfLogicStreamEvent> LogicStreamEvents = new List<EnfLogicStreamEvent>();
         /// <summary>R282: the SUM32 transfer mode's per-window sums
-        /// (i32, arrival order) — an energy feed, never a waveform.</summary>
+        /// (i32, arrival order) — signed source-code sums, not energy or a waveform.</summary>
         public readonly List<int> SumWindows = new List<int>();
         /// <summary>R282g (his SUM bench verdict — «در حالت سام چیزی روی
         /// چارت نشون نمیده»): per-channel attribution for the SUM windows.
@@ -689,12 +714,16 @@ namespace Enf.OcsFFT.Transport
             SumWindowsByChannel.Clear();   // R282g: the per-channel sums reset with the run
             Garbage = 0;
             DseqGaps = 0;
+            DseqGapsSaturated = false;
             DataDatagrams = 0;
             UnknownEvents = 0;
             OverflowEvents = 0;
             MalformedDatagrams = 0;   // GPT-F02: the malformed class resets with the run
             DuplicateDatagrams = 0;   // GPT-F01: the sequence ledger resets with the run
             OutOfOrderDatagrams = 0;
+            AmbiguousSequenceDatagrams = 0;
+            AmbiguousSequenceCountSaturated = false;
+            LastRejectedAmbiguous = false;
             LastAccepted = null;
         }
 
@@ -729,6 +758,7 @@ namespace Enf.OcsFFT.Transport
         /// array).</summary>
         public bool Feed(byte[] dgram, int length)
         {
+            LastRejectedAmbiguous = false;
             if (dgram == null || length < 12 || length > dgram.Length)
             {
                 Garbage++;
@@ -779,6 +809,15 @@ namespace Enf.OcsFFT.Transport
                     {
                         ledger.Duplicates++;
                         DuplicateDatagrams++;
+                        return false;
+                    }
+                    if (seqDiff == 0x80000000u)
+                    {
+                        // Serial arithmetic cannot order the exact half-range
+                        // case. Do not invent a forward loss or move the head.
+                        if (AmbiguousSequenceDatagrams < int.MaxValue) AmbiguousSequenceDatagrams++;
+                        else AmbiguousSequenceCountSaturated = true;
+                        LastRejectedAmbiguous = true;
                         return false;
                     }
                     if (seqDiff > 0x80000000u)
@@ -1103,9 +1142,9 @@ namespace Enf.OcsFFT.Transport
                 if (ledger.HasLast && seqDiff > 1u)
                 {
                     int missing = (int)(seqDiff - 1u);
-                    ledger.Missing += missing;
-                    ledger.MissingSinceData += missing;
-                    DseqGaps += missing;
+                    ledger.Missing = AddMissing(ledger.Missing, missing, ref ledger.MissingSaturated);
+                    ledger.MissingSinceData = AddMissing(ledger.MissingSinceData, missing, ref ledger.MissingSinceDataSaturated);
+                    DseqGaps = AddMissing(DseqGaps, missing, ref DseqGapsSaturated);
                 }
                 ledger.LastDseq = dseq;
                 ledger.HasLast = true;
@@ -1132,7 +1171,9 @@ namespace Enf.OcsFFT.Transport
             if (sid >= 1 && ledger != null && hasData)
             {
                 info.HoleBeforeData = ledger.MissingSinceData;
+                info.HoleBeforeDataSaturated = ledger.MissingSinceDataSaturated;
                 ledger.MissingSinceData = 0;
+                ledger.MissingSinceDataSaturated = false;
             }
             LastAccepted = info;
             return true;
@@ -1326,6 +1367,13 @@ namespace Enf.OcsFFT.Transport
         public const double DefaultVref = 3.3;
 
         public static double ToVolts(short raw, double vref)
+        {
+            return ToVoltsCode(raw, vref);
+        }
+
+        /// <summary>Apply the same linear map to a fractional mean of source
+        /// codes. This is not an RMS or an energy conversion.</summary>
+        public static double ToVoltsCode(double raw, double vref)
         {
             return (raw + 32768.0) / 65535.0 * vref;
         }

@@ -16576,23 +16576,33 @@ def check_gpt_f01_continuity_ledger():
     proto = pins("src/OcsFFT.Transport/EnfProtocol.cs",
         ["public sealed class EnfDatagramInfo",
          "public int HoleBeforeData;",
+         "public bool HoleBeforeDataSaturated;",
+         "public bool DseqGapsSaturated;",
          "public int FirstChunkLen;",
          "public int DuplicateDatagrams;",
          "public int OutOfOrderDatagrams;",
          "public EnfDatagramInfo LastAccepted;",
          "private sealed class EnfSidLedger",
          "seqDiff = dseq - ledger.LastDseq;   // wrap-safe",
+         "if (seqDiff == 0x80000000u)",
+         "AmbiguousSequenceDatagrams++",
          "if (seqDiff > 0x80000000u)",
          "tstamp = ReadU64(dgram, 12);",
          "info.HoleBeforeData = ledger.MissingSinceData;",
+         "info.HoleBeforeDataSaturated = ledger.MissingSinceDataSaturated;",
+         "DseqGaps = AddMissing(DseqGaps, missing, ref DseqGapsSaturated);",
          "ledger.MissingSinceData = 0;"],
         "the sequence ledger: serial arithmetic, the metadata, the once-at-accept missing")
 
     dev = pins("src/OcsFFT.Transport/EnfDevice.cs",
         ["private long _sessionWireIndex;",
+         "public bool WireAxisEstimated",
+         "SampleIndexEstimated = pending.SampleIndexEstimated",
          "public long WireGapSamples",
          "_boardRateHz = echoed.RateHz;",
-         "long gapAxis = ContinuityGapAxis(info, out gapMeasured);",
+         "long gapAxis = ContinuityGapAxis(info, out gapMeasured, out timestampUnusable, out fractionalGap);",
+         "fractionalGap = measured && gapReal % k != 0;",
+         "timestampUnusable = true;",
          "double tolUs = 1.0 + 1e6 / fs;",
          "measured from the board's timestamp",
          "estimated from the dseq hole",
@@ -16605,6 +16615,9 @@ def check_gpt_f01_continuity_ledger():
     if dev.count("FirstSampleIndex = _sessionWireIndex,") != 2:
         problems.append("the honest axis must ride BOTH frame sites (SUM + lockstep) — found %d"
                         % dev.count("FirstSampleIndex = _sessionWireIndex,"))
+
+    if dev.count("SampleIndexEstimated = _wireAxisEstimated,") != 2:
+        problems.append("the estimated-index flag must ride BOTH frame sites (SUM + lockstep)")
 
     # THE SEWN SHAPE IS BANNED: the delivered count must never position frames again
     # (the ban rides the ASSIGNMENT forms — the explanatory comment at the
@@ -16899,8 +16912,8 @@ def check_gpt_f05_provenance_eligibility():
     actual processing path) carried by the tap header and by .enfcap
     captures; SpectrumEligibility.Evaluate — the ONE policy (raw earns
     the full law; mean/skip/envelope classes are NAMED visualizations
-    with the quality numbers barred; SUM is the energy path, no
-    spectrum); the F-04 cursor retires the block + the mask on a
+    with the quality numbers barred; SUM is a signed-code window statistic,
+    not energy, and has no spectrum); the F-04 cursor retires the block + the mask on a
     signature change; the verdict rides the analysis's own provenance
     (the pair law, generalized); the drain's tick head announces the
     provenance BEFORE feeding the new representation."""
@@ -19851,6 +19864,20 @@ def check_r251o_warmsplash():
     return problems
 
 
+def r251p_wire_census_problems(source):
+    """The live census keeps both the dseq value and its saturation label."""
+    wire = (r'" wire="\s*\+\s*\(censusBoard\s*!=\s*null\s*&&\s*'
+            r'censusBoard\.DseqGapsSaturated\s*\?\s*">="\s*:\s*""\)\s*'
+            r'\+\s*wireGaps\.ToString\(CultureInfo\.InvariantCulture\)\s*\+\s*"g"')
+    code = ''.join(ch for _kind, ch in scan_csharp(source))
+    executable = (r'\+\s*\(censusBoard\s*!=\s*null\s*&&\s*'
+                  r'censusBoard\.DseqGapsSaturated\s*\?\s*:\s*\)\s*'
+                  r'\+\s*wireGaps\.ToString\(CultureInfo\.InvariantCulture\)\s*\+')
+    if not re.search(wire, source) or not re.search(executable, code):
+        return ["the fair share: the wire census must show the count and label a saturated count as a lower bound"]
+    return []
+
+
 def check_r251p_fairshare():
     problems = []
     def pins(rel, tokens, label):
@@ -19883,9 +19910,9 @@ def check_r251p_fairshare():
          "_chanPulledTotal[",
          'new System.Text.StringBuilder("pull=")',
          '" box=" + _lastTimeBoxFraction',
-         '" wire=" + wireGaps',
          "sample(s) unaccounted"],
         "the fair share: the tick must carry the round-robin drain, the per-channel census meters, and the finals cross-check")
+    problems.extend(r251p_wire_census_problems(win))
     if "while (remaining >= sliceLen" in win:
         problems.append("the fair share: the OLD sequential per-channel while-loop (the CH3 starvation) must be gone from the tick")
 

@@ -25,6 +25,8 @@ def check(scope, core, pump):
     required_stop = ('tap.GapCountSaturated', 'tap.GapSamplesSaturated',
                      'tap.InvalidIndexFrames', 'tap.InvalidIndexSamples',
                      'tap.InvalidIndexCountersSaturated', 'ref invalidIndexAtLeast',
+                     'tap.EstimatedIndexFrames,', 'tap.EstimatedIndexFramesSaturated',
+                     'estimatedIndexFrames == 0', 'not a loss count',
                      'invalidIndexFrames == 0', 'invalidIndexSamples == 0',
                      'gapSamples == 0', 'may overlap gap counts')
     return (all(x in stop for x in required_stop)
@@ -36,6 +38,8 @@ def check(scope, core, pump):
             and '_running && HasDeviceIndexIntegrityAnomaly()' in status
             and 'DATA INDEX ERROR' in status
             and 'IndexIntegrityAnomaly { get { return _tap.IndexIntegrityAnomaly; } }' in pump
+            and 'if (frame.SampleIndexEstimated)' in frame
+            and '_estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated' in core
             and frame.index('first < 0 || first > long.MaxValue - total')
                 < frame.index('RebaseLocalIndicesIfNeeded(total)')
                 < frame.index('double rate = frame.SampleRateHz;'))
@@ -47,7 +51,7 @@ def main():
     pump = PUMP.read_text(encoding='utf-8-sig')
     if not check(scope, core, pump):
         raise RuntimeError('current index-integrity wiring incomplete')
-    print('PASS: index rejection/saturation reaches live status, stop accounting and trim refusal')
+    print('PASS: estimated/rejected/saturated indices reach status, accounting and trim refusal')
     controls = [
         ('live warning', scope, '_running && HasDeviceIndexIntegrityAnomaly()'),
         ('live tap check', scope, 'tap.IndexIntegrityAnomaly'),
@@ -61,6 +65,12 @@ def main():
         ('gap-sample clean guard', scope, 'gapSamples == 0'),
         ('gap saturation', scope, 'tap.GapSamplesSaturated'),
         ('count saturation', scope, 'tap.GapCountSaturated'),
+        ('estimated index frames', scope, 'tap.EstimatedIndexFrames,'),
+        ('estimated index saturation', scope, 'tap.EstimatedIndexFramesSaturated'),
+        ('estimated clean guard', scope, 'estimatedIndexFrames == 0'),
+        ('estimated is not loss count', scope, 'not a loss count'),
+        ('estimated frame propagated', core, 'if (frame.SampleIndexEstimated)'),
+        ('estimated frames make anomaly', core, '_estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated'),
         ('no double-count claim', scope, 'may overlap gap counts'),
         ('pump propagation', pump, 'IndexIntegrityAnomaly { get { return _tap.IndexIntegrityAnomaly; } }'),
     ]
@@ -74,7 +84,7 @@ def main():
         if check(*args):
             raise RuntimeError('negative control missed: ' + label)
         print('CAUGHT: ' + label)
-    print('INDEX WIRING: 1/1 current and 14/14 negative controls; lexical only')
+    print('INDEX WIRING: 1/1 current and %d/%d negative controls; lexical only' % (len(controls), len(controls)))
     return 0
 
 

@@ -698,8 +698,8 @@ namespace Enf.OcsFFT.Transport
                     "R282: AVG16 and RMS16 decode — one i16 per window, never garbage");
             }
 
-            // 11c. SUM32: the energy path lands in its OWN list — an i32
-            // never truncates into the i16 sample stream
+            // 11c. SUM32: signed code sums land in their OWN list — an i32
+            // never truncates into the i16 sample stream; this is not energy.
             {
                 var suDg = new EnfStreamParser();
                 // R282c: the payload is BUILT FROM THE VALUES — a hand-typed
