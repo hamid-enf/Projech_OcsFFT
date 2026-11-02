@@ -11,9 +11,10 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from source_manifest import ROOT, HERE as SRC, source_hashes
 
-ROOT = Path(__file__).resolve().parents[2]
-SRC = Path(__file__).resolve().parent
+FW = ROOT/'firmware/enf'
+PRODUCT_DECODER = ROOT/'OcsFFT_Solution/src/OcsFFT.Transport/EnfPackedAdc.cs'
 C_MUTANTS = (
     ('wrong-offset-binary', '^ 0x8000u', '^ 0u', 'FAIL: bits='),
     ('truncate-unaligned', 'if (((uint16_t)samples[i] & mask) != 0u) return -1;',
@@ -31,6 +32,10 @@ CS_MUTANTS = (
      'accepted nonzero padding'),
     ('accept-extra-byte', 'if (byteLength != payload.Length)',
      'if (byteLength > payload.Length)', 'accepted excess byte'),
+)
+PRODUCT_ONLY_CS_MUTANTS = (
+    ('bad-accumulator-shift', 'accumulator >>= bits;',
+     'accumulator >>= (bits - 1);', 'value mismatch'),
 )
 
 
@@ -51,50 +56,58 @@ def main():
     if out.exists() or out == ROOT or ROOT in out.parents:
         ap.error('--out must be a new directory outside the checkout')
     manifest = json.loads((control/'source-sha256.json').read_text())
-    names = ('adc_pack.h', 'adc_pack.c', 'test_c.c', 'PackedDecoder.cs', 'Program.cs', 'run.py')
-    expected = {n: hashlib.sha256((SRC/n).read_bytes()).hexdigest() for n in names}
     fixture = control/'vectors.bin'
-    if (manifest != expected or not fixture.is_file() or
+    if (manifest != source_hashes() or not fixture.is_file() or
             (control/'vectors.sha256').read_text().strip() != hashlib.sha256(fixture.read_bytes()).hexdigest()):
         raise RuntimeError('control is not a successful same-source run or vectors changed')
     out.mkdir(parents=True)
     captured = 0
-    for label, old, new, expected_fail in C_MUTANTS:
-        original = (SRC/'adc_pack.c').read_text()
-        if original.count(old) != 1:
-            raise RuntimeError('non-unique C anchor: ' + label)
-        code, exe = out/(label+'.c'), out/label
-        code.write_text(original.replace(old, new, 1))
-        r = run([a.cc, '-std=c99', '-Wall', '-Wextra', '-Werror', '-O2',
-                 '-I'+str(SRC), code, SRC/'test_c.c', '-o', exe], out, out/(label+'-build.log'))
-        if r.returncode:
-            raise RuntimeError(label + ' did not compile')
-        r = run([exe], out, out/(label+'-run.log'))
-        if r.returncode != 1 or expected_fail not in r.stdout:
-            raise RuntimeError(label + ' did not produce its expected test failure')
-        captured += 1
-        print('PASS: ' + label, flush=True)
-    for label, old, new, expected_fail in CS_MUTANTS:
-        original = (SRC/'PackedDecoder.cs').read_text()
-        if original.count(old) != 1:
-            raise RuntimeError('non-unique C# anchor: ' + label)
-        code, exe = out/(label+'.cs'), out/(label+'.exe')
-        code.write_text(original.replace(old, new, 1))
-        refs = ['mscorlib', 'System', 'System.Core']
-        r = run([a.dotnet, a.csc, '-nologo', '-nostdlib+', '-langversion:7.3', '-target:exe',
-                 '-out:'+str(exe)] + ['-r:'+str(a.refs/(x+'.dll')) for x in refs]
-                + [code, SRC/'Program.cs'], out, out/(label+'-build.log'))
-        if r.returncode:
-            raise RuntimeError(label + ' did not compile')
-        (out/(label+'.runtimeconfig.json')).write_text(json.dumps({'runtimeOptions': {
-            'tfm': 'netcoreapp3.1', 'framework': {'name': 'Microsoft.NETCore.App', 'version': '3.1.2'}}}))
-        r = run([a.dotnet, exe, control/'vectors.bin'], out, out/(label+'-run.log'))
-        if r.returncode != 1 or '[FAIL]' not in r.stdout or expected_fail not in r.stdout:
-            raise RuntimeError(label + ' did not produce its expected test failure')
-        captured += 1
-        print('PASS: ' + label, flush=True)
-    print('ADC PACKING MUTATIONS: {}/{} detected (prototype only)'.format(
-        captured, len(C_MUTANTS) + len(CS_MUTANTS)))
+    c_sources = [('reference', SRC/'adc_pack.c', []),
+                 ('firmware', FW/'enf_pack.c',
+                  ['-Dadc_pack_size=ENF_RawAdcPackSize', '-Dadc_pack_encode=ENF_RawAdcPack'])]
+    for group, source, defines in c_sources:
+        for label, old, new, expected_fail in C_MUTANTS:
+            name = group + '-' + label
+            original = source.read_text()
+            if original.count(old) != 1:
+                raise RuntimeError('non-unique C anchor: ' + name)
+            code, exe = out/(name+'.c'), out/name
+            code.write_text(original.replace(old, new, 1))
+            r = run([a.cc, '-std=c99', '-Wall', '-Wextra', '-Werror', '-O2',
+                     '-I'+str(SRC), '-I'+str(FW)] + defines + [code, SRC/'test_c.c', '-o', exe],
+                    out, out/(name+'-build.log'))
+            if r.returncode:
+                raise RuntimeError(name + ' did not compile')
+            r = run([exe], out, out/(name+'-run.log'))
+            if r.returncode != 1 or expected_fail not in r.stdout:
+                raise RuntimeError(name + ' did not produce its expected test failure')
+            captured += 1
+            print('PASS: ' + name, flush=True)
+    cs_sources = [('reference', SRC/'PackedDecoder.cs', [], CS_MUTANTS),
+                  ('transport', PRODUCT_DECODER, [SRC/'ProductAdapter.cs'], CS_MUTANTS + PRODUCT_ONLY_CS_MUTANTS)]
+    for group, source, adapters, mutants in cs_sources:
+        for label, old, new, expected_fail in mutants:
+            name = group + '-' + label
+            original = source.read_text()
+            if original.count(old) != 1:
+                raise RuntimeError('non-unique C# anchor: ' + name)
+            code, exe = out/(name+'.cs'), out/(name+'.exe')
+            code.write_text(original.replace(old, new, 1))
+            refs = ['mscorlib', 'System', 'System.Core']
+            r = run([a.dotnet, a.csc, '-nologo', '-nostdlib+', '-langversion:7.3', '-target:exe',
+                     '-out:'+str(exe)] + ['-r:'+str(a.refs/(x+'.dll')) for x in refs]
+                    + [code] + adapters + [SRC/'Program.cs'], out, out/(name+'-build.log'))
+            if r.returncode:
+                raise RuntimeError(name + ' did not compile')
+            (out/(name+'.runtimeconfig.json')).write_text(json.dumps({'runtimeOptions': {
+                'tfm': 'netcoreapp3.1', 'framework': {'name': 'Microsoft.NETCore.App', 'version': '3.1.2'}}}))
+            r = run([a.dotnet, exe, fixture], out, out/(name+'-run.log'))
+            if r.returncode != 1 or '[FAIL]' not in r.stdout or expected_fail not in r.stdout:
+                raise RuntimeError(name + ' did not produce its expected test failure')
+            captured += 1
+            print('PASS: ' + name, flush=True)
+    print('ADC PACKING MUTATIONS: {}/{} detected (codec helpers, not product wire)'.format(
+        captured, 2 * len(C_MUTANTS) + 2 * len(CS_MUTANTS) + len(PRODUCT_ONLY_CS_MUTANTS)))
     return 0
 
 

@@ -14,9 +14,10 @@ import struct
 import subprocess
 import sys
 from pathlib import Path
+from source_manifest import ROOT, HERE as SRC, source_hashes
 
-ROOT = Path(__file__).resolve().parents[2]
-SRC = Path(__file__).resolve().parent
+FW = ROOT/'firmware/enf'
+PRODUCT_DECODER = ROOT/'OcsFFT_Solution/src/OcsFFT.Transport/EnfPackedAdc.cs'
 WIDTHS = (8, 10, 12, 14, 16)
 
 
@@ -153,30 +154,41 @@ def main():
     if out.exists() or out == ROOT or ROOT in out.parents:
         ap.error('--out must be a new directory outside the checkout')
     out.mkdir(parents=True)
-    source_names = ('adc_pack.h', 'adc_pack.c', 'test_c.c', 'PackedDecoder.cs', 'Program.cs', 'run.py')
-    snapshot = {name: hashlib.sha256((SRC/name).read_bytes()).hexdigest() for name in source_names}
-    base = ['-std=c99', '-Wall', '-Wextra', '-Werror', '-I' + str(SRC)]
+    snapshot = source_hashes()
+    base = ['-std=c99', '-Wall', '-Wextra', '-Werror', '-I' + str(SRC), '-I' + str(FW)]
+    product_defines = ['-Dadc_pack_size=ENF_RawAdcPackSize', '-Dadc_pack_encode=ENF_RawAdcPack']
     checked([a.cc] + base + ['-O2', '-fPIC', '-shared', SRC/'adc_pack.c', '-o', out/'libadcpack.so'])
-    for label, flags in [('normal', ['-O2']),
-                         ('asan-ubsan', ['-O1', '-g', '-fno-omit-frame-pointer', '-fsanitize=address,undefined'])]:
-        exe = out/('c-contract-' + label)
-        checked([a.cc] + base + flags + [SRC/'adc_pack.c', SRC/'test_c.c', '-o', exe])
-        checked([exe])
+    checked([a.cc] + base + ['-O2', '-fPIC', '-shared', FW/'enf_pack.c', '-o', out/'libproductadc.so'])
+    for name, code, defines in [('reference', SRC/'adc_pack.c', []),
+                                ('firmware-helper', FW/'enf_pack.c', product_defines)]:
+        for label, flags in [('normal', ['-O2']),
+                             ('asan-ubsan', ['-O1', '-g', '-fno-omit-frame-pointer', '-fsanitize=address,undefined'])]:
+            exe = out/(name + '-c-contract-' + label)
+            print('C ' + name + ' ' + label + ':', flush=True)
+            checked([a.cc] + base + flags + defines + [code, SRC/'test_c.c', '-o', exe])
+            checked([exe])
 
-    lib = ctypes.CDLL(str(out/'libadcpack.so'))
-    lib.adc_pack_encode.argtypes = [ctypes.c_uint, ctypes.POINTER(ctypes.c_int16), ctypes.c_size_t,
-                                    ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t,
-                                    ctypes.POINTER(ctypes.c_size_t)]
-    lib.adc_pack_encode.restype = ctypes.c_int
-    def encode(bits, samples):
+    def configure_library(path, symbol):
+        library = ctypes.CDLL(str(path))
+        func = getattr(library, symbol)
+        func.argtypes = [ctypes.c_uint, ctypes.POINTER(ctypes.c_int16), ctypes.c_size_t,
+                         ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t,
+                         ctypes.POINTER(ctypes.c_size_t)]
+        func.restype = ctypes.c_int
+        return library, func
+    lib, reference_encode = configure_library(out/'libadcpack.so', 'adc_pack_encode')
+    product_lib, product_encode = configure_library(out/'libproductadc.so', 'ENF_RawAdcPack')
+    def encode_with(func, bits, samples):
         n = len(samples)
         size = (n * bits + 7) // 8
         src = (ctypes.c_int16 * max(1, n))(*samples)
         dst = (ctypes.c_uint8 * max(1, size))()
         written = ctypes.c_size_t(999999)
-        if lib.adc_pack_encode(bits, src, n, dst, size, ctypes.byref(written)) != 0 or written.value != size:
+        if func(bits, src, n, dst, size, ctypes.byref(written)) != 0 or written.value != size:
             raise AssertionError('C encoder rejected valid vector')
         return bytes(dst[:size])
+    def encode(bits, samples):
+        return encode_with(reference_encode, bits, samples)
 
     vectors = []
     goldens = {
@@ -200,8 +212,10 @@ def main():
             vectors.append((bits, vals, encode(bits, vals)))
     model_cases = packet_model(encode, vectors)
     for bits, vals, payload in vectors:
-        if payload != oracle_encode(bits, vals) or oracle_decode(bits, len(vals), payload) != vals:
-            raise AssertionError('independent Python oracle mismatch')
+        if (payload != oracle_encode(bits, vals) or
+                oracle_decode(bits, len(vals), payload) != vals or
+                encode_with(product_encode, bits, vals) != payload):
+            raise AssertionError('independent Python/firmware-helper oracle mismatch')
     fixture = out/'vectors.bin'
     with fixture.open('wb') as f:
         f.write(b'APV1' + struct.pack('<I', len(vectors)))
@@ -220,7 +234,21 @@ def main():
     (out/'PackedDecoderProbe.runtimeconfig.json').write_text(json.dumps({'runtimeOptions': {
         'tfm': 'netcoreapp3.1', 'framework': {'name': 'Microsoft.NETCore.App', 'version': '3.1.2'}}}))
     checked([a.dotnet, exe, fixture])
-    after = {name: hashlib.sha256((SRC/name).read_bytes()).hexdigest() for name in source_names}
+    # Compile the non-WPF product targets afresh, then exercise the internal
+    # codec from the actual Transport DLL (reflection keeps it non-public).
+    product_out = out/'product-build'
+    checked([sys.executable, ROOT/'tools/net472_compile_probe.py', '--dotnet', a.dotnet,
+             '--csc', a.csc, '--refs', a.refs, '--out', product_out])
+    product_exe = product_out/'ProductPackedDecoderProbe.exe'
+    checked([a.dotnet, a.csc, '-nologo', '-nostdlib+', '-langversion:7.3', '-target:exe',
+             '-out:' + str(product_exe)] + ['-r:' + str(a.refs/(r+'.dll')) for r in refs]
+            + ['-r:' + str(product_out/('Enf.OcsFFT.' + r + '.dll')) for r in ('Core', 'Transport')]
+            + [SRC/'ProductAssemblyAdapter.cs', SRC/'Program.cs'])
+    (product_out/'ProductPackedDecoderProbe.runtimeconfig.json').write_text(json.dumps({'runtimeOptions': {
+        'tfm': 'netcoreapp3.1', 'framework': {'name': 'Microsoft.NETCore.App', 'version': '3.1.2'}}}))
+    print('Compiled Transport assembly decoder:', flush=True)
+    checked([a.dotnet, product_exe, fixture])
+    after = source_hashes()
     require(snapshot == after, 'sources changed during the control run')
     (out/'vectors.sha256').write_text(hashlib.sha256(fixture.read_bytes()).hexdigest() + '\n')
     (out/'source-sha256.json').write_text(json.dumps(snapshot, indent=2, sort_keys=True) + '\n')

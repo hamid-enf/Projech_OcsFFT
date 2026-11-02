@@ -1,6 +1,6 @@
-# Experimental ADC packing reference — NOT connected to product streaming
+# Experimental ADC packing helpers — NOT connected to product streaming
 
-This is a **standalone cross-language experiment** for `Debugs_v0.11.zip`,
+This is a **cross-language experiment plus inactive product helpers** for `Debugs_v0.11.zip`,
 `session_3_logic/OcsFFT_Debug_Package.zip` →
 `OcsFFT_Debug_Package/LA_Round3_HW_Decode_ADC_Guide_fa.md`, section **E.4**.
 The final digital master explicitly excluded ADC from its own work scope;
@@ -18,6 +18,16 @@ Tests include 8 and 16 as mathematical controls; **their offset-binary test
 payloads are not the existing signed I8/I16 legacy wire format**. No existing
 mode has changed. Averaged, RMS, SUM and packed MINMAX semantics are **not**
 implemented here; they must not be inferred from RAW.
+
+`firmware/enf/enf_pack.c` now also contains the bounded
+`ENF_RawAdcPackSize`/`ENF_RawAdcPack` helpers, and the Transport assembly
+contains the internal accumulator-based `EnfPackedAdc.Decode`. They are
+compiled/tested as isolated functions but have **no caller in acquisition,
+no negotiation, no format assignment and no effect on emitted datagrams**.
+The C helper accepts normalized 16-bit RAW samples; the current 8-bit
+`port_engine_sample` returns signed 8-bit values, so a future integration
+must explicitly adapt that path or retain legacy I8. No performance or
+real-time budget is established by the accumulator implementation.
 
 ## Why no wire code is assigned
 
@@ -56,10 +66,13 @@ python3 tools/AdcPackingProbe/run_mutations.py \
 ```
 
 Both output directories must be new and outside the checkout. The mutation
-runner refuses vectors if the successful control's source hashes differ. The runner compiles
-C normally and with ASan/UBSan, checks a bit-by-bit C oracle and bounds; a
-separate Python big-integer oracle checks the C output across every possible
-8/10/12/14/16-bit ADC code and packet tails; C-produced vectors are decoded by
-C# with malformed lengths/counts/padding rejected. The packet-loss/duplicate/
-restart check is a **model only**. This is neither Windows/WPF nor a build of
-STM32 firmware and cannot establish physical signal accuracy or throughput.
+runner verifies the successful control's pre/post source hashes and vector
+hash. The runner tests the standalone C reference **and actual firmware C
+helper** normally and with ASan/UBSan against a bit-by-bit C oracle and
+bounds; a separate Python big-integer oracle checks every possible
+8/10/12/14/16-bit ADC code and packet tails. C-produced vectors are decoded
+by both the bit-by-bit reference and, via reflection, the **freshly compiled
+Transport assembly**; malformed lengths/counts/padding must be rejected.
+Selected mutations are run on both implementations. The packet-loss/duplicate/
+restart check is a **model only**. This is neither Windows/WPF nor an ARM
+build of STM32 firmware and cannot establish physical accuracy or throughput.
