@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **کارت جاری اختیاری:** بستهٔ `R282.466`؛ گزارش کاربر **Core 5095/0** با build و skip نامعلوم ثبت شد و تکرار master یا کارت‌های قدیمی لازم نیست. فقط در صورت فرصت، آزمون نرم‌افزاری بخش جدید SPI زیر را انجام بده؛ برد یا سیگنال خارجی لازم نیست. این کارت پذیرش سخت‌افزار نیست. تنها چارت 3D رباتیک معوق است.
+> **کارت جاری اختیاری:** بستهٔ `R282.476`؛ گزارش کاربر **Core 5106/0** با build و skipped نامعلوم ثبت است؛ تکرار master یا کارت‌های قبلی لازم نیست. این کارت نرم‌افزاری و بدون نیاز به سیگنال خارجی است؛ پذیرش برد، صحت کالیبراسیون یا پیوستگی نیست. تنها چارت 3D رباتیک معوق است.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,31 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — فقط بخش نرم‌افزاری SPI / decoder در `R282.466`، اختیاری
+## Current card — منشأ demo در MSO، `R282.476`، اختیاری
+
+۱. هر زمان فرصت داشتی آخرین نسخهٔ همین شاخه را بگیر و از ریشهٔ مخزن روی Windows اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. اگر خطا بود، همان خطا و شمارهٔ گام کافی است؛ ادامه لازم نیست. این build در sandbox انجام نشده است.
+
+۲. برنامهٔ ساخته‌شده را با دستور زیر اجرا کن و از **View → Mixed Signal — analog + digital, one timebase…** پنجرهٔ MSO را باز کن. در `SOURCE` گزینهٔ **Synthetic Demo (777 Hz coherent)** را انتخاب و **Single** را بزن.
+
+```powershell
+& ".\OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe"
+```
+
+**انتظار:** نمودار demo ظاهر شود و در نوار وضعیت عبارت `synthetic demo` دیده شود؛ این دادهٔ برد نیست.
+
+۳. **Save…** را بزن و با نامی تازه فایل را ذخیره کن؛ سپس **Open…** را بزن و همان فایل جدید را باز کن.
+
+**انتظار:** نمودار باز شود و نوار وضعیت هم `synthetic demo` و هم `unverified source label` را نشان دهد. این فایل نمای مشتق‌شده است نه نسخهٔ lossless یا capture فیزیکی. اگر متفاوت بود، شمارهٔ گام، متن پیام و نسخه را بفرست؛ در صورت موفقیت فقط «MSO demo R282.476 درست بود» کافی است.
+
+---
+
+## کارت تاریخی — فقط بخش نرم‌افزاری SPI / decoder در `R282.466`، اختیاری
 
 ۱. هر زمان فرصت داشتی نسخهٔ تازهٔ همین شاخه را بگیر و از ریشهٔ مخزن در Windows اجرا کن:
 

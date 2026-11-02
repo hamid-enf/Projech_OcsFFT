@@ -9,6 +9,7 @@ namespace Enf.OcsFFT.App.Views
         public double[][] Analog;
         public uint[] Words;
         public int LaneCount;
+        public bool AnalogMonitorIsDerived, DigitalComparatorIsDerived;
         public double SampleRateHz;
         public int SampleCount { get { return Analog[0].Length; } }
     }
@@ -34,6 +35,8 @@ namespace Enf.OcsFFT.App.Views
         }
         internal void FakeSetDigital(uint[] words, int captureLanes, int allowedLanes)
         { _capture.Words = words; _capture.LaneCount = captureLanes; _laneLimit = allowedLanes; }
+        internal void FakeSetDerivedDomains(bool analogMonitor, bool digitalComparator)
+        { _capture.AnalogMonitorIsDerived = analogMonitor; _capture.DigitalComparatorIsDerived = digitalComparator; }
         internal void FakeNativeMso() { OnNativeMsoAnalogPreview(this, new RoutedEventArgs()); }
         internal void FakeNativeDigital() { OnNativeMsoDigitalPreview(this, new RoutedEventArgs()); }
     }

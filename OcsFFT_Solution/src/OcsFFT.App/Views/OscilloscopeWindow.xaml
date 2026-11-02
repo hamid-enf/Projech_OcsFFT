@@ -815,10 +815,10 @@
                                 <UniformGrid Columns="2" Margin="0,5,0,0">
                                     <Button x:Name="CalDrivePa4Button" Content="Drive PA4 Ref (1 kHz)" MinHeight="24" Margin="0,0,2,0"
                                             Click="OnDrivePa4CalRef"
-                                            ToolTip="Outputs an exact 1.000 kHz, 2.000 Vpp (0.650..2.650 V, mid 1.650 V) host-controlled sine wave on PA4 (DAC1) so DAC trim changes appear live on screen." />
+                                            ToolTip="Commands a 1 kHz, 2 Vpp sine on PA4 (DAC1). Actual output, timing and voltage require independent verification." />
                                     <Button x:Name="CalAutoTrimDacButton" Content="Auto-Trim PA4 → CH1" MinHeight="24" Margin="2,0,0,0"
                                             Click="OnAutoTrimPa4FromCh1"
-                                            ToolTip="Jumper PA4 -> PA3 (CH1) while Scope is running: measures CH1 Vpp and DC mean against the 2.000 Vpp / 1.650 V PA4 Ref wave and solves exact PA4 Gain &amp; Offset in one click." />
+                                            ToolTip="With PA4 -> PA3 (CH1) and the reference commanded, estimates a tentative trim from a rolling window after confirmation. Window history, wiring and physical accuracy are not verified." />
                                 </UniformGrid>
                                 <Button Content="Apply DAC Output Trims (Live Re-Push)" MinHeight="26" Margin="0,5,0,0"
                                         FontWeight="SemiBold" Click="OnApplyDacCal" />

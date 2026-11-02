@@ -26,6 +26,23 @@ class Controls(unittest.TestCase):
             source[side]=source[side].replace(old,new,1)+'\n// '+old+'\n' # commented decoy
             self.assertTrue(g.r464_stft_snapshot_problems(*source),old)
 
+    def test_mso_full_rate_lock(self):
+        s=read('OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoSignalPeeler.cs')
+        self.assertEqual([],g.r476_mso_full_rate_lock_problems(s))
+        for old,new in (
+            ('for (int i = 0; i < n; i++) xFullWin[i] = x[i] - mean;',
+             'for (int i = 0; i < n; i++) xFullWin[i] = x[i / 2] - mean;'),
+            ('double[] spectrum = ComputeHannWelchSpectrum(xFullWin, true, out fftLen, out segLen);',
+             'double[] spectrum = ComputeHannWelchSpectrum(new double[n], true, out fftLen, out segLen);'),
+            ('WindowedPowerAt(xFullWin, fs, f)', 'WindowedPowerAt(xFullWin, fs / 2, f)'),
+            ('st = hop < maxStart - st ? st + hop : maxStart;', 'st = maxStart;'),
+        ):
+            self.assertEqual(s.count(old),1)
+            self.assertTrue(g.r476_mso_full_rate_lock_problems(s.replace(old,new,1)+'\n// '+old+'\n'),old)
+        start=s.index('private static double LockToneFrequencyHz(')
+        mutant=s[:start]+s[start:].replace('int n = x.Length;', 'int n = x.Length; int maxAliasFreeStride = 2;',1)
+        self.assertTrue(g.r476_mso_full_rate_lock_problems(mutant))
+
     def test_scope_orientation(self):
         s=read('OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs')
         self.assertEqual([],g.r464_scope_orientation_problems(s))

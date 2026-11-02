@@ -209,9 +209,9 @@ namespace Enf.OcsFFT.Core.Signals
             return mode == MsoPeelerMode.PeelAmLayer ? "SB:" : "Harm:";
         }
 
-        /// <summary>Automatically scans a captured waveform to find the best carrier / tone
-        /// frequency and modulation / symbol rate for the chosen Peeler mode so the operator
-        /// never has to guess Fc vs Fm on real bench captures.</summary>
+        /// <summary>Estimate candidate carrier and modulation frequencies from a waveform.
+        /// This is a heuristic, not evidence of a physical signal or guaranteed lock;
+        /// callers must check the boolean result before using the output parameters.</summary>
         public static bool AutoEstimateCarrierAndMod(
             double[] input,
             double fs,
@@ -221,20 +221,23 @@ namespace Enf.OcsFFT.Core.Signals
         {
             carrierHz = 3500.0;
             bwOrModHz = 250.0;
-            if (input == null || input.Length < 32 || !(fs > 10.0)) return false;
+            if (mode < MsoPeelerMode.PeelToneHarmonics || mode > MsoPeelerMode.PeelBpskLayer
+                || input == null || input.Length < 32 || !IsFinite(fs) || !(fs > 10.0)) return false;
+            for (int i = 0; i < input.Length; i++)
+                if (!IsFinite(input[i])) return false;
 
             int n = input.Length;
             double mean = ComputeMean(input);
+            if (!IsFinite(mean)) return false;
             var xAc = new double[n];
             double energy = 0.0;
             for (int i = 0; i < n; i++)
             {
-                double v = input[i];
-                double d = (double.IsNaN(v) || double.IsInfinity(v)) ? 0.0 : (v - mean);
+                double d = input[i] - mean;
                 xAc[i] = d;
                 energy += d * d;
             }
-            if (energy <= 1e-18) return false;
+            if (!IsFinite(energy) || energy <= 1e-18) return false;
 
             double nyq = 0.48 * fs;
             double fMin = Math.Max(15.0, 2.5 * fs / n);
@@ -342,60 +345,109 @@ namespace Enf.OcsFFT.Core.Signals
             return true;
         }
 
+        /// <summary>Process one contiguous, finite input on the stated sample
+        /// grid. An unavailable result has null arrays, NaN telemetry and a
+        /// reason; it must not be cascaded or graphed as measured samples.</summary>
         public static MsoPeelerResult Process(double[] input, double[] referenceB, MsoPeelerRequest req)
         {
             if (req == null) throw new ArgumentNullException("req");
-            if (input == null || input.Length == 0)
-            {
-                return new MsoPeelerResult
-                {
-                    OutputSamples = new double[0],
-                    ExtractedComponent = new double[0],
-                    DecodedBitsPreview = "",
-                    TelemetrySummary = "No samples available."
-                };
-            }
+            if (input == null || input.Length == 0) return Unavailable("Source A has no samples.");
+            if (req.Mode < MsoPeelerMode.PeelToneHarmonics || req.Mode > MsoPeelerMode.PeelBpskLayer)
+                return Unavailable("Unknown Peeler mode.");
+            if (!IsFinite(req.SampleRateHz) || !(req.SampleRateHz > 1.0))
+                return Unavailable("The Peeler sample rate must be finite and greater than 1 S/s.");
+            if (UsesPrimaryFrequencyParam(req.Mode) && !IsFinite(req.ApproxFreqHz))
+                return Unavailable("The Peeler frequency parameter is not finite.");
+            if (UsesBandwidthParam(req.Mode) && !IsFinite(req.BandwidthOrModHz))
+                return Unavailable("The Peeler bandwidth/modulation parameter is not finite.");
+            if (UsesToleranceParam(req.Mode) && !IsFinite(req.SearchTolerancePct))
+                return Unavailable("The Peeler search tolerance is not finite.");
 
             int n = input.Length;
-            double fs = req.SampleRateHz > 1.0 ? req.SampleRateHz : 1000.0;
             var cleanIn = new double[n];
             for (int i = 0; i < n; i++)
             {
                 double v = input[i];
-                cleanIn[i] = (double.IsNaN(v) || double.IsInfinity(v)) ? 0.0 : v;
+                if (!IsFinite(v))
+                    return Unavailable("Source A contains a non-finite sample at index " + i.ToString(CultureInfo.InvariantCulture) + ".");
+                cleanIn[i] = v;
+            }
+            double[] cleanRef = null;
+            if (UsesReferenceChannel(req.Mode))
+            {
+                if (referenceB == null || referenceB.Length != n)
+                    return Unavailable("Reference B is missing or has a different sample count; alignment is unknown.");
+                cleanRef = new double[n];
+                for (int i = 0; i < n; i++)
+                {
+                    double v = referenceB[i];
+                    if (!IsFinite(v))
+                        return Unavailable("Reference B contains a non-finite sample at index " + i.ToString(CultureInfo.InvariantCulture) + ".");
+                    cleanRef[i] = v;
+                }
             }
 
+            double fs = req.SampleRateHz;
             double inRms = ComputeRmsAc(cleanIn);
+            if (!IsFinite(inRms)) return Unavailable("Input RMS is outside the finite numerical range.");
+            MsoPeelerResult result;
             switch (req.Mode)
             {
                 case MsoPeelerMode.PeelToneHarmonics:
-                    return RunPeelToneHarmonics(cleanIn, fs, req, inRms);
+                    result = RunPeelToneHarmonics(cleanIn, fs, req, inRms); break;
                 case MsoPeelerMode.PeelAmLayer:
-                    return RunPeelAmLayer(cleanIn, fs, req, inRms);
+                    result = RunPeelAmLayer(cleanIn, fs, req, inRms); break;
                 case MsoPeelerMode.PeelAskLayer:
-                    return RunPeelAskLayer(cleanIn, fs, req, inRms);
+                    result = RunPeelAskLayer(cleanIn, fs, req, inRms); break;
                 case MsoPeelerMode.PeelFmLayer:
-                    return RunPeelFmLayer(cleanIn, fs, req, inRms);
+                    result = RunPeelFmLayer(cleanIn, fs, req, inRms); break;
                 case MsoPeelerMode.PeelBpskLayer:
-                    return RunPeelBpskLayer(cleanIn, fs, req, inRms);
+                    result = RunPeelBpskLayer(cleanIn, fs, req, inRms); break;
                 case MsoPeelerMode.CancelReferenceChannel:
-                    return RunCancelReference(cleanIn, referenceB, fs, req, inRms);
+                    result = RunCancelReference(cleanIn, cleanRef, fs, req, inRms); break;
                 case MsoPeelerMode.ZeroPhaseLowPass:
                 case MsoPeelerMode.ZeroPhaseHighPass:
                 case MsoPeelerMode.ZeroPhaseBandPass:
                 case MsoPeelerMode.ZeroPhaseBandStop:
-                    return RunZeroPhaseFilter(cleanIn, fs, req, inRms);
+                    result = RunZeroPhaseFilter(cleanIn, fs, req, inRms); break;
                 case MsoPeelerMode.DemodAmEnvelope:
-                    return RunDemodAm(cleanIn, fs, req, inRms);
+                    result = RunDemodAm(cleanIn, fs, req, inRms); break;
                 case MsoPeelerMode.DemodFmDiscriminator:
-                    return RunDemodFm(cleanIn, fs, req, inRms);
+                    result = RunDemodFm(cleanIn, fs, req, inRms); break;
                 case MsoPeelerMode.DemodBpskCostas:
-                    return RunDemodBpsk(cleanIn, fs, req, inRms);
+                    result = RunDemodBpsk(cleanIn, fs, req, inRms); break;
                 case MsoPeelerMode.DemodAskOok:
-                    return RunDemodAsk(cleanIn, fs, req, inRms);
+                    result = RunDemodAsk(cleanIn, fs, req, inRms); break;
                 default:
-                    return RunPeelToneHarmonics(cleanIn, fs, req, inRms);
+                    return Unavailable("Unknown Peeler mode.");
             }
+            if (result == null || result.OutputSamples == null || result.OutputSamples.Length != n
+                || result.ExtractedComponent == null || result.ExtractedComponent.Length != n
+                || !IsFinite(result.LockedFrequencyHz) || !IsFinite(result.LockedPhaseDeg)
+                || !IsFinite(result.LockedAmplitudeVolts) || !IsFinite(result.InputRmsVolts)
+                || !IsFinite(result.OutputRmsVolts) || !IsFinite(result.SuppressionDb))
+                return Unavailable("Peeler output or telemetry is outside the finite numerical range.");
+            for (int i = 0; i < n; i++)
+                if (!IsFinite(result.OutputSamples[i]) || !IsFinite(result.ExtractedComponent[i]))
+                    return Unavailable("Peeler output is non-finite at sample " + i.ToString(CultureInfo.InvariantCulture) + ".");
+            return result;
+        }
+
+        private static bool IsFinite(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
+        private static MsoPeelerResult Unavailable(string reason)
+        {
+            return new MsoPeelerResult
+            {
+                OutputSamples = null, ExtractedComponent = null,
+                LockedFrequencyHz = double.NaN, LockedPhaseDeg = double.NaN,
+                LockedAmplitudeVolts = double.NaN, InputRmsVolts = double.NaN,
+                OutputRmsVolts = double.NaN, SuppressionDb = double.NaN,
+                DecodedBitsPreview = "", TelemetrySummary = "Unavailable: " + reason
+            };
         }
 
         // ---- 1. Tone + Harmonics Exact VARPRO + Joint Gram Peeler ---------
@@ -1033,12 +1085,9 @@ namespace Enf.OcsFFT.Core.Signals
         private static MsoPeelerResult RunCancelReference(double[] x, double[] refB, double fs, MsoPeelerRequest req, double inRms)
         {
             int n = x.Length;
-            if (refB == null || refB.Length == 0)
-            {
-                return BuildPeelResult(req, (double[])x.Clone(), new double[n], 0.0, 0.0, 0.0, inRms,
-                    "Ref B empty — select an active reference channel");
-            }
-            double[] b = MsoMathEngine.AlignAnalogLength(refB, n);
+            if (refB == null || refB.Length != n)
+                return Unavailable("Reference B is missing or has a different sample count; alignment is unknown.");
+            double[] b = refB;
             const int halfTaps = 20; // 41 symmetric FIR taps (+-20 samples group-delay span) + 1 DC bias = 42 parameters
             const int dim = 2 * halfTaps + 2;
 
@@ -1533,74 +1582,36 @@ namespace Enf.OcsFFT.Core.Signals
             int n = x.Length;
             if (fHi <= fLo || n < 8) return 0.5 * (fLo + fHi);
             double mean = ComputeMean(x);
-
-            // Strided Hann-windowed spectral scan (fast O(N_sub * K) even for 65k samples,
-            // bounded by Nyquist of fHi so decimated scan never aliases high-frequency carriers)
-            int maxAliasFreeStride = Math.Max(1, (int)Math.Floor(0.42 * fs / Math.Max(1.0, fHi)));
-            int stride = Math.Min(maxAliasFreeStride, Math.Max(1, n / 4096));
-            int m = (n + stride - 1) / stride;
-            var xw = new double[m];
-            for (int k = 0; k < m; k++)
-            {
-                int idx = k * stride;
-                double hann = 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * k / Math.Max(1, m - 1)));
-                xw[k] = (x[idx] - mean) * hann;
-            }
-            double fsEff = fs / stride;
-            double binHz = fsEff / Math.Max(16, m);
-            double stepHz = Math.Min((fHi - fLo) / 32.0, Math.Max(0.25, 0.55 * binHz));
-            int steps = (int)Math.Ceiling((fHi - fLo) / Math.Max(1e-6, stepHz));
-            if (steps < 16) steps = 16;
-            if (steps > 2048) steps = 2048;
-
-            double bestF = 0.5 * (fLo + fHi);
-            double bestE = -1.0;
-            for (int s = 0; s <= steps; s++)
-            {
-                double f = fLo + (fHi - fLo) * s / steps;
-                double e = WindowedPowerAt(xw, fsEff, f);
-                if (e > bestE)
-                {
-                    bestE = e;
-                    bestF = f;
-                }
-            }
-
-            // Golden-Section refinement on FULL resolution signal
+            // A stride-only scan aliases out-of-band energy into this search
+            // range, even when its upper bound is below the reduced Nyquist.
+            // Full-rate overlapping Hann segments keep the coarse search
+            // bounded in memory without throwing away the capture tail.
             var xFullWin = new double[n];
-            for (int i = 0; i < n; i++)
+            for (int i = 0; i < n; i++) xFullWin[i] = x[i] - mean;
+            int fftLen, segLen;
+            double[] spectrum = ComputeHannWelchSpectrum(xFullWin, true, out fftLen, out segLen);
+            double df = fs / fftLen;
+            int first = Math.Max(0, (int)Math.Floor(fLo / df));
+            int last = Math.Min(spectrum.Length - 1, (int)Math.Ceiling(fHi / df));
+            int bestBin = first;
+            double bestPower = double.NegativeInfinity;
+            for (int bin = first; bin <= last; bin++)
             {
-                double hann = 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * i / Math.Max(1, n - 1)));
-                xFullWin[i] = (x[i] - mean) * hann;
+                if (spectrum[bin] > bestPower) { bestPower = spectrum[bin]; bestBin = bin; }
             }
-            double span = Math.Max(2.0 * (fHi - fLo) / steps, fs / n);
+            double bestF = Clamp(bestBin * df, fLo, fHi);
+
+            // Refine with a full-record Hann projection. A narrow search band
+            // is entirely covered; a wider band gets at least two FFT bins on
+            // each side, including an off-grid spectral peak.
+            int nFull = Math.Max(1, n - 1);
+            for (int i = 0; i < n; i++)
+                xFullWin[i] *= 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * i / nFull));
+            double span = Math.Max(2.0 * df, fs / Math.Max(16, n));
             double a = Math.Max(fLo, bestF - span);
             double b = Math.Min(fHi, bestF + span);
-            const double invPhi = 0.6180339887498948;
-            double cPt = b - invPhi * (b - a);
-            double dPt = a + invPhi * (b - a);
-            double ec = WindowedPowerAt(xFullWin, fs, cPt);
-            double ed = WindowedPowerAt(xFullWin, fs, dPt);
-            for (int it = 0; it < 28; it++)
-            {
-                if (ec >= ed)
-                {
-                    b = dPt;
-                    dPt = cPt;
-                    ed = ec;
-                    cPt = b - invPhi * (b - a);
-                    ec = WindowedPowerAt(xFullWin, fs, cPt);
-                }
-                else
-                {
-                    a = cPt;
-                    cPt = dPt;
-                    ec = ed;
-                    dPt = a + invPhi * (b - a);
-                    ed = WindowedPowerAt(xFullWin, fs, dPt);
-                }
-            }
-            return 0.5 * (a + b);
+            if (b <= a + 1e-9) return bestF;
+            return GoldenSectionMax(delegate(double f) { return WindowedPowerAt(xFullWin, fs, f); }, a, b, 28);
         }
 
         private static double WindowedPowerAt(double[] xw, double fs, double freqHz)
@@ -2993,7 +3004,8 @@ namespace Enf.OcsFFT.Core.Signals
         {
             int n = xAc.Length;
             fftLen = 4096;
-            int target = Math.Min(65536, Math.Max(4096, n * 2));
+            // Avoid integer overflow for exceptionally large arrays.
+            int target = n >= 32768 ? 65536 : Math.Max(4096, n * 2);
             while (fftLen < target) fftLen <<= 1;
 
             int half = fftLen >> 1;
@@ -3019,7 +3031,8 @@ namespace Enf.OcsFFT.Core.Signals
             var im = new double[fftLen];
             int segCount = 0;
             int maxStart = Math.Max(0, n - segLen);
-            for (int st = 0; st <= maxStart; st += hop)
+            int st = 0;
+            while (true)
             {
                 Array.Clear(re, 0, fftLen);
                 Array.Clear(im, 0, fftLen);
@@ -3031,7 +3044,11 @@ namespace Enf.OcsFFT.Core.Signals
                     acc[b] += re[b] * re[b] + im[b] * im[b];
                 }
                 segCount++;
-                if (segLen >= n) break;
+                if (st >= maxStart) break;
+                // Include a final tail-aligned window even when the remaining
+                // tail is shorter than hop; no array element is silently
+                // excluded from all segments (Hann endpoints have zero weight).
+                st = hop < maxStart - st ? st + hop : maxStart;
             }
             if (segCount > 1)
             {

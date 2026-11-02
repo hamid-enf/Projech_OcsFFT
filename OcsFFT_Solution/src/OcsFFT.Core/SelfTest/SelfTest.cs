@@ -362,6 +362,7 @@ namespace Enf.OcsFFT.Core
             RunCase("CAP-M2 MSO export integrity", MsoExportIntegrityTests.Run);
             RunCase("CAP-M3 MSO numeric integrity", MsoNumericIntegrityTests.Run);
             RunCase("CAP-M4 MSO timebase integrity", MsoTimebaseIntegrityTests.Run);
+            RunCase("Synthetic MSO domain and decoder index integrity", DerivedDomainAndTriggerIntegrityTests.Run);
             RunCase("CAP-M5 MSO tap integrity", MsoTapIntegrityTests.Run);
             RunCase("CAP-M6 Live MSO numeric integrity", MsoLiveNumericIntegrityTests.Run);
             RunCase("CAP-M7 MSO depth planning", MsoDepthIntegrityTests.Run);

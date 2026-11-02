@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serial synthetic regression battery for R458-R466 and inherited guards.
+"""Serial synthetic regression battery for R458-R476 and inherited guards.
 
 Run on an unchanged source snapshot. Each step has an individual log and the
 script stops at the first failure. Synthetic assemblies and logs stay in a new
@@ -56,6 +56,19 @@ def main():
     for name, section in [('logic', 'Logic analyzer & decoders'), ('signal-lab', 'Signal Lab'), ('scope', 'Oscilloscope'), ('fft-section', 'FFT & spectrum')]:
         runtime_probe(name, 'ReportedSelfTestProbe', ['--section', section])
     runtime_probe('scope-product-setup-hold', 'ReportedSelfTestProbe', ['--section', 'Oscilloscope', '--extra-class', 'SetupHoldTests'])
+    runtime_probe('scope-mso-domain-selftest', 'ReportedSelfTestProbe', ['--section', 'Oscilloscope', '--extra-class', 'DerivedDomainAndTriggerIntegrityTests'])
+    runtime_probe('scope-auto-trim', 'ScopeAutoTrimProbe')
+    runtime_probe('mso-fresh-capture', 'MsoFreshCaptureProbe')
+    runtime_probe('mso-peeler-full', 'MsoPeelerIntegrityProbe')
+    runtime_probe('mso-math-wiring', 'MsoMathWiringProbe')
+    runtime_probe('mso-render-origin', 'MsoRenderOriginProbe')
+    runtime_probe('mso-file-origin', 'MsoIntegrityProbe')
+    runtime_probe('mso-alignment-compatibility', 'MsoAlignmentPerfProbe')
+    add('mso-alignment-contract', 'tools/MsoAlignmentPerfProbe/check_contract.py')
+    add('mso-alignment-negative-controls', 'tools/MsoAlignmentPerfProbe/test_static_guards.py')
+    runtime_probe('spi-trigger-index', 'SpiTriggerIndexProbe')
+    add('r476-mutations', 'tools/Round476MutationProbe/run_linux.py', runtime_core + ['--out', out / 'r476-mutations'])
+    add('r476-historical-pin-controls', 'tools/Round476StaticGuards/test_guards.py')
     runtime_probe('scoped-matcher', 'ScopedMatcherProbe')
     runtime_probe('scope-invert', 'ScopeInvertProbe')
     runtime_probe('scope-inverse-numeric-oracle', 'ScopeInverseNumericProbe')
@@ -134,7 +147,7 @@ def main():
         if rc:
             print('\n'.join(log.read_text(encoding='utf-8', errors='replace').splitlines()[-30:]), flush=True)
             return rc if 0 < rc < 126 else 1
-    print('R458-R466 %s: %d/%d exit zero; synthetic/modelled/static only'
+    print('R458-R476 %s: %d/%d exit zero; synthetic/modelled/static only'
           % ('PARTIAL BATTERY (comprehensive static NOT RUN)' if a.skip_static else 'BATTERY', len(stages), len(stages)))
     return 0
 

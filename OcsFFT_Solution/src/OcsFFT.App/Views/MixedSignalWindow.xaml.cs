@@ -214,7 +214,7 @@ namespace Enf.OcsFFT.App.Views
 
         private int ActiveDigitalLaneLimit()
         {
-            if (_capture != null && _capture.LaneCount <= 0) return 0;
+            if (_capture != null && (_capture.LaneCount <= 0 || _capture.DigitalComparatorIsDerived)) return 0;
             return LogicLaws.AvailableBoardLanes(CurrentBoardCapabilities(),
                 _capture != null ? _capture.LaneCount : 0);
         }
@@ -1112,7 +1112,7 @@ namespace Enf.OcsFFT.App.Views
             if (cardState == null) return;
             int n = _capture != null ? _capture.SampleCount : 0;
             double fs = _capture != null ? _capture.SampleRateHz : 0.0;
-            if (n >= 32 && fs > 0.0)
+            if (n >= 32 && fs > 0.0 && !IsUnavailableMathInput(cardState.SourceASlot))
             {
                 double[] srcVec = ExtractSlotVoltageVector(cardState.SourceASlot, n);
                 double estFc, estBw;
@@ -1124,8 +1124,8 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
             }
-            cardState.PeelerFreqHz = 3500.0;
-            cardState.PeelerBwHz = 250.0;
+            // A failed estimate is not a measurement and must not overwrite
+            // the operator's previously chosen parameters with demo defaults.
         }
 
         private void SavePreDemoChannelLayoutIfNeeded()
@@ -1277,7 +1277,7 @@ namespace Enf.OcsFFT.App.Views
             _capture = new MixedCapture(new double[][] { composite, pureBpsk }, words, fs,
                 LogicLaws.DetectedBoardLanes(CurrentBoardCapabilities()));
             _captureSegmentLen = 0;
-            _sourceNote = "3-Layer Composite Demo (AM 28.35 kHz +41\u00b0 + FM 52 kHz \u221263\u00b0 + BPSK 12.12 kHz +28\u00b0)";
+            _sourceNote = "synthetic 3-Layer Composite Demo (AM 28.35 kHz +41\u00b0 + FM 52 kHz \u221263\u00b0 + BPSK 12.12 kHz +28\u00b0)";
 
             // Clear old math cards and create the 3-stage peeling + Costas recovery chain:
             SavePreDemoChannelLayoutIfNeeded();
@@ -1860,7 +1860,7 @@ namespace Enf.OcsFFT.App.Views
                             {
                                 StatusText.Text = det
                                     ? (mName + " Auto-Detected: " + (cardState.LastPeelerSummary ?? ""))
-                                    : (mName + ": capture or load a signal first to auto-detect Fc & Fm/Baud.");
+                                    : (mName + ": auto-detect could not estimate this input/mode; parameters were kept. Check the source and signal content.");
                             }
                         };
                     }
@@ -2016,12 +2016,19 @@ namespace Enf.OcsFFT.App.Views
 
         private bool IsUnavailableMathInput(int slot)
         {
+            if (_capture == null || slot < 0 || slot >= MsoUnifiedChart.TotalSlotCount) return true;
+            if (slot < MsoUnifiedChart.AnalogCount)
+                return _capture.AnalogMonitorIsDerived || slot >= _capture.AnalogChannelCount
+                    || _capture.Analog[slot] == null || _capture.Analog[slot].Length != _capture.SampleCount;
+            if (slot >= MsoUnifiedChart.FirstDigitalSlot && slot < MsoUnifiedChart.FirstMathSlot
+                && _capture.DigitalComparatorIsDerived) return true;
             if (IsUnavailableDigitalSlot(slot)) return true;
-            if (slot >= MsoUnifiedChart.FirstMathSlot && slot < MsoUnifiedChart.TotalSlotCount)
+            if (slot >= MsoUnifiedChart.FirstMathSlot)
             {
                 int index = slot - MsoUnifiedChart.FirstMathSlot;
                 foreach (MathCardState item in _mathCards)
-                    if (item.Active && item.MathIndex == index) return item.EvaluatedSamples == null;
+                    if (item.Active && item.MathIndex == index)
+                        return item.EvaluatedSamples == null || item.EvaluatedSamples.Length != _capture.SampleCount;
                 return true;
             }
             return false;
@@ -2029,8 +2036,7 @@ namespace Enf.OcsFFT.App.Views
 
         private double[] ExtractSlotVoltageVector(int slot, int targetLength)
         {
-            if (_capture == null || targetLength <= 0 || IsUnavailableDigitalSlot(slot))
-                return new double[0];
+            if (targetLength <= 0 || IsUnavailableMathInput(slot)) return null;
             if (slot >= 0 && slot < MsoUnifiedChart.AnalogCount)
             {
                 double[] src = slot < _capture.AnalogChannelCount ? _capture.Analog[slot] : null;
@@ -2052,7 +2058,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
             }
-            return new double[targetLength];
+            return null;
         }
 
         private void ReevaluateAllMathCards()
@@ -2060,9 +2066,20 @@ namespace Enf.OcsFFT.App.Views
             int n = _capture != null ? _capture.SampleCount : 0;
             double fs = _capture != null ? _capture.SampleRateHz : 0.0;
 
-            for (int i = 0; i < _mathCards.Count; i++)
+            // Cards can be removed and re-added, so insertion order is not
+            // dependency order. Clear the previous pass first, then evaluate
+            // the lower-numbered prerequisites before their dependent cards.
+            MathCardState[] ordered = _mathCards.ToArray();
+            for (int i = 0; i < ordered.Length; i++)
             {
-                MathCardState card = _mathCards[i];
+                ordered[i].EvaluatedSamples = null;
+                ordered[i].LastImpact = null;
+                ordered[i].LastPeelerSummary = null;
+            }
+            Array.Sort(ordered, delegate(MathCardState a, MathCardState b) { return a.MathIndex.CompareTo(b.MathIndex); });
+            for (int i = 0; i < ordered.Length; i++)
+            {
+                MathCardState card = ordered[i];
                 if (!card.Active) continue;
                 int slot = MsoUnifiedChart.FirstMathSlot + card.MathIndex;
                 string badge = "M" + (card.MathIndex + 1).ToString(CultureInfo.InvariantCulture);
@@ -2073,12 +2090,11 @@ namespace Enf.OcsFFT.App.Views
                     MsoChart.SetMathSlotData(card.MathIndex, null, 0.0, badge);
                     MsoChart.ConfigureSlot(slot, card.Visible, card.VoltsPerDiv, card.YPosDiv, card.XSkewUs * 1e-6, badge);
                     MsoChart.SetSlotMidlineVisible(slot, card.ShowMidline);
-                    if (card.ImpactText != null)
-                    {
-                        card.ImpactText.Text = card.IsPeelerStage
-                            ? "Capture or load a record to run " + MsoSignalPeeler.ModeDisplayName(card.PeelerMode) + "."
-                            : "Capture or open a record to evaluate " + MsoMathEngine.OperatorSymbol(card.Op) + ".";
-                    }
+                    string reason = card.IsPeelerStage
+                        ? "Capture or load a record to run " + MsoSignalPeeler.ModeDisplayName(card.PeelerMode) + "."
+                        : "Capture or open a record to evaluate " + MsoMathEngine.OperatorSymbol(card.Op) + ".";
+                    if (card.IsPeelerStage) card.LastPeelerSummary = reason;
+                    if (card.ImpactText != null) card.ImpactText.Text = reason;
                     continue;
                 }
 
@@ -2090,7 +2106,9 @@ namespace Enf.OcsFFT.App.Views
                 {
                     card.EvaluatedSamples = null;
                     MsoChart.SetMathSlotData(card.MathIndex, null, 0.0, badge);
-                    if (card.ImpactText != null) card.ImpactText.Text = "Input is unavailable on this board/capture.";
+                    const string reason = "Input is unavailable on this board/capture or an upstream math stage.";
+                    if (card.IsPeelerStage) card.LastPeelerSummary = reason;
+                    if (card.ImpactText != null) card.ImpactText.Text = reason;
                     continue;
                 }
                 double[] vecA = ExtractSlotVoltageVector(card.SourceASlot, n);
@@ -3292,6 +3310,7 @@ namespace Enf.OcsFFT.App.Views
             // Freeze source ownership before any modal dialog can pump UI events.
             string openedPath = _openedEnfcapPath;
             bool openedView = object.ReferenceEquals(candidate, _openedEnfcapView);
+            string candidateSourceNote = _sourceNote;
             var dlg = new SaveFileDialog
             {
                 Title = "Export Aligned MSO View (.enfcap v2)",
@@ -3323,9 +3342,14 @@ namespace Enf.OcsFFT.App.Views
                 {
                     CreatedUtc = DateTime.UtcNow,
                     SourceType = "mso/aligned-view",
-                    Notes = "Derived MSO view; samples may be cropped or resampled and monitor or comparator traces may be synthetic. Continuity, synchronization and sample provenance are unverified."
+                    Notes = "Derived MSO view; samples may be cropped or resampled. Continuity, synchronization and sample provenance are unverified. "
+                        + (candidate.AnalogMonitorIsDerived ? "Generated analog monitor omitted. " : "")
+                        + (candidate.DigitalComparatorIsDerived ? "Generated digital comparator omitted. " : "")
+                        + "View source: " + (candidateSourceNote ?? "not specified")
                 };
-                for (int c = 0; c < candidate.AnalogChannelCount; c++)
+                if (!string.IsNullOrWhiteSpace(candidateSourceNote))
+                    unified.SourceParams["mso_view_source"] = candidateSourceNote;
+                for (int c = 0; !candidate.AnalogMonitorIsDerived && c < candidate.AnalogChannelCount; c++)
                 {
                     unified.Analog.Add(new AnalogChannel
                     {
@@ -3336,7 +3360,7 @@ namespace Enf.OcsFFT.App.Views
                         Unit = "V"
                     });
                 }
-                if (candidate.Words != null && candidate.Words.Length > 0 && candidate.LaneCount > 0)
+                if (!candidate.DigitalComparatorIsDerived && candidate.Words != null && candidate.Words.Length > 0 && candidate.LaneCount > 0)
                 {
                     unified.Digital.Add(new DigitalGroup
                     {
@@ -3428,7 +3452,7 @@ namespace Enf.OcsFFT.App.Views
 
             MixedCorrelationReport rep = MixedCorrelationMath.Analyze(_capture, aCh, dLane, rising);
             var parts = new List<string>();
-            if (aCh < _capture.AnalogChannelCount)
+            if (!_capture.AnalogMonitorIsDerived && aCh < _capture.AnalogChannelCount)
             {
                 if (double.IsNaN(rep.AnalogVpp) || double.IsNaN(rep.AnalogVrms))
                     parts.Add("CH" + (aCh + 1) + ": n/a (non-finite or excessive analog samples)");
@@ -3480,11 +3504,12 @@ namespace Enf.OcsFFT.App.Views
             var analogCh = new double[MsoUnifiedChart.AnalogCount][];
             for (int c = 0; c < MsoUnifiedChart.AnalogCount; c++)
             {
-                analogCh[c] = c < _capture.AnalogChannelCount ? _capture.Analog[c] : null;
+                analogCh[c] = !_capture.AnalogMonitorIsDerived && c < _capture.AnalogChannelCount ? _capture.Analog[c] : null;
             }
 
             MsoChart.SetAnalogData(analogCh, _capture.SampleRateHz, 0.0);
-            MsoChart.SetDigitalData(_capture.Words, _capture.SampleRateHz, _captureSegmentLen, 0);
+            MsoChart.SetDigitalData(_capture.DigitalComparatorIsDerived ? null : _capture.Words,
+                _capture.SampleRateHz, _captureSegmentLen, 0);
             ReevaluateAllMathCards();
             MsoChart.RenderCapture(fitSpan);
             UpdateCursorDockReadout();
@@ -3492,7 +3517,8 @@ namespace Enf.OcsFFT.App.Views
             StatusText.Text = _capture.SampleCount.ToString("N0", CultureInfo.InvariantCulture) + " pts ("
                 + EngineeringFormat.Format(spanSec, "s") + ") @ "
                 + EngineeringFormat.Format(_capture.SampleRateHz, "S/s") + "  \u00b7  "
-                + _capture.AnalogChannelCount + " analog + " + _capture.LaneCount + " stored digital lanes ("
+                + (_capture.AnalogMonitorIsDerived ? 0 : _capture.AnalogChannelCount) + " analog + "
+                + (_capture.DigitalComparatorIsDerived ? 0 : _capture.LaneCount) + " stored digital lanes ("
                 + ActiveDigitalLaneLimit().ToString(CultureInfo.InvariantCulture) + " available)  \u00b7  "
                 + _sourceNote;
             UpdateDepthSummary();

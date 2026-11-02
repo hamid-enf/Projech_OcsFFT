@@ -66,7 +66,6 @@ namespace Enf.OcsFFT.Core.Signals
     {
         public const double DefaultLogicHighVolts = 3.3;
         public const double DefaultLogicThresholdVolts = 1.65;
-        private const double SafeDivideFloor = 1e-3;
 
         public static string OperatorSymbol(MsoMathOp op)
         {
@@ -145,8 +144,9 @@ namespace Enf.OcsFFT.Core.Signals
                 int idx = (int)(i * scale);
                 if (idx < 0) idx = 0;
                 if (idx >= srcLen) idx = srcLen - 1;
-                double v = source[idx];
-                res[i] = (double.IsNaN(v) || double.IsInfinity(v)) ? 0.0 : v;
+                // Preserve a gap/invalid value for the consumer to reject or
+                // represent. It is not a measured zero after resampling.
+                res[i] = source[idx];
             }
             return res;
         }
@@ -160,21 +160,34 @@ namespace Enf.OcsFFT.Core.Signals
             double logicHighVolts = DefaultLogicHighVolts,
             double thresholdVolts = DefaultLogicThresholdVolts)
         {
-            int n = a != null ? a.Length : (b != null ? b.Length : 0);
-            if (n <= 0)
+            // These operations and their impact statistics use one sample
+            // grid. Missing/non-finite operands and mismatched lengths do not
+            // establish a physical zero, an endpoint extension, or alignment.
+            if (op < MsoMathOp.Add || op > MsoMathOp.IntegralAc)
+                return Unavailable("Unknown MSO math operation.");
+            if (a == null || a.Length == 0)
+                return Unavailable("Source A has no samples.");
+            int n = a.Length;
+            if (UsesSecondOperand(op) && (b == null || b.Length != n))
+                return Unavailable("Source B is missing or has a different sample count; alignment is unknown.");
+            if (!IsFinite(sampleRateHz) || !(sampleRateHz > 0.0))
+                return Unavailable("The sample rate is not positive and finite.");
+            for (int i = 0; i < n; i++)
             {
-                return new MsoMathResult
-                {
-                    Samples = new double[0],
-                    Impact = new MsoMathImpact { SummaryText = "No samples" }
-                };
+                if (!IsFinite(a[i]))
+                    return Unavailable("Source A contains a non-finite sample at index " + i.ToString(CultureInfo.InvariantCulture) + ".");
+                if (UsesSecondOperand(op) && !IsFinite(b[i]))
+                    return Unavailable("Source B contains a non-finite sample at index " + i.ToString(CultureInfo.InvariantCulture) + ".");
             }
-
-            double vHigh = (double.IsNaN(logicHighVolts) || double.IsInfinity(logicHighVolts) || logicHighVolts <= 0.0)
-                ? DefaultLogicHighVolts : logicHighVolts;
-            double vTh = (double.IsNaN(thresholdVolts) || double.IsInfinity(thresholdVolts))
-                ? (0.5 * vHigh) : thresholdVolts;
-            double fs = sampleRateHz > 0.0 ? sampleRateHz : 1.0;
+            bool logicOutput = op == MsoMathOp.DigitalAnd || op == MsoMathOp.DigitalOr || op == MsoMathOp.DigitalXor;
+            bool needsThreshold = logicOutput || op == MsoMathOp.GateHigh || op == MsoMathOp.SampleHoldRise;
+            if (logicOutput && (!IsFinite(logicHighVolts) || !(logicHighVolts > 0.0)))
+                return Unavailable("The logic-high voltage is not positive and finite.");
+            if (needsThreshold && !IsFinite(thresholdVolts))
+                return Unavailable("The logic threshold is not finite.");
+            double vHigh = logicHighVolts;
+            double vTh = thresholdVolts;
+            double fs = sampleRateHz;
 
             var y = new double[n];
             switch (op)
@@ -211,13 +224,9 @@ namespace Enf.OcsFFT.Core.Signals
                     {
                         double va = SafeVal(a, i);
                         double vb = SafeVal(b, i);
-                        double denom = Math.Abs(vb) < SafeDivideFloor
-                            ? (vb < 0.0 ? -SafeDivideFloor : SafeDivideFloor)
-                            : vb;
-                        double q = va / denom;
-                        if (q > 100.0) q = 100.0;
-                        if (q < -100.0) q = -100.0;
-                        y[i] = q;
+                        if (vb == 0.0)
+                            return Unavailable("Division by zero at sample " + i.ToString(CultureInfo.InvariantCulture) + "; no clipped value was substituted.");
+                        y[i] = va / vb;
                     }
                     break;
 
@@ -330,11 +339,48 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
 
+            for (int i = 0; i < n; i++)
+                if (!IsFinite(y[i]))
+                    return Unavailable("The math result is non-finite at sample " + i.ToString(CultureInfo.InvariantCulture) + ".");
             MsoMathImpact impact = BuildImpact(y, a, fs);
+            if (!IsFinite(impact.MinVolts) || !IsFinite(impact.MaxVolts) || !IsFinite(impact.VppVolts)
+                || !IsFinite(impact.VrmsVolts) || !IsFinite(impact.MeanVolts)
+                || !IsFinite(impact.SourceAVppVolts) || !IsFinite(impact.SourceAVrmsVolts)
+                || !IsFinite(impact.SourceAMeanVolts) || !IsFinite(impact.DeltaVppVolts)
+                || !IsFinite(impact.DeltaVppPercent) || !IsFinite(impact.DeltaVrmsDb)
+                || !IsFinite(impact.DeltaMeanVolts) || !IsFinite(impact.ActivePercent)
+                || !IsFinite(impact.EstimatedFreqHz) || !IsFinite(impact.CorrelationWithA))
+                return Unavailable("Math impact is outside the finite numerical range.");
             return new MsoMathResult
             {
                 Samples = y,
                 Impact = impact
+            };
+        }
+
+        private static bool IsFinite(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
+        private static MsoMathResult Unavailable(string reason)
+        {
+            // Null propagates through the MSO math chain and clears its chart.
+            // NaN metrics and -1 edges prevent zero from masquerading as data.
+            return new MsoMathResult
+            {
+                Samples = null,
+                Impact = new MsoMathImpact
+                {
+                    MinVolts = double.NaN, MaxVolts = double.NaN, VppVolts = double.NaN,
+                    VrmsVolts = double.NaN, MeanVolts = double.NaN,
+                    SourceAVppVolts = double.NaN, SourceAVrmsVolts = double.NaN,
+                    SourceAMeanVolts = double.NaN, DeltaVppVolts = double.NaN,
+                    DeltaVppPercent = double.NaN, DeltaVrmsDb = double.NaN,
+                    DeltaMeanVolts = double.NaN, ActivePercent = double.NaN,
+                    EdgeCount = -1, EstimatedFreqHz = double.NaN,
+                    CorrelationWithA = double.NaN, SummaryText = "Unavailable: " + reason
+                }
             };
         }
 

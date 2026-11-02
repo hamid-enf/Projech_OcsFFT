@@ -20,6 +20,8 @@ namespace Enf.OcsFFT.App.Views
             }
             try
             {
+                if (_capture.AnalogMonitorIsDerived)
+                    throw new InvalidOperationException("No analog source: the container monitor is derived from digital bits.");
                 double min, max;
                 if (!MsoChart.TryGetVisibleXRange(out min, out max))
                     throw new ArgumentException("The existing MSO chart has no valid visible time range.");
@@ -55,6 +57,8 @@ namespace Enf.OcsFFT.App.Views
             }
             try
             {
+                if (_capture.DigitalComparatorIsDerived)
+                    throw new InvalidOperationException("No digital source: the container comparator is derived from analog samples.");
                 double min, max;
                 if (!MsoChart.TryGetVisibleXRange(out min, out max))
                     throw new ArgumentException("The existing MSO chart has no valid visible time range.");

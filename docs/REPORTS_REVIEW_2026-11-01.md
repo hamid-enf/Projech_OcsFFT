@@ -1,3 +1,11 @@
+> **وضعیت جاری R467–R476:** کاربر **Core 5106/0** گزارش کرده است؛ build و skipped نامعلوم. نتایج پایین synthetic/modelled/static هستند، نه Windows یا برد. جدول تفصیلی هر سه گزارش همچنان در ادامه است؛ [`R476`](MSO_SCOPE_SPI_INTEGRITY_R476_2026-11-02.md) تغییرات و روش بازسازی را جداگانه دارد.
+>
+> | گزارش | انجام‌شده | باز / شرط پذیرش |
+> |---|---|---|
+> | ۱ Scope | guard و هشدار Auto-Trim، وضعیت Streaming، هویت دستگاه، جلوگیری از دادهٔ نامعتبر و گزارش عدم‌قطعیت failure؛ **47/0 fake**. | epoch پنجره و provenance، badge calibration، no-restart در trigger مسلح، recorder/drain و Windows/برد. |
+> | ۲ MSO / Measurement / Signal Lab | Peeler/Math **50/0**، زنجیره **23/0**، منشأ نمودار/native **15/0** و فایل **69/0** در harness مصنوعی/مدل‌شده؛ SciChart محفوظ. | sidebandهای strided، قله‌های نزدیک، sync/metrology، FFT/STFT و renderer واقعی؛ فایل قدیمی و false-flag اثبات hardware نیستند. |
+> | ۳ LA / Digital Output / SPI | index ناوبری synthetic **10/0** و ۹۰٬۰۰۰ زمان grid؛ کنترل منفی. | SPI پرسرعت host/firmware، نسخه/caps/continuation و overflow، برد/ظرفیت، CRC CAN-FD و Manchester؛ firmware offload هنوز وجود ندارد. |
+
 > **وضعیت جاری R458–R466:** گزارش کاربر **Core 5095/0** با build/skip نامعلوم است. جزئیات و محدودیت‌ها [`R466`](DATA_INTEGRITY_SPI_SCOPE_R466_2026-11-02.md)؛ همهٔ شواهد زیر مصنوعی، مدل‌شده یا static‌اند و نه Windows/برد. جدول‌های جداگانهٔ گزارش‌ها در ادامه حفظ شده‌اند.
 >
 > | بسته | انجام‌شده | باز / پذیرش |

@@ -61,6 +61,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             DecoderRow best = null;
             foreach (DecoderRow row in result.Rows)
             {
+                if (row == null || double.IsNaN(row.StartSeconds) || double.IsInfinity(row.StartSeconds)) continue;
                 bool matches = needle.Length == 0
                     || row.Kind.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0
                     || row.Text.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0;
@@ -74,8 +75,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             hit.Kind = best.Kind;
             hit.Text = best.Text;
             hit.Lane = best.Lane;
-            double sample = best.StartSeconds * capture.SampleRateHz;
-            hit.Sample = sample < 0 ? 0 : sample > int.MaxValue ? int.MaxValue : (int)sample;
+            hit.Sample = NearestSample(best.StartSeconds, capture.SampleRateHz);
             return hit;
         }
 
@@ -92,6 +92,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             string needle = (filter ?? "").Trim();
             foreach (DecoderRow row in result.Rows)
             {
+                if (row == null || double.IsNaN(row.StartSeconds) || double.IsInfinity(row.StartSeconds)) continue;
                 bool matches = needle.Length == 0
                     || row.Kind.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0
                     || row.Text.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0;
@@ -101,13 +102,24 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     Found = true, Seconds = row.StartSeconds, Kind = row.Kind,
                     Text = row.Text, Lane = row.Lane
                 };
-                double sample = row.StartSeconds * capture.SampleRateHz;
-                hit.Sample = sample < 0 ? 0 : sample > int.MaxValue ? int.MaxValue : (int)sample;
+                hit.Sample = NearestSample(row.StartSeconds, capture.SampleRateHz);
                 hits.Add(hit);
             }
             hits.Sort(delegate(ProtocolHit a, ProtocolHit b) { return a.Seconds.CompareTo(b.Seconds); });
             for (int i = 0; i < hits.Count; i++) hits[i].Total = hits.Count;
             return hits;
+        }
+
+        // Rows carry seconds; for sample-grid timestamps the division and
+        // multiplication are not always bit-exact (21/fs * fs may be just
+        // below 21). Nearest-index conversion restores the observed grid; it
+        // does not infer a new protocol edge or change the row's timestamp.
+        private static int NearestSample(double seconds, double sampleRateHz)
+        {
+            double sample = seconds * sampleRateHz;
+            if (sample <= 0.0) return 0;
+            if (sample >= int.MaxValue) return int.MaxValue;
+            return (int)Math.Floor(sample + 0.5);
         }
     }
 }

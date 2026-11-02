@@ -104,6 +104,17 @@ internal static class Program
                 Require(!object.ReferenceEquals(result.Analog[c], result.Analog[j]), "output channels alias each other");
         }
     }
+    // R476: the legacy values/grid stay compatible, but a generated domain
+    // must no longer be advertised as a measured/rendered trace. Accept only
+    // these two deliberate note changes; all other changes still fail.
+    private static bool CompatibleNote(string oldNote, string current)
+    {
+        if (oldNote == current) return true;
+        return (oldNote == "analog capture + auto-threshold comparator lanes (digital LA idle)"
+                && current == "analog capture (digital LA idle; auto-threshold comparator derived, not displayed as LA)")
+            || (oldNote == "digital LA capture (analog scope tap idle — showing 3.3 V D0/D1 monitor)"
+                && current == "digital LA capture (analog scope tap idle; 3.3 V D0/D1 monitor derived, not displayed as CH)");
+    }
     private static void Compare(string label, double[][] a, double af, uint[] d, double df,
         int lanes, int limit, bool semanticNaN)
     {
@@ -115,7 +126,7 @@ internal static class Program
         Outcome actual = Run(MixedCapture.AlignStreams, a, af, d, df, lanes, limit);
         Unchanged(a, saved, d, savedWords);
         Require((old.Error == null) == (actual.Error == null), "success/refusal changed");
-        Require(old.Note == actual.Note, "alignment note changed");
+        Require(CompatibleNote(old.Note, actual.Note), "alignment note changed beyond the explicit derived-domain wording");
         if (old.Error != null)
         {
             Require(old.Error.GetType() == actual.Error.GetType(), "exception type changed");
@@ -124,6 +135,10 @@ internal static class Program
         else
         {
             CompareCaptures(old.Capture, actual.Capture, semanticNaN);
+            bool hasAnalog = a != null && a.Length > 0 && a[0] != null && a[0].Length > 0;
+            bool hasDigital = d != null && d.Length > 0;
+            Require(actual.Capture.AnalogMonitorIsDerived == (!hasAnalog && hasDigital), "analog origin flag differs");
+            Require(actual.Capture.DigitalComparatorIsDerived == (hasAnalog && !hasDigital), "digital origin flag differs");
             Owned(actual.Capture, a, d);
             // Mutating returned storage must not mutate the source or the other result.
             if (actual.Capture.AnalogChannelCount > 0 && actual.Capture.SampleCount > 0)

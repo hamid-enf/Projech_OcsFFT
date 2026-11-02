@@ -52,6 +52,25 @@ This command does **not** build or run the WPF window, full self-test, a
 hardware board, or physical synchronization. The MSO UI's burst guards and
 real refusal/performance behavior need their own WPF/board validation.
 
+On Linux, `run_linux.py` compiles these same checked-in fixtures against Core
+and Transport produced by `tools/net472_compile_probe.py`, using a .NET Core
+3.1 host and a **partial, test-only Framework reader model**. It suppresses
+CS0414/CS0649 for intentionally unassigned fake-control fields; other compiler
+warnings remain errors. Generated binaries/captures go in a new scratch folder,
+not the checkout. Example with the tools from the build playbook:
+
+```sh
+python3 tools/MsoFreshCaptureProbe/run_linux.py \
+  --dotnet "$HOME/.cache/ocsfft-lab-tools/sdk/dotnet" \
+  --csc "$HOME/.cache/ocsfft-lab-tools/sdk/sdk/3.1.102/Roslyn/bincore/csc.dll" \
+  --runtime-dir "$HOME/.cache/ocsfft-lab-tools/sdk/shared/Microsoft.NETCore.App/3.1.2" \
+  --core-dir "$HOME/sessionwork/core" --out "$HOME/sessionwork/mso-fresh-new"
+```
+
+This Linux path is synthetic/modelled only, not the Windows command above.
+See `docs/AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md` for the required
+`LD_LIBRARY_PATH`, globalization setting and reproducible Core compile.
+
 For developers with Python and the .NET 10 SDK, optional targeted probes are:
 
 ```text

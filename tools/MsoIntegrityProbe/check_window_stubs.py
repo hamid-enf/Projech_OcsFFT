@@ -25,9 +25,10 @@ def _load_extractor():
     return module.extract_method
 
 
-def generated_source():
+def generated_source(source_path=None):
     extract = _load_extractor()
-    source = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs").read_text(encoding="utf-8-sig")
+    path = source_path or ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs"
+    source = path.read_text(encoding="utf-8-sig")
     methods = {
         "%IS_OPENED_PATH%": extract(source, "private static bool IsOpenedCapturePath(string candidate, string openedPath)"),
         "%OPEN_FILE%": extract(source, "private void OnOpenEnfcap(object sender, RoutedEventArgs e)"),

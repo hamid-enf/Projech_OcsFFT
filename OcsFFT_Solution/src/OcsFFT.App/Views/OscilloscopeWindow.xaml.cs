@@ -17488,7 +17488,9 @@ namespace Enf.OcsFFT.App.Views
                             CalDrivePa4Button.Content = "Stop PA4 Ref";
                         }
                         Enf.OcsFFT.App.Services.ScopeTapHub.ReportAwgLive(0, plan.Fout, plan.Path == "exact");
-                        SetCalStudioStatus("PA4 (DAC1) driving exact 1.000 kHz, 2.000 Vpp (0.650..2.650 V, mid 1.650 V). Jumper PA4 -> PA3 (CH1) to inspect or Auto-Trim!", 1);
+                        SetCalStudioStatus("PA4 reference commanded: target 1 kHz / 2 Vpp, timing plan "
+                            + plan.Fout.ToString("0.###", CultureInfo.InvariantCulture)
+                            + " Hz. Output and physical voltage unverified; jumper PA4 -> PA3 (CH1) to inspect.", 2);
                     }));
                 }
                 catch (Exception ex)
@@ -17502,33 +17504,114 @@ namespace Enf.OcsFFT.App.Views
             });
         }
 
+        // These checks reject known-inapplicable windows. They do not prove
+        // the rolling samples' history, ADC trim epoch, wiring or DAC output.
+        private bool TryAutoTrimPa4Preconditions(out string reason)
+        {
+            reason = null;
+            if (!_running || !_pa4CalRefRunning)
+                reason = "Start a rolling CH1 acquisition and command the PA4 reference first; no trim applied.";
+            else if (_triggerMode || _acquireMode != AcquireMode.Sample
+                || _deepWindow == null || _deepWindow.Length == 0
+                || (_deepWindow[0] != null && _deepWindow[0].Length > 0))
+                reason = "Auto-trim requires a rolling Sample-mode window, not a retained/deep or processed acquisition; no trim applied.";
+            else if (_runDevice == null || _sources == null || _sources.Length == 0 || _sources[0] == null)
+                reason = "Auto-trim requires the live board CH1 source; no trim applied.";
+            else if (_runDevice.State != DeviceState.Streaming)
+                reason = "The acquisition device is not streaming; no trim applied.";
+            else if (_chanCfg == null || _chanCfg.Length == 0 || _chanCfg[0] == null)
+                reason = "CH1 front-end settings are unavailable; no trim applied.";
+            else if (double.IsNaN(_activeSampleRate) || double.IsInfinity(_activeSampleRate) || _activeSampleRate < 20000.0)
+                reason = "For the 1 kHz reference use a sample rate of at least 20 kS/s; no trim applied.";
+            else
+            {
+                DeviceStreamSource direct = _sources[0] as DeviceStreamSource;
+                PumpedSampleSource pumped = _sources[0] as PumpedSampleSource;
+                string physicalChannel = direct != null ? direct.ChannelId : pumped != null ? pumped.ChannelId : null;
+                if (!string.Equals(physicalChannel, "CH1", StringComparison.OrdinalIgnoreCase)
+                    || (pumped != null && pumped.PumpFaulted))
+                    reason = "Scope CH1 must be the active, unfaulted board CH1 source; no trim applied.";
+                else
+                {
+                    long revision = _chanCfg[0].BeginFrontEndObservation();
+                    ChannelFrontEndState frontEnd;
+                    if (!_chanCfg[0].TryCompleteFrontEndObservation(revision, out frontEnd) || !frontEnd.Passthrough)
+                        reason = "Set CH1 to DC, 1X, scale 1, offset 0, BW off and invert off; no trim applied.";
+                }
+            }
+            return reason == null;
+        }
+
         private void OnAutoTrimPa4FromCh1(object sender, RoutedEventArgs e)
         {
             if (CalAutoTrimDacButton != null) CalAutoTrimDacButton.IsEnabled = false;
+            bool applied = false;
+            bool applyAttempted = false;
             try
             {
+                string reason;
+                if (!TryAutoTrimPa4Preconditions(out reason))
+                {
+                    SetCalStudioStatus(reason, 2);
+                    return;
+                }
+                // The cached/ring history can span prior settings and ADC trim
+                // epochs. An explicit default-No warning is not provenance.
+                if (MessageBox.Show(this,
+                    "This estimates PA4 trim using CH1 display samples. Window history and its ADC calibration are unverified; "
+                    + "PA4-to-PA3 wiring and the physical reference are not independently verified. "
+                    + "This is not a two-point bench calibration. Continue with a tentative correction?",
+                    "Unverified PA4 auto-trim", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                {
+                    SetCalStudioStatus("PA4 auto-trim cancelled; no trim applied.", 2);
+                    return;
+                }
+                // A modal dialog permits the run/source/reference to change.
+                if (!TryAutoTrimPa4Preconditions(out reason))
+                {
+                    SetCalStudioStatus(reason, 2);
+                    return;
+                }
+                IAcquisitionDevice device = _runDevice;
+                ISampleSource source = _sources[0];
+                ScopeChannel channel = _chanCfg[0];
+                long revisionBeforeRead = channel.BeginFrontEndObservation();
                 BumpMeterWindow();
                 double t0, span;
                 double[] win = MeterWindowCached(0, out t0, out span);
-                if (win == null || win.Length < 32)
+                ChannelFrontEndState observed;
+                if (!TryAutoTrimPa4Preconditions(out reason) || !object.ReferenceEquals(device, _runDevice)
+                    || !object.ReferenceEquals(source, _sources[0]) || !object.ReferenceEquals(channel, _chanCfg[0])
+                    || !channel.TryCompleteFrontEndObservation(revisionBeforeRead, out observed) || !observed.Passthrough)
                 {
-                    SetCalStudioStatus("Start Scope acquisition on CH1 with jumper PA4 -> PA3 and 'Drive PA4 Ref (1 kHz)' active first.", 2);
+                    SetCalStudioStatus("CH1 run, source or front end changed while reading; no trim applied.", 2);
+                    return;
+                }
+                if (win == null || win.Length < 32 || win.Length / _activeSampleRate < 0.004)
+                {
+                    SetCalStudioStatus("Need a rolling CH1 window covering at least four 1 kHz periods; no trim applied.", 2);
                     return;
                 }
                 double vMin = double.PositiveInfinity, vMax = double.NegativeInfinity, vSum = 0.0;
                 for (int i = 0; i < win.Length; i++)
                 {
                     double v = win[i];
+                    if (double.IsNaN(v) || double.IsInfinity(v))
+                    {
+                        SetCalStudioStatus("CH1 window contains non-finite samples; no trim applied.", 2);
+                        return;
+                    }
                     if (v < vMin) vMin = v;
                     if (v > vMax) vMax = v;
                     vSum += v;
                 }
                 double measMean = vSum / win.Length;
                 double measVpp = vMax - vMin;
-                if (measVpp < 0.25 || measVpp > 3.6)
+                if (double.IsNaN(measMean) || double.IsInfinity(measMean)
+                    || double.IsNaN(measVpp) || double.IsInfinity(measVpp)
+                    || measVpp < 0.25 || measVpp > 3.6)
                 {
-                    SetCalStudioStatus("CH1 sees Vpp=" + measVpp.ToString("0.000", CultureInfo.InvariantCulture)
-                        + " V (expected ~2.00 Vpp 1 kHz ref from PA4). Click 'Drive PA4 Ref (1 kHz)' and wire PA4 -> PA3.", 2);
+                    SetCalStudioStatus("CH1 Vpp/mean is unavailable or out of range; check the PA4 reference and PA4 -> PA3 connection. No trim applied.", 2);
                     return;
                 }
 
@@ -17536,26 +17619,34 @@ namespace Enf.OcsFFT.App.Views
                 DacChannelCal prevDac = cal.FindDac(0) ?? new DacChannelCal { ChannelIndex = 0, PinName = "PA4" };
                 double prevGain = prevDac.GainTrim > 0.0 ? prevDac.GainTrim : 1.0;
                 double prevOff = prevDac.OffsetVolts;
-
-                // Physical pin obeyed v_meas = ((v_target - prevOff) / prevGain) * g_true + o_true
                 double newGain = prevGain * (measVpp / 2.000);
                 double newOff = measMean - (1.650 - prevOff) * (measVpp / 2.000);
                 newGain = Math.Max(0.80, Math.Min(1.25, newGain));
                 newOff = Math.Max(-0.40, Math.Min(0.40, newOff));
 
+                cal.UpsertDac(new DacChannelCal { ChannelIndex = 0, PinName = "PA4", GainTrim = newGain, OffsetVolts = newOff });
+                // Do not relabel this internal estimate as a bench two-point
+                // calibration or overwrite the existing table's date.
+                // ApplyCalibration can publish the session snapshot before a
+                // later device update throws. Once attempted, failure is not
+                // proof that the previous table remained unchanged.
+                applyAttempted = true;
+                Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(cal);
+                applied = true;
                 if (CalDac1GainBox != null) CalDac1GainBox.Text = newGain.ToString("0.00000", CultureInfo.InvariantCulture);
                 if (CalDac1OffsetBox != null) CalDac1OffsetBox.Text = newOff.ToString("0.0000", CultureInfo.InvariantCulture);
-
-                cal.UpsertDac(new DacChannelCal { ChannelIndex = 0, PinName = "PA4", GainTrim = newGain, OffsetVolts = newOff });
-                if (cal.SourceKind == CalibrationSourceKind.NominalUncalibrated)
-                    cal.SourceKind = CalibrationSourceKind.BenchTwoPoint;
-                cal.CalibratedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
-                Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(cal);
-                ReapplyDacHardwareAsync("Auto-trimmed PA4 from CH1 (measured "
+                ReapplyDacHardwareAsync("Tentative PA4 trim from CH1 ("
                     + measVpp.ToString("0.000", CultureInfo.InvariantCulture) + " Vpp / "
-                    + measMean.ToString("0.000", CultureInfo.InvariantCulture) + " V -> Gain="
+                    + measMean.ToString("0.000", CultureInfo.InvariantCulture) + " V, Gain="
                     + newGain.ToString("0.00000", CultureInfo.InvariantCulture) + ", Off="
-                    + (newOff * 1000.0).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " mV)");
+                    + (newOff * 1000.0).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)
+                    + " mV). Window history and physical accuracy unverified.");
+            }
+            catch (Exception ex)
+            {
+                SetCalStudioStatus(applied ? "PA4 trim was applied, but a subsequent update failed: " + ex.Message
+                    : applyAttempted ? "PA4 trim apply failed; calibration may have changed. Inspect it before retrying: " + ex.Message
+                    : "PA4 auto-trim refused before apply: " + ex.Message, 2);
             }
             finally
             {

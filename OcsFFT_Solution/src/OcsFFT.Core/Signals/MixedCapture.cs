@@ -54,8 +54,22 @@ namespace Enf.OcsFFT.Core.Signals
         public readonly double SampleRateHz;
         /// <summary>Active lane count (bit 0..LaneCount-1).</summary>
         public readonly int LaneCount;
+        /// <summary>AlignStreams generated these analog rows from digital bits
+        /// solely to satisfy the legacy container shape. False does not prove
+        /// the source was physical or calibrated.</summary>
+        public readonly bool AnalogMonitorIsDerived;
+        /// <summary>AlignStreams generated these digital words by thresholding
+        /// analog samples, not by observing a digital LA. False does not prove
+        /// the source was physical or synchronized.</summary>
+        public readonly bool DigitalComparatorIsDerived;
 
         public MixedCapture(double[][] analog, uint[] words, double sampleRateHz, int laneCount)
+            : this(analog, words, sampleRateHz, laneCount, false, false)
+        {
+        }
+
+        private MixedCapture(double[][] analog, uint[] words, double sampleRateHz, int laneCount,
+            bool analogMonitorIsDerived, bool digitalComparatorIsDerived)
         {
             if (analog == null || analog.Length == 0)
                 throw new ArgumentException("A mixed capture needs at least one analog channel.");
@@ -79,6 +93,8 @@ namespace Enf.OcsFFT.Core.Signals
             Words = words;
             SampleRateHz = sampleRateHz;
             LaneCount = laneCount;
+            AnalogMonitorIsDerived = analogMonitorIsDerived;
+            DigitalComparatorIsDerived = digitalComparatorIsDerived;
         }
 
         public int SampleCount { get { return Words.Length; } }
@@ -240,8 +256,8 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                     compWords[i] = w;
                 }
-                note = "analog capture + auto-threshold comparator lanes (digital LA idle)";
-                return new MixedCapture(trimmedAnalog, compWords, analogSampleRateHz, aCount);
+                note = "analog capture (digital LA idle; auto-threshold comparator derived, not displayed as LA)";
+                return new MixedCapture(trimmedAnalog, compWords, analogSampleRateHz, aCount, false, true);
             }
 
             // Digital-only capture: synthesize 3.3 V logic monitor traces for D0/D1.
@@ -261,8 +277,8 @@ namespace Enf.OcsFFT.Core.Signals
                     monAnalog[c][i] = ((dSlice[i] >> c) & 1u) != 0 ? 3.3 : 0.0;
                 }
             }
-            note = "digital LA capture (analog scope tap idle — showing 3.3 V D0/D1 monitor)";
-            return new MixedCapture(monAnalog, dSlice, digitalSampleRateHz, dLanes);
+            note = "digital LA capture (analog scope tap idle; 3.3 V D0/D1 monitor derived, not displayed as CH)";
+            return new MixedCapture(monAnalog, dSlice, digitalSampleRateHz, dLanes, true, false);
         }
 
         private static void ProjectSlowAnalogMany(double[][] source, double[][] destination,
@@ -421,7 +437,26 @@ namespace Enf.OcsFFT.Core.Signals
             if (analog != null && (analog.Length > 1 || words != null))
                 note += " [relative timing assumed; synchronization unverified]";
             if (string.Equals(unified.SourceType, "mso/aligned-view", StringComparison.Ordinal))
+            {
                 note += " [derived file; analog monitors or digital comparators may be synthetic]";
+                object sourceLabel;
+                if (unified.SourceParams != null && unified.SourceParams.TryGetValue("mso_view_source", out sourceLabel))
+                {
+                    string label = sourceLabel as string;
+                    if (!string.IsNullOrWhiteSpace(label))
+                    {
+                        var safeLabel = new System.Text.StringBuilder();
+                        foreach (char ch in label.Trim())
+                        {
+                            if (safeLabel.Length >= 160) { safeLabel.Append("..."); break; }
+                            safeLabel.Append(char.IsControl(ch) ? ' ' : ch);
+                        }
+                        // A saved label is descriptive, not authentication or
+                        // evidence that these samples came from hardware.
+                        note += " [unverified source label: " + safeLabel + "]";
+                    }
+                }
+            }
             note += " " + Enf.OcsFFT.Core.Capture.DirectAnalysisIntegrity.UnverifiedLabel;
             return aligned;
         }
@@ -545,7 +580,9 @@ namespace Enf.OcsFFT.Core.Signals
             if (capture == null || capture.SampleCount < 2 || !(capture.SampleRateHz > 0)) return r;
 
             double fs = capture.SampleRateHz;
-            double[] analog = (analogChannel >= 0 && analogChannel < capture.AnalogChannelCount)
+            // Container placeholders are not observed samples from the missing
+            // domain; do not report them as analog or digital measurements.
+            double[] analog = (!capture.AnalogMonitorIsDerived && analogChannel >= 0 && analogChannel < capture.AnalogChannelCount)
                 ? capture.Analog[analogChannel] : null;
 
             // The constructor accepts mutable arrays from multiple sources.
@@ -601,7 +638,8 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
 
-            if (capture.Words != null && capture.Words.Length >= 2 && digitalLane >= 0 && digitalLane < capture.LaneCount)
+            if (!capture.DigitalComparatorIsDerived && capture.Words != null && capture.Words.Length >= 2
+                && digitalLane >= 0 && digitalLane < capture.LaneCount)
             {
                 uint mask = 1u << digitalLane;
                 uint[] words = capture.Words;

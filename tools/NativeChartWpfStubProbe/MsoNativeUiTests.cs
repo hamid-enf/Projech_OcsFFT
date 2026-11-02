@@ -81,5 +81,20 @@ internal static partial class Program
         mso.FakeSetMso(new[] { a }, 1, 1000, 0, 8, "multi-burst"); mso.FakeSetDigital(words, 16, 7); mso.FakeNativeDigital();
         Check(ReferenceEquals(oldDigital, Window.LastShown) && MessageBox.LastMessage.Contains("Multi-burst"),
             "digital preview refuses unknown burst timing and leaves the existing view intact");
+
+        // The legacy mixed container can hold a generated opposite domain.
+        // Exercise the real preview handlers rather than exposing those arrays
+        // as measured analog or digital capture data.
+        mso.FakeSetMso(new[] { a }, 1000, 0, 0, .004, "single-domain synthetic fixture");
+        mso.FakeSetDigital(words, 7, 7);
+        Window beforeDerived = Window.LastShown;
+        mso.FakeSetDerivedDomains(true, false); mso.FakeNativeMso();
+        Check(ReferenceEquals(beforeDerived, Window.LastShown)
+            && MessageBox.LastMessage.Contains("monitor is derived") && MessageBox.LastMessage.Contains("unchanged"),
+            "native analog preview refuses the generated digital monitor");
+        mso.FakeSetDerivedDomains(false, true); mso.FakeNativeDigital();
+        Check(ReferenceEquals(beforeDerived, Window.LastShown)
+            && MessageBox.LastMessage.Contains("comparator is derived") && MessageBox.LastMessage.Contains("unchanged"),
+            "native digital preview refuses the generated analog comparator");
     }
 }

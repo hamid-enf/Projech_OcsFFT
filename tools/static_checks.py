@@ -41919,6 +41919,30 @@ def check_r187_la_integrity_and_maxperf():
     return problems
 
 
+def r476_mso_full_rate_lock_problems(peeler):
+    """Lexical wiring only: behavioral alias controls live in MsoPeelerIntegrityProbe."""
+    code = _strip_comments_strings(peeler)
+    start = code.find("private static double LockToneFrequencyHz(")
+    end = code.find("private static double WindowedPowerAt(", start)
+    body = code[start:end] if start >= 0 and end > start else ""
+    problems = []
+    for token in (
+        "for (int i = 0; i < n; i++) xFullWin[i] = x[i] - mean;",
+        "double[] spectrum = ComputeHannWelchSpectrum(xFullWin, true, out fftLen, out segLen);",
+        "WindowedPowerAt(xFullWin, fs, f)",
+    ):
+        if body.count(token) != 1:
+            problems.append("R476: full-rate tone-lock wiring missing " + token)
+    if "maxAliasFreeStride" in body or "x[i * stride]" in body:
+        problems.append("R476: the aliased stride tone-lock path returned")
+    spectrum_start = code.find("private static double[] ComputeHannWelchSpectrum(")
+    spectrum_end = code.find("private static void Radix2FftInPlace(", spectrum_start)
+    spectrum = code[spectrum_start:spectrum_end] if spectrum_start >= 0 and spectrum_end > spectrum_start else ""
+    if "st = hop < maxStart - st ? st + hop : maxStart;" not in spectrum:
+        problems.append("R476: spectrum must inspect its final tail segment")
+    return problems
+
+
 def check_r188_mso_peeler_and_la_live():
     """R188 (0.1.313 == R282.313): Parametric AM-sideband & Viterbi-Oblique ASK/BPSK
     MSO Signal Peeler, symmetric-sideband AutoEstimateCarrierAndMod & auto-guided UI,
@@ -41933,9 +41957,13 @@ def check_r188_mso_peeler_and_la_live():
     for tok in ("PeelAskLayer = 12", "PeelBpskLayer = 13", "AutoEstimateCarrierAndMod(",
                 "SolveAmSidebandProjection(", "SolveJointAskOblique(", "DetectInterfererSafeAmBw(",
                 "ComputeHannWelchSpectrum(", "RefineClockedGateSlots(", "Radix2FftInPlace(",
-                "maxAliasFreeStride"):
+                "LockToneFrequencyHz("):
         if tok not in peeler_cs:
             problems.append("R188: MsoSignalPeeler.cs missing " + tok)
+    # R476 replaces the old stride clamp, which could alias unfiltered out-of-band
+    # tones, with full-rate overlapping segments. Keep the historical features
+    # pinned, but do not require the obsolete implementation by name.
+    problems.extend(r476_mso_full_rate_lock_problems(peeler_cs))
 
     st_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
     if "SignalLabDacPlanner.Plan(r188DacRec, SignalLabDacRoute.ChannelA, 4096, 3.3, true);" not in st_cs:

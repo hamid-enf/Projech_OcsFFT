@@ -12,7 +12,9 @@ pack, but no board, capture file, WPF window, or SciChart. It compares the
 current Core with test-only implementations frozen from commit `b04e4e0`.
 It checks exact finite output bits, metadata and errors, input immutability,
 independent output ownership, non-finite *classification* and the Live
-numeric guard. The direct API does not promise a NaN payload/sign across
+numeric guard. The two single-domain source notes deliberately changed in R476;
+the probe accepts only those exact replacements and checks the new derived-domain
+flags. A missing flag or note is not proof of hardware provenance. The direct API does not promise a NaN payload/sign across
 runtimes; Live and file display paths reject non-finite selected inputs.
 The frozen copies are not product code or independent physical models.
 

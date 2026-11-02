@@ -344,6 +344,25 @@ internal static class Program
                 && saved.Digital[0].Words[7] == 0x8001u && Same(digitalBytes, File.ReadAllBytes(digitalPath)),
                 "confirmed derived export preserves D15 and the original source");
 
+            Check(saved != null && saved.Analog.Count == 0 && saved.Digital.Count == 1,
+                "digital-only export omits generated analog monitor samples");
+            MsoStub analogExport = Ready(analog);
+            string analogOut = Path.Combine(root, "analog-derived.enfcap");
+            analogExport.Save(analogOut, MessageBoxResult.Yes);
+            UnifiedCapture savedAnalog = File.Exists(analogOut) ? CaptureFile.LoadUnified(analogOut) : null;
+            Check(savedAnalog != null && savedAnalog.Analog.Count > 0 && savedAnalog.Digital.Count == 0,
+                "analog-only export omits generated comparator words");
+            var demo = new MsoStub { _capture = MixedDemo.Generate(48000, 64), _sourceNote = "synthetic demo (777 Hz + comparator/counter)" };
+            string demoOut = Path.Combine(root, "demo-derived.enfcap");
+            demo.Save(demoOut, MessageBoxResult.Yes);
+            UnifiedCapture savedDemo = File.Exists(demoOut) ? CaptureFile.LoadUnified(demoOut) : null;
+            Check(savedDemo != null && Contains(savedDemo.Notes, "synthetic demo"),
+                "synthetic demo remains explicitly identified in the exported notes");
+            var reopenedDemo = new MsoStub(); reopenedDemo.Open(demoOut);
+            Check(reopenedDemo._capture != null && Contains(reopenedDemo._sourceNote, "synthetic demo")
+                && Contains(reopenedDemo._sourceNote, "unverified source label"),
+                "reopening a demo keeps its synthetic identity as an unverified label");
+
             Check(saved != null && saved.SourceType == "mso/aligned-view" && Contains(saved.Notes, "unverified")
                 && !saved.SourceParams.ContainsKey("calibration_status"),
                 "derived export is labelled and does not stamp the current board calibration onto old data");
