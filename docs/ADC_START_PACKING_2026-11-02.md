@@ -53,6 +53,7 @@
 
 ### شواهد قابل بازسازی و محدودیت
 
+- battery ترتیبی snapshot v6 برابر **112/112 مرحلهٔ synthetic** و static جداگانهٔ همان سورس **538/538** بود؛ diagnostic شکست شمارندهٔ بالا خارج از این پاس‌هاست. fingerprint و محدودیت‌ها در [handoff](NEXT_AGENT_HANDOFF_2026-10-27.md).
 - کنترل helper جداگانه: هر دو encoder C در اجرای عادی و sanitizer **7173** مورد؛ oracle مستقل **1596** بردار، decoder مرجع و DLL تازهٔ Transport هرکدام **1596** بردار و **5342** ورودی malformed، جهش **13/13**. payload آزمایشی ۸ و ۱۶ در این helper عمداً wire signed قدیمی نیست. [بازسازی](../tools/AdcPackingProbe/README.md).
 - sender واقعی C با TX/engine ساختگی: **463/0** در هر دو حالت عادی و ASan/UBSan؛ ۳۶ نشست از خود firmware به parser محصول **356/0**؛ جهش sender **9/9** و parser **11/11**. اینها تست board نیستند. [جزئیات wire و runner](../tools/AdcWireProbe/README.md).
 - `EnfDevice` واقعی با command-plane ساختگی و بسته‌های ساخته‌شده توسط C، پذیرش و replay زودهنگام، volts و reset نشست، سازگاری و شکست‌های کنترل‌شده را بررسی می‌کند: **47/0**؛ انتخاب مستقل bitهای capability برای هر عرض نیز از خود START بررسی شده است. آزمون جدید Faulted ابتدا **41/1** شد و پس از اصلاح getter پاس شد؛ جهش‌های handshake host **12/12** و فرمان firmware **8/8**. میزبان source قدیمی `4965fd1` با descriptor جدیدِ مصنوعی **4/0** بود؛ این به‌معنی هم‌آزمایی با برد واقعی نیست. [دستورها و سازگاری](../tools/AdcHandshakeProbe/README.md).
