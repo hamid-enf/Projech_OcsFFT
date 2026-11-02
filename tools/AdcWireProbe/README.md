@@ -71,3 +71,35 @@ normal and ASan/UBSan executables must generate identical binary fixtures;
 fresh product Transport parser and compared sample-by-sample. Mutation and
 same-source/fixture hashes are recorded in the scratch outputs. There is no
 ARM link/map-size measurement, MCU timing, real network or hardware proof.
+
+## Known failure: 32-bit acquisition cursor wrap (not a passing test)
+
+The firmware still uses 32-bit production/read positions. A fake engine
+initialised just below `UINT32_MAX` reproduces a real source-level failure in
+**both** the pre-existing legacy batch and the negotiated packed batch. The
+nearby non-wrapping controls send 600 samples; crossing the boundary sends
+zero, reports zero dropped and does not advance the cursor, even after two
+`ENF_Poll` calls. The diagnostic is expected to exit **1**, not pass. At a
+constant 1 MS/s per channel, 2^32 samples correspond to about 71 min 35 s;
+this is arithmetic, not a measured board run or a safe acquisition-duration
+guarantee. The MCU engine's own 32-bit per-channel `w` and its min/oldest
+comparisons also need a coherent rollover design. A modulo-only patch to the
+sender cannot establish continuity, timestamps, ring retention, or loss reports.
+
+Reproduce outside the checkout; the GNU linker wrapper is the same test-only
+wrapper used by the portable firmware fixture:
+
+```sh
+D="$HOME/sessionwork/adc-u32-wrap-diagnostic"
+mkdir -p "$D"
+gcc -std=c99 -Wall -Wextra -Werror -O2 -Ifirmware/enf \
+  firmware/enf/{enf_crc.c,enf_config.c,enf_pack.c,enf_stream.c,enf_ctl.c,enf_device.c,enf_fft.c,enf_dac.c,enf_pwm.c,enf_logic.c} \
+  tools/AdcWireProbe/wrap_diagnostic.c -Wl,--wrap=ENF_RawAdcPack -o "$D/wrap"
+"$D/wrap"  # currently expected exit 1; output includes non-wrapping controls
+```
+
+The same source was also checked with `-O1 -g -fsanitize=address,undefined`.
+This remains an **open data-integrity defect**, not an expected-success CI
+check and not fixed by the packing work. A future fix needs explicit
+long-session counter/epoch and wire/timestamp semantics plus one-/multi-channel,
+ring-lap, backpressure, loss, STOP/restart and wrap tests before board claims.

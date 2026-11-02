@@ -47,6 +47,10 @@
 
 این مسیر به sender و parser محصول **در سورس متصل و opt-in است**، نه صرفاً helper؛ ولی build/flash/اجرای STM32 و Windows و عملکرد واقعی هنوز انجام نشده‌اند. `ENF_Device` برای snapshot به‌طور ثابت **۱۴۷۲ بایت RAM بیشتر** مصرف می‌کند، حتی در استفادهٔ legacy؛ اندازهٔ map/link واقعی ARM، stack، CPU، cache/DMA و ظرفیت لینک هنوز اندازه‌گیری نشده‌اند. افزون بر overhead هر datagram، escape می‌تواند صرفه‌جویی payload را از اعداد آرمانی جدول کمتر یا صفر کند؛ از آن اعداد throughput یا zero-loss نتیجه نمی‌گیریم.
 
+### خطر بازِ پیوستگی نشست طولانی — `ADC-COUNT-U32`
+
+شمارندهٔ تولید و cursor firmware و `w` هر engine در پورت فعلی ۳۲بیتی‌اند؛ منطق مقایسه و فرستنده قرارداد سالم عبور از wrap ندارند. در تست مصنوعی نزدیک `2^32`، کنترلِ بدون عبور برای هر دو مسیر legacy و packed، **۶۰۰ نمونه** فرستاد؛ با عبور از مرز، پس از دو `ENF_Poll` هر دو **۰ فرستاده، ۰ افت ثبت‌شده و cursor ثابت** داشتند. خروج diagnostic عمداً **۱ و شکست باز** است، نه پاس و نه اندازه‌گیری برد. در نرخ ثابت ۱ MS/s، `2^32` نمونه تقریباً **۷۱ دقیقه و ۳۵ ثانیه** است؛ این عدد صرفاً حسابی است و زمان امن تضمین نمی‌کند. یک اصلاح فقط در encoder کافی نیست: engine چندکاناله، ring/lap، cursor، timestamp، گزارش loss و STOP/restart باید با قرارداد epoch/شمارنده و تست منفی بازطراحی شوند. تا آن زمان از نتیجهٔ codec یا telemetry ادعای تداوم طولانی و zero-loss نشود. [بازسازی diagnostic](../tools/AdcWireProbe/README.md#known-failure-32-bit-acquisition-cursor-wrap-not-a-passing-test).
+
 ### شواهد قابل بازسازی و محدودیت
 
 - کنترل helper جداگانه: هر دو encoder C در اجرای عادی و sanitizer **7173** مورد؛ oracle مستقل **1596** بردار، decoder مرجع و DLL تازهٔ Transport هرکدام **1596** بردار و **5342** ورودی malformed، جهش **13/13**. payload آزمایشی ۸ و ۱۶ در این helper عمداً wire signed قدیمی نیست. [بازسازی](../tools/AdcPackingProbe/README.md).

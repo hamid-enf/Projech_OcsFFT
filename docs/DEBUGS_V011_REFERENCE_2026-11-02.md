@@ -71,6 +71,8 @@
 - فیلد format فقط سه بیت دارد؛ کدهای پیشنهادی گزارش برای ۸ و ۹ مستقیم در آن جا نمی‌شوند. wire از format `7`، count واقعی، نسخه و width و escape lossless شانزده‌بیت استفاده می‌کند؛ ورودی malformed اتمیک رد می‌شود. قابلیت غایب به legacy می‌ماند؛ فقط رد صریح طول/عدم‌پشتیبانی مجوز retry می‌دهد، نه timeout یا خطای ADC. scratch firmware ثابت **۱۴۷۲ بایت RAM اضافی** دارد.
 - sender واقعی C و parser/`EnfDevice` محصول با engine/command ساختگی، دو/سه کانال، tail، backpressure، replay و سازگاری به‌صورت synthetic آزموده شده‌اند. [قرارداد و دستورهای بازسازی](ADC_START_PACKING_2026-11-02.md) و [آزمون handshake](../tools/AdcHandshakeProbe/README.md). build ARM/Cube، نقشهٔ RAM، CPU/throughput، Windows و برد واقعی باقی‌اند؛ MINMAX بسته و پنج aggregate کار باز جدا هستند.
 
+**خطر باز مستقل از ۱۶۲ ردیف — `ADC-COUNT-U32`:** شمارندهٔ ۳۲بیتی firmware هنگام wrap در diagnostic مصنوعی برای legacy و packed پیوستگی را حفظ نکرده و loss هم ثبت نکرد؛ [شواهد و محدودیت](ADC_START_PACKING_2026-11-02.md). این شناسهٔ پیگیری داخلی است، نه شماره‌ای از گزارش اصلی.
+
 ## سشن ۱: Scope — قابلیت‌ها و ایده‌ها
 
 | شناسه | نوع | وضعیت | آنچه واقعاً انجام شده / گام باقی‌مانده |
