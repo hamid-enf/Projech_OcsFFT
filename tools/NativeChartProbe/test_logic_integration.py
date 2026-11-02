@@ -5,7 +5,10 @@ The Linux runners use explicit source lists; the SDK project files are a
 separate build path and must include the same new product adapter/handler.
 """
 from pathlib import Path
+import re
+import sys
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,10 +44,33 @@ class LogicIntegration(unittest.TestCase):
         xaml = ET.parse(XAML).getroot(); x = '{http://schemas.microsoft.com/winfx/2006/xaml}'
         button = next((e for e in xaml.iter() if e.get(x + 'Name') == 'NativeLogicPreviewButton'), None)
         self.assertIsNotNone(button)
-        self.assertEqual('OnNativeLogicPreview', button.get('Click'))
+        self.assertEqual('OnOpenNativeLogicPreview', button.get('Click'))
         self.assertEqual('Native snapshot', button.get('Content'))
         self.assertIn('Stop Live', button.get('ToolTip', ''))
         self.assertIn('8192', button.get('ToolTip', ''))
+
+    def test_actual_codebehind_delegates_and_guards_catch_a_missing_handler(self):
+        # The WPF partial is valid, but two existing lexical XAML guards
+        # inspect only the paired .xaml.cs file. Keep the public wiring there
+        # rather than weakening either guard. Exercise both against a mutant.
+        sys.path.insert(0, str(ROOT))
+        from tools import static_checks as checks
+        behind = Path(str(XAML) + '.cs').resolve()
+        code = behind.read_text(encoding='utf-8-sig')
+        self.assertRegex(code, re.compile(
+            r'void\s+OnOpenNativeLogicPreview\s*\(\s*object\s+sender\s*,\s*RoutedEventArgs\s+e\s*\)'
+            r'\s*\{\s*OnNativeLogicPreview\s*\(\s*sender\s*,\s*e\s*\)\s*;\s*\}'))
+        original = checks.read_text
+        def broken(path):
+            data = original(path)
+            if Path(path).resolve() == behind:
+                self.assertEqual(1, data.count(b'void OnOpenNativeLogicPreview('))
+                data = data.replace(b'void OnOpenNativeLogicPreview(', b'void MissingNativeHandler(', 1)
+            return data
+        for guard in (checks.check_handlers, checks.check_xaml_handlers_resolve):
+            self.assertEqual([], guard(), guard.__name__)
+            with patch.object(checks, 'read_text', side_effect=broken):
+                self.assertTrue(any('OnOpenNativeLogicPreview' in x for x in guard()))
 
 
 if __name__ == '__main__':

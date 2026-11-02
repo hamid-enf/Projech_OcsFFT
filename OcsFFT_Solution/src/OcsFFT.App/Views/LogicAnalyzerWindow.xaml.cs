@@ -8137,6 +8137,14 @@ namespace Enf.OcsFFT.App.Views
             if (hz >= 1e3) return (hz / 1e3).ToString("F3", CultureInfo.InvariantCulture) + " kHz";
             return hz.ToString("F1", CultureInfo.InvariantCulture) + " Hz";
         }
+        // Keep the XAML entry point in its paired code-behind for the
+        // existing lexical handler guards; the preview itself lives in the
+        // independent LogicAnalyzerWindow.NativePreview.cs partial.
+        private void OnOpenNativeLogicPreview(object sender, RoutedEventArgs e)
+        {
+            OnNativeLogicPreview(sender, e);
+        }
+
         // ------------------------------------------------------------------
         // R69: collapse/expand the capture options deck.
         // ------------------------------------------------------------------
