@@ -21,15 +21,16 @@ implemented here; they must not be inferred from RAW.
 
 `firmware/enf/enf_pack.c` now also contains the bounded
 `ENF_RawAdcPackSize`/`ENF_RawAdcPack` helpers, and the Transport assembly
-contains the internal accumulator-based `EnfPackedAdc.Decode`. They are
-compiled/tested as isolated functions but have **no caller in acquisition,
-no negotiation, no format assignment and no effect on emitted datagrams**.
+contains the internal accumulator-based `EnfPackedAdc.Decode`. A versioned,
+strictly session-guarded parser for the candidate format is now under test,
+but the ordinary acquisition session does not yet negotiate or enable it.
+The encoder helper has no caller in the active firmware stream at this point.
 The C helper accepts normalized 16-bit RAW samples; the current 8-bit
 `port_engine_sample` returns signed 8-bit values, so a future integration
 must explicitly adapt that path or retain legacy I8. No performance or
 real-time budget is established by the accumulator implementation.
 
-## Why no wire code is assigned
+## Why a versioned wire code is required
 
 The existing ENF stream carries a format in **three bits** (`FLAGS` bits
 1..3). The report suggests `P10=7`, `P12=8`, `P14=9`; 8 and 9 do **not**
@@ -41,7 +42,8 @@ framing and session/STOP behavior. A final count available only at end of
 session must not cause padded samples to be displayed as real in the meantime.
 The separate packet ledger here models these requirements with synthetic
 metadata; it is **not** the real `EnfStreamParser`, firmware scheduler,
-capability negotiation or a hardware test.
+capability negotiation or a hardware test. The separately guarded product
+parser and its tests live in [`AdcWireProbe`](../AdcWireProbe/README.md).
 
 For full groups, arithmetic payload savings against legacy I16 are 37.5% at
 10-bit, 25% at 12-bit and 12.5% at 14-bit; legacy RAW8 already uses one

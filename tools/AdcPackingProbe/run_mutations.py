@@ -33,6 +33,14 @@ CS_MUTANTS = (
     ('accept-extra-byte', 'if (byteLength != payload.Length)',
      'if (byteLength > payload.Length)', 'accepted excess byte'),
 )
+PRODUCT_CS_MUTANTS = (
+    CS_MUTANTS[0],
+    ('accept-bad-padding', 'if (used != 0 && (payload[offset + length - 1] >> used) != 0)',
+     'if (used != 0 && (payload[offset + length - 1] >> used) != 0 && bits == 17)',
+     'accepted nonzero padding'),
+    ('accept-extra-byte', 'if (byteLength != length)',
+     'if (byteLength > length)', 'accepted excess byte'),
+)
 PRODUCT_ONLY_CS_MUTANTS = (
     ('bad-accumulator-shift', 'accumulator >>= bits;',
      'accumulator >>= (bits - 1);', 'value mismatch'),
@@ -84,7 +92,7 @@ def main():
             captured += 1
             print('PASS: ' + name, flush=True)
     cs_sources = [('reference', SRC/'PackedDecoder.cs', [], CS_MUTANTS),
-                  ('transport', PRODUCT_DECODER, [SRC/'ProductAdapter.cs'], CS_MUTANTS + PRODUCT_ONLY_CS_MUTANTS)]
+                  ('transport', PRODUCT_DECODER, [SRC/'ProductAdapter.cs'], PRODUCT_CS_MUTANTS + PRODUCT_ONLY_CS_MUTANTS)]
     for group, source, adapters, mutants in cs_sources:
         for label, old, new, expected_fail in mutants:
             name = group + '-' + label

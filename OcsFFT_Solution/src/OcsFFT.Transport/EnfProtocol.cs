@@ -79,6 +79,9 @@ namespace Enf.OcsFFT.Transport
         public const int FmtAvg16 = 3;      // i16 mean of K
         public const int FmtRms16 = 5;      // i16 rms of K
         public const int FmtSum32 = 6;      // i32 sum of K (SumWindows)
+        // Versioned, negotiated RAW ADC chunks (never an aggregate mode).
+        // Chunk body: version u8, bits u8, real count u16 LE, packed codes.
+        public const int FmtPackedRaw = 7;
         // the transfer MODES (SET_ACQ_CONFIG tag 0x14 — the firmware's
         // ENF_TM_* law, mirrored; the fmt code is the mode's wire form)
         public const byte TmRaw = 0;
@@ -557,6 +560,9 @@ namespace Enf.OcsFFT.Transport
         /// format and K it gives the datagram's REAL-sample grid advance
         /// (every session channel rides one packing grid).</summary>
         public int FirstChunkLen;
+        /// <summary>Real samples per channel for validated FmtPackedRaw;
+        /// zero for other formats. Do not infer this from padded byte length.</summary>
+        public int PackedSampleCount;
     }
 
     public sealed class EnfStreamParser
@@ -582,6 +588,19 @@ namespace Enf.OcsFFT.Transport
             new Dictionary<byte, EnfSidLedger>();
         private readonly Dictionary<byte, Dictionary<byte, List<short>>> _samples =
             new Dictionary<byte, Dictionary<byte, List<short>>>();
+        // Only a successful START negotiation may arm this one SID. Reset
+        // removes permission, so an old host/session never accepts format 7.
+        private byte _packedSid, _packedMask, _packedBits;
+
+        internal void ConfigurePackedRaw(byte sid, byte mask, byte bits)
+        {
+            if (sid == 0 || mask == 0 || (mask & ~0x07) != 0
+                || (bits != 10 && bits != 12 && bits != 14))
+                throw new ArgumentException("Invalid packed RAW session.");
+            _packedSid = sid;
+            _packedMask = mask;
+            _packedBits = bits;
+        }
 
         public readonly List<EnfCtlResponse> CtlResponses =
             new List<EnfCtlResponse>();
@@ -653,6 +672,7 @@ namespace Enf.OcsFFT.Transport
         {
             _ledgers.Clear();
             _samples.Clear();
+            _packedSid = _packedMask = _packedBits = 0;
             CtlResponses.Clear();
             Stats.Clear();
             EndOfSession = null;
@@ -702,7 +722,11 @@ namespace Enf.OcsFFT.Transport
         /// array).</summary>
         public bool Feed(byte[] dgram, int length)
         {
-            if (dgram == null || length < 12) { Garbage++; return false; }
+            if (dgram == null || length < 12 || length > dgram.Length)
+            {
+                Garbage++;
+                return false;
+            }
             if (dgram[0] != 0x45 || dgram[1] != 0x4E || dgram[2] != 0x46
                 || dgram[3] != 0x53 || dgram[4] != EnfProtocol.ProtoVer)
             {
@@ -773,6 +797,7 @@ namespace Enf.OcsFFT.Transport
             Dictionary<byte, List<int>> stSumsByChannel = null;
             int stUnknown = 0, stOverflow = 0;
             int stFirstChunkLen = 0;   // GPT-F01: the first data chunk's DATA BYTE length (the one-grid law)
+            int stPackedCount = 0, stPackedMask = 0, stPackedWireBits = 0;
             while (off < length)
             {
                 if (off + 3 > length) { malformed = true; break; }
@@ -823,6 +848,50 @@ namespace Enf.OcsFFT.Transport
                 else if (ch <= 0xFB)
                 {
                     hasData = true;
+                    if (fmt == EnfProtocol.FmtPackedRaw)
+                    {
+                        // Version, real per-chunk count and channel membership
+                        // are all wire facts, never reconstructed from a rounded
+                        // bit/byte span. Every active channel occurs once with
+                        // one common sample count on the shared ADC grid.
+                        if (sid != _packedSid || _packedSid == 0 || ch > 2
+                            || (_packedMask & (1 << ch)) == 0 || (stPackedMask & (1 << ch)) != 0
+                            || len < 4 || dgram[off] != 1)
+                        { malformed = true; break; }
+                        // Width 16 is a lossless escape for an unaligned
+                        // source: it preserves ALL bits instead of truncating.
+                        // Every channel must use the same width for the grid.
+                        int wireBits = dgram[off + 1];
+                        if ((wireBits != _packedBits && wireBits != 16)
+                            || (stPackedWireBits != 0 && wireBits != stPackedWireBits))
+                        { malformed = true; break; }
+                        int count = dgram[off + 2] | (dgram[off + 3] << 8);
+                        if (count == 0 || (stPackedCount != 0 && count != stPackedCount))
+                        { malformed = true; break; }
+                        short[] decoded;
+                        try
+                        {
+                            decoded = EnfPackedAdc.DecodeSegment(wireBits, count, dgram, off + 4, len - 4);
+                        }
+                        catch (FormatException)
+                        { malformed = true; break; }
+                        if (stChannels == null)
+                        {
+                            stChannels = new Dictionary<byte, List<short>>();
+                            stFirstChunkLen = len;
+                        }
+                        stChannels[ch] = new List<short>(decoded);
+                        stPackedCount = count;
+                        stPackedWireBits = wireBits;
+                        stPackedMask |= 1 << ch;
+                        off += len;
+                        continue;
+                    }
+                    // Once negotiated, a different data format on this SID
+                    // is not a silent mid-session protocol downgrade. Control,
+                    // stats and EOS packets without data are still allowed.
+                    if (_packedSid != 0 && sid == _packedSid)
+                    { malformed = true; break; }
                     int per;
                     switch (fmt)
                     {
@@ -957,6 +1026,8 @@ namespace Enf.OcsFFT.Transport
                 off += len;
             }
 
+            if (fmt == EnfProtocol.FmtPackedRaw && hasData && stPackedMask != _packedMask)
+                malformed = true;
             if (malformed)
             {
                 // GPT-F02: NOTHING commits — the staging dies with the
@@ -1047,6 +1118,7 @@ namespace Enf.OcsFFT.Transport
                 TimestampPresent = (flags & 0x0001) != 0,
                 TimestampUs = tstamp,
                 FirstChunkLen = stFirstChunkLen,
+                PackedSampleCount = stPackedCount,
                 HoleBeforeData = 0
             };
             if (sid >= 1 && ledger != null && hasData)

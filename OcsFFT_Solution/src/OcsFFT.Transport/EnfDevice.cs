@@ -2243,7 +2243,10 @@ namespace Enf.OcsFFT.Transport
         private long ContinuityGapAxis(EnfDatagramInfo info, out bool measured)
         {
             measured = false;
-            long gridReal = GridRealSamples(info.Format, info.FirstChunkLen);
+            // Packed RAW carries an exact real-sample count; rounded bytes
+            // include header/padding and cannot determine the grid advance.
+            long gridReal = info.Format == EnfProtocol.FmtPackedRaw
+                ? info.PackedSampleCount : GridRealSamples(info.Format, info.FirstChunkLen);
             long gapReal = -1;
             if (info.TimestampPresent && info.TimestampUs > 0 && _prevDataTValid
                 && info.TimestampUs > _prevDataT)
