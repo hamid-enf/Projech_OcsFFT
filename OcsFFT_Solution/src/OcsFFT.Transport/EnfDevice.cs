@@ -446,8 +446,6 @@ namespace Enf.OcsFFT.Transport
                 });
         }
 
-        /// <summary>Widths advertised by the opened board: bits 0/1/2 = 10/12/14.</summary>
-        public byte PackedRawWidths { get { lock (_gate) { return _packedRawWidths; } } }
         /// <summary>True only for a still-streaming session whose packed START
         /// received the exact ACK; an error no longer claims an active wire.</summary>
         public bool PackedRawActive { get { lock (_gate) { return _packedRawActive && _state == DeviceState.Streaming; } } }

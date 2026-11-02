@@ -81,7 +81,7 @@ internal static class Program
                     && board.Requests[0][0] == 'P' && board.Requests[0][1] == 'K'
                     && board.Requests[0][2] == 1 && board.Requests[0][3] == s.Bits;
                 Check("firmware C packets survive real START, early replay and volts conversion",
-                    dev.PackedRawWidths == 7 && dev.PackedRawActive && payload && CorrectFrames(frames, s)
+                    dev.PackedRawActive && payload && CorrectFrames(frames, s)
                     && dev.SamplesEmitted == s.Total && dev.DseqGaps == 0 && dev.WireGapSamples == 0
                     && dev.StartupReplayedDatagrams == s.Packets.Count + 1,
                     "bits=" + s.Bits + " mask=" + s.Mask + " packets=" + s.Packets.Count);
@@ -121,6 +121,23 @@ internal static class Program
         LegacyCase("duplicate capability uses legacy START", new byte[] { 0x60, 2, 1, 7, 0x60, 2, 1, 7 }, true, 10, 0, 0);
         LegacyCase("wrong descriptor length uses legacy START", new byte[] { 0x60, 1, 1 }, true, 10, 0, 0);
         LegacyCase("unsupported advertised width uses legacy START", new byte[] { 0x60, 2, 1, 6 }, true, 10, 0, 0);
+        LegacyCase("unadvertised RAW12 remains legacy", new byte[] { 0x60, 2, 1, 5 }, true, 12, 0, 0);
+        LegacyCase("unadvertised RAW14 remains legacy", new byte[] { 0x60, 2, 1, 3 }, true, 14, 0, 0);
+        // A public capability getter is not needed: exercise each descriptor
+        // bit through real START selection and the exact acknowledged width.
+        foreach (int bits in new[] { 10, 12, 14 })
+        {
+            byte flag = (byte)(1 << ((bits - 10) / 2));
+            var board = new HandshakeBoard { ExtraInfo = new byte[] { 0x60, 2, 1, flag } };
+            using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 40 }))
+            {
+                dev.Open(); dev.Configure(Request(bits, 1)); dev.Start(true);
+                Check("single-width capability negotiates the matching START", dev.PackedRawActive
+                    && board.Requests.Count == 1 && board.Requests[0].Length == 4 && board.Requests[0][3] == bits,
+                    "bits=" + bits);
+                dev.Stop();
+            }
+        }
         LegacyCase("RAW8 remains legacy I8", cap, true, 8, 0, 0);
         LegacyCase("RAW16 remains legacy I16", cap, true, 16, 0, 0);
         for (byte mode = 1; mode <= 5; mode++) LegacyCase("aggregate remains legacy mode=" + mode, cap, true, 10, mode, 0);
