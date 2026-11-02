@@ -71,6 +71,8 @@ def main():
     add('logic-push-loss-mutations', 'tools/LogicPushLossProbe/run_mutations.py', refs_core + ['--out', out / 'logic-push-loss-mutations'])
     add('logic-block-integrity', 'tools/LogicBlockIntegrityProbe/run_linux.py', refs_core + ['--out', out / 'logic-block-integrity'])
     add('logic-block-mutations', 'tools/LogicBlockIntegrityProbe/run_mutations.py', refs_core + ['--out', out / 'logic-block-mutations'])
+    add('logic-record-integrity', 'tools/LogicRecordIntegrityProbe/run_linux.py', refs_core + ['--out', out / 'logic-record-integrity'])
+    add('logic-record-mutations', 'tools/LogicRecordIntegrityProbe/run_mutations.py', refs_core + ['--out', out / 'logic-record-mutations'])
     runtime_probe('mso-fresh-capture', 'MsoFreshCaptureProbe')
     runtime_probe('mso-peeler-full', 'MsoPeelerIntegrityProbe')
     runtime_probe('mso-sideband-integrity', 'MsoSidebandIntegrityProbe', ['--long-fallback'])

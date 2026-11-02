@@ -770,7 +770,11 @@ namespace Enf.OcsFFT.Transport
         {
             bool empty = false;
             ushort[] words = PullOnce(depth, settle, out empty, abort);
-            if (words.Length != 0) return words;
+            if (words.Length != 0)
+            {
+                AppendIncompleteRecordNote(words.Length, depth, ref note);
+                return words;
+            }
             // one honest second chance, with a longer settle window
             int longer = settle + Math.Max(100, settle / 2);
             if (longer > 60000) longer = 60000;
@@ -782,6 +786,7 @@ namespace Enf.OcsFFT.Transport
                 note = "the first pull came back empty (the stop beat the DMA's first sample) — "
                     + "re-armed with a " + longer.ToString(CultureInfo.InvariantCulture)
                     + " ms settle window, which worked";
+                AppendIncompleteRecordNote(words.Length, depth, ref note);
             }
             else
             {
@@ -790,6 +795,14 @@ namespace Enf.OcsFFT.Transport
                     CultureInfo.InvariantCulture) + " ms) — the record is empty, not missing";
             }
             return words;
+        }
+
+        private static void AppendIncompleteRecordNote(int count, int depth, ref string note)
+        {
+            if (count >= depth) return;
+            string detail = "incomplete record: received " + count.ToString(CultureInfo.InvariantCulture)
+                + " of " + depth.ToString(CultureInfo.InvariantCulture) + " requested samples";
+            note = string.IsNullOrEmpty(note) ? detail : note + "; " + detail;
         }
 
         /// <summary>R174.1 (his «دکمه استاپ ۳-۴ ثانیه طول می‌کشد»): the settle
@@ -837,6 +850,7 @@ namespace Enf.OcsFFT.Transport
             if (abort != null && abort()) return new ushort[0];
             var words = new ushort[depth];
             uint filled = 0;
+            uint observedRecordRate = 0;
             int guard = 0;
             int pairsCap = LogicBlock.MaxPairs;
             int maxBlocks = depth + 32;
@@ -875,6 +889,20 @@ namespace Enf.OcsFFT.Transport
                     {
                         throw;
                     }
+                }
+                // LOGIC_BLOCK(from) is addressed by an absolute record
+                // sample offset. Never join a stale/overlapping reply or
+                // crop an overlong span and call the result contiguous.
+                if (block.Header.First != filled)
+                    throw new InvalidOperationException("Logic record index mismatch: requested " + filled
+                        + ", received " + block.Header.First + "; the record was discarded.");
+                if (block.Header.Samples > (uint)depth - filled)
+                    throw new InvalidOperationException("Logic block exceeds the requested record depth; the record was discarded.");
+                if (block.Header.Samples > 0)
+                {
+                    if (observedRecordRate != 0 && block.Header.RateHz != observedRecordRate)
+                        throw new InvalidOperationException("Logic record block rate changed within the capture; the record was discarded.");
+                    observedRecordRate = block.Header.RateHz;
                 }
                 if (block.Pairs.Count == 0) break;
                 ushort[] span = block.Expand();

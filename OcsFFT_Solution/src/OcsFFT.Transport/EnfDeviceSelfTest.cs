@@ -1732,6 +1732,11 @@ namespace Enf.OcsFFT.Transport
         public readonly Queue<KeyValuePair<uint, ushort[]>> LogicStreamSlices =
             new Queue<KeyValuePair<uint, ushort[]>>();
         public ushort[] LogicFiniteWords = new ushort[0];
+        // Synthetic finite-record fault injection; not part of the board API.
+        public int LogicFiniteChunkLimit;
+        public int LogicFiniteFaultFrom = -1;
+        public int LogicFiniteFirstDelta;
+        public uint LogicFiniteFaultRate;
         public bool ResolveEchoRate;      // R282q: the R243 ladder — echo the RESOLVED rate (enf_config.c's own law)
         public uint RateEchoOverride;     // R282q: a lying/stale rate in the echo (the refusal row)
         // R282m: the AWG plane's test hooks - a faithful mini enf_dac.c
@@ -2161,9 +2166,16 @@ namespace Enf.OcsFFT.Transport
                         ? (uint)(payload[0] | (payload[1] << 8) | (payload[2] << 16) | (payload[3] << 24))
                         : 0;
                     int start = (int)Math.Min((long)from, LogicFiniteWords.Length);
-                    var remaining = new ushort[LogicFiniteWords.Length - start];
-                    Array.Copy(LogicFiniteWords, start, remaining, 0, remaining.Length);
-                    Respond(cmd, seq, EnfProtocol.StOk, FakeLogicBlock(remaining, from, true));
+                    int count = LogicFiniteWords.Length - start;
+                    if (LogicFiniteChunkLimit > 0) count = Math.Min(count, LogicFiniteChunkLimit);
+                    var remaining = new ushort[count];
+                    Array.Copy(LogicFiniteWords, start, remaining, 0, count);
+                    bool fault = LogicFiniteFaultFrom >= 0 && from == (uint)LogicFiniteFaultFrom;
+                    uint first = fault ? unchecked((uint)((long)from + LogicFiniteFirstDelta)) : from;
+                    byte[] block = FakeLogicBlock(remaining, first, true);
+                    if (fault && LogicFiniteFaultRate != 0)
+                        Buffer.BlockCopy(EnfTestBytes.U32(LogicFiniteFaultRate), 0, block, 11, 4);
+                    Respond(cmd, seq, EnfProtocol.StOk, block);
                     break;
                 }
                 case EnfProtocol.CmdLogicMaxPerf:
