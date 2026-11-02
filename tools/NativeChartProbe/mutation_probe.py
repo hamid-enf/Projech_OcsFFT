@@ -30,6 +30,8 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('dense-title 482 uses outgoing axis for dense bins', True, NATIVE / 'NativeChartSurface.cs',
+     'DenseBinsFor(fit, _timeValueAxisTitle)', 'DenseBinsFor(fit)'),
     ('fft snapshot 440 shifts first bin', False, NATIVE / 'NativeSpectrumSlice.cs',
      'int first = lo; hi = frequencyHz.Length;', 'int first = Math.Max(0, lo - 1); hi = frequencyHz.Length;'),
     ('fft snapshot 440 copies wrong levels', False, NATIVE / 'NativeSpectrumSlice.cs',
@@ -2704,6 +2706,10 @@ def main():
             result = subprocess.run([args.dotnet, str(dll)], cwd=str(ROOT), capture_output=True, text=True)
             if result.returncode == 0 or 'FAIL:' not in result.stdout:
                 raise RuntimeError(name + ': mutant was not rejected by a named assertion\n' + result.stdout + result.stderr)
+            if name.startswith('dense-title 482') and (
+                    'FAIL: switching spectrum to dense uses the incoming time-title gutter for bucket planning' not in result.stdout
+                    or 'FAIL: switching XY to dense with the other Y-axis side uses the new time layout' not in result.stdout):
+                raise RuntimeError(name + ': missing the two targeted regression failures\n' + result.stdout + result.stderr)
             killed += 1
             print('CAUGHT:', name, flush=True)
     print('MUTATION PROBE: {}/{} compilable mutants caught by named assertions'.format(killed, len(cases)))

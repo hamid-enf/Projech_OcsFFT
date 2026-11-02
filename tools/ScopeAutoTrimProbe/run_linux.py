@@ -17,14 +17,18 @@ def main():
     for flag in ('dotnet', 'csc', 'runtime-dir', 'core-dir', 'out'):
         p.add_argument('--' + flag, type=Path, required=True)
     p.add_argument('--source', type=Path, help='isolated mutated Scope source')
+    p.add_argument('--isolate-device-identity', action='store_true',
+                   help='mutation control: stub preconditions to test the handler identity guard in isolation')
     a = p.parse_args(); out = a.out.resolve(); rt = a.runtime_dir.resolve(); core = a.core_dir.resolve() / 'Enf.OcsFFT.Core.dll'
     if out == ROOT or ROOT in out.parents or out.exists(): p.error('out must be new and outside checkout')
     if not core.is_file() or not (rt / 'System.Private.CoreLib.dll').is_file(): p.error('compile Core and provide runtime')
     source = (a.source or ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs').read_text(encoding='utf-8-sig')
     signatures = ['private void OnAutoTrimPa4FromCh1(']
-    if 'private bool TryAutoTrimPa4Preconditions(' in source:
+    if not a.isolate_device_identity and 'private bool TryAutoTrimPa4Preconditions(' in source:
         signatures.insert(0, 'private bool TryAutoTrimPa4Preconditions(')
     method = '\n'.join(extract_method(source, signature) for signature in signatures)
+    if a.isolate_device_identity:
+        method = 'private bool TryAutoTrimPa4Preconditions(out string reason) { reason = null; return true; }\n' + method
     template = (HERE / 'Harness.cs').read_text(encoding='utf8')
     if template.count('// INSERT_METHOD') != 1: raise ValueError('missing insertion marker')
     out.mkdir(parents=True); harness = out / 'ScopeAutoTrim.cs'; harness.write_text(template.replace('// INSERT_METHOD', method))
@@ -35,7 +39,8 @@ def main():
     shutil.copyfile(core, out / core.name)
     (out / 'ScopeAutoTrim.runtimeconfig.json').write_text(json.dumps({'runtimeOptions': {
         'tfm': 'netcoreapp3.1', 'framework': {'name': 'Microsoft.NETCore.App', 'version': rt.name}}}) + '\n')
-    return subprocess.run([str(a.dotnet), str(dll)], cwd=out, timeout=180).returncode
+    option = ['--isolate-device-identity'] if a.isolate_device_identity else []
+    return subprocess.run([str(a.dotnet), str(dll)] + option, cwd=out, timeout=180).returncode
 
 
 if __name__ == '__main__':

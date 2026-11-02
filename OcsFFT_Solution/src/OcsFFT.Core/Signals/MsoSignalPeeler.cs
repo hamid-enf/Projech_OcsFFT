@@ -2126,44 +2126,115 @@ namespace Enf.OcsFFT.Core.Signals
             return 0.5 * (a + b);
         }
 
-        private static double DetectInterfererSafeAmBw(double[] xAc, double fs, double fLock, double userBwHz)
+        // Interpolate only within the existing full-rate spectrum. This is a
+        // coarse search score, not a new time-domain sample or measurement.
+        private static double SpectrumPowerAt(double[] spectrum, double binHz, double frequency)
+        {
+            if (spectrum == null || !(binHz > 0.0) || frequency < 0.0) return 0.0;
+            double bin = frequency / binHz;
+            if (bin >= spectrum.Length - 1) return bin == spectrum.Length - 1 ? spectrum[spectrum.Length - 1] : 0.0;
+            int i = (int)bin;
+            double t = bin - i;
+            return (1.0 - t) * spectrum[i] + t * spectrum[i + 1];
+        }
+
+        // Bound this optional high-resolution workspace independently of the
+        // caller's capture size. Longer captures use the coherent full-rate
+        // direct search below instead of truncating or decimating samples.
+        private const int NearSpectrumMaximumSamples = 1 << 22;
+
+        private static void ComputeFullHannSpectrum(double[] x, out double[] re, out double[] im)
+        {
+            int n = x.Length, fftLen = 1;
+            while (fftLen < n) fftLen <<= 1;
+            re = new double[fftLen]; im = new double[fftLen];
+            int denom = Math.Max(1, n - 1);
+            for (int k = 0; k < n; k++)
+                re[k] = x[k] * (0.5 * (1.0 - Math.Cos(2.0 * Math.PI * k / denom)));
+            Radix2FftInPlace(re, im);
+        }
+
+        private static double FullSpectrumPowerAt(double[] re, double[] im, double binHz, double frequency)
+        {
+            if (!(binHz > 0.0) || frequency < 0.0) return 0.0;
+            double bin = frequency / binHz;
+            int last = re.Length >> 1;
+            if (bin > last) return 0.0;
+            int i = (int)bin;
+            double p0 = re[i] * re[i] + im[i] * im[i];
+            if (i == last) return p0;
+            double p1 = re[i + 1] * re[i + 1] + im[i + 1] * im[i + 1];
+            double t = bin - i;
+            return (1.0 - t) * p0 + t * p1;
+        }
+
+        internal static double DetectInterfererSafeAmBw(double[] xAc, double fs, double fLock, double userBwHz)
         {
             int n = xAc.Length;
             double bwNom = Clamp(userBwHz * 1.40, Math.Max(2.0, fs / Math.Max(16, n)), Math.Min(0.42 * fs, 0.80 * fLock));
             if (n < 32) return bwNom;
 
-            // Scan offsets df in [max(3*fs/n, 40 Hz), bwNom] for strong SINGLE-SIDED interferers
-            // (where P(fc - df) >> P(fc + df) or vice versa, such as a 1 kHz base sine below a 3.5 kHz carrier).
-            double dfStart = Math.Max(3.0 * fs / n, 40.0);
-            if (bwNom <= dfStart * 1.25) return bwNom;
-
-            double maxScanHz = Math.Min(0.48 * fs, fLock + bwNom);
-            int maxStride = Math.Max(1, (int)Math.Floor(0.42 * fs / Math.Max(1.0, maxScanHz)));
-            int stride = Math.Min(maxStride, Math.Max(1, n / 4096));
-            int m = (n + stride - 1) / stride;
-            var xw = new double[m];
-            for (int k = 0; k < m; k++)
-            {
-                double hann = 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * k / Math.Max(1, m - 1)));
-                xw[k] = xAc[k * stride] * hann;
-            }
-            double fsEff = fs / stride;
-            double carrierP = Math.Max(1e-18, WindowedPowerAt(xw, fsEff, fLock));
-            double binHz = fsEff / Math.Max(16, m);
-
-            int steps = Math.Min(2048, Math.Max(96, (int)Math.Ceiling((bwNom - dfStart) / Math.Max(0.5, 0.55 * binHz))));
+            // A strided point-sample is not an anti-alias filter. Use every
+            // sample in bounded, overlapping full-rate Hann FFT segments, then
+            // search their mean power. Resolution is limited by segment length.
+            int fftLen, segLen;
+            double[] spectrum = ComputeHannWelchSpectrum(xAc, true, out fftLen, out segLen);
+            double binHz = fs / fftLen;
+            double dfStart = Math.Max(3.0 * fs / Math.Max(16, segLen), 40.0);
             double nearestInterfererDf = double.PositiveInfinity;
-            for (int s = 1; s <= steps; s++)
+            double nearStart = Math.Max(3.0 * fs / n, 40.0);
+            double nearEnd = Math.Min(bwNom, dfStart);
+            if (nearEnd > nearStart)
             {
-                double df = dfStart + (bwNom - dfStart) * s / steps;
-                double pLo = (fLock - df > 2.0) ? WindowedPowerAt(xw, fsEff, fLock - df) : 0.0;
-                double pHi = (fLock + df < 0.48 * fsEff) ? WindowedPowerAt(xw, fsEff, fLock + df) : 0.0;
-                double hiSide = Math.Max(pLo, pHi);
-                double loSide = Math.Min(pLo, pHi);
-                // Strong single-sided line (>8% of carrier power and >16x stronger than mirror sideband)
-                if (hiSide > 0.08 * carrierP && hiSide > 16.0 * Math.Max(loSide, 1e-18 * carrierP))
+                // A long record can resolve a nearby interferer that a
+                // bounded Welch segment cannot. Inspect that narrow band on
+                // the original grid before using the coarser wide scan.
+                Func<double, double> nearPower;
+                double searchBin;
+                if (n <= NearSpectrumMaximumSamples)
                 {
-                    if (df < nearestInterfererDf) nearestInterfererDf = df;
+                    double[] fullRe, fullIm;
+                    ComputeFullHannSpectrum(xAc, out fullRe, out fullIm);
+                    searchBin = fs / fullRe.Length;
+                    nearPower = delegate(double f) { return FullSpectrumPowerAt(fullRe, fullIm, searchBin, f); };
+                }
+                else
+                {
+                    var windowed = new double[n];
+                    int denom = n - 1;
+                    for (int k = 0; k < n; k++)
+                        windowed[k] = xAc[k] * (0.5 * (1.0 - Math.Cos(2.0 * Math.PI * k / denom)));
+                    searchBin = fs / n;
+                    nearPower = delegate(double f) { return WindowedPowerAt(windowed, fs, f); };
+                }
+                double fullCarrier = Math.Max(1e-18, nearPower(fLock));
+                int nearSteps = Math.Max(8, (int)Math.Ceiling((nearEnd - nearStart) / (0.5 * searchBin)));
+                if (n > NearSpectrumMaximumSamples) nearSteps = Math.Min(128, nearSteps);
+                for (int s = 1; s <= nearSteps; s++)
+                {
+                    double df = nearStart + (nearEnd - nearStart) * s / nearSteps;
+                    double pLo = fLock - df > 2.0 ? nearPower(fLock - df) : 0.0;
+                    double pHi = fLock + df < 0.48 * fs ? nearPower(fLock + df) : 0.0;
+                    double hiSide = Math.Max(pLo, pHi);
+                    double loSide = Math.Min(pLo, pHi);
+                    if (hiSide > 0.08 * fullCarrier && hiSide > 16.0 * Math.Max(loSide, 1e-18 * fullCarrier))
+                    { nearestInterfererDf = df; break; }
+                }
+            }
+            if (double.IsInfinity(nearestInterfererDf) && bwNom > dfStart * 1.25)
+            {
+                double carrierP = Math.Max(1e-18, SpectrumPowerAt(spectrum, binHz, fLock));
+                int steps = Math.Max(96, (int)Math.Ceiling((bwNom - dfStart) / Math.Max(0.5, 0.5 * binHz)));
+                steps = Math.Min(65536, steps);
+                for (int s = 1; s <= steps; s++)
+                {
+                    double df = dfStart + (bwNom - dfStart) * s / steps;
+                    double pLo = fLock - df > 2.0 ? SpectrumPowerAt(spectrum, binHz, fLock - df) : 0.0;
+                    double pHi = fLock + df < 0.48 * fs ? SpectrumPowerAt(spectrum, binHz, fLock + df) : 0.0;
+                    double hiSide = Math.Max(pLo, pHi);
+                    double loSide = Math.Min(pLo, pHi);
+                    if (hiSide > 0.08 * carrierP && hiSide > 16.0 * Math.Max(loSide, 1e-18 * carrierP))
+                    { nearestInterfererDf = df; break; }
                 }
             }
             if (!double.IsInfinity(nearestInterfererDf))
@@ -2174,51 +2245,36 @@ namespace Enf.OcsFFT.Core.Signals
             return bwNom;
         }
 
-        private static double ScanSymmetricSidebandPeakHz(
+        internal static double ScanSymmetricSidebandPeakHz(
             double[] xAc, double fs, double fcHz, double fmMin, double fmMax, out double bestFmHz)
         {
             bestFmHz = 0.5 * (fmMin + fmMax);
             int n = xAc.Length;
             if (n < 32 || fmMax <= fmMin) return 0.0;
 
-            double maxScanHz = Math.Min(0.48 * fs, fcHz + fmMax);
-            int maxStride = Math.Max(1, (int)Math.Floor(0.42 * fs / Math.Max(1.0, maxScanHz)));
-            int stride = Math.Min(maxStride, Math.Max(1, n / 8192));
-            int m = (n + stride - 1) / stride;
-            double fsEff = fs / stride;
-
-            var xd = new double[m];
-            var xwRaw = new double[m];
-            double wc = 2.0 * Math.PI * fcHz / fsEff;
+            // Fit the carrier on the original grid. Its global Hann-weighted
+            // projection establishes a comparable, normalized threshold.
+            double wc = 2.0 * Math.PI * fcHz / fs;
             double cosWc = Math.Cos(wc), sinWc = Math.Sin(wc);
             double cCur = 1.0, sCur = 0.0;
             double a00 = 1e-12, a01 = 0.0, a11 = 1e-12, b0 = 0.0, b1 = 0.0;
-            int denom = Math.Max(1, m - 1);
-            for (int k = 0; k < m; k++)
+            double rawRe = 0.0, rawIm = 0.0;
+            int denom = Math.Max(1, n - 1);
+            for (int k = 0; k < n; k++)
             {
-                double v = xAc[k * stride];
-                xd[k] = v;
+                double v = xAc[k];
                 double hann = 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * k / denom));
-                xwRaw[k] = v * hann;
-                a00 += cCur * cCur;
-                a01 += cCur * sCur;
-                a11 += sCur * sCur;
-                b0 += cCur * v;
-                b1 += sCur * v;
+                a00 += cCur * cCur; a01 += cCur * sCur; a11 += sCur * sCur;
+                b0 += cCur * v; b1 += sCur * v;
+                rawRe += hann * v * cCur; rawIm += hann * v * sCur;
                 double nc = cCur * cosWc - sCur * sinWc;
-                sCur = sCur * cosWc + cCur * sinWc;
-                cCur = nc;
+                sCur = sCur * cosWc + cCur * sinWc; cCur = nc;
                 if ((k & 511) == 511)
                 {
-                    double ang = wc * (k + 1);
-                    cCur = Math.Cos(ang);
-                    sCur = Math.Sin(ang);
+                    double ang = wc * (k + 1); cCur = Math.Cos(ang); sCur = Math.Sin(ang);
                 }
             }
-            double carrierP = Math.Max(1e-18, WindowedPowerAt(xwRaw, fsEff, fcHz));
-
-            // Subtract fitted pure carrier at fcHz before scanning symmetric sidebands so the
-            // carrier's Hann mainlobe & sidelobes cannot masquerade as low-frequency AM sidebands!
+            double carrierPower = (rawRe * rawRe + rawIm * rawIm) * (16.0 / ((double)n * n));
             double det = a00 * a11 - a01 * a01;
             double ac = 0.0, bs = 0.0;
             if (Math.Abs(det) > 1e-18)
@@ -2226,46 +2282,76 @@ namespace Enf.OcsFFT.Core.Signals
                 ac = (a11 * b0 - a01 * b1) / det;
                 bs = (-a01 * b0 + a00 * b1) / det;
             }
-            var xw = new double[m];
-            cCur = 1.0;
-            sCur = 0.0;
-            for (int k = 0; k < m; k++)
+            var residual = new double[n];
+            cCur = 1.0; sCur = 0.0;
+            for (int k = 0; k < n; k++)
             {
-                double hann = 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * k / denom));
-                xw[k] = (xd[k] - (ac * cCur + bs * sCur)) * hann;
+                residual[k] = xAc[k] - (ac * cCur + bs * sCur);
                 double nc = cCur * cosWc - sCur * sinWc;
-                sCur = sCur * cosWc + cCur * sinWc;
-                cCur = nc;
+                sCur = sCur * cosWc + cCur * sinWc; cCur = nc;
                 if ((k & 511) == 511)
                 {
-                    double ang = wc * (k + 1);
-                    cCur = Math.Cos(ang);
-                    sCur = Math.Sin(ang);
+                    double ang = wc * (k + 1); cCur = Math.Cos(ang); sCur = Math.Sin(ang);
                 }
             }
-
-            double binHz = fsEff / Math.Max(16, m);
-            double fmLo = Math.Max(fmMin, 1.85 * binHz);
-            if (fmMax <= fmLo) return 0.0;
-
-            int steps = Math.Min(2048, Math.Max(240, (int)Math.Ceiling((fmMax - fmLo) / Math.Max(0.5, 0.55 * binHz))));
-            double bestSym = 0.0;
-            for (int s = 0; s <= steps; s++)
+            int fftLen, segLen;
+            double[] spectrum = ComputeHannWelchSpectrum(residual, true, out fftLen, out segLen);
+            double binHz = fs / fftLen;
+            double fmLo = Math.Max(fmMin, 1.85 * fs / Math.Max(16, segLen));
+            double normalized = 0.0;
+            if (fmMax > fmLo)
             {
-                double fm = fmLo + (fmMax - fmLo) * s / steps;
-                if (fcHz - fm <= 2.0 || fcHz + fm >= 0.48 * fsEff) continue;
-                double pL = WindowedPowerAt(xw, fsEff, fcHz - fm);
-                double pU = WindowedPowerAt(xw, fsEff, fcHz + fm);
-                double sym = Math.Sqrt(pL * pU);
-                if (sym > bestSym)
+                int steps = Math.Max(240, (int)Math.Ceiling((fmMax - fmLo) / Math.Max(0.5, 0.5 * binHz)));
+                steps = Math.Min(65536, steps);
+                for (int s = 0; s <= steps; s++)
                 {
-                    bestSym = sym;
-                    bestFmHz = fm;
+                    double fm = fmLo + (fmMax - fmLo) * s / steps;
+                    if (fcHz - fm <= 2.0 || fcHz + fm >= 0.48 * fs) continue;
+                    double pL = SpectrumPowerAt(spectrum, binHz, fcHz - fm);
+                    double pU = SpectrumPowerAt(spectrum, binHz, fcHz + fm);
+                    double sym = Math.Sqrt(pL) * Math.Sqrt(pU) * (16.0 / ((double)segLen * segLen));
+                    if (sym > normalized) { normalized = sym; bestFmHz = fm; }
                 }
             }
-            if (bestSym < 2.5e-5 * carrierP) return 0.0;
-            double normScale = 16.0 / Math.Max(1.0, (double)m * m);
-            return bestSym * normScale;
+
+            // Welch segments cap coarse resolution. Close sidebands that the
+            // whole record can resolve need a separate coherent full-rate
+            // search; never replace them with a strided/aliased estimate.
+            double nearLo = Math.Max(fmMin, 1.85 * fs / n);
+            double nearHi = Math.Min(fmMax, fmLo);
+            if (nearHi > nearLo)
+            {
+                Func<double, double> nearPower;
+                double searchBin;
+                if (n <= NearSpectrumMaximumSamples)
+                {
+                    double[] fullRe, fullIm;
+                    ComputeFullHannSpectrum(residual, out fullRe, out fullIm);
+                    searchBin = fs / fullRe.Length;
+                    nearPower = delegate(double f) { return FullSpectrumPowerAt(fullRe, fullIm, searchBin, f); };
+                }
+                else
+                {
+                    for (int k = 0; k < n; k++)
+                        residual[k] *= 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * k / denom));
+                    searchBin = fs / n;
+                    nearPower = delegate(double f) { return WindowedPowerAt(residual, fs, f); };
+                }
+                int nearSteps = Math.Max(8, (int)Math.Ceiling((nearHi - nearLo) / (0.5 * searchBin)));
+                if (n > NearSpectrumMaximumSamples) nearSteps = Math.Min(128, nearSteps);
+                double scale = 16.0 / ((double)n * n);
+                for (int s = 0; s <= nearSteps; s++)
+                {
+                    double fm = nearLo + (nearHi - nearLo) * s / nearSteps;
+                    if (fcHz - fm <= 2.0 || fcHz + fm >= 0.48 * fs) continue;
+                    double pL = nearPower(fcHz - fm);
+                    double pU = nearPower(fcHz + fm);
+                    double sym = Math.Sqrt(pL) * Math.Sqrt(pU) * scale;
+                    if (sym > normalized) { normalized = sym; bestFmHz = fm; }
+                }
+            }
+            if (normalized < 2.5e-5 * Math.Max(1e-18, carrierPower)) return 0.0;
+            return normalized;
         }
 
         private static List<double[]> ExtractOutOfBandToneCols(

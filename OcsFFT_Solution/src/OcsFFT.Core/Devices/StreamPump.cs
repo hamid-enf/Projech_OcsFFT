@@ -131,10 +131,22 @@ namespace Enf.OcsFFT.Core.Devices
             _staging = new double[stagingCapacity];
         }
 
+        /// <summary>Identity of the underlying subscription owner only; this
+        /// does not verify the staged samples or their acquisition epoch.</summary>
+        public bool IsFromDevice(IAcquisitionDevice device)
+        {
+            return _tap.IsFromDevice(device);
+        }
+
         public double SampleRateHz
         {
             get { return _tap.SampleRateHz; }
         }
+
+        /// <summary>Rate anomalies belong to the tap; staging does not repair
+        /// sample timing or turn the exposed compatibility rate into proof.</summary>
+        public long InvalidRateMetadataFrames { get { return _tap.InvalidRateMetadataFrames; } }
+        public long ObservedRateChanges { get { return _tap.ObservedRateChanges; } }
 
         public long SamplesEmitted
         {

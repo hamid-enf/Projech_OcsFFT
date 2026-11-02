@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **کارت جاری اختیاری:** بستهٔ `R282.476`؛ گزارش کاربر **Core 5106/0** با build و skipped نامعلوم ثبت است؛ تکرار master یا کارت‌های قبلی لازم نیست. این کارت نرم‌افزاری و بدون نیاز به سیگنال خارجی است؛ پذیرش برد، صحت کالیبراسیون یا پیوستگی نیست. تنها چارت 3D رباتیک معوق است.
+> **کارت جاری اختیاری:** بستهٔ `R282.484`؛ گزارش کاربر **Core 5115/0** با build و skipped نامعلوم ثبت است. تکرار master یا کارت‌های قدیمی لازم نیست. این کارت فقط یک بخش نرم‌افزاری است و به سیگنال خارجی نیاز ندارد؛ پذیرش برد یا کالیبراسیون نیست.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,29 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — منشأ demo در MSO، `R282.476`، اختیاری
+## Current card — Signal Lab و sideband، `R282.484`، اختیاری
+
+۱. هر زمان فرصت داشتی آخرین نسخهٔ همین شاخه را بگیر و در Windows از ریشهٔ مخزن اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. اگر خطا بود، شمارهٔ گام و پیام کافی است؛ گام بعد لازم نیست. این build در sandbox اجرا نشده است.
+
+۲. برنامه را اجرا کن، از **Tools → Run self-test…** در `Section` گزینهٔ **Signal Lab** را انتخاب و **Run tests** را بزن.
+
+```powershell
+& ".\OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe"
+```
+
+**انتظار، نه نتیجهٔ تأییدشده:** سربرگ `R282.484` و `Failed: 0`؛ skipped شدن بخش‌های دیگر طبیعی است. این تست فقط fixture نرم‌افزاری است، نه SPI، برد یا اندازه‌گیری فیزیکی.
+
+۳. در صورت موفقیت `R282.484، Signal Lab، <passed>/0، <skipped> skipped` را بفرست؛ در صورت شکست فقط بلوک `FAILURES` و نسخه، یا برای خطای build شمارهٔ گام و پیام را بفرست. تست‌های قدیمی لازم نیست.
+
+---
+
+## کارت تاریخی — منشأ demo در MSO، `R282.476`، اختیاری
 
 ۱. هر زمان فرصت داشتی آخرین نسخهٔ همین شاخه را بگیر و از ریشهٔ مخزن روی Windows اجرا کن:
 

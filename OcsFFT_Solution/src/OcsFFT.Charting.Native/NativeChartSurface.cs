@@ -73,6 +73,7 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeAxisTicks _cachedYTicks;
         private double _cachedTimeMin, _cachedTimeMax, _cachedYMin, _cachedYMax;
         private double _cachedYGutterDpi = double.NaN, _cachedYGutter;
+        private string _cachedYGutterTitle;
         private NativeSamplePoint[][] _pointLayers;
         private NativeSamplePoint[] _densePoints;
         private NativeAnalogRenderMode _analogMode = NativeAnalogRenderMode.Line;
@@ -506,7 +507,9 @@ namespace Enf.OcsFFT.Charting.Native
             NativeViewport fit;
             if (!NativeViewport.TryCreate(record.XAt(0), record.XAt(record.Count - 1), yMin, yMax, out fit))
                 throw new ArgumentException("Invalid dense analog viewport.");
-            NativeDenseView next = NativeDenseView.Build(record, fit, DenseBinsFor(fit));
+            // Plan against the incoming time-domain axis title, not the old
+            // spectrum/XY title that remains visible until commit succeeds.
+            NativeDenseView next = NativeDenseView.Build(record, fit, DenseBinsFor(fit, _timeValueAxisTitle));
             NativeSamplePoint[] points = BuildDensePoints(record, fit, next, _analogMode);
             bool hadPointer = CancelInputForNewRecord();
             _document = null;
@@ -2275,15 +2278,15 @@ namespace Enf.OcsFFT.Charting.Native
             }
         }
 
-        private double AnalogGutter(NativeViewport view, double dpi)
+        private double AnalogGutter(NativeViewport view, double dpi, string title)
         {
             NativeAxisTicks ticks = YTicksFor(view);
-            if (_cachedYGutterDpi == dpi) return _cachedYGutter;
+            if (_cachedYGutterDpi == dpi && _cachedYGutterTitle == title) return _cachedYGutter;
             double left = 50.0;
             for (int i = 0; i < ticks.Count; i++)
                 left = Math.Max(left, 12.0 + Label(ticks.LabelAt(i), dpi, TextBrush).Width);
-            left = Math.Max(left, 5.0 + Label(ValueAxisTitle(), dpi, TextBrush).Width);
-            _cachedYGutter = left; _cachedYGutterDpi = dpi;
+            left = Math.Max(left, 5.0 + Label(title, dpi, TextBrush).Width);
+            _cachedYGutter = left; _cachedYGutterDpi = dpi; _cachedYGutterTitle = title;
             return left;
         }
 
@@ -2299,6 +2302,9 @@ namespace Enf.OcsFFT.Charting.Native
         }
 
         private Rect PlotRectBase(NativeViewport view, NativeChartDocument document)
+        { return PlotRectBase(view, document, ValueAxisTitle()); }
+
+        private Rect PlotRectBase(NativeViewport view, NativeChartDocument document, string axisTitle)
         {
             double left = 50.0, right = 12.0;
             if (document != null && document.Layout == NativeChartLayout.DigitalLanes)
@@ -2310,7 +2316,7 @@ namespace Enf.OcsFFT.Charting.Native
             else if (view.IsValid)
             {
                 double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-                left = AnalogGutter(view, dpi) + _axisGutterExtra;
+                left = AnalogGutter(view, dpi, axisTitle) + _axisGutterExtra;
                 if (_valueAxisRight) { right = left; left = 12.0; }
             }
             // Use all lane names, not only visible rows, so changing banks
@@ -2320,8 +2326,11 @@ namespace Enf.OcsFFT.Charting.Native
         }
 
         private int DenseBinsFor(NativeViewport view)
+        { return DenseBinsFor(view, ValueAxisTitle()); }
+
+        private int DenseBinsFor(NativeViewport view, string axisTitle)
         {
-            Rect plot = PlotRectBase(view, null);
+            Rect plot = PlotRectBase(view, null, axisTitle);
             if (plot.IsEmpty) return 1;
             // Two device-independent pixels per bucket separate range marks;
             // this is a display convention, not a throughput claim.

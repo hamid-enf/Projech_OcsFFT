@@ -19180,6 +19180,26 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(hintOk && Near(rateTap.SampleRateHz, 48000),
                 "SampleRateHz passes the hint through, then tracks the live frames",
                 rateTap.SampleRateHz.ToString(CultureInfo.InvariantCulture));
+            DeviceFrame repeatedRate = Frame(0, 9); repeatedRate.SampleRateHz = 96000;
+            rateDevice.Push(repeatedRate);
+            SelfTest.Check(Near(rateTap.SampleRateHz, 48000) && rateTap.DuplicatesSkipped == 1,
+                "a skipped duplicate cannot rewrite the accepted sample-rate metadata");
+            DeviceFrame invalidRate = Frame(1, 2); invalidRate.SampleRateHz = double.PositiveInfinity;
+            rateDevice.Push(invalidRate);
+            SelfTest.Check(Near(rateTap.SampleRateHz, 48000) && rateTap.InvalidRateMetadataFrames == 1
+                && rateTap.BufferedCount == 2,
+                "invalid rate metadata is counted while the actual samples are retained and the compatibility rate remains finite");
+            DeviceFrame changedRate = Frame(2, 3); changedRate.SampleRateHz = 24000;
+            rateDevice.Push(changedRate);
+            SelfTest.Check(Near(rateTap.SampleRateHz, 24000) && rateTap.ObservedRateChanges == 1,
+                "accepted finite rate transitions are visible as timing uncertainty");
+            double[] rateSamples = rateTap.Generate(8);
+            SelfTest.Check(rateSamples.Length == 3 && Near(rateSamples[0], 1)
+                && Near(rateSamples[1], 2) && Near(rateSamples[2], 3),
+                "rate diagnostics do not synthesize or discard accepted samples");
+            rateTap.Reset(); rateDevice.Push(Frame(0, 4));
+            SelfTest.Check(rateTap.InvalidRateMetadataFrames == 1 && rateTap.ObservedRateChanges == 1,
+                "reset retains diagnostics but the first frame re-arms a new rate expectation");
             rateTap.Dispose();
 
             // ---- Reset discards pending, never launders the accounting ----

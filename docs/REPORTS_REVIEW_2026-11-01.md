@@ -1,3 +1,11 @@
+> **وضعیت مقدم R477–R484:** گزارش کاربر **Core 5115/0** با build و skipped نامعلوم است؛ جدول‌های تاریخی پایین حفظ شده‌اند. [`R484`](SCOPE_MSO_SPI_INTEGRITY_R484_2026-11-02.md) و کد جاری را بر snapshotهای قبلی مقدم بدانید.
+>
+> | گزارش جداگانه | پیشرفت این بسته | بازماندهٔ اصلی |
+> |---|---|---|
+> | ۱ Scope | identity و CAS محافظت‌شده، نرخ finite frame پذیرفته‌شده و گزارش عدم‌قطعیت؛ **57/0** Scope و **18/0** Board fake. | diagnostic frame مخدوش نزدیک `long.MaxValue` wrap index و gap منفی را بازتولید کرد؛ epoch/history، race نهایی، calibration فیزیکی، no-restart، drain، cursor و Windows/برد بازند. |
+> | ۲ MSO/Measurement/Signal Lab | Welch تمام‌نرخ و FFT نزدیک carrier، **19/0** مصنوعی؛ چارت native transition با **1125/0 fake** و SciChart محفوظ. | leakage و peakهای رقیب، نرخ segment-aware، provenance/sync، Measurement و FFT/STFT واقعی، WPF/DPI. |
+> | ۳ LA/Digital Output/SPI | نمونهٔ C آزمایشی خارج firmware، **240/240** تطابق host و **112/112** oracle ماتریس؛ حالت‌ها، CS، chunk و gap مصنوعی. | wire version/caps، firmware، retention/capacity، raw fallback و SPI پرسرعت واقعی؛ Port H تنها خطوط متصل فعلی است. |
+>
 > **وضعیت جاری R467–R476:** کاربر **Core 5106/0** گزارش کرده است؛ build و skipped نامعلوم. نتایج پایین synthetic/modelled/static هستند، نه Windows یا برد. جدول تفصیلی هر سه گزارش همچنان در ادامه است؛ [`R476`](MSO_SCOPE_SPI_INTEGRITY_R476_2026-11-02.md) تغییرات و روش بازسازی را جداگانه دارد.
 >
 > | گزارش | انجام‌شده | باز / شرط پذیرش |

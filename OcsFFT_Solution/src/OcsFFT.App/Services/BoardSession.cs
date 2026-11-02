@@ -57,6 +57,9 @@ namespace Enf.OcsFFT.App.Services
         private static Enf.OcsFFT.Transport.EnfDevice _device;
         private static volatile Enf.OcsFFT.Transport.EnfDevice _published;
         private static volatile CalTable _activeCal = CalTable.CreateNominal();
+        // A fresh identity on every publication also detects A -> B -> A.
+        // Read and replace only under Gate; it is not a physical sample epoch.
+        private static object _calibrationToken = new object();
         private static string _endpointKey;
         private static readonly object AutoGate = new object();
         private static bool _autoOpenPending;
@@ -87,12 +90,67 @@ namespace Enf.OcsFFT.App.Services
             CalTable next = table != null ? table.Clone() : CalTable.CreateNominal();
             next.EnsureDefaultChannels();
             next.Validate();
+            bool published = false;
+            try
+            {
+                lock (Gate)
+                {
+                    _activeCal = next;
+                    _calibrationToken = new object();
+                    published = true;
+                    if (_device != null) _device.ApplyCalibration(next);
+                }
+            }
+            finally
+            {
+                // Publication preceded the device call; a throw cannot make
+                // observers assume that the prior session table survived.
+                if (published) RaiseCalibrationChanged();
+            }
+        }
+
+        /// <summary>Capture the table and an opaque publication identity in
+        /// one critical section. The caller owns the clone; the token is only
+        /// a concurrency guard, not a source or sample freshness certificate.</summary>
+        public static CalTable SnapshotCalibration(out object token)
+        {
             lock (Gate)
             {
-                _activeCal = next;
-                if (_device != null) _device.ApplyCalibration(next);
+                token = _calibrationToken;
+                return _activeCal != null ? _activeCal.Clone() : CalTable.CreateNominal();
             }
-            RaiseCalibrationChanged();
+        }
+
+        /// <summary>Publish a tentative calibration only if no publication and
+        /// no shared-device replacement occurred since the snapshot. False
+        /// publishes nothing. Once publication starts, a device failure may
+        /// leave the session table changed and is propagated to the caller.</summary>
+        public static bool TryApplyCalibrationIfCurrent(CalTable table, object token, IAcquisitionDevice expectedDevice)
+        {
+            CalTable next = table != null ? table.Clone() : CalTable.CreateNominal();
+            next.EnsureDefaultChannels();
+            next.Validate();
+            bool published = false;
+            try
+            {
+                lock (Gate)
+                {
+                    if (token == null || !object.ReferenceEquals(token, _calibrationToken)
+                        || expectedDevice == null || !object.ReferenceEquals(expectedDevice, _device)
+                        || _device.State != DeviceState.Streaming) return false;
+                    _activeCal = next;
+                    _calibrationToken = new object();
+                    published = true;
+                    _device.ApplyCalibration(next);
+                }
+            }
+            finally
+            {
+                // A device exception may occur after publication. Observers
+                // must not keep believing the old table is still current.
+                if (published) RaiseCalibrationChanged();
+            }
+            return true;
         }
 
         /// <summary>R184: initializes session calibration from persisted EnfBoardSettings (.enfcal certificate if configured).</summary>
@@ -392,6 +450,7 @@ namespace Enf.OcsFFT.App.Services
                 {
                     current = EnfCalFile.Load(link.CalibrationFilePath);
                     _activeCal = current;
+                    _calibrationToken = new object();
                     changed = true;
                 }
                 catch (Exception ex)
@@ -405,6 +464,7 @@ namespace Enf.OcsFFT.App.Services
             {
                 current = CalTable.CreateFromSiliconVref(dev.Capabilities.MeasuredVrefVolts, dev.Capabilities.Model, dev.Capabilities.Firmware);
                 _activeCal = current;
+                _calibrationToken = new object();
                 changed = true;
             }
             if (current != null) dev.ApplyCalibration(current);

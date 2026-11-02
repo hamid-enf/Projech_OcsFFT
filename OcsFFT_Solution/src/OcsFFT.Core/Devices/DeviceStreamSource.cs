@@ -60,6 +60,10 @@ namespace Enf.OcsFFT.Core.Devices
         private long _overflowDropped;
         private long _duplicatesSkipped;
         private double _sampleRateHz;
+        private double _lastFrameRateHz;
+        private bool _hasFrameRate;
+        private long _invalidRateMetadataFrames;
+        private long _observedRateChanges;
         private bool _disposed;
 
         // R282ac (the segment ledger — his «چشمک» bench, the remaining 20%):
@@ -112,9 +116,32 @@ namespace Enf.OcsFFT.Core.Devices
             get { return _channelId; }
         }
 
+        /// <summary>Identity of the immutable subscription owner, not proof of
+        /// freshness, continuity, calibration or physical signal accuracy.</summary>
+        public bool IsFromDevice(IAcquisitionDevice device)
+        {
+            return device != null && object.ReferenceEquals(_device, device);
+        }
+
         public double SampleRateHz
         {
             get { lock (_gate) { return _sampleRateHz; } }
+        }
+
+        /// <summary>Accepted frames whose rate metadata was absent, nonpositive
+        /// or non-finite. Samples are retained; the last finite hint/rate is
+        /// still exposed for compatibility but their timing is unverified.</summary>
+        public long InvalidRateMetadataFrames
+        {
+            get { lock (_gate) { return _invalidRateMetadataFrames; } }
+        }
+
+        /// <summary>Transitions between distinct finite rates on accepted
+        /// frames in one expectation epoch. This is not a physical rate test;
+        /// the buffered stream cannot yet carry per-segment rates.</summary>
+        public long ObservedRateChanges
+        {
+            get { lock (_gate) { return _observedRateChanges; } }
         }
 
         public long SamplesEmitted
@@ -183,7 +210,6 @@ namespace Enf.OcsFFT.Core.Devices
             {
                 if (_disposed) return;
                 _framesReceived++;
-                if (frame.SampleRateHz > 0) _sampleRateHz = frame.SampleRateHz;
 
                 long first = frame.FirstSampleIndex;
                 if (_sawIndex)
@@ -209,6 +235,20 @@ namespace Enf.OcsFFT.Core.Devices
                         return;
                     }
                 }
+
+                // Only accepted frames may change timing metadata. Keep the
+                // raw samples even if a rate is missing; expose the anomaly so
+                // callers can refuse timing-sensitive work rather than silently
+                // treating the compatibility fallback as a verified rate.
+                double rate = frame.SampleRateHz;
+                if (rate > 0.0 && !double.IsInfinity(rate))
+                {
+                    if (_hasFrameRate && rate != _lastFrameRateHz) _observedRateChanges++;
+                    _hasFrameRate = true;
+                    _lastFrameRateHz = rate;
+                    _sampleRateHz = rate;
+                }
+                else _invalidRateMetadataFrames++;
 
                 int capacity = _ring.Length;
                 int n = total;
@@ -433,8 +473,8 @@ namespace Enf.OcsFFT.Core.Devices
 
         /// <summary>Documented stream semantics: discards whatever arrived
         /// but was not yet consumed, and zeroes the emission counter. The
-        /// run-cumulative honesty counters (gaps / overflows / duplicates)
-        /// are KEPT — a reset must never launder losses. The device itself
+        /// run-cumulative honesty counters (gaps / overflows / duplicates
+        /// and rate metadata anomalies) are KEPT — a reset must never launder losses. The device itself
         /// is untouched.</summary>
         public void Reset()
         {
@@ -459,6 +499,7 @@ namespace Enf.OcsFFT.Core.Devices
                 // never launders losses — the R282ac law rides).
                 _nextIndex = 0;
                 _sawIndex = false;
+                _hasFrameRate = false;
             }
         }
 

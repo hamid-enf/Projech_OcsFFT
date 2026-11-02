@@ -2,18 +2,22 @@
 """
 mirror_r188_mso_peeler_and_la_live.py — R188 (0.1.313 == R282.313)
 Mathematical & architectural verification mirror for:
-  1. Nyquist-safe LockToneFrequencyHz stride clamp on deep MSO records (65k @ 500 kS/s)
-  2. Symmetric-sideband AutoEstimateCarrierAndMod ranking modulated carriers over louder pure tones
+  1. Historical R188 tone-lock model on deep MSO records (65k @ 500 kS/s)
+  2. Historical symmetric-sideband model ranking modulated carriers over louder pure tones
   3. Parametric AM sideband Gram peeler (>42 dB SNR on 1 kHz Base + AM 3.5 kHz / 250 Hz)
   4. Viterbi-DP + Masked Sub-Hz OMP + Joint Oblique [B_ask | A_int] ASK peeler (>44 dB SNR on AM + ASK)
   5. MSO card-deletion downstream SourceASlot re-linking & ResetMathSlot integrity
   6. Signal Lab BaseEnabled mute law + CombineHarmonically k<=512 circular DAC closure
   7. Logic Analyzer Live-Zoom preservation (LastUserViewChangeWasPan + End zoom retention + async Capture)
   8. Collapsed ZoomToolbar in LogicAnalyzerWindow & MeasurementSuiteWindow + 0.1.313/R282.313 parity
+
+The first two numerical models predate the full-rate implementation; their
+passing results do not establish parity with current C# or physical capture.
 """
 
 import math
 import os
+import re
 import sys
 import numpy as np
 
@@ -99,7 +103,7 @@ def scan_symmetric_sideband_carrier_sub(x_ac, fs, fc_hz, fm_min, fm_max):
     hann = 0.5 * (1.0 - np.cos(2.0 * math.pi * idx / max(1, m - 1)))
     carrier_p = max(1e-18, windowed_power_at(xd * hann, fs_eff, fc_hz))
 
-    # Verbatim C# carrier subtraction before Hann-windowed sideband scan
+    # Historical carrier subtraction model; current C# uses a full-rate scan.
     wc = 2.0 * math.pi * fc_hz / fs_eff
     cc = np.cos(wc * idx)
     ss = np.sin(wc * idx)
@@ -254,6 +258,21 @@ def test_4_viterbi_oblique_ask_peeler():
     assert snr_db > 45.0, f"Joint oblique ASK peel SNR={snr_db:.2f} dB"
 
 
+def sideband_scan_floor_problems(peeler_cs):
+    """Lexical wiring only; behavioral full-rate probes exercise real C#."""
+    # Limit the pins to the actual scan and ignore comment-only decoys.
+    code = re.sub(r"/\*.*?\*/|//[^\n]*", "", peeler_cs, flags=re.DOTALL)
+    start = code.find("internal static double ScanSymmetricSidebandPeakHz(")
+    end = code.find("private static List<double[]> ExtractOutOfBandToneCols(", start)
+    body = code[start:end] if start >= 0 and end > start else ""
+    tokens = (
+        "double fmLo = Math.Max(fmMin, 1.85 * fs / Math.Max(16, segLen));",
+        "double nearLo = Math.Max(fmMin, 1.85 * fs / n);",
+        "double nearHi = Math.Min(fmMax, fmLo);",
+    )
+    return ["missing " + token for token in tokens if body.count(token) != 1]
+
+
 def test_5_mso_card_deletion_relink():
     mso_cs = read_utf8("OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs")
     chart_cs = read_utf8("OcsFFT_Solution/src/OcsFFT.Charting/Views/MsoUnifiedChart.xaml.cs")
@@ -266,7 +285,18 @@ def test_5_mso_card_deletion_relink():
     assert "PeelAskLayer = 12" in peeler_cs and "PeelBpskLayer = 13" in peeler_cs
     assert "AutoEstimateCarrierAndMod(" in peeler_cs
     assert "ExtractOutOfBandToneCols(" in peeler_cs
-    assert "double fmLo = Math.Max(fmMin, 1.85 * binHz);" in peeler_cs
+    assert not sideband_scan_floor_problems(peeler_cs)
+    # Three negative controls: the legacy zero-padded floor, lost near range,
+    # and a comment-only decoy must not satisfy this wiring guard.
+    for old, new in (
+        ("double fmLo = Math.Max(fmMin, 1.85 * fs / Math.Max(16, segLen));",
+         "double fmLo = Math.Max(fmMin, 1.85 * binHz);"),
+        ("double nearHi = Math.Min(fmMax, fmLo);", "double nearHi = nearLo;"),
+        ("double nearLo = Math.Max(fmMin, 1.85 * fs / n);",
+         "// double nearLo = Math.Max(fmMin, 1.85 * fs / n);"),
+    ):
+        assert peeler_cs.count(old) == 1
+        assert sideband_scan_floor_problems(peeler_cs.replace(old, new, 1)), old
     assert "RefineClockedGateSlots(" in peeler_cs
     assert "ComputeHannWelchSpectrum(" in peeler_cs
 

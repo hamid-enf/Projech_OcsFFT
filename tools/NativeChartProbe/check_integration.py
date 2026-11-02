@@ -699,11 +699,18 @@ def check(overlay=None, bom_overlay=None):
          'XY trail must remain bounded, copied, synthetic and latest-frame-only for selection and density')
     want('public const double MinimumPlotSize = 8.0;' in xy
          and 'Math.Min(width / view.XSpan, height / view.YSpan)' in xy
+         and 'Rect available = PlotRectBase(view, document);' in surface
+         and 'if (!IsXy || !_xyEqualScale || available.IsEmpty) return available;' in surface
          and 'if (!NativeXyAspect.TryFit(view, available.Width, available.Height, out layout)) return Rect.Empty;' in surface
-         and 'Rect plot = PlotRectBase(view, null);' in surface and '_xyEqualScale = false;' in surface
+         and 'return new Rect(available.Left + layout.Left, available.Top + layout.Top, layout.Width, layout.Height);' in surface
+         and '_xyEqualScale = false;' in surface
          and '_xyScale.Click += delegate { _chart.ToggleXyEqualScale(); };' in lab
          and 'this is not calibration' in lab and 'plot too small: enlarge or turn equal scale OFF' in lab,
          'XY equal scale must use a centered bounded plot, preserve Y–T and disclose calibration limits')
+    want('NativeDenseView.Build(record, fit, DenseBinsFor(fit, _timeValueAxisTitle));' in surface
+         and 'if (_cachedYGutterDpi == dpi && _cachedYGutterTitle == title) return _cachedYGutter;' in surface
+         and 'Rect plot = PlotRectBase(view, null, axisTitle);' in surface,
+         'dense time-domain planning must use the incoming axis title and title-aware gutter')
     persistence = read(BASE + 'src/OcsFFT.Charting.Native/NativePersistence.cs')
     want('public const int MaxFrames = 16;' in persistence and 'time < _frames[Count - 1].Time' in persistence
          and 'Array.Copy(_frames, evict ? 1 : 0' in persistence and 'trace.Mode != NativeTraceMode.Analog' in persistence,

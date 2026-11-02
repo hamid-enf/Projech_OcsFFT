@@ -7159,7 +7159,7 @@ namespace Enf.OcsFFT.App.Views
             IAcquisitionDevice device = _runDevice;
             _runDevice = null;
             int gaps = 0;
-            long gapSamples = 0, dropped = 0, duplicates = 0;
+            long gapSamples = 0, dropped = 0, duplicates = 0, invalidRateFrames = 0, rateChanges = 0;
             DeviceStreamSource[] taps = _runDeviceTaps.ToArray();
             foreach (DeviceStreamSource tap in taps)
             {
@@ -7167,6 +7167,8 @@ namespace Enf.OcsFFT.App.Views
                 gapSamples += tap.GapSamples;
                 dropped += tap.OverflowDroppedSamples;
                 duplicates += tap.DuplicatesSkipped;
+                invalidRateFrames += tap.InvalidRateMetadataFrames;
+                rateChanges += tap.ObservedRateChanges;
             }
             dropped += stagingDropped;   // R251m: staging losses are the run's losses (the account names one number)
             _runDeviceTaps.Clear();
@@ -7188,10 +7190,12 @@ namespace Enf.OcsFFT.App.Views
                 TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit);
             });
             RegisterDeviceTeardown(_deviceTeardown);   // R8-2: the App's exit drain sees it — the window's close never waits
-            if (gaps == 0 && dropped == 0 && duplicates == 0) return "";
+            if (gaps == 0 && dropped == 0 && duplicates == 0 && invalidRateFrames == 0 && rateChanges == 0) return "";
             return "Device stream accounting — " + gaps + " gap(s) / " + gapSamples
                 + " sample(s) lost, " + dropped + " overflow-dropped, " + duplicates
-                + " duplicate frame(s) skipped (the ENF wire verdict is in the log).";
+                + " duplicate frame(s) skipped; " + invalidRateFrames + " accepted frame(s) with invalid/unknown rate metadata, "
+                + rateChanges + " observed rate change(s). Timing across anomalies is unverified "
+                + "(the ENF wire verdict is in the log).";
         }
 
         /// <summary>R255-b: the device border teardown, OFF the UI thread.
@@ -17528,9 +17532,16 @@ namespace Enf.OcsFFT.App.Views
                 DeviceStreamSource direct = _sources[0] as DeviceStreamSource;
                 PumpedSampleSource pumped = _sources[0] as PumpedSampleSource;
                 string physicalChannel = direct != null ? direct.ChannelId : pumped != null ? pumped.ChannelId : null;
+                bool sameDevice = direct != null ? direct.IsFromDevice(_runDevice)
+                    : pumped != null && pumped.IsFromDevice(_runDevice);
+                bool timingAnomaly = direct != null
+                    ? direct.InvalidRateMetadataFrames > 0 || direct.ObservedRateChanges > 0
+                    : pumped != null && (pumped.InvalidRateMetadataFrames > 0 || pumped.ObservedRateChanges > 0);
                 if (!string.Equals(physicalChannel, "CH1", StringComparison.OrdinalIgnoreCase)
-                    || (pumped != null && pumped.PumpFaulted))
-                    reason = "Scope CH1 must be the active, unfaulted board CH1 source; no trim applied.";
+                    || !sameDevice || (pumped != null && pumped.PumpFaulted))
+                    reason = "Scope CH1 must be the active, unfaulted source of this board; no trim applied.";
+                else if (timingAnomaly)
+                    reason = "CH1 rate metadata was invalid or changed during this run; window timing is unverified; no trim applied.";
                 else
                 {
                     long revision = _chanCfg[0].BeginFrontEndObservation();
@@ -17576,6 +17587,8 @@ namespace Enf.OcsFFT.App.Views
                 ISampleSource source = _sources[0];
                 ScopeChannel channel = _chanCfg[0];
                 long revisionBeforeRead = channel.BeginFrontEndObservation();
+                object calibrationToken;
+                CalTable cal = Enf.OcsFFT.App.Services.BoardSession.SnapshotCalibration(out calibrationToken);
                 BumpMeterWindow();
                 double t0, span;
                 double[] win = MeterWindowCached(0, out t0, out span);
@@ -17615,7 +17628,6 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
 
-                CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
                 DacChannelCal prevDac = cal.FindDac(0) ?? new DacChannelCal { ChannelIndex = 0, PinName = "PA4" };
                 double prevGain = prevDac.GainTrim > 0.0 ? prevDac.GainTrim : 1.0;
                 double prevOff = prevDac.OffsetVolts;
@@ -17631,7 +17643,12 @@ namespace Enf.OcsFFT.App.Views
                 // later device update throws. Once attempted, failure is not
                 // proof that the previous table remained unchanged.
                 applyAttempted = true;
-                Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(cal);
+                if (!Enf.OcsFFT.App.Services.BoardSession.TryApplyCalibrationIfCurrent(cal, calibrationToken, device))
+                {
+                    applyAttempted = false; // the conditional operation published nothing
+                    SetCalStudioStatus("Calibration or the shared board changed during auto-trim; no trim applied.", 2);
+                    return;
+                }
                 applied = true;
                 if (CalDac1GainBox != null) CalDac1GainBox.Text = newGain.ToString("0.00000", CultureInfo.InvariantCulture);
                 if (CalDac1OffsetBox != null) CalDac1OffsetBox.Text = newOff.ToString("0.0000", CultureInfo.InvariantCulture);

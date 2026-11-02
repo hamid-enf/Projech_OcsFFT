@@ -10,11 +10,31 @@ namespace Enf.OcsFFT.App.Services
     internal static class BoardSession
     {
         private static CalTable _table=CalTable.CreateNominal();
+        private static object _token=new object();
+        public static IAcquisitionDevice Device;
         public static int Applies; public static bool ThrowAfterApply;
-        public static CalTable ActiveCalibration { get { return _table.Clone(); } }
+        public static Action AfterSnapshot;
+        public static CalTable ActiveCalibration
+        {
+            get
+            {
+                CalTable snapshot = _table.Clone();
+                Action callback = AfterSnapshot; AfterSnapshot = null;
+                if (callback != null) callback();
+                return snapshot;
+            }
+        }
+        public static CalTable SnapshotCalibration(out object token)
+        { token=_token; return ActiveCalibration; }
         public static void ApplyCalibration(CalTable table)
-        { table.Validate(); _table=table.Clone(); Applies++; if(ThrowAfterApply) throw new InvalidOperationException("fake device apply failed"); }
-        public static void Reset() { _table=CalTable.CreateNominal(); Applies=0; ThrowAfterApply=false; }
+        { table.Validate(); _table=table.Clone(); _token=new object(); Applies++; if(ThrowAfterApply) throw new InvalidOperationException("fake device apply failed"); }
+        public static bool TryApplyCalibrationIfCurrent(CalTable table, object token, IAcquisitionDevice expectedDevice)
+        {
+            if (!object.ReferenceEquals(token,_token) || expectedDevice==null
+                || !object.ReferenceEquals(expectedDevice,Device) || Device.State!=DeviceState.Streaming) return false;
+            ApplyCalibration(table); return true;
+        }
+        public static void Reset() { _table=CalTable.CreateNominal(); _token=new object(); Device=null; Applies=0; ThrowAfterApply=false; AfterSnapshot=null; }
     }
 }
 internal sealed class FakeDevice : IAcquisitionDevice
@@ -24,9 +44,15 @@ internal sealed class FakeDevice : IAcquisitionDevice
     public DeviceState State { get { return CurrentState; } }
     public void Open() { } public void Close() { } public void Configure(AcquisitionRequest request) { }
     public void Start() { } public void Stop() { } public void Dispose() { }
-    public event EventHandler<DeviceDataEventArgs> DataAvailable { add { } remove { } }
+    public event EventHandler<DeviceDataEventArgs> DataAvailable;
     public event EventHandler<DeviceErrorEventArgs> Error { add { } remove { } }
     public event EventHandler Completed { add { } remove { } }
+    public void PushRate(long first, double rate)
+    {
+        var frame = new DeviceFrame { FirstSampleIndex = first, SampleRateHz = rate };
+        frame.Channels.Add(new DeviceChannelData { ChannelId = "CH1", Analog = new[] { 1.65 } });
+        if (DataAvailable != null) DataAvailable(this, new DeviceDataEventArgs(frame));
+    }
 }
 internal enum MessageBoxButton { YesNo }
 internal enum MessageBoxImage { Warning }
@@ -59,6 +85,7 @@ internal sealed class CalibrationHarness
     internal CalibrationHarness()
     {
         _runDevice=new FakeDevice();
+        Enf.OcsFFT.App.Services.BoardSession.Device=_runDevice;
         _sources[0]=new DeviceStreamSource(_runDevice,"CH1",_activeSampleRate,64);
         Window=new double[128];
         for(int i=0;i<Window.Length;i++) Window[i]=1.65+.8*Math.Sin(2*Math.PI*i/32);
@@ -88,7 +115,8 @@ internal static class Program
         h=Fresh(); h._pa4CalRefRunning=false; h.Auto(); Check("reference not commanded does not apply",Unchanged(h));
         h=Fresh(); h._runDevice=null; h.Auto(); Check("no live board does not apply",Unchanged(h));
         h=Fresh(); ((FakeDevice)h._runDevice).CurrentState=DeviceState.Faulted; h.Auto();
-        Check("faulted acquisition device is refused",Unchanged(h));
+        Check("faulted acquisition device is refused",Unchanged(h) && MessageBox.Calls==0
+            && h.Status.Contains("not streaming"));
         foreach(var state in new[]{DeviceState.Disconnected,DeviceState.Idle,DeviceState.Armed})
         {
             h=Fresh(); ((FakeDevice)h._runDevice).CurrentState=state; h.Auto();
@@ -97,6 +125,19 @@ internal static class Program
         h=Fresh(); h._sources[0]=null; h.Auto(); Check("missing physical CH1 does not apply",Unchanged(h));
         h=Fresh(); h._sources[0]=new DeviceStreamSource(h._runDevice,"CH2",32000,64); h.Auto();
         Check("wrong physical lane does not apply",Unchanged(h));
+        h=Fresh(); h._sources[0]=new DeviceStreamSource(new FakeDevice(),"CH1",32000,64); h.Auto();
+        Check("CH1 source belonging to a different device is refused",Unchanged(h));
+        h=Fresh(); h._sources[0]=new PumpedSampleSource(new DeviceStreamSource(new FakeDevice(),"CH1",32000,64),64); h.Auto();
+        Check("pumped CH1 source belonging to a different device is refused",Unchanged(h));
+        h=Fresh(); ((FakeDevice)h._runDevice).PushRate(0,double.PositiveInfinity); h.Auto();
+        Check("invalid CH1 rate metadata makes auto-trim unavailable",Unchanged(h) && h.Status.Contains("rate metadata"));
+        h=Fresh(); var pumpRate=new PumpedSampleSource((DeviceStreamSource)h._sources[0],64); h._sources[0]=pumpRate;
+        ((FakeDevice)h._runDevice).PushRate(0,32000); ((FakeDevice)h._runDevice).PushRate(1,16000); h.Auto();
+        Check("pumped CH1 rate transition makes auto-trim unavailable",Unchanged(h) && h.Status.Contains("rate metadata"));
+        h=Fresh(); ((FakeDevice)h._runDevice).PushRate(0,32000); ((FakeDevice)h._runDevice).PushRate(0,16000); h.Auto();
+        Check("a skipped differently rated duplicate does not manufacture a rate transition",Enf.OcsFFT.App.Services.BoardSession.Applies==1);
+        h=Fresh(); h.OnRead=()=>((FakeDevice)h._runDevice).PushRate(0,double.PositiveInfinity); h.Auto();
+        Check("rate metadata becoming invalid during the window read is refused",Unchanged(h));
         h=Fresh(); h._triggerMode=true; h.Auto(); Check("triggered window is not assumed live rolling",Unchanged(h));
         h=Fresh(); h._deepWindow[0]=h.Window; h.Auto(); Check("retained deep window is refused",Unchanged(h));
         h=Fresh(); h._acquireMode=AcquireMode.HighRes; h.Auto(); Check("processed acquisition mode is refused",Unchanged(h));
@@ -172,7 +213,40 @@ internal static class Program
         h=Fresh(); Enf.OcsFFT.App.Services.BoardSession.ThrowAfterApply=true; h.Auto();
         Check("partial apply failure reports that calibration may have changed",Enf.OcsFFT.App.Services.BoardSession.Applies==1
             && h.Status.Contains("may have changed") && h.CalAutoTrimDacButton.IsEnabled);
+        h=Fresh();
+        Enf.OcsFFT.App.Services.BoardSession.AfterSnapshot=()=> {
+            var other=CalTable.CreateNominal(); other.UpsertDac(new DacChannelCal { ChannelIndex=1, PinName="PA5", GainTrim=1.1 });
+            Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(other);
+        };
+        h.Auto(); var afterRace=Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
+        Check("concurrent PA5 calibration is preserved and stale PA4 trim is refused",
+            Enf.OcsFFT.App.Services.BoardSession.Applies==1 && Math.Abs(afterRace.FindDac(1).GainTrim-1.1)<1e-12
+            && h.Repushes==0 && h.CalDac1GainBox.Text=="unchanged" && h.Status.Contains("changed"));
+        h=Fresh(); h.OnRead=()=>Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(CalTable.CreateNominal()); h.Auto();
+        Check("table publication during window read invalidates its snapshot",Enf.OcsFFT.App.Services.BoardSession.Applies==1
+            && h.Repushes==0 && h.Status.Contains("changed"));
+        h=Fresh(); h.OnRead=()=>{ Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(CalTable.CreateNominal());
+            Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(CalTable.CreateNominal()); }; h.Auto();
+        Check("same-valued calibration ABA also invalidates its snapshot",Enf.OcsFFT.App.Services.BoardSession.Applies==2
+            && h.Repushes==0 && h.Status.Contains("changed"));
+        h=Fresh(); h.OnRead=()=>Enf.OcsFFT.App.Services.BoardSession.Device=new FakeDevice(); h.Auto();
+        Check("replacement shared session device refuses stale run",Enf.OcsFFT.App.Services.BoardSession.Applies==0
+            && h.Repushes==0 && h.Status.Contains("changed"));
         Console.WriteLine("SCOPE AUTO-TRIM: "+pass+" passed / "+fail+" failed; fake UI/device, no physical provenance");
     }
-    public static int Main() { try { MainTests(); } catch(Exception e) { fail++; Console.WriteLine("[ERROR] "+e); } return fail==0 ? 0 : 1; }
+    private static void IdentityOnly()
+    {
+        // In this isolated test the separate preconditions are deliberately
+        // stubbed true, so they cannot mask the event handler's own post-read
+        // device-identity check. This is not the normal behavioral suite.
+        var h=Fresh(); h.OnRead=()=>h._runDevice=new FakeDevice(); h.Auto();
+        Check("replacement acquisition device during window read is refused",Unchanged(h));
+        Console.WriteLine("SCOPE ISOLATED DEVICE IDENTITY: "+pass+" passed / "+fail+" failed; fake UI/device");
+    }
+    public static int Main(string[] args)
+    {
+        try { if(args.Length==1 && args[0]=="--isolate-device-identity") IdentityOnly(); else MainTests(); }
+        catch(Exception e) { fail++; Console.WriteLine("[ERROR] "+e); }
+        return fail==0 ? 0 : 1;
+    }
 }

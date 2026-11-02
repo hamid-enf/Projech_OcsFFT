@@ -133,6 +133,11 @@ def main():
                 raise RuntimeError(name+': mutant failed to compile; NOT caught\n'+built.stdout+built.stderr)
             cmd+=['--core-dir',str(case)]
         cmd+=['--out',str(case/'run')]
+        if name=='Scope ignores replacement of the acquisition device':
+            # The new same-device precondition also rejects this fixture.
+            # Isolate the post-read identity guard so that it remains tested
+            # rather than counting that independent guard as this mutation.
+            cmd+=['--isolate-device-identity']
         if probe=='MsoPeelerIntegrityProbe': cmd+=['--quick']
         run=subprocess.run(cmd,cwd=ROOT,capture_output=True,text=True,timeout=180)
         (case/'result.log').write_text(run.stdout+run.stderr,encoding='utf-8')

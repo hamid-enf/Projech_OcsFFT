@@ -1,6 +1,7 @@
 // Actual native 2D control against fake WPF drawing records, not Windows rendering.
 using System;
 using Enf.OcsFFT.Charting.Native;
+using Enf.OcsFFT.App.Views;
 
 internal static partial class Program
 {
@@ -47,5 +48,19 @@ internal static partial class Program
         chart.SetTrace(trace, -2, 2); after = Render(chart);
         Check(after.Texts.Contains("Signal value (source units)"),
             "explicit time title belongs to this display surface and returns for a later time trace");
+        chart.SetTimeValueAxisTitle("Synthetic waveform amplitude in arbitrary units");
+        chart.SetSpectrum(trace, -2, 2);
+        chart.SetDenseAnalog(ChartLabSamples.DenseAnalogWithArtifacts(), -2, 2);
+        after=Render(chart); newPlot=PlotRecord(after).Rect;
+        int expectedBins=Math.Max(1,(int)Math.Min(NativeEnvelopeProjection.MaxBins,Math.Floor(newPlot.Width/2.0)));
+        Check(chart.IsDense && chart.DenseBinCount==expectedBins,
+            "switching spectrum to dense uses the incoming time-title gutter for bucket planning");
+        chart.SetXyTrace(new NativeXyTrace(new[] { 0.0, 1.0 }, new[] { 0.0, 1.0 }, null), xyView);
+        chart.ToggleValueAxisSide();
+        chart.SetDenseAnalog(ChartLabSamples.DenseAnalogWithArtifacts(), -2, 2);
+        after=Render(chart); newPlot=PlotRecord(after).Rect;
+        expectedBins=Math.Max(1,(int)Math.Min(NativeEnvelopeProjection.MaxBins,Math.Floor(newPlot.Width/2.0)));
+        Check(chart.IsDense && chart.DenseBinCount==expectedBins,
+            "switching XY to dense with the other Y-axis side uses the new time layout");
     }
 }
