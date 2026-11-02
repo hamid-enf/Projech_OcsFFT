@@ -2108,7 +2108,11 @@ namespace Enf.OcsFFT.Transport
                                 {
                                     FirstSampleIndex = _sessionWireIndex,   // GPT-F01: the honest axis (emitted + gaps)
                                     Channels = sessionChannels,
-                                    RawChannels = rawChannels
+                                    RawChannels = rawChannels,
+                                    // EmitFrame runs outside _gate; capture this
+                                    // accepted datagram's format now, before a
+                                    // later packet can replace LastAccepted.
+                                    RawI8 = _parser.LastAccepted.Format == EnfProtocol.FmtI8
                                 }
                             };
                             _sessionEmitted += count;
@@ -2328,7 +2332,11 @@ namespace Enf.OcsFFT.Transport
                 bool hasTrim = adcTrim != null && !adcTrim.IsIdentity;
                 for (int i = 0; i < raw.Length; i++)
                 {
-                    double volts = EnfVolts.ToVolts(raw[i], effVref);
+                    // FmtI8 explicitly carries the signed high byte of the
+                    // firmware's left-aligned i16 code. Restore that grid
+                    // before calibration; the public parser keeps wire codes.
+                    short code = pending.RawI8 ? (short)(raw[i] << 8) : raw[i];
+                    double volts = EnfVolts.ToVolts(code, effVref);
                     if (hasTrim) volts = adcTrim.ApplyPinVolts(volts);
                     analog[i] = profile != null ? profile.ToEngineering(volts) : volts;
                 }
@@ -2963,6 +2971,7 @@ namespace Enf.OcsFFT.Transport
             /// carries — one DeviceChannelData per entry, lockstep.</summary>
             public DeviceChannel[] Channels;
             public short[][] RawChannels;
+            public bool RawI8;
         }
     }
     /// <summary>R280: the payload of EnfDevice.FftResultsReceived — one
