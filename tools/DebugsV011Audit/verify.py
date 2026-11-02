@@ -162,9 +162,19 @@ def vector_audit(members):
     print('[PASS] probe input coverage: 26 unique names; 3/22/1 metadata labels (not independent validation)')
 
 
-def selftest_audit():
-    data = (ROOT / 'selftest.txt').read_bytes()
-    require(sha(data) == SELFTEST_SHA, 'selftest.txt changed; inspect and update the dated report')
+def selftest_audit(data=None):
+    if data is None:
+        data = (ROOT / 'selftest.txt').read_bytes()
+    # Git for Windows can check out a text file as CRLF, and some Windows
+    # editors prepend a UTF-8 BOM. Those encoding-only differences must not
+    # make the dated report appear to have changed. Do NOT normalize other
+    # whitespace or silently accept a genuinely different self-test result.
+    canonical = data[3:] if data.startswith(b'\xef\xbb\xbf') else data
+    canonical = canonical.replace(b'\r\n', b'\n')
+    require(sha(canonical) == SELFTEST_SHA,
+            'selftest.txt CONTENT changed after CRLF/BOM normalization '
+            '(normalized SHA256: ' + sha(canonical) + '); inspect the new report; '
+            'this is not a product-test failure')
     text = data.decode('utf-8-sig')
     passed = re.findall(r'^\s*\[PASS\]', text, re.MULTILINE)
     failed = re.findall(r'^\s*\[FAIL\]', text, re.MULTILINE)
@@ -179,7 +189,8 @@ def selftest_audit():
     require(any('Enf.Ffta.dll' in x and 'DllNotFoundException' in x for x in skips)
             and any('net10.0' in x and 'Script Lab' in x for x in skips),
             'self-test skip reasons differ')
-    print('[PASS] selftest.txt: 5127 PASS lines, 0 FAIL lines, including two skipped placeholders')
+    ending = ' (CRLF/UTF-8 BOM normalized)' if canonical != data else ''
+    print('[PASS] selftest.txt: 5127 PASS lines, 0 FAIL lines, including two skipped placeholders' + ending)
 
 
 def sequence(prefix, start, end, width=0):

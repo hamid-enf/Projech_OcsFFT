@@ -64,6 +64,27 @@ class AuditControls(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'vector JSON SHA changed'):
             audit.vector_audit({'OcsFFT_Debug_Package/golden/vectors_all.json': b'[]'})
 
+    def test_selftest_windows_checkout_and_utf8_bom(self):
+        original = (audit.ROOT / 'selftest.txt').read_bytes()
+        if original.startswith(b'\xef\xbb\xbf'):
+            original = original[3:]
+        lf = original.replace(b'\r\n', b'\n')
+        for data in (lf, lf.replace(b'\n', b'\r\n'), b'\xef\xbb\xbf' + lf,
+                     b'\xef\xbb\xbf' + lf.replace(b'\n', b'\r\n')):
+            with self.subTest(bom=data.startswith(b'\xef\xbb\xbf'), crlf=b'\r\n' in data):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    audit.selftest_audit(data)
+
+    def test_selftest_real_content_change_is_not_ignored(self):
+        original = (audit.ROOT / 'selftest.txt').read_bytes()
+        if original.startswith(b'\xef\xbb\xbf'):
+            original = original[3:]
+        original = original.replace(b'\r\n', b'\n')
+        changed = original.replace(b'Passed: 5127   Failed: 0', b'Passed: 5128   Failed: 0', 1)
+        self.assertNotEqual(original, changed)
+        with self.assertRaisesRegex(ValueError, 'CONTENT changed after CRLF/BOM normalization'):
+            audit.selftest_audit(b'\xef\xbb\xbf' + changed.replace(b'\n', b'\r\n'))
+
     def test_reject_traversal(self):
         stream = io.BytesIO()
         with zipfile.ZipFile(stream, 'w') as archive:
