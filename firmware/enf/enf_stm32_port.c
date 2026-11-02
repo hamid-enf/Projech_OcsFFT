@@ -570,15 +570,37 @@ static uint32_t port_adc_sample_time(uint16_t x10)
     }
 }
 
+/* The controller reads this only after a failed engine_start. Reset it
+ * before every attempt, so a previous failure can never label a new one. */
+static ENF_AdcStartFault adc_start_fault;
+static uint8_t adc_start_fault_valid;
+
+static int adc_start_fail(uint8_t stage, int engine, uint8_t resolution,
+                          uint8_t hal_status, uint32_t actual, uint32_t expected)
+{
+    adc_start_fault.stage = stage;
+    adc_start_fault.engine = engine < 0 ? 0u : (uint8_t)(engine + 1);
+    adc_start_fault.resolution = resolution;
+    adc_start_fault.hal_status = hal_status;
+    adc_start_fault.revision = HAL_GetREVID();
+    adc_start_fault.actual_res = actual;
+    adc_start_fault.expected_res = expected;
+    adc_start_fault_valid = 1u;
+    return -1;
+}
+
 static int engine_arm(int i, uint32_t arr, uint8_t resolution,
                       uint16_t sample_time_x10)
 {
     if (!port_resolution_ok(resolution)) {
-        return -1;                     /* a non-native ask arms nothing */
+        return adc_start_fail(ENF_ADC_START_RESOLUTION, i, resolution, 0xFFu,
+                              UINT32_MAX, UINT32_MAX);
     }
     if (!port_sample_time_ok(sample_time_x10)) {
-        return -1;                     /* R278: not a ladder rung */
+        return adc_start_fail(ENF_ADC_START_SAMPLE_TIME, i, resolution, 0xFFu,
+                              UINT32_MAX, UINT32_MAX);
     }
+    HAL_StatusTypeDef hal;
     GPIO_InitTypeDef gpio;
     ADC_ChannelConfTypeDef ch;
     TIM_MasterConfigTypeDef mc;
@@ -617,8 +639,10 @@ static int engine_arm(int i, uint32_t arr, uint8_t resolution,
     e->hdma.Init.Mode = DMA_CIRCULAR;
     e->hdma.Init.Priority = DMA_PRIORITY_HIGH;
     e->hdma.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
-    if (HAL_DMA_Init(&e->hdma) != HAL_OK) {
-        return -1;
+    hal = HAL_DMA_Init(&e->hdma);
+    if (hal != HAL_OK) {
+        return adc_start_fail(ENF_ADC_START_DMA_INIT, i, resolution, (uint8_t)hal,
+                              UINT32_MAX, UINT32_MAX);
     }
 
     /* the ADC: one channel, ITS timer's TRGO pacing, DMA circular,
@@ -648,16 +672,22 @@ static int engine_arm(int i, uint32_t arr, uint8_t resolution,
     e->hadc.Init.Overrun = ADC_OVR_DATA_OVERWRITTEN;
     e->hadc.Init.LeftBitShift = ADC_LEFTBITSHIFT_NONE;
     e->hadc.Init.OversamplingMode = DISABLE;
-    if (HAL_ADC_Init(&e->hadc) != HAL_OK) {
-        return -1;
+    hal = HAL_ADC_Init(&e->hadc);
+    if (hal != HAL_OK) {
+        return adc_start_fail(ENF_ADC_START_ADC_INIT, i, resolution, (uint8_t)hal,
+                              UINT32_MAX, UINT32_MAX);
     }
     /* Read back CFGR RES after HAL_ADC_Init and refuse an unexpected field.
      * The expected physical field accounts for the project's H743 HAL
      * revision-specific 8-bit translation (100 on Rev.Y, 111 above Y).
      * A matching register is not proof of physical sample fidelity. */
-    if ((e->hadc.Instance->CFGR & ADC_CFGR_RES)
-        != port_adc_expected_res_field(resolution)) {
-        return -1;
+    {
+        uint32_t actual = e->hadc.Instance->CFGR & ADC_CFGR_RES;
+        uint32_t expected = port_adc_expected_res_field(resolution);
+        if (actual != expected) {
+            return adc_start_fail(ENF_ADC_START_RES_READBACK, i, resolution,
+                                  (uint8_t)HAL_OK, actual, expected);
+        }
     }
     __HAL_LINKDMA(&e->hadc, DMA_Handle, e->hdma);
 
@@ -680,17 +710,21 @@ static int engine_arm(int i, uint32_t arr, uint8_t resolution,
     ch.SingleDiff = ADC_SINGLE_ENDED;
     ch.OffsetNumber = ADC_OFFSET_NONE;
     ch.Offset = 0;
-    if (HAL_ADC_ConfigChannel(&e->hadc, &ch) != HAL_OK) {
-        return -1;
+    hal = HAL_ADC_ConfigChannel(&e->hadc, &ch);
+    if (hal != HAL_OK) {
+        return adc_start_fail(ENF_ADC_START_CHANNEL, i, resolution, (uint8_t)hal,
+                              UINT32_MAX, UINT32_MAX);
     }
     /* the 3-argument calibration (their HAL generation added
      * CalibrationMode: offset-only — the documented after-power-up duty;
      * the slower offset+linearity mode and the factory FactorLoad stay
      * P2 accuracy work). ADC_CALIB_OFFSET verified against the real
      * adc_ex.h. One calibration per ADC, per the H7 rules. */
-    if (HAL_ADCEx_Calibration_Start(&e->hadc, ADC_CALIB_OFFSET,
-                                    ADC_SINGLE_ENDED) != HAL_OK) {
-        return -1;
+    hal = HAL_ADCEx_Calibration_Start(&e->hadc, ADC_CALIB_OFFSET,
+                                      ADC_SINGLE_ENDED);
+    if (hal != HAL_OK) {
+        return adc_start_fail(ENF_ADC_START_CALIBRATION, i, resolution, (uint8_t)hal,
+                              UINT32_MAX, UINT32_MAX);
     }
 
     /* the pacing timer: one TRGO per sample period (240 MHz/rate law,
@@ -707,26 +741,34 @@ static int engine_arm(int i, uint32_t arr, uint8_t resolution,
         e->htim.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
         e->htim.Init.RepetitionCounter = 0;
         e->htim.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-        if (HAL_TIM_Base_Init(&e->htim) != HAL_OK) {
-            return -1;
+        hal = HAL_TIM_Base_Init(&e->htim);
+        if (hal != HAL_OK) {
+            return adc_start_fail(ENF_ADC_START_TIMER_INIT, i, resolution, (uint8_t)hal,
+                                  UINT32_MAX, UINT32_MAX);
         }
         mc.MasterOutputTrigger = TIM_TRGO_UPDATE;
         mc.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
-        if (HAL_TIMEx_MasterConfigSynchronization(&e->htim, &mc) != HAL_OK) {
-            return -1;
+        hal = HAL_TIMEx_MasterConfigSynchronization(&e->htim, &mc);
+        if (hal != HAL_OK) {
+            return adc_start_fail(ENF_ADC_START_TIMER_CONFIG, i, resolution, (uint8_t)hal,
+                                  UINT32_MAX, UINT32_MAX);
         }
     }
 
     e->w = 0;
     e->prev_pos = 0;
-    if (HAL_ADC_Start_DMA(&e->hadc, (uint32_t *)(uintptr_t)enf_hw[i].ring,
-                          ENF_ADC_RING) != HAL_OK) {
-        return -1;
+    hal = HAL_ADC_Start_DMA(&e->hadc, (uint32_t *)(uintptr_t)enf_hw[i].ring,
+                            ENF_ADC_RING);
+    if (hal != HAL_OK) {
+        return adc_start_fail(ENF_ADC_START_ADC_DMA, i, resolution, (uint8_t)hal,
+                              UINT32_MAX, UINT32_MAX);
     }
     if (adc_shared_tim6 == 0u) {
-        if (HAL_TIM_Base_Start(&e->htim) != HAL_OK) {
+        hal = HAL_TIM_Base_Start(&e->htim);
+        if (hal != HAL_OK) {
             (void)HAL_ADC_Stop_DMA(&e->hadc);
-            return -1;
+            return adc_start_fail(ENF_ADC_START_TIMER_START, i, resolution, (uint8_t)hal,
+                                  UINT32_MAX, UINT32_MAX);
         }
     }
     e->running = 1;
@@ -782,16 +824,20 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
 {
     uint32_t arr, ceiling;
     int i;
+    HAL_StatusTypeDef hal;
 
     (void)ctx;
+    adc_start_fault_valid = 0u;
     /* the window is real silicon, not a wish: the 16-bit ARR floor and
      * the 36 MHz kernel ceiling (a rate outside it NEVER arms anything) */
     if (rate < ENF_ADC_RATE_MIN || rate > ENF_ADC_RATE_MAX) {
-        return -1;
+        return adc_start_fail(ENF_ADC_START_RATE, -1, resolution, 0xFFu,
+                              UINT32_MAX, UINT32_MAX);
     }
     /* R264: the resolution window is silicon too — the H7's native set */
     if (!port_resolution_ok(resolution)) {
-        return -1;
+        return adc_start_fail(ENF_ADC_START_RESOLUTION, -1, resolution, 0xFFu,
+                              UINT32_MAX, UINT32_MAX);
     }
     /* R278: and so is the (rate, sampling, resolution) COUPLING — a pace
      * above kernel/(smp + N/2 + 0.5) would request a conversion while
@@ -802,7 +848,8 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
      * the app already knows how to show. */
     ceiling = port_rate_ceiling_hz(sample_time_x10, resolution);
     if (rate > ceiling) {
-        return -1;
+        return adc_start_fail(ENF_ADC_START_RATE_WINDOW, -1, resolution, 0xFFu,
+                              UINT32_MAX, UINT32_MAX);
     }
 
     arr = (ENF_TIM_CLK / rate) - 1u;        /* <= 65534 by the floor */
@@ -818,14 +865,24 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
         }
     }
     if (adc_shared_tim6 != 0u) {
-        if (HAL_TIM_Base_Start(&enf_eng[0].htim) != HAL_OK) {
+        hal = HAL_TIM_Base_Start(&enf_eng[0].htim);
+        if (hal != HAL_OK) {
             for (i = 2; i >= 0; i--) {
                 engine_disarm(i);
             }
-            return -1;
+            return adc_start_fail(ENF_ADC_START_SHARED_START, 0, resolution,
+                                  (uint8_t)hal, UINT32_MAX, UINT32_MAX);
         }
     }
     return 0;
+}
+
+static int port_engine_start_fault(void *ctx, ENF_AdcStartFault *out)
+{
+    (void)ctx;
+    if (adc_start_fault_valid == 0u || out == NULL) return 0;
+    *out = adc_start_fault;
+    return 1;
 }
 
 static void port_engine_stop(void *ctx)
@@ -3671,7 +3728,8 @@ static const ENF_Port stm32_port = {
     port_pwm_pattern_sync_start,  /* R189: <10 ns multi-timer sync release */
     port_pwm_pattern_is_running,  /* R189: DMA_NORMAL burst completion reap */
     port_logic_supported_groups,
-    port_logic_supported_lanes
+    port_logic_supported_lanes,
+    port_engine_start_fault
 };
 
 const ENF_Port *ENF_STM32_Port(void)

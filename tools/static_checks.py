@@ -20293,7 +20293,10 @@ def check_r265_ifft_realtime_round():
          "if (bits == 8u && HAL_GetREVID() > REV_ID_Y)",
          "field |= ADC_CFGR_RES_1 | ADC_CFGR_RES_0;",
          "return field & ADC_CFGR_RES;",
-         "!= port_adc_expected_res_field(resolution)"],
+         "uint32_t actual = e->hadc.Instance->CFGR & ADC_CFGR_RES;",
+         "uint32_t expected = port_adc_expected_res_field(resolution);",
+         "if (actual != expected) {",
+         "return adc_start_fail(ENF_ADC_START_RES_READBACK"],
         "revision-aware ADC register readback; a mismatch still refuses")
     hal_h = read_text(os.path.join(fw, "tests", "stubs", "stm32h7xx_hal.h")).decode("utf-8-sig", errors="replace")
     pins("stm32h7xx_hal.h", hal_h,

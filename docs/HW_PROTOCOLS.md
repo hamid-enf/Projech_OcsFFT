@@ -126,6 +126,22 @@ stays as the yardstick both for the boot check and the host battery.
 `0x01` ERR_BAD_CMD · `0x02` ERR_BAD_LEN · `0x03` ERR_PARAM · `0x04`
 ERR_ORDER · `0x05` ERR_BUSY · `0x06` ERR_OVERRUN.
 
+**Optional START refusal evidence.** On `START` / `ERR_PARAM`, a port
+that implements `engine_start_fault` may append exactly 20 bytes after
+STATUS: `[0x41,0x53,version=1,stage,engine,resolution,hal_status,0,revision:u32 LE,actual_res:u32 LE,expected_res:u32 LE]`.
+`engine` is 1..3 (ADC1..3), or 0 if no engine was selected; `hal_status`
+is the returned HAL status (0..3), or `0xFF` when no HAL call supplies
+one. The two RES fields are the masked register field and its expected
+value on a readback mismatch; otherwise both are `0xFFFFFFFF` (unknown).
+`revision` is the raw `HAL_GetREVID()` value. Stage codes are defined in
+`firmware/enf/enf.h` (`ENF_ADC_START_*`); unknown codes must not be
+translated into a guessed cause. The body is emitted only when
+`engine_start` failed and the optional port supplied a fault, not on
+other ERR_PARAM paths. An older firmware/port may send no body and older
+PC software may ignore it; success still returns exactly one SID byte.
+Retries replay the cached response. This is diagnostic evidence about the
+reported branch, **not proof of analog sampling or hardware health**.
+
 ### 1.3 THE CONFIG-FIRST LAW + THE CONFIG-PARITY LAW
 
 **«همیشه ابتدا باید کانفیک ست بشه»** — the session cycle is fixed:

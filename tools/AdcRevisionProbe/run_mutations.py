@@ -40,10 +40,8 @@ MUTATIONS = (
      'field |= ADC_CFGR_RES_1 | ADC_CFGR_RES_0;', 'field |= ADC_CFGR_RES_1;',
      'engine: HAL Rev-V 8-bit arms with exact RES readback'),
     ('disabled-readback',
-     'if ((e->hadc.Instance->CFGR & ADC_CFGR_RES)\n'
-     '        != port_adc_expected_res_field(resolution)) {',
-     'if (((e->hadc.Instance->CFGR & ADC_CFGR_RES)\n'
-     '        != port_adc_expected_res_field(resolution)) && 0) {',
+     'if (actual != expected) {',
+     'if (actual != expected && 0) {',
      'engine: HAL Rev-Y rejects corrupted 8-bit readback'),
 )
 

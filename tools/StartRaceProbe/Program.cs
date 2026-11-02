@@ -15,6 +15,7 @@ internal sealed class RaceBoard : ITransport, IEnfDatagramSource
     public int Early, AfterReply;
     public bool MixedStartReply, ReuseBuffer, NoResponse, InvalidTail, Jumbo;
     public byte Status = EnfProtocol.StOk, Sid = 1;
+    public byte[] StartBody;  // optional board evidence; null preserves legacy fixture behavior
     public bool EmptySid;
     public ManualResetEvent StartEntered, AllowResponse, ConfigureEntered, AllowConfigureResponse, StopEntered, AllowStopResponse;
     public bool NoConfigureResponse, NoStopResponse;
@@ -100,7 +101,7 @@ internal sealed class RaceBoard : ITransport, IEnfDatagramSource
         if (AllowResponse != null && !AllowResponse.WaitOne(5000)) throw new Exception("fixture timed out waiting to answer START");
         if (NoResponse) return;
         byte[] response = EnfProtocol.CtlResponseChunk((byte)(cmd | 0x80), seq, Status,
-            EmptySid ? new byte[0] : new byte[] { Sid });
+            StartBody ?? (EmptySid ? new byte[0] : new byte[] { Sid }));
         byte[] answer = MixedStartReply
             ? Data(0, 1, response)
             : Concat(EnfProtocol.StreamHeader(0, 0, 0), response);
@@ -375,7 +376,60 @@ internal static class StartRaceProbe
                 text.Contains("12-bit") && text.Contains("XFER MINMAX") && text.Contains("\u00f74")
                 && text.Contains("internal failure stage is unknown"), text);
         }
-        b = new RaceBoard(0, false) { Status = EnfProtocol.StBusy };
+        byte[] evidence = {
+            (byte)'A', (byte)'S', 1, 7, 2, 8, 0, 0,
+            0x03, 0x20, 0, 0, 0x10, 0, 0, 0, 0x1c, 0, 0, 0
+        };
+        b = new RaceBoard(0, false) { Status = EnfProtocol.StParam, StartBody = evidence };
+        using (var d = new EnfDevice(b, b, new EnfDeviceOptions { CommandTimeoutMs = 40 }))
+        {
+            d.Open(); var req = Request(); req.ResolutionBits = 8; d.Configure(req);
+            string text = "";
+            try { d.Start(); } catch (InvalidOperationException ex) { text = ex.Message; }
+            Check("board v1 START diagnostic identifies the reported stage and raw revision/readback",
+                text.Contains("board START diagnostic v1") && text.Contains("ADC CFGR.RES readback mismatch")
+                && text.Contains("ADC2") && text.Contains("8-bit") && text.Contains("0x2003")
+                && text.Contains("actual=0x00000010") && text.Contains("expected=0x0000001C")
+                && !text.Contains("internal failure stage is unknown"), text);
+        }
+        byte[] halEvidence = {
+            (byte)'A', (byte)'S', 1, 5, 2, 12, 2, 0,
+            0x03, 0x20, 0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+        };
+        b = new RaceBoard(0, false) { Status = EnfProtocol.StParam, StartBody = halEvidence };
+        using (var d = Open(b))
+        {
+            string text = "";
+            try { d.Start(); } catch (InvalidOperationException ex) { text = ex.Message; }
+            Check("board HAL failure omits unknown readback and retains the returned status",
+                text.Contains("stage=HAL DMA init") && text.Contains("HAL status=2")
+                && !text.Contains("CFGR.RES actual="), text);
+        }
+        byte[] futureStage = (byte[])halEvidence.Clone(); futureStage[3] = 255;
+        b = new RaceBoard(0, false) { Status = EnfProtocol.StParam, StartBody = futureStage };
+        using (var d = Open(b))
+        {
+            string text = "";
+            try { d.Start(); } catch (InvalidOperationException ex) { text = ex.Message; }
+            Check("unknown board stage is shown as an id, not guessed",
+                text.Contains("stage=unrecognized stage 255") && !text.Contains("stage=HAL DMA init"), text);
+        }
+        foreach (byte[] bad in new[] {
+            new byte[] { (byte)'A', (byte)'S', 1, 7 },
+            new byte[] { (byte)'A', (byte)'S', 2, 7, 2, 8, 0, 0, 3, 32, 0, 0, 16, 0, 0, 0, 28, 0, 0, 0 },
+            new byte[] { (byte)'A', (byte)'S', 1, 7, 9, 8, 0, 0, 3, 32, 0, 0, 16, 0, 0, 0, 28, 0, 0, 0 }
+        })
+        {
+            b = new RaceBoard(0, false) { Status = EnfProtocol.StParam, StartBody = bad };
+            using (var d = Open(b))
+            {
+                string text = "";
+                try { d.Start(); } catch (InvalidOperationException ex) { text = ex.Message; }
+                Check("truncated, future-version or invalid board evidence remains unknown",
+                    text.Contains("internal failure stage is unknown") && !text.Contains("board START diagnostic v1"), text);
+            }
+        }
+        b = new RaceBoard(0, false) { Status = EnfProtocol.StBusy, StartBody = evidence };
         using (var d = Open(b))
         {
             string text = "";

@@ -367,6 +367,21 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                                         dev->cfg.rate,
                                         dev->cfg.resolution,
                                         dev->cfg.sample_time_x10) != 0) {
+                ENF_AdcStartFault fault;
+                /* Additive optional v1 error body: 'A','S',version,stage,
+                 * engine,resolution,HAL status,reserved, then three LE u32s
+                 * (revision, actual RES, expected RES). Old hosts ignore the
+                 * body; old ports keep the original empty response. */
+                if (dev->port->engine_start_fault != NULL &&
+                    dev->port->engine_start_fault(dev->port->ctx, &fault) == 1) {
+                    b[0] = 'A'; b[1] = 'S'; b[2] = 1u;
+                    b[3] = fault.stage; b[4] = fault.engine;
+                    b[5] = fault.resolution; b[6] = fault.hal_status; b[7] = 0u;
+                    (void)wr32b(b + 8, fault.revision);
+                    (void)wr32b(b + 12, fault.actual_res);
+                    (void)wr32b(b + 16, fault.expected_res);
+                    dev->resp_body_len = 20u;
+                }
                 return ENF_ST_PARAM;   /* R264: the resolution is real silicon
                                         * too — a non-native ask arms nothing.
                                         * R278: so is the (rate, sampling,

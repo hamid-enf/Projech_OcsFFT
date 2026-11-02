@@ -504,6 +504,30 @@ uint16_t ENF_LogicPackWord(uint16_t port_h, uint16_t port_d, uint16_t groups);
  * 128 KB buffers in .bss blew RAM_D1 by 129,376 bytes). */
 uint32_t ENF_LogicDepthMax(const ENF_Device *dev, uint16_t groups);
 
+/* Optional, versioned START failure evidence. Values are source-defined,
+ * not guesses from ERR_PARAM. engine = 1..3 or 0 when no engine was
+ * selected; hal_status = 0..3 when a HAL call returned, otherwise 0xFF;
+ * actual_res/expected_res = 0xFFFFFFFF when no RES readback occurred. */
+#define ENF_ADC_START_RATE             1u
+#define ENF_ADC_START_RESOLUTION       2u
+#define ENF_ADC_START_RATE_WINDOW      3u
+#define ENF_ADC_START_SAMPLE_TIME      4u
+#define ENF_ADC_START_DMA_INIT         5u
+#define ENF_ADC_START_ADC_INIT         6u
+#define ENF_ADC_START_RES_READBACK     7u
+#define ENF_ADC_START_CHANNEL          8u
+#define ENF_ADC_START_CALIBRATION      9u
+#define ENF_ADC_START_TIMER_INIT      10u
+#define ENF_ADC_START_TIMER_CONFIG    11u
+#define ENF_ADC_START_ADC_DMA         12u
+#define ENF_ADC_START_TIMER_START     13u
+#define ENF_ADC_START_SHARED_START    14u
+
+typedef struct ENF_AdcStartFault {
+    uint8_t stage, engine, resolution, hal_status;
+    uint32_t revision, actual_res, expected_res;
+} ENF_AdcStartFault;
+
 typedef struct ENF_Port {
     void *ctx;
     /* Send one UDP datagram (the stream plane, device -> PC only).
@@ -650,9 +674,12 @@ typedef struct ENF_Port {
     uint8_t  (*pwm_pattern_is_running)(void *ctx, uint8_t output);
     /* Optional physical LA profile. NULL keeps the portable legacy protocol
      * behaviour. If provided, unsupported groups/trigger/lane bits are
-     * rejected at SET_LOGIC before a hardware ARM. Appended LAST. */
+     * rejected at SET_LOGIC before a hardware ARM. */
     uint16_t (*logic_supported_groups)(void *ctx);
     uint16_t (*logic_supported_lanes)(void *ctx);
+    /* Optional evidence after engine_start returned nonzero; 1 = a valid
+     * fault, 0 = unavailable. Old/other ports leave this NULL. */
+    int (*engine_start_fault)(void *ctx, ENF_AdcStartFault *out);
 } ENF_Port;
 
 /* R184: exact rounded 64-bit integer VDDA calculation from ST factory

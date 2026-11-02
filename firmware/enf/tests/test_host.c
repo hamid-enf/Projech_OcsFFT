@@ -296,7 +296,8 @@ static ENF_Port mock_port = {
     NULL, NULL, NULL,             /* R185: logic_stream_* optional hooks */
     NULL, NULL,                   /* R186: logic_stream_peek/commit_rle hooks */
     NULL, NULL, NULL, NULL,       /* R189: lane_mask / pat_ex / sync hooks */
-    NULL, NULL                    /* no physical LA profile: generic protocol */
+    NULL, NULL,                   /* no physical LA profile: generic protocol */
+    NULL                          /* no optional ADC START failure evidence */
 };
 
 static uint32_t mock_vref_uv_ret = 3284000u;
@@ -415,6 +416,17 @@ static uint32_t eng_w, eng_lost_ret;
 static uint32_t eng_start_calls, eng_stop_calls, eng_start_rate;
 static uint16_t eng_start_smp;   /* R278: the sampling-time ask (tenths) */
 static int      eng_start_fail;
+static int      eng_fault_reads;
+
+static int eng_fault_fn(void *ctx, ENF_AdcStartFault *out)
+{
+    (void)ctx;
+    eng_fault_reads++;
+    out->stage = ENF_ADC_START_RES_READBACK;
+    out->engine = 2u; out->resolution = 8u; out->hal_status = 0u;
+    out->revision = 0x2003u; out->actual_res = 0x10u; out->expected_res = 0x1Cu;
+    return 1;
+}
 
 static int16_t eng_sample_fn(uint8_t ch, uint32_t n, uint8_t resolution)
 {
@@ -1153,6 +1165,45 @@ int main(void)
           bytes_eq(dg_store[0], g_dgram_data_doc, sizeof(g_dgram_data_doc)));
     check("device: batch accounted 4 produced/sent (samples)",
           dev.produced == 4 && dev.sent == 4 && dev.pack_pos == 4);
+
+    /* Optional START-failure body: byte-exact versioned evidence, cached
+     * with the refusal; legacy ports still send the old empty body. */
+    {
+        static const uint8_t expected[20] = {
+            'A', 'S', 1u, ENF_ADC_START_RES_READBACK, 2u, 8u, 0u, 0u,
+            0x03u, 0x20u, 0u, 0u, 0x10u, 0u, 0u, 0u, 0x1Cu, 0u, 0u, 0u
+        };
+        dev_reset(); engine_attach();
+        n = doc_cfg_payload(payload);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 220u, payload, n);
+        mock_port.engine_start_fault = eng_fault_fn;
+        eng_start_fail = 1; eng_fault_reads = 0; capture_reset();
+        feed_cmd(ENF_CMD_START, 221u, NULL, 0u);
+        check("START diag: optional v1 evidence is byte-exact on PARAM",
+              dg_count == 1 && dg_len[0] == 38u &&
+              dg_store[0][13] == 23u && dg_store[0][14] == 0u &&
+              dg_store[0][17] == ENF_ST_PARAM &&
+              bytes_eq(dg_store[0] + 18, expected, sizeof(expected)) &&
+              eng_fault_reads == 1 && dev.streaming == 0u);
+        feed_cmd(ENF_CMD_START, 221u, NULL, 0u);
+        check("START diag: duplicate sequence replays identical evidence without re-executing",
+              dg_count == 2 && dg_len[1] == dg_len[0] &&
+              bytes_eq(dg_store[0] + 12, dg_store[1] + 12, dg_len[0] - 12) &&
+              eng_fault_reads == 1 && dev.streaming == 0u);
+        mock_port.engine_start_fault = NULL; capture_reset();
+        feed_cmd(ENF_CMD_START, 222u, NULL, 0u);
+        check("START diag: old ports retain the empty PARAM body",
+              dg_count == 1 && dg_len[0] == 18u && dg_store[0][13] == 3u &&
+              dg_store[0][17] == ENF_ST_PARAM && dev.streaming == 0u);
+        eng_start_fail = 0; capture_reset();
+        feed_cmd(ENF_CMD_START, 223u, NULL, 0u);
+        check("START diag: successful START remains the original one-byte SID",
+              dg_count == 1 && dg_len[0] == 19u && dg_store[0][13] == 4u &&
+              dg_store[0][17] == ENF_ST_OK && dg_store[0][18] == 1u &&
+              dev.streaming == 1u);
+        feed_cmd(ENF_CMD_STOP, 224u, NULL, 0u);
+        engine_detach();
+    }
 
     /* ---- 9b. R278: the sample-time law, device level -------------------------
      * (his order: the smart rate coupling). The tag applies, the echo
@@ -2968,7 +3019,7 @@ int main(void)
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -3128,7 +3179,7 @@ int main(void)
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -3154,7 +3205,7 @@ int main(void)
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;

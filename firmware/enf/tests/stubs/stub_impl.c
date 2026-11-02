@@ -10,6 +10,7 @@
 #include "stm32h7xx_hal.h"
 #include "usart.h"
 #include "lwip.h"
+#include "../../enf.h"   /* shared diagnostic stage identifiers for injection */
 
 /* ---- P1f: the 3-engine ADC fakes (R250) — the shapes
  * stm32h7xx_hal.h declares; the test panel records what the
@@ -29,6 +30,9 @@ uint16_t           stub_vrefint_raw = 24075u;
 int                stub_vref_poll_calls = 0;
 int                stub_adc_res_corrupt = 0;   /* R265: the readback test hook */
 uint32_t           stub_hal_revision = REV_ID_Y;
+/* Stage/engine failure injection is inactive outside the diagnostic matrix. */
+int                stub_adc_fail_stage = 0;
+int                stub_adc_fail_engine = -1;  /* 0/1/2 */
 
 uint32_t HAL_GetREVID(void) { return stub_hal_revision; }
 DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream3,
@@ -111,6 +115,8 @@ HAL_StatusTypeDef HAL_ADC_Init(ADC_HandleTypeDef *hadc)
     stub_adc_init_calls_by[i]++;
     stub_adc_init = hadc->Init;
     stub_adc_init_by[i] = hadc->Init;
+    if (stub_adc_fail_stage == ENF_ADC_START_ADC_INIT && stub_adc_fail_engine == i)
+        return HAL_BUSY;
     /* R265: the real HAL_ADC_Init lands Init.Resolution in the CFGR RES
      * field (MODIFY_REG with the in-place constant); the stub mirrors it
      * so the port's register READBACK exercises the same arithmetic on
@@ -140,6 +146,8 @@ HAL_StatusTypeDef HAL_ADC_ConfigChannel(ADC_HandleTypeDef *hadc,
     stub_adc_chan = sConfig->Channel;
     stub_adc_chan_by[i] = sConfig->Channel;
     stub_adc_smpr_by[i] = sConfig->SamplingTime;   /* R278 */
+    if (stub_adc_fail_stage == ENF_ADC_START_CHANNEL && stub_adc_fail_engine == i)
+        return HAL_BUSY;
     return HAL_OK;
 }
 
@@ -154,6 +162,8 @@ HAL_StatusTypeDef HAL_ADCEx_Calibration_Start(ADC_HandleTypeDef *hadc,
     stub_adc_cal_mode = CalibrationMode;
     stub_adc_cal_calls++;
     stub_adc_cal_calls_by[i]++;
+    if (stub_adc_fail_stage == ENF_ADC_START_CALIBRATION && stub_adc_fail_engine == i)
+        return HAL_BUSY;
     return HAL_OK;
 }
 
@@ -166,6 +176,8 @@ HAL_StatusTypeDef HAL_ADC_Start_DMA(ADC_HandleTypeDef *hadc, uint32_t *pData,
     stub_adc_startdma_by[i]++;
     stub_adc_dma_len = Length;
     stub_adc_dma_len_by[i] = Length;
+    if (stub_adc_fail_stage == ENF_ADC_START_ADC_DMA && stub_adc_fail_engine == i)
+        return HAL_BUSY;
     if (hadc->DMA_Handle != NULL) {
         ((DMA_HandleTypeDef *)hadc->DMA_Handle)->Instance->NDTR = Length;
     }
@@ -329,9 +341,19 @@ HAL_StatusTypeDef HAL_DMA_Abort(DMA_HandleTypeDef *hdma)
     return HAL_OK;
 }
 
+static int adc_timer_index(TIM_TypeDef *tim)
+{
+    if (tim == TIM6) return 0;
+    if (tim == TIM8) return 1;
+    if (tim == TIM3) return 2;
+    return -1;
+}
+
 HAL_StatusTypeDef HAL_TIM_Base_Init(TIM_HandleTypeDef *htim)
 {
     stub_tim_init_calls++;
+    if (stub_adc_fail_stage == ENF_ADC_START_TIMER_INIT &&
+        stub_adc_fail_engine == adc_timer_index(htim->Instance)) return HAL_BUSY;
     stub_tim_period = htim->Init.Period;
     stub_tim_psc = htim->Init.Prescaler;
     /* the registers hold the PER-TIMER truth (three engines + PWM share
@@ -344,6 +366,9 @@ HAL_StatusTypeDef HAL_TIM_Base_Init(TIM_HandleTypeDef *htim)
 HAL_StatusTypeDef HAL_TIM_Base_Start(TIM_HandleTypeDef *htim)
 {
     stub_tim_start_calls++;
+    if ((stub_adc_fail_stage == ENF_ADC_START_TIMER_START ||
+         stub_adc_fail_stage == ENF_ADC_START_SHARED_START) &&
+        stub_adc_fail_engine == adc_timer_index(htim->Instance)) return HAL_BUSY;
     htim->Instance->CR1 |= TIM_CR1_CEN;
     return HAL_OK;
 }
@@ -420,8 +445,9 @@ HAL_StatusTypeDef HAL_TIM_PWM_Stop(TIM_HandleTypeDef *htim, uint32_t Channel)
 HAL_StatusTypeDef HAL_TIMEx_MasterConfigSynchronization(
     TIM_HandleTypeDef *htim, TIM_MasterConfigTypeDef *sMasterConfig)
 {
-    (void)htim;
     stub_tim_trgo = sMasterConfig->MasterOutputTrigger;
+    if (stub_adc_fail_stage == ENF_ADC_START_TIMER_CONFIG &&
+        stub_adc_fail_engine == adc_timer_index(htim->Instance)) return HAL_BUSY;
     return HAL_OK;
 }
 

@@ -40,6 +40,7 @@ extern int        stub_netif_set_addr_calls;
 extern ip4_addr_t stub_netif_ip, stub_netif_nm, stub_netif_gw;
 extern int        stub_alloc_fail, stub_send_result;
 extern uint32_t   stub_hal_revision;
+extern int        stub_adc_fail_stage, stub_adc_fail_engine;
 extern uint16_t   stub_bind_port;
 extern int        stub_bind_calls;
 extern uint8_t    stub_sent_bytes[2048];
@@ -125,6 +126,7 @@ static void reset_stubs(void)
     stub_gpio_init_alt = 0;
     stub_adc_init_calls = stub_adc_cal_calls = 0;
     stub_adc_res_corrupt = 0;                 /* R265: the readback hook */
+    stub_adc_fail_stage = 0; stub_adc_fail_engine = -1;
     stub_hal_revision = REV_ID_Y;
     stub_adc1.CFGR = stub_adc2.CFGR = stub_adc3.CFGR = 0;   /* R265 */
     stub_adc_startdma_calls = stub_adc_stopdma_calls = 0;
@@ -615,6 +617,91 @@ int main(void)
               port->engine_start(NULL, 44172u, 8u, 8105u) == -1);
         check("engine: the P1 default's ceiling is above the 2.0 M cap (unchanged law)",
               port->engine_start(NULL, 2000000u, 16u, 85u) == 0);
+    }
+
+    /* The optional START evidence is a record of the actual failed branch,
+     * not an inference from status 0x03. Exercise later-engine cleanup too. */
+    {
+        ENF_AdcStartFault fault;
+        int stops_before;
+        stub_hal_revision = 0x2003u;
+        check("START diag: invalid rate reports rate stage, revision and no engine",
+              port->engine_start(NULL, 3000u, 8u, 85u) == -1 &&
+              port->engine_start_fault(NULL, &fault) == 1 &&
+              fault.stage == ENF_ADC_START_RATE && fault.engine == 0u &&
+              fault.resolution == 8u && fault.hal_status == 0xFFu &&
+              fault.revision == 0x2003u && fault.actual_res == UINT32_MAX &&
+              fault.expected_res == UINT32_MAX);
+        check("START diag: impossible rate/window is distinct from invalid rate",
+              port->engine_start(NULL, 200000u, 16u, 8105u) == -1 &&
+              port->engine_start_fault(NULL, &fault) == 1 &&
+              fault.stage == ENF_ADC_START_RATE_WINDOW);
+        check("START diag: invalid sample-time is not labeled a HAL failure",
+              port->engine_start(NULL, 200000u, 8u, 86u) == -1 &&
+              port->engine_start_fault(NULL, &fault) == 1 &&
+              fault.stage == ENF_ADC_START_SAMPLE_TIME && fault.engine == 1u &&
+              fault.hal_status == 0xFFu);
+        stub_adc_res_corrupt = 1;
+        check("START diag: corrupt Rev-V 8-bit readback reports actual and expected bits",
+              port->engine_start(NULL, 200000u, 8u, 85u) == -1 &&
+              port->engine_start_fault(NULL, &fault) == 1 &&
+              fault.stage == ENF_ADC_START_RES_READBACK && fault.engine == 1u &&
+              fault.hal_status == HAL_OK && fault.revision == 0x2003u &&
+              fault.actual_res == ((ADC_RESOLUTION_8B | ADC_CFGR_RES_1 | ADC_CFGR_RES_0)
+                                   ^ ADC_CFGR_RES) &&
+              fault.expected_res == (ADC_RESOLUTION_8B | ADC_CFGR_RES_1 | ADC_CFGR_RES_0));
+        stub_adc_res_corrupt = 0;
+        stub_dma_init_refuse[4] = 1;   /* ADC2, after ADC1 already armed */
+        stops_before = stub_adc_stopdma_calls;
+        check("START diag: ADC2 DMA HAL failure records status and disarms ADC1",
+              port->engine_start(NULL, 200000u, 12u, 85u) == -1 &&
+              port->engine_start_fault(NULL, &fault) == 1 &&
+              fault.stage == ENF_ADC_START_DMA_INIT && fault.engine == 2u &&
+              fault.resolution == 12u && fault.hal_status == HAL_ERROR &&
+              stub_adc_stopdma_calls > stops_before);
+        stub_dma_init_refuse[4] = 0;
+        {
+            static const uint8_t stages[] = {
+                ENF_ADC_START_ADC_INIT, ENF_ADC_START_CHANNEL,
+                ENF_ADC_START_CALIBRATION, ENF_ADC_START_TIMER_INIT,
+                ENF_ADC_START_TIMER_CONFIG, ENF_ADC_START_ADC_DMA,
+                ENF_ADC_START_TIMER_START
+            };
+            unsigned k;
+            port->engine_set_pacing(NULL, 0u); /* independent: ADC2 is TIM8 */
+            for (k = 0; k < sizeof(stages) / sizeof(stages[0]); k++) {
+                char label[100];
+                stub_adc_fail_stage = stages[k]; stub_adc_fail_engine = 1;
+                stops_before = stub_adc_stopdma_calls;
+                (void)snprintf(label, sizeof(label),
+                               "START diag: HAL stage %u reports ADC2 and BUSY",
+                               (unsigned)stages[k]);
+                check(label, port->engine_start(NULL, 200000u, 12u, 85u) == -1 &&
+                      port->engine_start_fault(NULL, &fault) == 1 &&
+                      fault.stage == stages[k] && fault.engine == 2u &&
+                      fault.hal_status == HAL_BUSY &&
+                      stub_adc_stopdma_calls > stops_before);
+            }
+            port->engine_set_pacing(NULL, 1u); /* shared TIM6, all three armed */
+            stub_adc_fail_stage = ENF_ADC_START_SHARED_START; stub_adc_fail_engine = 0;
+            stops_before = stub_adc_stopdma_calls;
+            check("START diag: shared timer HAL failure reports stage and disarms all three",
+                  port->engine_start(NULL, 200000u, 12u, 85u) == -1 &&
+                  port->engine_start_fault(NULL, &fault) == 1 &&
+                  fault.stage == ENF_ADC_START_SHARED_START && fault.engine == 1u &&
+                  fault.hal_status == HAL_BUSY &&
+                  stub_adc_stopdma_calls >= stops_before + 3);
+            stub_adc_fail_stage = 0; stub_adc_fail_engine = -1;
+            port->engine_set_pacing(NULL, 0u);
+        }
+        check("START diag: successful next START cannot replay an old fault",
+              port->engine_start(NULL, 200000u, 8u, 85u) == 0 &&
+              port->engine_start_fault(NULL, &fault) == 0 &&
+              port->engine_start_fault(NULL, NULL) == 0);
+        port->engine_stop(NULL);
+        stub_hal_revision = REV_ID_Y;
+        /* Keep the separate LA DMA-order trace independent of this matrix. */
+        stub_dma_op_n = 0;
     }
 
     /* == 8. the DAC test tones (P1b R247 / P1e auto-start) ================= */

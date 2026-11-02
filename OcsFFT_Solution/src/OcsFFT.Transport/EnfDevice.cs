@@ -2640,10 +2640,57 @@ namespace Enf.OcsFFT.Transport
                     + (string.IsNullOrEmpty(echo) ? "not available" : echo)
                     + "; firmware: "
                     + (string.IsNullOrEmpty(firmware) ? "not reported" : firmware)
-                    + ". The board's internal failure stage is unknown; check the "
-                    + "rate/sample-time combination and the firmware ADC/DMA/timer path.");
+                    + ". " + FormatStartFault(response.Body));
             }
             RequireOk(response, "START");
+        }
+
+        // Optional additive v1 error evidence from the STM32 port; legacy
+        // firmware and other ports send no body. Reject malformed/future
+        // bodies instead of asserting a diagnosis from status 0x03 alone.
+        private static string FormatStartFault(byte[] body)
+        {
+            const string unknown = "The board's internal failure stage is unknown; "
+                + "check the rate/sample-time combination and the firmware ADC/DMA/timer path.";
+            if (body == null || body.Length != 20 || body[0] != (byte)'A'
+                || body[1] != (byte)'S' || body[2] != 1 || body[7] != 0
+                || body[3] == 0 || body[4] > 3
+                || (body[6] > 3 && body[6] != 0xff)) return unknown;
+
+            string stage;
+            switch (body[3])
+            {
+                case 1: stage = "rate outside the port range"; break;
+                case 2: stage = "unsupported ADC resolution"; break;
+                case 3: stage = "rate exceeds the conversion window"; break;
+                case 4: stage = "invalid sample time"; break;
+                case 5: stage = "HAL DMA init"; break;
+                case 6: stage = "HAL ADC init"; break;
+                case 7: stage = "ADC CFGR.RES readback mismatch"; break;
+                case 8: stage = "HAL ADC channel configuration"; break;
+                case 9: stage = "HAL ADC calibration"; break;
+                case 10: stage = "HAL timer init"; break;
+                case 11: stage = "HAL timer configuration"; break;
+                case 12: stage = "HAL ADC DMA start"; break;
+                case 13: stage = "HAL timer start"; break;
+                case 14: stage = "HAL shared timer start"; break;
+                default: stage = "unrecognized stage " + body[3].ToString(
+                    System.Globalization.CultureInfo.InvariantCulture); break;
+            }
+            uint revision = ReadU32(body, 8), actual = ReadU32(body, 12), expected = ReadU32(body, 16);
+            string text = "board START diagnostic v1: stage=" + stage
+                + "; " + (body[4] == 0 ? "ADC not selected" : "ADC" + body[4].ToString(
+                    System.Globalization.CultureInfo.InvariantCulture))
+                + "; reported resolution=" + body[5].ToString(
+                    System.Globalization.CultureInfo.InvariantCulture) + "-bit"
+                + "; MCU revision=0x" + revision.ToString("X4");
+            if (body[6] != 0xff)
+                text += "; HAL status=" + body[6].ToString(
+                    System.Globalization.CultureInfo.InvariantCulture);
+            if (actual != uint.MaxValue && expected != uint.MaxValue)
+                text += "; CFGR.RES actual=0x" + actual.ToString("X8")
+                    + " expected=0x" + expected.ToString("X8");
+            return text + ".";
         }
 
         private void RequireOk(EnfCtlResponse response, string what)
