@@ -205,7 +205,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 | شناسه | نوع | وضعیت | آنچه واقعاً انجام شده / گام باقی‌مانده |
 |---|---|---|---|
 | <code dir="ltr">A-PC-01</code> | خرابی | **باز** | در push، مجموع loss بیش از <code dir="ltr">uint.MaxValue</code> اکنون پیش از ثبت sequence/index صریحاً رد می‌شود، نه clip؛ مقدار دقیقاً سقف پذیرفته است. fake-board **8/0** و mutation **2/2**، نه آزمون برد. sequence نامعلوم و سازگاری seam نسخه‌های قدیمی همچنان بازند. |
-| <code dir="ltr">A-PC-02</code> | خرابی | **باز** | gap طول‌دار/absolute index بخشی از مسیر است؛ فایل قدیمی، export و ادامهٔ timeline کامل بررسی شوند. |
+| <code dir="ltr">A-PC-02</code> | خرابی | **باز** | gap طول‌دار/absolute index بخشی از مسیر است؛ overflow محاسبهٔ phase مرز یکنواخت اصلاح شد و SPI در چهار mode، دو polarity و دو شیوهٔ guide با seam صریح یکسان بود؛ synthetic، نه اثبات گزارش gap برد. فایل قدیمی، export و ادامهٔ timeline کامل بررسی شوند. |
 | <code dir="ltr">A-PC-03</code> | بهینه‌سازی | **باز** | decoder افزایشی background و پردازش کل جریان به‌جای صرفاً پنجرهٔ محدود لازم است. |
 | <code dir="ltr">A-PC-04</code> | بهینه‌سازی | **باز** | allocation/expand و GC زیر فشار؛ ذخیرهٔ فشرده و pool با نگهداری داده آزمایش شوند. |
 | <code dir="ltr">A-PC-05</code> | خرابی | **باز** | queue overflow و backpressure/retention همچنان بازند. اعتبارسنجی RLE اکنون flag ناشناخته، نخستین offset نامعتبر، ترتیب تکراری/نزولی و offset بیرون span را پیش از ثبت index رد می‌کند؛ fake/synthetic **18/0**، نه آزمون برد یا تضمین retention. |

@@ -518,6 +518,71 @@ internal static class SpiAuditProbe
         }
         Check("a bit guide ending at coincident CS deassertion stays visible but uncertain", guideSafe, "polarities=" + guideCases);
     }
+    private static bool OracleSeams(int n, int length, int offset)
+    {
+        long phase = (long)offset % length;
+        if (phase < 0) phase += length;
+        var want = new List<int>();
+        for (int i = 1; i < n; i++) if (((long)i + phase) % length == 0) want.Add(i);
+        int[] got = LogicFilter.BuildSeamIndexArray(n, length, offset, null);
+        if (got.Length != want.Count) return false;
+        for (int i = 0; i < got.Length; i++) if (got[i] != want[i]) return false;
+        return true;
+    }
+    private static void UniformSeamBoundaries()
+    {
+        int[] lengths = { 2, 3, 16, 1000, 1073741824, 2000000000, int.MaxValue };
+        int[] offsets = { int.MinValue, -2000000001, -1, 0, 1, 999,
+            1073741823, 1999999997, 1999999999, int.MaxValue - 1, int.MaxValue };
+        bool edges = true; int count = 0;
+        foreach (int length in lengths) foreach (int offset in offsets)
+        {
+            try { edges &= OracleSeams(31, length, offset); }
+            catch (Exception) { edges = false; }
+            count++;
+        }
+        Check("uniform seam phase handles full Int32 offsets without overflow", edges, "cases=" + count);
+        var random = new Random(0x51EA); bool fuzz = true;
+        for (int i = 0; i < 10000; i++)
+        {
+            int length = (i % 3 == 0) ? 2 + random.Next(200) : 2 + random.Next(int.MaxValue - 2);
+            int offset = random.Next(int.MaxValue);
+            if ((i & 1) != 0) offset = -offset;
+            try { fuzz &= OracleSeams(31, length, offset); }
+            catch (Exception) { fuzz = false; }
+        }
+        Check("uniform seam phase matches independent Int64 oracle", fuzz, "deterministic cases=10000");
+
+        bool spi = true; int cases = 0; var decoder = new SpiDecoder(); const double fs = 1000000.0;
+        for (int cpol = 0; cpol < 2; cpol++) for (int cpha = 0; cpha < 2; cpha++)
+        for (int active = 0; active < 2; active++)
+        {
+            List<int> samples; uint[] transaction = HandBuilt(cpol, cpha, true, active, 16, 0xA55Au, 0x3CC3u, 4, out samples);
+            uint[] wire = new uint[transaction.Length * 2];
+            Array.Copy(transaction, wire, transaction.Length); Array.Copy(transaction, 0, wire, transaction.Length, transaction.Length);
+            int seam = samples[2] + 1; const int length = 2000000000;
+            var explicitCapture = new LogicCapture(wire, fs, 4) { SegmentStarts = new[] { seam } };
+            var uniformCapture = new LogicCapture(wire, fs, 4) { SegmentLength = length, SegmentOffset = length - seam };
+            var cfg = Config(cpol, cpha); cfg.SetOption("cs-polarity", active == 0 ? "low" : "high");
+            foreach (bool latest in new[] { false, true })
+            {
+                try
+                {
+                    DecoderResult expected = latest ? decoder.DecodeWithLatestBitGuides(explicitCapture, cfg) : decoder.Decode(explicitCapture, cfg);
+                    DecoderResult actual = latest ? decoder.DecodeWithLatestBitGuides(uniformCapture, cfg) : decoder.Decode(uniformCapture, cfg);
+                    bool same = Has(expected, "discontinuity") && Has(actual, "discontinuity")
+                        && EqualRows(expected, actual) && EqualGuides(expected, actual);
+                    foreach (DecoderRow row in actual.Rows) if (row.StartSeconds * fs < seam && row.EndSeconds * fs > seam) same = false;
+                    foreach (DecoderAnnotation bit in actual.BitAnnotations) if (bit.StartSeconds * fs < seam && bit.EndSeconds * fs > seam) same = false;
+                    spi &= same;
+                }
+                catch (Exception) { spi = false; }
+                cases++;
+            }
+        }
+        Check("large uniform phase preserves observed SPI seam for all modes and guide policies", spi,
+            "modes/polarities/policies=" + cases);
+    }
     public static int Main(string[] args)
     {
         using (var doc = JsonDocument.Parse(File.ReadAllText(args[0])))
@@ -525,7 +590,7 @@ internal static class SpiAuditProbe
             JsonElement first = default(JsonElement); int count = 0;
             foreach (JsonElement v in doc.RootElement.EnumerateArray())
             { if (count == 0) first = v; Vector(v); count++; }
-            Check("exactly four report SPI modes exercised", count == 4); HandMatrix(); Safety(first); LongTransactions(); CoincidentDeselect();
+            Check("exactly four report SPI modes exercised", count == 4); HandMatrix(); Safety(first); LongTransactions(); CoincidentDeselect(); UniformSeamBoundaries();
         }
         Console.WriteLine("SPI AUDIT: " + passed + " passed / " + failed + " failed (synthetic only; no board/WPF)");
         return failed == 0 ? 0 : 1;

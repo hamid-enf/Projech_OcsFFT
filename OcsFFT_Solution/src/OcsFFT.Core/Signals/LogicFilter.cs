@@ -82,16 +82,23 @@ namespace Enf.OcsFFT.Core.Signals
 
             // Even a tail shorter than one burst can contain its next seam
             // when its first sample has a nonzero phase within the burst.
-            int segOff = ((segmentOffset % segmentLength) + segmentLength) % segmentLength;
+            // Remainder is already within (-segmentLength, segmentLength).
+            // Adding segmentLength to an already-positive remainder may
+            // overflow Int32 and hide a real discontinuity from decoders.
+            int segOff = segmentOffset % segmentLength;
+            if (segOff < 0) segOff += segmentLength;
             int firstSeam = segOff == 0 ? segmentLength : (segmentLength - segOff);
             if (firstSeam >= totalSamples) return new int[0];
 
             int count = 1 + (totalSamples - 1 - firstSeam) / segmentLength;
             var seams = new int[count];
-            int idx = 0;
-            for (int s = firstSeam; s < totalSamples && idx < count; s += segmentLength)
+            int seam = firstSeam;
+            for (int idx = 0; idx < count; idx++)
             {
-                seams[idx++] = s;
+                seams[idx] = seam;
+                // Do not increment past the last representable seam, even in
+                // checked builds. A next seam, when present, is < totalSamples.
+                if (idx + 1 < count) seam += segmentLength;
             }
             return seams;
         }

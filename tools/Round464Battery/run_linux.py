@@ -111,6 +111,7 @@ def main():
     runtime_probe('decode-event-batch', 'DecodeEventBatchProbe', ['--benchmark'])
     add('r457-mutations', 'tools/Round457MutationProbe/run_linux.py', runtime_core + ['--out', out / 'r457-mutations'])
     runtime_probe('spi-audit', 'SpiAuditProbe')
+    add('spi-seam-phase-mutations', 'tools/SpiAuditProbe/run_seam_mutations.py', runtime_core + ['--out', out / 'spi-seam-phase-mutations'])
     add('spi-wiring', 'tools/SpiAuditProbe/test_live_wiring.py')
     runtime_probe('spi-twin', 'SpiTwinComparisonProbe')
     add('encoder', 'tools/EncoderSafetyProbe/run_linux.py', ref + ['--out', out / 'encoder', '--ui', '--wpf-refs', a.wpf_refs])
