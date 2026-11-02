@@ -1733,15 +1733,16 @@ namespace Enf.OcsFFT.Transport
             new Queue<KeyValuePair<uint, ushort[]>>();
         public ushort[] LogicFiniteWords = new ushort[0];
         // Synthetic finite-record fault injection; not part of the board API.
-        public int LogicFiniteChunkLimit;
+        // The probe sets these via reflection, invisible to the compiler.
+        public int LogicFiniteChunkLimit = 0;
         public int LogicFiniteFaultFrom = -1;
-        public int LogicFiniteFirstDelta;
-        public uint LogicFiniteFaultRate;
-        public int LogicFinitePairCap;
-        public byte LogicFiniteStatus;
+        public int LogicFiniteFirstDelta = 0;
+        public uint LogicFiniteFaultRate = 0u;
+        public int LogicFinitePairCap = 0;
+        public byte LogicFiniteStatus = 0;
         public int LogicFiniteStatusFrom = -1;
         public int LogicFiniteStatusRemaining = -1; // -1 persists, positive counts replies
-        public bool LogicFiniteEmptyAsParam;
+        public bool LogicFiniteEmptyAsParam = false;
         public bool ResolveEchoRate;      // R282q: the R243 ladder — echo the RESOLVED rate (enf_config.c's own law)
         public uint RateEchoOverride;     // R282q: a lying/stale rate in the echo (the refusal row)
         // R282m: the AWG plane's test hooks - a faithful mini enf_dac.c
