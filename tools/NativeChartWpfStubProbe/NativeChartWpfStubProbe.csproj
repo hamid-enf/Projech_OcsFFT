@@ -37,6 +37,7 @@
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs" Link="FftAnalyzerWindow.NativeSpectrum.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.NativeTime.cs" Link="ArbWaveEditorWindow.NativeTime.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.NativeTime.cs" Link="MixedSignalWindow.NativeTime.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs" Link="LogicAnalyzerWindow.NativePreview.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/SignalLabWindow.NativeTime.cs" Link="SignalLabWindow.NativeTime.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs" Link="SignalLabWindow.RecipePreview.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/FilterDesignerWindow.xaml.cs" Link="FilterDesignerWindow.xaml.cs" />

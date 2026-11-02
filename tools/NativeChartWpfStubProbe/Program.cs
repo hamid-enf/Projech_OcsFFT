@@ -431,6 +431,7 @@ internal static partial class Program
         TimePreviewUiTests();
         ArbEditorNativeUiTests();
         MsoNativeUiTests();
+        LogicNativeUiTests();
         SignalLabTimeUiTests();
         FilterDesignerPreviewUiTests(); FftSpectrumNativeUiTests();
         FilterDesignerAtomicUiTests();

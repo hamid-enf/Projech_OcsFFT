@@ -26,10 +26,30 @@ PURE = ROOT / 'tools/NativeChartProbe/Program.cs'
 STUB = ROOT / 'tools/NativeChartWpfStubProbe'
 MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'NativeGestureMath.cs', NATIVE / 'NativeDigitalEdges.cs', NATIVE / 'NativeProjection.cs',
          NATIVE / 'NativeChartDocument.cs', NATIVE / 'NativeDocumentProjection.cs', NATIVE / 'NativeAxisTicks.cs',
-         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeFrequencyTicks.cs', NATIVE / 'NativeSpectrumBars.cs', NATIVE / 'NativeFilterResponse.cs', NATIVE / 'NativeSpectrumSlice.cs', NATIVE / 'NativeTimeSnapshot.cs', NATIVE / 'NativeMsoSlice.cs', NATIVE / 'NativeHeatmap.cs', NATIVE / 'NativeProtocolGuides.cs', NATIVE / 'NativeMesh3D.cs', NATIVE / 'NativeRobotModel.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs', NATIVE / 'NativeEditor.cs',
+         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeFrequencyTicks.cs', NATIVE / 'NativeSpectrumBars.cs', NATIVE / 'NativeFilterResponse.cs', NATIVE / 'NativeSpectrumSlice.cs', NATIVE / 'NativeTimeSnapshot.cs', NATIVE / 'NativeMsoSlice.cs', NATIVE / 'NativeLogicSlice.cs', NATIVE / 'NativeHeatmap.cs', NATIVE / 'NativeProtocolGuides.cs', NATIVE / 'NativeMesh3D.cs', NATIVE / 'NativeRobotModel.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs', NATIVE / 'NativeEditor.cs',
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('logic slice 485 includes hidden lanes', False, NATIVE / 'NativeLogicSlice.cs',
+     'if ((laneMask & bit) == 0) continue;', 'if (lane < 0) continue;'),
+    ('logic slice 485 shifts lane bits', False, NATIVE / 'NativeLogicSlice.cs',
+     'uint bit = 1u << lane;', 'uint bit = 1u << ((lane + 1) % 16);'),
+    ('logic slice 485 loses explicit seams', False, NATIVE / 'NativeLogicSlice.cs',
+     'breaks[seam - start] = true;', 'breaks[seam - start] = false;'),
+    ('logic slice 485 ignores seam offset', False, NATIVE / 'NativeLogicSlice.cs',
+     '((long)start + i + segmentOffset) % segmentLength == 0', '((long)start + i) % segmentLength == 0'),
+    ('logic slice 485 overrides explicit empty seams', False, NATIVE / 'NativeLogicSlice.cs',
+     'if (segmentStarts != null)', 'if (segmentStarts != null && segmentStarts.Length > 0)'),
+    ('logic slice 485 resets record time', False, NATIVE / 'NativeLogicSlice.cs',
+     'times[i] = (start + i) / sampleRateHz;', 'times[i] = i / sampleRateHz;'),
+    ('logic slice 485 crops oversized view', False, NATIVE / 'NativeLogicSlice.cs',
+     'int count = low - start;', 'int count = Math.Min(low - start, NativeTrace.MaxSamples);'),
+    ('logic slice 485 revives hidden board lanes', True, APP / 'LogicAnalyzerWindow.NativePreview.cs',
+     'if (visible[lane]) mask |= 1u << lane;', 'if (lane >= 0) mask |= 1u << lane;'),
+    ('logic slice 485 uses stale live capture', True, APP / 'LogicAnalyzerWindow.NativePreview.cs',
+     'if (_liveRunning)', 'if (_liveRunning && _capture == null)'),
+    ('logic slice 485 loses owner', True, APP / 'LogicAnalyzerWindow.NativePreview.cs',
+     'preview.Owner = this;', 'preview.Owner = null;'),
     ('reentrant 490 pointer move crosses gesture generation', True, NATIVE / 'NativeChartSurface.cs',
      'if (!_pressPending || generation != _gestureGeneration)\n            {\n                if (hadGesture)',
      'if (!_pressPending)\n            {\n                if (hadGesture)'),
@@ -2699,6 +2719,19 @@ RELEASE_FAILURES = {
 }
 
 
+RELEASE_FAILURES.update({
+    'logic slice 485 includes hidden lanes': ('LA sparse authorized lanes preserve filtered bits, exact source times, and explicit seams',),
+    'logic slice 485 shifts lane bits': ('LA sparse authorized lanes preserve filtered bits, exact source times, and explicit seams',),
+    'logic slice 485 loses explicit seams': ('LA sparse authorized lanes preserve filtered bits, exact source times, and explicit seams',),
+    'logic slice 485 ignores seam offset': ('uniform burst length and nonzero offset produce exact seam breaks',),
+    'logic slice 485 overrides explicit empty seams': ('explicit empty seams override uniform metadata rather than inventing breaks',),
+    'logic slice 485 resets record time': ('LA sparse authorized lanes preserve filtered bits, exact source times, and explicit seams',),
+    'logic slice 485 crops oversized view': ('LA 8192 visible sample limit refuses rather than crops the next sample',),
+    'logic slice 485 revives hidden board lanes': ('native LA preview uses only authorized sparse lanes and labels its filtered record source',),
+    'logic slice 485 uses stale live capture': ('LA native snapshot refuses a stale frozen capture while Live is active',),
+    'logic slice 485 loses owner': ('native LA preview uses only authorized sparse lanes and labels its filtered record source',),
+})
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--dotnet', required=True)
@@ -2729,12 +2762,12 @@ def main():
             mutant.write_text(text.replace(old, new, 1), encoding='utf-8')
             sources = list(COMMON)
             if fake:
-                sources += [APP / 'SignalLabWindow.RecipePreview.cs', APP / 'SignalLabWindow.NativeTime.cs', APP / 'ArbWaveEditorWindow.NativeTime.cs', APP / 'MixedSignalWindow.NativeTime.cs', STUB / 'SignalLabFakeCore.cs', STUB / 'SignalLabGenerated.cs', STUB / 'ArbEditorGenerated.cs', STUB / 'MsoGenerated.cs']
+                sources += [APP / 'SignalLabWindow.RecipePreview.cs', APP / 'SignalLabWindow.NativeTime.cs', APP / 'ArbWaveEditorWindow.NativeTime.cs', APP / 'MixedSignalWindow.NativeTime.cs', APP / 'LogicAnalyzerWindow.NativePreview.cs', STUB / 'SignalLabFakeCore.cs', STUB / 'SignalLabGenerated.cs', STUB / 'ArbEditorGenerated.cs', STUB / 'MsoGenerated.cs', STUB / 'LogicAnalyzerGenerated.cs']
                 sources += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', NATIVE / 'NativeRobotSurface.cs', NATIVE / 'NativeHeatmapSurface.cs', NATIVE / 'NativeHeatmapSliceSurface.cs', APP / 'NativeChartLabWindow.cs', APP / 'NativeFilterPreviewWindow.cs', APP / 'NativeTimePreviewWindow.cs', APP / 'NativeDigitalPreviewWindow.cs', APP / 'NativeSpectrumPreviewWindow.cs', APP / 'FftAnalyzerWindow.NativeSpectrum.cs', APP / 'FilterDesignerWindow.xaml.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'FakeSaveFileDialog.cs', STUB / 'FilterDesignerGenerated.cs', STUB / 'FftAnalyzerGenerated.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'MeshGestureUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs', STUB / 'HeatmapSliceUiTests.cs', STUB / 'ProtocolGuideUiTests.cs', STUB / 'ComputedSpectrumUiTests.cs', STUB / 'FilterResponseUiTests.cs', STUB / 'PagedSpectrumUiTests.cs', STUB / 'StftOwnershipUiTests.cs', STUB / 'RobotUiTests.cs', STUB / 'RobotGestureUiTests.cs', STUB / 'ManualCard411UiTests.cs', STUB / 'ManualCard418UiTests.cs', STUB / 'ManualCard424UiTests.cs', STUB / 'FilterPreviewUiTests.cs', STUB / 'TimeAxisTitleUiTests.cs', STUB / 'TimePreviewUiTests.cs', STUB / 'ArbEditorNativeUiTests.cs', STUB / 'MsoNativeUiTests.cs', STUB / 'SignalLabTimeUiTests.cs', STUB / 'FilterDesignerPreviewUiTests.cs', STUB / 'FftSpectrumNativeUiTests.cs', STUB / 'ComputedStftUiTests.cs', STUB / 'EncoderPreviewUiTests.cs', STUB / 'DecoderComparisonUiTests.cs', STUB / 'ComputedStftMeshUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'FakeSaveFileDialog.cs', STUB / 'FilterDesignerGenerated.cs', STUB / 'FftAnalyzerGenerated.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'MeshGestureUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs', STUB / 'HeatmapSliceUiTests.cs', STUB / 'ProtocolGuideUiTests.cs', STUB / 'ComputedSpectrumUiTests.cs', STUB / 'FilterResponseUiTests.cs', STUB / 'PagedSpectrumUiTests.cs', STUB / 'StftOwnershipUiTests.cs', STUB / 'RobotUiTests.cs', STUB / 'RobotGestureUiTests.cs', STUB / 'ManualCard411UiTests.cs', STUB / 'ManualCard418UiTests.cs', STUB / 'ManualCard424UiTests.cs', STUB / 'FilterPreviewUiTests.cs', STUB / 'TimeAxisTitleUiTests.cs', STUB / 'TimePreviewUiTests.cs', STUB / 'ArbEditorNativeUiTests.cs', STUB / 'MsoNativeUiTests.cs', STUB / 'LogicNativeUiTests.cs', STUB / 'SignalLabTimeUiTests.cs', STUB / 'FilterDesignerPreviewUiTests.cs', STUB / 'FftSpectrumNativeUiTests.cs', STUB / 'ComputedStftUiTests.cs', STUB / 'EncoderPreviewUiTests.cs', STUB / 'DecoderComparisonUiTests.cs', STUB / 'ComputedStftMeshUiTests.cs']
             else:
-                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs', ROOT / 'tools/NativeChartProbe/MeshViewTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumBarTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapColumnTests.cs', ROOT / 'tools/NativeChartProbe/ProtocolGuideTests.cs', ROOT / 'tools/NativeChartProbe/ComputedSpectrumTests.cs', ROOT / 'tools/NativeChartProbe/FilterResponseTests.cs', ROOT / 'tools/NativeChartProbe/TimeSnapshotTests.cs', ROOT / 'tools/NativeChartProbe/MsoSliceTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumSliceTests.cs', ROOT / 'tools/NativeChartProbe/PagedSpectrumTests.cs', ROOT / 'tools/NativeChartProbe/StftOwnershipTests.cs', ROOT / 'tools/NativeChartProbe/RobotModelTests.cs', ROOT / 'tools/NativeChartProbe/ComputedStftTests.cs', ROOT / 'tools/NativeChartProbe/EncoderPreviewTests.cs', ROOT / 'tools/NativeChartProbe/DecoderComparisonTests.cs', ROOT / 'tools/NativeChartProbe/ComputedStftMeshTests.cs']
+                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs', ROOT / 'tools/NativeChartProbe/MeshViewTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumBarTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapColumnTests.cs', ROOT / 'tools/NativeChartProbe/ProtocolGuideTests.cs', ROOT / 'tools/NativeChartProbe/ComputedSpectrumTests.cs', ROOT / 'tools/NativeChartProbe/FilterResponseTests.cs', ROOT / 'tools/NativeChartProbe/TimeSnapshotTests.cs', ROOT / 'tools/NativeChartProbe/MsoSliceTests.cs', ROOT / 'tools/NativeChartProbe/LogicSliceTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumSliceTests.cs', ROOT / 'tools/NativeChartProbe/PagedSpectrumTests.cs', ROOT / 'tools/NativeChartProbe/StftOwnershipTests.cs', ROOT / 'tools/NativeChartProbe/RobotModelTests.cs', ROOT / 'tools/NativeChartProbe/ComputedStftTests.cs', ROOT / 'tools/NativeChartProbe/EncoderPreviewTests.cs', ROOT / 'tools/NativeChartProbe/DecoderComparisonTests.cs', ROOT / 'tools/NativeChartProbe/ComputedStftMeshTests.cs']
             sources = [mutant if f == target else f for f in sources]
             dll = temp / ('Mutant' + str(i) + '.dll')
             config = temp / ('Mutant' + str(i) + '.runtimeconfig.json')

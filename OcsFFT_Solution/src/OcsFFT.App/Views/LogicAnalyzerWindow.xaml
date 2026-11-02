@@ -34,6 +34,9 @@
                 <Button x:Name="QuickLiveButton" Content="&#9679; Live" MinWidth="76" MinHeight="28" Padding="8,2" Margin="4,0,0,0"
                         Click="OnToggleLive"
                         ToolTip="Start / Stop continuous host-ring live logic capture." />
+                <Button x:Name="NativeLogicPreviewButton" Content="Native snapshot" MinHeight="28" Padding="8,2" Margin="4,0,0,0"
+                        Click="OnNativeLogicPreview"
+                        ToolTip="Optional read-only copy of the visible filtered capture (up to 8192 samples). Stop Live first; burst seams remain breaks. SciChart and the capture are unchanged." />
                 <Button x:Name="QuickEndButton" Content="&#9197; End" MinWidth="60" MinHeight="28" Padding="6,2" Margin="4,0,0,0"
                         Click="OnJumpToRecordEnd"
                         ToolTip="Jump viewport immediately to the latest tail of the record (and resume live follow if running)." />

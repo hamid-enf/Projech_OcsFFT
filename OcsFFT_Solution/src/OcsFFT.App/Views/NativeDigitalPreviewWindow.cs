@@ -18,7 +18,14 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBlock _status;
 
         public NativeDigitalPreviewWindow(NativeDigitalSnapshot snapshot, string description)
+            : this(snapshot, "MSO ALIGNED DIGITAL VIEW", description) { }
+
+        public NativeDigitalPreviewWindow(NativeDigitalSnapshot snapshot, string sourceName, string description)
         {
+            if (string.IsNullOrWhiteSpace(sourceName) || sourceName.Length > 64)
+                throw new ArgumentException("A short source name is required.", "sourceName");
+            foreach (char c in sourceName)
+                if (char.IsControl(c)) throw new ArgumentException("Source name must not contain control characters.", "sourceName");
             if (snapshot == null) throw new ArgumentNullException("snapshot");
             if (string.IsNullOrWhiteSpace(description) || description.Length > 200)
                 throw new ArgumentException("A short source description is required.", "description");
@@ -39,7 +46,7 @@ namespace Enf.OcsFFT.App.Views
             Content = root;
             var source = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap,
                 Foreground = Solid(0xF0, 0xB8, 0x65), Margin = new Thickness(0, 0, 0, 6),
-                Text = "SOURCE: MSO ALIGNED DIGITAL VIEW · EXPLICIT SNAPSHOT · " + description
+                Text = "SOURCE: " + sourceName + " · EXPLICIT SNAPSHOT · " + description
                     + " · no acquisition, measurement, decoder, device commands or live updates." };
             Grid.SetRow(source, 0); root.Children.Add(source);
             var controls = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
@@ -86,7 +93,7 @@ namespace Enf.OcsFFT.App.Views
                 _lanes[i].Content = _snapshot.Document.SeriesAt(i).Name + ((_chart.VisibleMask & (1 << i)) != 0 ? ": ON" : ": OFF");
                 _lanes[i].Foreground = _chart.SeriesBrush(i);
             }
-            _status.Text = _snapshot.SampleCount.ToString(CultureInfo.InvariantCulture) + " aligned-view samples per lane · "
+            _status.Text = _snapshot.SampleCount.ToString(CultureInfo.InvariantCulture) + " display samples per lane · "
                 + _snapshot.SampleRateHz.ToString("R", CultureInfo.InvariantCulture) + " samples/s · source time ("
                 + _snapshot.FirstSampleIndex.ToString(CultureInfo.InvariantCulture) + "+i)/fs · "
                 + (_chart.IsFullView ? "FULL VIEW" : "CUSTOM VIEW")

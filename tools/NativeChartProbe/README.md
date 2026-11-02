@@ -1,5 +1,10 @@
 # Native Chart Lab probes
 
+The optional LA filtered-record visible-slice adapter is described in
+[`docs/NATIVE_LOGIC_SPI_R485_2026-11-02.md`](../../docs/NATIVE_LOGIC_SPI_R485_2026-11-02.md).
+Its actual per-sample/edge/seam logic, fake UI and targeted compilable mutants
+are included here; they are not real WPF or physical timing validation.
+
 These probes do not connect to the board and do not alter SciChart. The current
 2D gesture tests exercise left-drag X/Y pan, anchored right-drag independent
 X/Y zoom, bounded blank space, double-click fit and cancellation. Multi-lane
