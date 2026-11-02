@@ -108,7 +108,34 @@ namespace Enf.OcsFFT.Core.Signals
                 block.Pairs.Add(new KeyValuePair<ushort, ushort>(offset, word));
                 at += 4;
             }
+            // Validate before returning to a transport that may commit the
+            // sequence and sample index. A malformed run must not become
+            // fabricated levels or advance the stream cursor.
+            block.ValidateRle();
             return block;
+        }
+
+        private void ValidateRle()
+        {
+            if (Header.Flags != FlagRunLength)
+                throw new ArgumentException("Unsupported logic block flags; only the known RLE format is readable.");
+            if (Header.RateHz == 0)
+                throw new ArgumentException("A logic block needs a non-zero sample rate.");
+            if (Header.Samples > int.MaxValue)
+                throw new ArgumentException("Logic block sample count exceeds the representable expansion length.");
+            if (Header.Pairs != Pairs.Count)
+                throw new ArgumentException("Logic block pair count does not match its data.");
+            if (Header.Samples == 0 && Pairs.Count == 0) return;
+            if (Header.Samples == 0 || Pairs.Count == 0 || Pairs[0].Key != 0)
+                throw new ArgumentException("A nonempty RLE block requires a first value at offset zero.");
+            int previous = -1;
+            for (int i = 0; i < Pairs.Count; i++)
+            {
+                int offset = Pairs[i].Key;
+                if (offset <= previous || (uint)offset >= Header.Samples)
+                    throw new ArgumentException("Logic RLE offsets must increase strictly within the sample span.");
+                previous = offset;
+            }
         }
 
         /// <summary>Expand the run-length pairs into a full span of words
@@ -116,10 +143,9 @@ namespace Enf.OcsFFT.Core.Signals
         /// a raw block needs a flag law this build does not have yet.</summary>
         public ushort[] Expand()
         {
-            if (!Header.IsRunLength)
-            {
-                throw new ArgumentException("Only run-length blocks are readable in this build.");
-            }
+            // Header and Pairs are public/mutable for existing consumers, so
+            // repeat the same structural validation before allocating/using them.
+            ValidateRle();
             int count = (int)Header.Samples;
             var words = new ushort[count];
             if (Pairs.Count == 0) return words;

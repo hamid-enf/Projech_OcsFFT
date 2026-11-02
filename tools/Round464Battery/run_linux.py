@@ -69,6 +69,8 @@ def main():
     add('adc8-raw-integrity', 'tools/Adc8RawProbe/run_linux.py', refs_core + ['--out', out / 'adc8-raw-integrity'])
     add('logic-push-loss', 'tools/LogicPushLossProbe/run_linux.py', refs_core + ['--out', out / 'logic-push-loss'])
     add('logic-push-loss-mutations', 'tools/LogicPushLossProbe/run_mutations.py', refs_core + ['--out', out / 'logic-push-loss-mutations'])
+    add('logic-block-integrity', 'tools/LogicBlockIntegrityProbe/run_linux.py', refs_core + ['--out', out / 'logic-block-integrity'])
+    add('logic-block-mutations', 'tools/LogicBlockIntegrityProbe/run_mutations.py', refs_core + ['--out', out / 'logic-block-mutations'])
     runtime_probe('mso-fresh-capture', 'MsoFreshCaptureProbe')
     runtime_probe('mso-peeler-full', 'MsoPeelerIntegrityProbe')
     runtime_probe('mso-sideband-integrity', 'MsoSidebandIntegrityProbe', ['--long-fallback'])

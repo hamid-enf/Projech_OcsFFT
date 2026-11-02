@@ -208,7 +208,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 | <code dir="ltr">A-PC-02</code> | خرابی | **باز** | gap طول‌دار/absolute index بخشی از مسیر است؛ فایل قدیمی، export و ادامهٔ timeline کامل بررسی شوند. |
 | <code dir="ltr">A-PC-03</code> | بهینه‌سازی | **باز** | decoder افزایشی background و پردازش کل جریان به‌جای صرفاً پنجرهٔ محدود لازم است. |
 | <code dir="ltr">A-PC-04</code> | بهینه‌سازی | **باز** | allocation/expand و GC زیر فشار؛ ذخیرهٔ فشرده و pool با نگهداری داده آزمایش شوند. |
-| <code dir="ltr">A-PC-05</code> | خرابی | **باز** | queue overflow فعلی و backpressure/retention صریح؛ drop پنهان پذیرفتنی نیست. |
+| <code dir="ltr">A-PC-05</code> | خرابی | **باز** | queue overflow و backpressure/retention همچنان بازند. اعتبارسنجی RLE اکنون flag ناشناخته، نخستین offset نامعتبر، ترتیب تکراری/نزولی و offset بیرون span را پیش از ثبت index رد می‌کند؛ fake/synthetic **18/0**، نه آزمون برد یا تضمین retention. |
 | <code dir="ltr">A-PC-06</code> | قابلیت | **باز** | decode و نمایش segment-aware پس از gap بدون دوخت جعلی کامل شود. |
 | <code dir="ltr">A-PC-07</code> | بهینه‌سازی | **باز** | edge pyramid، single-pass و شمارندهٔ افزایشی به benchmark و حفظ raw نیاز دارند. |
 | <code dir="ltr">A-PC-08</code> | خرابی | **باز** | refusal توصیف می‌شود؛ Deep Capture و ادامهٔ صادقانه با gap/ظرفیت واقعی تکمیل نشده‌اند. |
@@ -265,6 +265,8 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 | <code dir="ltr">B28</code> | آزمون | **در صف** | جدول DWT و ظرفیت واقعی board، نه تخمین host. |
 | <code dir="ltr">B29</code> | آزمون | **باز** | build اصلی twin این محیط روی sign-compare با <code dir="ltr">-Werror</code> شکست خورد؛ با تخفیف فقط همان warning تست شد، CI و fuzz ده‌میلیونی باقی‌اند. |
 | <code dir="ltr">B30</code> | بررسی | **در صف** | DMA/TIM/ADC/USART و timing FFT/DAC/PWM با اندازه‌گیری فیزیکی. |
+
+اعتبارسنجی تازهٔ RLE برای block خالی، سقف ۳۴۰ pair مسیر UDP و رد ۳۴۱ pair نیز کنترل سازگاری دارد. مقدار بزرگ‌تر از <code dir="ltr">int.MaxValue</code> پیش از تخصیص و ثبت وضعیت رد می‌شود، اما مقدار بزرگِ کوچک‌تر از آن هنوز می‌تواند تخصیص حافظهٔ زیاد ایجاد کند؛ سقف بودجه/سازگاری firmware قدیمی و داده‌های بلند هنوز طراحی و سنجیده نشده است. retry در fake فقط اتمیک‌ماندن وضعیت host را نشان می‌دهد و تضمین ارسال دوبارهٔ board نیست.
 
 ### نتیجهٔ بازآزمایی بردارها و twin
 
