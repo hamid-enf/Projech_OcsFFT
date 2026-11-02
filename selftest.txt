@@ -1,5 +1,5 @@
 ENF OcsFFT — core self-test
-build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive Decode Chart.
+build R282.484 · 2026-11-02 — Guard stream rate metadata, Scope trim, and MSO sideband search.
 ============================================================
 
 — Signals / SignalGenerator
@@ -50,6 +50,7 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] IQ order 4: per-axis peak = the requested amplitude (grid scaled): max|I| = 1
   [PASS] IQ order 4: the symbols sit on the 4 grid corners: 4 distinct
   [PASS] IQ pair coherence: I+Q tick advances the symbol stream once (the twin returns the cache)
+  [PASS] IQ reset: pending cache and both counters clear; seed, symbol and phase replay
   [PASS] arb ops: reverse is exact (out[0] = t[n-1])
   [PASS] arb ops: circular rotate delays and wraps (out[i] = t[(i-2) mod 5])
   [PASS] arb ops: a negative rotate advances ([2,3,4,5,1])
@@ -122,6 +123,8 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] H7 clock truth: the clock CONFIG matters — TIMxCLK = 200 MHz (the 400 MHz core) cannot hit 1 kHz exactly with this loop; the honest granularity is reported
   [PASS] H7 clock truth: the speed law — 20 kHz rides fs = 960 kHz inside the DAC's 1 Msps spec; 40 kHz is EXACT at fs = 1.92 MHz but FLAGGED (the buffer settles a full-scale step in ~1.7 µs typ)
   [PASS] H7 clock truth: the honest refusals — the DMA's 16-bit NDTR caps the table at 65,535 points, and a target above the loop's ceiling (f* > K·TIMxCLK/S) is refused, not faked
+  [PASS] H7 clock: search past two divider neighbours and never label a nonzero numerical error exact
+  [PASS] H7 planner: unreachable, empty and below-hardware-minimum tables refuse; an actual overspec clock is not published
   [PASS] H7 clock truth: the 16-bit factorization — the balanced pick (5000 → 50×100, 4800 → 64×75), and the famous prime 65537 CANNOT be programmed into PSC/ARR
   [PASS] H7 clock truth: the 12-bit pin table — the codes span the full DAC range (0..4095, LSB = span/4095 — R107/S17c-03: the ACTUAL code step; the old span/4096 report was a 0.024% lie beside its own back-map) and the worst quantization error stays under half a code (244 µV at 1 Vpp)
   [PASS] H7 clock truth: the pin is a zero-order-hold staircase — the 1 kHz fundamental at fs = 48 kHz comes out ×0.999286 (−6.2 mdB) and nulls exactly at fs (the images live at n·fs ± f)
@@ -263,6 +266,7 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] json small fractional round-trips
   [PASS] json large fractional round-trips
   [PASS] json integral round-trips
+  [PASS] JSON finite double values survive Framework decimal-rounding counterexamples exactly
   [PASS] arbitrary table fractional samples survive JSON round-trip
   [PASS] recipe rejects above-Nyquist tone
   [PASS] recipe rejects invalid duty
@@ -282,6 +286,7 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] round is banker's rounding (2.5 -> 2, 3.5 -> 4)
   [PASS] sinc = sin(x)/x with sinc(0) = 1 (unnormalized)
   [PASS] IEEE division (1/0 = +Inf) + C# remainder (-7%3 = -1)
+  [PASS] expression table: a non-finite result is rejected with its first sample index
   [PASS] variables n/fs: Sample builds the t grid
   [PASS] sampled formula matches the Python mirror (8 samples, fs 8000)
   [PASS] errors are reported, never thrown: names, parens, arity, empty
@@ -325,8 +330,9 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] arb smooth: window 1 is the identity
   [PASS] arb draw: the stroke fills gaps linearly (10->14 -> [1, .875, .75, .625, .5])
   [PASS] arb draw: a hop outside the table's span is ignored (no growth, no fake data)
-  [PASS] arb undo: walks back and forward ('three' -> 'two' -> redo 'two')
+  [PASS] arb undo/redo: 4 -> 3 -> 2 -> redo 3; labels and actual tables agree
   [PASS] arb undo: a new push clears the redo future (the classic law)
+  [PASS] arb undo/redo: stored sample rate and source note follow each restored table
   [PASS] arb undo: the cap evicts the OLDEST (3 deep after 5 pushes: e4,e3,e2, then the end)
   [PASS] arb undo: snapshots are clones (later mutation never rewrites history)
   [PASS] arb session: both channels round-trip exactly (tables, fs, arithmetic, sources)
@@ -361,6 +367,15 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] save refuses annotations outside the capture span
   [PASS] annotation-less .enfcap loads with null annotations (v1 compat)
   [PASS] empty annotation set is not written to the header
+
+— Synthetic full-rate MSO sideband integrity
+  [PASS] MSO sideband: independent full-rate projection sees real tones, not the folded pair
+  [PASS] MSO sideband: out-of-band tones do not create a 1200 Hz AM peak
+  [PASS] MSO sideband: scanner does not modify the supplied input
+  [PASS] MSO sideband: an out-of-band tone does not invent a one-sided interferer
+  [PASS] MSO sideband: a real synthetic one-sided interferer still narrows the guard
+  [PASS] MSO sideband: the long record resolves a close synthetic pair below Welch resolution
+  [PASS] MSO sideband: the long record retains a near one-sided interferer
 
 — Signal modulation family + list sweep (E4.7)
   [PASS] pm: dev 90 deg + constant +1 -> exactly cos(2*pi*f*t) (formula re-implementation, max diff 9.62E-014)
@@ -399,6 +414,8 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] burst: count 1 -> ONE burst then idle forever (the zero-times jump is legitimate): 5,0,0
   [PASS] burst: a nonzero idle level (0.25) is EXACT in the gaps
   [PASS] burst: each burst RESTARTS the waveform (phase 0 every burst) - the ramp replays 0,1 in every burst (table-exact)
+  [PASS] burst: equal period/length produces adjacent bursts then idle
+  [PASS] sequence: held samples count as emitted during trigger waits
   [PASS] sequence: an empty playlist refused
   [PASS] sequence: a zero-duration step refused
   [PASS] sequence: zero repeats refused
@@ -409,6 +426,9 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] recipe round-trip: sequence steps (sub-recipe + duration + repeats) and burst fields survive ToDict->FromDict
   [PASS] recipe describe: the exact goldens (Sequence 2 steps, Auto advance @ 48000 Hz | Burst 0.05 s / 0.2 s period x 5 @ 48000 Hz)
   [PASS] recipe validate: the honest rejections (no steps, 513 steps - the cap is 512, beyond both scan anchors, zero duration, nothing to gate, period < duration, count 0)
+  [PASS] sequence duration rejects non-finite, sub-sample and overflowing budgets before conversion
+  [PASS] sequence factory reports invalid duration as an invalid recipe
+  [PASS] burst rejects a non-finite period before converting to samples
   [PASS] recipe factory: sequence and burst build and generate (polymorphic ISampleSource)
   [PASS] recipe burst integration: the factory-built 100 Hz x 0.05 s / 0.1 s / count 2 gates exactly like the core (windows 5,0,5,0)
 
@@ -449,7 +469,7 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] PRBS PN3: period 7 exactly, the m-sequence balance (4 ones / 3 zeros), and the mirror's bit-for-bit sequence 1100101
   [PASS] PRBS PN7: period 127 exactly (254 bits = two periods), balance 64 ones / 63 zeros
   [PASS] PRBS PN15: period 32767 exactly (the ITU O.151 workhorse - 65,534 bits = two periods)
-  [PASS] PRBS PN23: the first 32 bits from the all-ones seed match the mirror bit-for-bit (11111111111111100000000000000011)
+  [PASS] PRBS PN23: the first 32 bits from the all-ones seed match the corrected maximal mask (11111111111111111100000000000000)
   [PASS] PRBS: bits -> samples (10 samples per bit at 1000 bit/s) - each bit held exactly
   [PASS] PRBS: chunk-continuous at any cut (37+63 == 100, exact)
   [PASS] PRBS: a fresh source replays bit-exact (the re-entry reset)
@@ -593,6 +613,10 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] the cap refusal names the 384 kS/s limit
 
 — Scope / running measurements + digital bus
+  [PASS] inverted DC channel inverse recovers the pin value with probe, scale and offset
+  [PASS] inverted channel trigger preserves the displayed rising crossing at an exact threshold
+  [PASS] Scope inverse and band recover finite values even when probe times scale overflows
+  [PASS] Scope inverse divides separately when opposite finite endpoints would overflow subtraction
   [PASS] sine Vpp = 2.0
   [PASS] sine mean = 0
   [PASS] sine RMS = 0.7071
@@ -873,6 +897,7 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] fs <= 0 rejected
   [PASS] R67 the streaming twin: WriteCsv into a StringWriter is byte-identical to ToCsv — one implementation, two doors
   [PASS] R67 the streaming JSON twin: WriteJson is BYTE-IDENTICAL to the old ToJson (the document tree through the house Json.Write — indents, ': ', LFs, the trailing newline; only the self-stamped timestamp differs)
+  [PASS] R67 streaming JSON preserves exact double bits for metadata and a fractional sample
   [PASS] R67 the streaming JSON twin: WriteJson round-trips through the app's own Json.Read — schema/version/fs + END-aligned samples exact
   [PASS] R67 the export's progress: the callback fires exactly on the 1 Mi-row boundary
 
@@ -994,7 +1019,8 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] wr edge: 10 falling crossings at 50, 150, .. 950
   [PASS] wr width: 8 clean 0.5 ms pulses inside 0.4..0.6 ms (the 50 us glitch at 300 excluded)
   [PASS] wr glitch: exactly the 50 us narrow pulse at 300 (limit 100 us)
-  [PASS] wr glitch: polarity-free — a 60 us LOW dip at 60 is caught too
+  [PASS] wr glitch: legacy either-polarity rule catches the 60 us LOW dip
+  [PASS] wr glitch: explicit Positive and Negative select the requested complete pulse polarity
   [PASS] wr width: Outside the bounds = only the glitch
   [PASS] wr width: 9 complete low pulses (the last, cut by the gate, is NOT judged — never a guess)
   [PASS] wr timeout: the flat tail after the last crossing (1000) trips at 1000 + 1 ms = 1100
@@ -1016,7 +1042,8 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] rs edge: 9 rising fires at 100..900 (stream parity with the R152 engine)
   [PASS] rs hysteresis parity: +-50 mV chatter = 49 fires at H=0, ZERO at H=100 mV
   [PASS] rs width: fires at the CLOSING samples of the 8 clean 0.5 ms pulses (the stream anchor; the search engine anchors at the pulse start - both documented)
-  [PASS] rs glitch: the 50 us pulse completes at 305; the polarity-free low dip at 66
+  [PASS] rs glitch: the 50 us pulse completes at 305; the legacy either-polarity low dip at 66
+  [PASS] rs glitch: explicit polarity selects closing edges; search anchors the corresponding openings
   [PASS] rs timeout: the flat tail completes at 1100 - the exact point the R152 search pinned
   [PASS] rs runt: fires at the closing fall 300 (the clean pulse never fires); negative finds nothing
   [PASS] rs nth-edge n=3: re-fires at every 3rd rising -> 300, 600, 900 (a live trigger re-arms forever; the search view takes just the Nth)
@@ -1508,6 +1535,7 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
 — The custom window validation (GPT-F11)
   [PASS] GPT-F11: the validator rejects the all-zero window, NaN/Inf carriers, the mean-zero high-pass kernel, sub-floor gains and non-positive means — and returns the coefficients' own mean for the valid ones (Hann's is exactly 0.5)
   [PASS] GPT-F11: the API boundary — the streamer's ctor and the batch analyzer both refuse an all-zero custom window before any window state exists
+  [PASS] STFT custom window: both batch and streamer refuse a short coefficient array at their API boundary
   [PASS] GPT-F11: the survivor law — a refused window never lands; the previous valid streamer keeps streaming whole frames (and its own counter stays clean)
   [PASS] GPT-F11/R91: the never-silent law, TRUED — NaN samples produce the HOLE row (all NaN, the Gap rendering — never floor cells that read as a real weak signal); the FRAME counter names the class and the FFT is skipped (the cell counter owns the finite-but-overflow class only)
   [PASS] R91 the hole row (S16-06, his catch) — TRUED by the first real bench: ONE NaN sample under removeDc poisons the WHOLE frame (the NaN mean) — the row is ALL NaN (the Gap rendering, never a silent floor) — and the 192 staged samples honestly carry it into the NEXT feed's first window too (the hop overlap: frame 2 is the second hole row); the streamer SURVIVES: frames 3..5 land CLEAN on the unchanged grid (4 rows, exactly the streaming arithmetic)
@@ -1668,6 +1696,7 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] LA board map: seven Port H inputs; the 13-lane Port D map is legacy protocol only
   [PASS] R174.12: TIM4 quantization/rate window and legacy 7+6 protocol badges hold
   [PASS] R175: Honest Workbench classifies all 27 rail instruments (7 HW + 5 LIVE + 9 FILE + 6 SIM) and redirects retired PatternOut
+  [PASS] Chart Lab has LAB provenance immediately after Audio Analyzer
   [PASS] R174.3: a pattern's update rate IS its carrier (one table entry per period)
   [PASS] R174.3: 4096 points at 20 kHz is a 204.8 ms loop of 50 us points (the length is a TIME)
   [PASS] R174.3: the loop time is inversely proportional to the carrier (his 'it depends on the frequency')
@@ -1690,9 +1719,11 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] R177: MixedCapture aligns multi-rate analog + generic 13-lane digital streams and imports .enfcap UnifiedCapture
   [PASS] R179: LiveRecord.LatestContiguous + MeasureSegmented, SignalLabDacPlanner.PlanWithMath + bidirectional sweep continuity, MixedCorrelationMath, and DeepMeasure.AnalyzeWithThresholds
   [PASS] R180: Board DAC capability gating (PA4/PA5), 1-pass LogicFilter.EdgesOfAll + O(1) idle LaneMeasurements, and Unified MsoMathEngine + MsoMathImpact
+  [PASS] pulse-state heuristic: dense sine peaks do not become artificial flat levels or overshoot
   [PASS] R181: IeeePulseMetrics (IEEE 181 Vtop/Vbase + overshoot, IEEE 1057 AC RMS + crest, sub-sample crossings + JEDEC C2C/TIE jitter) + lightweight Signal Lab preview window
   [PASS] R182: Seam-aware LiveRecord/LogicFilter/LaneMeasurements + Welford AC RMS, sub-sample CycleMean/CycleRms, OLS TIE jitter, and IEEE 1241 SINAD/ENOB/THD/SFDR
   [PASS] R183: 7-pin Port H auto-detect & 65504 DMA depth + Signal Lab arbitrary Layers & FM DAC continuity + safe explicit motor arming + IEEE 181/1057 AC/DC/DSP & 4-param sine-fit
+  [PASS] R184 calibration: changing the parsed nominal VREF while keeping the original hash is rejected as a hash mismatch
   [PASS] R184: Hardware Calibration Engine (VREFINT + 2-pt/OLS ADC + DAC pre-comp + .enfcal FNV-1a-64 + provenance) & Signal Lab <-> Arb Editor handoff
   [PASS] R185: MsoSignalPeeler (AM+FM+BPSK peel & Costas lock + harmonic LS) + LiveRecord seam tracking + CDR/Dual-Dirac + Shared TIM6 default
   [PASS] R186: Capture-grade MsoSignalPeeler (VARPRO joint harmonic Gram >75 dB + FiltFiltButterworth4 exact -3 dB + >0.985 3-layer peel correlation)
@@ -2076,6 +2107,9 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] miso rows: 0x2A '*' / 0x2B '+', kind spi-miso
   [PASS] byte timing mirror-exact: first..8th sampling edge (15..85 us, 95..165 us)
   [PASS] annotations: one per byte on the data lanes, hex labels
+  [PASS] SPI coincident CS/clock/data: preserve both uncertainty tags and refuse verified matching
+  [PASS] SPI coincident CS deselection/sample: drop incomplete words and warn of unknown ordering
+  [PASS] SPI coincident CS deselection/launch: retain both ending guides as uncertain
   [PASS] R193: SPI sample-quality warning marks <8 samples/SCLK and clears at 10x, without changing decoded bytes
   [PASS] R194: 250 kHz SPI decodes identically at 1 MS/s and 2 MS/s (4 vs 8 samples/clock)
   [PASS] R194: SPI bit-cell bands carry bit index/value on a separate track with rate-invariant timing
@@ -2087,7 +2121,7 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] LA audit: an unobserved SPI cell boundary is omitted, not extrapolated from the previous period
   [PASS] LA audit: observed SPI bit cells restart their bit indices for each configured 4-bit word
   [PASS] LA audit: observed SPI cell indices and word value hold at 32 bits
-  [PASS] LA audit: SPI without CS omits its first bit cell when no preceding launch edge was observed
+  [PASS] LA audit: SPI without CS marks alignment uncertain and omits the unobserved first bit-cell boundary
   [PASS] LA audit: observed SPI cell edges for CPOL=0, CPHA=0, CS=0, order=0
   [PASS] LA audit: observed SPI cell edges for CPOL=0, CPHA=0, CS=0, order=1
   [PASS] LA audit: observed SPI cell edges for CPOL=0, CPHA=0, CS=1, order=0
@@ -2139,13 +2173,17 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] LA audit: seam recovery preserves full-duplex SPI mode 11, CS=1, order=1
   [PASS] R81 the row's own lane: full-duplex SPI (MOSI = 41 42, MISO = 00 00, simultaneous — one StartSeconds per byte pair) keeps MOSI on lane 1 and MISO on lane 2 — the old time-keyed map collapsed all four events onto the FIRST lane
   [PASS] R81 the matcher's lane (his test): searching 41 42 on the MOSI stream -> one match, Lane = 1; searching 00 00 on the MISO stream -> one match, Lane = 2 — the old verdict named the FIRST lane for the MISO match (the bytes rode the other line)
+  [PASS] SPI event search: distinct observed CS frames cannot satisfy one byte sequence
+  [PASS] SPI event search: identical CS times from distinct scoped decoder results never combine
+  [PASS] SPI event search: interleaved independent decoder bytes do not hide a valid same-frame match
+  [PASS] SPI event search: ambiguous unscoped content on the same lane breaks a scoped frame
   [PASS] mode 1 (cpol 0/cpha 1): data driven on leading edges decodes
   [PASS] mode 2 (cpol 1/cpha 0): leading = falling edges decodes
   [PASS] mode 3 (cpol 1/cpha 1): decodes
   [PASS] phase matters: mode-0 wire decoded with cpha=1 -> different data
   [PASS] lsb-first: bit-reversed value (0x45 -> 0xA2)
   [PASS] CS high mid-byte: the partial byte is never invented
-  [PASS] no cs mapped: bytes group continuously
+  [PASS] no cs mapped: bytes group continuously but alignment is uncertain and cannot match as verified data
   [PASS] LA audit: SPI warns when capture begins with active CS or when word alignment lacks CS
   [PASS] capture ends mid-byte: only complete bytes decode (per lane)
   [PASS] sclk unmapped -> Error
@@ -2157,6 +2195,7 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] R104/the CS abort: CS deselects WITHOUT a clock edge and returns — the aborted partial dies AT THE SAMPLE and the next transaction decodes clean (one row, 0x5A 'Z'; the old walk mixed the 3 leftover bits into it)
   [PASS] R104/the options: an ACTIVE-HIGH CS gating a 16-bit word decodes (0x1234 — the old decoder could not even express it)
   [PASS] R104/the options: a 24-bit sensor word renders at its OWN hex width (0xABCD12)
+  [PASS] SPI word width: seven-bit words stay visible but never match as verified bytes
   [PASS] R104/the options: bits outside 1..32 and a bad cs-polarity are Errors before any decoding
   [PASS] R104/the CPOL silence: a mode-2 wire decoded with CPOL=0 gets one CPOL warning naming the levels and the fix while the decode still runs; the correct CPOL stays silent and decodes 'E'
 
@@ -2299,6 +2338,12 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] R83 the surviving lane (his test): three ASCII frames, the SECOND without its CRLF — two LRC-OK rows around ONE honest error; the error spans its OWN frame (the 15 bytes before the next ':') and the lane CONTINUES — the old law stretched the error to the capture end and returned, so frame 3 never decoded
   [PASS] parallel free-running: 4 rows (0x00, 0xA5, 0x5A, 0xFF); the repeated 0x5A collapses and spans to the next change
   [PASS] parallel clocked: sampled on the clock's rising edges (the 6.1 edge rule) -> 0x00, 0xA5, 0x5A, 0xFF
+  [PASS] parallel bus splits identical value spans at declared seams
+  [PASS] parallel bus does not invent a clock sampling edge across a declared seam
+  [PASS] parallel bus enable closes spans while the gate is inactive
+  [PASS] parallel bus refuses disabled or overlapping enable lanes
+  [PASS] parallel bus omits an enable transition coincident with a clock sampling edge
+  [PASS] parallel bus marks same-sample data changes and separates equal values of different certainty
   [PASS] parallel formats: dec 165, bin 0b10100101, and a width-12 bus formats to 3 hex digits
   [PASS] parallel cap honesty: a 30 000-sample storm caps at 4096 rows + the VISIBLE note row (never silent truncation)
   [PASS] parallel refusals: width 0/17, d0+width beyond the lanes, bad format, bad edge -> plain-language errors; a clock lane outside a NARROWER capture's lanes -> the decoder's own guard
@@ -2327,7 +2372,8 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] onewire golden: reset+presence, 0x33 'read ROM', the 8 ROM bytes (the last equals RomCrc8 of the first seven - the self-consistency pin)
   [PASS] onewire no presence: a reset without the slave's answer -> an honest error row
   [PASS] onewire bit discrimination: 0xFF (all write-1 slots) and 0x00 (all write-0 slots) decode exactly - the 30% sample point
-  [PASS] onewire interrupted byte: 3 slots then a new reset -> the honest incomplete-bit row, then the new reset
+  [PASS] onewire interrupted byte: 3 slots then a new reset -> the incomplete-bit row; a short capture tail cannot prove no presence
+  [PASS] onewire gap: no row crosses the discontinuity and byte alignment stays unknown until an observed reset
   [PASS] lin refusals: a non-numeric baud, length 9, a bad checksum mode, an unmapped pin -> honest Errors (no throw)
   [PASS] onewire refusals: a bad slot-us, a bad reset-us, an unmapped pin -> honest Errors (no throw)
   [PASS] lin/onewire fuzz: 12 random captures x 2 decoders - zero errors, every row span inside the capture
@@ -2437,6 +2483,8 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] ps2: the 'E' make-code golden - text, span, annotation on the data lane
   [PASS] ps2 bit guides: sampled values between observed clock rises; no guessed start cell
   [PASS] ps2 bit guides: a frame crossing a seam produces no claimed cells
+  [PASS] ps2: post-gap apparent bytes remain visible but cannot become verified matches
+  [PASS] ps2: same-sample data/clock transition is not a verified byte or bit guide
   [PASS] ps2: 'ENF' in scancode set 2 - three make codes with TRUE odd parity
   [PASS] ps2: a wrong parity bit and a low stop bit stay in the row text - never thrown
   [PASS] ps2: a capture begun mid-frame - 2 skipped edges counted, ONE summary row, then the frame decodes
@@ -3179,15 +3227,15 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] tail reports skipped
 
 — TerminalRenderer
-  [PASS] partial lines joined across chunks: 22:07:51.584Hello\n22:07:51.584ping\n
+  [PASS] partial lines joined across chunks: 15:03:43.639Hello\n15:03:43.639ping\n
   [PASS] tx rendered
   [PASS] timestamp at line starts only
-  [PASS] direction switch breaks the line: 22:07:51.590abc\n22:07:51.590def\n
+  [PASS] direction switch breaks the line: 15:03:43.645abc\n15:03:43.645def\n
   [PASS] hex mode renders hex: 41 42
 
   [PASS] hexdump hex column
   [PASS] hexdump ascii column
-  [PASS] split UTF-8 reassembled: 22:07:51.590Hé
+  [PASS] split UTF-8 reassembled: 15:03:43.645Hé
 
 — CommandButton
   [PASS] auto-send below minimum rejected
@@ -4113,6 +4161,17 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] CAP-M4: file view preserves equal-rate index 1001 and source bytes
   [PASS] CAP-M4: file with an unrepresentable time span is refused unchanged
 
+— Synthetic MSO domain and decoder index integrity
+  [PASS] MSO: analog-only flags the generated comparator (synthetic fixture)
+  [PASS] MSO: digital-only flags the generated analog monitor (synthetic fixture)
+  [PASS] MSO: two supplied domains are not marked as generated by AlignStreams
+  [PASS] MSO: absent derived flags do not prove a synthetic demo is physical
+  [PASS] MSO: saved source label stays visible, sanitized and unverified
+  [PASS] decoder: First restores grid index 21 and skips invalid rows
+  [PASS] decoder: All restores grid index 21 and skips invalid rows
+  [PASS] decoder: 4000 synthetic 80 MHz grid times round-trip to indices
+  [PASS] decoder: nearest tie uses the upper index and leaves seconds unchanged
+
 — CAP-M5 MSO Scope Tap channel identity
   [PASS] CAP-M5: physical channel identity is never compacted mask 0
   [PASS] CAP-M5: physical channel identity is never compacted mask 1
@@ -4769,7 +4828,7 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] profile describe: Frame tick 50 ms · console drain 128 kB/frame · charts 20 FPS @ 50 k points · worker Normal
 
 — Workbench shell (rail · busy · arbitration)
-  [PASS] instrument catalogue has 27 entries (Pattern Out retired, R170)
+  [PASS] instrument catalogue has 28 entries including the experimental chart lab
   [PASS] instrument ids unique, labels non-blank, console first
   [PASS] IsKnown accepts registered ids only
   [PASS] LabelOf resolves labels, null on unknown
@@ -5042,6 +5101,11 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] a first-index jump counts 1 gap / 6 samples and the data itself shows the jump (4 -> 11)
   [PASS] a frame starting below the expected index is skipped whole and counted — the original data stands
   [PASS] SampleRateHz passes the hint through, then tracks the live frames
+  [PASS] a skipped duplicate cannot rewrite the accepted sample-rate metadata
+  [PASS] invalid rate metadata is counted while the actual samples are retained and the compatibility rate remains finite
+  [PASS] accepted finite rate transitions are visible as timing uncertainty
+  [PASS] rate diagnostics do not synthesize or discard accepted samples
+  [PASS] reset retains diagnostics but the first frame re-arms a new rate expectation
   [PASS] Reset drops pending samples and the emission counter, keeps the honesty counters
   [PASS] after Dispose late frames change nothing (already-buffered data may still drain)
   [PASS] concurrent push/pull conserves every sample: emitted + buffered + overflow-dropped == pushed
@@ -5109,6 +5173,7 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
 
 — Signal Lab/fault injection (R282at-B24)
   [PASS] the injected noise sigma lands (0.1 V asked, 0.100 measured)
+  [PASS] fault noise: Box-Muller zero-radius uniform produces finite samples
   [PASS] the droop is linear in time (0.2 s -> 0.9, 1.9 s -> 0.05)
   [PASS] every 3rd pulse is the runt (0.5 + 0.5*0.4 = 0.7... the mid-based fraction)
   [PASS] same seed + any chunking -> byte-identical streams (the reproducible bench)
@@ -5121,12 +5186,20 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] a data transition inside the hold window fires AT the data sample
   [PASS] a transition outside both windows is legal
   [PASS] the adapter carries the data beside the clock (the b-case through the adapter)
+  [PASS] setup & hold multi-channel capture feeds aligned data and clock at the committing sample
+  [PASS] setup & hold refuses the single-input overload instead of guessing a data channel
+  [PASS] setup & hold refuses a short data post-window without substituting clock samples
+  [PASS] setup & hold refuses equally short post-windows rather than labelling them complete
   [PASS] Reset() returns to the born state (the (d) stream is legal)
   [PASS] a negative setup time is refused at construction
   [PASS] R23 clock level: the 0.7 V ring is a SPURIOUS edge at the stale 0.5 level (fires at 20) and noise at 1.2 (never fires) — the clock threshold is a real input, it must be visible
   [PASS] R23 clock edge: a falling-edge clock is BLIND under a stale Rising (never fires — no rising edge exists to convict) and convicts at 30 under Falling — the edge combo is a real input, it must be visible
   [PASS] S12-01 the seed law: a static-high clock with static-high data AND with static-low data never fires (the born-state detector used to convict a still input at index 0 — every capture of a quiet signal faked)
   [PASS] S12-01 the audit's pair: a data edge 1 us before the clock edge with setup 2 us fires EXACTLY once, AT the clock sample (index 1000)
+  [PASS] setup & hold: unknown data breaks the pending clock and data histories
+  [PASS] setup & hold: a missing sample index cannot manufacture a setup violation
+  [PASS] setup & hold: paired feed refuses a clock without fresh data (caller supplies alignment)
+  [PASS] setup & hold: a non-finite setup duration is refused
 
 — Education/lab template + grader (E4.4)
   [PASS] grade: the RLC session reads Info/Pass/Pass/Pass/Fail (counts 3/1/0)
@@ -5416,6 +5489,8 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] R151: the SET_PWM_PATTERN_DATA chunk golden
   [PASS] R151: the FNV-1a content sum is the firmware's literal (0x24E06B96)
   [PASS] R151: the PWM echo parses the FIRMWARE's literal tag bytes (the R148 shift regression guard)
+  [PASS] encoder safety: old firmware cannot silently downgrade finite or held output before data upload
+  [PASS] encoder safety: explicitly requested legacy continuous mode remains available
   [PASS] R148: a pre-R148 flash locks the rack (empty table) and refuses SET_PWM loudly
   [PASS] R148: a lying echo refuses with the numbers (CCR=18007 named)
   [PASS] R151: a lying content sum refuses the upload (table identity is verified)
@@ -5443,5 +5518,5 @@ build R282.330 · 2026-10-27 — R193: LA Acquisition Diagnostics and Adaptive D
   [PASS] logic push: u16 sequence wrap 65535 to 0 remains contiguous
   [PASS] R187: SetLogicMaxPerf syncs host Stop(), unlocks 20 MS/s Port H, and restores active DAC on exit
 ============================================================
-Core self-test — Passed: 5056   Failed: 0
-Slowest cases: Transport/ENF device (R248) 6414 ms · STFT 4855 ms · The Morlet scalogram (R196) 3809 ms · The lock meter (GPT-F15) 2639 ms · Scope 1477 ms
+Core self-test — Passed: 5127   Failed: 0
+Slowest cases: Transport/ENF device (R248) 6352 ms · STFT 3787 ms · The Morlet scalogram (R196) 3450 ms · The lock meter (GPT-F15) 1837 ms · Scope 1243 ms
