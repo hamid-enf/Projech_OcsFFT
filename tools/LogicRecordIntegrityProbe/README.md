@@ -3,8 +3,11 @@
 Runs the production `EnfDevice.PullLogicLiveFrame`, parser and transport against
 the synthetic `FakeEnfBoard`. It checks ordered multi-block assembly, first-index
 gaps and overlaps, rate transitions, a block beyond requested depth, explicitly
-noted partial records and empty records. Synthetic fault injection lives solely
-in the fake board. It does **not** execute firmware, WPF or a physical board,
+noted partial records and empty records. It also distinguishes actual wire
+statuses: 0x06 overrun retries at the legacy 35-pair limit, 0x05 busy and other
+errors remain errors, and 0x03 at the end preserves a noted partial prefix.
+The direct `ReadLogicBlock` API still reports 0x03 as an error. Synthetic fault
+injection lives solely in the fake board. It does **not** execute firmware, WPF or a physical board,
 validate the initially advertised rate against the hardware clock, or establish
 loss-free acquisition.
 

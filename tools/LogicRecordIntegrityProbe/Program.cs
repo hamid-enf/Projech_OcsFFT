@@ -44,6 +44,97 @@ internal static class LogicRecordIntegrityProbe
             catch (InvalidOperationException ex) { return ex.Message.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0; }
         }
     }
+    private static void Set(object board, string name, object value)
+    {
+        board.GetType().GetField(name).SetValue(board, value);
+    }
+    private static bool StatusRefused(object board, string hex)
+    {
+        using (var dev = Open(board))
+        {
+            try { Pull(dev, 16); return false; }
+            catch (InvalidOperationException ex) { return ex.Message.Contains(hex); }
+        }
+    }
+    private static void StatusTests()
+    {
+        object board = Board(16, 5, -1, 0, 0);
+        Set(board, "LogicFinitePairCap", 35);
+        using (var dev = Open(board))
+        {
+            try
+            {
+                EnfDevice.EnfLogicCapture capture = Pull(dev, 16);
+                bool exact = capture.Words.Length == 16;
+                for (int i = 0; exact && i < 16; i++) exact &= capture.Words[i] == i * 7 + 1;
+                Check(exact, "overrun 0x06 retries with the legacy pair limit without losing words");
+            }
+            catch (InvalidOperationException)
+            { Check(false, "overrun 0x06 retries with the legacy pair limit without losing words"); }
+        }
+        board = Board(16, 5, -1, 0, 0);
+        Set(board, "LogicFiniteStatusFrom", 0); Set(board, "LogicFiniteStatus", (byte)0x05);
+        Set(board, "LogicFiniteStatusRemaining", 1);
+        Check(StatusRefused(board, "0x05"), "first-block busy 0x05 is not mistaken for buffer overrun");
+        board = Board(16, 5, -1, 0, 0);
+        Set(board, "LogicFiniteStatusFrom", 5); Set(board, "LogicFiniteStatus", (byte)0x05);
+        Set(board, "LogicFiniteStatusRemaining", 1);
+        Check(StatusRefused(board, "0x05"), "later-block busy is not hidden by pair-count retry");
+        board = Board(16, 5, -1, 0, 0);
+        Set(board, "LogicFiniteStatusFrom", 0); Set(board, "LogicFiniteStatus", (byte)0x01);
+        Check(StatusRefused(board, "0x01"), "first-block bad command is not reported as an empty capture");
+        foreach (byte status in new byte[] { 0x02, 0x04, 0x07 })
+        {
+            board = Board(16, 5, -1, 0, 0);
+            Set(board, "LogicFiniteStatusFrom", 0); Set(board, "LogicFiniteStatus", status);
+            Check(StatusRefused(board, "0x" + status.ToString("X2")),
+                "first-block status 0x" + status.ToString("X2") + " is not disguised as empty");
+        }
+        board = Board(16, 5, -1, 0, 0);
+        Set(board, "LogicFiniteStatusFrom", 0); Set(board, "LogicFiniteStatus", (byte)0x06);
+        Check(StatusRefused(board, "0x06"), "overrun at the reduced pair limit is surfaced");
+        board = Board(0, 0, -1, 0, 0); Set(board, "LogicFiniteEmptyAsParam", true);
+        using (var dev = Open(board))
+        {
+            EnfDevice.EnfLogicCapture capture = Pull(dev, 16);
+            Check(capture.Words.Length == 0 && capture.Note.Contains("empty"),
+                "first-block parameter response remains an explicitly empty retry");
+        }
+        board = Board(0, 0, -1, 0, 0); Set(board, "LogicFiniteEmptyAsParam", true);
+        using (var dev = Open(board))
+        {
+            bool refused = false;
+            try { dev.ReadLogicBlock(0, 35); }
+            catch (InvalidOperationException ex) { refused = ex.Message.Contains("0x03"); }
+            Check(refused, "public direct block read retains its explicit parameter error");
+        }
+        board = Board(5, 5, -1, 0, 0); Set(board, "LogicFiniteEmptyAsParam", true);
+        using (var dev = Open(board))
+        {
+            try
+            {
+                EnfDevice.EnfLogicCapture capture = Pull(dev, 16);
+                Check(capture.Words.Length == 5 && capture.Note != null && capture.Note.Contains("incomplete"),
+                    "parameter response after valid data yields a noted short record");
+            }
+            catch (InvalidOperationException)
+            { Check(false, "parameter response after valid data yields a noted short record"); }
+        }
+        board = Board(16, 5, -1, 0, 0);
+        Set(board, "LogicFinitePairCap", 35); Set(board, "LogicFiniteStatusFrom", 0);
+        Set(board, "LogicFiniteStatus", (byte)0x03); Set(board, "LogicFiniteStatusRemaining", 1);
+        using (var dev = Open(board))
+        {
+            try
+            {
+                EnfDevice.EnfLogicCapture capture = Pull(dev, 16);
+                Check(capture.Words.Length == 16 && capture.Note.Contains("first pull"),
+                    "parameter response after overrun still follows the empty-first retry contract");
+            }
+            catch (InvalidOperationException)
+            { Check(false, "parameter response after overrun still follows the empty-first retry contract"); }
+        }
+    }
     private static void Run()
     {
         object board = Board(16, 5, -1, 0, 0);
@@ -77,7 +168,7 @@ internal static class LogicRecordIntegrityProbe
     }
     public static int Main()
     {
-        try { Run(); }
+        try { Run(); StatusTests(); }
         catch (Exception ex) { fail++; Console.WriteLine("[ERROR] " + ex); }
         Console.WriteLine("LOGIC RECORD INTEGRITY: " + pass + " passed / " + fail + " failed (fake board only)");
         return fail == 0 ? 0 : 1;

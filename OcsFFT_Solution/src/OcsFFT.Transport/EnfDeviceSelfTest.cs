@@ -1737,6 +1737,11 @@ namespace Enf.OcsFFT.Transport
         public int LogicFiniteFaultFrom = -1;
         public int LogicFiniteFirstDelta;
         public uint LogicFiniteFaultRate;
+        public int LogicFinitePairCap;
+        public byte LogicFiniteStatus;
+        public int LogicFiniteStatusFrom = -1;
+        public int LogicFiniteStatusRemaining = -1; // -1 persists, positive counts replies
+        public bool LogicFiniteEmptyAsParam;
         public bool ResolveEchoRate;      // R282q: the R243 ladder — echo the RESOLVED rate (enf_config.c's own law)
         public uint RateEchoOverride;     // R282q: a lying/stale rate in the echo (the refusal row)
         // R282m: the AWG plane's test hooks - a faithful mini enf_dac.c
@@ -2165,8 +2170,23 @@ namespace Enf.OcsFFT.Transport
                     uint from = payload.Length >= 4
                         ? (uint)(payload[0] | (payload[1] << 8) | (payload[2] << 16) | (payload[3] << 24))
                         : 0;
+                    int pairsRequested = payload.Length >= 6 ? payload[4] | (payload[5] << 8) : 0;
+                    if (LogicFinitePairCap > 0 && pairsRequested > LogicFinitePairCap)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StOverrun, null); break;
+                    }
+                    if (LogicFiniteStatus != 0 && LogicFiniteStatusFrom >= 0
+                        && from == (uint)LogicFiniteStatusFrom && LogicFiniteStatusRemaining != 0)
+                    {
+                        if (LogicFiniteStatusRemaining > 0) LogicFiniteStatusRemaining--;
+                        Respond(cmd, seq, LogicFiniteStatus, null); break;
+                    }
                     int start = (int)Math.Min((long)from, LogicFiniteWords.Length);
                     int count = LogicFiniteWords.Length - start;
+                    if (count == 0 && LogicFiniteEmptyAsParam)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StParam, null); break;
+                    }
                     if (LogicFiniteChunkLimit > 0) count = Math.Min(count, LogicFiniteChunkLimit);
                     var remaining = new ushort[count];
                     Array.Copy(LogicFiniteWords, start, remaining, 0, count);

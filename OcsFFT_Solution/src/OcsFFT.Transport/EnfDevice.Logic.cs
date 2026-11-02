@@ -252,11 +252,16 @@ namespace Enf.OcsFFT.Transport
         /// <summary>One run-length block.</summary>
         public LogicBlock ReadLogicBlock(uint from, int pairs)
         {
-            byte[] payload = LogicBlock.BuildRequest(from, pairs);
-            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicBlock, payload,
-                _options.CommandTimeoutMs, 2);
+            EnfCtlResponse response = RequestLogicBlock(from, pairs);
             RequireOk(response, "LOGIC_BLOCK");
             return LogicBlock.Parse(response.Body);
+        }
+
+        private EnfCtlResponse RequestLogicBlock(uint from, int pairs)
+        {
+            byte[] payload = LogicBlock.BuildRequest(from, pairs);
+            return SendCommand(EnfProtocol.CmdLogicBlock, payload,
+                _options.CommandTimeoutMs, 2);
         }
 
         /// <summary>R185/R186: arm continuous gapless logic streaming (CmdLogicStreamArm = 0x21).
@@ -857,39 +862,32 @@ namespace Enf.OcsFFT.Transport
             while (filled < (uint)depth && guard++ < maxBlocks)
             {
                 if (abort != null && abort()) break;
-                LogicBlock block;
-                try
+                EnfCtlResponse response = RequestLogicBlock(filled, pairsCap);
+                // 0x06 is OVERRUN (response buffer), whereas 0x05 is BUSY.
+                // The older 160-byte response fits 35 pairs; retry the same
+                // offset, and classify the retry's actual status as well.
+                if (response != null && response.Status == EnfProtocol.StOverrun && pairsCap > 35)
                 {
-                    block = ReadLogicBlock(filled, pairsCap);
+                    pairsCap = 35;
+                    continue;
                 }
-                catch (InvalidOperationException ex)
+                // For this valid request the firmware returns PARAM when its
+                // logic_read produced no words. Keep any prefix, with the
+                // incomplete note added by PullRecord; retry only when empty.
+                if (response != null && response.Status == EnfProtocol.StParam)
                 {
-                    // R179: pre-R179 firmware had ENF_RESP_BUF == 160 (<= 35 pairs)
-                    // and answered 0x05 (OVERRUN) on dense toggle blocks when asked
-                    // for 240 pairs; fall back seamlessly to 35 pairs so unflashed
-                    // boards never fail on high-frequency signals.
-                    if (pairsCap > 35
-                        && ex.Message != null
-                        && ex.Message.IndexOf("0x05", StringComparison.OrdinalIgnoreCase) >= 0)
+                    if (filled == 0)
                     {
-                        pairsCap = 35;
-                        block = ReadLogicBlock(filled, pairsCap);
-                    }
-                    else if (filled == 0)
-                    {
-                        // R170: "bad parameter" from the FIRST read means the
-                        // record was empty (enf_ctl.c answers ENF_ST_PARAM when
-                        // logic_read returns 0 words) — an empty record, and the
-                        // caller decides whether to retry.
                         empty = true;
                         Array.Resize(ref words, 0);
                         return words;
                     }
-                    else
-                    {
-                        throw;
-                    }
+                    break;
                 }
+                // Busy, bad command, persistent overrun, timeouts and malformed
+                // replies are errors, not evidence of an empty capture.
+                RequireOk(response, "LOGIC_BLOCK");
+                LogicBlock block = LogicBlock.Parse(response.Body);
                 // LOGIC_BLOCK(from) is addressed by an absolute record
                 // sample offset. Never join a stale/overlapping reply or
                 // crop an overlong span and call the result contiguous.

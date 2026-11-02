@@ -24,6 +24,12 @@ MUTANTS = (
      'a rate transition within one finite record is refused'),
     ('hide-short-record', 'if (count >= depth) return;', 'if (count >= 0) return;',
      'a short record preserves its actual words and explicitly reports incompleteness'),
+    ('confuse-overrun-with-busy', 'response.Status == EnfProtocol.StOverrun', 'response.Status == EnfProtocol.StBusy',
+     'overrun 0x06 retries with the legacy pair limit without losing words'),
+    ('all-errors-empty', 'response.Status == EnfProtocol.StParam', 'response.Status != EnfProtocol.StOk',
+     'first-block bad command is not reported as an empty capture'),
+    ('lose-valid-prefix', 'if (filled == 0)', 'if (true)',
+     'parameter response after valid data yields a noted short record'),
 )
 
 
@@ -75,7 +81,7 @@ def main():
         caught = list(pool.map(mutant, MUTANTS))
     for name in caught:
         print('CAUGHT: ' + name)
-    print('LOGIC RECORD MUTATIONS: 4/4 caught; isolated synthetic mutants, no board')
+    print('LOGIC RECORD MUTATIONS: 7/7 caught; isolated synthetic mutants, no board')
     return 0
 
 

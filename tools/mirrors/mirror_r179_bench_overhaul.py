@@ -71,8 +71,9 @@ enf_logic_cs = read_utf8("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.c
 check("ENF_LOGIC_BLOCK_SCAN_MAX  8192u" in enf_h
       and "1024" in enf_h
       and "words_scan[ENF_LOGIC_BLOCK_SCAN_MAX]" in enf_ctl
-      and "pairsCap = 35;" in enf_logic_cs,
-      "Firmware scans up to 8192 raw words per LOGIC_BLOCK with 240->35 pair fallback on 0x05")
+      and "pairsCap = 35;" in enf_logic_cs
+      and "response.Status == EnfProtocol.StOverrun" in enf_logic_cs,
+      "Firmware scans up to 8192 raw words; LOGIC_BLOCK falls back to 35 pairs on overrun 0x06, not busy 0x05")
 
 # 4. LogicAnalyzerWindow restores _capture in PublishCapture and uses ConfigureLogicLive + LatestContiguous
 la_cs = read_utf8("OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs")
