@@ -990,7 +990,7 @@ namespace Enf.OcsFFT.Transport
                     ? "" : " (the flash's default — its echo carried no SMP tag)")
                 + " · " + ChannelMaskText(echoed.ChannelsMask)
                 + (echoed.Transfer == EnfProtocol.TmRaw
-                    ? "" : " · XFER " + TransferModeText(echoed.Transfer)
+                    ? " · XFER RAW" : " · XFER " + TransferModeText(echoed.Transfer)
                         + " ÷" + echoed.K.ToString(
                             System.Globalization.CultureInfo.InvariantCulture));
             lock (_gate)
@@ -1554,7 +1554,7 @@ namespace Enf.OcsFFT.Transport
             {
                 EnfCtlResponse response = SendCommand(EnfProtocol.CmdStart, null,
                     _options.CommandTimeoutMs, 2);
-                RequireOk(response, "START");
+                RequireStartOk(response);
                 if (response.Body.Length < 1)
                     throw new InvalidOperationException("START response carried no sid.");
                 if (response.Body[0] == 0)
@@ -2618,6 +2618,32 @@ namespace Enf.OcsFFT.Transport
                 + "; receive-pump errors: " + _stream.ReceiveErrors.ToString(
                     System.Globalization.CultureInfo.InvariantCulture)
                 + ".");
+        }
+
+        private void RequireStartOk(EnfCtlResponse response)
+        {
+            if (response != null && response.Status == EnfProtocol.StParam)
+            {
+                string echo, firmware;
+                lock (_gate)
+                {
+                    echo = _echoedAcqSummary;
+                    firmware = _caps == null ? null : _caps.Firmware;
+                }
+                // A successful SET echo confirms the accepted configuration,
+                // not which ADC/DMA/timer operation failed inside START.
+                // Old firmware reports no such step; do not invent a cause
+                // or silently retry at a different resolution.
+                throw new InvalidOperationException(
+                    "START refused: status 0x03 (bad parameter). "
+                    + "SET_ACQ_CONFIG echo (accepted values, not proof ADC armed): "
+                    + (string.IsNullOrEmpty(echo) ? "not available" : echo)
+                    + "; firmware: "
+                    + (string.IsNullOrEmpty(firmware) ? "not reported" : firmware)
+                    + ". The board's internal failure stage is unknown; check the "
+                    + "rate/sample-time combination and the firmware ADC/DMA/timer path.");
+            }
+            RequireOk(response, "START");
         }
 
         private void RequireOk(EnfCtlResponse response, string what)

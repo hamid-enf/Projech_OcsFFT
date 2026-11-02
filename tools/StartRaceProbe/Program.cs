@@ -345,6 +345,46 @@ internal static class StartRaceProbe
                 "entered=" + entered + " joined=" + joined + " frames=" + frames + " state=" + d.State);
         }
     }
+    private static void StartFailureContext()
+    {
+        var b = new RaceBoard(0, false) { Status = EnfProtocol.StParam };
+        using (var d = new EnfDevice(b, b, new EnfDeviceOptions { CommandTimeoutMs = 40 }))
+        {
+            d.Open();
+            var req = Request(); req.ResolutionBits = 8; req.SampleTimeCyclesX10 = 85;
+            d.Configure(req); int configs = b.Configures, stops = b.Stops;
+            string text = "";
+            try { d.Start(); } catch (InvalidOperationException ex) { text = ex.Message; }
+            Check("8-bit START refusal names the verified configuration and unknown internal stage",
+                text.Contains("START refused: status 0x03 (bad parameter)")
+                && text.Contains("SET_ACQ_CONFIG echo") && text.Contains("8-bit")
+                && text.Contains("1000 kS/s") && text.Contains("8.5 c")
+                && text.Contains("CH1") && text.Contains("XFER RAW")
+                && text.Contains("enf-hw 0.1.0-p1f")
+                && text.Contains("internal failure stage is unknown"), text);
+            Check("8-bit refusal does not silently change resolution or omit STOP cleanup",
+                b.Configures == configs && b.Stops == stops + 1 && d.State == DeviceState.Idle);
+        }
+        b = new RaceBoard(0, false) { Status = EnfProtocol.StParam };
+        using (var d = new EnfDevice(b, b, new EnfDeviceOptions { CommandTimeoutMs = 40 }))
+        {
+            d.Open(); var req = Request(); req.ResolutionBits = 12;
+            d.Configure(req, EnfProtocol.TmMinmax, 4); string text = "";
+            try { d.Start(); } catch (InvalidOperationException ex) { text = ex.Message; }
+            Check("aggregate START refusal retains real mode, K and resolution",
+                text.Contains("12-bit") && text.Contains("XFER MINMAX") && text.Contains("\u00f74")
+                && text.Contains("internal failure stage is unknown"), text);
+        }
+        b = new RaceBoard(0, false) { Status = EnfProtocol.StBusy };
+        using (var d = Open(b))
+        {
+            string text = "";
+            try { d.Start(); } catch (InvalidOperationException ex) { text = ex.Message; }
+            Check("other START statuses keep their distinct meaning",
+                text.Contains("status 0x05") && text.Contains("busy")
+                && !text.Contains("bad parameter"), text);
+        }
+    }
     private static void PendingFailureCleanup()
     {
         var b = new RaceBoard(1, false) { Status = EnfProtocol.StParam };
@@ -464,7 +504,7 @@ internal static class StartRaceProbe
         Failure("missing SID", EnfProtocol.StOk, 1, true, false, false);
         Failure("timeout", EnfProtocol.StOk, 1, false, true, false);
         Failure("malformed mixed response", EnfProtocol.StOk, 1, false, false, true);
-        Overflow(); Cancellation(false); Cancellation(true); HostAggregateLimit(); ScopeStagingTests.Run(); PendingConfiguration(); PendingFailureCleanup(); FailedStartCannotRearmUnknownBoard();
+        Overflow(); Cancellation(false); Cancellation(true); HostAggregateLimit(); ScopeStagingTests.Run(); PendingConfiguration(); StartFailureContext(); PendingFailureCleanup(); FailedStartCannotRearmUnknownBoard();
         Console.WriteLine("START transport + tap probe: " + passed + " passed / " + failed + " failed (synthetic, not a board)");
         return failed == 0 ? 0 : 1;
     }
