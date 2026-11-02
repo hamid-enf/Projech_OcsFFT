@@ -15,7 +15,11 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 SOURCE = ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicBlock.cs'
 MUTANTS = (
-    ('unknown-flags', 'if (Header.Flags != FlagRunLength)', 'if (Header.Flags < 0)',
+    ('unknown-flags', 'if (!Header.IsRunLength || (Header.Flags & ~FlagRunLength) != 0)',
+     'if (!Header.IsRunLength)',
+     'unsupported flag combinations are rejected rather than interpreted as RLE'),
+    ('missing-rle-flag', 'if (!Header.IsRunLength || (Header.Flags & ~FlagRunLength) != 0)',
+     'if ((Header.Flags & ~FlagRunLength) != 0)',
      'unsupported flag combinations are rejected rather than interpreted as RLE'),
     ('missing-first-value',
      'Header.Samples == 0 || Pairs.Count == 0 || Pairs[0].Key != 0',
@@ -83,7 +87,7 @@ def main():
         caught = list(pool.map(mutant, MUTANTS))
     for name in caught:
         print('CAUGHT: ' + name)
-    print('LOGIC BLOCK MUTATIONS: 8/8 caught; isolated synthetic mutants, no board')
+    print('LOGIC BLOCK MUTATIONS: {0}/{0} caught; isolated synthetic mutants, no board'.format(len(MUTANTS)))
     return 0
 
 

@@ -108,6 +108,26 @@ internal static class LogicRecordIntegrityProbe
             catch (InvalidOperationException ex) { refused = ex.Message.Contains("0x03"); }
             Check(refused, "public direct block read retains its explicit parameter error");
         }
+        board = Board(5, 5, -1, 0, 0);
+        using (var dev = Open(board))
+        {
+            var block = dev.ReadLogicBlock(0, 35);
+            ushort[] words = block.Expand(); bool exact = words.Length == 5 && block.Header.First == 0;
+            for (int i = 0; exact && i < words.Length; i++) exact &= words[i] == i * 7 + 1;
+            Check(exact, "public direct block read returns valid data unchanged");
+        }
+        foreach (byte status in new byte[] { 0x05, 0x06 })
+        {
+            board = Board(5, 5, -1, 0, 0);
+            Set(board, "LogicFiniteStatusFrom", 0); Set(board, "LogicFiniteStatus", status);
+            using (var dev = Open(board))
+            {
+                bool refused = false;
+                try { dev.ReadLogicBlock(0, 35); }
+                catch (InvalidOperationException ex) { refused = ex.Message.Contains("0x" + status.ToString("X2")); }
+                Check(refused, "public direct block read reports status 0x" + status.ToString("X2"));
+            }
+        }
         board = Board(5, 5, -1, 0, 0); Set(board, "LogicFiniteEmptyAsParam", true);
         using (var dev = Open(board))
         {

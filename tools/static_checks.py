@@ -483,6 +483,10 @@ def check_no_archives():
     # committed).
     delivery = re.compile(r"^(projeh_ocs_fft.*|helper(_v[\w.]+)?)\.(rar|zip|7z)$",
                           re.IGNORECASE)
+    report_archives = {
+        "Debugs_v0.1.zip": "c5baefc8e805f11b0c0d420683618a79969f259542e702323bd3ffcbdfa97a0a",
+        "Debugs_v0.11.zip": "270a8bc307bb9b6b3579fc3c8814c5f507bcb03410757deb4f1806b495306cd3",
+    }
     for base, _dirs, files in os.walk(ROOT):
         if ".git" in base:
             continue
@@ -491,15 +495,15 @@ def check_no_archives():
             if os.path.splitext(name)[1].lower() in bad:
                 if at_root and delivery.match(name):
                     continue
-                # User-supplied three-session review evidence, already tracked
-                # verbatim. Only this exact root file AND digest are allowed;
-                # arbitrary archives and replaced evidence remain failures.
-                if at_root and name == "Debugs_v0.1.zip":
+                # User-supplied three-session review evidence, tracked verbatim.
+                # Only these exact root filenames AND their own digests are
+                # allowed; nested, swapped or replaced evidence still fails.
+                if at_root and name in report_archives:
                     digest = hashlib.sha256()
                     with open(os.path.join(base, name), "rb") as stream:
                         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                             digest.update(chunk)
-                    if digest.hexdigest() == "c5baefc8e805f11b0c0d420683618a79969f259542e702323bd3ffcbdfa97a0a":
+                    if digest.hexdigest() == report_archives[name]:
                         continue
                     problems.append("report archive digest mismatch: " + name)
                     continue

@@ -30,22 +30,46 @@ class StaticPolicy(unittest.TestCase):
         CHECKS.ROOT = self.old_root
         self.temp.cleanup()
 
-    def test_exact_report_archive_is_accepted(self):
-        shutil.copyfile(ROOT / 'Debugs_v0.1.zip', self.tree / 'Debugs_v0.1.zip')
+    def test_exact_report_archives_are_accepted_together(self):
+        for name in ('Debugs_v0.1.zip', 'Debugs_v0.11.zip'):
+            shutil.copyfile(ROOT / name, self.tree / name)
         self.assertEqual([], CHECKS.check_no_archives())
 
     def test_report_archive_tampering_is_rejected(self):
-        target = self.tree / 'Debugs_v0.1.zip'
-        shutil.copyfile(ROOT / 'Debugs_v0.1.zip', target)
-        with target.open('ab') as stream:
-            stream.write(b'changed')
-        self.assertTrue(any('digest mismatch' in x for x in CHECKS.check_no_archives()))
+        for name in ('Debugs_v0.1.zip', 'Debugs_v0.11.zip'):
+            with self.subTest(name=name):
+                target = self.tree / name
+                shutil.copyfile(ROOT / name, target)
+                with target.open('ab') as stream:
+                    stream.write(b'changed')
+                self.assertTrue(any('digest mismatch' in x and name in x
+                                    for x in CHECKS.check_no_archives()))
+                target.unlink()
 
     def test_same_name_nested_is_not_exempt(self):
         sub = self.tree / 'nested'
         sub.mkdir()
-        shutil.copyfile(ROOT / 'Debugs_v0.1.zip', sub / 'Debugs_v0.1.zip')
-        self.assertTrue(any('nested' in x for x in CHECKS.check_no_archives()))
+        for name in ('Debugs_v0.1.zip', 'Debugs_v0.11.zip'):
+            with self.subTest(name=name):
+                target = sub / name
+                shutil.copyfile(ROOT / name, target)
+                self.assertTrue(any('nested' in x and name in x for x in CHECKS.check_no_archives()))
+                target.unlink()
+
+    def test_report_versions_cannot_swap_payloads(self):
+        for source, name in (('Debugs_v0.1.zip', 'Debugs_v0.11.zip'),
+                             ('Debugs_v0.11.zip', 'Debugs_v0.1.zip')):
+            with self.subTest(name=name):
+                target = self.tree / name
+                shutil.copyfile(ROOT / source, target)
+                self.assertTrue(any('digest mismatch' in x and name in x
+                                    for x in CHECKS.check_no_archives()))
+                target.unlink()
+
+    def test_report_lookalike_is_not_exempt(self):
+        target = self.tree / 'Debugs_v0.11_copy.zip'
+        shutil.copyfile(ROOT / 'Debugs_v0.11.zip', target)
+        self.assertTrue(any(target.name in x for x in CHECKS.check_no_archives()))
 
     def test_unknown_archive_is_rejected_but_delivery_remains_allowed(self):
         (self.tree / 'helper_v0.2.zip').write_bytes(b'legacy delivery')

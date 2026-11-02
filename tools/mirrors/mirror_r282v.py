@@ -53,9 +53,19 @@ TAP_COMPAT_METHODS = {
 }
 
 
+# Public direct-read API remains available to callers outside the scanned
+# product tree. LogicRecordIntegrityProbe exercises success and status errors.
+# Exact kind/path/name only; do not exempt unrelated dead code.
+PUBLIC_COMPAT_METHODS = {
+    ("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs", "ReadLogicBlock"):
+        "public direct logic block read, independently exercised by LogicRecordIntegrityProbe",
+}
+
+
 def is_exempt(kind, relative_path, name):
+    key = (relative_path.replace("\\", "/"), name)
     return ((kind, name) in WHITELIST
-            or (kind == "T" and (relative_path.replace("\\", "/"), name) in TAP_COMPAT_METHODS))
+            or (kind == "T" and (key in TAP_COMPAT_METHODS or key in PUBLIC_COMPAT_METHODS)))
 
 
 def check(name, ok, detail=""):

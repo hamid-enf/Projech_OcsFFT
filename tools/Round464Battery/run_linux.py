@@ -145,6 +145,8 @@ def main():
     add('r446-r447-mutations', 'tools/Round446MutationProbe/run_linux.py', runtime_core + ['--out', out / 'r446-r447-mutations'])
     add('r448-mutations', 'tools/Round448MutationProbe/run_linux.py', runtime_core + ['--out', out / 'r448-mutations'])
     add('static-negative-controls', 'tools/Round441StaticGuards/test_guards.py')
+    add('archive-policy-controls', 'tools/ReportRegressionProbe/test_static_policy.py')
+    add('public-api-census-controls', 'tools/MsoFreshCaptureProbe/test_census_roots.py')
     add('dac-mirror', 'tools/mirrors/mirror_r282m.py')
     stages.append(('firmware-host', ['sh', str(ROOT / 'firmware/enf/tests/run.sh')]))
     if not a.skip_static:

@@ -3,8 +3,8 @@
 Exercises the actual `LogicBlock.Parse`/`Expand`, real ENF event parser and
 `EnfDevice` with an in-process fake board. Before hardening the fixture had
 **6 passes / 10 failures**; after adding a UDP ceiling control it has **18/0**.
-Eight isolated source mutations each compile and are caught by their *specific*
-regression assertion.
+Nine isolated source mutations each compile and are caught by their *specific*
+regression assertion, including separate missing-RLE-bit and unknown-flag cases.
 
 A recognized RLE block must have only the known `0x01` flag, an explicit first
 value at offset 0 for nonempty spans, and strictly increasing transition offsets

@@ -40,6 +40,17 @@ class CompatibilityCensusTests(unittest.TestCase):
         self.assertIn("ScopeTapHub.TryFeedChunk(", cases)
         self.assertIn("ScopeTapHub.TryFeedTriggeredWindow(", cases)
 
+    def test_public_logic_read_exemption_is_exact_and_exercised(self):
+        logic = "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs"
+        self.assertTrue(self.second.is_exempt("T", logic, "ReadLogicBlock"))
+        self.assertTrue(self.second.is_exempt("T", logic.replace("/", "\\"), "ReadLogicBlock"))
+        self.assertFalse(self.second.is_exempt("C", logic, "ReadLogicBlock"))
+        self.assertFalse(self.second.is_exempt("T", "elsewhere/EnfDevice.Logic.cs", "ReadLogicBlock"))
+        self.assertFalse(self.second.is_exempt("T", logic, "UnrelatedRead"))
+        cases = (ROOT / "tools/LogicRecordIntegrityProbe/Program.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("dev.ReadLogicBlock(0, 35)", cases)
+        self.assertIn("public direct block read retains its explicit parameter error", cases)
+
     def graph_findings(self, remove_exemption=False):
         module = self.second
         path = str(ROOT / TAP)

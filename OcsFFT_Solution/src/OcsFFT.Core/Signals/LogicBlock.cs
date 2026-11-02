@@ -117,7 +117,7 @@ namespace Enf.OcsFFT.Core.Signals
 
         private void ValidateRle()
         {
-            if (Header.Flags != FlagRunLength)
+            if (!Header.IsRunLength || (Header.Flags & ~FlagRunLength) != 0)
                 throw new ArgumentException("Unsupported logic block flags; only the known RLE format is readable.");
             if (Header.RateHz == 0)
                 throw new ArgumentException("A logic block needs a non-zero sample rate.");

@@ -6,10 +6,11 @@ gaps and overlaps, rate transitions, a block beyond requested depth, explicitly
 noted partial records and empty records. It also distinguishes actual wire
 statuses: 0x06 overrun retries at the legacy 35-pair limit, 0x05 busy and other
 errors remain errors, and 0x03 at the end preserves a noted partial prefix.
-The direct `ReadLogicBlock` API still reports 0x03 as an error. Synthetic fault
-injection lives solely in the fake board. It does **not** execute firmware, WPF or a physical board,
-validate the initially advertised rate against the hardware clock, or establish
-loss-free acquisition.
+The public direct `ReadLogicBlock` API still reports 0x03, 0x05 and 0x06 as
+errors, and successful data is also checked. Synthetic fault injection lives
+solely in the fake board. It does **not** execute firmware, WPF or a physical
+board, validate the initially advertised rate against the hardware clock, or
+establish loss-free acquisition.
 
 Create a fresh `net472_compile_probe.py` build for this checkout, then run:
 
