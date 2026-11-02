@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **وضعیت جاری:** گزارش تازهٔ `selftest.txt` برابر **R282.484، 5127/0** است، با دو placeholder skipped مربوط به FFTA و Script Lab؛ تکرار self-test یا کارت‌های پیشین لازم نیست. فقط در صورت تمایل، کارت زیر سلامت سند و ZIP را می‌سنجد، نه Windows/WPF، decoder، firmware یا برد. جزئیات [مرجع v0.11](DEBUGS_V011_REFERENCE_2026-11-02.md).
+> **وضعیت جاری:** گزارش تازهٔ `selftest.txt` برابر **R282.484، 5127/0** است، با دو placeholder skipped مربوط به FFTA و Script Lab؛ تکرار self-test یا کارت‌های پیشین لازم نیست. فقط در صورت تمایل، کارت زیر سلامت سند و ZIP را می‌سنجد، نه Windows/WPF، decoder، firmware یا برد. جزئیات [مرجع v0.11](DEBUGS_V011_REFERENCE_2026-11-02.md) و [ادامهٔ فنی](INTEGRITY_CONTINUATION_2026-11-02.md).
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the

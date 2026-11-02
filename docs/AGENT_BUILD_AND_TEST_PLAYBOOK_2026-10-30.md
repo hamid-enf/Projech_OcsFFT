@@ -2,6 +2,12 @@
 
 این سند بنا به درخواست کاربر توضیح می‌دهد این سشن چگونه خطاها را زودتر پیدا کرد؛ «ترفند» تضمین صفر باگ نیست. فرمان‌های مصنوعی و type-check **جای build/اجرای واقعی Windows/WPF یا برد را نمی‌گیرند**. مخزن، سابقهٔ git و نتیجهٔ واقعی هر اجرا منابع حقیقت‌اند؛ ابزارهای موقتی ممکن است پس از بسته‌شدن سشن باقی نمانند.
 
+## بازسازی ادامهٔ v0.11 — integrity و رگرسیون جامع
+
+جزئیات وابستگی، مبنای ثابت و حدود شواهد در [گزارش ادامه](INTEGRITY_CONTINUATION_2026-11-02.md) است. runner زیر در بخش بعد اکنون probeهای RAW، index، push، RLE، finite record، SPI seam، native و دو کنترل سیاست ZIP/API را نیز اجرا می‌کند. از snapshot ثابت، Core/Transport تازه و پوشهٔ خروجی تازه خارج از checkout استفاده کن. اگر از `--skip-static` استفاده شد، فقط بعد از پایان موفق `python3 -u tools/static_checks.py` روی همان snapshot و بررسی خروج هر دو، نتیجهٔ کامل اعلام شود. تغییر صرف اسناد پس از snapshot جدا گزارش شود.
+
+برای کنترل‌های مستقل سریع: `python3 tools/ReportRegressionProbe/test_static_policy.py`، `python3 tools/MsoFreshCaptureProbe/test_census_roots.py`، `python3 tools/DebugsV011Audit/verify.py` و `python3 tools/DebugsV011Audit/test_verify.py`. نخستین اجرای جامع قدیمی به‌علت whitelist نسخهٔ ZIP و census دو API دچار ناسازگاری شد و ناقص ماند؛ فقط اجرای اصلاح‌شدهٔ پایان‌یافته را مبنا قرار بده. WPF reference ثالث metadata است، نه Windows/WPF؛ `Adc8BitDiagnostic` برای پنج aggregate هنوز عمداً خروج ۱ دارد.
+
 ## بازسازی بستهٔ R458–R476
 
 در checkout یا snapshot ثابت، ابتدا با `git status -sb` شاخه و سورس را تأیید کن. همهٔ runnerها به خروجی تازه و خارج checkout نیاز دارند. اینها Windows/WPF، Framework واقعی یا برد نیستند؛ metadata WPF ثالث مستقل تأیید نشده و DLL مدل reader نباید منتشر شود. نسخهٔ پایهٔ ابزارها و hash منابع در بخش‌های بعدی این سند است.
