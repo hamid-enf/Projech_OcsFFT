@@ -1,4 +1,6 @@
-﻿**نقشهٔ جاری R282.507:** ‏MM-15 نرم‌افزاری بسته؛ تعریف‌های histogram/jitter شفاف و DeepMeasure بلااستفادهٔ Measurement حذف شد. کف نویز و histogram ‏TIE، دقت DeepMeasure در Scope، STOP/epoch، SPI واقعی و آزمون Windows/برد بازند؛ SciChart محفوظ، کرش و تنها 3D رباتیک معوق. مرجع **۲۵/۱۰۴/۳۳**. [شرح](THREE_SESSION_PROGRESS_R507_2026-11-03.md).
+﻿**R282.508 — timestamp ADC:** بازهٔ نامزدها با وضوح ۱µs محاسبه می‌شود؛ در ۱ MS/s فاصلهٔ یک نمونه دیگر صفر فرض نمی‌شود و در ۲ MS/s ابهام با حد پایین و اندیس تخمینی مشخص است. baseline ‏۹۶/۸، نهایی با ۱۵ assertion تازه ‏۱۱۹/۰، oracle ‏۲۰٬۰۰۰ مورد و جهش ‏۳۲/۳۲؛ firmware/host/tap مصنوعی‌اند. STOP، فاز K، سرریز اندیس producer و صحت فیزیکی باز؛ ردیف تازه‌ای بسته نشد و شمار **۲۵/۱۰۴/۳۳** است. [شرح](THREE_SESSION_PROGRESS_R508_2026-11-03.md).
+
+**نقشهٔ پیشین R282.507:** ‏MM-15 نرم‌افزاری بسته؛ تعریف‌های histogram/jitter شفاف و DeepMeasure بلااستفادهٔ Measurement حذف شد. کف نویز و histogram ‏TIE، دقت DeepMeasure در Scope، STOP/epoch، SPI واقعی و آزمون Windows/برد بازند؛ SciChart محفوظ، کرش و تنها 3D رباتیک معوق. مرجع **۲۵/۱۰۴/۳۳**. [شرح](THREE_SESSION_PROGRESS_R507_2026-11-03.md).
 
 **نقشهٔ پیشین R282.506:** ‏مرزهای شناخته‌شدهٔ دیجیتال در export با حفظ ناشناختگی مدت مشخص می‌شوند؛ A-PC-02/B05 و STOP/epoch باز. Measurement/FFT، SPI عادی/پرسرعت و Native فعال، SciChart محفوظ، کرش و تنها 3D رباتیک معوق. static/باتری جداگانهٔ snapshot R503 کامل شد؛ مرجع ۲۴/۱۰۵/۳۳. [شرح](THREE_SESSION_PROGRESS_R506_2026-11-03.md).
 

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Transport;
@@ -351,6 +352,151 @@ internal static class Program
             }
         }
     }
+    private static void QuantizedTimestampCases(Scenario raw)
+    {
+        // C-generated two-channel packets, timestamp values set explicitly.
+        // At 1 MS/s each microsecond denotes one grid step. At 2 MS/s a
+        // microsecond can denote multiple steps; 4 us after a 3-sample
+        // packet admits 7, 8 or 9 elapsed steps, so at least 4 are missing.
+        uint[] rates = { 1000000, 1000000, 1000000, 2000000, 2000000, 500000 };
+        ulong[] dt =  { 3, 4, 5, 2, 4, 7 };
+        long[] gap =  { 0, 1, 2, 0, 4, 0 };
+        bool[] estimate = { false, false, false, true, true, true };
+        string[] names = { "exact contiguous", "one-sample gap", "two-sample gap",
+            "ambiguous contiguous", "ambiguous minimum gap", "impossible half-step" };
+        for (int n = 0; n < rates.Length; n++)
+        {
+            var board = new HandshakeBoard(); var frames = new List<DeviceFrame>();
+            var lines = new List<string>();
+            using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+            {
+                var request = Request(raw); request.SampleRateHz = rates[n];
+                dev.WireLine += delegate(string line) { lines.Add(line); };
+                dev.Open(); dev.Configure(request);
+                using (var tap = new DeviceStreamSource(dev, "CH1", rates[n], 64))
+                {
+                    dev.DataAvailable += delegate(object sender, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+                    dev.Start(); board.EmitRaw(raw.Packets[0]);
+                    board.EmitRaw(WithTime(raw.Packets[1], 1000000u + dt[n], 1));
+                    bool valid = frames.Count == 2 && frames[0].FirstSampleIndex == 0
+                        && frames[1].FirstSampleIndex == 3 + gap[n] && dev.WireGapSamples == gap[n]
+                        && frames[1].SampleIndexEstimated == estimate[n] && dev.WireAxisEstimated == estimate[n]
+                        && tap.Generate(64).Length == 6 && tap.EstimatedIndexFrames == (estimate[n] ? 1 : 0);
+                    Check("quantized timestamp " + names[n], valid,
+                        "rate=" + rates[n] + " dt=" + dt[n] + " actual-gap=" + dev.WireGapSamples
+                        + " estimated=" + dev.WireAxisEstimated + " frames=" + frames.Count);
+                    if (n == 3 || n == 4)
+                        Check("quantized timestamp ambiguity is named", lines.Exists(x => x.Contains("timestamp resolution")
+                            && x.Contains("exact gap unknown")), "not an assertion of a physical loss");
+                    if (n == 4)
+                        Check("quantized timestamp gap uses a labelled lower bound", lines.Exists(x => x.Contains("lower bound")
+                            && x.Contains("timestamp")), "not an exact missing-sample count");
+                }
+                dev.Stop();
+            }
+        }
+    }
+    private static void QuantizedAllModes(List<Scenario> scenarios)
+    {
+        foreach (var s in scenarios)
+        {
+            var board = new HandshakeBoard(); var frames = new List<DeviceFrame>();
+            using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+            {
+                var request = Request(s); request.SampleRateHz = 2000000;
+                dev.Open(); dev.Configure(request, s.Mode, s.K);
+                using (var tap = new DeviceStreamSource(dev, "CH1", 2000000, 128))
+                {
+                    dev.DataAvailable += delegate(object sender, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+                    dev.Start(); board.EmitRaw(s.Packets[0]);
+                    // The C packet's payload starts at n=9*K; only its rate-
+                    // specific timestamp and dseq are changed for this model.
+                    ulong dt = (ulong)(9 * s.K / 2);
+                    board.EmitRaw(WithTime(s.Packets[2], 1000000u + dt, 1));
+                    long minimumReal = Math.Max(0, 2 * ((long)dt - 1) + 1 - 3 * s.K);
+                    int multiplier = s.Mode == EnfProtocol.TmMinmax ? 2 : 1;
+                    long expectedGap = s.Mode == EnfProtocol.TmRaw ? minimumReal : minimumReal * multiplier / s.K;
+                    Check("2MHz lower bound propagates for every transfer mode", frames.Count == 2
+                        && frames[1].FirstSampleIndex == 3 * multiplier + expectedGap
+                        && frames[1].SampleIndexEstimated && dev.WireAxisEstimated
+                        && dev.WireGapSamples == expectedGap && tap.Generate(128).Length == 6 * multiplier
+                        && tap.EstimatedIndexFrames == 1,
+                        "mode=" + s.Mode + " bits=" + s.Bits + " mask=" + s.Mask + " K=" + s.K
+                        + " expected-axis=" + expectedGap + " observed=" + dev.WireGapSamples);
+                }
+                dev.Stop();
+            }
+        }
+    }
+    private static void TimestampBoundsOracle()
+    {
+        // Independent integer brute force: generate actual floor() timestamps
+        // from grid indices, then enumerate all advances satisfying the
+        // strict quantization inequalities. No decimal or product helper is
+        // used in this oracle. Reflection invokes the real continuity method;
+        // the integration cases above independently exercise parser/tap wiring.
+        int[] rates = { 100000, 333333, 499999, 500000, 600000, 999999,
+            1000000, 1333333, 1500000, 1999999, 2000000 };
+        var random = new Random(508); var board = new HandshakeBoard();
+        var type = typeof(EnfDevice); var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var fieldRate = type.GetField("_boardRateHz", flags); var fieldPrev = type.GetField("_prevDataT", flags);
+        var fieldValid = type.GetField("_prevDataTValid", flags); var fieldGrid = type.GetField("_prevGridReal", flags);
+        var method = type.GetMethod("ContinuityGapAxis", flags);
+        int cases = 20000, bad = 0, exact = 0, ambiguous = 0, equalTimestamp = 0;
+        using (var dev = new EnfDevice(board, board, new EnfDeviceOptions()))
+        {
+            for (int i = 0; i < cases; i++)
+            {
+                int rate = rates[random.Next(rates.Length)], width = random.Next(1, 650), trueGap = random.Next(0, 13);
+                long n0 = random.Next(0, 10000000);
+                if (i % 100 == 0) { rate = 2000000; width = 1; trueGap = 0; n0 &= ~1L; }
+                long n1 = n0 + width + trueGap;
+                ulong t0 = (ulong)(1000000 + n0 * 1000000L / rate);
+                ulong t1 = (ulong)(1000000 + n1 * 1000000L / rate);
+                long dt = (long)(t1 - t0);
+                fieldRate.SetValue(dev, (double)rate); fieldPrev.SetValue(dev, t0);
+                fieldValid.SetValue(dev, true); fieldGrid.SetValue(dev, (long)width);
+                var info = new EnfDatagramInfo { Format = EnfProtocol.FmtI16, FirstChunkLen = width * 2,
+                    TimestampPresent = true, TimestampUs = t1 };
+                object[] call = { info, false, false, false, false };
+                long actual = (long)method.Invoke(dev, call);
+                bool measured = (bool)call[1], unusable = (bool)call[2], quantized = (bool)call[4];
+                int count = 0, minimum = -1;
+                for (int advance = width; advance <= width + trueGap + 8; advance++)
+                    if ((dt - 1L) * rate < advance * 1000000L
+                        && advance * 1000000L < (dt + 1L) * rate)
+                    { if (minimum < 0) minimum = advance - width; count++; }
+                bool ok = count > 0 && !unusable && actual == minimum && actual <= trueGap
+                    && measured == (count == 1) && quantized == (count > 1)
+                    && (!measured || actual == trueGap);
+                if (!ok) bad++;
+                if (measured) exact++; if (quantized) ambiguous++; if (dt == 0) equalTimestamp++;
+            }
+        }
+        Check("20k integer timestamp oracle and conservative bounds", bad == 0 && exact > 0 && ambiguous > 0
+            && equalTimestamp > 0, "cases=" + cases + " mismatches=" + bad + " unique=" + exact
+            + " ambiguous=" + ambiguous + " equal-timestamps=" + equalTimestamp);
+    }
+    private static void TimestampSaturationCases(Scenario raw)
+    {
+        ulong[] times = { ulong.MaxValue, ulong.MaxValue - 1 };
+        ulong[] previous = { ulong.MaxValue - 10, 1000000 };
+        for (int i = 0; i < times.Length; i++)
+        {
+            var board = new HandshakeBoard(); var frames = new List<DeviceFrame>();
+            using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+            {
+                dev.Open(); dev.Configure(Request(raw));
+                dev.DataAvailable += delegate(object sender, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+                dev.Start(); board.EmitRaw(WithTime(raw.Packets[0], previous[i], 0));
+                board.EmitRaw(WithTime(raw.Packets[1], times[i], 1));
+                Check(i == 0 ? "saturated timestamp sentinel is never measured" : "out-of-range non-sentinel timestamp is untrusted",
+                    frames.Count == 2 && frames[1].FirstSampleIndex == 3 && frames[1].SampleIndexEstimated
+                    && dev.WireAxisEstimated && dev.WireGapSamples == 0, "no assumed loss; samples preserved");
+                dev.Stop();
+            }
+        }
+    }
     private static void RepresentationLabels()
     {
         var rms = SpectrumEligibility.Evaluate(new AcquisitionProvenance(1, 1000, 250,
@@ -372,6 +518,10 @@ internal static class Program
         MissingCounts(raw);
         var skip = scenarios.Find(s => s.Mode == EnfProtocol.TmSkip && s.Bits == 16 && s.Mask == 3 && s.K == 4);
         TimestampCases(raw, skip);
+        QuantizedTimestampCases(raw);
+        QuantizedAllModes(scenarios);
+        TimestampBoundsOracle();
+        TimestampSaturationCases(raw);
         Console.WriteLine("timeline: " + pass + " passed, " + fail + " failed");
         return fail == 0 ? 0 : 1;
     }

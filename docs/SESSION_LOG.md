@@ -1,4 +1,6 @@
-﻿**R282.507 — Histogram/Jitter:** ‏MM-15 نرم‌افزاری بسته؛ میانگین/σ جمعیت از نمونهٔ gate، mode/median از bin. Core ‏۱۵/۰، UI جعلی ‏۶/۰، جهش ‏۱۶/۱۶. OLS ‏K−۲ جدا از TIE RMS، بدون ادعای کف نویز؛ DeepMeasure غیرمصرفی فقط از Measurement حذف و Scope دست‌نخورده است؛ MM-03/MM-09 باز. SPI audit ‏۶۰/۰ و جهش R440 پس از رفع anchor ‏۱۸/۱۸. [شرح](THREE_SESSION_PROGRESS_R507_2026-11-03.md).
+﻿**R282.508 — timestamp ADC:** بازهٔ نامزدها با وضوح ۱µs محاسبه می‌شود؛ در ۱ MS/s فاصلهٔ یک نمونه دیگر صفر فرض نمی‌شود و در ۲ MS/s ابهام با حد پایین و اندیس تخمینی مشخص است. baseline ‏۹۶/۸، نهایی با ۱۵ assertion تازه ‏۱۱۹/۰، oracle ‏۲۰٬۰۰۰ مورد و جهش ‏۳۲/۳۲؛ firmware/host/tap مصنوعی‌اند. STOP، فاز K، سرریز اندیس producer و صحت فیزیکی باز؛ ردیف تازه‌ای بسته نشد و شمار **۲۵/۱۰۴/۳۳** است. [شرح](THREE_SESSION_PROGRESS_R508_2026-11-03.md).
+
+**R282.507 — Histogram/Jitter:** ‏MM-15 نرم‌افزاری بسته؛ میانگین/σ جمعیت از نمونهٔ gate، mode/median از bin. Core ‏۱۵/۰، UI جعلی ‏۶/۰، جهش ‏۱۶/۱۶. OLS ‏K−۲ جدا از TIE RMS، بدون ادعای کف نویز؛ DeepMeasure غیرمصرفی فقط از Measurement حذف و Scope دست‌نخورده است؛ MM-03/MM-09 باز. SPI audit ‏۶۰/۰ و جهش R440 پس از رفع anchor ‏۱۸/۱۸. [شرح](THREE_SESSION_PROGRESS_R507_2026-11-03.md).
 
 **R282.506 — مرز LA در CSV/VCD:** ‏مرزهای شناخته‌شده با comment و X نمادین VCD بدون ادعای مدت واقعی نگهداری می‌شوند؛ Core ‏۱۶/۰، handler واقعی/کنترل جعلی ‏۶/۰؛ ادامهٔ timeline و برد باز. static ‏۵۳۸/۵۳۸ و باتری جدا ‏۱۵۸/۱۵۸ با skip-static روی snapshot ثابت R503 تکمیل شدند، نه کد بعدی. [شرح](THREE_SESSION_PROGRESS_R506_2026-11-03.md).
 

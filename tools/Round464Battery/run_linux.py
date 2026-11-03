@@ -225,6 +225,7 @@ def main():
     timeline = out / 'adc-timeline'
     add('adc-timeline', 'tools/AdcTimelineProbe/run_linux.py', ref + ['--out', timeline])
     add('adc-timeline-mutations', 'tools/AdcTimelineProbe/run_mutations.py', base + ['--control', timeline, '--out', out / 'adc-timeline-mutations'])
+    add('adc-timestamp-static-controls', 'tools/AdcTimelineProbe/test_static_guard.py')
     add('adc-aggregate-warning', 'tools/AdcTimelineProbe/test_scope_warning.py')
     # The separate run_diagnostic.py intentionally reproduces OPEN failures;
     # do not count its zero exit as a passing repair stage in this battery.

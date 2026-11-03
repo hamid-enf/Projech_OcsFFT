@@ -554,6 +554,7 @@ namespace Enf.OcsFFT.Transport
         private bool _malformedAnnounced;     // GPT-F02: the once-per-session malformed naming
         private bool _ambiguousSequenceAnnounced;
         private bool _timestampUnusableAnnounced;
+        private bool _timestampQuantizedAnnounced;
         private bool _fractionalGapAnnounced;
         // ---- GPT-F01: the continuity ledger (the honest sample axis) ------
         private long _sessionWireIndex;       // the axis frames land on: emitted + wire gaps
@@ -693,10 +694,10 @@ namespace Enf.OcsFFT.Transport
         /// answer to "is the plane delivering the demand".</summary>
         public long BytesReceived { get { lock (_gate) { return _bytesReceived; } } }
         public long SamplesEmitted { get { lock (_gate) { return _sessionEmitted; } } }
-        /// <summary>GPT-F01: total axis samples lost to wire/board holes
-        /// this session — the honest axis jumps by exactly this much; the
-        /// downstream envelope (DeviceStreamSource's segment ledger, the
-        /// tap's wire holes, the FFT/STFT gap laws) rides the jumps.</summary>
+        /// <summary>Sum of this session's axis jumps; the jumps can include
+        /// dseq presumptions or lower bounds from quantized timestamps.
+        /// When WireAxisEstimated is true this is not an exact loss count;
+        /// even a zero does not prove physical continuity.</summary>
         public long WireGapSamples { get { lock (_gate) { return _wireGapSamples; } } }
         public EnfStats LastStats { get { lock (_gate) { return LastStatsValue; } } }
         private EnfStats LastStatsValue;
@@ -1874,6 +1875,7 @@ namespace Enf.OcsFFT.Transport
                     _malformedAnnounced = false;
                     _ambiguousSequenceAnnounced = false;
                     _timestampUnusableAnnounced = false;
+                    _timestampQuantizedAnnounced = false;
                     _fractionalGapAnnounced = false;
                     _sessionWireIndex = 0;
                     _wireAxisEstimated = false;
@@ -2426,8 +2428,9 @@ namespace Enf.OcsFFT.Transport
                                 else
                                     _packedNarrowSamples = AddPackedSamples(_packedNarrowSamples, info.PackedSampleCount);
                             }
-                            bool gapMeasured, timestampUnusable, fractionalGap;
-                            long gapAxis = ContinuityGapAxis(info, out gapMeasured, out timestampUnusable, out fractionalGap);
+                            bool gapMeasured, timestampUnusable, fractionalGap, timestampQuantized;
+                            long gapAxis = ContinuityGapAxis(info, out gapMeasured, out timestampUnusable,
+                                out fractionalGap, out timestampQuantized);
                             if (timestampUnusable)
                             {
                                 _wireAxisEstimated = true;
@@ -2436,6 +2439,16 @@ namespace Enf.OcsFFT.Transport
                                     _timestampUnusableAnnounced = true;
                                     timestampWireLine = "ENF stream: timestamp missing, inconsistent or unrepresentable; "
                                         + "continuity is estimated, not verified; exact gap unknown.";
+                                }
+                            }
+                            if (timestampQuantized)
+                            {
+                                _wireAxisEstimated = true;
+                                if (!_timestampQuantizedAnnounced)
+                                {
+                                    _timestampQuantizedAnnounced = true;
+                                    timestampWireLine = "ENF stream: timestamp resolution allows multiple grid gaps; "
+                                        + "continuity is estimated, exact gap unknown.";
                                 }
                             }
                             if (fractionalGap)
@@ -2455,7 +2468,9 @@ namespace Enf.OcsFFT.Transport
                                 _sessionWireIndex += gapAxis;
                                 _wireGapSamples += gapAxis;
                                 gapWireLine = "ENF wire hole: " + gapAxis + " samples ("
-                                    + (gapMeasured ? "measured from the board's timestamp" : "estimated from the dseq hole")
+                                    + (gapMeasured ? "uniquely constrained by the board's timestamp"
+                                        : timestampQuantized ? "lower bound from timestamp resolution"
+                                        : "estimated from the dseq hole")
                                     + (!gapMeasured && info.HoleBeforeDataSaturated
                                         ? "; missing-datagram count saturated, exact gap unknown" : "")
                                     + ") before index " + _sessionWireIndex + " — the axis jumps";
@@ -2654,35 +2669,27 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
-        /// <summary>GPT-F01: the continuity gap, in AXIS units, before this
-        /// data datagram's samples. THE PRIMARY LAW — the board's own
-        /// timestamp (enf_stream.c: tstamp = t0_us + n*1e6/rate, the µs of
-        /// the datagram's FIRST sample) MEASURES the gap: expected start of
-        /// this datagram = the previous data datagram's timestamp + its
-        /// real-sample advance at the echoed rate. This arbitrates BOTH
-        /// directions a bare dseq counter cannot: a dseq hole whose missing
-        /// datagram was STATS/EVENT (the sample axis is CONTIGUOUS — no
-        /// fabricated hole) and a dseq-contiguous stream whose BOARD lost
-        /// samples before packing (its own overrun — invisible to dseq,
-        /// caught here). THE FALLBACK — no usable timestamp (absent, zero,
-        /// or non-monotonic): the dseq hole's datagrams are PRESUMED data
-        /// (the steady packing law); the result is an estimate, not proof
-        /// of a precise sample loss. Missing/inconsistent timestamps and
-        /// fractional aggregate-grid shifts mark the index as uncertain;
-        /// an integer axis cannot represent every phase. The µs tolerance
-        /// avoids attributing rounding noise to a gap. Called under _gate.</summary>
-        // GPT build-fix (his compiler, CS0426 at this signature): the parameter
-        // type named the datagram info THROUGH the static EnfProtocol -- but
-        // EnfDatagramInfo is a namespace-level SIBLING of it (declared beside
-        // EnfStreamParser), not a nested type; the bare sibling is the name.
-        private long ContinuityGapAxis(EnfDatagramInfo info, out bool measured, out bool timestampUnusable, out bool fractionalGap)
+        /// <summary>Estimate the axis gap before a data packet. The portable
+        /// firmware timestamps its first grid sample as t0+floor(n*1e6/rate).
+        /// For two quantized timestamps, unknown fractional phase permits
+        /// exactly the conservative integer interval
+        /// (dt-1)*rate/1e6 &lt; advance &lt; (dt+1)*rate/1e6. A single
+        /// candidate is uniquely constrained; multiple candidates retain the
+        /// minimum gap but mark all later indices estimated. This is not proof
+        /// of physical continuity or of the timestamp contract on old boards.
+        /// If timestamps are unavailable/inconsistent, the dseq fallback
+        /// remains a presumption. Called under _gate.</summary>
+        private long ContinuityGapAxis(EnfDatagramInfo info, out bool measured,
+            out bool timestampUnusable, out bool fractionalGap, out bool timestampQuantized)
         {
             measured = false;
             fractionalGap = false;
-            bool timestampPresent = info.TimestampPresent && info.TimestampUs > 0;
+            timestampQuantized = false;
+            // UINT64_MAX is the portable sender's saturated timestamp, not a
+            // reliable clock value. Zero is kept as the legacy "unavailable".
+            bool timestampPresent = info.TimestampPresent && info.TimestampUs > 0
+                && info.TimestampUs != ulong.MaxValue;
             timestampUnusable = !timestampPresent;
-            // Packed RAW carries an exact real-sample count; rounded bytes
-            // include header/padding and cannot determine the grid advance.
             long gridReal = info.Format == EnfProtocol.FmtPackedRaw
                 ? info.PackedSampleCount : GridRealSamples(info.Format, info.FirstChunkLen);
             long gapReal = -1;
@@ -2690,48 +2697,42 @@ namespace Enf.OcsFFT.Transport
             {
                 double fs = _boardRateHz > 0 ? _boardRateHz
                     : (_request != null ? _request.SampleRateHz : 0.0);
-                if (info.TimestampUs <= _prevDataT || fs <= 0 || double.IsNaN(fs) || double.IsInfinity(fs))
+                // The wire SET echo is an unsigned integral Hz. Never invent
+                // a rational timestamp contract for an unverified rate.
+                if (info.TimestampUs < _prevDataT || fs < 1 || fs > uint.MaxValue
+                    || double.IsNaN(fs) || double.IsInfinity(fs) || fs != Math.Truncate(fs))
                     timestampUnusable = true;
                 else
                 {
-                    // Subtract u64 timestamps BEFORE converting to double;
-                    // large absolute epochs otherwise lose adjacent µs.
-                    double elapsedUs = (double)(info.TimestampUs - _prevDataT);
-                    double expectedUs = (double)_prevGridReal * 1e6 / fs;
-                    double du = elapsedUs - expectedUs;
-                    double tolUs = 1.0 + 1e6 / fs;   // the u64 µs rounding + one sample
-                    if (double.IsNaN(du) || double.IsInfinity(du) || double.IsInfinity(tolUs))
+                    // Subtract as u64 before conversion (large epochs retain
+                    // adjacent µs). Decimal has enough integer range for
+                    // (UInt64.MaxValue+1)*UInt32.MaxValue without overflow.
+                    decimal elapsedUs = (decimal)(info.TimestampUs - _prevDataT);
+                    decimal rate = (uint)fs;
+                    decimal minAdvance = Math.Floor((elapsedUs - 1m) * rate / 1000000m) + 1m;
+                    decimal maxAdvance = Math.Ceiling((elapsedUs + 1m) * rate / 1000000m) - 1m;
+                    decimal minGap = Math.Max(0m, minAdvance - _prevGridReal);
+                    decimal maxGap = maxAdvance - _prevGridReal;
+                    if (maxGap < minGap || maxGap > long.MaxValue)
                         timestampUnusable = true;
-                    else if (du > tolUs)
+                    else
                     {
-                        double sampleGap = Math.Round(du * fs / 1e6);
-                        // (double)long.MaxValue rounds to 2^63; converting
-                        // that value or more would wrap on some runtimes.
-                        if (double.IsNaN(sampleGap) || double.IsInfinity(sampleGap)
-                            || sampleGap >= 9223372036854775808.0)
-                            timestampUnusable = true;
-                        else
-                        {
-                            gapReal = (long)sampleGap;
-                            measured = true;
-                        }
+                        gapReal = (long)minGap;
+                        measured = minGap == maxGap;
+                        timestampQuantized = !measured;
                     }
-                    else if (du >= -tolUs)
-                    {
-                        gapReal = 0;                  // contiguous — the timestamp ARBITRATED
-                        measured = true;
-                    }
-                    else timestampUnusable = true;   // grid/clock inconsistency, not proof of continuity
                 }
             }
             // A MINMAX axis has two points per window. A measured real-grid
             // gap whose doubled value cannot be represented is not usable.
-            if (measured && info.Format == EnfProtocol.FmtMinmax32 && gapReal > long.MaxValue / 2)
+            if ((measured || timestampQuantized) && info.Format == EnfProtocol.FmtMinmax32
+                && gapReal > long.MaxValue / 2)
             {
                 timestampUnusable = true;
                 measured = false;
+                timestampQuantized = false;
             }
-            if (!measured)
+            if (!measured && !timestampQuantized)
             {
                 // THE DSEQ PRESUMPTION: without an arbitrating timestamp the
                 // hole's datagrams are presumed data, not proven sample loss.
