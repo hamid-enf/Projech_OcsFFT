@@ -262,6 +262,7 @@ def main():
     add('native-dense-title-mutation', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-dense-title-mutation', '--contains', 'dense-title 482'])
     add('native-release-mutations', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-release-mutations', '--contains', 'release 489'])
     add('native-reentrancy-mutations', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-reentrancy-mutations', '--contains', 'reentrant 490'])
+    add('native-release-context-mutations', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-release-context-mutations', '--contains', 'release context 521'])
     add('native-logic-mutations', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-logic-mutations', '--contains', 'logic slice 485'])
     add('native-digital-cursor-mutations', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-digital-cursor-mutations', '--contains', 'digital cursors 488'])
     add('native-viewport-cursor-mutations', 'tools/NativeChartProbe/mutation_probe.py', rt + ['--out', out / 'native-viewport-cursor-mutations', '--contains', 'digital viewport 493'])

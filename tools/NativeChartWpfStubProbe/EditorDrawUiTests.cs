@@ -227,6 +227,113 @@ internal static partial class Program
         Check(onLost && surface.IsEditor && !surface.EditorDrawEnabled && surface.EditorUndoDepth == 0
             && Near(surface.EditorSnapshot.Trace.YAt(45), ChartLabSamples.EditorTable().YAt(45)),
             "lost-capture document replacement cannot receive an old table draft");
+        // Lost-capture handlers can cancel the old context without starting
+        // another gesture or replacing the editor/document object. The old
+        // release must not commit its draft against the changed context.
+        demo.FakeClick(); draw.FakeClick(); before = surface.Viewport; plot = PlotRecord(Render(surface)).Rect;
+        x0 = EditorPx(plot, before, 30.0 / 256); x1 = EditorPx(plot, before, 60.0 / 256);
+        y0 = EditorPy(plot, before, -.5); y1 = EditorPy(plot, before, .5); original = surface.EditorSnapshot; onLost = false;
+        surface.FakeDown(Down(x0, y0)); surface.FakeMove(Move(x1, y1, MouseButtonState.Pressed));
+        surface.FakeLostCaptureCallback = delegate { if (!onLost) { onLost = true; surface.ToggleEditorDraw(); } };
+        surface.FakeUp(Up(x1, y1)); surface.FakeLostCaptureCallback = null;
+        Check(onLost && !surface.EditorDrawEnabled && surface.EditorUndoDepth == 0
+            && !surface.EditorPreviewVisible && ReferenceEquals(original, surface.EditorSnapshot),
+            "lost-capture DRAW-to-NAV cancellation cannot commit an old draft");
+
+        demo.FakeClick(); draw.FakeClick(); before = surface.Viewport; plot = PlotRecord(Render(surface)).Rect;
+        x0 = EditorPx(plot, before, 30.0 / 256); x1 = EditorPx(plot, before, 60.0 / 256);
+        y0 = EditorPy(plot, before, -.5); y1 = EditorPy(plot, before, .5); original = surface.EditorSnapshot; onLost = false;
+        surface.FakeDown(Down(x0, y0)); surface.FakeMove(Move(x1, y1, MouseButtonState.Pressed));
+        double gutterBefore = surface.AxisGutterExtra;
+        surface.FakeLostCaptureCallback = delegate { if (!onLost) { onLost = true; surface.AdjustAxisGutter(1); } };
+        surface.FakeUp(Up(x1, y1)); surface.FakeLostCaptureCallback = null;
+        Check(onLost && surface.AxisGutterExtra == gutterBefore + 10 && surface.EditorUndoDepth == 0
+            && !surface.EditorPreviewVisible && ReferenceEquals(original, surface.EditorSnapshot),
+            "lost-capture gutter relayout cancels the old editor draft");
+        surface.AdjustAxisGutter(-1);
+
+        demo.FakeClick(); draw.FakeClick(); before = surface.Viewport; plot = PlotRecord(Render(surface)).Rect;
+        x0 = EditorPx(plot, before, 30.0 / 256); x1 = EditorPx(plot, before, 60.0 / 256);
+        y0 = EditorPy(plot, before, -.5); y1 = EditorPy(plot, before, .5); original = surface.EditorSnapshot; onLost = false;
+        surface.FakeDown(Down(x0, y0)); surface.FakeMove(Move(x1, y1, MouseButtonState.Pressed));
+        surface.FakeLostCaptureCallback = delegate { if (!onLost) { onLost = true; surface.Fit(); } };
+        surface.FakeUp(Up(x1, y1)); surface.FakeLostCaptureCallback = null;
+        Check(onLost && surface.IsFullView && surface.EditorUndoDepth == 0
+            && !surface.EditorPreviewVisible && ReferenceEquals(original, surface.EditorSnapshot),
+            "lost-capture fit cancels the old editor draft even when the view was already full");
+
+        demo.FakeClick(); draw.FakeClick(); before = surface.Viewport; plot = PlotRecord(Render(surface)).Rect;
+        x0 = EditorPx(plot, before, 30.0 / 256); x1 = EditorPx(plot, before, 60.0 / 256);
+        y0 = EditorPy(plot, before, -.5); y1 = EditorPy(plot, before, .5); original = surface.EditorSnapshot; onLost = false;
+        surface.FakeDown(Down(x0, y0)); surface.FakeMove(Move(x1, y1, MouseButtonState.Pressed));
+        surface.FakeLostCaptureCallback = delegate
+        { if (!onLost) { onLost = true; surface.FakeWheel(new MouseWheelEventArgs { Delta = 120, Position = new Point(x0, y0) }); } };
+        surface.FakeUp(Up(x1, y1)); surface.FakeLostCaptureCallback = null;
+        Check(onLost && surface.Viewport.XSpan < before.XSpan && surface.EditorUndoDepth == 0
+            && !surface.EditorPreviewVisible && ReferenceEquals(original, surface.EditorSnapshot),
+            "lost-capture wheel navigation cannot commit a draft mapped to the prior view");
+
+        demo.FakeClick(); before = surface.Viewport; plot = PlotRecord(Render(surface)).Rect;
+        x0 = EditorPx(plot, before, 60.0 / 256); y0 = EditorPy(plot, before, .2); onLost = false;
+        surface.FakeDown(Down(x0, y0));
+        surface.FakeLostCaptureCallback = delegate { if (!onLost) { onLost = true; surface.AdjustAxisGutter(1); } };
+        surface.FakeUp(Up(x0, y0)); surface.FakeLostCaptureCallback = null;
+        int staleIndex; double staleTime, staleValue;
+        Check(onLost && !surface.TryGetSelectedEditorSample(out staleIndex, out staleTime, out staleValue),
+            "lost-capture relayout cannot turn an old click into a new editor selection");
+        surface.AdjustAxisGutter(-1);
+
+        // Simulate an internal editor view republication without a new press
+        // or an explicit cancellation, to exercise the identity guard apart
+        // from the generation token. No public entry point does this today.
+        demo.FakeClick(); draw.FakeClick(); before = surface.Viewport; plot = PlotRecord(Render(surface)).Rect;
+        x0 = EditorPx(plot, before, 30.0 / 256); x1 = EditorPx(plot, before, 60.0 / 256);
+        y0 = EditorPy(plot, before, -.5); y1 = EditorPy(plot, before, .5); original = surface.EditorSnapshot; onLost = false;
+        surface.FakeDown(Down(x0, y0)); surface.FakeMove(Move(x1, y1, MouseButtonState.Pressed));
+        surface.FakeLostCaptureCallback = delegate
+        {
+            if (onLost) return;
+            onLost = true;
+            var publish = typeof(NativeChartSurface).GetMethod("PublishEditorSnapshot", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            publish.Invoke(surface, new object[] { new NativeEditorHistory(original), "synthetic document publication" });
+        };
+        surface.FakeUp(Up(x1, y1)); surface.FakeLostCaptureCallback = null;
+        Check(onLost && surface.EditorUndoDepth == 0 && ReferenceEquals(original, surface.EditorSnapshot),
+            "lost-capture synthetic document republication cannot receive an old draft");
+
+        // Exercise a Y-only view publication via the actual private method:
+        // current wheel navigation changes X only, but future callbacks may
+        // publish either axis. This is a synthetic reentrancy model.
+        demo.FakeClick(); draw.FakeClick(); before = surface.Viewport; plot = PlotRecord(Render(surface)).Rect;
+        x0 = EditorPx(plot, before, 30.0 / 256); x1 = EditorPx(plot, before, 60.0 / 256);
+        y0 = EditorPy(plot, before, -.5); y1 = EditorPy(plot, before, .5); original = surface.EditorSnapshot; onLost = false;
+        NativeViewport shiftedY;
+        Check(NativeViewport.TryCreate(before.XMin, before.XMax, before.YMin + .1, before.YMax + .1, out shiftedY),
+            "synthetic Y-only callback fixture has a valid view");
+        surface.FakeDown(Down(x0, y0)); surface.FakeMove(Move(x1, y1, MouseButtonState.Pressed));
+        surface.FakeLostCaptureCallback = delegate
+        {
+            if (onLost) return;
+            onLost = true;
+            var apply = typeof(NativeChartSurface).GetMethod("TryApplyView", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            apply.Invoke(surface, new object[] { shiftedY, "synthetic Y publication", null });
+        };
+        surface.FakeUp(Up(x1, y1)); surface.FakeLostCaptureCallback = null;
+        Check(onLost && Near(surface.Viewport.YMin, before.YMin + .1) && surface.EditorUndoDepth == 0
+            && !surface.EditorPreviewVisible && ReferenceEquals(original, surface.EditorSnapshot),
+            "lost-capture Y-only view publication cannot commit a draft from the old view");
+
+        demo.FakeClick(); draw.FakeClick(); before = surface.Viewport; plot = PlotRecord(Render(surface)).Rect;
+        x0 = EditorPx(plot, before, 30.0 / 256); x1 = EditorPx(plot, before, 60.0 / 256);
+        y0 = EditorPy(plot, before, -.5); y1 = EditorPy(plot, before, .5); original = surface.EditorSnapshot; onLost = false;
+        bool oldBorder = surface.ShowBorder;
+        surface.FakeDown(Down(x0, y0)); surface.FakeMove(Move(x1, y1, MouseButtonState.Pressed));
+        surface.FakeLostCaptureCallback = delegate { if (!onLost) { onLost = true; surface.ToggleBorder(); } };
+        surface.FakeUp(Up(x1, y1)); surface.FakeLostCaptureCallback = null;
+        Check(onLost && surface.ShowBorder != oldBorder && surface.EditorUndoDepth == 1
+            && !ReferenceEquals(original, surface.EditorSnapshot),
+            "style-only callback without a context change retains the completed editor stroke");
+        surface.ToggleBorder();
         window.FakeClose();
     }
 }

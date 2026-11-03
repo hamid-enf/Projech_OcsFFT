@@ -75,6 +75,18 @@ simulated by the stub; actual routed-event behavior and rendering on Windows
 remain untested.
 See [`docs/CHART_LAB_EDITOR_2026-10-31.md`](../../docs/CHART_LAB_EDITOR_2026-10-31.md).
 
+R282.521 strengthens release ownership during synchronous lost-capture
+callbacks. A cancellation advances the gesture token even after the old press
+is cleared; the finishing release accepts only its own token and unchanged
+X/Y view/document/editor. The fake callback reproduces mode toggle, gutter,
+fit, wheel and click relayout; Y-only and document republication use private
+methods through reflection as synthetic future-callback models. A border-only
+change still permits a legitimate stroke. The same extended stub fixture was
+**1156/6** on R520 and **1162/0** after the fix; four new and five existing
+compilable reentrancy mutants were rejected by their named assertions. Run
+`mutation_probe.py ... --contains 'release context 521'` and `'reentrant 490'`.
+This is not real WPF routed-event delivery, DPI, Windows, or board evidence.
+
 R282.493 adds viewport-aware digital cursor edge snapping. A fake-WPF zoom
 exposed two edges just outside the visible interval attracting the cursor
 (baseline **1151/2**, fixed **1153/0**); exact boundary edges remain eligible.

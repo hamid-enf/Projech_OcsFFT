@@ -590,6 +590,10 @@ namespace Enf.OcsFFT.Charting.Native
 
         private void CancelGesture()
         {
+            // Even an idle cancellation invalidates a finishing release:
+            // routed LostMouseCapture callbacks may change mode/layout after
+            // the old press has been cleared but before its draft is applied.
+            unchecked { _gestureGeneration++; }
             if (!_pressPending) return;
             _pressPending = false;
             _dragging = false;
@@ -2741,12 +2745,18 @@ namespace Enf.OcsFFT.Charting.Native
             bool finishDraw = !zoom && _dragging && EditorDrawEnabled;
             bool outside = finishDraw && !_pressPlot.Contains(pos);
             NativeEditorSnapshot draft = finishDraw && !outside ? _editorDraft : null;
+            NativeViewport releaseView = _view;
+            // Our own cancellation advances the token once. Any further
+            // cancel/restart from a routed lost-capture callback invalidates
+            // this completion, even if the document object is unchanged.
+            ulong completedGeneration = unchecked(generation + 1UL);
             CancelGesture();
-            // ReleaseMouseCapture can itself invoke external handlers. Do not
-            // apply this gesture's selection/draft to a replacement capture
-            // or a newly loaded document/table.
-            if (generation != _gestureGeneration || !ReferenceEquals(document, _document)
-                || !ReferenceEquals(editor, _editor)) { e.Handled = true; return; }
+            // A wheel can change the view without calling CancelGesture.
+            // Do not apply an old draft/click to that different coordinate map.
+            if (completedGeneration != _gestureGeneration || !ReferenceEquals(document, _document)
+                || !ReferenceEquals(editor, _editor) || releaseView.XMin != _view.XMin || releaseView.XMax != _view.XMax
+                || releaseView.YMin != _view.YMin || releaseView.YMax != _view.YMax)
+            { e.Handled = true; return; }
             if (draft != null && !ReferenceEquals(draft, _editor))
             {
                 NativeEditorHistory history = _editorHistory.Commit(draft);
