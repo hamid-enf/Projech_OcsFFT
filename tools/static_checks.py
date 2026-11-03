@@ -1990,8 +1990,8 @@ def check_switch_local_collisions():
         return "".join(ch for kind, ch in scan_csharp(text) if kind == "code")
 
     decl_re = re.compile(
-        r"(?<![\w.])(?:var\b|[A-Za-z_][\w.]*(?:<[^>]*>)?)\s+"
-        r"([A-Za-z_]\w*)\s*=")
+        r"(?<![\w.])(?P<type>var\b|[A-Za-z_][\w.]*(?:<[^>]*>)?)\s+"
+        r"(?P<name>[A-Za-z_]\w*)\s*=(?!=|>)")
     head_re = re.compile(r"(?:^|[;{}:]|\belse|\bdo)\s*$")
     switch_re = re.compile(r"\bswitch\s*\(")
 
@@ -2041,7 +2041,10 @@ def check_switch_local_collisions():
             for dm in decl_re.finditer(text, open_idx, close_idx):
                 if not head_re.search(text[max(0, dm.start() - 12):dm.start()]):
                     continue   # for/foreach/using header or mid-statement
-                name = dm.group(1)
+                # Keywords in `return x = ...` are not declaration types.
+                if dm.group("type") in ("return", "throw", "yield", "await"):
+                    continue
+                name = dm.group("name")
                 line = text.count("\n", 0, dm.start()) + 1
                 names_all.setdefault(name, []).append(line)
                 if depth[dm.start()] == top:
@@ -18455,7 +18458,7 @@ def check_r282ah_round():
                   "private static string BuildPinVoltsNote(int codeMin, int codeMax, double vref)",
                   "double lo = codeMin / 4095.0 * vref;",
                   "double hi = codeMax / 4095.0 * vref;",
-                  " V ceiling)\"",
+                  " V ceiling; before physical gain/offset, not measured)\"",
                   "Active.PinVoltsNote = BuildPinVoltsNote(codeMin, codeMax, vref);",
                   "string pinVolts = BuildPinVoltsNote(codeMin, codeMax, vref);",
                   "ch.PinVoltsNote = pinVolts;",
@@ -27868,7 +27871,8 @@ def check_r176_r177_real_streams():
     msuite = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "MeasurementSuiteWindow.xaml.cs")).decode("utf-8-sig")
     for token in ("ScopeTapHub.Subscribe()",
                   "CaptureFile.LoadUnified(",
-                  "DeepMeasure.Analyze(_samples, _sampleRateHz)"):
+                  "IeeePulseMetrics.Analyze(_samples, _sampleRateHz, _thresholds, refMode)",
+                  "IeeePulseMetrics.Analyze(_samples, _sampleRateHz, gateStart, gateEnd, _thresholds, refMode)"):
         if token not in msuite:
             problems.append("R177: MeasurementSuiteWindow.xaml.cs missing %r" % token)
 

@@ -22,7 +22,9 @@ namespace Enf.OcsFFT.Core.Signals
     {
         /// <summary>Synthesize the time waveform for sparse spectral lines.
         /// freqsHz/amps/phasesDeg must be equal length; every frequency
-        /// must be > 0 and below Nyquist; amplitudes must be >= 0.</summary>
+        /// must be finite, > 0 and below Nyquist; amplitudes must be finite
+        /// and >= 0 and phases finite. Frequencies are not quantized; repeating
+        /// a non-coherent table may jump at the loop seam.</summary>
         public static double[] Synthesize(double sampleRateHz, int length,
                                           IList<double> freqsHz, IList<double> amps,
                                           IList<double> phasesDeg)
@@ -34,24 +36,34 @@ namespace Enf.OcsFFT.Core.Signals
             if (freqsHz.Count != amps.Count || freqsHz.Count != phasesDeg.Count)
                 throw new ArgumentException("The frequency, amplitude and phase tables must match.");
             double nyquist = sampleRateHz / 2;
+            double amplitudeBound = 0.0;
             for (int k = 0; k < freqsHz.Count; k++)
             {
-                if (freqsHz[k] <= 0 || freqsHz[k] >= nyquist)
+                if (double.IsNaN(freqsHz[k]) || double.IsInfinity(freqsHz[k])
+                    || freqsHz[k] <= 0 || freqsHz[k] >= nyquist)
                     throw new ArgumentOutOfRangeException("freqsHz",
                         "Spectral line " + k + " must be > 0 and below Nyquist (" +
                         nyquist.ToString("0.##") + " Hz).");
-                if (amps[k] < 0)
+                if (double.IsNaN(amps[k]) || double.IsInfinity(amps[k]) || amps[k] < 0)
                     throw new ArgumentOutOfRangeException("amps",
-                        "Spectral line " + k + " amplitude must be >= 0.");
+                        "Spectral line " + k + " amplitude must be finite and >= 0.");
+                if (double.IsNaN(phasesDeg[k]) || double.IsInfinity(phasesDeg[k]))
+                    throw new ArgumentOutOfRangeException("phasesDeg",
+                        "Spectral line " + k + " phase must be finite.");
+                amplitudeBound += amps[k];
+                if (double.IsInfinity(amplitudeBound))
+                    throw new ArgumentOutOfRangeException("amps", "The sum of line amplitudes is too large.");
             }
 
             var table = new double[length];
             double twoPi = 2.0 * Math.PI;
             for (int k = 0; k < freqsHz.Count; k++)
             {
-                double w = twoPi * freqsHz[k] / sampleRateHz;
+                // Divide before multiplying to avoid overflow for large finite
+                // rates; reduce degrees before conversion for the same reason.
+                double w = twoPi * (freqsHz[k] / sampleRateHz);
                 double a = amps[k];
-                double ph = phasesDeg[k] * Math.PI / 180.0;
+                double ph = (phasesDeg[k] % 360.0) * Math.PI / 180.0;
                 for (int n = 0; n < length; n++)
                 {
                     table[n] += a * Math.Cos(w * n + ph);

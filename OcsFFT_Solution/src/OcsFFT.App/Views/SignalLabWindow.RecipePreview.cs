@@ -146,7 +146,7 @@ namespace Enf.OcsFFT.App.Views
                     {
                         PreviewChart.ZoomExtents();
                     }
-                    UpdateStatus("preview (" + ViewModeLabel(viewMode) + "): " + chA.Length + " samples @ " +
+                    UpdateStatus("preview (" + ViewModeLabel(viewMode) + "): " + chA.Length + " of " + count + " paired samples @ " +
                                  Format.Points((int)Math.Min(int.MaxValue, recipe.SampleRateHz)) + " Hz");
                     PublishNativeRecipe(recipe.SampleRateHz, viewMode, recipe.ChannelBSumEnabled,
                         enforceSeamless, mathOp, chA, chB, mathTrace);

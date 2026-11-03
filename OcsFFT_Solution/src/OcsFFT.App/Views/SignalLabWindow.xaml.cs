@@ -1554,7 +1554,26 @@ namespace Enf.OcsFFT.App.Views
 
             if (_playPair != null)
             {
-                double[][] both = _playPair.GeneratePair(pointsPerTick);
+                double[][] both;
+                try { both = _playPair.GeneratePair(pointsPerTick); }
+                catch (Exception ex)
+                {
+                    int pendingA = _playPair.PendingSamplesA;
+                    int pendingB = _playPair.PendingSamplesB;
+                    StopPlay();
+                    UpdateStatus("pair stopped: " + ex.Message + " Pending A=" + pendingA + ", B=" + pendingB
+                        + " discarded when playback stopped; the unseen source tail is unknown.");
+                    return;
+                }
+                if (both[0].Length == 0)
+                {
+                    UpdateStatus("waiting for paired samples; pending A=" + _playPair.PendingSamplesA
+                        + ", B=" + _playPair.PendingSamplesB + ". A dry source is not assumed finished.");
+                    return;
+                }
+                if (both[0].Length < pointsPerTick)
+                    UpdateStatus("partial paired tick: " + both[0].Length + " of " + pointsPerTick
+                        + "; pending A=" + _playPair.PendingSamplesA + ", B=" + _playPair.PendingSamplesB + ".");
                 AppendRetainedPlayChunks(both[0], both[1]);
                 if (_speakerEngine != null) _speakerEngine.WriteChunk(both[0], both[1]);
                 if (_xyMode) XyChart.AppendTrail(both[0], both[1]);
@@ -2697,24 +2716,19 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnXyToggle(object sender, RoutedEventArgs e)
         {
-            // R181: auto-enable Channel B silently when switching to XY so Lissajous /
-            // Constellation view renders immediately on first click without empty plots.
+            // A fresh B cannot be aligned retroactively with A already played.
+            // Do not silently replace A's live source with a new pair either.
+            if (_playing && _playPair == null)
+            {
+                UpdateStatus("XY needs a real paired play: stop, enable Signal 2 and start Play again.");
+                return;
+            }
             EnableChannelBSilently();
             SetDisplayMode(true);
 
             if (_playing)
             {
-                if (_playPair == null)
-                {
-                    string err;
-                    SignalRecipe rec = BuildRecipe(out err);
-                    if (err == null && rec != null && rec.ChannelB != null)
-                    {
-                        _playPair = SignalFactory.CreatePair(rec);
-                    }
-                }
                 XyChart.BeginTrail(20000);
-                EnsureRetainedChannelBSynthesized();
                 if (_retainedPlayA.Count > 0 && _retainedPlayB.Count == _retainedPlayA.Count)
                 {
                     XyChart.AppendTrail(_retainedPlayA.ToArray(), _retainedPlayB.ToArray());
@@ -2725,12 +2739,19 @@ namespace Enf.OcsFFT.App.Views
 
             if (_retainedPlayA.Count > 0)
             {
-                EnsureRetainedChannelBSynthesized();
                 if (_retainedPlayB.Count == _retainedPlayA.Count)
                 {
                     XyChart.SetTrace(_retainedPlayA.ToArray(), _retainedPlayB.ToArray(), _profile.ScopeMaxPointsPerRender);
                     ShowChannelLegend(true, true, false);
                     PreviewStatus.Text = "XY Lissajous (CH1 on X vs CH2 on Y) — " + _retainedPlayA.Count + " samples";
+                    return;
+                }
+                if (_previewShows == "played")
+                {
+                    XyChart.ClearTrace();
+                    ShowChannelLegend(false, false, false);
+                    PreviewStatus.Text = "No paired B history was retained; XY is unavailable for this play.";
+                    UpdateStatus("Stop and start a new dual-channel Play, or press Preview for a new recipe.");
                     return;
                 }
             }
@@ -2772,27 +2793,6 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private void EnsureRetainedChannelBSynthesized()
-        {
-            int targetN = _retainedPlayA.Count;
-            if (targetN <= 0 || _retainedPlayB.Count == targetN) return;
-            EnableChannelBSilently();
-            string err;
-            SignalRecipe recipe = BuildRecipe(out err);
-            if (err == null && recipe != null && recipe.ChannelB != null)
-            {
-                ISampleSource srcB = SignalFactory.Create(recipe.ChannelB);
-                double[] genB = srcB.Generate(targetN);
-                _retainedPlayB.Clear();
-                _retainedPlayB.AddRange(genB);
-            }
-            else
-            {
-                _retainedPlayB.Clear();
-                for (int i = 0; i < targetN; i++) _retainedPlayB.Add(0.0);
-            }
-        }
-
         private void RenderRetainedPlayedFrame()
         {
             if (_retainedPlayA.Count == 0 || !(_retainedPlayRateHz > 0)) return;
@@ -2805,7 +2805,17 @@ namespace Enf.OcsFFT.App.Views
 
             if (mode != 0 || showOverlaySum)
             {
-                EnsureRetainedChannelBSynthesized();
+                if (_retainedPlayB.Count != arrA.Length)
+                {
+                    if (mode == 1 || mode == 2) PreviewChart.ClearLine(0);
+                    else PreviewChart.SetLineData(0, arrA, _retainedPlayRateHz, _profile.ScopeMaxPointsPerRender);
+                    PreviewChart.ClearLine(1);
+                    PreviewChart.ClearLine(2);
+                    ShowChannelLegend(mode != 1 && mode != 2, false, false);
+                    PreviewStatus.Text = "Only Signal 1 was retained; Signal 2 and math history are unavailable.";
+                    UpdateStatus("Start a new dual-channel Play or press Preview for a new recipe.");
+                    return;
+                }
                 arrB = _retainedPlayB.ToArray();
                 if (mode == 2 || mode == 4 || (mode == 3 && showOverlaySum))
                 {
@@ -2920,13 +2930,11 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (mode != 0 && _playPair == null)
                 {
-                    EnableChannelBSilently();
-                    string err;
-                    SignalRecipe rebuilt = BuildRecipe(out err);
-                    if (err == null && rebuilt != null && rebuilt.ChannelB != null)
-                    {
-                        _playPair = SignalFactory.CreatePair(rebuilt);
-                    }
+                    // Keep the running A source and do not invent B history.
+                    // Switching to a fresh pair requires an explicit new Play.
+                    if (ChartViewCombo != null) ChartViewCombo.SelectedIndex = 0;
+                    UpdateStatus("Signal 2 was not part of this play: stop, enable it and start Play again.");
+                    return;
                 }
                 // Replay retained live stream in the newly chosen view mode immediately without blanking!
                 int cap = Math.Max(4096, _retainedPlayCap);
@@ -2935,7 +2943,6 @@ namespace Enf.OcsFFT.App.Views
                 if (_retainedPlayA.Count > 0 && _retainedPlayRateHz > 0)
                 {
                     double[] arrA = _retainedPlayA.ToArray();
-                    if (mode != 0) EnsureRetainedChannelBSynthesized();
                     double[] arrB = _retainedPlayB.Count == arrA.Length ? _retainedPlayB.ToArray() : null;
                     bool showAllThree = mode == 4 || (mode == 3 && _playPairSum);
                     double[] arrM = ((mode == 2 || showAllThree) && arrB != null)
@@ -3186,7 +3193,7 @@ namespace Enf.OcsFFT.App.Views
                 LoadArbitraryTable(table, fs);
                 UpdateStatus("spectrum shaper: " + freqs.Count + " line" + (freqs.Count == 1 ? "" : "s") +
                     " → " + Format.Points(length) + " samples @ " +
-                    Format.Points((int)Math.Min(int.MaxValue, fs)) + " S/s — loaded into the Arbitrary editor");
+                    Format.Points((int)Math.Min(int.MaxValue, fs)) + " S/s — loaded into the Arbitrary editor; non-coherent lines may jump on repeat");
             }
             catch (Exception ex)
             {
@@ -4099,18 +4106,15 @@ namespace Enf.OcsFFT.App.Views
             SignalLabMathOp mathOp = SelectedMathOp();
 
             CalTable activeCal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
+            // Plan both requested routes before the worker sends anything.
+            // The planner refuses a missing B explicitly; sending must never
+            // enable a channel or silently rebuild the user's recipe. IQ is
+            // already a dual-output source even without a ChannelB recipe.
             SignalLabDacPlan plan1 = null;
             SignalLabDacPlan plan2 = null;
             if (sendAo1)
             {
                 SignalLabDacRoute r1 = SelectedRouteForCombo(Ao1SourceCombo);
-                if (r1 != SignalLabDacRoute.ChannelA && r1 != SignalLabDacRoute.Off && recipe.ChannelB == null)
-                {
-                    if (ChanBEnable != null) ChanBEnable.IsChecked = true;
-                    string reErr;
-                    SignalRecipe rebuilt = BuildRecipe(out reErr);
-                    if (reErr == null && rebuilt != null) recipe = rebuilt;
-                }
                 plan1 = SignalLabDacPlanner.PlanWithMath(recipe, r1, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(0));
                 if (!plan1.Ok)
                 {
@@ -4121,13 +4125,6 @@ namespace Enf.OcsFFT.App.Views
             if (sendAo2)
             {
                 SignalLabDacRoute r2 = SelectedRouteForCombo(Ao2SourceCombo);
-                if (r2 != SignalLabDacRoute.ChannelA && r2 != SignalLabDacRoute.Off && recipe.ChannelB == null)
-                {
-                    if (ChanBEnable != null) ChanBEnable.IsChecked = true;
-                    string reErr;
-                    SignalRecipe rebuilt = BuildRecipe(out reErr);
-                    if (reErr == null && rebuilt != null) recipe = rebuilt;
-                }
                 plan2 = SignalLabDacPlanner.PlanWithMath(recipe, r2, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(1));
                 if (!plan2.Ok)
                 {

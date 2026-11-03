@@ -7362,6 +7362,7 @@ namespace Enf.OcsFFT.App.Views
             int enfOverflowEvents = 0, enfAmbiguousSequence = 0;
             bool enfAmbiguousSaturated = false, enfDseqSaturated = false, enfAxisEstimated = false;
             long enfUnaccounted = 0;
+            long enfAxisWithheldFrames = 0, enfAxisWithheldPoints = 0;
             bool enfUnaccountedKnown = false;
             Enf.OcsFFT.Transport.EnfDevice enfBoard =
                 device as Enf.OcsFFT.Transport.EnfDevice;
@@ -7370,6 +7371,8 @@ namespace Enf.OcsFFT.App.Views
                 enfWireGaps = enfBoard.DseqGaps;
                 enfDseqSaturated = enfBoard.DseqGapsSaturated;
                 enfAxisEstimated = enfBoard.WireAxisEstimated;
+                enfAxisWithheldFrames = enfBoard.UnpositionableAxisFrames;
+                enfAxisWithheldPoints = enfBoard.UnpositionableAxisSamples;
                 enfGarbage = enfBoard.GarbageDatagrams;
                 enfAmbiguousSequence = enfBoard.AmbiguousSequenceDatagrams;
                 enfAmbiguousSaturated = enfBoard.AmbiguousSequenceCountSaturated;
@@ -7430,11 +7433,18 @@ namespace Enf.OcsFFT.App.Views
                     + " replayed, " + enfBoard.StartupUnbufferedDatagrams.ToString(CultureInfo.InvariantCulture)
                     + " unbuffered datagram(s), peak " + enfBoard.StartupPeakBytes.ToString(CultureInfo.InvariantCulture)
                     + " payload bytes");
+                if (enfAxisWithheldFrames > 0)
+                    Log.Warn("ENF axis exhaustion withheld "
+                        + (enfAxisWithheldFrames == long.MaxValue ? "at least " : "")
+                        + enfAxisWithheldFrames.ToString(CultureInfo.InvariantCulture) + " frame(s), "
+                        + (enfAxisWithheldPoints == long.MaxValue ? "at least " : "")
+                        + enfAxisWithheldPoints.ToString(CultureInfo.InvariantCulture)
+                        + " axis point(s) per channel, not raw ADC conversions; subsequent tail is unknown.");
                 if (scopeTailUnverified)
                     Log.Warn("Scope acquisition tail unverified: taps were detached before device STOP; transport counts cannot certify delivery.");
                 // A wire estimate can be useful, but it must not conceal the
                 // separate Scope teardown limitation, even when it is zero.
-                if (scopeTailUnverified || enfWireGaps > 0 || !enfUnaccountedKnown || enfUnaccounted > 0)
+                if (scopeTailUnverified || enfWireGaps > 0 || enfAxisWithheldFrames > 0 || !enfUnaccountedKnown || enfUnaccounted > 0)
                 {
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
@@ -7449,6 +7459,10 @@ namespace Enf.OcsFFT.App.Views
                             + " sample(s) unaccounted (wire estimate). "
                             + (enfAmbiguousSequence > 0 || enfAmbiguousSaturated ? "Ambiguous dseq packet ordering was rejected. " : "")
                             + (scopeTailUnverified ? "Scope acquisition tail is unverified: taps detached before STOP. " : "")
+                            + (enfAxisWithheldFrames > 0 ? "Axis exhaustion withheld "
+                                + (enfAxisWithheldFrames == long.MaxValue ? "at least " : "")
+                                + enfAxisWithheldFrames.ToString(CultureInfo.InvariantCulture)
+                                + " frame(s); later tail unknown. " : "")
                             + "Details in the log.";
                     }));
                 }

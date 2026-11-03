@@ -154,7 +154,7 @@ def law_c_full_scale():
           code.count("(codeMax - codeMin) * 100.0 / 4095.0") == 3
           and "% FS, 12-bit wire" in code
           and "% of the pin's full scale" in code
-          and " V ceiling)" in code)
+          and " V ceiling; before physical gain/offset, not measured)" in code)
 
 
 def main():

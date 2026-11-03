@@ -1,3 +1,5 @@
+﻿**R282.511، ۲۰۲۶-۱۱-۰۳:** زوج A/B فقط نمونه‌های واقعی را نگه و منتشر می‌کند؛ math طول نابرابر و جدول DAC کوتاه رد می‌شوند، UI تاریخچهٔ B نمی‌سازد. Spectrum هشدار seam دارد و Send بی‌صدا B را فعال نمی‌کند. SL-14 و SL-18 در محدودهٔ نرم‌افزاری بسته؛ pair ‏۳/۲۰→۲۳/۰ و mutation ‏۱۷/۱۷، spectrum ‏۸/۷→۱۵/۰ و mutation ‏۸/۸، UI ساختگی نه WPF. Scope شمار فریم/نقطهٔ محور withheld را گزارش می‌کند نه بازیابی. static موقت ‏۱/۵۳۸ شکست؛ static نهایی هنوز لازم است. شمار مرجع **۲۹/۱۰۰/۳۳**. STOP، tail، ADC8، packing واقعی، provenance، Windows و برد باز؛ کرش و فقط 3D رباتیک معوق، SPI/Native فعال و SciChart محفوظ. [شرح](THREE_SESSION_PROGRESS_R511_2026-11-03.md).
+
 # ENF OcsFFT — Manual Test Protocol
 
 ## Current card — بررسی اختیاری ظاهر، بدون برد و بدون تکرار

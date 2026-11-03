@@ -177,18 +177,20 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
-        /// <summary>R179: sample-synchronous dual-channel math evaluator.</summary>
+        /// <summary>Sample-synchronous math on equal-length pairs only.
+        /// Neither a missing channel nor an unmatched tail is an implicit
+        /// zero or a pass-through. AM uses fixed 0.5 per numeric B unit;
+        /// soft clip uses a fixed numeric scale of 3, not a DAC rail.</summary>
         public static double[] ComputeMath(double[] a, double[] b, SignalLabMathOp op)
         {
             if (a == null) throw new ArgumentNullException("a");
+            if (b == null) throw new ArgumentNullException("b");
+            if (a.Length != b.Length)
+                throw new ArgumentException("Math requires equal-length A and B samples (A="
+                    + a.Length + ", B=" + b.Length + ").", "b");
             int n = a.Length;
             var outBuf = new double[n];
-            if (b == null || b.Length == 0)
-            {
-                Array.Copy(a, outBuf, n);
-                return outBuf;
-            }
-            int m = Math.Min(n, b.Length);
+            int m = n;
             switch (op)
             {
                 case SignalLabMathOp.Subtract:
@@ -480,6 +482,15 @@ namespace Enf.OcsFFT.Core.Signals
             catch (Exception ex)
             {
                 result.Refusal = ex.Message;
+                return result;
+            }
+
+            // A short source is not a complete DAC table. Do not let a
+            // later fixed-size loop index or pad beyond the actual samples.
+            if (rawVolts == null || rawVolts.Length != effectivePoints)
+            {
+                result.Refusal = "Source produced " + (rawVolts == null ? 0 : rawVolts.Length)
+                    + " of " + effectivePoints + " requested table samples; no table was uploaded.";
                 return result;
             }
 

@@ -591,7 +591,8 @@
                         </StackPanel>
 
                         <!-- =========== PWM panel =========== -->
-                        <StackPanel x:Name="PwmPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                        <StackPanel x:Name="PwmPanel" Visibility="Collapsed" Margin="0,10,0,0"
+                                    ToolTip="PWM samples are unipolar digital 0 or 1, not a bipolar -1 to 1 waveform. DAC routing, offset, calibration and clipping can change the final codes; pin output is not measured here.">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="130" />
@@ -694,7 +695,8 @@
                         </StackPanel>
 
                         <!-- =========== Pulse panel (R160) =========== -->
-                        <StackPanel x:Name="PulsePanel" Visibility="Collapsed" Margin="0,10,0,0">
+                        <StackPanel x:Name="PulsePanel" Visibility="Collapsed" Margin="0,10,0,0"
+                                    ToolTip="Pulse high and low are adjustable; their defaults are 1 and 0. These authored levels are not a measurement of the DAC pin.">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="130" />
@@ -912,7 +914,7 @@
                             <StackPanel>
                                 <TextBlock FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4"
                                            Foreground="{DynamicResource Brush.TextDim}"
-                                           Text="Spectral lines — one per line: freq_hz, amplitude, phase_deg. Synthesize builds the EXACT waveform (every frequency lands where you asked — no bin grid) and loads it into the Arbitrary editor (editable, live preview)." />
+                                           Text="Spectral lines — one per line: freq_hz, amplitude, phase_deg. Frequencies are not snapped to FFT bins. A repeating table is phase-coherent only when each line completes an integer number of cycles in N / sample rate; otherwise it may jump at the loop seam. Loaded into the Arbitrary editor (editable, live preview); this is not a DAC pin measurement." />
                                 <TextBox x:Name="SpecLinesBox" TextWrapping="Wrap" AcceptsReturn="True"
                                          Height="72" VerticalScrollBarVisibility="Auto"
                                          FontFamily="Consolas" FontSize="11"
@@ -922,7 +924,7 @@
                                                Foreground="{DynamicResource Brush.TextDim}" />
                                     <TextBox x:Name="SpecLengthBox" Width="70" Text="4096" />
                                     <Button Content="Synthesize → arb" MinWidth="112" Margin="10,0,0,0" Click="OnSynthesizeSpectrum"
-                                            ToolTip="Build the waveform from the lines above and load it as the Arbitrary table (the preview shows it at once)." />
+                                            ToolTip="Build the waveform without snapping frequencies to FFT bins. Repetition may jump at the seam unless every line completes an integer number of cycles in the table." />
                                 </WrapPanel>
                             </StackPanel>
                         </GroupBox>
@@ -984,7 +986,7 @@
                                     </Grid.ColumnDefinitions>
                                     <Label Content="Math operation" />
                                     <ComboBox Grid.Column="1" x:Name="MathOperationCombo" SelectionChanged="OnMathOperationChanged"
-                                              ToolTip="Mathematical operation computed between Signal 1 (CH A) and Signal 2 (CH B) for the Math / Result trace, Board DAC routing, and Capture.">
+                                              ToolTip="Math uses paired A/B samples only. AM has fixed 0.5 per numeric unit of B; if B is in volts, this is 0.5 per volt. Soft clip uses a fixed numeric scale of 3 (3 V only for voltage inputs), not a DAC rail. Multiply uses raw values without automatic normalization.">
                                         <ComboBoxItem Content="A + B (Additive Sum)" IsSelected="True" />
                                         <ComboBoxItem Content="A − B (Differential)" />
                                         <ComboBoxItem Content="A × B (Ring Mod / Mixer)" />
