@@ -330,6 +330,88 @@ static void handshake(void)
     ENF_CtlDispatch(&device,ENF_CMD_GET_INFO,1,NULL,0);
     check("wide status with legacy sample still advertises packing", packets_count==1 && advertised(0));
 }
+/* Independently decode one negotiated 10-bit, two-channel STOP tail.
+ * This is intentionally not the product packer or the 36-frame oracle. */
+static int negotiated_tail(unsigned index, uint8_t sid)
+{
+    unsigned off = 20u, ch, i, b;
+    const uint8_t *p;
+    if (index >= packets_count) return 0;
+    p = packets[index];
+    if (lengths[index] != 20u + 2u * (7u + 7u) || p[5] != sid
+        || ((read16(p + 6u) >> 1) & 7u) != ENF_FMT_PACKED_RAW
+        || read32(p + 8u) != 0u || read64(p + 12u) != 1000000ull) return 0;
+    for (ch = 0; ch < 2u; ch++) {
+        if (p[off] != ch || read16(p + off + 1u) != 11u
+            || p[off + 3u] != 1u || p[off + 4u] != 10u
+            || read16(p + off + 5u) != 5u || (p[off + 13u] & 0xfcu)) return 0;
+        for (i = 0; i < 5u; i++) {
+            unsigned v = 0u;
+            for (b = 0; b < 10u; b++) {
+                unsigned bit = i * 10u + b;
+                if (p[off + 7u + bit / 8u] & (1u << (bit % 8u))) v |= 1u << b;
+            }
+            if ((int16_t)((int32_t)(v << 6u) - 32768) != sample_value((uint8_t)ch, i, 10u)) return 0;
+        }
+        off += 14u;
+    }
+    return off == lengths[index];
+}
+
+static void packed_stop_controls(void)
+{
+    static const uint8_t request[] = {'P','K',1u,10u};
+    static const uint8_t on[] = {1u};
+    static const uint8_t off[] = {0u};
+    static const uint8_t inline_on[] = {ENF_TAG_LOGIC_MAXPERF,1u,1u};
+    unsigned mode;
+
+    setup(10u, 3u); device.has_config = 1u; device.packed_raw = 0u;
+    ENF_CtlDispatch(&device, ENF_CMD_START, 60u, request, sizeof(request));
+    packets_count = 0u; device.produced = 5u; device.pack_pos = 0u;
+    ENF_CtlDispatch(&device, ENF_CMD_STOP, 61u, NULL, 0u);
+    check("negotiated STOP delivers every packed sample before ACK and EOS", packets_count == 3u
+        && negotiated_tail(0u, 10u) && response(1u, ENF_CMD_STOP, 61u, ENF_ST_OK, 12u)
+        && packets[2][5] == 10u && packets[2][12] == ENF_CH_END_OF_SESSION
+        && !device.streaming && !device.packed_raw && device.sent == 5u && device.dropped == 0u);
+    /* Fault-injected inconsistent state: the normal active STOP above already
+     * clears the flag. A new sequence forces the idempotent command path. */
+    device.packed_raw = 1u; packets_count = 0u;
+    ENF_CtlDispatch(&device, ENF_CMD_STOP, 62u, NULL, 0u);
+    check("idempotent STOP clears an artificially stale packed flag", packets_count == 1u
+        && response(0u, ENF_CMD_STOP, 62u, ENF_ST_OK, 12u)
+        && !device.streaming && !device.packed_raw && engine_stops == 1u);
+
+    for (mode = 0u; mode < 2u; mode++) {
+        uint8_t cmd = mode ? ENF_CMD_SET_LOGIC : ENF_CMD_LOGIC_MAXPERF;
+        const uint8_t *payload = mode ? inline_on : on;
+        uint16_t payload_len = mode ? (uint16_t)sizeof(inline_on) : (uint16_t)sizeof(on);
+        const char *tail_name = mode ? "inline MAXPERF preserves negotiated packed tail"
+                                     : "explicit MAXPERF preserves negotiated packed tail";
+        const char *flag_name = mode ? "inline MAXPERF clears packed session permission"
+                                     : "explicit MAXPERF clears packed session permission";
+        setup(10u, 3u); device.has_config = 1u; device.packed_raw = 0u;
+        ENF_CtlDispatch(&device, ENF_CMD_START, 70u, request, sizeof(request));
+        packets_count = 0u; device.produced = 5u; device.pack_pos = 0u;
+        ENF_CtlDispatch(&device, cmd, 71u, payload, payload_len);
+        check(tail_name, packets_count == 3u && negotiated_tail(0u, 10u) && lengths[1] >= 18u
+            && response(1u, cmd, 71u, ENF_ST_OK, lengths[1] - 18u)
+            && packets[2][5] == 10u && packets[2][12] == ENF_CH_END_OF_SESSION
+            && device.sent == 5u && device.dropped == 0u && engine_stops == 1u);
+        check(flag_name, !device.streaming && !device.packed_raw && device.logic.maxperf == 1u);
+        ENF_CtlDispatch(&device, cmd, 71u, payload, payload_len);
+        check(mode ? "inline MAXPERF retry does not repeat packed tail or EOS"
+                   : "explicit MAXPERF retry does not repeat packed tail or EOS",
+              packets_count == 4u && lengths[3] >= 18u && response(3u, cmd, 71u, ENF_ST_OK, lengths[3] - 18u)
+              && device.sent == 5u && engine_stops == 1u && !device.eos_pending);
+        packets_count = 0u; ENF_CtlDispatch(&device, ENF_CMD_LOGIC_MAXPERF, 72u, off, sizeof(off));
+        packets_count = 0u; ENF_CtlDispatch(&device, ENF_CMD_START, 73u, NULL, 0u);
+        check(mode ? "legacy START after inline MAXPERF stays legacy"
+                   : "legacy START after explicit MAXPERF stays legacy",
+              response(0u, ENF_CMD_START, 73u, ENF_ST_OK, 1u)
+              && device.streaming && !device.packed_raw && engine_starts == 2u);
+    }
+}
 static void wr16_file(FILE *f, unsigned x)
 { fputc((int)(x & 255u),f); fputc((int)((x >> 8) & 255u),f); }
 static void wr32_file(FILE *f, uint32_t x)
@@ -356,7 +438,7 @@ static int write_fixture(const char *path)
 }
 int main(int argc, char **argv)
 {
-    matrix(); behavior(); handshake();
+    matrix(); behavior(); handshake(); packed_stop_controls();
     if (argc == 2) check("write firmware-produced fixture", write_fixture(argv[1]));
     printf("Packed firmware sender host: %u passed, %u failed (synthetic)\n",assertions-errors,errors);
     return errors ? 1 : 0;

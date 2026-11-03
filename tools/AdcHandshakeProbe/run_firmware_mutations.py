@@ -33,7 +33,14 @@ MUTANTS=(
   'unpaired sample64 refuses legacy START rather than emitting P0'),
  ('stop-retains-permission','dev->packed_raw = 0u;          /* only after the packed tail flush */',
   'dev->packed_raw = dev->packed_raw; /* incorrect */',
-  'STOP flushes packed tail before disabling the session'),
+  'idempotent STOP clears an artificially stale packed flag'),
+ ('maxperf-retains-permission','    dev->packed_raw = 0u;\n    dev->eos_pending = 1u;',
+  '    dev->packed_raw = dev->packed_raw;\n    dev->eos_pending = 1u;',
+  ('explicit MAXPERF clears packed session permission', 'inline MAXPERF clears packed session permission')),
+ ('clear-before-packed-tail','    } else {\n        flush_session_tail(dev);\n        dev->streaming = 0u;',
+  '    } else {\n        dev->packed_raw = 0u;\n        flush_session_tail(dev);\n        dev->streaming = 0u;',
+  ('negotiated STOP delivers every packed sample before ACK and EOS',
+   'explicit MAXPERF preserves negotiated packed tail', 'inline MAXPERF preserves negotiated packed tail')),
 )
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -53,7 +60,10 @@ def main():
         if build.returncode or not exe.is_file(): raise RuntimeError(name+': build error is not a catch')
         run=subprocess.run([str(exe)],cwd=ROOT,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
         (folder/'result.log').write_text(run.stdout)
-        if run.returncode!=1 or 'FAIL '+expected not in run.stdout: raise RuntimeError(name+': named assertion missing')
+        required = (expected,) if isinstance(expected, str) else expected
+        missing = [witness for witness in required if 'FAIL '+witness not in run.stdout]
+        if run.returncode != 1 or missing:
+            raise RuntimeError(name+': named assertion missing: '+', '.join(missing))
         print('CAUGHT '+name,flush=True)
     print('Negotiation firmware mutations: {0}/{0} caught; synthetic'.format(len(MUTANTS)))
 if __name__=='__main__':

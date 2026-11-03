@@ -70,3 +70,18 @@ fail to build. Results must be read from the particular run; earlier controls
 cannot establish current source behavior. `tools/Round464Battery/run_linux.py`
 now includes these non-legacy controls; the legacy control remains separate
 because a copied source snapshot need not contain Git history.
+
+### STOP and MAXPERF witness (R535)
+
+The old `stop-retains-permission` mutant removed only the redundant flag reset
+in the STOP command; the active `stop_session` helper had already reset it. The
+old active-session witness therefore **did not catch it**: the R529 battery
+stopped at stage 222 after 221 passes. The new named witness deliberately sets
+an inconsistent stale permission while idle and sends a new STOP sequence;
+that is fault injection, not evidence that normal production creates this
+state. A separate mutant omits the helper's own reset and must fail *both* the
+explicit and inline MAXPERF witnesses. Another clears permission prematurely
+and must fail the independent bit-by-bit negotiated STOP, explicit MAXPERF and
+inline MAXPERF tail checks. These exercise actual portable C and synthetic TX;
+legacy-port data are not frozen by this fixture, and no board, UDP delivery,
+Windows, real cache/IRQ, or end-to-end zero-loss claim follows.

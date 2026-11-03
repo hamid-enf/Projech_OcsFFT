@@ -2,7 +2,9 @@
 
 # مرجع وضعیت سه سشن Debugs v0.11
 
-**ارجاع جاری R282.534:** پایان drag در heatmap، slice و mesh غیررباتیک Native اعمال و click/pick کهنه در callback رد می‌شود؛ **۱۰/۳۵→۴۵/۰** و جهش **۲۵/۲۵** fake، نه WPF/برد. ‏F10 باز، شمار **۳۱/۹۸/۳۳**. battery مستقل R529 پس از ۲۲۱ پاس در مرحلهٔ ۲۲۲ شکست خورد؛ [شرح](THREE_SESSION_PROGRESS_R534_2026-11-03.md).
+**ارجاع جاری R282.535:** شاهد فرمان‌های STOP/MAXPERF برای packed tail تقویت شد؛ firmware ‏**۴۸۰/۰** و جهش فرمان ‏**۱۲/۱۲** ساختگی. نگهبان قدیمی STOP برای callback سوم نوسازی شد و ‏**۱۳/۱۳** کنترل منفی دارد؛ نه رفع باگ محصول یا پذیرش برد. ‏B9/F9 و packing باز؛ شمار **۳۱/۹۸/۳۳**. [شرح](THREE_SESSION_PROGRESS_R535_2026-11-03.md).
+
+**ارجاع پیشین R282.534:** پایان drag در heatmap، slice و mesh غیررباتیک Native اعمال و click/pick کهنه در callback رد می‌شود؛ **۱۰/۳۵→۴۵/۰** و جهش **۲۵/۲۵** fake، نه WPF/برد. ‏F10 باز، شمار **۳۱/۹۸/۳۳**. battery مستقل R529 پس از ۲۲۱ پاس در مرحلهٔ ۲۲۲ شکست خورد؛ [شرح](THREE_SESSION_PROGRESS_R534_2026-11-03.md).
 
 **ارجاع پیشین R282.533:** پایان و frame-start نامعتبر decoder با برچسب عدم‌قطعیت حفظ و از جست‌وجوی byte خارج می‌شوند؛ frame معتبر و legacy محفوظ‌اند. fixture ‏**۴/۱۷→۲۱/۰**، جهش ‏**۱۲/۱۲**، SPI audit ‏**۶۰/۰** مصنوعی؛ نه Windows/برد. ‏A-PC-10 باز، شمار **۳۱/۹۸/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R533_2026-11-03.md).
 
@@ -167,7 +169,7 @@
 - حالت پیش‌فرض legacy است: RAW8 با <code dir="ltr">I8</code> و RAW10/12/14/16 با <code dir="ltr">I16</code>. مسیر جدید RAW10/12/14 در firmware/PC، با capability و START نسخه‌دار، فقط با گزینهٔ آزمایشی Scope برای همان نشست فعال می‌شود؛ RAW8/16 و aggregate تغییر نکرده‌اند. وضعیت فعال فقط پس از ACK معتبر نمایش داده می‌شود.
 - گروه کامل <code dir="ltr">P10: 4→5</code>، <code dir="ltr">P12: 2→3</code> و <code dir="ltr">P14: 4→7</code> به‌ترتیب **۳۷٫۵٪، ۲۵٪ و ۱۲٫۵٪** صرفه‌جویی حسابی payload نسبت به I16 دارند. header، tail و escape لحاظ نشده؛ این اعداد نتیجهٔ سرعت یا zero-loss نیستند.
 - فیلد format فقط سه بیت دارد؛ کدهای پیشنهادی گزارش برای ۸ و ۹ مستقیم در آن جا نمی‌شوند. wire از format `7`، count واقعی، نسخه و width و escape lossless شانزده‌بیت استفاده می‌کند؛ ورودی malformed اتمیک رد می‌شود. قابلیت غایب به legacy می‌ماند؛ فقط رد صریح طول/عدم‌پشتیبانی مجوز retry می‌دهد، نه timeout یا خطای ADC. scratch firmware ثابت **۱۴۷۲ بایت RAM اضافی** دارد.
-- sender واقعی C و parser/`EnfDevice` محصول با engine/command ساختگی، دو/سه کانال، tail، backpressure، replay و سازگاری به‌صورت synthetic آزموده شده‌اند. [قرارداد و دستورهای بازسازی](ADC_START_PACKING_2026-11-02.md) و [آزمون handshake](../tools/AdcHandshakeProbe/README.md). build ARM/Cube، نقشهٔ RAM، CPU/throughput، Windows و برد واقعی باقی‌اند؛ MINMAX بسته و پنج aggregate کار باز جدا هستند.
+- شاهد جدید STOP و MAXPERF صریح/inline بیت‌های tail و خاموش‌شدن permission را به‌صورت مصنوعی بررسی می‌کند؛ **۴۸۰/۰** و **۱۲/۱۲** جهش فرمان، نه تأیید برد؛ [R535](THREE_SESSION_PROGRESS_R535_2026-11-03.md). sender واقعی C و parser/`EnfDevice` محصول با engine/command ساختگی، دو/سه کانال، tail، backpressure، replay و سازگاری به‌صورت synthetic آزموده شده‌اند. [قرارداد و دستورهای بازسازی](ADC_START_PACKING_2026-11-02.md) و [آزمون handshake](../tools/AdcHandshakeProbe/README.md). build ARM/Cube، نقشهٔ RAM، CPU/throughput، Windows و برد واقعی باقی‌اند؛ MINMAX بسته و پنج aggregate کار باز جدا هستند.
 
 **کنترل مستقل از ۱۶۲ ردیف — `ADC-LEGACY-MULTI-GRID`:** ‏prefix کوتاه کانال‌ها دیگر با حذف صامت tail منتشر نمی‌شود؛ packet نامتوازن رد و محور تخمینی می‌شود. رد داده، بازیابی یا اثبات قرارداد همهٔ firmwareهای قدیمی نیست؛ [شواهد](../tools/AdcGridIntegrityProbe/README.md).
 
@@ -203,7 +205,7 @@
 | <code dir="ltr">B6</code> | سخت‌سازی | **در صف** | <code dir="ltr">PlatformTarget</code> در پروژه App صریح نیست؛ bitness واقعی build/installer و dependencyها باید بررسی شود، نه صرفاً حدس زده شود. |
 | <code dir="ltr">B7</code> | خرابی | **انجام‌شده** | اتصال data-channel و تبدیل frontend مستقل Setup/Hold و مسیر segmented با تست مصنوعی اصلاح شدند؛ رفتار فیزیکی و Windows جداگانه باز است. |
 | <code dir="ltr">B8</code> | خرابی | **باز** | چند polarity و Nth/Both تست مصنوعی دارند؛ wiring hysteresis و پوشش کامل خانواده‌ها/برد هنوز باز است. |
-| <code dir="ltr">B9</code> | سخت‌سازی | **باز** | خطای STOP و verdict کهنه محافظت شده‌اند؛ timeout پمپ دیگر خروج تلقی نمی‌شود و stage/tap تا join واقعی باقی‌اند؛ ‏**۱۵/۱۲→۲۷/۰** و جهش **۱۰/۱۰** مصنوعی. lockهای دیگر UI، teardown، tail، packet دیررس و Windows/برد بازند؛ [R530](THREE_SESSION_PROGRESS_R530_2026-11-03.md). |
+| <code dir="ltr">B9</code> | سخت‌سازی | **باز** | نگهبان STOP برای هر سه callback اصلاح شد، ‏**۱۳/۱۳** کنترل منفی ساختاری؛ [R535](THREE_SESSION_PROGRESS_R535_2026-11-03.md). خطای STOP و verdict کهنه محافظت شده‌اند؛ timeout پمپ دیگر خروج تلقی نمی‌شود و stage/tap تا join واقعی باقی‌اند؛ ‏**۱۵/۱۲→۲۷/۰** و جهش **۱۰/۱۰** مصنوعی. lockهای دیگر UI، teardown، tail، packet دیررس و Windows/برد بازند؛ [R530](THREE_SESSION_PROGRESS_R530_2026-11-03.md). |
 | <code dir="ltr">B10</code> | خرابی | **باز** | tail پردازش FFT، lifecycle و تخصیص‌ها به ممیزی جدا نیاز دارند؛ FFTA skipped تازه پاس محسوب نمی‌شود. |
 | <code dir="ltr">B11</code> | خرابی | **باز** | inverse و guardها اصلاح جزئی دارند؛ دوباره‌اعمال trim، دامنهٔ AC، freshness و صحت فیزیکی روشن نشده‌اند. |
 | <code dir="ltr">B12</code> | خرابی | **باز** | search owner/marks و invert در بخش‌هایی اصلاح شده؛ domain کامل، پاک‌کردن هدفمند، worker و hysteresis باقی‌اند. |
