@@ -315,7 +315,7 @@
                                 <TextBlock Grid.Row="14" Grid.Column="1" x:Name="PulseAreaText" FontFamily="Consolas" Text="—" Margin="0,2" TextWrapping="Wrap" />
 
                                 <TextBlock Grid.Row="15" Text="Jitter (TIE/C2C):" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
-                                           ToolTip="IEEE Std 2414 OLS clock-recovered TIE phase jitter, JEDEC Period jitter, and Cycle-to-Cycle jitter." />
+                                           ToolTip="TIE RMS uses K OLS edge residuals; OLS s uses K-2 degrees of freedom; variance estimation assumes independent, equal-variance residuals, not a measured noise floor. Period σpop uses N cycles; C2C RMS uses N-1 successive period differences. Results depend on selected, possibly conditioned samples." />
                                 <TextBlock Grid.Row="15" Grid.Column="1" x:Name="JitterText" FontFamily="Consolas" Foreground="#FFFFC068" Text="—" Margin="0,2" TextWrapping="Wrap" />
 
                                 <TextBlock Grid.Row="16" Text="Gate / Cycles:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
@@ -533,6 +533,7 @@
                                     <Canvas x:Name="VerticalCanvas" SizeChanged="OnCanvasSizeChanged" />
                                 </Border>
                                 <TextBlock x:Name="VerticalStatsText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
+                                           ToolTip="Mean and population σ use the gated displayed samples (possibly conditioned); mode and median use bin centers."
                                            Foreground="{DynamicResource Brush.TextDim}" Text="—" />
                             </StackPanel>
                         </GroupBox>
@@ -543,6 +544,7 @@
                                     <Canvas x:Name="HorizontalCanvas" SizeChanged="OnCanvasSizeChanged" />
                                 </Border>
                                 <TextBlock x:Name="HorizontalStatsText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
+                                           ToolTip="Mean and population σ use the measured periods of gated displayed samples (possibly conditioned); mode uses a bin center."
                                            Foreground="{DynamicResource Brush.TextDim}" Text="—" />
                             </StackPanel>
                         </GroupBox>

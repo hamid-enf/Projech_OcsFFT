@@ -373,7 +373,8 @@ namespace Enf.OcsFFT.Core.Signals
     /// <summary>
     /// One histogram engine, both scope directions: vertical (the sample
     /// distribution) and horizontal (a measurement series such as the
-    /// per-cycle periods). All stats are computed FROM THE BINS.
+    /// per-cycle periods). Mode, percentile and legacy Mean/StdDev are
+    /// computed from bin centers; sample moments use the original values.
     /// </summary>
     public sealed class WaveHistogram
     {
@@ -410,6 +411,13 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Bin-center weighted population standard deviation.</summary>
         public double StdDev { get; private set; }
 
+        /// <summary>Mean of the finite input values, independent of bin count.</summary>
+        public double SampleMean { get; private set; }
+
+        /// <summary>Population standard deviation of input values (divide by N),
+        /// independent of bin-center quantization and bin count.</summary>
+        public double SamplePopulationStdDev { get; private set; }
+
         private WaveHistogram() { }
 
         /// <summary>
@@ -443,9 +451,15 @@ namespace Enf.OcsFFT.Core.Signals
             histogram.BinCount = binCount;
             histogram.Low = low;
             histogram.High = high;
-            histogram.BinWidth = high > low ? (high - low) / binCount : 0.0;
-            histogram.Counts = new long[binCount];
             bool flat = high <= low;
+            double span = flat ? 0.0 : high - low;
+            double width = flat ? 0.0 : span / binCount;
+            // An infinite span or underflowed bin width cannot describe the
+            // requested bins. Refuse instead of assigning values to false bins.
+            if (!flat && (double.IsInfinity(span) || width <= 0.0))
+                throw new ArgumentException("The histogram range cannot be represented at this bin count.");
+            histogram.BinWidth = width;
+            histogram.Counts = new long[binCount];
             for (int i = 0; i < values.Length; i++)
             {
                 int k;
@@ -473,20 +487,38 @@ namespace Enf.OcsFFT.Core.Signals
             }
             histogram.TotalCount = total;
             histogram.ModeLevel = low + (histogram.ModeIndex + 0.5) * histogram.BinWidth;
-            double sum = 0.0;
+            if (flat)
+            {
+                histogram.Mean = histogram.SampleMean = low;
+                histogram.StdDev = histogram.SamplePopulationStdDev = 0.0;
+                return histogram;
+            }
+
+            // Work in [0,1] relative to low/span: this avoids overflowing
+            // weighted sums at large DC offsets and preserves small spreads.
+            double binMean = 0.0;
+            for (int k = 0; k < binCount; k++)
+                binMean += ((k + 0.5) / binCount) * histogram.Counts[k];
+            binMean /= total;
+            double binVariance = 0.0;
             for (int k = 0; k < binCount; k++)
             {
-                sum += (low + (k + 0.5) * histogram.BinWidth) * histogram.Counts[k];
+                double d = (k + 0.5) / binCount - binMean;
+                binVariance += histogram.Counts[k] * d * d;
             }
-            histogram.Mean = sum / total;
-            double variance = 0.0;
-            for (int k = 0; k < binCount; k++)
+            histogram.Mean = low + binMean * span;
+            histogram.StdDev = Math.Sqrt(binVariance / total) * span;
+
+            double sampleMean = 0.0, sampleM2 = 0.0;
+            for (int i = 0; i < values.Length; i++)
             {
-                double center = low + (k + 0.5) * histogram.BinWidth;
-                double d = center - histogram.Mean;
-                variance += histogram.Counts[k] * d * d;
+                double normalized = (values[i] - low) / span;
+                double delta = normalized - sampleMean;
+                sampleMean += delta / (i + 1);
+                sampleM2 += delta * (normalized - sampleMean);
             }
-            histogram.StdDev = Math.Sqrt(variance / total);
+            histogram.SampleMean = low + sampleMean * span;
+            histogram.SamplePopulationStdDev = Math.Sqrt(Math.Max(0.0, sampleM2 / total)) * span;
             return histogram;
         }
 

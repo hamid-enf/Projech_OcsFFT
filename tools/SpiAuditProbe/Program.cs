@@ -290,6 +290,9 @@ internal static class SpiAuditProbe
             ProtocolMatcher.ParseLabelByte(uncertain.Rows[0].Text) == null
             && ProtocolMatcher.ParseLabelByte(uncertain.Rows[1].Text) == 0x3C
             && ProtocolMatcher.ParseLabelByte(uncertain.Rows[4].Text) == 0x5A);
+        Check("non-byte SPI word label cannot satisfy a byte match",
+            ProtocolMatcher.ParseLabelByte("0x55 " + SpiDecoder.NonByteWordPrefix + "7]") == null
+            && ProtocolMatcher.ParseLabelByte("0x55") == 0x55);
         int activeStart = 0;
         while (activeStart < words.Length && Level(words[activeStart], 3) != 0) activeStart++;
         var activeThenClean = new List<uint>();

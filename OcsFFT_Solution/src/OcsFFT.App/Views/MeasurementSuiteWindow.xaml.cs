@@ -129,8 +129,6 @@ namespace Enf.OcsFFT.App.Views
         private bool _suppressEnfcapChannelChange;
 
         private ThresholdSet _thresholds = ThresholdSet.Relative10_50_90();
-        private bool _isDefault10_50_90 = true;
-        private DeepMeasureResult _deep;
         private IeeePulseReport _ieee;
         private IeeeSpectralReport _spectral;
         private IeeeSineFitReport _sineFit;
@@ -858,7 +856,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void LoadSyntheticAdcSineDemo(int sampleCount, bool preserveZoom)
         {
-            const double fs = 100000.0; // 100 kS/s -> 1.015625 kHz coherent/non-integer tone
+            const double fs = 100000.0; // 1.015625 kHz; record coherence depends on sampleCount
             const double f0 = 1015.625;
             const double fullScaleVpp = 3.30;
             const double lsb = fullScaleVpp / 4096.0; // Ideal 12-bit ADC quantization step
@@ -1095,10 +1093,6 @@ namespace Enf.OcsFFT.App.Views
                 _thresholds = absolute
                     ? ThresholdSet.Absolute(low, mid, high)
                     : ThresholdSet.Relative(low, mid, high);
-                _isDefault10_50_90 = !absolute
-                    && Math.Abs(low - 10.0) < 1e-9
-                    && Math.Abs(mid - 50.0) < 1e-9
-                    && Math.Abs(high - 90.0) < 1e-9;
             }
             catch (Exception ex)
             {
@@ -1191,10 +1185,8 @@ namespace Enf.OcsFFT.App.Views
 
             _refSamples = ResolveReferenceWave();
 
-            _deep = _isDefault10_50_90
-                ? DeepMeasure.Analyze(_samples, _sampleRateHz)
-                : DeepMeasure.AnalyzeWithThresholds(_samples, _sampleRateHz, _thresholds);
-
+            // The old DeepMeasure result was never read here. Scope retains
+            // its separate DeepMeasure path; this view computes IEEE below.
             _syncingXAxes = true;
             try
             {
@@ -1489,10 +1481,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
-                    JitterText.Text = "TIE\u03c3 " + FormatSeconds(r.TieRmsSeconds)
-                        + " (pp " + FormatSeconds(r.TiePpSeconds) + ")"
-                        + " \u00b7 Per\u03c3 " + FormatSeconds(r.PeriodJitterRmsSeconds)
-                        + " \u00b7 C2C\u03c3 " + FormatSeconds(r.C2CJitterRmsSeconds);
+                    JitterText.Text = FormatJitterSummary(r);
                 }
             }
             if (CycleSummaryText != null)
@@ -1687,6 +1676,15 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private static string FormatJitterSummary(IeeePulseReport r)
+        {
+            return "TIE RMS (K edges) " + FormatSeconds(r.TieRmsSeconds)
+                + " (pp " + FormatSeconds(r.TiePpSeconds) + ")"
+                + " \u00b7 OLS s (K-2 dof) " + FormatSeconds(r.TieResidualStdErrorSeconds)
+                + " \u00b7 Period \u03c3pop (N cycles) " + FormatSeconds(r.PeriodJitterRmsSeconds)
+                + " \u00b7 C2C RMS (N-1 differences) " + FormatSeconds(r.C2CJitterRmsSeconds);
+        }
+
         private void UpdateHistograms(int gateStart, int gateEnd)
         {
             if (_samples == null || gateEnd < gateStart) return;
@@ -1708,9 +1706,9 @@ namespace Enf.OcsFFT.App.Views
                 _hasVertHist = true;
                 DrawBars(VerticalCanvas, _cachedVertHist, true);
                 VerticalStatsText.Text = _cachedVertHist.TotalCount.ToString("N0", CultureInfo.InvariantCulture)
-                    + " pts · mode " + FormatVolts(_cachedVertHist.ModeLevel) + " V · mean "
-                    + FormatVolts(_cachedVertHist.Mean) + " V · \u03c3 " + FormatVolts(_cachedVertHist.StdDev)
-                    + " V · median " + FormatVolts(_cachedVertHist.MedianLevel) + " V";
+                    + " pts · mode (bins) " + FormatVolts(_cachedVertHist.ModeLevel) + " V · mean (samples) "
+                    + FormatVolts(_cachedVertHist.SampleMean) + " V · \u03c3pop (samples) " + FormatVolts(_cachedVertHist.SamplePopulationStdDev)
+                    + " V · median (bins) " + FormatVolts(_cachedVertHist.MedianLevel) + " V";
             }
             catch (Exception ex)
             {
@@ -1738,9 +1736,9 @@ namespace Enf.OcsFFT.App.Views
                 _hasHorizHist = true;
                 DrawBars(HorizontalCanvas, _cachedHorizHist, false);
                 HorizontalStatsText.Text = _ieee.Cycles.Count.ToString("N0", CultureInfo.InvariantCulture)
-                    + " cycles · mode " + FormatSeconds(_cachedHorizHist.ModeLevel)
-                    + " · mean " + FormatSeconds(_cachedHorizHist.Mean)
-                    + " · \u03c3 " + FormatSeconds(_cachedHorizHist.StdDev);
+                    + " cycles · mode (bins) " + FormatSeconds(_cachedHorizHist.ModeLevel)
+                    + " · mean (periods) " + FormatSeconds(_cachedHorizHist.SampleMean)
+                    + " · \u03c3pop (periods) " + FormatSeconds(_cachedHorizHist.SamplePopulationStdDev);
             }
             catch (Exception ex)
             {

@@ -1,3 +1,5 @@
+**R282.507 — Measurement:** ‏Core ‏۱۵/۰، histogram/jitter UI جعلی ‏۶/۰، stats جعلی ‏۳۵/۰، جهش ‏۱۶/۱۶، XML/policy ‏۷/۷؛ تست واقعی WPF/برد انجام نشده. sampleهای نمایش ممکن است conditioned باشند و OLS فرض آماری دارد. آزمون سابق R440 ابتدا روی mutant اشتباه fail شد، anchorها جدا و همهٔ ۱۸ mutant سپس caught شدند. [روش](../tools/MeasurementHistogramJitterProbe/README.md).
+
 **R282.506 — خروجی LA:** ‏Core ‏۱۶/۰، fake UI ‏۶/۰، جهش ‏۱۴/۱۴ و XML با ۵ کنترل منفی و parser مستقل روی یک fixture؛ X نمادین، CSV grid پایین‌نمونه‌برداری‌شده و reader نادیده‌گیرندهٔ comment محدودیت دارند. Windows/برد و فایل قدیمی باز؛ [روش](../tools/LogicGapExportProbe/README.md). static راند ۵۰۳ جدا **۵۳۸/۵۳۸** و باتری همان snapshot با skip-static **۱۵۸/۱۵۸** به پایان رسید، نه روی کد R504 به بعد.
 
 **R282.505 — Arb:** ‏Core ‏۱۱/۰، handler واقعی با کنترل جعلی ‏۱۳/۰، جهش ‏۱۳/۱۳ و XML با ۷ کنترل منفی و R230 با یک کنترل منفی؛ بازسازی و محدودیت‌ها در [روش](../tools/ArbPointPlanProbe/README.md). Windows/WPF و DAC واقعی تست نشده‌اند؛ کارت دستی فقط اختیاری است.

@@ -56,16 +56,25 @@ internal static class EngineeringFormat
 internal static class IeeePulseMetrics
 {
     public static bool Partial;
+    public static int AnalyzeCalls;
     public static double[] ConditionWave(double[] samples, double rate, DspConditionMode mode)
     { return Enf.OcsFFT.Core.Signals.IeeePulseMetrics.ConditionWave(samples, rate, mode); }
     private static IeeePulseReport Report()
-    { return new IeeePulseReport { MeanFrequencyHz = 100, MeanPeriodSeconds = .01, MeanDuty = .5, Vpp = 1, Rms = 1, NonFiniteSamples = Partial ? 1 : 0 }; }
+    { AnalyzeCalls++; return new IeeePulseReport { MeanFrequencyHz = 100, MeanPeriodSeconds = .01, MeanDuty = .5, Vpp = 1, Rms = 1, NonFiniteSamples = Partial ? 1 : 0 }; }
     public static IeeePulseReport Analyze(double[] a, double f, ThresholdSet t, IeeeReferenceMode m) { return Report(); }
     public static IeeePulseReport Analyze(double[] a, double f, int x, int y, ThresholdSet t, IeeeReferenceMode m) { return Report(); }
     public static IeeeSpectralReport AnalyzeSpectralQuality(double[] a, double f) { return null; }
     public static IeeeSpectralReport AnalyzeSpectralQuality(double[] a, double f, int x, int y) { return null; }
     public static IeeeSineFitReport AnalyzeSineFit(double[] a, double f, int x, int y, double hint) { return null; }
     public static IeeeDualChannelReport AnalyzeDualChannel(double[] a, double[] b, double f, int x, int y, double hint) { return null; }
+}
+// Count calls without invoking the unrelated real engine. The actual Scope
+// still uses the real DeepMeasure and is guarded separately.
+internal static class DeepMeasure
+{
+    public static int Calls;
+    public static DeepMeasureResult Analyze(double[] a,double f) { Calls++; return new DeepMeasureResult(); }
+    public static DeepMeasureResult AnalyzeWithThresholds(double[] a,double f,ThresholdSet t) { Calls++; return new DeepMeasureResult(); }
 }
 internal sealed class MeasurementHarness
 {
@@ -75,10 +84,10 @@ internal sealed class MeasurementHarness
     private double[] _rawSamples, _samples, _refSamples;
     private double _sampleRateHz = 1000;
     private string _sourceLabel = "";
-    private bool _isDefault10_50_90 = true;
+    public bool _isDefault10_50_90 = true;
     public bool _syncingXAxes;
     private ThresholdSet _thresholds = ThresholdSet.Relative10_50_90();
-    private DeepMeasureResult _deep;
+    public DeepMeasureResult _deep = null;
     private IeeePulseReport _ieee;
     private IeeeSpectralReport _spectral = null;
     private IeeeSineFitReport _sineFit;
@@ -155,6 +164,9 @@ internal static class Program
     }
     public static int Main()
     {
+        DeepMeasure.Calls=0; IeeePulseMetrics.AnalyzeCalls=0;
+        var noWaste=new MeasurementHarness(); noWaste.NewDemo(); noWaste.Dsp();
+        Check("render and DSP refresh use IEEE without unused DeepMeasure",DeepMeasure.Calls==0&&IeeePulseMetrics.AnalyzeCalls>=2&&noWaste.Count==1);
         var partial = new MeasurementHarness(); partial.NewDemo(); partial.PartialMeasurement = true; partial.NewDemo();
         Check("partial gate does not enter complete-window statistics", partial.Count == 1);
         partial.PartialMeasurement = false; partial.NewDemo();

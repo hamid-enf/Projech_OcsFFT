@@ -185,7 +185,12 @@ namespace Enf.OcsFFT.Core.Signals
 
         // IEEE Std 2414-2020 & JEDEC JESD65B Clock Jitter
         public double OlsClockFrequencyHz;
+        /// <summary>RMS OLS residual over K observed edges (SSE / K).</summary>
         public double TieRmsSeconds;
+        /// <summary>OLS residual standard error sqrt(SSE / (K-2)), K >= 3.
+        /// Its variance estimator assumes an appropriate independent,
+        /// homoscedastic residual model; it is not a hardware noise floor.</summary>
+        public double TieResidualStdErrorSeconds;
         public double TiePpSeconds;
         public double PeriodJitterRmsSeconds;
         public double PeriodJitterPpSeconds;
@@ -800,6 +805,7 @@ namespace Enf.OcsFFT.Core.Signals
                         }
                     }
                     report.TieRmsSeconds = Math.Sqrt(tieSq / edgeK);
+                    report.TieResidualStdErrorSeconds = Math.Sqrt(tieSq / (edgeK - 2));
                     report.TiePpSeconds = tieMax - tieMin;
                 }
             }
@@ -1099,6 +1105,7 @@ namespace Enf.OcsFFT.Core.Signals
                 MeanFallingSlewVoltsPerSec = double.NaN,
                 OlsClockFrequencyHz = double.NaN,
                 TieRmsSeconds = double.NaN,
+                TieResidualStdErrorSeconds = double.NaN,
                 TiePpSeconds = double.NaN,
                 PeriodJitterRmsSeconds = double.NaN,
                 PeriodJitterPpSeconds = double.NaN,
