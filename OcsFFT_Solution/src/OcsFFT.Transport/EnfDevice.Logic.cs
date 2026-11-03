@@ -64,11 +64,27 @@ namespace Enf.OcsFFT.Transport
             public bool Clamped { get { return DepthMax > 0 && RequestedDepth > DepthMax; } }
         }
 
-        private volatile bool _logicMaxPerfActive;
+        // Last acknowledged control state plus an explicit uncertainty bit.
+        // A timeout can mean the board applied a command whose ACK was lost.
+        private bool _logicMaxPerfActive, _logicMaxPerfStateUnknown;
+        private bool _logicMaxPerfTransition, _logicConfiguring;
+        // A failed ADC STOP is separate from MAXPERF's own state. An OFF ACK
+        // alone cannot prove the ADC stopped, including an earlier Scope STOP.
+        private bool _logicAdcStopUnconfirmed;
 
-        /// <summary>R187: true when hardware Max-Performance (20 MS/s ceiling)
-        /// is currently enabled on the connected board.</summary>
-        public bool IsLogicMaxPerfActive { get { return _logicMaxPerfActive; } }
+        /// <summary>True only for the last acknowledged ON with no later
+        /// uncertain/in-flight transition; an ACK is not a hardware measurement.</summary>
+        public bool IsLogicMaxPerfActive
+        {
+            get { lock (_gate) { return _logicMaxPerfActive && !_logicMaxPerfStateUnknown && !_logicMaxPerfTransition; } }
+        }
+
+        /// <summary>A request is in flight or its outcome was not confirmed.
+        /// Explicitly disable and receive an OK before treating it as off.</summary>
+        public bool IsLogicMaxPerfStateUnknown
+        {
+            get { lock (_gate) { return _logicMaxPerfStateUnknown || _logicMaxPerfTransition; } }
+        }
 
         /// <summary>Send SET_LOGIC and verify the echo is what we asked for
         /// (the app's law everywhere: the board's integers are the truth;
@@ -84,25 +100,37 @@ namespace Enf.OcsFFT.Transport
         public EnfLogicEcho SetLogic(int rateHz, int depth, ushort triggerMask,
             ushort triggerValue, ushort preSamples, int groups, ushort laneMask)
         {
-            int quantizedHz = LogicLaws.QuantizeTimerRate(rateHz);
-            // SET_LOGIC is sticky. Always transmit the requested mask, even
-            // the all-lanes sentinel, so a previous subset cannot persist.
-            byte[] payload = LogicBlock.BuildConfig(rateHz, depth, triggerMask,
-                triggerValue, preSamples, groups, _logicMaxPerfActive, laneMask);
-            EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetLogic, payload,
-                _options.CommandTimeoutMs, 2);
-            RequireOk(response, "SET_LOGIC");
-            EnfLogicEcho echo = ParseLogicEcho(response.Body);
-            if ((echo.RateHz != rateHz && echo.RateHz != quantizedHz)
-                || echo.Depth != depth || echo.Groups != groups)
+            bool requestedMaxPerf;
+            lock (_gate)
             {
-                throw new InvalidOperationException("SET_LOGIC echo disagrees with the request: asked "
-                    + rateHz + " Hz / " + depth + " samples / groups 0x"
-                    + groups.ToString("X2", CultureInfo.InvariantCulture) + ", the board echoed "
-                    + echo.RateHz + " Hz / " + echo.Depth + " samples / groups 0x"
-                    + echo.Groups.ToString("X2", CultureInfo.InvariantCulture) + ".");
+                if (_logicMaxPerfStateUnknown || _logicMaxPerfTransition || _logicConfiguring)
+                    throw new InvalidOperationException("SET_LOGIC: MAXPERF is unconfirmed or changing; confirm it first.");
+                _logicConfiguring = true;
+                requestedMaxPerf = _logicMaxPerfActive;
             }
-            return echo;
+            try
+            {
+                int quantizedHz = LogicLaws.QuantizeTimerRate(rateHz);
+                // SET_LOGIC is sticky. Always transmit the requested mask, even
+                // the all-lanes sentinel, so a previous subset cannot persist.
+                byte[] payload = LogicBlock.BuildConfig(rateHz, depth, triggerMask,
+                    triggerValue, preSamples, groups, requestedMaxPerf, laneMask);
+                EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetLogic, payload,
+                    _options.CommandTimeoutMs, 2);
+                RequireOk(response, "SET_LOGIC");
+                EnfLogicEcho echo = ParseLogicEcho(response.Body);
+                if ((echo.RateHz != rateHz && echo.RateHz != quantizedHz)
+                    || echo.Depth != depth || echo.Groups != groups)
+                {
+                    throw new InvalidOperationException("SET_LOGIC echo disagrees with the request: asked "
+                        + rateHz + " Hz / " + depth + " samples / groups 0x"
+                        + groups.ToString("X2", CultureInfo.InvariantCulture) + ", the board echoed "
+                        + echo.RateHz + " Hz / " + echo.Depth + " samples / groups 0x"
+                        + echo.Groups.ToString("X2", CultureInfo.InvariantCulture) + ".");
+                }
+                return echo;
+            }
+            finally { lock (_gate) { _logicConfiguring = false; } }
         }
 
         /// <summary>R174.12 / R187: toggle hardware Max-Performance mode on the STM32H7
@@ -112,39 +140,89 @@ namespace Enf.OcsFFT.Transport
         /// waveforms via ReapplyActiveDacCalibration() upon disabling.</summary>
         public bool SetLogicMaxPerf(bool enable)
         {
-            if (enable && _state == DeviceState.Streaming)
+            bool priorUnknown, priorActive, wasStreaming;
+            lock (_gate)
             {
-                try { Stop(); } catch { }
-            }
-            if (!enable)
-            {
-                _logicMaxPerfActive = false;
-            }
-            byte[] payload = new byte[] { (byte)(enable ? 1 : 0) };
-            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicMaxPerf, payload,
-                _options.CommandTimeoutMs, 2);
-            if (response != null && response.Status == EnfProtocol.StBusy)
-            {
-                try { StopLogic(); } catch { }
-                response = SendCommand(EnfProtocol.CmdLogicMaxPerf, payload,
-                    _options.CommandTimeoutMs, 2);
-            }
-            if (response != null && response.Status == EnfProtocol.StOk)
-            {
-                _logicMaxPerfActive = enable;
-                if (!enable)
+                if (_logicMaxPerfTransition || _logicConfiguring || _starting || _configuring || _stopping || _closing)
+                    throw new InvalidOperationException("LOGIC_MAXPERF: another acquisition or logic transition is in progress.");
+                if (_state == DeviceState.Disconnected)
+                    throw new InvalidOperationException("LOGIC_MAXPERF: open the device first.");
+                if (enable && _logicAdcStopUnconfirmed)
                 {
-                    try { ReapplyActiveDacCalibration(); } catch { }
+                    _logicMaxPerfStateUnknown = true;
+                    throw new InvalidOperationException("LOGIC_MAXPERF: prior ADC STOP is unconfirmed; reset the board and reconnect.");
                 }
+                priorUnknown = _logicMaxPerfStateUnknown;
+                priorActive = _logicMaxPerfActive;
+                wasStreaming = _state == DeviceState.Streaming
+                    || (_state == DeviceState.Faulted && _sid != 0);
+                _logicMaxPerfTransition = true;
+                // Reserve before STOP or sending: a failure/timeout cannot
+                // prove what the hardware is doing, even if its ACK was lost.
+                _logicMaxPerfStateUnknown = true;
+            }
+            try
+            {
+                if (enable && wasStreaming)
+                {
+                    try { Stop(); }
+                    catch
+                    {
+                        lock (_gate) { _logicAdcStopUnconfirmed = true; }
+                        throw; // refusal is not a successful quiesce
+                    }
+                    // Another STOP can finish between the state snapshot and
+                    // this call; a no-op Stop must not erase its refusal.
+                    lock (_gate)
+                    {
+                        if (_logicAdcStopUnconfirmed)
+                            throw new InvalidOperationException("LOGIC_MAXPERF: ADC STOP remains unconfirmed.");
+                    }
+                }
+                byte[] payload = new byte[] { (byte)(enable ? 1 : 0) };
+                EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicMaxPerf, payload,
+                    _options.CommandTimeoutMs, 2);
+                if (response != null && response.Status == EnfProtocol.StBusy)
+                {
+                    try { StopLogic(); } catch { }
+                    response = SendCommand(EnfProtocol.CmdLogicMaxPerf, payload,
+                        _options.CommandTimeoutMs, 2);
+                }
+                if (response != null && response.Status == EnfProtocol.StOk)
+                {
+                    bool allowDacRestore;
+                    lock (_gate)
+                    {
+                        if (_closing || _state == DeviceState.Disconnected)
+                            throw new InvalidOperationException("LOGIC_MAXPERF: device closed during the transition; state is unconfirmed.");
+                        _logicMaxPerfActive = enable;
+                        _logicMaxPerfStateUnknown = _logicAdcStopUnconfirmed;
+                        allowDacRestore = !_logicAdcStopUnconfirmed;
+                    }
+                    // OFF of MAXPERF does not repair a failed ADC STOP. Do not
+                    // automatically restart a competing output in that case.
+                    if (!enable && allowDacRestore)
+                    {
+                        try { ReapplyActiveDacCalibration(); } catch { }
+                    }
+                    return true;
+                }
+                if (response != null && response.Status == EnfProtocol.StBadCmd)
+                {
+                    // An explicitly unsupported command cannot turn a known
+                    // OFF state ON; it cannot resolve a previously unknown/ON one.
+                    lock (_gate)
+                    {
+                        if (!priorUnknown && !priorActive && !_logicAdcStopUnconfirmed
+                            && !_closing && _state != DeviceState.Disconnected)
+                            _logicMaxPerfStateUnknown = false;
+                    }
+                    return false;
+                }
+                RequireOk(response, "LOGIC_MAXPERF");
                 return true;
             }
-            _logicMaxPerfActive = false;
-            if (response != null && response.Status == EnfProtocol.StBadCmd)
-            {
-                return false;
-            }
-            RequireOk(response, "LOGIC_MAXPERF");
-            return true;
+            finally { lock (_gate) { _logicMaxPerfTransition = false; } }
         }
 
         /// <summary>Start the port's logic engine.</summary>

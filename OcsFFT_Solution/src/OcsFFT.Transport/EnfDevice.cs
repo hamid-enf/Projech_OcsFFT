@@ -875,6 +875,8 @@ namespace Enf.OcsFFT.Transport
         {
             lock (_gate)
             {
+                if (_logicMaxPerfTransition || _logicConfiguring)
+                    throw new InvalidOperationException("Open: a logic transition is in progress.");
                 if (_state != DeviceState.Disconnected || _closing || _configuring || _starting || _stopping)
                 {
                     throw new InvalidOperationException("Open: the device is already open or a close/configure/start/stop is in progress ("
@@ -1033,6 +1035,8 @@ namespace Enf.OcsFFT.Transport
                 {
                     throw new InvalidOperationException("Configure: open the device first.");
                 }
+                if (_logicMaxPerfTransition)
+                    throw new InvalidOperationException("Configure: MAXPERF is changing.");
                 if (_starting || _configuring || _closing || _stopping)
                 {
                     throw new InvalidOperationException("Configure: START, STOP, Configure or Close is in progress.");
@@ -1815,6 +1819,8 @@ namespace Enf.OcsFFT.Transport
             byte packedBits = 0, packedMask = 0;
             lock (_gate)
             {
+                if (_logicMaxPerfTransition || _logicMaxPerfStateUnknown || _logicMaxPerfActive)
+                    throw new InvalidOperationException("Start: MAXPERF is active or unconfirmed; confirm OFF first.");
                 if (_state != DeviceState.Armed || _starting || _configuring || _closing || _stopping)
                 {
                     throw new InvalidOperationException(
@@ -2006,6 +2012,7 @@ namespace Enf.OcsFFT.Transport
                     {
                         _sid = 0;
                         _packedRawActive = false;
+                        _logicAdcStopUnconfirmed = true;
                         if (_state == DeviceState.Streaming || _state == DeviceState.Armed)
                             _state = DeviceState.Idle;
                     }
@@ -2013,6 +2020,7 @@ namespace Enf.OcsFFT.Transport
                 }
                 lock (_gate)
                 {
+                    _logicAdcStopUnconfirmed = false;
                     LastFinals = default(EnfSessionFinals);
                     if (response != null && response.Status == EnfProtocol.StOk
                         && response.Body.Length >= 12)

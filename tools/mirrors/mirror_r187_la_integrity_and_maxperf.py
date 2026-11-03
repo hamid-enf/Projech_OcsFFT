@@ -36,6 +36,20 @@ def read_utf8(rel):
     return raw.decode("utf-8")
 
 
+def maxperf_host_contract(dev_la):
+    """Source pins only; actual transitions are exercised by MaxPerfSafetyProbe."""
+    return all(token in dev_la for token in (
+        "if (_logicMaxPerfStateUnknown || _logicMaxPerfTransition || _logicConfiguring)",
+        "_logicConfiguring = true;",
+        "requestedMaxPerf = _logicMaxPerfActive;",
+        "preSamples, groups, requestedMaxPerf, laneMask);",
+        "finally { lock (_gate) { _logicConfiguring = false; } }",
+        "wasStreaming = _state == DeviceState.Streaming",
+        "if (enable && wasStreaming)",
+        "try { Stop(); }",
+    ))
+
+
 def old_dbm_wpos(ct, ndtr, bank, depth):
     if bank == 0 or ndtr > bank:
         return 0 if (ndtr == 0 or ndtr >= depth) else (depth - ndtr)
@@ -141,7 +155,7 @@ def main():
     assert "payload.Add(0x58); payload.Add(1);" in blk_cs
     # Explicit mask must ride alongside MaxPerf, including 0xFFFF, because
     # SET_LOGIC retains the prior mask when TLV 0x5A is absent.
-    assert "preSamples, groups, _logicMaxPerfActive, laneMask);" in dev_la
+    assert maxperf_host_contract(dev_la)
     assert "groups, maxPerf, laneMask, true)" in blk_cs
     assert "if (includeLaneMask)" in blk_cs
     assert "(void)ENF_LogicStop(dev);" in ctl_c
@@ -149,7 +163,7 @@ def main():
     passed += 1
 
     # 7. DAC / AWG & host state clean sync across Max-Performance transitions
-    assert "if (enable && _state == DeviceState.Streaming)" in dev_la
+    assert maxperf_host_contract(dev_la)
     assert "ReapplyActiveDacCalibration();" in dev_la
     assert "la_tones_paused_by_maxperf" in port_c and "(void)ENF_DAC_TestTones();" in port_c
     print("  ok   [7/8] DAC PA4/PA5 & host streaming state cleanly synced and restored on Max-Perf exit")

@@ -280,6 +280,11 @@ def main():
     adc = out / 'adc-wire'
     add('adc-wire-integration', 'tools/AdcWireProbe/run_firmware.py', ref + ['--out', adc])
     add('adc-handshake', 'tools/AdcHandshakeProbe/run_linux.py', ref + ['--control', adc])
+    add('maxperf-host', 'tools/MaxPerfSafetyProbe/run_host.py', rt + ['--core-dir', adc / 'product', '--out', out / 'maxperf-host'])
+    add('maxperf-host-mutants', 'tools/MaxPerfSafetyProbe/run_host_mutations.py', rt + ['--control', adc, '--out', out / 'maxperf-host-mutants'])
+    add('maxperf-ui', 'tools/MaxPerfSafetyProbe/run_ui.py', rt + ['--out', out / 'maxperf-ui'])
+    add('maxperf-ui-mutants', 'tools/MaxPerfSafetyProbe/run_ui_mutations.py', rt + ['--out', out / 'maxperf-ui-mutants'])
+    add('maxperf-wiring', 'tools/MaxPerfSafetyProbe/test_wiring.py')
     add('adc-parser-mutations', 'tools/AdcWireProbe/run_mutations.py', base + ['--control', adc / 'product', '--out', out / 'adc-parser-mutations'])
     add('adc-sender-mutations', 'tools/AdcWireProbe/run_firmware_mutations.py', ['--control', adc, '--out', out / 'adc-sender-mutations'])
     add('adc-port-observed-prefix', 'tools/AdcWireProbe/run_port_stop_diagnostic.py', ['--out', out / 'adc-port-observed-prefix'])

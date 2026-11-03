@@ -2111,9 +2111,9 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 bool fwSupported = board.SetLogicMaxPerf(enable);
-                if (!fwSupported && enable)
+                if (!fwSupported)
                 {
-                    hwNote = " [note: board flash predates R174.12 CmdLogicMaxPerf \u2014 ADC stopped via fallback, rate capped at 10 MS/s until firmware/enf is reflashed]";
+                    hwNote = " [board reports MAXPERF unsupported; hardware quiescence is not confirmed]";
                 }
                 return fwSupported;
             }
@@ -2142,12 +2142,23 @@ namespace Enf.OcsFFT.App.Views
             }
             string hwNote;
             bool hw20M = TryApplyHardwareMaxPerf(true, out hwNote);
-            if (!hw20M && Enf.OcsFFT.App.Services.BoardSession.UsableDevice != null)
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+            if (!hw20M && board != null)
             {
+                bool uncertain = board.IsLogicMaxPerfStateUnknown || board.IsLogicMaxPerfActive;
                 _maxPerfGuard = true;
-                if (MaxPerfCheck != null) MaxPerfCheck.IsChecked = false;
-                if (QuickMaxPerfCheck != null) QuickMaxPerfCheck.IsChecked = false;
+                if (MaxPerfCheck != null) MaxPerfCheck.IsChecked = uncertain;
+                if (QuickMaxPerfCheck != null) QuickMaxPerfCheck.IsChecked = uncertain;
                 _maxPerfGuard = false;
+                if (uncertain)
+                {
+                    HoldMaxPerfInstruments();
+                    HintText.Text = "Max-performance request not confirmed; competing instruments remain held in software. "
+                        + "Untick to retry OFF before using them." + hwNote;
+                }
+                else
+                    HintText.Text = "Max-performance request not enabled." + hwNote;
+                return;
             }
             _rateOverCeiling = false;
             _captureRate = hw20M ? LogicLaws.MaxPerfRateHz : LogicLaws.MaxRateHz;
@@ -2170,14 +2181,12 @@ namespace Enf.OcsFFT.App.Views
             // competing STM32H743 silicon (Oscilloscope's ADC, Digital Output's
             // PWM/Pattern DMA2+SDRAM, and ArbWaveEditor's DAC/AWG DMA1).
             // CAN Analyzer decodes files and PatternOut is retired — never held.
-            HoldDown(WorkbenchInstruments.Oscilloscope, "the oscilloscope's ADC");
-            HoldDown(WorkbenchInstruments.DigitalScope, "the PWM/Pattern DMA2 engine");
-            HoldDown(WorkbenchInstruments.ArbEditor, "the arbitrary DAC/AWG engine");
-            HoldDown(WorkbenchInstruments.SignalLab, "the Signal Lab DAC/AWG output");
-            HintText.Text = "Max-performance LA ON (" + FormatRate(_captureRate)
-                + "): Oscilloscope (ADC), Digital Output (PWM/Pattern), Arbitrary Generator (DAC), and Signal Lab (DAC) are "
-                + "held down in software AND quiesced in hardware (DMA2 + SDRAM + DMA1 boot tones)"
-                + hwNote + ". Untick to release them.";
+            HoldMaxPerfInstruments();
+            HintText.Text = "Max-performance LA selected (" + FormatRate(_captureRate)
+                + "): competing instruments are held in software; "
+                + (board != null ? "the board acknowledged the quiesce request, physical state is not measured."
+                    : "hardware state is not yet confirmed (no board).")
+                + hwNote + " Untick to request release.";
         }
 
         private void OnMaxPerfUnchecked(object sender, RoutedEventArgs e)
@@ -2196,7 +2205,20 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             string hwNote;
-            TryApplyHardwareMaxPerf(false, out hwNote);
+            bool offAcknowledged = TryApplyHardwareMaxPerf(false, out hwNote);
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+            if (board != null && (board.IsLogicMaxPerfStateUnknown
+                || (!offAcknowledged && board.IsLogicMaxPerfActive)))
+            {
+                _maxPerfGuard = true;
+                if (MaxPerfCheck != null) MaxPerfCheck.IsChecked = true;
+                if (QuickMaxPerfCheck != null) QuickMaxPerfCheck.IsChecked = true;
+                _maxPerfGuard = false;
+                HoldMaxPerfInstruments();
+                HintText.Text = "Max-performance OFF not confirmed; competing instruments remain held. "
+                    + "Untick to retry; if ADC STOP failed, reset the board and reconnect." + hwNote;
+                return;
+            }
             ReleaseAllHeld();
             _rateOverCeiling = false;
             _captureRate = 1000000.0;   // the default the rest of the window assumes
@@ -2215,8 +2237,38 @@ namespace Enf.OcsFFT.App.Views
             UpdateDepthReadout();
             OnRateChangedLaneWidths();
             if (_liveRecord != null) _liveRecord = null;
-            HintText.Text = "Max-performance LA off: the held instruments are released and the "
-                + "capture rate returns to 1 MS/s.";
+            HintText.Text = "Max-performance LA off in software: held instruments are released and the "
+                + "capture rate returns to 1 MS/s; "
+                + (board == null ? "hardware state remains unknown (no board)."
+                    : offAcknowledged ? "OFF was acknowledged; physical state is not measured."
+                    : "no ON is acknowledged; the OFF request was not confirmed.") + hwNote;
+        }
+
+        private bool MayReleaseMaxPerfOnClose(Enf.OcsFFT.Transport.EnfDevice closingDev)
+        {
+            if (!IsMaxPerfActive() && (closingDev == null
+                || (!closingDev.IsLogicMaxPerfActive && !closingDev.IsLogicMaxPerfStateUnknown)))
+                return true;
+            string hwNote;
+            bool off = TryApplyHardwareMaxPerf(false, out hwNote);
+            if (closingDev != null && closingDev.IsLogicMaxPerfStateUnknown) off = false;
+            if (!off && closingDev != null && !closingDev.IsLogicMaxPerfActive
+                && !closingDev.IsLogicMaxPerfStateUnknown)
+                return true; // unsupported and no previous ON/unknown
+            if (!off)
+            {
+                HoldMaxPerfInstruments();
+                Enf.OcsFFT.Core.Log.Info("LA closed with MAXPERF OFF unconfirmed; instruments remain held. " + hwNote);
+            }
+            return off;
+        }
+
+        private static void HoldMaxPerfInstruments()
+        {
+            HoldDown(WorkbenchInstruments.Oscilloscope, "the oscilloscope's ADC");
+            HoldDown(WorkbenchInstruments.DigitalScope, "the PWM/Pattern DMA2 engine");
+            HoldDown(WorkbenchInstruments.ArbEditor, "the arbitrary DAC/AWG engine");
+            HoldDown(WorkbenchInstruments.SignalLab, "the Signal Lab DAC/AWG output");
         }
 
         /// <summary>R174.10: hold one instrument down, with the reason the
@@ -2225,7 +2277,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!WorkbenchInstruments.IsKnown(instrumentId)) return;
             Workbench.Current.SetDisabled(instrumentId, true,
-                "held down by the max-performance LA (" + what + ")");
+                "held down by the max-performance LA (" + what + "); if OFF is unconfirmed, reopen LA and retry");
         }
 
         private static void ReleaseAllHeld()
@@ -2511,9 +2563,10 @@ namespace Enf.OcsFFT.App.Views
             if ((IsMaxPerfActive() || rate > LogicLaws.MaxRateHz) && !board.IsLogicMaxPerfActive)
             {
                 bool mpOk = TryApplyHardwareMaxPerf(true, out mpSyncNote);
-                if (!mpOk && rate > LogicLaws.MaxRateHz)
+                if (!mpOk)
                 {
-                    rate = LogicLaws.MaxRateHz;
+                    HintText.Text = "Board capture refused: MAXPERF not confirmed." + mpSyncNote;
+                    return null;
                 }
             }
             try
@@ -2701,9 +2754,10 @@ namespace Enf.OcsFFT.App.Views
             if ((IsMaxPerfActive() || rate > LogicLaws.MaxRateHz) && !board.IsLogicMaxPerfActive)
             {
                 bool mpOk = TryApplyHardwareMaxPerf(true, out mpSyncNote);
-                if (!mpOk && rate > LogicLaws.MaxRateHz)
+                if (!mpOk)
                 {
-                    rate = LogicLaws.MaxRateHz;
+                    HintText.Text = "Board capture refused: MAXPERF not confirmed." + mpSyncNote;
+                    return;
                 }
             }
 
@@ -3412,11 +3466,12 @@ namespace Enf.OcsFFT.App.Views
                 if (IsMaxPerfActive() && !Enf.OcsFFT.App.Services.BoardSession.UsableDevice.IsLogicMaxPerfActive)
                 {
                     bool hw20M = TryApplyHardwareMaxPerf(true, out mpReadyNote);
-                    if (!hw20M && _captureRate > LogicLaws.MaxRateHz)
+                    if (!hw20M)
                     {
-                        _captureRate = LogicLaws.MaxRateHz;
-                        SyncRateDialFromHz(_captureRate);
-                        UpdateRateDialVerdict(_captureRate, false);
+                        _liveStartPending = false;
+                        _captureAfterOpen = false;
+                        HintText.Text = "Board connected; MAXPERF not confirmed. Capture not started." + mpReadyNote;
+                        return;
                     }
                 }
                 HintText.Text = "Board: " + DescribeBoard() + mpReadyNote
@@ -3462,11 +3517,12 @@ namespace Enf.OcsFFT.App.Views
                         {
                             string mpNote;
                             bool hw20M = TryApplyHardwareMaxPerf(true, out mpNote);
-                            if (!hw20M && _captureRate > LogicLaws.MaxRateHz)
+                            if (!hw20M)
                             {
-                                _captureRate = LogicLaws.MaxRateHz;
-                                SyncRateDialFromHz(_captureRate);
-                                UpdateRateDialVerdict(_captureRate, false);
+                                _liveStartPending = false;
+                                _captureAfterOpen = false;
+                                HintText.Text = "Board connected; MAXPERF not confirmed. Capture not started." + mpNote;
+                                return;
                             }
                         }
                         HintText.Text = "Board connected \u2014 " + DescribeBoard()
@@ -3637,9 +3693,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 string mpLiveNote;
                 bool mpLiveOk = TryApplyHardwareMaxPerf(true, out mpLiveNote);
-                if (!mpLiveOk && _liveRate > LogicLaws.MaxRateHz)
+                if (!mpLiveOk)
                 {
-                    _liveRate = LogicLaws.MaxRateHz;
+                    _liveRecord = null;
+                    _liveClock.Stop();
+                    HintText.Text = "Live refused: MAXPERF not confirmed." + mpLiveNote;
+                    return;
                 }
             }
             double existingFrom, existingTo;
@@ -6785,14 +6844,9 @@ namespace Enf.OcsFFT.App.Views
             // can be gigabytes; the session file is for a real capture).
             if (_liveRunning) StopLive(false);
             Enf.OcsFFT.Transport.EnfDevice closingDev = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
-            if (IsMaxPerfActive() || (closingDev != null && closingDev.IsLogicMaxPerfActive))
-            {
-                string hwNote;
-                TryApplyHardwareMaxPerf(false, out hwNote);
-            }
-            // R174.11: closing the analyzer while Max-performance LA is ticked
-            // must release Oscilloscope, Digital Output, and ArbEditor on the rail.
-            ReleaseAllHeld();
+            // Release only after a confirmed OFF (or unsupported, known-off
+            // board); uncertainty keeps the rail held for a later retry.
+            if (MayReleaseMaxPerfOnClose(closingDev)) ReleaseAllHeld();
             if (_boardCaptureBusy) _boardCaptureCancel = true;
             _liveRecord = null;
             try

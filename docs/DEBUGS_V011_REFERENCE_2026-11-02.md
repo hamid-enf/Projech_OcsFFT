@@ -2,7 +2,9 @@
 
 # مرجع وضعیت سه سشن Debugs v0.11
 
-**ارجاع جاری R282.523:** ‏STOP/MAXPERF روی پورت اختیاری جدید، پس از توقف pacing، پیشوند NDTR را پیش از قطع DMA مشاهده و سپس با loss و K درست flush می‌کند؛ HAL ناموفق یا cursor کهنه با BUSY و fault چسبنده، بدون خواندن بافر نامطمئن رد می‌شود. fixture portable ‏**۵/۱۰۲→۱۰۷/۰** و پورت+کنترل واقعی با HAL جعلی **۱۲/۲۹→۴۱/۰**؛ جهش **۲۳/۲۳**. این اثبات برد، conversion پس از NDTR یا تحویل Scope نیست؛ پورت قدیمی gap دارد. ‏A-FW-07 و STOP باز، شمار **۳۱/۹۸/۳۳**؛ SciChart محفوظ، SPI و Native فعال، کرش و فقط 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R523_2026-11-03.md).
+**ارجاع جاری R282.524:** شکست یا timeout ‏MAXPERF دیگر موفقیت ظاهری نیست؛ وضعیت نامعلوم، START/SET_LOGIC را در همان شیء میزبان می‌بندد و UI در صورت عدم تأیید، hold را حفظ می‌کند. fixture میزبان ‏**۱/۱۴→۱۵/۰** و UI ساختگی ‏**۲/۱۴→۱۶/۰**؛ نه برد، WPF یا اندازه‌گیری فیزیکی. شکست STOP قبلی با ACK خاموش‌سازی MAXPERF پاک نمی‌شود؛ اتصال مجدد به‌تنهایی reset نیست. ‏B-9 در صف و STOP باز، شمار **۳۱/۹۸/۳۳**؛ SciChart محفوظ، SPI و Native فعال، کرش و فقط 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R524_2026-11-03.md).
+
+**ارجاع پیشین R282.523:** ‏STOP/MAXPERF روی پورت اختیاری جدید، پس از توقف pacing، پیشوند NDTR را پیش از قطع DMA مشاهده و سپس با loss و K درست flush می‌کند؛ HAL ناموفق یا cursor کهنه با BUSY و fault چسبنده، بدون خواندن بافر نامطمئن رد می‌شود. fixture portable ‏**۵/۱۰۲→۱۰۷/۰** و پورت+کنترل واقعی با HAL جعلی **۱۲/۲۹→۴۱/۰**؛ جهش **۲۳/۲۳**. این اثبات برد، conversion پس از NDTR یا تحویل Scope نیست؛ پورت قدیمی gap دارد. ‏A-FW-07 و STOP باز، شمار **۳۱/۹۸/۳۳**؛ SciChart محفوظ، SPI و Native فعال، کرش و فقط 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R523_2026-11-03.md).
 
 **ارجاع پیشین R282.522:** پورت STM32 ابتدا timerهای pacing را متوقف، سپس NDTR هر سه کانال را در وضعیت فعال مشاهده و در صورت نیاز stage می‌کند و بعد DMA را قطع می‌کند. fixture یکسان fake HAL ‏**۴۰/۱۲→۵۲/۰**؛ آزمون مستقل ‏**۵۳/۰** و جهش قابل‌کامپایل **۹/۹**، نه برد. callback portable هنوز پیش از این مرحله flush می‌کند؛ conversion در پرواز، دور کامل پنهان، HAL/cache و drain میزبان بازند. ‏A-FW-07 و STOP باز، شمار **۳۱/۹۸/۳۳**؛ SciChart محفوظ، Native/SPI فعال، کرش و فقط 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R522_2026-11-03.md).
 
@@ -331,7 +333,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 | <code dir="ltr">B-6</code> | قابلیت | **باز** | نماهای raw و decode فعلی مقداری دارند؛ Timing مستقل، سوئیچ بی‌وقفه و provenance کامل نیست. |
 | <code dir="ltr">B-7</code> | قابلیت | **باز** | guideهای word/bit فعلی حفظ شده‌اند؛ boundary فقط از clock/sampling مشاهده‌شده، نه تقسیم حدسی span. |
 | <code dir="ltr">B-8</code> | قابلیت | **در صف** | trigger/search/stats/detect سخت‌افزاری با برچسب منبع PC/HW و مرجع مشترک لازم است. |
-| <code dir="ltr">B-9</code> | قابلیت | **در صف** | deep capture، قفل ناحیه و MaxPerf با retention و سنجش واقعی ظرفیت مانده‌اند. |
+| <code dir="ltr">B-9</code> | قابلیت | **در صف** | deep capture و قفل ناحیه و ظرفیت واقعی بازند؛ میزبان و UI، عدم تأیید MaxPerf/STOP را اکنون جدا گزارش و hold می‌کنند: fixture میزبان ‏**۱/۱۴→۱۵/۰** و UI ساختگی **۲/۱۴→۱۶/۰**؛ نرخ و سخت‌افزار اثبات نشده‌اند. [R524](THREE_SESSION_PROGRESS_R524_2026-11-03.md). |
 | <code dir="ltr">B-10</code> | قابلیت | **باز** | ایمنی sync و هشدار نمونه‌برداری جزئی است؛ اتصال دیجیتال و رفتار high-speed هنوز باز است. |
 
 ### Backlog دیجیتال: سی ردیف مستقل
