@@ -1632,7 +1632,8 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             if (_playSource == null) return;
-            double[] chunk = _playSource.Generate(pointsPerTick);
+            double[] chunk;
+            if (!TryGenerateSingleChunk(pointsPerTick, out chunk)) return;
             if (chunk.Length == 0)
             {
                 if (_timedActive)
@@ -1658,6 +1659,29 @@ namespace Enf.OcsFFT.App.Views
                 {
                     FinishTimedRun();
                 }
+            }
+        }
+
+        // A single source can fail after consuming part of a request. Do not
+        // paint or play a fabricated replacement; stop and name the unknown
+        // tail instead. A short, non-null block keeps the existing semantics.
+        private bool TryGenerateSingleChunk(int requested, out double[] chunk)
+        {
+            chunk = null;
+            try
+            {
+                chunk = _playSource.Generate(requested);
+                if (chunk == null || chunk.Length > requested)
+                    throw new InvalidOperationException("The source returned a null or oversized block.");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                chunk = null;
+                StopPlay();
+                UpdateStatus("source stopped: " + ex.Message
+                    + " Output from the failed call was not returned; the unseen source tail is unknown.");
+                return false;
             }
         }
 

@@ -108,6 +108,7 @@ namespace Enf.OcsFFT.Core.Signals
         private long _sampleInRepeat;
         private int _repeatIndex;
         private bool _passEmitted = true;
+        private bool _faulted;             // a failed call may have consumed a partial source chunk
         // R222 (SL-5): the trigger-advance machinery + the live step state.
         private SequenceAdvanceMode _advanceMode;
         private bool _holding;
@@ -237,6 +238,11 @@ namespace Enf.OcsFFT.Core.Signals
 
         public void Reset()
         {
+            // A child reset may throw. Never silently re-enable this sequence
+            // until the complete reset/first step entry has succeeded.
+            _faulted = true;
+            _advanceArmed = false;
+            _holdLevel = 0.0;
             _index = 0;
             _sampleInRepeat = 0;
             _repeatIndex = 0;
@@ -244,11 +250,29 @@ namespace Enf.OcsFFT.Core.Signals
             _passEmitted = true;
             EnterStep(0);
             SamplesEmitted = 0;
+            _faulted = false;
         }
 
         public double[] Generate(int count)
         {
             if (count < 0) throw new ArgumentOutOfRangeException("count");
+            if (count == 0) return new double[0];
+            if (_faulted)
+                throw new InvalidOperationException("The sequence is faulted; reset before generating again. A failed call did not return its partial output.");
+            if (SamplesEmitted > long.MaxValue - count)
+                throw new InvalidOperationException("The sequence sample counter is exhausted.");
+            try { return GenerateCore(count); }
+            catch
+            {
+                // A source may already have advanced, including after a
+                // partial chunk. Its unseen tail is not safe to synthesize.
+                _faulted = true;
+                throw;
+            }
+        }
+
+        private double[] GenerateCore(int count)
+        {
             var chunk = new double[count];
             int filled = 0;
             while (filled < count)
@@ -305,11 +329,16 @@ namespace Enf.OcsFFT.Core.Signals
                 else
                 {
                     double[] sub = step.Source.Generate(take);
+                    if (sub == null || sub.Length > take)
+                        throw new InvalidOperationException("The sequence source returned a null or oversized block; reset before retrying.");
                     for (int i = 0; i < sub.Length; i++) chunk[filled + i] = sub[i];
                     got = sub.Length;
                 }
-                if (got > 0) _holdLevel = chunk[filled + got - 1];   // R222: the hold level
-                _passEmitted = true;
+                if (got > 0)
+                {
+                    _holdLevel = chunk[filled + got - 1];   // R222: the hold level
+                    _passEmitted = true; // a dry source is not progress
+                }
                 _sampleInRepeat += got;
                 filled += got;
                 if (got < take)
@@ -364,13 +393,17 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>The ungated advance (the trigger release path).</summary>
         private void AdvanceForced()
         {
+            int previousIndex = _index;
             _index++;
             if (_index >= _steps.Length)
             {
                 if (!_passEmitted)
                 {
+                    // Leave the last visited step addressable for diagnostics
+                    // while the fault waits for Reset.
+                    _index = previousIndex;
                     throw new InvalidOperationException(
-                        "The sequence cannot advance - a full pass emitted no samples (only exhausted jumps).");
+                        "The sequence cannot advance - a full pass emitted no samples (exhausted jumps or dry sources).");
                 }
                 _passEmitted = false;
                 _index = 0;

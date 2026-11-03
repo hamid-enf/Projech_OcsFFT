@@ -45690,6 +45690,21 @@ def check_r464_new_wiring():
 CHECKS.append(("R282.464 STFT owned window and Scope trigger orientation wiring (static only)", check_r464_new_wiring))
 
 
+def check_sequence_ui_contract():
+    """Test tooltip and playback wiring with negative controls, not WPF."""
+    probe = os.path.join(ROOT, "tools", "SequenceIntegrityProbe", "test_wiring.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["Sequence UI contract could not run: %s" % ex]
+    if result.returncode != 0 or "SEQUENCE UI CONTRACT: 2/2 XML/wiring, 7/7 negative controls" not in result.stdout:
+        return ["Sequence UI contract failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("R282.517 Sequence repeat/hold and single-source failure wiring", check_sequence_ui_contract))
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

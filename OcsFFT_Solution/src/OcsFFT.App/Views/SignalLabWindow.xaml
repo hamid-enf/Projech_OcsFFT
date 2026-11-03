@@ -617,7 +617,7 @@
                                        FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
                                        TextWrapping="Wrap" Margin="0,0,0,4" />
                             <TextBox x:Name="SeqStepsBox" TextWrapping="Wrap" AcceptsReturn="True"
-                                     ToolTip="Each positive duration is converted to samples by truncating duration times sample rate. At least one sample is required; non-finite or out-of-range durations are rejected."
+                                     ToolTip="Each positive duration is converted to samples by truncating duration times sample rate. At least one sample is required; non-finite or out-of-range durations are rejected. Repeats within a step continue the source phase; a new step, jump or Reset restarts its source. A short source ends that step early. Trigger hold repeats the last output and counts those samples."
                                      Height="110" VerticalScrollBarVisibility="Auto"
                                      FontFamily="Consolas" FontSize="11"
                                      Text="0.05, 1, 1000&#xA;0.05, 1, 2000" TextChanged="OnParameterTextChanged" />

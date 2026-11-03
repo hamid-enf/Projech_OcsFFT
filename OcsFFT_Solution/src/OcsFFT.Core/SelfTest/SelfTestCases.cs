@@ -25175,6 +25175,26 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(heldOk && heldSequence.SamplesEmitted == 7,
                 "sequence: held samples count as emitted during trigger waits");
 
+            // SL-20/R517: repeats continue the source, while a completely
+            // dry playlist must fault rather than spin or fabricate samples.
+            var repeatPhase = new SequenceSource(10000, new List<SequenceStep>
+            {
+                SequenceStep.Waveform(new ArbitrarySignal(new double[] { 1, 2, 3, 4 }, 10000, true), 2, 3),
+                SequenceStep.Wait(1, -1)
+            });
+            double[] phaseSamples = repeatPhase.Generate(6);
+            SelfTest.Check(phaseSamples[0] == 1 && phaseSamples[1] == 2 && phaseSamples[2] == 3
+                && phaseSamples[3] == 4 && phaseSamples[4] == 1 && phaseSamples[5] == 2,
+                "sequence: repeats continue phase inside one step");
+            var drySequence = new SequenceSource(10000, new List<SequenceStep>
+            {
+                SequenceStep.Waveform(new DrySequenceSource(), 3, 1)
+            });
+            SelfTest.CheckThrows<InvalidOperationException>(delegate { drySequence.Generate(1); },
+                "sequence: a dry full pass refuses instead of spinning");
+            SelfTest.CheckThrows<InvalidOperationException>(delegate { drySequence.Generate(1); },
+                "sequence: a failed call requires an explicit reset");
+
             // ---- the honest refusals ------------------------------------------
             SelfTest.CheckThrows<ArgumentException>(delegate
             { new SequenceSource(10000, new List<SequenceStep>()); },
@@ -25315,6 +25335,14 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && rw[3] == 0 && rw[4] == 0 && rw[5] == 0,
                 "recipe burst integration: the factory-built 100 Hz x 0.05 s / 0.1 s / count 2 gates exactly like the core (windows "
                 + rw[0] + "," + rw[1] + "," + rw[2] + "," + rw[3] + ")");
+        }
+
+        private sealed class DrySequenceSource : ISampleSource
+        {
+            public double SampleRateHz { get { return 10000; } }
+            public long SamplesEmitted { get { return 0; } }
+            public double[] Generate(int count) { return new double[0]; }
+            public void Reset() { }
         }
 
         private static SignalRecipe ToneStepRecipe(double sampleRateHz, double toneHz)
