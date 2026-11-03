@@ -487,6 +487,10 @@ namespace Enf.OcsFFT.App.Views
         // full fence — STRONGER than the volatile ++ it replaces; the
         // increments stay UI-thread-only).
         private int _drainGeneration;
+        // Scope run identity for asynchronous board errors. Unlike the drain
+        // generation, spawning the rolling worker must not retire a fault
+        // that occurred during this same run's START replay.
+        private int _boardFaultGeneration;
         private int _drainTickFaultStreak;   // R282at-B21 (the audit's F-07): consecutive RunDrainTick faults — 10 straight names the run dead, ORDERLY (the app lives)
         // R282at part B (law 2): the frozen inputs + the worker's tick-head
         // snapshot of them (a plain field — the worker is the only reader).
@@ -3925,6 +3929,7 @@ namespace Enf.OcsFFT.App.Views
             // ticket) or on a start that actually ran (the callbacks' own
             // _running check) — never on a failed attempt.
             if (DeferStartIfTeardownBusy(false, true)) return;   // R62 (S5-09): zero UI wait — the start rides the teardown's completion
+            System.Threading.Interlocked.Increment(ref _boardFaultGeneration);
             string error;
             if (!TryBuildSources(out error, false))
             {
@@ -4455,6 +4460,7 @@ namespace Enf.OcsFFT.App.Views
             // failed direct start must not murder a queued restart.
             System.Threading.Interlocked.Increment(ref _drainGeneration);   // R282at part B (law 8): the triggered path NEVER inherits the drain — the retire-first seam (belt: every start path funnels through Stop, this closes the mode-switch row forever)
             if (DeferStartIfTeardownBusy(single, false)) return;   // R62 (S5-09): zero UI wait — the start rides the teardown's completion
+            System.Threading.Interlocked.Increment(ref _boardFaultGeneration);
             string error;
             if (!TryBuildSources(out error, true))
             {
@@ -7410,7 +7416,13 @@ namespace Enf.OcsFFT.App.Views
                     + (enfUnaccountedKnown ? enfUnaccounted.ToString(CultureInfo.InvariantCulture) : "unknown (u32/mode/inconsistent/order/estimated axis)")
                     + " sample(s) unaccounted (wire estimate), "
                     + enfBoard.SamplesEmitted.ToString(CultureInfo.InvariantCulture)
-                    + " sample(s) emitted by transport (not proof of acquisition delivery); START queue: "
+                    + " sample(s) emitted by transport (not proof of acquisition delivery); callback faults since source/device creation: UDP="
+                    + FormatCallbackFaultCount(enfBoard.DatagramHandlerFaults)
+                    + ", data=" + FormatCallbackFaultCount(enfBoard.DataHandlerFaults)
+                    + ", wire trace=" + FormatCallbackFaultCount(enfBoard.WireHandlerFaults)
+                    + ", receive=" + (enfBoard.DatagramReceiveErrors == int.MaxValue ? ">=" : "")
+                    + enfBoard.DatagramReceiveErrors.ToString(CultureInfo.InvariantCulture)
+                    + " (not sample-loss counts); START queue: "
                     + enfBoard.StartupBufferedDatagrams.ToString(CultureInfo.InvariantCulture)
                     + " buffered, " + enfBoard.StartupReplayedDatagrams.ToString(CultureInfo.InvariantCulture)
                     + " replayed, " + enfBoard.StartupUnbufferedDatagrams.ToString(CultureInfo.InvariantCulture)
@@ -7691,6 +7703,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void Stop(string reason)
         {
+            System.Threading.Interlocked.Increment(ref _boardFaultGeneration);
             Core.ScopeDiag.FaultDump("run stop: " + reason);   // R282at-B22: the ring's tail + site totals on every orderly stop (his law: the trace's history must be visible, not only on faults)
             // R282at part B (law 8): the drain's RETIRE SIGNAL — bump the
             // generation and NEVER wait. The worker's loop condition + the
@@ -12985,6 +12998,11 @@ namespace Enf.OcsFFT.App.Views
                             ? " rx=" + ((int)((rxDg - _censusDgramBase) / seconds)).ToString(CultureInfo.InvariantCulture) + "dg"
                               + "/" + FormatRate((rxBytes - _censusByteBase) / seconds) + "B/s"
                               + " ovf=" + censusBoard.OverflowEvents.ToString(CultureInfo.InvariantCulture)
+                              + " cbLife=" + FormatCallbackFaultCount(censusBoard.DatagramHandlerFaults)
+                              + "/" + FormatCallbackFaultCount(censusBoard.DataHandlerFaults)
+                              + "/" + FormatCallbackFaultCount(censusBoard.WireHandlerFaults)
+                              + " rxErrLife=" + (censusBoard.DatagramReceiveErrors == int.MaxValue ? ">=" : "")
+                              + censusBoard.DatagramReceiveErrors.ToString(CultureInfo.InvariantCulture)
                             : "")
                         // R282g: SUM's own readout — the raw signed i32 code sum the
                         // wire carries (never truncated, never hidden; his
@@ -17050,18 +17068,36 @@ namespace Enf.OcsFFT.App.Views
                 _running ? "acquiring" : null);
         }
 
-        // R152: the app session's device faults land in the hint —
-        // the same line the old per-run board.Error handler wrote.
+        // Callback counts are instance-lifetime diagnostics, not sample
+        // counts; once saturated the printed value is only a lower bound.
+        private static string FormatCallbackFaultCount(long count)
+        {
+            return (count == long.MaxValue ? ">=" : "") + count.ToString(CultureInfo.InvariantCulture);
+        }
+
+        // A fault from the active board must retire the Scope run instead of
+        // leaving an apparently live display fed by a dead receive pump.
+        // The dispatcher work is generation-gated: a late fault from an old
+        // run/device must never stop or relabel a newer capture.
         private void OnBoardSessionError(object sender, DeviceErrorEventArgs ev)
         {
+            int faultGeneration = Volatile.Read(ref _boardFaultGeneration);
             Dispatcher.BeginInvoke(new Action(delegate
             {
-                ConfigHint.Text = "ENF board error: " + ev.Message;
+                if (faultGeneration != Volatile.Read(ref _boardFaultGeneration)) return;
+                string reason = "ENF board error: " + ev.Message;
+                if (_running)
+                {
+                    if (object.ReferenceEquals(sender, _runDevice)) Stop(reason);
+                    return;
+                }
+                ConfigHint.Text = reason;
             }));
         }
 
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            System.Threading.Interlocked.Increment(ref _boardFaultGeneration);
             Enf.OcsFFT.App.Services.BoardSession.Error -= OnBoardSessionError;   // R152: the session outlives this window
             Enf.OcsFFT.App.Services.BoardSession.CalibrationChanged -= OnBoardCalibrationChanged;
             // R282at part B (the stop-path matrix, row 10): the close path

@@ -29,6 +29,38 @@ class StaticGuardControls(unittest.TestCase):
                            + '\n// ' + label + ' + ' + value + '\n'):
             self.assertTrue(checks.r251p_wire_census_problems(mutant))
 
+    def test_wire_tap_snapshot_and_dispatch(self):
+        source = text('OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs')
+        self.assertEqual([], checks.r281_wire_tap_problems(source))
+        for token in ('public event Action<string> WireLine',
+                      'Action<string>[] wireTap = _wireHandlerSnapshot;',
+                      'wireTap[i](line)', 'public string EchoedAcqSummary'):
+            self.assertIn(token, source)
+            self.assertTrue(checks.r281_wire_tap_problems(source.replace(token, '', 1)), token)
+        dispatch = 'wireTap[i](line)'
+        self.assertTrue(checks.r281_wire_tap_problems(source.replace(dispatch, '', 1) + '\n// ' + dispatch + '\n'))
+
+    def test_udp_pin_precedes_actual_cached_dispatch(self):
+        source = text('OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs')
+        dispatch = 'handlers[i](_rxBuffer, received)'
+        pin = '!from.Address.Equals(_pinAddress)'
+        snapshot = 'Action<byte[], int>[] handlers = _datagramHandlerSnapshot;'
+        self.assertEqual([], checks.r86_sender_dispatch_problems(source))
+        for token in (dispatch, pin, snapshot):
+            self.assertEqual(source.count(token), 1)
+            self.assertTrue(checks.r86_sender_dispatch_problems(source.replace(token, '', 1)), token)
+        moved = source.replace(dispatch, '', 1).replace(snapshot, dispatch + ';\n' + snapshot, 1)
+        self.assertTrue(checks.r86_sender_dispatch_problems(moved))
+        comment = source.replace(dispatch, '', 1) + '\n// ' + dispatch + '\n'
+        self.assertTrue(checks.r86_sender_dispatch_problems(comment))
+        branch = '_foreignDatagrams++;   // counted and named, never silent\n                    continue;'
+        self.assertEqual(source.count(branch), 1)
+        for replacement in ('_foreignDatagrams++;',
+                            '_foreignDatagrams++; // continue;',
+                            '_foreignDatagrams++; string fake = "continue;";',
+                            'continue; // _foreignDatagrams++;'):
+            self.assertTrue(checks.r86_sender_dispatch_problems(source.replace(branch, replacement, 1)), replacement)
+
     def test_marker_owner(self):
         source = text('OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs')
         self.assertEqual([], checks.r53_marker_owner_problems(source))

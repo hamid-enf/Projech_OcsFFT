@@ -80,6 +80,7 @@ internal sealed class MeasurementHarness
     public object _measurementTapWindow;
     public DspConditionMode DspMode = DspConditionMode.Raw;
     public IeeeReferenceMode ReferenceMode = IeeeReferenceMode.PeakMinMax;
+    public bool PartialMeasurement = false;
     public int GateStart = 0, GateEnd = -1;
     public MeasurementHarness() { for (int i = 0; i < _statAccums.Length; i++) _statAccums[i] = new WelfordMetricAccumulator(); }
     private DspConditionMode SelectedDspMode() { return DspMode; }
@@ -91,7 +92,8 @@ internal sealed class MeasurementHarness
     {
         // Stable fake measurement isolates population ownership from DSP quality.
         ObserveStatisticsContext(GateStart, GateEnd < 0 ? _samples.Length - 1 : GateEnd, ReferenceMode);
-        _ieee = new IeeePulseReport { MeanFrequencyHz = 100, MeanPeriodSeconds = .01, MeanDuty = .5, Vpp = 1, Rms = 1 };
+        _ieee = new IeeePulseReport { MeanFrequencyHz = 100, MeanPeriodSeconds = .01, MeanDuty = .5, Vpp = 1, Rms = 1,
+            NonFiniteSamples = PartialMeasurement ? 1 : 0 };
     }
     // INSERT_METHODS
     public int Count { get { return _statAccums[0].Count; } }
@@ -133,6 +135,10 @@ internal static class Program
     }
     public static int Main()
     {
+        var partial = new MeasurementHarness(); partial.NewDemo(); partial.PartialMeasurement = true; partial.NewDemo();
+        Check("partial gate does not enter complete-window statistics", partial.Count == 1);
+        partial.PartialMeasurement = false; partial.NewDemo();
+        Check("a later complete gate remains eligible", partial.Count == 2);
         var demo = new MeasurementHarness(); demo.NewDemo(); int once = demo.Count;
         demo.Dsp(); demo.Dsp(); demo.Ref();
         Check("one demo analysis is not recounted by three DSP/reference redraws", once == 1 && demo.Count == 1, "N=" + demo.Count);

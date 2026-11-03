@@ -100,11 +100,17 @@ def main():
           and "FromMilliseconds(500)" in mw)
 
     dev = src("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs")
-    check("W7 the tap's cost law: one null-check guard per datagram, raised "
+    # The empty cached array replaces the multicast null check. The
+    # snapshot is refreshed only when subscriptions change, preserving the
+    # idle fast path and isolating trace listeners. The decoy-resistant static
+    # guards and loopback behavior are checked separately.
+    check("W7 the tap's cost law: cached empty-array guard, raised "
           "ONLY while subscribed (TX and RX both)",
-          "public event Action<string> WireLine;" in dev
-          and dev.count("Action<string> wireTap = WireLine;") == 2
-          and dev.count("if (wireTap != null)") == 2)
+          "public event Action<string> WireLine" in dev
+          and dev.count("Action<string>[] wireTap = _wireHandlerSnapshot;") == 2
+          and dev.count("wireTap.Length != 0") >= 2
+          and dev.count("wireTap[i](line)") == 1
+          and dev.count("RefreshWireHandlers();") == 2)
 
     # the formatter law, replayed on the golden event datagram
     header = bytes([0x45, 0x4E, 0x46, 0x53, 0x01, 0x01, 0x00, 0x00,

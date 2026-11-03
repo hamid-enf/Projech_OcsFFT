@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Threading;
 using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Transport;
 
@@ -22,7 +23,8 @@ internal sealed class HandshakeBoard : ITransport, IEnfDatagramSource
     public byte[] ExtraInfo = new byte[] { 0x60, 2, 1, 7 };
     public WireSession Session = null;
     public int BeforeAck = 2, Stops;
-    public byte ExtendedStatus = EnfProtocol.StOk;
+    public byte ExtendedStatus = EnfProtocol.StOk, StopStatus = EnfProtocol.StOk;
+    public ManualResetEvent StopEntered = null, AllowStopResponse = null;
     public byte[] OverrideAck = null;
     public bool DisableReply = false, SuppressStopReply = false;
     public bool EmitLegacyBeforeStopReply = false;
@@ -80,7 +82,19 @@ internal sealed class HandshakeBoard : ITransport, IEnfDatagramSource
                 EmitLegacyBeforeStopReply = false;
                 EmitLegacySequence(1); // a real host path, synthetic data before the STOP reply
             }
+            if (StopEntered != null)
+            {
+                StopEntered.Set();
+                if (AllowStopResponse != null && !AllowStopResponse.WaitOne(5000))
+                    throw new TimeoutException("synthetic STOP release timed out");
+            }
             if (SuppressStopReply) return; // deterministic lost STOP response
+            if (StopStatus != EnfProtocol.StOk)
+            {
+                Emit(Concat(EnfProtocol.StreamHeader(0, 0, 0), EnfProtocol.CtlResponseChunk(
+                    (byte)(cmd | 0x80), seq, StopStatus, new byte[0])));
+                return;
+            }
         }
         if (cmd != EnfProtocol.CmdStart) { fake.Write(b, o, n); return; }
         Requests.Add((byte[])payload.Clone());

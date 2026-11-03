@@ -2456,7 +2456,7 @@ namespace Enf.OcsFFT.Charting.Native
                 {
                     double edge;
                     if (_snapSeries >= 0 && NativeDigitalEdges.TryNearest(_document.SeriesAt(_snapSeries).Trace,
-                        value, 12.0 / _pressPlot.Width * _pressView.XSpan, out edge))
+                        value, 12.0 / _pressPlot.Width * _pressView.XSpan, _pressView.XMin, _pressView.XMax, out edge))
                     {
                         value = edge;
                         _snapInfo = _document.SeriesAt(_snapSeries).Name + ": actual sample edge";

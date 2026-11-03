@@ -75,6 +75,14 @@ simulated by the stub; actual routed-event behavior and rendering on Windows
 remain untested.
 See [`docs/CHART_LAB_EDITOR_2026-10-31.md`](../../docs/CHART_LAB_EDITOR_2026-10-31.md).
 
+R282.493 adds viewport-aware digital cursor edge snapping. A fake-WPF zoom
+exposed two edges just outside the visible interval attracting the cursor
+(baseline **1151/2**, fixed **1153/0**); exact boundary edges remain eligible.
+The independent full-scan oracle checks 20,000 random windows; three compilable
+mutants are caught by `mutation_probe.py ... --contains 'digital viewport 493'`.
+`tools/NativeEdgeSearchProbe/run_linux.py` runs the numerical oracle. These do
+not exercise actual WPF rendering or physical acquisition. SciChart is retained.
+
 On a machine with the .NET 10 SDK:
 
 ```powershell

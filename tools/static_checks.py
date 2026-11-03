@@ -23338,6 +23338,19 @@ def check_r280_round():
     return problems
 
 
+def r281_wire_tap_problems(raw):
+    """Keep wire tracing subscribed, guarded and separately dispatched."""
+    code = ''.join(c for _kind, c in scan_csharp(raw))
+    problems = []
+    if ('public event Action<string> WireLine' not in code
+            or code.count('Action<string>[] wireTap = _wireHandlerSnapshot;') != 2
+            or code.count('wireTap.Length != 0') < 2
+            or code.count('wireTap[i](line)') != 1
+            or 'public string EchoedAcqSummary' not in code):
+        problems.append('EnfDevice lost guarded cached wire tracing or the echoed-acq summary')
+    return problems
+
+
 def check_r281_round():
     """R281 (his live-bench verdict + orders): the engine's speed root
     cause, the wire console, the CRC (silicon + portable law), SFDR
@@ -23460,10 +23473,7 @@ def check_r281_round():
                         "prints even with the COM port closed)")
 
     dev = read_text(os.path.join(transport, "EnfDevice.cs")).decode("utf-8-sig", errors="replace")
-    if ("public event Action<string> WireLine;" not in dev
-            or dev.count("Action<string> wireTap = WireLine;") != 2
-            or "public string EchoedAcqSummary" not in dev):
-        problems.append("EnfDevice lost the wire tap or the echoed-acq summary")
+    problems.extend(r281_wire_tap_problems(dev))
 
     devtest = read_text(os.path.join(transport, "EnfDeviceSelfTest.cs")).decode("utf-8-sig", errors="replace")
     if "R281: the wire tap names each datagram" not in devtest:
@@ -31476,7 +31486,7 @@ def check_r33_using_coverage_round():
     dev55 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Transport', 'EnfDevice.cs')).decode('utf-8-sig')
     for token in ('private readonly byte[] _rxBuffer = new byte[65535 - 20 - 8];',
                   'ref _rxRemote',
-                  'handler(_rxBuffer, received)',
+                  'handlers[i](_rxBuffer, received)',
                   '_beforeCounts = new int[sessionChannelBytes.Length];',
                   '|| _beforeCounts.Length != sessionChannelBytes.Length)',
                   'private void OnDatagram(byte[] dgram, int length)'):
@@ -34894,6 +34904,31 @@ CHECKS.extend([
 ])
 
 
+def r86_sender_dispatch_problems(raw):
+    """Pin must precede the actual cached-subscriber call, not a comment."""
+    code = ''.join(c for _kind, c in scan_csharp(raw))
+    pin = '!from.Address.Equals(_pinAddress)'
+    snapshot = 'Action<byte[], int>[] handlers = _datagramHandlerSnapshot;'
+    dispatch = 'handlers[i](_rxBuffer, received)'
+    problems = []
+    if any(code.count(token) != 1 for token in (pin, snapshot, dispatch)):
+        problems.append('the sender pin, cached subscriber snapshot and actual buffer dispatch must each exist once')
+    elif not (code.index(pin) < code.index(snapshot) < code.index(dispatch)):
+        problems.append('the pinned-address check must precede the actual subscriber dispatch')
+    # A comparison alone is not a filter: the foreign branch must both count
+    # AND skip delivery in real code. Strip comments and strings before this
+    # check so a commented-out continue cannot satisfy the guard.
+    guard = 'if (from == null || !from.Address.Equals(_pinAddress))'
+    if code.count(guard) != 1:
+        problems.append('the complete sender-address guard must exist once')
+    else:
+        block = _balanced_block(code, code.index(guard) + len(guard))
+        branch = code[block[0]:block[1]] if block else ''
+        if not re.fullmatch(r'\{\s*_foreignDatagrams\+\+;\s*continue;\s*\}', branch):
+            problems.append('foreign sender branch must count and continue before subscriber delivery')
+    return problems
+
+
 def check_r86_udp_sender_pin_round():
     """R86 (S17d-01 from his V2 line-by-line report): the UDP stream
     that accepted ANY sender + the firewall rule that opened the port
@@ -34942,13 +34977,8 @@ def check_r86_udp_sender_pin_round():
         problems.append('THE SENDER PIN: the pump must compare the sender\'s ADDRESS against the pin')
     if ed.count('_foreignDatagrams++;') != 1 or ed.count('public long ForeignDatagrams') != 1:
         problems.append('foreign datagrams must be COUNTED and exposed (never silently dropped)')
-    # the deciding order: the pin BEFORE the handler dispatch
-    ix_pin = ed.find('!from.Address.Equals(_pinAddress)')
-    ix_handler = ed.find('Action<byte[], int> handler = DatagramReceived;')
-    if -1 in (ix_pin, ix_handler):
-        problems.append('the pin and the handler dispatch must both exist in the pump')
-    elif not (0 <= ix_pin < ix_handler):
-        problems.append('the order is the law: the pin drops foreign datagrams BEFORE the handler ever sees them')
+    # Check actual cached-subscriber dispatch, not the obsolete multicast local.
+    problems.extend(r86_sender_dispatch_problems(ed_raw))
     if ed_raw.count('public string SourceIp = "192.168.137.2";') != 1:
         problems.append('EnfDeviceOptions must carry the board\'s address (the documented bench wiring: the device is 192.168.137.2)')
     if ed.count('public static EnfDevice CreateSerialUdp(string portName, int baud,') != 1 \

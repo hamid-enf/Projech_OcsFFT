@@ -11,6 +11,24 @@ namespace Enf.OcsFFT.Charting.Native
         /// continuity/measurement claim.</summary>
         public static bool TryNearest(NativeTrace trace, double time, double maxDistance, out double edge)
         {
+            return TryNearestCore(trace, time, maxDistance, double.NegativeInfinity, double.PositiveInfinity, out edge);
+        }
+
+        /// <summary>Viewport-aware variant. Only edges whose sample time is
+        /// inside the inclusive visible interval may attract a cursor. An edge
+        /// immediately outside it is not a visible edge, even within radius.</summary>
+        public static bool TryNearest(NativeTrace trace, double time, double maxDistance,
+                                      double visibleMin, double visibleMax, out double edge)
+        {
+            edge = double.NaN;
+            if (!NativeTrace.IsFinite(visibleMin) || !NativeTrace.IsFinite(visibleMax) || visibleMax < visibleMin)
+                return false;
+            return TryNearestCore(trace, time, maxDistance, visibleMin, visibleMax, out edge);
+        }
+
+        private static bool TryNearestCore(NativeTrace trace, double time, double maxDistance,
+                                           double visibleMin, double visibleMax, out double edge)
+        {
             edge = double.NaN;
             if (trace == null || trace.Mode != NativeTraceMode.DigitalStep || !NativeTrace.IsFinite(time)
                 || !NativeTrace.IsFinite(maxDistance) || maxDistance < 0.0) return false;
@@ -24,7 +42,7 @@ namespace Enf.OcsFFT.Charting.Native
             {
                 int mid = lo + (hi - lo) / 2;
                 double x = trace.XAt(mid);
-                if (x < time && Math.Abs(x - time) > maxDistance) lo = mid + 1;
+                if (x < visibleMin || (x < time && Math.Abs(x - time) > maxDistance)) lo = mid + 1;
                 else hi = mid;
             }
             double best = maxDistance;
@@ -32,7 +50,7 @@ namespace Enf.OcsFFT.Charting.Native
             for (int i = lo; i < trace.Count; i++)
             {
                 double x = trace.XAt(i), distance = Math.Abs(x - time);
-                if (x > time && distance > best) break;
+                if (x > visibleMax || (x > time && distance > best)) break;
                 double a = trace.YAt(i - 1), b = trace.YAt(i);
                 if (trace.BreakBefore(i) || !NativeTrace.IsFinite(a) || !NativeTrace.IsFinite(b) || a == b) continue;
                 if (distance <= best && (!found || distance < best))

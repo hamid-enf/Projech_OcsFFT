@@ -30,6 +30,14 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('digital viewport 493 admits left hidden edge', True, NATIVE / 'NativeDigitalEdges.cs',
+     'x < visibleMin || (x < time && Math.Abs(x - time) > maxDistance)',
+     'x < time && Math.Abs(x - time) > maxDistance'),
+    ('digital viewport 493 admits right hidden edge', True, NATIVE / 'NativeDigitalEdges.cs',
+     'x > visibleMax || (x > time && distance > best)', 'x > time && distance > best'),
+    ('digital viewport 493 removes actual view from surface', True, NATIVE / 'NativeChartSurface.cs',
+     'value, 12.0 / _pressPlot.Width * _pressView.XSpan, _pressView.XMin, _pressView.XMax, out edge))',
+     'value, 12.0 / _pressPlot.Width * _pressView.XSpan, -double.MaxValue, double.MaxValue, out edge))'),
     ('digital cursors 488 time button disconnected', True, APP / 'NativeDigitalPreviewWindow.cs',
      '_timeCursors.Click += delegate { _chart.ToggleTimeCursors(); };', '_timeCursors.Click += delegate { };'),
     ('digital cursors 488 snap button disconnected', True, APP / 'NativeDigitalPreviewWindow.cs',
@@ -2734,6 +2742,9 @@ RELEASE_FAILURES = {
 
 
 RELEASE_FAILURES.update({
+    'digital viewport 493 admits left hidden edge': ('digital edge snap excludes a near edge left of viewport',),
+    'digital viewport 493 admits right hidden edge': ('digital edge snap excludes a near edge right of viewport',),
+    'digital viewport 493 removes actual view from surface': ('digital edge snap excludes a near edge left of viewport',),
     'logic seam 487 hides count': ('LA internal seam count is unique across lanes and ignores duplicate or out-of-view markers',),
     'logic seam 487 double-counts': ('LA internal seam count is unique across lanes and ignores duplicate or out-of-view markers',),
     'digital cursors 488 time button disconnected': ('LA cursor does not snap to a seam or claim measured elapsed time',),

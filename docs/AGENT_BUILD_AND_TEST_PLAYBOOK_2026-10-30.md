@@ -2,6 +2,10 @@
 
 این سند بنا به درخواست کاربر توضیح می‌دهد این سشن چگونه خطاها را زودتر پیدا کرد؛ «ترفند» تضمین صفر باگ نیست. فرمان‌های مصنوعی و type-check **جای build/اجرای واقعی Windows/WPF یا برد را نمی‌گیرند**. مخزن، سابقهٔ git و نتیجهٔ واقعی هر اجرا منابع حقیقت‌اند؛ ابزارهای موقتی ممکن است پس از بسته‌شدن سشن باقی نمانند.
 
+## بازسازی R489 تا R494
+
+[گزارش شش راند](INTEGRITY_PROGRESS_R489_R494_2026-11-03.md) baseline و محدودیت‌ها را جدا می‌کند. از snapshot ثابت و خروجی تازه استفاده کن: دستورهای [UDP/STOP](../tools/UdpFaultProbe/README.md)، [Measurement](../tools/PulseNonFiniteProbe/README.md)، [period](../tools/LoopPeriodEdgeProbe/README.md)، [Manchester](../tools/ManchesterSeamProbe/README.md) و [Native](../tools/NativeChartProbe/README.md) قابل بازسازی‌اند. `Round489MutationProbe` نیازمند DLL و response file تازه از همان snapshot است؛ mutant فقط با compile موفق و شکست assertion نام‌دار پذیرفته می‌شود. battery به‌روز مراحل را در `results.jsonl` ثبت می‌کند؛ `--skip-static` نتیجهٔ جامع نیست. metadata WPF ثالث و fake dispatcher/routing جای Windows و برد را نمی‌گیرند.
+
 ## کنترل پیوستگی و warning — R282.488
 
 [راهنمای AdcTimelineProbe](../tools/AdcTimelineProbe/README.md) دارای فرمان‌های control هش‌دار، ۲۴ mutant و diagnostic **دو محدودیت باز** است. خروج صفر diagnostic به معنی رفع نیست. runnerها به نام‌گذاری مشابه `run_linux.py` در دو پوشه حساس‌اند: بارگذاری مجزا اکنون صریح است و پس از تغییر هر source هش‌شده باید control جدید با پوشهٔ scratch تازه ساخته شود. هشدار Scope ایستا و Native fake-WPF نیز جدا اجرا می‌شوند؛ Windows/WPF/برد نیستند. [گزارش نتایج و مرزها](ADC_TIMELINE_NATIVE_R488_2026-11-02.md).

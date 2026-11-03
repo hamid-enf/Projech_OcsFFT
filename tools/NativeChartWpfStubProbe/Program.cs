@@ -474,6 +474,7 @@ internal static partial class Program
         FrameHighlightUiTests();
         FrameInspectUiTests();
         MarkerHighlightUiTests();
+        CursorViewportClipUiTests();
         ProtocolBitSnapUiTests();
         surface.ActualWidth = 40; surface.ActualHeight = 30;
         ctx = new DrawingContext(); surface.FakeRender(ctx);

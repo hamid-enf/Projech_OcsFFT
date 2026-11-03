@@ -10,10 +10,15 @@ internal static class ScopeStagingTests
 {
     private static int Subscribers(EnfDevice d)
     {
-        var f = typeof(EnfDevice).GetField("DataAvailable", BindingFlags.Instance | BindingFlags.NonPublic);
-        if (f == null) throw new InvalidOperationException("DataAvailable backing field changed");
-        var value = f.GetValue(d) as Delegate;
-        return value == null ? 0 : value.GetInvocationList().Length;
+        var f = typeof(EnfDevice).GetField("_dataHandlerSnapshot", BindingFlags.Instance | BindingFlags.NonPublic);
+        var g = typeof(EnfDevice).GetField("_dataHandlers", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (f == null || g == null) throw new InvalidOperationException("DataAvailable cached subscription fields changed");
+        var snapshot = f.GetValue(d) as EventHandler<DeviceDataEventArgs>[];
+        var value = g.GetValue(d) as Delegate;
+        int subscribed = value == null ? 0 : value.GetInvocationList().Length;
+        if (snapshot == null || snapshot.Length != subscribed)
+            throw new InvalidOperationException("DataAvailable cached subscribers are inconsistent");
+        return subscribed;
     }
     public static void Run()
     {

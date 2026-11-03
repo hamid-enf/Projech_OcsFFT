@@ -125,6 +125,11 @@ namespace Enf.OcsFFT.Core.Signals
         public int StartIndex;
         public int EndIndex;
         public int SampleCount;
+        /// <summary>Finite samples used for block moments. A partial gate is
+        /// not a continuous waveform; edge/cycle metrics are unavailable.</summary>
+        public int ValidSamples;
+        /// <summary>Non-finite samples within the requested gate.</summary>
+        public int NonFiniteSamples;
 
         // IEEE 1057 Full-Gate Block Moments (Welford cancellation-free)
         public double Vmin;
@@ -246,8 +251,18 @@ namespace Enf.OcsFFT.Core.Signals
                 wMean += delta / validCount;
                 wM2 += delta * (v - wMean);
             }
+            report.ValidSamples = validCount;
+            report.NonFiniteSamples = n - validCount;
             if (validCount == 0)
             {
+                // A gate with no numeric data is not a zero-volt signal.
+                report.Vmin = report.Vmax = report.Vpp = double.NaN;
+                report.Mean = report.Rms = report.AcRms = report.CrestFactor = double.NaN;
+                report.MeanAbsRectified = report.AcMeanAbsRectified = double.NaN;
+                report.DcDriftVoltsPerSec = double.NaN;
+                report.Vbase = report.Vtop = report.Vamp = double.NaN;
+                report.OvershootPosPercent = report.OvershootNegPercent = double.NaN;
+                report.ResolvedLowVolts = report.ResolvedMidVolts = report.ResolvedHighVolts = double.NaN;
                 return report;
             }
 
@@ -293,7 +308,10 @@ namespace Enf.OcsFFT.Core.Signals
             double absDc = Math.Abs(mean);
             report.RippleFactorPercent = absDc > 1e-6 ? (100.0 * acRms / absDc) : double.NaN;
             report.RipplePpPercent = absDc > 1e-6 ? (100.0 * vpp / absDc) : double.NaN;
-            report.DcDriftVoltsPerSec = sXX > 0.0 ? ((sXY / sXX) * sampleRateHz) : 0.0;
+            // The old centred-index formula assumes the entire grid exists.
+            // Do not report a fitted slope for a partially observed gate.
+            report.DcDriftVoltsPerSec = validCount != n ? double.NaN
+                : (sXX > 0.0 ? ((sXY / sXX) * sampleRateHz) : 0.0);
 
             // ---- IEEE Std 181-2011 256-bin Bimodal State Level Extraction ----
             double vbase = vmin;
@@ -445,7 +463,11 @@ namespace Enf.OcsFFT.Core.Signals
             report.ResolvedMidVolts = midV;
             report.ResolvedHighVolts = highV;
 
-            if (!(highV > midV && midV > lowV) || n < 2)
+            // Moments and levels above describe only the finite samples.
+            // Do not synthesize an edge, a period, or jitter across a hole;
+            // in particular ThresholdMath's single-edge fallback deliberately
+            // rejects non-finite input. The report counts the partial gate.
+            if (report.NonFiniteSamples != 0 || !(highV > midV && midV > lowV) || n < 2)
             {
                 return report;
             }
@@ -1368,6 +1390,10 @@ namespace Enf.OcsFFT.Core.Signals
             if (i1 >= samples.Length) i1 = samples.Length - 1;
             int span = i1 - i0 + 1;
             if (span < 16) return empty;
+            // The later stride is a performance choice, not permission to
+            // overlook a missing sample between selected points.
+            for (int i = i0; i <= i1; i++)
+                if (double.IsNaN(samples[i]) || double.IsInfinity(samples[i])) return empty;
 
             // Cap matrix fit at 16,384 samples for crisp <2 ms interactive response
             int stride = span > 16384 ? ((span + 16383) / 16384) : 1;
@@ -1553,6 +1579,8 @@ namespace Enf.OcsFFT.Core.Signals
             double meanX = 0.0, meanY = 0.0;
             for (int i = i0; i <= i1; i++)
             {
+                if (double.IsNaN(primary[i]) || double.IsInfinity(primary[i])
+                    || double.IsNaN(reference[i]) || double.IsInfinity(reference[i])) return empty;
                 meanX += primary[i];
                 meanY += reference[i];
             }

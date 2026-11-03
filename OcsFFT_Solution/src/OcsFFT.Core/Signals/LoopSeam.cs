@@ -195,12 +195,15 @@ namespace Enf.OcsFFT.Core.Signals
             double best = double.NegativeInfinity;
             int bestLag = -1;
             double[] r = new double[maxLag + 2];
-            for (int lag = 2; lag <= maxLag; lag++)
+            // Include one real right neighbour for the parabola when the
+            // chosen peak sits at maxLag. It is not a candidate peak; the
+            // search range itself remains unchanged.
+            for (int lag = 2; lag <= maxLag + 1; lag++)
             {
                 double sum = 0;
                 for (int i = 0; i < m - lag; i++) sum += x[i] * x[i + lag];
                 r[lag] = sum / (m - lag);
-                if (r[lag] > best) { best = r[lag]; bestLag = lag; }
+                if (lag <= maxLag && r[lag] > best) { best = r[lag]; bestLag = lag; }
             }
             if (bestLag <= 4)
             {

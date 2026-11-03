@@ -1236,12 +1236,14 @@ namespace Enf.OcsFFT.App.Views
             if (gateStart == 0 && gateEnd == _samples.Length - 1)
             {
                 _ieee = IeeePulseMetrics.Analyze(_samples, _sampleRateHz, _thresholds, refMode);
-                _spectral = IeeePulseMetrics.AnalyzeSpectralQuality(_samples, _sampleRateHz);
+                _spectral = _ieee.NonFiniteSamples == 0
+                    ? IeeePulseMetrics.AnalyzeSpectralQuality(_samples, _sampleRateHz) : null;
             }
             else
             {
                 _ieee = IeeePulseMetrics.Analyze(_samples, _sampleRateHz, gateStart, gateEnd, _thresholds, refMode);
-                _spectral = IeeePulseMetrics.AnalyzeSpectralQuality(_samples, _sampleRateHz, gateStart, gateEnd);
+                _spectral = _ieee.NonFiniteSamples == 0
+                    ? IeeePulseMetrics.AnalyzeSpectralQuality(_samples, _sampleRateHz, gateStart, gateEnd) : null;
             }
 
             double freqHint = (_ieee != null && !double.IsNaN(_ieee.MeanFrequencyHz) && _ieee.MeanFrequencyHz > 0.0)
@@ -1315,7 +1317,9 @@ namespace Enf.OcsFFT.App.Views
 
         private void AccumulateCaptureStatistics()
         {
-            if (_ieee == null) return;
+            // Partial gates have finite-only block moments, not a complete
+            // capture. Do not silently mix them into complete-window history.
+            if (_ieee == null || _ieee.NonFiniteSamples != 0) return;
             _statAccums[0].Push(_ieee.MeanFrequencyHz);
             _statAccums[1].Push(_ieee.MeanPeriodSeconds);
             _statAccums[2].Push(double.IsNaN(_ieee.MeanDuty) ? double.NaN : (_ieee.MeanDuty * 100.0));
@@ -1391,7 +1395,12 @@ namespace Enf.OcsFFT.App.Views
 
             LevelsText.Text = "Low " + FormatVolts(r.ResolvedLowVolts) + " V · Mid "
                 + FormatVolts(r.ResolvedMidVolts) + " V · High " + FormatVolts(r.ResolvedHighVolts)
-                + " V (" + refDesc + ")";
+                + " V (" + refDesc + ")"
+                + (r.NonFiniteSamples > 0
+                    ? " — partial gate: " + r.NonFiniteSamples.ToString(CultureInfo.InvariantCulture)
+                      + " non-finite sample(s); moments use " + r.ValidSamples.ToString(CultureInfo.InvariantCulture)
+                      + " finite sample(s), timing unavailable"
+                    : "");
 
             if (FreqText != null)
             {

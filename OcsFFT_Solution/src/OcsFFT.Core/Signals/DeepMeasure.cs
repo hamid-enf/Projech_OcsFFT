@@ -92,6 +92,11 @@ namespace Enf.OcsFFT.Core.Signals
     {
         /// <summary>Number of COMPLETE cycles found.</summary>
         public int CycleCount;
+        /// <summary>Number of finite samples in the analyzed block.</summary>
+        public int ValidSamples;
+        /// <summary>Non-finite samples in the block. When nonzero, global
+        /// moments cover finite samples only and no cycles are inferred.</summary>
+        public int NonFiniteSamples;
 
         /// <summary>Global minimum over the analyzed block.</summary>
         public double Vmin;
@@ -132,6 +137,44 @@ namespace Enf.OcsFFT.Core.Signals
             return Analyze(samples, sampleRateHz, null);
         }
 
+        // Preserve the existing finite-sample arithmetic. A non-finite item
+        // represents missing/invalid data, not a time-adjacent crossing. Keep
+        // finite-only moments labeled partial, and withhold all cycles rather
+        // than sewing the two sides together. The caller's seam ledger is
+        // validated separately before this function runs.
+        private static bool SummarizeFiniteBlock(double[] samples, DeepMeasureResult result,
+                                                 out double vmin, out double vmax)
+        {
+            vmin = double.PositiveInfinity;
+            vmax = double.NegativeInfinity;
+            double sum = 0, sumSquares = 0;
+            int valid = 0;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                double v = samples[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                if (v < vmin) vmin = v;
+                if (v > vmax) vmax = v;
+                sum += v;
+                sumSquares += v * v;
+                valid++;
+            }
+            result.ValidSamples = valid;
+            result.NonFiniteSamples = samples.Length - valid;
+            if (valid == 0)
+            {
+                vmin = vmax = double.NaN;
+                result.Vmin = result.Vmax = result.Vpp = result.Mean = result.Rms = double.NaN;
+                return false;
+            }
+            result.Vmin = vmin;
+            result.Vmax = vmax;
+            result.Vpp = vmax - vmin;
+            result.Mean = sum / valid;
+            result.Rms = Math.Sqrt(sumSquares / valid);
+            return result.NonFiniteSamples == 0;
+        }
+
         /// <summary>R179: Per-cycle DeepMeasure analysis driven by explicit user
         /// ThresholdSet (Low / Mid / High, relative % or absolute V). When thresholds
         /// is null, delegates to the canonical 10%/50%/90% law.</summary>
@@ -146,21 +189,8 @@ namespace Enf.OcsFFT.Core.Signals
             int n = samples.Length;
             if (n == 0) return result;
 
-            double vmin = samples[0], vmax = samples[0];
-            double sum = 0, sumSquares = 0;
-            for (int i = 0; i < n; i++)
-            {
-                double v = samples[i];
-                if (v < vmin) vmin = v;
-                if (v > vmax) vmax = v;
-                sum += v;
-                sumSquares += v * v;
-            }
-            result.Vmin = vmin;
-            result.Vmax = vmax;
-            result.Vpp = vmax - vmin;
-            result.Mean = sum / n;
-            result.Rms = Math.Sqrt(sumSquares / n);
+            double vmin, vmax;
+            if (!SummarizeFiniteBlock(samples, result, out vmin, out vmax)) return result;
 
             double lowLevel, mid, highLevel;
             thresholds.Levels(vmin, vmax, out lowLevel, out mid, out highLevel);
@@ -333,21 +363,8 @@ namespace Enf.OcsFFT.Core.Signals
             if (n == 0) return result;
 
             // ---- global stats + mid/10%/90% levels --------------------------
-            double vmin = samples[0], vmax = samples[0];
-            double sum = 0, sumSquares = 0;
-            for (int i = 0; i < n; i++)
-            {
-                double v = samples[i];
-                if (v < vmin) vmin = v;
-                if (v > vmax) vmax = v;
-                sum += v;
-                sumSquares += v * v;
-            }
-            result.Vmin = vmin;
-            result.Vmax = vmax;
-            result.Vpp = vmax - vmin;
-            result.Mean = sum / n;
-            result.Rms = Math.Sqrt(sumSquares / n);
+            double vmin, vmax;
+            if (!SummarizeFiniteBlock(samples, result, out vmin, out vmax)) return result;
 
             double mid = (vmin + vmax) / 2.0;
             double low10 = vmin + 0.1 * result.Vpp;

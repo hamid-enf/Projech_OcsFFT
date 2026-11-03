@@ -9,6 +9,39 @@ using Enf.OcsFFT.Charting.Native;
 
 internal static partial class Program
 {
+    // Exercise the actual product cursor handler after a real zoom. Two real
+    // edges sit just OUTSIDE the new viewport, inside the 12-DIP search
+    // radius. They are not eligible; the cursor must remain in the view.
+    private static bool CursorClipCase(double leftEdge, double rightEdge, bool dragLeft, bool expectSnap)
+    {
+        var trace = new NativeTrace(new[] { 0.0, leftEdge, rightEdge, 1.0 },
+            new[] { 0.0, 1.0, 0.0, 0.0 }, null, NativeTraceMode.DigitalStep);
+        var doc = new NativeChartDocument(NativeChartLayout.DigitalLanes,
+            new[] { new NativeChartSeries("D0", trace) }, -0.2, 1.2);
+        var chart = new NativeChartSurface(); chart.FakeResize(900, 480); chart.SetDocument(doc);
+        if (!chart.ZoomIn()) return false; // viewport is [0.25, 0.75]
+        chart.ToggleTimeCursors(); chart.ToggleEdgeSnap();
+        var view = chart.Viewport; var plot = PlotRecord(Render(chart)).Rect;
+        double y = plot.Top + plot.Height * .5;
+        double current = plot.Left + plot.Width * (chart.CursorA - view.XMin) / view.XSpan;
+        double target = dragLeft ? plot.Left + 1 : plot.Right - 1;
+        chart.FakeDown(Down(current, y));
+        chart.FakeMove(Move(target, y, MouseButtonState.Pressed));
+        chart.FakeUp(Up(target, y));
+        double expected = dragLeft ? leftEdge : rightEdge;
+        return chart.CursorA >= view.XMin && chart.CursorA <= view.XMax
+            && (expectSnap ? Near(chart.CursorA, expected) && chart.CursorSnapInfo.Contains("actual sample edge")
+                : chart.CursorSnapInfo.Contains("no nearby edge; free"));
+    }
+
+    private static void CursorViewportClipUiTests()
+    {
+        Check(CursorClipCase(.249, .751, true, false), "digital edge snap excludes a near edge left of viewport");
+        Check(CursorClipCase(.249, .751, false, false), "digital edge snap excludes a near edge right of viewport");
+        Check(CursorClipCase(.25, .75, true, true) && CursorClipCase(.25, .75, false, true),
+            "digital edge snap accepts genuine edges exactly on both viewport boundaries");
+    }
+
     private static void ProtocolBitSnapUiTests()
     {
         var lab = new Enf.OcsFFT.App.Views.NativeChartLabWindow(); var all = new List<UIElement>();

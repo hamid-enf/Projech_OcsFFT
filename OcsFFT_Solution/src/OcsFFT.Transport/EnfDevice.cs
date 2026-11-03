@@ -72,11 +72,34 @@ namespace Enf.OcsFFT.Transport
         event Action<byte[], int> DatagramReceived;
     }
 
+    /// <summary>Optional source diagnostics. These counters describe callback
+    /// failures, not the number of datagrams or samples lost. The event's
+    /// sid is -1 when an ENFS header could not be recognized.</summary>
+    public interface IEnfDatagramDiagnostics
+    {
+        long HandlerFaults { get; }
+        event Action<Exception, Action<byte[], int>, int, uint, long> HandlerFault;
+        event Action<Exception> ReceiveFailed;
+    }
+
+    internal static class EnfFaultCounters
+    {
+        internal static long Increment(ref long counter)
+        {
+            while (true)
+            {
+                long old = Interlocked.Read(ref counter);
+                if (old == long.MaxValue) return old;
+                if (Interlocked.CompareExchange(ref counter, old + 1, old) == old) return old + 1;
+            }
+        }
+    }
+
     /// <summary>The production stream plane: UDP 0.0.0.0:listenPort,
     /// receive-only (there is no back-channel by law), PINNED to the
     /// board's address (R86/S17d-01: a datagram from anyone else is
     /// counted and dropped BEFORE the parser — never surfaced).</summary>
-    public sealed class UdpDatagramSource : IEnfDatagramSource
+    public sealed class UdpDatagramSource : IEnfDatagramSource, IEnfDatagramDiagnostics
     {
         private readonly int _listenPort;
         private UdpClient _client;
@@ -96,10 +119,36 @@ namespace Enf.OcsFFT.Transport
         private System.Net.EndPoint _rxRemote =
             new IPEndPoint(IPAddress.Any, 0);
         private volatile bool _stopRequested;
+        private readonly object _lifecycleGate = new object();
         private bool _started;
         private int _receiveErrors;
+        private int _consecutiveReceiveFaults;
+        private long _handlerFaults;
+        private readonly object _datagramHandlerGate = new object();
+        private Action<byte[], int> _datagramHandlers;
+        private volatile Action<byte[], int>[] _datagramHandlerSnapshot = new Action<byte[], int>[0];
 
-        public event Action<byte[], int> DatagramReceived;
+        // Build the immutable invocation list only when subscriptions change,
+        // never for each packet. A throwing listener must not suppress later
+        // listeners, and the reused buffer still never leaves this call.
+        public event Action<byte[], int> DatagramReceived
+        {
+            add { lock (_datagramHandlerGate) { _datagramHandlers += value; RefreshHandlers(); } }
+            remove { lock (_datagramHandlerGate) { _datagramHandlers -= value; RefreshHandlers(); } }
+        }
+        private void RefreshHandlers()
+        {
+            Delegate[] list = _datagramHandlers == null ? new Delegate[0] : _datagramHandlers.GetInvocationList();
+            var snapshot = new Action<byte[], int>[list.Length];
+            for (int i = 0; i < list.Length; i++) snapshot[i] = (Action<byte[], int>)list[i];
+            _datagramHandlerSnapshot = snapshot;
+        }
+
+        /// <summary>Callback exceptions since this source instance was created;
+        /// long.MaxValue is a lower bound. This is not a loss count.</summary>
+        public long HandlerFaults { get { return Interlocked.Read(ref _handlerFaults); } }
+        public event Action<Exception, Action<byte[], int>, int, uint, long> HandlerFault;
+        public event Action<Exception> ReceiveFailed;
 
         /// <summary>Transient receive errors the pump survived (ICMP
         /// resets and friends) — 0 on a healthy wire.</summary>
@@ -149,48 +198,103 @@ namespace Enf.OcsFFT.Transport
 
         public void Start()
         {
-            if (_started) return;
-            _started = true;
-            _client = new UdpClient(new IPEndPoint(IPAddress.Any, _listenPort));
-            // the bench's buffer discipline: a 1 MS/s stream floods a small
-            // socket buffer during any UI hitch — 4 MB, like the bench.
-            _client.Client.ReceiveBufferSize = 16 * 1024 * 1024;
-            // The classic Windows UDP trap (SIO_UDP_CONNRESET): a stray
-            // ICMP connection-reset would make every later Receive throw
-            // SocketException(10054) — the pump would die silently while
-            // the socket stays bound. We never send, so the reset should
-            // never come; the IOCTL costs nothing and closes the class.
-            try
+            lock (_lifecycleGate)
             {
-                _client.Client.IOControl(unchecked((int)0x9800000C),
-                    new byte[] { 0, 0, 0, 0 }, null);   // SIO_UDP_CONNRESET = FALSE
+                if (_started) return;
+                // Stop is bounded and a callback may still own the reused
+                // buffer after its 500 ms join. Never start a second pump on
+                // the same buffer/client until the old thread actually exits.
+                if (_thread != null && _thread.IsAlive)
+                    throw new InvalidOperationException("The previous UDP receive callback has not exited; retry after it finishes.");
+                UdpClient client = null;
+                try
+                {
+                    client = new UdpClient(new IPEndPoint(IPAddress.Any, _listenPort));
+                    client.Client.ReceiveBufferSize = 16 * 1024 * 1024;
+                    try
+                    {
+                        client.Client.IOControl(unchecked((int)0x9800000C),
+                            new byte[] { 0, 0, 0, 0 }, null); // SIO_UDP_CONNRESET = FALSE
+                    }
+                    catch (Exception) { } // unsupported stacks keep their default
+                    _client = client;
+                    _stopRequested = false;
+                    _consecutiveReceiveFaults = 0;
+                    _thread = new Thread(ReceiveLoop);
+                    _thread.IsBackground = true;
+                    _thread.Name = "ENF stream plane (UDP " + _listenPort + ")";
+                    _thread.Start();
+                    _started = true;
+                }
+                catch
+                {
+                    _stopRequested = true;
+                    if (client != null) { try { client.Close(); } catch (Exception) { } }
+                    _client = null;
+                    throw;
+                }
             }
-            catch (Exception) { }   // unsupported stacks simply keep the default
-            _stopRequested = false;
-            _thread = new Thread(ReceiveLoop);
-            _thread.IsBackground = true;
-            _thread.Name = "ENF stream plane (UDP " + _listenPort + ")";
-            _thread.Start();
         }
 
         public void Stop()
         {
-            if (!_started) return;
-            _stopRequested = true;
-            UdpClient client = _client;
-            if (client != null)
+            UdpClient client;
+            Thread thread;
+            lock (_lifecycleGate)
             {
-                try { client.Close(); } catch (Exception) { }
+                if (!_started) return;
+                _stopRequested = true;
+                _started = false;
+                client = _client;
+                thread = _thread;
             }
-            Thread thread = _thread;
-            if (thread != null && thread.IsAlive)
-            {
+            if (client != null) { try { client.Close(); } catch (Exception) { } }
+            // Never hold the lifecycle gate while waiting: a callback may
+            // itself call Stop. A late callback still owns its thread and
+            // Start above refuses to overlap it.
+            if (thread != null && thread.IsAlive && thread != Thread.CurrentThread)
                 thread.Join(500);
-            }
-            _started = false;
         }
 
         public void Dispose() { Stop(); }
+
+        // Used for socket AND unexpected errors: a persistent failure must
+        // not spin at 100% CPU or leave a seemingly live pump indefinitely.
+        private bool HandleReceiveFailure(Exception ex)
+        {
+            if (_stopRequested) return false;
+            if (_receiveErrors < int.MaxValue) _receiveErrors++;
+            if (_consecutiveReceiveFaults < 100) _consecutiveReceiveFaults++;
+            if (_consecutiveReceiveFaults >= 100)
+            {
+                Enf.OcsFFT.Core.Log.Error("UDP receive pump stopped after 100 consecutive errors", ex);
+                var failed = ReceiveFailed;
+                if (failed != null) { try { failed(ex); } catch (Exception) { } }
+                return false;
+            }
+            Thread.Sleep(10);
+            return !_stopRequested;
+        }
+
+        private void NoteHandlerFault(Exception ex, Action<byte[], int> handler, int length)
+        {
+            long faults = EnfFaultCounters.Increment(ref _handlerFaults);
+            int sid = -1; uint dseq = 0;
+            if (length >= 12 && _rxBuffer[0] == 0x45 && _rxBuffer[1] == 0x4e
+                && _rxBuffer[2] == 0x46 && _rxBuffer[3] == 0x53)
+            {
+                sid = _rxBuffer[5];
+                dseq = EnfProtocol.ReadU32(_rxBuffer, 8);
+            }
+            if (faults == 1 || (faults != long.MaxValue && faults % 1000 == 0))
+                Enf.OcsFFT.Core.Log.Error("UDP handler fault #" + faults
+                    + (sid < 0 ? "; dseq unavailable" : "; sid=" + sid + " dseq=" + dseq), ex);
+            var diagnostic = HandlerFault;
+            if (diagnostic != null)
+            {
+                try { diagnostic(ex, handler, sid, dseq, faults); } catch (Exception) { }
+            }
+        }
 
         private void ReceiveLoop()
         {
@@ -205,25 +309,12 @@ namespace Enf.OcsFFT.Transport
                         _rxBuffer, 0, _rxBuffer.Length, SocketFlags.None,
                         ref _rxRemote);
                 }
-                catch (SocketException)
+                catch (Exception ex)
                 {
-                    if (_stopRequested) break;   // closed under us (Stop) — the clean exit
-                    // a transient socket error (e.g. a stray ICMP reset —
-                    // or WSAEMSGSIZE on a hostile jumbogram past the
-                    // 65507 buffer) never kills the pump — count it and
-                    // carry on
-                    _receiveErrors++;
-                    Thread.Sleep(10);
+                    if (!HandleReceiveFailure(ex)) break;
                     continue;
                 }
-                catch (ObjectDisposedException)
-                {
-                    break;
-                }
-                catch (Exception)
-                {
-                    continue;
-                }
+                _consecutiveReceiveFaults = 0;
                 // R86 (S17d-01): THE SENDER PIN — before anything else
                 // touches the datagram. The pump compares ADDRESSES only
                 // (the firmware's source port is its own business); a
@@ -237,13 +328,15 @@ namespace Enf.OcsFFT.Transport
                     _foreignDatagrams++;   // counted and named, never silent
                     continue;
                 }
-                Action<byte[], int> handler = DatagramReceived;
-                if (handler != null && received > 0)
+                Action<byte[], int>[] handlers = _datagramHandlerSnapshot;
+                if (received > 0)
                 {
-                    // R55: the buffer is valid ONLY inside this call —
-                    // the handler must copy out anything it keeps.
-                    try { handler(_rxBuffer, received); }
-                    catch (Exception) { }   // a bad consumer never kills the pump
+                    for (int i = 0; i < handlers.Length; i++)
+                    {
+                        // The shared buffer is valid ONLY inside this call.
+                        try { handlers[i](_rxBuffer, received); }
+                        catch (Exception ex) { NoteHandlerFault(ex, handlers[i], received); }
+                    }
                 }
             }
         }
@@ -662,7 +755,38 @@ namespace Enf.OcsFFT.Transport
         }
         public bool LastAdcPacingEchoed { get { return _lastAdcPacingEchoed; } }
 
-        public event EventHandler<DeviceDataEventArgs> DataAvailable;
+        private readonly object _dataHandlerGate = new object();
+        private EventHandler<DeviceDataEventArgs> _dataHandlers;
+        private volatile EventHandler<DeviceDataEventArgs>[] _dataHandlerSnapshot = new EventHandler<DeviceDataEventArgs>[0];
+        private long _dataHandlerFaults;
+        private long _wireHandlerFaults;
+        public event EventHandler<DeviceDataEventArgs> DataAvailable
+        {
+            add { lock (_dataHandlerGate) { _dataHandlers += value; RefreshDataHandlers(); } }
+            remove { lock (_dataHandlerGate) { _dataHandlers -= value; RefreshDataHandlers(); } }
+        }
+        private void RefreshDataHandlers()
+        {
+            Delegate[] list = _dataHandlers == null ? new Delegate[0] : _dataHandlers.GetInvocationList();
+            var snapshot = new EventHandler<DeviceDataEventArgs>[list.Length];
+            for (int i = 0; i < list.Length; i++) snapshot[i] = (EventHandler<DeviceDataEventArgs>)list[i];
+            _dataHandlerSnapshot = snapshot;
+        }
+        /// <summary>Data callback exceptions since this device was created,
+        /// not a lost-sample count. long.MaxValue is a lower bound.</summary>
+        public long DataHandlerFaults { get { return Interlocked.Read(ref _dataHandlerFaults); } }
+        /// <summary>Wire trace callback exceptions since this device was created.
+        /// A bad trace consumer cannot interrupt the acquisition or commands.</summary>
+        public long WireHandlerFaults { get { return Interlocked.Read(ref _wireHandlerFaults); } }
+        /// <summary>UDP handler callback exceptions since source creation;
+        /// unavailable on other sources, which report zero.</summary>
+        public long DatagramHandlerFaults
+        {
+            get { var d = _stream as IEnfDatagramDiagnostics; return d == null ? 0 : d.HandlerFaults; }
+        }
+        /// <summary>Receive-pump exceptions over the source lifetime.
+        /// Int32.MaxValue is a lower bound, not an exact loss count.</summary>
+        public int DatagramReceiveErrors { get { return _stream.ReceiveErrors; } }
         public event EventHandler<DeviceErrorEventArgs> Error;
 
         /// <summary>R280 (the hardware-FFT parity): one event per 0xFC
@@ -679,13 +803,28 @@ namespace Enf.OcsFFT.Transport
         /// all — the real device's EOS was counted garbage).</summary>
         public event Action<EnfEndOfSession> EndOfSessionReceived;
 
+        private readonly object _wireHandlerGate = new object();
+        private Action<string> _wireHandlers;
+        private volatile Action<string>[] _wireHandlerSnapshot = new Action<string>[0];
         /// <summary>R281 (his order: print the board's wire traffic in the
         /// serial console, in its own color — the console's serial link and
         /// the scope's UDP link are TWO units): one line per datagram that
         /// ARRIVES (the UDP pump thread) and one per command that RIDES the
-        /// wire. Raised ONLY while subscribed — the guard is the cost law
-        /// (an off tap is exactly one null check per datagram).</summary>
-        public event Action<string> WireLine;
+        /// wire. Raised ONLY while subscribed — an off tap is one
+        /// cached empty-array check per datagram. Each subscribed observer is
+        /// isolated so a broken trace sink cannot suppress the next one.</summary>
+        public event Action<string> WireLine
+        {
+            add { lock (_wireHandlerGate) { _wireHandlers += value; RefreshWireHandlers(); } }
+            remove { lock (_wireHandlerGate) { _wireHandlers -= value; RefreshWireHandlers(); } }
+        }
+        private void RefreshWireHandlers()
+        {
+            Delegate[] list = _wireHandlers == null ? new Delegate[0] : _wireHandlers.GetInvocationList();
+            var snapshot = new Action<string>[list.Length];
+            for (int i = 0; i < list.Length; i++) snapshot[i] = (Action<string>)list[i];
+            _wireHandlerSnapshot = snapshot;
+        }
 
         /// <summary>Never raised — a live ENF session has no completion event
         /// the app consumes (the board's EOS surfaces via
@@ -710,6 +849,12 @@ namespace Enf.OcsFFT.Transport
             if (!_streamSubscribed)
             {
                 _stream.DatagramReceived += OnDatagram;
+                var diagnostics = _stream as IEnfDatagramDiagnostics;
+                if (diagnostics != null)
+                {
+                    diagnostics.HandlerFault += OnDatagramHandlerFault;
+                    diagnostics.ReceiveFailed += OnReceiveFailed;
+                }
                 _streamSubscribed = true;
             }
             lock (_gate) { _datagramsReceived = 0; _bytesReceived = 0; }   // armed before the socket exists
@@ -1788,7 +1933,12 @@ namespace Enf.OcsFFT.Transport
                 // Stop may race a pending START. Mark cancellation before
                 // queuing STOP so an eventual SID can never resurrect it.
                 if (_startupBuffering) _startupCancelled = true;
-                else if (_state != DeviceState.Streaming) return; // documented no-op
+                // FireError retires the host stream immediately, but a board
+                // may still be acquiring under this SID. The owner must still
+                // attempt STOP once; retain Faulted until Close, and never
+                // promise the board stopped when its acknowledgement is lost.
+                else if (_state != DeviceState.Streaming
+                    && !(_state == DeviceState.Faulted && _sid != 0)) return; // otherwise a no-op
                 _stopping = true;
                 // Invalidate before waiting: a timeout or failed STOP cannot
                 // leave an earlier session's finals looking current.
@@ -2001,6 +2151,47 @@ namespace Enf.OcsFFT.Transport
             OnDatagramCore(dgram, length, false);
         }
 
+        private void OnDatagramHandlerFault(Exception ex, Action<byte[], int> failedHandler,
+                                            int sid, uint dseq, long faults)
+        {
+            // Only failure of THIS device's parser can invalidate its axis;
+            // another independent UDP observer may fail without losing data.
+            if (failedHandler != (Action<byte[], int>)OnDatagram) return;
+            lock (_gate)
+            {
+                if (_closing || _state == DeviceState.Disconnected) return;
+                _wireAxisEstimated = true;
+            }
+            FireError("UDP parser callback failed (sid " + (sid < 0 ? "unknown" : sid.ToString())
+                + ", dseq " + (sid < 0 ? "unknown" : dseq.ToString())
+                + "); sample continuity is unknown. " + ex.Message, ex);
+        }
+
+        private void OnReceiveFailed(Exception ex)
+        {
+            lock (_gate)
+            {
+                if (_closing || _state == DeviceState.Disconnected) return;
+                _wireAxisEstimated = true;
+            }
+            FireError("UDP receive pump stopped after 100 consecutive errors; sample continuity is unknown. "
+                + ex.Message, ex);
+        }
+
+        private void PublishWireLine(Action<string>[] wireTap, string line)
+        {
+            for (int i = 0; i < wireTap.Length; i++)
+            {
+                try { wireTap[i](line); }
+                catch (Exception ex)
+                {
+                    long n = EnfFaultCounters.Increment(ref _wireHandlerFaults);
+                    if (n == 1 || (n != long.MaxValue && n % 1000 == 0))
+                        Enf.OcsFFT.Core.Log.Error("ENF wire trace consumer fault #" + n, ex);
+                }
+            }
+        }
+
         private void OnDatagramCore(byte[] dgram, int length, bool replay)
         {
             // R55 (S1-14): dgram is the pump's REUSED buffer — valid
@@ -2009,10 +2200,10 @@ namespace Enf.OcsFFT.Transport
             // — nothing here outlives the buffer.
             // R281: the wire tap — one line per arriving datagram, only
             // while subscribed (the guard is the cost law)
-            Action<string> wireTap = WireLine;
-            if (wireTap != null && !replay)
+            Action<string>[] wireTap = _wireHandlerSnapshot;
+            if (wireTap.Length != 0 && !replay)
             {
-                wireTap(DescribeDatagram(dgram, length));
+                PublishWireLine(wireTap, DescribeDatagram(dgram, length));
             }
 
             List<PendingFrame> frames = null;
@@ -2352,10 +2543,10 @@ namespace Enf.OcsFFT.Transport
                     Monitor.PulseAll(_respGate);
                 }
             }
-            if (malformedWireLine != null && wireTap != null) wireTap(malformedWireLine);
-            if (ambiguousWireLine != null && wireTap != null) wireTap(ambiguousWireLine);
-            if (timestampWireLine != null && wireTap != null) wireTap(timestampWireLine);
-            if (fractionalGapWireLine != null && wireTap != null) wireTap(fractionalGapWireLine);
+            if (malformedWireLine != null && wireTap.Length != 0) PublishWireLine(wireTap, malformedWireLine);
+            if (ambiguousWireLine != null && wireTap.Length != 0) PublishWireLine(wireTap, ambiguousWireLine);
+            if (timestampWireLine != null && wireTap.Length != 0) PublishWireLine(wireTap, timestampWireLine);
+            if (fractionalGapWireLine != null && wireTap.Length != 0) PublishWireLine(wireTap, fractionalGapWireLine);
             if (frames != null)
             {
                 foreach (PendingFrame frame in frames)
@@ -2394,13 +2585,13 @@ namespace Enf.OcsFFT.Transport
                             + ex.Message, ex);
                     }
                 }
-                if (wireTap != null) wireTap(eosWireLine);
+                if (wireTap.Length != 0) PublishWireLine(wireTap, eosWireLine);
             }
-            if (gapWireLine != null && wireTap != null)
+            if (gapWireLine != null && wireTap.Length != 0)
             {
                 // GPT-F01: the hole's naming — one line per hole, the same
                 // wire the console already reads.
-                wireTap(gapWireLine);
+                PublishWireLine(wireTap, gapWireLine);
             }
         }
 
@@ -2595,11 +2786,26 @@ namespace Enf.OcsFFT.Transport
                     Analog = analog
                 });
             }
-            EventHandler<DeviceDataEventArgs> handler = DataAvailable;
-            if (handler != null)
+            EventHandler<DeviceDataEventArgs>[] handlers = _dataHandlerSnapshot;
+            if (handlers.Length != 0)
             {
-                try { handler(this, new DeviceDataEventArgs(deviceFrame)); }
-                catch (Exception ex) { FireError("DataAvailable consumer failed: " + ex.Message, ex); }
+                var args = new DeviceDataEventArgs(deviceFrame);
+                Exception first = null;
+                for (int i = 0; i < handlers.Length; i++)
+                {
+                    try { handlers[i](this, args); }
+                    catch (Exception ex)
+                    {
+                        long faults = EnfFaultCounters.Increment(ref _dataHandlerFaults);
+                        if (faults == 1 || (faults != long.MaxValue && faults % 1000 == 0))
+                            Enf.OcsFFT.Core.Log.Error("ENF data consumer fault #" + faults, ex);
+                        if (first == null) first = ex;
+                    }
+                }
+                // Preserve the existing one-error/faulted policy, but only
+                // after all subscribers saw this frame. Do not pretend that
+                // a failing consumer delivered its samples.
+                if (first != null) FireError("DataAvailable consumer failed: " + first.Message, first);
             }
         }
 
@@ -2767,10 +2973,10 @@ namespace Enf.OcsFFT.Transport
             lock (_respGate) { _inflightSeq = seq; }
             byte[] frame = EnfProtocol.BuildFrame(cmd, seq, payload);
             // R281: the wire tap's TX half — the command's own line
-            Action<string> wireTap = WireLine;
-            if (wireTap != null)
+            Action<string>[] wireTap = _wireHandlerSnapshot;
+            if (wireTap.Length != 0)
             {
-                wireTap("TX ENFC " + DescribeCommand(cmd) + " seq="
+                PublishWireLine(wireTap, "TX ENFC " + DescribeCommand(cmd) + " seq="
                     + seq.ToString(System.Globalization.CultureInfo.InvariantCulture)
                     + " · " + (payload == null ? 0 : payload.Length).ToString(
                         System.Globalization.CultureInfo.InvariantCulture) + " B");
