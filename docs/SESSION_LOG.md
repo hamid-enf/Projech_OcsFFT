@@ -1,4 +1,6 @@
-﻿**R282.528، ۲۰۲۶-۱۱-۰۳:** cursor دیجیتال Native از seam/فاصلهٔ نامعلوم به لبهٔ طرف دیگر snap نمی‌شود؛ helper ‏**۱۴/۱۰→۲۴/۰** با oracle ‏۶۰۰۰ و **۸/۸** mutant، fake-WPF ‏**۱۱۶۳/۳→۱۱۶۶/۰** و pure ‏**۶۶۲/۰**؛ نه Windows یا برد. F10 و SPI فعال و باز، SciChart محفوظ، شمار **۳۱/۹۸/۳۳**. [شرح](THREE_SESSION_PROGRESS_R528_2026-11-03.md).
+﻿**R282.529، ۲۰۲۶-۱۱-۰۳:** چهار خطای static ‏R526 و anchor جهش هدفمند بازبینی شدند؛ guardها **۳۴/۰**، census ‏**۶/۶**، mutant تاریخی **۲۷/۲۷** و UI جعلی MSO ‏**۲۲/۰**، نه اجرای جامع سبز یا Windows/برد. snapshot/battery تازه لازم است؛ شمار **۳۱/۹۸/۳۳**. [شرح](THREE_SESSION_PROGRESS_R529_2026-11-03.md).
+
+**R282.528، ۲۰۲۶-۱۱-۰۳:** cursor دیجیتال Native از seam/فاصلهٔ نامعلوم به لبهٔ طرف دیگر snap نمی‌شود؛ helper ‏**۱۴/۱۰→۲۴/۰** با oracle ‏۶۰۰۰ و **۸/۸** mutant، fake-WPF ‏**۱۱۶۳/۳→۱۱۶۶/۰** و pure ‏**۶۶۲/۰**؛ نه Windows یا برد. F10 و SPI فعال و باز، SciChart محفوظ، شمار **۳۱/۹۸/۳۳**. [شرح](THREE_SESSION_PROGRESS_R528_2026-11-03.md).
 
 **R282.527، ۲۰۲۶-۱۱-۰۳:** MAXPERF در مدل نتیجهٔ stop خروجی، مالکیت held و شروع رقیب را با fault چسبنده کنترل می‌کند؛ **۲۳/۵۰→۷۳/۰** و **۴۱/۴۱** جهش، نه توقف فیزیکی. ARM ده object و +۳۲ بایت device بدون link؛ battery ‏R526 پس از **۹۴ PASS** در **۹۵/۲۳۲** به anchor قدیمی رسید، نه موفقیت کامل؛ static همان snapshot **۴/۵۴۲ شکست** دارد و ریشه‌یابی لازم است. STOP، HAL و B-9 باز/در صف؛ شمار **۳۱/۹۸/۳۳**، SPI/Native فعال و SciChart محفوظ. [شرح](THREE_SESSION_PROGRESS_R527_2026-11-03.md).
 

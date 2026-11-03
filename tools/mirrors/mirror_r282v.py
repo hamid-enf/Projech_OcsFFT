@@ -59,6 +59,12 @@ TAP_COMPAT_METHODS = {
 PUBLIC_COMPAT_METHODS = {
     ("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs", "ReadLogicBlock"):
         "public direct logic block read, independently exercised by LogicRecordIntegrityProbe",
+    # R526 preserves the voltage-only public wrapper for external callers;
+    # the product now uses the generic-value API for math traces. Its refusal
+    # of a math reference and analog compatibility are exercised by the
+    # separately compiled MsoPhysicalMathProbe UI fixture.
+    ("OcsFFT_Solution/src/OcsFFT.Charting/Views/MsoUnifiedChart.xaml.cs", "TryGetVoltageCursors"):
+        "public voltage-only compatibility wrapper; MsoPhysicalMathProbe exercises analog and math references",
     # R511: public fault-recovery diagnostics are intentionally available to
     # external callers before Reset discards retained samples. The compiled
     # product census cannot see the probe's reflection-based consumers; the

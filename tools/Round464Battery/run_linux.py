@@ -168,6 +168,7 @@ def main():
     runtime_probe('spi-offload-reference', 'SpiOffloadPrototype')
     add('r483-mutations', 'tools/Round483MutationProbe/run_linux.py', runtime_core + ['--out', out / 'r483-mutations'])
     add('r477-mutations', 'tools/Round477MutationProbe/run_linux.py', runtime_core + ['--out', out / 'r477-mutations'])
+    add('r529-static-guard-controls', 'tools/Round529StaticGuards/test_guards.py')
     add('r476-mutations', 'tools/Round476MutationProbe/run_linux.py', runtime_core + ['--out', out / 'r476-mutations'])
     add('r476-historical-pin-controls', 'tools/Round476StaticGuards/test_guards.py')
     runtime_probe('scoped-matcher', 'ScopedMatcherProbe')

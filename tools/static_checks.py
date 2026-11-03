@@ -19780,6 +19780,94 @@ def check_r251l_framecap():
 # the startup log names the force-wait state the R251-l pastes could
 # not prove.
 # ---------------------------------------------------------------------------
+def r529_drop_accounting_problems(scope):
+    """Pin stage and run saturation in StopRunDevice, not dead helpers/comments."""
+    code = _strip_noise(scope)
+    methods = list(re.finditer(r'\bprivate\s+string\s+StopRunDevice\s*\(\s*\)', code))
+    if len(methods) != 1:
+        return ['StopRunDevice declaration is missing or ambiguous']
+    span = _balanced_block(code, methods[0].end())
+    if span is None:
+        return ['StopRunDevice body is not brace-balanced']
+    body = code[span[0] + 1:span[1] - 1]
+    loops = list(re.finditer(r'\bforeach\s*\(\s*PumpedSampleSource\s+stage\s+in\s+stages\s*\)', body))
+    if len(loops) != 1:
+        return ['the stage-accounting loop is missing or ambiguous']
+    loop = _balanced_block(body, loops[0].end())
+    stage = list(re.finditer(r'\bstagingDropped\s*=\s*AddIndexAccounting\s*\(\s*stagingDropped\s*,\s*stage\.OverflowDroppedSamples\s*,\s*ref\s+accountingSaturated\s*\)\s*;', body))
+    total = list(re.finditer(r'\bdropped\s*=\s*AddIndexAccounting\s*\(\s*dropped\s*,\s*stagingDropped\s*,\s*ref\s+accountingSaturated\s*\)\s*;', body))
+    flag = list(re.finditer(r'\baccountingSaturated\s*\|=\s*stage\.AccountingSaturated\s*;', body))
+    if (loop is None or len(stage) != 1 or len(total) != 1 or len(flag) != 1
+            or not (loop[0] < stage[0].start() < loop[1] <= total[0].start())
+            or not (loop[0] < flag[0].start() < loop[1])):
+        return ['stage overflow, its saturation flag and the run sum must use the correct live accounting scopes']
+    return []
+
+
+def r529_growth_protocol_problems(source):
+    """Bounded structural check of PumpOnce's lock/verdict/growth/log order.
+
+    Comments and literals are blanked before matching. It does not prove
+    thread safety, execute the pump, or model arbitrary C# syntax; unusual
+    refactoring should fail closed and be reviewed with the behavioral tests.
+    """
+    code = _strip_noise(source)
+    methods = list(re.finditer(r'\bpublic\s+int\s+PumpOnce\s*\(\s*\)', code))
+    if len(methods) != 1:
+        return ['PumpOnce declaration is missing or ambiguous']
+    span = _balanced_block(code, methods[0].end())
+    if span is None:
+        return ['PumpOnce body is not brace-balanced']
+    body = code[span[0] + 1:span[1] - 1]
+
+    def one(pattern):
+        hits = list(re.finditer(pattern, body))
+        return hits[0] if len(hits) == 1 else None
+
+    locks = []
+    for match in re.finditer(r'\block\s*\(\s*_gate\s*\)', body):
+        block = _balanced_block(body, match.end())
+        if block is None:
+            return ['a _gate lock is not brace-balanced']
+        locks.append(block)
+
+    def owners(pos):
+        return [block for block in locks if block[0] < pos < block[1]]
+
+    verdict = one(r'\bgrowthPending\s*=\s*!\s*AppendCore\s*\(\s*_pumpSlice\s*,\s*got\s*\)\s*;')
+    growth = one(r'\bGrowStagingAndAppend\s*\(\s*_pumpSlice\s*,\s*got\s*\)\s*;')
+    fire = one(r'\bLog\s*\.\s*Info\s*\(\s*notice\s*\)\s*;')
+    gate_if = one(r'\bif\s*\(\s*growthPending\s*\)')
+    rebase_fast = one(r'\bif\s*\(\s*!\s*growthPending\s*\)\s*RebaseLocalIndicesIfNeeded\s*\(\s*_pumpSlice\.Length\s*\)\s*;')
+    notice_if = one(r'\bif\s*\(\s*_growthNotice\s*!=\s*null\s*\)')
+    if not all((verdict, growth, fire, gate_if, rebase_fast, notice_if)):
+        return ['verdict, conditional growth, rebase or growth notice is missing/ambiguous']
+    gate_span = _balanced_block(body, gate_if.end())
+    notice_span = _balanced_block(body, notice_if.end())
+    if gate_span is None or notice_span is None:
+        return ['growth or notice conditional is not brace-balanced']
+    verdict_owners = owners(verdict.start())
+    fast_owners = owners(rebase_fast.start())
+    if (len(verdict_owners) != 1 or fast_owners != verdict_owners
+            or rebase_fast.start() <= verdict.start()):
+        return ['the verdict and fast-path rebase must run under the same gate']
+    if (owners(growth.start()) or owners(fire.start())
+            or not (verdict_owners[0][1] <= gate_if.start() < growth.start() < gate_span[1]
+                    <= notice_if.start() < fire.start() < notice_span[1])):
+        return ['conditional growth and the later notice must run outside the gate']
+    post_rebases = list(re.finditer(r'\bRebaseLocalIndicesIfNeeded\s*\(\s*_pumpSlice\.Length\s*\)\s*;', body))
+    if not any(growth.end() < m.start() < gate_span[1] and len(owners(m.start())) == 1
+               for m in post_rebases):
+        return ['post-growth rebase must occur under the gate after growth']
+    notice_code = body[notice_span[0]:notice_span[1]]
+    read_notice = re.search(r'\bnotice\s*=\s*_growthNotice\s*;', notice_code)
+    clear_notice = re.search(r'\b_growthNotice\s*=\s*null\s*;', notice_code)
+    if (read_notice is None or clear_notice is None
+            or not (read_notice.start() < clear_notice.start() < fire.start() - notice_span[0])):
+        return ['growth notice must be consumed and cleared before firing']
+    return []
+
+
 def check_r251m_pump():
     problems = []
     def pins(rel, tokens, label):
@@ -19807,9 +19895,11 @@ def check_r251m_pump():
           "new StreamPump(",
           "PumpedSampleSource stage in _runPumpStages",
           "Stream pump — engaged:",
-          "Stream pump — stopped:",
-          "dropped += stagingDropped"],
+          "Stream pump — stopped:"],
          "the scope window must wire the pump into the rolling run + census")
+    scope_path = os.path.join(SOLUTION, "src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    scope = read_text(scope_path).decode("utf-8-sig")
+    problems.extend(r529_drop_accounting_problems(scope))
     pins("src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
          ["internal static class StreamPumpTests",
           "the stall law: a 300 ms consumer freeze loses NOTHING"],
@@ -23785,24 +23875,11 @@ def check_r282ao_round():
                         "(decl + compose x2 + test + read + clear — the B21 OOM "
                         "fallback composes its own notice)")
 
-    # (2) the fire sits OUTSIDE the gate -- pinned by the anchor: the
-    # verdict closes inside the lock (R32 evolution, S2-02: the call now
-    # hands the verdict to growthPending; the growth protocol itself runs
-    # in the if-block BELOW the lock -- the anchor pins that order), and
-    # THEN the fire. The fence's own law is unchanged: composed under the
-    # gate (exactly once -- the R32 composer helper), fired outside it.
-    fire_a = ("growthPending = !AppendCore(_pumpSlice, got);\n"
-              "                }\n"
-              "                if (growthPending)\n"
-              "                {\n")
-    fire_b = ("                    GrowStagingAndAppend(_pumpSlice, got);\n"
-              "                }\n"
-              "                // R282ao: the growth notice fires OUTSIDE the gate")
-    ia = pump.find(fire_a)
-    ib = pump.find(fire_b)
-    if pump.count(fire_a) != 1 or pump.count(fire_b) != 1 or not (0 <= ia < ib):
-        problems.append("the growth fence must fire outside the gate (the "
-                        "verdict -> brace -> protocol-after-the-brace -> fire anchor)")
+    # R518 adds one in-gate rebase after the verdict and another after the
+    # gate-open protocol. Inspect balanced lock/conditional scopes rather
+    # than pinning an obsolete line-adjacent spelling.
+    for issue in r529_growth_protocol_problems(pump):
+        problems.append("growth fence structure: " + issue)
     if pump.count("Log.Info(notice);   // R282ao: the growth fence — fired outside the gate") != 1:
         problems.append("the growth fence's Log.Info fire line is missing")
 
@@ -30255,12 +30332,10 @@ def check_r32_staging_gate_round():
         if tok not in verdict:
             problems.append("the verdict lost the ladder/ceiling token %r (R32)" % tok)
 
-    # the protocol call sits AFTER the lock block (the verdict -> brace -> protocol)
-    a = "growthPending = !AppendCore(_pumpSlice, got);\n                }\n                if (growthPending)\n                {\n"
-    b = "                    GrowStagingAndAppend(_pumpSlice, got);\n                }\n"
-    ia, ib = pump.find(a), pump.find(b)
-    if pump.count(a) != 1 or pump.count(b) != 1 or not (0 <= ia < ib):
-        problems.append("the growth protocol must run OUTSIDE the lock block (the verdict -> brace -> protocol anchor, R32)")
+    # The R518 rebase adds statements around the old exact anchor. Preserve
+    # the gate-open protocol law with brace-balanced structural checks.
+    for issue in r529_growth_protocol_problems(pump):
+        problems.append("growth protocol structure (R32): " + issue)
     if "bool growthPending;   // R32/V2 S2-02" not in pump:
         problems.append("the growthPending handoff declaration is missing (R32)")
 
@@ -45765,6 +45840,21 @@ def check_twin_strict_controls():
 
 
 CHECKS.append(("R282.520 report twin strict fuzz controls", check_twin_strict_controls))
+
+
+def check_r529_static_controls():
+    """Negative controls for the R518 staging and R526 compatibility guards."""
+    probe = os.path.join(ROOT, "tools", "Round529StaticGuards", "test_guards.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=45)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["R529 guard controls could not run: %s" % ex]
+    if result.returncode != 0 or "R529 STATIC GUARDS: 31 passed / 0 failed" not in result.stdout:
+        return ["R529 guard controls failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("R282.529 saturation, growth scopes and exact API exception controls", check_r529_static_controls))
 
 
 def main():
