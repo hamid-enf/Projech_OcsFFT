@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproduce two known-open timeline cases, NOT a passing repair test."""
+"""Reproduce the known-open fractional timeline case, NOT a passing repair test."""
 import argparse
 import hashlib
 import json
@@ -38,7 +38,7 @@ def main():
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     (control/'diagnostic.log').write_text(result.stdout)
     print(result.stdout, end='')
-    if result.returncode or result.stdout.count('\nOPEN ') != 1 or not result.stdout.startswith('OPEN '):
+    if result.returncode or result.stdout.count('OPEN ') != 1 or not result.stdout.startswith('OPEN '):
         raise RuntimeError('known failure reproduction changed; inspect diagnostic.log')
     if before != hashes(): raise RuntimeError('source changed during diagnostic')
 

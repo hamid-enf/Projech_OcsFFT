@@ -16609,6 +16609,15 @@ def check_gpt_f01_continuity_ledger():
          "lower bound from timestamp resolution",
          "timestamp resolution allows multiple grid gaps;",
          "estimated from the dseq hole",
+         "if (_sessionWireIndex < 0 || _sessionWireIndex > long.MaxValue - frameWidth)",
+         "else if (pendingGapAxis > long.MaxValue - _sessionWireIndex - frameWidth)",
+         "axis gap cannot be represented; samples retained",
+         "public long UnpositionableAxisFrames",
+         "public long UnpositionableAxisSamples",
+         "if (indexFaultMessage != null) PublishError(indexFaultMessage, null);",
+         "if (_wireGapSamples > long.MaxValue - pendingGapAxis)",
+         "SumWindowsEmitted = 0;",
+         "LastSumWindow = 0;",
          "private long ContinuityGapAxis(",
          "private long GridRealSamples(",
          "FirstSampleIndex = _sessionWireIndex,   // GPT-F01: the honest axis (emitted + gaps)"],
@@ -16621,6 +16630,9 @@ def check_gpt_f01_continuity_ledger():
 
     if dev.count("SampleIndexEstimated = _wireAxisEstimated,") != 2:
         problems.append("the estimated-index flag must ride BOTH frame sites (SUM + lockstep)")
+
+    if dev.count("_sessionEmitted = AddPackedSamples(_sessionEmitted, count);") != 2:
+        problems.append("emitted-count saturation must cover BOTH frame sites (SUM + lockstep)")
 
     # THE SEWN SHAPE IS BANNED: the delivered count must never position frames again
     # (the ban rides the ASSIGNMENT forms — the explanatory comment at the

@@ -497,6 +497,172 @@ internal static class Program
             }
         }
     }
+    private static long LongProperty(object obj, string name)
+    {
+        var property = obj.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public);
+        return property == null ? -1 : (long)property.GetValue(obj, null);
+    }
+    private static void IndexOverflowCases(Scenario raw, Scenario sum)
+    {
+        var board = new HandshakeBoard(); var frames = new List<DeviceFrame>(); var lines = new List<string>();
+        using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+        {
+            dev.Open(); dev.Configure(Request(raw));
+            using (var tap1 = new DeviceStreamSource(dev, "CH1", 1000000, 64))
+            using (var tap2 = new DeviceStreamSource(dev, "CH2", 1000000, 64))
+            {
+                dev.WireLine += delegate(string line) { lines.Add(line); };
+                dev.DataAvailable += delegate(object sender, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+                dev.Start(); board.EmitRaw(raw.Packets[0]);
+                ulong huge = 1000000UL + (ulong)long.MaxValue + 2UL;
+                board.EmitRaw(WithTime(raw.Packets[1], huge, 1));
+                board.EmitRaw(WithTime(raw.Packets[2], huge + 3, 2));
+                bool named = lines.Exists(x => x.Contains("axis gap cannot be represented") && x.Contains("samples retained"));
+                Check("unrepresentable gap preserves two-channel samples and marks later indices", frames.Count == 3
+                    && frames[0].FirstSampleIndex == 0 && frames[1].FirstSampleIndex == 3
+                    && frames[2].FirstSampleIndex == 6 && frames[1].SampleIndexEstimated
+                    && frames[2].SampleIndexEstimated && dev.WireAxisEstimated && dev.WireGapSamples == 0
+                    && tap1.Generate(64).Length == 9 && tap2.Generate(64).Length == 9
+                    && tap1.InvalidIndexFrames == 0 && tap2.InvalidIndexFrames == 0 && named,
+                    "synthetic huge timestamp; exact omitted gap is not zero loss");
+            }
+            dev.Stop();
+        }
+        board = new HandshakeBoard(); frames = new List<DeviceFrame>(); var errors = new List<string>();
+        using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+        {
+            dev.Open(); dev.Configure(Request(raw));
+            using (var tap = new DeviceStreamSource(dev, "CH1", 1000000, 64))
+            {
+                dev.Error += delegate(object sender, DeviceErrorEventArgs e) { errors.Add(e.Message); };
+                dev.DataAvailable += delegate(object sender, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+                dev.Start(); board.EmitRaw(raw.Packets[0]);
+                typeof(EnfDevice).GetField("_sessionWireIndex", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .SetValue(dev, long.MaxValue - 1);
+                board.EmitRaw(raw.Packets[1]); board.EmitRaw(raw.Packets[2]);
+                Check("exhausted index faults once instead of emitting wrapped frames", frames.Count == 1
+                    && dev.State == DeviceState.Faulted && errors.Count == 1
+                    && errors[0].Contains("sample index exhausted")
+                    && LongProperty(dev, "UnpositionableAxisFrames") == 1
+                    && LongProperty(dev, "UnpositionableAxisSamples") == 3
+                    && tap.Generate(64).Length == 3 && tap.InvalidIndexFrames == 0,
+                    "one withheld 3-point frame is counted; later board tail remains unknown");
+                int stopsBefore = board.Stops;
+                dev.Stop();
+                Check("index fault still attempts board STOP without claiming recovery", board.Stops == stopsBefore + 1
+                    && dev.State == DeviceState.Faulted, "synthetic command ACK only");
+            }
+        }
+        board = new HandshakeBoard(); frames = new List<DeviceFrame>();
+        using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+        {
+            dev.Open(); dev.Configure(Request(raw));
+            dev.DataAvailable += delegate(object sender, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+            dev.Start(); board.EmitRaw(raw.Packets[0]);
+            typeof(EnfDevice).GetField("_wireGapSamples", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(dev, long.MaxValue - 1);
+            board.EmitRaw(WithTime(raw.Packets[1], 1000006, 1));
+            Check("gap accounting saturates and taints index instead of wrapping", frames.Count == 2
+                && frames[1].FirstSampleIndex == 6 && frames[1].SampleIndexEstimated
+                && dev.WireAxisEstimated && dev.WireGapSamples == long.MaxValue,
+                "artificial counter injection, not physical-duration proof");
+            dev.Stop();
+        }
+        board = new HandshakeBoard(); frames = new List<DeviceFrame>();
+        using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+        {
+            dev.Open(); dev.Configure(Request(raw));
+            dev.DataAvailable += delegate(object sender, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+            dev.Start(); board.EmitRaw(raw.Packets[0]);
+            typeof(EnfDevice).GetField("_sessionEmitted", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(dev, long.MaxValue - 1);
+            board.EmitRaw(raw.Packets[1]);
+            Check("emitted accounting saturates and taints index instead of wrapping", frames.Count == 2
+                && frames[1].FirstSampleIndex == 3 && frames[1].SampleIndexEstimated
+                && dev.WireAxisEstimated && dev.SamplesEmitted == long.MaxValue,
+                "artificial counter injection; no physical sample count claimed");
+            dev.Stop();
+        }
+        board = new HandshakeBoard();
+        using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+        {
+            dev.Open(); dev.Configure(Request(sum), sum.Mode, sum.K); dev.Start();
+            board.EmitRaw(sum.Packets[0]);
+            bool first = dev.SumWindowsEmitted == 3 && dev.LastSumWindow != 0;
+            dev.Stop(); dev.Configure(Request(sum), sum.Mode, sum.K); dev.Start();
+            Check("SUM counters and last value reset before a new session", first
+                && dev.SumWindowsEmitted == 0 && dev.LastSumWindow == 0,
+                "same fake board and configured mode; no stale prior-session value");
+            board.EmitRaw(sum.Packets[0]);
+            Check("SUM counters restart from the new session", dev.SumWindowsEmitted == 3
+                && dev.LastSumWindow != 0, "new accepted frame only");
+            dev.Stop();
+        }
+    }
+    private static void IndexBoundaryAndModes(Scenario raw, Scenario minmax, Scenario sum)
+    {
+        var board = new HandshakeBoard(); var frames = new List<DeviceFrame>();
+        using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+        {
+            dev.Open(); dev.Configure(Request(raw));
+            using (var tap = new DeviceStreamSource(dev, "CH1", 1000000, 64))
+            {
+                dev.DataAvailable += delegate(object sender, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+                dev.Start(); board.EmitRaw(raw.Packets[0]);
+                var index = typeof(EnfDevice).GetField("_sessionWireIndex", BindingFlags.Instance | BindingFlags.NonPublic);
+                index.SetValue(dev, long.MaxValue - 3);
+                board.EmitRaw(raw.Packets[1]);
+                bool lastValid = frames.Count == 2 && frames[1].FirstSampleIndex == long.MaxValue - 3
+                    && dev.State == DeviceState.Streaming && (long)index.GetValue(dev) == long.MaxValue;
+                board.EmitRaw(raw.Packets[2]);
+                Check("exclusive endpoint at Int64 max is accepted once then faults", lastValid
+                    && dev.State == DeviceState.Faulted && frames.Count == 2
+                    && LongProperty(dev, "UnpositionableAxisSamples") == 3
+                    && tap.InvalidIndexFrames == 0 && tap.Generate(64).Length == 6,
+                    "synthetic exact boundary and following frame");
+                dev.Stop();
+            }
+        }
+        foreach (var s in new[] { minmax, sum })
+        {
+            board = new HandshakeBoard(); frames = new List<DeviceFrame>();
+            using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+            {
+                dev.Open(); dev.Configure(Request(s), s.Mode, s.K);
+                dev.DataAvailable += delegate(object sender, DeviceDataEventArgs e) { frames.Add(e.Frame); };
+                dev.Start(); board.EmitRaw(s.Packets[0]);
+                int width = s.Mode == EnfProtocol.TmMinmax ? 6 : 3;
+                typeof(EnfDevice).GetField("_sessionWireIndex", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .SetValue(dev, long.MaxValue - width + 1);
+                long sumsBefore = dev.SumWindowsEmitted; int lastBefore = dev.LastSumWindow;
+                board.EmitRaw(s.Packets[1]);
+                Check("unpositionable aggregate counts output points once per grid", frames.Count == 1
+                    && dev.State == DeviceState.Faulted && LongProperty(dev, "UnpositionableAxisFrames") == 1
+                    && LongProperty(dev, "UnpositionableAxisSamples") == width
+                    && dev.SumWindowsEmitted == sumsBefore && dev.LastSumWindow == lastBefore,
+                    "mode=" + s.Mode + " channels=" + s.Mask + " axis-points=" + width + " not raw conversions");
+                dev.Stop();
+            }
+        }
+        board = new HandshakeBoard(); int errors = 0; bool outsideGate = false, stopReturned = false;
+        using (var dev = new EnfDevice(board, board, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
+        {
+            dev.Open(); dev.Configure(Request(raw));
+            object gate = typeof(EnfDevice).GetField("_gate", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(dev);
+            dev.Error += delegate(object sender, DeviceErrorEventArgs e) { throw new InvalidOperationException("synthetic observer"); };
+            dev.Error += delegate(object sender, DeviceErrorEventArgs e) {
+                errors++; outsideGate = !System.Threading.Monitor.IsEntered(gate); dev.Stop(); stopReturned = true;
+            };
+            dev.Start(); board.EmitRaw(raw.Packets[0]);
+            int stopsBefore = board.Stops;
+            typeof(EnfDevice).GetField("_sessionWireIndex", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(dev, long.MaxValue - 1);
+            board.EmitRaw(raw.Packets[1]);
+            Check("index error notifies outside gate and permits synchronous STOP", errors == 1 && outsideGate
+                && stopReturned && board.Stops == stopsBefore + 1 && dev.ErrorHandlerFaults == 1
+                && dev.State == DeviceState.Faulted, "two observers; first throws, second performs STOP");
+        }
+    }
     private static void RepresentationLabels()
     {
         var rms = SpectrumEligibility.Evaluate(new AcquisitionProvenance(1, 1000, 250,
@@ -522,6 +688,10 @@ internal static class Program
         QuantizedAllModes(scenarios);
         TimestampBoundsOracle();
         TimestampSaturationCases(raw);
+        var sum = scenarios.Find(s => s.Mode == EnfProtocol.TmSum && s.Bits == 16 && s.Mask == 3 && s.K == 16);
+        IndexOverflowCases(raw, sum);
+        var minmax = scenarios.Find(s => s.Mode == EnfProtocol.TmMinmax && s.Bits == 16 && s.Mask == 3 && s.K == 4);
+        IndexBoundaryAndModes(raw, minmax, sum);
         Console.WriteLine("timeline: " + pass + " passed, " + fail + " failed");
         return fail == 0 ? 0 : 1;
     }

@@ -1,10 +1,9 @@
-// Reproductions of KNOWN OPEN host arithmetic/timeline failures. The fixture
+// Reproduction of the KNOWN OPEN fractional aggregate timeline. The fixture
 // uses synthetic data and deliberately impossible sequence/timestamp jumps;
 // injected counters do not simulate elapsed real board capture.
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Reflection;
 using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Transport;
 
@@ -52,7 +51,7 @@ internal static class Diagnostic
             r.Channels.Add(new ChannelRequest { ChannelId = "CH" + (ch + 1) });
         return r;
     }
-    private static void DeviceFailures(CaseData raw, CaseData skip)
+    private static void DeviceFailures(CaseData skip)
     {
         var b = new HandshakeBoard(); var frames = new List<DeviceFrame>();
         using (var dev = new EnfDevice(b, b, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
@@ -66,27 +65,12 @@ internal static class Diagnostic
                 "K=4, synthetic +3 real-sample shift; estimate flagged, phase still unknown");
             dev.Stop();
         }
-        b = new HandshakeBoard(); frames = new List<DeviceFrame>();
-        using (var dev = new EnfDevice(b, b, new EnfDeviceOptions { CommandTimeoutMs = 50 }))
-        {
-            dev.Open(); dev.Configure(Request(raw)); dev.DataAvailable += delegate(object s, DeviceDataEventArgs e) { frames.Add(e.Frame); };
-            dev.Start(); b.EmitRaw(raw.Packets[0]);
-            typeof(EnfDevice).GetField("_sessionWireIndex", BindingFlags.Instance | BindingFlags.NonPublic)
-                .SetValue(dev, long.MaxValue - 1);
-            b.EmitRaw(raw.Packets[1]); b.EmitRaw(raw.Packets[2]);
-            Known("unrepresentable producer index can wrap", frames.Count == 3
-                && frames[1].FirstSampleIndex > long.MaxValue - frames[1].Channels[0].Analog.Length
-                && frames[2].FirstSampleIndex < 0,
-                "artificially injected index near Int64 max; no real-duration claim");
-            dev.Stop();
-        }
     }
     public static int Main(string[] args)
     {
-        var raw = Find(args[0], EnfProtocol.TmRaw, 16, 3, 1);
         var skip = Find(args[0], EnfProtocol.TmSkip, 16, 3, 4);
-        DeviceFailures(raw, skip);
+        DeviceFailures(skip);
         Console.WriteLine("Known-open diagnostic: " + open + " reproduced / " + changed + " changed; NOT fixes.");
-        return changed == 0 && open == 2 ? 0 : 1;
+        return changed == 0 && open == 1 ? 0 : 1;
     }
 }

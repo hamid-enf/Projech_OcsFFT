@@ -559,7 +559,8 @@ namespace Enf.OcsFFT.Transport
         // ---- GPT-F01: the continuity ledger (the honest sample axis) ------
         private long _sessionWireIndex;       // the axis frames land on: emitted + wire gaps
         private bool _wireAxisEstimated;       // sticky: a guessed gap/order affects later absolute indices
-        private long _wireGapSamples;         // total axis samples lost to wire/board holes
+        private long _wireGapSamples;         // sum of positioned or estimated axis jumps
+        private long _unpositionableAxisFrames, _unpositionableAxisSamples;
         private double _boardRateHz;          // the echoed cfg->rate — the firmware's own tstamp grid
         private ulong _prevDataT;             // the previous data datagram's first-sample timestamp
         private bool _prevDataTValid;
@@ -699,6 +700,11 @@ namespace Enf.OcsFFT.Transport
         /// When WireAxisEstimated is true this is not an exact loss count;
         /// even a zero does not prove physical continuity.</summary>
         public long WireGapSamples { get { lock (_gate) { return _wireGapSamples; } } }
+        /// <summary>Validated frames withheld because their exclusive axis
+        /// endpoint cannot fit in Int64. Axis samples are per-channel points,
+        /// not raw ADC conversions or the unobserved tail after this fault.</summary>
+        public long UnpositionableAxisFrames { get { lock (_gate) { return _unpositionableAxisFrames; } } }
+        public long UnpositionableAxisSamples { get { lock (_gate) { return _unpositionableAxisSamples; } } }
         public EnfStats LastStats { get { lock (_gate) { return LastStatsValue; } } }
         private EnfStats LastStatsValue;
 
@@ -1871,6 +1877,9 @@ namespace Enf.OcsFFT.Transport
                         throw new InvalidOperationException("START was cancelled before its SID was applied.");
                     _sid = response.Body[0];
                     _sessionEmitted = 0;
+                    SumWindowsEmitted = 0;
+                    LastSumWindow = 0;
+                    _unpositionableAxisFrames = _unpositionableAxisSamples = 0;
                     _packedNarrowSamples = _packedEscape16Samples = 0;
                     _malformedAnnounced = false;
                     _ambiguousSequenceAnnounced = false;
@@ -2249,6 +2258,9 @@ namespace Enf.OcsFFT.Transport
             string ambiguousWireLine = null;
             string timestampWireLine = null;
             string fractionalGapWireLine = null;
+            string indexFaultMessage = null;
+            long pendingGapAxis = 0;
+            bool pendingGapMeasured = false, pendingGapQuantized = false, pendingGapSaturated = false;
             lock (_gate)
             {
                 bool defer = false;
@@ -2405,10 +2417,10 @@ namespace Enf.OcsFFT.Transport
                     // DELIVERED count): a lost datagram time-compressed the
                     // stream — the post-gap samples landed where the lost ones
                     // should have been, and the downstream (which detects
-                    // jumps, not losses) never saw a thing. The hole is now
-                    // MEASURED from the board's own timestamp when it can
-                    // arbitrate (it also catches the dseq-invisible BOARD-side
-                    // loss), else ESTIMATED from the dseq hole — never sewn.
+                    // jumps, not losses) never saw a thing. The timestamp
+                    // can constrain a unique gap or only a lower bound; dseq
+                    // fallback is a presumption. Unrepresentable positions are
+                    // explicitly estimated or refused, never silently wrapped.
                     if (live)
                     {
                         // GPT build-fix (his compiler, CS0426): EnfDatagramInfo is
@@ -2463,22 +2475,77 @@ namespace Enf.OcsFFT.Transport
                             }
                             if (!gapMeasured && info.HoleBeforeData > 0)
                                 _wireAxisEstimated = true; // missing dgrams may have been stats, not samples
-                            if (gapAxis > 0)
-                            {
-                                _sessionWireIndex += gapAxis;
-                                _wireGapSamples += gapAxis;
-                                gapWireLine = "ENF wire hole: " + gapAxis + " samples ("
-                                    + (gapMeasured ? "uniquely constrained by the board's timestamp"
-                                        : timestampQuantized ? "lower bound from timestamp resolution"
-                                        : "estimated from the dseq hole")
-                                    + (!gapMeasured && info.HoleBeforeDataSaturated
-                                        ? "; missing-datagram count saturated, exact gap unknown" : "")
-                                    + ") before index " + _sessionWireIndex + " — the axis jumps";
-                            }
+                            // Position only after the frame's exact axis width
+                            // is known. A gap and its following exclusive end
+                            // must both fit, or the apparent gap is omitted and
+                            // marked unknown rather than wrapping the index.
+                            pendingGapAxis = gapAxis;
+                            pendingGapMeasured = gapMeasured;
+                            pendingGapQuantized = timestampQuantized;
+                            pendingGapSaturated = info.HoleBeforeDataSaturated;
                         }
                     }
                     bool sessionPacket = accepted && _parser.LastAccepted != null
                         && _parser.LastAccepted.Sid == _sid;
+                    if (live && sessionPacket)
+                    {
+                        int frameWidth = int.MaxValue;
+                        for (int i = 0; i < sessionChannelBytes.Length; i++)
+                        {
+                            int fresh = (TransferMode == EnfProtocol.TmSum
+                                ? SumListOf(sessionChannelBytes[i]).Count
+                                : CountChannelSamples(sessionChannelBytes[i])) - before[i];
+                            if (fresh < frameWidth) frameWidth = fresh;
+                        }
+                        if (frameWidth > 0 && frameWidth != int.MaxValue)
+                        {
+                            if (_sessionWireIndex < 0 || _sessionWireIndex > long.MaxValue - frameWidth)
+                            {
+                                // No monotone Int64 position exists even with
+                                // no gap. Do not fabricate a wrap/rebase or
+                                // emit a frame the tap would reject. The first
+                                // withheld frame is counted once; subsequent
+                                // board tail is unknown after the host faults.
+                                _wireAxisEstimated = true;
+                                _unpositionableAxisFrames = AddPackedSamples(_unpositionableAxisFrames, 1);
+                                _unpositionableAxisSamples = AddPackedSamples(_unpositionableAxisSamples, frameWidth);
+                                _state = DeviceState.Faulted;
+                                if (!_errorFired)
+                                {
+                                    _errorFired = true;
+                                    indexFaultMessage = "ENF sample index exhausted; withheld " + frameWidth
+                                        + " axis sample(s) per channel in one validated frame; subsequent tail unknown. "
+                                        + "STOP is still required; no lossless continuation is claimed.";
+                                }
+                                live = false;
+                            }
+                            else if (pendingGapAxis > long.MaxValue - _sessionWireIndex - frameWidth)
+                            {
+                                _wireAxisEstimated = true;
+                                gapWireLine = "ENF stream: axis gap cannot be represented; samples retained "
+                                    + "at estimated positions, exact gap unknown.";
+                            }
+                            else if (pendingGapAxis > 0)
+                            {
+                                _sessionWireIndex += pendingGapAxis;
+                                if (_wireGapSamples > long.MaxValue - pendingGapAxis)
+                                {
+                                    _wireGapSamples = long.MaxValue;
+                                    _wireAxisEstimated = true;
+                                }
+                                else _wireGapSamples += pendingGapAxis;
+                                gapWireLine = "ENF wire hole: " + pendingGapAxis + " samples ("
+                                    + (pendingGapMeasured ? "uniquely constrained by the board's timestamp"
+                                        : pendingGapQuantized ? "lower bound from timestamp resolution"
+                                        : "estimated from the dseq hole")
+                                    + (!pendingGapMeasured && pendingGapSaturated
+                                        ? "; missing-datagram count saturated, exact gap unknown" : "")
+                                    + ") before index " + _sessionWireIndex + " — the axis jumps";
+                            }
+                            if (live && _sessionEmitted > long.MaxValue - frameWidth)
+                                _wireAxisEstimated = true;
+                        }
+                    }
                     if (live && sessionPacket && TransferMode == EnfProtocol.TmSum)
                     {
                         // SUM contains the signed i32 sum of K source codes,
@@ -2518,7 +2585,7 @@ namespace Enf.OcsFFT.Transport
                                     SumK = DecimK
                                 }
                             };
-                            _sessionEmitted += count;
+                            _sessionEmitted = AddPackedSamples(_sessionEmitted, count);
                             _sessionWireIndex += count;
                         }
                     }
@@ -2557,7 +2624,7 @@ namespace Enf.OcsFFT.Transport
                                     RawI8 = _parser.LastAccepted.Format == EnfProtocol.FmtI8
                                 }
                             };
-                            _sessionEmitted += count;
+                            _sessionEmitted = AddPackedSamples(_sessionEmitted, count);
                             _sessionWireIndex += count;
                         }
                     }
@@ -2597,6 +2664,7 @@ namespace Enf.OcsFFT.Transport
             if (ambiguousWireLine != null && wireTap.Length != 0) PublishWireLine(wireTap, ambiguousWireLine);
             if (timestampWireLine != null && wireTap.Length != 0) PublishWireLine(wireTap, timestampWireLine);
             if (fractionalGapWireLine != null && wireTap.Length != 0) PublishWireLine(wireTap, fractionalGapWireLine);
+            if (indexFaultMessage != null) PublishError(indexFaultMessage, null);
             if (frames != null)
             {
                 foreach (PendingFrame frame in frames)
@@ -3441,6 +3509,14 @@ namespace Enf.OcsFFT.Transport
                 _errorFired = true;
                 _state = DeviceState.Faulted;
             }
+            PublishError(message, ex);
+        }
+
+        // Used after a fault has been atomically latched under _gate. Error
+        // observers are always called outside that gate, including index
+        // exhaustion, so Stop/Close cannot race a delayed state transition.
+        private void PublishError(string message, Exception ex)
+        {
             EventHandler<DeviceErrorEventArgs> handler = Error;
             if (handler == null) return;
             var args = new DeviceErrorEventArgs(message, ex);

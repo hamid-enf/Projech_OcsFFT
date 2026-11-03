@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Negative controls for the timestamp static anchors; not a WPF/board test."""
+"""Negative controls for timestamp and index static anchors; not a WPF/board test."""
 from pathlib import Path
 import sys
 import unittest
@@ -18,6 +18,15 @@ class TimestampStaticGuard(unittest.TestCase):
             'uniquely constrained by the board\'s timestamp',
             'lower bound from timestamp resolution',
             'timestamp resolution allows multiple grid gaps;',
+            'if (_sessionWireIndex < 0 || _sessionWireIndex > long.MaxValue - frameWidth)',
+            'else if (pendingGapAxis > long.MaxValue - _sessionWireIndex - frameWidth)',
+            'axis gap cannot be represented; samples retained',
+            'public long UnpositionableAxisFrames',
+            'public long UnpositionableAxisSamples',
+            'if (indexFaultMessage != null) PublishError(indexFaultMessage, null);',
+            'if (_wireGapSamples > long.MaxValue - pendingGapAxis)',
+            'SumWindowsEmitted = 0;',
+            'LastSumWindow = 0;',
         )
         self.assertEqual([], checks.check_gpt_f01_continuity_ledger())
         try:
@@ -30,6 +39,15 @@ class TimestampStaticGuard(unittest.TestCase):
                     return data
                 checks.read_text = swapped
                 self.assertTrue(checks.check_gpt_f01_continuity_ledger(), token)
+            token = '_sessionEmitted = AddPackedSamples(_sessionEmitted, count);'
+            self.assertEqual(text.count(token), 2)
+            def swapped_one_site(name):
+                data = original(name)
+                if Path(name).resolve() == path:
+                    return data.decode('utf-8-sig').replace(token, 'MUTATED', 1).encode('utf-8-sig')
+                return data
+            checks.read_text = swapped_one_site
+            self.assertTrue(checks.check_gpt_f01_continuity_ledger(), 'both counter sites')
         finally:
             checks.read_text = original
 
