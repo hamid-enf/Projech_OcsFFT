@@ -2,7 +2,9 @@
 
 # مرجع وضعیت سه سشن Debugs v0.11
 
-**ارجاع جاری R282.497:** ‏B4 و B14 در دامنهٔ نرم‌افزاری گزارش بسته شدند: observer خراب پیام fault را پنهان نمی‌کند؛ پمپ با backoff و شمارنده کار می‌کند؛ تنظیمات و ضریب فیلتر در هر chunk یکپارچه‌اند. UDP ساختگی/loopback **۲۶/۰** و front-end هم‌زمان **۸/۰**؛ نه اثبات zero-loss، STOP، Windows/برد یا علت کرش. شمار **۱۸/۱۱۱/۳۳**. [شرح](THREE_SESSION_PROGRESS_R497_2026-11-03.md).
+**ارجاع جاری R282.498:** ‏صف push میزبان prefix موجود را هنگام overflow حفظ و پیش از خطا تخلیه می‌کند؛ suffix نامعلوم رد و رخدادها جدا شمرده می‌شوند. fake ‏**۷/۰** و جهش ‏**۵/۵**؛ نه zero-loss، gap دقیق یا آزمون برد. A-PC-05 و B04 باز؛ شمار **۱۸/۱۱۱/۳۳**. [شرح](THREE_SESSION_PROGRESS_R498_2026-11-03.md).
+
+**ارجاع پیشین R282.497:** ‏B4 و B14 در دامنهٔ نرم‌افزاری گزارش بسته شدند: observer خراب پیام fault را پنهان نمی‌کند؛ پمپ با backoff و شمارنده کار می‌کند؛ تنظیمات و ضریب فیلتر در هر chunk یکپارچه‌اند. UDP ساختگی/loopback **۲۶/۰** و front-end هم‌زمان **۸/۰**؛ نه اثبات zero-loss، STOP، Windows/برد یا علت کرش. شمار **۱۸/۱۱۱/۳۳**. [شرح](THREE_SESSION_PROGRESS_R497_2026-11-03.md).
 
 **ارجاع پیشین R282.496:** ‏MS-09 و MM-10 در دامنهٔ نرم‌افزاری گزارش بسته شدند: تنظیم تازه آمار را با همان پنجره یک‌بار از N=1 آغاز می‌کند؛ redraw بدون تغییر اضافه نمی‌کند و Reset صفر می‌ماند. وابستگی MSO فقط به stage پایین‌تر است و self/forward و حلقه با پیام روشن رد می‌شوند. متدهای واقعی با UI/hub/metrics ساختگی **۳۴/۰** و chart ساختگی **۳۱/۰**؛ جهش نام‌دار **۸/۸**. Windows و آزمون واقعی بازند. شمار ردیف‌های هم‌پوشان **۱۶/۱۱۳/۳۳**. [شرح](THREE_SESSION_PROGRESS_R496_2026-11-03.md).
 
@@ -255,7 +257,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 | <code dir="ltr">A-PC-02</code> | خرابی | **باز** | gap طول‌دار/absolute index بخشی از مسیر است؛ overflow محاسبهٔ phase مرز یکنواخت اصلاح شد و SPI در چهار mode، دو polarity و دو شیوهٔ guide با seam صریح یکسان بود؛ synthetic، نه اثبات گزارش gap برد. فایل قدیمی، export و ادامهٔ timeline کامل بررسی شوند. |
 | <code dir="ltr">A-PC-03</code> | بهینه‌سازی | **باز** | decoder افزایشی background و پردازش کل جریان به‌جای صرفاً پنجرهٔ محدود لازم است. |
 | <code dir="ltr">A-PC-04</code> | بهینه‌سازی | **باز** | allocation/expand و GC زیر فشار؛ ذخیرهٔ فشرده و pool با نگهداری داده آزمایش شوند. |
-| <code dir="ltr">A-PC-05</code> | خرابی | **باز** | queue overflow و backpressure/retention همچنان بازند. اعتبارسنجی RLE اکنون flag ناشناخته، نخستین offset نامعتبر، ترتیب تکراری/نزولی و offset بیرون span را پیش از ثبت index رد می‌کند؛ fake/synthetic **18/0**، نه آزمون برد یا تضمین retention. |
+| <code dir="ltr">A-PC-05</code> | خرابی | **باز** | در overflow صف ۱۶٬۳۸۴تایی prefix حفظ و تخلیه می‌شود؛ suffix نامعلوم رد و پس از prefix خطا گزارش می‌شود. fake ‏**۷/۰** و جهش ‏**۵/۵**؛ بودجهٔ بایتی، ادامه پس از gap و برد باز. صحت ساختار RLE در probe مستقل **18/0** است. |
 | <code dir="ltr">A-PC-06</code> | قابلیت | **باز** | decode و نمایش segment-aware پس از gap بدون دوخت جعلی کامل شود. |
 | <code dir="ltr">A-PC-07</code> | بهینه‌سازی | **باز** | edge pyramid، single-pass و شمارندهٔ افزایشی به benchmark و حفظ raw نیاز دارند. |
 | <code dir="ltr">A-PC-08</code> | خرابی | **باز** | refusal توصیف می‌شود؛ Deep Capture و ادامهٔ صادقانه با gap/ظرفیت واقعی تکمیل نشده‌اند. |
@@ -285,7 +287,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 | <code dir="ltr">B01</code> | بررسی | **باز** | MPU/cache و چرخهٔ واقعی RLE؛ نگاشت <code dir="ltr">A-FW-01</code>. |
 | <code dir="ltr">B02</code> | قابلیت | **در صف** | ring بزرگ/TC-IRQ و شمارندهٔ قابل‌اتکا؛ ظرفیت و آزمون طولانی برد. |
 | <code dir="ltr">B03</code> | خرابی | **باز** | حذف کل prefix صف در fake-HAL اصلاح شد؛ هنگام full، نمونهٔ جدید رد و gap پس از prefix درج می‌شود. تخمین خام و حفظ بدون loss در برد هنوز بازند؛ [R495](THREE_SESSION_PROGRESS_R495_2026-11-03.md). |
-| <code dir="ltr">B04</code> | خرابی | **باز** | <code dir="ltr">netGap</code> موجود است؛ overflow مجموع اکنون صریحاً رد می‌شود و sequence نامعلوم همچنان throw می‌کند. بازیابی، قرارداد loss و برد باقی‌اند؛ retry مصنوعی تضمین retry واقعی نیست. |
+| <code dir="ltr">B04</code> | خرابی | **باز** | overflow میزبان prefix را حفظ و قبل از خطا تخلیه می‌کند (**۷/۰** و جهش **۵/۵**)؛ suffix و gap نامعلوم‌اند. Live در legacy همچنان متوقف می‌شود؛ بازیابی، gap دقیق و برد بازند و retry مصنوعی تضمین واقعی نیست. |
 | <code dir="ltr">B05</code> | قابلیت | **باز** | gap طول‌دار، index، محور و CSV/VCD سرتاسری و فایل قدیمی بررسی شوند. |
 | <code dir="ltr">B06</code> | بهینه‌سازی | **در صف** | decoder افزایشی background و snapshot کم‌قفل با coverage کل جریان. |
 | <code dir="ltr">B07</code> | بررسی | **باز** | printf و <code dir="ltr">HAL_Delay</code> در build واقعی؛ حذف بلوک بدون حدس به backend. |

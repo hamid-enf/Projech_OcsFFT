@@ -201,7 +201,16 @@ namespace Enf.OcsFFT.Transport
         private bool _logicPushHasSequence;
         private ushort _logicPushLastSequence;
         private bool _logicPushQueueOverflowed;
+        private long _logicPushQueueRejectedEvents;
         private const int LogicPushQueueCap = 16384;
+
+        /// <summary>Number of push events rejected by the bounded host queue
+        /// since the last arm/reset; not a count of samples lost. A saturated
+        /// value is a lower bound. An overflow makes the suffix unknowable.</summary>
+        public long LogicPushQueueRejectedEvents
+        {
+            get { return Interlocked.Read(ref _logicPushQueueRejectedEvents); }
+        }
 
         private void DrainParserLogicPushLocked()
         {
@@ -211,10 +220,15 @@ namespace Enf.OcsFFT.Transport
             {
                 for (int i = 0; i < src.Count; i++)
                 {
-                    if (_logicPushQueue.Count >= LogicPushQueueCap)
+                    if (_logicPushQueueOverflowed || _logicPushQueue.Count >= LogicPushQueueCap)
                     {
-                        _logicPushQueue.Dequeue();
+                        // Preserve the entire queued prefix. Once any event is
+                        // rejected its contents are unknown, so reject every
+                        // following event until the next arm; do not splice a
+                        // later suffix into the now-discontinuous queue.
                         _logicPushQueueOverflowed = true;
+                        EnfFaultCounters.Increment(ref _logicPushQueueRejectedEvents);
+                        continue;
                     }
                     _logicPushQueue.Enqueue(src[i]);
                 }
@@ -233,6 +247,7 @@ namespace Enf.OcsFFT.Transport
                 _logicPushHasSequence = false;
                 _logicPushLastSequence = 0;
                 _logicPushQueueOverflowed = false;
+                Interlocked.Exchange(ref _logicPushQueueRejectedEvents, 0);
             }
         }
 
@@ -343,8 +358,11 @@ namespace Enf.OcsFFT.Transport
 
         /// <summary>R186: dequeue one autonomous UDP EvLogicStream (0x06) RLE frame,
         /// blocking up to <paramref name="waitMs"/> when the queue is temporarily empty.
-        /// Tracks exact sample-index continuity so even an external Ethernet switch drop
-        /// is accounted in <paramref name="droppedSamples"/>.</summary>
+        /// Compares the reported modulo sample index when consecutive push
+        /// events are available; a missing event is refused because its content
+        /// is unknown. Reported board loss may itself be an estimate. After a
+        /// host queue overflow, retained events drain before the explicit error;
+        /// the missing suffix and its sample count remain unknown.</summary>
         public ushort[] WaitDequeueLogicStreamPush(int waitMs, out uint droppedSamples, out uint actualRateHz)
         {
             droppedSamples = 0;
@@ -352,17 +370,20 @@ namespace Enf.OcsFFT.Transport
             EnfLogicStreamEvent ev = null;
             lock (_logicPushGate)
             {
-                if (_logicPushQueue.Count == 0 && waitMs > 0 && _logicPushActive)
+                if (_logicPushQueue.Count == 0 && waitMs > 0 && _logicPushActive && !_logicPushQueueOverflowed)
                 {
                     Monitor.Wait(_logicPushGate, waitMs);
-                }
-                if (_logicPushQueueOverflowed)
-                {
-                    throw new InvalidOperationException("Logic push queue overflowed on the host; stream continuity is unknown.");
                 }
                 if (_logicPushQueue.Count > 0)
                 {
                     ev = _logicPushQueue.Dequeue();
+                }
+                else if (_logicPushQueueOverflowed)
+                {
+                    long rejected = Interlocked.Read(ref _logicPushQueueRejectedEvents);
+                    throw new InvalidOperationException("Logic push queue overflowed on the host; retained events were drained, "
+                        + (rejected == long.MaxValue ? ">=" : "") + rejected.ToString(CultureInfo.InvariantCulture)
+                        + " event(s) rejected; missing sample count and continuity are unknown.");
                 }
             }
             if (ev == null)

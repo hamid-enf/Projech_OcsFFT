@@ -1,4 +1,6 @@
-﻿**R282.497 — نقشهٔ جاری:** اصلاح پمپ Scope و snapshot فرانت‌اند برای هر chunk بررسی و دو ردیف نرم‌افزاری بسته شدند؛ ادامهٔ ADC/STOP/LA، SPI، MSO و نمودار بومی با SciChart محفوظ؛ کرش و 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R497_2026-11-03.md).
+﻿**R282.498 — نقشهٔ جاری:** حفظ prefix صف LA در مدل تکمیل؛ ادامهٔ gap/STOP/DMA و SPI، Scope، MSO و Native با SciChart محفوظ. ردیف‌های LA هنوز باز؛ کرش و 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R498_2026-11-03.md).
+
+**R282.497 — نقشهٔ پیشین:** اصلاح پمپ Scope و snapshot فرانت‌اند برای هر chunk بررسی و دو ردیف نرم‌افزاری بسته شدند؛ ادامهٔ ADC/STOP/LA، SPI، MSO و نمودار بومی با SciChart محفوظ؛ کرش و 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R497_2026-11-03.md).
 
 **R282.496 — نقشهٔ پیشین:** جمعیت Measurement و وابستگی MSO در محدودهٔ گزارش با آزمون مصنوعی بسته‌اند؛ ادامهٔ سه سشن، STOP/DMA/packing، SPI عادی/پرسرعت و Native هم‌زمان؛ پذیرش Windows/برد باز، کرش معوق. [شرح](THREE_SESSION_PROGRESS_R496_2026-11-03.md).
 

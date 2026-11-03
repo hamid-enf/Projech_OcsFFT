@@ -3692,7 +3692,8 @@ namespace Enf.OcsFFT.App.Views
             HintText.Text = "Live: collecting into a " + BudgetText()
                 + " host-side ring at the requested " + (_liveRate / 1000000.0).ToString("0.###", CultureInfo.InvariantCulture)
                 + " MS/s, " + portLabel + ". Press \u25a0 Stop to freeze the record. "
-                + "Poll gaps are marked; push stops on reported loss. A zero counter does not prove lossless capture.";
+                + "Poll gaps are marked; push stops on reported loss. On host overflow the retained queue prefix can drain before the error; the missing suffix is unknown. "
+                + "A zero counter does not prove lossless capture.";
         }
 
         /// <summary>The worker: continuous circular-DMA stream on R185+ firmware

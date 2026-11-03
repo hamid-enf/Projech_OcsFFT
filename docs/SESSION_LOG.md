@@ -1,4 +1,6 @@
-﻿**R282.497 — Scope B4/B14:** observer خطا و snapshot یکپارچهٔ تنظیمات chunk در مدل بررسی شدند؛ loopback/fake ‏۲۶/۰، front-end هم‌زمان ‏۸/۰، Scope synthetic ‏۶۱۰/۰ با ۱۷۶ مورد skip. شمار مرجع ۱۸/۱۱۱/۳۳؛ STOP و Windows/برد بازند. [شرح](THREE_SESSION_PROGRESS_R497_2026-11-03.md).
+﻿**R282.498 — صف push LA:** prefix صف در overflow محفوظ و تخلیه می‌شود؛ رخداد تازه رد و خطای طول نامعلوم گزارش می‌شود. fake ‏۷/۰، جهش ‏۵/۵، LA+transport در مدل ‏۶۳۱/۰ با ۱۸۶ case skip. A-PC-05/B04 باز؛ شمار ۱۸/۱۱۱/۳۳. [شرح](THREE_SESSION_PROGRESS_R498_2026-11-03.md).
+
+**R282.497 — Scope B4/B14:** observer خطا و snapshot یکپارچهٔ تنظیمات chunk در مدل بررسی شدند؛ loopback/fake ‏۲۶/۰، front-end هم‌زمان ‏۸/۰، Scope synthetic ‏۶۱۰/۰ با ۱۷۶ مورد skip. شمار مرجع ۱۸/۱۱۱/۳۳؛ STOP و Windows/برد بازند. [شرح](THREE_SESSION_PROGRESS_R497_2026-11-03.md).
 
 **R282.496 — Measurement/MSO:** MM-10 و MS-09 در محدودهٔ نرم‌افزاری بسته شدند؛ آمار متد واقعی با مدل مصنوعی ۳۴/۰، وابستگی با chart ساختگی ۳۱/۰ و جهش ۸/۸. شمار مرجع ۱۶/۱۱۳/۳۳؛ Windows/برد باز، کرش معوق. [شرح](THREE_SESSION_PROGRESS_R496_2026-11-03.md).
 

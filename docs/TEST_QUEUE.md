@@ -1,4 +1,6 @@
-﻿**R282.497 — صف جاری:** B4/B14 در دامنهٔ نرم‌افزاری بسته، پذیرش Windows/برد و STOP/gap باز است؛ از کاربر اکنون تکرار یا تست کرش خواسته نمی‌شود. ادامهٔ ADC/LA، SPI، MSO، Measurement و Native. [شرح](THREE_SESSION_PROGRESS_R497_2026-11-03.md).
+﻿**R282.498 — صف جاری:** صف push prefix را حفظ می‌کند اما Live پس از فشار ادامه نمی‌دهد؛ gap دقیق، firmware/برد، STOP و Windows باز. SPI عادی/پرسرعت، ADC، MSO و Native فعال؛ کرش معوق و تست تکراری تحمیل نشود. [شرح](THREE_SESSION_PROGRESS_R498_2026-11-03.md).
+
+**R282.497 — صف پیشین:** B4/B14 در دامنهٔ نرم‌افزاری بسته، پذیرش Windows/برد و STOP/gap باز است؛ از کاربر اکنون تکرار یا تست کرش خواسته نمی‌شود. ادامهٔ ADC/LA، SPI، MSO، Measurement و Native. [شرح](THREE_SESSION_PROGRESS_R497_2026-11-03.md).
 
 **R282.496 — صف پیشین:** MM-10 و MS-09 در مدل مستقل بسته‌اند؛ پذیرش Windows جداست. کار بعدی: STOP/freeze و ADC/LA، SPI عادی/پرسرعت، MS-08، Measurement/Signal Lab و Native. کرش فعلاً معوق؛ هیچ تست تکراری تحمیل نشود. [شرح](THREE_SESSION_PROGRESS_R496_2026-11-03.md).
 

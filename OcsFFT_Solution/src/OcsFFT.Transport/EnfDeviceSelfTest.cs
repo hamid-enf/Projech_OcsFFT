@@ -1523,10 +1523,20 @@ namespace Enf.OcsFFT.Transport
                     SelfTest.Check(missingRefused, "logic push: a missing event is not silently stitched");
 
                     for (int queued = 0; queued < 16385; queued++) fakeCal.PushData(pushDg);
+                    // These entries are duplicate seq 7, so the continuity
+                    // ledger discards them; the queue itself must retain the
+                    // whole prefix and report its overflow only afterwards.
+                    bool prefixDrained = true;
+                    for (int queued = 0; queued < 16384; queued++)
+                    {
+                        try { prefixDrained &= devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate).Length == 0; }
+                        catch (InvalidOperationException) { prefixDrained = false; break; }
+                    }
                     bool queueRefused = false;
                     try { devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate); }
                     catch (InvalidOperationException ex) { queueRefused = ex.Message.Contains("overflow"); }
-                    SelfTest.Check(queueRefused, "logic push: host queue eviction cannot be silent");
+                    SelfTest.Check(prefixDrained && queueRefused && devCal.LogicPushQueueRejectedEvents == 1,
+                        "logic push: host preserves the queued prefix and reports unknown overflow after it");
                     // Arm resets the test queue and sequence before the next test.
                     fakeCal.LogicStreamArmStatus = EnfProtocol.StOk;
                     string resetRefusal;
