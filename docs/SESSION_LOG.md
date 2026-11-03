@@ -1,4 +1,6 @@
-﻿**R282.498 — صف push LA:** prefix صف در overflow محفوظ و تخلیه می‌شود؛ رخداد تازه رد و خطای طول نامعلوم گزارش می‌شود. fake ‏۷/۰، جهش ‏۵/۵، LA+transport در مدل ‏۶۳۱/۰ با ۱۸۶ case skip. A-PC-05/B04 باز؛ شمار ۱۸/۱۱۱/۳۳. [شرح](THREE_SESSION_PROGRESS_R498_2026-11-03.md).
+﻿**R282.499 — ENOB و SPI:** ‏MM-04 در Measurement Suite به‌صورت ورودی‌مرجع بدون تصحیح full-scale شفاف و با آزمون عددی/برچسب بسته شد. SL-10 با مولد RMS آماری و نگهداری recipe قدیمی بسته شد؛ استثنای اصلاح cutoff تمام‌باند در شرح آمده است. راهنمای SPI از نرخ واژهٔ DMA و اخطار clock ناکافی در مدل بررسی شد؛ A-PC-11/B19 یکپارچه و سخت‌افزاری باز. شمار مرجع ۲۰/۱۰۹/۳۳. [شرح](THREE_SESSION_PROGRESS_R499_2026-11-03.md).
+
+**R282.498 — صف push LA:** prefix صف در overflow محفوظ و تخلیه می‌شود؛ رخداد تازه رد و خطای طول نامعلوم گزارش می‌شود. fake ‏۷/۰، جهش ‏۵/۵، LA+transport در مدل ‏۶۳۱/۰ با ۱۸۶ case skip. A-PC-05/B04 باز؛ شمار ۱۸/۱۱۱/۳۳. [شرح](THREE_SESSION_PROGRESS_R498_2026-11-03.md).
 
 **R282.497 — Scope B4/B14:** observer خطا و snapshot یکپارچهٔ تنظیمات chunk در مدل بررسی شدند؛ loopback/fake ‏۲۶/۰، front-end هم‌زمان ‏۸/۰، Scope synthetic ‏۶۱۰/۰ با ۱۷۶ مورد skip. شمار مرجع ۱۸/۱۱۱/۳۳؛ STOP و Windows/برد بازند. [شرح](THREE_SESSION_PROGRESS_R497_2026-11-03.md).
 

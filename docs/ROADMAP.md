@@ -1,4 +1,6 @@
-﻿**R282.498 — نقشهٔ جاری:** حفظ prefix صف LA در مدل تکمیل؛ ادامهٔ gap/STOP/DMA و SPI، Scope، MSO و Native با SciChart محفوظ. ردیف‌های LA هنوز باز؛ کرش و 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R498_2026-11-03.md).
+﻿**نقشهٔ جاری R282.499:** ‏MM-04 و SL-10 در دامنهٔ نرم‌افزاری بسته شدند و راهنمای محاسبه‌شدهٔ SPI با هشدار clock ناکافی اضافه شد؛ A-PC-11/B19 به‌دلیل نبود تبادل تنظیمات، تأیید phase و تست برد بازند. ادامه: حفاظت پیوستگی LA و compaction بلندمدت، STOP/ADC، سازگاری packing و epoch، MSO/Signal Lab/FFT و گرافیک Native؛ SciChart محفوظ و فقط 3D رباتیک معوق. افزایش نرخ LA ممکن است loss را بیشتر کند. مرجع ۲۰/۱۰۹/۳۳؛ کرش معوق. [شرح](THREE_SESSION_PROGRESS_R499_2026-11-03.md).
+
+**R282.498 — نقشهٔ جاری:** حفظ prefix صف LA در مدل تکمیل؛ ادامهٔ gap/STOP/DMA و SPI، Scope، MSO و Native با SciChart محفوظ. ردیف‌های LA هنوز باز؛ کرش و 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R498_2026-11-03.md).
 
 **R282.497 — نقشهٔ پیشین:** اصلاح پمپ Scope و snapshot فرانت‌اند برای هر chunk بررسی و دو ردیف نرم‌افزاری بسته شدند؛ ادامهٔ ADC/STOP/LA، SPI، MSO و نمودار بومی با SciChart محفوظ؛ کرش و 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R497_2026-11-03.md).
 

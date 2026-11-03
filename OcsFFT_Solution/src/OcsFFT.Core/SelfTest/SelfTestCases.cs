@@ -11761,6 +11761,24 @@ namespace Enf.OcsFFT.Core
         {
             SelfTest.Section("SPI decoder (6.4)");
 
+            // Planned output guidance uses the DMA word clock (4 words/SCLK),
+            // not an assumption that the physical waveform was captured.
+            var advicePlan = ProtocolEncoderEngine.Compile(EncoderProtocolKind.Spi,
+                new List<ProtocolQueueCommand> { new ProtocolQueueCommand { Payload = "A5 3C", PostGapTicks = 8 } },
+                250000, 0, 0, 0, EncoderRepeatMode.SingleShot, 1,
+                new[] { 0, 1, 2 }, new[] { 2, 3, 4 }, new[] { true, true, true });
+            string adviceText = SpiLoopbackAdvice.Describe(advicePlan);
+            SelfTest.Check(adviceText.Contains("8000000") && adviceText.Contains("10000000")
+                && adviceText.Contains("not a measured") && adviceText.Contains("limits"),
+                "SPI: a 250 kHz plan recommends 8/10 MS/s from its 1 MHz word clock without claiming a measured waveform");
+            var flatCfg = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            flatCfg.MapPin("sclk", 0); flatCfg.MapPin("mosi", 1); flatCfg.MapPin("cs", 2);
+            var flatSpi = new Enf.OcsFFT.Core.Signals.Decoders.SpiDecoder().Decode(
+                new LogicCapture(new uint[80], 1000000, 3), flatCfg);
+            SelfTest.Check(flatSpi.Error == null && flatSpi.Warnings.Exists(delegate(string warning)
+                { return warning.Contains("no reliable") && warning.Contains("coherent") && warning.Contains("unobserved"); }),
+                "SPI: insufficient observed clocks warn that coherent sampling can hide edges");
+
             const double Fs = 1000000.0;
             var spi = new Enf.OcsFFT.Core.Signals.Decoders.SpiDecoder();
 
@@ -31334,6 +31352,27 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "noise: the bandwidth knob works (cutoff fs/100 -> a FilteredSource whose RMS is strictly below the white RMS): "
                 + bandRms.ToString("0.0000") + " < " + whiteRms.ToString("0.0000"));
 
+            // SL-10: opt-in output-referred RMS is statistical, while the
+            // historical pre-filter path and old serialized recipes remain.
+            var normalizedNoise = SignalRecipe.FromDict(bandRecipe.ToDict());
+            normalizedNoise.NoiseNormalizeOutputRms = true;
+            double[] normalizedSamples = SignalFactory.Create(normalizedNoise).Generate(100000);
+            double normalizedEnergy = 0.0;
+            foreach (double v in normalizedSamples) normalizedEnergy += v * v;
+            double normalizedRms = Math.Sqrt(normalizedEnergy / normalizedSamples.Length);
+            SelfTest.Check(normalizedRms > 0.09 && normalizedRms < 0.11,
+                "noise: output-RMS mode approaches 0.1 over a fixed 100k-sample window (not a short-window guarantee)",
+                normalizedRms.ToString("0.0000"));
+            var normalizedBack = SignalRecipe.FromDict(normalizedNoise.ToDict());
+            SelfTest.Check(normalizedBack.NoiseNormalizeOutputRms
+                && !SignalRecipe.FromDict(bandRecipe.ToDict()).NoiseNormalizeOutputRms,
+                "noise: opt-in RMS mode survives serialization while missing legacy key remains off");
+            var normalizedFull = SignalRecipe.FromDict(whiteRecipe.ToDict());
+            normalizedFull.NoiseNormalizeOutputRms = true;
+            SelfTest.Check(Same(SignalFactory.Create(whiteRecipe).Generate(1000),
+                SignalFactory.Create(normalizedFull).Generate(1000)),
+                "noise: output-RMS opt-in at Nyquist is the exact white seeded stream");
+
             // ---- G10: the harmonic editor ----------------------------------
             var harm = new SignalRecipe();
             harm.Kind = SignalRecipeKind.Harmonic;
@@ -31389,8 +31428,8 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "recipe round-trip: the noise fields (RMS reused, cutoff new, seed reused) survive");
 
             SelfTest.Check(prbsRecipe.Describe() == "PRBS PN23 @ 9600 bit/s @ 48000 Hz"
-                && whiteRecipe.Describe() == "Noise 0.1 RMS / white @ 48000 Hz"
-                && bandRecipe.Describe() == "Noise 0.1 RMS / 480 Hz bw @ 48000 Hz"
+                && whiteRecipe.Describe() == "Noise 0.1 RMS before filter (legacy) / white @ 48000 Hz"
+                && bandRecipe.Describe() == "Noise 0.1 RMS before filter (legacy) / 480 Hz bw @ 48000 Hz"
                 && harm.Describe() == "Harmonics 2 @ 100 Hz @ 48000 Hz",
                 "recipe describe: the four exact goldens ("
                 + prbsRecipe.Describe() + " | " + whiteRecipe.Describe() + " | "

@@ -109,8 +109,8 @@ CASES=[
   'if (customWindow.Length < fftSize)','if (customWindow.Length == 0)',
   'StftCustomWindowProbe','streamer rejects a short custom window',None),
  ('native snap loses rounded boundary',CHART/'NativeDigitalEdges.cs',
-  'if (x < time && Math.Abs(x - time) > maxDistance) lo = mid + 1;',
-  'if (x < time - maxDistance) lo = mid + 1;',
+  'if (x < visibleMin || (x < time && Math.Abs(x - time) > maxDistance)) lo = mid + 1;',
+  'if (x < visibleMin || x < time - maxDistance) lo = mid + 1;',
   'NativeEdgeSearchProbe','large floating-point radius boundary','chart'),
 ]
 

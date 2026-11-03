@@ -1,4 +1,6 @@
-﻿**R282.498 — صف جاری:** صف push prefix را حفظ می‌کند اما Live پس از فشار ادامه نمی‌دهد؛ gap دقیق، firmware/برد، STOP و Windows باز. SPI عادی/پرسرعت، ADC، MSO و Native فعال؛ کرش معوق و تست تکراری تحمیل نشود. [شرح](THREE_SESSION_PROGRESS_R498_2026-11-03.md).
+﻿**R282.499 — تست‌های خودکار و مرز پذیرش:** ‏ENOB عددی ۳/۰، برچسب ۶/۰، کنترل منفی ۶/۶؛ نویز RMS ‏۸/۰ و UI نرخ ‏۳/۰، جهش ‏۸/۸ + ۲/۲؛ SPI plan/decoder ‏۷/۰، regression ‏۵۹/۰، جهش ‏۴/۴ و wiring ‏۱/۱ با ۲ کنترل منفی. Core مرجع و App metadata مصنوعی‌اند، Windows/WPF و برد نیستند. برای SPI، پیشنهاد ۱۰ MS/s توان واقعی یا بی‌اتلافی را ثابت نمی‌کند؛ خودکار اعمال نمی‌شود و بررسی loss/phase باز است. تست‌های موفق کاربر تکرار نشوند؛ [شرح](THREE_SESSION_PROGRESS_R499_2026-11-03.md).
+
+**R282.498 — صف جاری:** صف push prefix را حفظ می‌کند اما Live پس از فشار ادامه نمی‌دهد؛ gap دقیق، firmware/برد، STOP و Windows باز. SPI عادی/پرسرعت، ADC، MSO و Native فعال؛ کرش معوق و تست تکراری تحمیل نشود. [شرح](THREE_SESSION_PROGRESS_R498_2026-11-03.md).
 
 **R282.497 — صف پیشین:** B4/B14 در دامنهٔ نرم‌افزاری بسته، پذیرش Windows/برد و STOP/gap باز است؛ از کاربر اکنون تکرار یا تست کرش خواسته نمی‌شود. ادامهٔ ADC/LA، SPI، MSO، Measurement و Native. [شرح](THREE_SESSION_PROGRESS_R497_2026-11-03.md).
 

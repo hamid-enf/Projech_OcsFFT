@@ -336,7 +336,7 @@
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <TextBlock Grid.Row="0" Text="SINAD / ENOB:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
-                                           ToolTip="IEEE Std 1241-2010 Signal-to-Noise-and-Distortion ratio and Effective Number of Bits: (SINAD - 1.7609) / 6.0206." />
+                                           ToolTip="ENOB is computed from the measured input amplitude as max(0, (SINAD - 1.7609) / 6.0206). No full-scale amplitude correction or ADC calibration is assumed; demo data are synthetic." />
                                 <TextBlock Grid.Row="0" Grid.Column="1" x:Name="SinadEnobText" FontFamily="Consolas" FontWeight="SemiBold" Foreground="#FF8CE99A" Text="—" Margin="0,2" TextWrapping="Wrap" />
 
                                 <TextBlock Grid.Row="1" Text="THD / SNR:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
@@ -511,7 +511,7 @@
                                         <ComboBoxItem Content="TIE Jitter RMS (s)" />
                                         <ComboBoxItem Content="C2C Jitter RMS (s)" />
                                         <ComboBoxItem Content="SINAD (dB)" />
-                                        <ComboBoxItem Content="ENOB (bits)" />
+                                        <ComboBoxItem Content="ENOB (bits, input amplitude)" ToolTip="No full-scale correction is applied; this is not a calibrated ADC full-scale ENOB." />
                                     </ComboBox>
                                     <Button x:Name="ResetStatsButton" Grid.Column="1" Content="Reset Stats"
                                             Height="23" Padding="7,1" Margin="5,0,0,0"
@@ -570,7 +570,7 @@
                                         <ComboBoxItem Content="Cycle RMS (V)" />
                                         <ComboBoxItem Content="TIE Jitter RMS (s)" />
                                         <ComboBoxItem Content="SINAD (dB)" />
-                                        <ComboBoxItem Content="ENOB (bits)" />
+                                        <ComboBoxItem Content="ENOB (bits, input amplitude)" ToolTip="No full-scale correction is applied; this is not a calibrated ADC full-scale ENOB." />
                                     </ComboBox>
                                 </Grid>
 

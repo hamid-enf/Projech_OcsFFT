@@ -1,4 +1,6 @@
-﻿**R282.498 — ادامهٔ جاری:** صف push تا arm بعد از overflow suffix را رد، prefix را تخلیه و سپس خطای gap نامعلوم صادر می‌کند؛ شمارش event شمارش نمونه نیست. A-PC-05/B04 باز، ۱۸/۱۱۱/۳۳؛ STOP/DMA و Windows/برد باز، کرش معوق. [شرح](THREE_SESSION_PROGRESS_R498_2026-11-03.md).
+﻿**R282.499 — ادامهٔ جاری:** ‏MM-04 در Measurement Suite با نام‌گذاری ENOB ورودی‌مرجع بدون full-scale بسته شد؛ numeric ‏۳/۰، برچسب ‏۶/۰ و کنترل منفی ‏۶/۶. SL-10: RMS خروجی آماری با حالت opt-in، کنترل legacy، Core ‏۸/۰ و UI fake ‏۳/۰؛ UI در cutoff تمام‌باند اکنون عمداً سفید می‌ماند. SPI طرح ‏۲۵۰ kHz → واژهٔ ۱ MHz → پیشنهاد ۸/۱۰ MS/s و هشدار clock ناکافی؛ probe ‏۷/۰ و mutant ‏۴/۴. اتصال تنظیمات Output→LA، loss/phase/board، STOP، packing واقعی و Windows باز؛ افزایش نرخ ممکن است loss را بدتر کند. مرجع ۲۰/۱۰۹/۳۳، کرش معوق. [شرح](THREE_SESSION_PROGRESS_R499_2026-11-03.md).
+
+**R282.498 — ادامهٔ پیشین:** صف push تا arm بعد از overflow suffix را رد، prefix را تخلیه و سپس خطای gap نامعلوم صادر می‌کند؛ شمارش event شمارش نمونه نیست. A-PC-05/B04 باز، ۱۸/۱۱۱/۳۳؛ STOP/DMA و Windows/برد باز، کرش معوق. [شرح](THREE_SESSION_PROGRESS_R498_2026-11-03.md).
 
 **R282.497 — ادامهٔ پیشین:** B4/B14 با loopback و تست هم‌زمان مصنوعی بسته‌اند؛ snapshot فیلتر هر chunk اتمی است، نه وضعیت فیلتر دو Process هم‌زمان. شمار مرجع ۱۸/۱۱۱/۳۳؛ STOP/DMA و آزمون برد/Windows و سایر ردیف‌ها باز؛ کرش معوق. [شرح](THREE_SESSION_PROGRESS_R497_2026-11-03.md).
 

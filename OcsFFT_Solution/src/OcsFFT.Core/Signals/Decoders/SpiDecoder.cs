@@ -244,7 +244,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
 
             double samplesPerClock = EstimateSamplesPerClock(capture, sclk.Value, cs, csActive, seams);
-            if (samplesPerClock > 0.0 && samplesPerClock < 8.0)
+            if (samplesPerClock <= 0.0)
+            {
+                result.Warnings.Add("SPI has no reliable observed clock-period estimate: too few complete periods. "
+                    + "Phase-coherent sampling can hide transitions; unobserved edges and capture quality cannot be verified. "
+                    + "Check the planned output rate and the LA rate independently.");
+            }
+            else if (samplesPerClock < 8.0)
             {
                 // Estimate only from the shortest *observed* full period; a
                 // missing/aliased edge, glitch, or actual device limit cannot

@@ -534,8 +534,11 @@ namespace Enf.OcsFFT.Core.Signals
         public uint PrbsSeed = 127;
 
         // Noise (R163) - NoiseRms and Seed are the EXISTING Tones fields,
-        // reused; only the cutoff is new
+        // reused; the cutoff and the opt-in output-RMS mode are separate
         public double NoiseCutoffHz;
+        /// <summary>Opt-in stationary output RMS for white-noise filtering.
+        /// False preserves the pre-filter RMS of existing recipes.</summary>
+        public bool NoiseNormalizeOutputRms;
 
         // Harmonic editor (R163) - arrays are parallel, k = index + 1
         public double HarmonicFundamentalHz;
@@ -675,6 +678,9 @@ namespace Enf.OcsFFT.Core.Signals
                 { "channel_b_mutual_am_depth", ChannelBMutualAmDepth },
                 { "channel_b_sum", ChannelBSumEnabled }
             };
+            // Omit the opt-in key from old/default recipes for backward
+            // compatibility; absence has always meant pre-filter RMS.
+            if (NoiseNormalizeOutputRms) dict["noise_normalize_output_rms"] = true;
             if (ChannelB != null) dict["channel_b"] = ChannelB.ToDict();
             var sweepList = new List<object>();
             if (SweepListHz != null)
@@ -816,6 +822,7 @@ namespace Enf.OcsFFT.Core.Signals
             recipe.PrbsBitRateHz = Dicts.AsDouble(dict, "prbs_bit_rate_hz", 0);
             recipe.PrbsSeed = (uint)Dicts.AsLong(dict, "prbs_seed", 127);
             recipe.NoiseCutoffHz = Dicts.AsDouble(dict, "noise_cutoff_hz", 0);
+            recipe.NoiseNormalizeOutputRms = Dicts.AsBool(dict, "noise_normalize_output_rms", false);
             recipe.HarmonicFundamentalHz = Dicts.AsDouble(dict, "harmonic_fundamental_hz", 0);
             recipe.HarmonicAmps = ListToDoubles(Dicts.Get(dict, "harmonic_amps"));
             recipe.HarmonicPhasesDeg = ListToDoubles(Dicts.Get(dict, "harmonic_phases_deg"));
@@ -971,7 +978,8 @@ namespace Enf.OcsFFT.Core.Signals
                     return "PRBS PN" + PrbsOrder + " @ " + PrbsBitRateHz.ToString("0.###") +
                            " bit/s @ " + SampleRateHz.ToString("0.##") + " Hz";
                 case SignalRecipeKind.NoiseBand:
-                    return "Noise " + NoiseRms.ToString("0.###") + " RMS / " +
+                    return "Noise " + NoiseRms.ToString("0.###")
+                           + (NoiseNormalizeOutputRms ? " RMS target (statistical) / " : " RMS before filter (legacy) / ") +
                            (NoiseCutoffHz >= SampleRateHz / 2 ? "white" : NoiseCutoffHz.ToString("0.###") + " Hz bw") +
                            " @ " + SampleRateHz.ToString("0.##") + " Hz";
                 case SignalRecipeKind.Harmonic:
@@ -1222,9 +1230,13 @@ namespace Enf.OcsFFT.Core.Signals
                     return null;
 
                 case SignalRecipeKind.NoiseBand:
-                    if (NoiseRms <= 0) return "The noise RMS must be positive.";
+                    if (!(NoiseRms > 0) || double.IsInfinity(NoiseRms))
+                        return "The noise RMS must be finite and positive.";
                     if (double.IsNaN(NoiseCutoffHz) || NoiseCutoffHz <= 0)
                         return "The bandwidth cutoff must be positive (>= Nyquist means white).";
+                    if (NoiseNormalizeOutputRms && NoiseCutoffHz < nyquist
+                        && !(1.0 - Math.Exp(-2.0 * Math.PI * (NoiseCutoffHz / SampleRateHz)) > 0.0))
+                        return "The normalized noise cutoff is too small to represent at this sample rate.";
                     return null;
 
                 case SignalRecipeKind.Harmonic:
@@ -1527,7 +1539,7 @@ namespace Enf.OcsFFT.Core.Signals
                         recipe.NoiseRms, 0, recipe.Seed);
                     if (recipe.NoiseCutoffHz < recipe.SampleRateHz / 2)
                     {
-                        return new FilteredSource(white, recipe.NoiseCutoffHz);
+                        return new FilteredSource(white, recipe.NoiseCutoffHz, recipe.NoiseNormalizeOutputRms);
                     }
                     return white;
                 }

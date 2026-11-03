@@ -1519,7 +1519,7 @@ namespace Enf.OcsFFT.App.Views
                 else
                 {
                     SinadEnobText.Text = s.SinadDb.ToString("0.##", CultureInfo.InvariantCulture)
-                        + " dB  \u00b7  " + s.Enob.ToString("0.##", CultureInfo.InvariantCulture) + " bits";
+                        + " dB  \u00b7  " + s.Enob.ToString("0.##", CultureInfo.InvariantCulture) + " bits (input amplitude; not FS-corrected)";
                     if (ThdSnrText != null)
                     {
                         string thdStr = s.ThdDb <= -135.0
@@ -1574,7 +1574,7 @@ namespace Enf.OcsFFT.App.Views
                     SineFitText.Text = EngineeringFormat.Format(_sineFit.AmplitudePeak, "Vpk")
                         + " \u2220" + _sineFit.PhaseDeg.ToString("0.##", CultureInfo.InvariantCulture) + "\u00b0"
                         + " \u00b7 " + _sineFit.SinadDb.ToString("0.#", CultureInfo.InvariantCulture) + " dB ("
-                        + _sineFit.Enob.ToString("0.##", CultureInfo.InvariantCulture) + "b)";
+                        + _sineFit.Enob.ToString("0.##", CultureInfo.InvariantCulture) + "b input amplitude; not FS-corrected)";
                 }
             }
             if (DualChannelText != null)
@@ -2116,7 +2116,7 @@ namespace Enf.OcsFFT.App.Views
                         if (_spectral != null && _spectral.IsValid) LogOne(stampSec, "SINAD (dB)", _spectral.SinadDb, minLimit, maxLimit, ref logged);
                         break;
                     case 13:
-                        if (_spectral != null && _spectral.IsValid) LogOne(stampSec, "ENOB (bits)", _spectral.Enob, minLimit, maxLimit, ref logged);
+                        if (_spectral != null && _spectral.IsValid) LogOne(stampSec, "ENOB (bits) [input amplitude; no FS correction]", _spectral.Enob, minLimit, maxLimit, ref logged);
                         break;
                     default:
                         LogOne(stampSec, "Rise (s)", _ieee.MeanRiseSeconds, minLimit, maxLimit, ref logged);

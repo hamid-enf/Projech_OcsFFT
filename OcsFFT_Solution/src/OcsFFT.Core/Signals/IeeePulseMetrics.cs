@@ -61,6 +61,8 @@ namespace Enf.OcsFFT.Core.Signals
         public double DcOffset;
         public double ResidualRms;
         public double SinadDb;
+        /// <summary>Input-amplitude-referred ENOB from SINAD, clamped at zero.
+        /// No full-scale amplitude correction or ADC calibration is assumed.</summary>
         public double Enob;
     }
 
@@ -108,6 +110,8 @@ namespace Enf.OcsFFT.Core.Signals
         public int FftLength;
         public double FundamentalHz;
         public double SinadDb;
+        /// <summary>Input-amplitude-referred ENOB from SINAD, clamped at zero.
+        /// No full-scale amplitude correction or ADC calibration is assumed.</summary>
         public double Enob;
         public double ThdPlusNDb;
         public double ThdPlusNPercent;

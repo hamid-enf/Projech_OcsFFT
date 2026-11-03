@@ -71,8 +71,14 @@ class AuditControls(unittest.TestCase):
             self.check_doc(self.doc.replace(line, line.replace(' | خرابی |', ' ||'), 1))
 
     def test_stale_summary_and_broken_link(self):
+        row = next(line for line in self.doc.splitlines() if line.startswith('| ۱: Scope |'))
+        parts = row.split('|')
+        current = int(parts[2].strip().translate(str.maketrans('۰۱۲۳۴۵۶۷۸۹', '0123456789')))
+        parts[2] = ' ' + str(current + 1).translate(str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹')) + ' '
+        changed = '|'.join(parts)
+        self.assertNotEqual(row, changed)
         with self.assertRaisesRegex(ValueError, 'stale summary'):
-            self.check_doc(self.doc.replace('| ۱: Scope | ۲ | ۱۹ | ۶ | ۲۷ |', '| ۱: Scope | ۳ | ۱۹ | ۶ | ۲۷ |', 1))
+            self.check_doc(self.doc.replace(row, changed, 1))
         with self.assertRaisesRegex(ValueError, 'broken local document link'):
             self.check_doc(self.doc.replace('../Debugs_v0.11.zip', '../nonexistent-v011-input.zip', 1))
 

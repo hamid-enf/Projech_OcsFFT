@@ -2,7 +2,9 @@
 
 # مرجع وضعیت سه سشن Debugs v0.11
 
-**ارجاع جاری R282.498:** ‏صف push میزبان prefix موجود را هنگام overflow حفظ و پیش از خطا تخلیه می‌کند؛ suffix نامعلوم رد و رخدادها جدا شمرده می‌شوند. fake ‏**۷/۰** و جهش ‏**۵/۵**؛ نه zero-loss، gap دقیق یا آزمون برد. A-PC-05 و B04 باز؛ شمار **۱۸/۱۱۱/۳۳**. [شرح](THREE_SESSION_PROGRESS_R498_2026-11-03.md).
+**ارجاع جاری R282.499:** ‏MM-04 با برچسب ورودی‌مرجع ENOB و SL-10 با RMS خروجی آماری opt-in و سازگاری recipe قدیمی بسته شدند. پیشنهاد SPI از نرخ واژهٔ DMA و هشدار clock ناکافی اضافه شده‌اند ولی اتصال زندهٔ Output→LA، نرخ/phase و برد هنوز بازند. شمار **۲۰/۱۰۹/۳۳**. [شرح](THREE_SESSION_PROGRESS_R499_2026-11-03.md).
+
+**ارجاع پیشین R282.498:** ‏صف push میزبان prefix موجود را هنگام overflow حفظ و پیش از خطا تخلیه می‌کند؛ suffix نامعلوم رد و رخدادها جدا شمرده می‌شوند. fake ‏**۷/۰** و جهش ‏**۵/۵**؛ نه zero-loss، gap دقیق یا آزمون برد. A-PC-05 و B04 باز؛ شمار **۱۸/۱۱۱/۳۳**. [شرح](THREE_SESSION_PROGRESS_R498_2026-11-03.md).
 
 **ارجاع پیشین R282.497:** ‏B4 و B14 در دامنهٔ نرم‌افزاری گزارش بسته شدند: observer خراب پیام fault را پنهان نمی‌کند؛ پمپ با backoff و شمارنده کار می‌کند؛ تنظیمات و ضریب فیلتر در هر chunk یکپارچه‌اند. UDP ساختگی/loopback **۲۶/۰** و front-end هم‌زمان **۸/۰**؛ نه اثبات zero-loss، STOP، Windows/برد یا علت کرش. شمار **۱۸/۱۱۱/۳۳**. [شرح](THREE_SESSION_PROGRESS_R497_2026-11-03.md).
 
@@ -45,9 +47,9 @@
 | سشن | انجام‌شده | باز | در صف | جمع ردیف‌ها |
 |---|---:|---:|---:|---:|
 | ۱: Scope | ۴ | ۱۷ | ۶ | ۲۷ |
-| ۲: Mixed / Measurement / Signal Lab | ۱۳ | ۴۴ | ۳ | ۶۰ |
+| ۲: Mixed / Measurement / Signal Lab | ۱۵ | ۴۲ | ۳ | ۶۰ |
 | ۳: LA / Digital Output / offload | ۱ | ۵۰ | ۲۴ | ۷۵ |
-| جمع | ۱۸ | ۱۱۱ | ۳۳ | ۱۶۲ |
+| جمع | ۲۰ | ۱۰۹ | ۳۳ | ۱۶۲ |
 
 اینها **تعداد ردیف‌های ردیابی** هستند، نه ۱۶۲ کار مستقل: بعضی نیازمندی‌ها، باگ‌ها و ردیف‌های backlog عمداً به یک مسیر مشترک اشاره می‌کنند؛ شناسه‌ها برای جلوگیری از گم‌شدن درخواست‌ها جدا مانده‌اند.
 
@@ -164,7 +166,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 | <code dir="ltr">MM-01</code> | خرابی | **باز** | تفکیک raw و conditioned برای اندازه‌گیری rise، overshoot و jitter روشن و تست شود. |
 | <code dir="ltr">MM-02</code> | خرابی | **باز** | تشخیص کاذب sine محافظه‌کارانه بهبود و مصنوعی تست شده؛ heuristic معادل پذیرش IEEE و همهٔ duty/noise نیست. |
 | <code dir="ltr">MM-03</code> | بررسی | **باز** | تعریف population/sample jitter و درجات آزادی مستقل تعیین شود. |
-| <code dir="ltr">MM-04</code> | خرابی | **باز** | full-scale و دامنه برای ENOB مشخص و برچسب‌گذاری شوند. |
+| <code dir="ltr">MM-04</code> | خرابی | **انجام‌شده** | هر دو ENOB در Measurement Suite ورودی‌مرجع و بدون full-scale correction برچسب دارند؛ numeric ‏۳/۰ و نگهبان برچسب ‏۶/۰ با کنترل منفی ‏۶/۶. مقدار تغییر نکرده، نام metric در log تغییر کرده؛ WPF و برد جداگانه بازند. |
 | <code dir="ltr">MM-05</code> | بررسی | **باز** | SineFit، hint، alias و SINAD با ورودی مرجع و غیرسینوسی سنجیده شوند. |
 | <code dir="ltr">MM-06</code> | بهینه‌سازی | **باز** | notch ثابت و padding در مقابل drift بررسی شوند. |
 | <code dir="ltr">MM-07</code> | بررسی | **باز** | lag/phase دو کانال بدون اثبات sync فیزیکی گزارش قطعی نشود. |
@@ -190,7 +192,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 | <code dir="ltr">SL-07</code> | خرابی | **انجام‌شده** | uniform صفر برای Gaussian و پارامترهای non-finite با C# **5/0** محافظت شدند. |
 | <code dir="ltr">SL-08</code> | خرابی | **انجام‌شده** | خروجی non-finite جدول در <code dir="ltr">Sample</code> با index رد می‌شود؛ C# **8/0**. |
 | <code dir="ltr">SL-09</code> | خرابی | **باز** | guard متناهی و کران <code dir="ltr">2^63</code> اضافه و **16/0** بررسی شده؛ truncation تاریخی عمداً حفظ است، پس درخواست rounding/drift هنوز تعیین تکلیف نشده است. |
-| <code dir="ltr">SL-10</code> | بررسی | **باز** | RMS نویز محدودباند باید با پنجره و seed مشخص سنجیده شود. |
+| <code dir="ltr">SL-10</code> | خرابی | **انجام‌شده** | حالت RMS خروجی آماری در مولد نویز opt-in است؛ recipe قدیمی حالت پیش‌فیلتر را حفظ می‌کند. Core ‏۸/۰، متد واقعی انتشار نرخ ‏۳/۰ و جهش‌ها ‏۸/۸ + ۲/۲؛ پنجرهٔ کوتاه و DAC تضمین نشده‌اند. UI دیگر cutoff تمام‌باند را به ۰٫۴۵fs تبدیل نمی‌کند و خروجی آن مورد خاص نسبت به UI قبلی عمداً تغییر می‌کند. |
 | <code dir="ltr">SL-11</code> | بررسی | **باز** | دورهٔ اعشاری sweep و مبدأ فاز با fixture تست شوند. |
 | <code dir="ltr">SL-12</code> | بررسی | **باز** | قرارداد phase و alias شکل‌های naive مستقل تثبیت شود. |
 | <code dir="ltr">SL-13</code> | بهینه‌سازی | **باز** | تولید live روی UI، ring و underrun به worker قابل‌اندازه‌گیری نیاز دارند. |
@@ -263,7 +265,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 | <code dir="ltr">A-PC-08</code> | خرابی | **باز** | refusal توصیف می‌شود؛ Deep Capture و ادامهٔ صادقانه با gap/ظرفیت واقعی تکمیل نشده‌اند. |
 | <code dir="ltr">A-PC-09</code> | خرابی | **باز** | seam در چند decoder با fixture تقویت شده؛ تمام پروتکل‌ها، continuation و نرخ بالا هنوز کامل نیستند. |
 | <code dir="ltr">A-PC-10</code> | خرابی | **باز** | خطا و timer-release در مسیرهایی محافظت شده؛ chunk طولانی SPI، CS، sync و checksum/CRC کامل سنجیده نشده‌اند. |
-| <code dir="ltr">A-PC-11</code> | سخت‌سازی | **باز** | SPI زیر ۸ نمونه در هر clock هدف حسابی نرخ را از کوتاه‌ترین period مشاهده‌شده اعلام می‌کند، بدون عبور از seam و با هشدار محدودیت سخت‌افزار؛ اتصال یکپارچهٔ Output→LA، phase و سنجش برد باز است. |
+| <code dir="ltr">A-PC-11</code> | سخت‌سازی | **باز** | preview ‏SPI از نرخ واژهٔ DMA حداقل ۸× و ترجیحاً ۱۰× پیشنهاد می‌دهد؛ clock مشاهده‌نشده و نمونه‌برداری هم‌فاز هشدار دارند. probe ‏۷/۰ و جهش ‏۴/۴ مصنوعی‌اند؛ تبادل خودکار نرخ Output→LA، phase و board باز است. |
 
 ### قابلیت‌های پیشنهادی master دیجیتال
 
@@ -302,7 +304,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 | <code dir="ltr">B16</code> | بهینه‌سازی | **باز** | guide فعلی حفظ شده؛ renderer سریع، سبک مشترک و ۱۰هزار cell واقعی benchmark نشده‌اند. |
 | <code dir="ltr">B17</code> | بهینه‌سازی | **در صف** | store فشرده، pooling و آمار edge بدون حذف acquisition. |
 | <code dir="ltr">B18</code> | بهینه‌سازی | **در صف** | edge pyramid و رندر تک‌پیمایشی با oracle داده و کارایی. |
-| <code dir="ltr">B19</code> | سخت‌سازی | **باز** | هشدار کم‌نمونه در decoder SPI موجود است؛ پیشنهاد نرخ end-to-end و phase-aware باقی است. |
+| <code dir="ltr">B19</code> | سخت‌سازی | **باز** | هشدار decoder و پیشنهاد نرخ preview جداگانه پیاده شد؛ مدل ۲۵۰ kHz/۱ MS/s هشدار و پیشنهاد ۱۰ MS/s می‌دهد. ارتباط تنظیمات دو پنجره، phase واقعی و آزمون یکپارچه/برد باقی است. |
 | <code dir="ltr">B20</code> | خرابی | **باز** | خطای sync و release در مسیرهایی پوشش دارند؛ fallback و failure همهٔ مسیرها هنوز ممیزی شوند. |
 | <code dir="ltr">B21</code> | بهینه‌سازی | **در صف** | انتقال table به حافظهٔ مناسب تنها با نقشه و jitter سنجیده‌شده. |
 | <code dir="ltr">B22</code> | قابلیت | **باز** | capture، refusal و gap جزئی‌اند؛ deep 12M و push فیزیکی آماده نیستند. |

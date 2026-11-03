@@ -822,6 +822,10 @@
                                 <Label Content="RMS" />
                                 <TextBox Grid.Column="1" x:Name="NoiseRmsBox" Text="0.1" TextChanged="OnParameterTextChanged" />
                             </Grid>
+                            <CheckBox x:Name="NoiseNormalizeCheck" Margin="0,6,0,0" IsChecked="True"
+                                      Content="Target output RMS (statistical)"
+                                      ToolTip="On: stationary expected output RMS. Short or narrow-band windows vary. Off: legacy input white-noise RMS before filtering."
+                                      Checked="OnNoiseRmsModeChanged" Unchecked="OnNoiseRmsModeChanged" />
                             <Grid Margin="0,6,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="130" />

@@ -1482,6 +1482,8 @@ namespace Enf.OcsFFT.App.Views
                     + "\nSynthetic preview decoder: " + (decOk
                         ? ("PASS (" + verifiedCommands + "/" + plan.CommandCount + " commands, " + frames + " items, 1st: " + sampleFrame + ")")
                         : "FAIL (" + decFailure + ")") + " · pin waveform not measured";
+                string spiSamplingAdvice = SpiLoopbackAdvice.Describe(plan);
+                if (!string.IsNullOrEmpty(spiSamplingAdvice)) _encVerdictText.Text += "\n" + spiSamplingAdvice;
                 if (HintText != null)
                 {
                     HintText.Text = "Encoder preview live \u2014 Left-drag to pan, Right-drag/wheel to zoom across bits & bytes ("

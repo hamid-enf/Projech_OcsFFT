@@ -467,6 +467,7 @@ namespace Enf.OcsFFT.App.Views
                 case SignalRecipeKind.NoiseBand:
                     NoiseRmsBox.Text = Num(recipe.NoiseRms);
                     NoiseCutoffBox.Text = Num(recipe.NoiseCutoffHz);
+                    NoiseNormalizeCheck.IsChecked = recipe.NoiseNormalizeOutputRms;
                     NoiseSeedBox.Text = recipe.Seed.ToString(CultureInfo.InvariantCulture);
                     break;
 
@@ -835,6 +836,7 @@ namespace Enf.OcsFFT.App.Views
                 case SignalRecipeKind.NoiseBand:
                     recipe.NoiseRms = Parse(NoiseRmsBox.Text, 0, ref error, "noise RMS");
                     recipe.NoiseCutoffHz = Parse(NoiseCutoffBox.Text, 0, ref error, "bandwidth");
+                    recipe.NoiseNormalizeOutputRms = NoiseNormalizeCheck != null && NoiseNormalizeCheck.IsChecked == true;
                     recipe.Seed = (int)Parse(NoiseSeedBox.Text, 0, ref error, "seed");
                     break;
 
@@ -945,10 +947,8 @@ namespace Enf.OcsFFT.App.Views
         {
             if (r == null || !(fs > 0.0)) return;
             r.SampleRateHz = fs;
-            if (r.Kind == SignalRecipeKind.NoiseBand && r.NoiseCutoffHz >= fs * 0.5)
-            {
-                r.NoiseCutoffHz = fs * 0.45;
-            }
+            // Noise bandwidth at or above Nyquist is a valid full-band
+            // request; do not silently turn it into a filtered recipe.
             if (r.Modulator != null) PropagateChannelSampleRate(r.Modulator, fs);
             if (r.Steps != null)
             {
@@ -2443,6 +2443,11 @@ namespace Enf.OcsFFT.App.Views
                 active ? "Brush.AccentText" : "Brush.Text");
         }
 
+        private void OnNoiseRmsModeChanged(object sender, RoutedEventArgs e)
+        {
+            if (ValidationText != null) UpdateValidation(); // also safe during InitializeComponent
+        }
+
         private void OnParameterTextChanged(object sender, TextChangedEventArgs e)
         {
             if (ValidationText == null) return; // during InitializeComponent
@@ -3355,6 +3360,7 @@ namespace Enf.OcsFFT.App.Views
                 case SignalRecipeKind.NoiseBand:
                     r.NoiseRms = 0.15;
                     r.NoiseCutoffHz = fs * 0.25;
+                    r.NoiseNormalizeOutputRms = true;
                     break;
                 case SignalRecipeKind.Pwm:
                     r.PwmFrequencyHz = Math.Min(fs * 0.2, safeCarrier);

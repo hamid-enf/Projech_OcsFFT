@@ -53,6 +53,8 @@ def main():
     def runtime_probe(name, folder, extra=()):
         add(name, 'tools/' + folder + '/run_linux.py', runtime_core + ['--out', out / name] + list(extra))
 
+    add('debugs-v011-audit', 'tools/DebugsV011Audit/verify.py')
+    add('debugs-v011-audit-controls', 'tools/DebugsV011Audit/test_verify.py')
     add('core', 'tools/net472_compile_probe.py', ref + ['--out', core])
     add('app-synthetic', 'tools/AppSyntheticCompileProbe/run_linux.py', base + ['--refs', a.wpf_refs, '--core-dir', core, '--out', out / 'app'])
     runtime_probe('reported', 'ReportedSelfTestProbe')
@@ -81,6 +83,14 @@ def main():
     add('logic-block-mutations', 'tools/LogicBlockIntegrityProbe/run_mutations.py', refs_core + ['--out', out / 'logic-block-mutations'])
     add('logic-record-integrity', 'tools/LogicRecordIntegrityProbe/run_linux.py', refs_core + ['--out', out / 'logic-record-integrity'])
     add('logic-record-mutations', 'tools/LogicRecordIntegrityProbe/run_mutations.py', refs_core + ['--out', out / 'logic-record-mutations'])
+    runtime_probe('signal-noise-rms', 'SignalNoiseRmsProbe')
+    add('signal-noise-rms-mutations', 'tools/SignalNoiseRmsProbe/run_mutations.py', runtime_core + ['--out', out / 'signal-noise-rms-mutations'])
+    add('signal-noise-rms-wiring', 'tools/SignalNoiseRmsProbe/test_wiring.py')
+    add('signal-noise-rate-ui', 'tools/SignalNoiseRmsProbe/run_app_rate.py', runtime_core + ['--out', out / 'signal-noise-rate-ui'])
+    add('signal-noise-rate-ui-mutations', 'tools/SignalNoiseRmsProbe/test_app_mutants.py', runtime_core + ['--out', out / 'signal-noise-rate-ui-mutations'])
+    runtime_probe('measurement-enob', 'MeasurementEnobProbe')
+    add('measurement-enob-labels', 'tools/MeasurementEnobProbe/check_labels.py')
+    add('measurement-enob-label-negative', 'tools/MeasurementEnobProbe/test_guards.py')
     runtime_probe('mso-fresh-capture', 'MsoFreshCaptureProbe')
     runtime_probe('mso-peeler-full', 'MsoPeelerIntegrityProbe')
     runtime_probe('mso-sideband-integrity', 'MsoSidebandIntegrityProbe', ['--long-fallback'])
@@ -92,6 +102,9 @@ def main():
     add('mso-alignment-contract', 'tools/MsoAlignmentPerfProbe/check_contract.py')
     add('mso-alignment-negative-controls', 'tools/MsoAlignmentPerfProbe/test_static_guards.py')
     runtime_probe('spi-trigger-index', 'SpiTriggerIndexProbe')
+    runtime_probe('spi-sampling-advice', 'SpiSamplingAdviceProbe')
+    add('spi-sampling-advice-mutations', 'tools/SpiSamplingAdviceProbe/run_mutations.py', runtime_core + ['--out', out / 'spi-sampling-advice-mutations'])
+    add('spi-sampling-advice-wiring', 'tools/SpiSamplingAdviceProbe/test_wiring.py')
     runtime_probe('spi-offload-reference', 'SpiOffloadPrototype')
     add('r483-mutations', 'tools/Round483MutationProbe/run_linux.py', runtime_core + ['--out', out / 'r483-mutations'])
     add('r477-mutations', 'tools/Round477MutationProbe/run_linux.py', runtime_core + ['--out', out / 'r477-mutations'])
@@ -189,7 +202,7 @@ def main():
     add('start-race', 'tools/StartRaceProbe/run_linux.py', ref + ['--out', core])
     add('scope-start-wiring', 'tools/StartRaceProbe/test_scope_wiring.py')
     add('scope-tail-warning', 'tools/StartRaceProbe/test_scope_tail_warning.py')
-    add('crash-log-triage', 'tools/CrashEvidenceProbe/test_triage_gate.py')
+    # Crash investigation is currently deferred at the owner's request.
     stages.append(('firmware-host', ['sh', str(ROOT / 'firmware/enf/tests/run.sh')]))
     if not a.skip_static:
         add('static-comprehensive', 'tools/static_checks.py')
