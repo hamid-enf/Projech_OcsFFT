@@ -199,8 +199,11 @@ internal static class UdpFaultProbe
         {
             dev.Open(); dev.Configure(Request()); dev.Start(); source.Inject(true);
             refusedBoard.StopStatus = EnfProtocol.StBadCmd; int before = refusedBoard.Stops;
-            dev.Stop(); dev.Stop();
-            Check("fault STOP refusal preserves faulted state and invalid finals", refusedBoard.Stops == before + 1
+            bool refused = false;
+            try { dev.Stop(); }
+            catch (InvalidOperationException ex) { refused = ex.Message.Contains("STOP refused") && ex.Message.Contains("0x01"); }
+            dev.Stop(); // a failed STOP is still not automatically sent twice
+            Check("fault STOP refusal preserves faulted state and invalid finals", refused && refusedBoard.Stops == before + 1
                 && dev.State == DeviceState.Faulted && !dev.LastFinals.Valid && dev.WireAxisEstimated);
         }
         var raced = new HandshakeBoard();

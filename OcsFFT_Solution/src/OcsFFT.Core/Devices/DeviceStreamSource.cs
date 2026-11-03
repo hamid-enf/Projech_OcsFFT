@@ -441,6 +441,7 @@ namespace Enf.OcsFFT.Core.Devices
                 long buffered = _appended - _drained;
                 int n = (int)Math.Min((long)count, buffered);
                 if (n <= 0) return new double[0];
+                EnsureEmissionFits(n);
                 double[] result = new double[n];
                 int capacity = _ring.Length;
                 // R64 (S2-11): the drain twin — two segment copies under
@@ -477,6 +478,7 @@ namespace Enf.OcsFFT.Core.Devices
                 long buffered = _appended - _drained;
                 int n = (int)Math.Min((long)maxCount, buffered);
                 if (n <= 0) return 0;
+                EnsureEmissionFits(n);
                 int capacity = _ring.Length;
                 // R64 (S2-11): the drain twin's two-segment law (see
                 // Generate) — the gate holds for two memcpys.
@@ -538,6 +540,7 @@ namespace Enf.OcsFFT.Core.Devices
                 }
                 int n = (int)Math.Min((long)maxCount, cap);
                 if (n <= 0) return 0;
+                EnsureEmissionFits(n);
                 wireStartIndex = _emitWire;
                 int capacity = _ring.Length;
                 // R64 (S2-11): the drain twin's two-segment law (see
@@ -554,6 +557,15 @@ namespace Enf.OcsFFT.Core.Devices
                 AdvanceWire(_drained);
                 return n;
             }
+        }
+
+        // Caller holds _gate. Refuse before copying or moving the read
+        // pointer, so an unrepresentable emitted count cannot wrap or
+        // silently consume the still-buffered samples.
+        private void EnsureEmissionFits(int count)
+        {
+            if (_emitted > long.MaxValue - count)
+                throw new InvalidOperationException("Stream emission counter exhausted; buffered samples remain undrained.");
         }
 
         /// <summary>R282ac: advance the wire accounting to a local index —

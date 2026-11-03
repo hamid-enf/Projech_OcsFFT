@@ -81,6 +81,7 @@ namespace Enf.OcsFFT.Core.Devices
         private long _emitted;       // samples handed out by Generate/GenerateInto
         private long _overflowDropped;
         private long _totalAppended;   // R282g: the monotonic total (PumpedSamples) — survives growth re-seating
+        private bool _accountingSaturated; // diagnostic totals are lower bounds when true
         private bool _disposed;
         private double[] _pumpSlice;   // the PUMP thread's own buffer (never the UI's)
         private string _growthNotice;   // R282ao: the growth fence's handoff — written under _gate, fired OUTSIDE it
@@ -171,11 +172,19 @@ namespace Enf.OcsFFT.Core.Devices
         }
 
         /// <summary>Total samples the pump moved tap->staging (the pump
-        /// summary line's number — with OverflowDroppedSamples it closes
-        /// the conservation account: staged + dropped = moved).</summary>
+        /// summary line's number. If AccountingSaturated is true, this or
+        /// the overflow count is a lower bound rather than an exact total).</summary>
         public long PumpedSamples
         {
             get { lock (_gate) { return _totalAppended; } }   // R282g: the monotonic total, never re-seated
+        }
+
+        /// <summary>At least one staging diagnostic total saturated; its
+        /// maximum represents a lower bound, not an exact count. Sticky
+        /// across Reset, and not proof of physical loss or continuity.</summary>
+        public bool AccountingSaturated
+        {
+            get { lock (_gate) { return _accountingSaturated; } }
         }
 
         /// <summary>R32/V2 S2-03: this stage's pump pass threw — the pump
@@ -202,7 +211,8 @@ namespace Enf.OcsFFT.Core.Devices
 
         /// <summary>One pump pass (PUMP THREAD ONLY): move EVERYTHING the
         /// tap currently holds into staging, in order, in slices of
-        /// StreamDrain.SlicePointsPerPull. Returns the samples moved. A
+        /// StreamDrain.SlicePointsPerPull. Returns the samples moved,
+        /// capped at Int32.MaxValue if an unusually long pass exceeds it. A
         /// disposed stage pulls nothing — data the pump never took stays
         /// in the tap, counted there, never lost mid-chain.</summary>
         public int PumpOnce()
@@ -210,6 +220,8 @@ namespace Enf.OcsFFT.Core.Devices
             lock (_gate)
             {
                 if (_disposed) return 0;
+                // Rebase before pulling upstream; no extra lock per slice.
+                RebaseLocalIndicesIfNeeded(StreamDrain.SlicePointsPerPull);
             }
             if (_pumpSlice == null)
             {
@@ -248,6 +260,7 @@ namespace Enf.OcsFFT.Core.Devices
                     }
                     _stagedWireHead = batchWire + got;
                     growthPending = !AppendCore(_pumpSlice, got);
+                    if (!growthPending) RebaseLocalIndicesIfNeeded(_pumpSlice.Length);
                 }
                 if (growthPending)
                 {
@@ -260,6 +273,11 @@ namespace Enf.OcsFFT.Core.Devices
                     // pushed it further behind — the audit's reinforcing
                     // loop).
                     GrowStagingAndAppend(_pumpSlice, got);
+                    lock (_gate)
+                    {
+                        if (_disposed) return moved;
+                        RebaseLocalIndicesIfNeeded(_pumpSlice.Length);
+                    }
                 }
                 // R282ao: the growth notice fires OUTSIDE the gate — the
                 // logger can never stall the ring, and the re-seat it reports
@@ -271,9 +289,36 @@ namespace Enf.OcsFFT.Core.Devices
                     _growthNotice = null;
                     Log.Info(notice);   // R282ao: the growth fence — fired outside the gate
                 }
-                moved += got;
+                moved = moved > int.MaxValue - got ? int.MaxValue : moved + got;
             }
             return moved;
+        }
+
+        // Subtract whole rotations without changing physical ring slots,
+        // pending wire boundaries, absolute wire positions or sample order.
+        // Caller holds _gate, before the upstream tap is consumed.
+        private void RebaseLocalIndicesIfNeeded(int incoming)
+        {
+            if (_appended <= long.MaxValue - incoming) return;
+            long shift = (_drained / _staging.Length) * (long)_staging.Length;
+            if (shift <= 0) throw new InvalidOperationException("Invalid staging ring coordinates cannot be rebased.");
+            _appended -= shift;
+            _drained -= shift;
+            if (_emitWireArmed) _wireCursorLocal -= shift;
+            else _wireCursorLocal = 0;
+            int boundaries = _segLocal.Count;
+            for (int i = 0; i < boundaries; i++)
+                _segLocal.Enqueue(_segLocal.Dequeue() - shift);
+        }
+
+        private void AddAccounting(ref long total, long amount)
+        {
+            if (total > long.MaxValue - amount)
+            {
+                total = long.MaxValue;
+                _accountingSaturated = true;
+            }
+            else total += amount;
         }
 
         /// <summary>The staging append (caller holds _gate). R282g: the
@@ -331,7 +376,7 @@ namespace Enf.OcsFFT.Core.Devices
                     // stall).
                     long drop = buffered + n - newCap;
                     _drained += drop;
-                    _overflowDropped += drop;
+                    AddAccounting(ref _overflowDropped, drop);
                     ceilingDropped = drop;   // R282ao: the fence reports it with the rung
                     AdvanceWire(_drained);   // R282ac: the oldest left — the ledger crosses with it
                     buffered = _appended - _drained;
@@ -365,7 +410,7 @@ namespace Enf.OcsFFT.Core.Devices
             Array.Copy(values, 0, _staging, write, first2);
             if (first2 < n) Array.Copy(values, first2, _staging, 0, n - first2);
             _appended += n;
-            _totalAppended += n;
+            AddAccounting(ref _totalAppended, n);
         }
 
         /// <summary>R32/V2 S2-02: the R282ao fence's ONE composer — the
@@ -524,7 +569,7 @@ namespace Enf.OcsFFT.Core.Devices
                 // stall).
                 long drop = buffered + n - newCap;
                 _drained += drop;
-                _overflowDropped += drop;
+                AddAccounting(ref _overflowDropped, drop);
                 ceilingDropped = drop;   // R282ao: the fence reports it with the rung
                 AdvanceWire(_drained);   // R282ac: the oldest left — the ledger crosses with it
                 buffered = _appended - _drained;
@@ -548,7 +593,7 @@ namespace Enf.OcsFFT.Core.Devices
                     if (drop > 0)
                     {
                         _drained += drop;
-                        _overflowDropped += drop;
+                        AddAccounting(ref _overflowDropped, drop);
                         AdvanceWire(_drained);   // R282ac: the oldest left — the ledger crosses with it
                     }
                     _growthNotice = "Stream pump — staging growth FAILED (OutOfMemory at "
@@ -566,7 +611,7 @@ namespace Enf.OcsFFT.Core.Devices
                     Array.Copy(values, 0, _staging, write2, first3);
                     if (first3 < n) Array.Copy(values, first3, _staging, 0, n - first3);
                     _appended += n;
-                    _totalAppended += n;
+                    AddAccounting(ref _totalAppended, n);
                     return;
                 }
             }
@@ -608,6 +653,7 @@ namespace Enf.OcsFFT.Core.Devices
                 long buffered = _appended - _drained;
                 int n = (int)Math.Min((long)count, buffered);
                 if (n <= 0) return new double[0];
+                EnsureEmissionFits(n);
                 double[] result = new double[n];
                 int capacity = _staging.Length;
                 int read = (int)(_drained % capacity);
@@ -637,6 +683,7 @@ namespace Enf.OcsFFT.Core.Devices
                 long buffered = _appended - _drained;
                 int n = (int)Math.Min((long)maxCount, buffered);
                 if (n <= 0) return 0;
+                EnsureEmissionFits(n);
                 int capacity = _staging.Length;
                 int read = (int)(_drained % capacity);
                 int first = Math.Min(n, capacity - read);
@@ -693,6 +740,7 @@ namespace Enf.OcsFFT.Core.Devices
                 }
                 int n = (int)Math.Min((long)maxCount, cap);
                 if (n <= 0) return 0;
+                EnsureEmissionFits(n);
                 wireStartIndex = _emitWire;
                 int capacity = _staging.Length;
                 int read = (int)(_drained % capacity);
@@ -704,6 +752,15 @@ namespace Enf.OcsFFT.Core.Devices
                 AdvanceWire(_drained);
                 return n;
             }
+        }
+
+        // Caller holds _gate. Refuse before copying or moving the read
+        // pointer, so an unrepresentable emitted count cannot wrap or
+        // silently consume the still-buffered samples.
+        private void EnsureEmissionFits(int count)
+        {
+            if (_emitted > long.MaxValue - count)
+                throw new InvalidOperationException("Stream emission counter exhausted; buffered samples remain undrained.");
         }
 
         /// <summary>R282ac: advance the wire accounting to a local index —

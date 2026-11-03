@@ -1,5 +1,7 @@
 # UDP faults and Scope fault-stop (R282.490)
 
+R518: the immutable R516 battery stopped at **140/207** after **139 passes** because this old fixture invoked a deliberately refused STOP without catching the explicit exception introduced in R512. The fixture now requires the `STOP refused`/`0x01` exception, invalid finals, retained Faulted state and no automatic second STOP. The corrected fixture gives **25/1** on pre-R512 Core/Transport and **26/0** on current synthetic Core/Transport. This is a targeted rerun, not a new full-battery pass.
+
 `UdpFaultProbe` uses the real source on a Linux loopback port and the real
 `EnfDevice` with a fake board/transport. It tests a throwing subscriber,
 continued delivery to other subscribers, reused receive buffer, SID/DSEQ

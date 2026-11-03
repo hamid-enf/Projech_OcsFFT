@@ -7182,11 +7182,13 @@ namespace Enf.OcsFFT.App.Views
             _runPumpStages.Clear();
             _runPumpStagesFrozen = new PumpedSampleSource[0];   // the frozen copy retires with the list (volatile — the worker's last tick sees the old array or nothing, never a torn read)
             long pumpMoved = 0, pumpStaged = 0, stagingDropped = 0;
+            bool accountingSaturated = false;
             foreach (PumpedSampleSource stage in stages)
             {
-                pumpMoved += stage.PumpedSamples;
-                pumpStaged += stage.BufferedCount;
-                stagingDropped += stage.OverflowDroppedSamples;
+                pumpMoved = AddIndexAccounting(pumpMoved, stage.PumpedSamples, ref accountingSaturated);
+                pumpStaged = AddIndexAccounting(pumpStaged, stage.BufferedCount, ref accountingSaturated);
+                stagingDropped = AddIndexAccounting(stagingDropped, stage.OverflowDroppedSamples, ref accountingSaturated);
+                accountingSaturated |= stage.AccountingSaturated;
             }
             if (stages.Length > 0)
             {
@@ -7195,7 +7197,8 @@ namespace Enf.OcsFFT.App.Views
                     + " sample(s), " + pumpStaged.ToString("#,0", CultureInfo.InvariantCulture)
                     + " staged undrained, "
                     + stagingDropped.ToString("#,0", CultureInfo.InvariantCulture)
-                    + " overflow-dropped (disposal rides the device teardown).");
+                    + " overflow-dropped (disposal rides the device teardown)."
+                    + (accountingSaturated ? " One or more accounting totals are lower bounds (counter saturation)." : ""));
             }
             // GPT-F06: the teardown is UNIFIED — a device-less run (local
             // synthetic sources) rides the SAME machine: its drain is
@@ -7223,12 +7226,12 @@ namespace Enf.OcsFFT.App.Views
                 invalidIndexAtLeast |= tap.InvalidIndexCountersSaturated;
                 estimatedIndexFrames = AddIndexAccounting(estimatedIndexFrames, tap.EstimatedIndexFrames, ref estimatedIndexAtLeast);
                 estimatedIndexAtLeast |= tap.EstimatedIndexFramesSaturated;
-                dropped += tap.OverflowDroppedSamples;
-                duplicates += tap.DuplicatesSkipped;
-                invalidRateFrames += tap.InvalidRateMetadataFrames;
-                rateChanges += tap.ObservedRateChanges;
+                dropped = AddIndexAccounting(dropped, tap.OverflowDroppedSamples, ref accountingSaturated);
+                duplicates = AddIndexAccounting(duplicates, tap.DuplicatesSkipped, ref accountingSaturated);
+                invalidRateFrames = AddIndexAccounting(invalidRateFrames, tap.InvalidRateMetadataFrames, ref accountingSaturated);
+                rateChanges = AddIndexAccounting(rateChanges, tap.ObservedRateChanges, ref accountingSaturated);
             }
-            dropped += stagingDropped;   // R251m: staging losses are the run's losses (the account names one number)
+            dropped = AddIndexAccounting(dropped, stagingDropped, ref accountingSaturated);   // R251m: staging losses are the run's losses (the account names one number)
             _runDeviceTaps.Clear();
             _runDeviceTapsFrozen = new DeviceStreamSource[0];   // R282at: the frozen copy retires with the list
             // R255-b: one device lifecycle in flight — the teardown chains
@@ -7251,7 +7254,8 @@ namespace Enf.OcsFFT.App.Views
             RegisterDeviceTeardown(_deviceTeardown);   // R8-2: the App's exit drain sees it — the window's close never waits
             if (gaps == 0 && gapSamples == 0 && dropped == 0 && duplicates == 0 && invalidRateFrames == 0 && rateChanges == 0
                 && invalidIndexFrames == 0 && invalidIndexSamples == 0 && estimatedIndexFrames == 0
-                && !gapsAtLeast && !gapSamplesAtLeast && !invalidIndexAtLeast && !estimatedIndexAtLeast) return "";
+                && !gapsAtLeast && !gapSamplesAtLeast && !invalidIndexAtLeast && !estimatedIndexAtLeast
+                && !accountingSaturated) return "";
             return "Device stream accounting — " + (gapsAtLeast ? "at least " : "") + gaps + " gap(s) / "
                 + (gapSamplesAtLeast ? "at least " : "") + gapSamples
                 + " gap sample(s), " + dropped + " overflow-dropped, " + duplicates
@@ -7261,6 +7265,7 @@ namespace Enf.OcsFFT.App.Views
                 + invalidIndexSamples + " channel sample(s) rejected for invalid index (may overlap gap counts); "
                 + (estimatedIndexAtLeast ? "at least " : "") + estimatedIndexFrames
                 + " channel-frame(s) with estimated indices (not a loss count). "
+                + (accountingSaturated ? "One or more accounting totals are lower bounds (counter saturation). " : "")
                 + "Timing across anomalies is unverified (the ENF wire verdict is in the log).";
         }
 

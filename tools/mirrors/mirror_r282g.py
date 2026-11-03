@@ -362,9 +362,9 @@ def law_d_pins():
               "while (buffered + n > newCap",   # (R282at-B21 evolution: the ladder stops at the byte ceiling below)
               "while (buffered + n > newCap && newCap < MaxStagingElements)",
               "private const int MaxStagingElements = 1 << 27;",
-              "_totalAppended += n;",
+              "AddAccounting(ref _totalAppended, n);",
               "_drained = 0;              // re-seat: the ring's origin moves",
-              "_overflowDropped += drop;"]))
+              "AddAccounting(ref _overflowDropped, drop);"]))
     check("D2 _staging dropped readonly (the growth law re-assigns it)",
           "private double[] _staging;" in pump
           and "private readonly double[] _staging;" not in pump)

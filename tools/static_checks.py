@@ -8467,11 +8467,11 @@ def check_r282g_no_drop_law():
         problems.append("the doubling law is gone (the B21 byte-ceiling ladder)")
     if "private const int MaxStagingElements = 1 << 27;" not in pump:
         problems.append("the byte-ceiling const is gone (the B21 law: the last allocatable rung)")
-    if "_totalAppended += n;" not in pump:
+    if "AddAccounting(ref _totalAppended, n);" not in pump:
         problems.append("the monotonic PumpedSamples total is gone")
     if "_drained = 0;              // re-seat: the ring's origin moves" not in pump:
         problems.append("the growth re-seat of the ring is gone")
-    if "_overflowDropped += drop;" not in pump:
+    if "AddAccounting(ref _overflowDropped, drop);" not in pump:
         problems.append("the absolute-ceiling drop is no longer counted")
     if "_drained += drop;" not in pump or "keep the" not in pump or "NEWEST" not in pump:
         problems.append("the ceiling's keep-the-newest law is gone")
@@ -45703,6 +45703,21 @@ def check_sequence_ui_contract():
 
 
 CHECKS.append(("R282.517 Sequence repeat/hold and single-source failure wiring", check_sequence_ui_contract))
+
+
+def check_stream_ring_wrap_wiring():
+    """Counter saturation and Scope accounting structural checks only."""
+    probe = os.path.join(ROOT, "tools", "StreamRingWrapProbe", "test_wiring.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["Stream ring wrap wiring could not run: %s" % ex]
+    if result.returncode != 0 or "STREAM WRAP WIRING: 1/1 current, 10/10 negative controls" not in result.stdout:
+        return ["Stream ring wrap wiring failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("R282.518 staging counter and Scope accounting wiring", check_stream_ring_wrap_wiring))
 
 
 def main():

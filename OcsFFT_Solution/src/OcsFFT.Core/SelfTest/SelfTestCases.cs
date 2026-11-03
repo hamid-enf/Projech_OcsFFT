@@ -19557,6 +19557,8 @@ namespace Enf.OcsFFT.Core
                 "a=" + a.Length + " b=" + b.Length);
             SelfTest.Check(stage.Generate(5).Length == 0 && stage.SamplesEmitted == 10,
                 "nothing new -> empty chunk; the emission counter counts the staged stream");
+            SelfTest.Check(stage.PumpedSamples == 10 && !stage.AccountingSaturated,
+                "ordinary staging counts remain exact before any counter saturation");
             SelfTest.Check(Near(stage.SampleRateHz, 48000),
                 "SampleRateHz passes through to the live frames",
                 stage.SampleRateHz.ToString(CultureInfo.InvariantCulture));
