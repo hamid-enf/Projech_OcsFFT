@@ -1219,19 +1219,17 @@ namespace Enf.OcsFFT.App.Views
                 _syncingXAxes = false;
             }
 
-            RefreshMeasurementsOnly();
-            if (countAsCapture) AccumulateCaptureStatistics();
-            UpdateCaptureStatsCard();
+            RefreshMeasurementsOnly(countAsCapture);
         }
 
-        private void RefreshMeasurementsOnly()
+        private void RefreshMeasurementsOnly(bool countAsCapture = false)
         {
             if (_samples == null || _samples.Length < 4) return;
 
             int gateStart, gateEnd;
             ResolveGateSampleSpan(out gateStart, out gateEnd);
             IeeeReferenceMode refMode = SelectedReferenceMode();
-            ObserveStatisticsContext(gateStart, gateEnd, refMode);
+            bool restartWithCurrent = ObserveStatisticsContext(gateStart, gateEnd, refMode);
 
             if (gateStart == 0 && gateEnd == _samples.Length - 1)
             {
@@ -1258,12 +1256,17 @@ namespace Enf.OcsFFT.App.Views
             UpdateLeftMeasurements(_ieee, _spectral);
             UpdateRainflow(gateStart, gateEnd);
             UpdateHistograms(gateStart, gateEnd);
+            // A changed analysis contract starts a new population with the
+            // currently displayed capture once; redraws do not add it again.
+            // Explicit Reset leaves all accumulators empty and therefore is
+            // not undone by a subsequent settings-only refresh.
+            if (countAsCapture || restartWithCurrent) AccumulateCaptureStatistics();
             UpdateCaptureStatsCard();
             RefreshLogReadout();
             UpdateTrend();
         }
 
-        private void ObserveStatisticsContext(int gateStart, int gateEnd, IeeeReferenceMode referenceMode)
+        private bool ObserveStatisticsContext(int gateStart, int gateEnd, IeeeReferenceMode referenceMode)
         {
             bool tap = _measurementSource == MeasurementSourceTap && _measurementTapHeader != null;
             bool file = _measurementSource == MeasurementSourceFile;
@@ -1287,9 +1290,16 @@ namespace Enf.OcsFFT.App.Views
                 Mid = _thresholds.Mid,
                 High = _thresholds.High
             };
-            if (_statisticsContext != null && !_statisticsContext.SameAs(next))
+            bool changed = _statisticsContext != null && !_statisticsContext.SameAs(next);
+            bool hadPopulation = false;
+            if (changed)
+            {
+                for (int i = 0; i < _statAccums.Length; i++)
+                    hadPopulation |= _statAccums[i].Count > 0;
                 ResetAllStatAccumulators();
+            }
             _statisticsContext = next;
+            return changed && hadPopulation;
         }
 
         private void ResetAllStatAccumulators()
@@ -1369,7 +1379,7 @@ namespace Enf.OcsFFT.App.Views
             if (acc.Count <= 0)
             {
                 CaptureStatsText.Text = "N = 0 valid analyzed windows for selected metric\r\n"
-                    + "New source, gate or settings reset the population; next new window starts N at 1.";
+                    + "Reset or no valid current value; the next eligible window starts N at 1.";
                 return;
             }
             double span = acc.Max - acc.Min;
@@ -1380,7 +1390,7 @@ namespace Enf.OcsFFT.App.Views
                 + "\r\nMin " + FormatStatMetricValue(idx, acc.Min)
                 + "  \u00b7  Max " + FormatStatMetricValue(idx, acc.Max)
                 + " (\u0394 " + FormatStatMetricValue(idx, span) + ")"
-                + "\r\nSame source/settings; live windows may overlap.";
+                + "\r\nNew settings start a population with the current window once; live windows may overlap.";
         }
 
         private void UpdateLeftMeasurements(IeeePulseReport r, IeeeSpectralReport s)

@@ -40,8 +40,8 @@ CORE_CASES = [
   'FftJsonPrecisionProbe', 'historical STFT fixture round-trips'),
 ]
 APP_CASES = [
- ('recount every redraw', 'if (countAsCapture) AccumulateCaptureStatistics();',
-  'if (countAsCapture || _rawSamples != null) AccumulateCaptureStatistics();',
+ ('recount every redraw', 'if (countAsCapture || restartWithCurrent) AccumulateCaptureStatistics();',
+  'if (countAsCapture || restartWithCurrent || _rawSamples != null) AccumulateCaptureStatistics();',
   'MeasurementStatsProbe', 'one demo analysis is not recounted'),
  ('unchanged tap counted again', '|| _lastStatsTapChannel != ch || _lastStatsTapEnd != endWritten;',
   '|| _lastStatsTapChannel != ch || _lastStatsTapEnd == endWritten;',

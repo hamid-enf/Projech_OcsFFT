@@ -82,6 +82,7 @@ def main():
     runtime_probe('mso-peeler-full', 'MsoPeelerIntegrityProbe')
     runtime_probe('mso-sideband-integrity', 'MsoSidebandIntegrityProbe', ['--long-fallback'])
     runtime_probe('mso-math-wiring', 'MsoMathWiringProbe')
+    add('r496-stats-math-mutations', 'tools/Round496MutationProbe/run_linux.py', runtime_core + ['--refs', a.refs, '--out', out / 'r496-stats-math-mutations'])
     runtime_probe('mso-render-origin', 'MsoRenderOriginProbe')
     runtime_probe('mso-file-origin', 'MsoIntegrityProbe')
     runtime_probe('mso-alignment-compatibility', 'MsoAlignmentPerfProbe')

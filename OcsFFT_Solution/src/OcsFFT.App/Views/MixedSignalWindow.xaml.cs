@@ -2101,12 +2101,20 @@ namespace Enf.OcsFFT.App.Views
                 bool needsB = card.IsPeelerStage
                     ? MsoSignalPeeler.UsesReferenceChannel(card.PeelerMode)
                     : MsoMathEngine.UsesSecondOperand(card.Op);
-                if (IsUnavailableMathInput(card.SourceASlot)
+                // The UI offers only lower-numbered math prerequisites.
+                // Enforce that same DAG contract at evaluation too, so a
+                // stale or programmatically supplied self/forward reference
+                // cannot form a cycle or consume a previous-pass result.
+                bool invalidA = card.SourceASlot >= slot && card.SourceASlot < MsoUnifiedChart.TotalSlotCount;
+                bool invalidB = needsB && card.SourceBSlot >= slot && card.SourceBSlot < MsoUnifiedChart.TotalSlotCount;
+                if (invalidA || invalidB || IsUnavailableMathInput(card.SourceASlot)
                     || (needsB && IsUnavailableMathInput(card.SourceBSlot)))
                 {
                     card.EvaluatedSamples = null;
                     MsoChart.SetMathSlotData(card.MathIndex, null, 0.0, badge);
-                    const string reason = "Input is unavailable on this board/capture or an upstream math stage.";
+                    string reason = invalidA || invalidB
+                        ? "A math stage cannot use itself or a later math stage; choose a lower-numbered stage."
+                        : "Input is unavailable on this board/capture or an upstream math stage.";
                     if (card.IsPeelerStage) card.LastPeelerSummary = reason;
                     if (card.ImpactText != null) card.ImpactText.Text = reason;
                     continue;

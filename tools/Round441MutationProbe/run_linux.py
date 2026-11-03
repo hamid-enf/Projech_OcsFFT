@@ -68,9 +68,9 @@ STATS_CASES = [
     ('ignores sample count', 'SampleCount == other.SampleCount', 'true', 'a different sample count starts a new population'),
     ('ignores sample rate', 'Rate == other.Rate', 'true', 'a different sample rate starts a new population'),
     ('ignores threshold settings', 'Low == other.Low && Mid == other.Mid && High == other.High',
-     'true', 'changed thresholds start a fresh population'),
-    ('ignores conditioning', 'Dsp == other.Dsp', 'true', 'changed conditioning retires the old population'),
-    ('ignores gate end', 'GateEnd == other.GateEnd', 'true', 'changed measurement gate starts a fresh population'),
+     'true', 'changed thresholds reanalyze the displayed capture as N=1'),
+    ('ignores conditioning', 'Dsp == other.Dsp', 'true', 'changed conditioning reanalyzes the displayed capture as N=1'),
+    ('ignores gate end', 'GateEnd == other.GateEnd', 'true', 'changed gate reanalyzes the displayed capture as N=1'),
 ]
 HUB_CASES = [
     ('gap does not advance channel epoch',

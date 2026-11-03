@@ -51,6 +51,22 @@ internal static class EngineeringFormat
 {
     public static string Format(double x, string unit) { return x.ToString(CultureInfo.InvariantCulture) + " " + unit; }
 }
+// Deterministic metrics isolate population bookkeeping; the actual App
+// refresh method is extracted and executes against these synthetic metrics.
+internal static class IeeePulseMetrics
+{
+    public static bool Partial;
+    public static double[] ConditionWave(double[] samples, double rate, DspConditionMode mode)
+    { return Enf.OcsFFT.Core.Signals.IeeePulseMetrics.ConditionWave(samples, rate, mode); }
+    private static IeeePulseReport Report()
+    { return new IeeePulseReport { MeanFrequencyHz = 100, MeanPeriodSeconds = .01, MeanDuty = .5, Vpp = 1, Rms = 1, NonFiniteSamples = Partial ? 1 : 0 }; }
+    public static IeeePulseReport Analyze(double[] a, double f, ThresholdSet t, IeeeReferenceMode m) { return Report(); }
+    public static IeeePulseReport Analyze(double[] a, double f, int x, int y, ThresholdSet t, IeeeReferenceMode m) { return Report(); }
+    public static IeeeSpectralReport AnalyzeSpectralQuality(double[] a, double f) { return null; }
+    public static IeeeSpectralReport AnalyzeSpectralQuality(double[] a, double f, int x, int y) { return null; }
+    public static IeeeSineFitReport AnalyzeSineFit(double[] a, double f, int x, int y, double hint) { return null; }
+    public static IeeeDualChannelReport AnalyzeDualChannel(double[] a, double[] b, double f, int x, int y, double hint) { return null; }
+}
 internal sealed class MeasurementHarness
 {
     private const int ChartMaxPoints = 8192;
@@ -65,6 +81,8 @@ internal sealed class MeasurementHarness
     private DeepMeasureResult _deep;
     private IeeePulseReport _ieee;
     private IeeeSpectralReport _spectral = null;
+    private IeeeSineFitReport _sineFit;
+    private IeeeDualChannelReport _dualChannel;
     private readonly FakeChart WaveChart = new FakeChart();
     public readonly TextControl StatusText = new TextControl();
     public bool IsLoaded = true;
@@ -88,13 +106,15 @@ internal sealed class MeasurementHarness
     private bool TryResolveRequestedSamples(double fs, bool interactive, out int want) { want = 64; return true; }
     private void MaybeAutoLog() { }
     private void UpdateCaptureStatsCard() { }
-    private void RefreshMeasurementsOnly()
-    {
-        // Stable fake measurement isolates population ownership from DSP quality.
-        ObserveStatisticsContext(GateStart, GateEnd < 0 ? _samples.Length - 1 : GateEnd, ReferenceMode);
-        _ieee = new IeeePulseReport { MeanFrequencyHz = 100, MeanPeriodSeconds = .01, MeanDuty = .5, Vpp = 1, Rms = 1,
-            NonFiniteSamples = PartialMeasurement ? 1 : 0 };
-    }
+    private void ResolveGateSampleSpan(out int start, out int end)
+    { IeeePulseMetrics.Partial = PartialMeasurement; start = GateStart; end = GateEnd < 0 ? _samples.Length - 1 : GateEnd; }
+    private IeeeReferenceMode SelectedReferenceMode() { return ReferenceMode; }
+    private void UpdateWaveformGuides() { }
+    private void UpdateLeftMeasurements(IeeePulseReport a, IeeeSpectralReport b) { }
+    private void UpdateRainflow(int start, int end) { }
+    private void UpdateHistograms(int start, int end) { }
+    private void RefreshLogReadout() { }
+    private void UpdateTrend() { if (_sineFit != null || _dualChannel != null) { } }
     // INSERT_METHODS
     public int Count { get { return _statAccums[0].Count; } }
     public int SampleCount { get { return _rawSamples == null ? 0 : _rawSamples.Length; } }
@@ -143,16 +163,34 @@ internal static class Program
         demo.Dsp(); demo.Dsp(); demo.Ref();
         Check("one demo analysis is not recounted by three DSP/reference redraws", once == 1 && demo.Count == 1, "N=" + demo.Count);
         demo.Reset(); Check("Reset clears statistics instead of pushing the old capture", demo.Count == 0, "N=" + demo.Count);
-        var settings = new MeasurementHarness(); settings.NewDemo(); settings.DspMode = DspConditionMode.AcCoupled; settings.Dsp();
-        Check("changed conditioning retires the old population without recounting the displayed wave", settings.Count == 0);
+        var one = new MeasurementHarness(); one.NewDemo();
+        one.DspMode = DspConditionMode.AcCoupled; one.Dsp();
+        one.DspMode = DspConditionMode.ZeroPhaseLpfWide; one.Dsp();
+        one.DspMode = DspConditionMode.ZeroPhaseLpfTight; one.Dsp();
+        Check("one capture and three different DSP changes leave N=1", one.Count == 1);
+        var settings = new MeasurementHarness(); settings.NewDemo(); settings.NewDemo();
+        Check("two new captures build a population of two", settings.Count == 2);
+        settings.DspMode = DspConditionMode.AcCoupled; settings.Dsp();
+        Check("changed conditioning reanalyzes the displayed capture as N=1", settings.Count == 1);
+        settings.DspMode = DspConditionMode.ZeroPhaseLpfWide; settings.Dsp();
+        settings.DspMode = DspConditionMode.ZeroPhaseLpfTight; settings.Dsp();
+        Check("three different DSP selections each start at N=1 rather than N=3", settings.Count == 1);
         settings.NewDemo(); settings.ChangeGate();
-        Check("changed measurement gate starts a fresh population", settings.Count == 0);
+        Check("changed gate reanalyzes the displayed capture as N=1", settings.Count == 1);
         settings.NewDemo(); settings.ChangeThresholds();
-        Check("changed thresholds start a fresh population", settings.Count == 0);
+        Check("changed thresholds reanalyze the displayed capture as N=1", settings.Count == 1);
         settings.NewDemo(); settings.ChangeReferenceMode();
-        Check("changed IEEE reference mode starts a fresh population", settings.Count == 0);
-        settings.NewDemo(); settings.Dsp(); settings.Ref();
+        Check("changed reference reanalyzes the displayed capture as N=1", settings.Count == 1);
+        settings.Dsp(); settings.Ref();
         Check("unchanged settings and reference redraw preserve the population", settings.Count == 1);
+        settings.Reset(); settings.DspMode = DspConditionMode.Raw; settings.Dsp();
+        Check("settings after explicit Reset do not repopulate the old capture", settings.Count == 0);
+        settings.NewDemo(); Check("new capture after Reset starts at N=1", settings.Count == 1);
+        var invalidRefresh = new MeasurementHarness(); invalidRefresh.NewDemo();
+        invalidRefresh.PartialMeasurement = true; invalidRefresh.ChangeGate();
+        Check("incomplete reanalysis resets but cannot seed a complete-window population", invalidRefresh.Count == 0);
+        invalidRefresh.PartialMeasurement = false; invalidRefresh.NewDemo();
+        Check("complete capture after incomplete reanalysis starts at N=1", invalidRefresh.Count == 1);
         var files = new MeasurementHarness(); files.GateEnd = 15; object f1 = new object(), f2 = new object();
         files.NewFile(f1, 0, 32, 1000); files.NewFile(f1, 0, 32, 1000);
         Check("same file identity and analysis contract may share a population", files.Count == 2);

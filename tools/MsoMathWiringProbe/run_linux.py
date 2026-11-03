@@ -24,6 +24,7 @@ def main():
     out.mkdir(parents=True)
     source = (a.app_source or ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs').read_text(encoding='utf-8-sig')
     methods = {
+        '// INSERT_OPTIONS': 'private List<KeyValuePair<int, string>> BuildOperandOptions(',
         '// INSERT_LANE_LIMIT': 'private int ActiveDigitalLaneLimit(',
         '// INSERT_DIGITAL': 'private bool IsUnavailableDigitalSlot(',
         '// INSERT_AVAILABLE': 'private bool IsUnavailableMathInput(',

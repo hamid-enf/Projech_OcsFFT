@@ -51,7 +51,7 @@ MARKERS = [
      "measurementEpoch = _measurementEpochVersion;", None),
     ("R441-STATS-CONTEXT", "measurement statistics track an analysis population context",
      "OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs",
-     "private void ObserveStatisticsContext(", None),
+     "private bool ObserveStatisticsContext(", None),
     ("R441-MARKERS", "Scope Search and Mask can own separate point markers",
      "OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs",
      "public void SetPointMarkers(string owner, double[] times, string[] labels)", None),

@@ -32,7 +32,8 @@ def main():
     signatures = ('private sealed class WelfordMetricAccumulator', 'private sealed class StatisticsContext',
                   'private void OnDspModeChanged(', 'private void OnRefChannelChanged(',
                   'private bool TryCaptureFromScopeTap(', 'private void RenderFullCapture(',
-                  'private void ObserveStatisticsContext(', 'private void ResetAllStatAccumulators(',
+                  'private void RefreshMeasurementsOnly(',
+                  'private bool ObserveStatisticsContext(', 'private void ResetAllStatAccumulators(',
                   'private void OnResetCaptureStats(', 'private void AccumulateCaptureStatistics(')
     methods = '\n'.join(block(source, s) for s in signatures)
     template = (Path(__file__).parent/'Harness.cs').read_text(encoding='utf-8')

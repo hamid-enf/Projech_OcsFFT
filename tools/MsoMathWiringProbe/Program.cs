@@ -36,6 +36,8 @@ internal sealed class Harness
     internal List<MathCardState> _mathCards = new List<MathCardState>();
     internal FakeChart MsoChart = new FakeChart();
     private Enf.OcsFFT.Core.Devices.DeviceCapabilities CurrentBoardCapabilities() { return null; }
+    // INSERT_OPTIONS
+    internal List<KeyValuePair<int, string>> Options(int index) { return BuildOperandOptions(index); }
     // INSERT_LANE_LIMIT
     private void SyncCursorReferenceScale() { }
     // INSERT_DIGITAL
@@ -119,6 +121,37 @@ internal static class Program
         m0 = new Harness.MathCardState { MathIndex = 0, SourceASlot = 0, SourceBSlot = 4 };
         h._mathCards.Add(m0); h.Run();
         Check(m0.EvaluatedSamples == null && h.MsoChart.Data[0] == null, "math refuses an automatic comparator as D0");
+        // Only active lower-numbered stages can be picked; sorting by index
+        // is thus a topological order, including after removal/re-add.
+        h = NewWindow();
+        m1 = new Harness.MathCardState { MathIndex = 0, SourceASlot = 0, SourceBSlot = 0 };
+        m2 = new Harness.MathCardState { MathIndex = 1, SourceASlot = 20, SourceBSlot = 0 };
+        h._mathCards.Add(m2); h._mathCards.Add(m1);
+        var opts = h.Options(1); bool hasM1 = false, hasM2 = false;
+        foreach (var option in opts) { hasM1 |= option.Key == 20; hasM2 |= option.Key == 21; }
+        Check(hasM1 && !hasM2, "operand chooser offers active lower stages but not self or later stages");
+        h.Run(); h._mathCards.Remove(m1); h.Run();
+        Check(m2.EvaluatedSamples == null && h.MsoChart.Data[1] == null,
+            "removed prerequisite clears its dependent instead of using its last result");
+        h._mathCards.Add(m1); h.Run();
+        Check(Same(m2.EvaluatedSamples, 3, 6, 9, 12), "re-added prerequisite is recomputed before dependent");
+        m1.SourceASlot = 20; h.Run();
+        Check(m1.EvaluatedSamples == null && m2.EvaluatedSamples == null
+            && m1.ImpactText.Text.Contains("itself or a later"),
+            "self dependency is rejected explicitly and cannot leak stale data downstream");
+        m1.SourceASlot = 21; m2.SourceASlot = 20; h.Run();
+        Check(m1.EvaluatedSamples == null && m2.EvaluatedSamples == null
+            && m1.ImpactText.Text.Contains("itself or a later"),
+            "two-card cycle is rejected explicitly rather than reading prior results");
+        m1.SourceASlot = 0; m1.Op = MsoMathOp.Derivative; m1.SourceBSlot = 21; h.Run();
+        Check(m1.EvaluatedSamples != null, "unused B of unary operator cannot create a false dependency");
+        m1.Op = MsoMathOp.Add; h.Run();
+        Check(m1.EvaluatedSamples == null && m1.ImpactText.Text.Contains("itself or a later"),
+            "required B cannot use a later stage even if input A is valid");
+        m1.IsPeelerStage = true; m1.PeelerMode = MsoPeelerMode.CancelReferenceChannel; h.Run();
+        Check(m1.EvaluatedSamples == null && m1.LastPeelerSummary.Contains("itself or a later"),
+            "Peeler requiring B rejects a later reference and explains why");
+
         h=NewWindow();
         Check(!h.Unavailable(0) && !h.Unavailable(4), "paired inputs still remain selectable without asserting physical provenance");
         var digStats = MixedCorrelationMath.Analyze(onlyDigital, 0, 0, true);
