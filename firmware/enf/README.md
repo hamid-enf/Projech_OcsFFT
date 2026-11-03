@@ -1,5 +1,26 @@
 # firmware/enf — the ENF acquisition library (P1: the wire protocols + the ADC engine)
 
+### Observed ADC STOP prefix (R523)
+
+Ports rebuilt against the appended optional `engine_freeze64` hook may stop
+pacing/DMA and expose an observed common 64-bit cursor and already-observed
+overwrite. STOP/MAXPERF then account the shared grid, align complete K
+windows, and submit the tail before their response; MAXPERF also submits the
+ended session's EOS after the response. A HAL error or stale cursor returns
+BUSY and latches an unknown-hardware-state fault: no uncertain sample reads,
+no success EOS, and no new START/MAXPERF until **complete device and port
+reinitialization** (normally reset the board). Ordinary non-MAXPERF LA is not
+blocked by this flag. `ENF_Init` clears the software flag but alone does not
+prove hardware reset; integrators must reinitialize the port as well.
+
+The hook changes the C struct layout, so old ports need recompilation and
+zero-initialization of the appended field; it does not change the negotiated
+ADC sample wire format. Ports with no hook keep the previous ordering and
+known tail limitation. STOP success reports a *sampled NDTR prefix*, not an
+atomic physical freeze or guaranteed network/Scope delivery. Late conversions,
+whole missed DMA laps and real cache/IRQ/HAL behavior require board evidence.
+See [`AdcStopDrainProbe`](../../tools/AdcStopDrainProbe/README.md).
+
 The library-centric firmware for the STM32H743IIT6 board (EWB-STM32H743-NANO
 FULL V6.0). **ENF passes handles only** — the library never touches HAL or
 lwIP itself, so the same sources build in the host C tests on the PC and

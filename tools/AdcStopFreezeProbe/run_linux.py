@@ -32,7 +32,7 @@ def command(cc, root, exe, sanitized=False):
         '-ffunction-sections', '-fdata-sections', '-I' + str(f), '-I' + str(f / 'tests/stubs'),
         '-I' + str(ROOT / 'libs/FFT_lib/include'), str(root / 'tools/AdcStopFreezeProbe/port_test.c'),
         str(f / 'tests/stubs/stub_impl.c'), '-Wl,--wrap=SCB_InvalidateDCache_by_Addr',
-        '-Wl,--wrap=HAL_ADC_Stop_DMA', '-Wl,--gc-sections', '-o', str(exe)]
+        '-Wl,--wrap=HAL_ADC_Stop_DMA', '-Wl,--wrap=HAL_TIM_Base_Stop', '-Wl,--gc-sections', '-o', str(exe)]
 
 
 def run(args, cwd):
@@ -55,36 +55,40 @@ def main():
         if build.returncode or not exe.is_file():
             raise RuntimeError(label + ': compile failure, not a passing test')
         result = run([exe], ROOT); (out / (label + '.log')).write_text(result.stdout)
-        if result.returncode or 'STOP FREEZE PREFIX: 53 passed / 0 failed' not in result.stdout:
+        if result.returncode or 'STOP FREEZE PREFIX: 57 passed / 0 failed' not in result.stdout:
             raise RuntimeError(label + ': behavioral test failed; see log')
         print(label + ': ' + result.stdout.strip(), flush=True)
 
     mutations = [
-        ('skip-observation', 'frozen = port_engine_status64(ctx, read_pos, lost);',
-         'frozen = 0u; (void)ctx; (void)read_pos; if (lost) *lost = 0u;',
-         'stop snapshots the full observed common 64-bit prefix'),
-        ('drop-loss-report', 'frozen = port_engine_status64(ctx, read_pos, lost);',
-         'frozen = port_engine_status64(ctx, read_pos, NULL); if (lost) *lost = 0u;',
-         'stop reports already-observed overwritten prefix'),
-        ('truncate-frozen-cursor', 'frozen = port_engine_status64(ctx, read_pos, lost);',
-         'frozen = (uint32_t)port_engine_status64(ctx, read_pos, lost);',
+        ('skip-observation', 'frozen = port_engine_status64(ctx, read_pos, &observed_lost);',
+         'frozen = 0u; (void)ctx; (void)read_pos;', 'stop snapshots the full observed common 64-bit prefix'),
+        ('drop-loss-report', 'if (lost != NULL) *lost = observed_lost;',
+         'if (lost != NULL) *lost = 0u;', 'stop reports already-observed overwritten prefix'),
+        ('truncate-frozen-cursor', 'frozen = port_engine_status64(ctx, read_pos, &observed_lost);',
+         'frozen = (uint32_t)port_engine_status64(ctx, read_pos, &observed_lost);',
          'stop snapshots the full observed common 64-bit prefix'),
         ('no-staging', 'adc_stage_copy_span(i, (uint32_t)e->w, delta);',
          'adc_stage_copy_span(i, (uint32_t)e->w, 0u);', 'each channel retains the exact sampled prefix'),
         ('wrong-sample-slot', 'return port_engine_sample(ch, (uint32_t)n, resolution);',
          'return port_engine_sample(ch, (uint32_t)n + 1u, resolution);', 'each channel retains the exact sampled prefix'),
-        ('skip-some-timers', 'if (adc_shared_tim6 == 0u || i == 0)\n            (void)HAL_TIM_Base_Stop(&enf_eng[i].htim);',
-         'if (i == 0)\n            (void)HAL_TIM_Base_Stop(&enf_eng[i].htim);',
-         'all relevant timers stop before cache invalidation'),
-        ('no-dma-abort', '(void)HAL_ADC_Stop_DMA(&enf_eng[i].hadc);',
-         '(void)enf_eng[i].hadc;', 'all three DMA abort calls are made'),
-        ('keep-running', '        enf_eng[i].running = 0;\n        (void)HAL_ADC_Stop_DMA(&enf_eng[i].hadc);',
-         '        enf_eng[i].running = 1;\n        (void)HAL_ADC_Stop_DMA(&enf_eng[i].hadc);',
-         'all three ADC DMA engines are stopped'),
+        ('skip-some-timers', 'if ((adc_shared_tim6 == 0u || i == 0) &&',
+         'if (i == 0 &&', 'all relevant timers stop before cache invalidation'),
+        ('no-dma-abort', 'if (HAL_ADC_Stop_DMA(&enf_eng[i].hadc) != HAL_OK)',
+         'if (((void)enf_eng[i].hadc, 0))', 'all three DMA abort calls are made'),
+        ('keep-running', '        enf_eng[i].running = 0;\n        if (HAL_ADC_Stop_DMA',
+         '        enf_eng[i].running = 1;\n        if (HAL_ADC_Stop_DMA', 'all three ADC DMA engines are stopped'),
         ('snapshot-before-halt',
-         '    for (i = 0; i < 3; i++) {\n        if (adc_shared_tim6 == 0u || i == 0)\n            (void)HAL_TIM_Base_Stop(&enf_eng[i].htim);\n    }\n    frozen = port_engine_status64(ctx, read_pos, lost);',
-         '    frozen = port_engine_status64(ctx, read_pos, lost);\n    for (i = 0; i < 3; i++) {\n        if (adc_shared_tim6 == 0u || i == 0)\n            (void)HAL_TIM_Base_Stop(&enf_eng[i].htim);\n    }',
+         '    for (i = 0; i < 3; i++) {\n        if ((adc_shared_tim6 == 0u || i == 0) &&\n            HAL_TIM_Base_Stop(&enf_eng[i].htim) != HAL_OK)\n            result = -1;\n    }\n    frozen = port_engine_status64(ctx, read_pos, &observed_lost);',
+         '    frozen = port_engine_status64(ctx, read_pos, &observed_lost);\n    for (i = 0; i < 3; i++) {\n        if ((adc_shared_tim6 == 0u || i == 0) &&\n            HAL_TIM_Base_Stop(&enf_eng[i].htim) != HAL_OK)\n            result = -1;\n    }',
          'all relevant timers stop before cache invalidation'),
+        ('ignore-timer-error', 'HAL_TIM_Base_Stop(&enf_eng[i].htim) != HAL_OK)\n            result = -1;',
+         'HAL_TIM_Base_Stop(&enf_eng[i].htim) != HAL_OK)\n            result = 0;',
+         'timer HAL failure is reported without publishing a cursor'),
+        ('ignore-adc-error', 'HAL_ADC_Stop_DMA(&enf_eng[i].hadc) != HAL_OK)\n            result = -1;',
+         'HAL_ADC_Stop_DMA(&enf_eng[i].hadc) != HAL_OK)\n            result = 0;',
+         'ADC HAL failure is reported without publishing a cursor'),
+        ('publish-on-error', '    if (result == 0) {\n        if (observed_w != NULL)',
+         '    if (1) {\n        if (observed_w != NULL)', 'timer HAL failure is reported without publishing a cursor'),
     ]
     with tempfile.TemporaryDirectory(prefix='stop-freeze-mutants-', dir=str(out)) as temp:
         base = Path(temp)

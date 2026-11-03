@@ -701,7 +701,18 @@ typedef struct ENF_Port {
      * rings and the P0 pattern, not for arbitrary modulo ring sizes). */
     uint64_t (*engine_status64)(void *ctx, uint64_t read_pos, uint64_t *lost);
     int16_t  (*engine_sample64)(uint8_t ch, uint64_t n, uint8_t resolution);
+    /* Optional STOP/MAXPERF hook. Stop pacing and DMA, then publish the
+     * observed common prefix and already-observed overwrite against read_pos.
+     * 0 = the observed snapshot may be read via the normal sample hook;
+     * nonzero = hardware quiescence/data are UNKNOWN. On failure the portable
+     * session refuses STOP/START/MAXPERF until device reinitialization; it
+     * must not read the alleged frozen buffer or return successful finals.
+     * A successful snapshot does not account for conversions after NDTR or
+     * for an entire unseen DMA lap. Only paired with engine_status64. */
+    int      (*engine_freeze64)(void *ctx, uint64_t read_pos,
+                                uint64_t *observed_w, uint64_t *lost);
 } ENF_Port;
+#define ENF_HAS_ENGINE_FREEZE64 1
 
 /* R184: exact rounded 64-bit integer VDDA calculation from ST factory
  * VREFINT_CAL (measured at 3.300000 V, 30 C) and live 16-bit VREFINT_DATA.
@@ -924,6 +935,9 @@ typedef struct enf_device {
 
     /* session */
     uint8_t    streaming;
+    /* Sticky when an optional freeze reports an unknown hardware state.
+     * Only a complete device/port reinitialization may clear this. */
+    uint8_t    engine_freeze_fault;
     /* Set only by an explicitly negotiated START, cleared after STOP. */
     uint8_t    packed_raw;
     uint8_t    sid;                 /* 0 = none; >=1 after START */

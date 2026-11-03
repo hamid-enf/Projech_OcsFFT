@@ -298,7 +298,8 @@ static ENF_Port mock_port = {
     NULL, NULL, NULL, NULL,       /* R189: lane_mask / pat_ex / sync hooks */
     NULL, NULL,                   /* no physical LA profile: generic protocol */
     NULL,                         /* no optional ADC START failure evidence */
-    NULL, NULL                    /* optional long-session engine hooks */
+    NULL, NULL,                   /* optional long-session engine hooks */
+    NULL                          /* optional observed STOP freeze */
 };
 
 static uint32_t mock_vref_uv_ret = 3284000u;
@@ -3020,7 +3021,8 @@ int main(void)
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                NULL
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -3180,7 +3182,8 @@ int main(void)
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                NULL
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -3206,7 +3209,8 @@ int main(void)
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                NULL
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;
@@ -3305,7 +3309,9 @@ int main(void)
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM);
             feed_cmd(ENF_CMD_LOGIC_MAXPERF, 191, &mp_on, 1u);
             check("logic: LOGIC_MAXPERF(1) stops ADC stream, DAC, and PWM Pattern on hardware",
-                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  dg_count >= 2 && dg_store[dg_count - 2][12] == ENF_CH_CTL_RESPONSE
+                  && dg_store[dg_count - 2][17] == ENF_ST_OK
+                  && dg_store[dg_count - 1][12] == ENF_CH_END_OF_SESSION
                   && dev.logic.maxperf == 1u
                   && dev.streaming == 0u
                   && dev.dac.ch[0].running == 0u

@@ -26,6 +26,64 @@ static void flush_session_tail(ENF_Device *dev)
     }
 }
 
+/* Opt-in ports can stop pacing/DMA first and expose only their observed
+ * common prefix. Older/P0 ports keep the previous flush-then-stop ordering.
+ * Even a successful freeze is not proof of the final physical conversion. */
+static uint8_t stop_session(ENF_Device *dev)
+{
+    if (dev->port != NULL && dev->port->engine_status64 != NULL &&
+        dev->port->engine_freeze64 != NULL) {
+        uint64_t w = 0u, lost = 0u, common;
+        uint16_t k = dev->cfg.transfer == ENF_TM_RAW ? 1u : dev->cfg.k;
+        if (dev->pack_pos > dev->produced) dev->pack_pos = dev->produced;
+        if (dev->port->engine_freeze64(dev->port->ctx, dev->pack_pos, &w, &lost) != 0 ||
+            w < dev->produced) {
+            /* Unknown hardware state: do not read a possibly moving buffer,
+             * report successful finals, or allow a new acquisition/MaxPerf. */
+            dev->engine_freeze_fault = 1u;
+            dev->streaming = 0u;
+            dev->packed_raw = 0u;
+            dev->eos_pending = 0u;
+            dev->cache_valid = 0u;
+            return ENF_ST_BUSY;
+        }
+        common = w > dev->pack_pos ? w - dev->pack_pos : 0u;
+        if (lost > common) lost = common;
+        dev->produced = w;
+        if (lost != 0u) {
+            dev->dropped += lost;
+            dev->dma_overruns += lost;
+            dev->pack_pos += lost;
+        }
+        /* Match live-Poll's original grid after a ring loss. */
+        if (k > 1u && dev->pack_pos < dev->produced) {
+            uint32_t rem = (uint32_t)(dev->pack_pos % k);
+            if (rem != 0u) {
+                uint32_t skip = (uint32_t)k - rem;
+                uint64_t present = dev->produced - dev->pack_pos;
+                if (skip > present) skip = (uint32_t)present;
+                dev->pack_pos += skip;
+                dev->dropped += skip;
+            }
+        }
+        if (lost != 0u && !dev->overflow_evented) {
+            dev->overflow_evented = 1u;
+            (void)ENF_EmitOverflowEvent(dev);
+        }
+        flush_session_tail(dev);
+        dev->streaming = 0u;
+    } else {
+        flush_session_tail(dev);
+        dev->streaming = 0u;
+        if (dev->port != NULL && dev->port->engine_stop != NULL)
+            dev->port->engine_stop(dev->port->ctx);
+    }
+    dev->packed_raw = 0u;
+    dev->eos_pending = 1u;
+    dev->cache_valid = 0u;
+    return ENF_ST_OK;
+}
+
 /* A port without a live sample engine remains byte-for-byte legacy. */
 static int packed_raw_available(const ENF_Device *dev)
 {
@@ -362,6 +420,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (!dev->has_config) {
             return ENF_ST_ORDER;                 /* the config-first law */
         }
+        if (dev->engine_freeze_fault) return ENF_ST_BUSY;
         if (dev->streaming) {
             return ENF_ST_ORDER;
         }
@@ -465,16 +524,10 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (len != 0) {
             return ENF_ST_BAD_LEN;
         }
+        if (dev->engine_freeze_fault) return ENF_ST_BUSY;
         if (dev->streaming) {
-            /* Flush complete windows and account an incomplete tail. */
-            flush_session_tail(dev);
-            dev->streaming = 0;
-            if (dev->port->engine_stop != NULL) {
-                dev->port->engine_stop(dev->port->ctx);  /* freeze W */
-            }
-            dev->eos_pending = 1;                /* emitted after the response */
-            /* R244a: a session STOP clears the cache too (same epoch law) */
-            dev->cache_valid = 0;
+            uint8_t stop_st = stop_session(dev);
+            if (stop_st != ENF_ST_OK) return stop_st;
         }
         dev->packed_raw = 0u;          /* only after the packed tail flush */
         /* idempotent: already-stopped reports the last session's finals */
@@ -762,20 +815,15 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (en > 1u) {
             return ENF_ST_PARAM;
         }
+        if (en != 0u && dev->engine_freeze_fault) return ENF_ST_BUSY;
         if (dev->logic_armed != 0u) {
             (void)ENF_LogicStop(dev);
         }
         if (en != 0u) {
             uint8_t c, m;
             if (dev->streaming) {
-                flush_session_tail(dev);
-                dev->packed_raw = 0u;
-                dev->streaming = 0u;
-                if (dev->port != NULL && dev->port->engine_stop != NULL) {
-                    dev->port->engine_stop(dev->port->ctx);
-                }
-                dev->eos_pending = 1u;
-                dev->cache_valid = 0u;
+                uint8_t stop_st = stop_session(dev);
+                if (stop_st != ENF_ST_OK) return stop_st;
             }
             for (c = 0u; c < ENF_DAC_CHANNELS; c++) {
                 if (dev->dac.ch[c].running != 0u) {
@@ -1057,9 +1105,9 @@ void ENF_CtlDispatch(ENF_Device *dev, uint8_t cmd, uint8_t seq,
 
     (void)ENF_EmitCtlResponse(dev, dev->cache_buf, dev->cache_len);
 
-    /* post-response ordering: the STOP response reaches the host first,
-     * then the END_OF_SESSION housekeeping on the ended session's SID */
-    if (cmd == ENF_CMD_STOP && dev->eos_pending) {
+    /* Submit the END_OF_SESSION on the ended SID after either terminating
+     * command's response. UDP delivery ordering itself is not guaranteed. */
+    if ((cmd == ENF_CMD_STOP || cmd == ENF_CMD_LOGIC_MAXPERF) && dev->eos_pending) {
         dev->eos_pending = 0;
         (void)ENF_EmitEndOfSession(dev);
     }

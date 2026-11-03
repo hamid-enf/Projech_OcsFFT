@@ -124,9 +124,10 @@ packed modes, one and three channels are covered. The diagnostic executables
 intentionally exit **1**, with **12 passed / 4 failed**; the runner exits zero
 only if exactly that known gap is reproduced. This is evidence of an open
 source-level limitation, not a passing acquisition, a measured board loss or
-proof of a particular physical DMA behavior. A future fix must change the
-diagnostic to expect conservation, with a separately designed and tested
-freeze/NDTR/cache/ordering contract.
+proof of a particular physical DMA behavior. This intentionally keeps an
+old port without the optional freeze hook: its legacy behavior is still open.
+R523's opt-in integration is tested separately; no old port is silently
+assumed to freeze.
 
 ```sh
 python3 tools/AdcWireProbe/run_stop_diagnostic.py --out "$HOME/sessionwork/adc-stop-tail-fresh"
@@ -157,8 +158,9 @@ The second probe checks three channels, halt-before-cache order, observed loss,
 32-bit boundary, and compilable behavioral mutants. It deliberately injects a
 fake conversion **after** the snapshot and asserts that the returned prefix
 cannot claim it. Neither runner executes a real ADC, cache, timer, IRQ, Cube
-link, or board. The portable control path currently flushes before stopping,
-so the newly observed port cursor is not yet consumed by STOP. The separate
-portable tail diagnostic above remains an **expected failure**. Physical
-quiescence, full unobserved DMA laps, HAL errors, multichannel limits, host
-late-packet handling and end-to-end zero-loss STOP all remain open.
+link, or board. R523's optional hook lets portable STOP/MAXPERF consume the
+observed cursor and reject HAL errors; see [the combined probe](../AdcStopDrainProbe/README.md).
+The separate portable diagnostic above remains an **expected failure for old
+ports without the hook**. Physical quiescence, full unobserved DMA laps,
+actual HAL/cache behavior, multichannel limits, host late-packet handling and
+end-to-end zero-loss STOP all remain open.

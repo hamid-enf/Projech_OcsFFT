@@ -227,6 +227,9 @@ uint8_t ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
             break;
         }
     }
+    /* A failed ADC freeze leaves competing DMA ownership unknown. Inline
+     * MAXPERF must not bypass the explicit quiesce command's refusal. */
+    if (dev->engine_freeze_fault && next.maxperf != 0u) return ENF_ST_BUSY;
     if (ENF_LogicCheckRateMode(next.rate_hz, next.maxperf) != ENF_ST_OK) {
         return ENF_ST_PARAM;
     }
@@ -344,6 +347,7 @@ uint8_t ENF_LogicArm(ENF_Device *dev)
         return ENF_ST_PARAM;
     }
     dev->logic_refusal = 0;      /* R171.2: no stale diagnosis from a dead arm */
+    if (dev->engine_freeze_fault && dev->logic.maxperf != 0u) return ENF_ST_BUSY;
     if (dev->logic_armed) {
         return ENF_ST_BUSY;
     }
@@ -398,6 +402,7 @@ uint8_t ENF_LogicStreamArm(ENF_Device *dev)
         return ENF_ST_PARAM;
     }
     dev->logic_refusal = 0;
+    if (dev->engine_freeze_fault && dev->logic.maxperf != 0u) return ENF_ST_BUSY;
     if (dev->logic_armed) {
         return ENF_ST_BUSY;
     }

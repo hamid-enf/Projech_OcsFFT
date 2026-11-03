@@ -898,25 +898,35 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
  * returned grid is a best-effort observed prefix: a conversion already in
  * flight may finish after the NDTR snapshot, and a whole unobserved DMA lap
  * is indistinguishable. This is NOT a physical lossless STOP guarantee. */
-static uint64_t port_engine_freeze64(void *ctx, uint64_t read_pos, uint64_t *lost)
+static int port_engine_freeze64(void *ctx, uint64_t read_pos,
+                                uint64_t *observed_w, uint64_t *lost)
 {
-    int i;
-    uint64_t frozen;
+    int i, result = 0;
+    uint64_t frozen, observed_lost = 0u;
     for (i = 0; i < 3; i++) {
-        if (adc_shared_tim6 == 0u || i == 0)
-            (void)HAL_TIM_Base_Stop(&enf_eng[i].htim);
+        if ((adc_shared_tim6 == 0u || i == 0) &&
+            HAL_TIM_Base_Stop(&enf_eng[i].htim) != HAL_OK)
+            result = -1;
     }
-    frozen = port_engine_status64(ctx, read_pos, lost);
+    frozen = port_engine_status64(ctx, read_pos, &observed_lost);
     for (i = 0; i < 3; i++) {
         enf_eng[i].running = 0;
-        (void)HAL_ADC_Stop_DMA(&enf_eng[i].hadc);
+        if (HAL_ADC_Stop_DMA(&enf_eng[i].hadc) != HAL_OK)
+            result = -1;
     }
-    return frozen;
+    /* Attempt every stop even on an earlier error, but do not publish a
+     * frozen cursor or claim that the physical ADC/DMA is stopped. */
+    if (result == 0) {
+        if (observed_w != NULL) *observed_w = frozen;
+        if (lost != NULL) *lost = observed_lost;
+    }
+    return result;
 }
 
 static void port_engine_stop(void *ctx)
 {
-    (void)port_engine_freeze64(ctx, 0u, NULL);
+    /* Legacy callers have a void STOP contract and cannot report HAL errors. */
+    (void)port_engine_freeze64(ctx, 0u, NULL, NULL);
 }
 
 /* THE INTERSECTION LAW: a grid index is streamable only when EVERY engine
@@ -3809,7 +3819,8 @@ static const ENF_Port stm32_port = {
     port_logic_supported_lanes,
     port_engine_start_fault,
     port_engine_status64,
-    port_engine_sample64
+    port_engine_sample64,
+    port_engine_freeze64
 };
 
 const ENF_Port *ENF_STM32_Port(void)

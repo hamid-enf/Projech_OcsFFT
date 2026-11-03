@@ -255,7 +255,8 @@ static ENF_Port mock_port = {
     NULL, NULL, NULL, NULL, /* R189: no lane_mask / pat_ex / sync hooks */
     NULL, NULL,            /* no physical LA profile */
     NULL,                  /* no optional ADC START failure evidence */
-    NULL, NULL             /* optional long-session engine hooks */
+    NULL, NULL,            /* optional long-session engine hooks */
+    NULL                   /* optional observed STOP freeze */
 };
 
 static ENF_Device dev;
