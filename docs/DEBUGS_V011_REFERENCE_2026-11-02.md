@@ -2,7 +2,9 @@
 
 # مرجع وضعیت سه سشن Debugs v0.11
 
-**ارجاع جاری R282.537:** نمونهٔ نامعتبر child یا گام FM/PM خارج Nyquist با fault صریح رد می‌شود؛ chunk جاری بازیابی نمی‌شود. ‏QPSK/Multi-FSK روی ورودی بزرگ به bucket درست می‌رسند؛ fixture ‏**۴/۳۲→۳۶/۰** مصنوعی، نه Windows/DAC. ‏SL-06 باز؛ شمار **۳۱/۹۸/۳۳**. [شرح](THREE_SESSION_PROGRESS_R537_2026-11-03.md).
+**ارجاع جاری R282.538:** Level پنل AM/DSB/Sum به‌جای peak و dBm فرضی، کران گرد‌شده و نام اندازه‌گیری‌نشده نشان می‌دهد؛ UI جعلی **۱/۱۸→۱۹/۰** و helper ‏**۲۴/۰**، نه Windows/DAC. ‏SL-06 باز؛ شمار **۳۱/۹۸/۳۳**. battery ‏R535 پس از ۱۳۳ پاس به anchor جهش SPI خورد و static همان snapshot ‏۵۴۲/۵۴۳ بود (wrapper شمار قدیمی داشت)؛ [شرح](THREE_SESSION_PROGRESS_R538_2026-11-03.md).
+
+**ارجاع پیشین R282.537:** نمونهٔ نامعتبر child یا گام FM/PM خارج Nyquist با fault صریح رد می‌شود؛ chunk جاری بازیابی نمی‌شود. ‏QPSK/Multi-FSK روی ورودی بزرگ به bucket درست می‌رسند؛ fixture ‏**۴/۳۲→۳۶/۰** مصنوعی، نه Windows/DAC. ‏SL-06 باز؛ شمار **۳۱/۹۸/۳۳**. [شرح](THREE_SESSION_PROGRESS_R537_2026-11-03.md).
 
 **ارجاع پیشین R282.536:** پارامترهای نامتناهی مدولاسیون در موتور/recipe رد می‌شوند و جدول تهی Multi-FSK خطای نام‌دار دارد؛ fixture ‏**۱۱/۳۶→۴۷/۰**، Signal انتخابی ‏**۵۸۹/۰ با ۱۸۶ skip**؛ نه Windows/DAC. ‏SL-06 باز و شمار **۳۱/۹۸/۳۳**. [شرح](THREE_SESSION_PROGRESS_R536_2026-11-03.md).
 
@@ -268,7 +270,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 | <code dir="ltr">SL-03</code> | سخت‌سازی | **انجام‌شده** | محدودهٔ نرم‌افزاری: دو view مشترک با طول نابرابر یا تقدم تکراری پیش نمی‌روند؛ pending حفظ، هر دو ترتیب، reset، تک-view و late-join سنجیده شدند. ‏**۱۵/۰**، جهش **۱۰/۱۰** شامل دو کنترل پیام؛ هم‌زمانی فیزیکی DAC جداست. [R514](THREE_SESSION_PROGRESS_R514_2026-11-03.md). |
 | <code dir="ltr">SL-04</code> | قابلیت | **باز** | synthesis coherent و اثر seam/crossfade بر فرکانس و اسپور کامل نشده است. |
 | <code dir="ltr">SL-05</code> | سخت‌سازی | **باز** | سقف نرخ پس از افزایش جدول و افت/پیش‌جبران ZOH نیازمند قرارداد و مرجع‌اند. |
-| <code dir="ltr">SL-06</code> | خرابی | **باز** | نمونهٔ نامتناهی و گام مشاهده‌شدهٔ FM/PM در Nyquist یا خارج آن با خطای صریح رد می‌شوند؛ fixture ‏**۴/۳۲→۳۶/۰** و chunk مردود بازیابی نمی‌شود؛ [R537](THREE_SESSION_PROGRESS_R537_2026-11-03.md). پارامترهای نامتناهی و جدول تهی نیز در موتور/recipe رد می‌شوند؛ **۱۱/۳۶→۴۷/۰**؛ [R536](THREE_SESSION_PROGRESS_R536_2026-11-03.md). دامنهٔ مؤثر AM، sideband، rail و Windows/DAC بازند. |
+| <code dir="ltr">SL-06</code> | خرابی | **باز** | Level پنل AM/DSB/Sum کران گرد‌شده و غیراندازه‌گیری‌شده می‌دهد، نه peak/dBm جعلی؛ UI جعلی **۱/۱۸→۱۹/۰**، helper ‏**۲۴/۰**؛ [R538](THREE_SESSION_PROGRESS_R538_2026-11-03.md). نمونهٔ نامتناهی و گام مشاهده‌شدهٔ FM/PM در Nyquist یا خارج آن با خطای صریح رد می‌شوند؛ fixture ‏**۴/۳۲→۳۶/۰** و chunk مردود بازیابی نمی‌شود؛ [R537](THREE_SESSION_PROGRESS_R537_2026-11-03.md). پارامترهای نامتناهی و جدول تهی نیز در موتور/recipe رد می‌شوند؛ **۱۱/۳۶→۴۷/۰**؛ [R536](THREE_SESSION_PROGRESS_R536_2026-11-03.md). دامنهٔ مؤثر AM، sideband، rail و Windows/DAC بازند. |
 | <code dir="ltr">SL-07</code> | خرابی | **انجام‌شده** | uniform صفر برای Gaussian و پارامترهای non-finite با C# **5/0** محافظت شدند. |
 | <code dir="ltr">SL-08</code> | خرابی | **انجام‌شده** | خروجی non-finite جدول در <code dir="ltr">Sample</code> با index رد می‌شود؛ C# **8/0**. |
 | <code dir="ltr">SL-09</code> | خرابی | **باز** | guard متناهی و کران <code dir="ltr">2^63</code> اضافه و **16/0** بررسی شده؛ truncation تاریخی عمداً حفظ است، پس درخواست rounding/drift هنوز تعیین تکلیف نشده است. |

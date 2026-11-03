@@ -5113,6 +5113,28 @@ def check_r223_arb_dual():
 
 
 
+def r538_level_wiring_problems(source):
+    """Narrow source guard; fake-UI tests still own behavior, not this pin."""
+    masked = _strip_comments_strings(source)
+    match = re.search(r'\bprivate\s+void\s+UpdateOutputLevelText\s*\(\s*\)\s*\{', masked)
+    if not match:
+        return ["SL-8: the level handler is missing"]
+    span = _balanced_block(masked, match.end() - 1)
+    if span is None:
+        return ["SL-8: the level handler is not balanced"]
+    begin, end = span
+    code, raw = masked[begin:end], source[begin:end]
+    literals = [m.group(0) for m in re.finditer(r'"(?:\\.|[^"\\])*"', raw)
+                if code[m.start()] == '"']
+    messages = ' '.join(literals)
+    bounded_label = any("edited panel bound" in value and "not measured" in value for value in literals)
+    if ("SignalLevelBound.TryPanelBound" not in code or "recipe.Validate()" not in code
+            or not bounded_label or "RMS/dBm unknown" not in messages
+            or "excludes layers" not in messages):
+        return ["SL-8: the unmeasured level-bound / unknown-power wiring is missing"]
+    return []
+
+
 def check_r222_queue_closed():
     """R222 — THE QUEUE CLOSED (SL-5..SL-14 in one round, ENF: "with
     precision and performance"). Pins the whole batch:
@@ -5207,8 +5229,9 @@ def check_r222_queue_closed():
     # SL-8: the load + the level readout
     if token_missing(labx, "OutputLoadCombo") or token_missing(labx, "OutputLevelText"):
         problems.append("SL-8: the load combo / level readout is missing")
-    if "UpdateOutputLevelText" not in labc or "dBm" not in labc:
-        problems.append("SL-8: the honest dBm readout is not computed")
+    # The earlier keyword-only "dBm" check passed a fabricated sine-power
+    # claim. Keep this a narrow pin; fake-UI mutation tests are separate.
+    problems.extend(r538_level_wiring_problems(labc))
 
     # SL-11: the state store
     for token in ("OnSaveState", "OnRecallState"):

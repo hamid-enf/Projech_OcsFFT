@@ -3901,84 +3901,47 @@ namespace Enf.OcsFFT.App.Views
             UpdateOutputLevelText();
         }
 
-        /// <summary>SL-8: the honest level readout — what the CURRENT recipe
-        /// would deliver into the selected load (Vpp in SI + dBm). The peak
-        /// is read from the recipe's own fields (no generation, no cost);
-        /// kinds without a meaningful single peak say so honestly.</summary>
+        /// <summary>A conservative bound for the currently edited panel,
+        /// never a measured pin level or an RMS/power estimate. Other layers,
+        /// channel B, routing and calibration are outside this calculation.</summary>
         private void UpdateOutputLevelText()
         {
-            if (OutputLevelText == null || KindCombo == null) return;
+            if (OutputLevelText == null || KindCombo == null || OutputLoadCombo == null || OutputLoadOhmsBox == null) return;
             string error;
             SignalRecipe recipe = BuildPanelsRecipe(out error);
-            double peak = 0;
-            bool known = error == null && recipe != null;
-            if (known)
+            if (error == null && recipe != null) error = recipe.Validate();
+            if (error != null)
             {
-                switch (recipe.Kind)
-                {
-                    case SignalRecipeKind.Tones:
-                        foreach (ToneRecipe tone in recipe.Tones) peak += tone.Amplitude;
-                        break;
-                    case SignalRecipeKind.Sweep:
-                        peak = recipe.SweepTarget == SweepTarget.Frequency
-                            ? recipe.SweepAmplitudeStart
-                            : Math.Max(recipe.SweepAmplitudeStart, recipe.SweepAmplitudeEnd);
-                        break;
-                    case SignalRecipeKind.Am:
-                    case SignalRecipeKind.Fm:
-                    case SignalRecipeKind.Pm:
-                    case SignalRecipeKind.Fsk:
-                    case SignalRecipeKind.Bpsk:
-                    case SignalRecipeKind.Ask:
-                    case SignalRecipeKind.Sum:
-                    case SignalRecipeKind.DsbSc:
-                    case SignalRecipeKind.MultiFsk:
-                    case SignalRecipeKind.Qpsk:
-                        peak = recipe.CarrierAmplitude;
-                        break;
-                    case SignalRecipeKind.Iq:
-                        peak = recipe.CarrierAmplitude;
-                        break;
-                    default:
-                        known = false;   // arb/library/sequence/…: no single honest peak
-                        break;
-                }
-            }
-            if (!known || peak <= 0)
-            {
-                OutputLevelText.Text = "Level: " + (error != null ? "fix the definition (" + error + ")"
-                    : "this kind carries no single peak level (arb table / sequence / …) — the chart shows the truth");
+                OutputLevelText.Text = "Level: fix the definition (" + error + ")";
                 return;
             }
-            double vpp = 2.0 * peak;
+            double bound;
+            if (!SignalLevelBound.TryPanelBound(recipe, out bound))
+            {
+                OutputLevelText.Text = "Level: unknown for this panel (noise, layers, unsupported source or invalid values); not measured."
+                    + " Routing, other channels and calibration are excluded.";
+                return;
+            }
             string loadText;
-            double ohms;
-            if (OutputLoadCombo.SelectedIndex == 1) { loadText = "50 Ω"; ohms = 50; }
+            if (OutputLoadCombo.SelectedIndex == 1) loadText = "50 Ω";
             else if (OutputLoadCombo.SelectedIndex == 2)
             {
                 double custom;
-                if (double.TryParse(OutputLoadOhmsBox.Text, NumberStyles.Float,
-                        CultureInfo.InvariantCulture, out custom) && custom > 0)
+                if (!double.TryParse(OutputLoadOhmsBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out custom)
+                    || double.IsNaN(custom) || double.IsInfinity(custom) || custom <= 0.0)
                 {
-                    ohms = custom;
-                    loadText = custom.ToString("0.##", CultureInfo.InvariantCulture) + " Ω";
-                }
-                else
-                {
-                    OutputLevelText.Text = "Level: the custom load must be a positive number of ohms";
+                    OutputLevelText.Text = "Level: the custom load must be finite and positive (ohms).";
                     return;
                 }
+                loadText = EngineeringFormat.Format(custom, "Ω");
             }
-            else { loadText = "Hi-Z"; ohms = 0; }
-            string text = "Level: " + EngineeringFormat.Format(vpp, "Vpp") + " (peak " +
-                EngineeringFormat.Format(peak, "V") + ")" +
-                (ohms > 0
-                    ? " · into " + loadText + ": " +
-                      (10.0 * Math.Log10(peak * peak / 2.0 / ohms / 0.001)).ToString("0.##",
-                          CultureInfo.InvariantCulture) + " dBm"
-                    : " · Hi-Z: no power is drawn") +
-                (vpp > 20.0 ? " · OVER the ±10 V arch — the transport will clip" : "");
-            OutputLevelText.Text = text;
+            else loadText = "Hi-Z";
+            string vpp = bound <= double.MaxValue / 2.0
+                ? EngineeringFormat.Format(2.0 * bound, "Vpp") : "unrepresentable";
+            OutputLevelText.Text = "Level (edited panel bound, rounded, not measured): |signal| ≈ at most "
+                + EngineeringFormat.Format(bound, "V") + " · Vpp bound ≈ " + vpp
+                + " · " + loadText + ": RMS/dBm unknown · excludes layers, channel B, routing and calibration"
+                + (bound > 10.0 ? " · bound exceeds ±10 V: output may exceed this reference; actual clipping depends on samples and DAC rail." : "");
         }
 
         /// <summary>R219 / R176: the per-DAC output assignment — maps AO1 (PA4)

@@ -250,9 +250,9 @@ def pins():
         abs(20 * math.log10((2 / math.sqrt(2)) / noise_rms_for_snr(2, 20)) - 20) < 1e-9)
 
     # SL-8
-    pin("M8 the level readout: 1 V peak into 50 ohm = 10.01 dBm",
+    pin("M8 ideal sine reference only: 1 V peak into 50 ohm = 10.01 dBm",
         abs(dbm_into(1.0, 50) - 10.0) < 0.01, "%.4f" % dbm_into(1.0, 50))
-    pin("M8b 2 V peak into 50 ohm = 16.02 dBm (+6 dB per doubling)",
+    pin("M8b ideal sine reference: 2 V peak into 50 ohm = 16.02 dBm (+6 dB per doubling)",
         abs(dbm_into(2.0, 50) - dbm_into(1.0, 50) - 6.0206) < 0.001)
 
     # SL-9: the family presets (evaluated exactly as the expression engine)
