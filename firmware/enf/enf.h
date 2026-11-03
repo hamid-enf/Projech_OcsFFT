@@ -483,6 +483,10 @@ uint8_t  ENF_LogicArm(ENF_Device *dev);
 uint8_t  ENF_LogicStreamArm(ENF_Device *dev);
 uint8_t  ENF_LogicStop(ENF_Device *dev);
 void     ENF_LogicStreamPoll(ENF_Device *dev, uint8_t flush);
+/* For nonempty input, a pair-capacity or u16-offset cut requires out_count:
+ * it reports the exact consumed prefix. Resume at that sample in a new block.
+ * If a cut is needed and out_count is NULL, returns 0 (discard partial arrays).
+ * A long constant span may still be represented by a single offset-zero pair. */
 uint32_t ENF_LogicCompact(const uint16_t *words, uint32_t count,
                           uint16_t *out_index, uint16_t *out_word,
                           uint32_t cap_pairs, uint32_t *out_count,

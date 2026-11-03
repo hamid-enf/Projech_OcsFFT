@@ -10659,6 +10659,19 @@ namespace Enf.OcsFFT.Core
         {
             SelfTest.Section("Logic analyzer core (6.1)");
 
+            var longRun = new ushort[131100];
+            for (int i = 131073; i < longRun.Length; i++) longRun[i] = 1;
+            int prefixCount;
+            var firstPrefix = LogicBlock.CompactMaskedPrefix(longRun, 0, longRun.Length, 0xFFFF, 240, out prefixCount);
+            int remainderCount;
+            var remainder = LogicBlock.CompactMaskedPrefix(longRun, prefixCount, longRun.Length - prefixCount,
+                0xFFFF, 240, out remainderCount);
+            SelfTest.Check(prefixCount == 131073 && firstPrefix.Count == 1 && firstPrefix[0].Key == 0
+                && remainderCount == 27 && remainder.Count == 1 && remainder[0].Key == 0 && remainder[0].Value == 1,
+                "logic RLE: transition at 131073 begins the next block, never wraps to offset 1");
+            SelfTest.CheckThrows<ArgumentException>(delegate { LogicBlock.CompactMasked(longRun, 0xFFFF); },
+                "logic RLE: whole-block helper refuses an unrepresentable late transition");
+
             // Crafted 16-sample stream, lane 0: 0×4, 1×2, 0×6, 1×3, 0×1.
             var words = new uint[16];
             for (int i = 4; i < 6; i++) words[i] = 1;

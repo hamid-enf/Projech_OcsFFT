@@ -575,7 +575,9 @@ uint16_t ENF_LogicPackWord(uint16_t port_h, uint16_t port_d, uint16_t groups)
  * the same law on the wire, so a deep quiet record costs a few dozen bytes
  * and a busy one costs two pairs per edge.
  *
- * Returns the pair count. `out_count` = the samples the block covers. */
+ * Returns the pair count. `out_count` = the samples the block covers.
+ * If a pair-capacity or u16-offset cut is needed, out_count is required;
+ * without it the function returns 0 and the partial arrays must be ignored. */
 uint32_t ENF_LogicCompactMasked(const uint16_t *words, uint32_t count,
                                 uint16_t lane_mask,
                                 uint16_t *out_index, uint16_t *out_word,
@@ -588,7 +590,7 @@ uint32_t ENF_LogicCompactMasked(const uint16_t *words, uint32_t count,
     uint16_t eff_mask = (lane_mask != 0u) ? lane_mask : 0xFFFFu;
     int have = 0;
     if (out_count != NULL) {
-        *out_count = count;
+        *out_count = 0u;
     }
     if (compacted != NULL) {
         *compacted = 1u;
@@ -601,23 +603,24 @@ uint32_t ENF_LogicCompactMasked(const uint16_t *words, uint32_t count,
         if (have && here == previous) {
             continue;
         }
-        if (pairs >= cap_pairs) {
-            /* the block is CUT here honestly: the caller sees a shorter
-             * span and asks for the next block (never a silent gap) */
-            if (out_count != NULL) {
-                *out_count = i;
+        if (pairs >= cap_pairs || i > 65535u) {
+            /* The next change is outside the pair budget or cannot be
+             * represented by the u16 offset. Cut BEFORE this sample: the
+             * next block starts here and repeats it as offset zero. */
+            if (out_count == NULL) {
+                if (compacted != NULL) *compacted = 0u;
+                return 0u; /* no way to report the prefix; discard arrays */
             }
-            break;
+            *out_count = i;
+            return pairs;
         }
-        /* the index is an OFFSET inside the block (u16 is plenty for a
-         * 240-pair block); `first` carries the absolute start, so a deep
-         * record never wraps a 16-bit field */
         out_index[pairs] = (uint16_t)i;
         out_word[pairs] = here;
         pairs++;
         previous = here;
         have = 1;
     }
+    if (out_count != NULL) *out_count = count;
     return pairs;
 }
 

@@ -1,4 +1,6 @@
-﻿**R282.499 — تست‌های خودکار و مرز پذیرش:** ‏ENOB عددی ۳/۰، برچسب ۶/۰، کنترل منفی ۶/۶؛ نویز RMS ‏۸/۰ و UI نرخ ‏۳/۰، جهش ‏۸/۸ + ۲/۲؛ SPI plan/decoder ‏۷/۰، regression ‏۵۹/۰، جهش ‏۴/۴ و wiring ‏۱/۱ با ۲ کنترل منفی. Core مرجع و App metadata مصنوعی‌اند، Windows/WPF و برد نیستند. برای SPI، پیشنهاد ۱۰ MS/s توان واقعی یا بی‌اتلافی را ثابت نمی‌کند؛ خودکار اعمال نمی‌شود و بررسی loss/phase باز است. تست‌های موفق کاربر تکرار نشوند؛ [شرح](THREE_SESSION_PROGRESS_R499_2026-11-03.md).
+﻿**R282.500 — رگرسیون RLE بلند:** C ‏۱۱/۰ عادی و sanitized، C# ‏۱۰/۰، mutation ‏۱۳/۱۳، parser/fake ‏۱۸/۰؛ host firmware ‏۲۹۲/۲۹۲، FFTA ‏۳۴/۳۴ و fake-port ‏۲۱۴/۲۱۴ در هر دو build. self-test بخش LA/Transport با مدل ‏۶۳۵/۰ و ۱۸۶ skip است؛ اینها Windows، Cube یا برد نیستند. تست تازهٔ کاربر الزام ندارد. [شرح](THREE_SESSION_PROGRESS_R500_2026-11-03.md).
+
+**R282.499 — تست‌های خودکار و مرز پذیرش:** ‏ENOB عددی ۳/۰، برچسب ۶/۰، کنترل منفی ۶/۶؛ نویز RMS ‏۸/۰ و UI نرخ ‏۳/۰، جهش ‏۸/۸ + ۲/۲؛ SPI plan/decoder ‏۷/۰، regression ‏۵۹/۰، جهش ‏۴/۴ و wiring ‏۱/۱ با ۲ کنترل منفی. Core مرجع و App metadata مصنوعی‌اند، Windows/WPF و برد نیستند. برای SPI، پیشنهاد ۱۰ MS/s توان واقعی یا بی‌اتلافی را ثابت نمی‌کند؛ خودکار اعمال نمی‌شود و بررسی loss/phase باز است. تست‌های موفق کاربر تکرار نشوند؛ [شرح](THREE_SESSION_PROGRESS_R499_2026-11-03.md).
 
 **R282.498 — صف جاری:** صف push prefix را حفظ می‌کند اما Live پس از فشار ادامه نمی‌دهد؛ gap دقیق، firmware/برد، STOP و Windows باز. SPI عادی/پرسرعت، ADC، MSO و Native فعال؛ کرش معوق و تست تکراری تحمیل نشود. [شرح](THREE_SESSION_PROGRESS_R498_2026-11-03.md).
 

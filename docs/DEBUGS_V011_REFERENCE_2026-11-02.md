@@ -2,7 +2,9 @@
 
 # مرجع وضعیت سه سشن Debugs v0.11
 
-**ارجاع جاری R282.499:** ‏MM-04 با برچسب ورودی‌مرجع ENOB و SL-10 با RMS خروجی آماری opt-in و سازگاری recipe قدیمی بسته شدند. پیشنهاد SPI از نرخ واژهٔ DMA و هشدار clock ناکافی اضافه شده‌اند ولی اتصال زندهٔ Output→LA، نرخ/phase و برد هنوز بازند. شمار **۲۰/۱۰۹/۳۳**. [شرح](THREE_SESSION_PROGRESS_R499_2026-11-03.md).
+**ارجاع جاری R282.500:** ‏helperهای RLE در مرز offset شانزده‌بیتی، گذار دیرهنگام را بی‌صدا wrap نمی‌کنند؛ prefix با طول دقیق یا refusal صریح دارند. C معمولی/sanitized ‏۱۱/۰، host ‏۱۰/۰، جهش ‏۱۳/۱۳؛ مسیر command فعلی تا ۸۱۹۲ واژه است، نه اثبات خطای برد. شناسهٔ داخلی جدا و شمار ۱۶۲ ردیف همچنان **۲۰/۱۰۹/۳۳**. [شرح](THREE_SESSION_PROGRESS_R500_2026-11-03.md).
+
+**ارجاع پیشین R282.499:** ‏MM-04 با برچسب ورودی‌مرجع ENOB و SL-10 با RMS خروجی آماری opt-in و سازگاری recipe قدیمی بسته شدند. پیشنهاد SPI از نرخ واژهٔ DMA و هشدار clock ناکافی اضافه شده‌اند ولی اتصال زندهٔ Output→LA، نرخ/phase و برد هنوز بازند. شمار **۲۰/۱۰۹/۳۳**. [شرح](THREE_SESSION_PROGRESS_R499_2026-11-03.md).
 
 **ارجاع پیشین R282.498:** ‏صف push میزبان prefix موجود را هنگام overflow حفظ و پیش از خطا تخلیه می‌کند؛ suffix نامعلوم رد و رخدادها جدا شمرده می‌شوند. fake ‏**۷/۰** و جهش ‏**۵/۵**؛ نه zero-loss، gap دقیق یا آزمون برد. A-PC-05 و B04 باز؛ شمار **۱۸/۱۱۱/۳۳**. [شرح](THREE_SESSION_PROGRESS_R498_2026-11-03.md).
 
@@ -98,6 +100,8 @@
 - گروه کامل <code dir="ltr">P10: 4→5</code>، <code dir="ltr">P12: 2→3</code> و <code dir="ltr">P14: 4→7</code> به‌ترتیب **۳۷٫۵٪، ۲۵٪ و ۱۲٫۵٪** صرفه‌جویی حسابی payload نسبت به I16 دارند. header، tail و escape لحاظ نشده؛ این اعداد نتیجهٔ سرعت یا zero-loss نیستند.
 - فیلد format فقط سه بیت دارد؛ کدهای پیشنهادی گزارش برای ۸ و ۹ مستقیم در آن جا نمی‌شوند. wire از format `7`، count واقعی، نسخه و width و escape lossless شانزده‌بیت استفاده می‌کند؛ ورودی malformed اتمیک رد می‌شود. قابلیت غایب به legacy می‌ماند؛ فقط رد صریح طول/عدم‌پشتیبانی مجوز retry می‌دهد، نه timeout یا خطای ADC. scratch firmware ثابت **۱۴۷۲ بایت RAM اضافی** دارد.
 - sender واقعی C و parser/`EnfDevice` محصول با engine/command ساختگی، دو/سه کانال، tail، backpressure، replay و سازگاری به‌صورت synthetic آزموده شده‌اند. [قرارداد و دستورهای بازسازی](ADC_START_PACKING_2026-11-02.md) و [آزمون handshake](../tools/AdcHandshakeProbe/README.md). build ARM/Cube، نقشهٔ RAM، CPU/throughput، Windows و برد واقعی باقی‌اند؛ MINMAX بسته و پنج aggregate کار باز جدا هستند.
+
+**کنترل مستقل از ۱۶۲ ردیف — `LA-RLE-OFFSET-U16`:** گذار پس از ۶۵۵۳۵ در helperهای C و C# دیگر به offset دیگری cast نمی‌شود؛ prefix با طول پوشش یا refusal صریح است. نقص helper با دادهٔ مصنوعی بازتولید شد، ولی scan فرمان فعلی ۸۱۹۲ واژه و وقوع واقعی برد اثبات نشده است؛ [پروب و محدودیت‌ها](../tools/LogicLongRunCompactProbe/README.md). STOP و wrap `first` و loss واقعی جداگانه بازند.
 
 **خطر باز مستقل از ۱۶۲ ردیف — `ADC-COUNT-U32`:** در baseline مصنوعی قبلی، شمارندهٔ ۳۲بیتی هنگام wrap در legacy و packed پیوستگی را حفظ نکرد و loss هم ثبت نکرد. cursor/engine عریض و آزمون synthetic اصلاح شده‌اند، اما low32 روی wire، دورهای DMA، STOP، اجرای طولانی و پذیرش برد هنوز بازند؛ [شواهد و محدودیت](ADC_START_PACKING_2026-11-02.md). این شناسهٔ پیگیری داخلی است، نه شماره‌ای از گزارش اصلی.
 

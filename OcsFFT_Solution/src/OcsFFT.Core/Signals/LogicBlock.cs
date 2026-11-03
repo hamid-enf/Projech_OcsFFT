@@ -7,9 +7,11 @@
 //   [seq u16][flags u8][first u32][samples u32][rate u32][pairs u16]
 //   then pairs x (offset u16, word u16)                      — all LE
 //
-// `offset` is inside the block (the u16 is plenty for 240 pairs); `first` is
-// the absolute sample the block starts at, so a deep record never wraps a
-// 16-bit field. Flags bit 0 = the run-length law; a future flag may carry a
+// `offset` is inside the block and is limited to u16; pair count alone does
+// not bound a long quiet run. Cut before a transition beyond 65535 and start
+// a new block at that sample. `first` carries the absolute u32 start (whose
+// own wrap still requires separate session/index handling). Flags bit 0 =
+// the run-length law; a future flag may carry a
 // raw block, and an unknown flag is REFUSED here rather than mis-read.
 //
 // This file is the host's half of the wire — the mirror (mirror_r160) builds
@@ -208,24 +210,51 @@ namespace Enf.OcsFFT.Core.Signals
             return CompactMasked(words, 0xFFFF);
         }
 
-        /// <summary>R189: active-lane-masked RLE compaction (mirrors firmware
-        /// ENF_LogicCompactMasked so toggling disabled lanes never fracture runs).</summary>
+        /// <summary>R189: active-lane-masked RLE compaction. A transition
+        /// beyond u16 cannot fit in one block and is refused rather than
+        /// silently wrapping; use CompactMaskedPrefix to continue in blocks.</summary>
         public static List<KeyValuePair<ushort, ushort>> CompactMasked(ushort[] words, ushort laneMask)
         {
+            if (words == null || words.Length == 0) return new List<KeyValuePair<ushort, ushort>>();
+            int covered;
+            List<KeyValuePair<ushort, ushort>> pairs = CompactMaskedPrefix(
+                words, 0, words.Length, laneMask, int.MaxValue, out covered);
+            if (covered != words.Length)
+                throw new ArgumentException("A logic transition exceeds the u16 block offset; compact prefixes into separate blocks.", "words");
+            return pairs;
+        }
+
+        /// <summary>Compact a representable prefix. `covered` is the exact
+        /// number of consumed samples; resume at start + covered. A cut occurs
+        /// BEFORE the first transition that cannot fit the pair count or u16
+        /// offset. Quiet spans may exceed 65536 because they need no offset.
+        /// This does not assign absolute indices or split/advance epochs.</summary>
+        public static List<KeyValuePair<ushort, ushort>> CompactMaskedPrefix(
+            ushort[] words, int start, int count, ushort laneMask, int maxPairs, out int covered)
+        {
+            if (words == null) throw new ArgumentNullException("words");
+            if (start < 0 || start > words.Length) throw new ArgumentOutOfRangeException("start");
+            if (count < 0 || count > words.Length - start) throw new ArgumentOutOfRangeException("count");
+            if (maxPairs < 1) throw new ArgumentOutOfRangeException("maxPairs");
             var pairs = new List<KeyValuePair<ushort, ushort>>();
-            if (words == null || words.Length == 0) return pairs;
+            covered = 0;
             ushort mask = laneMask != 0 ? laneMask : (ushort)0xFFFF;
-            ushort prev = (ushort)(words[0] & mask);
-            pairs.Add(new KeyValuePair<ushort, ushort>(0, prev));
-            for (int i = 1; i < words.Length; i++)
+            ushort previous = 0;
+            bool have = false;
+            for (int i = 0; i < count; i++)
             {
-                ushort here = (ushort)(words[i] & mask);
-                if (here != prev)
+                ushort here = (ushort)(words[start + i] & mask);
+                if (have && here == previous) continue;
+                if (i > ushort.MaxValue || pairs.Count >= maxPairs)
                 {
-                    pairs.Add(new KeyValuePair<ushort, ushort>((ushort)i, here));
-                    prev = here;
+                    covered = i;
+                    return pairs;
                 }
+                pairs.Add(new KeyValuePair<ushort, ushort>((ushort)i, here));
+                previous = here;
+                have = true;
             }
+            covered = count;
             return pairs;
         }
 

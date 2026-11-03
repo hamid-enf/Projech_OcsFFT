@@ -79,6 +79,8 @@ def main():
     add('logic-push-queue', 'tools/LogicPushQueueProbe/run_linux.py', refs_core + ['--out', out / 'logic-push-queue'])
     add('logic-push-queue-mutations', 'tools/LogicPushQueueProbe/run_mutations.py', refs_core + ['--out', out / 'logic-push-queue-mutations'])
     add('logic-transport-selftest', 'tools/LogicPushQueueProbe/run_selftest_linux.py', runtime_core + ['--out', out / 'logic-transport-selftest'])
+    runtime_probe('logic-long-run-compact', 'LogicLongRunCompactProbe')
+    add('logic-long-run-mutations', 'tools/LogicLongRunCompactProbe/run_mutations.py', runtime_core + ['--out', out / 'logic-long-run-mutations'])
     add('logic-block-integrity', 'tools/LogicBlockIntegrityProbe/run_linux.py', refs_core + ['--out', out / 'logic-block-integrity'])
     add('logic-block-mutations', 'tools/LogicBlockIntegrityProbe/run_mutations.py', refs_core + ['--out', out / 'logic-block-mutations'])
     add('logic-record-integrity', 'tools/LogicRecordIntegrityProbe/run_linux.py', refs_core + ['--out', out / 'logic-record-integrity'])
