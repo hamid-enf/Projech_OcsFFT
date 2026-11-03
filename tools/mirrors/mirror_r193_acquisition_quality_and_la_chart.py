@@ -99,11 +99,13 @@ def main():
     assert ui.count('sourceName += " [" + captured.Note + "]";') == 2
     assert "UART bit guides: exact start/data-cell timing" in tests
     assert "I2C bit guides: exact SCL-edge boundaries" in tests
-    # The export uses _capture (which can already be filtered) and does not
-    # persist gap markers. A raw/lossless-hardware claim would be misleading.
+    # The export uses displayed (possibly filtered) data. Segment indices and
+    # VCD unknown placeholders do not recover gap duration or raw capture.
     assert "Export the displayed capture as CSV" in xaml
     assert "RAW record as CSV" not in xaml
-    assert "gap markers are not saved" in xaml and "gap markers are not saved" in ui
+    assert "gap markers are not saved with real duration" in xaml and "gap markers are not saved with real duration" in ui
+    assert "X is an unknown placeholder" in xaml and "X marks unknown intervals" in ui
+    assert "comments carry retained-sample indices only" in xaml
     assert "bitBands.Count < 8192" in ui and "8192 / Math.Max(1, _instances.Count)" in ui
     assert "DecoderDisplayOrder.SortChronologically(result)" in ui and "allBands.Add(bitBands[i])" in ui
     assert "source + (band.IsError ? \"ERR: \" : \"\") + band.Label" in chart

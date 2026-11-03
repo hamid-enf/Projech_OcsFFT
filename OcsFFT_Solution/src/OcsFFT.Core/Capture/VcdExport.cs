@@ -11,7 +11,10 @@
 // (1 MS/s -> "1 us", step 1; 10 GS/s -> "100 ps"; 2.5 MS/s -> "100 ns",
 // step 4). When the sample period is not an integer multiple of any unit
 // (e.g. 3 MS/s), the file falls back to 1 ps with per-sample rounding
-// and SAYS SO in a $comment — never a silent distortion.
+// and SAYS SO in a $comment. A near-integer step is disclosed and only used
+// if end-of-record error remains at most a quarter tick. Known seams use a
+// finer scale when necessary for an X placeholder between retained samples;
+// missing duration remains unknown and the time axis remains compressed.
 //
 // Deterministic by construction: no $date (same capture -> identical
 // file; the golden tests rely on it).
@@ -91,9 +94,13 @@ namespace Enf.OcsFFT.Core.Capture
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
             if (capture == null) throw new ArgumentNullException("capture");
+            // Validate timing before opening/truncating an existing file.
+            int[] seams = SeamsFor(capture);
+            VcdTiming timing = TimingFor(capture, seams.Length > 0);
+            ValidateGapIntervals(seams, timing);
             using (var writer = new StreamWriter(path, false, new UTF8Encoding(false), 64 * 1024))
             {
-                WriteVcd(writer, capture, laneMask);
+                WriteVcd(writer, capture, laneMask, seams, timing);
             }
         }
 
@@ -122,32 +129,97 @@ namespace Enf.OcsFFT.Core.Capture
             return 96 + capture.LaneCount * 36 + changes * (24 + 3 * capture.LaneCount);
         }
 
-        /// <summary>The VCD body, writer-agnostic (R102): Export rides a
-        /// pre-sized StringWriter, Save rides a StreamWriter to the file —
-        /// the text is identical by construction (determinism).</summary>
-        private static void WriteVcd(TextWriter writer, LogicCapture capture, bool[] laneMask)
+        private struct VcdTiming
         {
-            // ---- the timescale: coarsest integral unit, else 1 ps + note --
+            public string Label;
+            public long Step;
+            public double Period;
+            public bool Quantized;
+            public bool ApproximateStep;
+        }
+
+        private static int[] SeamsFor(LogicCapture capture)
+        {
+            return LogicFilter.BuildSeamIndexArray(capture.SampleCount, capture.SegmentLength,
+                capture.SegmentOffset, capture.SegmentStarts);
+        }
+
+        private static VcdTiming TimingFor(LogicCapture capture, bool hasSeams)
+        {
             double period = 1.0 / capture.SampleRateHz;
+            // An X placeholder needs at least one representable tick strictly
+            // between adjacent retained samples. Otherwise refuse rather than
+            // erase a sample or invent a physical missing duration.
+            if (double.IsInfinity(period) || period <= 0.0 || period < (hasSeams ? 2e-12 : 1e-12))
+                throw new NotSupportedException("VCD cannot represent this sample period or an unknown gap at 1 ps resolution.");
             string label = null;
             long step = 0;
+            bool approximate = false;
             for (int i = 0; i < UnitSeconds.Length; i++)
             {
                 double raw = period / UnitSeconds[i];
-                if (raw >= 1.0 && Math.Abs(raw - Math.Round(raw)) < 1e-6)
+                double deviation = Math.Abs(raw - Math.Round(raw));
+                // A tiny per-sample deviation can become a whole coarse
+                // tick on a long record. Bound the end-of-record error too.
+                if (raw >= (hasSeams ? 2.0 : 1.0) && raw < 9223372036854774784.0
+                    && deviation < 1e-6 && deviation * (capture.SampleCount - 1) <= 0.25)
                 {
                     label = UnitLabels[i];
                     step = (long)Math.Round(raw);
+                    approximate = deviation != 0.0;
                     break;
                 }
             }
             bool quantized = label == null;
+            int last = capture.SampleCount - 1;
             if (quantized)
             {
                 label = "1 ps";
-                step = Math.Max(1, (long)Math.Round(period / 1e-12));
+                // Keep double timestamps well below the range where adjacent
+                // ticks cease to be distinguishable. This is conservative.
+                double lastTick = last * period / 1e-12;
+                if (double.IsInfinity(lastTick) || lastTick >= 4503599627370496.0)
+                    throw new NotSupportedException("VCD quantized timestamp range exceeds reliable precision.");
             }
+            else if (last > 0 && step > long.MaxValue / last)
+            {
+                throw new NotSupportedException("VCD timestamp exceeds its signed 64-bit range.");
+            }
+            return new VcdTiming { Label = label, Step = step, Period = period,
+                Quantized = quantized, ApproximateStep = approximate };
+        }
 
+        private static long Timestamp(int s, VcdTiming timing)
+        {
+            double period = timing.Period;
+            long step = timing.Step;
+            return timing.Quantized
+                ? (long)Math.Round(s * period / 1e-12)
+                : s * step;
+        }
+
+        private static void ValidateGapIntervals(int[] seams, VcdTiming timing)
+        {
+            for (int i = 0; i < seams.Length; i++)
+                if (Timestamp(seams[i], timing) - Timestamp(seams[i] - 1, timing) < 2)
+                    throw new NotSupportedException("VCD cannot represent an unknown gap between retained samples at this precision.");
+        }
+
+        /// <summary>The VCD body, writer-agnostic; the save path plans before
+        /// opening the file. The same seam snapshot reaches the emitted body.</summary>
+        private static void WriteVcd(TextWriter writer, LogicCapture capture, bool[] laneMask)
+        {
+            int[] seams = SeamsFor(capture);
+            VcdTiming timing = TimingFor(capture, seams.Length > 0);
+            ValidateGapIntervals(seams, timing);
+            WriteVcd(writer, capture, laneMask, seams, timing);
+        }
+
+        private static void WriteVcd(TextWriter writer, LogicCapture capture, bool[] laneMask,
+            int[] seams, VcdTiming timing)
+        {
+            string label = timing.Label;
+            bool quantized = timing.Quantized;
             writer.Write("$version ENF OcsFFT ");
             writer.Write(RoundToken());
             writer.Write(" $end\n");
@@ -157,7 +229,15 @@ namespace Enf.OcsFFT.Core.Capture
                 // the NEAREST tick to the true time; the error is bounded
                 // and cannot accumulate (the old stamp multiplied one
                 // rounding through every sample that followed)
-                writer.Write("$comment times quantized to 1 ps (the sample period is not an integer multiple) - each timestamp is the nearest picosecond to the true sample time; the error is bounded at 0.5 ps and never accumulates $end\n");
+                writer.Write("$comment times quantized to 1 ps (the sample period is not an integer multiple) - each timestamp is rounded from the floating-point sample time; the error is bounded at 0.5 ps and never accumulates for quantization, while floating-point calculation can add rounding error $end\n");
+            }
+            if (timing.ApproximateStep)
+                writer.Write("$comment sample period approximated by the chosen tick; maximum accumulated step error is at most one quarter tick plus floating-point rounding $end\n");
+            if (seams.Length > 0)
+            {
+                writer.Write("$comment ENF discontinuity: retained sample axis; missing duration unknown; X is a symbolic interval, not elapsed time $end\n");
+                for (int i = 0; i < seams.Length; i++)
+                    writer.Write("$comment ENF segment_start=" + seams[i].ToString(CultureInfo.InvariantCulture) + " $end\n");
             }
             writer.Write("$timescale ");
             writer.Write(label);
@@ -186,21 +266,43 @@ namespace Enf.OcsFFT.Core.Capture
             }
             uint wordMask = LogicLaws.ExportWordMask(laneMask, capture.LaneCount);
             uint previous = capture.Words[0] & wordMask;
+            int seamIndex = 0;
             for (int s = 1; s < capture.Words.Length; s++)
             {
                 uint word = capture.Words[s] & wordMask;
+                bool isSeam = seamIndex < seams.Length && s == seams[seamIndex];
+                if (isSeam)
+                {
+                    seamIndex++;
+                    long unknownAt = Timestamp(s - 1, timing) + 1;
+                    long resumeAt = Timestamp(s, timing);
+                    if (unknownAt >= resumeAt)
+                        throw new InvalidOperationException("VCD gap placeholder has no representable interval.");
+                    writer.Write('#');
+                    writer.Write(unknownAt.ToString(CultureInfo.InvariantCulture));
+                    writer.Write('\n');
+                    for (int lane = 0; lane < capture.LaneCount; lane++)
+                    {
+                        if (!Shown(laneMask, lane)) continue;
+                        writer.Write('x');
+                        writer.Write((char)(33 + lane));
+                        writer.Write('\n');
+                    }
+                    writer.Write('#');
+                    writer.Write(resumeAt.ToString(CultureInfo.InvariantCulture));
+                    writer.Write('\n');
+                    for (int lane = 0; lane < capture.LaneCount; lane++)
+                    {
+                        if (!Shown(laneMask, lane)) continue;
+                        writer.Write(Bit(word, lane));
+                        writer.Write((char)(33 + lane));
+                        writer.Write('\n');
+                    }
+                    previous = word;
+                    continue;
+                }
                 if (word == previous) continue;   // no change -> no timestamp
-                // R102 (S17a3-08) THE DRIFT LAW: the integral arm keeps the
-                // exact long arithmetic (s * step — bit-identical to every
-                // existing golden); the quantized arm stamps the NEAREST
-                // picosecond to the TRUE sample time — the error is bounded
-                // at half a tick at every sample, never accumulating (the
-                // old s * step carried one rounding error forward through
-                // every sample that followed: at 3 MS/s, sample 1,000,000
-                // landed 333 ns late).
-                long stamp = quantized
-                    ? (long)Math.Round(s * period / 1e-12)
-                    : s * step;
+                long stamp = Timestamp(s, timing);
                 writer.Write('#');
                 writer.Write(stamp.ToString(CultureInfo.InvariantCulture));
                 writer.Write('\n');

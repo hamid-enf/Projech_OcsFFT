@@ -6932,8 +6932,8 @@ namespace Enf.OcsFFT.App.Views
 
         /// <summary>R159: export the displayed capture as CSV. The default
         /// change rows preserve those samples, which may already be filtered;
-        /// neither export records discontinuities. Shift selects a downsampled
-        /// uniform grid with the stride written into the file's header.</summary>
+        /// boundary indices are comments, with unknown missing duration. Shift
+        /// selects a downsampled grid with stride written into the header.</summary>
         private void OnExportRecordCsv(object sender, RoutedEventArgs e)
         {
             if (_capture == null)
@@ -6957,8 +6957,8 @@ namespace Enf.OcsFFT.App.Views
                         LogicCsvExport.StrideFor(_capture.SampleCount, 200000), csvMask, CurrentBoardCapabilities())
                     : LogicCsvExport.SaveRunLength(dialog.FileName, _capture, csvMask, CurrentBoardCapabilities());
                 HintText.Text = "Record written: " + rows.ToString("N0", CultureInfo.InvariantCulture)
-                    + (uniform ? " row(s) on a downsampled uniform grid" : " row(s), one per change")
-                    + " of the selected lanes. Other bits are masked in the word column; filters may have changed samples; gap markers are not saved.";
+                    + (uniform ? " row(s) on a downsampled uniform grid" : " row(s), one per change or known segment start")
+                    + " of the selected lanes. Other bits are masked; filters may have changed samples. Known boundaries are comment indices; gap markers are not saved with real duration, and time is retained-sample time.";
             }
             catch (Exception ex)
             {
@@ -7075,7 +7075,7 @@ namespace Enf.OcsFFT.App.Views
                     + " (" + vcdShown.ToString(CultureInfo.InvariantCulture) + " of "
                     + _capture.LaneCount + " lanes @ "
                     + _capture.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture)
-                    + " Hz). Active filters may have changed samples; gap markers are not saved.";
+                    + " Hz). Filters may have changed samples; gap markers are not saved with real duration. X marks unknown intervals on the retained-sample axis; viewers may ignore comments.";
             }
             catch (Exception ex)
             {

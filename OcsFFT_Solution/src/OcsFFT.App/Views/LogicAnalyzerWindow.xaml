@@ -357,9 +357,9 @@
                     <Button x:Name="DetectButton" Content="Detect protocol" MinWidth="120" Margin="8,0,0,0" Click="OnDetectProtocol"
                             ToolTip="Guess the protocol and the lanes from the capture itself (PWM · I2C · SPI · UART, ranked by evidence) and configure the decoder accordingly — pin map, and the baud for UART. No recognition below the evidence gates: an unknown capture returns nothing rather than a fabricated guess." />
                     <Button x:Name="RecordCsvButton" Content="Record CSV…" MinWidth="108" Margin="6,0,0,0" Click="OnExportRecordCsv"
-                            ToolTip="Export the selected displayed lanes as CSV. Other word bits are masked. Filters may have changed samples; gap markers are not saved. Hold Shift for a downsampled uniform grid." />
+                            ToolTip="Export the displayed capture as CSV (selected lanes). Filters may have changed samples; gap markers are not saved with real duration: comments carry retained-sample indices only. Hold Shift for a downsampled uniform grid." />
                     <Button x:Name="ExportVcdButton" Content="VCD…" MinWidth="72" Margin="6,0,0,0" Click="OnExportVcd"
-                            ToolTip="Export the displayed capture as VCD for GTKWave or Vivado. Active filters may have changed samples; gap markers are not saved." />
+                            ToolTip="Export the displayed capture as VCD. Filters may have changed samples; gap markers are not saved with real duration: X is an unknown placeholder on a compressed retained-sample axis." />
                     <Button x:Name="ArmDecodeButton" Content="Go to decode match" MinWidth="132" Margin="6,0,0,0" Click="OnGoToDecodeMatch"
                             ToolTip="Post-capture arm: decode the record with the ACTIVE decoder and jump the view to the first row matching the decode filter (leave the filter empty for the first row of any kind). The record is already in memory, so nothing is lost — this is not a hardware trigger and does not pretend to be one." />
                     <Button x:Name="CheckDecodersButton" Content="Check decoders" MinWidth="116" Margin="6,0,0,0" Click="OnCheckDecoders"

@@ -1,3 +1,5 @@
+**R282.506 — خروجی LA:** ‏Core ‏۱۶/۰، fake UI ‏۶/۰، جهش ‏۱۴/۱۴ و XML با ۵ کنترل منفی و parser مستقل روی یک fixture؛ X نمادین، CSV grid پایین‌نمونه‌برداری‌شده و reader نادیده‌گیرندهٔ comment محدودیت دارند. Windows/برد و فایل قدیمی باز؛ [روش](../tools/LogicGapExportProbe/README.md). static راند ۵۰۳ جدا **۵۳۸/۵۳۸** و باتری همان snapshot با skip-static **۱۵۸/۱۵۸** به پایان رسید، نه روی کد R504 به بعد.
+
 **R282.505 — Arb:** ‏Core ‏۱۱/۰، handler واقعی با کنترل جعلی ‏۱۳/۰، جهش ‏۱۳/۱۳ و XML با ۷ کنترل منفی و R230 با یک کنترل منفی؛ بازسازی و محدودیت‌ها در [روش](../tools/ArbPointPlanProbe/README.md). Windows/WPF و DAC واقعی تست نشده‌اند؛ کارت دستی فقط اختیاری است.
 
 **R282.504 — فرمت ADC:** فرمت نامناسب برای mode/SID مصنوعی رد و axis estimated می‌شود؛ ‏۶۶/۰ و جهش ۷/۷، grid ‏۷۸/۰، RAW8 ‏۱۱/۰ و handshake ‏۸۲/۰. تست firmware قدیمی/برد و STOP هنوز بازند؛ تست دستی تازه تحمیل نمی‌شود. [روش](../tools/AdcSessionFormatProbe/README.md).

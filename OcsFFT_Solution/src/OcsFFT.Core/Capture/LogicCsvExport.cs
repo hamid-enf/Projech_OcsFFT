@@ -6,9 +6,9 @@
 // spreadsheet, no Python, no second opinion on our own numbers.
 //
 // TWO exports, because they answer two different questions:
-//   * RunLength — lossless and small: one row per CHANGE (sample, time, the
-//     bus word, every lane). A 5 M-sample capture with 400 k edges is 400 k
-//     rows, and no edge is lost. This is the default.
+//   * RunLength — preserves selected RETAINED levels: one row per CHANGE
+//     and one at each known segment start. This cannot recover missing samples
+//     or prove raw hardware capture. This is the default.
 //   * Samples — every Nth sample, for tools that want a uniform time grid;
 //     the stride is written into the header so nobody re-guesses it.
 //
@@ -43,7 +43,7 @@ namespace Enf.OcsFFT.Core.Capture
         }
 
         private static void Header(TextWriter writer, LogicCapture capture, string comment, bool[] laneMask,
-            DeviceCapabilities caps)
+            DeviceCapabilities caps, int[] seams)
         {
             writer.Write("# ENF logic record — ");
             writer.WriteLine(comment);
@@ -79,6 +79,13 @@ namespace Enf.OcsFFT.Core.Capture
                 writer.Write(LogicLaws.BoardLaneName(caps, lane, capture.LaneCount));
             }
             writer.WriteLine();
+            if (seams.Length > 0)
+            {
+                writer.WriteLine("# ENF discontinuity metadata: retained sample indices; missing duration unknown; time_s uses concatenated retained samples, not elapsed time");
+                for (int i = 0; i < seams.Length; i++)
+                    writer.WriteLine("# ENF discontinuity before retained sample="
+                        + seams[i].ToString(CultureInfo.InvariantCulture));
+            }
         }
 
         private static void Row(TextWriter writer, LogicCapture capture, int sample, bool[] laneMask, uint wordMask)
@@ -86,7 +93,11 @@ namespace Enf.OcsFFT.Core.Capture
             uint word = capture.Words[sample] & wordMask;
             writer.Write(sample.ToString(CultureInfo.InvariantCulture));
             writer.Write(',');
-            writer.Write(Inv(sample / capture.SampleRateHz, "0.#########"));
+            // The legacy nine fractional digits are sufficient through
+            // 1 GHz. Above that, fixed nanosecond rounding can collapse
+            // adjacent samples, so use a round-trip numeric representation.
+            writer.Write(Inv(sample / capture.SampleRateHz,
+                capture.SampleRateHz > 1e9 ? "R" : "0.#########"));
             writer.Write(',');
             writer.Write(word.ToString(CultureInfo.InvariantCulture));
             for (int lane = 0; lane < capture.LaneCount; lane++)
@@ -98,8 +109,9 @@ namespace Enf.OcsFFT.Core.Capture
             writer.WriteLine();
         }
 
-        /// <summary>Lossless, one row per change (plus the first sample).
-        /// Returns the number of data rows written.</summary>
+        /// <summary>One row per selected-lane change, first sample, and known
+        /// segment start. Preserves retained levels, not missing data or wall
+        /// time. Returns the number of data rows written.</summary>
         public static int SaveRunLength(string path, LogicCapture capture)
         {
             return SaveRunLength(path, capture, null);
@@ -117,17 +129,27 @@ namespace Enf.OcsFFT.Core.Capture
             if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("A CSV path is required.");
             if (capture == null) throw new ArgumentNullException("capture");
             int rows = 0;
+            int[] seams = LogicFilter.BuildSeamIndexArray(capture.SampleCount,
+                capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
             uint wordMask = LogicLaws.ExportWordMask(laneMask, capture.LaneCount);
             using (var writer = new StreamWriter(path, false, new UTF8Encoding(false)))
             {
-                Header(writer, capture, "run-length: one row per selected-lane CHANGE (lossless for selected lanes)", laneMask, caps);
+                string description = seams.Length == 0
+                    ? "run-length: one row per selected-lane CHANGE (lossless for selected lanes)"
+                    : "run-length: one row per selected-lane CHANGE (lossless for selected retained samples)";
+                Header(writer, capture, description, laneMask, caps, seams);
                 Row(writer, capture, 0, laneMask, wordMask);
                 rows++;
                 uint previous = capture.Words[0] & wordMask;
+                int seamIndex = 0;
                 for (int i = 1; i < capture.SampleCount; i++)
                 {
                     uint here = capture.Words[i] & wordMask;
-                    if (here == previous) continue;
+                    bool isSeam = seamIndex < seams.Length && i == seams[seamIndex];
+                    if (isSeam) seamIndex++;
+                    // Even an unchanged level starts a distinct segment: a
+                    // reader must never infer continuity through the gap.
+                    if (here == previous && !isSeam) continue;
                     Row(writer, capture, i, laneMask, wordMask);
                     rows++;
                     previous = here;
@@ -156,13 +178,15 @@ namespace Enf.OcsFFT.Core.Capture
             if (capture == null) throw new ArgumentNullException("capture");
             if (stride < 1) stride = 1;
             int rows = 0;
+            int[] seams = LogicFilter.BuildSeamIndexArray(capture.SampleCount,
+                capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
             uint wordMask = LogicLaws.ExportWordMask(laneMask, capture.LaneCount);
             using (var writer = new StreamWriter(path, false, new UTF8Encoding(false)))
             {
-                Header(writer, capture, "uniform grid, stride " + stride.ToString(CultureInfo.InvariantCulture), laneMask, caps);
-                for (int i = 0; i < capture.SampleCount; i += stride)
+                Header(writer, capture, "uniform grid, stride " + stride.ToString(CultureInfo.InvariantCulture), laneMask, caps, seams);
+                for (long i = 0; i < capture.SampleCount; i += stride)
                 {
-                    Row(writer, capture, i, laneMask, wordMask);
+                    Row(writer, capture, (int)i, laneMask, wordMask);
                     rows++;
                 }
                 int last = capture.SampleCount - 1;
