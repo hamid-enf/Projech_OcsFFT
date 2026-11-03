@@ -1,3 +1,5 @@
+**R282.505 — Arb:** ‏Core ‏۱۱/۰، handler واقعی با کنترل جعلی ‏۱۳/۰، جهش ‏۱۳/۱۳ و XML با ۷ کنترل منفی و R230 با یک کنترل منفی؛ بازسازی و محدودیت‌ها در [روش](../tools/ArbPointPlanProbe/README.md). Windows/WPF و DAC واقعی تست نشده‌اند؛ کارت دستی فقط اختیاری است.
+
 **R282.504 — فرمت ADC:** فرمت نامناسب برای mode/SID مصنوعی رد و axis estimated می‌شود؛ ‏۶۶/۰ و جهش ۷/۷، grid ‏۷۸/۰، RAW8 ‏۱۱/۰ و handshake ‏۸۲/۰. تست firmware قدیمی/برد و STOP هنوز بازند؛ تست دستی تازه تحمیل نمی‌شود. [روش](../tools/AdcSessionFormatProbe/README.md).
 
 **R282.503 — کیفیت static:** snapshot راند ۴۹۹ برابر ۱۴۵/۱۴۶ و مرحلهٔ آخر با ۵/۵۳۸ شکست پایان یافت. اصلاح هدفمند: mirror عضو ۳۰/۳۰، model ‏۱۷/۱۷، event ‏۸/۸، census ‏۳/۳، جهش ‏۱۰/۱۰ و compiler ‏۴/۴؛ R33 جدا با وابستگی‌ها بدون خطا. census روی کد ثابت نتیجهٔ byte-identical و حدود ۹۳→۱۷ ثانیه داشت. full static تازه و باتری کامل جدید باید جدا تمام شوند؛ [روش](../tools/StaticGuardIntegrityProbe/README.md).

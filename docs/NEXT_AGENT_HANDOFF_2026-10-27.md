@@ -1,4 +1,6 @@
-﻿**R282.504 — ADC:** پذیرش فرمت legacy اکنون به mode تأییدشده و SID محدود است؛ packet ناسازگار کلّی رد و محور تخمینی می‌شود، RAW I8/I16 و event-only سازگارند. fake ‏۶۶/۰، جهش ۷/۷، grid ‏۷۸/۰، handshake ‏۸۲/۰؛ برد/STOP باز. شمار ۲۲/۱۰۷/۳۳؛ [شرح](THREE_SESSION_PROGRESS_R504_2026-11-03.md).
+﻿**R282.505 — نقاط و DAC:** ‏SL-28/30 نرم‌افزاری بسته؛ preview کالیبراسیون فعال و DC shift را همان ترتیب Send می‌گیرد، مقایسهٔ authored/ideal می‌دهد و اندازه‌گیری pin نیست. cubic اختیاری بدون تغییر Smooth قبلی؛ Core ‏۱۱/۰، handler جعلی ‏۱۳/۰؛ Windows/برد، تنظیمات متغیر و anti-alias باز. مرجع ۲۴/۱۰۵/۳۳؛ [شرح](THREE_SESSION_PROGRESS_R505_2026-11-03.md).
+
+**R282.504 — ADC:** پذیرش فرمت legacy اکنون به mode تأییدشده و SID محدود است؛ packet ناسازگار کلّی رد و محور تخمینی می‌شود، RAW I8/I16 و event-only سازگارند. fake ‏۶۶/۰، جهش ۷/۷، grid ‏۷۸/۰، handshake ‏۸۲/۰؛ برد/STOP باز. شمار ۲۲/۱۰۷/۳۳؛ [شرح](THREE_SESSION_PROGRESS_R504_2026-11-03.md).
 
 **R282.503 — ادامهٔ پیشین:** ‏باتری snapshot راند ۴۹۹ نهایتاً ۱۴۵/۱۴۶ و static ‏۵/۵۳۸ شکست داشت؛ BOM در R501، event سفارشی R55، تحلیل return type و محدودهٔ delegate در guard، و عملکرد census اکنون هدفمند اصلاح و با کنترل منفی آزموده شده‌اند. mirror ‏۳۰/۳۰، ۱۷ تست model، event ‏۸، census ‏۳، جهش ‏۱۰/۱۰ و Roslyn ‏۴/۴؛ اجرای کامل snapshot تازه هنوز باید تمام شود. مرجع ۲۲/۱۰۷/۳۳. STOP، scale ‏ADC8، SPI، MSO/FFT و Native فعال؛ کرش و فقط 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R503_2026-11-03.md).
 

@@ -63,10 +63,12 @@
                     <TextBox x:Name="LengthBox" MinWidth="64">1024</TextBox>
 
                     <TextBlock Text="Interpolation:" VerticalAlignment="Center" Margin="12,0,6,0" />
-                    <ComboBox x:Name="InterpolationCombo" MinWidth="92" SelectedIndex="0">
+                    <ComboBox x:Name="InterpolationCombo" MinWidth="92" SelectedIndex="0"
+                              ToolTip="Smooth uses raised-cosine blends with zero slope at each anchor. Monotone cubic preserves segment shape; it is not a periodic spline or anti-alias filter. Outside anchors, the value is held.">
                         <ComboBoxItem Content="Linear" />
                         <ComboBoxItem Content="Step" />
                         <ComboBoxItem Content="Smooth" />
+                        <ComboBoxItem Content="Monotone cubic" />
                     </ComboBox>
 
                     <Button x:Name="BuildButton" Content="Build from points" MinWidth="116"
@@ -306,7 +308,7 @@
                         <WrapPanel Margin="0,6,0,0">
                             <CheckBox x:Name="DcShiftBox" IsChecked="True" VerticalAlignment="Center"
                                       Content="DC shift on send (midline → Vref/2)"
-                                      ToolTip="The internal DAC cannot go below 0 V — a bipolar table clamps at 0 V (the flattened bottoms he saw). ON (default): the loop is shifted so its midline sits at Vref/2 — a bipolar signal plays whole; the verdict names the applied offset; any remaining overflow still clips, still counted. OFF: negatives clamp at 0 V (counted) — for tables already inside 0..Vref, or an external DAC/offset stage." />
+                                      ToolTip="The internal DAC cannot go below 0 V. ON (default): after DAC calibration, shift the min/max midpoint (not the waveform mean) to Vref/2; the authored table is not changed. Compute previews codes and applied shift, not a measured pin. Remaining overflow still clips and is counted. OFF: negative values clamp at 0 V; centering is not implied." />
                             <TextBlock Text="Effective bits:" VerticalAlignment="Center" Margin="14,0,4,0"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <ComboBox x:Name="DacBitsBox" MinWidth="72" SelectedIndex="0"

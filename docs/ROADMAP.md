@@ -1,4 +1,6 @@
-﻿**نقشهٔ جاری R282.504:** محافظ دادهٔ ADC mode و wire را به‌صورت اتمیک تطبیق می‌دهد؛ بازیابی داده و STOP باز است. Measurement/FFT و LA/SPI و Native موازی، SciChart محفوظ؛ شمار ۲۲/۱۰۷/۳۳. کرش و فقط 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R504_2026-11-03.md).
+﻿**نقشهٔ جاری R282.505:** ‏SL-28/30 نرم‌افزاری بسته؛ cubic اختیاری و preview صادقانهٔ کالیبراسیون/shift، نه پذیرش pin. ADC/STOP، SPI/LA، Measurement/FFT و Native فعال؛ SciChart محفوظ، کرش و فقط 3D رباتیک معوق. مرجع ۲۴/۱۰۵/۳۳؛ [شرح](THREE_SESSION_PROGRESS_R505_2026-11-03.md).
+
+**نقشهٔ پیشین R282.504:** محافظ دادهٔ ADC mode و wire را به‌صورت اتمیک تطبیق می‌دهد؛ بازیابی داده و STOP باز است. Measurement/FFT و LA/SPI و Native موازی، SciChart محفوظ؛ شمار ۲۲/۱۰۷/۳۳. کرش و فقط 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R504_2026-11-03.md).
 
 **نقشهٔ پیشین R282.503:** ابزار static با حفظ کنترل خطا و تست منفی برای event، type inference و scope اصلاح شد؛ باتری قبلی پاس نبود و اجرای کامل snapshot تازه باقی است. بهبود واقعی داده/STOP، SPI، MSO، FFT و renderer بومی ادامه دارد؛ شمار ۲۲/۱۰۷/۳۳، کرش و تنها 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R503_2026-11-03.md).
 

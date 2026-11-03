@@ -325,6 +325,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 case 1: return PointInterpolation.Step;
                 case 2: return PointInterpolation.Smooth;
+                case 3: return PointInterpolation.MonotoneCubic;
                 default: return PointInterpolation.Linear;
             }
         }
@@ -425,8 +426,18 @@ namespace Enf.OcsFFT.App.Views
 
             try
             {
-                double[] table = PointWave.Build(PointWave.Parse(PointsBox.Text), SelectedInterpolation(), length);
-                BuiltTable(table, fs, "points (" + SelectedInterpolation() + ")");
+                PointInterpolation mode = SelectedInterpolation();
+                double[] table = PointWave.Build(PointWave.Parse(PointsBox.Text), mode, length);
+                BuiltTable(table, fs, "points (" + mode + ")");
+                string method = mode == PointInterpolation.Smooth
+                    ? "Smooth is raised cosine and flattens at each anchor. "
+                    : mode == PointInterpolation.MonotoneCubic
+                        ? "Monotone cubic preserves segment shape without overshoot; it is not a periodic spline or anti-alias filter. "
+                        : "Values outside the anchors hold the nearest endpoint. ";
+                HintText.Text = "Points built. " + method
+                    + (table[0] != table[table.Length - 1]
+                        ? "Loop warning: unequal first/last samples produce a wrap jump when repeated; a one-sample step may be normal for a discrete waveform."
+                        : "Equal endpoint values do not guarantee matching loop slopes or a seamless physical output.");
             }
             catch (Exception ex)
             {
@@ -1102,13 +1113,31 @@ namespace Enf.OcsFFT.App.Views
                 + (LoopSeam.IsSeamless(Active.Table) ? " ✓ seamless." : " — still failing (try a longer window or SNAP).");
         }
 
-        // R230: THE H7 PROGRAM — the editor tells the hardware's whole
-        // truth (TIM6 TRGO on update -> the DAC trigger -> circular
-        // half-word DMA into DHR12R1, 12-bit right-aligned). The frequency
-        // law is INTEGER: f = K·TIMxCLK/(S·(PSC+1)·(ARR+1)) — the seamless
-        // loop (the R229 first-return cut) plus the solved clock IS the
-        // program; the pin's 12-bit zero-order-hold staircase follows.
-        // Report-only: the authored table is never mutated here.
+        // Compare unchanged authored volts with the code-equivalent span.
+        // Nonfinite authored values are counted, not silently hidden.
+        private static string BuildAuthoredRangeNote(double[] table)
+        {
+            double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+            int nonfinite = 0;
+            for (int i = 0; i < table.Length; i++)
+            {
+                double value = table[i];
+                if (double.IsNaN(value) || double.IsInfinity(value)) { nonfinite++; continue; }
+                if (value < lo) lo = value;
+                if (value > hi) hi = value;
+            }
+            string range = lo <= hi
+                ? "authored range " + lo.ToString("0.000", CultureInfo.InvariantCulture) + ".."
+                    + hi.ToString("0.000", CultureInfo.InvariantCulture) + " V"
+                : "authored range has no finite samples";
+            return range + (nonfinite == 0 ? "" : " (non-finite samples: "
+                + nonfinite.ToString(CultureInfo.InvariantCulture) + ")") + ".";
+        }
+
+        // R230 H7 program estimate: integer timer/loop laws and an ideal
+        // zero-order-hold model, using current UI/calibration snapshots.
+        // No pin is measured; Send may later use different settings. The
+        // authored table is never mutated here.
         private void OnHardwarePlan(object sender, RoutedEventArgs e)
         {
             if (NoTable()) return;
@@ -1156,10 +1185,14 @@ namespace Enf.OcsFFT.App.Views
                     + ": " + plan.Refusal + ".";
                 return;
             }
-            // 3) the 12-bit staircase truth — R282n's scaling, R282p's two
+            // 3) the 12-bit staircase model — R282n's scaling, R282p's two
             // knobs: the DC fit (the pin swings 0..Vref only) and the
-            // EFFECTIVE bits — ONE law for the preview and the send
-            // (EncodeForPin), so Compute shows EXACTLY what → DAC encodes.
+            // EFFECTIVE bits — use the same calibration snapshot and then
+            // the same EncodeForPin law as send. Compute is only a plan: the
+            // calibration/settings can change before upload and no pin is read.
+            CalTable activeCal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
+            loop = activeCal.CompensateDacTable(_editingB ? 1 : 0, loop);
+            bool dcShiftEnabled = DcShiftBox == null || DcShiftBox.IsChecked == true;
             double dcOffset;
             int dacBits, clipped, codeMin, codeMax;
             ushort[] codes = EncodeForPin(loop, vref,
@@ -1170,13 +1203,14 @@ namespace Enf.OcsFFT.App.Views
                 ? " The loop's own wrap still steps " + EngineeringFormat.Format(fr.SeamValueError, "V")
                     + " (the period is not a whole number of samples — crossfade first if you need it cleaner)."
                 : "";
-            HintText.Text = "H7 PROGRAM for channel " + (_editingB ? "B" : "A") + " — the pin does EXACTLY this:"
+            HintText.Text = "H7 PROGRAM for channel " + (_editingB ? "B" : "A") + " — plan preview, not a pin measurement:"
                 + " Loop: the first return at " + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
                 + " points (" + fr.Cycles + " whole cycles)"
                 + (fr.Path == "noop"
                     ? " (the table's own length IS the loop)"
                     : ", " + fr.DroppedPoints.ToString("N0", CultureInfo.InvariantCulture) + " dropped")
-                + " — the samples are untouched." + seamNote
+                + " — the authored table is untouched; the plan uses the effective table and current DAC calibration. "
+                + BuildAuthoredRangeNote(Active.Table) + seamNote
                 + " Timer: PSC=" + plan.Psc + ", ARR=" + plan.Arr
                 + " (TIM7 paces DAC A/PA4, TIM2 paces DAC B/PA5 — both APB1 at TIMxCLK)"
                 + " → TRGO at fs = TIMxCLK/((PSC+1)(ARR+1)) = "
@@ -1202,10 +1236,10 @@ namespace Enf.OcsFFT.App.Views
                         + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
                         + "; cut or resample shorter before → DAC."
                     : "")
-                + (dcOffset != 0.0
-                    ? " DC shift " + dcOffset.ToString("+0.###;-0.###", CultureInfo.InvariantCulture)
-                        + " V applied (midline → Vref/2 — the pin swings 0..Vref only; a bipolar table would clamp at 0 V)."
-                    : " NO DC shift — the table already centres inside 0..Vref.")
+                + (dcShiftEnabled
+                    ? " DC shift " + dcOffset.ToString("+0.###;-0.###;0", CultureInfo.InvariantCulture)
+                        + " V enabled (midline → Vref/2; midline is (min+max)/2, not the waveform mean)."
+                    : " DC shift OFF — negative or excessive values may clip; centering is not implied.")
                 + " DAC: 12-bit right-aligned (DHR12Rx), " + dacBits.ToString(CultureInfo.InvariantCulture)
                 + " effective bits — codes " + codeMin.ToString(CultureInfo.InvariantCulture)
                 + ".." + codeMax.ToString(CultureInfo.InvariantCulture)
@@ -1222,23 +1256,19 @@ namespace Enf.OcsFFT.App.Views
                 + " (the frequency never depends on the bits — the timer makes it)"
                 + (clipped > 0
                     ? " — [!] " + clipped.ToString("N0", CultureInfo.InvariantCulture)
-                        + " samples CLIPPED (the table leaves 0..Vref; the pin will saturate there)"
+                        + " samples CLIPPED in the code model (the table leaves 0..Vref)"
                     : " — nothing clipped")
-                + " The pin: a zero-order-hold staircase — the fundamental comes out ×"
+                + " Ideal zero-order-hold staircase model — the fundamental is scaled by ×"
                 + zoh.ToString("0.######", CultureInfo.InvariantCulture)
                 + "; the images live at n·fs ± f (your reconstruction filter's job)."
                 + (plan.RateAboveSpec
                     ? " [!] fs = " + EngineeringFormat.Format(plan.Fs, "Hz")
                         + " is ABOVE the DAC's 1 Msps spec (the buffer settles a full-scale step in ~1.7 µs typ)"
-                        + " — full-scale steps will not settle; lower fs or accept the slew."
+                        + " — full-scale steps may not settle; lower fs or accept the slew."
                     : "")
-                // R282ah: the PIN'S OWN VOLTS — the number the scope's Vpp
-                // must match (his Vref bench: the law was right, the
-                // sentence was missing)
+                // Ideal code-equivalent span is not a measured pin voltage.
                 + " " + BuildPinVoltsNote(codeMin, codeMax, vref) + ".";
-            // R282n: the plan verdict rides the channel's readout line (the
-            // PIN's own numbers, next to the labeled authoring numbers);
-            // R282ah: the pin volts ride with it
+            // The channel readout also carries the model, labeled ideal.
             Active.PinVoltsNote = BuildPinVoltsNote(codeMin, codeMax, vref);
             Active.PinNote = "PSC=" + plan.Psc + " ARR=" + plan.Arr
                 + " → fs " + EngineeringFormat.Format(plan.Fs, "Hz")
@@ -1351,16 +1381,16 @@ namespace Enf.OcsFFT.App.Views
             string rail = (lo < railLo || hi > railHi)
                 ? " [!] beyond the output buffer's ~" + railLo.ToString("0.0", CultureInfo.InvariantCulture)
                     + ".." + railHi.ToString("0.0", CultureInfo.InvariantCulture)
-                    + " V linear span (~0.2 V/rail typ, AN4566) — the tips clip"
+                    + " V linear span (~0.2 V/rail typ, AN4566) — the tips may clip"
                 : "";
-            return "pin " + lo.ToString("0.000", CultureInfo.InvariantCulture)
+            return "ideal code-equivalent " + lo.ToString("0.000", CultureInfo.InvariantCulture)
                 + ".." + hi.ToString("0.000", CultureInfo.InvariantCulture) + " V ("
                 + (hi - lo).ToString("0.000", CultureInfo.InvariantCulture) + " Vpp · mid "
                 + ((lo + hi) / 2.0).ToString("0.000", CultureInfo.InvariantCulture)
                 + " V · " + ((codeMax - codeMin) * 100.0 / 4095.0).ToString("0",
                     CultureInfo.InvariantCulture)
                 + "% of the " + vref.ToString("0.###", CultureInfo.InvariantCulture)
-                + " V ceiling)" + rail;
+                + " V ceiling; before physical gain/offset, not measured)" + rail;
         }
 
         /// <summary>R282p (his two scale orders): the PIN's own encode —

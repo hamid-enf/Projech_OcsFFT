@@ -26,7 +26,9 @@ namespace Enf.OcsFFT.Core.Signals
     {
         Linear,
         Step,
-        Smooth
+        Smooth,
+        // Optional PCHIP, appended to preserve existing enum values.
+        MonotoneCubic
     }
 
     /// <summary>One anchor point: sample index + value.</summary>
@@ -133,6 +135,11 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
 
+            // The old three modes retain their exact behavior. The new mode
+            // rejects unrepresentable derivatives instead of manufacturing a
+            // finite-looking curve from NaN or an overflowing subtraction.
+            double[] cubicSlopes = mode == PointInterpolation.MonotoneCubic
+                ? MonotoneSlopes(points) : null;
             var table = new double[length];
             if (points.Count == 1)
             {
@@ -173,12 +180,79 @@ namespace Enf.OcsFFT.Core.Signals
                         table[i] = a.Value + (b.Value - a.Value) * (1.0 - Math.Cos(Math.PI * x)) / 2.0;
                         break;
 
+                    case PointInterpolation.MonotoneCubic:
+                        // Preserve anchor bits exactly. Else use Hermite's
+                        // shape factor with PCHIP derivatives, clamped only
+                        // for roundoff; never extrapolate beyond a segment.
+                        if (i == a.Index) { table[i] = a.Value; break; }
+                        double diff = b.Value - a.Value;
+                        double secant = diff / span;
+                        if (secant == 0.0) { table[i] = a.Value; break; }
+                        double factor = x * x * (3.0 - 2.0 * x)
+                            + x * (1.0 - x) * (1.0 - x) * (cubicSlopes[j] / secant)
+                            + x * x * (x - 1.0) * (cubicSlopes[j + 1] / secant);
+                        factor = Math.Max(0.0, Math.Min(1.0, factor));
+                        table[i] = a.Value + diff * factor;
+                        break;
+
                     default:
                         table[i] = a.Value + (b.Value - a.Value) * x;
                         break;
                 }
             }
             return table;
+        }
+
+        // Shape-preserving piecewise cubic Hermite interpolation (PCHIP).
+        // Weighted harmonic interior slopes and one-sided limited endpoints
+        // are defined on the actual uneven anchor spacing. It is not a
+        // periodic spline or an anti-alias filter; outside anchors still hold.
+        private static double[] MonotoneSlopes(IList<WavePoint> points)
+        {
+            int n = points.Count;
+            var slopes = new double[n];
+            for (int i = 0; i < n; i++)
+                if (double.IsNaN(points[i].Value) || double.IsInfinity(points[i].Value))
+                    throw new ArgumentException("Monotone cubic requires finite anchor values.");
+            if (n < 2) return slopes;
+            var h = new double[n - 1];
+            var d = new double[n - 1];
+            for (int i = 0; i < n - 1; i++)
+            {
+                h[i] = (double)points[i + 1].Index - points[i].Index;
+                double diff = points[i + 1].Value - points[i].Value;
+                d[i] = diff / h[i];
+                if (double.IsInfinity(diff) || double.IsInfinity(d[i])
+                    || (diff != 0.0 && d[i] == 0.0))
+                    throw new ArgumentException("Monotone cubic anchor range exceeds representable derivative precision.");
+            }
+            if (n == 2) { slopes[0] = slopes[1] = d[0]; return slopes; }
+            slopes[0] = EndpointSlope(h[0], h[1], d[0], d[1]);
+            slopes[n - 1] = EndpointSlope(h[n - 2], h[n - 3], d[n - 2], d[n - 3]);
+            for (int i = 1; i < n - 1; i++)
+            {
+                double left = d[i - 1], right = d[i];
+                if (left == 0.0 || right == 0.0 || Math.Sign(left) != Math.Sign(right)) continue;
+                double w1 = 2.0 * h[i] + h[i - 1], w2 = h[i] + 2.0 * h[i - 1];
+                // Divide the smaller slope by the larger: no reciprocal of
+                // a tiny slope and no product of two large slopes.
+                slopes[i] = Math.Abs(left) <= Math.Abs(right)
+                    ? left * ((w1 + w2) / (w1 + w2 * (left / right)))
+                    : right * ((w1 + w2) / (w1 * (right / left) + w2));
+                if (double.IsInfinity(slopes[i]))
+                    throw new ArgumentException("Monotone cubic derivative exceeds representable range.");
+            }
+            return slopes;
+        }
+
+        private static double EndpointSlope(double h0, double h1, double d0, double d1)
+        {
+            double m = ((2.0 * h0 + h1) / (h0 + h1)) * d0 - (h0 / (h0 + h1)) * d1;
+            if (double.IsInfinity(m) || double.IsNaN(m))
+                throw new ArgumentException("Monotone cubic derivative exceeds representable range.");
+            if (m == 0.0 || d0 == 0.0 || Math.Sign(m) != Math.Sign(d0)) return 0.0;
+            if (Math.Sign(d0) != Math.Sign(d1) && Math.Abs(m / d0) > 3.0) return 3.0 * d0;
+            return m;
         }
     }
 }
