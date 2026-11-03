@@ -139,7 +139,7 @@ namespace Enf.OcsFFT.App.Services
                 _frontEnd = null;   // clear the label in the same gate as its data
                 _wireGaps.Clear();   // P1-4: a new run is a new signal — the old run's holes are stale
                 _copyInHold.Reset();   // GPT-F15: ...and a new measurement (the old run's lock evidence
-                _copyInWait.Reset();   // died with its run — RunStopped already logged it)
+                _copyInWait.Reset();   // reset with the next run; a busy stop may report them unavailable)
                 _readNewHold.Reset();
                 _snapshotHold.Reset();
                 _lagSamplesTotal = 0;
@@ -648,13 +648,32 @@ namespace Enf.OcsFFT.App.Services
         /// but a stats read is not a hot path).</summary>
         public ScopeTapLockReport LockReport()
         {
-            lock (_gate)
+            lock (_gate) { return LockReportInsideGate(); }
+        }
+
+        private ScopeTapLockReport LockReportInsideGate()
+        {
+            return new ScopeTapLockReport(
+                _copyInHold.Snapshot(), _copyInWait.Snapshot(),
+                _readNewHold.Snapshot(), _snapshotHold.Snapshot(),
+                _lagSamplesTotal, _wireGapSeq);
+        }
+
+        // Stop must not wait for an FFT/STFT reader holding this gate.
+        // A new run can clear a channel before its old report is captured;
+        // never attribute the successor's counters to the stopped run.
+        internal bool TryLockReportForRun(long runId, out ScopeTapLockReport report, out bool stale)
+        {
+            report = null;
+            stale = false;
+            if (!Monitor.TryEnter(_gate)) return false;
+            try
             {
-                return new ScopeTapLockReport(
-                    _copyInHold.Snapshot(), _copyInWait.Snapshot(),
-                    _readNewHold.Snapshot(), _snapshotHold.Snapshot(),
-                    _lagSamplesTotal, _wireGapSeq);
+                if (_msoRingRunId != runId) { stale = true; return true; }
+                report = LockReportInsideGate();
+                return true;
             }
+            finally { Monitor.Exit(_gate); }
         }
     }
 
@@ -1170,28 +1189,90 @@ namespace Enf.OcsFFT.App.Services
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
                     now.Mode, false, now.ResolutionBits, now.Provenance, now.MsoFeedEpoch, now.Producer);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
-            // GPT-F15 (stage 1 — MEASUREMENT FIRST): the run's lock
-            // evidence, one line per fed channel. This is the bench's
-            // acceptance readout: at Fs=1MS/s with FFT N=262144 and STFT
-            // live, THESE are the hold/wait/lag/gap numbers that convict
-            // or acquit the shared gate — and a redesign (sequence-
-            // stamped slots, per-subscriber cursors) is justified only
-            // by them. The stats stay readable after Stop (the rings do
-            // too — the bench habit); the next RunStarted resets them.
-            if (now.RunId != 0)
+            // Snapshot without waiting for channel locks. Logging can block
+            // on I/O or the shared logger gate, so it also runs off the UI.
+            // Missing/late diagnostics are explicitly counted, not fabricated.
+            if (now.RunId != 0) QueueStopLockReports(now.RunId);
+            return true;
+        }
+
+        // Bound queued diagnostic work; this never drops acquisition samples.
+        private const int MaxPendingStopReports = 8;
+        private static int _pendingStopReports;
+        private static int _skippedStopReports;
+
+        /// <summary>Lifetime count of stop diagnostic batches not queued;
+        /// Int32.MaxValue means at least that many. Not a sample-loss count.</summary>
+        public static int SkippedStopLockReports { get { return Volatile.Read(ref _skippedStopReports); } }
+
+        private static void CountSkippedStopReport()
+        {
+            int old;
+            do
             {
+                old = Volatile.Read(ref _skippedStopReports);
+                if (old == int.MaxValue) return;
+            } while (Interlocked.CompareExchange(ref _skippedStopReports, old + 1, old) != old);
+        }
+
+        private static void QueueStopLockReports(long runId)
+        {
+            if (Interlocked.Increment(ref _pendingStopReports) > MaxPendingStopReports)
+            {
+                Interlocked.Decrement(ref _pendingStopReports);
+                CountSkippedStopReport();
+                return;
+            }
+            try
+            {
+                ScopeTapLockReport[] reports = new ScopeTapLockReport[_channels.Length];
+                byte[] unavailable = new byte[_channels.Length]; // 1=busy, 2=replaced run
                 for (int ch = 0; ch < _channels.Length; ch++)
                 {
-                    ScopeTapLockReport r = _channels[ch].LockReport();
-                    if (r != null && r.CopyInHold.Count > 0)
+                    bool stale;
+                    if (!_channels[ch].TryLockReportForRun(runId, out reports[ch], out stale)) unavailable[ch] = 1;
+                    else if (stale) unavailable[ch] = 2;
+                }
+                bool queued = ThreadPool.QueueUserWorkItem(delegate
+                {
+                    try
                     {
-                        Enf.OcsFFT.Core.Log.Info("Tap lock stats CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
-                            + ": " + r.Describe()
-                            + " — GPT-F15 stage 1 (measurement first; the redesign needs these numbers)");
+                        for (int ch = 0; ch < reports.Length; ch++)
+                        {
+                            ScopeTapLockReport r = reports[ch];
+                            if (unavailable[ch] != 0)
+                            {
+                                Enf.OcsFFT.Core.Log.Warn("Tap lock stats CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                                    + " run=" + runId.ToString(CultureInfo.InvariantCulture)
+                                    + (unavailable[ch] == 1 ? " unavailable: channel gate busy." : " unavailable: a newer run already reset the channel."));
+                            }
+                            else if (r != null && r.CopyInHold.Count > 0)
+                            {
+                                Enf.OcsFFT.Core.Log.Info("Tap lock stats CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                                    + " run=" + runId.ToString(CultureInfo.InvariantCulture) + ": " + r.Describe()
+                                    + " — GPT-F15 stage 1 (measurement first; the redesign needs these numbers)");
+                            }
+                        }
+                        int skipped = SkippedStopLockReports;
+                        if (skipped > 0)
+                            Enf.OcsFFT.Core.Log.Warn("Tap stop diagnostic batches skipped (lifetime): "
+                                + (skipped == int.MaxValue ? "at least " : "") + skipped.ToString(CultureInfo.InvariantCulture)
+                                + "; this is not a count of lost samples.");
                     }
+                    catch (Exception) { CountSkippedStopReport(); }
+                    finally { Interlocked.Decrement(ref _pendingStopReports); }
+                });
+                if (!queued)
+                {
+                    CountSkippedStopReport();
+                    Interlocked.Decrement(ref _pendingStopReports);
                 }
             }
-            return true;
+            catch (Exception)
+            {
+                CountSkippedStopReport();
+                Interlocked.Decrement(ref _pendingStopReports);
+            }
         }
 
         /// <summary>GPT-F15: one channel's tap-lock evidence, live (the

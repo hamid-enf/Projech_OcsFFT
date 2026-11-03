@@ -18006,12 +18006,13 @@ def check_gpt_f15_lock_instrument():
                 "public string Describe()",
                 "public ScopeTapLockReport LockReport()",
                 "public static ScopeTapLockReport LockStats(int channel)",
-                "\n                        Enf.OcsFFT.Core.Log.Info(\"Tap lock stats CH\"",
                 "the redesign needs these numbers",
                 "_copyInHold.Reset();",
                 "_lagSamplesTotal = 0;"):
         if tok not in hub:
             problems.append("the evidence surface lost %r (GPT-F15)" % tok)
+    if not re.search(r'^\s*Enf\.OcsFFT\.Core\.Log\.Info\("Tap lock stats CH"', hub, re.MULTILINE):
+        problems.append("the asynchronous stop lock evidence log is missing (GPT-F15)")
     if hub.count(".Reset();") != 4:
         problems.append("Clear() must reset all FOUR meters with the rings (GPT-F15) - found %d Resets"
                         % hub.count(".Reset();"))

@@ -6397,6 +6397,9 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.Core.Streams.TeardownChain boardChain = _teardownChain;   // R100: the doom oracle, read pre-spawn
             Task boardCloser = _deviceTeardown;   // R100: the closer that owns the board RIGHT NOW
             bool liveDevice = _runDevice != null;   // R100: a rebuild with the device still attached
+            // A device-less but still-owned pump/tap bundle also has to
+            // retire before a successor; the empty no-op chain is exempt.
+            liveDevice = HasDetachedRunBundle(liveDevice, _runPump, _runPumpStages.Count, _runDeviceTaps.Count);
             StopRunDevice();   // R115: a rebuild closes the previous run's device (the fresh chain rides AFTER boardCloser)
             Task gate = liveDevice ? _deviceTeardown : boardCloser;   // R100: never the task this very call just born incomplete
             if (gate != null && !gate.IsCompleted)
@@ -7288,6 +7291,16 @@ namespace Enf.OcsFFT.App.Views
                 + "Timing across anomalies is unverified (the ENF wire verdict is in the log).";
         }
 
+        private static bool HasDetachedRunBundle(bool liveDevice, StreamPump pump, int stageCount, int tapCount)
+        {
+            return liveDevice || pump != null || stageCount > 0 || tapCount > 0;
+        }
+
+        private static string CombineStopAccountingHint(string current, string account)
+        {
+            return string.IsNullOrEmpty(current) ? account : current + " " + account;
+        }
+
         private static long AddIndexAccounting(long total, long amount, ref bool atLeast)
         {
             if (total > long.MaxValue - amount) { atLeast = true; return long.MaxValue; }
@@ -7372,7 +7385,10 @@ namespace Enf.OcsFFT.App.Views
                             {
                                 Dispatcher.BeginInvoke(new Action(delegate
                                 {
-                                    if (CanApplyTeardownHint(teardownGeneration)) ConfigHint.Text = streamAccount;
+                                    if (!CanApplyTeardownHint(teardownGeneration)) return;
+                                    // Preserve an existing stop/fault reason;
+                                    // the delayed account supplements it.
+                                    ConfigHint.Text = CombineStopAccountingHint(ConfigHint.Text, streamAccount);
                                 }));
                             }
                             catch (Exception ex) { Log.Error("Could not post the stream accounting hint.", ex); }
