@@ -204,6 +204,8 @@ def main():
     runtime_probe('signal-shape-contract', 'SignalShapeContractProbe')
     add('signal-shape-wiring', 'tools/SignalShapeContractProbe/test_wiring.py')
     runtime_probe('signal-pair-integrity', 'SignalPairIntegrityProbe')
+    runtime_probe('iq-view-pairing', 'IqViewPairingProbe')
+    add('iq-view-pairing-mutations', 'tools/IqViewPairingProbe/run_mutations.py', runtime_core + ['--out', out / 'iq-view-pairing-mutations'])
     add('signal-pair-mutants', 'tools/SignalPairIntegrityProbe/run_mutations.py', runtime_core + ['--out', out / 'signal-pair-mutants'])
     add('signal-pair-wiring', 'tools/SignalPairIntegrityProbe/test_wiring.py')
     add('signal-pair-fake-ui', 'tools/SignalPairIntegrityProbe/run_ui.py', runtime_core + ['--out', out / 'signal-pair-fake-ui'])

@@ -997,6 +997,20 @@ namespace Enf.OcsFFT.Core
                 if (replayFirstI[i] != replayAgainI[i] || replayFirstQ[i] != replayAgainQ[i]) iqReset = false;
             SelfTest.Check(iqReset, "IQ reset: pending cache and both counters clear; seed, symbol and phase replay");
 
+            // SL-03: never replace a pending twin or consume it at a different
+            // length. Refusals must leave the original pair available.
+            var safeIq = new IqSignal(48000, 16, 4500, 17, 0.9);
+            ISampleSource safeI = safeIq.IChannel, safeQ = safeIq.QChannel;
+            double[] safeFirst = safeI.Generate(8);
+            SelfTest.CheckThrows<InvalidOperationException>(delegate { safeI.Generate(8); },
+                "IQ pair refuses a second I block before Q consumes the first");
+            SelfTest.CheckThrows<InvalidOperationException>(delegate { safeQ.Generate(7); },
+                "IQ pair refuses a different pending twin length");
+            double[] safeTwin = safeQ.Generate(8);
+            SelfTest.Check(safeFirst.Length == 8 && safeTwin.Length == 8
+                && safeI.SamplesEmitted == 8 && safeQ.SamplesEmitted == 8,
+                "IQ rejected calls do not advance or discard the pending pair");
+
             // --- R223 (the arb editor goes dual): the table ops — every
             //     golden simulated in Python FIRST (mirror_r223.py).
             double[] opsRev = ArbTableOps.Reverse(new double[] { 1, 2, 3, 4 });

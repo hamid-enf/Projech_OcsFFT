@@ -12,8 +12,12 @@
 // B.Generate(n) — sequential. Both channel views share ONE engine; the
 // first view's call produces BOTH halves (one pass over the symbol
 // stream), caches the twin, and the twin's call returns the cached half —
-// so the symbols advance exactly once per pair tick. A standalone view
-// (single-channel Create) simply produces on every call.
+// so the symbols advance exactly once per pair tick. Once both views have
+// been requested, a pending twin must be read with the same count before
+// either side advances again. A standalone view still produces on every call.
+// Joining late after multiple unpaired solo chunks requires Reset; a single
+// fully cached initial chunk can still be paired. The engine does not imply
+// physical DAC synchronization.
 // =====================================================================
 
 using System;
@@ -31,6 +35,7 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly uint _initialSeed;
         private uint _lcg;                 // the seeded symbol stream (deterministic)
         private long _iEmitted, _qEmitted; // views share one reset/phase origin
+        private bool _iViewSeen, _qViewSeen; // become paired when both are requested
         private int _symbol;
         private double _posInSymbol;
 
@@ -112,13 +117,29 @@ namespace Enf.OcsFFT.Core.Signals
         /// advance exactly once.</summary>
         public ISampleSource IChannel
         {
-            get { return new View(this, true); }
+            get
+            {
+                lock (((System.Collections.ICollection)_pointsI).SyncRoot)
+                {
+                    _iViewSeen = true;
+                    return new View(this, true);
+                }
+            }
         }
 
-        /// <summary>The Q channel (DAC-B).</summary>
+        /// <summary>The Q channel (DAC-B). Once both views are requested,
+        /// each produced block must be consumed by its twin with the same
+        /// count before either view advances again.</summary>
         public ISampleSource QChannel
         {
-            get { return new View(this, false); }
+            get
+            {
+                lock (((System.Collections.ICollection)_pointsI).SyncRoot)
+                {
+                    _qViewSeen = true;
+                    return new View(this, false);
+                }
+            }
         }
 
         private sealed class View : ISampleSource
@@ -167,6 +188,31 @@ namespace Enf.OcsFFT.Core.Signals
                     double[] i, q;
                     int side = _isI ? IPending : QPending;
                     int twin = _isI ? QPending : IPending;
+                    long mineCount = _isI ? _engine._iEmitted : _engine._qEmitted;
+                    long otherCount = _isI ? _engine._qEmitted : _engine._iEmitted;
+                    if (mineCount > long.MaxValue - count)
+                        throw new InvalidOperationException("IQ view sample counter is exhausted.");
+                    if (_engine._iViewSeen && _engine._qViewSeen)
+                    {
+                        // The cache represents one full block only. After
+                        // several solo blocks it cannot supply the missing
+                        // history; require an explicit shared Reset instead.
+                        if (_engine._pendingSide == NonePending)
+                        {
+                            if (mineCount != otherCount)
+                                throw new InvalidOperationException("IQ views have different histories; reset both views before pairing.");
+                        }
+                        else
+                        {
+                            if (_engine._pendingSide != twin)
+                                throw new InvalidOperationException("The other IQ view must consume its pending block first.");
+                            if (_engine._lastI == null || _engine._lastQ == null
+                                || _engine._lastI.Length != count || _engine._lastQ.Length != count)
+                                throw new InvalidOperationException("IQ views must request the same pending block length.");
+                            if (mineCount + count != otherCount)
+                                throw new InvalidOperationException("IQ views have different histories; reset both views before pairing.");
+                        }
+                    }
                     if (_engine._pendingSide == twin
                         && (_isI ? _engine._lastQ : _engine._lastI) != null
                         && (_isI ? _engine._lastQ : _engine._lastI).Length == count)
