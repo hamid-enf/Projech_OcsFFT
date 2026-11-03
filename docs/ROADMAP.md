@@ -1,4 +1,6 @@
-﻿**نقشهٔ جاری R282.502:** ‏SL-26/27 نرم‌افزاری بسته شدند؛ کیفیت مرز حلقهٔ Arb و averaging همراه با حفظ انتخاب one-shot و هشدار محدودیت روشن شد. ADC/STOP، SPI، MSO و Native فعال؛ ضد alias، Windows/برد و پذیرش ذخیره/پخش بازند. شمار ۲۲/۱۰۷/۳۳؛ کرش و فقط 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R502_2026-11-03.md).
+﻿**نقشهٔ جاری R282.503:** ابزار static با حفظ کنترل خطا و تست منفی برای event، type inference و scope اصلاح شد؛ باتری قبلی پاس نبود و اجرای کامل snapshot تازه باقی است. بهبود واقعی داده/STOP، SPI، MSO، FFT و renderer بومی ادامه دارد؛ شمار ۲۲/۱۰۷/۳۳، کرش و تنها 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R503_2026-11-03.md).
+
+**نقشهٔ پیشین R282.502:** ‏SL-26/27 نرم‌افزاری بسته شدند؛ کیفیت مرز حلقهٔ Arb و averaging همراه با حفظ انتخاب one-shot و هشدار محدودیت روشن شد. ADC/STOP، SPI، MSO و Native فعال؛ ضد alias، Windows/برد و پذیرش ذخیره/پخش بازند. شمار ۲۲/۱۰۷/۳۳؛ کرش و فقط 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R502_2026-11-03.md).
 
 **نقشهٔ پیشین R282.501:** شبکهٔ ADC legacy با رد اتمیک طول نامتوازن و پرچم عدم‌قطعیت محافظت شد؛ بازیابی، STOP/DMA، epoch، مقیاس ADC8 aggregate و پذیرش برد بازند. Scope/ADC، SPI، Measurement/Signal Lab و Native موازی‌اند؛ SciChart محفوظ، کرش و فقط 3D رباتیک معوق. شمار ۲۰/۱۰۹/۳۳. [شرح](THREE_SESSION_PROGRESS_R501_2026-11-03.md).
 

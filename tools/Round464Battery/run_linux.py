@@ -53,6 +53,11 @@ def main():
     def runtime_probe(name, folder, extra=()):
         add(name, 'tools/' + folder + '/run_linux.py', runtime_core + ['--out', out / name] + list(extra))
 
+    add('static-guard-member-controls', 'tools/StaticGuardIntegrityProbe/test_member_model.py')
+    add('static-guard-event-controls', 'tools/StaticGuardIntegrityProbe/test_r55_event.py')
+    add('static-guard-census-controls', 'tools/StaticGuardIntegrityProbe/test_census.py')
+    add('static-guard-mutations', 'tools/StaticGuardIntegrityProbe/run_mutations.py')
+    add('static-guard-compiler-witness', 'tools/StaticGuardIntegrityProbe/run_compiler_witness.py', ref + ['--out', out / 'static-guard-compiler-witness'])
     add('debugs-v011-audit', 'tools/DebugsV011Audit/verify.py')
     add('debugs-v011-audit-controls', 'tools/DebugsV011Audit/test_verify.py')
     add('core', 'tools/net472_compile_probe.py', ref + ['--out', core])

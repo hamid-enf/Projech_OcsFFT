@@ -638,6 +638,80 @@ def _match_paren(text, open_at):
     return -1
 
 
+def _statement_end(text, pos, depth=0):
+    """End of a simple/compound C# statement in already-masked source.
+
+    Handles braced bodies, nested if/else and common parenthesized control
+    statements. Unknown/unbalanced shapes return -1 instead of granting a
+    variable class-wide scope. This is not a complete C# parser.
+    """
+    if depth > 64:
+        return -1
+    n = len(text)
+    while pos < n and text[pos].isspace():
+        pos += 1
+    if pos >= n:
+        return -1
+    if text[pos] == "{":
+        return _match_brace(text, pos)
+    try_head = re.compile(r"try\s*\{").match(text, pos)
+    if try_head:
+        end = _match_brace(text, try_head.end() - 1)
+        has_handler = False
+        while True:
+            catch = re.compile(r"\s*catch\b").match(text, end + 1)
+            if not catch:
+                break
+            p = catch.end()
+            while p < n and text[p].isspace(): p += 1
+            if p < n and text[p] == "(":
+                cp = _match_paren(text, p)
+                if cp < 0: return -1
+                p = cp + 1
+            when = re.compile(r"\s*when\s*\(").match(text, p)
+            if when:
+                cp = _match_paren(text, when.end() - 1)
+                if cp < 0: return -1
+                p = cp + 1
+            while p < n and text[p].isspace(): p += 1
+            if p >= n or text[p] != "{": return -1
+            end = _match_brace(text, p)
+            has_handler = True
+        final = re.compile(r"\s*finally\s*\{").match(text, end + 1)
+        if final:
+            end = _match_brace(text, final.end() - 1)
+            has_handler = True
+        return end if has_handler else -1
+    control = re.compile(r"(if|for|foreach|while|using|lock|switch)\s*\(").match(text, pos)
+    if control:
+        close = _match_paren(text, control.end() - 1)
+        if close < 0:
+            return -1
+        end = _statement_end(text, close + 1, depth + 1)
+        if end < 0:
+            return -1
+        if control.group(1) == "if":
+            otherwise = re.compile(r"\s*else\b").match(text, end + 1)
+            if otherwise:
+                return _statement_end(text, otherwise.end(), depth + 1)
+        return end
+    paren = square = brace = 0
+    for i in range(pos, n):
+        ch = text[i]
+        if ch == "(": paren += 1
+        elif ch == ")": paren -= 1
+        elif ch == "[": square += 1
+        elif ch == "]": square -= 1
+        elif ch == "{": brace += 1
+        elif ch == "}":
+            if brace == 0:
+                return -1
+            brace -= 1
+        elif ch == ";" and paren == 0 and square == 0 and brace == 0:
+            return i
+    return -1
+
+
 def parse_types(files, masked=None):
     """{type_name: {bases: [...], members: set(), writable: set(), member_types: {}, instance_fields: {}, kind: str, files: [...]}}"""
     model = {}
@@ -1369,14 +1443,36 @@ def member_access_problems(files):
                 body_fg = txt_flat_gen[ob_c + 1:cb_c]
                 local_decls = set(re.findall(
                     r"\b[A-Za-z_][\w.]*(?:\[\])?\s+([a-z_]\w*)\s*(?:=|,|\)|;)", body_fg))
-                local_fns = set(re.findall(
-                    r"\b[A-Za-z_][\w.]*(?:\[\])?\s+([A-Za-z_]\w*)\s*\(", body_fg))
+                # A foreach variable can itself be a delegate, but it is
+                # callable only INSIDE that foreach body: adding it to the
+                # whole class would hide a CS0103 in a sibling method.
+                # Generic arguments have been blanked in body_fg already.
+                foreach_scopes = []
+                for fm in re.finditer(
+                        r"\bforeach\s*\(\s*[A-Za-z_][\w.]*(?:\s*\[\])?\s+([a-z_]\w*)\s+in\b", body_fg):
+                    op = body_fg.find("(", fm.start(), fm.end())
+                    cp = _match_paren(body_fg, op)
+                    if cp < 0:
+                        continue
+                    start = cp + 1
+                    while start < len(body_fg) and body_fg[start].isspace():
+                        start += 1
+                    # Includes nested if/else or for/while statements, with
+                    # their own semicolons/blocks; never leak to the next one.
+                    end = _statement_end(body_fg, start)
+                    if end >= start:
+                        foreach_scopes.append((fm.group(1), start, end))
+                local_fns = {name for declared_type, name in re.findall(
+                    r"\b([A-Za-z_][\w.]*(?:\[\])?)\s+([A-Za-z_]\w*)\s*\(", body_fg)
+                    if declared_type not in KEYWORDS}
                 allowed_here = allowed_calls | local_decls | local_fns
                 for cm_hit in re.finditer(
                         r"(?<![.\w])([A-Za-z_]\w*)\s*(?:<[A-Za-z0-9_., \t\[\]]+>)?\s*\(",
                         body_c):
                     fn_c = cm_hit.group(1)
                     if fn_c in non_call_words or fn_c == tname_c or fn_c in allowed_here:
+                        continue
+                    if any(fn_c == v and lo <= cm_hit.start() <= hi for v, lo, hi in foreach_scopes):
                         continue
                     pre_c = body_fg[max(0, cm_hit.start() - 60):cm_hit.start()]
                     if re.search(r"(?:\bnew|\bdelegate|\bevent|\bclass|\bstruct|\binterface)\s+$", pre_c):
@@ -1496,12 +1592,53 @@ def member_access_problems(files):
                     if ftype in model and ftype != "__COMPLEX__" and (cscope, fname) not in file_local_names_in_span:
                         if not re.search(r"\b" + re.escape(fname) + r"\s*(?:=|;|,|\))", text[open_b:close_b]):
                             declared.append((fname, ftype, cscope, open_b + 1))
+        _new_initializer = re.compile(r"\s*\{")
+        _new_semicolon = re.compile(r"\s*;")
+        _new_hop = re.compile(r"\s*\.\s*([A-Za-z_]\w*)")
+        _new_call = re.compile(r"\s*(?:<[^>{};()]*>)?\s*\(")
+
+        def _new_expression_type(type_name, opening):
+            # `var x = new A().Decode()` has Decode's result type, NOT A.
+            # Walk only statically known project-member return types. If any
+            # hop is unknown/generic/framework, do not guess a receiver type.
+            pos = opening
+            if text[pos] == "(":
+                close = _match_paren(text, pos)
+                if close < 0:
+                    return None
+                pos = close + 1
+                after = _new_initializer.match(text, pos)
+                if after:
+                    brace = after.end() - 1
+                    pos = _match_brace(text, brace) + 1
+            else:
+                pos = _match_brace(text, pos) + 1
+            cur = type_name
+            while cur is not None:
+                if _new_semicolon.match(text, pos):
+                    return cur
+                hop = _new_hop.match(text, pos)
+                if not hop:
+                    return None
+                member = hop.group(1)
+                pos = hop.end()
+                next_type = _resolve_member_project_type(model, rm_cache, cur, member)
+                call = _new_call.match(text, pos)
+                if call:
+                    close = _match_paren(text, call.end() - 1)
+                    if close < 0:
+                        return None
+                    pos = close + 1
+                cur = next_type
+            return None
+
         for m in VAR_NEW_DECL.finditer(text):
             var, type_name = m.group(1), m.group(2).split(".")[-1]
             if type_name in model and var not in KEYWORDS:
+                inferred = _new_expression_type(type_name, m.end() - 1)
                 scope = innermost_span(spans, m.start(1))
-                if scope is not None:
-                    declared.append((var, type_name, scope, m.start(1)))
+                if inferred is not None and scope is not None:
+                    declared.append((var, inferred, scope, m.start(1)))
 
         def _finish_var_rhs_type(cur_t, delim, delim_pos):
             if cur_t is None:

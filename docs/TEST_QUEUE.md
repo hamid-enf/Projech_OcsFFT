@@ -1,4 +1,6 @@
-﻿**R282.502 — رگرسیون Arb:** ‏Core ‏۱۸/۰، fake UI ‏۹/۰، جهش ‏۱۳/۱۳ و XML با ۷ کنترل منفی؛ one-shot قدیمی حفظ و loop پیش‌فرض UI شد. benchmark و fallback در [روش](../tools/ArbLoopIntegrityProbe/README.md) است؛ Windows/WPF، export/پخش فیزیکی و ضد alias تأیید نشده‌اند.
+﻿**R282.503 — کیفیت static:** snapshot راند ۴۹۹ برابر ۱۴۵/۱۴۶ و مرحلهٔ آخر با ۵/۵۳۸ شکست پایان یافت. اصلاح هدفمند: mirror عضو ۳۰/۳۰، model ‏۱۷/۱۷، event ‏۸/۸، census ‏۳/۳، جهش ‏۱۰/۱۰ و compiler ‏۴/۴؛ R33 جدا با وابستگی‌ها بدون خطا. census روی کد ثابت نتیجهٔ byte-identical و حدود ۹۳→۱۷ ثانیه داشت. full static تازه و باتری کامل جدید باید جدا تمام شوند؛ [روش](../tools/StaticGuardIntegrityProbe/README.md).
+
+**R282.502 — رگرسیون Arb:** ‏Core ‏۱۸/۰، fake UI ‏۹/۰، جهش ‏۱۳/۱۳ و XML با ۷ کنترل منفی؛ one-shot قدیمی حفظ و loop پیش‌فرض UI شد. benchmark و fallback در [روش](../tools/ArbLoopIntegrityProbe/README.md) است؛ Windows/WPF، export/پخش فیزیکی و ضد alias تأیید نشده‌اند.
 
 **R282.501 — دروازهٔ static:** اجرای طولانی روی درخت متغیر با ۶ شکست از ۵۳۸ پایان یافت؛ BOM فایل SPI اصلاح و کنترل مستقل آن پاس شد، یک timeout و چهار خطای guard باید در snapshot تازه تعیین تکلیف شوند. این اجرا پاس نیست.
 

@@ -31,6 +31,7 @@ that lands in these files is named by the build, not by a bench day.
 import os
 import re
 import sys
+from collections import Counter
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SRC = os.path.join(ROOT, "OcsFFT_Solution", "src")
@@ -152,6 +153,20 @@ ALL_CS = "\n".join(CS_STRIPPED.values())
 ALL_XAML = "\n".join(XAML_TEXT.values())
 
 
+def word_counts(text):
+    """Index exactly the same regex word boundaries used by occurrences().
+
+    Precompute once for the two whole-corpus strings; scanning the multi-MB
+    corpus again for every candidate method dominated the old census. Local
+    scope strings still use the original exact regex.
+    """
+    return Counter(m.group(0) for m in re.finditer(r"\b\w+\b", text))
+
+
+ALL_CS_WORDS = word_counts(ALL_CS)
+ALL_XAML_WORDS = word_counts(ALL_XAML)
+
+
 # ------------------------------------------------------------ finders
 
 METHOD_RE = re.compile(
@@ -186,6 +201,13 @@ def repo_method_decls():
 
 
 def occurrences(name, text):
+    # METHOD_RE/FIELD_RE/x:Name produce nonempty word-only names. For any
+    # other caller retain the exact old regex rather than guessing.
+    if re.fullmatch(r"\w+", name):
+        if text is ALL_CS:
+            return ALL_CS_WORDS.get(name, 0)
+        if text is ALL_XAML:
+            return ALL_XAML_WORDS.get(name, 0)
     return len(re.findall(r"\b%s\b" % re.escape(name), text))
 
 

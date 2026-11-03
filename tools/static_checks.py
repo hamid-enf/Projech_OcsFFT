@@ -30315,6 +30315,42 @@ def _capture_file_read_sharing_problems(source):
     return problems
 
 
+def r55_datagram_event_problems(source):
+    """Pin the interface AND implementation length-carrying events.
+
+    Both a field-like event and a custom add/remove event implement the same
+    contract. Search inside each actual type, with comments/literals masked;
+    an event of the wrong type or a missing accessor must still fail.
+    """
+    code = _strip_comments_strings(source)
+
+    def body(kind, name):
+        hit = re.search(r"\b" + kind + r"\s+" + name + r"\b[^{}]*\{", code)
+        if not hit:
+            return None
+        bounds = _balanced_block(code, hit.end() - 1)
+        return code[bounds[0] + 1:bounds[1] - 1] if bounds else None
+
+    contract = body("interface", "IEnfDatagramSource")
+    impl = body("class", "UdpDatagramSource")
+    signature = r"event\s+Action\s*<\s*byte\s*\[\s*\]\s*,\s*int\s*>\s+DatagramReceived"
+    failures = []
+    if contract is None or len(re.findall(r"\b" + signature + r"\s*;", contract)) != 1:
+        failures.append('R55 interface DatagramReceived must carry (byte[], int)')
+    if impl is None:
+        failures.append('R55 UdpDatagramSource implementation is missing')
+    else:
+        events = list(re.finditer(r"\bpublic\s+" + signature + r"\s*([;{])", impl))
+        if len(events) != 1:
+            failures.append('R55 implementation DatagramReceived must carry (byte[], int)')
+        elif events[0].group(1) == "{":
+            bounds = _balanced_block(impl, events[0].end() - 1)
+            event_body = impl[bounds[0] + 1:bounds[1] - 1] if bounds else ""
+            if not re.search(r"\badd\s*\{", event_body) or not re.search(r"\bremove\s*\{", event_body):
+                failures.append('R55 custom DatagramReceived needs add and remove accessors')
+    return failures
+
+
 def check_r33_using_coverage_round():
     """R33 (the compile-fix round -- the using-coverage law). The R20
     wait/pulse law (V2 S5-01, T-50) landed Monitor.Wait/Monitor.PulseAll
@@ -31494,8 +31530,7 @@ def check_r33_using_coverage_round():
             problems.append('the R55 pump-allocation law lost a piece (missing %r, S1-14)' % token)
     if '_client.Receive(ref' in dev55:
         problems.append('the R55 old UdpClient.Receive allocation (byte[] + IPEndPoint snapshot per datagram) must be GONE (S1-14)')
-    if dev55.count('event Action<byte[], int> DatagramReceived;') != 2:
-        problems.append('the R55 event must carry the length on BOTH the interface and the class (S1-14)')
+    problems.extend(r55_datagram_event_problems(dev55))
     if 'THE PUMP IS\n        // ALLOCATION-FREE AT STEADY STATE' not in dev55:
         problems.append('the R55 pump law must be named at the buffer (the A/B arm\'s host side, S1-14)')
     proto55 = read_text(os.path.join(SOLUTION, 'src', 'OcsFFT.Transport', 'EnfProtocol.cs')).decode('utf-8-sig')
