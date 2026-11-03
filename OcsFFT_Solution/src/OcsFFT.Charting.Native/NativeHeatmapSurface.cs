@@ -13,7 +13,8 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeViewport _view, _fit, _pressView;
         private Rect _pressPlot;
         private bool _pressed, _zoomDrag, _dragging;
-        private double _pressX, _pressY;
+        private double _pressX, _pressY, _lastGestureX, _lastGestureY;
+        private ulong _gestureGeneration;
         private int _selectedRow = -1, _selectedColumn = -1, _palette;
         private double _floor = -110, _ceiling = 0;
         private static readonly Brush Back = BrushOf(0x12, 0x19, 0x24);
@@ -198,8 +199,10 @@ namespace Enf.OcsFFT.Charting.Native
             if (_data == null || _pressed || plot.IsEmpty || !plot.Contains(pos)) return;
             if (!zoom && e.ClickCount == 2) { FitView(); e.Handled = true; return; }
             if (!CaptureMouse()) return;
+            unchecked { _gestureGeneration++; }
             _pressed = true; _zoomDrag = zoom; _dragging = false;
-            _pressX = pos.X; _pressY = pos.Y; _pressPlot = plot; _pressView = _view; e.Handled = true;
+            _pressX = _lastGestureX = pos.X; _pressY = _lastGestureY = pos.Y;
+            _pressPlot = plot; _pressView = _view; e.Handled = true;
         }
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { base.OnMouseLeftButtonDown(e); StartGesture(e, false); }
         protected override void OnMouseRightButtonDown(MouseButtonEventArgs e) { base.OnMouseRightButtonDown(e); StartGesture(e, true); }
@@ -208,10 +211,24 @@ namespace Enf.OcsFFT.Charting.Native
             base.OnMouseMove(e);
             if (!_pressed) return;
             if ((_zoomDrag ? e.RightButton : e.LeftButton) != MouseButtonState.Pressed) { CancelGesture(); return; }
-            Point p = e.GetPosition(this); double dx = p.X - _pressX, dy = p.Y - _pressY;
-            if (!NativeTrace.IsFinite(dx) || !NativeTrace.IsFinite(dy)) return;
+            ulong generation = _gestureGeneration;
+            Point p = e.GetPosition(this);
+            if (ApplyGesturePosition(p))
+            {
+                // A notification can replace or restart the capture.
+                if (_pressed && generation == _gestureGeneration) { _lastGestureX = p.X; _lastGestureY = p.Y; }
+                e.Handled = true;
+            }
+        }
+
+        // Always calculate from the press view. The final MouseMove may be
+        // coalesced, so the same calculation is also used on button release.
+        private bool ApplyGesturePosition(Point p)
+        {
+            double dx = p.X - _pressX, dy = p.Y - _pressY;
+            if (!NativeTrace.IsFinite(dx) || !NativeTrace.IsFinite(dy)) return false;
             if (Math.Abs(dx) > 3 || Math.Abs(dy) > 3) _dragging = true;
-            if (!_dragging) return;
+            if (!_dragging) return false;
             NativeViewport next; bool ok;
             if (_zoomDrag)
             {
@@ -221,33 +238,55 @@ namespace Enf.OcsFFT.Charting.Native
                 double fy = Math.Exp(Math.Max(-20, Math.Min(20, dy / 240.0)));
                 ok = NativeGestureMath.TryZoom(_pressView, _fit, ax, ay, fx, fy, out next);
             }
-            else
-                ok = NativeGestureMath.TryPan(_pressView, _fit, -dx / _pressPlot.Width * _pressView.XSpan,
-                    dy / _pressPlot.Height * _pressView.YSpan, out next);
+            else ok = NativeGestureMath.TryPan(_pressView, _fit, -dx / _pressPlot.Width * _pressView.XSpan,
+                dy / _pressPlot.Height * _pressView.YSpan, out next);
             if (ok) { _view = next; Publish(); }
-            e.Handled = true;
+            return true;
         }
         private void FinishGesture(MouseButtonEventArgs e, bool zoom)
         {
             if (!_pressed || _zoomDrag != zoom) return;
+            ulong generation = _gestureGeneration;
             Point p = e.GetPosition(this);
-            if (!zoom && !_dragging && _pressPlot.Contains(p) && Math.Abs(p.X - _pressX) <= 3 && Math.Abs(p.Y - _pressY) <= 3)
+            if (p.X != _lastGestureX || p.Y != _lastGestureY)
             {
-                double time = _pressView.XMin + (p.X - _pressPlot.Left) / _pressPlot.Width * _pressView.XSpan;
-                double frequency = _pressView.YMin + (_pressPlot.Bottom - p.Y) / _pressPlot.Height * _pressView.YSpan;
+                ApplyGesturePosition(p);
+                if (!_pressed || generation != _gestureGeneration) { e.Handled = true; return; }
+            }
+            Rect plot = _pressPlot; NativeViewport pressed = _pressView, released = _view;
+            NativeHeatmap data = _data;
+            bool pick = !zoom && !_dragging && plot.Contains(p)
+                && Math.Abs(p.X - _pressX) <= 3 && Math.Abs(p.Y - _pressY) <= 3;
+            ulong completed = unchecked(generation + 1UL);
+            CancelGesture();
+            // A routed lost-capture callback may change the data/view or start
+            // a new gesture. Do not apply a stale click to that new context.
+            if (completed != _gestureGeneration || !ReferenceEquals(data, _data)
+                || released.XMin != _view.XMin || released.XMax != _view.XMax
+                || released.YMin != _view.YMin || released.YMax != _view.YMax)
+            { e.Handled = true; return; }
+            if (pick)
+            {
+                double time = pressed.XMin + (p.X - plot.Left) / plot.Width * pressed.XSpan;
+                double frequency = pressed.YMin + (plot.Bottom - p.Y) / plot.Height * pressed.YSpan;
                 int row, col;
-                if (_data.TryFindCell(time, frequency, out row, out col)) { _selectedRow = row; _selectedColumn = col; }
+                if (data.TryFindCell(time, frequency, out row, out col)) { _selectedRow = row; _selectedColumn = col; }
                 else { _selectedRow = _selectedColumn = -1; }
                 Publish();
             }
-            CancelGesture(); e.Handled = true;
+            e.Handled = true;
         }
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { base.OnMouseLeftButtonUp(e); FinishGesture(e, false); }
         protected override void OnMouseRightButtonUp(MouseButtonEventArgs e) { base.OnMouseRightButtonUp(e); FinishGesture(e, true); }
-        protected override void OnLostMouseCapture(MouseEventArgs e) { _pressed = _dragging = false; base.OnLostMouseCapture(e); }
+        protected override void OnLostMouseCapture(MouseEventArgs e)
+        {
+            if (_pressed) { unchecked { _gestureGeneration++; } _pressed = _dragging = false; }
+            base.OnLostMouseCapture(e);
+        }
         protected override void OnRenderSizeChanged(SizeChangedInfo e) { base.OnRenderSizeChanged(e); CancelGesture(); }
         private void CancelGesture()
         {
+            unchecked { _gestureGeneration++; }
             _pressed = _dragging = false;
             if (IsMouseCaptured) ReleaseMouseCapture();
         }

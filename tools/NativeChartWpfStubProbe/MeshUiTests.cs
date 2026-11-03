@@ -313,7 +313,7 @@ internal static partial class Program
             && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
                 && ((TextBlock)e).Text.Contains("Selected r1 c0") && ((TextBlock)e).Text.Contains("not depth or measurement")),
             "click selects and rings the exact finite original vertex with honest screen-space status");
-        var view = mesh.View; mesh.FakeDown(Down(x, y)); mesh.FakeMove(Move(x + 30, y + 20, MouseButtonState.Pressed)); mesh.FakeUp(Up(x, y));
+        var view = mesh.View; mesh.FakeDown(Down(x, y)); mesh.FakeMove(Move(x + 30, y + 20, MouseButtonState.Pressed)); mesh.FakeUp(Up(x + 30, y + 20));
         Check(mesh.TryGetSelectedVertex(out selected) && selected.Row == 1 && selected.Column == 0 && mesh.View.PanX != view.PanX,
             "left drag still pans without changing selected vertex");
         mesh.Rotate(); Check(mesh.TryGetSelectedVertex(out selected) && selected.Row == 1 && selected.Column == 0

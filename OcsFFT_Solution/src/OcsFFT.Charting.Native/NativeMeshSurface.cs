@@ -20,7 +20,8 @@ namespace Enf.OcsFFT.Charting.Native
         private int _selectedRow = -1, _selectedColumn = -1;
         private string _pickMessage = "";
         private Rect _pressPlot;
-        private double _pressX, _pressY;
+        private double _pressX, _pressY, _lastGestureX, _lastGestureY;
+        private ulong _gestureGeneration;
         private static readonly Brush Background = BrushOf(0x12, 0x19, 0x24);
         private static readonly Brush PlotBackground = BrushOf(0x0D, 0x12, 0x1A);
         private static readonly Brush VertexBrush = BrushOf(0xBF, 0xEE, 0xF4);
@@ -388,8 +389,10 @@ namespace Enf.OcsFFT.Charting.Native
             if (_mesh == null || _pressed || plot.IsEmpty || !plot.Contains(pos)) return;
             if (!zoom && e.ClickCount == 2) { ResetView(); e.Handled = true; return; }
             if (!CaptureMouse()) return;
+            unchecked { _gestureGeneration++; }
             _pressed = true; _zoomDrag = zoom; _dragging = false;
-            _pressX = pos.X; _pressY = pos.Y; _pressPlot = plot; _pressView = _view; e.Handled = true;
+            _pressX = _lastGestureX = pos.X; _pressY = _lastGestureY = pos.Y;
+            _pressPlot = plot; _pressView = _view; e.Handled = true;
         }
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { base.OnMouseLeftButtonDown(e); StartGesture(e, false); }
         protected override void OnMouseRightButtonDown(MouseButtonEventArgs e) { base.OnMouseRightButtonDown(e); StartGesture(e, true); }
@@ -398,10 +401,24 @@ namespace Enf.OcsFFT.Charting.Native
             base.OnMouseMove(e);
             if (!_pressed) return;
             if ((_zoomDrag ? e.RightButton : e.LeftButton) != MouseButtonState.Pressed) { CancelGesture(); return; }
-            Point p = e.GetPosition(this); double dx = p.X - _pressX, dy = p.Y - _pressY;
-            if (!NativeTrace.IsFinite(dx) || !NativeTrace.IsFinite(dy)) return;
+            ulong generation = _gestureGeneration;
+            Point p = e.GetPosition(this);
+            if (ApplyGesturePosition(p))
+            {
+                // A notification can replace or restart the capture.
+                if (_pressed && generation == _gestureGeneration) { _lastGestureX = p.X; _lastGestureY = p.Y; }
+                e.Handled = true;
+            }
+        }
+
+        // Always calculate from the press view. The final MouseMove may be
+        // coalesced, so the same calculation is also used on button release.
+        private bool ApplyGesturePosition(Point p)
+        {
+            double dx = p.X - _pressX, dy = p.Y - _pressY;
+            if (!NativeTrace.IsFinite(dx) || !NativeTrace.IsFinite(dy)) return false;
             if (Math.Abs(dx) > 3 || Math.Abs(dy) > 3) _dragging = true;
-            if (!_dragging) return;
+            if (!_dragging) return false;
             NativeMeshView next; bool ok;
             if (_zoomDrag)
                 ok = NativeMeshView.TryZoom(_pressView, (_pressX - _pressPlot.Left) / _pressPlot.Width,
@@ -415,24 +432,46 @@ namespace Enf.OcsFFT.Charting.Native
                     ? NativeMeshProjection.Build(_mesh, next.Yaw, next.Pitch) : _geometry;
                 _view = next; _geometry = geometry; Publish();
             }
-            e.Handled = true;
+            return true;
         }
         private void FinishGesture(MouseButtonEventArgs e, bool zoom)
         {
             if (!_pressed || _zoomDrag != zoom) return;
-            Point point = e.GetPosition(this); Rect plot = _pressPlot;
-            bool pick = !zoom && !_dragging && _showVertices && plot.Contains(point)
+            ulong generation = _gestureGeneration;
+            Point point = e.GetPosition(this);
+            if (point.X != _lastGestureX || point.Y != _lastGestureY)
+            {
+                ApplyGesturePosition(point);
+                if (!_pressed || generation != _gestureGeneration) { e.Handled = true; return; }
+            }
+            Rect plot = _pressPlot; NativeMeshView released = _view;
+            NativeHeightMesh mesh = _mesh; NativeMeshProjection geometry = _geometry;
+            bool showVertices = _showVertices, showAxes = _showAxes;
+            bool pick = !zoom && !_dragging && showVertices && plot.Contains(point)
                 && Math.Abs(point.X - _pressX) <= 3 && Math.Abs(point.Y - _pressY) <= 3;
+            ulong completed = unchecked(generation + 1UL);
             CancelGesture();
+            // Never pick against replacement geometry or changed visibility
+            // after a routed lost-capture callback.
+            if (completed != _gestureGeneration || !ReferenceEquals(mesh, _mesh) || !ReferenceEquals(geometry, _geometry)
+                || showVertices != _showVertices || showAxes != _showAxes
+                || released.Yaw != _view.Yaw || released.Pitch != _view.Pitch || released.Zoom != _view.Zoom
+                || released.PanX != _view.PanX || released.PanY != _view.PanY)
+            { e.Handled = true; return; }
             if (pick) PickVertex(point, plot);
             e.Handled = true;
         }
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { base.OnMouseLeftButtonUp(e); FinishGesture(e, false); }
         protected override void OnMouseRightButtonUp(MouseButtonEventArgs e) { base.OnMouseRightButtonUp(e); FinishGesture(e, true); }
-        protected override void OnLostMouseCapture(MouseEventArgs e) { _pressed = _dragging = false; base.OnLostMouseCapture(e); }
+        protected override void OnLostMouseCapture(MouseEventArgs e)
+        {
+            if (_pressed) { unchecked { _gestureGeneration++; } _pressed = _dragging = false; }
+            base.OnLostMouseCapture(e);
+        }
         protected override void OnRenderSizeChanged(SizeChangedInfo e) { base.OnRenderSizeChanged(e); CancelGesture(); }
         private void CancelGesture()
         {
+            unchecked { _gestureGeneration++; }
             _pressed = _dragging = false;
             if (IsMouseCaptured) ReleaseMouseCapture();
         }

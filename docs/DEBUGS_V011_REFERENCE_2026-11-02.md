@@ -2,7 +2,9 @@
 
 # مرجع وضعیت سه سشن Debugs v0.11
 
-**ارجاع جاری R282.533:** پایان و frame-start نامعتبر decoder با برچسب عدم‌قطعیت حفظ و از جست‌وجوی byte خارج می‌شوند؛ frame معتبر و legacy محفوظ‌اند. fixture ‏**۴/۱۷→۲۱/۰**، جهش ‏**۱۲/۱۲**، SPI audit ‏**۶۰/۰** مصنوعی؛ نه Windows/برد. ‏A-PC-10 باز، شمار **۳۱/۹۸/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R533_2026-11-03.md).
+**ارجاع جاری R282.534:** پایان drag در heatmap، slice و mesh غیررباتیک Native اعمال و click/pick کهنه در callback رد می‌شود؛ **۱۰/۳۵→۴۵/۰** و جهش **۲۵/۲۵** fake، نه WPF/برد. ‏F10 باز، شمار **۳۱/۹۸/۳۳**. battery مستقل R529 پس از ۲۲۱ پاس در مرحلهٔ ۲۲۲ شکست خورد؛ [شرح](THREE_SESSION_PROGRESS_R534_2026-11-03.md).
+
+**ارجاع پیشین R282.533:** پایان و frame-start نامعتبر decoder با برچسب عدم‌قطعیت حفظ و از جست‌وجوی byte خارج می‌شوند؛ frame معتبر و legacy محفوظ‌اند. fixture ‏**۴/۱۷→۲۱/۰**، جهش ‏**۱۲/۱۲**، SPI audit ‏**۶۰/۰** مصنوعی؛ نه Windows/برد. ‏A-PC-10 باز، شمار **۳۱/۹۸/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R533_2026-11-03.md).
 
 **ارجاع پیشین R282.532:** snapshot تعریف step، اعتبارسنجی enum و idle، و حفظ رفتار معتبر Sequence/Burst با fixture همسان **۲/۲۲→۲۴/۰** و جهش **۱۸/۱۸**؛ child مشترک و هم‌زمانی آن حل نشده است. Signal انتخابی **۵۸۹/۰ با ۱۸۶ skip**، نه Windows/DAC. static مستقل snapshot ‏R529 برای commit ‏`7202567` برابر **۵۴۳/۵۴۳** شد؛ battery آن هنوز در جریان است، نه نتیجهٔ این نسخه. شمار **۳۱/۹۸/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R532_2026-11-03.md).
 
@@ -186,7 +188,7 @@
 | <code dir="ltr">F7</code> | قابلیت | **باز** | نگه‌داری ۸۰۰ میلی‌ثانیه‌ای بعد از drag موجود است؛ لنگر صفحه و clock واحد برای rolling، zoom و data تازه پذیرش نشده‌اند. |
 | <code dir="ltr">F8</code> | آزمون | **در صف** | flight recorder و stress در بسته‌اند، نه یکپارچهٔ محصول؛ علت crash اثبات نشده و اجرای بلندمدت واقعی لازم است. |
 | <code dir="ltr">F9</code> | آزمون | **باز** | کانال نامتوازن و format ناسازگار اتمیک رد می‌شوند؛ فریم با اندیس ناممکن شمرده و رد می‌شود. ring میانی با gap بازپایه، و سرریز شمارندهٔ خروجی قبل از مصرف رد می‌شود؛ آزمون مصنوعی ‏**۱۱/۰** و جهش ‏**۱۲/۱۲**. نگه‌داری stage/tap تا خروج پمپ تقویت شد (**۲۷/۰** مصنوعی)؛ بازیابی، STOP، zero-loss و فشار/قطع‌وصل برد بازند؛ [R530](THREE_SESSION_PROGRESS_R530_2026-11-03.md). |
-| <code dir="ltr">F10</code> | قابلیت | **باز** | موتور Native آزمایشی موازی است؛ snap دیجیتال در همان پوشش معلوم باقی می‌ماند، helper ‏**۱۴/۱۰→۲۴/۰** و UI جعلی ‏**۱۱۶۳/۳→۱۱۶۶/۰**؛ [R528](THREE_SESSION_PROGRESS_R528_2026-11-03.md).  callbackهای لغو و تغییر view هنگام release دیگر draft/click قدیمی را اعمال نمی‌کنند و تغییر border مانع stroke معتبر نمی‌شود؛ fixture یکسان fake ‏**۱۱۵۶/۶→۱۱۶۲/۰**، pure ‏**۶۶۲/۰** و جهش جدید ‏**۴/۴**. snap فقط به لبهٔ مشاهده‌شدهٔ درون viewport می‌چسبد؛ Windows/continuity، benchmark و بلوغ عملی بازند. SciChart و rollback محفوظ؛ [R521](THREE_SESSION_PROGRESS_R521_2026-11-03.md). |
+| <code dir="ltr">F10</code> | قابلیت | **باز** | release نهایی و callbackهای سه نمای Native در fake ‏**۱۰/۳۵→۴۵/۰** و جهش ‏**۲۵/۲۵** محافظت شدند؛ [R534](THREE_SESSION_PROGRESS_R534_2026-11-03.md). موتور Native آزمایشی موازی است؛ snap دیجیتال در همان پوشش معلوم باقی می‌ماند، helper ‏**۱۴/۱۰→۲۴/۰** و UI جعلی ‏**۱۱۶۳/۳→۱۱۶۶/۰**؛ [R528](THREE_SESSION_PROGRESS_R528_2026-11-03.md).  callbackهای لغو و تغییر view هنگام release دیگر draft/click قدیمی را اعمال نمی‌کنند و تغییر border مانع stroke معتبر نمی‌شود؛ fixture یکسان fake ‏**۱۱۵۶/۶→۱۱۶۲/۰**، pure ‏**۶۶۲/۰** و جهش جدید ‏**۴/۴**. snap فقط به لبهٔ مشاهده‌شدهٔ درون viewport می‌چسبد؛ Windows/continuity، benchmark و بلوغ عملی بازند. SciChart و rollback محفوظ؛ [R521](THREE_SESSION_PROGRESS_R521_2026-11-03.md). |
 | <code dir="ltr">F11</code> | بررسی | **باز** | inverse/identity/CAS مصنوعی تقویت شده؛ freshness، race بعد از بررسی، AC/GND/BW و calibration/clock فیزیکی بازند. |
 
 ### Scope — باگ‌ها و موارد بررسی

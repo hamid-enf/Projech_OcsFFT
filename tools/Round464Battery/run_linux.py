@@ -190,6 +190,8 @@ def main():
     add('setup-hold-tail', 'tools/SetupHoldCaptureProbe/tail_probe.py', refs_core + ['--out', out / 'setup-hold-tail'])
     runtime_probe('stft-custom', 'StftCustomWindowProbe')
     add('native-edge', 'tools/NativeEdgeSearchProbe/run_linux.py', rt + ['--out', out / 'native-edge'])
+    add('native-gesture-release', 'tools/NativeGestureReleaseProbe/run_linux.py', rt + ['--out', out / 'native-gesture-release'])
+    add('native-gesture-release-mutations', 'tools/NativeGestureReleaseProbe/run_mutations.py', rt + ['--out', out / 'native-gesture-release-mutations'])
     add('r464-mutations', 'tools/Round464MutationProbe/run_linux.py', runtime_core + ['--out', out / 'r464-mutations'])
     add('r464-static-negative-controls', 'tools/Round464StaticGuards/test_guards.py')
     runtime_probe('rainflow', 'RainflowIntegrityProbe')
