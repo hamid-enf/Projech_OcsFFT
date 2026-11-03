@@ -1,4 +1,4 @@
-// Conservative bounds for one edited Signal Lab recipe panel. This is not a
+﻿// Conservative bounds for one edited Signal Lab recipe panel. This is not a
 // DAC rail, physical measurement, sampled peak, RMS or power calculation.
 using System;
 

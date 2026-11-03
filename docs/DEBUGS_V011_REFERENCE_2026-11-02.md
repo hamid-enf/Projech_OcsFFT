@@ -2,7 +2,9 @@
 
 # مرجع وضعیت سه سشن Debugs v0.11
 
-**ارجاع جاری R282.538:** Level پنل AM/DSB/Sum به‌جای peak و dBm فرضی، کران گرد‌شده و نام اندازه‌گیری‌نشده نشان می‌دهد؛ UI جعلی **۱/۱۸→۱۹/۰** و helper ‏**۲۴/۰**، نه Windows/DAC. ‏SL-06 باز؛ شمار **۳۱/۹۸/۳۳**. battery ‏R535 پس از ۱۳۳ پاس به anchor جهش SPI خورد و static همان snapshot ‏۵۴۲/۵۴۳ بود (wrapper شمار قدیمی داشت)؛ [شرح](THREE_SESSION_PROGRESS_R538_2026-11-03.md).
+**ارجاع جاری R282.539:** پنج شاهد کهنهٔ آزمون (anchor جهش SPI، BOM غایب، کنترل بی‌اثر teardown-hint، pin شمارش R529، هشدار کاذب sweep نگهبان GPT-F10) ترمیم شد؛ battery ‏**۲۵۹/۲۵۹** و static ‏**۵۴۳/۵۴۳** (اجرای اول ‏**۵۴۲/۵۴۳**)، نه Windows/برد. رفتار محصول جز BOM تغییر نکرد؛ ‏SL-06 باز و شمار **۳۱/۹۸/۳۳**. [شرح](THREE_SESSION_PROGRESS_R539_2026-11-03.md).
+
+**ارجاع پیشین R282.538:** Level پنل AM/DSB/Sum به‌جای peak و dBm فرضی، کران گرد‌شده و نام اندازه‌گیری‌نشده نشان می‌دهد؛ UI جعلی **۱/۱۸→۱۹/۰** و helper ‏**۲۴/۰**، نه Windows/DAC. ‏SL-06 باز؛ شمار **۳۱/۹۸/۳۳**. battery ‏R535 پس از ۱۳۳ پاس به anchor جهش SPI خورد و static همان snapshot ‏۵۴۲/۵۴۳ بود (wrapper شمار قدیمی داشت)؛ [شرح](THREE_SESSION_PROGRESS_R538_2026-11-03.md).
 
 **ارجاع پیشین R282.537:** نمونهٔ نامعتبر child یا گام FM/PM خارج Nyquist با fault صریح رد می‌شود؛ chunk جاری بازیابی نمی‌شود. ‏QPSK/Multi-FSK روی ورودی بزرگ به bucket درست می‌رسند؛ fixture ‏**۴/۳۲→۳۶/۰** مصنوعی، نه Windows/DAC. ‏SL-06 باز؛ شمار **۳۱/۹۸/۳۳**. [شرح](THREE_SESSION_PROGRESS_R537_2026-11-03.md).
 

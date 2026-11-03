@@ -47,6 +47,8 @@ def main():
         ap.add_argument('--' + name, type=Path, required=True)
     ap.add_argument('--skip-static', action='store_true',
                     help='do not run the comprehensive static suite; this is a partial battery')
+    ap.add_argument('--start-at', type=int, default=1,
+                    help='resume: first 1-based stage to execute; earlier stages are not run')
     a = ap.parse_args()
     out = a.out.resolve()
     if out == ROOT or ROOT in out.parents or out.exists():
@@ -76,6 +78,11 @@ def main():
     def runtime_probe(name, folder, extra=()):
         add(name, 'tools/' + folder + '/run_linux.py', runtime_core + ['--out', out / name] + list(extra))
 
+    # R539: the cheap BOM fence runs even when the comprehensive static suite
+    # is skipped. R538 shipped a BOM-less source because --skip-static runs
+    # never looked at check_bom; this stage is seconds, not minutes.
+    add('source-hygiene', 'tools/SourceHygieneProbe/run.py')
+    add('source-hygiene-controls', 'tools/SourceHygieneProbe/test_guard.py')
     add('static-guard-member-controls', 'tools/StaticGuardIntegrityProbe/test_member_model.py')
     add('static-guard-event-controls', 'tools/StaticGuardIntegrityProbe/test_r55_event.py')
     add('static-guard-census-controls', 'tools/StaticGuardIntegrityProbe/test_census.py')
@@ -343,7 +350,10 @@ def main():
         add('static-comprehensive', 'tools/static_checks.py')
 
     results = out / 'results.jsonl'
-    for number, (name, command) in enumerate(stages, 1):
+    if not 1 <= a.start_at <= len(stages):
+        ap.error('--start-at must be between 1 and %d' % len(stages))
+    selected = list(enumerate(stages, 1))[a.start_at - 1:]
+    for number, (name, command) in selected:
         log = logs / ('%02d-%s.log' % (number, name))
         print('START %02d/%02d %s' % (number, len(stages), name), flush=True)
         started = time.monotonic()
@@ -362,8 +372,11 @@ def main():
         if rc:
             print('\n'.join(log.read_text(encoding='utf-8', errors='replace').splitlines()[-30:]), flush=True)
             return rc if 0 < rc < 126 else 1
+    label = ('PARTIAL BATTERY (comprehensive static NOT RUN)' if a.skip_static else 'BATTERY')
+    if a.start_at > 1:
+        label += ' RESUMED FROM STAGE %d; stages 1-%d were not re-run' % (a.start_at, a.start_at - 1)
     print('R458-R476 %s: %d/%d exit zero; synthetic/modelled/static only'
-          % ('PARTIAL BATTERY (comprehensive static NOT RUN)' if a.skip_static else 'BATTERY', len(stages), len(stages)))
+          % (label, len(selected), len(stages)))
     return 0
 
 

@@ -17526,8 +17526,31 @@ def check_gpt_f10_finite_guards():
         lines = text.split("\n")
         for i, line in enumerate(lines):
             if old_line.search(line):
-                prev = lines[i - 1].strip() if i > 0 else ""
-                protected = bool(prev) and not prev.startswith("//") and helper_line.search(lines[i - 1])
+                # R539: the helper need not sit on the IMMEDIATELY preceding
+                # line. ModulatedSignal guards sampleRateHz and carrierHz, then
+                # validates amplitude and depth, and only then runs its
+                # redundant `carrierHz <= 0 || ...` range check — a shape the
+                # old one-line look-back called unprotected and failed the
+                # whole suite on (defect #5 of R539). The guard now counts for
+                # the SAME variable, inside the same method, as long as nothing
+                # reassigned that variable between the helper and this line;
+                # comments and blank lines do not break the window.
+                token = re.search(family, line)
+                name = token.group(0).rsplit(".", 1)[-1] if token else ""
+                protected = False
+                if name:
+                    guarded = re.compile(r"NumericGuard\.(?:Positive|NonNegative)Finite\(\s*(?:[\w.]*\.)?"
+                                         + re.escape(name) + r"\s*,")
+                    reassigned = re.compile(r"^\s*" + re.escape(name) + r"\s*(?:[+\-*/]?=)(?!=)")
+                    for back in range(i - 1, max(-1, i - 41), -1):
+                        probe = lines[back].strip()
+                        if not probe or probe.startswith("//"):
+                            continue
+                        if reassigned.match(probe):
+                            break
+                        if guarded.search(probe):
+                            protected = True
+                            break
                 if not protected and any(throw_any.search(x) for x in lines[i + 1:i + 5]):
                     problems.append("%s:%d: an old-form rate/frequency guard survived (NaN/+Inf pass it — GPT-F10): %s"
                                     % (os.path.relpath(path, ROOT), i + 1, line.strip()[:80]))
@@ -45894,7 +45917,13 @@ def check_r529_static_controls():
         result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=45)
     except (OSError, subprocess.TimeoutExpired) as ex:
         return ["R529 guard controls could not run: %s" % ex]
-    if result.returncode != 0 or "R529 STATIC GUARDS: 31 passed / 0 failed" not in result.stdout:
+    # R539: the probe gained four controls after R529 (growth helpers,
+    # saturation-flag propagation, the dead-helper/background-summary pairs)
+    # and now reports 35. The stale 31 pin was the single static failure of
+    # the R535 snapshot (542/543) and of the historical R538 wrapper. The pin
+    # stays exact on purpose: adding or deleting a control must be a deliberate
+    # edit here, never a silent count drift.
+    if result.returncode != 0 or "R529 STATIC GUARDS: 35 passed / 0 failed; structural controls only" not in result.stdout:
         return ["R529 guard controls failed: " + (result.stdout + result.stderr)[-2000:]]
     return []
 

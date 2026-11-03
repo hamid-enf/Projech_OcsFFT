@@ -23,9 +23,15 @@ is a full passing battery. The repairs are:
   whitelisted; the product's generic-value API did not justify deleting the
   old public API.
 
-The targeted checks report **31/0** with no external snapshot. With the
-immutable R526 snapshot path they additionally verify the three actual old
-R251m/R282ao/R32 failures, for **34/0**. Controls cover missing/duplicated or
+The targeted checks report **35/0** with no external snapshot. Four controls
+were added after R529 (growth helpers, saturation-flag propagation, and the
+dead-helper/background-summary pairs), but the comprehensive suite kept pinning
+**31**: that stale pin was the single static failure of the R535 snapshot
+(542/543) reported in R538, and R539 corrected it. With the immutable R526
+snapshot path the same three actual old R251m/R282ao/R32 failures would be
+verified on top of the current 35; that historical snapshot is not reachable
+from this shallow checkout, so **38/0 is an arithmetic expectation, not a
+result**. Controls cover missing/duplicated or
 comment-only code, unchecked accounting, missed saturation flag, growth or
 logging inside the lock, missing rebases, bypassed growth condition, delayed
 notice clear, API-exemption scope, and harmless whitespace. The census rerun

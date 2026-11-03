@@ -26,8 +26,18 @@ CASES = [
     ('SPI matcher ignores CS identity', CORE / 'Capture/ProtocolMatcher.cs',
      'Stream = stream; Group = group;', 'Stream = stream; Group = "collapsed";',
      'SpiByteEligibilityProbe', 'byte matcher must not join adjacent', None),
+    # R539: R533 replaced the boolean FrameGroup with a string identity
+    # (observed CS assertion + owning instance) and added the invalid-frame
+    # guard, so the R457-era `FrameGroup = ...HasValue` anchor no longer
+    # existed and the R535 battery died here without reaching a mutant. This
+    # mutation keeps the same meaning — no CS identity at all — on the current
+    # shape. It must compile and trip the named SPI joining assertion.
     ('SPI event adapter loses CS identity', CORE / 'Capture/DecodeEvents.cs',
-     'FrameGroup = row.TransactionStartSeconds.HasValue', 'FrameGroup = false && row.TransactionStartSeconds.HasValue',
+     'FrameGroup = frameStart.HasValue && !invalidFrame\n'
+     '                        ? frameOwner.Length.ToString(CultureInfo.InvariantCulture) + ":" + frameOwner\n'
+     '                            + "@" + frameStart.Value.ToString("R", CultureInfo.InvariantCulture)\n'
+     '                        : null',
+     'FrameGroup = null',
      'SpiByteEligibilityProbe', 'byte matcher must not join adjacent', None),
     ('SPI file loses frame identity', CORE / 'Capture/CaptureFile.Unified.cs',
      'record["frame_group"] = entry.FrameGroup;', 'record["frame_group"] = "";',
@@ -89,11 +99,43 @@ CASES = [
 ]
 
 
+def anchor_problems():
+    """Every mutant's `before` text must occur exactly once in its source.
+
+    R539: the R535 battery died at this very probe because R533 changed
+    DecodeEvents' FrameGroup shape and one anchor silently vanished. Building
+    the compiler command for 21 mutants to discover that is minutes; this
+    preflight is milliseconds and names the dead anchor.
+    """
+    problems = []
+    for name, source, before, _after, _probe, _assertion, _override in CASES:
+        count = source.read_text(encoding='utf-8-sig').count(before)
+        if count != 1:
+            problems.append('%s: anchor count %d' % (name, count))
+    return problems
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--anchors-only', action='store_true',
+                   help='only verify that every mutant anchor exists exactly once; no build')
     for flag in ('dotnet', 'csc', 'runtime-dir', 'core-dir', 'out'):
-        p.add_argument('--' + flag, type=Path, required=True)
-    a = p.parse_args(); out = a.out.resolve(); core = a.core_dir.resolve(); rsp_path = core / 'OcsFFT.Core.rsp'
+        p.add_argument('--' + flag, type=Path, required=False)
+    a = p.parse_args()
+    if a.anchors_only:
+        problems = anchor_problems()
+        for problem in problems:
+            print('[FAIL] ' + problem)
+        if problems:
+            print('R449-R457 ANCHORS: %d problems in %d mutants' % (len(problems), len(CASES)))
+            return 1
+        print('R449-R457 ANCHORS: %d/%d unique; nothing compiled or executed' % (len(CASES), len(CASES)))
+        return 0
+    missing = [flag for flag in ('dotnet', 'csc', 'runtime_dir', 'core_dir', 'out')
+               if getattr(a, flag) is None]
+    if missing:
+        p.error('required: ' + ', '.join('--' + flag.replace('_', '-') for flag in missing))
+    out = a.out.resolve(); core = a.core_dir.resolve(); rsp_path = core / 'OcsFFT.Core.rsp'
     if out == ROOT or ROOT in out.parents or out.exists(): p.error('out must be new and outside checkout')
     if not rsp_path.is_file() or not (core / 'Enf.OcsFFT.Core.dll').is_file(): p.error('fresh Core DLL and response required')
     out.mkdir(parents=True); rsp = rsp_path.read_text(encoding='utf-8')
