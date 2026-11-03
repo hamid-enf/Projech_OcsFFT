@@ -648,11 +648,20 @@ namespace Enf.OcsFFT.App.Views
             }
             try
             {
+                bool periodic = BoundaryModeCombo == null || BoundaryModeCombo.SelectedIndex == 0;
+                double[] result = periodic
+                    ? ArbTableOps.ResamplePeriodic(Active.Table, newLength)
+                    : ArbTableOps.Resample(Active.Table, newLength);
                 PushUndo("resample");
-                Active.Table = ArbTableOps.Resample(Active.Table, newLength);
+                Active.Table = result;
                 Active.LengthText = newLength.ToString(CultureInfo.InvariantCulture);
-                Active.SourceNote = Active.SourceNote + " · resampled";
+                LengthBox.Text = Active.LengthText;
+                Active.SourceNote = Active.SourceNote + (periodic ? " · resampled (loop)" : " · resampled (endpoints)");
                 RenderAll();
+                UpdateOpButtons();
+                HintText.Text = periodic
+                    ? "Loop resample: linear phase interpolation, no anti-alias filter. At fixed sample rate, changing length changes the output period."
+                    : "Endpoint resample: one-shot record; endpoints are retained. No anti-alias filter.";
             }
             catch (Exception ex)
             {
@@ -735,11 +744,18 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Smooth: the window must be 1.." + Active.Table.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples.";
                 return;
             }
+            bool periodic = BoundaryModeCombo == null || BoundaryModeCombo.SelectedIndex == 0;
+            double[] result = periodic
+                ? ArbTableOps.SmoothPeriodic(Active.Table, window)
+                : ArbTableOps.Smooth(Active.Table, window);
             PushUndo("smooth " + window);
-            Active.Table = ArbTableOps.Smooth(Active.Table, window);
-            Active.SourceNote = Active.SourceNote + " · smoothed";
+            Active.Table = result;
+            Active.SourceNote = Active.SourceNote + (periodic ? " · smoothed (loop)" : " · smoothed (partial edges)");
             RenderAll();
             UpdateOpButtons();
+            HintText.Text = periodic
+                ? "Loop smooth: centered wrap; an even window is half a sample left."
+                : "One-shot smooth: centered partial edges; an even window is half a sample left.";
         }
 
         // ==================================================================

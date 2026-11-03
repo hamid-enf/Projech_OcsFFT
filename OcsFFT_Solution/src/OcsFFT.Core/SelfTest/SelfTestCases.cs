@@ -1023,6 +1023,11 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(opsRes[3] - 7.5) < 1e-12 && opsRes[4] == 10,
                 "arb ops: resample is endpoint-inclusive linear ([0,10] -> [0, 2.5, 5, 7.5, 10])");
 
+            double[] opsLoopRes = ArbTableOps.ResamplePeriodic(new double[] { 0, 10 }, 4);
+            SelfTest.Check(opsLoopRes.Length == 4 && opsLoopRes[0] == 0 && opsLoopRes[1] == 5
+                && opsLoopRes[2] == 10 && opsLoopRes[3] == 5,
+                "arb ops: periodic resample interpolates the last-to-first seam; fixed fs changes period");
+
             double[] opsCh = ArbTableOps.ApplyChannel(new double[] { 1, -0.5 }, 2, 0.1, true);
             SelfTest.Check(Math.Abs(opsCh[0] - -1.9) < 1e-12 && Math.Abs(opsCh[1] - 1.1) < 1e-12,
                 "arb ops: the channel law out = -scale*v + dc — the OFFSET SURVIVES the invert (the Keysight law)");
@@ -7594,6 +7599,10 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(Math.Abs(smoothed[0] - 5) < 1e-12 && Math.Abs(smoothed[1] - 10.0 / 3) < 1e-12
                 && Math.Abs(smoothed[2] - 20.0 / 3) < 1e-12 && Math.Abs(smoothed[3] - 5) < 1e-12,
                 "arb smooth: the centered moving average with partial edges ([0,10,0,10] w3 -> [5, 3.33, 6.67, 5])");
+            double[] smoothLoop = ArbTableOps.SmoothPeriodic(new double[] { 0, 10, 0, 10 }, 3);
+            SelfTest.Check(Math.Abs(smoothLoop[0] - 20.0 / 3) < 1e-12
+                && Math.Abs(smoothLoop[3] - 10.0 / 3) < 1e-12,
+                "arb smooth: periodic mode averages across the seam instead of partial edges");
             double[] identity = ArbTableOps.Smooth(new double[] { 0, 10, 0, 10 }, 1);
             SelfTest.Check(identity[0] == 0 && identity[1] == 10 && identity[3] == 10,
                 "arb smooth: window 1 is the identity");
@@ -16844,6 +16853,10 @@ namespace Enf.OcsFFT.Core
             double[] maWide = MathEngine.MovingAverage(new double[] { 1, 2, 3 }, 9);
             SelfTest.Check(maWide[0] == 2 && maWide[1] == 2 && maWide[2] == 2,
                 "MA: w >= n yields the whole-array mean everywhere");
+            double[] maNonFinite = MathEngine.MovingAverage(new double[] { 1, double.NaN, 3, 4, 5 }, 3);
+            SelfTest.Check(double.IsNaN(maNonFinite[0]) && double.IsNaN(maNonFinite[1])
+                && double.IsNaN(maNonFinite[2]) && maNonFinite[3] == 4 && maNonFinite[4] == 4.5,
+                "MA: non-finite values contaminate their own windows only");
             SelfTest.CheckThrows<ArgumentException>(delegate
             {
                 MathEngine.MovingAverage(ramp, 0);

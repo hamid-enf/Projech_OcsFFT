@@ -150,12 +150,21 @@
                                     ToolTip="Scale so the largest |value| equals the peak above." />
                         </WrapPanel>
                         <WrapPanel Margin="0,6,0,0">
+                            <TextBlock Text="Boundary:" VerticalAlignment="Center" Margin="0,0,4,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="BoundaryModeCombo" MinWidth="170" SelectedIndex="0"
+                                      ToolTip="Controls both Resample and Smooth. Loop wraps at the seam; endpoints use a one-shot record.">
+                                <ComboBoxItem Content="Periodic (loop)" />
+                                <ComboBoxItem Content="Endpoints (one-shot)" />
+                            </ComboBox>
+                        </WrapPanel>
+                        <WrapPanel Margin="0,6,0,0">
                             <TextBlock Text="Length:" VerticalAlignment="Center" Margin="0,0,4,0"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBox x:Name="ResampleBox" MinWidth="52" Text="1024"
                                      ToolTip="The new sample count." />
                             <Button Content="Resample" MinWidth="76" Margin="4,0,0,0" Click="OnOpResample"
-                                    ToolTip="Linear resample (endpoint-inclusive — the honest rate/length change for a looping table)." />
+                                    ToolTip="Linear resampling in the selected boundary mode; no anti-alias filter. At fixed sample rate, a new length changes the output period." />
                         </WrapPanel>
                         <WrapPanel Margin="0,6,0,0">
                             <TextBlock Text="Math:" VerticalAlignment="Center" Margin="0,0,4,0"
@@ -178,9 +187,9 @@
                             <TextBlock Text="· Smooth window:" VerticalAlignment="Center" Margin="10,0,4,0"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBox x:Name="SmoothWindowBox" MinWidth="40" Text="5"
-                                     ToolTip="The centered moving-average window in samples (1 = identity)." />
+                                     ToolTip="The centered moving-average window (1 = identity); even lengths lean half a sample left." />
                             <Button Content="Smooth" MinWidth="62" Margin="4,0,0,0" Click="OnSmooth"
-                                    ToolTip="Smooth the edited channel (the one kernel — MathEngine's centered moving average, partial edges)." />
+                                    ToolTip="Smooth with wrap for a loop, or partial edges for a one-shot record, according to Boundary." />
                         </WrapPanel>
                         <TextBlock FontSize="10.5" TextWrapping="Wrap" Margin="0,5,0,0"
                                    Foreground="{DynamicResource Brush.TextDim}"

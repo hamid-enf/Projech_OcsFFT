@@ -948,7 +948,8 @@
                             <TextBlock Text="{DynamicResource Str.FilterLabel}" FontSize="11"
                                        VerticalAlignment="Center"
                                        Foreground="{DynamicResource Brush.TextDim}" />
-                            <ComboBox x:Name="FilterPresetCombo" MinWidth="96" Margin="6,0,0,0" SelectedIndex="0">
+                            <ComboBox x:Name="FilterPresetCombo" MinWidth="96" Margin="6,0,0,0" SelectedIndex="0"
+                                      ToolTip="Moving average uses partial edges; even windows lean half a sample left. Low/high-pass are causal one-pole filters with startup transient and phase shift. Band-pass cascades those one-pole stages (6 dB/octave per side); it is not zero-phase or Butterworth.">
                                 <ComboBoxItem Content="None" />
                                 <ComboBoxItem Content="Moving avg" />
                                 <ComboBoxItem Content="Low-pass" />

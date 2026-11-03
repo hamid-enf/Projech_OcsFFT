@@ -1,4 +1,6 @@
-﻿**R282.501 — دروازهٔ static:** اجرای طولانی روی درخت متغیر با ۶ شکست از ۵۳۸ پایان یافت؛ BOM فایل SPI اصلاح و کنترل مستقل آن پاس شد، یک timeout و چهار خطای guard باید در snapshot تازه تعیین تکلیف شوند. این اجرا پاس نیست.
+﻿**R282.502 — رگرسیون Arb:** ‏Core ‏۱۸/۰، fake UI ‏۹/۰، جهش ‏۱۳/۱۳ و XML با ۷ کنترل منفی؛ one-shot قدیمی حفظ و loop پیش‌فرض UI شد. benchmark و fallback در [روش](../tools/ArbLoopIntegrityProbe/README.md) است؛ Windows/WPF، export/پخش فیزیکی و ضد alias تأیید نشده‌اند.
+
+**R282.501 — دروازهٔ static:** اجرای طولانی روی درخت متغیر با ۶ شکست از ۵۳۸ پایان یافت؛ BOM فایل SPI اصلاح و کنترل مستقل آن پاس شد، یک timeout و چهار خطای guard باید در snapshot تازه تعیین تکلیف شوند. این اجرا پاس نیست.
 
 **R282.501 — رگرسیون ADC:** ‏C sender با موتور/TX ساختگی → EnfDevice ‏۷۸/۰ و جهش ‏۱۰/۱۰؛ self-test ‏۶۳۶/۰ با ۱۸۶ skip، RAW8 ‏۱۱/۰، packed parser ‏۳۵۶/۰، handshake ‏۸۲/۰. Windows، سخت‌افزار، مقیاس پنج aggregate و STOP پاس نشده‌اند. تست تازهٔ کاربر الزام ندارد. [شرح](THREE_SESSION_PROGRESS_R501_2026-11-03.md).
 

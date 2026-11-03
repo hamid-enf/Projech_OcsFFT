@@ -76,8 +76,8 @@ namespace Enf.OcsFFT.Core.Signals
 
         /// <summary>Linear resample to a new length (endpoint-inclusive):
         /// for m outputs, pos = j*(n-1)/(m-1), floor+frac lerp. m = 1
-        /// returns the first sample. The honest rate/length change for a
-        /// LOOPING table (no windowing, no invention).</summary>
+        /// returns the first sample. This legacy endpoint-inclusive law is
+        /// for a one-shot record, not a periodic table.</summary>
         public static double[] Resample(double[] table, int newLength)
         {
             RequireTable(table);
@@ -105,6 +105,26 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
             return result;
+        }
+
+        /// <summary>Periodic linear resampling at phase j*n/m, including
+        /// interpolation from the final sample back to the first. No anti-
+        /// alias filter is applied. Changing length at fixed DAC sample rate
+        /// changes the output period; callers must adjust the rate themselves
+        /// if they want to retain it. Length one samples phase zero.</summary>
+        public static double[] ResamplePeriodic(double[] table, int newLength)
+        {
+            RequireTable(table);
+            if (newLength < 1 || newLength > 16 * 1024 * 1024)
+                throw new ArgumentOutOfRangeException("newLength", "The new length must be 1..16777216 samples.");
+            if (newLength == 1) return new double[] { table[0] };
+            if (table.Length == 1)
+            {
+                var constant = new double[newLength];
+                for (int i = 0; i < newLength; i++) constant[i] = table[0];
+                return constant;
+            }
+            return LoopSeam.ResampleLoop(table, newLength);
         }
 
         /// <summary>The CHANNEL arithmetic (the Keysight law): out =
@@ -219,6 +239,14 @@ namespace Enf.OcsFFT.Core.Signals
         {
             RequireTable(table);
             return MathEngine.MovingAverage(table, windowSamples);
+        }
+
+        /// <summary>Wrapped, centered moving-average for looping tables.
+        /// Window 1 is identity; an even width leans half a sample left.</summary>
+        public static double[] SmoothPeriodic(double[] table, int windowSamples)
+        {
+            RequireTable(table);
+            return MathEngine.MovingAveragePeriodic(table, windowSamples);
         }
 
         /// <summary>R224: the FREEHAND STROKE — one mouse hop of the

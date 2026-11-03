@@ -217,29 +217,115 @@ namespace Enf.OcsFFT.Core.Signals
         // Filters (pure array transforms — chain by calling in sequence)
         // ------------------------------------------------------------------
         /// <summary>
-        /// Centered moving average. The window covers [i - left, i + right]
-        /// with left = w/2, right = w - 1 - left (w = 3 is symmetric; an
-        /// even w leans one sample left). Edges average the available
-        /// samples (partial windows, never a shorter output); w &gt;= n
-        /// yields the whole-array mean everywhere.
+        /// Centered moving average with partial, nonperiodic edges. The window
+        /// covers [i-w/2, i+w-1-w/2]; an even width is half a sample left.
+        /// O(n) for ordinary finite inputs; a conservative direct-sum fallback
+        /// retains legacy IEEE overflow behavior for extreme magnitudes. NaN
+        /// and infinities affect only windows containing them. The result is
+        /// numerically compensated, not bit-identical to a fresh naive sum.
         /// </summary>
         public static double[] MovingAverage(double[] samples, int windowSamples)
         {
-            if (samples == null) throw new ArgumentNullException("samples");
-            if (windowSamples < 1)
+            return MovingAverageCore(samples, windowSamples, false);
+        }
+
+        /// <summary>Centered periodic moving average. The wrapped window
+        /// contains 1..n samples; even widths lean half a sample left, like
+        /// MovingAverage. This is a looping-table operation, not a streaming
+        /// anti-alias filter.</summary>
+        public static double[] MovingAveragePeriodic(double[] samples, int windowSamples)
+        {
+            return MovingAverageCore(samples, windowSamples, true);
+        }
+
+        private struct AverageWindow
+        {
+            private double _sum, _correction;
+            private int _nan, _positiveInfinity, _negativeInfinity;
+
+            public void Change(double value, int direction)
             {
-                throw new ArgumentException("The window must be at least 1 sample.");
+                if (double.IsNaN(value)) { _nan += direction; return; }
+                if (double.IsPositiveInfinity(value)) { _positiveInfinity += direction; return; }
+                if (double.IsNegativeInfinity(value)) { _negativeInfinity += direction; return; }
+                double term = direction > 0 ? value : -value;
+                double next = _sum + term;
+                // Neumaier compensation keeps small values when a much larger
+                // member leaves the window (a plain rolling sum loses them).
+                _correction += Math.Abs(_sum) >= Math.Abs(term)
+                    ? (_sum - next) + term : (term - next) + _sum;
+                _sum = next;
             }
+
+            public double Mean(int count)
+            {
+                if (_nan > 0 || (_positiveInfinity > 0 && _negativeInfinity > 0)) return double.NaN;
+                if (_positiveInfinity > 0) return double.PositiveInfinity;
+                if (_negativeInfinity > 0) return double.NegativeInfinity;
+                return (_sum + _correction) / count;
+            }
+        }
+
+        private static double[] MovingAverageCore(double[] samples, int windowSamples, bool periodic)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (windowSamples < 1) throw new ArgumentException("The window must be at least 1 sample.");
             int n = samples.Length;
+            if (periodic && (n == 0 || windowSamples > n))
+                throw new ArgumentException("A periodic window must contain 1..n samples.");
             var result = new double[n];
-            int left = windowSamples / 2;
-            int right = windowSamples - 1 - left;
+            if (n == 0) return result;
+            int left = windowSamples / 2, right = windowSamples - 1 - left;
+            int maxCount = Math.Min(n, windowSamples);
+            // Reserve one extra term for rounding/intermediate updates. For
+            // pathological IEEE-scale amplitudes use direct sums: a sliding
+            // overflow cannot reliably recover after a large value leaves.
+            double safeMagnitude = double.MaxValue / ((double)maxCount + 1.0);
+            for (int i = 0; i < n; i++)
+                if (!double.IsInfinity(samples[i]) && !double.IsNaN(samples[i])
+                    && Math.Abs(samples[i]) > safeMagnitude)
+                    return MovingAverageExtreme(samples, windowSamples, periodic);
+
+            var sum = new AverageWindow();
+            if (periodic)
+            {
+                for (int k = -left; k <= right; k++) sum.Change(samples[(int)(((long)k + n) % n)], 1);
+                for (int i = 0; i < n; i++)
+                {
+                    result[i] = sum.Mean(windowSamples);
+                    if (windowSamples == n) continue; // identical complete cycle
+                    int leaving = (int)(((long)i - left + n) % n);
+                    int entering = (int)(((long)i + right + 1) % n);
+                    sum.Change(samples[leaving], -1);
+                    sum.Change(samples[entering], 1);
+                }
+                return result;
+            }
+
+            int lo = 0, hi = (int)Math.Min((long)n - 1, (long)right);
+            for (int k = lo; k <= hi; k++) sum.Change(samples[k], 1);
             for (int i = 0; i < n; i++)
             {
-                int lo = i - left; if (lo < 0) lo = 0;
-                int hi = i + right; if (hi > n - 1) hi = n - 1;
+                int targetLo = (int)Math.Max(0L, (long)i - left);
+                int targetHi = (int)Math.Min((long)n - 1, (long)i + right);
+                while (lo < targetLo) sum.Change(samples[lo++], -1);
+                while (hi < targetHi) sum.Change(samples[++hi], 1);
+                result[i] = sum.Mean(hi - lo + 1);
+            }
+            return result;
+        }
+
+        private static double[] MovingAverageExtreme(double[] samples, int windowSamples, bool periodic)
+        {
+            int n = samples.Length, left = windowSamples / 2, right = windowSamples - 1 - left;
+            var result = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                long lo = periodic ? (long)i - left : Math.Max(0L, (long)i - left);
+                long hi = periodic ? (long)i + right : Math.Min((long)n - 1, (long)i + right);
                 double sum = 0.0;
-                for (int k = lo; k <= hi; k++) sum += samples[k];
+                for (long k = lo; k <= hi; k++)
+                    sum += samples[periodic ? (int)((k + n) % n) : (int)k];
                 result[i] = sum / (hi - lo + 1);
             }
             return result;
