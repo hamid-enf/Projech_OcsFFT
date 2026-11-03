@@ -5128,10 +5128,17 @@ def r538_level_wiring_problems(source):
                 if code[m.start()] == '"']
     messages = ' '.join(literals)
     bounded_label = any("edited panel bound" in value and "not measured" in value for value in literals)
+    # R540 (SL-06): the computed effective-amplitude branch is pinned too — a
+    # silent deletion would leave the panel honest about the BOUND but mute
+    # about the mean square it can actually compute.
+    computed_label = (any("effective RMS" in value for value in literals)
+                      and any("computed from the recipe, not measured" in value for value in literals))
     if ("SignalLevelBound.TryPanelBound" not in code or "recipe.Validate()" not in code
             or not bounded_label or "RMS/dBm unknown" not in messages
             or "excludes layers" not in messages):
         return ["SL-8: the unmeasured level-bound / unknown-power wiring is missing"]
+    if "SignalLevelBound.TryEffectiveRms" not in code or not computed_label:
+        return ["SL-8/R540: the computed effective-RMS branch is missing"]
     return []
 
 

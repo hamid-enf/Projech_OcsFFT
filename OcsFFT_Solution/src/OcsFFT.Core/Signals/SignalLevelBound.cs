@@ -129,5 +129,80 @@ namespace Enf.OcsFFT.Core.Signals
                     return false;
             }
         }
+
+        // R540 (SL-06): a bound is not a measurement, and a guess is not a
+        // contract. This returns the EXACT effective (RMS) amplitude in the
+        // panel's signal units for the shapes whose statistics are known in
+        // closed form: a pure sine carrier, and AM / DSB-SC / Sum driven by
+        // exactly ONE pure sine modulator (zero mean, duty 1/2), plus the
+        // constant-envelope FM/PM families. Everything else — tables, sweeps,
+        // noise, layers, keying, IQ — stays unknown.
+        //
+        //   AM   x = A(1 + d·m)sin(θ)   →  A²/2 · (1 + d²·E[m²])
+        //   DSB  x = A·m·sin(θ)         →  A²/2 · E[m²]
+        //   Sum  x = A·sin(θ) + w·m     →  A²/2 + w²·E[m²]
+        //   FM/PM constant envelope     →  A²/2
+        private static bool TrySineRms(SignalRecipe recipe, out double rms)
+        {
+            rms = 0.0;
+            if (!Plain(recipe) || recipe.Kind != SignalRecipeKind.Tones) return false;
+            if (recipe.NoiseRms != 0.0 || !Finite(recipe.DcOffset)) return false;
+            if (recipe.Tones == null || recipe.Tones.Count != 1) return false;
+            ToneRecipe tone = recipe.Tones[0];
+            if (tone == null || !Finite(tone.Amplitude) || !Finite(tone.FrequencyHz)) return false;
+            if (tone.FrequencyHz <= 0.0 || tone.Shape != WaveShape.Sine) return false;
+            if (Math.Abs(tone.Duty - 0.5) > 1e-12) return false;
+            rms = Math.Abs(tone.Amplitude) / Math.Sqrt(2.0);
+            return Finite(rms);
+        }
+
+        /// <summary>R540 (SL-06): the exact effective (RMS) amplitude for the
+        /// closed-form families, or false where the recipe's statistics are not
+        /// known. Computed from the recipe — never a measurement, never a load
+        /// or a DAC rail.</summary>
+        public static bool TryEffectiveRms(SignalRecipe recipe, out double rms)
+        {
+            rms = 0.0;
+            if (!Plain(recipe) || !Finite(recipe.CarrierAmplitude)) return false;
+            switch (recipe.Kind)
+            {
+                case SignalRecipeKind.Tones:
+                {
+                    double sine;
+                    if (!Finite(recipe.DcOffset) || !TrySineRms(recipe, out sine)) return false;
+                    rms = Math.Sqrt(recipe.DcOffset * recipe.DcOffset + sine * sine);
+                    return Finite(rms);
+                }
+                case SignalRecipeKind.Fm:
+                case SignalRecipeKind.Pm:
+                    if (!(recipe.CarrierHz > 0.0)) return false;
+                    rms = Math.Abs(recipe.CarrierAmplitude) / Math.Sqrt(2.0);
+                    return Finite(rms);
+                case SignalRecipeKind.Am:
+                case SignalRecipeKind.DsbSc:
+                case SignalRecipeKind.Sum:
+                {
+                    if (!(recipe.CarrierHz > 0.0) || !Finite(recipe.Depth) || !Finite(recipe.SumWeight))
+                        return false;
+                    // E[m] must be zero for the closed forms below; a DC-offset
+                    // modulator changes AM's mean square and Sum's mean, so it
+                    // stays unknown instead of being silently mis-modelled.
+                    if (recipe.Modulator == null || recipe.Modulator.DcOffset != 0.0) return false;
+                    double modRms;
+                    if (!TrySineRms(recipe.Modulator, out modRms)) return false;
+                    double carrier = Math.Abs(recipe.CarrierAmplitude), power;
+                    if (recipe.Kind == SignalRecipeKind.Am)
+                        power = carrier * carrier / 2.0 * (1.0 + recipe.Depth * recipe.Depth * modRms * modRms);
+                    else if (recipe.Kind == SignalRecipeKind.DsbSc)
+                        power = carrier * carrier * modRms * modRms / 2.0;   // the modulator IS the depth
+                    else
+                        power = carrier * carrier / 2.0 + recipe.SumWeight * recipe.SumWeight * modRms * modRms;
+                    rms = Math.Sqrt(power);
+                    return Finite(rms);
+                }
+                default:
+                    return false;
+            }
+        }
     }
 }

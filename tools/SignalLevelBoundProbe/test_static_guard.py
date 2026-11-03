@@ -15,6 +15,7 @@ controls=[
  ('unknown-power label removed','RMS/dBm unknown','RMS/dBm measured'),
  ('excluded layers label removed','excludes layers, channel B, routing and calibration','all layers and routing included'),
  ('handler renamed','private void UpdateOutputLevelText()','private void RetiredLevelText()'),
+ ('computed-RMS branch removed','SignalLevelBound.TryEffectiveRms(recipe, out rms)','SignalLevelBound.TryPanelBound(recipe, out rms)'),
 ]
 for name,old,new in controls:
     assert src.count(old)==1,name+' anchor'
@@ -23,4 +24,4 @@ for name,old,new in controls:
     changed+='\n// '+old+'\n'
     assert check(changed),name+' survived'
     print('PASS '+name)
-print('SIGNAL LEVEL STATIC GUARD: 1/1 current, 6/6 negative comment-decoy controls; source only')
+print('SIGNAL LEVEL STATIC GUARD: 1/1 current, 7/7 negative comment-decoy controls; source only')

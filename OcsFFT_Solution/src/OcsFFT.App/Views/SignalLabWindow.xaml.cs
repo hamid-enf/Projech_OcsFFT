@@ -3923,7 +3923,8 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             string loadText;
-            if (OutputLoadCombo.SelectedIndex == 1) loadText = "50 Ω";
+            double loadOhms = 0.0;   // R540: 0 means no declared load (Hi-Z)
+            if (OutputLoadCombo.SelectedIndex == 1) { loadText = "50 Ω"; loadOhms = 50.0; }
             else if (OutputLoadCombo.SelectedIndex == 2)
             {
                 double custom;
@@ -3934,13 +3935,35 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
                 loadText = EngineeringFormat.Format(custom, "Ω");
+                loadOhms = custom;
             }
             else loadText = "Hi-Z";
+
+            // R540 (SL-06): the effective amplitude is COMPUTED in closed form
+            // for the plain sine/AM/DSB/Sum family and labelled as such; every
+            // other panel keeps the honest unknown. The bound above is not used
+            // as a stand-in for a mean square, and the load power is only a
+            // calculation into the load the user declared — never a measurement.
+            double rms;
+            string powerText;
+            if (SignalLevelBound.TryEffectiveRms(recipe, out rms))
+            {
+                powerText = "effective RMS ≈ " + EngineeringFormat.Format(rms, "V")
+                    + " (computed from the recipe, not measured)";
+                if (loadOhms > 0.0 && rms > 0.0)
+                {
+                    double dbm = 10.0 * Math.Log10(rms * rms / (loadOhms * 1e-3));
+                    powerText += " · into " + loadText + " ≈ " + dbm.ToString("0.0", CultureInfo.InvariantCulture)
+                        + " dBm into the declared load (computed, not measured)";
+                }
+                else if (loadOhms <= 0.0) powerText += " · dBm needs a declared load";
+            }
+            else powerText = "RMS/dBm unknown";
             string vpp = bound <= double.MaxValue / 2.0
                 ? EngineeringFormat.Format(2.0 * bound, "Vpp") : "unrepresentable";
             OutputLevelText.Text = "Level (edited panel bound, rounded, not measured): |signal| ≈ at most "
                 + EngineeringFormat.Format(bound, "V") + " · Vpp bound ≈ " + vpp
-                + " · " + loadText + ": RMS/dBm unknown · excludes layers, channel B, routing and calibration"
+                + " · " + loadText + ": " + powerText + " · excludes layers, channel B, routing and calibration"
                 + (bound > 10.0 ? " · bound exceeds ±10 V: output may exceed this reference; actual clipping depends on samples and DAC rail." : "");
         }
 

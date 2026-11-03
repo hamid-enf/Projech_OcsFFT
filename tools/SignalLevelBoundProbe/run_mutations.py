@@ -9,9 +9,9 @@ R = S
 CASES = [
  ('am-depth', S, '!Multiply(Math.Abs(recipe.Depth), mod, out weighted)', '!Multiply(0.0, mod, out weighted)', 'AM accounts for carrier, depth and modulator'),
  ('am-carrier-term', S, '!Add(1.0, weighted, out weighted)', '!Add(0.0, weighted, out weighted)', 'AM accounts for carrier, depth and modulator'),
- ('tone-absolute', S, 'Math.Abs(tone.Amplitude)', 'tone.Amplitude', 'tone bound includes DC and absolute amplitudes'),
+ ('tone-absolute', S, 'Add(magnitude, Math.Abs(tone.Amplitude), out magnitude)', 'Add(magnitude, tone.Amplitude, out magnitude)', 'tone bound includes DC and absolute amplitudes'),
  ('tone-dc', S, 'magnitude = Math.Abs(recipe.DcOffset);', 'magnitude = 0.0;', 'tone bound includes DC and absolute amplitudes'),
- ('allow-noise', S, 'recipe.NoiseRms != 0.0 || ', '', 'unknown noise is not guessed'),
+ ('allow-noise', S, 'if (recipe.NoiseRms != 0.0 || !Finite(recipe.DcOffset) || recipe.Tones == null) return false;', 'if (!Finite(recipe.DcOffset) || recipe.Tones == null) return false;', 'unknown noise is not guessed'),
  ('allow-layers', S, '(recipe.Layers == null || recipe.Layers.Count == 0)', 'true', 'stacked and disabled base are unknown'),
  ('allow-disabled-base', S, 'recipe != null && recipe.BaseEnabled &&', 'recipe != null &&', 'stacked and disabled base are unknown'),
  ('allow-channel-b', S, 'recipe.ChannelB == null', '(recipe.ChannelB == null || recipe.ChannelB != null)', 'channel B and IQ are not claimed'),
@@ -24,8 +24,12 @@ CASES = [
  ('underflow-round', S, 'result = a * b;\n            if (!Finite(result)) return false;\n            if (a != 0.0 && b != 0.0) result = NextUp(result);', 'result = a * b;\n            if (!Finite(result)) return false;\n            if (a < 0.0 && b < 0.0) result = NextUp(result);', 'positive underflow is rounded outward'),
  ('carrier-bound', S, 'bound = carrier;\n                    return true;', 'bound = 0.0;\n                    return true;', 'FM bound is carrier not an assumed modulator bound'),
  ('ask-depth', S, 'if (recipe.Kind == SignalRecipeKind.Ask\n                        && (!Finite(recipe.Depth) || recipe.Depth < 0.0 || recipe.Depth > 1.0)) return false;', 'if (recipe.Kind == SignalRecipeKind.Ask && recipe.Depth == 42.0) return false;', 'invalid ASK depth is unknown'),
- ('unknown-kind', S, 'default:\n                    return false;', 'default:\n                    bound = carrier; return true;', 'channel B and IQ are not claimed'),
+ ('unknown-kind', S, 'bound = carrier;\n                    return true;\n                default:\n                    return false;', 'bound = carrier;\n                    return true;\n                default:\n                    bound = carrier; return true;', 'channel B and IQ are not claimed'),
  ('allow-imperfection', S, 'recipe.NoiseSigmaVolts == 0.0 && ', '', 'parent noise and imperfections are unknown'),
+ ('rms-am-ignores-depth', S, '1.0 + recipe.Depth * recipe.Depth * modRms * modRms', '1.0', 'AM effective RMS matches the closed form'),
+ ('rms-dsb-invents-depth', S, 'power = carrier * carrier * modRms * modRms / 2.0;', 'power = carrier * carrier * recipe.Depth * recipe.Depth * modRms * modRms / 2.0;', 'DSB effective RMS uses the modulator as the depth'),
+ ('rms-sum-drops-modulator', S, 'power = carrier * carrier / 2.0 + recipe.SumWeight * recipe.SumWeight * modRms * modRms;', 'power = carrier * carrier / 2.0;', 'sum effective RMS adds powers'),
+ ('rms-accepts-any-shape', S, 'if (tone.FrequencyHz <= 0.0 || tone.Shape != WaveShape.Sine) return false;', 'if (tone.FrequencyHz <= 0.0) return false;', 'non-sine, multi-tone, table and noisy panels stay unknown'),
 ]
 
 def main():

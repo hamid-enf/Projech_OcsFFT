@@ -40,3 +40,25 @@ for probe in run_linux.py run_ui.py run_mutations.py run_ui_mutations.py; do
 done
 python3 tools/SignalLevelBoundProbe/test_static_guard.py
 ```
+
+## R540 — the effective (RMS) amplitude stops being "unknown"
+
+`SignalLevelBound.TryEffectiveRms` returns the EXACT mean square in closed form
+for the plain family: AM `A²/2·(1 + d²·E[m²])`, DSB-SC `A²/2·E[m²]` (the
+modulator IS the depth — `Depth` is not used by the DSB generator), Sum
+`A²/2 + w²·E[m²]`, constant-envelope FM/PM `A²/2`, and a single sine tone with
+DC `DC² + a²/2`. The modulator must be exactly one pure sine (duty 1/2, zero
+mean, no noise); tables, squares, multi-tone, sweeps and layers stay unknown.
+
+The level readout keeps the R538 bound untouched and adds, only when the RMS is
+known, `effective RMS ≈ … (computed from the recipe, not measured)` and — with a
+declared load — `into 50 Ω ≈ … dBm into the declared load (computed, not
+measured)`. Hi-Z answers `dBm needs a declared load`; unsupported panels keep
+`RMS/dBm unknown`.
+
+Evidence on the R540 tree: Core **32/0** (five of them compare the closed form
+against RMS measured on 20 000 samples of the real generated wave, matching to
+six decimals), Core mutants **23/23**, fake UI **22/0**, UI mutants **13/13**,
+the narrow structural guard **1/1 with 7/7 comment-decoy controls**, the full
+battery **259/259 exit zero** and static **543/543**. These are calculations,
+not measurements: no load, no DAC rail, no Windows/WPF execution.

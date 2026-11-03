@@ -36,6 +36,19 @@ internal static class Program
         }
         Console.WriteLine("independent deterministic actual-wave oracle: "+n+" recipes");return n==1800;
     }
+    private static bool Rms(SignalRecipe r,double expected)
+    { double v;return SignalLevelBound.TryEffectiveRms(r,out v)&&Math.Abs(v-expected)<=Math.Max(1e-9,Math.Abs(expected)*1e-9); }
+    private static bool NoRms(SignalRecipe r)
+    { double v;return !SignalLevelBound.TryEffectiveRms(r,out v); }
+    private static bool RmsMatchesWave(SignalRecipe r,double tolerance)
+    {
+        double v;if(!SignalLevelBound.TryEffectiveRms(r,out v))return false;
+        var x=SignalFactory.Create(r).Generate(20000);
+        double sum=0.0;foreach(double s in x) sum+=s*s;
+        double observed=Math.Sqrt(sum/x.Length);
+        Console.WriteLine("  rms closed form "+v.ToString("F6")+" vs generated "+observed.ToString("F6"));
+        return Math.Abs(observed-v)<=Math.Max(1e-12,v*tolerance);
+    }
     private static int Main()
     {
         Check("AM accounts for carrier, depth and modulator",()=>Bound(Mod(SignalRecipeKind.Am,3,1,.5),4.5));
@@ -61,6 +74,21 @@ internal static class Program
         Check("overflow bound is unknown not infinity",()=>Unknown(Mod(SignalRecipeKind.Am,double.MaxValue,1,2)));
         Check("positive underflow is rounded outward",()=>{var r=Mod(SignalRecipeKind.DsbSc,double.Epsilon,.5,0);double b;return SignalLevelBound.TryPanelBound(r,out b)&&b>=double.Epsilon;});
         Check("actual synthetic waves stay inside bounds",()=>Covers(Mod(SignalRecipeKind.Am,2,1,.5))&&Covers(Mod(SignalRecipeKind.Fm,2,1,0))&&Covers(Mod(SignalRecipeKind.Pm,2,1,0)));
+        Check("AM effective RMS matches the closed form",()=>Rms(Mod(SignalRecipeKind.Am,3,1,.5),3.0/Math.Sqrt(2.0)*Math.Sqrt(1.0+0.25*0.5)));
+        Check("DSB effective RMS uses the modulator as the depth",()=>Rms(Mod(SignalRecipeKind.DsbSc,2,3,0),3.0));
+        Check("sum effective RMS adds powers",()=>Rms(Mod(SignalRecipeKind.Sum,1,3,2),Math.Sqrt(0.5+18.0)));
+        Check("single sine tone RMS with and without DC",()=>Rms(Tone(1),1.0/Math.Sqrt(2.0))&&Rms(Tone(1,.5),Math.Sqrt(0.25+0.5)));
+        Check("constant-envelope FM keeps A over root two",()=>Rms(Mod(SignalRecipeKind.Fm,2,1,0),2.0/Math.Sqrt(2.0)));
+        Check("effective RMS never exceeds the conservative bound",()=>{double v,b;var r=Mod(SignalRecipeKind.Am,3,1,.5);return SignalLevelBound.TryEffectiveRms(r,out v)&&SignalLevelBound.TryPanelBound(r,out b)&&v<=b;});
+        Check("non-sine, multi-tone, table and noisy panels stay unknown",()=>{
+            var duty=Mod(SignalRecipeKind.Am,1,1,.5);duty.Modulator.Tones[0].Duty=.25;
+            var square=Mod(SignalRecipeKind.Am,1,1,.5);square.Modulator.Tones[0].Shape=WaveShape.Square;
+            var two=Mod(SignalRecipeKind.Am,1,1,.5);two.Modulator.Tones.Add(new ToneRecipe{FrequencyHz=300,Amplitude=1});
+            var noisy=Mod(SignalRecipeKind.Am,1,1,.5);noisy.Modulator.NoiseRms=.1;
+            var table=new SignalRecipe{Kind=SignalRecipeKind.Arbitrary,Table=new double[]{1,-1}};
+            return NoRms(duty)&&NoRms(square)&&NoRms(two)&&NoRms(noisy)&&NoRms(table);
+        });
+        Check("closed form matches the generated wave (AM/DSB/Sum/tone/FM)",()=>RmsMatchesWave(Mod(SignalRecipeKind.Am,3,1,.5),.01)&&RmsMatchesWave(Mod(SignalRecipeKind.DsbSc,2,3,0),.01)&&RmsMatchesWave(Mod(SignalRecipeKind.Sum,1,3,2),.01)&&RmsMatchesWave(Tone(1,.5),.01)&&RmsMatchesWave(Mod(SignalRecipeKind.Fm,2,1,0),.01));
         Check("deterministic 1800-recipe containment oracle",RandomOracle);
         Console.WriteLine("SIGNAL LEVEL BOUND: "+passed+" passed / "+failed+" failed; synthetic only");return failed==0?0:1;
     }
