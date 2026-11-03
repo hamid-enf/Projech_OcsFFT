@@ -60,6 +60,8 @@ internal static class UdpFaultProbe
             };
             source.DatagramReceived += bad; source.DatagramReceived += good;
             source.HandlerFault += delegate(Exception e, Action<byte[], int> h, int s, uint d, long n)
+            { throw new InvalidOperationException("broken diagnostic observer"); };
+            source.HandlerFault += delegate(Exception e, Action<byte[], int> h, int s, uint d, long n)
             { sid = s; seq = d; serial = n; Interlocked.Increment(ref faultReports); };
             source.Start();
             byte[] spoof = EnfProtocol.StreamHeader(1, 0, 40);
@@ -73,7 +75,7 @@ internal static class UdpFaultProbe
             byte[] two = EnfProtocol.StreamHeader(1, 0, 42); sender.Send(two, two.Length, "127.0.0.1", port);
             Check("throwing subscriber does not prevent next subscriber from receiving same datagram",
                 Wait(delegate { return Volatile.Read(ref received) == 2; }));
-            Check("handler fault counted once and names sid/dseq", source.HandlerFaults == 1 && faultReports == 1 && sid == 1 && seq == 42 && serial == 1);
+            Check("handler fault counted once and names sid/dseq", source.HandlerFaults == 1 && source.DiagnosticHandlerFaults == 1 && faultReports == 1 && sid == 1 && seq == 42 && serial == 1);
             byte[] three = EnfProtocol.StreamHeader(1, 0, 43); sender.Send(three, three.Length, "127.0.0.1", port);
             Check("pump survives callback and reuses receive buffer", Wait(delegate { return Volatile.Read(ref received) == 3; }) && sameBuffer);
             source.DatagramReceived -= bad;
@@ -128,7 +130,8 @@ internal static class UdpFaultProbe
         using (var s = new UdpDatagramSource(FreePort(), "127.0.0.1"))
         {
             MethodInfo handle = typeof(UdpDatagramSource).GetMethod("HandleReceiveFailure", BindingFlags.NonPublic | BindingFlags.Instance);
-            int fatal = 0; s.ReceiveFailed += delegate(Exception e) { fatal++; };
+            int fatal = 0; s.ReceiveFailed += delegate(Exception e) { throw new InvalidOperationException("broken fatal observer"); };
+            s.ReceiveFailed += delegate(Exception e) { fatal++; };
             var sw = Stopwatch.StartNew(); bool stays = handle != null, stopped = false;
             if (handle != null) for (int i = 1; i <= 100; i++)
             {
@@ -136,7 +139,7 @@ internal static class UdpFaultProbe
                 if (i < 100) stays &= keep; else stopped = !keep;
             }
             Check("persistent non-socket receive failures back off and terminate exactly at 100", stays && stopped
-                && s.ReceiveErrors == 100 && fatal == 1 && sw.ElapsedMilliseconds >= 500);
+                && s.ReceiveErrors == 100 && s.DiagnosticHandlerFaults == 1 && fatal == 1 && sw.ElapsedMilliseconds >= 500);
         }
     }
     private static AcquisitionRequest Request()
@@ -231,6 +234,21 @@ internal static class UdpFaultProbe
                 && dev.State == DeviceState.Faulted && dev.WireAxisEstimated);
         }
     }
+    private static void ErrorObserverTest()
+    {
+        var board = new HandshakeBoard();
+        using (var source = new DiagnosticBoardSource(board))
+        using (var dev = new EnfDevice(board, source, new EnfDeviceOptions { CommandTimeoutMs = 40 }))
+        {
+            int observed = 0; bool escaped = false;
+            dev.Error += delegate(object sender, DeviceErrorEventArgs e) { throw new InvalidOperationException("broken error observer"); };
+            dev.Error += delegate(object sender, DeviceErrorEventArgs e) { observed++; };
+            dev.Open(); dev.Configure(Request()); dev.Start();
+            try { source.Inject(true); } catch (InvalidOperationException) { escaped = true; }
+            Check("bad Error observer cannot suppress later observers or escape the fault path",
+                !escaped && observed == 1 && dev.ErrorHandlerFaults == 1 && dev.State == DeviceState.Faulted && dev.WireAxisEstimated);
+        }
+    }
     public static int Main()
     {
         var type = typeof(EnfDevice).Assembly.GetType("Enf.OcsFFT.Transport.EnfFaultCounters", true);
@@ -238,7 +256,7 @@ internal static class UdpFaultProbe
         object[] bound = { long.MaxValue - 1 }; long atMax = (long)increment.Invoke(null, bound);
         long stillMax = (long)increment.Invoke(null, bound);
         Check("callback counts saturate instead of wrapping", atMax == long.MaxValue && stillMax == long.MaxValue && (long)bound[0] == long.MaxValue);
-        SourceTests(); DeviceTests();
+        SourceTests(); DeviceTests(); ErrorObserverTest();
         Console.WriteLine("UDP FAULT: " + pass + " passed / " + fail + " failed (loopback and synthetic; no board/Windows)");
         return fail == 0 ? 0 : 1;
     }

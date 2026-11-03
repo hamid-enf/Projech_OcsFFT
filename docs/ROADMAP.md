@@ -1,4 +1,6 @@
-﻿**R282.496 — نقشهٔ جاری:** جمعیت Measurement و وابستگی MSO در محدودهٔ گزارش با آزمون مصنوعی بسته‌اند؛ ادامهٔ سه سشن، STOP/DMA/packing، SPI عادی/پرسرعت و Native هم‌زمان؛ پذیرش Windows/برد باز، کرش معوق. [شرح](THREE_SESSION_PROGRESS_R496_2026-11-03.md).
+﻿**R282.497 — نقشهٔ جاری:** اصلاح پمپ Scope و snapshot فرانت‌اند برای هر chunk بررسی و دو ردیف نرم‌افزاری بسته شدند؛ ادامهٔ ADC/STOP/LA، SPI، MSO و نمودار بومی با SciChart محفوظ؛ کرش و 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R497_2026-11-03.md).
+
+**R282.496 — نقشهٔ پیشین:** جمعیت Measurement و وابستگی MSO در محدودهٔ گزارش با آزمون مصنوعی بسته‌اند؛ ادامهٔ سه سشن، STOP/DMA/packing، SPI عادی/پرسرعت و Native هم‌زمان؛ پذیرش Windows/برد باز، کرش معوق. [شرح](THREE_SESSION_PROGRESS_R496_2026-11-03.md).
 
 **R282.495 — نقشهٔ پیشین:** پیگیری کرش موقتاً کنار گذاشته شده است. صف دیجیتال RLE در مدل prefix قبلی و مرز gap را حفظ می‌کند ولی شمار دقیق raw DMA و zero-loss هنوز بازند. اولویت: بستن مستند و قابل‌آزمون ردیف‌های سه سشن، STOP/epoch/wrap، SPI عادی/پرسرعت، MSO/Measurement/Signal Lab و Native موازی؛ SciChart و فقط تعویق 3D رباتیک محفوظ. [شرح](THREE_SESSION_PROGRESS_R495_2026-11-03.md).
 

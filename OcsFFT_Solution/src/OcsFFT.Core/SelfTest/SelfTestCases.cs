@@ -3583,6 +3583,34 @@ namespace Enf.OcsFFT.Core
         {
             SelfTest.Section("Scope / running measurements + digital bus");
 
+            // R282.497: a processing snapshot cannot observe half a writer's
+            // configuration. The gate test is small; long mid-chunk races
+            // and both filter coefficients are covered by the external probe.
+            var atomicChannel = new ScopeChannel();
+            object configGate = typeof(ScopeChannel).GetField("_frontEndConfigGate",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(atomicChannel);
+            var atomicData = new double[] { 1, 2 };
+            var snapshotStarted = new ManualResetEvent(false);
+            var snapshotFinished = new ManualResetEvent(false);
+            var snapshotWorker = new Thread(delegate()
+            {
+                snapshotStarted.Set();
+                atomicChannel.Process(atomicData);
+                snapshotFinished.Set();
+            });
+            snapshotWorker.IsBackground = true;
+            bool snapshotWaited;
+            lock (configGate)
+            {
+                snapshotWorker.Start();
+                snapshotWaited = snapshotStarted.WaitOne(2000) && !snapshotFinished.WaitOne(50);
+                atomicChannel.Configure(1, ChannelCoupling.DC, false, true, 2, 5);
+            }
+            bool snapshotJoined = snapshotWorker.Join(2000);
+            SelfTest.Check(snapshotWaited && snapshotJoined && atomicData[0] == -7 && atomicData[1] == -9,
+                "Scope front-end chunk snapshots wait for a complete configuration, then use the new settings");
+            if (snapshotJoined) { snapshotStarted.Dispose(); snapshotFinished.Dispose(); }
+
             var invertedChannel = new ScopeChannel();
             invertedChannel.Configure(10, ChannelCoupling.DC, false, true, 2, 3);
             double invertedDisplay = invertedChannel.Process(new[] { 0.2 })[0];

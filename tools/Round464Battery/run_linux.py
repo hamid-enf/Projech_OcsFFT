@@ -98,6 +98,7 @@ def main():
     runtime_probe('scope-invert', 'ScopeInvertProbe')
     runtime_probe('scope-inverse-numeric-oracle', 'ScopeInverseNumericProbe')
     runtime_probe('scope-calibration', 'ScopeCalibrationProbe')
+    runtime_probe('scope-frontend-atomic', 'ScopeFrontEndAtomicProbe')
     runtime_probe('scope-trigger-live-notices', 'ScopeTriggerLiveNoticeProbe')
     runtime_probe('setup-hold-integrity', 'SetupHoldIntegrityProbe')
     add('setup-hold-capture', 'tools/SetupHoldCaptureProbe/run_linux.py', refs_core + ['--out', out / 'setup-hold-capture'])

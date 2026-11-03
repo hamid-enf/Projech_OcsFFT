@@ -197,7 +197,8 @@ namespace Enf.OcsFFT.Core.Signals
         private bool _isCalibrated;
         private string _calibrationLabel = "Uncalibrated (Vref nominal 3.3000 V)";
 
-        // Writers are short and serialized; processing never holds this gate.
+        // Writers and per-chunk snapshots are short and serialized; processing
+        // never holds this gate while walking the samples.
         // Even revisions are stable, odd revisions denote an in-progress
         // write. An observation spanning a write is refused rather than
         // claiming that one label describes the resulting chunk.
@@ -416,10 +417,20 @@ namespace Enf.OcsFFT.Core.Signals
         {
             if (chunk == null || chunk.Length == 0) return chunk;
 
-            double probe = _probe;
-            double scale = _scale;
-            double offset = _offset;
-            bool invert = _invert;
+            double probe, scale, offset, hpfA, lpfA;
+            bool invert, bwLimit;
+            ChannelCoupling coupling;
+            // Snapshot one complete configuration under the short writer
+            // gate. No gate is held while processing, so a setting changed
+            // during this chunk applies on the next chunk, not half-way
+            // through it. Filter history remains owned by the caller as
+            // before; this does not synchronize two simultaneous Process calls.
+            lock (_frontEndConfigGate)
+            {
+                probe = _probe; scale = _scale; offset = _offset;
+                invert = _invert; coupling = _coupling; bwLimit = _bwLimit;
+                hpfA = _hpfA; lpfA = _lpfA;
+            }
             for (int i = 0; i < chunk.Length; i++)
             {
                 // R267: the EXTERNAL front end's recovery — the divider
@@ -442,14 +453,14 @@ namespace Enf.OcsFFT.Core.Signals
                 }
 
                 double coupled = 0.0;
-                if (_coupling == ChannelCoupling.DC)
+                if (coupling == ChannelCoupling.DC)
                 {
                     coupled = v;
                 }
-                else if (_coupling == ChannelCoupling.AC)
+                else if (coupling == ChannelCoupling.AC)
                 {
                     // the input capacitor: the DC component drains
-                    _hpfY = _hpfA * (_hpfY + v - _hpfPrevX);
+                    _hpfY = hpfA * (_hpfY + v - _hpfPrevX);
                     _hpfPrevX = v;
                     coupled = _hpfY;
                 }
@@ -458,14 +469,14 @@ namespace Enf.OcsFFT.Core.Signals
                     // GND: the front end is grounded — the stage outputs
                     // exactly 0 V while the capacitor drains (it is fed 0,
                     // which is what the input switch physically does)
-                    _hpfY = _hpfA * (_hpfY + 0.0 - _hpfPrevX);
+                    _hpfY = hpfA * (_hpfY + 0.0 - _hpfPrevX);
                     _hpfPrevX = 0.0;
                     coupled = 0.0;
                 }
 
-                if (_bwLimit)
+                if (bwLimit)
                 {
-                    _lpfY += _lpfA * (coupled - _lpfY);
+                    _lpfY += lpfA * (coupled - _lpfY);
                     coupled = _lpfY;
                 }
 

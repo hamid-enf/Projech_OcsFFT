@@ -26,6 +26,15 @@ python3 tools/UdpFaultProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir 
 python3 tools/ScopeFaultStopProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --core-dir "$O/core" --out "$O/scope"
 ```
 
+Fault reporting itself also isolates each `HandlerFault`, `ReceiveFailed`, and
+`EnfDevice.Error` subscriber: one broken observer must not suppress later
+observers. Separate saturating lifetime `errObsLife` and `udpDiagObsLife`
+counters and rate-limited logs are diagnostics, not lost-sample counts. A fake
+source without `UdpDatagramSource` diagnostics reports zero for the latter;
+zero is not evidence that another source has no observer failures. The three
+observer-fault regressions failed before the fix and pass in the synthetic
+26/0 suite; their mutants are part of `Round489MutationProbe`.
+
 The receive buffer is shared and a consumer must not retain it. Subscriptions
 are snapshotted on add/remove, not per packet. Stop has a bounded join; an
 attempted restart while the old worker still owns the buffer is rejected.

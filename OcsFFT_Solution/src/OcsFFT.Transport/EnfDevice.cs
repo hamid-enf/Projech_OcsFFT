@@ -124,6 +124,7 @@ namespace Enf.OcsFFT.Transport
         private int _receiveErrors;
         private int _consecutiveReceiveFaults;
         private long _handlerFaults;
+        private long _diagnosticHandlerFaults;
         private readonly object _datagramHandlerGate = new object();
         private Action<byte[], int> _datagramHandlers;
         private volatile Action<byte[], int>[] _datagramHandlerSnapshot = new Action<byte[], int>[0];
@@ -147,6 +148,8 @@ namespace Enf.OcsFFT.Transport
         /// <summary>Callback exceptions since this source instance was created;
         /// long.MaxValue is a lower bound. This is not a loss count.</summary>
         public long HandlerFaults { get { return Interlocked.Read(ref _handlerFaults); } }
+        /// <summary>Faults in diagnostic observers, not datagrams or samples lost.</summary>
+        public long DiagnosticHandlerFaults { get { return Interlocked.Read(ref _diagnosticHandlerFaults); } }
         public event Action<Exception, Action<byte[], int>, int, uint, long> HandlerFault;
         public event Action<Exception> ReceiveFailed;
 
@@ -269,7 +272,14 @@ namespace Enf.OcsFFT.Transport
             {
                 Enf.OcsFFT.Core.Log.Error("UDP receive pump stopped after 100 consecutive errors", ex);
                 var failed = ReceiveFailed;
-                if (failed != null) { try { failed(ex); } catch (Exception) { } }
+                if (failed != null)
+                {
+                    foreach (Action<Exception> observer in failed.GetInvocationList())
+                    {
+                        try { observer(ex); }
+                        catch (Exception observerError) { NoteDiagnosticObserverFault("receive failure", observerError); }
+                    }
+                }
                 return false;
             }
             Thread.Sleep(10);
@@ -292,8 +302,19 @@ namespace Enf.OcsFFT.Transport
             var diagnostic = HandlerFault;
             if (diagnostic != null)
             {
-                try { diagnostic(ex, handler, sid, dseq, faults); } catch (Exception) { }
+                foreach (Action<Exception, Action<byte[], int>, int, uint, long> observer in diagnostic.GetInvocationList())
+                {
+                    try { observer(ex, handler, sid, dseq, faults); }
+                    catch (Exception observerError) { NoteDiagnosticObserverFault("handler failure", observerError); }
+                }
             }
+        }
+
+        private void NoteDiagnosticObserverFault(string kind, Exception ex)
+        {
+            long count = EnfFaultCounters.Increment(ref _diagnosticHandlerFaults);
+            if (count == 1 || (count != long.MaxValue && count % 1000 == 0))
+                Enf.OcsFFT.Core.Log.Error("UDP " + kind + " diagnostic observer fault #" + count, ex);
         }
 
         private void ReceiveLoop()
@@ -760,6 +781,7 @@ namespace Enf.OcsFFT.Transport
         private volatile EventHandler<DeviceDataEventArgs>[] _dataHandlerSnapshot = new EventHandler<DeviceDataEventArgs>[0];
         private long _dataHandlerFaults;
         private long _wireHandlerFaults;
+        private long _errorHandlerFaults;
         public event EventHandler<DeviceDataEventArgs> DataAvailable
         {
             add { lock (_dataHandlerGate) { _dataHandlers += value; RefreshDataHandlers(); } }
@@ -778,6 +800,13 @@ namespace Enf.OcsFFT.Transport
         /// <summary>Wire trace callback exceptions since this device was created.
         /// A bad trace consumer cannot interrupt the acquisition or commands.</summary>
         public long WireHandlerFaults { get { return Interlocked.Read(ref _wireHandlerFaults); } }
+        /// <summary>Error observer exceptions since device creation, not lost samples.</summary>
+        public long ErrorHandlerFaults { get { return Interlocked.Read(ref _errorHandlerFaults); } }
+        /// <summary>UDP diagnostic observer exceptions, or zero for other source types.</summary>
+        public long DatagramDiagnosticHandlerFaults
+        {
+            get { var d = _stream as UdpDatagramSource; return d == null ? 0 : d.DiagnosticHandlerFaults; }
+        }
         /// <summary>UDP handler callback exceptions since source creation;
         /// unavailable on other sources, which report zero.</summary>
         public long DatagramHandlerFaults
@@ -3406,7 +3435,20 @@ namespace Enf.OcsFFT.Transport
                 _state = DeviceState.Faulted;
             }
             EventHandler<DeviceErrorEventArgs> handler = Error;
-            if (handler != null) handler(this, new DeviceErrorEventArgs(message, ex));
+            if (handler == null) return;
+            var args = new DeviceErrorEventArgs(message, ex);
+            // Fault reporting must not depend on which listener subscribed first.
+            // Do not recursively FireError if a fault observer itself throws.
+            foreach (EventHandler<DeviceErrorEventArgs> observer in handler.GetInvocationList())
+            {
+                try { observer(this, args); }
+                catch (Exception observerError)
+                {
+                    long count = EnfFaultCounters.Increment(ref _errorHandlerFaults);
+                    if (count == 1 || (count != long.MaxValue && count % 1000 == 0))
+                        Enf.OcsFFT.Core.Log.Error("ENF error observer fault #" + count, observerError);
+                }
+            }
         }
 
         // ---- R185: Live Active DAC Target-Voltage Cache for Instant Calibration Re-Push ----

@@ -1,4 +1,6 @@
-﻿**R282.496 — Measurement/MSO:** MM-10 و MS-09 در محدودهٔ نرم‌افزاری بسته شدند؛ آمار متد واقعی با مدل مصنوعی ۳۴/۰، وابستگی با chart ساختگی ۳۱/۰ و جهش ۸/۸. شمار مرجع ۱۶/۱۱۳/۳۳؛ Windows/برد باز، کرش معوق. [شرح](THREE_SESSION_PROGRESS_R496_2026-11-03.md).
+﻿**R282.497 — Scope B4/B14:** observer خطا و snapshot یکپارچهٔ تنظیمات chunk در مدل بررسی شدند؛ loopback/fake ‏۲۶/۰، front-end هم‌زمان ‏۸/۰، Scope synthetic ‏۶۱۰/۰ با ۱۷۶ مورد skip. شمار مرجع ۱۸/۱۱۱/۳۳؛ STOP و Windows/برد بازند. [شرح](THREE_SESSION_PROGRESS_R497_2026-11-03.md).
+
+**R282.496 — Measurement/MSO:** MM-10 و MS-09 در محدودهٔ نرم‌افزاری بسته شدند؛ آمار متد واقعی با مدل مصنوعی ۳۴/۰، وابستگی با chart ساختگی ۳۱/۰ و جهش ۸/۸. شمار مرجع ۱۶/۱۱۳/۳۳؛ Windows/برد باز، کرش معوق. [شرح](THREE_SESSION_PROGRESS_R496_2026-11-03.md).
 
 **R282.495 — صف RLE، ۲۰۲۶-۱۱-۰۳:** prefix قبلی در overrun حفظ می‌شود و gap بین بلوک‌ها قرار می‌گیرد؛ full queue ممکن است دادهٔ جدید را با گزارش gap حذف کند. پورت fake ‏۲۰/۰ و encoder/poll واقعی با send مصنوعی ‏۶/۰ هر دو عادی/sanitizer، جهش ‏۷/۷ و firmware host ‏۲۹۲/۲۹۲، FFTA ‏۳۴/۳۴، پورت ‏۲۱۴/۲۱۴. loss خام تخمینی و STOP/board بازند؛ A-FW-03 و B03 بسته نشده‌اند. کاربر کرش را فعلاً کنار گذاشته؛ Core 5127/0 بدون نسخه/skip گزارش شده است. [شرح](THREE_SESSION_PROGRESS_R495_2026-11-03.md).
 

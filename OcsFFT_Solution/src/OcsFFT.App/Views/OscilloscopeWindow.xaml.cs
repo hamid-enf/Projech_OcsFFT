@@ -7420,6 +7420,8 @@ namespace Enf.OcsFFT.App.Views
                     + FormatCallbackFaultCount(enfBoard.DatagramHandlerFaults)
                     + ", data=" + FormatCallbackFaultCount(enfBoard.DataHandlerFaults)
                     + ", wire trace=" + FormatCallbackFaultCount(enfBoard.WireHandlerFaults)
+                    + ", error observers=" + FormatCallbackFaultCount(enfBoard.ErrorHandlerFaults)
+                    + ", UDP diagnostic observers=" + FormatCallbackFaultCount(enfBoard.DatagramDiagnosticHandlerFaults)
                     + ", receive=" + (enfBoard.DatagramReceiveErrors == int.MaxValue ? ">=" : "")
                     + enfBoard.DatagramReceiveErrors.ToString(CultureInfo.InvariantCulture)
                     + " (not sample-loss counts); START queue: "
@@ -13001,6 +13003,8 @@ namespace Enf.OcsFFT.App.Views
                               + " cbLife=" + FormatCallbackFaultCount(censusBoard.DatagramHandlerFaults)
                               + "/" + FormatCallbackFaultCount(censusBoard.DataHandlerFaults)
                               + "/" + FormatCallbackFaultCount(censusBoard.WireHandlerFaults)
+                              + " errObsLife=" + FormatCallbackFaultCount(censusBoard.ErrorHandlerFaults)
+                              + " udpDiagObsLife=" + FormatCallbackFaultCount(censusBoard.DatagramDiagnosticHandlerFaults)
                               + " rxErrLife=" + (censusBoard.DatagramReceiveErrors == int.MaxValue ? ">=" : "")
                               + censusBoard.DatagramReceiveErrors.ToString(CultureInfo.InvariantCulture)
                             : "")
