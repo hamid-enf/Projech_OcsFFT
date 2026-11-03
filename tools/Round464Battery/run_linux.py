@@ -282,6 +282,8 @@ def main():
     add('adc-handshake', 'tools/AdcHandshakeProbe/run_linux.py', ref + ['--control', adc])
     add('adc-parser-mutations', 'tools/AdcWireProbe/run_mutations.py', base + ['--control', adc / 'product', '--out', out / 'adc-parser-mutations'])
     add('adc-sender-mutations', 'tools/AdcWireProbe/run_firmware_mutations.py', ['--control', adc, '--out', out / 'adc-sender-mutations'])
+    add('adc-port-observed-prefix', 'tools/AdcWireProbe/run_port_stop_diagnostic.py', ['--out', out / 'adc-port-observed-prefix'])
+    add('adc-port-freeze-mutants', 'tools/AdcStopFreezeProbe/run_linux.py', ['--out', out / 'adc-port-freeze-mutants'])
     add('adc-handshake-host-mutations', 'tools/AdcHandshakeProbe/run_mutations.py', base + ['--control', adc, '--out', out / 'adc-handshake-host-mutations'])
     add('adc-handshake-firmware-mutations', 'tools/AdcHandshakeProbe/run_firmware_mutations.py', ['--control', adc, '--out', out / 'adc-handshake-firmware-mutations'])
     timeline = out / 'adc-timeline'

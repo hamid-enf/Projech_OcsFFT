@@ -2,7 +2,9 @@
 
 # مرجع وضعیت سه سشن Debugs v0.11
 
-**ارجاع جاری R282.521:** callback بازگشتی از lost-capture دیگر پس از لغو gesture یا تغییر X/Y view، draft/click قدیمی را اعمال نمی‌کند؛ border صرفاً ظاهری مانع stroke معتبر نیست. fixture یکسان fake-WPF ‏**۱۱۵۶/۶→۱۱۶۲/۰**، pure ‏**۶۶۲/۰**، جهش جدید ‏**۴/۴** و قبلی ‏**۵/۵**؛ نه Windows یا برد. ‏F10 باز، شمار **۳۱/۹۸/۳۳**. [شرح](THREE_SESSION_PROGRESS_R521_2026-11-03.md).
+**ارجاع جاری R282.522:** پورت STM32 ابتدا timerهای pacing را متوقف، سپس NDTR هر سه کانال را در وضعیت فعال مشاهده و در صورت نیاز stage می‌کند و بعد DMA را قطع می‌کند. fixture یکسان fake HAL ‏**۴۰/۱۲→۵۲/۰**؛ آزمون مستقل ‏**۵۳/۰** و جهش قابل‌کامپایل **۹/۹**، نه برد. callback portable هنوز پیش از این مرحله flush می‌کند؛ conversion در پرواز، دور کامل پنهان، HAL/cache و drain میزبان بازند. ‏A-FW-07 و STOP باز، شمار **۳۱/۹۸/۳۳**؛ SciChart محفوظ، Native/SPI فعال، کرش و فقط 3D رباتیک معوق. [شرح](THREE_SESSION_PROGRESS_R522_2026-11-03.md).
+
+**ارجاع پیشین R282.521:** callback بازگشتی از lost-capture دیگر پس از لغو gesture یا تغییر X/Y view، draft/click قدیمی را اعمال نمی‌کند؛ border صرفاً ظاهری مانع stroke معتبر نیست. fixture یکسان fake-WPF ‏**۱۱۵۶/۶→۱۱۶۲/۰**، pure ‏**۶۶۲/۰**، جهش جدید ‏**۴/۴** و قبلی ‏**۵/۵**؛ نه Windows یا برد. ‏F10 باز، شمار **۳۱/۹۸/۳۳**. [شرح](THREE_SESSION_PROGRESS_R521_2026-11-03.md).
 
 **ارجاع پیشین R282.520:** twin دیجیتال در کپی scratch با GCC سخت‌گیرانه و ASan/UBSan، بعد از اصلاح دو مقایسه و تصحیح generator آزمون، **۲۷/۰** و wire ‏**۲۶/۰** شد؛ ‏۱۰۰۰ جریان شامل **۱۵٬۴۶۰٬۰۶۹ واژهٔ نمونه** و همهٔ bucketهای مد SPI بود، نه ۱۵ میلیون مورد مستقل یا آزمون برد. اصل ZIP دست‌نخورده و build سخت‌گیرانهٔ اصلی همچنان روی دو warning شکست می‌خورد؛ CI قابل مشاهده نیست (Actions ‏۴۰۳). باتری R519 در **۲۶/۲۱۷** به guard قدیمی خورد، پس ۱۹۱ مرحله نرفت؛ guard هدفمند **۱/۱ + ۸/۸ منفی** شد. شمار **۳۱/۹۸/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R520_2026-11-03.md).
 
@@ -290,7 +292,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 | <code dir="ltr">A-FW-04</code> | خرابی | **باز** | شمارندهٔ دقیق به جای تخمین زمان×نرخ، با رفتار wrap و stop باید پیاده/اندازه‌گیری شود. |
 | <code dir="ltr">A-FW-05</code> | بهینه‌سازی | **باز** | بودجهٔ ارسال، صف و link-pressure با ظرفیت واقعی سنجیده شوند؛ zero loss ادعا نشود. |
 | <code dir="ltr">A-FW-06</code> | بهینه‌سازی | **در صف** | descriptor و pbuf/zero-copy نیازمند پیکربندی lwIP و سنجش دستگاه‌اند. |
-| <code dir="ltr">A-FW-07</code> | خرابی | **باز** | status خطای STOP اکنون در host گزارش می‌شود، نه موفقیت؛ flush tail و ترتیب توقف firmware/Scope و packet دیررس همچنان ثابت نشده‌اند؛ [R512](THREE_SESSION_PROGRESS_R512_2026-11-03.md). |
+| <code dir="ltr">A-FW-07</code> | خرابی | **باز** | پورت پس از توقف pacing، cursor و staging بخش مشاهده‌شده را ثبت می‌کند: fake HAL ‏**۴۰/۱۲→۵۲/۰** و جهش ‏**۹/۹**. مسیر portable هنوز آن cursor را برای flush مصرف نمی‌کند؛ conversion در پرواز، HAL/cache، برد و packet دیررس نامعلوم‌اند. خطای STOP در host گزارش می‌شود؛ [R522](THREE_SESSION_PROGRESS_R522_2026-11-03.md). |
 | <code dir="ltr">A-FW-08</code> | بررسی | **باز** | linker فعلی، ناحیهٔ SDRAM و اندازهٔ قطعه با نقشهٔ واقعی برد تطبیق شوند؛ فرض فایل قدیمی کافی نیست. |
 | <code dir="ltr">A-FW-09</code> | خرابی | **باز** | host توضیح برخی refusalها را دارد؛ زیرمرحله/خطای HAL، reset و چرخه‌های واقعی arm/stop کامل نیستند. |
 | <code dir="ltr">A-FW-10</code> | بررسی | **باز** | backend printf و delay مسیر DAC روی firmware ساخت واقعی بررسی شوند؛ نبود سورس Cube به معنی رخداد قطعی نیست. |

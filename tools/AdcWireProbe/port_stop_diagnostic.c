@@ -1,6 +1,6 @@
-/* Known-gap diagnostic against the actual STM32 port and fake HAL.
+/* Positive observed-prefix regression against the STM32 port and fake HAL.
  * No physical timer, DMA, cache, interrupts, ADC or board is exercised.
- * Exit 1 is EXPECTED while STOP loses a cursor advance in this fixture. */
+ * Late in-flight conversions and an unobserved whole lap remain unknown. */
 #include "../../firmware/enf/enf_stm32_port.c"
 #include <stdio.h>
 #include <stdlib.h>
@@ -74,11 +74,10 @@ static void scenario(uint8_t staged, uint8_t shared, int mode)
         check("control: observed staging tail survives freeze", !staged
               || adc_stage[0][expected - 1u] == stub_adc_ring[0][expected - 1u]);
     } else {
-        /* This assertion is intentionally red until the port has a proven
-         * freeze/snapshot contract. Stubs keep NDTR readable; they do NOT
-         * model how real HAL stop or in-flight conversions behave. */
+        /* Stubs keep NDTR readable. This checks the sampled prefix only,
+         * not in-flight conversions or real HAL/cache behavior. */
         check("STOP must preserve the latest simulated NDTR cursor", w == expected);
-        printf("KNOWN PORT STOP GAP: staged=%u shared=%u mode=%d ndtr_cursor=%u frozen=%llu\n",
+        printf("OBSERVED PORT STOP PREFIX: staged=%u shared=%u mode=%d ndtr_cursor=%u frozen=%llu\n",
                (unsigned)staged, (unsigned)shared, mode, (unsigned)expected,
                (unsigned long long)w);
         if (staged)
@@ -93,7 +92,7 @@ int main(void)
     for (staged = 0; staged <= 1; staged++)
         for (shared = 0; shared <= 1; shared++)
             for (mode = 0; mode <= 2; mode++) scenario(staged, shared, mode);
-    printf("Port STOP diagnostic: %u passed / %u failed; fake HAL, not board\n",
+    printf("Port STOP observed-prefix probe: %u passed / %u failed; fake HAL, not board\n",
            checks - failures, failures);
     return failures ? 1 : 0;
 }

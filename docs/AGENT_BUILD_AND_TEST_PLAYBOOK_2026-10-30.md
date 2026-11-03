@@ -16,7 +16,7 @@
 
 ## شواهد کرش و سه مرز STOP — R282.487
 
-[گزارش شواهد و دستورهای جدا](CRASH_STOP_EVIDENCE_2026-11-02.md)، [CrashEvidenceProbe](../tools/CrashEvidenceProbe/README.md)، [پورت STOP با fake HAL](../tools/AdcWireProbe/README.md#real-port-stop-freeze-diagnostic-expected-failures) و [Scope ownership](../tools/StartRaceProbe/README.md) را روی snapshot ثابت اجرا کنید. خروج صفر دو runner diagnostic یعنی **شناخت دقیق شکست‌های موردانتظار**، نه رفع acquisition. PowerShell/registry، WER، cdb/SOS/DAC و Windows/board اجرا نشده‌اند؛ parser اختیاری PowerShell فقط syntax را می‌سنجد. tree-sitter نسخهٔ `0.26.0` و grammar نسخهٔ `0.26.4` خارج checkout با PyPI در cache نصب شد و ممکن است از بین برود. لاگ قدیمی و جدید یا crash ناپیوسته را مخلوط نکنید؛ build بازتولید و خروجی آن را ثبت کنید.
+[گزارش شواهد و دستورهای جدا](CRASH_STOP_EVIDENCE_2026-11-02.md)، [CrashEvidenceProbe](../tools/CrashEvidenceProbe/README.md)، [پورت STOP با fake HAL](../tools/AdcWireProbe/README.md#stm32-stop-observed-prefix-regression-fake-hal) و [Scope ownership](../tools/StartRaceProbe/README.md) را روی snapshot ثابت اجرا کنید. در R522، runner پورت باید ۵۲/۰ پاس شود؛ runner انتهای portable هنوز شکست موردانتظار را بازتولید می‌کند. هیچ‌یک اثبات رفع acquisition انتهابه‌انتها نیست. PowerShell/registry، WER، cdb/SOS/DAC و Windows/board اجرا نشده‌اند؛ parser اختیاری PowerShell فقط syntax را می‌سنجد. tree-sitter نسخهٔ `0.26.0` و grammar نسخهٔ `0.26.4` خارج checkout با PyPI در cache نصب شد و ممکن است از بین برود. لاگ قدیمی و جدید یا crash ناپیوسته را مخلوط نکنید؛ build بازتولید و خروجی آن را ثبت کنید.
 
 ## کنترل پورت با HAL واقعی و CRC اختیاری
 

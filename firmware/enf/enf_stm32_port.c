@@ -890,13 +890,33 @@ static int port_engine_start_fault(void *ctx, ENF_AdcStartFault *out)
     return 1;
 }
 
-static void port_engine_stop(void *ctx)
+static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
+                                     uint64_t *lost);
+
+/* Halt pacing, observe each DMA cursor while the engines are still marked
+ * running (including cache invalidation/staging), then stop ADC/DMA. The
+ * returned grid is a best-effort observed prefix: a conversion already in
+ * flight may finish after the NDTR snapshot, and a whole unobserved DMA lap
+ * is indistinguishable. This is NOT a physical lossless STOP guarantee. */
+static uint64_t port_engine_freeze64(void *ctx, uint64_t read_pos, uint64_t *lost)
 {
     int i;
-    (void)ctx;
+    uint64_t frozen;
     for (i = 0; i < 3; i++) {
-        engine_disarm(i);                   /* status freezes here */
+        if (adc_shared_tim6 == 0u || i == 0)
+            (void)HAL_TIM_Base_Stop(&enf_eng[i].htim);
     }
+    frozen = port_engine_status64(ctx, read_pos, lost);
+    for (i = 0; i < 3; i++) {
+        enf_eng[i].running = 0;
+        (void)HAL_ADC_Stop_DMA(&enf_eng[i].hadc);
+    }
+    return frozen;
+}
+
+static void port_engine_stop(void *ctx)
+{
+    (void)port_engine_freeze64(ctx, 0u, NULL);
 }
 
 /* THE INTERSECTION LAW: a grid index is streamable only when EVERY engine

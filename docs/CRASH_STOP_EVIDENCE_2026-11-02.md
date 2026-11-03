@@ -2,6 +2,8 @@
 
 # شواهد کرش و مرز STOP — R282.487، ۲۰۲۶-۱۱-۰۲
 
+**به‌روزرسانی R522:** اعداد diagnostic پورت در این سند تاریخی‌اند؛ همان fixture اکنون در fake HAL برابر ۵۲/۰ است. مشاهدهٔ cursor هنگام توقف هنوز توسط مسیر portable برای flush مصرف نمی‌شود و STOP انتهابه‌انتها باز است. [شرح و محدودیت جاری](THREE_SESSION_PROGRESS_R522_2026-11-03.md).
+
 این بسته ادامهٔ [ADC/packing](ADC_START_PACKING_2026-11-02.md)، [مرجع مستقل سه سشن Debugs v0.11](DEBUGS_V011_REFERENCE_2026-11-02.md) و [کیت اختیاری کرش](B43_CRASH_EVIDENCE_KIT.md) است. در این محیط هیچ Windows، برد، dump تازه، Cube link یا اجرای firmware روی MCU نداریم.
 
 ## ۱. آنچه از کاربر دریافت شد و آنچه نشده است

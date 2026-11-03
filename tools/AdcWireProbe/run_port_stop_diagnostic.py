@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-"""Reproduce the real port's open freeze/NDTR gap with a fake HAL.
+"""Check the sampled STOP prefix against the real STM32 port and fake HAL.
 
-Normal and ASan/UBSan executables MUST report the named known failures and
-exit 1. This runner exits 0 only when that diagnostic is faithfully reproduced;
-a compile error, sanitizer error or unexpectedly fixed behavior is not a pass.
-No real MCU, DMA, cache, timer, conversion, network or board is exercised.
+Both builds must pass all cases. In-flight conversions after the snapshot,
+whole unseen DMA laps, actual cache coherence and board STOP remain unproven.
 """
 import argparse
 import hashlib
@@ -49,17 +47,15 @@ def main():
         run = subprocess.run([str(exe)], cwd=ROOT, text=True, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, timeout=30)
         (out / (name + '.log')).write_text(run.stdout)
-        if (run.returncode != 1
-                or run.stdout.count('FAIL STOP must preserve the latest simulated NDTR cursor') != 8
-                or run.stdout.count('FAIL STOP must copy the simulated tail into staging') != 4
-                or run.stdout.count('KNOWN PORT STOP GAP:') != 8
-                or 'Port STOP diagnostic: 40 passed / 12 failed' not in run.stdout):
-            raise RuntimeError(name + ': expected known-gap diagnostic missing; see log')
-        print(name + ': 40 controls, 12 expected failures; NOT a fix', flush=True)
+        if (run.returncode != 0 or 'FAIL ' in run.stdout
+                or run.stdout.count('OBSERVED PORT STOP PREFIX:') != 8
+                or 'Port STOP observed-prefix probe: 52 passed / 0 failed' not in run.stdout):
+            raise RuntimeError(name + ': sampled-prefix regression failed; see log')
+        print(name + ': 52/0 observed-prefix controls (fake HAL, not a board)', flush=True)
     if before != hashes():
         raise RuntimeError('sources changed during diagnostic')
     (out / 'source-sha256.json').write_text(json.dumps(before, indent=2, sort_keys=True) + '\n')
-    print('Fake-HAL reproduction only. A pre-stop live poll is not a hardware freeze contract.')
+    print('Fake HAL only. A sampled NDTR prefix is not a complete physical freeze contract.')
     return 0
 
 

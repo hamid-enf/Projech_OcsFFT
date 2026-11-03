@@ -138,24 +138,27 @@ before the STOP response can arrive later and be discarded by the host after it
 has returned to Idle. A post-STOP sleep is not a proven drain.
 
 
-## Real-port STOP freeze diagnostic (expected failures)
+## STM32 STOP observed-prefix regression (fake HAL)
 
-`run_port_stop_diagnostic.py` calls the **actual** `enf_stm32_port.c` through
-a fake HAL with a fake NDTR cursor, four staging/pacing combinations and
-normal plus ASan/UBSan compilation. With simulated NDTR advanced from 100 to
-123 after the last poll, STOP leaves the status cursor at 100 and, when
-staged, the mock tail uncopied. A distinct poll-to-123, advance-to-130 case
-shows why a non-atomic live poll before STOP cannot certify a tail. The fake
-HAL does not run a converter, physical DMA, IRQ, cache, Cube link or board.
+`run_port_stop_diagnostic.py` calls the real port against fake HAL with
+independent/shared pacing and direct/staged reads. The **historical** baseline
+was 40 controls and 12 failures: a simulated NDTR advance after the last poll
+was not observed or staged. R522 halts pacing, observes NDTR/stages while
+engines are marked running, and then disarms DMA. The same cases now expect
+**52/0**, in normal and ASan/UBSan builds. The runner exits nonzero on any
+failure; this is no longer an expected-failure diagnostic.
 
 ```sh
 python3 tools/AdcWireProbe/run_port_stop_diagnostic.py --out "$HOME/sessionwork/adc-port-stop-fresh"
+python3 tools/AdcStopFreezeProbe/run_linux.py --out "$HOME/sessionwork/adc-port-freeze-fresh"
 ```
 
-Both diagnostic executables **must exit 1** with 40 controls passing and 12
-expected failures (8 cursor, 4 staging). The runner exits 0 only after it
-recognizes those precise failures in both builds; exit 0 means successful
-reproduction, **not a fixed STOP**. See
-[`CRASH_STOP_EVIDENCE_2026-11-02.md`](../../docs/CRASH_STOP_EVIDENCE_2026-11-02.md).
-A real design needs a verified atomic conversion/DMA freeze, error and NDTR
-contract, cache handling, multi-lap accounting, and coordinated host drain.
+The second probe checks three channels, halt-before-cache order, observed loss,
+32-bit boundary, and compilable behavioral mutants. It deliberately injects a
+fake conversion **after** the snapshot and asserts that the returned prefix
+cannot claim it. Neither runner executes a real ADC, cache, timer, IRQ, Cube
+link, or board. The portable control path currently flushes before stopping,
+so the newly observed port cursor is not yet consumed by STOP. The separate
+portable tail diagnostic above remains an **expected failure**. Physical
+quiescence, full unobserved DMA laps, HAL errors, multichannel limits, host
+late-packet handling and end-to-end zero-loss STOP all remain open.
