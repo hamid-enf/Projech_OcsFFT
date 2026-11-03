@@ -12,6 +12,7 @@ WPF references are third-party metadata whose publisher has not been independent
 verified.
 """
 import argparse
+import importlib
 import json
 import os
 import subprocess
@@ -20,6 +21,24 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def require_numerics():
+    """The battery's FFT/static stages need importable NumPy and SciPy.
+
+    Fail before creating output or starting long mutation stages; a spec on
+    disk is insufficient if the extension itself cannot actually be loaded.
+    """
+    errors = []
+    for name in ('numpy', 'scipy'):
+        try:
+            importlib.import_module(name)
+        except Exception as exc:
+            errors.append('%s (%s: %s)' % (name, type(exc).__name__, exc))
+    if errors:
+        raise RuntimeError('numeric prerequisites unavailable: ' + ', '.join(errors)
+            + '; configure PYTHONPATH for the local NumPy/SciPy installation '
+              '(see docs/AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md)')
 
 
 def main():
@@ -35,6 +54,10 @@ def main():
     for path in (a.dotnet, a.csc, a.refs, a.wpf_refs, a.runtime_dir):
         if not path.exists():
             ap.error('missing prerequisite: ' + str(path))
+    try:
+        require_numerics()
+    except RuntimeError as exc:
+        ap.error(str(exc))
     out.mkdir(parents=True)
     logs = out / 'logs'
     logs.mkdir()
@@ -59,6 +82,9 @@ def main():
     add('static-guard-mutations', 'tools/StaticGuardIntegrityProbe/run_mutations.py')
     add('static-guard-compiler-witness', 'tools/StaticGuardIntegrityProbe/run_compiler_witness.py', ref + ['--out', out / 'static-guard-compiler-witness'])
     add('r511-static-guards', 'tools/Round511StaticGuardProbe/run_linux.py', ref + ['--out', out / 'r511-static-guards'])
+    add('r516-speaker-static-guards', 'tools/SignalLabGuardIntegrityProbe/test_speaker.py')
+    add('r516-pair-census-guards', 'tools/SignalLabGuardIntegrityProbe/test_census.py')
+    add('r516-numeric-preflight-guards', 'tools/SignalLabGuardIntegrityProbe/test_preflight.py')
     add('debugs-v011-audit', 'tools/DebugsV011Audit/verify.py')
     add('debugs-v011-audit-controls', 'tools/DebugsV011Audit/test_verify.py')
     add('core', 'tools/net472_compile_probe.py', ref + ['--out', core])

@@ -61,7 +61,12 @@ def main():
         (LAB, 'private bool EnsureXyUsable', 'private bool DisconnectedXyFallback', '', 'XY wiring'),
         (LAB, 'XyChart.AppendTrail(both[0], both[1])', 'XyChart.DisconnectedTrail(both[0], both[1])', '', 'XY wiring'),
         (LAB, 'XyChart.BeginTrail(20000)', 'XyChart.DisconnectedBegin(20000)', '', 'XY wiring', 2),
-        (LAB, 'XyChart.ClearTrace()', 'XyChart.DisconnectedClear()', '', 'XY wiring'),
+        # Clear chart and the unmatched retained-XY branch must each clear;
+        # mutating both at once would let either missing call hide behind the other.
+        (LAB, 'PreviewChart.ClearMarkers();\n            XyChart.ClearTrace()',
+         'PreviewChart.ClearMarkers();\n            XyChart.DisconnectedClear()', '', 'XY wiring'),
+        (LAB, 'if (_previewShows == "played")\n                {\n                    XyChart.ClearTrace()',
+         'if (_previewShows == "played")\n                {\n                    XyChart.DisconnectedClear()', '', 'XY wiring'),
         (XAML, 'x:Name="XyChart"', 'x:Name="MissingXyChart"', '', 'lab needs the XY chart'),
         (XY, 'AcceptsUnsortedData = true', 'AcceptsUnsortedData = false', '', 'AcceptsUnsortedData', 2),
     ]

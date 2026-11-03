@@ -4466,19 +4466,29 @@ def check_speaker_playback_wiring():
         problems.append("the speaker panel must exist: AO1/AO2 checkboxes, "
                         "the level box (live handler) and the status line")
 
-    tick_block = lab.split("private void OnPlayTick")[1][:5200]
+    # Fixed-length slices broke as OnPlayTick grew in R511. Inspect the
+    # brace-balanced method bodies instead, after comments/strings are masked:
+    # a distant call or a pasted comment is not live playback wiring.
+    lab_code = _mask_csharp(lab)
+    def method(signature):
+        if lab_code.count(signature) != 1:
+            return ""
+        span = _balanced_block(lab_code, lab_code.index(signature) + len(signature))
+        return lab_code[span[0]:span[1]] if span else ""
+    tick_block = method("private void OnPlayTick(object sender, EventArgs e)")
     if "_speakerEngine.WriteChunk(both[0], both[1])" not in tick_block \
             or "_speakerEngine.WriteChunk(chunk, null)" not in tick_block:
         problems.append("the play tick must feed the speaker on BOTH paths "
                         "(dual + single)")
-    stop_block = lab.split("private void StopPlay")[1][:2400]
+    stop_block = method("private void StopPlay()")
     if "_speaker.Dispose()" not in stop_block \
             or "FramesPlayed" not in stop_block \
             or "Underruns" not in stop_block:
         problems.append("StopPlay must dispose the pump and report the "
                         "honest underrun/overrun accounting")
-    if "new SpeakerEngine(" not in lab.split("private void StartPlay")[1][:5200] \
-            or "new WaveOutSpeaker(" not in lab:
+    start_block = method("private void StartPlay(SignalRecipe recipe, bool timed, long timedSamples, double timedSeconds)")
+    if "new SpeakerEngine(" not in start_block \
+            or "new WaveOutSpeaker(" not in start_block:
         problems.append("StartPlay must build the engine and the pump")
 
     if "The speaker playback engine (R216/SL-2)" not in suite:
@@ -4578,6 +4588,8 @@ def check_xy_view_and_chart_scroll_wiring():
         return code[span[0]:span[1]] if span else ""
     wrapper = body(lab_code, "private void OnPreview(object sender, RoutedEventArgs e)")
     preview = body(recipe_code, "private void RenderRecipePreview(object sender, RoutedEventArgs e)")
+    clear_chart = body(lab_code, "private void OnClearChart(object sender, RoutedEventArgs e)")
+    xy_toggle = body(lab_code, "private void OnXyToggle(object sender, RoutedEventArgs e)")
 
     # (1) the scroll layout (R179 retired the bottom 420px digital lane chart)
     if 'x:Name="ChartScroll"' not in lab_xaml \
@@ -4622,7 +4634,8 @@ def check_xy_view_and_chart_scroll_wiring():
             or "XyChart.BeginTrail(20000)" not in lab \
             or "RenderRecipePreview(sender, e);" not in wrapper \
             or "XyChart.SetTrace(both[0], both[1]" not in preview \
-            or "XyChart.ClearTrace()" not in lab:
+            or "XyChart.ClearTrace()" not in clear_chart \
+            or "XyChart.ClearTrace()" not in xy_toggle:
         problems.append("the XY wiring must be complete: the mode swap "
                         "(V/div disabled in XY), the honest single-channel "
                         "fallback, and all four data paths")
@@ -45562,7 +45575,7 @@ def check_r282431_xy_partial_guard_fixtures():
         result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as ex:
         return ["Signal Lab XY partial guard fixtures could not run: %s" % ex]
-    if result.returncode != 0 or "R282.431 XY PARTIAL GUARD: 13/13 passed" not in result.stdout:
+    if result.returncode != 0 or "R282.431 XY PARTIAL GUARD: 14/14 passed" not in result.stdout:
         return ["Signal Lab XY partial guard fixtures failed: " + (result.stdout + result.stderr)[-2000:]]
     return []
 

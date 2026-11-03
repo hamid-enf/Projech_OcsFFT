@@ -59,6 +59,14 @@ TAP_COMPAT_METHODS = {
 PUBLIC_COMPAT_METHODS = {
     ("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs", "ReadLogicBlock"):
         "public direct logic block read, independently exercised by LogicRecordIntegrityProbe",
+    # R511: public fault-recovery diagnostics are intentionally available to
+    # external callers before Reset discards retained samples. The compiled
+    # product census cannot see the probe's reflection-based consumers; the
+    # actual Core SignalPairIntegrityProbe exercises both paths and failures.
+    ("OcsFFT_Solution/src/OcsFFT.Core/Signals/DualChannelSource.cs", "SnapshotPendingA"):
+        "public retained-A diagnostic; SignalPairIntegrityProbe verifies values",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Signals/DualChannelSource.cs", "SnapshotPendingB"):
+        "public retained-B diagnostic; SignalPairIntegrityProbe verifies values",
 }
 
 
