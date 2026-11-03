@@ -88,32 +88,48 @@ static uint8_t stop_session(ENF_Device *dev)
  * The port's callbacks are requests, not proof of physical quiescence. */
 static uint8_t logic_maxperf_transition(ENF_Device *dev, uint8_t en)
 {
-    if (dev->engine_freeze_fault) return ENF_ST_BUSY;
+    if (dev->engine_freeze_fault || dev->output_quiesce_fault) return ENF_ST_BUSY;
     if (dev->logic_armed != 0u) {
         (void)ENF_LogicStop(dev);
     }
     if (en != 0u) {
-        uint8_t c, m;
+        uint8_t c, m, output_fault = 0u;
         if (dev->streaming) {
             uint8_t stop_st = stop_session(dev);
             if (stop_st != ENF_ST_OK) return stop_st;
         }
+        /* Stop every known competing DMA output even if an earlier stop
+         * failed. Never claim a failed/missing stop made its output idle. */
         for (c = 0u; c < ENF_DAC_CHANNELS; c++) {
             if (dev->dac.ch[c].running != 0u) {
-                if (dev->port != NULL && dev->port->dac_stop != NULL) {
-                    (void)dev->port->dac_stop(dev->port->ctx, c);
+                if (dev->port == NULL || dev->port->dac_stop == NULL ||
+                    dev->port->dac_stop(dev->port->ctx, c) != 0) {
+                    output_fault = 1u;
+                } else {
+                    dev->dac.ch[c].running = 0u;
                 }
-                dev->dac.ch[c].running = 0u;
             }
         }
         for (m = 0u; m < ENF_PWM_OUTPUT_COUNT; m++) {
-            if (dev->pwm.pat[m].running != 0u || dev->pwm.pat[m].hold_start != 0u) {
-                if (dev->port != NULL && dev->port->pwm_pattern_stop != NULL) {
-                    (void)dev->port->pwm_pattern_stop(dev->port->ctx, m);
+            ENF_PwmPattern *q = &dev->pwm.pat[m];
+            if (q->running != 0u || q->hardware_owned != 0u) {
+                if (dev->port == NULL || dev->port->pwm_pattern_stop == NULL ||
+                    dev->port->pwm_pattern_stop(dev->port->ctx, m) != 0) {
+                    output_fault = 1u;
+                } else {
+                    q->running = 0u;
+                    q->hardware_owned = 0u;
+                    /* A new incomplete upload can carry a future hold request
+                     * while older hardware is running or held. Do not turn
+                     * that request into an automatic start after MAXPERF. */
+                    if (dev->pwm.pat_staging_output != m || q->received >= q->points)
+                        q->hold_start = 0u;
                 }
-                dev->pwm.pat[m].running = 0u;
-                dev->pwm.pat[m].hold_start = 0u;
             }
+        }
+        if (output_fault != 0u) {
+            dev->output_quiesce_fault = 1u;
+            return ENF_ST_BUSY;
         }
         if (dev->port != NULL && dev->port->logic_maxperf != NULL) {
             dev->port->logic_maxperf(dev->port->ctx, 1u);
@@ -467,7 +483,8 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (!dev->has_config) {
             return ENF_ST_ORDER;                 /* the config-first law */
         }
-        if (dev->engine_freeze_fault) return ENF_ST_BUSY;
+        if (dev->engine_freeze_fault || dev->output_quiesce_fault || dev->logic.maxperf != 0u)
+            return ENF_ST_BUSY;
         if (dev->streaming) {
             return ENF_ST_ORDER;
         }

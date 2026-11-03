@@ -136,6 +136,13 @@ uint8_t ENF_DacCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
             break;                      /* the forward-compatible law */
         }
     }
+    /* A completed upload or SYNC can start a competing DMA engine. Keep
+     * staged state untouched while LA owns MAXPERF or output state is
+     * unknown; STOP remains available as a best-effort safety action. */
+    if ((dev->logic.maxperf != 0u || dev->output_quiesce_fault != 0u) &&
+        (have_sync || !(have_channel && have_enable && enable == 0u && !have_points)))
+        return ENF_ST_BUSY;
+
     /* ---- the SYNC frame (R118): channel-less by design --------------- */
     if (have_sync) {
         /* one frame, one intent: a sync tag riding a config or stop
@@ -166,11 +173,12 @@ uint8_t ENF_DacCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
 
     /* ---- the STOP frame ------------------------------------------------ */
     if (have_enable && enable == 0u && !have_points) {
-        if (c->running) {
-            if (dev->port->dac_stop == NULL) {
-                return ENF_ST_PARAM;    /* no engine on this build — honest */
-            }
-            if (dev->port->dac_stop(dev->port->ctx, channel) != 0) {
+        if (c->running || dev->output_quiesce_fault != 0u) {
+            /* On an output fault a failed apply may have partially armed the
+             * port even though running is false. STOP is best-effort. */
+            if (dev->port->dac_stop == NULL ||
+                dev->port->dac_stop(dev->port->ctx, channel) != 0) {
+                dev->output_quiesce_fault = 1u;
                 return ENF_ST_PARAM;
             }
             c->running = 0;
@@ -187,10 +195,12 @@ uint8_t ENF_DacCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
             return ENF_ST_PARAM;
         }
         if (c->running) {
-            /* a re-config while running: park the pin first (the new table
-             * is not complete — a half-old waveform must never play) */
-            if (dev->port->dac_stop != NULL) {
-                (void)dev->port->dac_stop(dev->port->ctx, channel);
+            /* A failed/missing reconfiguration stop leaves ownership unknown;
+             * retain the old state and do not stage a misleading new plan. */
+            if (dev->port->dac_stop == NULL ||
+                dev->port->dac_stop(dev->port->ctx, channel) != 0) {
+                dev->output_quiesce_fault = 1u;
+                return ENF_ST_BUSY;
             }
             c->running = 0;
         }
@@ -222,6 +232,8 @@ uint8_t ENF_DacDataCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len
     if (len < 4u) {
         return ENF_ST_BAD_LEN;
     }
+    if (dev->logic.maxperf != 0u || dev->output_quiesce_fault != 0u)
+        return ENF_ST_BUSY;
     channel = payload[0];
     if (channel >= ENF_DAC_CHANNELS || payload[1] != 0u) {
         return ENF_ST_PARAM;
@@ -256,6 +268,8 @@ uint8_t ENF_DacDataCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len
         if (dev->port->dac_apply(dev->port->ctx, channel,
                                  c->table, c->points, c->psc, c->arr) != 0) {
             c->running = 0;
+            /* The callback may have started some hardware before failing. */
+            dev->output_quiesce_fault = 1u;
             return ENF_ST_PARAM;
         }
         c->running = 1;

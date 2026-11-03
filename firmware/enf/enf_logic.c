@@ -367,6 +367,8 @@ uint8_t ENF_LogicArm(ENF_Device *dev)
     }
     dev->logic_refusal = 0;      /* R171.2: no stale diagnosis from a dead arm */
     if (dev->engine_freeze_fault && dev->logic.maxperf != 0u) return ENF_ST_BUSY;
+    /* A failed/partial output action may still own a competing DMA stream. */
+    if (dev->output_quiesce_fault) return ENF_ST_BUSY;
     if (dev->logic_armed) {
         return ENF_ST_BUSY;
     }
@@ -422,6 +424,7 @@ uint8_t ENF_LogicStreamArm(ENF_Device *dev)
     }
     dev->logic_refusal = 0;
     if (dev->engine_freeze_fault && dev->logic.maxperf != 0u) return ENF_ST_BUSY;
+    if (dev->output_quiesce_fault) return ENF_ST_BUSY;
     if (dev->logic_armed) {
         return ENF_ST_BUSY;
     }

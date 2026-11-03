@@ -3,11 +3,13 @@
 This probe uses a pinned Zig/Clang cross compiler to compile **ten portable ENF
 C files** to unlinked Cortex-M7 hard-float ELF objects. It checks the ARM ELF
 attributes and measures `sizeof(ENF_Device)` and `sizeof(ENF_Port)` against
-pre-packing Git revision `4965fd1` using object symbol sizes. The added packed
-scratch is measured independently. The current observed sizes are device
-40056 → 41560 bytes, scratch 1472 bytes, port 144 → 152 bytes on this ABI;
-the device's additional 32 bytes beyond scratch include wide counters and
-per-START FFT cadence. A compilable negative control adds one scratch element
+pre-packing Git revision `4965fd1` and pre-interlock `ee12b34` using object
+symbol sizes. The added packed scratch is measured independently. On this ABI,
+R527 measures device **40056 → 41592** bytes from the pre-packing header,
+scratch **1472**, and port **144 → 156** bytes. Direct R526→R527 comparison
+is device **41560 → 41592** (+32) and port **156 → 156**. This includes the
+per-pattern hardware-ownership flag and the prior appended freeze callback;
+structure padding makes byte totals ABI-specific. A compilable negative control adds one scratch element
 and must trip the named ABI assertion even when alignment hides the change in
 the whole struct size. These are separate structures, not a total firmware RAM
 budget; every port and firmware must be rebuilt for the appended callbacks.

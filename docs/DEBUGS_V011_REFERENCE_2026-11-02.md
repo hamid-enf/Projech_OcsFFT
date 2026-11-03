@@ -2,7 +2,9 @@
 
 # مرجع وضعیت سه سشن Debugs v0.11
 
-**ارجاع جاری R282.526:** عملگرهای زمانی جدا با واحد نسبی و نرخ نمونه افزوده و موارد قدیمی display-scaled مشخص شدند؛ cursor/scale/midline ریاضی `a.u.` و Arb نیازمند نرخ معتبر و تأیید است. موتور ‏**۱۱/۱۵→۲۶/۰**، UI جعلی ‏**۹/۱۳→۲۲/۰**، جهش ‏**۲۶/۲۶**؛ نه Windows یا برد. ‏MS-08 و provenance باز، شمار **۳۱/۹۸/۳۳**. [شرح](THREE_SESSION_PROGRESS_R526_2026-11-03.md).
+**ارجاع جاری R282.527:** توقف DAC/pattern در MAXPERF نتیجهٔ قابل‌خطا را بررسی می‌کند، مالکیت held از plan صرفاً staged جداست و شروع‌های رقیب در fault بسته‌اند؛ firmware قبلی **۲۳/۵۰** در برابر **۷۳/۰** normal/ASan و **۴۱/۴۱** mutant. HAL واقعی/توقف الکتریکی و برد باز؛ کنترل ARM ده object بدون link است. battery ‏R526 پس از **۹۴ PASS** در **۹۵/۲۳۲** به anchor قدیمی خورد، نه موفقیت کامل؛ static همان snapshot نیز **۴/۵۴۲ شکست** داشت و نیازمند ریشه‌یابی است. شمار **۳۱/۹۸/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R527_2026-11-03.md).
+
+**ارجاع پیشین R282.526:** عملگرهای زمانی جدا با واحد نسبی و نرخ نمونه افزوده و موارد قدیمی display-scaled مشخص شدند؛ cursor/scale/midline ریاضی `a.u.` و Arb نیازمند نرخ معتبر و تأیید است. موتور ‏**۱۱/۱۵→۲۶/۰**، UI جعلی ‏**۹/۱۳→۲۲/۰**، جهش ‏**۲۶/۲۶**؛ نه Windows یا برد. ‏MS-08 و provenance باز، شمار **۳۱/۹۸/۳۳**. [شرح](THREE_SESSION_PROGRESS_R526_2026-11-03.md).
 
 **ارجاع پیشین R282.525:** تغییر MAXPERF در `SET_LOGIC` پس از اعتبارسنجی کامل از مسیر مشترک توقف ADC/DAC/PWM و callback عبور می‌کند؛ freeze نامطمئن هر دو حالت ON و OFF را رد می‌کند. fixture ‏**۸/۱۵→۲۳/۰**، جهش ‏**۱۶/۱۶**؛ توقف portable ‏**۱۰۷/۰** و پورت با HAL جعلی ‏**۴۱/۰**، نه اثبات برد. callbackهای خروجی و شروع رقیب هنوز نیازمند بررسی‌اند؛ B-9 در صف و STOP باز، شمار **۳۱/۹۸/۳۳**؛ SPI/Native فعال و SciChart محفوظ. [شرح](THREE_SESSION_PROGRESS_R525_2026-11-03.md).
 
@@ -300,7 +302,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 | <code dir="ltr">A-FW-04</code> | خرابی | **باز** | شمارندهٔ دقیق به جای تخمین زمان×نرخ، با رفتار wrap و stop باید پیاده/اندازه‌گیری شود. |
 | <code dir="ltr">A-FW-05</code> | بهینه‌سازی | **باز** | بودجهٔ ارسال، صف و link-pressure با ظرفیت واقعی سنجیده شوند؛ zero loss ادعا نشود. |
 | <code dir="ltr">A-FW-06</code> | بهینه‌سازی | **در صف** | descriptor و pbuf/zero-copy نیازمند پیکربندی lwIP و سنجش دستگاه‌اند. |
-| <code dir="ltr">A-FW-07</code> | خرابی | **باز** | پورت جدید پیشوند NDTR مشاهده‌شده را در STOP/MAXPERF مصرف و loss/K را حساب می‌کند؛ خطای HAL/cursor کهنه BUSY و fault چسبنده دارد. ترکیب کنترل و پورت واقعی با fake HAL ‏**۱۲/۲۹→۴۱/۰**، جهش portable ‏**۲۳/۲۳**؛ پورت قدیمی، conversion در پرواز، cache/برد و دریافت tail در Scope همچنان نامعلوم‌اند؛ [R523](THREE_SESSION_PROGRESS_R523_2026-11-03.md). |
+| <code dir="ltr">A-FW-07</code> | خرابی | **باز** | fault خروجی R527 در مدل ADC START و LA arm را نیز تا reset مسدود می‌کند؛ توقف الکتریکی ثابت نیست؛ [R527](THREE_SESSION_PROGRESS_R527_2026-11-03.md). پورت جدید پیشوند NDTR مشاهده‌شده را در STOP/MAXPERF مصرف و loss/K را حساب می‌کند؛ خطای HAL/cursor کهنه BUSY و fault چسبنده دارد. ترکیب کنترل و پورت واقعی با fake HAL ‏**۱۲/۲۹→۴۱/۰**، جهش portable ‏**۲۳/۲۳**؛ پورت قدیمی، conversion در پرواز، cache/برد و دریافت tail در Scope همچنان نامعلوم‌اند؛ [R523](THREE_SESSION_PROGRESS_R523_2026-11-03.md). |
 | <code dir="ltr">A-FW-08</code> | بررسی | **باز** | linker فعلی، ناحیهٔ SDRAM و اندازهٔ قطعه با نقشهٔ واقعی برد تطبیق شوند؛ فرض فایل قدیمی کافی نیست. |
 | <code dir="ltr">A-FW-09</code> | خرابی | **باز** | host توضیح برخی refusalها را دارد؛ زیرمرحله/خطای HAL، reset و چرخه‌های واقعی arm/stop کامل نیستند. |
 | <code dir="ltr">A-FW-10</code> | بررسی | **باز** | backend printf و delay مسیر DAC روی firmware ساخت واقعی بررسی شوند؛ نبود سورس Cube به معنی رخداد قطعی نیست. |
@@ -337,7 +339,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 | <code dir="ltr">B-6</code> | قابلیت | **باز** | نماهای raw و decode فعلی مقداری دارند؛ Timing مستقل، سوئیچ بی‌وقفه و provenance کامل نیست. |
 | <code dir="ltr">B-7</code> | قابلیت | **باز** | guideهای word/bit فعلی حفظ شده‌اند؛ boundary فقط از clock/sampling مشاهده‌شده، نه تقسیم حدسی span. |
 | <code dir="ltr">B-8</code> | قابلیت | **در صف** | trigger/search/stats/detect سخت‌افزاری با برچسب منبع PC/HW و مرجع مشترک لازم است. |
-| <code dir="ltr">B-9</code> | قابلیت | **در صف** | deep capture، قفل ناحیه، ظرفیت و نرخ واقعی بازند؛ در firmware، تغییر MAXPERF در SET_LOGIC نیز از مسیر توقف مشترک می‌گذرد و OFF پس از freeze نامطمئن رد می‌شود؛ ‏**۸/۱۵→۲۳/۰** و جهش **۱۶/۱۶** ساختگی، نه اثبات برد. [R525](THREE_SESSION_PROGRESS_R525_2026-11-03.md)، [میزبان R524](THREE_SESSION_PROGRESS_R524_2026-11-03.md). |
+| <code dir="ltr">B-9</code> | قابلیت | **در صف** | deep capture، قفل ناحیه، ظرفیت و نرخ واقعی بازند؛ R527 نتیجهٔ stop خروجی، مالکیت held و restart را در مدل کنترل می‌کند (**۲۳/۵۰→۷۳/۰**، **۴۱/۴۱** mutant)، اما HAL و توقف فیزیکی اثبات نشده‌اند؛ [R527](THREE_SESSION_PROGRESS_R527_2026-11-03.md). در firmware، تغییر MAXPERF در SET_LOGIC نیز از مسیر توقف مشترک می‌گذرد و OFF پس از freeze نامطمئن رد می‌شود؛ ‏**۸/۱۵→۲۳/۰** و جهش **۱۶/۱۶** ساختگی، نه اثبات برد. [R525](THREE_SESSION_PROGRESS_R525_2026-11-03.md)، [میزبان R524](THREE_SESSION_PROGRESS_R524_2026-11-03.md). |
 | <code dir="ltr">B-10</code> | قابلیت | **باز** | ایمنی sync و هشدار نمونه‌برداری جزئی است؛ اتصال دیجیتال و رفتار high-speed هنوز باز است. |
 
 ### Backlog دیجیتال: سی ردیف مستقل

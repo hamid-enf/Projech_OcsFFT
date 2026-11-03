@@ -36,6 +36,9 @@ static void fresh(uint8_t streaming)
     inline_port.logic_set_lane_mask=inline_mask; device.port=&inline_port;
     device.streaming=streaming; device.dac.ch[0].running=1u;
     device.pwm.pat[0].running=1u; device.pwm.pat[1].hold_start=1u;
+#ifdef PROBE_HAS_OUTPUT_FAULT
+    device.pwm.pat[1].hardware_owned=1u; /* held pattern already applied */
+#endif
     dac_stops=pwm_stops=logic_stops=maxperf_on=maxperf_off=mask_updates=0u;
     competing_calls_while_adc_active=0u;
 }

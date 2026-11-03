@@ -878,6 +878,8 @@ typedef struct {
 typedef struct {
     uint8_t  configured;   /* a pattern RUN frame stored a valid plan */
     uint8_t  running;      /* the port's DMA is playing this table */
+    uint8_t  hardware_owned; /* applied/possibly armed, incl. held or failed apply;
+                              * independent of a subsequently staged plan */
     uint16_t points;       /* the plan's table length (1..ENF_PAT_MAX_POINTS) */
     uint16_t received;     /* words of THIS output's upload so far */
     uint16_t psc;
@@ -942,6 +944,11 @@ typedef struct enf_device {
     /* Sticky when an optional freeze reports an unknown hardware state.
      * Only a complete device/port reinitialization may clear this. */
     uint8_t    engine_freeze_fault;
+    /* A DAC or PWM-pattern stop/apply failed or a required stop was missing.
+     * Physical ownership is unknown, including outside MAXPERF entry. This
+     * latch blocks competing starts and mode transitions until a complete
+     * device AND port reset; clearing only ENF_Device does not stop hardware. */
+    uint8_t    output_quiesce_fault;
     /* Set only by an explicitly negotiated START, cleared after STOP. */
     uint8_t    packed_raw;
     uint8_t    sid;                 /* 0 = none; >=1 after START */

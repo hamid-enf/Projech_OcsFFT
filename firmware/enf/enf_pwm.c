@@ -155,6 +155,11 @@ uint8_t ENF_PwmCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
     if (!have_output) {
         return ENF_ST_PARAM;            /* every frame names its output */
     }
+    /* A failed quiesce may have left a pattern's hardware ownership
+     * unknown. STOP is still useful; do not retune that hardware. Normal
+     * MAXPERF alone keeps ordinary non-DMA timer PWM available. */
+    if (dev->output_quiesce_fault != 0u && !(have_enable && enable == 0u))
+        return ENF_ST_BUSY;
     dev->pwm.last_output = output;
     o = &dev->pwm.out[output];
 
@@ -243,27 +248,30 @@ uint8_t ENF_PwmCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
  * duty the pin is no longer holding).
  * ===================================================================== */
 
-/* stop the pattern RUNNING on (timer, channel) of `output`, if any.
+/* Stop an applied (running, held, or possibly armed) pattern on the
+ * addressed timer/channel. A staged plan alone is not hardware ownership.
  * Returns ENF_ST_OK or the port's refusal as ENF_ST_PARAM. */
 static uint8_t pwm_pattern_halt_channel(ENF_Device *dev, uint8_t output)
 {
     uint8_t k;
     for (k = 0; k < ENF_PWM_OUTPUT_COUNT; k++) {
         ENF_PwmPattern *q = &dev->pwm.pat[k];
-        if (!q->running) {
+        if (!q->running && !q->hardware_owned) {
             continue;
         }
         if (ENF_PWM_BOARD[k].timer != ENF_PWM_BOARD[output].timer
                 || ENF_PWM_BOARD[k].channel != ENF_PWM_BOARD[output].channel) {
             continue;
         }
-        if (dev->port->pwm_pattern_stop == NULL) {
-            return ENF_ST_PARAM;
-        }
-        if (dev->port->pwm_pattern_stop(dev->port->ctx, k) != 0) {
+        if (dev->port->pwm_pattern_stop == NULL ||
+            dev->port->pwm_pattern_stop(dev->port->ctx, k) != 0) {
+            dev->output_quiesce_fault = 1u;
             return ENF_ST_PARAM;
         }
         q->running = 0;
+        q->hardware_owned = 0u;
+        if (dev->pwm.pat_staging_output != k || q->received >= q->points)
+            q->hold_start = 0u;
     }
     return ENF_ST_OK;
 }
@@ -407,21 +415,26 @@ uint8_t ENF_PwmPatternCommand(ENF_Device *dev, const uint8_t *payload,
     if (!have_output) {
         return ENF_ST_PARAM;
     }
+    /* Pattern uploads/held starts can occupy DMA; allow STOP but do not
+     * mutate a staged plan while MAXPERF or an output fault is active. */
+    if ((dev->logic.maxperf != 0u || dev->output_quiesce_fault != 0u) &&
+        !(have_enable && enable == 0u))
+        return ENF_ST_BUSY;
     dev->pwm.last_pat_output = output;
     q = &dev->pwm.pat[output];
 
     /* ---- the STOP frame ------------------------------------------------ */
     if (have_enable && enable == 0u) {
-        if (q->running || q->hold_start) {
-            if (dev->port->pwm_pattern_stop == NULL) {
-                return ENF_ST_PARAM;
-            }
-            if (dev->port->pwm_pattern_stop(dev->port->ctx, output) != 0) {
+        if (q->running || q->hardware_owned) {
+            if (dev->port->pwm_pattern_stop == NULL ||
+                dev->port->pwm_pattern_stop(dev->port->ctx, output) != 0) {
+                dev->output_quiesce_fault = 1u;
                 return ENF_ST_PARAM;
             }
             q->running = 0;
-            q->hold_start = 0;
+            q->hardware_owned = 0u;
         }
+        q->hold_start = 0u;             /* cancel a staged hold as well */
         return ENF_ST_OK;               /* stopping a silent pattern is a no-op */
     }
 
@@ -488,6 +501,8 @@ uint8_t ENF_PwmPatternDataCommand(ENF_Device *dev, const uint8_t *payload,
     if (len < 4u) {
         return ENF_ST_BAD_LEN;
     }
+    if (dev->logic.maxperf != 0u || dev->output_quiesce_fault != 0u)
+        return ENF_ST_BUSY;
     output = payload[0];
     if (output >= ENF_PWM_OUTPUT_COUNT || payload[1] != 0u) {
         return ENF_ST_PARAM;
@@ -534,17 +549,23 @@ uint8_t ENF_PwmPatternDataCommand(ENF_Device *dev, const uint8_t *payload,
          * whatever drives this channel, copy to the rotated DMA
          * buffer, clean the D-cache, arm timer+DMA). A refusal
          * leaves the pattern stopped — never a silent no-start. */
+        uint8_t requested_hold = q->hold_start;
         uint8_t hst = pwm_pattern_halt_channel(dev, output);
         uint8_t m;
         if (hst != ENF_ST_OK) {
             return hst;
         }
+        /* A new plan can be uploaded while older hardware is held. Halting
+         * the old owner must not erase the new plan's requested hold. */
+        q->hold_start = requested_hold;
         if (dev->port->pwm_pattern_apply_ex != NULL) {
+            q->hardware_owned = 1u; /* a failed apply can be partial */
             if (dev->port->pwm_pattern_apply_ex(dev->port->ctx, output,
                     dev->pwm.pat_table, q->points, q->psc, q->arr,
                     q->dtg, q->invert, q->repeat_count, q->hold_start) != 0) {
                 q->running = 0;
                 q->hold_start = 0;
+                dev->output_quiesce_fault = 1u;
                 return ENF_ST_PARAM;
             }
         } else {
@@ -556,10 +577,12 @@ uint8_t ENF_PwmPatternDataCommand(ENF_Device *dev, const uint8_t *payload,
             if (dev->port->pwm_pattern_apply == NULL) {
                 return ENF_ST_PARAM;
             }
+            q->hardware_owned = 1u; /* a failed apply can be partial */
             if (dev->port->pwm_pattern_apply(dev->port->ctx, output,
                     dev->pwm.pat_table, q->points, q->psc, q->arr,
                     q->dtg, q->invert) != 0) {
                 q->running = 0;
+                dev->output_quiesce_fault = 1u;
                 return ENF_ST_PARAM;
             }
         }
@@ -579,9 +602,10 @@ uint8_t ENF_PwmPatternDataCommand(ENF_Device *dev, const uint8_t *payload,
              * echo must say so, never claim two live DMA loops */
             if (m != output
                     && ENF_PWM_BOARD[m].timer == ENF_PWM_BOARD[output].timer
-                    && (dev->pwm.pat[m].running || dev->pwm.pat[m].hold_start)) {
+                    && (dev->pwm.pat[m].running || dev->pwm.pat[m].hardware_owned)) {
                 dev->pwm.pat[m].running = 0;
-                dev->pwm.pat[m].hold_start = 0;
+                dev->pwm.pat[m].hardware_owned = 0u;
+                dev->pwm.pat[m].hold_start = 0u;
             }
         }
     }
@@ -603,6 +627,8 @@ uint8_t ENF_PwmSyncStartCommand(ENF_Device *dev, const uint8_t *payload,
     if (payload == NULL || len != 1u) {
         return ENF_ST_BAD_LEN;
     }
+    if (dev->logic.maxperf != 0u || dev->output_quiesce_fault != 0u)
+        return ENF_ST_BUSY;
     if (dev->port->pwm_pattern_sync_start == NULL) {
         return ENF_ST_UNSUPPORTED;
     }
@@ -610,8 +636,11 @@ uint8_t ENF_PwmSyncStartCommand(ENF_Device *dev, const uint8_t *payload,
     started = dev->port->pwm_pattern_sync_start(dev->port->ctx, mask);
     for (m = 0; m < ENF_PWM_OUTPUT_COUNT; m++) {
         if ((started & (uint8_t)(1u << m)) != 0u) {
-            dev->pwm.pat[m].hold_start = 0u;
-            dev->pwm.pat[m].running = 1u;
+            ENF_PwmPattern *q = &dev->pwm.pat[m];
+            if (dev->pwm.pat_staging_output != m || q->received >= q->points)
+                q->hold_start = 0u;
+            q->running = 1u;
+            q->hardware_owned = 1u;
         }
     }
     if (started_mask_out != NULL) {

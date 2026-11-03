@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 FW = ROOT / 'firmware/enf'
 LEGACY = '4965fd1'
+PRE_INTERLOCK = 'ee12b34'
 NAMES = ('enf_crc', 'enf_config', 'enf_pack', 'enf_stream', 'enf_ctl',
          'enf_device', 'enf_fft', 'enf_dac', 'enf_pwm', 'enf_logic')
 HEADER = '''#ifndef PROBE_ONLY_STRING_DECLS_H
@@ -97,18 +98,20 @@ def main():
         print('PASS Cortex-M7 object ' + name, flush=True)
 
     legacy = invoke(['git', 'show', LEGACY + ':firmware/enf/enf.h'])
-    for label, text in (('old', legacy), ('current', (FW / 'enf.h').read_text(encoding='utf-8'))):
+    previous = invoke(['git', 'show', PRE_INTERLOCK + ':firmware/enf/enf.h'])
+    for label, text in (('old', legacy), ('pre_interlock', previous),
+                        ('current', (FW / 'enf.h').read_text(encoding='utf-8'))):
         folder = out / label; folder.mkdir(); (folder / 'enf.h').write_text(text, encoding='utf-8')
     size_source = out / 'device-size.c'
     size_source.write_text('#include "enf.h"\nconst unsigned char device_size[sizeof(ENF_Device)] = {0};\n')
     sizes = {}
-    for label in ('old', 'current'):
+    for label in ('old', 'pre_interlock', 'current'):
         obj = out / (label + '-size.o')
         invoke(flags + ['-I' + str(out / label), '-c', size_source, '-o', obj])
         verify_arm(obj); sizes[label] = symbol_size(obj, 'device_size')
     port_source = out / 'port-size.c'
     port_source.write_text('#include "enf.h"\nconst unsigned char port_size[sizeof(ENF_Port)] = {0};\n')
-    for label in ('old', 'current'):
+    for label in ('old', 'pre_interlock', 'current'):
         obj = out / (label + '-port-size.o')
         invoke(flags + ['-I' + str(out / label), '-c', port_source, '-o', obj])
         verify_arm(obj); sizes[label + '_port'] = symbol_size(obj, 'port_size')
@@ -119,11 +122,15 @@ def main():
     invoke(flags + ['-I' + str(out / 'current'), '-c', scratch_source, '-o', scratch_obj])
     verify_arm(scratch_obj); sizes['scratch'] = symbol_size(scratch_obj, 'scratch_size')
     sizes['delta'] = sizes['current'] - sizes['old']
-    if sizes['scratch'] != 1472 or sizes['delta'] != 1504 or sizes['port_delta'] != 8:
+    sizes['interlock_delta'] = sizes['current'] - sizes['pre_interlock']
+    sizes['interlock_port_delta'] = sizes['current_port'] - sizes['pre_interlock_port']
+    if (sizes['scratch'] != 1472 or sizes['delta'] != 1536 or sizes['port_delta'] != 12
+            or sizes['interlock_delta'] != 32 or sizes['interlock_port_delta'] != 0):
         raise RuntimeError('unexpected ARM scratch/structure delta: ' + repr(sizes))
     if before != source_hashes(): raise RuntimeError('source changed during cross-object probe')
     if compiler_before != sha(zig): raise RuntimeError('compiler changed during cross-object probe')
     metadata = {'legacy_git_revision': LEGACY, 'legacy_header_sha256': sha(out / 'old/enf.h'),
+                'pre_interlock_git_revision': PRE_INTERLOCK, 'pre_interlock_header_sha256': sha(out / 'pre_interlock/enf.h'),
                 'zig_version': version, 'zig_executable_sha256': compiler_before,
                 'target': 'thumb-freestanding-eabihf / cortex_m7 / gnu11 / O2',
                 'source_sha256': before, 'device_sizes_bytes': sizes,
@@ -131,6 +138,7 @@ def main():
     (out / 'manifest.json').write_text(json.dumps(metadata, indent=2, sort_keys=True) + '\n')
     print('ARM ABI sizeof(ENF_Device): old {old}, current {current}, delta {delta}; scratch {scratch} bytes'.format(**sizes))
     print('ARM ABI sizeof(ENF_Port): old {old_port}, current {current_port}, delta {port_delta} bytes'.format(**sizes))
+    print('ARM ABI R526 -> R527: device {pre_interlock} -> {current} (+{interlock_delta}); port {pre_interlock_port} -> {current_port} (+{interlock_port_delta})'.format(**sizes))
     print('ARM CROSS-OBJECT PROBE: {0}/{0} objects + ABI check passed; NOT a firmware build or board test'.format(len(NAMES)))
     return 0
 

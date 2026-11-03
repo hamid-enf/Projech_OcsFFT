@@ -99,12 +99,12 @@ def main():
         ('no-sticky-fault', 'enf_ctl.c', '            dev->engine_freeze_fault = 1u;',
          '            dev->engine_freeze_fault = 0u;', 'unresolved freeze failure remains sticky on another STOP', False),
         ('allow-start-after-failure', 'enf_ctl.c',
-         '        if (!dev->has_config) {\n            return ENF_ST_ORDER;                 /* the config-first law */\n        }\n        if (dev->engine_freeze_fault) return ENF_ST_BUSY;',
-         '        if (!dev->has_config) {\n            return ENF_ST_ORDER;                 /* the config-first law */\n        }\n        if (0u && dev->engine_freeze_fault) return ENF_ST_BUSY;',
+         '        if (!dev->has_config) {\n            return ENF_ST_ORDER;                 /* the config-first law */\n        }\n        if (dev->engine_freeze_fault || dev->output_quiesce_fault || dev->logic.maxperf != 0u)\n            return ENF_ST_BUSY;',
+         '        if (!dev->has_config) {\n            return ENF_ST_ORDER;                 /* the config-first law */\n        }\n        if ((0u && dev->engine_freeze_fault) || dev->output_quiesce_fault || dev->logic.maxperf != 0u)\n            return ENF_ST_BUSY;',
          'unresolved freeze failure blocks a fresh START', False),
         ('allow-maxperf-after-failure', 'enf_ctl.c',
-         '    if (dev->engine_freeze_fault) return ENF_ST_BUSY;\n    if (dev->logic_armed != 0u)',
-         '    if (0u && dev->engine_freeze_fault) return ENF_ST_BUSY;\n    if (dev->logic_armed != 0u)',
+         '    if (dev->engine_freeze_fault || dev->output_quiesce_fault) return ENF_ST_BUSY;\n    if (dev->logic_armed != 0u)',
+         '    if ((0u && dev->engine_freeze_fault) || dev->output_quiesce_fault) return ENF_ST_BUSY;\n    if (dev->logic_armed != 0u)',
          'unresolved freeze failure blocks MAXPERF', False),
         ('retain-stale-eos-on-failure', 'enf_ctl.c',
          '            dev->eos_pending = 0u;\n            dev->cache_valid = 0u;',
@@ -154,11 +154,11 @@ def main():
                 # R525 adds a second, independent check in the shared transition;
                 # bypass BOTH guards to exercise the original unsafe behavior.
                 ctl = root / 'firmware/enf/enf_ctl.c'
-                guarded = '    if (dev->engine_freeze_fault) return ENF_ST_BUSY;\n    if (dev->logic_armed != 0u)'
+                guarded = '    if (dev->engine_freeze_fault || dev->output_quiesce_fault) return ENF_ST_BUSY;\n    if (dev->logic_armed != 0u)'
                 ctext = ctl.read_text()
                 if ctext.count(guarded) != 1: raise RuntimeError(name + ': transition guard anchor')
-                ctl.write_text(ctext.replace(guarded, guarded.replace('if (dev->engine_freeze_fault)',
-                                                                      'if (0u && dev->engine_freeze_fault)'), 1))
+                ctl.write_text(ctext.replace(guarded, guarded.replace('if (dev->engine_freeze_fault || dev->output_quiesce_fault)',
+                                                                      'if ((0u && dev->engine_freeze_fault) || dev->output_quiesce_fault)'), 1))
             exe = out / ('mutant-' + name); built = run(command(args.cc, root, exe, combined), root)
             (out / ('mutant-' + name + '-build.log')).write_text(built.stdout)
             if built.returncode or not exe.is_file():

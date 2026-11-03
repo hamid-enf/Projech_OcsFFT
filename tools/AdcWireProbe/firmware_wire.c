@@ -30,8 +30,16 @@ int __wrap_ENF_RawAdcPack(unsigned bits, const int16_t *samples, size_t count,
     return __real_ENF_RawAdcPack(bits, samples, count, out, capacity, written);
 }
 
-/* Linked because the portable control file describes this board. */
+/* Linked because the portable control file describes this board. The wire
+ * probe itself needs no PWM capabilities. An opt-in fixture uses two
+ * distinct pattern-capable fake timers to exercise output interlocks. */
+#ifdef ENF_INTERLOCK_PATTERN_BOARD
+const ENF_PwmBoardEntry ENF_PWM_BOARD[ENF_PWM_OUTPUT_COUNT] = {
+    {1,1,0,ENF_PWM_FLAG_PATTERN}, {2,1,0,ENF_PWM_FLAG_PATTERN}
+};
+#else
 const ENF_PwmBoardEntry ENF_PWM_BOARD[ENF_PWM_OUTPUT_COUNT] = {{0,0,0,0}};
+#endif
 
 static void check(const char *name, int ok)
 {
