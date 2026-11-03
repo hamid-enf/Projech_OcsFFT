@@ -74,6 +74,23 @@ namespace Enf.OcsFFT.Core.Capture
             foreach (DecoderRow row in result.Rows)
             {
                 if (row == null) continue;
+                // A malformed end used to collapse into the same null used by
+                // a legitimate point event. That made a suspect decoder row
+                // searchable as a verified byte. Preserve the row visibly but
+                // mark its timing uncertain; an open +Infinity end stays open.
+                bool invalidEnd = double.IsNaN(row.EndSeconds) || double.IsInfinity(row.EndSeconds)
+                    || row.EndSeconds < row.StartSeconds;
+                double? frameStart = row.TransactionStartSeconds;
+                // Only an observed, finite, non-negative assertion at or
+                // before the row can provide an explicit frame identity.
+                bool invalidFrame = frameStart.HasValue && (double.IsNaN(frameStart.Value)
+                    || double.IsInfinity(frameStart.Value) || frameStart.Value < 0.0
+                    || frameStart.Value > row.StartSeconds);
+                string label = row.Text;
+                if (invalidEnd) label += " [uncertain: decoder end="
+                    + row.EndSeconds.ToString("R", CultureInfo.InvariantCulture) + "]";
+                if (invalidFrame) label += " [uncertain: decoder frame start="
+                    + frameStart.Value.ToString("R", CultureInfo.InvariantCulture) + "]";
                 var entry = new CaptureEvent
                 {
                     TimeSeconds = row.StartSeconds,
@@ -85,14 +102,14 @@ namespace Enf.OcsFFT.Core.Capture
                     // ("uart-rx"/"spi-mosi" stay separable — the granularity
                     // this mapping was built for).
                     Source = row.Stream ?? (string.IsNullOrWhiteSpace(row.Kind) ? source : row.Kind),
-                    Label = row.Text,
+                    Label = label,
                     // Scope the actually observed CS assertion to this caller's
                     // decoder result, not to an estimated bit boundary. An
                     // explicit scope keeps multiple instances apart even when
                     // their human-readable source and CS timestamps coincide.
-                    FrameGroup = row.TransactionStartSeconds.HasValue
+                    FrameGroup = frameStart.HasValue && !invalidFrame
                         ? frameOwner.Length.ToString(CultureInfo.InvariantCulture) + ":" + frameOwner
-                            + "@" + row.TransactionStartSeconds.Value.ToString("R", CultureInfo.InvariantCulture)
+                            + "@" + frameStart.Value.ToString("R", CultureInfo.InvariantCulture)
                         : null
                 };
                 if (row.EndSeconds > row.StartSeconds)

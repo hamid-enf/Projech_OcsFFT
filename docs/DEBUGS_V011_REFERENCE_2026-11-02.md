@@ -2,7 +2,9 @@
 
 # مرجع وضعیت سه سشن Debugs v0.11
 
-**ارجاع جاری R282.532:** snapshot تعریف step، اعتبارسنجی enum و idle، و حفظ رفتار معتبر Sequence/Burst با fixture همسان **۲/۲۲→۲۴/۰** و جهش **۱۸/۱۸**؛ child مشترک و هم‌زمانی آن حل نشده است. Signal انتخابی **۵۸۹/۰ با ۱۸۶ skip**، نه Windows/DAC. static مستقل snapshot ‏R529 برای commit ‏`7202567` برابر **۵۴۳/۵۴۳** شد؛ battery آن هنوز در جریان است، نه نتیجهٔ این نسخه. شمار **۳۱/۹۸/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R532_2026-11-03.md).
+**ارجاع جاری R282.533:** پایان و frame-start نامعتبر decoder با برچسب عدم‌قطعیت حفظ و از جست‌وجوی byte خارج می‌شوند؛ frame معتبر و legacy محفوظ‌اند. fixture ‏**۴/۱۷→۲۱/۰**، جهش ‏**۱۲/۱۲**، SPI audit ‏**۶۰/۰** مصنوعی؛ نه Windows/برد. ‏A-PC-10 باز، شمار **۳۱/۹۸/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R533_2026-11-03.md).
+
+**ارجاع پیشین R282.532:** snapshot تعریف step، اعتبارسنجی enum و idle، و حفظ رفتار معتبر Sequence/Burst با fixture همسان **۲/۲۲→۲۴/۰** و جهش **۱۸/۱۸**؛ child مشترک و هم‌زمانی آن حل نشده است. Signal انتخابی **۵۸۹/۰ با ۱۸۶ skip**، نه Windows/DAC. static مستقل snapshot ‏R529 برای commit ‏`7202567` برابر **۵۴۳/۵۴۳** شد؛ battery آن هنوز در جریان است، نه نتیجهٔ این نسخه. شمار **۳۱/۹۸/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R532_2026-11-03.md).
 
 **ارجاع پیشین R282.531:** توقف Hub برای قفل کانال/لاگر منتظر نمی‌ماند؛ گزارش با شناسهٔ اجرای خودش و هشدار فقدان snapshot می‌آید، backlog محدود است، bundle جداشده نیز شروع بعدی را gate می‌کند و علت خطای قبلی حفظ می‌شود. fixture همسان **۸/۱۴→۲۲/۰**، جهش **۱۲/۱۲** و wiring **۱/۱ + ۱۶/۱۶**؛ نه Windows/برد یا STOP کامل. ‏B9/F9 باز؛ شمار **۳۱/۹۸/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R531_2026-11-03.md).
 
@@ -334,7 +336,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 | <code dir="ltr">A-PC-07</code> | بهینه‌سازی | **باز** | edge pyramid، single-pass و شمارندهٔ افزایشی به benchmark و حفظ raw نیاز دارند. |
 | <code dir="ltr">A-PC-08</code> | خرابی | **باز** | refusal توصیف می‌شود؛ Deep Capture و ادامهٔ صادقانه با gap/ظرفیت واقعی تکمیل نشده‌اند. |
 | <code dir="ltr">A-PC-09</code> | خرابی | **باز** | seam در چند decoder با fixture تقویت شده؛ تمام پروتکل‌ها، continuation و نرخ بالا هنوز کامل نیستند. |
-| <code dir="ltr">A-PC-10</code> | خرابی | **باز** | ورودی ناقص جست‌وجو و span نامعتبر دیگر بایت تأییدشده جعل نمی‌کنند؛ ‏**۲۳/۰** مصنوعی. خطا/timer-release بخشی پوشش دارند؛ chunk طولانی SPI، CS، sync و checksum/CRC کامل سنجیده نشده‌اند؛ [R513](THREE_SESSION_PROGRESS_R513_2026-11-03.md). |
+| <code dir="ltr">A-PC-10</code> | خرابی | **باز** | تبدیل decoder نیز پایان یا frame-start خراب را نامطمئن نگه می‌دارد و تطبیق جعلی نمی‌سازد؛ fixture ‏**۴/۱۷→۲۱/۰** و جهش ‏**۱۲/۱۲** مصنوعی؛ [R533](THREE_SESSION_PROGRESS_R533_2026-11-03.md). ورودی ناقص جست‌وجو و span نامعتبر دیگر بایت تأییدشده جعل نمی‌کنند؛ ‏**۲۳/۰** مصنوعی. خطا/timer-release بخشی پوشش دارند؛ chunk طولانی SPI، CS، sync و checksum/CRC کامل سنجیده نشده‌اند؛ [R513](THREE_SESSION_PROGRESS_R513_2026-11-03.md). |
 | <code dir="ltr">A-PC-11</code> | سخت‌سازی | **باز** | preview ‏SPI از نرخ واژهٔ DMA حداقل ۸× و ترجیحاً ۱۰× پیشنهاد می‌دهد؛ clock مشاهده‌نشده و نمونه‌برداری هم‌فاز هشدار دارند. probe ‏۷/۰ و جهش ‏۴/۴ مصنوعی‌اند؛ تبادل خودکار نرخ Output→LA، phase و board باز است. |
 
 ### قابلیت‌های پیشنهادی master دیجیتال

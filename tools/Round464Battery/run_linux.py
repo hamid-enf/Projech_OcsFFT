@@ -200,6 +200,8 @@ def main():
     runtime_probe('pulse', 'PulseTriggerProbe')
     runtime_probe('spi-byte-frame', 'SpiByteEligibilityProbe')
     runtime_probe('protocol-pattern-safety', 'ProtocolPatternSafetyProbe')
+    runtime_probe('decode-event-integrity', 'DecodeEventIntegrityProbe')
+    add('decode-event-integrity-mutations', 'tools/DecodeEventIntegrityProbe/run_mutations.py', runtime_core + ['--out', out / 'decode-event-integrity-mutations'])
     add('protocol-pattern-ui', 'tools/ProtocolPatternSafetyProbe/run_ui.py', runtime_core + ['--out', out / 'protocol-pattern-ui'])
     add('protocol-pattern-mutations', 'tools/ProtocolPatternSafetyProbe/run_mutations.py', runtime_core + ['--out', out / 'protocol-pattern-mutations'])
     runtime_probe('decode-event-batch', 'DecodeEventBatchProbe', ['--benchmark'])
