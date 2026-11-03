@@ -1,8 +1,8 @@
 ﻿// =====================================================================
 // ENF OcsFFT — Core / Signals / ModulatedSignal.cs
 // ---------------------------------------------------------------------------
-// The modulation family: AM / FM (unchanged since their round) and the
-// R157 additions PM / FSK / BPSK / ASK — a sine carrier keyed, shifted or
+// The modulation family: AM / FM and the R157 additions PM / FSK / BPSK /
+// ASK — a sine carrier keyed, shifted or
 // bent by ANY ISampleSource modulator (tone, sweep, arbitrary table,
 // another modulated signal, ...). The competitor siggens offer modulation
 // by a FIXED SHAPE LIST; ours modulate by arbitrary sub-recipes — the
@@ -64,7 +64,8 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly double _markHz;           // FSK only
         private readonly double[] _fskTones;       // R222: MultiFsk only (N tones)
         private readonly ModulationMode _mode;
-        private double _phase;
+        private double _phase, _previousPhaseOffset;
+        private bool _hasPhaseOffset, _faulted;
 
         public double SampleRateHz { get; private set; }
         public long SamplesEmitted { get; private set; }
@@ -214,88 +215,121 @@ namespace Enf.OcsFFT.Core.Signals
 
         public void Reset()
         {
-            _phase = 0;
-            SamplesEmitted = 0;
+            // A child may already have advanced before failing. Keep this
+            // parent faulted unless its shared child actually resets too.
+            _faulted = true;
             _modulator.Reset();
+            _phase = _previousPhaseOffset = 0;
+            _hasPhaseOffset = false;
+            SamplesEmitted = 0;
+            _faulted = false;
+        }
+
+        private static bool IsFinite(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
+        private static int Bucket(double sample, int count)
+        {
+            // Clamp before arithmetic/conversion: even a finite input can be
+            // far outside Int32 and a cast could wrap to the wrong endpoint.
+            if (sample <= -1.0) return 0;
+            if (sample >= 1.0) return count - 1;
+            int bucket = (int)Math.Floor((sample + 1.0) * 0.5 * count);
+            return bucket < 0 ? 0 : bucket >= count ? count - 1 : bucket;
+        }
+
+        private static double Advance(double frequency, double rate, double twoPi)
+        {
+            // Preserve the existing arithmetic for normal rates; avoid an
+            // intermediate overflow for huge but finite in-band frequencies.
+            double step = twoPi * frequency / rate;
+            return double.IsInfinity(step) ? (frequency / rate) * twoPi : step;
         }
 
         public double[] Generate(int count)
         {
             if (count < 0) throw new ArgumentOutOfRangeException("count");
-
-            double[] m = _modulator.Generate(count);
-            // The modulator may legitimately return fewer samples than asked
-            // (e.g. a non-looping arbitrary table). We modulate only what it
-            // produced — never fabricate carrier samples for missing data.
-            double[] chunk = new double[m.Length];
-            double twoPi = 2.0 * Math.PI;
-            for (int i = 0; i < m.Length; i++)
+            if (_faulted) throw new InvalidOperationException("Modulation source is faulted; reset its child and parent before reuse.");
+            try
             {
-                if (_mode == ModulationMode.Frequency)
+                double[] m = _modulator.Generate(count);
+                if (m == null || m.Length > count)
+                    throw new InvalidOperationException("Modulator returned null or more samples than requested.");
+                if (SamplesEmitted > long.MaxValue - m.Length)
+                    throw new InvalidOperationException("Modulation sample count cannot be represented.");
+                // A short child chunk is legitimate. Compute into local state:
+                // an invalid later sample returns no partial output. The child
+                // may already have advanced, so an exception latches a fault.
+                double[] chunk = new double[m.Length];
+                double twoPi = 2.0 * Math.PI;
+                double phase = _phase, previousOffset = _previousPhaseOffset;
+                bool hasOffset = _hasPhaseOffset;
+                for (int i = 0; i < m.Length; i++)
                 {
-                    _phase += twoPi * (_carrierHz + _depthOrDeviation * m[i]) / SampleRateHz;
-                }
-                else if (_mode == ModulationMode.Fsk)
-                {
-                    double selected = m[i] >= 0 ? _markHz : _carrierHz;
-                    _phase += twoPi * selected / SampleRateHz;
-                }
-                else if (_mode == ModulationMode.MultiFsk)
-                {
-                    // R222: quantize the modulator level into N buckets
-                    double u = (m[i] + 1.0) * 0.5 * _fskTones.Length;
-                    int bucket = (int)Math.Floor(u);
-                    if (bucket < 0) bucket = 0;
-                    if (bucket >= _fskTones.Length) bucket = _fskTones.Length - 1;
-                    _phase += twoPi * _fskTones[bucket] / SampleRateHz;
-                }
-                else
-                {
-                    _phase += twoPi * _carrierHz / SampleRateHz;
-                }
-                if (_phase >= twoPi || _phase < 0.0) _phase -= twoPi * Math.Floor(_phase / twoPi);
+                    double sample = m[i];
+                    if (!IsFinite(sample))
+                        throw new InvalidOperationException("Modulator sample " + i + " is not finite.");
+                    double frequency = _carrierHz;
+                    if (_mode == ModulationMode.Frequency)
+                    {
+                        frequency = _carrierHz + _depthOrDeviation * sample;
+                        if (!IsFinite(frequency) || Math.Abs(frequency) >= SampleRateHz / 2.0)
+                            throw new InvalidOperationException("FM instantaneous frequency is not finite or reaches Nyquist.");
+                    }
+                    else if (_mode == ModulationMode.Fsk)
+                        frequency = sample >= 0 ? _markHz : _carrierHz;
+                    else if (_mode == ModulationMode.MultiFsk)
+                        frequency = _fskTones[Bucket(sample, _fskTones.Length)];
 
-                double value;
-                if (_mode == ModulationMode.Amplitude)
-                {
-                    value = _amplitude * (1.0 + _depthOrDeviation * m[i]) * Math.Sin(_phase);
+                    phase += Advance(frequency, SampleRateHz, twoPi);
+                    if (phase >= twoPi || phase < 0.0) phase -= twoPi * Math.Floor(phase / twoPi);
+
+                    double value;
+                    if (_mode == ModulationMode.Amplitude)
+                        value = _amplitude == 0.0 ? 0.0 : _amplitude * (1.0 + _depthOrDeviation * sample) * Math.Sin(phase);
+                    else if (_mode == ModulationMode.Phase)
+                    {
+                        // Scaling by pi/180 first avoids an avoidable overflow
+                        // for a large finite deviation with a small sample.
+                        double offset = (_depthOrDeviation * (Math.PI / 180.0)) * sample;
+                        if (!IsFinite(offset)) throw new InvalidOperationException("PM phase offset is not finite.");
+                        if (hasOffset)
+                        {
+                            // Only adjacent observed output samples define a
+                            // discrete phase step. No prior sample is invented.
+                            double cycles = _carrierHz / SampleRateHz + (offset - previousOffset) / twoPi;
+                            if (!IsFinite(cycles) || Math.Abs(cycles) >= 0.5)
+                                throw new InvalidOperationException("PM instantaneous phase step is not finite or reaches Nyquist.");
+                        }
+                        previousOffset = offset; hasOffset = true;
+                        value = _amplitude * Math.Sin(phase + offset);
+                    }
+                    else if (_mode == ModulationMode.Bpsk)
+                        value = _amplitude * Math.Sin(phase + (sample >= 0 ? 0.0 : Math.PI));
+                    else if (_mode == ModulationMode.Ask)
+                        value = _amplitude * (sample >= 0 ? 1.0 : 1.0 - _depthOrDeviation) * Math.Sin(phase);
+                    else if (_mode == ModulationMode.DsbSc)
+                        value = _amplitude * sample * Math.Sin(phase);
+                    else if (_mode == ModulationMode.Qpsk)
+                        value = _amplitude * Math.Sin(phase + Math.PI / 4.0 + Bucket(sample, 4) * Math.PI / 2.0);
+                    else
+                        value = _amplitude * Math.Sin(phase);
+                    if (!IsFinite(value))
+                        throw new InvalidOperationException("Modulation output " + i + " is not finite.");
+                    chunk[i] = value;
                 }
-                else if (_mode == ModulationMode.Phase)
-                {
-                    value = _amplitude * Math.Sin(_phase + _depthOrDeviation * Math.PI / 180.0 * m[i]);
-                }
-                else if (_mode == ModulationMode.Bpsk)
-                {
-                    value = _amplitude * Math.Sin(_phase + (m[i] >= 0 ? 0.0 : Math.PI));
-                }
-                else if (_mode == ModulationMode.Ask)
-                {
-                    double level = m[i] >= 0 ? 1.0 : 1.0 - _depthOrDeviation;
-                    value = _amplitude * level * Math.Sin(_phase);
-                }
-                else if (_mode == ModulationMode.DsbSc)
-                {
-                    // R222: the modulator MULTIPLIES — no carrier survives
-                    value = _amplitude * m[i] * Math.Sin(_phase);
-                }
-                else if (_mode == ModulationMode.Qpsk)
-                {
-                    // R222: 4 quadrants, 45° + k·90°
-                    double u = (m[i] + 1.0) * 0.5 * 4.0;
-                    int quad = (int)Math.Floor(u);
-                    if (quad < 0) quad = 0;
-                    if (quad > 3) quad = 3;
-                    value = _amplitude * Math.Sin(_phase + Math.PI / 4.0 + quad * Math.PI / 2.0);
-                }
-                else
-                {
-                    // Frequency and Fsk: the phase already carries the story.
-                    value = _amplitude * Math.Sin(_phase);
-                }
-                chunk[i] = value;
+                _phase = phase; _previousPhaseOffset = previousOffset; _hasPhaseOffset = hasOffset;
+                SamplesEmitted += m.Length;
+                return chunk;
             }
-            SamplesEmitted += m.Length;
-            return chunk;
+            catch
+            {
+                _faulted = true;
+                throw;
+            }
         }
+
     }
 }

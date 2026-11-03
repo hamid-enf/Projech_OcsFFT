@@ -8,10 +8,11 @@ AM/FM/PM/ASK controls, FSK mark and later Multi-FSK tones, recipe validation,
 empty and single-element tone tables, and valid chunk/reset behavior in all
 nine modes. Finite signed amplitude/deviation is deliberately preserved.
 
-This is *parameter validation only*. A finite modulator may still exceed the
-actual output amplitude range; instantaneous FM/PM frequency, nonfinite
-samples returned by an arbitrary child source, anti-aliasing, physical DAC
-rails and Windows UI remain open. The source table is copied, not claimed
+This fixture covers *parameter validation only*. The separate
+[stream probe](../SignalModulationStreamProbe/README.md) covers observed
+nonfinite child samples and instantaneous FM/PM steps from R537 onward. The
+actual output amplitude range, modulation sidebands, anti-aliasing, physical
+DAC rails and Windows UI remain open. The source table is copied, not claimed
 atomic with concurrent edits; the child `ISampleSource` remains shared.
 
 ```sh
