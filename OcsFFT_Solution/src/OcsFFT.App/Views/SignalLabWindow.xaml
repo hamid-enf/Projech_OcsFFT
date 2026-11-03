@@ -357,14 +357,14 @@
                                             <TextBox Grid.Column="2" Margin="4,0,0,0" Text="{Binding PhaseText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                      ToolTip="Phase (°)" TextChanged="OnParameterTextChanged" />
                                             <ComboBox Grid.Column="3" Margin="4,0,0,0" SelectedIndex="{Binding ShapeIndex, Mode=TwoWay}"
-                                                      ToolTip="Shape" SelectionChanged="OnParameterSelectionChanged">
+                                                      ToolTip="Square, triangle and saw are point-sampled without anti-aliasing; harmonics can fold into the output. Tone triangle starts at −amplitude at phase 0." SelectionChanged="OnParameterSelectionChanged">
                                                 <ComboBoxItem Content="sine" />
                                                 <ComboBoxItem Content="square" />
                                                 <ComboBoxItem Content="triangle" />
                                                 <ComboBoxItem Content="saw" />
                                             </ComboBox>
                                             <TextBox Grid.Column="4" Margin="4,0,0,0" Text="{Binding DutyText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                     ToolTip="Duty (square)" TextChanged="OnParameterTextChanged" />
+                                                     ToolTip="Duty (square): an asymmetric duty adds DC; no automatic DC compensation. Edge placement is limited to the sample grid." TextChanged="OnParameterTextChanged" />
                                             <Button Grid.Column="5" Content="✕" Margin="4,0,0,0" Click="OnRemoveTone"
                                                     ToolTip="Remove tone" />
                                         </Grid>
@@ -475,6 +475,11 @@
                                 <TextBox Grid.Column="1" x:Name="SweepDwellBox" Text="0.05"
                                          TextChanged="OnParameterTextChanged" ToolTip="Dwell per point (s)" />
                             </Grid>
+                            <CheckBox x:Name="SweepZeroPhaseCheck"
+                                      Content="Start sweep at phase 0 (off: legacy one-step-ahead)"
+                                      IsChecked="False" Margin="0,8,0,0"
+                                      Checked="OnChannelBOptionChanged" Unchecked="OnChannelBOptionChanged"
+                                      ToolTip="On: first carrier sample uses phase 0, like a zero-phase sine. Off: preserve the historical advance-first sweep origin. Phase remains continuous across sweep cycles." />
                             <CheckBox x:Name="SweepBidirectionalCheck"
                                       Content="Seamless Up-Down sweep (triangle return — zero wrap jump)"
                                       IsChecked="True" Margin="0,8,0,0"

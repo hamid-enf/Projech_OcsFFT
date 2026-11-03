@@ -477,6 +477,9 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>R179: seamless Up-Down (triangle) sweep — returns smoothly to
         /// start frequency and start amplitude at period wrap without a cliff.</summary>
         public bool SweepBidirectional;
+        /// <summary>Opt into an initial carrier phase of zero. Missing in
+        /// legacy recipes means false (the historical advance-first origin).</summary>
+        public bool SweepZeroPhase;
 
         // R222 (SL-7): the Multi-FSK tone table (3FSK/4FSK…).
         public double[] FskTonesHz;
@@ -681,6 +684,8 @@ namespace Enf.OcsFFT.Core.Signals
             // Omit the opt-in key from old/default recipes for backward
             // compatibility; absence has always meant pre-filter RMS.
             if (NoiseNormalizeOutputRms) dict["noise_normalize_output_rms"] = true;
+            // Omit the opt-in phase key for unchanged legacy/default recipes.
+            if (SweepZeroPhase) dict["sweep_zero_phase"] = true;
             if (ChannelB != null) dict["channel_b"] = ChannelB.ToDict();
             var sweepList = new List<object>();
             if (SweepListHz != null)
@@ -789,6 +794,7 @@ namespace Enf.OcsFFT.Core.Signals
             recipe.SweepAmplitudeEnd = Dicts.AsDouble(dict, "sweep_ampl_end", 1.0);
             recipe.SweepStepCount = Dicts.AsInt(dict, "sweep_step_count", 10);
             recipe.SweepBidirectional = Dicts.AsBool(dict, "sweep_bidirectional", false);
+            recipe.SweepZeroPhase = Dicts.AsBool(dict, "sweep_zero_phase", false);
             recipe.FskTonesHz = ListToDoubles(Dicts.Get(dict, "fsk_tones_hz"));
             recipe.IqOrder = Dicts.AsInt(dict, "iq_order", 16);
             recipe.SymbolRateHz = Dicts.AsDouble(dict, "symbol_rate_hz", 1000);
@@ -1026,6 +1032,14 @@ namespace Enf.OcsFFT.Core.Signals
             return samples;
         }
 
+        private static bool ValidSweepGrid(double seconds, double rate, int points)
+        {
+            if (!(seconds > 0) || double.IsInfinity(seconds)) return false;
+            double dwellSamples = seconds * rate;
+            double loopSamples = dwellSamples * points;
+            return dwellSamples > 0 && loopSamples > 0 && loopSamples <= 9007199254740992.0;
+        }
+
         /// <summary>
         /// Full validation. Returns null when the recipe is buildable,
         /// otherwise a plain-language error (shown directly in the UI).
@@ -1123,10 +1137,11 @@ namespace Enf.OcsFFT.Core.Signals
                     {
                         if (SweepListHz == null || SweepListHz.Length == 0)
                             return "Sweep list needs at least one frequency.";
-                        if (SweepDwellSec <= 0) return "Sweep dwell must be positive.";
+                        if (!ValidSweepGrid(SweepDwellSec, SampleRateHz, SweepListHz.Length))
+                            return "Sweep dwell must be finite, positive and representable on the sample grid.";
                         foreach (double f in SweepListHz)
                         {
-                            if (f <= 0 || f >= nyquist)
+                            if (!(f > 0) || f >= nyquist)
                                 return "Sweep list frequency must be > 0 and below Nyquist (" +
                                        nyquist.ToString("0.##") + " Hz).";
                         }
@@ -1135,11 +1150,13 @@ namespace Enf.OcsFFT.Core.Signals
                     if (SweepMode == SweepMode.Step)
                     {
                         if (SweepStepCount < 2) return "A step sweep needs at least 2 steps.";
-                        if (SweepDwellSec <= 0) return "Sweep dwell must be positive.";
+                        if (!ValidSweepGrid(SweepDwellSec, SampleRateHz, SweepStepCount))
+                            return "Sweep dwell must be finite, positive and representable on the sample grid.";
                     }
-                    else if (SweepPeriodSec <= 0) return "Sweep period must be positive.";
-                    if (SweepStartHz <= 0 || SweepStartHz >= nyquist) return "Sweep start must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
-                    if (sweepFreq && (SweepEndHz <= 0 || SweepEndHz >= nyquist)) return "Sweep end must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
+                    else if (!ValidSweepGrid(SweepPeriodSec, SampleRateHz, 1))
+                        return "Sweep period must be finite, positive and representable on the sample grid.";
+                    if (!(SweepStartHz > 0) || SweepStartHz >= nyquist) return "Sweep start must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
+                    if (sweepFreq && (!(SweepEndHz > 0) || SweepEndHz >= nyquist)) return "Sweep end must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
                     return null;
 
                 case SignalRecipeKind.Arbitrary:
@@ -1392,9 +1409,9 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Sweep:
                     if (recipe.SweepMode == SweepMode.List)
                     {
-                        return new ListSweepGenerator(recipe.SampleRateHz, recipe.SweepListHz,
+                        return new ListSweepGenerator(recipe.SampleRateHz, recipe.SweepListHz, null,
                                                       recipe.SweepDwellSec, recipe.SweepAmplitudeStart,
-                                                      recipe.DcOffset);
+                                                      recipe.DcOffset, recipe.SweepZeroPhase);
                     }
                     if (recipe.SweepMode == SweepMode.Step)
                     {
@@ -1420,7 +1437,7 @@ namespace Enf.OcsFFT.Core.Signals
                         }
                         return new ListSweepGenerator(recipe.SampleRateHz, freqs, amps,
                                                       recipe.SweepDwellSec, recipe.SweepAmplitudeStart,
-                                                      recipe.DcOffset);
+                                                      recipe.DcOffset, recipe.SweepZeroPhase);
                     }
                     if (recipe.SweepTarget == SweepTarget.Amplitude)
                     {
@@ -1429,19 +1446,19 @@ namespace Enf.OcsFFT.Core.Signals
                                                   recipe.SweepStartHz, recipe.SweepPeriodSec,
                                                   recipe.SweepAmplitudeStart, recipe.DcOffset,
                                                   SweepMode.Linear, recipe.SweepAmplitudeEnd,
-                                                  recipe.SweepBidirectional);
+                                                  recipe.SweepBidirectional, recipe.SweepZeroPhase);
                     }
                     if (recipe.SweepTarget == SweepTarget.FrequencyAndAmplitude)
                     {
                         return new SweepGenerator(recipe.SampleRateHz, recipe.SweepStartHz, recipe.SweepEndHz,
                                                   recipe.SweepPeriodSec, recipe.SweepAmplitudeStart,
                                                   recipe.DcOffset, recipe.SweepMode, recipe.SweepAmplitudeEnd,
-                                                  recipe.SweepBidirectional);
+                                                  recipe.SweepBidirectional, recipe.SweepZeroPhase);
                     }
                     return new SweepGenerator(recipe.SampleRateHz, recipe.SweepStartHz, recipe.SweepEndHz,
                                               recipe.SweepPeriodSec, recipe.SweepAmplitudeStart,
                                               recipe.DcOffset, recipe.SweepMode, double.NaN,
-                                              recipe.SweepBidirectional);
+                                              recipe.SweepBidirectional, recipe.SweepZeroPhase);
 
                 case SignalRecipeKind.Arbitrary:
                     return new ArbitrarySignal(recipe.Table, recipe.SampleRateHz, true);

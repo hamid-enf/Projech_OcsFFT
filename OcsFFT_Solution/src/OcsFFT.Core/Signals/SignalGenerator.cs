@@ -98,7 +98,10 @@ namespace Enf.OcsFFT.Core.Signals
         int BufferedCount { get; }
     }
 
-    /// <summary>Standard waveform shapes a tone can take.</summary>
+    /// <summary>Point-sampled waveform shapes. Square, triangle and saw
+    /// are not band-limited; harmonics can alias. A zero-phase tone triangle
+    /// starts at -1 and rises. An asymmetric square duty has nonzero DC;
+    /// this source does not automatically compensate that component.</summary>
     public enum WaveShape
     {
         Sine,

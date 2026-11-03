@@ -378,6 +378,7 @@ namespace Enf.OcsFFT.App.Views
                     SweepStepCountBox.Text = Num(recipe.SweepStepCount);
                     SweepListBox.Text = FormatTable(recipe.SweepListHz);
                     SweepDwellBox.Text = Num(recipe.SweepDwellSec);
+                    if (SweepZeroPhaseCheck != null) SweepZeroPhaseCheck.IsChecked = recipe.SweepZeroPhase;
                     if (SweepBidirectionalCheck != null)
                     {
                         SweepBidirectionalCheck.IsChecked = recipe.SweepBidirectional;
@@ -738,6 +739,7 @@ namespace Enf.OcsFFT.App.Views
                     recipe.SweepAmplitudeEnd = Parse(SweepAmplEndBox.Text, 1, ref error, "sweep amplitude end");
                     recipe.SweepStepCount = (int)Parse(SweepStepCountBox.Text, 10, ref error, "sweep step count");
                     recipe.SweepBidirectional = SweepBidirectionalCheck == null || SweepBidirectionalCheck.IsChecked == true;
+                    recipe.SweepZeroPhase = SweepZeroPhaseCheck != null && SweepZeroPhaseCheck.IsChecked == true;
                     if (recipe.SweepMode == SweepMode.List)
                     {
                         recipe.SweepListHz = ParseTable(SweepListBox.Text, ref error, "sweep list");

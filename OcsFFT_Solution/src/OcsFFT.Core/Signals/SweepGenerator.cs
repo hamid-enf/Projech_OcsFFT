@@ -52,7 +52,8 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly bool _bidirectional;   // R179: true = seamless Up-Down triangle sweep
         private readonly double _periodSamples; // sweep length in samples (fractional)
         private double _phase;                  // carried carrier phase (radians, wrapped)
-        private long _position;                 // sample index inside the current sweep
+        private double _position;               // fractional position inside the current sweep
+        private readonly bool _zeroPhase;         // false preserves the advance-first legacy origin
 
         public double SampleRateHz { get; private set; }
         public long SamplesEmitted { get; private set; }
@@ -99,9 +100,26 @@ namespace Enf.OcsFFT.Core.Signals
                               SweepMode mode,
                               double amplitudeEnd,
                               bool bidirectional)
+            : this(sampleRateHz, startHz, endHz, sweepPeriodSec, amplitude, dcOffset,
+                   mode, amplitudeEnd, bidirectional, false)
+        {
+        }
+
+        /// <summary>Choose a phase-zero first sample explicitly. Existing
+        /// constructors retain their historical advance-first origin.</summary>
+        public SweepGenerator(double sampleRateHz,
+                              double startHz,
+                              double endHz,
+                              double sweepPeriodSec,
+                              double amplitude,
+                              double dcOffset,
+                              SweepMode mode,
+                              double amplitudeEnd,
+                              bool bidirectional,
+                              bool zeroPhase)
         {
             NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
-            if (sweepPeriodSec <= 0) throw new ArgumentOutOfRangeException("sweepPeriodSec");
+            NumericGuard.PositiveFinite(sweepPeriodSec, "sweepPeriodSec");
             NumericGuard.PositiveFinite(startHz, "startHz");   // GPT-F10: NaN slipped past BOTH clauses of the compound range check
             if (startHz <= 0 || startHz >= sampleRateHz / 2)
                 throw new ArgumentOutOfRangeException("startHz", "Sweep start must be > 0 and < SampleRate/2.");
@@ -118,6 +136,9 @@ namespace Enf.OcsFFT.Core.Signals
             _mode = mode;
             _bidirectional = bidirectional;
             _periodSamples = sweepPeriodSec * sampleRateHz;
+            if (!(_periodSamples > 0) || _periodSamples > 9007199254740992.0)
+                throw new ArgumentOutOfRangeException("sweepPeriodSec", "Sweep duration must have a finite, representable sample grid.");
+            _zeroPhase = zeroPhase;
             Reset();
         }
 
@@ -139,22 +160,36 @@ namespace Enf.OcsFFT.Core.Signals
                 double frac = _bidirectional
                     ? (rawFrac <= 0.5 ? 2.0 * rawFrac : 2.0 * (1.0 - rawFrac))
                     : rawFrac;
-                double f = _mode == SweepMode.Linear
-                    ? _startHz + (_endHz - _startHz) * frac
-                    : _startHz * Math.Pow(_endHz / _startHz, frac);
-
-                _phase += twoPi * f / SampleRateHz;
-                if (_phase >= twoPi) _phase -= twoPi * Math.Floor(_phase / twoPi);
-                if (_phase < 0) _phase += twoPi;
+                double f;
+                if (_mode == SweepMode.Linear) f = _startHz + (_endHz - _startHz) * frac;
+                else
+                {
+                    double ratio = _endHz / _startHz;
+                    // Keep the historical arithmetic on ordinary sweeps;
+                    // use logarithms only when their positive finite ratio
+                    // overflows/underflows despite finite endpoints.
+                    f = double.IsInfinity(ratio) || ratio == 0.0
+                        ? Math.Exp(Math.Log(_startHz) + (Math.Log(_endHz) - Math.Log(_startHz)) * frac)
+                        : _startHz * Math.Pow(ratio, frac);
+                }
 
                 // R220: the amplitude glide — linear in volts; NaN = constant.
                 double a = double.IsNaN(_amplitudeEnd)
                     ? _amplitude
                     : _amplitude + (_amplitudeEnd - _amplitude) * frac;
-                chunk[i] = _dcOffset + a * Math.Sin(_phase);
+                if (_zeroPhase) chunk[i] = _dcOffset + a * Math.Sin(_phase);
+                double step = twoPi * f / SampleRateHz;
+                if (double.IsInfinity(step)) step = twoPi * (f / SampleRateHz);
+                _phase += step;
+                if (_phase >= twoPi) _phase -= twoPi * Math.Floor(_phase / twoPi);
+                if (_phase < 0) _phase += twoPi;
+                if (!_zeroPhase) chunk[i] = _dcOffset + a * Math.Sin(_phase);
 
+                // Keep the fractional overshoot rather than rounding every
+                // cycle up and slowly changing its period. Remainder also
+                // handles more than one cycle within a single sample.
                 _position += 1;
-                if (_position >= _periodSamples) _position = 0; // periodic restart
+                if (_position >= _periodSamples) _position %= _periodSamples;
             }
             SamplesEmitted += count;
             return chunk;

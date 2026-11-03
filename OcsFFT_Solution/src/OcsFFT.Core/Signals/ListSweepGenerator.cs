@@ -28,7 +28,9 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly double _dcOffset;
         private readonly double _dwellSamples;   // dwell per point (fractional samples)
         private double _phase;                   // carried carrier phase (radians, wrapped)
-        private long _position;                  // sample index inside the current loop
+        private double _position;                // fractional sample position inside loop
+        private readonly double _loopSamples;
+        private readonly bool _zeroPhase;        // false preserves advance-first legacy origin
 
         public double SampleRateHz { get; private set; }
         public long SamplesEmitted { get; private set; }
@@ -45,16 +47,25 @@ namespace Enf.OcsFFT.Core.Signals
         public ListSweepGenerator(double sampleRateHz, double[] frequenciesHz,
                                   double[] amplitudes, double dwellSec,
                                   double amplitude, double dcOffset)
+            : this(sampleRateHz, frequenciesHz, amplitudes, dwellSec, amplitude, dcOffset, false)
+        {
+        }
+
+        /// <summary>Explicit phase-zero origin; older constructors keep
+        /// the historical advance-first first sample.</summary>
+        public ListSweepGenerator(double sampleRateHz, double[] frequenciesHz,
+                                  double[] amplitudes, double dwellSec,
+                                  double amplitude, double dcOffset, bool zeroPhase)
         {
             NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
-            if (dwellSec <= 0) throw new ArgumentOutOfRangeException("dwellSec");
+            NumericGuard.PositiveFinite(dwellSec, "dwellSec");
             if (frequenciesHz == null) throw new ArgumentNullException("frequenciesHz");
             if (frequenciesHz.Length == 0)
                 throw new ArgumentException("The frequency list needs at least one point.");
             double nyquist = sampleRateHz / 2;
             for (int i = 0; i < frequenciesHz.Length; i++)
             {
-                if (frequenciesHz[i] <= 0 || frequenciesHz[i] >= nyquist)
+                if (!(frequenciesHz[i] > 0) || frequenciesHz[i] >= nyquist)
                 {
                     throw new ArgumentOutOfRangeException("frequenciesHz",
                         "List frequency must be > 0 and < SampleRate/2 (point "
@@ -74,6 +85,10 @@ namespace Enf.OcsFFT.Core.Signals
             _amplitude = amplitude;
             _dcOffset = dcOffset;
             _dwellSamples = dwellSec * sampleRateHz;
+            _loopSamples = _dwellSamples * _frequenciesHz.Length;
+            if (!(_dwellSamples > 0) || !(_loopSamples > 0) || _loopSamples > 9007199254740992.0)
+                throw new ArgumentOutOfRangeException("dwellSec", "List dwell must have a finite, representable sample grid.");
+            _zeroPhase = zeroPhase;
             Reset();
         }
 
@@ -89,22 +104,23 @@ namespace Enf.OcsFFT.Core.Signals
             if (count < 0) throw new ArgumentOutOfRangeException("count");
             double[] chunk = new double[count];
             double twoPi = 2.0 * Math.PI;
-            double loopSamples = _dwellSamples * _frequenciesHz.Length;
             for (int i = 0; i < count; i++)
             {
                 long point = (long)(_position / _dwellSamples);
                 if (point >= _frequenciesHz.Length) point = _frequenciesHz.Length - 1;
                 double f = _frequenciesHz[point];
 
-                _phase += twoPi * f / SampleRateHz;
+                double a = _amplitudes == null ? _amplitude : _amplitudes[point];
+                if (_zeroPhase) chunk[i] = _dcOffset + a * Math.Sin(_phase);
+                double step = twoPi * f / SampleRateHz;
+                if (double.IsInfinity(step)) step = twoPi * (f / SampleRateHz);
+                _phase += step;
                 if (_phase >= twoPi) _phase -= twoPi * Math.Floor(_phase / twoPi);
                 if (_phase < 0) _phase += twoPi;
-
-                double a = _amplitudes == null ? _amplitude : _amplitudes[point];
-                chunk[i] = _dcOffset + a * Math.Sin(_phase);
+                if (!_zeroPhase) chunk[i] = _dcOffset + a * Math.Sin(_phase);
 
                 _position += 1;
-                if (_position >= loopSamples) _position = 0;    // loop restart
+                if (_position >= _loopSamples) _position %= _loopSamples;
             }
             SamplesEmitted += count;
             return chunk;

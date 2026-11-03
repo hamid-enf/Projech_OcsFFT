@@ -379,7 +379,9 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Generate one period of a shape as VOLTS (amplitude and
         /// offset applied — the §18 law: shape, frequency, amplitude,
         /// offset are independent knobs; the frequency lives in the clock,
-        /// never in the samples).</summary>
+        /// never in the samples). The historical triangle begins at +1,
+        /// opposite the zero-phase SignalGenerator triangle (-1). This helper
+        /// does not band-limit square, triangle or sawtooth harmonics.</summary>
         public static double[] GenerateShape(WaveShapeKind shape, int points,
             double amplitudeVolts, double offsetVolts)
         {
