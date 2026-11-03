@@ -2,6 +2,10 @@
 
 این سند بنا به درخواست کاربر توضیح می‌دهد این سشن چگونه خطاها را زودتر پیدا کرد؛ «ترفند» تضمین صفر باگ نیست. فرمان‌های مصنوعی و type-check **جای build/اجرای واقعی Windows/WPF یا برد را نمی‌گیرند**. مخزن، سابقهٔ git و نتیجهٔ واقعی هر اجرا منابع حقیقت‌اند؛ ابزارهای موقتی ممکن است پس از بسته‌شدن سشن باقی نمانند.
 
+## فرمت نشست ADC — R282.504
+
+[پروب مستقل](../tools/AdcSessionFormatProbe/README.md) با DLL همان snapshot ‏۲۹ فرمت اشتباه، rollback event/dseq، سازگاری RAW و SID و شروع مجدد را می‌سنجد. mutant فقط با شکست رفتاری نام‌دار پذیرفته می‌شود. sender portable و handshake را جدا اجرا کن؛ هیچ‌یک برد یا Windows نیستند. firmware قدیمی با format نامستند را بدون قرارداد نسخه‌دار حدس نزن.
+
 ## بازسازی R489 تا R494
 
 [گزارش شش راند](INTEGRITY_PROGRESS_R489_R494_2026-11-03.md) baseline و محدودیت‌ها را جدا می‌کند. از snapshot ثابت و خروجی تازه استفاده کن: دستورهای [UDP/STOP](../tools/UdpFaultProbe/README.md)، [Measurement](../tools/PulseNonFiniteProbe/README.md)، [period](../tools/LoopPeriodEdgeProbe/README.md)، [Manchester](../tools/ManchesterSeamProbe/README.md) و [Native](../tools/NativeChartProbe/README.md) قابل بازسازی‌اند. `Round489MutationProbe` نیازمند DLL و response file تازه از همان snapshot است؛ mutant فقط با compile موفق و شکست assertion نام‌دار پذیرفته می‌شود. battery به‌روز مراحل را در `results.jsonl` ثبت می‌کند؛ `--skip-static` نتیجهٔ جامع نیست. metadata WPF ثالث و fake dispatcher/routing جای Windows و برد را نمی‌گیرند.

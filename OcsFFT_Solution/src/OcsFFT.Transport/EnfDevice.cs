@@ -1883,7 +1883,7 @@ namespace Enf.OcsFFT.Transport
                     _prevGridReal = 0;
                     _parser.Reset();
                     if (packed) _parser.ConfigurePackedRaw(_sid, packedMask, packedBits);
-                    else _parser.ConfigureLegacyGrid(_sid, _config.ChannelsMask);
+                    else _parser.ConfigureLegacySession(_sid, _config.ChannelsMask, _transferMode);
                     _packedRawActive = packed;
                     // Do not clear _pending here: the FIFO may already have
                     // admitted another command, whose answer belongs to it.

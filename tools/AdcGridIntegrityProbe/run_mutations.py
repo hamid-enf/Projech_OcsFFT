@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 TRANSPORT = ROOT / 'OcsFFT_Solution/src/OcsFFT.Transport'
 CASES = (
     ('start-grid', 'EnfDevice.cs',
-     'else _parser.ConfigureLegacyGrid(_sid, _config.ChannelsMask);', 'else { }',
+     'else _parser.ConfigureLegacySession(_sid, _config.ChannelsMask, _transferMode);', 'else { }',
      'RAW16: unequal active chunks reject whole'),
     ('length', 'EnfProtocol.cs',
      '|| (stLegacyLength >= 0 && len != stLegacyLength)', '|| false',
@@ -43,7 +43,7 @@ CASES = (
      'length >= 6 && dgram[5] == _sid',
      'declared length larger than receive buffer is safely rejected'),
     ('reset', 'EnfProtocol.cs',
-     '_legacyGridSid = _legacyGridMask = 0;', '_legacyGridSid = _legacyGridSid; _legacyGridMask = _legacyGridMask;',
+     '_legacyGridSid = _legacyGridMask = _legacyTransferMode = 0;', '_legacyGridSid = _legacyGridSid; _legacyGridMask = _legacyGridMask; _legacyTransferMode = _legacyTransferMode;',
      'parser reset removes legacy-session restrictions'),
 )
 

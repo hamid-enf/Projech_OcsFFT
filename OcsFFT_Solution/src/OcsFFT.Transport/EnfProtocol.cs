@@ -617,7 +617,8 @@ namespace Enf.OcsFFT.Transport
         // Legacy packets have no mask in the header. Only EnfDevice, after a
         // successful START, knows which configured channels share this SID.
         // A standalone parser keeps the historical unconstrained behavior.
-        private byte _legacyGridSid, _legacyGridMask;
+        private byte _legacyGridSid, _legacyGridMask, _legacyTransferMode;
+        private bool _legacyFormatKnown;
 
         internal void ConfigureLegacyGrid(byte sid, byte mask)
         {
@@ -625,6 +626,34 @@ namespace Enf.OcsFFT.Transport
                 throw new ArgumentException("Invalid legacy grid session.");
             _legacyGridSid = sid;
             _legacyGridMask = mask;
+            _legacyFormatKnown = false;
+        }
+
+        // The verified SET echo and START SID bind a single transfer mode to
+        // a session. A grid-only parser caller retains its historical behavior.
+        internal void ConfigureLegacySession(byte sid, byte mask, byte transferMode)
+        {
+            if (transferMode > EnfProtocol.TmSum)
+                throw new ArgumentException("Invalid legacy transfer mode.");
+            ConfigureLegacyGrid(sid, mask);
+            _legacyTransferMode = transferMode;
+            _legacyFormatKnown = true;
+        }
+
+        private static bool MatchesLegacyFormat(byte mode, int fmt)
+        {
+            switch (mode)
+            {
+                // Preserve existing RAW I8/I16 switching; a format is evidence
+                // of its own wire width, not evidence of configured ADC bits.
+                case EnfProtocol.TmRaw: return fmt == EnfProtocol.FmtI8 || fmt == EnfProtocol.FmtI16;
+                case EnfProtocol.TmMinmax: return fmt == EnfProtocol.FmtMinmax32;
+                case EnfProtocol.TmAvg: return fmt == EnfProtocol.FmtAvg16;
+                case EnfProtocol.TmSkip: return fmt == EnfProtocol.FmtI16;
+                case EnfProtocol.TmRms: return fmt == EnfProtocol.FmtRms16;
+                case EnfProtocol.TmSum: return fmt == EnfProtocol.FmtSum32;
+                default: return false;
+            }
         }
 
         internal void ConfigurePackedRaw(byte sid, byte mask, byte bits)
@@ -717,7 +746,8 @@ namespace Enf.OcsFFT.Transport
             _ledgers.Clear();
             _samples.Clear();
             _packedSid = _packedMask = _packedBits = 0;
-            _legacyGridSid = _legacyGridMask = 0;
+            _legacyGridSid = _legacyGridMask = _legacyTransferMode = 0;
+            _legacyFormatKnown = false;
             CtlResponses.Clear();
             Stats.Clear();
             EndOfSession = null;
@@ -908,6 +938,13 @@ namespace Enf.OcsFFT.Transport
                 else if (ch <= 0xFB)
                 {
                     hasData = true;
+                    // Only data in the armed SID has mode semantics. Reject
+                    // a mismatched payload before committing any staged event,
+                    // sample or dseq: SUM vs RAW in particular otherwise
+                    // commits successfully but emits no frame and loses data.
+                    if (_legacyFormatKnown && sid == _legacyGridSid
+                        && !MatchesLegacyFormat(_legacyTransferMode, fmt))
+                    { malformed = true; break; }
                     if (fmt == EnfProtocol.FmtPackedRaw)
                     {
                         // Version, real per-chunk count and channel membership
