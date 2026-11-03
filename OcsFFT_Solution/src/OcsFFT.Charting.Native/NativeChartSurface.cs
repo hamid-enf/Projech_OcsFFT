@@ -2459,7 +2459,7 @@ namespace Enf.OcsFFT.Charting.Native
                 if (_edgeSnap && CanSnapEdges)
                 {
                     double edge;
-                    if (_snapSeries >= 0 && NativeDigitalEdges.TryNearest(_document.SeriesAt(_snapSeries).Trace,
+                    if (_snapSeries >= 0 && NativeDigitalEdges.TryNearestCovered(_document.SeriesAt(_snapSeries).Trace,
                         value, 12.0 / _pressPlot.Width * _pressView.XSpan, _pressView.XMin, _pressView.XMax, out edge))
                     {
                         value = edge;

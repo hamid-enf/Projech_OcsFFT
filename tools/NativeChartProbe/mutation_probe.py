@@ -30,6 +30,9 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('edge coverage 528 bypasses local gap guard', True, NATIVE / 'NativeChartSurface.cs',
+     'NativeDigitalEdges.TryNearestCovered(_document.SeriesAt(_snapSeries).Trace,',
+     'NativeDigitalEdges.TryNearest(_document.SeriesAt(_snapSeries).Trace,'),
     ('release context 521 idle cancel does not invalidate', True, NATIVE / 'NativeChartSurface.cs',
      'unchecked { _gestureGeneration++; }\n            if (!_pressPending) return;',
      'if (!_pressPending) return;\n            unchecked { _gestureGeneration++; }'),
@@ -2759,6 +2762,8 @@ RELEASE_FAILURES = {
 
 
 RELEASE_FAILURES.update({
+    'edge coverage 528 bypasses local gap guard': ('digital cursor refuses edge across an explicit seam',
+                                                 'digital cursor remains free inside a missing interval'),
     'digital viewport 493 admits left hidden edge': ('digital edge snap excludes a near edge left of viewport',),
     'digital viewport 493 admits right hidden edge': ('digital edge snap excludes a near edge right of viewport',),
     'digital viewport 493 removes actual view from surface': ('digital edge snap excludes a near edge left of viewport',),

@@ -296,6 +296,7 @@ def main():
     add('adc-observed-stop-drain', 'tools/AdcStopDrainProbe/run_linux.py', ['--out', out / 'adc-observed-stop-drain'])
     add('inline-maxperf', 'tools/InlineMaxPerfProbe/run_linux.py', ['--out', out / 'inline-maxperf'])
     add('maxperf-output-interlock', 'tools/MaxPerfInterlockProbe/run_linux.py', ['--out', out / 'maxperf-output-interlock'])
+    add('native-edge-coverage', 'tools/NativeEdgeCoverageProbe/run_linux.py', rt + ['--out', out / 'native-edge-coverage'])
     add('adc-handshake-host-mutations', 'tools/AdcHandshakeProbe/run_mutations.py', base + ['--control', adc, '--out', out / 'adc-handshake-host-mutations'])
     add('adc-handshake-firmware-mutations', 'tools/AdcHandshakeProbe/run_firmware_mutations.py', ['--control', adc, '--out', out / 'adc-handshake-firmware-mutations'])
     timeline = out / 'adc-timeline'

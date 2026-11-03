@@ -2,7 +2,9 @@
 
 # مرجع وضعیت سه سشن Debugs v0.11
 
-**ارجاع جاری R282.527:** توقف DAC/pattern در MAXPERF نتیجهٔ قابل‌خطا را بررسی می‌کند، مالکیت held از plan صرفاً staged جداست و شروع‌های رقیب در fault بسته‌اند؛ firmware قبلی **۲۳/۵۰** در برابر **۷۳/۰** normal/ASan و **۴۱/۴۱** mutant. HAL واقعی/توقف الکتریکی و برد باز؛ کنترل ARM ده object بدون link است. battery ‏R526 پس از **۹۴ PASS** در **۹۵/۲۳۲** به anchor قدیمی خورد، نه موفقیت کامل؛ static همان snapshot نیز **۴/۵۴۲ شکست** داشت و نیازمند ریشه‌یابی است. شمار **۳۱/۹۸/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R527_2026-11-03.md).
+**ارجاع جاری R282.528:** snap دیجیتال چارت آزمایشی از seam/فاصلهٔ نامعلوم عبور نمی‌کند؛ مرز فقط از نمونهٔ مشاهده‌شده است. helper ‏**۱۴/۱۰→۲۴/۰** با oracle ‏۶۰۰۰ مورد و **۸/۸** mutant، UI جعلی ‏**۱۱۶۳/۳→۱۱۶۶/۰** و pure ‏**۶۶۲/۰**؛ نه Windows یا برد. F10 و SPI فعال و باز، SciChart محفوظ، شمار **۳۱/۹۸/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R528_2026-11-03.md).
+
+**ارجاع پیشین R282.527:** توقف DAC/pattern در MAXPERF نتیجهٔ قابل‌خطا را بررسی می‌کند، مالکیت held از plan صرفاً staged جداست و شروع‌های رقیب در fault بسته‌اند؛ firmware قبلی **۲۳/۵۰** در برابر **۷۳/۰** normal/ASan و **۴۱/۴۱** mutant. HAL واقعی/توقف الکتریکی و برد باز؛ کنترل ARM ده object بدون link است. battery ‏R526 پس از **۹۴ PASS** در **۹۵/۲۳۲** به anchor قدیمی خورد، نه موفقیت کامل؛ static همان snapshot نیز **۴/۵۴۲ شکست** داشت و نیازمند ریشه‌یابی است. شمار **۳۱/۹۸/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R527_2026-11-03.md).
 
 **ارجاع پیشین R282.526:** عملگرهای زمانی جدا با واحد نسبی و نرخ نمونه افزوده و موارد قدیمی display-scaled مشخص شدند؛ cursor/scale/midline ریاضی `a.u.` و Arb نیازمند نرخ معتبر و تأیید است. موتور ‏**۱۱/۱۵→۲۶/۰**، UI جعلی ‏**۹/۱۳→۲۲/۰**، جهش ‏**۲۶/۲۶**؛ نه Windows یا برد. ‏MS-08 و provenance باز، شمار **۳۱/۹۸/۳۳**. [شرح](THREE_SESSION_PROGRESS_R526_2026-11-03.md).
 
@@ -174,7 +176,7 @@
 | <code dir="ltr">F7</code> | قابلیت | **باز** | نگه‌داری ۸۰۰ میلی‌ثانیه‌ای بعد از drag موجود است؛ لنگر صفحه و clock واحد برای rolling، zoom و data تازه پذیرش نشده‌اند. |
 | <code dir="ltr">F8</code> | آزمون | **در صف** | flight recorder و stress در بسته‌اند، نه یکپارچهٔ محصول؛ علت crash اثبات نشده و اجرای بلندمدت واقعی لازم است. |
 | <code dir="ltr">F9</code> | آزمون | **باز** | کانال نامتوازن و format ناسازگار اتمیک رد می‌شوند؛ فریم با اندیس ناممکن شمرده و رد می‌شود. ring میانی با gap بازپایه، و سرریز شمارندهٔ خروجی قبل از مصرف رد می‌شود؛ آزمون مصنوعی ‏**۱۱/۰** و جهش ‏**۱۲/۱۲**. بازیابی، STOP، zero-loss و فشار/قطع‌وصل برد بازند؛ [R518](THREE_SESSION_PROGRESS_R518_2026-11-03.md). |
-| <code dir="ltr">F10</code> | قابلیت | **باز** | موتور Native آزمایشی موازی است؛ callbackهای لغو و تغییر view هنگام release دیگر draft/click قدیمی را اعمال نمی‌کنند و تغییر border مانع stroke معتبر نمی‌شود؛ fixture یکسان fake ‏**۱۱۵۶/۶→۱۱۶۲/۰**، pure ‏**۶۶۲/۰** و جهش جدید ‏**۴/۴**. snap فقط به لبهٔ مشاهده‌شدهٔ درون viewport می‌چسبد؛ Windows/continuity، benchmark و بلوغ عملی بازند. SciChart و rollback محفوظ؛ [R521](THREE_SESSION_PROGRESS_R521_2026-11-03.md). |
+| <code dir="ltr">F10</code> | قابلیت | **باز** | موتور Native آزمایشی موازی است؛ snap دیجیتال در همان پوشش معلوم باقی می‌ماند، helper ‏**۱۴/۱۰→۲۴/۰** و UI جعلی ‏**۱۱۶۳/۳→۱۱۶۶/۰**؛ [R528](THREE_SESSION_PROGRESS_R528_2026-11-03.md).  callbackهای لغو و تغییر view هنگام release دیگر draft/click قدیمی را اعمال نمی‌کنند و تغییر border مانع stroke معتبر نمی‌شود؛ fixture یکسان fake ‏**۱۱۵۶/۶→۱۱۶۲/۰**، pure ‏**۶۶۲/۰** و جهش جدید ‏**۴/۴**. snap فقط به لبهٔ مشاهده‌شدهٔ درون viewport می‌چسبد؛ Windows/continuity، benchmark و بلوغ عملی بازند. SciChart و rollback محفوظ؛ [R521](THREE_SESSION_PROGRESS_R521_2026-11-03.md). |
 | <code dir="ltr">F11</code> | بررسی | **باز** | inverse/identity/CAS مصنوعی تقویت شده؛ freshness، race بعد از بررسی، AC/GND/BW و calibration/clock فیزیکی بازند. |
 
 ### Scope — باگ‌ها و موارد بررسی
@@ -316,7 +318,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 | شناسه | نوع | وضعیت | آنچه واقعاً انجام شده / گام باقی‌مانده |
 |---|---|---|---|
 | <code dir="ltr">A-PC-01</code> | خرابی | **باز** | در push، مجموع loss بیش از <code dir="ltr">uint.MaxValue</code> اکنون پیش از ثبت sequence/index صریحاً رد می‌شود، نه clip؛ مقدار دقیقاً سقف پذیرفته است. fake-board **8/0** و mutation **2/2**، نه آزمون برد. sequence نامعلوم و سازگاری seam نسخه‌های قدیمی همچنان بازند. |
-| <code dir="ltr">A-PC-02</code> | خرابی | **باز** | phase مرز یکنواخت اصلاح و SPI در چهار mode با seam مصنوعی سنجیده شد؛ CSV شاخص مرز و VCD مقدار ناشناختهٔ نمادین را حفظ می‌کنند (**۱۶/۰** synthetic). مدت فاصله، absolute index، فایل قدیمی و timeline/برد هنوز ثابت یا بازیابی نشده‌اند. |
+| <code dir="ltr">A-PC-02</code> | خرابی | **باز** | snap آزمایشی فقط در پوشش معلوم مانده و از seam نمی‌پرد (**۲۴/۰** synthetic)؛ طول و جای واقعی gap هنوز معلوم نیست؛ [R528](THREE_SESSION_PROGRESS_R528_2026-11-03.md). phase مرز یکنواخت اصلاح و SPI در چهار mode با seam مصنوعی سنجیده شد؛ CSV شاخص مرز و VCD مقدار ناشناختهٔ نمادین را حفظ می‌کنند (**۱۶/۰** synthetic). مدت فاصله، absolute index، فایل قدیمی و timeline/برد هنوز ثابت یا بازیابی نشده‌اند. |
 | <code dir="ltr">A-PC-03</code> | بهینه‌سازی | **باز** | decoder افزایشی background و پردازش کل جریان به‌جای صرفاً پنجرهٔ محدود لازم است. |
 | <code dir="ltr">A-PC-04</code> | بهینه‌سازی | **باز** | allocation/expand و GC زیر فشار؛ ذخیرهٔ فشرده و pool با نگهداری داده آزمایش شوند. |
 | <code dir="ltr">A-PC-05</code> | خرابی | **باز** | در overflow صف ۱۶٬۳۸۴تایی prefix حفظ و تخلیه می‌شود؛ suffix نامعلوم رد و پس از prefix خطا گزارش می‌شود. fake ‏**۷/۰** و جهش ‏**۵/۵**؛ بودجهٔ بایتی، ادامه پس از gap و برد باز. صحت ساختار RLE در probe مستقل **18/0** است. |

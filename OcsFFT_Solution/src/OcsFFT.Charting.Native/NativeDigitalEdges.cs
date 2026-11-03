@@ -26,6 +26,53 @@ namespace Enf.OcsFFT.Charting.Native
             return TryNearestCore(trace, time, maxDistance, visibleMin, visibleMax, out edge);
         }
 
+        /// <summary>Find a visible actual edge only within the same known
+        /// continuous sample run as the cursor. No explicit break or
+        /// non-finite interval may lie between target and edge. The legacy
+        /// nearest-edge overloads retain their original distance-only contract.
+        /// This is conservative display positioning, not proof of capture
+        /// continuity or a measurement.</summary>
+        public static bool TryNearestCovered(NativeTrace trace, double time, double maxDistance,
+                                             double visibleMin, double visibleMax, out double edge)
+        {
+            edge = double.NaN;
+            if (trace == null || trace.Mode != NativeTraceMode.DigitalStep
+                || !NativeTrace.IsFinite(time) || !NativeTrace.IsFinite(maxDistance) || maxDistance < 0.0
+                || !NativeTrace.IsFinite(visibleMin) || !NativeTrace.IsFinite(visibleMax) || visibleMax < visibleMin
+                || time < visibleMin || time > visibleMax || time < trace.XAt(0) || time > trace.XAt(trace.Count - 1))
+                return false;
+            // Upper-bound the target against the actual supplied timestamps.
+            // No uniform clock or guessed bit boundaries are introduced.
+            int lo = 0, hi = trace.Count;
+            while (lo < hi)
+            {
+                int mid = lo + (hi - lo) / 2;
+                if (trace.XAt(mid) <= time) lo = mid + 1; else hi = mid;
+            }
+            int left = lo - 1, right = left;
+            if (!NativeTrace.IsFinite(trace.YAt(left))) return false;
+            if (trace.XAt(left) != time)
+            {
+                if (!KnownSegment(trace, left)) return false;
+                right++;
+            }
+            // Expand only until a gap or the search radius; a single extra
+            // neighbour is harmless because the existing lookup rechecks the
+            // exact distance. Work is linear in the bounded local run, not
+            // quadratic in the number of candidate edges.
+            while (left > 0 && time - trace.XAt(left) <= maxDistance && KnownSegment(trace, left - 1)) left--;
+            while (right + 1 < trace.Count && trace.XAt(right) - time <= maxDistance && KnownSegment(trace, right)) right++;
+            double coveredMin = Math.Max(visibleMin, trace.XAt(left));
+            double coveredMax = Math.Min(visibleMax, trace.XAt(right));
+            return TryNearestCore(trace, time, maxDistance, coveredMin, coveredMax, out edge);
+        }
+
+        private static bool KnownSegment(NativeTrace trace, int left)
+        {
+            return left >= 0 && left + 1 < trace.Count && !trace.BreakBefore(left + 1)
+                && NativeTrace.IsFinite(trace.YAt(left)) && NativeTrace.IsFinite(trace.YAt(left + 1));
+        }
+
         private static bool TryNearestCore(NativeTrace trace, double time, double maxDistance,
                                            double visibleMin, double visibleMax, out double edge)
         {

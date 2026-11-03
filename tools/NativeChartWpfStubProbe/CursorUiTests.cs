@@ -42,6 +42,32 @@ internal static partial class Program
             "digital edge snap accepts genuine edges exactly on both viewport boundaries");
     }
 
+    private static bool CursorCoverageCase(bool gap, bool covered)
+    {
+        var trace = new NativeTrace(new[] { 0.0, .499, .500, .501, 1.0 },
+            new[] { 0.0, 1.0, gap ? double.NaN : 1.0, 1.0, 1.0 },
+            new[] { false, false, !gap, false, false }, NativeTraceMode.DigitalStep);
+        var doc = new NativeChartDocument(NativeChartLayout.DigitalLanes,
+            new[] { new NativeChartSeries("D0", trace) }, -.2, 1.2);
+        var chart = new NativeChartSurface(); chart.FakeResize(900, 480); chart.SetDocument(doc);
+        chart.ToggleTimeCursors(); chart.ToggleEdgeSnap();
+        var plot = PlotRecord(Render(chart)).Rect; double y = plot.Top + plot.Height * .5;
+        double target = covered ? .4985 : .5005;
+        chart.FakeDown(Down(plot.Left + plot.Width * chart.CursorA, y));
+        chart.FakeMove(Move(plot.Left + plot.Width * target, y, MouseButtonState.Pressed));
+        chart.FakeUp(Up(plot.Left + plot.Width * target, y));
+        return covered ? Near(chart.CursorA, .499) && chart.CursorSnapInfo.Contains("actual sample edge")
+            : Near(chart.CursorA, target) && chart.CursorSnapInfo.Contains("no nearby edge; free");
+    }
+
+    private static void CursorCoverageUiTests()
+    {
+        Check(CursorCoverageCase(false, false), "digital cursor refuses edge across an explicit seam");
+        Check(CursorCoverageCase(true, false), "digital cursor remains free inside a missing interval");
+        Check(CursorCoverageCase(false, true) && CursorCoverageCase(true, true),
+            "digital cursor still snaps to a covered real edge next to a gap");
+    }
+
     private static void ProtocolBitSnapUiTests()
     {
         var lab = new Enf.OcsFFT.App.Views.NativeChartLabWindow(); var all = new List<UIElement>();

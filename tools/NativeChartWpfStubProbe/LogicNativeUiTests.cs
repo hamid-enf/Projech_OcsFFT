@@ -54,10 +54,18 @@ internal static partial class Program
                 && AnyText(all, "elapsed time across breaks is unknown, not a signal measurement"),
                 "LA cursor does not snap to a seam or claim measured elapsed time");
             cursorX = plot.Left + plot.Width * (chart.CursorA - chart.Viewport.XMin) / chart.Viewport.XSpan;
-            double realEdgeX = plot.Left + plot.Width * (.003 + 2.0 - chart.Viewport.XMin) / chart.Viewport.XSpan + 2;
+            double realEdgeX = plot.Left + plot.Width * (.003 + 2.0 - chart.Viewport.XMin) / chart.Viewport.XSpan;
+            // Just to the right of this edge lies the unknown interval ending
+            // at the 2.004 seam. A nearby real edge must not attract it.
             chart.FakeDown(Down(cursorX, laneY));
-            chart.FakeMove(Move(realEdgeX, laneY, System.Windows.Input.MouseButtonState.Pressed));
-            chart.FakeUp(Up(realEdgeX, laneY));
+            chart.FakeMove(Move(realEdgeX + 2, laneY, System.Windows.Input.MouseButtonState.Pressed));
+            chart.FakeUp(Up(realEdgeX + 2, laneY));
+            Check(Math.Abs(chart.CursorA - 2.003) > 1e-12 && chart.CursorSnapInfo.Contains("no nearby edge; free"),
+                "LA cursor does not reach a real edge through the adjacent seam interval");
+            cursorX = plot.Left + plot.Width * (chart.CursorA - chart.Viewport.XMin) / chart.Viewport.XSpan;
+            chart.FakeDown(Down(cursorX, laneY));
+            chart.FakeMove(Move(realEdgeX - 6, laneY, System.Windows.Input.MouseButtonState.Pressed));
+            chart.FakeUp(Up(realEdgeX - 6, laneY));
             Check(Math.Abs(chart.CursorA - 2.003) < 1e-12 && chart.CursorSnapInfo.Contains("D0: actual sample edge")
                 && AnyText(all, "D0: actual sample edge") && words[2003] == (uint)(2003 ^ (2003 << 6)),
                 "LA cursor snaps to the selected lane's actual filtered edge without modifying capture");
