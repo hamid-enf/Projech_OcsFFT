@@ -3950,6 +3950,15 @@ namespace Enf.OcsFFT.App.Views
                 if (_startBusyRefusal && DeferStartIfTeardownBusy(false, true)) return;   // R100: the busy refusal re-queues — the promise keeps itself
                 return;
             }
+            // An unexpected previous pump must not be detached under its
+            // still-live worker. Request retirement without waiting on the UI;
+            // StopRunDevice transfers its bundle to the background chain.
+            if (!TryRetirePump(_runPump, 0))
+            {
+                StopRunDevice();
+                ConfigHint.Text = "Run held: the previous stream pump is still stopping; its resources remain owned until it exits.";
+                return;
+            }
             AttachPump();   // R251m: the rolling drain rides the pump, never the UI thread's mercy
             SyncChannelVisibility();   // R255-a: the lines mirror the checkboxes that built this run
             // R282an (the run-start crash fence — his FEEE bench: the
@@ -7146,15 +7155,13 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>R115: close the run's device border and release the taps.
-        /// Returns a one-line honesty account when anything was lost ("" when
-        /// clean or no device ran) — losses are never silent.
+        /// Returns immediately; a later background snapshot names any observed
+        /// host-side anomalies without claiming the physical tail is complete.
         /// R255-b (the stop-path freeze law): everything WIRE — device.Stop
         /// (a STOP roundtrip, up to 5 retries / 2.65 s worst case), the ENF
-        /// finals read, Close and Dispose — moved to a background task
-        /// (TeardownDevice below); this method now only detaches the pump,
-        /// harvests the tap counters and returns. The UI thread stays free;
-        /// the board's wire verdict lands in the log from the teardown task
-        /// exactly as before, and a wire loss surfaces in the hint.</summary>
+        /// finals read and gated pump/tap accounting run in the background.
+        /// The UI freezes ownership and returns; later accounting and wire
+        /// anomalies are logged and posted only to the matching run.</summary>
         private string StopRunDevice()
         {
             // R257: the tap hub's run ends with the device — the analyzer
@@ -7174,32 +7181,14 @@ namespace Enf.OcsFFT.App.Views
             // law bans; (2) the drain's LAST in-flight tick may still be
             // pulling — disposal now rides the background teardown AFTER
             // the drain join (retire the drain, then the pump, then the
-            // stages, then the taps, then the device). The counters are
-            // pure gated reads — safe to harvest on the UI.
+            // stages, then the taps, then the device). Gated counters also
+            // move off the UI: even a read can wait
+            // indefinitely for a borrower holding the same gate.
             StreamPump pump = _runPump;
             _runPump = null;
             PumpedSampleSource[] stages = _runPumpStages.ToArray();
             _runPumpStages.Clear();
             _runPumpStagesFrozen = new PumpedSampleSource[0];   // the frozen copy retires with the list (volatile — the worker's last tick sees the old array or nothing, never a torn read)
-            long pumpMoved = 0, pumpStaged = 0, stagingDropped = 0;
-            bool accountingSaturated = false;
-            foreach (PumpedSampleSource stage in stages)
-            {
-                pumpMoved = AddIndexAccounting(pumpMoved, stage.PumpedSamples, ref accountingSaturated);
-                pumpStaged = AddIndexAccounting(pumpStaged, stage.BufferedCount, ref accountingSaturated);
-                stagingDropped = AddIndexAccounting(stagingDropped, stage.OverflowDroppedSamples, ref accountingSaturated);
-                accountingSaturated |= stage.AccountingSaturated;
-            }
-            if (stages.Length > 0)
-            {
-                Log.Info("Stream pump — detached: moved "
-                    + pumpMoved.ToString("#,0", CultureInfo.InvariantCulture)
-                    + " sample(s), " + pumpStaged.ToString("#,0", CultureInfo.InvariantCulture)
-                    + " staged undrained, "
-                    + stagingDropped.ToString("#,0", CultureInfo.InvariantCulture)
-                    + " overflow-dropped (disposal rides the device teardown)."
-                    + (accountingSaturated ? " One or more accounting totals are lower bounds (counter saturation)." : ""));
-            }
             // GPT-F06: the teardown is UNIFIED — a device-less run (local
             // synthetic sources) rides the SAME machine: its drain is
             // retired before its bundle dies, exactly like a device run's
@@ -7208,30 +7197,7 @@ namespace Enf.OcsFFT.App.Views
             // see a null device.
             IAcquisitionDevice device = _runDevice;
             _runDevice = null;
-            int gaps = 0;
-            long gapSamples = 0, dropped = 0, duplicates = 0, invalidRateFrames = 0, rateChanges = 0;
-            long invalidIndexFrames = 0, invalidIndexSamples = 0, estimatedIndexFrames = 0;
-            bool gapsAtLeast = false, gapSamplesAtLeast = false, invalidIndexAtLeast = false, estimatedIndexAtLeast = false;
             DeviceStreamSource[] taps = _runDeviceTaps.ToArray();
-            foreach (DeviceStreamSource tap in taps)
-            {
-                int tapGaps = tap.GapCount;
-                if (gaps > int.MaxValue - tapGaps) { gaps = int.MaxValue; gapsAtLeast = true; }
-                else gaps += tapGaps;
-                gapsAtLeast |= tap.GapCountSaturated;
-                gapSamples = AddIndexAccounting(gapSamples, tap.GapSamples, ref gapSamplesAtLeast);
-                gapSamplesAtLeast |= tap.GapSamplesSaturated;
-                invalidIndexFrames = AddIndexAccounting(invalidIndexFrames, tap.InvalidIndexFrames, ref invalidIndexAtLeast);
-                invalidIndexSamples = AddIndexAccounting(invalidIndexSamples, tap.InvalidIndexSamples, ref invalidIndexAtLeast);
-                invalidIndexAtLeast |= tap.InvalidIndexCountersSaturated;
-                estimatedIndexFrames = AddIndexAccounting(estimatedIndexFrames, tap.EstimatedIndexFrames, ref estimatedIndexAtLeast);
-                estimatedIndexAtLeast |= tap.EstimatedIndexFramesSaturated;
-                dropped = AddIndexAccounting(dropped, tap.OverflowDroppedSamples, ref accountingSaturated);
-                duplicates = AddIndexAccounting(duplicates, tap.DuplicatesSkipped, ref accountingSaturated);
-                invalidRateFrames = AddIndexAccounting(invalidRateFrames, tap.InvalidRateMetadataFrames, ref accountingSaturated);
-                rateChanges = AddIndexAccounting(rateChanges, tap.ObservedRateChanges, ref accountingSaturated);
-            }
-            dropped = AddIndexAccounting(dropped, stagingDropped, ref accountingSaturated);   // R251m: staging losses are the run's losses (the account names one number)
             _runDeviceTaps.Clear();
             _runDeviceTapsFrozen = new DeviceStreamSource[0];   // R282at: the frozen copy retires with the list
             // R255-b: one device lifecycle in flight — the teardown chains
@@ -7252,6 +7218,59 @@ namespace Enf.OcsFFT.App.Views
                 TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit, teardownGeneration);
             });
             RegisterDeviceTeardown(_deviceTeardown);   // R8-2: the App's exit drain sees it — the window's close never waits
+            // The locked accounting snapshot is produced on the teardown
+            // worker; synchronous Stop never waits for those gates.
+            return "";
+        }
+
+
+        /// <summary>Run on the teardown worker after borrower exit, before
+        /// releasing their resources. This is still a host-side snapshot,
+        /// not a physical STOP or losslessness verdict.</summary>
+        private static string SummarizeStreamAccounting(PumpedSampleSource[] stages, DeviceStreamSource[] taps)
+        {
+            long pumpMoved = 0, pumpStaged = 0, stagingDropped = 0;
+            bool accountingSaturated = false;
+            foreach (PumpedSampleSource stage in stages)
+            {
+                pumpMoved = AddIndexAccounting(pumpMoved, stage.PumpedSamples, ref accountingSaturated);
+                pumpStaged = AddIndexAccounting(pumpStaged, stage.BufferedCount, ref accountingSaturated);
+                stagingDropped = AddIndexAccounting(stagingDropped, stage.OverflowDroppedSamples, ref accountingSaturated);
+                accountingSaturated |= stage.AccountingSaturated;
+            }
+            if (stages.Length > 0)
+            {
+                Log.Info("Stream pump — retired snapshot before device STOP: moved "
+                    + pumpMoved.ToString("#,0", CultureInfo.InvariantCulture)
+                    + " sample(s), " + pumpStaged.ToString("#,0", CultureInfo.InvariantCulture)
+                    + " staged undrained, "
+                    + stagingDropped.ToString("#,0", CultureInfo.InvariantCulture)
+                    + " overflow-dropped (physical tail is not certified)."
+                    + (accountingSaturated ? " One or more accounting totals are lower bounds (counter saturation)." : ""));
+            }
+            int gaps = 0;
+            long gapSamples = 0, dropped = 0, duplicates = 0, invalidRateFrames = 0, rateChanges = 0;
+            long invalidIndexFrames = 0, invalidIndexSamples = 0, estimatedIndexFrames = 0;
+            bool gapsAtLeast = false, gapSamplesAtLeast = false, invalidIndexAtLeast = false, estimatedIndexAtLeast = false;
+            foreach (DeviceStreamSource tap in taps)
+            {
+                int tapGaps = tap.GapCount;
+                if (gaps > int.MaxValue - tapGaps) { gaps = int.MaxValue; gapsAtLeast = true; }
+                else gaps += tapGaps;
+                gapsAtLeast |= tap.GapCountSaturated;
+                gapSamples = AddIndexAccounting(gapSamples, tap.GapSamples, ref gapSamplesAtLeast);
+                gapSamplesAtLeast |= tap.GapSamplesSaturated;
+                invalidIndexFrames = AddIndexAccounting(invalidIndexFrames, tap.InvalidIndexFrames, ref invalidIndexAtLeast);
+                invalidIndexSamples = AddIndexAccounting(invalidIndexSamples, tap.InvalidIndexSamples, ref invalidIndexAtLeast);
+                invalidIndexAtLeast |= tap.InvalidIndexCountersSaturated;
+                estimatedIndexFrames = AddIndexAccounting(estimatedIndexFrames, tap.EstimatedIndexFrames, ref estimatedIndexAtLeast);
+                estimatedIndexAtLeast |= tap.EstimatedIndexFramesSaturated;
+                dropped = AddIndexAccounting(dropped, tap.OverflowDroppedSamples, ref accountingSaturated);
+                duplicates = AddIndexAccounting(duplicates, tap.DuplicatesSkipped, ref accountingSaturated);
+                invalidRateFrames = AddIndexAccounting(invalidRateFrames, tap.InvalidRateMetadataFrames, ref accountingSaturated);
+                rateChanges = AddIndexAccounting(rateChanges, tap.ObservedRateChanges, ref accountingSaturated);
+            }
+            dropped = AddIndexAccounting(dropped, stagingDropped, ref accountingSaturated);   // R251m: staging losses are the run's losses (the account names one number)
             if (gaps == 0 && gapSamples == 0 && dropped == 0 && duplicates == 0 && invalidRateFrames == 0 && rateChanges == 0
                 && invalidIndexFrames == 0 && invalidIndexSamples == 0 && estimatedIndexFrames == 0
                 && !gapsAtLeast && !gapSamplesAtLeast && !invalidIndexAtLeast && !estimatedIndexAtLeast
@@ -7298,8 +7317,8 @@ namespace Enf.OcsFFT.App.Views
             //     and nothing it read dies before it really leaves;
             //   * the trigger task was waited AFTER the pump disposal — a
             //     capture in flight while the pump died under it; NOW the
-            //     stage order is drain -> trigger -> resources -> previous
-            //     -> device;
+            //     stage order is drain -> trigger -> pump -> resources ->
+            //     previous -> device;
             //   * previous.Wait(8000) was swallowed and device.Stop() ran
             //     on a port the previous chain still owned; NOW the
             //     previous stage parks on the previous chain's REAL
@@ -7326,16 +7345,38 @@ namespace Enf.OcsFFT.App.Views
                     delegate { return triggerTask == null || triggerTask.Wait(1500); },
                     delegate { },
                     delegate { FaultTeardown("trigger", "the trigger capture task did not exit within 1.5 s — the pump bundle stays alive under it; the chain parks on its real exit"); }),
+                new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("pump",
+                    // TeardownChain treats a throwing wait as exited; the
+                    // helper instead makes any wait exception a safe park.
+                    delegate { return TryRetirePump(pump, 2000); },
+                    delegate { },
+                    delegate { FaultTeardown("pump", "the stream pump did not exit within 2 s — its stages and taps remain owned; the chain parks until the worker actually exits"); }),
                 new Enf.OcsFFT.Core.Streams.TeardownChain.Stage("resources",
                     delegate { return true; },
                     delegate
                     {
-                        // E-1 (F-01): NOW the pump (its own 2 s join rides
-                        // the BACKGROUND — the UI never pays it), then the
-                        // stages, then the taps — nothing the drain read
-                        // dies before the drain itself is gone (and nothing
-                        // the trigger capture used either — its stage closed
-                        // first, the report's own order).
+                        // The pump stage observed a real worker exit. Only
+                        // now retire its stages, then the taps; neither a
+                        // drain, trigger nor timed-out pump owns them here.
+                        string streamAccount;
+                        try { streamAccount = SummarizeStreamAccounting(stages, taps); }
+                        catch (Exception ex)
+                        {
+                            Log.Error("Device stream accounting is unavailable.", ex);
+                            streamAccount = "Device stream accounting is unavailable; see the log. The acquisition tail remains unverified.";
+                        }
+                        if (streamAccount.Length > 0)
+                        {
+                            Log.Warn(streamAccount);
+                            try
+                            {
+                                Dispatcher.BeginInvoke(new Action(delegate
+                                {
+                                    if (CanApplyTeardownHint(teardownGeneration)) ConfigHint.Text = streamAccount;
+                                }));
+                            }
+                            catch (Exception ex) { Log.Error("Could not post the stream accounting hint.", ex); }
+                        }
                         DisposePumpBundle(pump, stages);
                         foreach (DeviceStreamSource tap in taps)
                         {
@@ -7514,6 +7555,13 @@ namespace Enf.OcsFFT.App.Views
                 else if (parked == "trigger" && triggerTask != null)
                 {
                     WaitNoThrow(triggerTask, -1);
+                }
+                else if (parked == "pump" && pump != null)
+                {
+                    // This is the background teardown thread, never the UI.
+                    // A timeout is not an exit; retain stages/taps until the
+                    // captured worker has actually finished.
+                    if (!TryRetirePump(pump, Timeout.Infinite)) Thread.Sleep(250);
                 }
                 else if (parked == "previous" && previous != null)
                 {
@@ -8930,16 +8978,19 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        /// <summary>R282at part B (law 8): the START order — freeze inputs,
-        /// publish, BeginStream (already done by the caller), then spawn.
-        /// The generation bump retires any straggler instantly (its loop
-        /// condition stops it within one slice); NO JOIN here — the UI
-        /// path never waits (TeardownDevice owns the join, on the
-        /// background chain).</summary>
-        /// <summary>E-1 (the audit's F-01): the deferred pump disposal —
-        /// the bundle Stop froze. Runs on the background teardown (after
-        /// the drain join) or inline on the rare no-device stop; the pump
-        /// join never touches the UI thread.</summary>
+        /// <summary>A failed pump wait is unknown, never a verified exit.</summary>
+        private static bool TryRetirePump(StreamPump pump, int millisecondsTimeout)
+        {
+            if (pump == null) return true;
+            try { return pump.StopAndWait(millisecondsTimeout); }
+            catch (Exception ex)
+            {
+                Log.Error("Stream pump exit could not be verified.", ex);
+                return false;
+            }
+        }
+
+        /// <summary>Retire the bundle only after the pump's real exit was observed.</summary>
         private static void DisposePumpBundle(StreamPump pump, PumpedSampleSource[] stages)
         {
             if (pump != null) pump.Dispose();
@@ -8949,6 +9000,8 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        /// <summary>Freeze inputs and publish before spawning the drain;
+        /// retirement waits off the UI thread in TeardownDevice.</summary>
         private void SpawnDrainWorker()
         {
             Thread retiree = _drainWorker;   // null on the normal path (TeardownDevice joined + nulled it)

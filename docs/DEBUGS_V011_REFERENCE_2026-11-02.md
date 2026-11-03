@@ -2,7 +2,9 @@
 
 # مرجع وضعیت سه سشن Debugs v0.11
 
-**ارجاع جاری R282.529:** چهار شکست static ‏R526 و anchor جهش قدیمی هدفمند اصلاح شدند؛ کنترل guardها **۳۴/۰** با baseline، census ‏**۶/۶**، جهش‌های تاریخی **۲۷/۲۷** و UI ساختگی MSO ‏**۲۲/۰**. این نتایج به معنی اجرای جامع سبز نیست؛ snapshot تازه پس از ثبت راند لازم است. شمار **۳۱/۹۸/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R529_2026-11-03.md).
+**ارجاع جاری R282.530:** timeout پمپ دیگر خروج واقعی فرض نمی‌شود؛ chain تا خروج worker منابع را نگه می‌دارد و snapshot gated حساب به پس‌زمینه منتقل شد. fixture یکسان با آداپتور قدیمی **۱۵/۱۲→۲۷/۰**، جهش **۱۰/۱۰** و wiring **۱/۱ + ۱۵/۱۵**؛ نه Windows/برد یا اثبات STOP کامل. ‏B9/F9 باز، شمار **۳۱/۹۸/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R530_2026-11-03.md).
+
+**ارجاع پیشین R282.529:** چهار شکست static ‏R526 و anchor جهش قدیمی هدفمند اصلاح شدند؛ کنترل guardها **۳۴/۰** با baseline، census ‏**۶/۶**، جهش‌های تاریخی **۲۷/۲۷** و UI ساختگی MSO ‏**۲۲/۰**. این نتایج به معنی اجرای جامع سبز نیست؛ snapshot تازه پس از ثبت راند لازم است. شمار **۳۱/۹۸/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R529_2026-11-03.md).
 
 **ارجاع پیشین R282.528:** snap دیجیتال چارت آزمایشی از seam/فاصلهٔ نامعلوم عبور نمی‌کند؛ مرز فقط از نمونهٔ مشاهده‌شده است. helper ‏**۱۴/۱۰→۲۴/۰** با oracle ‏۶۰۰۰ مورد و **۸/۸** mutant، UI جعلی ‏**۱۱۶۳/۳→۱۱۶۶/۰** و pure ‏**۶۶۲/۰**؛ نه Windows یا برد. F10 و SPI فعال و باز، SciChart محفوظ، شمار **۳۱/۹۸/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R528_2026-11-03.md).
 
@@ -177,7 +179,7 @@
 | <code dir="ltr">F6</code> | قابلیت | **باز** | تغذیهٔ Setup/Hold و چند polarity اصلاح مصنوعی شده؛ hysteresis، وضعیت انتظار، AUTO و تمام خانواده‌ها/Windows باقی‌اند. |
 | <code dir="ltr">F7</code> | قابلیت | **باز** | نگه‌داری ۸۰۰ میلی‌ثانیه‌ای بعد از drag موجود است؛ لنگر صفحه و clock واحد برای rolling، zoom و data تازه پذیرش نشده‌اند. |
 | <code dir="ltr">F8</code> | آزمون | **در صف** | flight recorder و stress در بسته‌اند، نه یکپارچهٔ محصول؛ علت crash اثبات نشده و اجرای بلندمدت واقعی لازم است. |
-| <code dir="ltr">F9</code> | آزمون | **باز** | کانال نامتوازن و format ناسازگار اتمیک رد می‌شوند؛ فریم با اندیس ناممکن شمرده و رد می‌شود. ring میانی با gap بازپایه، و سرریز شمارندهٔ خروجی قبل از مصرف رد می‌شود؛ آزمون مصنوعی ‏**۱۱/۰** و جهش ‏**۱۲/۱۲**. بازیابی، STOP، zero-loss و فشار/قطع‌وصل برد بازند؛ [R518](THREE_SESSION_PROGRESS_R518_2026-11-03.md). |
+| <code dir="ltr">F9</code> | آزمون | **باز** | کانال نامتوازن و format ناسازگار اتمیک رد می‌شوند؛ فریم با اندیس ناممکن شمرده و رد می‌شود. ring میانی با gap بازپایه، و سرریز شمارندهٔ خروجی قبل از مصرف رد می‌شود؛ آزمون مصنوعی ‏**۱۱/۰** و جهش ‏**۱۲/۱۲**. نگه‌داری stage/tap تا خروج پمپ تقویت شد (**۲۷/۰** مصنوعی)؛ بازیابی، STOP، zero-loss و فشار/قطع‌وصل برد بازند؛ [R530](THREE_SESSION_PROGRESS_R530_2026-11-03.md). |
 | <code dir="ltr">F10</code> | قابلیت | **باز** | موتور Native آزمایشی موازی است؛ snap دیجیتال در همان پوشش معلوم باقی می‌ماند، helper ‏**۱۴/۱۰→۲۴/۰** و UI جعلی ‏**۱۱۶۳/۳→۱۱۶۶/۰**؛ [R528](THREE_SESSION_PROGRESS_R528_2026-11-03.md).  callbackهای لغو و تغییر view هنگام release دیگر draft/click قدیمی را اعمال نمی‌کنند و تغییر border مانع stroke معتبر نمی‌شود؛ fixture یکسان fake ‏**۱۱۵۶/۶→۱۱۶۲/۰**، pure ‏**۶۶۲/۰** و جهش جدید ‏**۴/۴**. snap فقط به لبهٔ مشاهده‌شدهٔ درون viewport می‌چسبد؛ Windows/continuity، benchmark و بلوغ عملی بازند. SciChart و rollback محفوظ؛ [R521](THREE_SESSION_PROGRESS_R521_2026-11-03.md). |
 | <code dir="ltr">F11</code> | بررسی | **باز** | inverse/identity/CAS مصنوعی تقویت شده؛ freshness، race بعد از بررسی، AC/GND/BW و calibration/clock فیزیکی بازند. |
 
@@ -193,7 +195,7 @@
 | <code dir="ltr">B6</code> | سخت‌سازی | **در صف** | <code dir="ltr">PlatformTarget</code> در پروژه App صریح نیست؛ bitness واقعی build/installer و dependencyها باید بررسی شود، نه صرفاً حدس زده شود. |
 | <code dir="ltr">B7</code> | خرابی | **انجام‌شده** | اتصال data-channel و تبدیل frontend مستقل Setup/Hold و مسیر segmented با تست مصنوعی اصلاح شدند؛ رفتار فیزیکی و Windows جداگانه باز است. |
 | <code dir="ltr">B8</code> | خرابی | **باز** | چند polarity و Nth/Both تست مصنوعی دارند؛ wiring hysteresis و پوشش کامل خانواده‌ها/برد هنوز باز است. |
-| <code dir="ltr">B9</code> | سخت‌سازی | **باز** | خطای STOP دیگر در Scope پنهان نیست و verdict قدیمی با نسل run رد می‌شود؛ ‏**۱۱/۰** و UI جعلی **۵/۰**. استثناهای دیگر، teardown معطل، fault در drain و حساب tail هنوز بازند؛ [R512](THREE_SESSION_PROGRESS_R512_2026-11-03.md). |
+| <code dir="ltr">B9</code> | سخت‌سازی | **باز** | خطای STOP و verdict کهنه محافظت شده‌اند؛ timeout پمپ دیگر خروج تلقی نمی‌شود و stage/tap تا join واقعی باقی‌اند؛ ‏**۱۵/۱۲→۲۷/۰** و جهش **۱۰/۱۰** مصنوعی. lockهای دیگر UI، teardown، tail، packet دیررس و Windows/برد بازند؛ [R530](THREE_SESSION_PROGRESS_R530_2026-11-03.md). |
 | <code dir="ltr">B10</code> | خرابی | **باز** | tail پردازش FFT، lifecycle و تخصیص‌ها به ممیزی جدا نیاز دارند؛ FFTA skipped تازه پاس محسوب نمی‌شود. |
 | <code dir="ltr">B11</code> | خرابی | **باز** | inverse و guardها اصلاح جزئی دارند؛ دوباره‌اعمال trim، دامنهٔ AC، freshness و صحت فیزیکی روشن نشده‌اند. |
 | <code dir="ltr">B12</code> | خرابی | **باز** | search owner/marks و invert در بخش‌هایی اصلاح شده؛ domain کامل، پاک‌کردن هدفمند، worker و hysteresis باقی‌اند. |

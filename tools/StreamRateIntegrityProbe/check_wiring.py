@@ -11,7 +11,9 @@ CORE=ROOT/'OcsFFT_Solution/src/OcsFFT.Core/Devices/DeviceStreamSource.cs'
 
 def check(scope,source):
  trim=extract_method(scope,'private bool TryAutoTrimPa4Preconditions(')
- stop=extract_method(scope,'private string StopRunDevice(')
+ stop=extract_method(scope,'private static string SummarizeStreamAccounting(')
+ handoff=extract_method(scope,'private string StopRunDevice(')
+ teardown=extract_method(scope,'private void TeardownDevice(')
  frame=extract_method(source,'private void OnFrame(')
  expected_trim=('direct.InvalidRateMetadataFrames > 0', 'direct.ObservedRateChanges > 0',
                 'pumped.InvalidRateMetadataFrames > 0', 'pumped.ObservedRateChanges > 0',
@@ -21,6 +23,8 @@ def check(scope,source):
                 'invalidRateFrames == 0 && rateChanges == 0',
                 'accepted frame(s) with invalid/unknown rate metadata', 'observed rate change(s)')
  return (all(x in trim for x in expected_trim) and all(x in stop for x in expected_stop)
+         and 'TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit, teardownGeneration);' in handoff
+         and 'SummarizeStreamAccounting(stages, taps)' in teardown
          and frame.index('_duplicatesSkipped++;') < frame.index('double rate = frame.SampleRateHz;')
          and 'rate > 0.0 && !double.IsInfinity(rate)' in frame)
 
@@ -32,7 +36,9 @@ def main():
            ('pump change guard','pumped.ObservedRateChanges > 0'),
            ('stop invalid accounting','invalidRateFrames = AddIndexAccounting(invalidRateFrames, tap.InvalidRateMetadataFrames, ref accountingSaturated);'),
            ('stop transition accounting','rateChanges = AddIndexAccounting(rateChanges, tap.ObservedRateChanges, ref accountingSaturated);'),
-           ('stop clean predicate','invalidRateFrames == 0 && rateChanges == 0')]
+           ('stop clean predicate','invalidRateFrames == 0 && rateChanges == 0'),
+           ('background summary is live','SummarizeStreamAccounting(stages, taps)'),
+           ('stop hands off to teardown','TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit, teardownGeneration);')]
  if not check(scope,source): raise RuntimeError('current rate wiring incomplete')
  print('PASS: scope rate metadata wiring')
  for label,anchor in controls:
@@ -42,6 +48,6 @@ def main():
  if check(scope,source.replace('rate > 0.0 && !double.IsInfinity(rate)','rate > 0.0',1)):
   raise RuntimeError('nonfinite negative control missed')
  print('CAUGHT: nonfinite rate metadata guard')
- print('RATE WIRING: 1/1 current and 8/8 negative controls; lexical only')
+ print('RATE WIRING: 1/1 current and %d/%d negative controls; lexical only' % (len(controls)+1, len(controls)+1))
  return 0
 if __name__=='__main__': raise SystemExit(main())

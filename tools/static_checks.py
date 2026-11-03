@@ -19781,15 +19781,36 @@ def check_r251l_framecap():
 # not prove.
 # ---------------------------------------------------------------------------
 def r529_drop_accounting_problems(scope):
-    """Pin stage and run saturation in StopRunDevice, not dead helpers/comments."""
+    """Pin saturated sums to the live background teardown accounting path.
+
+    R530 moved gated reads off the UI: the check also requires the actual
+    handoff, ordered resource-stage call and no UI-side accounting loop.
+    Structural only; the threaded and fake-device probes carry behavior.
+    """
     code = _strip_noise(scope)
-    methods = list(re.finditer(r'\bprivate\s+string\s+StopRunDevice\s*\(\s*\)', code))
-    if len(methods) != 1:
-        return ['StopRunDevice declaration is missing or ambiguous']
-    span = _balanced_block(code, methods[0].end())
-    if span is None:
-        return ['StopRunDevice body is not brace-balanced']
-    body = code[span[0] + 1:span[1] - 1]
+    def method(pattern):
+        found = list(re.finditer(pattern, code))
+        if len(found) != 1:
+            return None
+        span = _balanced_block(code, found[0].end())
+        return None if span is None else code[span[0] + 1:span[1] - 1]
+    stop = method(r'\bprivate\s+string\s+StopRunDevice\s*\(\s*\)')
+    teardown = method(r'\bprivate\s+void\s+TeardownDevice\s*\([^)]*\)')
+    body = method(r'\bprivate\s+static\s+string\s+SummarizeStreamAccounting\s*\([^)]*\)')
+    if stop is None or teardown is None or body is None:
+        return ['stop, teardown or background accounting declaration is missing or ambiguous']
+    if not re.search(r'\bTask\s*\.\s*Run\s*\(\s*delegate', stop) or not re.search(r'\bTeardownDevice\s*\(', stop):
+        return ['stop must hand the frozen bundle to the background teardown']
+    if re.search(r'\b(stage|tap)\s*\.\s*(PumpedSamples|BufferedCount|OverflowDroppedSamples|GapCount)\b', stop):
+        return ['stop must not take gated accounting snapshots on the UI']
+    pump = list(re.finditer(r'\bTeardownChain\s*\.\s*Stage\s*\(\s*', teardown))
+    # Strip-noise removes literal stage names, so pin the call within the
+    # resource action by its ordering relative to the pump wait and disposal.
+    wait = list(re.finditer(r'\bTryRetirePump\s*\(\s*pump\s*,\s*2000\s*\)', teardown))
+    account = list(re.finditer(r'\bSummarizeStreamAccounting\s*\(\s*stages\s*,\s*taps\s*\)', teardown))
+    dispose = list(re.finditer(r'\bDisposePumpBundle\s*\(\s*pump\s*,\s*stages\s*\)', teardown))
+    if len(pump) < 4 or len(wait) != 1 or len(account) != 1 or len(dispose) != 1 or not (wait[0].start() < account[0].start() < dispose[0].start()):
+        return ['real pump exit must precede live accounting and bundle disposal']
     loops = list(re.finditer(r'\bforeach\s*\(\s*PumpedSampleSource\s+stage\s+in\s+stages\s*\)', body))
     if len(loops) != 1:
         return ['the stage-accounting loop is missing or ambiguous']

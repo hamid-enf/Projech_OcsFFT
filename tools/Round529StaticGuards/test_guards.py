@@ -62,6 +62,10 @@ def main():
         ('saturation flag is not forwarded', change(scope, total, total.replace('ref accountingSaturated', 'ref unrelated'))),
         ('stage saturation is not propagated', change(scope, 'accountingSaturated |= stage.AccountingSaturated;', 'accountingSaturated |= false;')),
         ('run accounting moved to a dead helper', change(scope, total, 'dropped = dropped;') + '\nvoid NeverCalled() { ' + total + ' }\n'),
+        ('background summary call removed', change(scope, 'SummarizeStreamAccounting(stages, taps)', 'string.Empty')),
+        ('background summary only in a comment', change(scope, 'streamAccount = SummarizeStreamAccounting(stages, taps);', 'streamAccount = string.Empty; // SummarizeStreamAccounting(stages, taps);')),
+        ('pump exit is no longer checked', change(scope, 'TryRetirePump(pump, 2000)', 'true')),
+        ('stop no longer hands off to a worker', change(scope, '_deviceTeardown = Task.Run(delegate', '_deviceTeardown = RunInline(delegate')),
     ]
     for name, src in accounting:
         check('accounting rejects ' + name, bool(guard.r529_drop_accounting_problems(src)))

@@ -825,6 +825,10 @@ namespace Enf.OcsFFT.Core.Devices
             new List<PumpedSampleSource>();
         private readonly string _threadName;
         private Thread _thread;
+        // Retain the actual Thread even through Run's finally, until a later
+        // Start replaces an already-dead worker. Join can then prove real exit
+        // instead of treating the cleared registration as a completed thread.
+        private Thread _worker;
         private volatile bool _stop;
 
         /// <param name="threadName">The pump thread's name (visible in
@@ -839,7 +843,7 @@ namespace Enf.OcsFFT.Core.Devices
         /// <summary>True while the pump thread is on the air.</summary>
         public bool IsRunning
         {
-            get { lock (_gate) { return _thread != null; } }
+            get { lock (_gate) { return _worker != null && _worker.IsAlive; } }
         }
 
         /// <summary>Add a stage to the pump. Stages are fixed at Start —
@@ -850,7 +854,7 @@ namespace Enf.OcsFFT.Core.Devices
             if (stage == null) throw new ArgumentNullException("stage");
             lock (_gate)
             {
-                if (_thread != null)
+                if (_worker != null && _worker.IsAlive)
                 {
                     throw new InvalidOperationException(
                         "Stages are added before Start.");
@@ -875,15 +879,25 @@ namespace Enf.OcsFFT.Core.Devices
             thread.Priority = ThreadPriority.AboveNormal;
             lock (_gate)
             {
-                if (_thread != null)
+                if (_worker != null && _worker.IsAlive)
                 {
                     throw new InvalidOperationException(
-                        "The pump is already running.");
+                        "The pump is already running or still stopping.");
                 }
                 _stop = false;
                 _thread = thread;
+                _worker = thread;
+                // Publish only a started worker. StopAndWait must never see an
+                // unstarted Thread and mistake a Join exception for exit.
+                try { thread.Start(); }
+                catch
+                {
+                    _thread = null;
+                    _worker = null;
+                    _stop = true;
+                    throw;
+                }
             }
-            thread.Start();
         }
 
         /// <summary>The pump loop: drain every stage each pass, then sleep
@@ -966,8 +980,8 @@ namespace Enf.OcsFFT.Core.Devices
                 // R32/V2 S2-03: the honest exit — a dead thread clears its
                 // own registration (the E-1 ReferenceEquals ownership law: a
                 // restarted pump's fresh thread can never be clobbered by
-                // the old thread's dying breath). IsRunning reads _thread
-                // and no longer lies about a zombie.
+                // the old thread's dying breath). The separate _worker reference
+                // remains joinable until that thread has actually exited.
                 lock (_gate)
                 {
                     if (ReferenceEquals(_thread, Thread.CurrentThread)) _thread = null;
@@ -975,20 +989,35 @@ namespace Enf.OcsFFT.Core.Devices
             }
         }
 
-        /// <summary>Stop the pump thread (idempotent). Joins up to 2 s —
-        /// the 1 ms sleep makes the exit near-instant; the thread is
-        /// background, so even a lost join never blocks process exit.</summary>
-        public void Dispose()
+        /// <summary>Request a stop and wait for the captured worker's real
+        /// exit. Returns false on timeout, interrupted join, or a call from
+        /// that worker itself; those cases do not make its resources free.
+        /// A timeout retains ownership through Run's finally and real exit.
+        /// The caller must serialize lifecycle changes if it intends to reuse the
+        /// pump; this does not stop the board or drain a physical ADC tail.</summary>
+        public bool StopAndWait(int millisecondsTimeout)
         {
+            if (millisecondsTimeout < Timeout.Infinite)
+                throw new ArgumentOutOfRangeException("millisecondsTimeout");
             Thread thread;
             lock (_gate)
             {
-                thread = _thread;
-                _thread = null;
+                thread = _worker;
+                if (thread == null) return true;
+                _stop = true;
             }
-            if (thread == null) return;
-            _stop = true;
-            thread.Join(2000);
+            if (ReferenceEquals(thread, Thread.CurrentThread)) return false;
+            try { return thread.Join(millisecondsTimeout); }
+            catch (ThreadStateException) { return false; }
+            catch (ThreadInterruptedException) { return false; }
+        }
+
+        /// <summary>Request a stop and wait up to two seconds. If it times
+        /// out, IsRunning remains true and the worker still owns its bundle;
+        /// use StopAndWait when a teardown needs the explicit verdict.</summary>
+        public void Dispose()
+        {
+            StopAndWait(2000);
         }
     }
 }

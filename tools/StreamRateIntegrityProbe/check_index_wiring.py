@@ -17,7 +17,9 @@ PUMP = ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Devices/StreamPump.cs'
 
 
 def check(scope, core, pump):
-    stop = extract_method(scope, 'private string StopRunDevice(')
+    stop = extract_method(scope, 'private static string SummarizeStreamAccounting(')
+    handoff = extract_method(scope, 'private string StopRunDevice(')
+    teardown = extract_method(scope, 'private void TeardownDevice(')
     pre = extract_method(scope, 'private bool TryAutoTrimPa4Preconditions(')
     status = extract_method(scope, 'private void UpdateStatusInner(')
     live = extract_method(scope, 'private bool HasDeviceIndexIntegrityAnomaly(')
@@ -30,6 +32,8 @@ def check(scope, core, pump):
                      'invalidIndexFrames == 0', 'invalidIndexSamples == 0',
                      'gapSamples == 0', 'may overlap gap counts')
     return (all(x in stop for x in required_stop)
+            and 'TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit, teardownGeneration);' in handoff
+            and 'SummarizeStreamAccounting(stages, taps)' in teardown
             and 'direct.IndexIntegrityAnomaly' in pre
             and 'pumped.IndexIntegrityAnomaly' in pre
             and 'else if (indexAnomaly)' in pre
@@ -72,6 +76,8 @@ def main():
         ('estimated frame propagated', core, 'if (frame.SampleIndexEstimated)'),
         ('estimated frames make anomaly', core, '_estimatedIndexFrames > 0 || _estimatedIndexFramesSaturated'),
         ('no double-count claim', scope, 'may overlap gap counts'),
+        ('background summary is live', scope, 'SummarizeStreamAccounting(stages, taps)'),
+        ('stop hands off to teardown', scope, 'TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit, teardownGeneration);'),
         ('pump propagation', pump, 'IndexIntegrityAnomaly { get { return _tap.IndexIntegrityAnomaly; } }'),
     ]
     for label, text, anchor in controls:
