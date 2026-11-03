@@ -1209,6 +1209,8 @@ namespace Enf.OcsFFT.Core.Signals
                         return "The sequence needs at least one step.";
                     if (Steps.Count > 512)
                         return "The sequence holds at most 512 steps (the instrument anchors: 256 on the AFG31000, 512 on the 33600A — ours takes the larger).";
+                    if (SeqAdvanceMode != SequenceAdvanceMode.Auto && SeqAdvanceMode != SequenceAdvanceMode.Trigger)
+                        return "Sequence advance mode must be Auto or Trigger.";
                     foreach (SequenceStepRecipe step in Steps)
                     {
                         if (step == null || step.Recipe == null) return "Every sequence step needs a recipe.";
@@ -1232,6 +1234,8 @@ namespace Enf.OcsFFT.Core.Signals
                     if (BurstPeriodSec < BurstDurationSec) return "The burst period must be at least the burst length.";
                     if (BurstCount < 1 || BurstCount > 1000000)
                         return "The burst count must be 1..1000000 (the instrument anchor).";
+                    if (double.IsNaN(BurstIdleLevel) || double.IsInfinity(BurstIdleLevel))
+                        return "The burst idle level must be finite.";
                     if (Modulator == null) return "Burst needs a signal to gate.";
                     if (Modulator.SampleRateHz != SampleRateHz) return "Modulator sample rate must match the carrier sample rate.";
                     return Modulator.Validate();

@@ -69,7 +69,7 @@ namespace Enf.OcsFFT.Core.Signals
         public bool SyncFlag;
         public bool MarkerFlag;
         /// <summary>Jump: how many times this jump fires before it
-        /// falls through (>= 1).</summary>
+        /// falls through (>= 0; zero falls through immediately).</summary>
         public int JumpTimes = 1;
 
         /// <summary>A waveform segment: the source played for
@@ -96,7 +96,9 @@ namespace Enf.OcsFFT.Core.Signals
 
     /// <summary>The segment playlist: waveform/wait/jump steps, looping
     /// — and (via Burst) the N-cycle gated output. ONE engine, both
-    /// features.</summary>
+    /// features. Step definitions are copied when constructed; later edits
+    /// need a new sequence. The child sources themselves remain shared and
+    /// must not be operated on concurrently by another owner.</summary>
     public sealed class SequenceSource : ISampleSource
     {
         /// <summary>The burst count pin (the AFG31000 scan anchor).</summary>
@@ -159,22 +161,37 @@ namespace Enf.OcsFFT.Core.Signals
         public SequenceSource(double sampleRateHz, IList<SequenceStep> steps,
                               SequenceAdvanceMode advanceMode)
         {
-            _advanceMode = advanceMode;
             NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
+            if (advanceMode != SequenceAdvanceMode.Auto && advanceMode != SequenceAdvanceMode.Trigger)
+                throw new ArgumentOutOfRangeException("advanceMode", "The sequence advance mode must be Auto or Trigger.");
             if (steps == null) throw new ArgumentNullException("steps");
-            if (steps.Count == 0)
+            int count = steps.Count;
+            if (count == 0)
                 throw new ArgumentException("The sequence needs at least one step.");
+            // Snapshot each definition once BEFORE validation. Otherwise a
+            // caller can change a validated step, or an IList can return a
+            // different object between validation and the later copy. The
+            // child source is deliberately not cloned. Callers must still
+            // serialize construction against edits to individual fields.
+            var captured = new SequenceStep[count];
             // R159b: no eager all-jump rejection here - the RUNTIME
             // no-progress guard owns the zero-emission case (the mirror
             // contract: an all-jump playlist throws InvalidOperationException
             // from Generate, never ArgumentException from the ctor). And a
             // zero-times jump is LEGITIMATE (an immediate no-op fall-through
             // - Burst with count 1 builds exactly that).
-            for (int i = 0; i < steps.Count; i++)
+            for (int i = 0; i < count; i++)
             {
-                SequenceStep step = steps[i];
-                if (step == null)
+                SequenceStep original = steps[i];
+                if (original == null)
                     throw new ArgumentException("Step " + i + " is empty.");
+                var step = new SequenceStep
+                {
+                    Kind = original.Kind, Source = original.Source, Samples = original.Samples,
+                    Repeats = original.Repeats, IdleLevel = original.IdleLevel,
+                    TargetIndex = original.TargetIndex, JumpTimes = original.JumpTimes,
+                    SyncFlag = original.SyncFlag, MarkerFlag = original.MarkerFlag
+                };
                 if (step.Kind == SequenceStep.StepKind.Waveform)
                 {
                     if (step.Source == null)
@@ -192,20 +209,25 @@ namespace Enf.OcsFFT.Core.Signals
                         throw new ArgumentOutOfRangeException("steps", "Step " + i + " (wait) needs a positive duration.");
                     if (step.Repeats < 1)
                         throw new ArgumentOutOfRangeException("steps", "Step " + i + " needs repeats >= 1.");
+                    if (double.IsNaN(step.IdleLevel) || double.IsInfinity(step.IdleLevel))
+                        throw new ArgumentOutOfRangeException("steps", "Step " + i + " (wait) needs a finite idle level.");
                 }
-                else
+                else if (step.Kind == SequenceStep.StepKind.Jump)
                 {
-                    if (step.TargetIndex < 0 || step.TargetIndex >= steps.Count)
+                    if (step.TargetIndex < 0 || step.TargetIndex >= count)
                         throw new ArgumentOutOfRangeException("steps", "Step " + i + " (jump) targets step "
-                            + step.TargetIndex + " - outside 0.." + (steps.Count - 1) + ".");
+                            + step.TargetIndex + " - outside 0.." + (count - 1) + ".");
                     if (step.JumpTimes < 0)
                         throw new ArgumentOutOfRangeException("steps", "Step " + i + " (jump) needs times >= 0 (0 = an immediate no-op fall-through).");
                 }
+                else
+                    throw new ArgumentOutOfRangeException("steps", "Step " + i + " has an unknown kind.");
+                captured[i] = step;
             }
 
             SampleRateHz = sampleRateHz;
-            _steps = new SequenceStep[steps.Count];
-            for (int i = 0; i < _steps.Length; i++) _steps[i] = steps[i];
+            _advanceMode = advanceMode;
+            _steps = captured;
             _jumpFired = new int[_steps.Length];
             Reset();
         }

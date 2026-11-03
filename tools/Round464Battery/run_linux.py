@@ -248,6 +248,8 @@ def main():
     add('stream-ring-wrap-mutations', 'tools/StreamRingWrapProbe/run_mutations.py', runtime_core + ['--out', out / 'stream-ring-wrap-mutations'])
     add('stream-ring-wrap-wiring', 'tools/StreamRingWrapProbe/test_wiring.py')
     runtime_probe('sequence-integrity', 'SequenceIntegrityProbe')
+    runtime_probe('sequence-snapshot', 'SequenceSnapshotProbe')
+    add('sequence-snapshot-mutations', 'tools/SequenceSnapshotProbe/run_mutations.py', runtime_core + ['--out', out / 'sequence-snapshot-mutations'])
     add('sequence-mutations', 'tools/SequenceIntegrityProbe/run_mutations.py', runtime_core + ['--out', out / 'sequence-mutations'])
     add('sequence-ui', 'tools/SequenceIntegrityProbe/run_ui.py', runtime_core + ['--out', out / 'sequence-ui'])
     add('sequence-ui-mutations', 'tools/SequenceIntegrityProbe/run_ui_mutations.py', runtime_core + ['--out', out / 'sequence-ui-mutations'])
