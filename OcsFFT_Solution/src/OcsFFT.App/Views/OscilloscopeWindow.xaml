@@ -1429,7 +1429,7 @@
                 <TextBlock x:Name="DeepMeasureSummary" Margin="0,4,0,0"
                            FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" />
 
-                <TextBlock Text="Rolling: measured on the live stream since Run. Triggered/file: measured on the shown window. Frequency/duty use the running mid-level; the first cycle carries a small startup error. No smoothing, no invented points."
+                <TextBlock Text="Rolling: measured on the live stream since Run. Triggered/file: measured on the shown window. ~ means linearly interpolated observed mid-level crossings; * means a legacy stamp/anchor estimate when crossings are unavailable. Values depend on the sampled waveform; no declared seam is crossed."
                            TextWrapping="Wrap" FontSize="11" Margin="0,6,0,0"
                            Foreground="{DynamicResource Brush.TextDim}" />
                             </StackPanel>

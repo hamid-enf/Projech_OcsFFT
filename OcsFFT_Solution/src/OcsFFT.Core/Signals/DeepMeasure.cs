@@ -65,6 +65,19 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>High-time fraction; null when no falling crossing exists inside the cycle.</summary>
         public double? Duty;
 
+        /// <summary>Period from two observed linearly interpolated mid-level
+        /// crossings; null when either edge is unobserved or unsafe to refine.
+        /// PeriodSeconds above retains the historical integer-stamp contract.</summary>
+        public double? RefinedPeriodSeconds;
+
+        /// <summary>Frequency corresponding to RefinedPeriodSeconds, or null.</summary>
+        public double? RefinedFrequencyHz;
+
+        /// <summary>High-time fraction between observed interpolated mid-level
+        /// crossings; null when the rising/falling edges are not all observed.
+        /// This is an estimate, not evidence of a physical transition.</summary>
+        public double? RefinedDuty;
+
         /// <summary>10%..90% rise time; null when the global 10%/90% was not reached (bounded search).</summary>
         public double? RiseSeconds;
 
@@ -315,6 +328,8 @@ namespace Enf.OcsFFT.Core.Signals
                         if (tLowF > tHighF) cycle.FallSeconds = (tLowF - tHighF) / sampleRateHz;
                     }
                 }
+                AttachRefinedMidpoints(cycle, samples, r, f, rnext, mid,
+                    sampleRateHz, Math.Max(prevFalling, 0));
                 result.Cycles.Add(cycle);
             }
             result.CycleCount = result.Cycles.Count;
@@ -577,6 +592,8 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                 }
 
+                AttachRefinedMidpoints(cycle, samples, r, f, rnext, mid,
+                    sampleRateHz, Math.Max(prevFalling, epochStartR65));
                 result.Cycles.Add(cycle);
             }
 
@@ -643,6 +660,53 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
             return r - 0.5;
+        }
+
+        // The historical cycle fields deliberately remain integer-stamp based.
+        // Refine only a genuine bracketing sample pair in the SAME epoch: a
+        // born-high block/seam anchor is not an observed crossing. Searches
+        // stay within adjacent cycles, so their combined work remains O(n+C).
+        private static void AttachRefinedMidpoints(DeepCycle cycle, double[] samples,
+            int r, int f, int rnext, double mid, double sampleRateHz, int lowerRiseBound)
+        {
+            double start, end;
+            if (!TryMidpoint(samples, r, lowerRiseBound, mid, true, out start)
+                || !TryMidpoint(samples, rnext, r, mid, true, out end)) return;
+            double periodSamples = end - start;
+            if (!(periodSamples > 0.0) || double.IsInfinity(periodSamples)) return;
+            double seconds = periodSamples / sampleRateHz;
+            double frequency = sampleRateHz / periodSamples;
+            if (!(seconds > 0.0) || double.IsInfinity(seconds)
+                || !(frequency > 0.0) || double.IsInfinity(frequency)) return;
+            cycle.RefinedPeriodSeconds = seconds;
+            cycle.RefinedFrequencyHz = frequency;
+            double falling;
+            if (f < 0 || !TryMidpoint(samples, f, r, mid, false, out falling)) return;
+            double duty = (falling - start) / periodSamples;
+            if (duty >= 0.0 && duty <= 1.0) cycle.RefinedDuty = duty;
+        }
+
+        private static bool TryMidpoint(double[] samples, int stamp, int lowerBound,
+            double mid, bool rising, out double crossing)
+        {
+            crossing = 0.0;
+            if (stamp <= lowerBound) return false;
+            int left = stamp - 1;
+            if (rising)
+                while (left >= lowerBound && samples[left] >= mid) left--;
+            else
+                while (left >= lowerBound && samples[left] <= mid) left--;
+            if (left < lowerBound) return false;
+            double a = samples[left], b = samples[left + 1];
+            if (rising ? !(a < mid && b >= mid) : !(a > mid && b <= mid)) return false;
+            double denominator = b - a;
+            // Overflow, NaN and rounded/degenerate denominators are NOT a
+            // crossing at an endpoint; decline the refinement instead.
+            if (denominator == 0.0 || double.IsInfinity(denominator) || double.IsNaN(denominator)) return false;
+            double fraction = (mid - a) / denominator;
+            if (!(fraction >= 0.0 && fraction <= 1.0)) return false;
+            crossing = left + fraction;
+            return true;
         }
 
         private static double DutyRefined(double[] x, int r, int f, double mid,

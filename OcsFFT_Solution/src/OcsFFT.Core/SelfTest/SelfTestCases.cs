@@ -15451,6 +15451,29 @@ namespace Enf.OcsFFT.Core
                 "deepmeasure: every cycle reports period 10 ms, 100 Hz, duty 30%, rise = fall = 80 us (interpolated edges)",
                 deep.Cycles.Count + " cycles");
 
+            // R515/MM-09: optional sub-sample cycle metrics never turn a
+            // born-high block/seam anchor into an observed crossing; legacy
+            // period/frequency/duty above remain unchanged.
+            bool refinedSquare = deep.Cycles.Count == 9;
+            foreach (DeepCycle cycle in deep.Cycles)
+                refinedSquare &= cycle.RefinedPeriodSeconds.HasValue && Math.Abs(cycle.RefinedPeriodSeconds.Value - 0.01) < 1e-12
+                    && cycle.RefinedFrequencyHz.HasValue && Math.Abs(cycle.RefinedFrequencyHz.Value - 100.0) < 1e-9
+                    && cycle.RefinedDuty.HasValue && Math.Abs(cycle.RefinedDuty.Value - 0.3) < 1e-12;
+            SelfTest.Check(refinedSquare, "deepmeasure: observed midpoint crossings refine period, frequency and duty");
+            double[] bornHighR515 = { 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1 };
+            DeepMeasureResult anchoredR515 = DeepMeasure.Analyze(bornHighR515, 8.0);
+            SelfTest.Check(anchoredR515.Cycles.Count >= 2 && !anchoredR515.Cycles[0].RefinedPeriodSeconds.HasValue
+                && !anchoredR515.Cycles[0].RefinedDuty.HasValue && anchoredR515.Cycles[1].RefinedDuty.HasValue,
+                "deepmeasure: born-high anchor is not an observed refined crossing");
+            DeepMeasureResult seamedR515 = DeepMeasure.Analyze(bornHighR515, 8.0, new[] { 4 });
+            SelfTest.Check(seamedR515.Cycles.Count >= 2 && seamedR515.Cycles[0].StartIndex == 4
+                && !seamedR515.Cycles[0].RefinedPeriodSeconds.HasValue && seamedR515.Cycles[1].RefinedPeriodSeconds.HasValue,
+                "deepmeasure: seam anchor never borrows an interpolated crossing from the prior epoch");
+            DeepMeasureResult thresholdR515 = DeepMeasure.AnalyzeWithThresholds(bornHighR515, 8.0, ThresholdSet.Relative10_50_90());
+            SelfTest.Check(thresholdR515.Cycles.Count >= 2 && !thresholdR515.Cycles[0].RefinedPeriodSeconds.HasValue
+                && thresholdR515.Cycles[1].RefinedDuty.HasValue,
+                "deepmeasure: explicit thresholds retain the same observed-edge refinement contract");
+
             // ---- trigger: closed-form crossings on a quantized sine ------
             var quantized = new double[4800];
             for (int i = 0; i < quantized.Length; i++)

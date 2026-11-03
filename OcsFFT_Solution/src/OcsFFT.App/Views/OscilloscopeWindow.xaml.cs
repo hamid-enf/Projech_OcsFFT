@@ -13714,9 +13714,15 @@ namespace Enf.OcsFFT.App.Views
             public DeepRow(int n, DeepCycle c)
             {
                 N = n.ToString(CultureInfo.InvariantCulture);
-                Freq = FormatFrequency(c.FrequencyHz);
-                Period = FormatCursorSeconds(c.PeriodSeconds);
-                Duty = c.Duty.HasValue ? (100.0 * c.Duty.Value).ToString("F3", CultureInfo.InvariantCulture) + "%" : "—";
+                // The prefix is part of the value contract: ~ is based on
+                // observed, interpolated crossings; * is the old stamp/anchor
+                // estimate when an edge was not observed or safely refinable.
+                Freq = c.RefinedFrequencyHz.HasValue ? "~" + FormatFrequency(c.RefinedFrequencyHz.Value)
+                    : "*" + FormatFrequency(c.FrequencyHz);
+                Period = c.RefinedPeriodSeconds.HasValue ? "~" + FormatCursorSeconds(c.RefinedPeriodSeconds.Value)
+                    : "*" + FormatCursorSeconds(c.PeriodSeconds);
+                Duty = c.RefinedDuty.HasValue ? "~" + (100.0 * c.RefinedDuty.Value).ToString("F3", CultureInfo.InvariantCulture) + "%"
+                    : (c.Duty.HasValue ? "*" + (100.0 * c.Duty.Value).ToString("F3", CultureInfo.InvariantCulture) + "%" : "—");
                 Rise = c.RiseSeconds.HasValue ? FormatCursorSeconds(c.RiseSeconds.Value) : "—";
                 Fall = c.FallSeconds.HasValue ? FormatCursorSeconds(c.FallSeconds.Value) : "—";
                 Vpp = c.Vpp.ToString("F3", CultureInfo.InvariantCulture) + " V";
@@ -13893,6 +13899,8 @@ namespace Enf.OcsFFT.App.Views
 
             double fMin = double.MaxValue, fMax = double.MinValue, fSum = 0;
             double dutySum = 0; int dutyCount = 0;
+            double refinedFrequencyMean = 0, refinedDutyMean = 0;
+            int refinedFrequencyCount = 0, refinedDutyCount = 0;
             double riseSum = 0; int riseCount = 0;
             double fallSum = 0; int fallCount = 0;
             double vppSum = 0;
@@ -13904,14 +13912,28 @@ namespace Enf.OcsFFT.App.Views
                 fSum += c.FrequencyHz;
                 vppSum += c.Vpp;
                 if (c.Duty.HasValue) { dutySum += c.Duty.Value; dutyCount++; }
+                if (c.RefinedFrequencyHz.HasValue)
+                {
+                    refinedFrequencyCount++;
+                    refinedFrequencyMean += (c.RefinedFrequencyHz.Value - refinedFrequencyMean) / refinedFrequencyCount;
+                }
+                if (c.RefinedDuty.HasValue)
+                {
+                    refinedDutyCount++;
+                    refinedDutyMean += (c.RefinedDuty.Value - refinedDutyMean) / refinedDutyCount;
+                }
                 if (c.RiseSeconds.HasValue) { riseSum += c.RiseSeconds.Value; riseCount++; }
                 if (c.FallSeconds.HasValue) { fallSum += c.FallSeconds.Value; fallCount++; }
             }
             int nCycles = result.Cycles.Count;
             DeepMeasureSummary.Text = "CH" + (ch + 1) + " · " + source
-                + " · " + nCycles + " cycles · f " + FormatFrequency(fSum / nCycles)
+                + " · " + nCycles + " cycles · f(stamp) " + FormatFrequency(fSum / nCycles)
                 + " (min " + FormatFrequency(fMin) + " / max " + FormatFrequency(fMax) + ")"
-                + " · duty " + (dutyCount > 0 ? (100.0 * dutySum / dutyCount).ToString("F3", CultureInfo.InvariantCulture) + "%" : "—")
+                + " · duty(legacy) " + (dutyCount > 0 ? (100.0 * dutySum / dutyCount).ToString("F3", CultureInfo.InvariantCulture) + "%" : "—")
+                + " · ~f " + (refinedFrequencyCount > 0 ? FormatFrequency(refinedFrequencyMean) : "—")
+                + " (" + refinedFrequencyCount + "/" + nCycles + ")"
+                + " · ~duty " + (refinedDutyCount > 0 ? (100.0 * refinedDutyMean).ToString("F3", CultureInfo.InvariantCulture) + "%" : "—")
+                + " (" + refinedDutyCount + "/" + nCycles + ")"
                 + " · rise " + (riseCount > 0 ? FormatCursorSeconds(riseSum / riseCount) : "—")
                 + " · fall " + (fallCount > 0 ? FormatCursorSeconds(fallSum / fallCount) : "—")
                 + " · Vpp " + (vppSum / nCycles).ToString("F3", CultureInfo.InvariantCulture) + " V"
