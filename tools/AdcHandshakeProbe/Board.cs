@@ -26,7 +26,7 @@ internal sealed class HandshakeBoard : ITransport, IEnfDatagramSource
     public byte ExtendedStatus = EnfProtocol.StOk, StopStatus = EnfProtocol.StOk;
     public ManualResetEvent StopEntered = null, AllowStopResponse = null;
     public byte[] OverrideAck = null;
-    public bool DisableReply = false, SuppressStopReply = false;
+    public bool DisableReply = false, SuppressStopReply = false, EmptyStopAck = false;
     public bool EmitLegacyBeforeStopReply = false;
     public readonly List<byte[]> Requests = new List<byte[]>();
     public event Action<byte[], int> DatagramReceived;
@@ -89,6 +89,12 @@ internal sealed class HandshakeBoard : ITransport, IEnfDatagramSource
                     throw new TimeoutException("synthetic STOP release timed out");
             }
             if (SuppressStopReply) return; // deterministic lost STOP response
+            if (EmptyStopAck && StopStatus == EnfProtocol.StOk)
+            {
+                Emit(Concat(EnfProtocol.StreamHeader(0, 0, 0), EnfProtocol.CtlResponseChunk(
+                    (byte)(cmd | 0x80), seq, EnfProtocol.StOk, new byte[0])));
+                return;
+            }
             if (StopStatus != EnfProtocol.StOk)
             {
                 Emit(Concat(EnfProtocol.StreamHeader(0, 0, 0), EnfProtocol.CtlResponseChunk(

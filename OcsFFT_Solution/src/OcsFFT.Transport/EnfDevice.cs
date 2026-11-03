@@ -1992,6 +1992,10 @@ namespace Enf.OcsFFT.Transport
                 {
                     response = SendCommand(EnfProtocol.CmdStop, null,
                         _options.CommandTimeoutMs, _options.StopRetries);
+                    // A response is not an acknowledgement unless its
+                    // status is OK. A refusal leaves physical STOP unknown,
+                    // just like a timeout; never publish stale finals.
+                    RequireOk(response, "STOP");
                 }
                 catch (Exception)
                 {

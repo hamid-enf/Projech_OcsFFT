@@ -24,15 +24,18 @@ def problems(text):
     if detach > stop:
         return ['order changed: replace this known-gap guard with an end-to-end drain proof']
     required = ('bool scopeTailUnverified = taps.Length > 0;',
-                'if (scopeTailUnverified || enfWireGaps > 0 || !enfUnaccountedKnown || enfUnaccounted > 0)',
+                'if (scopeTailUnverified || enfWireGaps > 0 || enfAxisWithheldFrames > 0 || stopFailure != null || !enfUnaccountedKnown || enfUnaccounted > 0)',
                 'Scope acquisition tail is unverified: taps detached before STOP.',
                 'sample(s) unaccounted (wire estimate)',
                 'sample(s) emitted by transport (not proof of acquisition delivery)',
                 'Scope acquisition tail unverified: taps were detached before device STOP',
                 'if (enfAmbiguousSequence > 0 || enfAmbiguousSaturated || enfDseqSaturated || enfAxisEstimated)\n                    enfUnaccountedKnown = false;',
                 'Ambiguous dseq packet ordering was rejected.',
-                'if (_running) return;\n                        ConfigHint.Text = "ENF wire (run just closed): "')
-    return ['missing tail warning: ' + item for item in required if item not in block]
+                'if (!CanApplyTeardownHint(teardownGeneration)) return;\n                        ConfigHint.Text = "ENF wire (run just closed): "')
+    missing = ['missing tail warning: ' + item for item in required if item not in block]
+    if 'generation == Volatile.Read(ref _boardFaultGeneration) && !_running' not in text:
+        missing.append('teardown hint lacks run generation or active-run guard')
+    return missing
 
 
 class ScopeTailWarning(unittest.TestCase):
@@ -41,10 +44,10 @@ class ScopeTailWarning(unittest.TestCase):
 
     def test_warning_is_not_suppressed_on_zero_wire_estimate(self):
         text = SCOPE.read_text(encoding='utf-8-sig')
-        old = 'if (scopeTailUnverified || enfWireGaps > 0 || !enfUnaccountedKnown || enfUnaccounted > 0)'
+        old = 'if (scopeTailUnverified || enfWireGaps > 0 || enfAxisWithheldFrames > 0 || stopFailure != null || !enfUnaccountedKnown || enfUnaccounted > 0)'
         self.assertIn(old, text)
         self.assertTrue(problems(text.replace(old,
-            'if (enfWireGaps > 0 || !enfUnaccountedKnown || enfUnaccounted > 0)', 1)))
+            'if (enfWireGaps > 0 || enfAxisWithheldFrames > 0 || stopFailure != null || !enfUnaccountedKnown || enfUnaccounted > 0)', 1)))
 
     def test_transport_counter_is_not_relabelled_acquisition(self):
         text = SCOPE.read_text(encoding='utf-8-sig')
@@ -63,10 +66,14 @@ class ScopeTailWarning(unittest.TestCase):
 
     def test_old_verdict_cannot_replace_an_active_run_hint(self):
         text = SCOPE.read_text(encoding='utf-8-sig')
-        guard = 'if (_running) return;\n                        ConfigHint.Text = "ENF wire (run just closed): "'
+        guard = 'if (!CanApplyTeardownHint(teardownGeneration)) return;\n                        ConfigHint.Text = "ENF wire (run just closed): "'
         self.assertIn(guard, text)
         self.assertTrue(problems(text.replace(guard,
             'ConfigHint.Text = "ENF wire (run just closed): "', 1)))
+        self.assertTrue(problems(text.replace('generation == Volatile.Read(ref _boardFaultGeneration) && !_running',
+            'generation == Volatile.Read(ref _boardFaultGeneration)', 1)))
+        self.assertTrue(problems(text.replace('generation == Volatile.Read(ref _boardFaultGeneration) && !_running',
+            '!_running', 1)))
 
 
 if __name__ == '__main__':

@@ -49,8 +49,8 @@ class TransportStaticPins(unittest.TestCase):
 
     def test_stop_timeout_must_leave_idle(self):
         failures = self.mutated(CHECKS.check_r31_honest_exit_round,
-            'if (_state == DeviceState.Streaming || _state == DeviceState.Armed)\n                        _state = DeviceState.Idle;\n                }\n                throw;',
-            'if (_state == DeviceState.Streaming || _state == DeviceState.Armed)\n                        _state = DeviceState.Armed;\n                }\n                throw;')
+            'if (_state == DeviceState.Streaming || _state == DeviceState.Armed)\n                            _state = DeviceState.Idle;\n                    }\n                    throw;',
+            'if (_state == DeviceState.Streaming || _state == DeviceState.Armed)\n                            _state = DeviceState.Armed;\n                    }\n                    throw;')
         self.assertTrue(any("Stop's catch must land Idle" in f for f in failures), failures)
 
     def test_start_cannot_clear_other_response(self):

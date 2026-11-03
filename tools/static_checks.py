@@ -15712,7 +15712,7 @@ def check_e1_teardown_lifecycle():
                 "DeviceStreamSource[] taps = _runDeviceTaps.ToArray();",
                 # GPT-F06 evolution: the teardown call carries the frozen
                 # drain-exit announce (the machine's stage-1 borrower)
-                "TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit);"):
+                "TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit, teardownGeneration);"):
         if tok not in stop_run:
             problems.append("the teardown freeze lost a pin (missing %r)" % tok)
     if "tap.Dispose();" in stop_run:
@@ -17210,7 +17210,7 @@ def check_gpt_f06_teardown_chain():
                 "_drainExitAnnounce = exitAnnounce;",
                 "if (exitAnnounce != null) exitAnnounce.TrySetResult(true);",
                 "Task drainExit = _drainExitAnnounce == null ? null : _drainExitAnnounce.Task;",
-                "TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit);",
+                "TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit, teardownGeneration);",
                 "Thread drainThread = _drainWorker;",
                 "if (drainThread != null && _drainWorker == drainThread)",
                 "while (!chain.Advance())",

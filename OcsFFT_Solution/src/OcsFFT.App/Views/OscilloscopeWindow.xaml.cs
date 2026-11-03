@@ -7243,9 +7243,10 @@ namespace Enf.OcsFFT.App.Views
             // the machine's stage-1 borrower (null when no worker ever
             // spawned: the stage passes immediately).
             Task drainExit = _drainExitAnnounce == null ? null : _drainExitAnnounce.Task;
+            int teardownGeneration = Volatile.Read(ref _boardFaultGeneration);
             _deviceTeardown = Task.Run(delegate
             {
-                TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit);
+                TeardownDevice(device, previous, stopTask, pump, stages, taps, drainExit, teardownGeneration);
             });
             RegisterDeviceTeardown(_deviceTeardown);   // R8-2: the App's exit drain sees it — the window's close never waits
             if (gaps == 0 && gapSamples == 0 && dropped == 0 && duplicates == 0 && invalidRateFrames == 0 && rateChanges == 0
@@ -7278,7 +7279,7 @@ namespace Enf.OcsFFT.App.Views
         /// opener.</summary>
         private void TeardownDevice(IAcquisitionDevice device, Task previous, Task triggerTask,
             StreamPump pump, PumpedSampleSource[] stages, DeviceStreamSource[] taps,
-            Task drainExit)
+            Task drainExit, int teardownGeneration)
         {
             // GPT-F06 (the external audit's lifecycle item — the half-open
             // half): the teardown is a STATE MACHINE now, not a sequence of
@@ -7346,7 +7347,13 @@ namespace Enf.OcsFFT.App.Views
                     delegate
                     {
                         if (device == null) return;   // GPT-F06: a device-less run — the machine retired its drain + bundle all the same
-                        try { device.Stop(); } catch (Exception) { }
+                        string stopFailure = null;
+                        try { device.Stop(); }
+                        catch (Exception ex)
+                        {
+                            stopFailure = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
+                            Log.Error("Device STOP unconfirmed; the host session is retired but the board may still run.", ex);
+                        }
             // R256: retain the existing quarter-second teardown pause, but
             // it is NOT a proven drain. EnfDevice.Stop has already cleared
             // the SID and set Idle: a valid packet arriving after the reply
@@ -7444,14 +7451,14 @@ namespace Enf.OcsFFT.App.Views
                     Log.Warn("Scope acquisition tail unverified: taps were detached before device STOP; transport counts cannot certify delivery.");
                 // A wire estimate can be useful, but it must not conceal the
                 // separate Scope teardown limitation, even when it is zero.
-                if (scopeTailUnverified || enfWireGaps > 0 || enfAxisWithheldFrames > 0 || !enfUnaccountedKnown || enfUnaccounted > 0)
+                if (scopeTailUnverified || enfWireGaps > 0 || enfAxisWithheldFrames > 0 || stopFailure != null || !enfUnaccountedKnown || enfUnaccounted > 0)
                 {
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
                         // A queued verdict belongs to the closed run. Do not
                         // overwrite the hint of a run that already restarted;
                         // the previous run's full account remains in the log.
-                        if (_running) return;
+                        if (!CanApplyTeardownHint(teardownGeneration)) return;
                         ConfigHint.Text = "ENF wire (run just closed): "
                             + (enfDseqSaturated ? "at least " : "") + enfWireGaps.ToString(CultureInfo.InvariantCulture)
                             + " dseq gap(s), " + (enfAxisEstimated ? "axis positions estimated, " : "")
@@ -7459,6 +7466,7 @@ namespace Enf.OcsFFT.App.Views
                             + " sample(s) unaccounted (wire estimate). "
                             + (enfAmbiguousSequence > 0 || enfAmbiguousSaturated ? "Ambiguous dseq packet ordering was rejected. " : "")
                             + (scopeTailUnverified ? "Scope acquisition tail is unverified: taps detached before STOP. " : "")
+                            + (stopFailure != null ? "STOP unconfirmed; the board may still run: " + stopFailure + ". " : "")
                             + (enfAxisWithheldFrames > 0 ? "Axis exhaustion withheld "
                                 + (enfAxisWithheldFrames == long.MaxValue ? "at least " : "")
                                 + enfAxisWithheldFrames.ToString(CultureInfo.InvariantCulture)
@@ -7467,10 +7475,19 @@ namespace Enf.OcsFFT.App.Views
                     }));
                 }
             }
+            else if (stopFailure != null)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (!CanApplyTeardownHint(teardownGeneration)) return;
+                    ConfigHint.Text = "Device STOP unconfirmed: " + stopFailure
+                        + ". The device may still run; see the log.";
+                }));
+            }
                         // R152: NO Close/Dispose — the device belongs to
-                        // BoardSession. This run already stopped the
-                        // STREAM above (device.Stop); the session stays
-                        // open for the Digital Output rack and the FFT
+                        // BoardSession. The host attempted device.Stop above;
+                        // on failure the physical state is unconfirmed. The
+                        // session stays open for Digital Output and the FFT
                         // panel until the app exits.
                     },
                     delegate { FaultTeardown("device", "the device stop path faulted"); }));
@@ -7513,6 +7530,13 @@ namespace Enf.OcsFFT.App.Views
             if (task == null) return true;
             try { return task.Wait(milliseconds); }
             catch (Exception) { return true; }
+        }
+
+        // A delayed STOP verdict belongs to the exact closed run, not a
+        // newer run that may have started AND stopped before it is dispatched.
+        private bool CanApplyTeardownHint(int generation)
+        {
+            return generation == Volatile.Read(ref _boardFaultGeneration) && !_running;
         }
 
         /// <summary>GPT-F06: the teardown FAULT — a stage's bounded wait

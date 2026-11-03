@@ -15,7 +15,8 @@ def check(s):
                 and 'axis point(s) per channel, not raw ADC conversions; subsequent tail is unknown.' in body
                 and 'scopeTailUnverified || enfWireGaps > 0 || enfAxisWithheldFrames > 0' in body
                 and 'Axis exhaustion withheld ' in body and 'frame(s); later tail unknown.' in body
-                and 'if (_running) return;' in body
+                and body.count('if (!CanApplyTeardownHint(teardownGeneration)) return;') == 2
+                and 'generation == Volatile.Read(ref _boardFaultGeneration) && !_running' in s
                 and 'Scope acquisition tail is unverified: taps detached before STOP.' in body)
     except (IndexError,ValueError): return False
 
@@ -28,7 +29,9 @@ controls=[
  ('axis point(s) per channel, not raw ADC conversions; subsequent tail is unknown.','raw ADC conversions are all known.'),
  ('scopeTailUnverified || enfWireGaps > 0 || enfAxisWithheldFrames > 0','scopeTailUnverified || enfWireGaps > 0'),
  ('Axis exhaustion withheld ','No axis frames lost '),
- ('Scope acquisition tail is unverified: taps detached before STOP.','Scope tail was delivered.')]
+ ('Scope acquisition tail is unverified: taps detached before STOP.','Scope tail was delivered.'),
+ ('if (!CanApplyTeardownHint(teardownGeneration)) return;','if (false) return;'),
+ ('generation == Volatile.Read(ref _boardFaultGeneration) && !_running','generation == Volatile.Read(ref _boardFaultGeneration)')]
 for old,new in controls:
     assert old in s and not check(s.replace(old,new,1)), 'inert control '+old
-print('SCOPE AXIS EXHAUSTION WIRING: 1/1 and 8/8 negative controls (source only; no WPF/board)')
+print('SCOPE AXIS EXHAUSTION WIRING: 1/1 and 10/10 negative controls (source only; no WPF/board)')

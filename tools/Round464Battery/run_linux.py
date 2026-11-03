@@ -245,6 +245,11 @@ def main():
     # The separate run_diagnostic.py intentionally reproduces OPEN failures;
     # do not count its zero exit as a passing repair stage in this battery.
     add('start-race', 'tools/StartRaceProbe/run_linux.py', ref + ['--out', core])
+    runtime_probe('stop-acknowledgement', 'StopAcknowledgementProbe')
+    add('stop-ack-mutations', 'tools/StopAcknowledgementProbe/run_mutations.py', runtime_core + ['--out', out / 'stop-ack-mutations'])
+    add('stop-ack-ui', 'tools/StopAcknowledgementProbe/run_ui.py', rt + ['--out', out / 'stop-ack-ui'])
+    add('stop-ack-wiring', 'tools/StopAcknowledgementProbe/test_wiring.py')
+    add('start-static-negative-controls', 'tools/StartRaceProbe/test_static_pins.py')
     add('scope-start-wiring', 'tools/StartRaceProbe/test_scope_wiring.py')
     add('scope-tail-warning', 'tools/StartRaceProbe/test_scope_tail_warning.py')
     # Crash investigation is currently deferred at the owner's request.
