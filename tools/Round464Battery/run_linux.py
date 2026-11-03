@@ -290,6 +290,7 @@ def main():
     add('adc-port-observed-prefix', 'tools/AdcWireProbe/run_port_stop_diagnostic.py', ['--out', out / 'adc-port-observed-prefix'])
     add('adc-port-freeze-mutants', 'tools/AdcStopFreezeProbe/run_linux.py', ['--out', out / 'adc-port-freeze-mutants'])
     add('adc-observed-stop-drain', 'tools/AdcStopDrainProbe/run_linux.py', ['--out', out / 'adc-observed-stop-drain'])
+    add('inline-maxperf', 'tools/InlineMaxPerfProbe/run_linux.py', ['--out', out / 'inline-maxperf'])
     add('adc-handshake-host-mutations', 'tools/AdcHandshakeProbe/run_mutations.py', base + ['--control', adc, '--out', out / 'adc-handshake-host-mutations'])
     add('adc-handshake-firmware-mutations', 'tools/AdcHandshakeProbe/run_firmware_mutations.py', ['--control', adc, '--out', out / 'adc-handshake-firmware-mutations'])
     timeline = out / 'adc-timeline'

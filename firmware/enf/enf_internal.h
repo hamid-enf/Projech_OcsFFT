@@ -109,6 +109,14 @@ static inline int16_t ENF_DeviceSample(const ENF_Device *dev, uint8_t ch,
 /* Format code for the session's transfer mode (FLAGS bits 1..3). */
 uint8_t ENF_FmtCode(const ENF_Config *cfg);
 
+/* ---- enf_logic.c ------------------------------------------------------- */
+
+/* Validate completely before CTL changes any hardware; commit only after a
+ * requested MAXPERF transition succeeded. Internal, same-owner operations. */
+uint8_t ENF_LogicPrepare(ENF_Device *dev, const uint8_t *payload, uint16_t len,
+                         ENF_LogicConfig *prepared);
+void ENF_LogicCommit(ENF_Device *dev, const ENF_LogicConfig *prepared);
+
 /* ---- enf_ctl.c --------------------------------------------------------- */
 
 /* The buffer-scan parser (same algorithm as the twin's CTLParser). */

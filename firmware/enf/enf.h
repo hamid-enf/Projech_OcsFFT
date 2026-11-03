@@ -477,6 +477,10 @@ uint32_t ENF_LogicSolveTimerRate(uint32_t tim_clk_hz, uint32_t requested_hz,
 void     ENF_LogicDefaults(ENF_LogicConfig *cfg);
 /* Apply the port's optional physical group profile to a fresh device. */
 void     ENF_LogicInitDeviceDefaults(ENF_Device *dev);
+/* Direct config accepts same-MAXPERF-mode updates only. A mode transition
+ * must go through SET_LOGIC or LOGIC_MAXPERF in the control dispatcher to
+ * request the shared stop sequence; otherwise returns ENF_ST_ORDER. A port
+ * callback/ACK is not proof of physical quiescence. */
 uint8_t  ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len);
 uint16_t ENF_LogicEcho(const ENF_LogicConfig *cfg, uint8_t *out, uint16_t cap);
 uint8_t  ENF_LogicArm(ENF_Device *dev);

@@ -84,6 +84,53 @@ static uint8_t stop_session(ENF_Device *dev)
     return ENF_ST_OK;
 }
 
+/* Both the explicit command and SET_LOGIC's inline tag share this path.
+ * The port's callbacks are requests, not proof of physical quiescence. */
+static uint8_t logic_maxperf_transition(ENF_Device *dev, uint8_t en)
+{
+    if (dev->engine_freeze_fault) return ENF_ST_BUSY;
+    if (dev->logic_armed != 0u) {
+        (void)ENF_LogicStop(dev);
+    }
+    if (en != 0u) {
+        uint8_t c, m;
+        if (dev->streaming) {
+            uint8_t stop_st = stop_session(dev);
+            if (stop_st != ENF_ST_OK) return stop_st;
+        }
+        for (c = 0u; c < ENF_DAC_CHANNELS; c++) {
+            if (dev->dac.ch[c].running != 0u) {
+                if (dev->port != NULL && dev->port->dac_stop != NULL) {
+                    (void)dev->port->dac_stop(dev->port->ctx, c);
+                }
+                dev->dac.ch[c].running = 0u;
+            }
+        }
+        for (m = 0u; m < ENF_PWM_OUTPUT_COUNT; m++) {
+            if (dev->pwm.pat[m].running != 0u || dev->pwm.pat[m].hold_start != 0u) {
+                if (dev->port != NULL && dev->port->pwm_pattern_stop != NULL) {
+                    (void)dev->port->pwm_pattern_stop(dev->port->ctx, m);
+                }
+                dev->pwm.pat[m].running = 0u;
+                dev->pwm.pat[m].hold_start = 0u;
+            }
+        }
+        if (dev->port != NULL && dev->port->logic_maxperf != NULL) {
+            dev->port->logic_maxperf(dev->port->ctx, 1u);
+        }
+        dev->logic.maxperf = 1u;
+    } else {
+        dev->logic.maxperf = 0u;
+        if (dev->logic.rate_hz > ENF_LOGIC_MAX_RATE) {
+            dev->logic.rate_hz = 1000000u;
+        }
+        if (dev->port != NULL && dev->port->logic_maxperf != NULL) {
+            dev->port->logic_maxperf(dev->port->ctx, 0u);
+        }
+    }
+    return ENF_ST_OK;
+}
+
 /* A port without a live sample engine remains byte-for-byte legacy. */
 static int packed_raw_available(const ENF_Device *dev)
 {
@@ -760,9 +807,15 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         /* R160: the logic capture's config. The refusals are the laws in
          * enf_logic.c (rate window, depth ceiling, pre < depth, a trigger
          * value outside its mask) — each one named by the status byte. */
-        lg_st = ENF_LogicCommand(dev, payload, len);
-        if (lg_st != ENF_ST_OK) {
-            return lg_st;
+        {
+            ENF_LogicConfig next;
+            lg_st = ENF_LogicPrepare(dev, payload, len, &next);
+            if (lg_st != ENF_ST_OK) return lg_st;
+            if (next.maxperf != dev->logic.maxperf) {
+                lg_st = logic_maxperf_transition(dev, next.maxperf);
+                if (lg_st != ENF_ST_OK) return lg_st;
+            }
+            ENF_LogicCommit(dev, &next);
         }
         dev->echo_len = ENF_LogicEcho(&dev->logic, dev->echo, ENF_ECHO_BUF);
         /* R163: the PORT's own record ceiling rides the echo (tag 0x57) —
@@ -815,45 +868,9 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (en > 1u) {
             return ENF_ST_PARAM;
         }
-        if (en != 0u && dev->engine_freeze_fault) return ENF_ST_BUSY;
-        if (dev->logic_armed != 0u) {
-            (void)ENF_LogicStop(dev);
-        }
-        if (en != 0u) {
-            uint8_t c, m;
-            if (dev->streaming) {
-                uint8_t stop_st = stop_session(dev);
-                if (stop_st != ENF_ST_OK) return stop_st;
-            }
-            for (c = 0u; c < ENF_DAC_CHANNELS; c++) {
-                if (dev->dac.ch[c].running != 0u) {
-                    if (dev->port != NULL && dev->port->dac_stop != NULL) {
-                        (void)dev->port->dac_stop(dev->port->ctx, c);
-                    }
-                    dev->dac.ch[c].running = 0u;
-                }
-            }
-            for (m = 0u; m < ENF_PWM_OUTPUT_COUNT; m++) {
-                if (dev->pwm.pat[m].running != 0u || dev->pwm.pat[m].hold_start != 0u) {
-                    if (dev->port != NULL && dev->port->pwm_pattern_stop != NULL) {
-                        (void)dev->port->pwm_pattern_stop(dev->port->ctx, m);
-                    }
-                    dev->pwm.pat[m].running = 0u;
-                    dev->pwm.pat[m].hold_start = 0u;
-                }
-            }
-            if (dev->port != NULL && dev->port->logic_maxperf != NULL) {
-                dev->port->logic_maxperf(dev->port->ctx, 1u);
-            }
-            dev->logic.maxperf = 1u;
-        } else {
-            dev->logic.maxperf = 0u;
-            if (dev->logic.rate_hz > ENF_LOGIC_MAX_RATE) {
-                dev->logic.rate_hz = 1000000u;
-            }
-            if (dev->port != NULL && dev->port->logic_maxperf != NULL) {
-                dev->port->logic_maxperf(dev->port->ctx, 0u);
-            }
+        {
+            uint8_t mode_st = logic_maxperf_transition(dev, en);
+            if (mode_st != ENF_ST_OK) return mode_st;
         }
         dev->echo_len = ENF_LogicEcho(&dev->logic, dev->echo, ENF_ECHO_BUF);
         {
@@ -1105,9 +1122,10 @@ void ENF_CtlDispatch(ENF_Device *dev, uint8_t cmd, uint8_t seq,
 
     (void)ENF_EmitCtlResponse(dev, dev->cache_buf, dev->cache_len);
 
-    /* Submit the END_OF_SESSION on the ended SID after either terminating
-     * command's response. UDP delivery ordering itself is not guaranteed. */
-    if ((cmd == ENF_CMD_STOP || cmd == ENF_CMD_LOGIC_MAXPERF) && dev->eos_pending) {
+    /* A SET_LOGIC inline MAXPERF transition can also end an ADC session.
+     * Submit EOS after its response; UDP delivery order is not guaranteed. */
+    if ((cmd == ENF_CMD_STOP || cmd == ENF_CMD_LOGIC_MAXPERF ||
+         cmd == ENF_CMD_SET_LOGIC) && dev->eos_pending) {
         dev->eos_pending = 0;
         (void)ENF_EmitEndOfSession(dev);
     }

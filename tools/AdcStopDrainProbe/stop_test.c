@@ -369,7 +369,10 @@ static void legacy(void)
               && packets[1][5] == 9u && packets[1][12] == ENF_CH_END_OF_SESSION && !device.eos_pending);
     }
 }
-int main(void)
+#ifndef ENF_STOP_PROBE_MAIN
+#define ENF_STOP_PROBE_MAIN main
+#endif
+int ENF_STOP_PROBE_MAIN(void)
 {
     static const uint8_t widths[] = {8u, 10u, 12u, 14u, 16u};
     unsigned wi, mask;

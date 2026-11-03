@@ -23,8 +23,13 @@ behavior, including an unobserved tail. Opt-in failures or stale cursors make
 STOP return BUSY without claiming successful finals or reading the uncertain
 buffer, and block START and MAXPERF until complete device/port reinitialization
 (or a board reset). Ordinary non-MAXPERF LA remains available in the fake.
-MAXPERF now submits the ended SID's EOS after its response, instead of leaving
-it pending; UDP can still reorder/drop packets.
+MAXPERF and an inline SET_LOGIC MAXPERF transition now submit the ended SID's
+EOS after their response, instead of leaving it pending; UDP can still
+reorder/drop packets. R525 refuses explicit or inline MAXPERF OFF while the
+ADC freeze fault is sticky, preventing the port's OFF callback from restoring
+competing tones. See `tools/InlineMaxPerfProbe/README.md` for the separate
+transaction and transition fixture; the inline fault mutant here now bypasses
+both independent guards.
 
 A successful frozen cursor is only the NDTR-observed common prefix: a
 conversion completing later, a whole unobserved DMA lap, physical cache/HAL,

@@ -152,12 +152,13 @@ uint32_t ENF_LogicDepthMax(const ENF_Device *dev, uint16_t groups)
 
 /* ---- the config command ------------------------------------------------ */
 
-uint8_t ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
+uint8_t ENF_LogicPrepare(ENF_Device *dev, const uint8_t *payload, uint16_t len,
+                         ENF_LogicConfig *prepared)
 {
     ENF_TlvEntry entries[12];
     int count, i;
     ENF_LogicConfig next;
-    if (dev == NULL) {
+    if (dev == NULL || prepared == NULL) {
         return ENF_ST_PARAM;
     }
     if (payload == NULL || len == 0u) {
@@ -273,6 +274,13 @@ uint8_t ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
     if (next.depth > ENF_LogicDepthMax(dev, next.groups)) {
         return ENF_ST_PARAM;
     }
+    *prepared = next;                  /* validation is side-effect free */
+    return ENF_ST_OK;
+}
+
+void ENF_LogicCommit(ENF_Device *dev, const ENF_LogicConfig *prepared)
+{
+    ENF_LogicConfig next = *prepared;
     /* R189: if an autonomous live stream is ALREADY armed and ONLY lane_mask
      * changed, update the RLE bitmask in-place without disarming TIM4/DMA2 so
      * toggling channel visibility mid-Live drops zero samples. */
@@ -288,7 +296,7 @@ uint8_t ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
         if (dev->port != NULL && dev->port->logic_set_lane_mask != NULL) {
             dev->port->logic_set_lane_mask(dev->port->ctx, next.lane_mask);
         }
-        return ENF_ST_OK;
+        return;
     }
     dev->logic = next;
     if (dev->port != NULL && dev->port->logic_set_lane_mask != NULL) {
@@ -299,6 +307,17 @@ uint8_t ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
     dev->logic_triggered = 0u;
     dev->logic_written = 0u;
     dev->logic_first = 0u;
+}
+
+/* This direct config API cannot quiesce the other engines by itself. Inline
+ * mode changes go through CTL dispatch; same-mode callers retain legacy use. */
+uint8_t ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
+{
+    ENF_LogicConfig next;
+    uint8_t st = ENF_LogicPrepare(dev, payload, len, &next);
+    if (st != ENF_ST_OK) return st;
+    if (next.maxperf != dev->logic.maxperf) return ENF_ST_ORDER;
+    ENF_LogicCommit(dev, &next);
     return ENF_ST_OK;
 }
 
