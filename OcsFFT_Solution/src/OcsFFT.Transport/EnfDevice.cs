@@ -1883,6 +1883,7 @@ namespace Enf.OcsFFT.Transport
                     _prevGridReal = 0;
                     _parser.Reset();
                     if (packed) _parser.ConfigurePackedRaw(_sid, packedMask, packedBits);
+                    else _parser.ConfigureLegacyGrid(_sid, _config.ChannelsMask);
                     _packedRawActive = packed;
                     // Do not clear _pending here: the FIFO may already have
                     // admitted another command, whose answer belongs to it.
@@ -2335,6 +2336,13 @@ namespace Enf.OcsFFT.Transport
                     int garbageBefore = _parser.Garbage;
                     bool accepted = _parser.Feed(dgram, length);
                     bool ambiguous = !accepted && _parser.LastRejectedAmbiguous;
+                    // A valid-header, malformed packet for this live SID may
+                    // have carried samples. Even the first reject has no prior
+                    // sequence head from which to infer a gap: mark subsequent
+                    // indices estimated instead of reporting a verified zero.
+                    if (!accepted && live && dgram != null && length >= 6 && length <= dgram.Length && dgram[5] == _sid
+                        && _parser.MalformedDatagrams != malformedBefore)
+                        _wireAxisEstimated = true;
                     if (ambiguous && live && length >= 6 && dgram[5] == _sid)
                         _wireAxisEstimated = true;
                     if (ambiguous && !_ambiguousSequenceAnnounced)
@@ -2501,12 +2509,10 @@ namespace Enf.OcsFFT.Transport
                     }
                     else if (live && sessionPacket)
                     {
-                        // The lockstep law: the frame's length is the SHORTEST
-                        // fresh run across the session's channels (they ride one
-                        // grid; a channel that lagged a datagram paces the
-                        // frame, its own overhang drops with the buffers below
-                        // — the flat-memory law, the parser's counters keep the
-                        // accounting).
+                        // The parser has validated one equal-size chunk per
+                        // configured channel for this session. Retain the
+                        // defensive minimum; no legacy overhang is silently
+                        // discarded when a peer violates that grid contract.
                         int count = int.MaxValue;
                         for (int i = 0; i < sessionChannelBytes.Length; i++)
                         {

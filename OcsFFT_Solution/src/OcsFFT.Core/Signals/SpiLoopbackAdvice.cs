@@ -1,4 +1,4 @@
-// Advice for a planned SPI output, not a measurement of a wire or board.
+﻿// Advice for a planned SPI output, not a measurement of a wire or board.
 using System;
 using System.Globalization;
 namespace Enf.OcsFFT.Core.Signals

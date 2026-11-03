@@ -2,7 +2,9 @@
 
 # مرجع وضعیت سه سشن Debugs v0.11
 
-**ارجاع جاری R282.500:** ‏helperهای RLE در مرز offset شانزده‌بیتی، گذار دیرهنگام را بی‌صدا wrap نمی‌کنند؛ prefix با طول دقیق یا refusal صریح دارند. C معمولی/sanitized ‏۱۱/۰، host ‏۱۰/۰، جهش ‏۱۳/۱۳؛ مسیر command فعلی تا ۸۱۹۲ واژه است، نه اثبات خطای برد. شناسهٔ داخلی جدا و شمار ۱۶۲ ردیف همچنان **۲۰/۱۰۹/۳۳**. [شرح](THREE_SESSION_PROGRESS_R500_2026-11-03.md).
+**ارجاع جاری R282.501:** ‏در SID فعال، ناسازگاری طول/وجود channel انتخاب‌شده در legacy کل datagram را اتمیک رد و محور را نامطمئن می‌کند؛ channel اضافی انتخاب‌نشده مانند قبل مجاز است و طول محور را تعیین نمی‌کند. C→host ‏۷۸/۰ و جهش ‏۱۰/۱۰ مصنوعی‌اند، نه اثبات capture برد یا recovery. شمار **۲۰/۱۰۹/۳۳**؛ [شرح](THREE_SESSION_PROGRESS_R501_2026-11-03.md).
+
+**ارجاع پیشین R282.500:** ‏helperهای RLE در مرز offset شانزده‌بیتی، گذار دیرهنگام را بی‌صدا wrap نمی‌کنند؛ prefix با طول دقیق یا refusal صریح دارند. C معمولی/sanitized ‏۱۱/۰، host ‏۱۰/۰، جهش ‏۱۳/۱۳؛ مسیر command فعلی تا ۸۱۹۲ واژه است، نه اثبات خطای برد. شناسهٔ داخلی جدا و شمار ۱۶۲ ردیف همچنان **۲۰/۱۰۹/۳۳**. [شرح](THREE_SESSION_PROGRESS_R500_2026-11-03.md).
 
 **ارجاع پیشین R282.499:** ‏MM-04 با برچسب ورودی‌مرجع ENOB و SL-10 با RMS خروجی آماری opt-in و سازگاری recipe قدیمی بسته شدند. پیشنهاد SPI از نرخ واژهٔ DMA و هشدار clock ناکافی اضافه شده‌اند ولی اتصال زندهٔ Output→LA، نرخ/phase و برد هنوز بازند. شمار **۲۰/۱۰۹/۳۳**. [شرح](THREE_SESSION_PROGRESS_R499_2026-11-03.md).
 
@@ -101,6 +103,8 @@
 - فیلد format فقط سه بیت دارد؛ کدهای پیشنهادی گزارش برای ۸ و ۹ مستقیم در آن جا نمی‌شوند. wire از format `7`، count واقعی، نسخه و width و escape lossless شانزده‌بیت استفاده می‌کند؛ ورودی malformed اتمیک رد می‌شود. قابلیت غایب به legacy می‌ماند؛ فقط رد صریح طول/عدم‌پشتیبانی مجوز retry می‌دهد، نه timeout یا خطای ADC. scratch firmware ثابت **۱۴۷۲ بایت RAM اضافی** دارد.
 - sender واقعی C و parser/`EnfDevice` محصول با engine/command ساختگی، دو/سه کانال، tail، backpressure، replay و سازگاری به‌صورت synthetic آزموده شده‌اند. [قرارداد و دستورهای بازسازی](ADC_START_PACKING_2026-11-02.md) و [آزمون handshake](../tools/AdcHandshakeProbe/README.md). build ARM/Cube، نقشهٔ RAM، CPU/throughput، Windows و برد واقعی باقی‌اند؛ MINMAX بسته و پنج aggregate کار باز جدا هستند.
 
+**کنترل مستقل از ۱۶۲ ردیف — `ADC-LEGACY-MULTI-GRID`:** ‏prefix کوتاه کانال‌ها دیگر با حذف صامت tail منتشر نمی‌شود؛ packet نامتوازن رد و محور تخمینی می‌شود. رد داده، بازیابی یا اثبات قرارداد همهٔ firmwareهای قدیمی نیست؛ [شواهد](../tools/AdcGridIntegrityProbe/README.md).
+
 **کنترل مستقل از ۱۶۲ ردیف — `LA-RLE-OFFSET-U16`:** گذار پس از ۶۵۵۳۵ در helperهای C و C# دیگر به offset دیگری cast نمی‌شود؛ prefix با طول پوشش یا refusal صریح است. نقص helper با دادهٔ مصنوعی بازتولید شد، ولی scan فرمان فعلی ۸۱۹۲ واژه و وقوع واقعی برد اثبات نشده است؛ [پروب و محدودیت‌ها](../tools/LogicLongRunCompactProbe/README.md). STOP و wrap `first` و loss واقعی جداگانه بازند.
 
 **خطر باز مستقل از ۱۶۲ ردیف — `ADC-COUNT-U32`:** در baseline مصنوعی قبلی، شمارندهٔ ۳۲بیتی هنگام wrap در legacy و packed پیوستگی را حفظ نکرد و loss هم ثبت نکرد. cursor/engine عریض و آزمون synthetic اصلاح شده‌اند، اما low32 روی wire، دورهای DMA، STOP، اجرای طولانی و پذیرش برد هنوز بازند؛ [شواهد و محدودیت](ADC_START_PACKING_2026-11-02.md). این شناسهٔ پیگیری داخلی است، نه شماره‌ای از گزارش اصلی.
@@ -117,7 +121,7 @@
 | <code dir="ltr">F6</code> | قابلیت | **باز** | تغذیهٔ Setup/Hold و چند polarity اصلاح مصنوعی شده؛ hysteresis، وضعیت انتظار، AUTO و تمام خانواده‌ها/Windows باقی‌اند. |
 | <code dir="ltr">F7</code> | قابلیت | **باز** | نگه‌داری ۸۰۰ میلی‌ثانیه‌ای بعد از drag موجود است؛ لنگر صفحه و clock واحد برای rolling، zoom و data تازه پذیرش نشده‌اند. |
 | <code dir="ltr">F8</code> | آزمون | **در صف** | flight recorder و stress در بسته‌اند، نه یکپارچهٔ محصول؛ علت crash اثبات نشده و اجرای بلندمدت واقعی لازم است. |
-| <code dir="ltr">F9</code> | آزمون | **باز** | START، gap، overflow و recorder فیکسچر دارند؛ zero-loss سرتاسری، فشار پایدار، ذخیره و قطع/وصل روی برد اثبات نشده‌اند. |
+| <code dir="ltr">F9</code> | آزمون | **باز** | START، gap و recorder فیکسچر دارند؛ شبکهٔ کانال legacy نامتوازن اتمیک رد و محور نامطمئن می‌شود (**۷۸/۰، جهش ۱۰/۱۰**). باز: بازیابی دادهٔ ردشده، STOP، zero-loss و فشار/قطع‌وصل برد. |
 | <code dir="ltr">F10</code> | قابلیت | **باز** | موتور Native آزمایشی موازی است؛ drag/editor مختصات release را لحاظ می‌کنند، callback قدیمی gesture تازه را تغییر نمی‌دهد و snap دیجیتال فقط به لبهٔ داخل viewport می‌چسبد. oracle پنجره **۲۰٬۰۰۰ مورد**، fake-WPF **1153/0** و جهش viewport **3/3** مصنوعی‌اند؛ Windows/continuity تضمین نشده است. SciChart و rollback محفوظ؛ benchmark و قابلیت‌های عملی پیش از تصمیم جایگزینی لازم‌اند. |
 | <code dir="ltr">F11</code> | بررسی | **باز** | inverse/identity/CAS مصنوعی تقویت شده؛ freshness، race بعد از بررسی، AC/GND/BW و calibration/clock فیزیکی بازند. |
 

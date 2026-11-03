@@ -72,6 +72,8 @@ def main():
     add('scope-index-accounting', 'tools/StreamRateIntegrityProbe/run_index_accounting.py', rt + ['--out', out / 'scope-index-accounting'])
     add('stream-index-mutations', 'tools/StreamRateIntegrityProbe/run_index_mutations.py', runtime_core + ['--out', out / 'stream-index-mutations'])
     add('adc8-raw-integrity', 'tools/Adc8RawProbe/run_linux.py', refs_core + ['--out', out / 'adc8-raw-integrity'])
+    add('adc-legacy-grid-integrity', 'tools/AdcGridIntegrityProbe/run_linux.py', refs_core + ['--out', out / 'adc-legacy-grid-integrity'])
+    add('adc-legacy-grid-mutations', 'tools/AdcGridIntegrityProbe/run_mutations.py', refs_core + ['--out', out / 'adc-legacy-grid-mutations'])
     add('logic-rle-retention', 'tools/LogicRleRetentionProbe/run_linux.py', ['--out', out / 'logic-rle-retention'])
     add('logic-rle-retention-mutations', 'tools/LogicRleRetentionProbe/run_mutations.py', ['--out', out / 'logic-rle-retention-mutations'])
     add('logic-push-loss', 'tools/LogicPushLossProbe/run_linux.py', refs_core + ['--out', out / 'logic-push-loss'])

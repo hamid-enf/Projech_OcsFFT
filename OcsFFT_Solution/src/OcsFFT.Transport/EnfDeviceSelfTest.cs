@@ -99,6 +99,20 @@ namespace Enf.OcsFFT.Transport
             LogicTriggerTransportTests.Run();
             CheckLaProfileDescriptors();
 
+            var gridParser = new EnfStreamParser();
+            gridParser.ConfigureLegacyGrid(1, 3);
+            byte[] unevenGrid = EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 0, 0),
+                EnfProtocol.Chunk(0, new byte[] { 1, 0, 2, 0 }),
+                EnfProtocol.Chunk(1, new byte[] { 3, 0 }));
+            bool unevenRejected = !gridParser.Feed(unevenGrid) && gridParser.TotalSamples(1) == 0
+                && gridParser.MalformedDatagrams == 1;
+            byte[] fullGrid = EnfTestBytes.Concat(EnfProtocol.StreamHeader(1, 0, 0),
+                EnfProtocol.Chunk(0, new byte[] { 1, 0, 2, 0 }),
+                EnfProtocol.Chunk(1, new byte[] { 3, 0, 4, 0 }));
+            SelfTest.Check(unevenRejected && gridParser.Feed(fullGrid)
+                && gridParser.TotalSamples(1) == 4 && gridParser.DseqGaps == 0,
+                "ENF legacy: unequal channel chunks reject whole before same-sequence valid grid");
+
             // ---- the builders reproduce the golden response datagram -------
             // StreamHeader(sid 0, flags 0, dseq 0) + CTL_RESPONSE chunk must
             // equal the twin's RESPDG golden byte-for-byte. (The fw string

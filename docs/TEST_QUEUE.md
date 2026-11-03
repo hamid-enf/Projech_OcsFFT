@@ -1,4 +1,8 @@
-﻿**R282.500 — رگرسیون RLE بلند:** C ‏۱۱/۰ عادی و sanitized، C# ‏۱۰/۰، mutation ‏۱۳/۱۳، parser/fake ‏۱۸/۰؛ host firmware ‏۲۹۲/۲۹۲، FFTA ‏۳۴/۳۴ و fake-port ‏۲۱۴/۲۱۴ در هر دو build. self-test بخش LA/Transport با مدل ‏۶۳۵/۰ و ۱۸۶ skip است؛ اینها Windows، Cube یا برد نیستند. تست تازهٔ کاربر الزام ندارد. [شرح](THREE_SESSION_PROGRESS_R500_2026-11-03.md).
+﻿**R282.501 — دروازهٔ static:** اجرای طولانی روی درخت متغیر با ۶ شکست از ۵۳۸ پایان یافت؛ BOM فایل SPI اصلاح و کنترل مستقل آن پاس شد، یک timeout و چهار خطای guard باید در snapshot تازه تعیین تکلیف شوند. این اجرا پاس نیست.
+
+**R282.501 — رگرسیون ADC:** ‏C sender با موتور/TX ساختگی → EnfDevice ‏۷۸/۰ و جهش ‏۱۰/۱۰؛ self-test ‏۶۳۶/۰ با ۱۸۶ skip، RAW8 ‏۱۱/۰، packed parser ‏۳۵۶/۰، handshake ‏۸۲/۰. Windows، سخت‌افزار، مقیاس پنج aggregate و STOP پاس نشده‌اند. تست تازهٔ کاربر الزام ندارد. [شرح](THREE_SESSION_PROGRESS_R501_2026-11-03.md).
+
+**R282.500 — رگرسیون RLE بلند:** C ‏۱۱/۰ عادی و sanitized، C# ‏۱۰/۰، mutation ‏۱۳/۱۳، parser/fake ‏۱۸/۰؛ host firmware ‏۲۹۲/۲۹۲، FFTA ‏۳۴/۳۴ و fake-port ‏۲۱۴/۲۱۴ در هر دو build. self-test بخش LA/Transport با مدل ‏۶۳۵/۰ و ۱۸۶ skip است؛ اینها Windows، Cube یا برد نیستند. تست تازهٔ کاربر الزام ندارد. [شرح](THREE_SESSION_PROGRESS_R500_2026-11-03.md).
 
 **R282.499 — تست‌های خودکار و مرز پذیرش:** ‏ENOB عددی ۳/۰، برچسب ۶/۰، کنترل منفی ۶/۶؛ نویز RMS ‏۸/۰ و UI نرخ ‏۳/۰، جهش ‏۸/۸ + ۲/۲؛ SPI plan/decoder ‏۷/۰، regression ‏۵۹/۰، جهش ‏۴/۴ و wiring ‏۱/۱ با ۲ کنترل منفی. Core مرجع و App metadata مصنوعی‌اند، Windows/WPF و برد نیستند. برای SPI، پیشنهاد ۱۰ MS/s توان واقعی یا بی‌اتلافی را ثابت نمی‌کند؛ خودکار اعمال نمی‌شود و بررسی loss/phase باز است. تست‌های موفق کاربر تکرار نشوند؛ [شرح](THREE_SESSION_PROGRESS_R499_2026-11-03.md).
 

@@ -614,6 +614,18 @@ namespace Enf.OcsFFT.Transport
         // Only a successful START negotiation may arm this one SID. Reset
         // removes permission, so an old host/session never accepts format 7.
         private byte _packedSid, _packedMask, _packedBits;
+        // Legacy packets have no mask in the header. Only EnfDevice, after a
+        // successful START, knows which configured channels share this SID.
+        // A standalone parser keeps the historical unconstrained behavior.
+        private byte _legacyGridSid, _legacyGridMask;
+
+        internal void ConfigureLegacyGrid(byte sid, byte mask)
+        {
+            if (sid == 0 || mask == 0 || (mask & ~0x07) != 0)
+                throw new ArgumentException("Invalid legacy grid session.");
+            _legacyGridSid = sid;
+            _legacyGridMask = mask;
+        }
 
         internal void ConfigurePackedRaw(byte sid, byte mask, byte bits)
         {
@@ -705,6 +717,7 @@ namespace Enf.OcsFFT.Transport
             _ledgers.Clear();
             _samples.Clear();
             _packedSid = _packedMask = _packedBits = 0;
+            _legacyGridSid = _legacyGridMask = 0;
             CtlResponses.Clear();
             Stats.Clear();
             EndOfSession = null;
@@ -844,6 +857,7 @@ namespace Enf.OcsFFT.Transport
             int stUnknown = 0, stOverflow = 0;
             int stFirstChunkLen = 0;   // GPT-F01: the first data chunk's DATA BYTE length (the one-grid law)
             int stPackedCount = 0, stPackedMask = 0, stPackedWireBits = 0;
+            int stLegacyMask = 0, stLegacyLength = -1;
             while (off < length)
             {
                 if (off + 3 > length) { malformed = true; break; }
@@ -950,10 +964,29 @@ namespace Enf.OcsFFT.Transport
                         default: per = 0; break;
                     }
                     if (per == 0 || len % per != 0) { malformed = true; break; }
+                    if (_legacyGridSid != 0 && sid == _legacyGridSid
+                        && ch <= 2 && (_legacyGridMask & (1 << ch)) != 0)
+                    {
+                        // The checked-in sender emits one nonempty, equal-size
+                        // chunk for every selected channel on the same grid.
+                        // Otherwise shortest-prefix emission discards a tail or
+                        // time-compresses a missing channel. Refuse the WHOLE
+                        // datagram before committing samples, events or dseq.
+                        // Older hosts ignored extra unselected chunks: retain
+                        // that compatibility, but never use an extra chunk to
+                        // determine the configured channels' grid advance.
+                        if ((stLegacyMask & (1 << ch)) != 0 || len == 0
+                            || (stLegacyLength >= 0 && len != stLegacyLength))
+                        { malformed = true; break; }
+                        if (stLegacyMask == 0) stFirstChunkLen = len;
+                        stLegacyMask |= 1 << ch;
+                        stLegacyLength = len;
+                    }
                     if (stChannels == null)
                     {
                         stChannels = new Dictionary<byte, List<short>>();
-                        stFirstChunkLen = len;   // GPT-F01: the first data chunk sets the grid advance
+                        if (_legacyGridSid == 0 || sid != _legacyGridSid || stLegacyMask == 0)
+                            stFirstChunkLen = len;   // configured sessions replace an unselected first chunk
                     }
                     List<short> values;
                     if (!stChannels.TryGetValue(ch, out values))
@@ -1073,6 +1106,9 @@ namespace Enf.OcsFFT.Transport
             }
 
             if (fmt == EnfProtocol.FmtPackedRaw && hasData && stPackedMask != _packedMask)
+                malformed = true;
+            if (_legacyGridSid != 0 && sid == _legacyGridSid && hasData
+                && fmt != EnfProtocol.FmtPackedRaw && stLegacyMask != _legacyGridMask)
                 malformed = true;
             if (malformed)
             {
