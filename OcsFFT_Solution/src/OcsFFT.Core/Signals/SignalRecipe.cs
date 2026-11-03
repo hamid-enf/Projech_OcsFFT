@@ -1040,6 +1040,11 @@ namespace Enf.OcsFFT.Core.Signals
             return dwellSamples > 0 && loopSamples > 0 && loopSamples <= 9007199254740992.0;
         }
 
+        private static bool IsFiniteModulationValue(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
         /// <summary>
         /// Full validation. Returns null when the recipe is buildable,
         /// otherwise a plain-language error (shown directly in the UI).
@@ -1172,13 +1177,19 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Sum:
                 case SignalRecipeKind.DsbSc:
                 case SignalRecipeKind.Qpsk:
-                    if (CarrierHz <= 0 || CarrierHz >= nyquist) return "Carrier must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
-                    if (Kind == SignalRecipeKind.Fsk && (MarkHz <= 0 || MarkHz >= nyquist))
-                        return "FSK mark must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
+                    if (!IsFiniteModulationValue(CarrierHz) || CarrierHz <= 0 || CarrierHz >= nyquist)
+                        return "Carrier must be finite, > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
+                    if (!IsFiniteModulationValue(CarrierAmplitude)) return "Carrier amplitude must be finite.";
+                    if (Kind == SignalRecipeKind.Fsk && (!IsFiniteModulationValue(MarkHz) || MarkHz <= 0 || MarkHz >= nyquist))
+                        return "FSK mark must be finite, > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
+                    if ((Kind == SignalRecipeKind.Am || Kind == SignalRecipeKind.Ask) && !IsFiniteModulationValue(Depth))
+                        return "Modulation depth must be finite.";
                     if (Kind == SignalRecipeKind.Ask && (Depth < 0 || Depth > 1))
                         return "ASK depth must be between 0 and 1.";
-                    if (Kind == SignalRecipeKind.Sum && SumWeight < 0)
-                        return "Sum weight cannot be negative.";
+                    if (Kind == SignalRecipeKind.Fm && !IsFiniteModulationValue(DeviationHz)) return "FM deviation must be finite.";
+                    if (Kind == SignalRecipeKind.Pm && !IsFiniteModulationValue(PhaseDeviationDeg)) return "PM deviation must be finite.";
+                    if (Kind == SignalRecipeKind.Sum && (!IsFiniteModulationValue(SumWeight) || SumWeight < 0))
+                        return "Sum weight must be finite and non-negative.";
                     if (Modulator == null) return "The modulation needs a modulator signal.";
                     if (Modulator.SampleRateHz != SampleRateHz) return "Modulator sample rate must match the carrier sample rate.";
                     return Modulator.Validate();
@@ -1186,9 +1197,10 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.MultiFsk:
                     if (FskTonesHz == null || FskTonesHz.Length < 2)
                         return "Multi-FSK needs at least 2 tones (use FSK for 2).";
+                    if (!IsFiniteModulationValue(CarrierAmplitude)) return "Carrier amplitude must be finite.";
                     foreach (double f in FskTonesHz)
                     {
-                        if (f <= 0 || f >= nyquist)
+                        if (!IsFiniteModulationValue(f) || f <= 0 || f >= nyquist)
                             return "Multi-FSK tone must be > 0 and below Nyquist (" +
                                    nyquist.ToString("0.##") + " Hz).";
                     }

@@ -83,6 +83,10 @@ namespace Enf.OcsFFT.Core.Signals
         {
             NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             NumericGuard.PositiveFinite(carrierHz, "carrierHz");   // GPT-F10: NaN slipped past BOTH clauses of the compound range check
+            if (double.IsNaN(amplitude) || double.IsInfinity(amplitude))
+                throw new ArgumentOutOfRangeException("amplitude", "Carrier amplitude must be finite.");
+            if (double.IsNaN(depthOrDeviation) || double.IsInfinity(depthOrDeviation))
+                throw new ArgumentOutOfRangeException("depthOrDeviation", "Modulation control must be finite.");
             if (carrierHz <= 0 || carrierHz >= sampleRateHz / 2)
                 throw new ArgumentOutOfRangeException("carrierHz", "Carrier must be > 0 and < SampleRate/2.");
             if (modulator == null) throw new ArgumentNullException("modulator");
@@ -106,14 +110,16 @@ namespace Enf.OcsFFT.Core.Signals
                 }
                 for (int i = 0; i < _fskTones.Length; i++)
                 {
-                    if (_fskTones[i] <= 0 || _fskTones[i] >= sampleRateHz / 2)
+                    if (double.IsNaN(_fskTones[i]) || double.IsInfinity(_fskTones[i])
+                        || _fskTones[i] <= 0 || _fskTones[i] >= sampleRateHz / 2)
                     {
                         throw new ArgumentOutOfRangeException("fskTones",
                             "Multi-FSK tone " + i + " must be > 0 and < SampleRate/2.");
                     }
                 }
             }
-            if (mode == ModulationMode.Fsk && (markHz <= 0 || markHz >= sampleRateHz / 2))
+            if (mode == ModulationMode.Fsk && (double.IsNaN(markHz) || double.IsInfinity(markHz)
+                || markHz <= 0 || markHz >= sampleRateHz / 2))
             {
                 throw new ArgumentOutOfRangeException("markHz",
                     "FSK mark must be > 0 and < SampleRate/2.");
@@ -188,8 +194,14 @@ namespace Enf.OcsFFT.Core.Signals
                                                double amplitude, ISampleSource modulator)
         {
             if (tonesHz == null) throw new ArgumentNullException("tonesHz");
-            return new ModulatedSignal(sampleRateHz, tonesHz[0], amplitude, modulator, 0,
-                                       ModulationMode.MultiFsk, tonesHz[0], tonesHz);
+            // Capture before accessing the first tone: an empty table is a
+            // named argument error, and later caller edits cannot select a
+            // carrier different from the owned tone table.
+            double[] tones = (double[])tonesHz.Clone();
+            if (tones.Length < 2)
+                throw new ArgumentOutOfRangeException("tonesHz", "Multi-FSK needs at least 2 tones.");
+            return new ModulatedSignal(sampleRateHz, tones[0], amplitude, modulator, 0,
+                                       ModulationMode.MultiFsk, tones[0], tones);
         }
 
         /// <summary>R222 (SL-7): QPSK — the modulator level m∈[−1,1] picks one

@@ -244,6 +244,8 @@ def main():
     add('signal-sweep-mutations', 'tools/SignalSweepProbe/run_mutations.py', runtime_core + ['--out', out / 'signal-sweep-mutations'])
     add('signal-sweep-wiring', 'tools/SignalSweepProbe/test_wiring.py')
     runtime_probe('signal-shape-contract', 'SignalShapeContractProbe')
+    add('signal-modulation-parameters', 'tools/SignalModulationProbe/run_linux.py', runtime_core + ['--out', out / 'signal-modulation-parameters'])
+    add('signal-modulation-parameter-mutations', 'tools/SignalModulationProbe/run_mutations.py', runtime_core + ['--out', out / 'signal-modulation-parameter-mutations'])
     add('signal-shape-wiring', 'tools/SignalShapeContractProbe/test_wiring.py')
     add('report-twin-strict-controls', 'tools/TwinStrictFuzzProbe/test_controls.py')
     add('report-twin-strict-fuzz', 'tools/TwinStrictFuzzProbe/run_linux.py', ['--work', out / 'report-twin-strict-fuzz'])
