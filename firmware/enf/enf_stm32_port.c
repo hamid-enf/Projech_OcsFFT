@@ -2771,9 +2771,9 @@ static uint32_t la_stream_rpos;
 static uint32_t la_actual_rate;
 static uint64_t la_stream_last_us;
 
-/* R186: 256 KB deep SDRAM RLE staging queue (65,536 transitions x 4 B) fed
- * from completed Hardware Double-Buffer (DMA_SxCR_DBM, M0AR/M1AR) banks.
- * Absorbs arbitrary bus/Ethernet bursts without losing a single sample. */
+/* R186: 256 KB SDRAM RLE staging queue (65,536 entries x 4 B) fed from
+ * Hardware Double-Buffer DMA. Bounded storage absorbs bursts, not unlimited
+ * backpressure. Gap markers keep queued pre-gap runs separate from later data. */
 #define LA_RLE_Q_CAP   65536u
 #define LA_RLE_Q_MASK  (LA_RLE_Q_CAP - 1u)
 #define LA_RLE_Q_BYTES (LA_RLE_Q_CAP * 4u)
@@ -3396,8 +3396,10 @@ static void port_logic_set_lane_mask(void *ctx, uint16_t lane_mask)
     la_lane_mask = (uint16_t)(lane_mask & port_logic_supported_lanes(ctx));
 }
 
-/* A loss count is a u32 wire value. Saturate rather than wrapping to zero
- * if prolonged backpressure exceeds what one report can represent. */
+/* A loss count is a u32 wire value. Saturate rather than wrapping.
+ * The rejected-new-sample portion is exact until saturation. Any count
+ * containing a raw DMA-overrun is an estimate, even if saturated: NDTR
+ * alone cannot reveal complete unseen laps or prove a lower bound. */
 static void la_rle_note_drop(uint32_t count)
 {
     if (count > 0xFFFFFFFFu - la_q_dropped) {
@@ -3407,16 +3409,33 @@ static void la_rle_note_drop(uint32_t count)
     }
 }
 
-/* The wire can mark a gap only BEFORE a block, not inside it. On a raw DMA
- * overrun, discard older queued runs as well so they cannot be joined to
- * the new tail under a single pre-block loss report. This scan runs only
- * on the exceptional overrun path, not once per captured sample. */
-static void la_rle_discard_queue(void)
+/* The data wire marks a gap BEFORE a block, never inside it. Store each
+ * gap in two run==0 queue entries: the two words are its low/high u16.
+ * Runs always have length >= 1, so this needs no extra SDRAM array or wire
+ * change. Queue operations are owned by the same poll thread as before. */
+static void la_rle_flush_gap(void)
 {
-    while (la_q_tail != la_q_head) {
-        la_rle_note_drop((uint32_t)la_rle_run[la_q_tail & LA_RLE_Q_MASK]);
-        la_q_tail++;
+    uint32_t used = la_q_head - la_q_tail;
+    if (la_q_dropped == 0u) return;
+    if (used >= 2u && la_rle_run[(la_q_head - 1u) & LA_RLE_Q_MASK] == 0u) {
+        uint32_t lo = (la_q_head - 2u) & LA_RLE_Q_MASK;
+        uint32_t hi = (la_q_head - 1u) & LA_RLE_Q_MASK;
+        uint32_t old = (uint32_t)la_rle_word[lo] | ((uint32_t)la_rle_word[hi] << 16);
+        uint32_t value = (la_q_dropped > 0xFFFFFFFFu - old) ? 0xFFFFFFFFu : old + la_q_dropped;
+        la_rle_word[lo] = (uint16_t)value;
+        la_rle_word[hi] = (uint16_t)(value >> 16);
+        la_q_dropped = 0u;
+    } else if (used <= LA_RLE_Q_CAP - 2u) {
+        uint32_t lo = la_q_head & LA_RLE_Q_MASK;
+        uint32_t hi = (la_q_head + 1u) & LA_RLE_Q_MASK;
+        la_rle_run[lo] = la_rle_run[hi] = 0u;
+        la_rle_word[lo] = (uint16_t)la_q_dropped;
+        la_rle_word[hi] = (uint16_t)(la_q_dropped >> 16);
+        la_q_head += 2u;
+        la_q_dropped = 0u;
     }
+    /* If full, leave the pending gap AFTER the queued runs. New samples
+     * cannot be appended until it has a position; account for them below. */
 }
 
 static void la_rle_push_words(const uint16_t *words, uint16_t count)
@@ -3425,16 +3444,25 @@ static void la_rle_push_words(const uint16_t *words, uint16_t count)
     uint16_t mask = la_lane_mask;
     for (i = 0u; i < count; i++) {
         uint16_t w = (uint16_t)(words[i] & mask);
+        if (la_q_dropped != 0u) {
+            la_rle_flush_gap();
+            if (la_q_dropped != 0u) {
+                la_rle_note_drop(1u);
+                continue;
+            }
+        }
         if (la_q_head != la_q_tail) {
             uint32_t last = (la_q_head - 1u) & LA_RLE_Q_MASK;
-            if (la_rle_word[last] == w && la_rle_run[last] < 65535u) {
+            if (la_rle_run[last] != 0u && la_rle_word[last] == w && la_rle_run[last] < 65535u) {
                 la_rle_run[last] = (uint16_t)(la_rle_run[last] + 1u);
                 continue;
             }
         }
         if ((la_q_head - la_q_tail) >= LA_RLE_Q_CAP) {
-            la_rle_note_drop((uint32_t)la_rle_run[la_q_tail & LA_RLE_Q_MASK]);
-            la_q_tail++;
+            /* Preserve already queued data. Bounded memory cannot preserve
+             * a new transition indefinitely; report it after that prefix. */
+            la_rle_note_drop(1u);
+            continue;
         }
         la_rle_word[la_q_head & LA_RLE_Q_MASK] = w;
         la_rle_run[la_q_head & LA_RLE_Q_MASK] = 1u;
@@ -3475,16 +3503,14 @@ static void la_rle_pump_from_dbm(void)
                 : 0ull;
 
     if (est_samples >= (uint64_t)safe_cap || raw_avail > safe_cap) {
-        /* The raw ring may already have lapped while the RLE queue still
-         * holds older runs. There is no in-block seam on the wire. Discard
-         * both the queue and the ambiguous raw tail, then emit a loss-only
-         * notice before later samples. The elapsed-time count is an estimate;
-         * saturation keeps an extended loss from wrapping to zero. */
+        /* NDTR/time cannot prove the number of laps. Preserve already queued
+         * runs, discard the ambiguous raw span, and mark its estimated loss
+         * AFTER the prefix. Later samples cannot merge across that marker. */
         uint64_t pending = est_samples > (uint64_t)raw_avail
                          ? est_samples : (uint64_t)raw_avail;
         uint32_t dropped = pending > 0xFFFFFFFFull ? 0xFFFFFFFFu : (uint32_t)pending;
-        la_rle_discard_queue();
         la_rle_note_drop(dropped == 0u ? 1u : dropped);
+        la_rle_flush_gap();
         la_q_rpos = wpos;
         la_q_last_us = now_us;
         la_q_rem_num = 0ull;
@@ -3538,26 +3564,30 @@ static uint16_t port_logic_stream_peek_rle(void *ctx, uint16_t *out_index,
 
     (void)ctx;
     la_rle_pump_from_dbm();
-    if (out_dropped != NULL) {
-        *out_dropped = la_q_dropped;
-    }
-    if (out_samples != NULL) {
-        *out_samples = 0u;
-    }
-    if (out_index == NULL || out_word == NULL || max_pairs == 0u) {
-        return 0u;
-    }
+    la_rle_flush_gap();
+    if (out_dropped != NULL) *out_dropped = 0u;
+    if (out_samples != NULL) *out_samples = 0u;
+    if (out_index == NULL || out_word == NULL || max_pairs == 0u) return 0u;
 
-    for (cur = la_q_tail; cur != la_q_head; cur++) {
+    cur = la_q_tail;
+    if (cur != la_q_head && la_rle_run[cur & LA_RLE_Q_MASK] == 0u) {
+        uint32_t lo = la_rle_word[cur & LA_RLE_Q_MASK];
+        uint32_t hi = la_rle_word[(cur + 1u) & LA_RLE_Q_MASK];
+        /* Never conceal a gap from a caller that did not request it. */
+        if (out_dropped == NULL) return 0u;
+        *out_dropped = lo | (hi << 16);
+        cur += 2u;
+    }
+    for (; cur != la_q_head; cur++) {
         uint32_t idx = cur & LA_RLE_Q_MASK;
         uint16_t w = la_rle_word[idx];
         uint16_t run = la_rle_run[idx];
         uint32_t room;
         uint16_t take_run;
 
-        if (run == 0u) {
-            continue;
-        }
+        /* A later marker belongs to the next packet, even when both sides
+         * carry the same level. Never synthesize continuity across it. */
+        if (run == 0u) break;
         if (pairs > 0u && w == prev_w) {
             room = 65535u - samples;
             if (room == 0u) {
@@ -3597,10 +3627,14 @@ static uint16_t port_logic_stream_peek_rle(void *ctx, uint16_t *out_index,
 static void port_logic_stream_commit_rle(void *ctx, uint32_t samples)
 {
     (void)ctx;
-    la_q_dropped = 0u;
+    /* Commit only the gap and sample count returned by the preceding peek.
+     * A defensive oversize count never consumes a later gap or its data. */
+    if (la_q_tail != la_q_head && la_rle_run[la_q_tail & LA_RLE_Q_MASK] == 0u)
+        la_q_tail += 2u;
     while (samples > 0u && la_q_tail != la_q_head) {
         uint32_t idx = la_q_tail & LA_RLE_Q_MASK;
         uint16_t run = la_rle_run[idx];
+        if (run == 0u) break;
         if ((uint32_t)run <= samples) {
             samples -= (uint32_t)run;
             la_q_tail++;

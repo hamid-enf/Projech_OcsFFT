@@ -1538,21 +1538,26 @@ int main(void)
               pairs == 2u && samples == 10u && dropped == 0u
               && idx[0] == 0u && wrd[0] == 0u && idx[1] == 5u && wrd[1] == 1u);
 
-        /* After 200 new sample periods the DMA has lapped its safe tail.
-         * Conservatively discard that ambiguous raw tail AND the ten old
-         * queued samples; report them without joining either to new data. */
+        /* The old queue is valid. Keep it even when the raw ring may have
+         * lapped; the time-based count of the ambiguous raw span remains an
+         * estimate and belongs BETWEEN the old and the fresh samples. */
         for (k = 0u; k < 128u; k++) ring[k] = 1u;
         stub_dwt.CYCCNT += 200u * 480u;
         pairs = port->logic_stream_peek_rle(NULL, idx, wrd, 16u, &samples, &dropped);
-        check("logic RLE overrun: report loss separately, without joining old and new data",
-              pairs == 0u && samples == 0u && dropped == 210u);
-        port->logic_stream_commit_rle(NULL, 0u);
+        check("logic RLE overrun: queued prefix survives before estimated gap",
+              pairs == 2u && samples == 10u && dropped == 0u
+              && idx[0] == 0u && wrd[0] == 0u && idx[1] == 5u && wrd[1] == 1u);
+        port->logic_stream_commit_rle(NULL, 10u);
         stub_dwt.CYCCNT += 8u * 480u;
         stub_dma2_stream4.NDTR = 64u - 18u;
         pairs = port->logic_stream_peek_rle(NULL, idx, wrd, 16u, &samples, &dropped);
-        check("logic RLE overrun: fresh post-gap samples follow the cleared loss",
-              pairs == 1u && samples == 8u && dropped == 0u
+        check("logic RLE overrun: fresh post-gap samples carry the preceding estimate",
+              pairs == 1u && samples == 8u && dropped == 200u
               && idx[0] == 0u && wrd[0] == 1u);
+        port->logic_stream_commit_rle(NULL, 8u);
+        pairs = port->logic_stream_peek_rle(NULL, idx, wrd, 16u, &samples, &dropped);
+        check("logic RLE overrun: successful commit acknowledges gap once",
+              pairs == 0u && samples == 0u && dropped == 0u);
         port->logic_stop(NULL);
 
         /* Repeated loss-only peeks without commit exceed u32 in simulated

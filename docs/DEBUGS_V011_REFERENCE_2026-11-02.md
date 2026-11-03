@@ -2,6 +2,8 @@
 
 # مرجع وضعیت سه سشن Debugs v0.11
 
+**ارجاع جاری R282.495:** صف RLE در مدل پورت بعد از overrun دیگر کل prefix ذخیره‌شده را دور نمی‌ریزد؛ gap بین prefix و suffix حفظ می‌شود و full queue نمونهٔ جدید را با شمار گزارش‌شده رد می‌کند. probe پورت **۲۰/۰** و wire مصنوعی **۶/۰** در هر دو build، و mutant **۷/۷**؛ زمان×نرخ همچنان تخمینی و صفر loss، شمار دقیق دورهای DMA و برد تأیید نشده‌اند. A-FW-03/A-FW-04/B03 باز، و شمار **۱۴/۱۱۵/۳۳** تغییری نکرده است. کرش با خواست کاربر فعلاً معوق است. [شرح](THREE_SESSION_PROGRESS_R495_2026-11-03.md).
+
 **ارجاع جاری R282.494:** [گزارش شش راند](INTEGRITY_PROGRESS_R489_R494_2026-11-03.md) سنجش ناقص، UDP/STOP، Signal Lab، Manchester و Native را با شاهد و حدود آنها تفکیک می‌کند. شمار **۱۴ انجام‌شده، ۱۱۵ باز، ۳۳ در صف** در ۱۶۲ ردیف هم‌پوشان است؛ B4، SL-17، R-08 و F10 همچنان بازند. loopback/fake برای pin و STOP در خطا **25/0** است، نه پذیرش Windows/برد یا اثبات علت کرش.
 
 **ارجاع پیشین R282.493:** snap کرسر دیجیتال Native فقط لبهٔ واقعی داخل viewport فعلی، شامل دو مرز آن، را می‌پذیرد؛ لبهٔ بیرون حتی نزدیک کرسر دیگر نمای دروغین نمی‌سازد. oracle پنجرهٔ تصادفی و fake-WPF/جهش در [روش](../tools/NativeChartProbe/README.md) ثبت شده‌اند؛ تست واقعی WPF، برد و مقایسه با SciChart نیستند. F10 باز و SciChart محفوظ؛ شمار ۱۴/۱۱۵/۳۳ بدون تغییر.
@@ -228,7 +230,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 |---|---|---|---|
 | <code dir="ltr">A-FW-01</code> | بررسی | **باز** | پیشنهاد MPU/cache با تنظیمات Cube و سخت‌افزار واقعی بررسی شود؛ تغییر یک bit بدون سنجش coherence مجاز نیست. |
 | <code dir="ltr">A-FW-02</code> | خرابی | **باز** | ring فعلی و lap چندگانه؛ طرح SDRAM/DBM/TC-IRQ و شمارندهٔ دقیق نیازمند قرارداد و بنچ است. |
-| <code dir="ltr">A-FW-03</code> | خرابی | **باز** | <code dir="ltr">la_rle_discard_queue</code> همچنان در firmware دیده می‌شود؛ نگهداری صف و گزارش loss واقعی لازم است. |
+| <code dir="ltr">A-FW-03</code> | خرابی | **باز** | prefix صف در overrun حفظ و gap قبل از suffix گزارش می‌شود؛ full queue نمونهٔ جدید را با gap رد می‌کند. fake-HAL/wire و mutant در [R495](THREE_SESSION_PROGRESS_R495_2026-11-03.md)؛ شمار دقیق raw-overwrite/برد و شرط حذف‌نشدن دادهٔ جدید همچنان بازند. |
 | <code dir="ltr">A-FW-04</code> | خرابی | **باز** | شمارندهٔ دقیق به جای تخمین زمان×نرخ، با رفتار wrap و stop باید پیاده/اندازه‌گیری شود. |
 | <code dir="ltr">A-FW-05</code> | بهینه‌سازی | **باز** | بودجهٔ ارسال، صف و link-pressure با ظرفیت واقعی سنجیده شوند؛ zero loss ادعا نشود. |
 | <code dir="ltr">A-FW-06</code> | بهینه‌سازی | **در صف** | descriptor و pbuf/zero-copy نیازمند پیکربندی lwIP و سنجش دستگاه‌اند. |
@@ -278,7 +280,7 @@ overflow مصنوعی شاخص در مرز <code dir="ltr">DeviceStreamSource</c
 |---|---|---|---|
 | <code dir="ltr">B01</code> | بررسی | **باز** | MPU/cache و چرخهٔ واقعی RLE؛ نگاشت <code dir="ltr">A-FW-01</code>. |
 | <code dir="ltr">B02</code> | قابلیت | **در صف** | ring بزرگ/TC-IRQ و شمارندهٔ قابل‌اتکا؛ ظرفیت و آزمون طولانی برد. |
-| <code dir="ltr">B03</code> | خرابی | **باز** | discard صف RLE هنوز دیده می‌شود؛ اول حفظ داده و حساب loss معلوم. |
+| <code dir="ltr">B03</code> | خرابی | **باز** | حذف کل prefix صف در fake-HAL اصلاح شد؛ هنگام full، نمونهٔ جدید رد و gap پس از prefix درج می‌شود. تخمین خام و حفظ بدون loss در برد هنوز بازند؛ [R495](THREE_SESSION_PROGRESS_R495_2026-11-03.md). |
 | <code dir="ltr">B04</code> | خرابی | **باز** | <code dir="ltr">netGap</code> موجود است؛ overflow مجموع اکنون صریحاً رد می‌شود و sequence نامعلوم همچنان throw می‌کند. بازیابی، قرارداد loss و برد باقی‌اند؛ retry مصنوعی تضمین retry واقعی نیست. |
 | <code dir="ltr">B05</code> | قابلیت | **باز** | gap طول‌دار، index، محور و CSV/VCD سرتاسری و فایل قدیمی بررسی شوند. |
 | <code dir="ltr">B06</code> | بهینه‌سازی | **در صف** | decoder افزایشی background و snapshot کم‌قفل با coverage کل جریان. |
