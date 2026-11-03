@@ -6219,6 +6219,22 @@ namespace Enf.OcsFFT.App.Views
             FindPattern();
         }
 
+        // Preserve the existing printable-text fallback, but do not silently
+        // turn a hex-looking expression with a bare/nested prefix into a
+        // shorter byte pattern (or reinterpret it as a literal).
+        private static bool IsHexLikeSearch(string text)
+        {
+            foreach (char c in text)
+            {
+                if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+                    || (c >= 'A' && c <= 'F') || c == 'x' || c == 'X'
+                    || c == ' ' || c == ',' || c == ';' || c == '\t' || c == '\r' || c == '\n')
+                    continue;
+                return false;
+            }
+            return true;
+        }
+
         private void FindPattern()
         {
             if (_events == null)
@@ -6239,8 +6255,15 @@ namespace Enf.OcsFFT.App.Views
             {
                 pattern = ProtocolPattern.Parse(text);
             }
-            catch (ArgumentException)
+            catch (ArgumentException parseError)
             {
+                if (parseError is ProtocolPattern.InvalidHexPrefixException && IsHexLikeSearch(text))
+                {
+                    _patternMatches.Clear();
+                    _patternMatchIndex = -1;
+                    SearchStatus.Text = "bad hex pattern: " + parseError.Message;
+                    return;
+                }
                 // Not hex — accept literal text ("ENF") when printable.
                 bool printable = true;
                 foreach (char c in text)

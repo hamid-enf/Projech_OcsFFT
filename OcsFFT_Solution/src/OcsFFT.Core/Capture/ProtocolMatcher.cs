@@ -12,7 +12,8 @@
 //   * legacy events use consecutive (source, lane) runs. Scoped events
 //     keep separate (source, lane, frame group) runs even when interleaved;
 //     unknown content on the same run, or unscoped ambiguous content on
-//     its source/lane, BREAKS the run;
+//     its source/lane, BREAKS the run; a byte with an invalid or open
+//     end is unknown for matching but remains visible in the database;
 //   * the byte value comes from the FIRST 0xNN token of the label
 //     (the decoders' stable row format: "0x48 'H'", "0x2A '*' ACK");
 //   * a match of N bytes spans N events: StartSeconds = the first
@@ -34,6 +35,14 @@ namespace Enf.OcsFFT.Core.Capture
     /// stream (by event source, e.g. "uart-rx").</summary>
     public sealed class ProtocolPattern
     {
+        /// <summary>A 0x prefix without its own immediate hexadecimal digits.
+        /// It remains an ArgumentException for existing API callers.</summary>
+        public sealed class InvalidHexPrefixException : ArgumentException
+        {
+            public InvalidHexPrefixException()
+                : base("A 0x prefix must be immediately followed by hex digits.") { }
+        }
+
         /// <summary>The bytes to find (at least one).</summary>
         public byte[] Bytes = new byte[0];
 
@@ -63,7 +72,14 @@ namespace Enf.OcsFFT.Core.Capture
                 if (c == '0' && i + 1 < hex.Length
                     && (hex[i + 1] == 'x' || hex[i + 1] == 'X'))
                 {
-                    i += 2;
+                    // A prefix is not a byte: accepting an empty or nested
+                    // prefix silently shortens the requested trigger pattern.
+                    int after = i + 2;
+                    if (after >= hex.Length || !IsHex(hex[after])
+                        || (hex[after] == '0' && after + 1 < hex.Length
+                            && (hex[after + 1] == 'x' || hex[after + 1] == 'X')))
+                        throw new InvalidHexPrefixException();
+                    i = after;
                     continue;
                 }
                 if (!IsHex(c))
@@ -228,6 +244,10 @@ namespace Enf.OcsFFT.Core.Capture
             foreach (CaptureEvent entry in events)
             {
                 byte? value = ParseLabelByte(entry.Label);
+                // A byte with an invalid or open end is not a trustworthy
+                // span; keep it visible in the database but treat it as an
+                // unknown-content wall on this stream, never as a trigger.
+                if (value.HasValue && !HasUsableByteEnd(entry)) value = null;
                 // A byte-shaped row from a decoder that did not respect a
                 // seam is itself unreliable, even for a one-byte search.
                 if (value.HasValue && entry.EndSeconds.HasValue
@@ -513,6 +533,7 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 CaptureEvent entry = events[i];
                 byte? value = ParseLabelByte(entry.Label);
+                if (value.HasValue && !HasUsableByteEnd(entry)) value = null;
                 var stream = new StreamKey(entry.Source, entry.Lane);
                 if (entry.FrameGroup != null)
                 {
@@ -572,6 +593,15 @@ namespace Enf.OcsFFT.Core.Capture
         {
             List<ProtocolMatch> matches = Find(database, pattern, fromSeconds, null);
             return matches.Count > 0 ? matches[0] : null;
+        }
+
+        // Null is a legitimate point event. Open ends remain displayable in
+        // EventDatabase, but cannot establish a completed byte for matching.
+        private static bool HasUsableByteEnd(CaptureEvent entry)
+        {
+            if (!entry.EndSeconds.HasValue) return true;
+            double end = entry.EndSeconds.Value;
+            return !double.IsNaN(end) && !double.IsInfinity(end) && end >= entry.TimeSeconds;
         }
 
         /// <summary>The first 0xNN byte value in a decoder row label
