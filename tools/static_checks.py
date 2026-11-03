@@ -2148,6 +2148,11 @@ def check_type_mashups():
             token = m.group(1)
             if token in repo_types or token in keywords or token in allowed_external:
                 continue
+            # A real System.IO type can otherwise look like the blend of
+            # two unrelated repository exceptions. Require the import in
+            # masked code; comments cannot grant the exemption.
+            if token == "InvalidDataException" and re.search(r"\busing\s+System\s*\.\s*IO\s*;", text):
+                continue
             reason = None
             # 1. the TYPO: edit distance <= 2 from a repo type (checked
             # BEFORE the base-name exemption - SignalRecip hides inside
@@ -4235,7 +4240,9 @@ def check_mean_locals_divided():
     containing 'mean' that is accumulated (+=) and appears beside a
     comparison operator, yet never receives a division (/= or an
     assignment whose right side carries '/'), is a sum masquerading as
-    a mean - the naming contract, enforced."""
+    a mean. R519 also recognizes the specific online update
+    m += (x - m) / count. This is a structural heuristic, not a proof
+    that count or the numerical mean is correct."""
     problems = []
     for path in list(iter_files(SOLUTION, (".cs",))):
         code = read_text(path).decode("utf-8-sig", "replace")
@@ -4248,6 +4255,14 @@ def check_mean_locals_divided():
                 continue
             if re.search(r"\b" + re.escape(name) + r"\s*=[^;=]+/", masked):
                 continue   # assigned a divided value somewhere
+            # Online update m += (sample - m) / count is already a mean.
+            # Every += for this name must match; an unrelated or commented
+            # update cannot excuse an undivided accumulation elsewhere.
+            updates = re.findall(r"\b" + re.escape(name) + r"\s*\+=\s*([^;]+);", masked)
+            online = re.compile(r"\s*\(\s*[^();=]+-\s*" + re.escape(name)
+                                + r"\s*\)\s*/\s*[A-Za-z_]\w*\s*")
+            if updates and all(online.fullmatch(update) for update in updates):
+                continue
             for c in re.finditer(
                     r"(?:\b" + re.escape(name)
                     + r"\s*(?:>=|<=|>|<))|(?:(?:>=|<=|>|<)\s*[^;\n]*?\b"
@@ -12573,8 +12588,10 @@ def check_r282at_b31_the_autopsy():
         for f in files:
             if f.endswith(".cs"):
                 t = read_text(os.path.join(root_dir, f)).decode("utf-8-sig", "replace")
-                if "unsafe" in t:
-                    problems.append("src is no longer 100%% safe-mode: %s mentions unsafe (the B31 narrowing must be re-examined!)" % f)
+                # Only a C# unsafe keyword matters here, not prose, a
+                # quoted message, or an escaped identifier named @unsafe.
+                if re.search(r"(?<![\w@])unsafe\b", _mask_csharp(t)):
+                    problems.append("src is no longer 100%% safe-mode: %s contains unsafe code (the B31 narrowing must be re-examined!)" % f)
             elif f.endswith(".csproj"):
                 t = read_text(os.path.join(root_dir, f)).decode("utf-8-sig", "replace")
                 if "AllowUnsafeBlocks" in t:
@@ -45718,6 +45735,21 @@ def check_stream_ring_wrap_wiring():
 
 
 CHECKS.append(("R282.518 staging counter and Scope accounting wiring", check_stream_ring_wrap_wiring))
+
+
+def check_static_regression_518():
+    """Previously failing guards with independent positive/negative overlays."""
+    probe = os.path.join(ROOT, "tools", "StaticRegression518Probe", "test_guards.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["Static regression probe could not run: %s" % ex]
+    if result.returncode != 0 or "STATIC REGRESSION 518: 14/14" not in result.stdout:
+        return ["Static regression probe failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("R282.519 false-positive guard controls", check_static_regression_518))
 
 
 def main():
