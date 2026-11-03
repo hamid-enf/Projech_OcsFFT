@@ -229,6 +229,8 @@ def main():
     add('signal-sweep-wiring', 'tools/SignalSweepProbe/test_wiring.py')
     runtime_probe('signal-shape-contract', 'SignalShapeContractProbe')
     add('signal-shape-wiring', 'tools/SignalShapeContractProbe/test_wiring.py')
+    add('report-twin-strict-controls', 'tools/TwinStrictFuzzProbe/test_controls.py')
+    add('report-twin-strict-fuzz', 'tools/TwinStrictFuzzProbe/run_linux.py', ['--work', out / 'report-twin-strict-fuzz'])
     add('static-regression-518', 'tools/StaticRegression518Probe/test_guards.py')
     runtime_probe('stream-ring-wrap', 'StreamRingWrapProbe')
     add('stream-ring-wrap-mutations', 'tools/StreamRingWrapProbe/run_mutations.py', runtime_core + ['--out', out / 'stream-ring-wrap-mutations'])

@@ -45752,6 +45752,21 @@ def check_static_regression_518():
 CHECKS.append(("R282.519 false-positive guard controls", check_static_regression_518))
 
 
+def check_twin_strict_controls():
+    """Mutation controls for the scratch-only report twin; not firmware."""
+    probe = os.path.join(ROOT, "tools", "TwinStrictFuzzProbe", "test_controls.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["Report twin controls could not run: %s" % ex]
+    if result.returncode != 0 or "TWIN STRICT CONTROLS: 7/7" not in result.stdout:
+        return ["Report twin controls failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("R282.520 report twin strict fuzz controls", check_twin_strict_controls))
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

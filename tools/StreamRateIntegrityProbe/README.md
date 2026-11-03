@@ -1,5 +1,12 @@
 # Stream rate and adversarial index probes
 
+R519 immutable full battery stopped **26/217**, after **25 passes**, because
+this lexical rate guard still expected the pre-R518 `+=` form. R520 updates the
+anchors to the actual saturation-aware `AddIndexAccounting` calls; the guard
+now passes **1/1 + 8/8 negative controls**, index wiring **1/1 + 20/20**, and
+R518 ring wiring **1/1 + 10/10**. This targeted rerun does not make the failed
+full battery green; 191 R519 stages never ran.
+
 These run the actual Core device tap and a synchronous fake device, not a real
 capture, firmware, Windows or WPF. Index tests reject an entire frame whose
 nonnegative sample interval cannot have a representable Int64 exclusive end;

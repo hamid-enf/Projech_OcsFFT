@@ -16,8 +16,8 @@ def check(scope,source):
  expected_trim=('direct.InvalidRateMetadataFrames > 0', 'direct.ObservedRateChanges > 0',
                 'pumped.InvalidRateMetadataFrames > 0', 'pumped.ObservedRateChanges > 0',
                 'else if (timingAnomaly)', 'window timing is unverified')
- expected_stop=('invalidRateFrames += tap.InvalidRateMetadataFrames;',
-                'rateChanges += tap.ObservedRateChanges;',
+ expected_stop=('invalidRateFrames = AddIndexAccounting(invalidRateFrames, tap.InvalidRateMetadataFrames, ref accountingSaturated);',
+                'rateChanges = AddIndexAccounting(rateChanges, tap.ObservedRateChanges, ref accountingSaturated);',
                 'invalidRateFrames == 0 && rateChanges == 0',
                 'accepted frame(s) with invalid/unknown rate metadata', 'observed rate change(s)')
  return (all(x in trim for x in expected_trim) and all(x in stop for x in expected_stop)
@@ -30,8 +30,8 @@ def main():
            ('tap change guard','direct.ObservedRateChanges > 0'),
            ('pump invalid guard','pumped.InvalidRateMetadataFrames > 0'),
            ('pump change guard','pumped.ObservedRateChanges > 0'),
-           ('stop invalid accounting','invalidRateFrames += tap.InvalidRateMetadataFrames;'),
-           ('stop transition accounting','rateChanges += tap.ObservedRateChanges;'),
+           ('stop invalid accounting','invalidRateFrames = AddIndexAccounting(invalidRateFrames, tap.InvalidRateMetadataFrames, ref accountingSaturated);'),
+           ('stop transition accounting','rateChanges = AddIndexAccounting(rateChanges, tap.ObservedRateChanges, ref accountingSaturated);'),
            ('stop clean predicate','invalidRateFrames == 0 && rateChanges == 0')]
  if not check(scope,source): raise RuntimeError('current rate wiring incomplete')
  print('PASS: scope rate metadata wiring')
