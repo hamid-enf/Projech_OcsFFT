@@ -32,6 +32,10 @@
 
 `mirror_r281.py` روی HEAD پیش از این تغییرات **22/23** بود (H3 باز/قدیمی). پس از تغییر ساختار `WireLine` به cached array، pin قدیمی W7 نتیجه را به **21/23** رساند؛ با تطبیق pin و حفظ کنترل منفی جداگانه، دوباره **22/23** شد. خروج این mirror همچنان غیرصفر است و H3 رفع‌شده یا پاس کامل اعلام نمی‌شود.
 
+### بازیابی محیط و محدودیت وضعیت نهایی
+
+اجرای طولانی با بازسازی محیط قطع شد؛ تغییرات ثبت‌نشدهٔ پس از R494 (از جمله کار آزمایشی R495–R500)، snapshotها و cache ابزار از دست رفتند و جزئی از این نسخه نیستند. گزارش‌های آزمون آن نسخه‌های ازدست‌رفته را به R494 نسبت ندهید. باتری و static جامع نهایی برای کد حاضر **نتیجهٔ کامل و معتبر ندارند** و باید با ابزارهای بازسازی‌شده روی snapshot ثابت دوباره اجرا شوند؛ نتیجهٔ ناتمام، پاس نیست. پس از بازیابی فقط guardهای wiring، Scope، audit و بررسی تگ به‌طور مستقل اجرا شدند. ابزارهای SDK و کتابخانه‌های محلی ممکن است دیگر نصب نباشند؛ playbook نحوهٔ بازسازی را ثبت کرده است. نقص‌های عنوان‌شده در بخش باقیمانده از جمله اعلان خطا و wrap همچنان بازند.
+
 ### روش آزمایش بازتولیدپذیر
 
 از snapshot ثابت و خروجی تازه خارج checkout استفاده کنید. دستورات و پیش‌نیازها در [playbook](AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md)، [UDP](../tools/UdpFaultProbe/README.md)، [Measurement](../tools/PulseNonFiniteProbe/README.md)، [Manchester](../tools/ManchesterSeamProbe/README.md)، [Signal Lab](../tools/LoopPeriodEdgeProbe/README.md) و [Native](../tools/NativeChartProbe/README.md) آمده‌اند. `tools/Round464Battery/run_linux.py` رگرسیون‌ها، negative controls و mutationهای تازه را در مراحل مجزا ثبت و در نخستین شکست متوقف می‌کند؛ شمار خروج صفر را از `results.jsonl` همان اجرا بخوانید. `--skip-static` باتری جزئی است و static جامع باید جدا روی همان snapshot اجرا شود. خروجی scratch و metadata ‏WPF ثالث، build ویندوز یا پذیرش برد نیستند.
