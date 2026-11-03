@@ -541,6 +541,23 @@ namespace Enf.OcsFFT.App.Views
                 : 0; // 0 = div, 1 = µV, 2 = mV, 3 = V
         }
 
+        // Math cards may contain products, ratios or cascaded transforms.
+        // These are numeric display units; engineering-voltage suffixes from
+        // old configurations remain accepted as scale multipliers only.
+        private static string FormatMathScale(double value)
+        {
+            return value.ToString("G6", CultureInfo.InvariantCulture) + " a.u.";
+        }
+
+        private static bool TryParseMathScale(string raw, out double value)
+        {
+            string text = (raw ?? "").Trim();
+            if (text.EndsWith("a.u.", StringComparison.OrdinalIgnoreCase))
+                text = text.Substring(0, text.Length - 4).Trim();
+            bool ignoredSuffix;
+            return TryParseEngineeringVolts(text, out value, out ignoredSuffix);
+        }
+
         private static double UnitIndexVoltsScale(int unitIdx)
         {
             if (unitIdx == 1) return 1e-6; // µV
@@ -1044,8 +1061,10 @@ namespace Enf.OcsFFT.App.Views
             "AND(A, B)",
             "OR(A, B)",
             "XOR(A, B)",
-            "dA/dt (Deriv)",
-            "\u222b(A\u2212DC)dt"
+            "Difference (display-scaled)",
+            "AC accumulator (display-scaled)",
+            "dA/dt ([A]/s)",
+            "Integral A ([A]*s)"
         };
 
         private void OnAddMathChannel(object sender, RoutedEventArgs e)
@@ -1431,20 +1450,21 @@ namespace Enf.OcsFFT.App.Views
                     Padding = new Thickness(5, 1, 3, 1),
                     FontSize = 11,
                     VerticalContentAlignment = VerticalAlignment.Center,
-                    IsEditable = true
+                    IsEditable = true,
+                    ToolTip = "Math scale is numeric units per division; physical units are not tracked through stages."
                 };
                 int bestV = 12;
                 double bestDist = double.PositiveInfinity;
                 for (int k = 0; k < AnalogVdivLabels.Length; k++)
                 {
-                    vdivCombo.Items.Add(AnalogVdivLabels[k]);
+                    vdivCombo.Items.Add(FormatMathScale(AnalogVdivSteps[k]));
                     double d = Math.Abs(AnalogVdivSteps[k] - cardState.VoltsPerDiv);
                     if (d < bestDist) { bestDist = d; bestV = k; }
                 }
                 if (bestDist > 1e-7 * Math.Max(1.0, cardState.VoltsPerDiv))
                 {
                     vdivCombo.SelectedIndex = -1;
-                    vdivCombo.Text = FormatScaleVolts(cardState.VoltsPerDiv);
+                    vdivCombo.Text = FormatMathScale(cardState.VoltsPerDiv);
                 }
                 else
                 {
@@ -1773,8 +1793,7 @@ namespace Enf.OcsFFT.App.Views
                 vdivCombo.LostFocus += delegate
                 {
                     double customVpd;
-                    bool hadSuf;
-                    if (vdivCombo.SelectedIndex < 0 && TryParseEngineeringVolts(vdivCombo.Text, out customVpd, out hadSuf) && customVpd >= 1e-5)
+                    if (vdivCombo.SelectedIndex < 0 && TryParseMathScale(vdivCombo.Text, out customVpd) && customVpd >= 1e-5)
                     {
                         cardState.VoltsPerDiv = Math.Min(100.0, customVpd);
                         ReevaluateAllMathCards();
@@ -1950,7 +1969,18 @@ namespace Enf.OcsFFT.App.Views
                 StatusText.Text = "Capture or evaluate this Math/Peeler stage first before sending to Arb Lab.";
                 return;
             }
-            double fs = (_capture != null && _capture.SampleRateHz > 0.0) ? _capture.SampleRateHz : 200000.0;
+            if (_capture == null || double.IsNaN(_capture.SampleRateHz)
+                || double.IsInfinity(_capture.SampleRateHz) || !(_capture.SampleRateHz > 0.0))
+            {
+                StatusText.Text = "Cannot send Math/Peeler values without the capture's finite sample rate.";
+                return;
+            }
+            if (MessageBox.Show(this,
+                    "Math/Peeler dimensions and calibration are not tracked through all stages. "
+                    + "Arb Lab will interpret these numeric values as volts, not preserve their original units. Continue?",
+                    "Interpret Math values as volts?", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            double fs = _capture.SampleRateHz;
             string mName = "MSO M" + (cardState.MathIndex + 1).ToString(CultureInfo.InvariantCulture)
                 + (cardState.IsPeelerStage
                     ? (" · " + MsoSignalPeeler.ModeDisplayName(cardState.PeelerMode))
@@ -2003,7 +2033,7 @@ namespace Enf.OcsFFT.App.Views
             if (card.VdivCombo != null)
             {
                 card.VdivCombo.SelectedIndex = -1;
-                card.VdivCombo.Text = FormatScaleVolts(card.VoltsPerDiv);
+                card.VdivCombo.Text = FormatMathScale(card.VoltsPerDiv);
             }
             ReevaluateAllMathCards();
         }
@@ -2267,7 +2297,8 @@ namespace Enf.OcsFFT.App.Views
                 if (int.TryParse(sel.Substring(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out mNum))
                     slot = MsoUnifiedChart.FirstMathSlot + Math.Max(0, Math.Min(MsoUnifiedChart.MathCount - 1, mNum - 1));
             }
-            MsoChart.SetCursorReferenceScale(sel, MsoChart.GetSlotVoltsPerDiv(slot), MsoChart.GetSlotYPosDiv(slot));
+            MsoChart.SetCursorReferenceScale(sel, MsoChart.GetSlotVoltsPerDiv(slot), MsoChart.GetSlotYPosDiv(slot),
+                slot < MsoUnifiedChart.AnalogCount);
             UpdateCursorDockReadout();
         }
 
@@ -2321,14 +2352,16 @@ namespace Enf.OcsFFT.App.Views
                 lines.Add("\u0394t=" + EngineeringFormat.Format(dt, "s") + fStr);
             }
             double v1, v2;
-            if (MsoChart.TryGetVoltageCursors(out v1, out v2))
+            if (MsoChart.TryGetCursorValues(out v1, out v2))
             {
                 string refLbl = CursorRefCombo != null && CursorRefCombo.SelectedItem != null
                     ? CursorRefCombo.SelectedItem.ToString() : "CH1";
                 double dv = v2 - v1;
-                lines.Add("Y[" + refLbl + "] Y1=" + v1.ToString("0.###", CultureInfo.InvariantCulture)
-                    + " V  Y2=" + v2.ToString("0.###", CultureInfo.InvariantCulture) + " V");
-                lines.Add("\u0394V=" + (dv >= 0.0 ? "+" : "") + dv.ToString("0.###", CultureInfo.InvariantCulture) + " V");
+                string unit = MsoChart.CursorReferenceIsVoltage ? " V" : " a.u.";
+                string delta = MsoChart.CursorReferenceIsVoltage ? "\u0394V=" : "\u0394Y=";
+                lines.Add("Y[" + refLbl + "] Y1=" + v1.ToString("G6", CultureInfo.InvariantCulture)
+                    + unit + "  Y2=" + v2.ToString("G6", CultureInfo.InvariantCulture) + unit);
+                lines.Add(delta + (dv >= 0.0 ? "+" : "") + dv.ToString("G6", CultureInfo.InvariantCulture) + unit);
             }
             CursorDockReadout.Text = lines.Count > 0
                 ? string.Join("\n", lines.ToArray())

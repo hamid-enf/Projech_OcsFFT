@@ -28,11 +28,17 @@ namespace Enf.OcsFFT.Core.Signals
         DigitalAnd = 6,
         DigitalOr = 7,
         DigitalXor = 8,
-        Derivative = 9,
-        IntegralAc = 10
+        Derivative = 9,         // legacy, display-scaled differences
+        IntegralAc = 10,       // legacy, display-scaled AC accumulator
+        DerivativePerSecond = 11,
+        IntegralSeconds = 12
     }
 
-    /// <summary>Quantitative comparison between a computed Math trace and its primary operand A.</summary>
+    /// <summary>Legacy numeric impact fields. The historical *Volts names and
+    /// delta fields are retained for compatibility; inputs can be cascaded
+    /// math, so dimensional compatibility or calibration is NOT guaranteed.
+    /// SummaryText labels output units relative to A/B and omits potentially
+    /// dimensionally invalid voltage/dB comparisons.</summary>
     public sealed class MsoMathImpact
     {
         public double MinVolts;
@@ -79,15 +85,18 @@ namespace Enf.OcsFFT.Core.Signals
                 case MsoMathOp.DigitalAnd: return "AND(A, B)";
                 case MsoMathOp.DigitalOr: return "OR(A, B)";
                 case MsoMathOp.DigitalXor: return "XOR(A, B)";
-                case MsoMathOp.Derivative: return "dA/dt (norm)";
-                case MsoMathOp.IntegralAc: return "\u222b(A\u2212DC)dt";
+                case MsoMathOp.Derivative: return "difference (display-scaled)";
+                case MsoMathOp.IntegralAc: return "AC accumulator (display-scaled)";
+                case MsoMathOp.DerivativePerSecond: return "dA/dt ([A]/s)";
+                case MsoMathOp.IntegralSeconds: return "integral of A ([A]*s)";
                 default: return "A + B";
             }
         }
 
         public static bool UsesSecondOperand(MsoMathOp op)
         {
-            return op != MsoMathOp.Derivative && op != MsoMathOp.IntegralAc;
+            return op != MsoMathOp.Derivative && op != MsoMathOp.IntegralAc
+                && op != MsoMathOp.DerivativePerSecond && op != MsoMathOp.IntegralSeconds;
         }
 
         /// <summary>Project a digital lane bit out of packed bus words onto an analog-compatible
@@ -163,7 +172,7 @@ namespace Enf.OcsFFT.Core.Signals
             // These operations and their impact statistics use one sample
             // grid. Missing/non-finite operands and mismatched lengths do not
             // establish a physical zero, an endpoint extension, or alignment.
-            if (op < MsoMathOp.Add || op > MsoMathOp.IntegralAc)
+            if (op < MsoMathOp.Add || op > MsoMathOp.IntegralSeconds)
                 return Unavailable("Unknown MSO math operation.");
             if (a == null || a.Length == 0)
                 return Unavailable("Source A has no samples.");
@@ -337,12 +346,45 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                     break;
                 }
+
+                case MsoMathOp.DerivativePerSecond:
+                {
+                    // Backward difference at each right endpoint. The first
+                    // sample uses the first observed interval; no interval is
+                    // available for a singleton. Units are [A]/second.
+                    if (n < 2) return Unavailable("A derivative needs at least two samples.");
+                    for (int i = 1; i < n; i++)
+                    {
+                        double diff = a[i] - a[i - 1];
+                        y[i] = IsFinite(diff) ? diff * fs : a[i] * fs - a[i - 1] * fs;
+                    }
+                    y[0] = y[1];
+                    break;
+                }
+
+                case MsoMathOp.IntegralSeconds:
+                {
+                    // Full (not DC-removed) trapezoidal integral, with zero
+                    // at the first sample. Units are [A]*second; no unknown
+                    // pre-capture history or synchronization is invented.
+                    double acc = 0.0;
+                    y[0] = 0.0;
+                    for (int i = 1; i < n; i++)
+                    {
+                        double diff = a[i] - a[i - 1];
+                        double avg = IsFinite(diff) ? a[i - 1] + diff * 0.5
+                            : a[i - 1] * 0.5 + a[i] * 0.5;
+                        acc += avg / fs;
+                        y[i] = acc;
+                    }
+                    break;
+                }
             }
 
             for (int i = 0; i < n; i++)
                 if (!IsFinite(y[i]))
                     return Unavailable("The math result is non-finite at sample " + i.ToString(CultureInfo.InvariantCulture) + ".");
-            MsoMathImpact impact = BuildImpact(y, a, fs);
+            MsoMathImpact impact = BuildImpact(y, a, fs, op);
             if (!IsFinite(impact.MinVolts) || !IsFinite(impact.MaxVolts) || !IsFinite(impact.VppVolts)
                 || !IsFinite(impact.VrmsVolts) || !IsFinite(impact.MeanVolts)
                 || !IsFinite(impact.SourceAVppVolts) || !IsFinite(impact.SourceAVrmsVolts)
@@ -407,7 +449,7 @@ namespace Enf.OcsFFT.Core.Signals
             return hi >= lo ? (hi - lo) : 0.0;
         }
 
-        private static MsoMathImpact BuildImpact(double[] y, double[] a, double fs)
+        private static MsoMathImpact BuildImpact(double[] y, double[] a, double fs, MsoMathOp op)
         {
             int n = y.Length;
             double minY = double.PositiveInfinity, maxY = double.NegativeInfinity;
@@ -478,9 +520,10 @@ namespace Enf.OcsFFT.Core.Signals
                 varY += dy * dy;
                 varA += da * da;
             }
-            double corr = (varY > 1e-18 && varA > 1e-18)
-                ? (cov / Math.Sqrt(varY * varA))
-                : 0.0;
+            bool correlationAvailable = varY > 1e-18 && varA > 1e-18;
+            double corr = correlationAvailable
+                ? ((cov / Math.Sqrt(varY)) / Math.Sqrt(varA))
+                : 0.0; // legacy field; the text below does not call this a measured r
 
             double dVpp = vppY - vppA;
             double dVppPct = vppA > 1e-9 ? (100.0 * dVpp / vppA) : 0.0;
@@ -490,19 +533,29 @@ namespace Enf.OcsFFT.Core.Signals
             double dMean = meanY - meanA;
             double activePct = 100.0 * activeCount / n;
 
-            string signVpp = dVpp >= 0.0 ? "+" : "";
-            string signDb = dRmsDb >= 0.0 ? "+" : "";
-            string signDc = dMean >= 0.0 ? "+" : "";
-            string summary = "Vpp " + vppY.ToString("0.###", CultureInfo.InvariantCulture) + " V ("
-                + signVpp + dVppPct.ToString("0.0", CultureInfo.InvariantCulture) + "% vs A)"
-                + " \u00b7 Vrms " + rmsY.ToString("0.###", CultureInfo.InvariantCulture) + " V ("
-                + signDb + dRmsDb.ToString("0.00", CultureInfo.InvariantCulture) + " dB)"
-                + " \u00b7 \u0394DC " + signDc + dMean.ToString("0.###", CultureInfo.InvariantCulture) + " V"
-                + " \u00b7 Active " + activePct.ToString("0.0", CultureInfo.InvariantCulture) + "%"
+            // The operands may themselves be math channels. Their units and
+            // synchronization are not tracked here, so comparing volts/dB
+            // against A would assert dimensional facts we do not know.
+            string units;
+            switch (op)
+            {
+                case MsoMathOp.Multiply: units = "[A]*[B]"; break;
+                case MsoMathOp.Divide: units = "[A]/[B]"; break;
+                case MsoMathOp.DerivativePerSecond: units = "[A]/s"; break;
+                case MsoMathOp.IntegralSeconds: units = "[A]*s"; break;
+                case MsoMathOp.Derivative:
+                case MsoMathOp.IntegralAc: units = "display-scaled [A]"; break;
+                default: units = "unverified units"; break;
+            }
+            string summary = "Span " + vppY.ToString("G6", CultureInfo.InvariantCulture) + " " + units
+                + " \u00b7 RMS " + rmsY.ToString("G6", CultureInfo.InvariantCulture) + " " + units
+                + " \u00b7 Mean " + meanY.ToString("G6", CultureInfo.InvariantCulture) + " " + units
+                + " \u00b7 |Y|>1e-4: " + activePct.ToString("0.0", CultureInfo.InvariantCulture) + "%"
                 + (estFreq > 0.0
-                    ? (" \u00b7 f=" + FormatFreq(estFreq))
+                    ? (" \u00b7 estimated f=" + FormatFreq(estFreq))
                     : (" \u00b7 edges=" + edges.ToString(CultureInfo.InvariantCulture)))
-                + " \u00b7 r=" + corr.ToString("0.00", CultureInfo.InvariantCulture);
+                + " \u00b7 numeric r=" + (correlationAvailable ? corr.ToString("0.00", CultureInfo.InvariantCulture) : "n/a")
+                + "; input units/provenance unverified.";
 
             return new MsoMathImpact
             {

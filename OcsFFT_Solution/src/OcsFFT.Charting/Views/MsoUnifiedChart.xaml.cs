@@ -112,6 +112,7 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly List<DependencyPropertyDescriptor> _cursorWatchers = new List<DependencyPropertyDescriptor>();
         private readonly List<AnnotationBase> _cursorWatched = new List<AnnotationBase>();
         private string _cursorRefLabel = "CH1";
+        private bool _cursorReferenceIsVoltage = true;
         private double _cursorRefVoltsPerDiv = 1.0;
         private double _cursorRefYPosDiv = 2.2;
 
@@ -354,6 +355,14 @@ namespace Enf.OcsFFT.Charting.Views
             return (volts * 1e6).ToString("0.#", CultureInfo.InvariantCulture) + " \u00b5V";
         }
 
+        private static string FormatMidlineTag(int slot, string label, double value)
+        {
+            if (slot >= FirstDigitalSlot && slot < FirstMathSlot) return label + " mid";
+            return label + " mid " + (slot >= FirstMathSlot
+                ? value.ToString("G6", CultureInfo.InvariantCulture) + " a.u."
+                : FormatMidVoltsTag(value));
+        }
+
         private void RedrawMidlines()
         {
             if (Chart == null || Chart.Annotations == null) return;
@@ -387,9 +396,7 @@ namespace Enf.OcsFFT.Charting.Views
                     StrokeDashArray = new DoubleCollection { 5, 3 },
                     IsEditable = false
                 };
-                string tagText = slot >= FirstDigitalSlot && slot < FirstMathSlot
-                    ? (cfg.Label + " mid")
-                    : (cfg.Label + " mid " + FormatMidVoltsTag(midVolts));
+                string tagText = FormatMidlineTag(slot, cfg.Label, midVolts);
                 var tag = new TextAnnotation
                 {
                     CoordinateMode = AnnotationCoordinateMode.RelativeX,
@@ -1086,13 +1093,24 @@ namespace Enf.OcsFFT.Charting.Views
         // Draggable Oscilloscope Cursors (X1/X2 Time + Y1/Y2 Voltage/Div)
         // ==================================================================
 
+        // Preserve the old overload for physical-voltage callers. Math
+        // dimensions are not tracked through cascaded stages, so its cursor
+        // uses generic numeric units rather than labeling every result volts.
         public void SetCursorReferenceScale(string label, double voltsPerDiv, double yPosDiv)
         {
+            SetCursorReferenceScale(label, voltsPerDiv, yPosDiv, true);
+        }
+
+        public void SetCursorReferenceScale(string label, double unitsPerDiv, double yPosDiv, bool isVoltage)
+        {
             _cursorRefLabel = string.IsNullOrEmpty(label) ? "CH1" : label;
-            _cursorRefVoltsPerDiv = voltsPerDiv > 1e-6 ? voltsPerDiv : 1.0;
+            _cursorRefVoltsPerDiv = unitsPerDiv > 1e-6 ? unitsPerDiv : 1.0;
             _cursorRefYPosDiv = yPosDiv;
+            _cursorReferenceIsVoltage = isVoltage;
             UpdateCursorHud();
         }
+
+        public bool CursorReferenceIsVoltage { get { return _cursorReferenceIsVoltage; } }
 
         public void SetTimeCursors(bool enabled)
         {
@@ -1118,13 +1136,19 @@ namespace Enf.OcsFFT.Charting.Views
 
         public bool TryGetVoltageCursors(out double v1Volts, out double v2Volts)
         {
-            v1Volts = 0.0;
-            v2Volts = 0.0;
+            if (_cursorReferenceIsVoltage) return TryGetCursorValues(out v1Volts, out v2Volts);
+            v1Volts = v2Volts = 0.0;
+            return false; // a math value is not necessarily a voltage
+        }
+
+        public bool TryGetCursorValues(out double first, out double second)
+        {
+            first = second = 0.0;
             if (!_yCursorsEnabled || _yLine1 == null || _yLine2 == null) return false;
             double d1 = Convert.ToDouble(_yLine1.Y1, CultureInfo.InvariantCulture);
             double d2 = Convert.ToDouble(_yLine2.Y1, CultureInfo.InvariantCulture);
-            v1Volts = (d1 - _cursorRefYPosDiv) * _cursorRefVoltsPerDiv;
-            v2Volts = (d2 - _cursorRefYPosDiv) * _cursorRefVoltsPerDiv;
+            first = (d1 - _cursorRefYPosDiv) * _cursorRefVoltsPerDiv;
+            second = (d2 - _cursorRefYPosDiv) * _cursorRefVoltsPerDiv;
             return true;
         }
 
@@ -1322,13 +1346,15 @@ namespace Enf.OcsFFT.Charting.Views
                 lines.Add("X1=" + FormatSec(t1) + "  X2=" + FormatSec(t2) + "  \u0394t=" + FormatSec(dt) + freqPart);
             }
             double v1, v2;
-            if (TryGetVoltageCursors(out v1, out v2))
+            if (TryGetCursorValues(out v1, out v2))
             {
                 double dv = v2 - v1;
+                string unit = _cursorReferenceIsVoltage ? " V" : " a.u.";
+                string delta = _cursorReferenceIsVoltage ? "\u0394V=" : "\u0394Y=";
                 lines.Add("Y[" + _cursorRefLabel + "] Y1="
-                    + v1.ToString("0.###", CultureInfo.InvariantCulture) + " V  Y2="
-                    + v2.ToString("0.###", CultureInfo.InvariantCulture) + " V  \u0394V="
-                    + (dv >= 0.0 ? "+" : "") + dv.ToString("0.###", CultureInfo.InvariantCulture) + " V");
+                    + v1.ToString("G6", CultureInfo.InvariantCulture) + unit + "  Y2="
+                    + v2.ToString("G6", CultureInfo.InvariantCulture) + unit + "  " + delta
+                    + (dv >= 0.0 ? "+" : "") + dv.ToString("G6", CultureInfo.InvariantCulture) + unit);
             }
             CursorHudText.Text = string.Join("\n", lines.ToArray());
             CursorHudBorder.Visibility = Visibility.Visible;
