@@ -1,6 +1,6 @@
 # R557 — the rate counter and the digital output rack
 
-**وضعیت:** در سندباکس کامپایل نشد؛ منتظر تست جمعی مالک. ۹ بررسی.
+**وضعیت (R558):** مالک اجرا کرد — `Passed: 5244 · Failed: 0`، بخش در خط ۴۹۴ و جمع در خط ۵۶۶۴. ۹ بررسی سبز.
 
 `SelfTest/RateCounterAndOutputRackTests.cs`
 
