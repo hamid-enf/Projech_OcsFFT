@@ -201,6 +201,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Seam grid, best length and cycle guards (R552/R553)", SeamGridAndCycleGuardTests.Run);
             RunCase("Display formatters (R554)", StatsFormatTests.Run);
             RunCase("Sweep constructor guards (R555)", SweepConstructorGuardTests.Run);
+            RunCase("Rate counter and output rack (R557)", RateCounterAndOutputRackTests.Run);
             RunCase("Signal modulation family + list sweep (E4.7)", ModulationFamilyTests.Run);
             RunCase("Sequence + burst - the playlist engine (E4.7)", SequenceBurstTests.Run);
             RunCase("Pulse + the arb library (E4.7)", PulseLibraryTests.Run);
