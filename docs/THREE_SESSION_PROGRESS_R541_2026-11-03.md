@@ -15,37 +15,30 @@ and would alias; lower the carrier or the modulation frequency.
 
 قاعده عمداً محدود است: مدولاتور تک‌تون ساده لازم است (بدون نویز، لایه، channel B). دو تون، جدول، نویز یا مدولاتور نامعلوم → **سکوت**، چون fm معلوم نیست و حدس زدن ممنوع. مرز دقیقاً Nyquist است (`>=`): خودِ لبه هم склад می‌شود.
 
-## شاهد طراحی‌شده (و وضعیتش)
+## شاهد: داخل Self-Test، نه پروب جدا
 
-دو تست به `SignalModulationProbe` اضافه شد:
-
-1. **قاعده:** `fc=1500, fm=1000` پذیرفته؛ `fc=4500, fm=1000` رد با پیام حاوی `sideband` و `Nyquist`؛ `fc=4000, fm=1000` (دقیقاً Nyquist) رد؛ همان حالت برای DSB-SC؛ مدولاتور دو-تون رد **نمی‌شود**.
-2. **فیزیک:** موج با `ModulatedSignal.Am` مستقیم ساخته می‌شود (`fc=3000, fm=2500, fs=10000, A=2, d=0.5`) و با Goertzel سنجیده می‌شود: حامل `2.0` در ۳ kHz، sideband پایین `0.5` در ۵۰۰ Hz، **تصویر склад‌شده `0.5` در ۴۵۰۰ Hz**، و ۵۵۰۰ Hz تمیز (`<0.02`). یعنی ردکردن، تشریفاتی نیست.
-
-سه جهش هم ثبت شد: حذف رد، بازکردن مرز (`>` به‌جای `>=`)، و نادیده‌گرفتن fm (`CarrierHz` به‌جای `CarrierHz + fm`).
-
-> **هشدار صادقانه:** این راند **کامپایل و اجرا نشد**. سندباکسِ این سشن هیچ کامپایلر C# ندارد (dotnet/csc/mono حذف شده‌اند و میزبان‌های دانلود SDK بسته‌اند). تنها بررسی‌های متنی اجرا شد: **BOM: ۵۱۶ فایل، ۰ مشکل** و **توازن آکولاد: پاک**. بقیهٔ شاهد باید با build مالک تأیید شود. تا آن لحظه هیچ ادعای سبزی برای R541 وجود ندارد.
-
-## دستور تأیید (روی ماشینی که csc دارد)
-
-```sh
-T="$HOME/.cache/ocsfft-lab-tools"
-export LD_LIBRARY_PATH="$T/openssl/lib" DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
-D="$T/sdk/dotnet"; C="$T/sdk/sdk/3.1.102/Roslyn/bincore/csc.dll"
-RT="$T/sdk/shared/Microsoft.NETCore.App/3.1.2"
-O="$HOME/sessionwork/r541"
-python3 tools/net472_compile_probe.py --dotnet "$D" --csc "$C" --refs "$T/refs/v4.7.2" --out "$O/core"
-python3 tools/SignalModulationProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" \
-    --core-dir "$O/core" --out "$O/mod"
-```
-
-انتظار: خط `MODULATION PARAMETER PROBE: … 0 failed`، و در خط‌های oracle:
+به درخواست مالک، آزمون این راند در **Core Self-Test** نوشته شد تا با همان دکمهٔ همیشگی اجرا شود، نه با دستورهای جدا. فایل تازه `SelfTest/AmSidebandNyquistTests.cs` و ثبت آن در `SelfTest.cs`:
 
 ```text
-carrier 2.000 lower 0.500 image@4500 0.500 @5500 0.0xx
+— AM/DSB upper sideband against Nyquist
+  [PASS] R541: an AM sideband below Nyquist is accepted
+  [PASS] R541: carrier 4500 + fm 1000 is refused by name
+  [PASS] R541: a sideband exactly at Nyquist is already an alias
+  [PASS] R541: the DSB-SC pair carries the same refusal
+  [PASS] R541: a two-tone modulator has no known fm, so the rule stays silent
+  [PASS] R541: the beyond-Nyquist sideband folds onto 4500 Hz
 ```
 
-اگر build ایراد داد، همان خطا را برگردانید تا در همان راند اصلاح شود.
+آزمون آخر با نمونه‌های واقعی تولیدشده (`ModulatedSignal.Am` با مدولاتور ۲۵۰۰ Hz، `fc=3000`, `fs=10000`, `A=2`, `d=0.5`) و پروجکشن تک‌بین سنجیده می‌شود: حامل `2.000`، sideband پایین `0.500`، **تصویر склад‌شده `0.500` در ۴۵۰۰ Hz**، و ۵۵۰۰ Hz تمیز. جزئیات عددی در ستون detail همان تست دیده می‌شود.
+
+> **وضعیت صادقانه:** این راند در سندباکس عامل **کامپایل نشد** (بدون csc). تنها بررسی‌های متنی اجرا شد: **BOM ۵۱۶/۰** و **توازن آکولاد پاک**. ادعای سبزی تا اجرای Self-Test توسط مالک وجود ندارد.
+
+## اگر Self-Test خطا داد
+
+- **خطای کامپایل:** همان خط و فایل را بفرستید؛ در همان راند اصلاح می‌شود.
+- **شکست تست `refused by name`:** یعنی قاعده اعمال نشده؛ `TrySidebandUpperHz` یا شرط `>= nyquist` را بررسی می‌کنیم.
+- **شکست تست ۴۵۰۰ Hz:** یعنی فیزیک склад با فرض ما نمی‌خواند؛ عددهای detail را می‌بینیم و آستانه/فرمول را تصحیح می‌کنیم.
+- **ظاهر شدن پیام `fix the definition (...)` روی یک recipe مشروع:** آن recipe را بفرستید تا دامنهٔ قاعده را دقیق‌تر کنیم.
 
 ## ریسک آگاهانه
 

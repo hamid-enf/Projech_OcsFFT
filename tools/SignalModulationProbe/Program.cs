@@ -117,42 +117,6 @@ internal static class Program
         for(int i=0;i<x.Length;i++) if(x[i]!=y[i]) return false;
         return true;
     }
-    private static SignalRecipe SidebandRecipe(double carrier,double modHz,double depth=0.5)
-    {
-        var r=new SignalRecipe{Kind=SignalRecipeKind.Am,SampleRateHz=10000,CarrierHz=carrier,CarrierAmplitude=2,Depth=depth};
-        r.Modulator=new SignalRecipe{Kind=SignalRecipeKind.Tones,SampleRateHz=10000};
-        r.Modulator.Tones.Add(new ToneRecipe{FrequencyHz=modHz,Amplitude=1});
-        return r;
-    }
-    private static bool SidebandRule()
-    {
-        var inside=SidebandRecipe(1500,1000); if(inside.Validate()!=null)return false;
-        var beyond=SidebandRecipe(4500,1000); string e=beyond.Validate();
-        if(e==null||e.IndexOf("sideband",StringComparison.OrdinalIgnoreCase)<0||e.IndexOf("Nyquist")<0)return false;
-        // exactly at Nyquist already folds onto the band edge
-        var edge=SidebandRecipe(4000,1000); if(edge.Validate()==null)return false;
-        var dsb=SidebandRecipe(4500,1000); dsb.Kind=SignalRecipeKind.DsbSc; if(dsb.Validate()==null)return false;
-        // a two-tone modulator has no single known fm: stay silent, do not guess
-        var two=SidebandRecipe(4500,1000); two.Modulator.Tones.Add(new ToneRecipe{FrequencyHz=10,Amplitude=1});
-        if(two.Validate()!=null)return false;
-        return true;
-    }
-    private static double Goertzel(double[] x,double hz)
-    { double w=2*Math.PI*hz/10000.0,c=2*Math.Cos(w),s1=0,s2=0;
-      foreach(double v in x){double s0=v+c*s1-s2;s2=s1;s1=s0;}
-      return 2.0*Math.Sqrt(s1*s1+s2*s2-c*s1*s2)/x.Length; }
-    private static bool AliasIsReal()
-    {
-        // fc=3000, fm=2500, fs=10000: the upper sideband (5500) folds to 4500.
-        // Built through ModulatedSignal directly because SignalFactory (rightly)
-        // refuses this recipe now; the point is that the refusal is not cosmetic.
-        var mod=new ArbitrarySignal(new double[]{0.0,1.0,0.0,-1.0},10000,true);
-        double[] x=ModulatedSignal.Am(10000,3000,2.0,mod,0.5).Generate(10000);
-        double carrier=Goertzel(x,3000),lower=Goertzel(x,500),image=Goertzel(x,4500),clean=Goertzel(x,5500);
-        Console.WriteLine("  carrier "+carrier.ToString("F3")+" lower "+lower.ToString("F3")
-            +" image@4500 "+image.ToString("F3")+" @5500 "+clean.ToString("F3"));
-        return Math.Abs(carrier-2.0)<0.05&&Math.Abs(lower-0.5)<0.05&&Math.Abs(image-0.5)<0.05&&clean<0.02;
-    }
     private static int Main()
     {
         foreach (ModulationMode mode in Enum.GetValues(typeof(ModulationMode)))
@@ -175,8 +139,6 @@ internal static class Program
         { SignalRecipeKind k=kind; Check("recipe rejects nonfinite amplitude " + k, () => RecipeBadAmplitude(k)); }
         foreach (SignalRecipeKind kind in new[] {SignalRecipeKind.Am,SignalRecipeKind.Fm,SignalRecipeKind.Pm,SignalRecipeKind.Fsk,SignalRecipeKind.Ask,SignalRecipeKind.Sum,SignalRecipeKind.MultiFsk})
         { SignalRecipeKind k=kind; Check("recipe rejects nonfinite control " + k, () => RecipeBadParameter(k)); }
-        Check("recipe refuses an AM upper sideband at or beyond Nyquist", SidebandRule);
-        Check("the refused sideband really folds onto an in-band image", AliasIsReal);
         Console.WriteLine("MODULATION PARAMETER PROBE: " + passed + " passed / " + failed + " failed; synthetic only");
         return failed==0 ? 0 : 1;
     }
