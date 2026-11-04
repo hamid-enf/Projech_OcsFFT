@@ -26410,7 +26410,18 @@ def check_r170_live_analyzer_round():
             ("private void StartLive()", "the live start door"),
             ("private void LiveLoop()", "the worker that keeps receiving"),
             ("new LiveRecord(SelectedBudgetBytes())", "the ring built at the user budget"),
-            ("_liveRecord.Append(words, words.Length)", "every received block lands in the ring"),
+            # R588: the R170 law is unchanged — every received block must land
+            # in the ring — but the route changed. The worker no longer calls
+            # _liveRecord.Append on the hot path while holding _liveGate (one
+            # slow repaint stalled it, the 16384-event push queue overflowed
+            # and the stream was refused until re-arm: his error.txt). It now
+            # writes into a triple buffer that GROWS rather than drops, and the
+            # drain lands every staged block in the ring. Both halves are
+            # pinned here, so the law is proved more strictly than before.
+            ("new LiveIngestBuffer()", "the triple-buffered ingest between the worker and the ring"),
+            ("_liveIngest.Write(words, words.Length", "every received block enters the ingest buffer"),
+            ("record.Append(words, count, isSeam)", "and every staged block lands in the ring"),
+            ("private void DrainLiveIngest(bool blocking)", "the drain that joins the two"),
             ("private void StopLive(bool publish)", "the freeze door"),
             ("PublishCapture(words, words.Length, source, recordLanes: _liveLaneExtent)", "a frozen record rides the normal publish path with its snapshotted lane extent")):
         if token not in la:

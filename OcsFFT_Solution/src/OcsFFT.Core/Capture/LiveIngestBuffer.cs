@@ -1,0 +1,506 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Capture / LiveIngestBuffer.cs
+// ---------------------------------------------------------------------------
+// R588 — his standing order, unchanged since the logic-analyzer rounds:
+//   «منطقی نیست که دیتا از دست بره … حافظه که زیاد داریم. از بافر حلقوی
+//    بیا به double buffer یا حتی triple buffer. تأخیر در نمایش مهم نیست،
+//    از دست رفتن دیتا مهمه.»
+//   ("Losing data makes no sense — we have plenty of memory. Move from the
+//    circular buffer to double or even triple buffering. A delay in the
+//    DISPLAY does not matter; losing DATA does.")
+//
+// WHAT WAS ACTUALLY LOSING DATA
+// -----------------------------
+// It was never LiveRecord's retention ring (that one only rotates when the
+// user's own 100 MB … 100 GB budget is full, and it counts every sample it
+// rotates out). The loss is one layer upstream, in the hand-off:
+//
+//   board --UDP--> parser thread --> _logicPushQueue (CAP 16384 events)
+//                                       |
+//                                       v
+//                       LA live worker: Parse + Expand + widen + Append
+//                                       |  (takes _liveGate)
+//                                       v
+//                                  LiveRecord     <-- UI render ALSO takes
+//                                                     _liveGate for Snapshot/Tail
+//
+// The worker is a SINGLE thread that does every expensive thing inline —
+// LogicBlock.Parse, RLE Expand, a per-sample ushort->uint widening loop, a
+// fresh allocation per event — and then blocks on the very lock the UI
+// holds while it renders. One slow repaint stalls the worker, the parser
+// keeps enqueuing, the 16384-event queue hits its cap, and from that moment
+// EnfDevice refuses the whole stream until re-arm:
+//
+//     "Logic push queue overflowed on the host; retained events were
+//      drained, N event(s) rejected; missing sample count and continuity
+//      are unknown."
+//
+// That is the sample-drop / queue-overflow pair in his error.txt. It is a
+// single-buffer problem: the producer cannot make progress unless the
+// consumer is keeping up.
+//
+// WHAT THIS TYPE IS
+// -----------------
+// The classic fix he asked for, by name: a triple-buffered hand-off.
+//
+//   [ fill block ]  ->  [ ready queue ]  ->  [ free pool ]
+//    producer-owned      published, FIFO      recycled blocks
+//
+//   * The PRODUCER never waits for the consumer. It copies into a block it
+//     owns outright (no lock), and only takes the gate to publish a full
+//     block and pick up a free one — an O(1) reference swap.
+//   * When the free pool is empty the producer ALLOCATES A NEW BLOCK rather
+//     than dropping a sample. That is the whole point of his order: memory
+//     is cheap, data is not. A slow consumer costs RAM and display latency,
+//     never samples.
+//   * Growth is bounded by an explicit HARD BUDGET so a wedged consumer
+//     cannot OOM the app. Crossing it is COUNTED and reported — never
+//     silent (the no-fake-data rule).
+//   * Seams are preserved exactly. A discontinuous write starts a fresh
+//     block, so every published block is ONE contiguous segment carrying a
+//     single IsSeam flag — which replays into LiveRecord.Append(w, n, seam)
+//     one-for-one, with no change to LiveRecord at all.
+//
+// CONCURRENCY CONTRACT
+// --------------------
+// SINGLE producer thread, SINGLE consumer thread. That is exactly the LA
+// topology (parser/worker produces, live worker consumes) and it is what
+// lets the producer copy outside the lock. Counters are published through
+// Interlocked so the UI thread may read them at any time.
+//
+// UNIT LAW: one sample is one uint (14 lanes) = 4 bytes, identical to
+// LiveRecord, so budgets stay comparable between the two layers.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;   // Interlocked (the gate itself needs no Monitor helpers)
+
+namespace Enf.OcsFFT.Core.Capture
+{
+    /// <summary>One published, contiguous run of live samples.</summary>
+    public sealed class LiveIngestBlock
+    {
+        /// <summary>Backing store. Only the first <see cref="Count"/> entries
+        /// are meaningful; the array is recycled, so never keep a reference
+        /// past <see cref="LiveIngestBuffer.Recycle"/>.</summary>
+        public uint[] Words;
+
+        /// <summary>Valid samples in <see cref="Words"/>.</summary>
+        public int Count;
+
+        /// <summary>True when this block begins a new segment (a reported
+        /// stream gap, or the first block after arming). Replays directly as
+        /// the isDiscontinuity argument of <see cref="LiveRecord.Append(uint[], int, bool)"/>.</summary>
+        public bool IsSeam;
+
+        internal LiveIngestBlock(int capacity)
+        {
+            Words = new uint[capacity];
+            Count = 0;
+            IsSeam = false;
+        }
+
+        internal int Capacity { get { return Words.Length; } }
+
+        internal int Room { get { return Words.Length - Count; } }
+
+        internal void ResetFor(bool seam)
+        {
+            Count = 0;
+            IsSeam = seam;
+        }
+    }
+
+    /// <summary>Triple-buffered, non-dropping hand-off between the live
+    /// capture producer and whatever consumes it (the record writer).</summary>
+    public sealed class LiveIngestBuffer
+    {
+        /// <summary>Samples per staging block: 256 Ki samples = 1 MB at
+        /// 4 bytes/sample. Small enough that a partial flush is cheap, large
+        /// enough that publishing is rare on the hot path.</summary>
+        public const int DefaultBlockSamples = 1 << 18;
+
+        /// <summary>Triple buffering: one filling, one in flight, one spare.
+        /// This is the pre-allocated floor, not a ceiling — see the class
+        /// remarks on growth.</summary>
+        public const int DefaultStagingBlocks = 3;
+
+        /// <summary>Default ceiling on IN-FLIGHT (undrained) bytes. This is
+        /// not the retention budget — LiveRecord owns that. 512 MB of
+        /// in-flight backlog is ~134 M samples, i.e. tens of seconds of slack
+        /// at the board's fastest logic rate.</summary>
+        public const long DefaultHardBudgetBytes = 512L * 1024 * 1024;
+
+        /// <summary>Smallest block the type will accept (keeps the self-test
+        /// able to prove the budget without allocating megabytes).</summary>
+        public const int MinBlockSamples = 16;
+
+        private const int BytesPerSample = 4;
+
+        private readonly object _gate = new object();
+        private readonly Queue<LiveIngestBlock> _ready = new Queue<LiveIngestBlock>();
+        private readonly Stack<LiveIngestBlock> _free = new Stack<LiveIngestBlock>();
+        private readonly int _blockSamples;
+        private readonly long _hardBudgetBytes;
+
+        // Producer-owned. Never touched by the consumer.
+        private LiveIngestBlock _fill;
+        private bool _nextIsSeam = true;   // the first block after a reset begins a segment
+
+        // Shared counters (Interlocked; readable from any thread).
+        private long _totalWritten;
+        private long _totalDrained;
+        private long _dropped;
+        private long _pendingSamples;
+        private long _peakPendingSamples;
+        private long _allocatedBlocks;
+        private long _growthEvents;
+        private long _budgetRefusals;
+
+        public LiveIngestBuffer()
+            : this(DefaultHardBudgetBytes, DefaultBlockSamples, DefaultStagingBlocks)
+        {
+        }
+
+        public LiveIngestBuffer(long hardBudgetBytes)
+            : this(hardBudgetBytes, DefaultBlockSamples, DefaultStagingBlocks)
+        {
+        }
+
+        /// <param name="hardBudgetBytes">Ceiling on undrained bytes. Raised to
+        /// hold at least <paramref name="stagingBlocks"/> whole blocks, because
+        /// a budget that cannot hold the pre-allocation would refuse the very
+        /// first write.</param>
+        /// <param name="blockSamples">Samples per staging block.</param>
+        /// <param name="stagingBlocks">Blocks pre-allocated up front: 2 is
+        /// double buffering, 3 is triple. More are allocated on demand.</param>
+        public LiveIngestBuffer(long hardBudgetBytes, int blockSamples, int stagingBlocks)
+        {
+            if (blockSamples < MinBlockSamples) blockSamples = MinBlockSamples;
+            if (stagingBlocks < 2) stagingBlocks = 2;      // double buffering is the floor
+            _blockSamples = blockSamples;
+
+            long floor = (long)blockSamples * BytesPerSample * stagingBlocks;
+            _hardBudgetBytes = hardBudgetBytes < floor ? floor : hardBudgetBytes;
+
+            for (int i = 0; i < stagingBlocks; i++)
+            {
+                _free.Push(new LiveIngestBlock(blockSamples));
+                _allocatedBlocks++;
+            }
+            _fill = _free.Pop();      // one of the staging blocks starts as the fill block
+            _fill.ResetFor(true);
+        }
+
+        // ------------------------------------------------------------------
+        // Declared shape
+        // ------------------------------------------------------------------
+
+        /// <summary>Samples per staging block.</summary>
+        public int BlockSamples { get { return _blockSamples; } }
+
+        /// <summary>Ceiling on undrained bytes (after the constructor's floor).</summary>
+        public long HardBudgetBytes { get { return _hardBudgetBytes; } }
+
+        /// <summary>How many samples the in-flight budget can hold.</summary>
+        public long HardBudgetSamples { get { return _hardBudgetBytes / BytesPerSample; } }
+
+        // ------------------------------------------------------------------
+        // Honest counters
+        // ------------------------------------------------------------------
+
+        /// <summary>Samples accepted since the last <see cref="Reset"/>.</summary>
+        public long TotalWritten { get { return Interlocked.Read(ref _totalWritten); } }
+
+        /// <summary>Samples handed to the consumer since the last <see cref="Reset"/>.</summary>
+        public long TotalDrained { get { return Interlocked.Read(ref _totalDrained); } }
+
+        /// <summary>Samples refused because the in-flight budget was full.
+        /// Zero is the contract; any other value is a reportable fault.</summary>
+        public long DroppedSamples { get { return Interlocked.Read(ref _dropped); } }
+
+        /// <summary>Samples written but not yet drained.</summary>
+        public long PendingSamples { get { return Interlocked.Read(ref _pendingSamples); } }
+
+        /// <summary>Worst backlog seen — the honest measure of how far the
+        /// consumer fell behind, and what the budget actually needs to be.</summary>
+        public long PeakPendingSamples { get { return Interlocked.Read(ref _peakPendingSamples); } }
+
+        /// <summary>Blocks ever allocated (the pre-allocated floor included).</summary>
+        public long AllocatedBlocks { get { return Interlocked.Read(ref _allocatedBlocks); } }
+
+        /// <summary>How many times the free pool ran dry and the buffer grew
+        /// instead of dropping. Non-zero means the consumer stalled and the
+        /// triple buffer did its job.</summary>
+        public long GrowthEvents { get { return Interlocked.Read(ref _growthEvents); } }
+
+        /// <summary>How many writes hit the hard budget.</summary>
+        public long BudgetRefusals { get { return Interlocked.Read(ref _budgetRefusals); } }
+
+        /// <summary>True once anything was refused. The window title / status
+        /// line must say so; the no-fake-data rule forbids hiding it.</summary>
+        public bool BudgetExhausted { get { return Interlocked.Read(ref _dropped) > 0; } }
+
+        /// <summary>Published blocks waiting for the consumer.</summary>
+        public int ReadyBlocks { get { lock (_gate) { return _ready.Count; } } }
+
+        // ------------------------------------------------------------------
+        // Producer side — never blocks on the consumer
+        // ------------------------------------------------------------------
+
+        /// <summary>Accept samples. Returns the number refused (0 is the
+        /// contract: refusal only happens once the hard budget is full).
+        /// Producer thread only.</summary>
+        /// <param name="words">Source samples.</param>
+        /// <param name="count">How many of them to take.</param>
+        /// <param name="isDiscontinuity">True when these samples do not
+        /// continue the previous ones (a reported gap, or the first block).</param>
+        public long Write(uint[] words, int count, bool isDiscontinuity)
+        {
+            return Write(words, 0, count, isDiscontinuity);
+        }
+
+        /// <summary>Offset overload; see <see cref="Write(uint[], int, bool)"/>.</summary>
+        public long Write(uint[] words, int offset, int count, bool isDiscontinuity)
+        {
+            if (words == null || count <= 0) return 0;
+            if (offset < 0) offset = 0;
+            if (offset >= words.Length) return 0;
+            if (count > words.Length - offset) count = words.Length - offset;
+            if (count <= 0) return 0;
+
+            // A seam must not be swallowed by a block that is already carrying
+            // continuous data: publish what is there and open a marked block.
+            if (isDiscontinuity || _nextIsSeam)
+            {
+                if (_fill.Count > 0)
+                {
+                    if (!PublishFill(true)) return RefuseAll(count);
+                }
+                else
+                {
+                    _fill.IsSeam = true;
+                }
+                _nextIsSeam = false;
+            }
+
+            long refused = 0;
+            int at = 0;
+            while (at < count)
+            {
+                if (_fill.Room <= 0)
+                {
+                    // Continuation blocks are NOT seams — the data is contiguous,
+                    // only the storage changed.
+                    if (!PublishFill(false))
+                    {
+                        refused += count - at;
+                        break;
+                    }
+                }
+                int take = Math.Min(_fill.Room, count - at);
+                Array.Copy(words, offset + at, _fill.Words, _fill.Count, take);
+                _fill.Count += take;
+                at += take;
+                // Account as we go, not at the end: a single large Write can
+                // publish several blocks, and the budget check inside
+                // PublishFill must see the backlog this very call is building.
+                Interlocked.Add(ref _totalWritten, take);
+                BumpPending(take);
+            }
+
+            if (refused > 0)
+            {
+                Interlocked.Add(ref _dropped, refused);
+                Interlocked.Increment(ref _budgetRefusals);
+            }
+            return refused;
+        }
+
+        /// <summary>Publish the partially filled block so the consumer sees a
+        /// slow trickle without waiting for a whole block. Producer thread
+        /// only; call it at the end of a drain batch. Returns false when the
+        /// hard budget refused the publish (the data stays in the fill block
+        /// and the next Flush may still succeed).</summary>
+        public bool Flush()
+        {
+            if (_fill.Count <= 0) return true;
+            return PublishFill(false);
+        }
+
+        private long RefuseAll(int count)
+        {
+            Interlocked.Add(ref _dropped, count);
+            Interlocked.Increment(ref _budgetRefusals);
+            return count;
+        }
+
+        /// <summary>Move the fill block into the ready queue and pick up a
+        /// fresh one. Returns false only when the hard budget is full.</summary>
+        private bool PublishFill(bool nextIsSeam)
+        {
+            LiveIngestBlock outgoing = _fill;
+            LiveIngestBlock replacement;
+
+            lock (_gate)
+            {
+                // The budget counts what the consumer still owes us, plus the
+                // block we are about to hand over.
+                long pendingBytes = Interlocked.Read(ref _pendingSamples) * BytesPerSample;
+                bool mustGrow = _free.Count == 0;
+                if (mustGrow)
+                {
+                    long afterGrowth = pendingBytes + (long)_blockSamples * BytesPerSample;
+                    if (afterGrowth > _hardBudgetBytes)
+                    {
+                        return false;       // refuse rather than OOM — and say so
+                    }
+                    replacement = new LiveIngestBlock(_blockSamples);
+                    _allocatedBlocks++;
+                    _growthEvents++;
+                }
+                else
+                {
+                    replacement = _free.Pop();
+                }
+                _ready.Enqueue(outgoing);
+            }
+
+            replacement.ResetFor(nextIsSeam);
+            _fill = replacement;
+            return true;
+        }
+
+        private void BumpPending(int delta)
+        {
+            long now = Interlocked.Add(ref _pendingSamples, delta);
+            long peak = Interlocked.Read(ref _peakPendingSamples);
+            while (now > peak)
+            {
+                long prior = Interlocked.CompareExchange(ref _peakPendingSamples, now, peak);
+                if (prior == peak) break;
+                peak = prior;
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Consumer side
+        // ------------------------------------------------------------------
+
+        /// <summary>Take the next published block, or null when none is ready.
+        /// Hand it back with <see cref="Recycle"/> when finished.</summary>
+        public LiveIngestBlock TryTake()
+        {
+            lock (_gate)
+            {
+                if (_ready.Count == 0) return null;
+                return _ready.Dequeue();
+            }
+        }
+
+        /// <summary>Return a drained block to the free pool. Its samples stop
+        /// counting as pending here — the consumer now owns their fate.</summary>
+        public void Recycle(LiveIngestBlock block)
+        {
+            if (block == null) return;
+            int drained = block.Count;
+            if (drained > 0)
+            {
+                Interlocked.Add(ref _totalDrained, drained);
+                Interlocked.Add(ref _pendingSamples, -drained);
+            }
+            block.Count = 0;
+            block.IsSeam = false;
+            lock (_gate)
+            {
+                _free.Push(block);
+            }
+        }
+
+        /// <summary>Drain everything currently published, calling
+        /// <paramref name="sink"/> once per contiguous segment, oldest first.
+        /// Blocks are recycled as they are consumed. Returns the sample count
+        /// delivered. Consumer thread only.</summary>
+        public long DrainTo(Action<uint[], int, bool> sink)
+        {
+            if (sink == null) throw new ArgumentNullException("sink");
+            long delivered = 0;
+            while (true)
+            {
+                LiveIngestBlock block = TryTake();
+                if (block == null) break;
+                try
+                {
+                    if (block.Count > 0)
+                    {
+                        sink(block.Words, block.Count, block.IsSeam);
+                        delivered += block.Count;
+                    }
+                }
+                finally
+                {
+                    Recycle(block);
+                }
+            }
+            return delivered;
+        }
+
+        // ------------------------------------------------------------------
+
+        /// <summary>Forget everything and begin a new segment. Call it on arm,
+        /// with the producer stopped.</summary>
+        public void Reset()
+        {
+            lock (_gate)
+            {
+                while (_ready.Count > 0)
+                {
+                    LiveIngestBlock b = _ready.Dequeue();
+                    b.Count = 0;
+                    b.IsSeam = false;
+                    _free.Push(b);
+                }
+            }
+            Interlocked.Exchange(ref _totalWritten, 0);
+            Interlocked.Exchange(ref _totalDrained, 0);
+            Interlocked.Exchange(ref _dropped, 0);
+            Interlocked.Exchange(ref _pendingSamples, 0);
+            Interlocked.Exchange(ref _peakPendingSamples, 0);
+            Interlocked.Exchange(ref _growthEvents, 0);
+            Interlocked.Exchange(ref _budgetRefusals, 0);
+            _fill.ResetFor(true);
+            _nextIsSeam = true;
+        }
+
+        /// <summary>The honest one-line summary for the status bar.</summary>
+        public string Describe()
+        {
+            const double MB = 1024.0 * 1024.0;
+            long pending = PendingSamples;
+            long peak = PeakPendingSamples;
+            string text = "ingest: "
+                + (pending * (double)BytesPerSample / MB).ToString("0.0", CultureInfo.InvariantCulture)
+                + " MB in flight (peak "
+                + (peak * (double)BytesPerSample / MB).ToString("0.0", CultureInfo.InvariantCulture)
+                + " MB of a "
+                + (_hardBudgetBytes / MB).ToString("0.#", CultureInfo.InvariantCulture)
+                + " MB budget) \u00b7 "
+                + AllocatedBlocks.ToString(CultureInfo.InvariantCulture)
+                + " blocks";
+            long grew = GrowthEvents;
+            if (grew > 0)
+            {
+                text += " \u00b7 grew " + grew.ToString(CultureInfo.InvariantCulture)
+                      + "\u00d7 to keep every sample";
+            }
+            long lost = DroppedSamples;
+            text += lost > 0
+                ? " \u00b7 BUDGET FULL: " + lost.ToString("N0", CultureInfo.InvariantCulture)
+                  + " sample(s) refused"
+                : " \u00b7 no sample lost";
+            return text;
+        }
+    }
+}

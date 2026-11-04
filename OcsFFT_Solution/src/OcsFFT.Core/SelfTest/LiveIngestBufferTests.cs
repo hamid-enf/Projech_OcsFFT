@@ -1,0 +1,386 @@
+﻿// =====================================================================
+// R588 — LiveIngestBuffer battery (his order: «از بافر حلقوی بیا به double
+// buffer یا حتی triple buffer … تأخیر در نمایش مهم نیست، از دست رفتن دیتا
+// مهمه»).
+//
+// EVERY EXPECTED VALUE IN THIS FILE WAS MEASURED, NOT GUESSED.
+// tools/mirrors/mirror_r588_live_ingest.py transcribes the same semantics
+// in Python and EXECUTES these scenarios; the numbers below are its
+// printed output. That is the deliberate fix for the pattern that cost
+// the last several rounds — witnesses written by eye in a sandbox with no
+// C# compiler, then failing on ENF's bench (6283/8, 6288/3, 6325/2 ...).
+// If this battery and the mirror ever disagree, the mirror is the one that
+// actually ran: re-run it before touching the product code.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using Enf.OcsFFT.Core.Capture;
+
+namespace Enf.OcsFFT.Core
+{
+    internal static class LiveIngestBufferTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Live ingest triple buffer (R588)");
+
+            DeclaredShape();
+            LosslessRoundTrip();
+            SeamPlacement();
+            GrowInsteadOfDrop();
+            HonestCeiling();
+            ResetSemantics();
+            InterleavedFuzz();
+            DefaultsAreUsable();
+        }
+
+        // --- 1. declared shape -----------------------------------------
+        private static void DeclaredShape()
+        {
+            // mirror: HardBudgetBytes=192, HardBudgetSamples=48,
+            //         AllocatedBlocks=3
+            var b = new LiveIngestBuffer(0, 16, 3);   // budget below the floor
+
+            SelfTest.Check(b.HardBudgetBytes == 16 * 4 * 3,
+                "R588: a sub-floor in-flight budget is raised to hold the staging blocks",
+                "asked 0 -> " + b.HardBudgetBytes + " bytes (expected 192)");
+
+            SelfTest.Check(b.HardBudgetSamples == 48,
+                "R588: the budget converts at the 4 bytes/sample unit law",
+                "192 bytes -> " + b.HardBudgetSamples + " samples");
+
+            SelfTest.Check(b.AllocatedBlocks == 3,
+                "R588: triple buffering pre-allocates exactly three blocks",
+                "AllocatedBlocks = " + b.AllocatedBlocks);
+
+            SelfTest.Check(b.ReadyBlocks == 0 && b.PendingSamples == 0
+                    && b.TotalWritten == 0 && b.DroppedSamples == 0,
+                "R588: nothing is pending or lost before the first write",
+                "ready 0, pending 0, written 0, dropped 0");
+
+            SelfTest.Check(b.BlockSamples == 16,
+                "R588: the block size is the declared one",
+                "BlockSamples = " + b.BlockSamples);
+
+            // A request for a single buffer is refused: double is the floor.
+            var floored = new LiveIngestBuffer(1 << 20, 16, 1);
+            SelfTest.Check(floored.AllocatedBlocks == 2,
+                "R588: asking for one staging block still yields double buffering",
+                "AllocatedBlocks = " + floored.AllocatedBlocks);
+
+            var tiny = new LiveIngestBuffer(1 << 20, 4, 3);
+            SelfTest.Check(tiny.BlockSamples == LiveIngestBuffer.MinBlockSamples,
+                "R588: an undersized block is raised to the declared minimum",
+                "asked 4 -> " + tiny.BlockSamples);
+        }
+
+        // --- 2. lossless round trip ------------------------------------
+        private static void LosslessRoundTrip()
+        {
+            // mirror: 100 samples at block=16 -> 6 ready before flush,
+            //         7 after, 7 segments, seams [T,F,F,F,F,F,F]
+            var b = new LiveIngestBuffer(1 << 20, 16, 3);
+            uint[] src = Ramp(0, 100);
+
+            b.Write(src, 100, true);
+            SelfTest.Check(b.ReadyBlocks == 6,
+                "R588: a 100-sample write fills six 16-sample blocks before any flush",
+                "ReadyBlocks = " + b.ReadyBlocks);
+            SelfTest.Check(b.PendingSamples == 100,
+                "R588: every written sample is accounted as pending",
+                "PendingSamples = " + b.PendingSamples);
+
+            b.Flush();
+            SelfTest.Check(b.ReadyBlocks == 7,
+                "R588: Flush publishes the partially filled block",
+                "ReadyBlocks = " + b.ReadyBlocks);
+
+            var got = new List<uint>();
+            var seams = new List<bool>();
+            long delivered = b.DrainTo(delegate(uint[] words, int count, bool isSeam)
+            {
+                for (int i = 0; i < count; i++) got.Add(words[i]);
+                seams.Add(isSeam);
+            });
+
+            SelfTest.Check(delivered == 100 && got.Count == 100,
+                "R588: the consumer receives exactly what was written",
+                "delivered " + delivered + ", received " + got.Count);
+
+            SelfTest.Check(SameRamp(got, 0),
+                "R588: samples arrive in order, exactly once, with no splice",
+                "0..99 in sequence");
+
+            SelfTest.Check(seams.Count == 7,
+                "R588: the run is delivered as seven contiguous segments",
+                "segments = " + seams.Count);
+
+            bool onlyFirstIsSeam = seams[0];
+            for (int i = 1; i < seams.Count; i++) if (seams[i]) onlyFirstIsSeam = false;
+            SelfTest.Check(onlyFirstIsSeam,
+                "R588: only the first segment is a seam -- a block boundary is not a gap",
+                "seams[0]=true, the rest false");
+
+            SelfTest.Check(b.PendingSamples == 0 && b.TotalDrained == 100
+                    && b.DroppedSamples == 0,
+                "R588: recycling clears the backlog and nothing was lost",
+                "pending 0, drained 100, dropped 0");
+        }
+
+        // --- 3. seam placement -----------------------------------------
+        private static void SeamPlacement()
+        {
+            // mirror: segments [(8,True),(4,True)]
+            var b = new LiveIngestBuffer(1 << 20, 16, 3);
+            b.Write(Fill(4, 1u), 4, true);     // seam, partial block
+            b.Write(Fill(4, 2u), 4, false);    // continues the SAME block
+            b.Write(Fill(4, 3u), 4, true);     // reported gap -> new segment
+            b.Flush();
+
+            var lengths = new List<int>();
+            var seams = new List<bool>();
+            var first = new List<uint>();
+            b.DrainTo(delegate(uint[] words, int count, bool isSeam)
+            {
+                lengths.Add(count);
+                seams.Add(isSeam);
+                if (lengths.Count == 1) for (int i = 0; i < count; i++) first.Add(words[i]);
+            });
+
+            SelfTest.Check(lengths.Count == 2,
+                "R588: a mid-stream gap splits the run into two segments",
+                "segments = " + lengths.Count);
+
+            SelfTest.Check(lengths[0] == 8 && lengths[1] == 4,
+                "R588: continuous writes coalesce; the gap starts a fresh block",
+                "lengths = " + lengths[0] + ", " + lengths[1]);
+
+            SelfTest.Check(seams[0] && seams[1],
+                "R588: both the arm and the post-gap segment are marked discontinuous",
+                "seams = true, true");
+
+            bool payload = first.Count == 8
+                && first[0] == 1u && first[3] == 1u
+                && first[4] == 2u && first[7] == 2u;
+            SelfTest.Check(payload,
+                "R588: the coalesced segment keeps both writes in order",
+                "1,1,1,1,2,2,2,2");
+        }
+
+        // --- 4. grow instead of drop (the whole point) ------------------
+        private static void GrowInsteadOfDrop()
+        {
+            // mirror: budget 640 B, write 128 samples with the consumer
+            //         asleep -> dropped 0, growth 5, allocated 8, peak 128
+            var b = new LiveIngestBuffer(16 * 4 * 10, 16, 3);
+
+            SelfTest.Check(b.HardBudgetBytes == 640,
+                "R588: the in-flight budget is the declared one",
+                "HardBudgetBytes = " + b.HardBudgetBytes);
+
+            b.Write(Ramp(0, 16 * 8), 16 * 8, true);   // consumer never runs
+
+            SelfTest.Check(b.DroppedSamples == 0,
+                "R588: a stalled consumer costs RAM, never samples -- his order",
+                "DroppedSamples = " + b.DroppedSamples);
+
+            SelfTest.Check(b.TotalWritten == 128,
+                "R588: all 128 samples were accepted while the consumer slept",
+                "TotalWritten = " + b.TotalWritten);
+
+            SelfTest.Check(b.GrowthEvents == 5,
+                "R588: the pool grew past its three-block floor instead of dropping",
+                "GrowthEvents = " + b.GrowthEvents);
+
+            SelfTest.Check(b.AllocatedBlocks == 8,
+                "R588: growth is bounded and countable",
+                "AllocatedBlocks = " + b.AllocatedBlocks);
+
+            SelfTest.Check(b.PeakPendingSamples == 128,
+                "R588: the peak backlog is reported honestly for budget sizing",
+                "PeakPendingSamples = " + b.PeakPendingSamples);
+
+            SelfTest.Check(!b.BudgetExhausted,
+                "R588: growing is not exhaustion -- the flag stays clear",
+                "BudgetExhausted = false");
+        }
+
+        // --- 5. the ceiling is honest, never silent ---------------------
+        private static void HonestCeiling()
+        {
+            // mirror: budget 256 B (64 samples); offer 160 -> accept 64,
+            //         refuse 96, refusals 1, ready 3, pending 64
+            var b = new LiveIngestBuffer(16 * 4 * 4, 16, 3);
+
+            SelfTest.Check(b.HardBudgetSamples == 64,
+                "R588: a 256-byte in-flight budget holds 64 samples",
+                "HardBudgetSamples = " + b.HardBudgetSamples);
+
+            long refused = b.Write(Ramp(0, 160), 160, true);
+
+            SelfTest.Check(refused == 96,
+                "R588: past the ceiling the write refuses instead of growing without bound",
+                "refused = " + refused);
+
+            SelfTest.Check(b.TotalWritten == 64,
+                "R588: exactly the budget was accepted",
+                "TotalWritten = " + b.TotalWritten);
+
+            SelfTest.Check(b.TotalWritten + b.DroppedSamples == 160,
+                "R588: accepted plus refused accounts for every offered sample",
+                b.TotalWritten + " + " + b.DroppedSamples + " = 160");
+
+            SelfTest.Check(b.DroppedSamples == refused && b.BudgetRefusals == 1,
+                "R588: the refusal is counted once and reported, never silent",
+                "dropped " + b.DroppedSamples + ", refusals " + b.BudgetRefusals);
+
+            SelfTest.Check(b.BudgetExhausted,
+                "R588: exhaustion raises the flag the status line must print",
+                "BudgetExhausted = true");
+
+            SelfTest.Check(b.ReadyBlocks == 3 && b.PendingSamples == 64,
+                "R588: the in-flight set sits exactly on the ceiling",
+                "ready " + b.ReadyBlocks + ", pending " + b.PendingSamples);
+
+            // The stream recovers once the consumer catches up.
+            b.DrainTo(delegate(uint[] w, int c, bool s) { });
+            long after = b.Write(Ramp(0, 16), 16, false);
+            SelfTest.Check(after == 0,
+                "R588: the stream recovers once the backlog clears",
+                "refused after drain = " + after);
+        }
+
+        // --- 6. reset ---------------------------------------------------
+        private static void ResetSemantics()
+        {
+            var b = new LiveIngestBuffer(1 << 20, 16, 3);
+            b.Write(Ramp(0, 40), 40, true);
+            b.Flush();
+            b.Reset();
+
+            SelfTest.Check(b.PendingSamples == 0 && b.ReadyBlocks == 0
+                    && b.TotalWritten == 0 && b.TotalDrained == 0
+                    && b.DroppedSamples == 0 && b.GrowthEvents == 0,
+                "R588: Reset forgets the backlog and every counter",
+                "all zero");
+
+            b.Write(Fill(3, 7u), 3, false);   // note: isDiscontinuity = FALSE
+            b.Flush();
+            var seams = new List<bool>();
+            b.DrainTo(delegate(uint[] w, int c, bool s) { seams.Add(s); });
+
+            SelfTest.Check(seams.Count == 1 && seams[0],
+                "R588: the first block after a Reset always begins a segment, "
+                    + "even when the caller does not say so",
+                "seams = [true]");
+        }
+
+        // --- 7. interleaved fuzz (invariants only, no magic numbers) ----
+        private static void InterleavedFuzz()
+        {
+            var rng = new Random(588);
+            var b = new LiveIngestBuffer(1 << 22, 64, 3);
+            var got = new List<uint>();
+            uint next = 0;
+            long offered = 0;
+
+            for (int iter = 0; iter < 2000; iter++)
+            {
+                int n = rng.Next(1, 201);
+                var chunk = new uint[n];
+                for (int i = 0; i < n; i++) chunk[i] = next++;
+                offered += n;
+                b.Write(chunk, n, false);
+                if (rng.NextDouble() < 0.3)
+                {
+                    b.DrainTo(delegate(uint[] w, int c, bool s)
+                    {
+                        for (int i = 0; i < c; i++) got.Add(w[i]);
+                    });
+                }
+            }
+            b.Flush();
+            b.DrainTo(delegate(uint[] w, int c, bool s)
+            {
+                for (int i = 0; i < c; i++) got.Add(w[i]);
+            });
+
+            SelfTest.Check(got.Count == offered,
+                "R588: 2000 interleaved writes and drains deliver every sample",
+                "offered " + offered + ", received " + got.Count);
+
+            SelfTest.Check(SameRamp(got, 0),
+                "R588: the fuzz never reorders, duplicates or splices",
+                "monotonic 0.." + (offered - 1));
+
+            SelfTest.Check(b.DroppedSamples == 0,
+                "R588: no drop across the fuzz",
+                "DroppedSamples = " + b.DroppedSamples);
+
+            SelfTest.Check(b.TotalWritten == offered && b.TotalDrained == offered,
+                "R588: the counters agree with the payload",
+                "written " + b.TotalWritten + ", drained " + b.TotalDrained);
+        }
+
+        // --- 8. the shipping defaults are actually usable ---------------
+        private static void DefaultsAreUsable()
+        {
+            var b = new LiveIngestBuffer();
+
+            SelfTest.Check(LiveIngestBuffer.DefaultStagingBlocks == 3,
+                "R588: the shipping default is triple buffering",
+                "DefaultStagingBlocks = " + LiveIngestBuffer.DefaultStagingBlocks);
+
+            SelfTest.Check(b.BlockSamples == LiveIngestBuffer.DefaultBlockSamples
+                    && LiveIngestBuffer.DefaultBlockSamples == (1 << 18),
+                "R588: the default block is 256 Ki samples = 1 MB",
+                "BlockSamples = " + b.BlockSamples);
+
+            SelfTest.Check(b.HardBudgetBytes == LiveIngestBuffer.DefaultHardBudgetBytes
+                    && LiveIngestBuffer.DefaultHardBudgetBytes == 512L * 1024 * 1024,
+                "R588: the default in-flight budget is 512 MB",
+                "HardBudgetBytes = " + b.HardBudgetBytes);
+
+            // At the board's fastest logic rate (20 MS/s Max-Perf, 4 B/sample
+            // = 80 MB/s) the default budget absorbs a consumer stall of:
+            double stallSeconds = b.HardBudgetBytes / (20.0e6 * 4.0);
+            SelfTest.Check(stallSeconds > 6.0,
+                "R588: the default budget absorbs a multi-second UI stall at 20 MS/s",
+                stallSeconds.ToString("0.0") + " s of slack");
+
+            SelfTest.Check(b.AllocatedBlocks == 3 && b.PendingSamples == 0,
+                "R588: the default constructor pre-allocates 3 MB and nothing more",
+                "AllocatedBlocks = " + b.AllocatedBlocks);
+
+            string line = b.Describe();
+            SelfTest.Check(!string.IsNullOrEmpty(line) && line.IndexOf("no sample lost") >= 0,
+                "R588: the status line states the loss position out loud",
+                line);
+        }
+
+        // --- helpers ----------------------------------------------------
+        private static uint[] Ramp(uint start, int count)
+        {
+            var a = new uint[count];
+            for (int i = 0; i < count; i++) a[i] = start + (uint)i;
+            return a;
+        }
+
+        private static uint[] Fill(int count, uint value)
+        {
+            var a = new uint[count];
+            for (int i = 0; i < count; i++) a[i] = value;
+            return a;
+        }
+
+        private static bool SameRamp(List<uint> got, uint start)
+        {
+            for (int i = 0; i < got.Count; i++)
+            {
+                if (got[i] != start + (uint)i) return false;
+            }
+            return true;
+        }
+    }
+}

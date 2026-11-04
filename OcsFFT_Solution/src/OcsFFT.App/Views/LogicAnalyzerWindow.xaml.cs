@@ -78,6 +78,23 @@ namespace Enf.OcsFFT.App.Views
         //     the statistics work on a live record exactly as on a capture.
         // ==================================================================
         private LiveRecord _liveRecord;
+
+        // R588 (his standing order: «از بافر حلقوی بیا به double buffer یا حتی
+        // triple buffer … تأخیر در نمایش مهم نیست، از دست رفتن دیتا مهمه»).
+        // The live worker used to Append straight into _liveRecord while
+        // holding _liveGate — the SAME lock the UI takes to render. One slow
+        // repaint stalled the worker, the parser kept enqueuing, and
+        // EnfDevice's 16384-event push queue overflowed and poisoned the whole
+        // stream until re-arm. That is the sample-drop / queue-overflow pair
+        // in his error.txt, and it is a single-buffer problem.
+        //
+        // Now the worker writes into this triple buffer and never waits for
+        // the UI; the record write is a bulk drain taken only when the lock is
+        // actually free. A UI stall costs RAM and display latency — never
+        // samples. See Core/Capture/LiveIngestBuffer.cs.
+        private LiveIngestBuffer _liveIngest;
+        private int _liveActualRateLatch;      // board-reported rate, published without _liveGate
+        private long _liveIngestRefused;       // samples the in-flight budget had to refuse (must stay 0)
         private DispatcherTimer _liveTimer;
         private System.Threading.Thread _liveWorker;
         private volatile bool _liveStop;
@@ -3677,6 +3694,12 @@ namespace Enf.OcsFFT.App.Views
             _liveGroups = requestedGroups;
             _liveLaneExtent = requestedExtent;
             _liveRecord = new LiveRecord(SelectedBudgetBytes());
+            // R588: the in-flight hand-off is sized independently of the
+            // retention budget above. 512 MB of backlog is ~6.7 s of slack at
+            // the board's fastest logic rate — far more than any repaint.
+            _liveIngest = new LiveIngestBuffer();
+            System.Threading.Interlocked.Exchange(ref _liveActualRateLatch, 0);
+            System.Threading.Interlocked.Exchange(ref _liveIngestRefused, 0);
             _liveClock.Restart();
             _lastLiveDiagMs = -1000;
             _lastLiveDiagTotal = 0;
@@ -3825,18 +3848,26 @@ namespace Enf.OcsFFT.App.Views
                                     for (int i = 0; i < span.Length; i++) words[i] = span[i];
                                     bool isSeam = firstSlice;
                                     firstSlice = false;
-                                    lock (_liveGate)
+                                    // R588: no _liveGate on the hot path. Keep the
+                                    // actual rate paired with the block that
+                                    // established it, published lock-free.
+                                    if (actualRate > 0)
+                                        System.Threading.Interlocked.Exchange(
+                                            ref _liveActualRateLatch, (int)actualRate);
+                                    if (!_liveStop && _liveIngest != null)
                                     {
-                                        if (!_liveStop && _liveRecord != null)
-                                        {
-                                            // Keep the actual rate paired with the
-                                            // exact sample block that established it.
-                                            if (actualRate > 0) _liveRate = (int)actualRate;
-                                            _liveRecord.Append(words, words.Length, isSeam);
-                                        }
+                                        long refusedNow = _liveIngest.Write(words, words.Length, isSeam);
+                                        if (refusedNow > 0)
+                                            System.Threading.Interlocked.Add(ref _liveIngestRefused, refusedNow);
                                     }
                                     _liveDirty = true;
                                 }
+                                // R588: publish the partial block and move the
+                                // backlog into the record ONLY if the UI is not
+                                // rendering. If it is, the samples wait safely in
+                                // the triple buffer instead of stalling this loop.
+                                if (_liveIngest != null) _liveIngest.Flush();
+                                DrainLiveIngest(false);
                             }
                         }
                         else
@@ -3860,10 +3891,12 @@ namespace Enf.OcsFFT.App.Views
                                         if (dropped > 0)
                                         {
                                             System.Threading.Interlocked.Add(ref _liveStreamOverruns, (long)dropped);
-                                            lock (_liveGate)
-                                            {
-                                                if (_liveRecord != null) _liveRecord.MarkNextAppendDiscontinuous();
-                                            }
+                                            // R588: mark the gap WITHOUT touching _liveGate.
+                                            // Forcing the next write to be a seam is exactly
+                                            // what MarkNextAppendDiscontinuous did, and it
+                                            // now rides the ingest buffer in stream order
+                                            // instead of racing ahead of queued samples.
+                                            firstSlice = true;
                                         }
                                         break;
                                     }
@@ -3876,19 +3909,21 @@ namespace Enf.OcsFFT.App.Views
                                     {
                                         System.Threading.Interlocked.Add(ref _liveStreamOverruns, (long)dropped);
                                     }
-                                    lock (_liveGate)
+                                    // R588: same lock-free hand-off as the push leg.
+                                    if (actualRate > 0)
+                                        System.Threading.Interlocked.Exchange(
+                                            ref _liveActualRateLatch, (int)actualRate);
+                                    if (!_liveStop && _liveIngest != null)
                                     {
-                                        if (!_liveStop && _liveRecord != null)
-                                        {
-                                            // Keep the actual rate paired with the
-                                            // exact sample block that established it.
-                                            if (actualRate > 0) _liveRate = (int)actualRate;
-                                            _liveRecord.Append(words, words.Length, isSeam);
-                                        }
+                                        long refusedNow = _liveIngest.Write(words, words.Length, isSeam);
+                                        if (refusedNow > 0)
+                                            System.Threading.Interlocked.Add(ref _liveIngestRefused, refusedNow);
                                     }
                                     _liveDirty = true;
                                     if (span.Length < 4096) break;
                                 }
+                                if (_liveIngest != null) _liveIngest.Flush();
+                                DrainLiveIngest(false);
                                 if (!gotAny && !_liveStop)
                                 {
                                     System.Threading.Thread.Sleep(8);
@@ -3923,10 +3958,17 @@ namespace Enf.OcsFFT.App.Views
                         }
                         var words = new uint[span.Length];
                         for (int i = 0; i < span.Length; i++) words[i] = span[i];
-                        lock (_liveGate)
+                        // R588: this leg polls whole finite slices, so each one is
+                        // its own segment (the old Append(words, len) overload
+                        // defaulted isDiscontinuity to true).
+                        if (!_liveStop && _liveIngest != null)
                         {
-                            if (!_liveStop && _liveRecord != null) _liveRecord.Append(words, words.Length);
+                            long refusedNow = _liveIngest.Write(words, words.Length, true);
+                            if (refusedNow > 0)
+                                System.Threading.Interlocked.Add(ref _liveIngestRefused, refusedNow);
+                            _liveIngest.Flush();
                         }
+                        DrainLiveIngest(false);
                         _liveDirty = true;
                     }
                 }
@@ -4204,9 +4246,57 @@ namespace Enf.OcsFFT.App.Views
             _liveLaneEdgeSummary = edgeText.ToString();
         }
 
+        /// <summary>R588: move whatever the live worker has staged in the
+        /// triple buffer into the retention record.
+        ///
+        /// <para><paramref name="blocking"/> = false is the WORKER's call: it
+        /// takes the record lock only if it is free, so a repaint can never
+        /// stall the capture thread (the samples simply wait in the ingest
+        /// buffer, which grows rather than drops). <paramref name="blocking"/>
+        /// = true is the UI's call: the UI is about to take the lock anyway,
+        /// so it pays the drain and guarantees the backlog always lands even
+        /// if the worker never wins the race.</para></summary>
+        private void DrainLiveIngest(bool blocking)
+        {
+            LiveIngestBuffer ingest = _liveIngest;
+            if (ingest == null) return;
+            bool taken = false;
+            try
+            {
+                if (blocking)
+                {
+                    System.Threading.Monitor.Enter(_liveGate);
+                    taken = true;
+                }
+                else
+                {
+                    taken = System.Threading.Monitor.TryEnter(_liveGate);
+                }
+                if (!taken) return;
+
+                int latched = System.Threading.Interlocked.Exchange(ref _liveActualRateLatch, 0);
+                if (latched > 0) _liveRate = latched;
+
+                LiveRecord record = _liveRecord;
+                if (record == null) return;
+                ingest.DrainTo(delegate(uint[] words, int count, bool isSeam)
+                {
+                    record.Append(words, count, isSeam);
+                });
+            }
+            finally
+            {
+                if (taken) System.Threading.Monitor.Exit(_liveGate);
+            }
+        }
+
         private void UpdateLiveText()
         {
             if (LiveText == null || _liveRecord == null) return;
+            // R588: the UI is about to read the record, so it pays the drain —
+            // the staged backlog always lands, even if the worker never won
+            // an uncontended TryEnter.
+            DrainLiveIngest(true);
             RefreshLiveQualitySnapshot();
             string state = _liveRunning
                 ? (_liveStreamGapless ? "live [DMA stream]" : "live")
@@ -4227,6 +4317,23 @@ namespace Enf.OcsFFT.App.Views
             string quality = _liveLaneEdgeSummary.Length == 0 ? "" : "  ·  " + _liveLaneEdgeSummary;
             string loss = "  ·  stream drops " + ovr.ToString("N0", CultureInfo.InvariantCulture)
                 + "  ·  ring evicted " + ringDropped.ToString("N0", CultureInfo.InvariantCulture);
+            // R588: the triple buffer states its own position out loud. A
+            // non-zero backlog is normal (the UI is simply behind); a non-zero
+            // refusal count is a reportable fault and must never be hidden.
+            LiveIngestBuffer ingestNow = _liveIngest;
+            if (ingestNow != null)
+            {
+                long staged = ingestNow.PendingSamples;
+                long refused = System.Threading.Interlocked.Read(ref _liveIngestRefused);
+                if (staged > 0)
+                    loss += "  ·  staged " + staged.ToString("N0", CultureInfo.InvariantCulture);
+                if (ingestNow.GrowthEvents > 0)
+                    loss += "  ·  buffer grew " + ingestNow.GrowthEvents.ToString(
+                        "N0", CultureInfo.InvariantCulture) + "\u00d7";
+                if (refused > 0)
+                    loss += "  ·  INGEST BUDGET FULL: " + refused.ToString(
+                        "N0", CultureInfo.InvariantCulture) + " refused";
+            }
             LiveText.Text = state + " · " + totalReceived.ToString("N0", CultureInfo.InvariantCulture)
                 + " received / " + held.ToString("N0", CultureInfo.InvariantCulture) + " held"
                 + " · ring " + _liveChunk.ToString("N0", CultureInfo.InvariantCulture)
@@ -4262,6 +4369,13 @@ namespace Enf.OcsFFT.App.Views
                 _liveWorker.Join(600);
                 _liveWorker = null;
             }
+            // R588: the producer thread has been joined, so this thread is now
+            // the sole owner of the ingest buffer and may Flush it. Drain
+            // BEFORE anything reads _liveRecord — otherwise stopping would
+            // throw away up to one whole staged block of real samples, which
+            // is exactly the loss this buffer exists to prevent.
+            if (_liveIngest != null) _liveIngest.Flush();
+            DrainLiveIngest(true);
             _liveRunning = false;
             _liveClock.Stop();
             RefreshLiveQualitySnapshot(true);
@@ -4493,6 +4607,7 @@ namespace Enf.OcsFFT.App.Views
                 // burst (with the same lane glitch filter) that the chart paints —
                 // never splicing disjoint DMA chunks across readout dead time.
                 uint[] snap;
+                DrainLiveIngest(true);   // R588: never paint a view that is missing staged samples
                 lock (_liveGate) { snap = _liveRecord.LatestContiguous(LiveViewSamples); }
                 if (snap != null && snap.Length > 0)
                 {
