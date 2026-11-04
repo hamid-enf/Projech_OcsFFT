@@ -388,7 +388,87 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R541: a sideband exactly at Nyquist is already an alias
   [PASS] R541: the DSB-SC pair carries the same refusal
   [PASS] R541: a two-tone modulator has no known fm, so the rule stays silent
-  [FAIL] R541: the beyond-Nyquist sideband folds onto 4500 Hz — carrier 2.000, lower 0.500, image@4500 0.500, @5500 0.500
+  [PASS] R541: the beyond-Nyquist sideband folds onto 4500 Hz
+
+— Signal Lab math contract (R544/SL-14)
+  [PASS] R544: add, subtract and multiply are sample-synchronous on equal lengths
+  [PASS] R544: AM depth is a fixed 0.5 per B unit (A=1, B=2 -> exactly 2)
+  [PASS] R544: the soft clip is 3*tanh((A+B)/3) with a hard ceiling of 3, not a DAC rail
+  [PASS] R544: envelope max picks the larger sample, sign preserved
+  [PASS] R544: an unmatched tail is refused by name, never zero-filled
+  [PASS] R544: a missing channel is refused, not treated as silence
+  [PASS] R544: an empty pair yields an empty result instead of a phantom sample
+
+— Sweep phase origin and decimal period (R545/SL-11)
+  [PASS] R545: the legacy origin advances first, so sample 0 is one step ahead of zero
+  [PASS] R545: the explicit zero-phase origin starts the first sample exactly at 0
+  [PASS] R545: the DC offset is added after the phase, it does not shift the origin
+  [PASS] R545: a decimal sweep period (333 and 333.5 samples) never retunes the carrier
+  [PASS] R545: the sweep counts every emitted sample and restarts its ramp on the exact period
+
+— Filtered noise RMS, fixed seed and window (R547/SL-10)
+  [PASS] R547: one seed reproduces the same noise, sample for sample
+  [PASS] R547: a different seed is a different waveform, not a renamed one
+  [PASS] R547: Reset() rewinds the noise exactly, so a window can be repeated
+  [PASS] R547: white RMS over the fixed 100k window lands on 0.1 within 3%
+  [PASS] R547: a cutoff at Nyquist is an exact passthrough, not a near-copy
+  [PASS] R547: the normalized low-pass keeps the 0.1 RMS over the same window
+  [PASS] R547: the un-normalized low-pass really attenuates (it is not the same number)
+  [PASS] R547: the filtered result is deterministic for a fixed seed and window
+
+— Numeric boundary guards (R548)
+  [PASS] R548: a positive finite rate passes, down to the smallest double
+  [PASS] R548: a rate of exactly zero is not a rate
+  [PASS] R548: a negative rate is refused
+  [PASS] R548: NaN is refused (NaN <= 0 is false, so the old guard let it through)
+  [PASS] R548: +Infinity is refused
+  [PASS] R548: -Infinity is refused
+  [PASS] R548: a site keeps its own wording in the message
+  [PASS] R548: zero is legal in the non-negative family
+  [PASS] R548: the non-negative family still refuses a negative
+  [PASS] R548: the non-negative family still refuses NaN
+  [PASS] R548: the non-negative family still refuses +Infinity
+
+— Loop seam law and table grid (R549)
+  [PASS] R549: a whole-cycle table wraps on a natural step, so it is seamless
+  [PASS] R549: a quarter-cycle cut is a seam the law refuses
+  [PASS] R549: a constant table is seamless by definition (0 / eps -> 0)
+  [PASS] R549: 1234 Hz folds to 1230 Hz on a 10 Hz table grid
+  [PASS] R549: the cycle count is the rounded K, not a truncated one
+  [PASS] R549: below half a grid step the fold lands on DC
+  [PASS] R549: a frequency just under a half-grid boundary still rounds up
+
+— Amplitude glide and filter guards (R550)
+  [PASS] R550: a NaN amplitude end keeps the level flat everywhere
+  [PASS] R550: the glide is linear in volts, 1 -> 2 -> 3 across the period
+  [PASS] R550: the bidirectional sweep peaks at T/2 and returns home at T
+  [PASS] R550: past the period the bidirectional glide stays inside its own levels
+  [PASS] R550: a negative amplitude end glides through zero to the negative level
+  [PASS] R550: a filter without an inner source is refused
+  [PASS] R550: a NaN, zero or negative cutoff is refused by the filter itself
+  [PASS] R550: a cutoff above Nyquist is still a clean passthrough
+  [PASS] R550: a cutoff near DC stays finite instead of exploding or going NaN
+
+— Best whole-cycle length (R552)
+  [PASS] R552: 1 kHz at 10 kHz wants a 1000-sample table, and the search finds it
+  [PASS] R552: the nearest legal multiple wins, not the smallest one
+  [PASS] R552: a range with no whole-cycle length returns -1 instead of a near miss
+  [PASS] R552: 2.5 kHz reduces to a 4-sample step, so the search walks 1000/1004
+  [PASS] R552: when the target is out of range the closest legal length is still returned
+  [PASS] R552: a table shorter than two samples has no cycle to hold
+
+— Sample grid ratio properties (R552)
+  [PASS] R552: a source faster than its grid is refused
+  [PASS] R552: NaN, a zero grid rate and zero ticks are all refused
+  [PASS] R552: an identity grid offers exactly one tick per source sample
+  [PASS] R552: on an identity grid every tick lands on its own sample with no fraction
+
+— Cycle count guards (R553)
+  [PASS] R553: a NaN frequency is refused instead of becoming zero cycles
+  [PASS] R553: an infinite frequency is refused
+  [PASS] R553: a negative frequency is refused, matching FoldFrequency
+  [PASS] R553: an empty table still has no cycle count
+  [PASS] R553: the legal cases are unchanged by the new guard
 
 — Signal modulation family + list sweep (E4.7)
   [PASS] pm: dev 90 deg + constant +1 -> exactly cos(2*pi*f*t) (formula re-implementation, max diff 9.62E-014)
@@ -3252,15 +3332,15 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] tail reports skipped
 
 — TerminalRenderer
-  [PASS] partial lines joined across chunks: 09:16:31.968Hello\n09:16:31.968ping\n
+  [PASS] partial lines joined across chunks: 09:46:03.614Hello\n09:46:03.614ping\n
   [PASS] tx rendered
   [PASS] timestamp at line starts only
-  [PASS] direction switch breaks the line: 09:16:31.975abc\n09:16:31.975def\n
+  [PASS] direction switch breaks the line: 09:46:03.620abc\n09:46:03.620def\n
   [PASS] hex mode renders hex: 41 42
 
   [PASS] hexdump hex column
   [PASS] hexdump ascii column
-  [PASS] split UTF-8 reassembled: 09:16:31.975Hé
+  [PASS] split UTF-8 reassembled: 09:46:03.620Hé
 
 — CommandButton
   [PASS] auto-send below minimum rejected
@@ -5549,10 +5629,5 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] logic push: u16 sequence wrap 65535 to 0 remains contiguous
   [PASS] R187: SetLogicMaxPerf syncs host Stop(), unlocks 20 MS/s Port H, and restores active DAC on exit
 ============================================================
-Core self-test — Passed: 5155   Failed: 1
-Slowest cases: Transport/ENF device (R248) 6350 ms · STFT 3536 ms · The Morlet scalogram (R196) 3309 ms · The lock meter (GPT-F15) 1779 ms · Scope 1350 ms
-============================================================
-FAILURES (1) — copy this block back instead of the whole log
-— AM/DSB upper sideband against Nyquist
-  [FAIL] R541: the beyond-Nyquist sideband folds onto 4500 Hz — carrier 2.000, lower 0.500, image@4500 0.500, @5500 0.500
-============================================================
+Core self-test — Passed: 5218   Failed: 0
+Slowest cases: Transport/ENF device (R248) 6297 ms · STFT 3457 ms · The Morlet scalogram (R196) 3362 ms · The lock meter (GPT-F15) 1742 ms · Scope 1301 ms
