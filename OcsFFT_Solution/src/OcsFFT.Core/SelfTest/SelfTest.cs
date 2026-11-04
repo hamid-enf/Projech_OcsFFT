@@ -192,6 +192,8 @@ namespace Enf.OcsFFT.Core
             RunCase("Signal Lab v2", SignalLabV2Tests.Run);
             RunCase("Synthetic full-rate MSO sideband integrity", MsoSidebandIntegrityTests.Run);
             RunCase("AM/DSB sidebands at Nyquist (R541)", AmSidebandNyquistTests.Run);
+            RunCase("Signal Lab math contract (R544)", SignalLabMathContractTests.Run);
+            RunCase("Sweep phase origin and decimal period (R545)", SweepPhaseOriginTests.Run);
             RunCase("Signal modulation family + list sweep (E4.7)", ModulationFamilyTests.Run);
             RunCase("Sequence + burst - the playlist engine (E4.7)", SequenceBurstTests.Run);
             RunCase("Pulse + the arb library (E4.7)", PulseLibraryTests.Run);
