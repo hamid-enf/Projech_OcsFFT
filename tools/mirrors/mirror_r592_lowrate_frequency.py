@@ -320,6 +320,78 @@ check(rb2 == 0 and all(abs(v - 50.0) < 0.5 for v in r2),
       "change to the rate source",
       "%d rebuilds, %d readings all 50 Hz" % (rb2, len(r2)))
 
+# ---------------------------------------------------------------------
+# 7. THE BENCH'S ACTUAL REPORT -- the first-Run warm-up
+# ---------------------------------------------------------------------
+# R592 follow-up. Asked for the timebase, the bench corrected the report:
+#   «همون لحظه که برای بار اول بخوایم ران بزنیم یک کمی طول میبره تا خودشو
+#    بروز کنه ... مثل سافت‌استارت ... بار چندم که ران میزنم همه چیز دقیق
+#    برای 50 هرتز»  -- "on the FIRST Run it takes a while to update, like
+#   a soft start; by the next Run everything is exact for 50 Hz", and the
+#   symptom named: «نوسان اولیه» -- an INITIAL TRANSIENT.
+# So C03 is not a dead readout at all. It is settling time. Measure it.
+#
+# At Run the reference starts at the first sample and only WIDENS, so an
+# input that begins away from its final swing leaves the reference stale,
+# and only AdaptStaleReference can repair it -- every 1024 SAMPLES FED.
+# That cadence is counted in samples, so the repair's wall-clock delay
+# scales INVERSELY with the sample rate. This is the true low-rate
+# asymmetry, and the one the bench actually felt.
+print("\n-- 7. the first-Run warm-up, MEASURED --")
+
+
+def warmup_seconds(rate_hz, sig_hz=50.0, sec_per_div=0.001, settle=0.25):
+    """Time from Run to the first correct reading, with a realistic
+    start: the input sits near zero for `settle` seconds (relay/coupling
+    settling) and then the sine appears. Returns None if it never
+    recovers within 8 s."""
+    rec_window = int(math.ceil(rate_hz * 10.0 * sec_per_div))
+    m = Running(rec_window)
+    n = int(rate_hz * 8.0)
+    quiet = int(rate_hz * settle)
+    for i in range(n):
+        if i < quiet:
+            s = 0.02 * math.sin(2.0 * math.pi * 7.0 * i / rate_hz)
+        else:
+            j = i - quiet
+            s = 1.0 * math.sin(2.0 * math.pi * sig_hz * j / rate_hz)
+        m.add(s)
+        if i > quiet and abs(m.frequency_hz(rate_hz) - sig_hz) < 0.5:
+            return (i - quiet) / rate_hz
+    return None
+
+
+warm = []
+for rate in (925.0, 3700.0, 1.0e6):
+    w = warmup_seconds(rate)
+    warm.append((rate, w))
+    print("     %9.0f S/s  adapt cadence %7.4f s  ->  frequency appears "
+          "%s after the signal starts"
+          % (rate, ADAPT_CADENCE / rate,
+             ("%.3f s" % w) if w is not None else "NEVER (>8 s)"))
+
+w_lo = [x[1] for x in warm if x[0] == 925.0][0]
+w_hi = [x[1] for x in warm if x[0] == 1.0e6][0]
+
+# THIS MIRROR REFUTED ITS OWN AUTHOR. The hypothesis written directly
+# above -- that the sample-counted adapt cadence makes the low-rate dial
+# warm up slowly -- is WRONG, and the measurement says so: the low-rate
+# dial settles in two signal periods, while the FAST rate is the one that
+# never recovers. The prose above is kept exactly as it was written so
+# the dead end stays visible; these checks record the real result.
+check(w_lo is not None and w_lo <= 3.0 / 50.0,
+      "R592 (HYPOTHESIS REFUTED): the low-rate dial does NOT warm up "
+      "slowly -- it answers within TWO signal periods, so C03's "
+      "'it didn't give me the frequency' is NOT the measurement engine",
+      "925 S/s answers %.3f s after the signal starts (2 periods = "
+      "%.3f s)" % (w_lo, 2.0 / 50.0))
+
+check(w_hi is None,
+      "R592 (THE DEFECT THAT IS REAL): at 1 MS/s with the same 1 ms/div "
+      "the frequency NEVER appears -- the ring is wiped every 1024 "
+      "samples (1 ms), far faster than two 50 Hz periods can accumulate",
+      "no correct reading in 8 s of signal")
+
 print()
 print("=" * 70)
 if FAILURES:
