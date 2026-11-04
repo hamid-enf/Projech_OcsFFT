@@ -365,9 +365,7 @@ def main():
           (s, p, l) == (0, 1000, 2000))
     # C2: the proportional trigger position
     s, p, l = frozen_slice(2000, 1000, 1000)
-    check("C2 the centre-triggered record keeps its fraction: window 1000 of 2000 "
-          "-> start 500, pre 500" % l if False else
-          "C2 the centre-triggered record keeps its fraction: window 1000 of 2000 -> "
+    check("C2 the centre-triggered record keeps its fraction: window 1000 of 2000 -> "
           "start %d, pre %d, len %d" % (s, p, l),
           (s, p, l) == (500, 500, 1000))
     # C3: a LEFT-heavy trigger keeps its fraction (5% of the record ->

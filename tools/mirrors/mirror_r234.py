@@ -160,7 +160,7 @@ def pins():
         if cap < n * 2:
             rx.add_range([999.0] * 31)
             ry.add_range([-999.0] * 31)
-        ax, ay = build(rx._buf if False else [rx[j] for j in range(rx.count)],
+        ax, ay = build([rx[j] for j in range(rx.count)],
                        [ry[j] for j in range(ry.count)], maxp)
         bx, by = build_from_ring(rx, ry, maxp)
         ok = (ax == bx and ay == by)

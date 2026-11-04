@@ -117,6 +117,38 @@ def ladder_old_iters(req, cap):
     return max(0, min(div_min, 0xFFFFFFFF) - div0)
 
 
+def ladder_bisect(req, cap):
+    """R594-audit/R595: an INDEPENDENT reference for the frozen region.
+
+    The old back-off loop cannot answer there -- that freeze IS the R31
+    bug, and ladder_old returns None past MAXI. The masked line compared
+    an int against that None and could only ever fail, which is why
+    somebody wrote `and False` after it.
+
+    But the old loop's INTENT is still well defined: the first div >=
+    div0 whose actual rate fits under cap. `actual` is non-increasing in
+    div, so bisection finds that div exactly -- without stepping, and
+    without borrowing the closed form's div_min algebra. That makes this
+    a real check of ladder_new, not a restatement of it.
+    """
+    if req < 1:
+        return 0
+    div0 = max(1, (TIM * 2 + req) // (2 * req))
+    if (TIM * 2 + div0) // (2 * div0) <= cap:
+        best = div0
+    else:
+        lo, hi, best = div0, 0xFFFFFFFF, None
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            if (TIM * 2 + mid) // (2 * mid) <= cap:
+                best, hi = mid, mid - 1
+            else:
+                lo = mid + 1
+        if best is None:
+            best = 0xFFFFFFFF
+    return (TIM * 2 + best) // (2 * best)
+
+
 def ladder_new(req, cap):
     """The R31 law (the closed form — the exact code shipped)."""
     if req < 1:
@@ -147,7 +179,9 @@ for cap in caps:
         iters = ladder_old_iters(req, cap)
         if iters > MAXI:
             freeze += 1
-            if ladder_new(req, cap) != ladder_old(req, min(cap, 0) if False else cap)[0] and False:
+            # the old loop has NO answer here (it freezes); check the
+            # closed form against the bisection reference instead
+            if ladder_new(req, cap) != ladder_bisect(req, cap):
                 bad += 1
             continue
         old, _ = ladder_old(req, cap)

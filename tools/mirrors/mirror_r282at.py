@@ -927,16 +927,7 @@ def check_m12():
     calm = knob_times and end_t and (end_t - knob_times[-1]).total_seconds() >= 10.0
     xdrift_tail = any("xdrift=16ms" in l for l in cens[-3:])
     ok_b = (flip_live and readout_heavy and gen2_heavy and abrupt and calm)
-    check("M12b: the 64-line bench — the flip VERIFIED LIVE (xq max +4..+16 "
-          "ms at the small windows), the readout's cost named (rmax max "
-          "%.0f ms, gen2=2/s at the 5 s window), and the THIRD FEEE "
-          "death: mid-run, %.0f s after the last knob turn (NOT the "
-          "rapid-churn signature), no stop/finals/exit markers, the last "
-          "census healthy-ish%s — the anatomy pinned, the cause NOT "
-          "claimed (the native-render hunt stands)",
-          ok_b,
-          "flip=%s readout=%s gen2=%s abrupt=%s calm=%s" % (flip_live, readout_heavy, gen2_heavy, abrupt, calm)
-          ) if False else check(
+    check(
           "M12b: the 64-line bench — the flip VERIFIED LIVE (xq max +4..+16 "
           "ms at the small windows), the readout's cost named (rmax max "
           "%.0f ms, gen2=2/s at the 5 s window), and the THIRD FEEE "

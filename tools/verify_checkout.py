@@ -31,6 +31,19 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    # --- R596: navigation coverage + the corpus is clean ---------------
+    ("R596", "the engine battery covers zoom and pan too",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "ZOOM HOLDS ITS ANCHOR", None),
+    ("R596", "the zoom floor is relative to the record, not the lab",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "zoomTrials == 600 && zoomClamped == 75", None),
+    ("R596", "the navigation mirror printed those totals first",
+     "tools/mirrors/mirror_r596_native_navigation.py",
+     "GOLDEN zoom trials", None),
+    ("R596", "and R31's frozen region is checked by bisection, not by a loop that hangs",
+     "tools/mirrors/mirror_r31.py",
+     "def ladder_bisect(req, cap):", None),
     # --- R595: the in-house engine finally has a battery (C38) ---------
     ("R595", "the engine's first self-test battery exists",
      "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
@@ -105,7 +118,7 @@ MARKERS = [
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.595";', None),
+     'public const string Id = "R282.596";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",

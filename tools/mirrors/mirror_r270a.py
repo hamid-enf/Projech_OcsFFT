@@ -179,8 +179,6 @@ def main():
     n = 4096
     sig = law_signal(50.0, 10000.0, n) * generate_window("Blackman", n)
     x, mags, k = spectrum(sig)
-    d_jac = (math.sqrt(x[k-1].real**2 + x[k-1].imag**2) / x[k]).real \
-        if False else None
     # Jacobsen: delta = Re(X[k-1]/X[k]) / (Re(X[k-1]/X[k]) + Re(X[k+1]/X[k]) + 1)... 
     # the standard form: delta = Re((X[k-1]-X[k+1]) / (2*X[k] - X[k-1] - X[k+1]))
     num = (x[k-1] - x[k+1]) / (2.0 * x[k] - x[k-1] - x[k+1])

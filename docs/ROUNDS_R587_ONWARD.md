@@ -9,6 +9,66 @@ history; nothing is deleted.
 
 ---
 
+## R596 — the engine learns zoom and pan; the corpus is finally clean (C39)
+
+**Two things closed.**
+
+**C39 — the last fabricated witness is gone.** Eleven of the remaining
+twelve constructs were corpses: a dead `if False` branch whose live side
+was already right. One of those corpses was interesting — `r278:369`'s
+dead branch hid a **broken format string** (`"...start 500, pre 500" % l`
+against a template with no placeholders) that would have raised
+`TypeError` the moment it ran. The twelfth was real. `mirror_r31.py:150`
+ended its condition with `and False`, so `bad += 1` could never fire.
+
+**Why that one could not simply be unmasked.** Unmasking it FAILED, and
+the reason is the R31 bug itself: in the frozen region `ladder_old`
+returns **`None`**, because the pre-R31 back-off loop never terminates —
+that freeze is the defect R31 fixed. The line was comparing an integer
+against `None`. There is no old answer to compare against there, which
+is presumably why somebody reached for `and False` instead of deleting
+the line. The honest replacement is `ladder_bisect`: an **independent**
+reference that finds the old loop's *intent* — the first `div >= div0`
+whose actual rate fits under the cap — by bisection on a monotone
+predicate, borrowing none of the closed form's `div_min` algebra. That
+makes it a real check of `ladder_new` rather than a restatement of it.
+**mirror_r31 now passes across 50 378 (req,cap) pairs, frozen region
+included.**
+
+`tools/mirror_integrity.py` now reports **no fabricated-pass constructs**
+across all 288 mirrors. Corpus health: **269 of 288 pass**; the 19
+failures are unchanged pre-existing source-scanning drift, tracked
+separately.
+
+**The engine gains its second area: navigation.** R595 covered the
+projection spine — what becomes pixels. R596 covers what the user's
+hands do to it, which in a scope is where the FELT bugs live: a zoom
+that drifts off its anchor, a pan that quietly changes the span, a wheel
+that escapes the record.
+
+Pinned, all mirrored first by `mirror_r596_native_navigation.py`
+(**14 laws, exit 0**): the browsable domain is the fit widened by **2x
+its span on each side**, clamped to the lab limit — proved through where
+a huge pan parks (`[26,30]` and `[-20,-16]` for a 4-wide window on a
+0..10 fit) · a pan never leaves the domain and never changes its span
+unless the clamp bites (**422 trials, 422 moved, 0 clamped**) · **zoom
+holds its anchor** — the data coordinate under the cursor does not move
+when nothing clamps (**600 trials, 75 clamped, 0 drift**) · zooming in
+forever stops at **fitSpan/10000**, not at `MinimumSpan` — the floor is
+relative to the RECORD, not to the lab · zooming out stops at the whole
+domain · zoom in then out by the reciprocal returns **exactly** where it
+began · and the refusal set: an anchor outside 0..1, a zero/negative/
+infinite factor, a NaN shift, a window already outside the domain, and a
+fit thinner than MinimumSpan.
+
+The battery is now **58 checks** over two engine areas.
+
+**Gates:** mirrors R595 (11) and R596 (14) exit 0 · `mirror_integrity`
+clean · static **543/543 EXIT=0** · `verify_checkout` CURRENT (49
+markers) · inventory 104 entries, **C38 FIXED-R595, C39 FIXED-R596**.
+Stamp **R282.596 / 0.1.596**. **C# UNVERIFIED** — the owner's machine
+compiles.
+
 ## R595 — the in-house engine gets a battery, and R594 is refuted (C38)
 
 **The refutation first, because it is the finding.** R594 wrote down that

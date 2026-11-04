@@ -179,7 +179,7 @@ def model_command_message(transport_throws):
     LYING "0 byte(s) waiting on serial RX"; throw -> the caught -1
     -> "serial RX unreadable" (the truth)."""
     try:
-        waiting = 0 if False else (_ for _ in ()).throw(IOError("gone")) if transport_throws else 0
+        waiting = (_ for _ in ()).throw(IOError("gone")) if transport_throws else 0
     except IOError:
         waiting = -1
     if waiting < 0:

@@ -220,8 +220,6 @@ def check_overview(failures):
     for c, v in enumerate(samples):
         if math.isnan(v) or math.isinf(v):
             continue
-        if not col_has[c % columns] if False else True:
-            pass
         col = c % columns
         if not col_has[col]:
             col_has[col] = True

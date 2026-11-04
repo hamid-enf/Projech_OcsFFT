@@ -305,7 +305,7 @@ def sign_new(v):
 
 def sign_old(v):
     if math.isnan(v):
-        raise ArithmeticException if False else ArithmeticError()
+        raise ArithmeticError()
     return float(math.copysign(1.0, v) if v != 0 else 0.0)
 
 
@@ -358,7 +358,7 @@ def cross_correlation_new(a, b, max_lag):
     ma = sum(a) / len(a)
     mb = sum(b) / len(b)
     aa = [v - ma for v in a]
-    bb = [v - ma for v in b] if False else [v - mb for v in b]
+    bb = [v - mb for v in b]   # b is centred on ITS OWN mean
     na = sum(v * v for v in aa)
     nb = sum(v * v for v in bb)
     norm = math.sqrt(na * nb)

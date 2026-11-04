@@ -234,7 +234,7 @@ def analog_pwm(n_periods, fs_over_f, duty, slew_samples, noise=0.0, seed=7):
                 v = ramp(fall_at - t) if fall_at - t < slew_samples else 1.0
                 d_rise = t  # distance after the rising crossing at 0
                 if d_rise < slew_samples:
-                    v = min(v, ramp(-d_rise) if False else max(0.0, min(1.0, 0.5 + d_rise / slew_samples)))
+                    v = min(v, max(0.0, min(1.0, 0.5 + d_rise / slew_samples)))
             else:
                 v = ramp(fall_at - t)  # negative distance -> below mid
                 d_next = period - t    # distance to the next rising crossing

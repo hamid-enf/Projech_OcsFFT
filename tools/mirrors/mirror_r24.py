@@ -111,7 +111,7 @@ def m3_the_revival_law():
     check("NEW: the same task exits within one iteration of waking (<= wake + %d ms slice) — the generation check needs no flag window at all" % SLICE_MS,
           new_exits and new_exit_time == 420)
     check("the exit does not depend on the flag EVER going up again (the generation is the second, independent channel)",
-          new_exits and True)
+          new_exits)
 
 
 def m4_the_defer_protocol():

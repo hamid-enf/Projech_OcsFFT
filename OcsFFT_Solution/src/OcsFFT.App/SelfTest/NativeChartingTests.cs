@@ -84,6 +84,7 @@ namespace Enf.OcsFFT.App
             BinLawThroughTheEnvelope();
             BuildRefusals();
             DecimationTie();
+            Navigation();
         }
 
         // ---- L1 -------------------------------------------------------
@@ -390,6 +391,174 @@ namespace Enf.OcsFFT.App
                 && NativeUniformProjection.Build(
                     rec, view, NativeEnvelopeProjection.MaxBins).VisibleSampleCount == 4,
                 "both bin-count extremes are accepted and see the whole record");
+        }
+
+        // ---- R596: navigation ----------------------------------------
+        // What the user's hands do to the picture. In a scope this is
+        // where the FELT bugs live: a zoom that drifts off its anchor, a
+        // pan that quietly changes the span, a wheel that escapes the
+        // record. Mirrored by tools/mirrors/mirror_r596_native_navigation.py
+        // (14 laws); the totals below are that mirror's output.
+        private static void Navigation()
+        {
+            const double fitMin = 0.0;
+            const double fitMax = 10.0;     // domain = fit widened 2x each side
+            const double low = -20.0;
+            const double high = 30.0;
+
+            NativeViewport v0;
+            NativeViewport.TryCreate(0.0, 4.0, -1.0, 1.0, out v0);
+
+            // ---- the domain, proved through where a huge pan parks ----
+            NativeViewport parked;
+            CoreSelfTest.Check(
+                NativeNavigation.TryPanX(v0, fitMin, fitMax, 1e6, out parked)
+                && parked.XMin == 26.0 && parked.XMax == 30.0,
+                "a huge pan parks exactly against the far wall, span intact — "
+                + "which also proves the domain's upper edge is fit + 2*span = 30");
+            CoreSelfTest.Check(
+                NativeNavigation.TryPanX(v0, fitMin, fitMax, -1e6, out parked)
+                && parked.XMin == -20.0 && parked.XMax == -16.0,
+                "and against the near wall at -20 — the domain is symmetric about the fit");
+            CoreSelfTest.Check(
+                NativeNavigation.TryPanX(v0, fitMin, fitMax, 0.0, out parked)
+                && parked.XMin == 0.0 && parked.XMax == 4.0,
+                "a zero shift is a legal NO-OP, not a refusal");
+
+            // ---- the refusals -----------------------------------------
+            NativeViewport bad;
+            NativeViewport outside;
+            NativeViewport.TryCreate(-30.0, 4.0, -1.0, 1.0, out outside);
+            CoreSelfTest.Check(
+                !NativeNavigation.TryPanX(outside, fitMin, fitMax, 1.0, out bad),
+                "a pan is refused when the window already sits outside the domain");
+            CoreSelfTest.Check(
+                !NativeNavigation.TryPanX(v0, fitMin, fitMax, double.NaN, out bad),
+                "a NaN shift is refused");
+            CoreSelfTest.Check(
+                !NativeNavigation.TryPanX(v0, 1.0, 1.0, 1.0, out bad)
+                && !NativeNavigation.TryPanX(v0, 0.0, 1e-10, 1.0, out bad),
+                "a fit thinner than MinimumSpan has no domain, so navigation is refused");
+
+            // ---- pan: the span survives, the domain holds -------------
+            Lcg rng = new Lcg(0x5234393620504E41UL);
+            int panTrials = 0, moved = 0, clamped = 0;
+            int rangeViolations = 0, spanViolations = 0;
+            for (int i = 0; i < 600; i++)
+            {
+                double a = low + rng.NextDouble() * (high - low);
+                double width = 0.001 + rng.NextDouble() * (high - low) * 0.5;
+                double b = a + width;
+                if (b > high) continue;
+                double shift = (rng.NextDouble() - 0.5) * (high - low);
+
+                NativeViewport view;
+                if (!NativeViewport.TryCreate(a, b, -1.0, 1.0, out view)) continue;
+                panTrials++;
+                NativeViewport result;
+                if (!NativeNavigation.TryPanX(view, fitMin, fitMax, shift, out result)) continue;
+
+                if (result.XMin < low - 1e-12 || result.XMax > high + 1e-12) rangeViolations++;
+                if (Math.Abs(result.XSpan - width) > 1e-9)
+                {
+                    if (result.XMin > low + 1e-12 && result.XMax < high - 1e-12) spanViolations++;
+                    else clamped++;
+                }
+                if (result.XMin != a) moved++;
+            }
+            CoreSelfTest.Check(rangeViolations == 0 && spanViolations == 0,
+                "a pan NEVER leaves the domain and NEVER changes the span unless the clamp bites",
+                "range " + rangeViolations + ", span " + spanViolations);
+            CoreSelfTest.Check(panTrials == 422 && moved == 422 && clamped == 0,
+                "the pan totals match the Python mirror exactly (422 trials, 422 moved, 0 clamped)",
+                panTrials + "/" + moved + "/" + clamped);
+
+            // ---- zoom: the anchor is the contract ---------------------
+            Lcg rz = new Lcg(0x5A4F4F4D5F414E43UL);
+            int zoomTrials = 0, zoomClamped = 0, anchorDrift = 0;
+            for (int i = 0; i < 600; i++)
+            {
+                double a = low + rz.NextDouble() * (high - low) * 0.5;
+                double width = 0.01 + rz.NextDouble() * 10.0;
+                double b = a + width;
+                if (b > high) continue;
+                double frac = rz.NextDouble();
+                double factor = 0.05 + rz.NextDouble() * 4.0;
+
+                NativeViewport view;
+                if (!NativeViewport.TryCreate(a, b, -1.0, 1.0, out view)) continue;
+                zoomTrials++;
+                NativeViewport result;
+                if (!NativeNavigation.TryZoomX(view, fitMin, fitMax, frac, factor, out result))
+                    continue;
+
+                bool unclamped = result.XMin > low + 1e-9 && result.XMax < high - 1e-9
+                    && Math.Abs(result.XSpan - width * factor) < 1e-9;
+                if (unclamped)
+                {
+                    double before = a + frac * width;
+                    double after = result.XMin + frac * result.XSpan;
+                    if (Math.Abs(before - after) > 1e-9) anchorDrift++;
+                }
+                else zoomClamped++;
+            }
+            CoreSelfTest.Check(anchorDrift == 0,
+                "ZOOM HOLDS ITS ANCHOR: the data coordinate under the cursor does not "
+                + "move when nothing clamps",
+                "drift " + anchorDrift);
+            CoreSelfTest.Check(zoomTrials == 600 && zoomClamped == 75,
+                "the zoom totals match the Python mirror exactly (600 trials, 75 clamped)",
+                zoomTrials + "/" + zoomClamped);
+
+            // ---- the two zoom stops -----------------------------------
+            NativeViewport full;
+            NativeViewport.TryCreate(0.0, 10.0, -1.0, 1.0, out full);
+            NativeViewport zin;
+            CoreSelfTest.Check(
+                NativeNavigation.TryZoomX(full, fitMin, fitMax, 0.5, 1e-9, out zin)
+                && Math.Abs(zin.XSpan - 0.001) < 1e-15,
+                "zooming in forever stops at fitSpan/10000 = 1 ms of a 10 s fit, NOT at 1e-9 "
+                + "— the floor is relative to the record, not to the lab");
+            NativeViewport zout;
+            CoreSelfTest.Check(
+                NativeNavigation.TryZoomX(full, fitMin, fitMax, 0.5, 1e9, out zout)
+                && Math.Abs(zout.XSpan - (high - low)) < 1e-9
+                && Math.Abs(zout.XMin - low) < 1e-9,
+                "zooming out forever stops at the whole browsable domain");
+
+            // ---- the round trip ---------------------------------------
+            NativeViewport start;
+            NativeViewport.TryCreate(2.0, 6.0, -1.0, 1.0, out start);
+            NativeViewport half, back;
+            bool trip = NativeNavigation.TryZoomX(start, fitMin, fitMax, 0.25, 0.5, out half)
+                && NativeNavigation.TryZoomX(half, fitMin, fitMax, 0.25, 2.0, out back);
+            CoreSelfTest.Check(trip
+                && Math.Abs(back.XMin - 2.0) < 1e-12 && Math.Abs(back.XMax - 6.0) < 1e-12,
+                "zoom in then out by the reciprocal returns EXACTLY where it began");
+
+            // ---- zoom refusals ----------------------------------------
+            NativeViewport z;
+            CoreSelfTest.Check(
+                !NativeNavigation.TryZoomX(v0, fitMin, fitMax, -0.1, 2.0, out z)
+                && !NativeNavigation.TryZoomX(v0, fitMin, fitMax, 1.1, 2.0, out z)
+                && !NativeNavigation.TryZoomX(v0, fitMin, fitMax, double.NaN, 2.0, out z),
+                "an anchor fraction outside 0..1 is refused");
+            CoreSelfTest.Check(
+                !NativeNavigation.TryZoomX(v0, fitMin, fitMax, 0.5, 0.0, out z)
+                && !NativeNavigation.TryZoomX(v0, fitMin, fitMax, 0.5, -1.0, out z)
+                && !NativeNavigation.TryZoomX(v0, fitMin, fitMax, 0.5, double.PositiveInfinity, out z),
+                "a zero, negative or infinite zoom factor is refused");
+            CoreSelfTest.Check(
+                NativeNavigation.TryZoomX(v0, fitMin, fitMax, 0.5, 1.0, out z)
+                && z.XMin == 0.0 && z.XMax == 4.0,
+                "a factor of exactly 1 is a legal no-op");
+            NativeViewport ea, eb;
+            CoreSelfTest.Check(
+                NativeNavigation.TryZoomX(v0, fitMin, fitMax, 0.0, 0.5, out ea)
+                && ea.XMin == 0.0 && ea.XMax == 2.0
+                && NativeNavigation.TryZoomX(v0, fitMin, fitMax, 1.0, 0.5, out eb)
+                && eb.XMin == 2.0 && eb.XMax == 4.0,
+                "both anchor extremes are legal: 0 pins the left edge, 1 pins the right");
         }
 
         // ---- L8 -------------------------------------------------------
