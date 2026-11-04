@@ -672,6 +672,11 @@ namespace Enf.OcsFFT.App.Views
         private double _cmbWindowSeconds = double.PositiveInfinity;
         private int _cmbEvents = 2;
         private double _holdoffSeconds;
+        /// <summary>R593/C04: the deepest RAW capture a decimated triggered
+        /// run may ask for, per channel. 16 Mi samples is ~128 MB as doubles,
+        /// i.e. the same 512 MB four-channel budget R588 set for the LA.</summary>
+        private const long TriggeredRawCaptureCap = 16777216;
+
         private int _preSamples;
         private int _postSamples;
         private string _lastTriggerStatus = "";
@@ -4572,12 +4577,39 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            // R593/C04 (the refusal that is PHYSICS and survives): below
+            // the board's floor the raw capture is D times deeper than the
+            // window he asked for — at the 50 S/s dial D is 74, so a 64 Ki
+            // window asks the grid for 4.85 M samples PER CHANNEL. That
+            // multiplication gets a named ceiling and a refusal that
+            // prints the raw number, never a silent allocation. The cap is
+            // an app-side memory policy (16 Mi samples/channel ~ 128 MB as
+            // doubles), the same 512 MB four-channel budget R588 adopted
+            // for the logic analyzer — not a board specification.
+            if (_decimFactor > 1)
+            {
+                Enf.OcsFFT.Core.Signals.TriggeredDecimationPlan rawPlan =
+                    Enf.OcsFFT.Core.Signals.TriggeredDecimation.Plan(
+                        _activeSampleRate, _preSamples, _postSamples, TriggeredRawCaptureCap);
+                if (!rawPlan.Fits)
+                {
+                    ConfigHint.Text = rawPlan.Refusal;
+                    Log.Info("Triggered low-rate capture refused: " + rawPlan.Refusal);
+                    StopRunDevice();
+                    return;
+                }
+            }
+
             _singleRollingPending = false;   // R269: a triggered start is not the rolling single
             _triggerMode = true;
             _singleShot = single;
             _stopTriggered = false;
             _captureCount = 0;
-            _decimFactor = 1;   // R270: the triggered grid is always the raw one (the gate enforced it)
+            // R593/C04: the triggered grid is the RAW one, and below the
+            // board's floor it is averaged down after each capture closes.
+            // The factor is planned in TryBuildSources (1 at or above the
+            // floor), so this must NOT reset it — resetting here would
+            // capture at 3700 S/s while the axis claimed the dial's rate.
             _acqRateHz = 0;   // R282as: triggered windows ride the RAW grid — no drain reshaping this run
             // R268 (his cross-mode verdict: «بار اول رولینگ عالی بود … مود رو
             // دادم روی تریگر، تریگر خیلی سنگین شد … بستم و باز کردم توی
@@ -4815,6 +4847,17 @@ namespace Enf.OcsFFT.App.Views
                 RefreshTriggerWindow();   // R255-b: the window follows the s/div knob live (per capture)
                 TriggeredCaptureResult result = null;
                 int triggerChannel = -1, triggerType = 0;
+                // R593/C04 (his low-rate demand, finally answered for
+                // TRIGGERED): below the board's 3.7 kS/s floor the capture
+                // rides the RAW grid and is averaged down AFTER the buffer
+                // closes. R270's objection — "the pre/post counts live on
+                // the RAW grid and decimation would change their meaning
+                // mid-flight" — is true of a LIVE STREAM and dissolves at a
+                // BUFFER boundary: a triggered window is finite and complete
+                // before anything is drawn. So the counts are multiplied
+                // here and restored by the decimation below, and
+                // TriggeredAcquisition itself is not touched at all.
+                int capDecim = _decimFactor > 1 ? _decimFactor : 1;
                 try
                 {
                     double rawLevel;
@@ -4845,14 +4888,14 @@ namespace Enf.OcsFFT.App.Views
                     {
                         result = TriggeredAcquisition.CaptureMulti(
                             _sources, triggerChannel, rawLevel, edge,
-                            _preSamples, _postSamples, 4096,
+                            _preSamples * capDecim, _postSamples * capDecim, 4096,
                             delegate { return _stopTriggered || generation != _triggerGeneration; });
                     }
                     else
                     {
                         result = TriggeredAcquisition.CaptureMultiAdvanced(
                             _sources, triggerChannel, advanced,
-                            _preSamples, _postSamples, 4096,
+                            _preSamples * capDecim, _postSamples * capDecim, 4096,
                             delegate { return _stopTriggered || generation != _triggerGeneration; },
                             pairedChannel);
                     }
@@ -4869,7 +4912,14 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (_stopTriggered || generation != _triggerGeneration) break;
 
-                TriggeredCaptureResult captured = result;
+                // R593/C04: the buffer has CLOSED — only now does the raw
+                // grid become the user's rate. The windows come back with
+                // exactly the pre/post counts he asked for and the trigger
+                // on sample _preSamples, because rawPre = pre x D is an
+                // exact multiple of D and no group can straddle the trigger.
+                TriggeredCaptureResult captured = capDecim > 1
+                    ? Enf.OcsFFT.Core.Signals.TriggeredDecimation.DecimateResult(result, capDecim)
+                    : result;
                 // R282m (the loop armor): an exception BELOW this line used
                 // to kill the capture task WITHOUT the tail \u2014 _running stayed
                 // true, the button said "Stop", nothing ever displayed again
@@ -6462,14 +6512,14 @@ namespace Enf.OcsFFT.App.Views
             _decimFactor = 1;
             if (fs < 3700.0)
             {
-                if (forTriggered)
-                {
-                    error = "Triggered mode needs the board's RAW grid — the dial is at "
-                        + FormatRate(fs) + "S/s, below the board's 3.7 kS/s floor. "
-                        + "ROLLING mode decimates honestly instead (the board at 3.7 kS/s, averaged down to your rate) "
-                        + "— switch to Rolling for low-frequency work, or turn the DECADE stair up.";
-                    return false;
-                }
+                // R593/C04: TRIGGERED no longer refuses here. R270 kept the
+                // refusal because "the pre/post window counts live on the
+                // RAW grid and decimation would change their meaning
+                // mid-flight" — true of a live stream, false at a buffer
+                // boundary. CollectTriggeredWindows now asks the raw grid
+                // for pre*D and post*D samples and averages the window down
+                // once it has CLOSED, so the counts come back meaning
+                // exactly what he asked for. Both modes share one factor.
                 _decimFactor = (int)Math.Ceiling(3700.0 / fs);
                 fs = 3700.0;   // the BOARD's request; the effective rate is set below
             }

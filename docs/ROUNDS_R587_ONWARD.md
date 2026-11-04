@@ -9,6 +9,40 @@ history; nothing is deleted.
 
 ---
 
+## R593 — triggered mode runs below the board's floor (C04)
+
+**The complaint, from R270:** «سامپل ریت در فرکانس های پایین تر در حالت تریگر اجرا نمیشه» — *"at lower sample rates it won't run in triggered mode."*
+
+R269 refused and told the truth. R270 lifted the refusal for **rolling** — the board runs at its 3.7 kS/s floor and the scope averages every D samples into one — but left **triggered** refusing, with a reason stated in the source:
+
+> "its pre/post window counts live on the RAW grid and decimation would change their meaning mid-flight."
+
+**That objection is true of a LIVE STREAM and dissolves at a BUFFER boundary.** A triggered window is finite and complete before anything is drawn. So this round changes `TriggeredAcquisition` **not at all**: the capture asks the raw grid for `pre*D` and `post*D` samples, and the window is boxcar-averaged once the buffer has *closed*.
+
+### What shipped
+
+- **`src/OcsFFT.Core/Signals/TriggeredDecimation.cs`** — `FactorFor` (`ceil(3700/fs)`, the *same* factor rolling uses, so the two paths cannot drift), `Plan` (raw counts in `long` before the `int` fields, so D=74 cannot wrap), `Decimate`, `TriggerIndexAfter`, `DecimateResult`, and `GroupCenterOffsetSeconds` *delegated* to R591 rather than re-derived.
+- **`SelfTest/TriggeredDecimationTests.cs`** — ~27 checks in 7 sections, registered in `SelfTest.cs`.
+- **Four App edits** in `OscilloscopeWindow.xaml.cs`: the refusal lifted; the `_decimFactor = 1` clobber at the triggered start **removed** (it would have captured at 3700 S/s while the axis claimed the dial's rate — a second enforcement point that a refusal-only fix would have missed); the two capture calls scaled by `capDecim`; and the closed buffer decimated.
+- **The refusal that is physics survives.** D multiplies raw depth: a 64 Ki window at the 50 S/s dial asks for **4 849 664 raw samples per channel**. That is now refused *by name*, against a 16 Mi/channel cap — the same 512 MB four-channel budget R588 adopted for the LA.
+
+### Measured (`tools/mirrors/mirror_r593_triggered_decimation.py`, 15 checks, exit 0)
+
+| dial | D | effective | 512 pre + 1536 post asks | returns |
+|---|---|---|---|---|
+| 1000 S/s | 4 | 925.0000 S/s | 2048 + 6144 = 8192 raw | exactly 512 / 1536, trigger at 512 |
+| 100 S/s | 37 | 100.0000 S/s | — | — |
+| 50 S/s | 74 | 50.0000 S/s | — | — |
+| ≥ 3700 | 1 | unchanged | identity | the same object, bit-identical |
+
+A 50 Hz sine captured at the dial that used to refuse reconstructs at **50.0000 Hz** from the decimated buffer. Noise falls as 1/√D (measured ×0.1144 at D=74 against the theoretical ×0.1162), and D=74 buys **+3.1047266828144746 bits**.
+
+### The trap the mirror caught
+
+The first-draft witness asserted that the sample at the trigger still reads ~0 on a 50 Hz sine. **It reads 0.126446201546.** That is not an error — it is the group's *average*, and the average's true instant is `(D-1)/2 = 1.5` raw samples after the trigger. The naive reading is wrong by **0.12645 in amplitude and 0.405405 ms in time**. This is why the path inherits R591's `GroupCenterOffsetSeconds`: there is one time-origin law, used twice, not a second one invented here.
+
+**Unverified:** no .NET compiler exists in the agent's sandbox, so the C# is unbuilt. Expect roughly **+27 checks** on the next local run.
+
 ## R591 — the low-rate path stops being silent: the group centre and the bits
 
 **Stamp:** `R282.591` · `0.1.591` · 2026-11-04

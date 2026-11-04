@@ -219,6 +219,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Live ingest triple buffer (R588)", LiveIngestBufferTests.Run);
             RunCase("DeepRing loss accounting (R589)", DeepRingLossTests.Run);
             RunCase("Decimation group geometry (R591)", DecimationGeometryTests.Run);
+            RunCase("Triggered decimation below the board floor (R593/C04)", TriggeredDecimationTests.Run);
             RunCase("Signal modulation family + list sweep (E4.7)", ModulationFamilyTests.Run);
             RunCase("Sequence + burst - the playlist engine (E4.7)", SequenceBurstTests.Run);
             RunCase("Pulse + the arb library (E4.7)", PulseLibraryTests.Run);

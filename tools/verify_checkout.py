@@ -31,6 +31,28 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    # --- R593: triggered runs below the board floor (C04) ---------------
+    ("R593", "the triggered decimation plan lives in Core",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/TriggeredDecimation.cs",
+     "public static TriggeredDecimationPlan Plan(", None),
+    ("R593", "the captured buffer is decimated AFTER it closes",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/TriggeredDecimation.cs",
+     "public static TriggeredCaptureResult DecimateResult(", None),
+    ("R593", "the C04 battery is registered",
+     "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+     'RunCase("Triggered decimation below the board floor (R593/C04)"', None),
+    ("R593", "the capture asks the RAW grid for pre*D and post*D",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+     "_preSamples * capDecim, _postSamples * capDecim", None),
+    ("R593", "and the closed buffer is averaged down",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+     "TriggeredDecimation.DecimateResult(result, capDecim)", None),
+    ("R593", "the raw-depth ceiling is named, not silent",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+     "private const long TriggeredRawCaptureCap = 16777216;", None),
+    ("R593", "triggered no longer refuses below the floor",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+     "R593/C04: TRIGGERED no longer refuses here", None),
     # --- R591: the low-rate path stops being silent (C05 + C06) ----------
     ("R591", "the decimation group law lives in Core",
      "OcsFFT_Solution/src/OcsFFT.Core/Signals/DecimationGeometry.cs",
@@ -54,7 +76,7 @@ MARKERS = [
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.591";', None),
+     'public const string Id = "R282.593";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",

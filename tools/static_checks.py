@@ -21147,10 +21147,27 @@ def check_r270_precision_round():
          "TryBuildSources(out error, false)",
          "TryBuildSources(out error, true)",
          "Low-rate mode: the board runs at 3.7 kS/s and the scope decimates",
-         "Triggered mode needs the board's RAW grid"],
+         # R593/C04 EVOLUTION: the triggered refusal this list used to pin
+         # ("Triggered mode needs the board's RAW grid") is GONE on purpose.
+         # R270 kept it because the pre/post counts live on the raw grid and
+         # decimating a LIVE stream would move them mid-flight -- true of a
+         # stream, false at a BUFFER boundary. The gate is still regime-aware,
+         # but the triggered regime now captures pre*D/post*D on the raw grid
+         # and averages the window down once it has CLOSED. Pin the NEW
+         # mechanism so the capability cannot silently regress either way.
+         "_preSamples * capDecim, _postSamples * capDecim",
+         "TriggeredDecimation.DecimateResult(result, capDecim)",
+         "private const long TriggeredRawCaptureCap = 16777216;",
+         "R593/C04: TRIGGERED no longer refuses here"],
         "the decimation path + the regime-aware gate")
     if "Turn the DECADE stair up to 3.7 kS/s or beyond and Run" in scope_code:
         problems.append("OscilloscopeWindow: the R269 blanket refusal must not return (rolling decimates now)")
+    if "Triggered mode needs the board's RAW grid" in scope_code:
+        problems.append("OscilloscopeWindow: the R270 triggered refusal must not return "
+                        "(R593/C04 decimates the closed capture buffer instead)")
+    if "_decimFactor = 1;   // R270: the triggered grid is always the raw one" in scope_code:
+        problems.append("OscilloscopeWindow: the triggered start must not reset _decimFactor "
+                        "(R593/C04 -- that clobber would capture at 3700 S/s while the axis claimed the dial's rate)")
 
     return problems
 
