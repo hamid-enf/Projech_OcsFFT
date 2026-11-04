@@ -1,6 +1,6 @@
 # R554 / R555 — the display formatters and the sweep's constructor contract
 
-**وضعیت:** در سندباکس کامپایل نشد؛ منتظر تست جمعی مالک. ۱۷ بررسی.
+**وضعیت (R556):** مالک ساخت و اجرا کرد — `Passed: 5235 · Failed: 0`؛ هر ۱۷ بررسی سبز (`selftest.txt` خطوط ۴۷۳ و ۴۸۵ برای عنوان بخش‌ها، ۵۶۵۳ برای جمع).
 
 ## R554 — `Stats.Format` (۱۰ بررسی)
 
