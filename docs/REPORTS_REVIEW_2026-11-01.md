@@ -190,6 +190,7 @@
 | SL-29 | **اصلاح با قرارداد صریح:** parser sweep/Arb/FSK توکن نامعتبر و non-finite را با index رد می‌کند و جدول جزئی نمی‌دهد. comma/semicolon/whitespace جداکننده‌اند؛ `1,25` دو مقدار است و tooltip هشدار می‌دهد. C# **10/10** و wiring **2/2**؛ UI واقعی هنوز اجرا نشده است. |
 | SL-30 | **بسته (شاهد در Self-Test، build R282.538):** anchor مرکزی با لبه‌های جزئی و حالت دوره‌ای با درز، هر دو عددی pin شده‌اند — `arb smooth: the centered moving average with partial edges ([0,10,0,10] w3 -> [5, 3.33, 6.67, 5])`، `arb smooth: periodic mode averages across the seam instead of partial edges`، `arb smooth: window 1 is the identity`. |
 | SL-31 | گزارش presets و UI آموزشی را Info دانسته و منطق grade را نخوانده؛ مورد باگ اثبات‌شده نیست. |
+| SL-32 | **اصلاح (R541، تأیید R543):** sideband بالای AM/DSB-SC که به Nyquist می‌رسد یا از آن می‌گذرد اکنون در `SignalRecipe.Validate()` صریح رد می‌شود (پیش‌تر بی‌صدا alias می‌شد). قاعده فقط برای مدولاتور تک-تون؛ دو-تون/جدول/نویز/لایه بی‌صدا. شاهد مالک: Self-Test ‏**5156/0** با بخش `AM/DSB upper sideband against Nyquist` (۶ تست، شامل موج کنترل که نشان می‌دهد انرژی ۴۵۰۰ از склад می‌آید). |
 
 ایده‌های این سشن، نه تغییرات انجام‌شده: خودراستی‌آزمایی recipe، سنتز coherent و پیش‌جبران ZOH، band-limited oscillator/DDS، دادهٔ واقعی با pulse shaping، بردار ground-truth Peeler، تزریق نقص seedدار، dither/noise shaping و پخش ring-buffer با underrun. بدون اثبات عددی/بردی وارد مسیر واقعی نشوند.
 
