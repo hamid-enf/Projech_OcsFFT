@@ -491,6 +491,17 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R555: a NaN sample rate is refused
   [PASS] R555: a legal sweep still starts clean and emits what it is asked for
 
+— Rate counter and output rack (R557)
+  [PASS] R557: the byte counter adds what it is given
+  [PASS] R557: the windowed rate is always a finite, non-negative number
+  [PASS] R557: Reset() clears both the total and the window
+  [PASS] R557: adding zero bytes changes nothing
+  [PASS] R557: the default rack configures every line, none missing
+  [PASS] R557: a fresh rack drives every line low and counts its words
+  [PASS] R557: two latched lines set exactly their own bits, and nothing else
+  [PASS] R557: Reset() rewinds the emitted-word count
+  [PASS] R557: a negative count is refused and zero yields nothing
+
 — Signal modulation family + list sweep (E4.7)
   [PASS] pm: dev 90 deg + constant +1 -> exactly cos(2*pi*f*t) (formula re-implementation, max diff 9.62E-014)
   [PASS] pm: deviation 0 == pure carrier RMS (the modulator is ignored)
@@ -3353,15 +3364,15 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] tail reports skipped
 
 — TerminalRenderer
-  [PASS] partial lines joined across chunks: 09:58:05.249Hello\n09:58:05.249ping\n
+  [PASS] partial lines joined across chunks: 10:01:13.285Hello\n10:01:13.285ping\n
   [PASS] tx rendered
   [PASS] timestamp at line starts only
-  [PASS] direction switch breaks the line: 09:58:05.256abc\n09:58:05.256def\n
+  [PASS] direction switch breaks the line: 10:01:13.292abc\n10:01:13.292def\n
   [PASS] hex mode renders hex: 41 42
 
   [PASS] hexdump hex column
   [PASS] hexdump ascii column
-  [PASS] split UTF-8 reassembled: 09:58:05.256Hé
+  [PASS] split UTF-8 reassembled: 10:01:13.292Hé
 
 — CommandButton
   [PASS] auto-send below minimum rejected
@@ -5650,5 +5661,5 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] logic push: u16 sequence wrap 65535 to 0 remains contiguous
   [PASS] R187: SetLogicMaxPerf syncs host Stop(), unlocks 20 MS/s Port H, and restores active DAC on exit
 ============================================================
-Core self-test — Passed: 5235   Failed: 0
-Slowest cases: Transport/ENF device (R248) 6295 ms · The Morlet scalogram (R196) 3617 ms · STFT 3537 ms · The lock meter (GPT-F15) 1971 ms · Scope 1209 ms
+Core self-test — Passed: 5244   Failed: 0
+Slowest cases: Transport/ENF device (R248) 6302 ms · STFT 3963 ms · The Morlet scalogram (R196) 3570 ms · The lock meter (GPT-F15) 1849 ms · Scope 1258 ms
