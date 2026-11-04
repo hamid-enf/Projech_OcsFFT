@@ -9,6 +9,48 @@ history; nothing is deleted.
 
 ---
 
+## R595 — the in-house engine gets a battery, and R594 is refuted (C38)
+
+**The refutation first, because it is the finding.** R594 wrote down that
+closing C38 needed a NEW public registration hook on `SelfTest`, since
+`RunCase` is private. That was wrong. `SelfTest.RegisterExternal(name,
+section, run)` has been public since **R213** — `SelfTest.cs:103`,
+lock-guarded by `ExternalGate`, idempotent by name, run under the same
+per-case crash guard, and honouring the R213 section filter. `App.xaml.cs`
+was already calling it four times. **Nothing was missing but a
+registrant.** The half of R594's diagnosis that WAS true is the build
+graph: Core (`net472;net10.0`) cannot reference Charting.Native
+(`net472;net10.0-windows`), so the battery has to be App-side.
+
+**Shipped.** `OcsFFT.App/SelfTest/NativeChartingTests.cs`, registered from
+`App.xaml.cs` under *Platform & system*.
+
+**The method that makes this battery worth more than usual.** The C# and
+the mirror run the **same 64-bit LCG**, so they walk byte-identical
+pseudo-random grids and the C# asserts the mirror's exact TOTALS instead
+of the weaker "it agrees with itself": **2400 probes, lowerTotal 23135,
+upperTotal 23907**; and over 40 randomized envelope scenarios
+**visible 523 / ranges 258 / gaps 281 / masked 167**.
+
+**Covered:** `NativeTrace` constants and predicates · `NativeViewport`
+validity including the *inclusive* 1e-9 boundary · **ten** constructor
+refusals · `XAt` closed form, with the running-sum drift measured at
+**3.95e-10 s** over 262143 steps · closed-form bounds vs brute force ·
+the uniform-vs-dense envelope equivalence · the bin clamp seen THROUGH
+the envelope, because `BinOf` is private · `Build`'s four refusals · and
+the R591/R593 tie, where `Dx = D/3700` turns out to be **bit-equal** to
+`1/effectiveRate` at every supported dial.
+
+**The mirror refuted its own author again** — the fourth consecutive
+round. L8's first draft carried an algebraically meaningless clause and
+the mirror failed it before a line of C# existed. The bit-equality law
+above is what replaced it.
+
+**Gates:** mirror `mirror_r595_native_battery.py` **11 laws, exit 0** ·
+static **543/543 EXIT=0** · `verify_checkout` CURRENT (45 markers) ·
+inventory 104 entries, C38 **FIXED-R595**. Stamp **R282.595 / 0.1.595**.
+**C# UNVERIFIED** — no .NET toolchain here; the owner's machine compiles.
+
 ## R594-AUDIT — the witnesses themselves (C39)
 
 **Trigger.** R594's own mirror was written with an `or True` in it. I caught

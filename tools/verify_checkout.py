@@ -31,6 +31,22 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    # --- R595: the in-house engine finally has a battery (C38) ---------
+    ("R595", "the engine's first self-test battery exists",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "internal static class NativeChartingTests", None),
+    ("R595", "it is registered through the hook R594 wrongly called missing",
+     "OcsFFT_Solution/src/OcsFFT.App/App.xaml.cs",
+     "NativeChartingTests.CaseName, NativeChartingTests.Section", None),
+    ("R595", "the battery walks the SAME LCG as its Python mirror",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "6364136223846793005UL + 1442695040888963407UL", None),
+    ("R595", "and pins the mirror's exact totals, not a self-agreement",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "lowerTotal == 23135L && upperTotal == 23907L", None),
+    ("R595", "the guard against fabricated mirror witnesses is in the tree",
+     "tools/mirror_integrity.py",
+     "FABRICATED-PASS CONSTRUCT", None),
     # --- R594: the native engine gains the scope's own grid ------------
     ("R594", "the uniform-grid record exists",
      "OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeUniformAnalog.cs",
@@ -89,7 +105,7 @@ MARKERS = [
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.594";', None),
+     'public const string Id = "R282.595";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",

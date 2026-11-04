@@ -131,6 +131,14 @@ namespace Enf.OcsFFT.App
             Enf.OcsFFT.Core.SelfTest.RegisterExternal(
                 "Transport/ENF device (R248)", "Platform & system",
                 Enf.OcsFFT.Transport.EnfDeviceSelfTest.Run);
+            // R595 (C38): the in-house charting engine's own battery. Core
+            // (net10.0) cannot reference Charting.Native (net10.0-windows),
+            // so the App composes this one too. R594 claimed a public
+            // registration hook was MISSING; it has existed since R213 —
+            // this line is the proof.
+            Enf.OcsFFT.Core.SelfTest.RegisterExternal(
+                NativeChartingTests.CaseName, NativeChartingTests.Section,
+                NativeChartingTests.Run);
             Log.Info("OcsFFT starting. build " + Enf.OcsFFT.Core.BuildInfo.Id
                 + ". " + LicenseManager.Describe());   // R251i: the traceable build
 
