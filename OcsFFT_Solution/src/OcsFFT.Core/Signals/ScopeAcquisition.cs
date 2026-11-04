@@ -463,6 +463,16 @@ namespace Enf.OcsFFT.Core.Signals
             private readonly int _capacity;
             private int _head;      // the next write slot
             private int _count;
+            // R589 (his question: "does the ADC path keep every sample?").
+            // It does not -- this ring WRAPS -- and until now it said nothing.
+            // LiveRecord has counted its evictions since R170; DeepRing never
+            // did, and it backs _deepBuffer, _persistRings, _xyRings,
+            // _trendRing and ScopeTapHub's ring. A scope that had silently
+            // forgotten half its deep history looked exactly like one that
+            // had not. BEHAVIOUR IS UNCHANGED (still wraps, still keeps the
+            // newest, still never shifts) -- it can now TELL you.
+            private long _appended;
+            private long _dropped;
 
             public DeepRing(int capacity)
             {
@@ -474,19 +484,38 @@ namespace Enf.OcsFFT.Core.Signals
             public int Count { get { lock (_gate) { return _count; } } }
             public int Capacity { get { return _capacity; } }   // immutable after construction — no gate needed
 
+            /// <summary>R589: samples ever OFFERED since the last Clear --
+            /// including those the wrap later evicted and those an oversized
+            /// chunk never got to store.</summary>
+            public long TotalAppended { get { lock (_gate) { return _appended; } } }
+
+            /// <summary>R589: samples lost to the wrap, counted and never
+            /// hidden. RemoveHead is a consumer DRAIN, not a loss, and is
+            /// deliberately excluded.</summary>
+            public long DroppedSamples { get { lock (_gate) { return _dropped; } } }
+
+            /// <summary>R589: true once the ring has had to evict anything.</summary>
+            public bool Overflowed { get { lock (_gate) { return _dropped > 0; } } }
+
             public void AddRange(double[] chunk)
             {
                 if (chunk == null || chunk.Length == 0) return;
                 lock (_gate)
                 {
+                    _appended += chunk.Length;          // R589
                     if (chunk.Length >= _capacity)
                     {
-                        // keep only the chunk's own tail — it overwrites everything
+                        // keep only the chunk's own tail — it overwrites everything.
+                        // R589: everything held is evicted, AND the chunk's own
+                        // head never lands at all; both are real loss.
+                        _dropped += (long)_count + (chunk.Length - _capacity);
                         Array.Copy(chunk, chunk.Length - _capacity, _buffer, 0, _capacity);
                         _head = 0;
                         _count = _capacity;
                         return;
                     }
+                    int overflow = _count + chunk.Length - _capacity;   // R589
+                    if (overflow > 0) _dropped += overflow;
                     int first = Math.Min(chunk.Length, _capacity - _head);
                     Array.Copy(chunk, 0, _buffer, _head, first);
                     if (first < chunk.Length)
@@ -560,6 +589,8 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 lock (_gate)
                 {
+                    _appended++;                                    // R589
+                    if (_count == _capacity) _dropped++;            // R589: the oldest is overwritten
                     _buffer[_head] = value;
                     _head = (_head + 1) % _capacity;
                     if (_count < _capacity) _count++;
@@ -634,6 +665,8 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     _head = 0;
                     _count = 0;
+                    _appended = 0;      // R589: Clear is a fresh start for the books too
+                    _dropped = 0;
                 }
             }
         }

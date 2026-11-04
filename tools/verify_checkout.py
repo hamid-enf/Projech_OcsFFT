@@ -31,6 +31,36 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    # --- R589: the scope's deep ring stops losing samples in silence ------
+    ("R589", "DeepRing carries lifetime loss books",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/ScopeAcquisition.cs",
+     "public long DroppedSamples { get { lock (_gate) { return _dropped; } } }", None),
+    ("R589", "the wrap inside AddRange is counted, not silent",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/ScopeAcquisition.cs",
+     "int overflow = _count + chunk.Length - _capacity;", None),
+    ("R589", "an oversized chunk counts BOTH the evicted and its own lost head",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/ScopeAcquisition.cs",
+     "_dropped += (long)_count + (chunk.Length - _capacity);", None),
+    ("R589", "a single Add onto a full ring is counted",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/ScopeAcquisition.cs",
+     "if (_count == _capacity) _dropped++;", None),
+    ("R589", "Clear resets the books too",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/ScopeAcquisition.cs",
+     "_appended = 0;      // R589: Clear is a fresh start for the books too", None),
+    ("R589", "the loss battery is registered and will run",
+     "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+     "DeepRingLossTests.Run", None),
+    ("R589", "the measured-witness mirror is present",
+     "tools/mirrors/mirror_r589_deepring_loss.py",
+     "mirror_r589_deepring_loss: all invariants hold", None),
+    ("R589", "CI run #1's real find is fixed: Counter(0) is REFUSED, not empty",
+     "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/FiveFrontBatteryTests.cs",
+     "R589: a counter of zero states is REFUSED, not silently empty", None),
+    # The stamp marker is owned by the NEWEST round -- every round bumps it,
+    # so pinning it to an older round would break on the next bump by design.
+    ("R589", "the build stamps are on the R114 parity law",
+     "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
+     'public const string Id = "R282.589";', None),
     # --- R588: the live capture stops losing samples to a UI stall ---------
     ("R588", "the triple-buffered ingest type exists in Core",
      "OcsFFT_Solution/src/OcsFFT.Core/Capture/LiveIngestBuffer.cs",
@@ -50,9 +80,6 @@ MARKERS = [
     ("R588", "the measured-witness mirror is present (no more guessed expected values)",
      "tools/mirrors/mirror_r588_live_ingest.py",
      "mirror_r588_live_ingest: all invariants hold", None),
-    ("R588", "the build stamps are back on the R114 parity law",
-     "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.588";', None),
     # --- R587: the CI build of record (activation is the owner's one copy) --
     ("R587", "the CI workflow that puts a real compiler in the loop",
      "tools/ci/build-and-selftest.yml",

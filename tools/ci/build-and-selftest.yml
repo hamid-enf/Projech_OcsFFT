@@ -123,24 +123,45 @@ jobs:
           }
 
           if (Test-Path console-log.txt) {
-            $lines = Get-Content console-log.txt
-            $tag   = $lines | Where-Object { $_ -like "*build R*" }        | Select-Object -First 1
-            $core  = $lines | Where-Object { $_ -like "*Core self-test*Passed:*" } | Select-Object -First 1
-            $final = $lines | Where-Object { $_ -like "Passed:*" }          | Select-Object -First 1
+            # R589: the self-test writes through Console.Write with NO newlines,
+            # so the whole run arrives as ONE enormous line. Run #1's line-based
+            # parsing therefore swallowed the entire log into "build tag:" and
+            # printed "none - Failed: 0" while a real failure sat buried in it.
+            # Parse the RAW text with regexes instead -- newline-independent.
+            $raw = Get-Content console-log.txt -Raw
+
+            $tag = ""
+            $m = [regex]::Match($raw, 'ENF OcsFFT[^\r\n]{0,120}?build R[0-9.]+[^\r\n]{0,40}')
+            if ($m.Success) { $tag = $m.Value.Trim() }
+
+            $counts = [regex]::Matches($raw, 'Passed:\s*(\d+)\s+Failed:\s*(\d+)')
+            $core = ""; $final = ""
+            if ($counts.Count -ge 1) { $core  = $counts[0].Value }
+            if ($counts.Count -ge 1) { $final = $counts[$counts.Count - 1].Value }
+            $failTotal = -1
+            if ($counts.Count -ge 1) { $failTotal = [int]$counts[$counts.Count - 1].Groups[2].Value }
+
             $report += "## Self-test"; $report += ""
-            $report += "- build tag: $tag"
-            $report += "- core: ``$core``"
+            $report += "- build tag: ``$tag``"
+            $report += "- core:         ``$core``"
             $report += "- runner total: ``$final``"
             $report += ""
-            $idx = -1
-            for ($i = 0; $i -lt $lines.Count; $i++) {
-              if ($lines[$i] -like "FAILURES*") { $idx = $i; break }
-            }
+
+            # Every [FAIL] with the text that follows it, wherever it sits.
+            $fails = [regex]::Matches($raw, '\[FAIL\](?:(?!\[PASS\]|\[FAIL\]).){0,400}',
+                      [System.Text.RegularExpressions.RegexOptions]::Singleline)
             $report += "## FAILURES (the block to paste back)"; $report += ""
             $report += '```'
-            if ($idx -ge 0) { $report += $lines[$idx..($lines.Count - 1)] }
-            else            { $report += "none - Failed: 0" }
+            if ($fails.Count -gt 0) {
+              foreach ($f in $fails) { $report += ($f.Value -replace '\s+', ' ').Trim() }
+            } elseif ($failTotal -eq 0) {
+              $report += "none - Failed: 0"
+            } else {
+              $report += "Failed: $failTotal reported, but no [FAIL] marker was found - read console-log.txt"
+            }
             $report += '```'
+            $report += ""
+            $report += "_(full untruncated log: report/console-log.txt on this branch)_"
           } else {
             $report += "_No self-test log — the build did not get that far._"
           }

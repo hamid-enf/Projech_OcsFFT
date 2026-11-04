@@ -102,8 +102,17 @@ namespace Enf.OcsFFT.Core
             uint[] counter = PatternTable.Counter(4);
             SelfTest.Check(counter.Length == 4 && counter[0] == 0u && counter[3] == 3u,
                 "R584: a counter of four counts zero to three", "0 1 2 3");
-            SelfTest.Check(PatternTable.Counter(0).Length == 0,
-                "R584: a counter of zero asks for nothing", "empty");
+            // R589 (the first bug CI ever caught, run #1): this witness was
+            // written blind and was WRONG. It asserted Counter(0) returns an
+            // empty array; PatternTable.Counter refuses count < 1 with
+            // ArgumentException("The counter needs at least one state.") —
+            // exactly as its sibling WalkingOne refuses 0 lanes. The product
+            // is right and consistent; the test was the lie. Worse, the
+            // uncaught throw ABORTED the whole R584 battery, so every check
+            // below it had been silently skipped for rounds.
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { PatternTable.Counter(0); },
+                "R589: a counter of zero states is REFUSED, not silently empty");
 
             uint[] walk = PatternTable.WalkingOne(3);
             SelfTest.Check(walk.Length == 3 && walk[0] == 1u && walk[1] == 2u && walk[2] == 4u,

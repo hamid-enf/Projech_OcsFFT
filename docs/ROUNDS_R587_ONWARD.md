@@ -9,6 +9,154 @@ history; nothing is deleted.
 
 ---
 
+## R589 — the first CI verdict in the project's history, and the first real bug it caught
+
+**Stamp:** `R282.589` · `0.1.589` · 2026-11-04
+
+### The headline: a machine finally compiled this code
+
+For ~300 rounds every claim of "it builds" was an unverified assertion typed by
+an agent with no compiler. R588's CI workflow went live and **run #1 reported
+back**:
+
+```
+commit 80e8ecd · run #1 · branch arena/62dd0a63-projech-ocsfft
+build:     **success**        <-- the whole solution, Windows, net472
+self-test: **failure**        Passed: 6369   Failed: 1   (core)
+                              Passed: 6391   Failed: 1   (runner total)
+runner build tag: ENF OcsFFT — core self-test build R282.588 · 2026-11-04
+```
+
+Two facts from that, both worth stating plainly:
+
+1. **R588's C# compiles.** `LiveIngestBuffer`, the eight edits to
+   `LogicAnalyzerWindow.xaml.cs`, the 46-check battery — a real MSBuild on a
+   real Windows runner accepted all of it. The triple-buffered ingest is no
+   longer a claim.
+2. **All 46 R588 checks passed.** Verified by grepping the published
+   `report/console-log.txt`: 46 `R588:` checks, zero of them in a `[FAIL]`.
+
+### The one failure was not R588's — and it is exactly the disease
+
+```
+— Digital pattern table (R584)
+  [PASS] R584: a counter of four counts zero to three
+  [FAIL] UNCAUGHT in Five fronts: cursors, table ops, patterns, continuation
+         (R584) — System.ArgumentException: The counter needs at least one state.
+```
+
+The offending witness, `FiveFrontBatteryTests.cs` L105:
+
+```csharp
+SelfTest.Check(PatternTable.Counter(0).Length == 0,
+    "R584: a counter of zero asks for nothing", "empty");
+```
+
+And the product, `PatternOut.cs` L123-128:
+
+```csharp
+public static uint[] Counter(int count)
+{
+    if (count < 1) throw new ArgumentException("The counter needs at least one state.");
+```
+
+**The product is right.** It refuses a zero-state counter exactly as its
+sibling `WalkingOne` refuses zero lanes — consistent, defensible, honest. The
+*test* was the lie: written by eye at R584, never executed, asserting a return
+value the method cannot produce.
+
+This is the single most useful thing that could have happened. The very first
+automated run found a guessed expected value — the precise failure mode the
+mirror discipline exists to kill.
+
+### The hidden damage: an uncaught throw silently truncates a battery
+
+It threw, so the R584 battery **aborted at line 105**. Every check below it —
+the walking-one lanes, the UART frame, the block continuation, the cursors —
+**never ran at all**, for however many rounds. The counts looked healthy
+because skipped checks are invisible: they are not failures, they are nothing.
+A battery can be two-thirds dead and still report green.
+
+Fixed by asserting the honest behaviour:
+
+```csharp
+SelfTest.CheckThrows<ArgumentException>(
+    delegate { PatternTable.Counter(0); },
+    "R589: a counter of zero states is REFUSED, not silently empty");
+```
+
+Run #2's count should now rise by more than one — the revived R584 checks plus
+R589's own battery. If any of those revived checks fail, they were already
+broken and merely unreachable.
+
+### R589's own work: the scope's deep ring stops losing samples in silence
+
+His standing question — *"does the ADC path keep every sample?"* — has three
+answers in the scope, and one of them was a silence:
+
+| ring | caps at | counted? |
+|---|---|---|
+| `LiveRecord` | user budget | yes, since R170 |
+| `ScopeTapChannel` | 1<<19 /ch | yes (`overflowDropped`, `GapSeq`, `WireGapMark`) |
+| **`ScopeAcquisition.DeepRing`** | its capacity | **NO — wrapped in total silence** |
+
+`DeepRing` backs `_deepBuffer`, `_persistRings`, `_xyRings`, the 512-deep
+`_trendRing` and `ScopeTapHub`'s ring. A scope that had quietly forgotten half
+its deep history looked identical to one that had kept all of it.
+
+Three additive members — `TotalAppended`, `DroppedSamples`, `Overflowed`.
+**Behaviour is unchanged**: still wraps, still keeps the newest, still never
+shifts. It can now *tell you*.
+
+The semantics that required a decision:
+
+- **`RemoveHead` is a consumer drain, not a loss.** Never counted. The freed
+  slots refill with no phantom drop.
+- **An oversized chunk loses twice** — everything held is evicted *and* the
+  chunk's own head never lands. Both are counted.
+- **Exactly full is not a loss.** 4 into a 4-ring drops 0.
+- **`Clear()` resets the books**, not just the pointers.
+
+Every expected value in `DeepRingLossTests.cs` came from
+`tools/mirrors/mirror_r589_deepring_loss.py` (9 scenarios, exit 0), not from
+the keyboard. Measured witnesses, including the ones worth arguing with:
+
+- 20 × 64 Ki into a 1 Mi ring → appended 1 310 720, **dropped 262 144**.
+- Fuzz, seed 589, 3000 ops: `46722 − 43803 − 2822 = 97` — the books balance.
+- The tap's 1<<19 ceiling in seconds: **0.146 s** at 3.58 MS/s, 0.074 s at
+  7.06 MS/s, **0.050 s** at 10.43 MS/s tri-phased. That is the real depth of
+  the scope's "deep" history at full rate, and it is now a number he can
+  disagree with instead of a mystery.
+
+### A defect in the CI harness itself, found by reading its own output
+
+`SelfTest` writes through `Console.Write` with **no newlines** — the captured
+log is one enormous line. The workflow's `Get-Content | Where-Object` parsing
+therefore swallowed the entire run into the `build tag:` field and printed
+`## FAILURES … none - Failed: 0` **while a real failure existed**. A reporting
+layer that hides failures is worse than none.
+
+Rewritten in `tools/ci/build-and-selftest.yml` to regex the raw text:
+`[regex]::Matches($raw, 'Passed:\s*(\d+)\s+Failed:\s*(\d+)')` for the counts,
+`'\[FAIL\](?:(?!\[PASS\]|\[FAIL\]).){0,400}'` for every failure wherever it
+sits, plus a guard that shouts if `Failed: N > 0` yet no `[FAIL]` was matched.
+**This file must be re-copied to `.github/workflows/` by hand** — the agent's
+token still cannot write that path.
+
+### Files
+
+| file | change |
+|---|---|
+| `src/OcsFFT.Core/Signals/ScopeAcquisition.cs` | `DeepRing` + 3 counters, 5 edits, behaviour unchanged |
+| `src/OcsFFT.Core/SelfTest/DeepRingLossTests.cs` | **new** — 8 scenarios, 20 checks, all mirror-derived |
+| `src/OcsFFT.Core/SelfTest/FiveFrontBatteryTests.cs` | the R584 lie replaced with `CheckThrows` |
+| `src/OcsFFT.Core/SelfTest/SelfTest.cs` | `RunCase("DeepRing loss accounting (R589)", …)` |
+| `tools/mirrors/mirror_r589_deepring_loss.py` | **new** — 9 scenarios, exit 0 |
+| `tools/verify_checkout.py` | 8 R589 markers at the head |
+| `tools/ci/build-and-selftest.yml` | log parsing rewritten |
+
+---
+
 ## R588 — the logic analyzer stops losing samples (his order, finally actioned)
 
 **Stamp:** `R282.588` · `0.1.588` · 2026-11-04
