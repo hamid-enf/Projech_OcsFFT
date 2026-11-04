@@ -31,6 +31,7 @@
 // =====================================================================
 
 using System;
+using System.Globalization;
 using Enf.OcsFFT.Charting.Native;
 using CoreSelfTest = Enf.OcsFFT.Core.SelfTest;
 
@@ -85,6 +86,7 @@ namespace Enf.OcsFFT.App
             BuildRefusals();
             DecimationTie();
             Navigation();
+            Ticks();
         }
 
         // ---- L1 -------------------------------------------------------
@@ -391,6 +393,159 @@ namespace Enf.OcsFFT.App
                 && NativeUniformProjection.Build(
                     rec, view, NativeEnvelopeProjection.MaxBins).VisibleSampleCount == 4,
                 "both bin-count extremes are accepted and see the whole record");
+        }
+
+        // ---- R597: axis ticks ----------------------------------------
+        // What the EYE reads. A tick label is the one part of a scope the
+        // user takes as literal truth, so the failure here is not a crash
+        // -- it is a chart calmly showing two ticks both labelled "1.0",
+        // or a label off by more than the gap between ticks.
+        // Mirrored by tools/mirrors/mirror_r597_native_ticks.py (10 laws).
+        private static void Ticks()
+        {
+            // ---- the clean, pinnable cases ----------------------------
+            NativeAxisTicks unit = NativeAxisTicks.Create(0.0, 1.0);
+            CoreSelfTest.Check(unit.Count == 5
+                && unit.LabelAt(0) == "0" && unit.LabelAt(1) == "0.25"
+                && unit.LabelAt(2) == "0.5" && unit.LabelAt(3) == "0.75"
+                && unit.LabelAt(4) == "1",
+                "a 0..1 axis gives five ticks at the quarters, labelled with the "
+                + "FEWEST digits that still tell the truth");
+            NativeAxisTicks whole = NativeAxisTicks.Create(0.0, 4.0);
+            CoreSelfTest.Check(whole.Count == 5 && whole.LabelAt(0) == "0"
+                && whole.LabelAt(1) == "1" && whole.LabelAt(3) == "3"
+                && whole.LabelAt(4) == "4",
+                "a 0..4 axis needs NO decimals at all");
+            NativeAxisTicks sym = NativeAxisTicks.Create(-1.0, 1.0);
+            CoreSelfTest.Check(sym.LabelAt(0) == "-1" && sym.LabelAt(1) == "-0.5"
+                && sym.LabelAt(2) == "0" && sym.LabelAt(4) == "1",
+                "a symmetric axis labels its own centre as a plain '0'");
+
+            // ---- the endpoints are exact, not reconstructed -----------
+            NativeAxisTicks odd = NativeAxisTicks.Create(-7.25, 12.5);
+            CoreSelfTest.Check(odd.ValueAt(0) == -7.25 && odd.ValueAt(odd.Count - 1) == 12.5
+                && NativeAxisTicks.Create(0.1, 0.3).ValueAt(4) == 0.3,
+                "the last tick is EXACTLY max, never min + span — the axis does not "
+                + "accumulate its own rounding");
+            CoreSelfTest.Check(odd.FractionAt(0) == 0.0
+                && Math.Abs(odd.FractionAt(odd.Count - 1) - 1.0) < 1e-15,
+                "the fractions run 0..1 across the axis");
+
+            // ---- no label may lie, no two may collide -----------------
+            Lcg rng = new Lcg(0x5449434B5F523539UL);
+            int trials = 0, five = 0, lie = 0, dup = 0, endpoint = 0;
+            for (int i = 0; i < 500; i++)
+            {
+                double lo = (rng.NextDouble() - 0.5) * 2000.0;
+                double width = Math.Pow(10.0, rng.NextDouble() * 9.0 - 6.0);
+                double hi = lo + width;
+                if (hi - lo < NativeTrace.MinimumSpan) continue;
+                NativeAxisTicks ticks = NativeAxisTicks.Create(lo, hi);
+                trials++;
+                if (ticks.Count == 5) five++;
+
+                double minStep = double.MaxValue;
+                for (int k = 1; k < ticks.Count; k++)
+                    minStep = Math.Min(minStep, ticks.ValueAt(k) - ticks.ValueAt(k - 1));
+                double previous = double.NegativeInfinity;
+                for (int k = 0; k < ticks.Count; k++)
+                {
+                    double parsed = double.Parse(ticks.LabelAt(k), CultureInfo.InvariantCulture);
+                    if (Math.Abs(parsed - ticks.ValueAt(k)) > minStep * 0.01) lie++;
+                    if (parsed <= previous) dup++;
+                    previous = parsed;
+                }
+                if (ticks.ValueAt(0) != lo || ticks.ValueAt(ticks.Count - 1) != hi) endpoint++;
+            }
+            CoreSelfTest.Check(lie == 0 && dup == 0 && endpoint == 0,
+                "across 500 random ranges NO label lies by more than a hundredth of the "
+                + "tick step, no two labels collide, and both endpoints stay exact",
+                "lie " + lie + ", dup " + dup + ", endpoint " + endpoint);
+            CoreSelfTest.Check(trials == 500 && five == 500,
+                "the tick totals match the Python mirror exactly (500 trials, all five-tick)",
+                trials + "/" + five);
+
+            // ---- the refusals -----------------------------------------
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeAxisTicks.Create(1.0, 1.0); },
+                "an empty axis range is refused");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeAxisTicks.Create(0.0, 1e-10); },
+                "an axis thinner than MinimumSpan is refused");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeAxisTicks.Create(double.NaN, 1.0); },
+                "a NaN axis bound is refused");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeAxisTicks.Create(-2e9, 1.0); },
+                "an axis bound beyond the lab limit is refused");
+            CoreSelfTest.Check(unit.FormatPosition(double.NaN) == "\u2014",
+                "a non-finite cursor position formats as an em dash, never as 'NaN'");
+
+            // ---- time ticks: the unit follows the SPAN ----------------
+            CoreSelfTest.Check(
+                NativeTimeTicks.Create(0.0, 10.0).Unit == "s"
+                && NativeTimeTicks.Create(0.0, 1.0).Unit == "s"
+                && NativeTimeTicks.Create(0.0, 0.5).Unit == "ms"
+                && NativeTimeTicks.Create(0.0, 1e-3).Unit == "ms"
+                && NativeTimeTicks.Create(0.0, 5e-4).Unit == "\u00b5s"
+                && NativeTimeTicks.Create(0.0, 1e-6).Unit == "\u00b5s"
+                && NativeTimeTicks.Create(0.0, 5e-7).Unit == "ns",
+                "the time unit follows the SPAN, and each boundary belongs to the "
+                + "LARGER unit (exactly 1 ms reads in ms, not in us)");
+            CoreSelfTest.Check(
+                NativeTimeTicks.Create(0.0, 0.5).ScaleSeconds == 1e-3
+                && NativeTimeTicks.Create(0.0, 5e-7).ScaleSeconds == 1e-9,
+                "the scale that goes with the unit is exact");
+
+            NativeTimeTicks ms10 = NativeTimeTicks.Create(0.0, 0.01);
+            CoreSelfTest.Check(ms10.Unit == "ms" && ms10.Count == 5
+                && ms10.LabelAt(0) == "0 ms" && ms10.LabelAt(1) == "2.5 ms"
+                && ms10.LabelAt(2) == "5 ms" && ms10.LabelAt(3) == "7.5 ms"
+                && ms10.LabelAt(4) == "10 ms",
+                "a 10 ms window reads in milliseconds, not as 0.0025 of a second");
+
+            NativeTimeTicks us4 = NativeTimeTicks.Create(-2e-6, 2e-6);
+            bool negZero = false;
+            for (int k = 0; k < us4.Count; k++)
+                if (us4.LabelAt(k).StartsWith("-0 ")) negZero = true;
+            CoreSelfTest.Check(us4.Unit == "\u00b5s" && !negZero
+                && us4.LabelAt(2) == "0 \u00b5s",
+                "a window straddling zero prints a clean '0', never '-0'");
+
+            // ---- every time label converts back to its own tick -------
+            Lcg rt = new Lcg(0x54494D455F554E49UL);
+            int timeTrials = 0, badSuffix = 0, badAcc = 0, badUnit = 0;
+            for (int i = 0; i < 400; i++)
+            {
+                double lo = (rt.NextDouble() - 0.5) * 2.0;
+                double width = Math.Pow(10.0, rt.NextDouble() * 9.0 - 9.0);
+                double hi = lo + width;
+                if (hi - lo < NativeTrace.MinimumSpan) continue;
+                NativeTimeTicks tt = NativeTimeTicks.Create(lo, hi);
+                timeTrials++;
+                if (tt.Unit != "s" && tt.Unit != "ms" && tt.Unit != "\u00b5s" && tt.Unit != "ns")
+                    badUnit++;
+                double step = double.MaxValue;
+                for (int k = 1; k < tt.Count; k++)
+                    step = Math.Min(step, tt.ValueAt(k) - tt.ValueAt(k - 1));
+                string suffix = " " + tt.Unit;
+                for (int k = 0; k < tt.Count; k++)
+                {
+                    string label = tt.LabelAt(k);
+                    if (!label.EndsWith(suffix)) { badSuffix++; continue; }
+                    double num = double.Parse(
+                        label.Substring(0, label.Length - suffix.Length),
+                        CultureInfo.InvariantCulture);
+                    if (Math.Abs(num * tt.ScaleSeconds - tt.ValueAt(k)) > step * 0.01) badAcc++;
+                }
+            }
+            CoreSelfTest.Check(badUnit == 0 && badSuffix == 0 && badAcc == 0,
+                "every time label carries its unit and converts BACK to its own tick "
+                + "within a hundredth of the step",
+                "unit " + badUnit + ", suffix " + badSuffix + ", accuracy " + badAcc);
+            CoreSelfTest.Check(timeTrials == 400,
+                "the time-tick totals match the Python mirror exactly (400 trials)",
+                timeTrials.ToString());
         }
 
         // ---- R596: navigation ----------------------------------------

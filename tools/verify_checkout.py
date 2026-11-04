@@ -31,6 +31,19 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    # --- R597: the tick labels the eye reads ---------------------------
+    ("R597", "the battery pins that no tick label may lie or collide",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "no two labels collide", None),
+    ("R597", "the time unit follows the span, boundary to the larger unit",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "exactly 1 ms reads in ms", None),
+    ("R597", "and a window straddling zero never prints a negative zero",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "never '-0'", None),
+    ("R597", "the tick mirror printed those laws first",
+     "tools/mirrors/mirror_r597_native_ticks.py",
+     "GOLDEN tick trials", None),
     # --- R596: navigation coverage + the corpus is clean ---------------
     ("R596", "the engine battery covers zoom and pan too",
      "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
@@ -118,7 +131,7 @@ MARKERS = [
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.596";', None),
+     'public const string Id = "R282.597";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",

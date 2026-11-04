@@ -9,6 +9,59 @@ history; nothing is deleted.
 
 ---
 
+## R597 — the engine battery learns what the eye reads (axis ticks)
+
+**The third engine area.** R595 covered the projection spine (what
+becomes pixels), R596 the navigation (what the hands do), and this
+covers what the eye READS. A tick label is the one part of a scope the
+user takes as literal truth, so the failure mode here is not a crash: it
+is a chart calmly showing two ticks both labelled `1.0`, or a label off
+by more than the gap between its neighbours.
+
+**The law, read from the source.** `NativeAxisTicks.Create` tries 4,
+then 2, then 1 subdivisions and takes the first whose values are
+strictly increasing. `values[last]` is **exactly max** — not
+`min + span`, which would accumulate its own rounding. It then searches
+digits 0..15 for the **fewest digits that still tell the truth**: every
+label, parsed back, must be strictly increasing AND within
+`minStep * 0.01` of its value. Failing all sixteen it falls back to G17
+round-trip labels. `NativeTimeTicks` picks the unit from the SPAN
+(`>=1 s`, `>=1 ms`, `>=1 us`, else ns), reruns that digit search on the
+SCALED values, and rewrites a `-0` to `0`.
+
+**Pinned** (mirror `mirror_r597_native_ticks.py`, **10 laws, exit 0**):
+`0..1` gives `0, 0.25, 0.5, 0.75, 1` · `0..4` needs no decimals at all ·
+a symmetric axis labels its centre a plain `0` · the endpoints stay
+exact (`-7.25..12.5` ends on `12.5`) · across **500 random ranges, zero
+labels lie, zero collide, zero endpoints drift** (all 500 land on the
+five-tick layout) · the refusals · the unit table with each boundary
+belonging to the LARGER unit, so exactly 1 ms reads in ms rather than
+1000 us · a 10 ms window reads `0 / 2.5 / 5 / 7.5 / 10 ms` · a window
+straddling zero never prints `-0` · and across **400 random time ranges**
+every label carries its unit and converts BACK to its own tick within a
+hundredth of the step.
+
+**A risk stated plainly rather than hidden.** The mirror's `Fixed`
+models .NET's `ToString("0.###")`, which rounds half AWAY FROM ZERO,
+while Python rounds half to EVEN; the model uses `decimal` with
+`ROUND_HALF_UP` to match. Formatter fidelity **cannot be verified here**
+(no .NET), so the battery pins only a handful of clean label strings and
+otherwise leans on the PROPERTY laws, which hold whatever the formatter
+prints. If a pinned string is going to break on the owner's machine, it
+will be one of those few.
+
+**The guard earned its keep.** The first draft of this very mirror
+contained an accidental `... if False else True` — the exact pattern
+R594-audit and R596 spent two rounds removing. `tools/mirror_integrity.py`
+caught it immediately. That is what the guard is for.
+
+The battery is now **76 checks** over three engine areas.
+
+**Gates:** mirrors R595 (11), R596 (14), R597 (10) exit 0 ·
+`mirror_integrity` clean · static **543/543 EXIT=0** · `verify_checkout`
+CURRENT (53 markers) · inventory 104, C37 the only open C row. Stamp
+**R282.597 / 0.1.597**. **C# UNVERIFIED.**
+
 ## R596 — the engine learns zoom and pan; the corpus is finally clean (C39)
 
 **Two things closed.**
