@@ -31,6 +31,30 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    # --- R591: the low-rate path stops being silent (C05 + C06) ----------
+    ("R591", "the decimation group law lives in Core",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/DecimationGeometry.cs",
+     "public static double GroupCenterOffsetSeconds(int span, double rawRateHz)", None),
+    ("R591", "the resolution gain (C06) is computed, not hand-waved",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/DecimationGeometry.cs",
+     "return 0.5 * Math.Log(span, 2.0);", None),
+    ("R591", "HighRes doubles the group (the refinement C05 missed)",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/DecimationGeometry.cs",
+     "if (highRes) span *= 2;", None),
+    ("R591", "the battery is registered and will run",
+     "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+     "DecimationGeometryTests.Run", None),
+    ("R591", "the low-rate announcement states both numbers",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+     "Core.Signals.DecimationGeometry.Describe(", None),
+    ("R591", "the measured-witness mirror is present",
+     "tools/mirrors/mirror_r591_decimation_geometry.py",
+     "mirror_r591_decimation_geometry: all invariants hold", None),
+    # The stamp marker is owned by the NEWEST round -- every round bumps it,
+    # so pinning it to an older round would break on the next bump by design.
+    ("R591", "the build stamps are on the R114 parity law",
+     "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
+     'public const string Id = "R282.591";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",
@@ -47,11 +71,6 @@ MARKERS = [
     ("R590", "the measured-witness mirror is present",
      "tools/mirrors/mirror_r590_adc8_scale.py",
      "mirror_r590_adc8_scale: all invariants hold", None),
-    # The stamp marker is owned by the NEWEST round -- every round bumps it,
-    # so pinning it to an older round would break on the next bump by design.
-    ("R590", "the build stamps are on the R114 parity law",
-     "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.590";', None),
     # --- R589: the scope's deep ring stops losing samples in silence ------
     ("R589", "DeepRing carries lifetime loss books",
      "OcsFFT_Solution/src/OcsFFT.Core/Signals/ScopeAcquisition.cs",

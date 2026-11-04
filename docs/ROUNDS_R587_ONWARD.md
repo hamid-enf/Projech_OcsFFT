@@ -9,6 +9,121 @@ history; nothing is deleted.
 
 ---
 
+## R591 — the low-rate path stops being silent: the group centre and the bits
+
+**Stamp:** `R282.591` · `0.1.591` · 2026-11-04
+
+### First: the self-test went green
+
+His bench run, on the real build:
+
+```
+Core self-test — Passed: 6423   Failed: 0
+```
+
+**Zero failures** — the first fully green self-test in this project's history,
+and confirmation that R589's two claims hold on a real compiler: the
+`ArgumentException` that had been aborting the R584 battery is gone, and
+`DeepRing`'s 26 new loss-accounting checks all pass against the mirror's
+measured values. Five R584 checks that had been silently unreachable now run
+too. Hardware test: OK.
+
+### This round: two confirmed P1s from the bug inventory
+
+`docs/BUG_INVENTORY_R271.md` carries two entries about the low-rate path, both
+`CONFIRMED` and both untouched:
+
+- **C05** — `AverageDecimate` stamps the group's **START**, not its centre.
+  `result[j] = mean(raw[j·D .. j·D+D−1])` is stamped at the group's first raw
+  sample, but a boxcar's mass sits at its centroid. Every decimated sample is
+  `(D−1)/2` raw samples **early**: a constant offset on the whole trace.
+- **C06** — the decimation announcement **omits the resolution gain**. Boxcar
+  averaging buys `0.5·log2(D)` bits; the app stated the rate law and never the
+  vertical payoff, so the user could not see what the mode is *for*.
+
+### A refinement the inventory missed
+
+The group is **not** `D` wide. The scope's own wire-anchor arithmetic is
+
+```csharp
+rawPerOutput = 1;
+if (DecimFactor > 1)            rawPerOutput *= DecimFactor;
+if (AcquireMode == HighRes)     rawPerOutput *= 2;      // <-- HighRes doubles it
+```
+
+So C05's `(D−1)/2` **understates the offset whenever HighRes is on**. Measured:
+×4 alone is 0.405 ms; ×4 **with HighRes is 0.946 ms** — more than double, not
+double, because the `−1` sits inside the halving.
+
+### The numbers, measured
+
+From `tools/mirrors/mirror_r591_decimation_geometry.py` (exit 0):
+
+| dial | span | early by | buys |
+|---|---|---|---|
+| ×4 | 4 | **0.405 ms** | +1.0000 bits |
+| ×4 + HighRes | 8 | **0.946 ms** | +1.5000 bits |
+| ×37 (100 S/s) | 37 | **4.865 ms** | +2.6047 bits |
+| ×74 (50 S/s floor) | 74 | **9.865 ms** | +3.1047 bits |
+| ×74 + HighRes | 148 | **19.73 ms** | +3.6047 bits |
+
+Both of the inventory's bench figures reproduce exactly (`~0.4 ms`, `~4.9 ms`).
+
+**Why it hid for ~590 rounds:** the offset is *always* under half an output
+period — proven for every dial and both HighRes states. It is a sub-pixel error
+on screen. It is only visible when you correlate the trace against something
+else, which is precisely when it matters.
+
+### What was deliberately NOT done, and why
+
+The obvious fix is to shift the stamp. **I did not touch the wire anchor**, and
+that was a judgement call worth recording.
+
+That anchor is an **integer output index** under a deliberate continuity law
+(R26/V2 S6-03): *"on a continuous raw stream the output start IS the previous
+output end; a gap is declared only when the RAW grid jumped."* The comment
+beside it documents what rounding it cost last time — at D=3 with 64-sample
+slices the starts read `0, 21, 43(!), 64` against ends `21, 42, 65`, producing
+a **false `NoteGap(1)` on a continuous stream every few chunks**, cutting the
+FFT's `ReadNew` and jittering the mirror's epochs.
+
+Injecting `(span−1)/2` into that index re-creates exactly that bug class. The
+correction is a **time origin (x0) in seconds**, not an index shift — and with
+no C# compiler here, blind-editing the single most timing-critical path in the
+app to buy 4.9 ms would have been a bad trade. So this round delivers the law,
+proven and reusable, and the instrument now *states* the offset instead of
+hiding it. A documented constant is a calibration figure; a silent one is a lie.
+
+### What landed
+
+`Core.Signals.DecimationGeometry` — `GroupSpan`, `GroupCenterOffsetSeconds`,
+`ResolutionGainBits`, `OutputRateHz`, `Describe`. The low-rate announcement now
+appends:
+
+> *Each output sample is the mean of 37 raw samples: that buys +2.60 bits of
+> resolution, and its true measurement instant is 4.865 ms after the sample's
+> own timestamp (the group centre).*
+
+### The mirror caught me three times
+
+`0.5·log2(37)` is **2.604726682…**, not the `2.6051` I typed from memory — and
+my first correction (`2.604723`) was wrong too. Three drafts, three rejections,
+before a witness was allowed into the battery. That is the discipline working
+exactly as intended; R584's bug entered the tree because nothing did this.
+
+### Files
+
+| file | change |
+|---|---|
+| `src/OcsFFT.Core/Signals/DecimationGeometry.cs` | **new** — the proven law |
+| `src/OcsFFT.Core/SelfTest/DecimationGeometryTests.cs` | **new** — 24 checks |
+| `src/OcsFFT.Core/SelfTest/SelfTest.cs` | battery registered |
+| `src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs` | announcement states both numbers |
+| `tools/mirrors/mirror_r591_decimation_geometry.py` | **new** — 22 witnesses, exit 0 |
+| `tools/verify_checkout.py` | 7 R591 markers |
+
+---
+
 ## R590 — the 8-bit ADC bug: a scope reading 1.65 V where the truth is 2.47 V
 
 **Stamp:** `R282.590` · `0.1.590` · 2026-11-04

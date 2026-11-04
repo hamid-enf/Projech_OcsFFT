@@ -3090,7 +3090,18 @@ namespace Enf.OcsFFT.App.Views
                     + "The FFT's resolution: bin = rate/N ("
                     + KnobFormat.Engineering(_activeSampleRate / fftBlockR71, "Hz")
                     + " at the analyzer's current "
-                    + fftBlockR71.ToString("N0", CultureInfo.InvariantCulture) + "-point block).";
+                    + fftBlockR71.ToString("N0", CultureInfo.InvariantCulture) + "-point block)."
+                    // R591 (C05 + C06, the inventory's two confirmed P1s):
+                    // the low-rate path used to state the RATE law and
+                    // nothing else. It now also declares what the averaging
+                    // BUYS (0.5*log2(span) bits) and the constant time
+                    // offset it carries (the group centre). Both numbers
+                    // come from Core.Signals.DecimationGeometry, which the
+                    // R591 battery and mirror pin.
+                    + Core.Signals.DecimationGeometry.Describe(
+                        Core.Signals.DecimationGeometry.GroupSpan(
+                            _decimFactor, _acquireMode == AcquireMode.HighRes),
+                        Core.Signals.DecimationGeometry.BoardLowRateGridHz);
             }
             return "";
         }
