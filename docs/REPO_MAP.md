@@ -331,7 +331,7 @@ Because Linux cloud sandboxes do not run the Windows-only WPF/.NET Framework 4.7
 | `tools/mirrors/` (`260` scripts) | 80,315 | Bit/math-exact Python twins of C# & C engines (`mirror_hw_proto.py`, `mirror_logic_capture.py`, `mirror_pwm_clock.py`, `mirror_dac_clock.py`, `mirror_r274.py`..`mirror_r282at_*.py`, `mirror_r148..r174_10.py`) |
 | `tools/triage_log.py` & `bench_triage.py` | ~900 | Parses user bench logs (`ocsfft-*.log`) to extract FPS, GC, stall gaps (`fgap`), axis drift (`xq`), and packet drops |
 | `tools/diagnostics/` | 3 files | `Enable-CrashDumps.ps1`, `Enf.OcsFFT-WER-LocalDumps.reg`, `analyze-dump.bat` (`cdb`/`WinDbg` native crash dump analyzer) |
-| `tools/ci/console-selftest.yml` | 1 file | GitHub Actions Windows runner workflow building `OcsFFT.sln` and running `OcsFFT.Core.Tests.exe` |
+| `tools/ci/build-and-selftest.yml` | 1 file | GitHub Actions workflow (R588, supersedes the never-activated R279 `console-selftest.yml`). Windows leg: builds the whole `OcsFFT.sln` incl. the WPF App, runs `OcsFFT.Core.Tests`, publishes the verdict + FAILURES block to branch `ci/selftest`. Linux leg (1× cost): `static_checks.py` + `verify_checkout.py` + `ledger_check.py` + `firmware/enf/tests/run.sh`, publishes to branch `ci/static`. **Not active until the owner copies it to `.github/workflows/`** — the agent token may not write workflow paths |
 
 ---
 
