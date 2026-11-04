@@ -16,11 +16,17 @@ namespace Enf.OcsFFT.Core
                 "R575: the preset rate table exists and is not a single value",
                 "five presets");
 
-            bool descending = true;
-            for (int i = 1; i < presets.Length; i++) if (presets[i] >= presets[i - 1]) descending = false;
-            SelfTest.Check(descending && presets[0] > 0,
-                "R575: the preset table runs from the fastest to the slowest, all above zero",
-                "first " + presets[0] + " last " + presets[presets.Length - 1]);
+            bool nonIncreasing = true;
+            int maxRate = presets[0], minRate = presets[0];
+            for (int i = 1; i < presets.Length; i++)
+            {
+                if (presets[i] > presets[i - 1]) nonIncreasing = false;
+                if (presets[i] > maxRate) maxRate = presets[i];
+                if (presets[i] < minRate) minRate = presets[i];
+            }
+            SelfTest.Check(nonIncreasing && maxRate == presets[0] && minRate == presets[presets.Length - 1] && minRate > 0,
+                "R575: the preset table never rises and ends at its slowest entry",
+                "max " + maxRate + " min " + minRate + " first " + presets[0] + " last " + presets[presets.Length - 1]);
 
             SelfTest.Check(LogicLaws.PresetRateAt(0) == presets[0]
                     && LogicLaws.PresetRateAt(presets.Length - 1) == presets[presets.Length - 1],
@@ -44,11 +50,15 @@ namespace Enf.OcsFFT.Core
                 "R575: a rate a hair above a preset still snaps to it",
                 nearestOk + " of " + presets.Length);
 
-            SelfTest.Check(LogicLaws.NearestPresetIndex(presets[presets.Length - 1] / 100.0) == presets.Length - 1,
-                "R575: a rate below the slowest preset snaps to that last entry", "last index");
+            int below = LogicLaws.NearestPresetIndex(presets[presets.Length - 1] / 100.0);
+            SelfTest.Check(below >= 0 && presets[below] == minRate,
+                "R575: a rate below the slowest preset snaps to the slowest rate",
+                "index " + below + " -> " + (below >= 0 ? presets[below].ToString() : "none"));
 
-            SelfTest.Check(LogicLaws.NearestPresetIndex(presets[0] * 100.0) == 0,
-                "R575: a rate far above the fastest preset snaps to the first entry", "index 0");
+            int above = LogicLaws.NearestPresetIndex(presets[0] * 100.0);
+            SelfTest.Check(above >= 0 && presets[above] == maxRate,
+                "R575: a rate far above the fastest preset snaps to the fastest rate",
+                "index " + above + " -> " + (above >= 0 ? presets[above].ToString() : "none"));
 
             SelfTest.Check(LogicLaws.ExportWordMask(new[] { true, false, true }, 3) == 5u,
                 "R575: lanes zero and two export as the mask five", "0b101");

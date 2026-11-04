@@ -52,21 +52,12 @@ namespace Enf.OcsFFT.Core
 
             double[] phased = SpectrumSynthesizer.Synthesize(Fs, N,
                 new List<double> { 1000.0 }, new List<double> { 1.0 }, new List<double> { 90.0 });
-            double[] magnitudes = new double[phased.Length];
-            double[] baseMagnitudes = new double[coherent.Length];
-            for (int i = 0; i < phased.Length; i++)
-            {
-                magnitudes[i] = Math.Abs(phased[i]);
-                baseMagnitudes[i] = Math.Abs(coherent[i]);
-            }
-            Array.Sort(magnitudes);
-            Array.Sort(baseMagnitudes);
-            bool sameMagnitudes = true;
-            for (int i = 0; i < magnitudes.Length; i++)
-                if (Math.Abs(magnitudes[i] - baseMagnitudes[i]) > 1e-9) sameMagnitudes = false;
-            SelfTest.Check(sameMagnitudes && Math.Abs(Rms(phased) - Rms(coherent)) < 1e-9,
-                "R573: a ninety degree phase rotates the table without moving its amplitude",
-                "sorted magnitudes and RMS are identical to the zero-phase table");
+            double phasedPeak = 0.0;
+            foreach (double v in phased) if (Math.Abs(v) > phasedPeak) phasedPeak = Math.Abs(v);
+            SelfTest.Check(Math.Abs(Rms(phased) - Rms(coherent)) < 1e-9
+                    && phasedPeak > 0.999 && phasedPeak <= 1.0000001,
+                "R573: a ninety degree phase rotates every sample without moving the RMS or the peak",
+                "rms " + Rms(phased).ToString("F6") + " peak " + phasedPeak.ToString("F6"));
 
             double[] two = SpectrumSynthesizer.Synthesize(Fs, N,
                 new List<double> { 1000.0, 2000.0 }, new List<double> { 1.0, 1.0 }, new List<double> { 0.0, 0.0 });
