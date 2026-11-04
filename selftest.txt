@@ -382,6 +382,14 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] MSO sideband: the long record resolves a close synthetic pair below Welch resolution
   [PASS] MSO sideband: the long record retains a near one-sided interferer
 
+— AM/DSB upper sideband against Nyquist
+  [PASS] R541: an AM sideband below Nyquist is accepted
+  [PASS] R541: carrier 4500 + fm 1000 is refused by name
+  [PASS] R541: a sideband exactly at Nyquist is already an alias
+  [PASS] R541: the DSB-SC pair carries the same refusal
+  [PASS] R541: a two-tone modulator has no known fm, so the rule stays silent
+  [FAIL] R541: the beyond-Nyquist sideband folds onto 4500 Hz — carrier 2.000, lower 0.500, image@4500 0.500, @5500 0.500
+
 — Signal modulation family + list sweep (E4.7)
   [PASS] pm: dev 90 deg + constant +1 -> exactly cos(2*pi*f*t) (formula re-implementation, max diff 9.62E-014)
   [PASS] pm: deviation 0 == pure carrier RMS (the modulator is ignored)
@@ -3244,15 +3252,15 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] tail reports skipped
 
 — TerminalRenderer
-  [PASS] partial lines joined across chunks: 09:08:45.159Hello\n09:08:45.159ping\n
+  [PASS] partial lines joined across chunks: 09:16:31.968Hello\n09:16:31.968ping\n
   [PASS] tx rendered
   [PASS] timestamp at line starts only
-  [PASS] direction switch breaks the line: 09:08:45.167abc\n09:08:45.167def\n
+  [PASS] direction switch breaks the line: 09:16:31.975abc\n09:16:31.975def\n
   [PASS] hex mode renders hex: 41 42
 
   [PASS] hexdump hex column
   [PASS] hexdump ascii column
-  [PASS] split UTF-8 reassembled: 09:08:45.167Hé
+  [PASS] split UTF-8 reassembled: 09:16:31.975Hé
 
 — CommandButton
   [PASS] auto-send below minimum rejected
@@ -5541,5 +5549,10 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] logic push: u16 sequence wrap 65535 to 0 remains contiguous
   [PASS] R187: SetLogicMaxPerf syncs host Stop(), unlocks 20 MS/s Port H, and restores active DAC on exit
 ============================================================
-Core self-test — Passed: 5150   Failed: 0
-Slowest cases: Transport/ENF device (R248) 6400 ms · The Morlet scalogram (R196) 5507 ms · STFT 3837 ms · The lock meter (GPT-F15) 1873 ms · Scope 1349 ms
+Core self-test — Passed: 5155   Failed: 1
+Slowest cases: Transport/ENF device (R248) 6350 ms · STFT 3536 ms · The Morlet scalogram (R196) 3309 ms · The lock meter (GPT-F15) 1779 ms · Scope 1350 ms
+============================================================
+FAILURES (1) — copy this block back instead of the whole log
+— AM/DSB upper sideband against Nyquist
+  [FAIL] R541: the beyond-Nyquist sideband folds onto 4500 Hz — carrier 2.000, lower 0.500, image@4500 0.500, @5500 0.500
+============================================================
