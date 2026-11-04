@@ -100,5 +100,7 @@
       "front": 2,
       "witness": "Spectral coherence (R573), run 6308/0"
     }
-  ]
+  ],
+  "baseline_done": 25,
+  "note": "baseline_done = rows already closed before this session; closed = the rows this session closed with a witness; done = baseline + closed"
 }

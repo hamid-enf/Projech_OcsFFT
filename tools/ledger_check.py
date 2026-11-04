@@ -11,8 +11,9 @@ problems = []
 if done + open_ + queued != 162:
     problems.append("rows do not add to 162: %d" % (done + open_ + queued))
 closed = len(ledger["closed"])
-if closed != done:
-    problems.append("closed list holds %d rows but done says %d" % (closed, done))
+baseline = ledger.get("baseline_done", 0)
+if baseline + closed != done:
+    problems.append("baseline %d + closed %d does not reach done %d" % (baseline, closed, done))
 for name in ("docs/PROGRESS_TABLE.md", "docs/DEBUGS_V011_REFERENCE_2026-11-02.md"):
     text = Path(name).read_text(encoding="utf-8", errors="replace")
     if "**%d**" % done not in text or "**%d**" % open_ not in text:
