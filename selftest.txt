@@ -774,7 +774,7 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R564: AM cell 12 of the grid
   [PASS] R564: AM cell 13 of the grid
   [PASS] R564: AM cell 14 of the grid
-  [FAIL] R564: AM cell 15 of the grid — A -0.250 B 0.500 got -0.312500 want -0.312000
+  [PASS] R564: AM cell 15 of the grid
   [PASS] R564: AM cell 16 of the grid
   [PASS] R564: AM cell 17 of the grid
   [PASS] R564: AM cell 18 of the grid
@@ -855,54 +855,54 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R564: envelope max cell 45 of the grid
   [PASS] R564: envelope max cell 46 of the grid
   [PASS] R564: envelope max cell 47 of the grid
-  [FAIL] R564: soft clip cell 0 of the grid — A -3.000 B -2.000 got -2.793329 want -2.793000
-  [FAIL] R564: soft clip cell 1 of the grid — A -3.000 B -1.000 got -2.610185 want -2.610000
-  [FAIL] R564: soft clip cell 2 of the grid — A -3.000 B 0.000 got -2.284782 want -2.285000
-  [FAIL] R564: soft clip cell 3 of the grid — A -3.000 B 0.500 got -2.046785 want -2.047000
-  [FAIL] R564: soft clip cell 4 of the grid — A -3.000 B 1.000 got -1.748349 want -1.748000
+  [PASS] R564: soft clip cell 0 of the grid
+  [PASS] R564: soft clip cell 1 of the grid
+  [PASS] R564: soft clip cell 2 of the grid
+  [PASS] R564: soft clip cell 3 of the grid
+  [PASS] R564: soft clip cell 4 of the grid
   [PASS] R564: soft clip cell 5 of the grid
-  [FAIL] R564: soft clip cell 6 of the grid — A -1.000 B -2.000 got -2.284782 want -2.285000
-  [FAIL] R564: soft clip cell 7 of the grid — A -1.000 B -1.000 got -1.748349 want -1.748000
-  [FAIL] R564: soft clip cell 8 of the grid — A -1.000 B 0.000 got -0.964538 want -0.965000
-  [FAIL] R564: soft clip cell 9 of the grid — A -1.000 B 0.500 got -0.495421 want -0.495000
+  [PASS] R564: soft clip cell 6 of the grid
+  [PASS] R564: soft clip cell 7 of the grid
+  [PASS] R564: soft clip cell 8 of the grid
+  [PASS] R564: soft clip cell 9 of the grid
   [PASS] R564: soft clip cell 10 of the grid
-  [FAIL] R564: soft clip cell 11 of the grid — A -1.000 B 3.000 got 1.748349 want 1.748000
-  [FAIL] R564: soft clip cell 12 of the grid — A -0.250 B -2.000 got -1.905447 want -1.905000
-  [FAIL] R564: soft clip cell 13 of the grid — A -0.250 B -1.000 got -1.182356 want -1.182000
-  [FAIL] R564: soft clip cell 14 of the grid — A -0.250 B 0.000 got -0.249423 want -0.249000
-  [FAIL] R564: soft clip cell 15 of the grid — A -0.250 B 0.500 got 0.249423 want 0.249000
-  [FAIL] R564: soft clip cell 16 of the grid — A -0.250 B 1.000 got 0.734756 want 0.735000
-  [FAIL] R564: soft clip cell 17 of the grid — A -0.250 B 3.000 got 2.172950 want 2.173000
-  [FAIL] R564: soft clip cell 18 of the grid — A 0.000 B -2.000 got -1.748349 want -1.748000
-  [FAIL] R564: soft clip cell 19 of the grid — A 0.000 B -1.000 got -0.964538 want -0.965000
+  [PASS] R564: soft clip cell 11 of the grid
+  [PASS] R564: soft clip cell 12 of the grid
+  [PASS] R564: soft clip cell 13 of the grid
+  [PASS] R564: soft clip cell 14 of the grid
+  [PASS] R564: soft clip cell 15 of the grid
+  [PASS] R564: soft clip cell 16 of the grid
+  [PASS] R564: soft clip cell 17 of the grid
+  [PASS] R564: soft clip cell 18 of the grid
+  [PASS] R564: soft clip cell 19 of the grid
   [PASS] R564: soft clip cell 20 of the grid
-  [FAIL] R564: soft clip cell 21 of the grid — A 0.000 B 0.500 got 0.495421 want 0.495000
-  [FAIL] R564: soft clip cell 22 of the grid — A 0.000 B 1.000 got 0.964538 want 0.965000
-  [FAIL] R564: soft clip cell 23 of the grid — A 0.000 B 3.000 got 2.284782 want 2.285000
-  [FAIL] R564: soft clip cell 24 of the grid — A 0.500 B -2.000 got -1.386351 want -1.386000
-  [FAIL] R564: soft clip cell 25 of the grid — A 0.500 B -1.000 got -0.495421 want -0.495000
-  [FAIL] R564: soft clip cell 26 of the grid — A 0.500 B 0.000 got 0.495421 want 0.495000
-  [FAIL] R564: soft clip cell 27 of the grid — A 0.500 B 0.500 got 0.964538 want 0.965000
-  [FAIL] R564: soft clip cell 28 of the grid — A 0.500 B 1.000 got 1.386351 want 1.386000
-  [FAIL] R564: soft clip cell 29 of the grid — A 0.500 B 3.000 got 2.469602 want 2.470000
+  [PASS] R564: soft clip cell 21 of the grid
+  [PASS] R564: soft clip cell 22 of the grid
+  [PASS] R564: soft clip cell 23 of the grid
+  [PASS] R564: soft clip cell 24 of the grid
+  [PASS] R564: soft clip cell 25 of the grid
+  [PASS] R564: soft clip cell 26 of the grid
+  [PASS] R564: soft clip cell 27 of the grid
+  [PASS] R564: soft clip cell 28 of the grid
+  [PASS] R564: soft clip cell 29 of the grid
   [PASS] R564: soft clip cell 30 of the grid
-  [FAIL] R564: soft clip cell 31 of the grid — A 2.000 B -1.000 got 0.964538 want 0.965000
-  [FAIL] R564: soft clip cell 32 of the grid — A 2.000 B 0.000 got 1.748349 want 1.748000
-  [FAIL] R564: soft clip cell 33 of the grid — A 2.000 B 0.500 got 2.046785 want 2.047000
-  [FAIL] R564: soft clip cell 34 of the grid — A 2.000 B 1.000 got 2.284782 want 2.285000
-  [FAIL] R564: soft clip cell 35 of the grid — A 2.000 B 3.000 got 2.793329 want 2.793000
-  [FAIL] R564: soft clip cell 36 of the grid — A 7.000 B -2.000 got 2.793329 want 2.793000
-  [FAIL] R564: soft clip cell 37 of the grid — A 7.000 B -1.000 got 2.892083 want 2.892000
-  [FAIL] R564: soft clip cell 38 of the grid — A 7.000 B 0.000 got 2.944104 want 2.944000
-  [FAIL] R564: soft clip cell 39 of the grid — A 7.000 B 0.500 got 2.959843 want 2.960000
-  [FAIL] R564: soft clip cell 40 of the grid — A 7.000 B 1.000 got 2.971171 want 2.971000
-  [FAIL] R564: soft clip cell 41 of the grid — A 7.000 B 3.000 got 2.992374 want 2.992000
-  [FAIL] R564: soft clip cell 42 of the grid — A 10.000 B -2.000 got 2.971171 want 2.971000
-  [FAIL] R564: soft clip cell 43 of the grid — A 10.000 B -1.000 got 2.985164 want 2.985000
-  [FAIL] R564: soft clip cell 44 of the grid — A 10.000 B 0.000 got 2.992374 want 2.992000
-  [FAIL] R564: soft clip cell 45 of the grid — A 10.000 B 0.500 got 2.994534 want 2.995000
-  [FAIL] R564: soft clip cell 46 of the grid — A 10.000 B 1.000 got 2.996082 want 2.996000
-  [FAIL] R564: soft clip cell 47 of the grid — A 10.000 B 3.000 got 2.998967 want 2.999000
+  [PASS] R564: soft clip cell 31 of the grid
+  [PASS] R564: soft clip cell 32 of the grid
+  [PASS] R564: soft clip cell 33 of the grid
+  [PASS] R564: soft clip cell 34 of the grid
+  [PASS] R564: soft clip cell 35 of the grid
+  [PASS] R564: soft clip cell 36 of the grid
+  [PASS] R564: soft clip cell 37 of the grid
+  [PASS] R564: soft clip cell 38 of the grid
+  [PASS] R564: soft clip cell 39 of the grid
+  [PASS] R564: soft clip cell 40 of the grid
+  [PASS] R564: soft clip cell 41 of the grid
+  [PASS] R564: soft clip cell 42 of the grid
+  [PASS] R564: soft clip cell 43 of the grid
+  [PASS] R564: soft clip cell 44 of the grid
+  [PASS] R564: soft clip cell 45 of the grid
+  [PASS] R564: soft clip cell 46 of the grid
+  [PASS] R564: soft clip cell 47 of the grid
 
 — Bulk fold grid (R565)
   [PASS] R565: fold case 0 lands on the computed grid value
@@ -919,13 +919,13 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R565: fold case 5 agrees on the whole-cycle count
   [PASS] R565: fold case 6 lands on the computed grid value
   [PASS] R565: fold case 6 agrees on the whole-cycle count
-  [FAIL] R565: fold case 7 lands on the computed grid value — f 10.0 fs 1000 N 256 got 11.718750 want 11.719000
+  [PASS] R565: fold case 7 lands on the computed grid value
   [PASS] R565: fold case 7 agrees on the whole-cycle count
   [PASS] R565: fold case 8 lands on the computed grid value
   [PASS] R565: fold case 8 agrees on the whole-cycle count
   [PASS] R565: fold case 9 lands on the computed grid value
   [PASS] R565: fold case 9 agrees on the whole-cycle count
-  [FAIL] R565: fold case 10 lands on the computed grid value — f 100.0 fs 1000 N 256 got 101.562500 want 101.562000
+  [PASS] R565: fold case 10 lands on the computed grid value
   [PASS] R565: fold case 10 agrees on the whole-cycle count
   [PASS] R565: fold case 11 lands on the computed grid value
   [PASS] R565: fold case 11 agrees on the whole-cycle count
@@ -949,7 +949,7 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R565: fold case 20 agrees on the whole-cycle count
   [PASS] R565: fold case 21 lands on the computed grid value
   [PASS] R565: fold case 21 agrees on the whole-cycle count
-  [FAIL] R565: fold case 22 lands on the computed grid value — f 4321.0 fs 1000 N 256 got 4320.312500 want 4320.312000
+  [PASS] R565: fold case 22 lands on the computed grid value
   [PASS] R565: fold case 22 agrees on the whole-cycle count
   [PASS] R565: fold case 23 lands on the computed grid value
   [PASS] R565: fold case 23 agrees on the whole-cycle count
@@ -989,13 +989,13 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R565: fold case 40 agrees on the whole-cycle count
   [PASS] R565: fold case 41 lands on the computed grid value
   [PASS] R565: fold case 41 agrees on the whole-cycle count
-  [FAIL] R565: fold case 42 lands on the computed grid value — f 10.0 fs 2000 N 256 got 7.812500 want 7.812000
+  [PASS] R565: fold case 42 lands on the computed grid value
   [PASS] R565: fold case 42 agrees on the whole-cycle count
   [PASS] R565: fold case 43 lands on the computed grid value
   [PASS] R565: fold case 43 agrees on the whole-cycle count
   [PASS] R565: fold case 44 lands on the computed grid value
   [PASS] R565: fold case 44 agrees on the whole-cycle count
-  [FAIL] R565: fold case 45 lands on the computed grid value — f 100.0 fs 2000 N 256 got 101.562500 want 101.562000
+  [PASS] R565: fold case 45 lands on the computed grid value
   [PASS] R565: fold case 45 agrees on the whole-cycle count
   [PASS] R565: fold case 46 lands on the computed grid value
   [PASS] R565: fold case 46 agrees on the whole-cycle count
@@ -1017,7 +1017,7 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R565: fold case 54 agrees on the whole-cycle count
   [PASS] R565: fold case 55 lands on the computed grid value
   [PASS] R565: fold case 55 agrees on the whole-cycle count
-  [FAIL] R565: fold case 56 lands on the computed grid value — f 4321.0 fs 2000 N 256 got 4320.312500 want 4320.312000
+  [PASS] R565: fold case 56 lands on the computed grid value
   [PASS] R565: fold case 56 agrees on the whole-cycle count
   [PASS] R565: fold case 57 lands on the computed grid value
   [PASS] R565: fold case 57 agrees on the whole-cycle count
@@ -1127,7 +1127,7 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R565: fold case 109 agrees on the whole-cycle count
   [PASS] R565: fold case 110 lands on the computed grid value
   [PASS] R565: fold case 110 agrees on the whole-cycle count
-  [FAIL] R565: fold case 111 lands on the computed grid value — f 100.0 fs 10000 N 256 got 117.187500 want 117.188000
+  [PASS] R565: fold case 111 lands on the computed grid value
   [PASS] R565: fold case 111 agrees on the whole-cycle count
   [PASS] R565: fold case 112 lands on the computed grid value
   [PASS] R565: fold case 112 agrees on the whole-cycle count
@@ -1151,7 +1151,7 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R565: fold case 121 agrees on the whole-cycle count
   [PASS] R565: fold case 122 lands on the computed grid value
   [PASS] R565: fold case 122 agrees on the whole-cycle count
-  [FAIL] R565: fold case 123 lands on the computed grid value — f 4321.0 fs 10000 N 256 got 4335.937500 want 4335.938000
+  [PASS] R565: fold case 123 lands on the computed grid value
   [PASS] R565: fold case 123 agrees on the whole-cycle count
   [PASS] R565: fold case 124 lands on the computed grid value
   [PASS] R565: fold case 124 agrees on the whole-cycle count
@@ -1175,7 +1175,7 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R565: fold case 133 agrees on the whole-cycle count
   [PASS] R565: fold case 134 lands on the computed grid value
   [PASS] R565: fold case 134 agrees on the whole-cycle count
-  [FAIL] R565: fold case 135 lands on the computed grid value — f 47999.0 fs 10000 N 256 got 48007.812500 want 48007.812000
+  [PASS] R565: fold case 135 lands on the computed grid value
   [PASS] R565: fold case 135 agrees on the whole-cycle count
   [PASS] R565: fold case 136 lands on the computed grid value
   [PASS] R565: fold case 136 agrees on the whole-cycle count
@@ -1199,55 +1199,55 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R565: fold case 145 agrees on the whole-cycle count
   [PASS] R565: fold case 146 lands on the computed grid value
   [PASS] R565: fold case 146 agrees on the whole-cycle count
-  [FAIL] R565: fold case 147 lands on the computed grid value — f 100.0 fs 44100 N 256 got 172.265625 want 172.266000
+  [PASS] R565: fold case 147 lands on the computed grid value
   [PASS] R565: fold case 147 agrees on the whole-cycle count
   [PASS] R565: fold case 148 lands on the computed grid value
   [PASS] R565: fold case 148 agrees on the whole-cycle count
-  [FAIL] R565: fold case 149 lands on the computed grid value — f 999.0 fs 44100 N 64 got 689.062500 want 689.062000
+  [PASS] R565: fold case 149 lands on the computed grid value
   [PASS] R565: fold case 149 agrees on the whole-cycle count
-  [FAIL] R565: fold case 150 lands on the computed grid value — f 999.0 fs 44100 N 256 got 1033.593750 want 1033.594000
+  [PASS] R565: fold case 150 lands on the computed grid value
   [PASS] R565: fold case 150 agrees on the whole-cycle count
   [PASS] R565: fold case 151 lands on the computed grid value
   [PASS] R565: fold case 151 agrees on the whole-cycle count
-  [FAIL] R565: fold case 152 lands on the computed grid value — f 1000.0 fs 44100 N 64 got 689.062500 want 689.062000
+  [PASS] R565: fold case 152 lands on the computed grid value
   [PASS] R565: fold case 152 agrees on the whole-cycle count
-  [FAIL] R565: fold case 153 lands on the computed grid value — f 1000.0 fs 44100 N 256 got 1033.593750 want 1033.594000
+  [PASS] R565: fold case 153 lands on the computed grid value
   [PASS] R565: fold case 153 agrees on the whole-cycle count
   [PASS] R565: fold case 154 lands on the computed grid value
   [PASS] R565: fold case 154 agrees on the whole-cycle count
   [PASS] R565: fold case 155 lands on the computed grid value
   [PASS] R565: fold case 155 agrees on the whole-cycle count
-  [FAIL] R565: fold case 156 lands on the computed grid value — f 1234.0 fs 44100 N 256 got 1205.859375 want 1205.859000
+  [PASS] R565: fold case 156 lands on the computed grid value
   [PASS] R565: fold case 156 agrees on the whole-cycle count
   [PASS] R565: fold case 157 lands on the computed grid value
   [PASS] R565: fold case 157 agrees on the whole-cycle count
   [PASS] R565: fold case 158 lands on the computed grid value
   [PASS] R565: fold case 158 agrees on the whole-cycle count
-  [FAIL] R565: fold case 159 lands on the computed grid value — f 4321.0 fs 44100 N 256 got 4306.640625 want 4306.641000
+  [PASS] R565: fold case 159 lands on the computed grid value
   [PASS] R565: fold case 159 agrees on the whole-cycle count
   [PASS] R565: fold case 160 lands on the computed grid value
   [PASS] R565: fold case 160 agrees on the whole-cycle count
-  [FAIL] R565: fold case 161 lands on the computed grid value — f 9999.0 fs 44100 N 64 got 10335.937500 want 10335.938000
+  [PASS] R565: fold case 161 lands on the computed grid value
   [PASS] R565: fold case 161 agrees on the whole-cycle count
-  [FAIL] R565: fold case 162 lands on the computed grid value — f 9999.0 fs 44100 N 256 got 9991.406250 want 9991.406000
+  [PASS] R565: fold case 162 lands on the computed grid value
   [PASS] R565: fold case 162 agrees on the whole-cycle count
   [PASS] R565: fold case 163 lands on the computed grid value
   [PASS] R565: fold case 163 agrees on the whole-cycle count
-  [FAIL] R565: fold case 164 lands on the computed grid value — f 19999.0 fs 44100 N 64 got 19982.812500 want 19982.812000
+  [PASS] R565: fold case 164 lands on the computed grid value
   [PASS] R565: fold case 164 agrees on the whole-cycle count
-  [FAIL] R565: fold case 165 lands on the computed grid value — f 19999.0 fs 44100 N 256 got 19982.812500 want 19982.812000
+  [PASS] R565: fold case 165 lands on the computed grid value
   [PASS] R565: fold case 165 agrees on the whole-cycle count
   [PASS] R565: fold case 166 lands on the computed grid value
   [PASS] R565: fold case 166 agrees on the whole-cycle count
   [PASS] R565: fold case 167 lands on the computed grid value
   [PASS] R565: fold case 167 agrees on the whole-cycle count
-  [FAIL] R565: fold case 168 lands on the computed grid value — f 44000.0 fs 44100 N 256 got 43927.734375 want 43927.734000
+  [PASS] R565: fold case 168 lands on the computed grid value
   [PASS] R565: fold case 168 agrees on the whole-cycle count
   [PASS] R565: fold case 169 lands on the computed grid value
   [PASS] R565: fold case 169 agrees on the whole-cycle count
   [PASS] R565: fold case 170 lands on the computed grid value
   [PASS] R565: fold case 170 agrees on the whole-cycle count
-  [FAIL] R565: fold case 171 lands on the computed grid value — f 47999.0 fs 44100 N 256 got 48062.109375 want 48062.109000
+  [PASS] R565: fold case 171 lands on the computed grid value
   [PASS] R565: fold case 171 agrees on the whole-cycle count
   [PASS] R565: fold case 172 lands on the computed grid value
   [PASS] R565: fold case 172 agrees on the whole-cycle count
@@ -1527,6 +1527,73 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R568: rack line 13 sets exactly its own bit
   [PASS] R568: rack line 14 sets exactly its own bit
   [PASS] R568: rack line 15 sets exactly its own bit
+
+— DC offset default and samples (R571/SL-28)
+  [PASS] R571: a fresh recipe starts at zero DC, not at a hidden offset
+  [PASS] R571: the offset survives a dictionary round trip exactly
+  [PASS] R571: an old file without the key reads zero, never NaN
+  [PASS] R571: ten whole cycles carry the offset and nothing else in their mean
+  [FAIL] R571: the offset moves the wave without changing its peak to peak — Vpp 1.9021
+  [PASS] R571: a source with no content is exactly the offset
+  [PASS] R571: a negative offset is legal and lands where it says
+  [PASS] R571: removing the offset from noise restores the declared RMS
+  [PASS] R571: a swept wave carries the same offset through the whole period
+
+— Live budget and rate ceiling (R572/SL-13)
+  [PASS] R572: the budget constants are the declared ones
+  [PASS] R572: one pull can never exceed what a whole tick may carry
+  [PASS] R572: a rate too small for one tick still carries the minimum batch
+  [PASS] R572: an impossible rate is clamped at the ceiling instead of asked for
+  [FAIL] R572: a mid rate gets exactly rate times tick, rounded once — 100 kS/s at 15.625 ms -> 4688.0 against 1562.5
+  [PASS] R572: the batch never shrinks when the rate grows
+  [PASS] R572: the capacity implied by the batch covers the rate that asked for it
+  [PASS] R572: the catch-up batch is never smaller than the steady one
+  [PASS] R572: the numeric rate ceiling of one tick is about twelve point eight megasamples
+  [FAIL] UNCAUGHT in Live budget and rate ceiling (R572) — System.ArgumentOutOfRangeException: Sample rate must be > 0. (Parameter 'sampleRateHz')
+   at Enf.OcsFFT.Core.NumericGuard.PositiveFinite(Double value, String paramName, String message) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\NumericGuard.cs:line 42
+   at Enf.OcsFFT.Core.Signals.StreamDrain.PointsPerTick(Double sampleRateHz, Double tickIntervalMs) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Signals\StreamDrain.cs:line 75
+   at Enf.OcsFFT.Core.LiveBudgetAndRateCeilingTests.Run() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LiveBudgetAndRateCeilingTests.cs:line 80
+   at Enf.OcsFFT.Core.SelfTest.RunCase(String name, Action run) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTest.cs:line 524
+
+— Spectral line coherence (R573/SL-18)
+  [PASS] R573: a line that lands on whole cycles loops without a seam
+  [PASS] R573: an off-grid line jumps at the loop seam and the law says so
+  [PASS] R573: a unit spectral line reads the root-two RMS
+  [PASS] R573: a whole-cycle unit line touches its amplitude exactly
+  [FAIL] R573: ninety degrees of phase starts the table at its peak — x[0] 0.000000
+  [PASS] R573: two independent unit lines add in power, not in amplitude
+  [PASS] R573: the sum of two lines never leaves the sum of their amplitudes
+  [PASS] R573: no lines means silence of the requested length
+  [PASS] R573: three tables of different lengths are refused
+  [PASS] R573: a missing table is refused
+  [PASS] R573: a line on Nyquist is refused
+  [PASS] R573: a zero frequency line is refused
+  [PASS] R573: a negative amplitude is refused
+  [PASS] R573: a NaN phase is refused
+  [PASS] R573: a zero-length table is refused
+
+— Frame decoder accounting (R574/SL-13)
+  [PASS] R574: a new decoder starts with every counter at zero
+  [PASS] R574: an empty chunk completes no frame
+  [PASS] R574: a garbage burst is swallowed, not thrown, and completes no frame
+  [PASS] R574: the accounting stays non-negative after garbage
+  [PASS] R574: byte-at-a-time feeding decodes the same count as one burst
+  [PASS] R574: ten thousand garbage bytes never break the decoder
+  [PASS] R574: the dropped-byte account stays bounded, it does not leak the input size
+
+— Logic preset rates and export mask (R575)
+  [PASS] R575: the preset rate table exists and is not a single value
+  [FAIL] R575: the presets climb strictly and start above zero — low 1000000 high 1000
+  [PASS] R575: the accessor returns the ends it advertises
+  [PASS] R575: every preset maps back to its own index
+  [PASS] R575: a rate one hertz off a preset is not an exact match
+  [PASS] R575: a rate a hair above a preset still snaps to it
+  [FAIL] R575: a rate below the table snaps to the slowest preset — index 0
+  [FAIL] R575: a rate far above the table snaps to the fastest preset — last index
+  [PASS] R575: lanes zero and two export as the mask five
+  [PASS] R575: an empty lane set exports nothing
+  [PASS] R575: three set lanes export as seven
+  [PASS] R575: a lane count of zero masks everything out
 
 — Signal modulation family + list sweep (E4.7)
   [PASS] pm: dev 90 deg + constant +1 -> exactly cos(2*pi*f*t) (formula re-implementation, max diff 9.62E-014)
@@ -4390,15 +4457,15 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] tail reports skipped
 
 — TerminalRenderer
-  [PASS] partial lines joined across chunks: 10:13:26.475Hello\n10:13:26.475ping\n
+  [PASS] partial lines joined across chunks: 10:32:02.684Hello\n10:32:02.684ping\n
   [PASS] tx rendered
   [PASS] timestamp at line starts only
-  [PASS] direction switch breaks the line: 10:13:26.481abc\n10:13:26.481def\n
+  [PASS] direction switch breaks the line: 10:32:02.690abc\n10:32:02.690def\n
   [PASS] hex mode renders hex: 41 42
 
   [PASS] hexdump hex column
   [PASS] hexdump ascii column
-  [PASS] split UTF-8 reassembled: 10:13:26.482Hé
+  [PASS] split UTF-8 reassembled: 10:32:02.691Hé
 
 — CommandButton
   [PASS] auto-send below minimum rejected
@@ -6687,79 +6754,25 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] logic push: u16 sequence wrap 65535 to 0 remains contiguous
   [PASS] R187: SetLogicMaxPerf syncs host Stop(), unlocks 20 MS/s Port H, and restores active DAC on exit
 ============================================================
-Core self-test — Passed: 6170   Failed: 68
-Slowest cases: Transport/ENF device (R248) 6286 ms · STFT 3498 ms · The Morlet scalogram (R196) 3302 ms · The lock meter (GPT-F15) 1838 ms · Scope 1323 ms
+Core self-test — Passed: 6283   Failed: 8
+Slowest cases: Transport/ENF device (R248) 6284 ms · STFT 3518 ms · The Morlet scalogram (R196) 3263 ms · The lock meter (GPT-F15) 1763 ms · Scope 1269 ms
 ============================================================
-FAILURES (68) — copy this block back instead of the whole log
-— Bulk math grid (R564)
-  [FAIL] R564: AM cell 15 of the grid — A -0.250 B 0.500 got -0.312500 want -0.312000
-  [FAIL] R564: soft clip cell 0 of the grid — A -3.000 B -2.000 got -2.793329 want -2.793000
-  [FAIL] R564: soft clip cell 1 of the grid — A -3.000 B -1.000 got -2.610185 want -2.610000
-  [FAIL] R564: soft clip cell 2 of the grid — A -3.000 B 0.000 got -2.284782 want -2.285000
-  [FAIL] R564: soft clip cell 3 of the grid — A -3.000 B 0.500 got -2.046785 want -2.047000
-  [FAIL] R564: soft clip cell 4 of the grid — A -3.000 B 1.000 got -1.748349 want -1.748000
-  [FAIL] R564: soft clip cell 6 of the grid — A -1.000 B -2.000 got -2.284782 want -2.285000
-  [FAIL] R564: soft clip cell 7 of the grid — A -1.000 B -1.000 got -1.748349 want -1.748000
-  [FAIL] R564: soft clip cell 8 of the grid — A -1.000 B 0.000 got -0.964538 want -0.965000
-  [FAIL] R564: soft clip cell 9 of the grid — A -1.000 B 0.500 got -0.495421 want -0.495000
-  [FAIL] R564: soft clip cell 11 of the grid — A -1.000 B 3.000 got 1.748349 want 1.748000
-  [FAIL] R564: soft clip cell 12 of the grid — A -0.250 B -2.000 got -1.905447 want -1.905000
-  [FAIL] R564: soft clip cell 13 of the grid — A -0.250 B -1.000 got -1.182356 want -1.182000
-  [FAIL] R564: soft clip cell 14 of the grid — A -0.250 B 0.000 got -0.249423 want -0.249000
-  [FAIL] R564: soft clip cell 15 of the grid — A -0.250 B 0.500 got 0.249423 want 0.249000
-  [FAIL] R564: soft clip cell 16 of the grid — A -0.250 B 1.000 got 0.734756 want 0.735000
-  [FAIL] R564: soft clip cell 17 of the grid — A -0.250 B 3.000 got 2.172950 want 2.173000
-  [FAIL] R564: soft clip cell 18 of the grid — A 0.000 B -2.000 got -1.748349 want -1.748000
-  [FAIL] R564: soft clip cell 19 of the grid — A 0.000 B -1.000 got -0.964538 want -0.965000
-  [FAIL] R564: soft clip cell 21 of the grid — A 0.000 B 0.500 got 0.495421 want 0.495000
-  [FAIL] R564: soft clip cell 22 of the grid — A 0.000 B 1.000 got 0.964538 want 0.965000
-  [FAIL] R564: soft clip cell 23 of the grid — A 0.000 B 3.000 got 2.284782 want 2.285000
-  [FAIL] R564: soft clip cell 24 of the grid — A 0.500 B -2.000 got -1.386351 want -1.386000
-  [FAIL] R564: soft clip cell 25 of the grid — A 0.500 B -1.000 got -0.495421 want -0.495000
-  [FAIL] R564: soft clip cell 26 of the grid — A 0.500 B 0.000 got 0.495421 want 0.495000
-  [FAIL] R564: soft clip cell 27 of the grid — A 0.500 B 0.500 got 0.964538 want 0.965000
-  [FAIL] R564: soft clip cell 28 of the grid — A 0.500 B 1.000 got 1.386351 want 1.386000
-  [FAIL] R564: soft clip cell 29 of the grid — A 0.500 B 3.000 got 2.469602 want 2.470000
-  [FAIL] R564: soft clip cell 31 of the grid — A 2.000 B -1.000 got 0.964538 want 0.965000
-  [FAIL] R564: soft clip cell 32 of the grid — A 2.000 B 0.000 got 1.748349 want 1.748000
-  [FAIL] R564: soft clip cell 33 of the grid — A 2.000 B 0.500 got 2.046785 want 2.047000
-  [FAIL] R564: soft clip cell 34 of the grid — A 2.000 B 1.000 got 2.284782 want 2.285000
-  [FAIL] R564: soft clip cell 35 of the grid — A 2.000 B 3.000 got 2.793329 want 2.793000
-  [FAIL] R564: soft clip cell 36 of the grid — A 7.000 B -2.000 got 2.793329 want 2.793000
-  [FAIL] R564: soft clip cell 37 of the grid — A 7.000 B -1.000 got 2.892083 want 2.892000
-  [FAIL] R564: soft clip cell 38 of the grid — A 7.000 B 0.000 got 2.944104 want 2.944000
-  [FAIL] R564: soft clip cell 39 of the grid — A 7.000 B 0.500 got 2.959843 want 2.960000
-  [FAIL] R564: soft clip cell 40 of the grid — A 7.000 B 1.000 got 2.971171 want 2.971000
-  [FAIL] R564: soft clip cell 41 of the grid — A 7.000 B 3.000 got 2.992374 want 2.992000
-  [FAIL] R564: soft clip cell 42 of the grid — A 10.000 B -2.000 got 2.971171 want 2.971000
-  [FAIL] R564: soft clip cell 43 of the grid — A 10.000 B -1.000 got 2.985164 want 2.985000
-  [FAIL] R564: soft clip cell 44 of the grid — A 10.000 B 0.000 got 2.992374 want 2.992000
-  [FAIL] R564: soft clip cell 45 of the grid — A 10.000 B 0.500 got 2.994534 want 2.995000
-  [FAIL] R564: soft clip cell 46 of the grid — A 10.000 B 1.000 got 2.996082 want 2.996000
-  [FAIL] R564: soft clip cell 47 of the grid — A 10.000 B 3.000 got 2.998967 want 2.999000
-— Bulk fold grid (R565)
-  [FAIL] R565: fold case 7 lands on the computed grid value — f 10.0 fs 1000 N 256 got 11.718750 want 11.719000
-  [FAIL] R565: fold case 10 lands on the computed grid value — f 100.0 fs 1000 N 256 got 101.562500 want 101.562000
-  [FAIL] R565: fold case 22 lands on the computed grid value — f 4321.0 fs 1000 N 256 got 4320.312500 want 4320.312000
-  [FAIL] R565: fold case 42 lands on the computed grid value — f 10.0 fs 2000 N 256 got 7.812500 want 7.812000
-  [FAIL] R565: fold case 45 lands on the computed grid value — f 100.0 fs 2000 N 256 got 101.562500 want 101.562000
-  [FAIL] R565: fold case 56 lands on the computed grid value — f 4321.0 fs 2000 N 256 got 4320.312500 want 4320.312000
-  [FAIL] R565: fold case 111 lands on the computed grid value — f 100.0 fs 10000 N 256 got 117.187500 want 117.188000
-  [FAIL] R565: fold case 123 lands on the computed grid value — f 4321.0 fs 10000 N 256 got 4335.937500 want 4335.938000
-  [FAIL] R565: fold case 135 lands on the computed grid value — f 47999.0 fs 10000 N 256 got 48007.812500 want 48007.812000
-  [FAIL] R565: fold case 147 lands on the computed grid value — f 100.0 fs 44100 N 256 got 172.265625 want 172.266000
-  [FAIL] R565: fold case 149 lands on the computed grid value — f 999.0 fs 44100 N 64 got 689.062500 want 689.062000
-  [FAIL] R565: fold case 150 lands on the computed grid value — f 999.0 fs 44100 N 256 got 1033.593750 want 1033.594000
-  [FAIL] R565: fold case 152 lands on the computed grid value — f 1000.0 fs 44100 N 64 got 689.062500 want 689.062000
-  [FAIL] R565: fold case 153 lands on the computed grid value — f 1000.0 fs 44100 N 256 got 1033.593750 want 1033.594000
-  [FAIL] R565: fold case 156 lands on the computed grid value — f 1234.0 fs 44100 N 256 got 1205.859375 want 1205.859000
-  [FAIL] R565: fold case 159 lands on the computed grid value — f 4321.0 fs 44100 N 256 got 4306.640625 want 4306.641000
-  [FAIL] R565: fold case 161 lands on the computed grid value — f 9999.0 fs 44100 N 64 got 10335.937500 want 10335.938000
-  [FAIL] R565: fold case 162 lands on the computed grid value — f 9999.0 fs 44100 N 256 got 9991.406250 want 9991.406000
-  [FAIL] R565: fold case 164 lands on the computed grid value — f 19999.0 fs 44100 N 64 got 19982.812500 want 19982.812000
-  [FAIL] R565: fold case 165 lands on the computed grid value — f 19999.0 fs 44100 N 256 got 19982.812500 want 19982.812000
-  [FAIL] R565: fold case 168 lands on the computed grid value — f 44000.0 fs 44100 N 256 got 43927.734375 want 43927.734000
-  [FAIL] R565: fold case 171 lands on the computed grid value — f 47999.0 fs 44100 N 256 got 48062.109375 want 48062.109000
+FAILURES (8) — copy this block back instead of the whole log
 — Bulk numeric guards (R568)
   [FAIL] R568: guard case 0 refused by the non-negative family — bad value index 0
+— DC offset default and samples (R571/SL-28)
+  [FAIL] R571: the offset moves the wave without changing its peak to peak — Vpp 1.9021
+— Live budget and rate ceiling (R572/SL-13)
+  [FAIL] R572: a mid rate gets exactly rate times tick, rounded once — 100 kS/s at 15.625 ms -> 4688.0 against 1562.5
+  [FAIL] UNCAUGHT in Live budget and rate ceiling (R572) — System.ArgumentOutOfRangeException: Sample rate must be > 0. (Parameter 'sampleRateHz')
+   at Enf.OcsFFT.Core.NumericGuard.PositiveFinite(Double value, String paramName, String message) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\NumericGuard.cs:line 42
+   at Enf.OcsFFT.Core.Signals.StreamDrain.PointsPerTick(Double sampleRateHz, Double tickIntervalMs) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Signals\StreamDrain.cs:line 75
+   at Enf.OcsFFT.Core.LiveBudgetAndRateCeilingTests.Run() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LiveBudgetAndRateCeilingTests.cs:line 80
+   at Enf.OcsFFT.Core.SelfTest.RunCase(String name, Action run) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTest.cs:line 524
+— Spectral line coherence (R573/SL-18)
+  [FAIL] R573: ninety degrees of phase starts the table at its peak — x[0] 0.000000
+— Logic preset rates and export mask (R575)
+  [FAIL] R575: the presets climb strictly and start above zero — low 1000000 high 1000
+  [FAIL] R575: a rate below the table snaps to the slowest preset — index 0
+  [FAIL] R575: a rate far above the table snaps to the fastest preset — last index
 ============================================================
