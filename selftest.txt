@@ -549,7 +549,7 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R561: a constant table is seamless
   [PASS] R561: a missing table is refused
   [PASS] R561: an eight-cycle table on 512 samples is seamless
-  [FAIL] R561: half a cycle of extra length is a seam — rho 0.999
+  [PASS] R561: a quarter cycle of extra length is a seam
   [PASS] R561: a frequency already on the grid does not move
   [PASS] R561: zero folds to zero
   [PASS] R561: 4996 Hz folds up to the Nyquist bin
@@ -575,7 +575,7 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R562: noise of zero is silence, not a low floor
   [PASS] R562: a DC-only source is exactly the offset
   [PASS] R562: a unit sine reads RMS 1 over root two
-  [FAIL] R562: the tone amplitude is the peak — peak 0.951057
+  [PASS] R562: a 1 kHz tone on a 10 kHz grid samples near, never past, its amplitude
   [PASS] R562: a negative count is refused by the generator
   [PASS] R562: a Nyquist cutoff is an exact passthrough
   [PASS] R562: a cutoff above Nyquist is still a passthrough and stays finite
@@ -613,6 +613,920 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R563: zero words emits nothing and counts nothing
   [PASS] R563: the rack reports the rate it was built with
   [PASS] R563: a faster rack still works
+
+— Bulk math grid (R564)
+  [PASS] R564: sum cell 0 of the grid
+  [PASS] R564: sum cell 1 of the grid
+  [PASS] R564: sum cell 2 of the grid
+  [PASS] R564: sum cell 3 of the grid
+  [PASS] R564: sum cell 4 of the grid
+  [PASS] R564: sum cell 5 of the grid
+  [PASS] R564: sum cell 6 of the grid
+  [PASS] R564: sum cell 7 of the grid
+  [PASS] R564: sum cell 8 of the grid
+  [PASS] R564: sum cell 9 of the grid
+  [PASS] R564: sum cell 10 of the grid
+  [PASS] R564: sum cell 11 of the grid
+  [PASS] R564: sum cell 12 of the grid
+  [PASS] R564: sum cell 13 of the grid
+  [PASS] R564: sum cell 14 of the grid
+  [PASS] R564: sum cell 15 of the grid
+  [PASS] R564: sum cell 16 of the grid
+  [PASS] R564: sum cell 17 of the grid
+  [PASS] R564: sum cell 18 of the grid
+  [PASS] R564: sum cell 19 of the grid
+  [PASS] R564: sum cell 20 of the grid
+  [PASS] R564: sum cell 21 of the grid
+  [PASS] R564: sum cell 22 of the grid
+  [PASS] R564: sum cell 23 of the grid
+  [PASS] R564: sum cell 24 of the grid
+  [PASS] R564: sum cell 25 of the grid
+  [PASS] R564: sum cell 26 of the grid
+  [PASS] R564: sum cell 27 of the grid
+  [PASS] R564: sum cell 28 of the grid
+  [PASS] R564: sum cell 29 of the grid
+  [PASS] R564: sum cell 30 of the grid
+  [PASS] R564: sum cell 31 of the grid
+  [PASS] R564: sum cell 32 of the grid
+  [PASS] R564: sum cell 33 of the grid
+  [PASS] R564: sum cell 34 of the grid
+  [PASS] R564: sum cell 35 of the grid
+  [PASS] R564: sum cell 36 of the grid
+  [PASS] R564: sum cell 37 of the grid
+  [PASS] R564: sum cell 38 of the grid
+  [PASS] R564: sum cell 39 of the grid
+  [PASS] R564: sum cell 40 of the grid
+  [PASS] R564: sum cell 41 of the grid
+  [PASS] R564: sum cell 42 of the grid
+  [PASS] R564: sum cell 43 of the grid
+  [PASS] R564: sum cell 44 of the grid
+  [PASS] R564: sum cell 45 of the grid
+  [PASS] R564: sum cell 46 of the grid
+  [PASS] R564: sum cell 47 of the grid
+  [PASS] R564: subtract cell 0 of the grid
+  [PASS] R564: subtract cell 1 of the grid
+  [PASS] R564: subtract cell 2 of the grid
+  [PASS] R564: subtract cell 3 of the grid
+  [PASS] R564: subtract cell 4 of the grid
+  [PASS] R564: subtract cell 5 of the grid
+  [PASS] R564: subtract cell 6 of the grid
+  [PASS] R564: subtract cell 7 of the grid
+  [PASS] R564: subtract cell 8 of the grid
+  [PASS] R564: subtract cell 9 of the grid
+  [PASS] R564: subtract cell 10 of the grid
+  [PASS] R564: subtract cell 11 of the grid
+  [PASS] R564: subtract cell 12 of the grid
+  [PASS] R564: subtract cell 13 of the grid
+  [PASS] R564: subtract cell 14 of the grid
+  [PASS] R564: subtract cell 15 of the grid
+  [PASS] R564: subtract cell 16 of the grid
+  [PASS] R564: subtract cell 17 of the grid
+  [PASS] R564: subtract cell 18 of the grid
+  [PASS] R564: subtract cell 19 of the grid
+  [PASS] R564: subtract cell 20 of the grid
+  [PASS] R564: subtract cell 21 of the grid
+  [PASS] R564: subtract cell 22 of the grid
+  [PASS] R564: subtract cell 23 of the grid
+  [PASS] R564: subtract cell 24 of the grid
+  [PASS] R564: subtract cell 25 of the grid
+  [PASS] R564: subtract cell 26 of the grid
+  [PASS] R564: subtract cell 27 of the grid
+  [PASS] R564: subtract cell 28 of the grid
+  [PASS] R564: subtract cell 29 of the grid
+  [PASS] R564: subtract cell 30 of the grid
+  [PASS] R564: subtract cell 31 of the grid
+  [PASS] R564: subtract cell 32 of the grid
+  [PASS] R564: subtract cell 33 of the grid
+  [PASS] R564: subtract cell 34 of the grid
+  [PASS] R564: subtract cell 35 of the grid
+  [PASS] R564: subtract cell 36 of the grid
+  [PASS] R564: subtract cell 37 of the grid
+  [PASS] R564: subtract cell 38 of the grid
+  [PASS] R564: subtract cell 39 of the grid
+  [PASS] R564: subtract cell 40 of the grid
+  [PASS] R564: subtract cell 41 of the grid
+  [PASS] R564: subtract cell 42 of the grid
+  [PASS] R564: subtract cell 43 of the grid
+  [PASS] R564: subtract cell 44 of the grid
+  [PASS] R564: subtract cell 45 of the grid
+  [PASS] R564: subtract cell 46 of the grid
+  [PASS] R564: subtract cell 47 of the grid
+  [PASS] R564: multiply cell 0 of the grid
+  [PASS] R564: multiply cell 1 of the grid
+  [PASS] R564: multiply cell 2 of the grid
+  [PASS] R564: multiply cell 3 of the grid
+  [PASS] R564: multiply cell 4 of the grid
+  [PASS] R564: multiply cell 5 of the grid
+  [PASS] R564: multiply cell 6 of the grid
+  [PASS] R564: multiply cell 7 of the grid
+  [PASS] R564: multiply cell 8 of the grid
+  [PASS] R564: multiply cell 9 of the grid
+  [PASS] R564: multiply cell 10 of the grid
+  [PASS] R564: multiply cell 11 of the grid
+  [PASS] R564: multiply cell 12 of the grid
+  [PASS] R564: multiply cell 13 of the grid
+  [PASS] R564: multiply cell 14 of the grid
+  [PASS] R564: multiply cell 15 of the grid
+  [PASS] R564: multiply cell 16 of the grid
+  [PASS] R564: multiply cell 17 of the grid
+  [PASS] R564: multiply cell 18 of the grid
+  [PASS] R564: multiply cell 19 of the grid
+  [PASS] R564: multiply cell 20 of the grid
+  [PASS] R564: multiply cell 21 of the grid
+  [PASS] R564: multiply cell 22 of the grid
+  [PASS] R564: multiply cell 23 of the grid
+  [PASS] R564: multiply cell 24 of the grid
+  [PASS] R564: multiply cell 25 of the grid
+  [PASS] R564: multiply cell 26 of the grid
+  [PASS] R564: multiply cell 27 of the grid
+  [PASS] R564: multiply cell 28 of the grid
+  [PASS] R564: multiply cell 29 of the grid
+  [PASS] R564: multiply cell 30 of the grid
+  [PASS] R564: multiply cell 31 of the grid
+  [PASS] R564: multiply cell 32 of the grid
+  [PASS] R564: multiply cell 33 of the grid
+  [PASS] R564: multiply cell 34 of the grid
+  [PASS] R564: multiply cell 35 of the grid
+  [PASS] R564: multiply cell 36 of the grid
+  [PASS] R564: multiply cell 37 of the grid
+  [PASS] R564: multiply cell 38 of the grid
+  [PASS] R564: multiply cell 39 of the grid
+  [PASS] R564: multiply cell 40 of the grid
+  [PASS] R564: multiply cell 41 of the grid
+  [PASS] R564: multiply cell 42 of the grid
+  [PASS] R564: multiply cell 43 of the grid
+  [PASS] R564: multiply cell 44 of the grid
+  [PASS] R564: multiply cell 45 of the grid
+  [PASS] R564: multiply cell 46 of the grid
+  [PASS] R564: multiply cell 47 of the grid
+  [PASS] R564: AM cell 0 of the grid
+  [PASS] R564: AM cell 1 of the grid
+  [PASS] R564: AM cell 2 of the grid
+  [PASS] R564: AM cell 3 of the grid
+  [PASS] R564: AM cell 4 of the grid
+  [PASS] R564: AM cell 5 of the grid
+  [PASS] R564: AM cell 6 of the grid
+  [PASS] R564: AM cell 7 of the grid
+  [PASS] R564: AM cell 8 of the grid
+  [PASS] R564: AM cell 9 of the grid
+  [PASS] R564: AM cell 10 of the grid
+  [PASS] R564: AM cell 11 of the grid
+  [PASS] R564: AM cell 12 of the grid
+  [PASS] R564: AM cell 13 of the grid
+  [PASS] R564: AM cell 14 of the grid
+  [FAIL] R564: AM cell 15 of the grid — A -0.250 B 0.500 got -0.312500 want -0.312000
+  [PASS] R564: AM cell 16 of the grid
+  [PASS] R564: AM cell 17 of the grid
+  [PASS] R564: AM cell 18 of the grid
+  [PASS] R564: AM cell 19 of the grid
+  [PASS] R564: AM cell 20 of the grid
+  [PASS] R564: AM cell 21 of the grid
+  [PASS] R564: AM cell 22 of the grid
+  [PASS] R564: AM cell 23 of the grid
+  [PASS] R564: AM cell 24 of the grid
+  [PASS] R564: AM cell 25 of the grid
+  [PASS] R564: AM cell 26 of the grid
+  [PASS] R564: AM cell 27 of the grid
+  [PASS] R564: AM cell 28 of the grid
+  [PASS] R564: AM cell 29 of the grid
+  [PASS] R564: AM cell 30 of the grid
+  [PASS] R564: AM cell 31 of the grid
+  [PASS] R564: AM cell 32 of the grid
+  [PASS] R564: AM cell 33 of the grid
+  [PASS] R564: AM cell 34 of the grid
+  [PASS] R564: AM cell 35 of the grid
+  [PASS] R564: AM cell 36 of the grid
+  [PASS] R564: AM cell 37 of the grid
+  [PASS] R564: AM cell 38 of the grid
+  [PASS] R564: AM cell 39 of the grid
+  [PASS] R564: AM cell 40 of the grid
+  [PASS] R564: AM cell 41 of the grid
+  [PASS] R564: AM cell 42 of the grid
+  [PASS] R564: AM cell 43 of the grid
+  [PASS] R564: AM cell 44 of the grid
+  [PASS] R564: AM cell 45 of the grid
+  [PASS] R564: AM cell 46 of the grid
+  [PASS] R564: AM cell 47 of the grid
+  [PASS] R564: envelope max cell 0 of the grid
+  [PASS] R564: envelope max cell 1 of the grid
+  [PASS] R564: envelope max cell 2 of the grid
+  [PASS] R564: envelope max cell 3 of the grid
+  [PASS] R564: envelope max cell 4 of the grid
+  [PASS] R564: envelope max cell 5 of the grid
+  [PASS] R564: envelope max cell 6 of the grid
+  [PASS] R564: envelope max cell 7 of the grid
+  [PASS] R564: envelope max cell 8 of the grid
+  [PASS] R564: envelope max cell 9 of the grid
+  [PASS] R564: envelope max cell 10 of the grid
+  [PASS] R564: envelope max cell 11 of the grid
+  [PASS] R564: envelope max cell 12 of the grid
+  [PASS] R564: envelope max cell 13 of the grid
+  [PASS] R564: envelope max cell 14 of the grid
+  [PASS] R564: envelope max cell 15 of the grid
+  [PASS] R564: envelope max cell 16 of the grid
+  [PASS] R564: envelope max cell 17 of the grid
+  [PASS] R564: envelope max cell 18 of the grid
+  [PASS] R564: envelope max cell 19 of the grid
+  [PASS] R564: envelope max cell 20 of the grid
+  [PASS] R564: envelope max cell 21 of the grid
+  [PASS] R564: envelope max cell 22 of the grid
+  [PASS] R564: envelope max cell 23 of the grid
+  [PASS] R564: envelope max cell 24 of the grid
+  [PASS] R564: envelope max cell 25 of the grid
+  [PASS] R564: envelope max cell 26 of the grid
+  [PASS] R564: envelope max cell 27 of the grid
+  [PASS] R564: envelope max cell 28 of the grid
+  [PASS] R564: envelope max cell 29 of the grid
+  [PASS] R564: envelope max cell 30 of the grid
+  [PASS] R564: envelope max cell 31 of the grid
+  [PASS] R564: envelope max cell 32 of the grid
+  [PASS] R564: envelope max cell 33 of the grid
+  [PASS] R564: envelope max cell 34 of the grid
+  [PASS] R564: envelope max cell 35 of the grid
+  [PASS] R564: envelope max cell 36 of the grid
+  [PASS] R564: envelope max cell 37 of the grid
+  [PASS] R564: envelope max cell 38 of the grid
+  [PASS] R564: envelope max cell 39 of the grid
+  [PASS] R564: envelope max cell 40 of the grid
+  [PASS] R564: envelope max cell 41 of the grid
+  [PASS] R564: envelope max cell 42 of the grid
+  [PASS] R564: envelope max cell 43 of the grid
+  [PASS] R564: envelope max cell 44 of the grid
+  [PASS] R564: envelope max cell 45 of the grid
+  [PASS] R564: envelope max cell 46 of the grid
+  [PASS] R564: envelope max cell 47 of the grid
+  [FAIL] R564: soft clip cell 0 of the grid — A -3.000 B -2.000 got -2.793329 want -2.793000
+  [FAIL] R564: soft clip cell 1 of the grid — A -3.000 B -1.000 got -2.610185 want -2.610000
+  [FAIL] R564: soft clip cell 2 of the grid — A -3.000 B 0.000 got -2.284782 want -2.285000
+  [FAIL] R564: soft clip cell 3 of the grid — A -3.000 B 0.500 got -2.046785 want -2.047000
+  [FAIL] R564: soft clip cell 4 of the grid — A -3.000 B 1.000 got -1.748349 want -1.748000
+  [PASS] R564: soft clip cell 5 of the grid
+  [FAIL] R564: soft clip cell 6 of the grid — A -1.000 B -2.000 got -2.284782 want -2.285000
+  [FAIL] R564: soft clip cell 7 of the grid — A -1.000 B -1.000 got -1.748349 want -1.748000
+  [FAIL] R564: soft clip cell 8 of the grid — A -1.000 B 0.000 got -0.964538 want -0.965000
+  [FAIL] R564: soft clip cell 9 of the grid — A -1.000 B 0.500 got -0.495421 want -0.495000
+  [PASS] R564: soft clip cell 10 of the grid
+  [FAIL] R564: soft clip cell 11 of the grid — A -1.000 B 3.000 got 1.748349 want 1.748000
+  [FAIL] R564: soft clip cell 12 of the grid — A -0.250 B -2.000 got -1.905447 want -1.905000
+  [FAIL] R564: soft clip cell 13 of the grid — A -0.250 B -1.000 got -1.182356 want -1.182000
+  [FAIL] R564: soft clip cell 14 of the grid — A -0.250 B 0.000 got -0.249423 want -0.249000
+  [FAIL] R564: soft clip cell 15 of the grid — A -0.250 B 0.500 got 0.249423 want 0.249000
+  [FAIL] R564: soft clip cell 16 of the grid — A -0.250 B 1.000 got 0.734756 want 0.735000
+  [FAIL] R564: soft clip cell 17 of the grid — A -0.250 B 3.000 got 2.172950 want 2.173000
+  [FAIL] R564: soft clip cell 18 of the grid — A 0.000 B -2.000 got -1.748349 want -1.748000
+  [FAIL] R564: soft clip cell 19 of the grid — A 0.000 B -1.000 got -0.964538 want -0.965000
+  [PASS] R564: soft clip cell 20 of the grid
+  [FAIL] R564: soft clip cell 21 of the grid — A 0.000 B 0.500 got 0.495421 want 0.495000
+  [FAIL] R564: soft clip cell 22 of the grid — A 0.000 B 1.000 got 0.964538 want 0.965000
+  [FAIL] R564: soft clip cell 23 of the grid — A 0.000 B 3.000 got 2.284782 want 2.285000
+  [FAIL] R564: soft clip cell 24 of the grid — A 0.500 B -2.000 got -1.386351 want -1.386000
+  [FAIL] R564: soft clip cell 25 of the grid — A 0.500 B -1.000 got -0.495421 want -0.495000
+  [FAIL] R564: soft clip cell 26 of the grid — A 0.500 B 0.000 got 0.495421 want 0.495000
+  [FAIL] R564: soft clip cell 27 of the grid — A 0.500 B 0.500 got 0.964538 want 0.965000
+  [FAIL] R564: soft clip cell 28 of the grid — A 0.500 B 1.000 got 1.386351 want 1.386000
+  [FAIL] R564: soft clip cell 29 of the grid — A 0.500 B 3.000 got 2.469602 want 2.470000
+  [PASS] R564: soft clip cell 30 of the grid
+  [FAIL] R564: soft clip cell 31 of the grid — A 2.000 B -1.000 got 0.964538 want 0.965000
+  [FAIL] R564: soft clip cell 32 of the grid — A 2.000 B 0.000 got 1.748349 want 1.748000
+  [FAIL] R564: soft clip cell 33 of the grid — A 2.000 B 0.500 got 2.046785 want 2.047000
+  [FAIL] R564: soft clip cell 34 of the grid — A 2.000 B 1.000 got 2.284782 want 2.285000
+  [FAIL] R564: soft clip cell 35 of the grid — A 2.000 B 3.000 got 2.793329 want 2.793000
+  [FAIL] R564: soft clip cell 36 of the grid — A 7.000 B -2.000 got 2.793329 want 2.793000
+  [FAIL] R564: soft clip cell 37 of the grid — A 7.000 B -1.000 got 2.892083 want 2.892000
+  [FAIL] R564: soft clip cell 38 of the grid — A 7.000 B 0.000 got 2.944104 want 2.944000
+  [FAIL] R564: soft clip cell 39 of the grid — A 7.000 B 0.500 got 2.959843 want 2.960000
+  [FAIL] R564: soft clip cell 40 of the grid — A 7.000 B 1.000 got 2.971171 want 2.971000
+  [FAIL] R564: soft clip cell 41 of the grid — A 7.000 B 3.000 got 2.992374 want 2.992000
+  [FAIL] R564: soft clip cell 42 of the grid — A 10.000 B -2.000 got 2.971171 want 2.971000
+  [FAIL] R564: soft clip cell 43 of the grid — A 10.000 B -1.000 got 2.985164 want 2.985000
+  [FAIL] R564: soft clip cell 44 of the grid — A 10.000 B 0.000 got 2.992374 want 2.992000
+  [FAIL] R564: soft clip cell 45 of the grid — A 10.000 B 0.500 got 2.994534 want 2.995000
+  [FAIL] R564: soft clip cell 46 of the grid — A 10.000 B 1.000 got 2.996082 want 2.996000
+  [FAIL] R564: soft clip cell 47 of the grid — A 10.000 B 3.000 got 2.998967 want 2.999000
+
+— Bulk fold grid (R565)
+  [PASS] R565: fold case 0 lands on the computed grid value
+  [PASS] R565: fold case 0 agrees on the whole-cycle count
+  [PASS] R565: fold case 1 lands on the computed grid value
+  [PASS] R565: fold case 1 agrees on the whole-cycle count
+  [PASS] R565: fold case 2 lands on the computed grid value
+  [PASS] R565: fold case 2 agrees on the whole-cycle count
+  [PASS] R565: fold case 3 lands on the computed grid value
+  [PASS] R565: fold case 3 agrees on the whole-cycle count
+  [PASS] R565: fold case 4 lands on the computed grid value
+  [PASS] R565: fold case 4 agrees on the whole-cycle count
+  [PASS] R565: fold case 5 lands on the computed grid value
+  [PASS] R565: fold case 5 agrees on the whole-cycle count
+  [PASS] R565: fold case 6 lands on the computed grid value
+  [PASS] R565: fold case 6 agrees on the whole-cycle count
+  [FAIL] R565: fold case 7 lands on the computed grid value — f 10.0 fs 1000 N 256 got 11.718750 want 11.719000
+  [PASS] R565: fold case 7 agrees on the whole-cycle count
+  [PASS] R565: fold case 8 lands on the computed grid value
+  [PASS] R565: fold case 8 agrees on the whole-cycle count
+  [PASS] R565: fold case 9 lands on the computed grid value
+  [PASS] R565: fold case 9 agrees on the whole-cycle count
+  [FAIL] R565: fold case 10 lands on the computed grid value — f 100.0 fs 1000 N 256 got 101.562500 want 101.562000
+  [PASS] R565: fold case 10 agrees on the whole-cycle count
+  [PASS] R565: fold case 11 lands on the computed grid value
+  [PASS] R565: fold case 11 agrees on the whole-cycle count
+  [PASS] R565: fold case 12 lands on the computed grid value
+  [PASS] R565: fold case 12 agrees on the whole-cycle count
+  [PASS] R565: fold case 13 lands on the computed grid value
+  [PASS] R565: fold case 13 agrees on the whole-cycle count
+  [PASS] R565: fold case 14 lands on the computed grid value
+  [PASS] R565: fold case 14 agrees on the whole-cycle count
+  [PASS] R565: fold case 15 lands on the computed grid value
+  [PASS] R565: fold case 15 agrees on the whole-cycle count
+  [PASS] R565: fold case 16 lands on the computed grid value
+  [PASS] R565: fold case 16 agrees on the whole-cycle count
+  [PASS] R565: fold case 17 lands on the computed grid value
+  [PASS] R565: fold case 17 agrees on the whole-cycle count
+  [PASS] R565: fold case 18 lands on the computed grid value
+  [PASS] R565: fold case 18 agrees on the whole-cycle count
+  [PASS] R565: fold case 19 lands on the computed grid value
+  [PASS] R565: fold case 19 agrees on the whole-cycle count
+  [PASS] R565: fold case 20 lands on the computed grid value
+  [PASS] R565: fold case 20 agrees on the whole-cycle count
+  [PASS] R565: fold case 21 lands on the computed grid value
+  [PASS] R565: fold case 21 agrees on the whole-cycle count
+  [FAIL] R565: fold case 22 lands on the computed grid value — f 4321.0 fs 1000 N 256 got 4320.312500 want 4320.312000
+  [PASS] R565: fold case 22 agrees on the whole-cycle count
+  [PASS] R565: fold case 23 lands on the computed grid value
+  [PASS] R565: fold case 23 agrees on the whole-cycle count
+  [PASS] R565: fold case 24 lands on the computed grid value
+  [PASS] R565: fold case 24 agrees on the whole-cycle count
+  [PASS] R565: fold case 25 lands on the computed grid value
+  [PASS] R565: fold case 25 agrees on the whole-cycle count
+  [PASS] R565: fold case 26 lands on the computed grid value
+  [PASS] R565: fold case 26 agrees on the whole-cycle count
+  [PASS] R565: fold case 27 lands on the computed grid value
+  [PASS] R565: fold case 27 agrees on the whole-cycle count
+  [PASS] R565: fold case 28 lands on the computed grid value
+  [PASS] R565: fold case 28 agrees on the whole-cycle count
+  [PASS] R565: fold case 29 lands on the computed grid value
+  [PASS] R565: fold case 29 agrees on the whole-cycle count
+  [PASS] R565: fold case 30 lands on the computed grid value
+  [PASS] R565: fold case 30 agrees on the whole-cycle count
+  [PASS] R565: fold case 31 lands on the computed grid value
+  [PASS] R565: fold case 31 agrees on the whole-cycle count
+  [PASS] R565: fold case 32 lands on the computed grid value
+  [PASS] R565: fold case 32 agrees on the whole-cycle count
+  [PASS] R565: fold case 33 lands on the computed grid value
+  [PASS] R565: fold case 33 agrees on the whole-cycle count
+  [PASS] R565: fold case 34 lands on the computed grid value
+  [PASS] R565: fold case 34 agrees on the whole-cycle count
+  [PASS] R565: fold case 35 lands on the computed grid value
+  [PASS] R565: fold case 35 agrees on the whole-cycle count
+  [PASS] R565: fold case 36 lands on the computed grid value
+  [PASS] R565: fold case 36 agrees on the whole-cycle count
+  [PASS] R565: fold case 37 lands on the computed grid value
+  [PASS] R565: fold case 37 agrees on the whole-cycle count
+  [PASS] R565: fold case 38 lands on the computed grid value
+  [PASS] R565: fold case 38 agrees on the whole-cycle count
+  [PASS] R565: fold case 39 lands on the computed grid value
+  [PASS] R565: fold case 39 agrees on the whole-cycle count
+  [PASS] R565: fold case 40 lands on the computed grid value
+  [PASS] R565: fold case 40 agrees on the whole-cycle count
+  [PASS] R565: fold case 41 lands on the computed grid value
+  [PASS] R565: fold case 41 agrees on the whole-cycle count
+  [FAIL] R565: fold case 42 lands on the computed grid value — f 10.0 fs 2000 N 256 got 7.812500 want 7.812000
+  [PASS] R565: fold case 42 agrees on the whole-cycle count
+  [PASS] R565: fold case 43 lands on the computed grid value
+  [PASS] R565: fold case 43 agrees on the whole-cycle count
+  [PASS] R565: fold case 44 lands on the computed grid value
+  [PASS] R565: fold case 44 agrees on the whole-cycle count
+  [FAIL] R565: fold case 45 lands on the computed grid value — f 100.0 fs 2000 N 256 got 101.562500 want 101.562000
+  [PASS] R565: fold case 45 agrees on the whole-cycle count
+  [PASS] R565: fold case 46 lands on the computed grid value
+  [PASS] R565: fold case 46 agrees on the whole-cycle count
+  [PASS] R565: fold case 47 lands on the computed grid value
+  [PASS] R565: fold case 47 agrees on the whole-cycle count
+  [PASS] R565: fold case 48 lands on the computed grid value
+  [PASS] R565: fold case 48 agrees on the whole-cycle count
+  [PASS] R565: fold case 49 lands on the computed grid value
+  [PASS] R565: fold case 49 agrees on the whole-cycle count
+  [PASS] R565: fold case 50 lands on the computed grid value
+  [PASS] R565: fold case 50 agrees on the whole-cycle count
+  [PASS] R565: fold case 51 lands on the computed grid value
+  [PASS] R565: fold case 51 agrees on the whole-cycle count
+  [PASS] R565: fold case 52 lands on the computed grid value
+  [PASS] R565: fold case 52 agrees on the whole-cycle count
+  [PASS] R565: fold case 53 lands on the computed grid value
+  [PASS] R565: fold case 53 agrees on the whole-cycle count
+  [PASS] R565: fold case 54 lands on the computed grid value
+  [PASS] R565: fold case 54 agrees on the whole-cycle count
+  [PASS] R565: fold case 55 lands on the computed grid value
+  [PASS] R565: fold case 55 agrees on the whole-cycle count
+  [FAIL] R565: fold case 56 lands on the computed grid value — f 4321.0 fs 2000 N 256 got 4320.312500 want 4320.312000
+  [PASS] R565: fold case 56 agrees on the whole-cycle count
+  [PASS] R565: fold case 57 lands on the computed grid value
+  [PASS] R565: fold case 57 agrees on the whole-cycle count
+  [PASS] R565: fold case 58 lands on the computed grid value
+  [PASS] R565: fold case 58 agrees on the whole-cycle count
+  [PASS] R565: fold case 59 lands on the computed grid value
+  [PASS] R565: fold case 59 agrees on the whole-cycle count
+  [PASS] R565: fold case 60 lands on the computed grid value
+  [PASS] R565: fold case 60 agrees on the whole-cycle count
+  [PASS] R565: fold case 61 lands on the computed grid value
+  [PASS] R565: fold case 61 agrees on the whole-cycle count
+  [PASS] R565: fold case 62 lands on the computed grid value
+  [PASS] R565: fold case 62 agrees on the whole-cycle count
+  [PASS] R565: fold case 63 lands on the computed grid value
+  [PASS] R565: fold case 63 agrees on the whole-cycle count
+  [PASS] R565: fold case 64 lands on the computed grid value
+  [PASS] R565: fold case 64 agrees on the whole-cycle count
+  [PASS] R565: fold case 65 lands on the computed grid value
+  [PASS] R565: fold case 65 agrees on the whole-cycle count
+  [PASS] R565: fold case 66 lands on the computed grid value
+  [PASS] R565: fold case 66 agrees on the whole-cycle count
+  [PASS] R565: fold case 67 lands on the computed grid value
+  [PASS] R565: fold case 67 agrees on the whole-cycle count
+  [PASS] R565: fold case 68 lands on the computed grid value
+  [PASS] R565: fold case 68 agrees on the whole-cycle count
+  [PASS] R565: fold case 69 lands on the computed grid value
+  [PASS] R565: fold case 69 agrees on the whole-cycle count
+  [PASS] R565: fold case 70 lands on the computed grid value
+  [PASS] R565: fold case 70 agrees on the whole-cycle count
+  [PASS] R565: fold case 71 lands on the computed grid value
+  [PASS] R565: fold case 71 agrees on the whole-cycle count
+  [PASS] R565: fold case 72 lands on the computed grid value
+  [PASS] R565: fold case 72 agrees on the whole-cycle count
+  [PASS] R565: fold case 73 lands on the computed grid value
+  [PASS] R565: fold case 73 agrees on the whole-cycle count
+  [PASS] R565: fold case 74 lands on the computed grid value
+  [PASS] R565: fold case 74 agrees on the whole-cycle count
+  [PASS] R565: fold case 75 lands on the computed grid value
+  [PASS] R565: fold case 75 agrees on the whole-cycle count
+  [PASS] R565: fold case 76 lands on the computed grid value
+  [PASS] R565: fold case 76 agrees on the whole-cycle count
+  [PASS] R565: fold case 77 lands on the computed grid value
+  [PASS] R565: fold case 77 agrees on the whole-cycle count
+  [PASS] R565: fold case 78 lands on the computed grid value
+  [PASS] R565: fold case 78 agrees on the whole-cycle count
+  [PASS] R565: fold case 79 lands on the computed grid value
+  [PASS] R565: fold case 79 agrees on the whole-cycle count
+  [PASS] R565: fold case 80 lands on the computed grid value
+  [PASS] R565: fold case 80 agrees on the whole-cycle count
+  [PASS] R565: fold case 81 lands on the computed grid value
+  [PASS] R565: fold case 81 agrees on the whole-cycle count
+  [PASS] R565: fold case 82 lands on the computed grid value
+  [PASS] R565: fold case 82 agrees on the whole-cycle count
+  [PASS] R565: fold case 83 lands on the computed grid value
+  [PASS] R565: fold case 83 agrees on the whole-cycle count
+  [PASS] R565: fold case 84 lands on the computed grid value
+  [PASS] R565: fold case 84 agrees on the whole-cycle count
+  [PASS] R565: fold case 85 lands on the computed grid value
+  [PASS] R565: fold case 85 agrees on the whole-cycle count
+  [PASS] R565: fold case 86 lands on the computed grid value
+  [PASS] R565: fold case 86 agrees on the whole-cycle count
+  [PASS] R565: fold case 87 lands on the computed grid value
+  [PASS] R565: fold case 87 agrees on the whole-cycle count
+  [PASS] R565: fold case 88 lands on the computed grid value
+  [PASS] R565: fold case 88 agrees on the whole-cycle count
+  [PASS] R565: fold case 89 lands on the computed grid value
+  [PASS] R565: fold case 89 agrees on the whole-cycle count
+  [PASS] R565: fold case 90 lands on the computed grid value
+  [PASS] R565: fold case 90 agrees on the whole-cycle count
+  [PASS] R565: fold case 91 lands on the computed grid value
+  [PASS] R565: fold case 91 agrees on the whole-cycle count
+  [PASS] R565: fold case 92 lands on the computed grid value
+  [PASS] R565: fold case 92 agrees on the whole-cycle count
+  [PASS] R565: fold case 93 lands on the computed grid value
+  [PASS] R565: fold case 93 agrees on the whole-cycle count
+  [PASS] R565: fold case 94 lands on the computed grid value
+  [PASS] R565: fold case 94 agrees on the whole-cycle count
+  [PASS] R565: fold case 95 lands on the computed grid value
+  [PASS] R565: fold case 95 agrees on the whole-cycle count
+  [PASS] R565: fold case 96 lands on the computed grid value
+  [PASS] R565: fold case 96 agrees on the whole-cycle count
+  [PASS] R565: fold case 97 lands on the computed grid value
+  [PASS] R565: fold case 97 agrees on the whole-cycle count
+  [PASS] R565: fold case 98 lands on the computed grid value
+  [PASS] R565: fold case 98 agrees on the whole-cycle count
+  [PASS] R565: fold case 99 lands on the computed grid value
+  [PASS] R565: fold case 99 agrees on the whole-cycle count
+  [PASS] R565: fold case 100 lands on the computed grid value
+  [PASS] R565: fold case 100 agrees on the whole-cycle count
+  [PASS] R565: fold case 101 lands on the computed grid value
+  [PASS] R565: fold case 101 agrees on the whole-cycle count
+  [PASS] R565: fold case 102 lands on the computed grid value
+  [PASS] R565: fold case 102 agrees on the whole-cycle count
+  [PASS] R565: fold case 103 lands on the computed grid value
+  [PASS] R565: fold case 103 agrees on the whole-cycle count
+  [PASS] R565: fold case 104 lands on the computed grid value
+  [PASS] R565: fold case 104 agrees on the whole-cycle count
+  [PASS] R565: fold case 105 lands on the computed grid value
+  [PASS] R565: fold case 105 agrees on the whole-cycle count
+  [PASS] R565: fold case 106 lands on the computed grid value
+  [PASS] R565: fold case 106 agrees on the whole-cycle count
+  [PASS] R565: fold case 107 lands on the computed grid value
+  [PASS] R565: fold case 107 agrees on the whole-cycle count
+  [PASS] R565: fold case 108 lands on the computed grid value
+  [PASS] R565: fold case 108 agrees on the whole-cycle count
+  [PASS] R565: fold case 109 lands on the computed grid value
+  [PASS] R565: fold case 109 agrees on the whole-cycle count
+  [PASS] R565: fold case 110 lands on the computed grid value
+  [PASS] R565: fold case 110 agrees on the whole-cycle count
+  [FAIL] R565: fold case 111 lands on the computed grid value — f 100.0 fs 10000 N 256 got 117.187500 want 117.188000
+  [PASS] R565: fold case 111 agrees on the whole-cycle count
+  [PASS] R565: fold case 112 lands on the computed grid value
+  [PASS] R565: fold case 112 agrees on the whole-cycle count
+  [PASS] R565: fold case 113 lands on the computed grid value
+  [PASS] R565: fold case 113 agrees on the whole-cycle count
+  [PASS] R565: fold case 114 lands on the computed grid value
+  [PASS] R565: fold case 114 agrees on the whole-cycle count
+  [PASS] R565: fold case 115 lands on the computed grid value
+  [PASS] R565: fold case 115 agrees on the whole-cycle count
+  [PASS] R565: fold case 116 lands on the computed grid value
+  [PASS] R565: fold case 116 agrees on the whole-cycle count
+  [PASS] R565: fold case 117 lands on the computed grid value
+  [PASS] R565: fold case 117 agrees on the whole-cycle count
+  [PASS] R565: fold case 118 lands on the computed grid value
+  [PASS] R565: fold case 118 agrees on the whole-cycle count
+  [PASS] R565: fold case 119 lands on the computed grid value
+  [PASS] R565: fold case 119 agrees on the whole-cycle count
+  [PASS] R565: fold case 120 lands on the computed grid value
+  [PASS] R565: fold case 120 agrees on the whole-cycle count
+  [PASS] R565: fold case 121 lands on the computed grid value
+  [PASS] R565: fold case 121 agrees on the whole-cycle count
+  [PASS] R565: fold case 122 lands on the computed grid value
+  [PASS] R565: fold case 122 agrees on the whole-cycle count
+  [FAIL] R565: fold case 123 lands on the computed grid value — f 4321.0 fs 10000 N 256 got 4335.937500 want 4335.938000
+  [PASS] R565: fold case 123 agrees on the whole-cycle count
+  [PASS] R565: fold case 124 lands on the computed grid value
+  [PASS] R565: fold case 124 agrees on the whole-cycle count
+  [PASS] R565: fold case 125 lands on the computed grid value
+  [PASS] R565: fold case 125 agrees on the whole-cycle count
+  [PASS] R565: fold case 126 lands on the computed grid value
+  [PASS] R565: fold case 126 agrees on the whole-cycle count
+  [PASS] R565: fold case 127 lands on the computed grid value
+  [PASS] R565: fold case 127 agrees on the whole-cycle count
+  [PASS] R565: fold case 128 lands on the computed grid value
+  [PASS] R565: fold case 128 agrees on the whole-cycle count
+  [PASS] R565: fold case 129 lands on the computed grid value
+  [PASS] R565: fold case 129 agrees on the whole-cycle count
+  [PASS] R565: fold case 130 lands on the computed grid value
+  [PASS] R565: fold case 130 agrees on the whole-cycle count
+  [PASS] R565: fold case 131 lands on the computed grid value
+  [PASS] R565: fold case 131 agrees on the whole-cycle count
+  [PASS] R565: fold case 132 lands on the computed grid value
+  [PASS] R565: fold case 132 agrees on the whole-cycle count
+  [PASS] R565: fold case 133 lands on the computed grid value
+  [PASS] R565: fold case 133 agrees on the whole-cycle count
+  [PASS] R565: fold case 134 lands on the computed grid value
+  [PASS] R565: fold case 134 agrees on the whole-cycle count
+  [FAIL] R565: fold case 135 lands on the computed grid value — f 47999.0 fs 10000 N 256 got 48007.812500 want 48007.812000
+  [PASS] R565: fold case 135 agrees on the whole-cycle count
+  [PASS] R565: fold case 136 lands on the computed grid value
+  [PASS] R565: fold case 136 agrees on the whole-cycle count
+  [PASS] R565: fold case 137 lands on the computed grid value
+  [PASS] R565: fold case 137 agrees on the whole-cycle count
+  [PASS] R565: fold case 138 lands on the computed grid value
+  [PASS] R565: fold case 138 agrees on the whole-cycle count
+  [PASS] R565: fold case 139 lands on the computed grid value
+  [PASS] R565: fold case 139 agrees on the whole-cycle count
+  [PASS] R565: fold case 140 lands on the computed grid value
+  [PASS] R565: fold case 140 agrees on the whole-cycle count
+  [PASS] R565: fold case 141 lands on the computed grid value
+  [PASS] R565: fold case 141 agrees on the whole-cycle count
+  [PASS] R565: fold case 142 lands on the computed grid value
+  [PASS] R565: fold case 142 agrees on the whole-cycle count
+  [PASS] R565: fold case 143 lands on the computed grid value
+  [PASS] R565: fold case 143 agrees on the whole-cycle count
+  [PASS] R565: fold case 144 lands on the computed grid value
+  [PASS] R565: fold case 144 agrees on the whole-cycle count
+  [PASS] R565: fold case 145 lands on the computed grid value
+  [PASS] R565: fold case 145 agrees on the whole-cycle count
+  [PASS] R565: fold case 146 lands on the computed grid value
+  [PASS] R565: fold case 146 agrees on the whole-cycle count
+  [FAIL] R565: fold case 147 lands on the computed grid value — f 100.0 fs 44100 N 256 got 172.265625 want 172.266000
+  [PASS] R565: fold case 147 agrees on the whole-cycle count
+  [PASS] R565: fold case 148 lands on the computed grid value
+  [PASS] R565: fold case 148 agrees on the whole-cycle count
+  [FAIL] R565: fold case 149 lands on the computed grid value — f 999.0 fs 44100 N 64 got 689.062500 want 689.062000
+  [PASS] R565: fold case 149 agrees on the whole-cycle count
+  [FAIL] R565: fold case 150 lands on the computed grid value — f 999.0 fs 44100 N 256 got 1033.593750 want 1033.594000
+  [PASS] R565: fold case 150 agrees on the whole-cycle count
+  [PASS] R565: fold case 151 lands on the computed grid value
+  [PASS] R565: fold case 151 agrees on the whole-cycle count
+  [FAIL] R565: fold case 152 lands on the computed grid value — f 1000.0 fs 44100 N 64 got 689.062500 want 689.062000
+  [PASS] R565: fold case 152 agrees on the whole-cycle count
+  [FAIL] R565: fold case 153 lands on the computed grid value — f 1000.0 fs 44100 N 256 got 1033.593750 want 1033.594000
+  [PASS] R565: fold case 153 agrees on the whole-cycle count
+  [PASS] R565: fold case 154 lands on the computed grid value
+  [PASS] R565: fold case 154 agrees on the whole-cycle count
+  [PASS] R565: fold case 155 lands on the computed grid value
+  [PASS] R565: fold case 155 agrees on the whole-cycle count
+  [FAIL] R565: fold case 156 lands on the computed grid value — f 1234.0 fs 44100 N 256 got 1205.859375 want 1205.859000
+  [PASS] R565: fold case 156 agrees on the whole-cycle count
+  [PASS] R565: fold case 157 lands on the computed grid value
+  [PASS] R565: fold case 157 agrees on the whole-cycle count
+  [PASS] R565: fold case 158 lands on the computed grid value
+  [PASS] R565: fold case 158 agrees on the whole-cycle count
+  [FAIL] R565: fold case 159 lands on the computed grid value — f 4321.0 fs 44100 N 256 got 4306.640625 want 4306.641000
+  [PASS] R565: fold case 159 agrees on the whole-cycle count
+  [PASS] R565: fold case 160 lands on the computed grid value
+  [PASS] R565: fold case 160 agrees on the whole-cycle count
+  [FAIL] R565: fold case 161 lands on the computed grid value — f 9999.0 fs 44100 N 64 got 10335.937500 want 10335.938000
+  [PASS] R565: fold case 161 agrees on the whole-cycle count
+  [FAIL] R565: fold case 162 lands on the computed grid value — f 9999.0 fs 44100 N 256 got 9991.406250 want 9991.406000
+  [PASS] R565: fold case 162 agrees on the whole-cycle count
+  [PASS] R565: fold case 163 lands on the computed grid value
+  [PASS] R565: fold case 163 agrees on the whole-cycle count
+  [FAIL] R565: fold case 164 lands on the computed grid value — f 19999.0 fs 44100 N 64 got 19982.812500 want 19982.812000
+  [PASS] R565: fold case 164 agrees on the whole-cycle count
+  [FAIL] R565: fold case 165 lands on the computed grid value — f 19999.0 fs 44100 N 256 got 19982.812500 want 19982.812000
+  [PASS] R565: fold case 165 agrees on the whole-cycle count
+  [PASS] R565: fold case 166 lands on the computed grid value
+  [PASS] R565: fold case 166 agrees on the whole-cycle count
+  [PASS] R565: fold case 167 lands on the computed grid value
+  [PASS] R565: fold case 167 agrees on the whole-cycle count
+  [FAIL] R565: fold case 168 lands on the computed grid value — f 44000.0 fs 44100 N 256 got 43927.734375 want 43927.734000
+  [PASS] R565: fold case 168 agrees on the whole-cycle count
+  [PASS] R565: fold case 169 lands on the computed grid value
+  [PASS] R565: fold case 169 agrees on the whole-cycle count
+  [PASS] R565: fold case 170 lands on the computed grid value
+  [PASS] R565: fold case 170 agrees on the whole-cycle count
+  [FAIL] R565: fold case 171 lands on the computed grid value — f 47999.0 fs 44100 N 256 got 48062.109375 want 48062.109000
+  [PASS] R565: fold case 171 agrees on the whole-cycle count
+  [PASS] R565: fold case 172 lands on the computed grid value
+  [PASS] R565: fold case 172 agrees on the whole-cycle count
+  [PASS] R565: fold case 173 lands on the computed grid value
+  [PASS] R565: fold case 173 agrees on the whole-cycle count
+  [PASS] R565: fold case 174 lands on the computed grid value
+  [PASS] R565: fold case 174 agrees on the whole-cycle count
+  [PASS] R565: fold case 175 lands on the computed grid value
+  [PASS] R565: fold case 175 agrees on the whole-cycle count
+  [PASS] R565: fold case 176 lands on the computed grid value
+  [PASS] R565: fold case 176 agrees on the whole-cycle count
+  [PASS] R565: fold case 177 lands on the computed grid value
+  [PASS] R565: fold case 177 agrees on the whole-cycle count
+  [PASS] R565: fold case 178 lands on the computed grid value
+  [PASS] R565: fold case 178 agrees on the whole-cycle count
+  [PASS] R565: fold case 179 lands on the computed grid value
+  [PASS] R565: fold case 179 agrees on the whole-cycle count
+  [PASS] R565: fold case 180 lands on the computed grid value
+  [PASS] R565: fold case 180 agrees on the whole-cycle count
+  [PASS] R565: fold case 181 lands on the computed grid value
+  [PASS] R565: fold case 181 agrees on the whole-cycle count
+  [PASS] R565: fold case 182 lands on the computed grid value
+  [PASS] R565: fold case 182 agrees on the whole-cycle count
+  [PASS] R565: fold case 183 lands on the computed grid value
+  [PASS] R565: fold case 183 agrees on the whole-cycle count
+  [PASS] R565: fold case 184 lands on the computed grid value
+  [PASS] R565: fold case 184 agrees on the whole-cycle count
+  [PASS] R565: fold case 185 lands on the computed grid value
+  [PASS] R565: fold case 185 agrees on the whole-cycle count
+  [PASS] R565: fold case 186 lands on the computed grid value
+  [PASS] R565: fold case 186 agrees on the whole-cycle count
+  [PASS] R565: fold case 187 lands on the computed grid value
+  [PASS] R565: fold case 187 agrees on the whole-cycle count
+  [PASS] R565: fold case 188 lands on the computed grid value
+  [PASS] R565: fold case 188 agrees on the whole-cycle count
+  [PASS] R565: fold case 189 lands on the computed grid value
+  [PASS] R565: fold case 189 agrees on the whole-cycle count
+  [PASS] R565: fold case 190 lands on the computed grid value
+  [PASS] R565: fold case 190 agrees on the whole-cycle count
+  [PASS] R565: fold case 191 lands on the computed grid value
+  [PASS] R565: fold case 191 agrees on the whole-cycle count
+  [PASS] R565: fold case 192 lands on the computed grid value
+  [PASS] R565: fold case 192 agrees on the whole-cycle count
+  [PASS] R565: fold case 193 lands on the computed grid value
+  [PASS] R565: fold case 193 agrees on the whole-cycle count
+  [PASS] R565: fold case 194 lands on the computed grid value
+  [PASS] R565: fold case 194 agrees on the whole-cycle count
+  [PASS] R565: fold case 195 lands on the computed grid value
+  [PASS] R565: fold case 195 agrees on the whole-cycle count
+  [PASS] R565: fold case 196 lands on the computed grid value
+  [PASS] R565: fold case 196 agrees on the whole-cycle count
+  [PASS] R565: fold case 197 lands on the computed grid value
+  [PASS] R565: fold case 197 agrees on the whole-cycle count
+  [PASS] R565: fold case 198 lands on the computed grid value
+  [PASS] R565: fold case 198 agrees on the whole-cycle count
+  [PASS] R565: fold case 199 lands on the computed grid value
+  [PASS] R565: fold case 199 agrees on the whole-cycle count
+  [PASS] R565: fold case 200 lands on the computed grid value
+  [PASS] R565: fold case 200 agrees on the whole-cycle count
+  [PASS] R565: fold case 201 lands on the computed grid value
+  [PASS] R565: fold case 201 agrees on the whole-cycle count
+  [PASS] R565: fold case 202 lands on the computed grid value
+  [PASS] R565: fold case 202 agrees on the whole-cycle count
+  [PASS] R565: fold case 203 lands on the computed grid value
+  [PASS] R565: fold case 203 agrees on the whole-cycle count
+  [PASS] R565: fold case 204 lands on the computed grid value
+  [PASS] R565: fold case 204 agrees on the whole-cycle count
+  [PASS] R565: fold case 205 lands on the computed grid value
+  [PASS] R565: fold case 205 agrees on the whole-cycle count
+  [PASS] R565: fold case 206 lands on the computed grid value
+  [PASS] R565: fold case 206 agrees on the whole-cycle count
+  [PASS] R565: fold case 207 lands on the computed grid value
+  [PASS] R565: fold case 207 agrees on the whole-cycle count
+  [PASS] R565: fold case 208 lands on the computed grid value
+  [PASS] R565: fold case 208 agrees on the whole-cycle count
+  [PASS] R565: fold case 209 lands on the computed grid value
+  [PASS] R565: fold case 209 agrees on the whole-cycle count
+  [PASS] R565: fold case 210 lands on the computed grid value
+  [PASS] R565: fold case 210 agrees on the whole-cycle count
+  [PASS] R565: fold case 211 lands on the computed grid value
+  [PASS] R565: fold case 211 agrees on the whole-cycle count
+  [PASS] R565: fold case 212 lands on the computed grid value
+  [PASS] R565: fold case 212 agrees on the whole-cycle count
+  [PASS] R565: fold case 213 lands on the computed grid value
+  [PASS] R565: fold case 213 agrees on the whole-cycle count
+  [PASS] R565: fold case 214 lands on the computed grid value
+  [PASS] R565: fold case 214 agrees on the whole-cycle count
+  [PASS] R565: fold case 215 lands on the computed grid value
+  [PASS] R565: fold case 215 agrees on the whole-cycle count
+  [PASS] R565: fold case 216 lands on the computed grid value
+  [PASS] R565: fold case 216 agrees on the whole-cycle count
+  [PASS] R565: fold case 217 lands on the computed grid value
+  [PASS] R565: fold case 217 agrees on the whole-cycle count
+  [PASS] R565: fold case 218 lands on the computed grid value
+  [PASS] R565: fold case 218 agrees on the whole-cycle count
+  [PASS] R565: fold case 219 lands on the computed grid value
+  [PASS] R565: fold case 219 agrees on the whole-cycle count
+  [PASS] R565: fold case 220 lands on the computed grid value
+  [PASS] R565: fold case 220 agrees on the whole-cycle count
+  [PASS] R565: fold case 221 lands on the computed grid value
+  [PASS] R565: fold case 221 agrees on the whole-cycle count
+  [PASS] R565: fold case 222 lands on the computed grid value
+  [PASS] R565: fold case 222 agrees on the whole-cycle count
+  [PASS] R565: fold case 223 lands on the computed grid value
+  [PASS] R565: fold case 223 agrees on the whole-cycle count
+  [PASS] R565: fold case 224 lands on the computed grid value
+  [PASS] R565: fold case 224 agrees on the whole-cycle count
+  [PASS] R565: fold case 225 lands on the computed grid value
+  [PASS] R565: fold case 225 agrees on the whole-cycle count
+  [PASS] R565: fold case 226 lands on the computed grid value
+  [PASS] R565: fold case 226 agrees on the whole-cycle count
+  [PASS] R565: fold case 227 lands on the computed grid value
+  [PASS] R565: fold case 227 agrees on the whole-cycle count
+  [PASS] R565: fold case 228 lands on the computed grid value
+  [PASS] R565: fold case 228 agrees on the whole-cycle count
+  [PASS] R565: fold case 229 lands on the computed grid value
+  [PASS] R565: fold case 229 agrees on the whole-cycle count
+  [PASS] R565: fold case 230 lands on the computed grid value
+  [PASS] R565: fold case 230 agrees on the whole-cycle count
+  [PASS] R565: fold case 231 lands on the computed grid value
+  [PASS] R565: fold case 231 agrees on the whole-cycle count
+  [PASS] R565: fold case 232 lands on the computed grid value
+  [PASS] R565: fold case 232 agrees on the whole-cycle count
+  [PASS] R565: fold case 233 lands on the computed grid value
+  [PASS] R565: fold case 233 agrees on the whole-cycle count
+  [PASS] R565: fold case 234 lands on the computed grid value
+  [PASS] R565: fold case 234 agrees on the whole-cycle count
+  [PASS] R565: fold case 235 lands on the computed grid value
+  [PASS] R565: fold case 235 agrees on the whole-cycle count
+  [PASS] R565: fold case 236 lands on the computed grid value
+  [PASS] R565: fold case 236 agrees on the whole-cycle count
+  [PASS] R565: fold case 237 lands on the computed grid value
+  [PASS] R565: fold case 237 agrees on the whole-cycle count
+  [PASS] R565: fold case 238 lands on the computed grid value
+  [PASS] R565: fold case 238 agrees on the whole-cycle count
+  [PASS] R565: fold case 239 lands on the computed grid value
+  [PASS] R565: fold case 239 agrees on the whole-cycle count
+
+— Bulk formatter scale (R566)
+  [PASS] R566: two to the 0 bytes keeps its magnitude unit
+  [PASS] R566: two to the 1 bytes keeps its magnitude unit
+  [PASS] R566: two to the 2 bytes keeps its magnitude unit
+  [PASS] R566: two to the 3 bytes keeps its magnitude unit
+  [PASS] R566: two to the 4 bytes keeps its magnitude unit
+  [PASS] R566: two to the 5 bytes keeps its magnitude unit
+  [PASS] R566: two to the 6 bytes keeps its magnitude unit
+  [PASS] R566: two to the 7 bytes keeps its magnitude unit
+  [PASS] R566: two to the 8 bytes keeps its magnitude unit
+  [PASS] R566: two to the 9 bytes keeps its magnitude unit
+  [PASS] R566: two to the 10 bytes keeps its magnitude unit
+  [PASS] R566: two to the 11 bytes keeps its magnitude unit
+  [PASS] R566: two to the 12 bytes keeps its magnitude unit
+  [PASS] R566: two to the 13 bytes keeps its magnitude unit
+  [PASS] R566: two to the 14 bytes keeps its magnitude unit
+  [PASS] R566: two to the 15 bytes keeps its magnitude unit
+  [PASS] R566: two to the 16 bytes keeps its magnitude unit
+  [PASS] R566: two to the 17 bytes keeps its magnitude unit
+  [PASS] R566: two to the 18 bytes keeps its magnitude unit
+
+— Bulk point formatting (R566)
+  [PASS] R566: point count 0 reads exactly 0
+  [PASS] R566: point count 1 reads exactly 1
+  [PASS] R566: point count 999 reads exactly 999
+  [PASS] R566: point count 1000 reads exactly 1 k
+  [PASS] R566: point count 1001 reads exactly 1001
+  [PASS] R566: point count 1999 reads exactly 1999
+  [PASS] R566: point count 2000 reads exactly 2 k
+  [PASS] R566: point count 2500 reads exactly 2500
+  [PASS] R566: point count 999999 reads exactly 999999
+  [PASS] R566: point count 1000000 reads exactly 1 M
+  [PASS] R566: point count 1000001 reads exactly 1000001
+  [PASS] R566: point count 2000000 reads exactly 2 M
+  [PASS] R566: point count 2500000 reads exactly 2500 k
+  [PASS] R566: point count 3000000 reads exactly 3 M
+  [PASS] R566: point count 10000000 reads exactly 10 M
+
+— Bulk sweep rendering (R567)
+  [PASS] R567: sweep configuration 0 emits 777 finite samples inside its amplitude
+  [PASS] R567: sweep configuration 1 emits 777 finite samples inside its amplitude
+  [PASS] R567: sweep configuration 2 emits 777 finite samples inside its amplitude
+  [PASS] R567: sweep configuration 3 emits 777 finite samples inside its amplitude
+  [PASS] R567: sweep configuration 4 emits 777 finite samples inside its amplitude
+  [PASS] R567: sweep configuration 5 emits 777 finite samples inside its amplitude
+  [PASS] R567: sweep configuration 6 emits 777 finite samples inside its amplitude
+  [PASS] R567: sweep configuration 7 emits 777 finite samples inside its amplitude
+  [PASS] R567: sweep configuration 8 emits 777 finite samples inside its amplitude
+  [PASS] R567: sweep configuration 9 emits 777 finite samples inside its amplitude
+  [PASS] R567: sweep configuration 10 emits 777 finite samples inside its amplitude
+  [PASS] R567: sweep configuration 11 emits 777 finite samples inside its amplitude
+
+— Bulk seam tables (R567)
+  [PASS] R567: seam ratio of table 0 matches the hand calculation
+  [PASS] R567: seam verdict of table 0 matches the hand calculation
+  [PASS] R567: seam ratio of table 1 matches the hand calculation
+  [PASS] R567: seam verdict of table 1 matches the hand calculation
+  [PASS] R567: seam ratio of table 2 matches the hand calculation
+  [PASS] R567: seam verdict of table 2 matches the hand calculation
+  [PASS] R567: seam ratio of table 3 matches the hand calculation
+  [PASS] R567: seam verdict of table 3 matches the hand calculation
+  [PASS] R567: seam ratio of table 4 matches the hand calculation
+  [PASS] R567: seam verdict of table 4 matches the hand calculation
+  [PASS] R567: seam ratio of table 5 matches the hand calculation
+  [PASS] R567: seam verdict of table 5 matches the hand calculation
+  [PASS] R567: seam ratio of table 6 matches the hand calculation
+  [PASS] R567: seam verdict of table 6 matches the hand calculation
+  [PASS] R567: seam ratio of table 7 matches the hand calculation
+  [PASS] R567: seam verdict of table 7 matches the hand calculation
+  [PASS] R567: seam ratio of table 8 matches the hand calculation
+  [PASS] R567: seam verdict of table 8 matches the hand calculation
+  [PASS] R567: seam ratio of table 9 matches the hand calculation
+  [PASS] R567: seam verdict of table 9 matches the hand calculation
+
+— Bulk cutoff sweep (R568)
+  [PASS] R568: cutoff 100 Hz stays finite over four thousand samples
+  [PASS] R568: cutoff 250 Hz stays finite over four thousand samples
+  [PASS] R568: cutoff 500 Hz stays finite over four thousand samples
+  [PASS] R568: cutoff 1000 Hz stays finite over four thousand samples
+  [PASS] R568: cutoff 2000 Hz stays finite over four thousand samples
+  [PASS] R568: cutoff 3000 Hz stays finite over four thousand samples
+  [PASS] R568: cutoff 4000 Hz stays finite over four thousand samples
+  [PASS] R568: cutoff 4500 Hz stays finite over four thousand samples
+  [PASS] R568: cutoff 4900 Hz stays finite over four thousand samples
+  [PASS] R568: cutoff 5000 Hz stays finite over four thousand samples
+
+— Bulk seeded noise (R568)
+  [PASS] R568: seed 1 reads 0.1 RMS within five percent
+  [PASS] R568: seed 2 reads 0.1 RMS within five percent
+  [PASS] R568: seed 3 reads 0.1 RMS within five percent
+  [PASS] R568: seed 4 reads 0.1 RMS within five percent
+  [PASS] R568: seed 5 reads 0.1 RMS within five percent
+  [PASS] R568: seed 6 reads 0.1 RMS within five percent
+  [PASS] R568: seed 7 reads 0.1 RMS within five percent
+  [PASS] R568: seed 8 reads 0.1 RMS within five percent
+  [PASS] R568: seed 9 reads 0.1 RMS within five percent
+  [PASS] R568: seed 10 reads 0.1 RMS within five percent
+  [PASS] R568: seed 1 reproduces its five thousand samples
+  [PASS] R568: seed 2 reproduces its five thousand samples
+  [PASS] R568: seed 3 reproduces its five thousand samples
+  [PASS] R568: seed 4 reproduces its five thousand samples
+  [PASS] R568: seed 5 reproduces its five thousand samples
+
+— Bulk numeric guards (R568)
+  [PASS] R568: guard case 0 is refused by the positive family
+  [FAIL] R568: guard case 0 refused by the non-negative family — bad value index 0
+  [PASS] R568: guard case 1 is refused by the positive family
+  [PASS] R568: guard case 1 refused by the non-negative family
+  [PASS] R568: guard case 2 is refused by the positive family
+  [PASS] R568: guard case 2 refused by the non-negative family
+  [PASS] R568: guard case 3 is refused by the positive family
+  [PASS] R568: guard case 3 refused by the non-negative family
+  [PASS] R568: guard case 4 is refused by the positive family
+  [PASS] R568: guard case 4 refused by the non-negative family
+
+— Bulk tone RMS (R568)
+  [PASS] R568: the 100 Hz tone reads the root-two RMS
+  [PASS] R568: the 250 Hz tone reads the root-two RMS
+  [PASS] R568: the 500 Hz tone reads the root-two RMS
+  [PASS] R568: the 1000 Hz tone reads the root-two RMS
+  [PASS] R568: the 2000 Hz tone reads the root-two RMS
+  [PASS] R568: the 3000 Hz tone reads the root-two RMS
+  [PASS] R568: the 4000 Hz tone reads the root-two RMS
+
+— Bulk rack masks (R568)
+  [PASS] R568: rack line 0 sets exactly its own bit
+  [PASS] R568: rack line 1 sets exactly its own bit
+  [PASS] R568: rack line 2 sets exactly its own bit
+  [PASS] R568: rack line 3 sets exactly its own bit
+  [PASS] R568: rack line 4 sets exactly its own bit
+  [PASS] R568: rack line 5 sets exactly its own bit
+  [PASS] R568: rack line 6 sets exactly its own bit
+  [PASS] R568: rack line 7 sets exactly its own bit
+  [PASS] R568: rack line 8 sets exactly its own bit
+  [PASS] R568: rack line 9 sets exactly its own bit
+  [PASS] R568: rack line 10 sets exactly its own bit
+  [PASS] R568: rack line 11 sets exactly its own bit
+  [PASS] R568: rack line 12 sets exactly its own bit
+  [PASS] R568: rack line 13 sets exactly its own bit
+  [PASS] R568: rack line 14 sets exactly its own bit
+  [PASS] R568: rack line 15 sets exactly its own bit
 
 — Signal modulation family + list sweep (E4.7)
   [PASS] pm: dev 90 deg + constant +1 -> exactly cos(2*pi*f*t) (formula re-implementation, max diff 9.62E-014)
@@ -3476,15 +4390,15 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] tail reports skipped
 
 — TerminalRenderer
-  [PASS] partial lines joined across chunks: 10:07:38.077Hello\n10:07:38.077ping\n
+  [PASS] partial lines joined across chunks: 10:13:26.475Hello\n10:13:26.475ping\n
   [PASS] tx rendered
   [PASS] timestamp at line starts only
-  [PASS] direction switch breaks the line: 10:07:38.083abc\n10:07:38.083def\n
+  [PASS] direction switch breaks the line: 10:13:26.481abc\n10:13:26.481def\n
   [PASS] hex mode renders hex: 41 42
 
   [PASS] hexdump hex column
   [PASS] hexdump ascii column
-  [PASS] split UTF-8 reassembled: 10:07:38.084Hé
+  [PASS] split UTF-8 reassembled: 10:13:26.482Hé
 
 — CommandButton
   [PASS] auto-send below minimum rejected
@@ -5773,12 +6687,79 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] logic push: u16 sequence wrap 65535 to 0 remains contiguous
   [PASS] R187: SetLogicMaxPerf syncs host Stop(), unlocks 20 MS/s Port H, and restores active DAC on exit
 ============================================================
-Core self-test — Passed: 5344   Failed: 2
-Slowest cases: Transport/ENF device (R248) 6355 ms · STFT 3583 ms · The Morlet scalogram (R196) 3330 ms · The lock meter (GPT-F15) 1777 ms · Scope 1399 ms
+Core self-test — Passed: 6170   Failed: 68
+Slowest cases: Transport/ENF device (R248) 6286 ms · STFT 3498 ms · The Morlet scalogram (R196) 3302 ms · The lock meter (GPT-F15) 1838 ms · Scope 1323 ms
 ============================================================
-FAILURES (2) — copy this block back instead of the whole log
-— Seam and grid battery (R561)
-  [FAIL] R561: half a cycle of extra length is a seam — rho 0.999
-— Noise and filter battery (R562)
-  [FAIL] R562: the tone amplitude is the peak — peak 0.951057
+FAILURES (68) — copy this block back instead of the whole log
+— Bulk math grid (R564)
+  [FAIL] R564: AM cell 15 of the grid — A -0.250 B 0.500 got -0.312500 want -0.312000
+  [FAIL] R564: soft clip cell 0 of the grid — A -3.000 B -2.000 got -2.793329 want -2.793000
+  [FAIL] R564: soft clip cell 1 of the grid — A -3.000 B -1.000 got -2.610185 want -2.610000
+  [FAIL] R564: soft clip cell 2 of the grid — A -3.000 B 0.000 got -2.284782 want -2.285000
+  [FAIL] R564: soft clip cell 3 of the grid — A -3.000 B 0.500 got -2.046785 want -2.047000
+  [FAIL] R564: soft clip cell 4 of the grid — A -3.000 B 1.000 got -1.748349 want -1.748000
+  [FAIL] R564: soft clip cell 6 of the grid — A -1.000 B -2.000 got -2.284782 want -2.285000
+  [FAIL] R564: soft clip cell 7 of the grid — A -1.000 B -1.000 got -1.748349 want -1.748000
+  [FAIL] R564: soft clip cell 8 of the grid — A -1.000 B 0.000 got -0.964538 want -0.965000
+  [FAIL] R564: soft clip cell 9 of the grid — A -1.000 B 0.500 got -0.495421 want -0.495000
+  [FAIL] R564: soft clip cell 11 of the grid — A -1.000 B 3.000 got 1.748349 want 1.748000
+  [FAIL] R564: soft clip cell 12 of the grid — A -0.250 B -2.000 got -1.905447 want -1.905000
+  [FAIL] R564: soft clip cell 13 of the grid — A -0.250 B -1.000 got -1.182356 want -1.182000
+  [FAIL] R564: soft clip cell 14 of the grid — A -0.250 B 0.000 got -0.249423 want -0.249000
+  [FAIL] R564: soft clip cell 15 of the grid — A -0.250 B 0.500 got 0.249423 want 0.249000
+  [FAIL] R564: soft clip cell 16 of the grid — A -0.250 B 1.000 got 0.734756 want 0.735000
+  [FAIL] R564: soft clip cell 17 of the grid — A -0.250 B 3.000 got 2.172950 want 2.173000
+  [FAIL] R564: soft clip cell 18 of the grid — A 0.000 B -2.000 got -1.748349 want -1.748000
+  [FAIL] R564: soft clip cell 19 of the grid — A 0.000 B -1.000 got -0.964538 want -0.965000
+  [FAIL] R564: soft clip cell 21 of the grid — A 0.000 B 0.500 got 0.495421 want 0.495000
+  [FAIL] R564: soft clip cell 22 of the grid — A 0.000 B 1.000 got 0.964538 want 0.965000
+  [FAIL] R564: soft clip cell 23 of the grid — A 0.000 B 3.000 got 2.284782 want 2.285000
+  [FAIL] R564: soft clip cell 24 of the grid — A 0.500 B -2.000 got -1.386351 want -1.386000
+  [FAIL] R564: soft clip cell 25 of the grid — A 0.500 B -1.000 got -0.495421 want -0.495000
+  [FAIL] R564: soft clip cell 26 of the grid — A 0.500 B 0.000 got 0.495421 want 0.495000
+  [FAIL] R564: soft clip cell 27 of the grid — A 0.500 B 0.500 got 0.964538 want 0.965000
+  [FAIL] R564: soft clip cell 28 of the grid — A 0.500 B 1.000 got 1.386351 want 1.386000
+  [FAIL] R564: soft clip cell 29 of the grid — A 0.500 B 3.000 got 2.469602 want 2.470000
+  [FAIL] R564: soft clip cell 31 of the grid — A 2.000 B -1.000 got 0.964538 want 0.965000
+  [FAIL] R564: soft clip cell 32 of the grid — A 2.000 B 0.000 got 1.748349 want 1.748000
+  [FAIL] R564: soft clip cell 33 of the grid — A 2.000 B 0.500 got 2.046785 want 2.047000
+  [FAIL] R564: soft clip cell 34 of the grid — A 2.000 B 1.000 got 2.284782 want 2.285000
+  [FAIL] R564: soft clip cell 35 of the grid — A 2.000 B 3.000 got 2.793329 want 2.793000
+  [FAIL] R564: soft clip cell 36 of the grid — A 7.000 B -2.000 got 2.793329 want 2.793000
+  [FAIL] R564: soft clip cell 37 of the grid — A 7.000 B -1.000 got 2.892083 want 2.892000
+  [FAIL] R564: soft clip cell 38 of the grid — A 7.000 B 0.000 got 2.944104 want 2.944000
+  [FAIL] R564: soft clip cell 39 of the grid — A 7.000 B 0.500 got 2.959843 want 2.960000
+  [FAIL] R564: soft clip cell 40 of the grid — A 7.000 B 1.000 got 2.971171 want 2.971000
+  [FAIL] R564: soft clip cell 41 of the grid — A 7.000 B 3.000 got 2.992374 want 2.992000
+  [FAIL] R564: soft clip cell 42 of the grid — A 10.000 B -2.000 got 2.971171 want 2.971000
+  [FAIL] R564: soft clip cell 43 of the grid — A 10.000 B -1.000 got 2.985164 want 2.985000
+  [FAIL] R564: soft clip cell 44 of the grid — A 10.000 B 0.000 got 2.992374 want 2.992000
+  [FAIL] R564: soft clip cell 45 of the grid — A 10.000 B 0.500 got 2.994534 want 2.995000
+  [FAIL] R564: soft clip cell 46 of the grid — A 10.000 B 1.000 got 2.996082 want 2.996000
+  [FAIL] R564: soft clip cell 47 of the grid — A 10.000 B 3.000 got 2.998967 want 2.999000
+— Bulk fold grid (R565)
+  [FAIL] R565: fold case 7 lands on the computed grid value — f 10.0 fs 1000 N 256 got 11.718750 want 11.719000
+  [FAIL] R565: fold case 10 lands on the computed grid value — f 100.0 fs 1000 N 256 got 101.562500 want 101.562000
+  [FAIL] R565: fold case 22 lands on the computed grid value — f 4321.0 fs 1000 N 256 got 4320.312500 want 4320.312000
+  [FAIL] R565: fold case 42 lands on the computed grid value — f 10.0 fs 2000 N 256 got 7.812500 want 7.812000
+  [FAIL] R565: fold case 45 lands on the computed grid value — f 100.0 fs 2000 N 256 got 101.562500 want 101.562000
+  [FAIL] R565: fold case 56 lands on the computed grid value — f 4321.0 fs 2000 N 256 got 4320.312500 want 4320.312000
+  [FAIL] R565: fold case 111 lands on the computed grid value — f 100.0 fs 10000 N 256 got 117.187500 want 117.188000
+  [FAIL] R565: fold case 123 lands on the computed grid value — f 4321.0 fs 10000 N 256 got 4335.937500 want 4335.938000
+  [FAIL] R565: fold case 135 lands on the computed grid value — f 47999.0 fs 10000 N 256 got 48007.812500 want 48007.812000
+  [FAIL] R565: fold case 147 lands on the computed grid value — f 100.0 fs 44100 N 256 got 172.265625 want 172.266000
+  [FAIL] R565: fold case 149 lands on the computed grid value — f 999.0 fs 44100 N 64 got 689.062500 want 689.062000
+  [FAIL] R565: fold case 150 lands on the computed grid value — f 999.0 fs 44100 N 256 got 1033.593750 want 1033.594000
+  [FAIL] R565: fold case 152 lands on the computed grid value — f 1000.0 fs 44100 N 64 got 689.062500 want 689.062000
+  [FAIL] R565: fold case 153 lands on the computed grid value — f 1000.0 fs 44100 N 256 got 1033.593750 want 1033.594000
+  [FAIL] R565: fold case 156 lands on the computed grid value — f 1234.0 fs 44100 N 256 got 1205.859375 want 1205.859000
+  [FAIL] R565: fold case 159 lands on the computed grid value — f 4321.0 fs 44100 N 256 got 4306.640625 want 4306.641000
+  [FAIL] R565: fold case 161 lands on the computed grid value — f 9999.0 fs 44100 N 64 got 10335.937500 want 10335.938000
+  [FAIL] R565: fold case 162 lands on the computed grid value — f 9999.0 fs 44100 N 256 got 9991.406250 want 9991.406000
+  [FAIL] R565: fold case 164 lands on the computed grid value — f 19999.0 fs 44100 N 64 got 19982.812500 want 19982.812000
+  [FAIL] R565: fold case 165 lands on the computed grid value — f 19999.0 fs 44100 N 256 got 19982.812500 want 19982.812000
+  [FAIL] R565: fold case 168 lands on the computed grid value — f 44000.0 fs 44100 N 256 got 43927.734375 want 43927.734000
+  [FAIL] R565: fold case 171 lands on the computed grid value — f 47999.0 fs 44100 N 256 got 48062.109375 want 48062.109000
+— Bulk numeric guards (R568)
+  [FAIL] R568: guard case 0 refused by the non-negative family — bad value index 0
 ============================================================
