@@ -1,5 +1,5 @@
 ENF OcsFFT — core self-test
-build R282.484 · 2026-11-02 — Guard stream rate metadata, Scope trim, and MSO sideband search.
+build R282.538 · 2026-11-03 — Report conservative signal level bounds.
 ============================================================
 
 — Signals / SignalGenerator
@@ -51,12 +51,16 @@ build R282.484 · 2026-11-02 — Guard stream rate metadata, Scope trim, and MSO
   [PASS] IQ order 4: the symbols sit on the 4 grid corners: 4 distinct
   [PASS] IQ pair coherence: I+Q tick advances the symbol stream once (the twin returns the cache)
   [PASS] IQ reset: pending cache and both counters clear; seed, symbol and phase replay
+  [PASS] IQ pair refuses a second I block before Q consumes the first
+  [PASS] IQ pair refuses a different pending twin length
+  [PASS] IQ rejected calls do not advance or discard the pending pair
   [PASS] arb ops: reverse is exact (out[0] = t[n-1])
   [PASS] arb ops: circular rotate delays and wraps (out[i] = t[(i-2) mod 5])
   [PASS] arb ops: a negative rotate advances ([2,3,4,5,1])
   [PASS] arb ops: normalize lands the LARGEST |value| on the peak exactly
   [PASS] arb ops: an all-zero table is refused (no peak to normalize)
   [PASS] arb ops: resample is endpoint-inclusive linear ([0,10] -> [0, 2.5, 5, 7.5, 10])
+  [PASS] arb ops: periodic resample interpolates the last-to-first seam; fixed fs changes period
   [PASS] arb ops: the channel law out = -scale*v + dc — the OFFSET SURVIVES the invert (the Keysight law)
   [PASS] arb ops: the loop sum beats at LCM(2,3)=6 — [1, 0.5, 1, 0, 1.5, 0]
   [PASS] arb ops: a capped beat window is HONESTLY truncated (flag set)
@@ -327,6 +331,7 @@ build R282.484 · 2026-11-02 — Guard stream rate metadata, Scope trim, and MSO
   [PASS] arb math: equal lengths combine element-wise (A-B -> [-2,-2], A*B -> [3,8])
   [PASS] arb math refuses division (a zero sample explodes)
   [PASS] arb smooth: the centered moving average with partial edges ([0,10,0,10] w3 -> [5, 3.33, 6.67, 5])
+  [PASS] arb smooth: periodic mode averages across the seam instead of partial edges
   [PASS] arb smooth: window 1 is the identity
   [PASS] arb draw: the stroke fills gaps linearly (10->14 -> [1, .875, .75, .625, .5])
   [PASS] arb draw: a hop outside the table's span is ignored (no growth, no fake data)
@@ -416,6 +421,9 @@ build R282.484 · 2026-11-02 — Guard stream rate metadata, Scope trim, and MSO
   [PASS] burst: each burst RESTARTS the waveform (phase 0 every burst) - the ramp replays 0,1 in every burst (table-exact)
   [PASS] burst: equal period/length produces adjacent bursts then idle
   [PASS] sequence: held samples count as emitted during trigger waits
+  [PASS] sequence: repeats continue phase inside one step
+  [PASS] sequence: a dry full pass refuses instead of spinning
+  [PASS] sequence: a failed call requires an explicit reset
   [PASS] sequence: an empty playlist refused
   [PASS] sequence: a zero-duration step refused
   [PASS] sequence: zero repeats refused
@@ -491,13 +499,16 @@ build R282.484 · 2026-11-02 — Guard stream rate metadata, Scope trim, and MSO
   [PASS] noise: the white path builds the BARE seeded generator (no wrapper) and the same seed replays exactly
   [PASS] noise: the white RMS lands on the request (0.1 +/- 10% over 100k samples): 0.0998
   [PASS] noise: the bandwidth knob works (cutoff fs/100 -> a FilteredSource whose RMS is strictly below the white RMS): 0.0175 < 0.0998
+  [PASS] noise: output-RMS mode approaches 0.1 over a fixed 100k-sample window (not a short-window guarantee)
+  [PASS] noise: opt-in RMS mode survives serialization while missing legacy key remains off
+  [PASS] noise: output-RMS opt-in at Nyquist is the exact white seeded stream
   [PASS] harmonic: the formula pin - i=0 is EXACTLY 0.5 (sin(0) + 0.5*sin(pi/2)); at i=120 the fundamental peaks and the second harmonic sits at -1 -> 0.5
   [PASS] harmonic: the SUM's period is the LCM - 480 samples (the fundamental's period); 240 alone is NOT a period
   [PASS] harmonic: ONE ENGINE - the factory-built harmonic source is SAMPLE-EXACT equal to the equivalent Tones recipe (the editor rides the sum engine)
   [PASS] recipe round-trip: the harmonic arrays survive ToDict->FromDict
   [PASS] recipe round-trip: the PRBS triple (order, bit rate, seed) survives ToDict->FromDict
   [PASS] recipe round-trip: the noise fields (RMS reused, cutoff new, seed reused) survive
-  [PASS] recipe describe: the four exact goldens (PRBS PN23 @ 9600 bit/s @ 48000 Hz | Noise 0.1 RMS / white @ 48000 Hz | Noise 0.1 RMS / 480 Hz bw @ 48000 Hz | Harmonics 2 @ 100 Hz @ 48000 Hz)
+  [PASS] recipe describe: the four exact goldens (PRBS PN23 @ 9600 bit/s @ 48000 Hz | Noise 0.1 RMS before filter (legacy) / white @ 48000 Hz | Noise 0.1 RMS before filter (legacy) / 480 Hz bw @ 48000 Hz | Harmonics 2 @ 100 Hz @ 48000 Hz)
   [PASS] recipe validate: the honest rejections (order 26, bit rate at Nyquist, a seed that does not fit the order, cutoff 0, fundamental 0, harmonic 25 above Nyquist, non-parallel arrays, an empty editor) and the four valid recipes pass
   [PASS] recipe factory: the PRBS recipe builds a PrbsGenerator and generates
 
@@ -613,6 +624,7 @@ build R282.484 · 2026-11-02 — Guard stream rate metadata, Scope trim, and MSO
   [PASS] the cap refusal names the 384 kS/s limit
 
 — Scope / running measurements + digital bus
+  [PASS] Scope front-end chunk snapshots wait for a complete configuration, then use the new settings
   [PASS] inverted DC channel inverse recovers the pin value with probe, scale and offset
   [PASS] inverted channel trigger preserves the displayed rising crossing at an exact threshold
   [PASS] Scope inverse and band recover finite values even when probe times scale overflows
@@ -918,6 +930,7 @@ build R282.484 · 2026-11-02 — Guard stream rate metadata, Scope trim, and MSO
   [PASS] MA: w=1 is the identity
   [PASS] MA: w=5 over [1..5] -> [2, 2.5, 3, 3.5, 4]
   [PASS] MA: w >= n yields the whole-array mean everywhere
+  [PASS] MA: non-finite values contaminate their own windows only
   [PASS] MA: a zero window is rejected
   [PASS] LPF: one-pole RC step response @1 kHz/100 kS/s matches the mirror (a = 0.06089863…, y[99] = 0.99801…)
   [PASS] filters: DC passes the LPF EXACTLY (5 -> 5) and is removed to EXACTLY 0 by HPF and BPF
@@ -1496,7 +1509,7 @@ build R282.484 · 2026-11-02 — Guard stream rate metadata, Scope trim, and MSO
   [PASS] P2-9 (B): N == hop -> the offset is ZERO and every label keeps the old window-start law bit-identical (the perfect regression)
 
 — Acquisition provenance + spectrum eligibility (GPT-F05)
-  [PASS] GPT-F05: the eligibility matrix — raw earns the full law, the mean/skip/envelope classes are NAMED visualizations (quality barred), SUM is the energy path (no spectrum), the band is the effective Nyquist
+  [PASS] GPT-F05: the eligibility matrix — raw earns the full law, the mean/skip/envelope classes are NAMED visualizations (quality barred), SUM is a code statistic (no spectrum), the band is the effective Nyquist
   [PASS] GPT-F05: the composite classifier — the envelope beats every mean, the skip's aliasing beats the IIR mean, and every boxcar stage folds into ONE BlockMean (the product factor)
   [PASS] GPT-F05: the boxcar reference response — the K-average measures |sin(pi f K/fs)/(K sin(pi f/fs))| to 1e-9 at a quarter, an eighth and a sixteenth of the effective rate (the band-edge droop is the 2/pi the verdict names)
   [PASS] GPT-F05: the AVG residual alias — a tone at 0.75 fs_eff folds to |f - fs_eff| with only the boxcar skirt's 0.3045 left (the disclaimer's number, measured)
@@ -1989,6 +2002,8 @@ build R282.484 · 2026-11-02 — Guard stream rate metadata, Scope trim, and MSO
   [PASS] mask the refusals: overlap after the sort, start >= end, an empty mask, a length mismatch
 
 — Logic analyzer core (6.1)
+  [PASS] logic RLE: transition at 131073 begins the next block, never wraps to offset 1
+  [PASS] logic RLE: whole-block helper refuses an unrepresentable late transition
   [PASS] edge list: transitions at the FIRST sample of the new level, directions correct (mirror-exact 4/6/12/15)
   [PASS] a constant lane never toggles; the capture's first sample is never an edge
   [PASS] first sample excluded, later transitions exact (rising@1, falling@3)
@@ -2101,6 +2116,8 @@ build R282.484 · 2026-11-02 — Guard stream rate metadata, Scope trim, and MSO
   [PASS] R105/the edge race: a data change settling one sample after the SCL rise (3 samples per phase) is a DATA BIT, not a STOP — the pause margin refuses the fake condition and the centre sample reads the settled byte (0x0F -> address 0x07 R; the old walk fired a fake STOP and killed the transaction)
 
 — SPI decoder (6.4)
+  [PASS] SPI: a 250 kHz plan recommends 8/10 MS/s from its 1 MHz word clock without claiming a measured waveform
+  [PASS] SPI: insufficient observed clocks warn that coherent sampling can hide edges
   [PASS] SPI pins: sclk required, mosi/miso/cs optional (role-based)
   [PASS] mode 0: full-duplex frame -> 4 rows (2 mosi + 2 miso)
   [PASS] mosi rows: 'E' 'N', kind spi-mosi
@@ -3227,15 +3244,15 @@ build R282.484 · 2026-11-02 — Guard stream rate metadata, Scope trim, and MSO
   [PASS] tail reports skipped
 
 — TerminalRenderer
-  [PASS] partial lines joined across chunks: 15:03:43.639Hello\n15:03:43.639ping\n
+  [PASS] partial lines joined across chunks: 09:08:45.159Hello\n09:08:45.159ping\n
   [PASS] tx rendered
   [PASS] timestamp at line starts only
-  [PASS] direction switch breaks the line: 15:03:43.645abc\n15:03:43.645def\n
+  [PASS] direction switch breaks the line: 09:08:45.167abc\n09:08:45.167def\n
   [PASS] hex mode renders hex: 41 42
 
   [PASS] hexdump hex column
   [PASS] hexdump ascii column
-  [PASS] split UTF-8 reassembled: 15:03:43.645Hé
+  [PASS] split UTF-8 reassembled: 09:08:45.167Hé
 
 — CommandButton
   [PASS] auto-send below minimum rejected
@@ -5042,6 +5059,10 @@ build R282.484 · 2026-11-02 — Guard stream rate metadata, Scope trim, and MSO
   [PASS] measurements: THD = sqrt(0.21^2+0.07^2)/0.7 = 31.6228 %, RMS = 0.519134 (closed form)
   [PASS] deepmeasure: global stats on a 10-period square — 9 cycles, Vpp 1, mean 300/1001, rms sqrt(300/1001) (closed form)
   [PASS] deepmeasure: every cycle reports period 10 ms, 100 Hz, duty 30%, rise = fall = 80 us (interpolated edges)
+  [PASS] deepmeasure: observed midpoint crossings refine period, frequency and duty
+  [PASS] deepmeasure: born-high anchor is not an observed refined crossing
+  [PASS] deepmeasure: seam anchor never borrows an interpolated crossing from the prior epoch
+  [PASS] deepmeasure: explicit thresholds retain the same observed-edge refinement contract
   [PASS] trigger golden: quantized 1 kHz sine — rising: 0 @ 45, 1 @ 5; falling: 0 @ 29, 1 @ 21 (all four crossings)
   [PASS] spi golden: spec-built mode-0 MSB-first exchange -> 0xA5 then 0x3C '<'
   [PASS] spi golden: the same bits read LSB-first reverse into 0xF0 (bit-order independence)
@@ -5130,6 +5151,7 @@ build R282.484 · 2026-11-02 — Guard stream rate metadata, Scope trim, and MSO
   [PASS] one pump pass moves everything the tap holds
   [PASS] staging drains strictly in arrival order; an underrun returns only the remainder
   [PASS] nothing new -> empty chunk; the emission counter counts the staged stream
+  [PASS] ordinary staging counts remain exact before any counter saturation
   [PASS] SampleRateHz passes through to the live frames
   [PASS] the staging ring IS the buffered source (the tick's slice path engages)
   [PASS] GenerateInto fills the caller's buffer in arrival order (oversized buffer honoured)
@@ -5393,6 +5415,7 @@ build R282.484 · 2026-11-02 — Guard stream rate metadata, Scope trim, and MSO
   [PASS] GET_INFO: a future board without pin names never inherits STM32 pins
   [PASS] GET_INFO: fake-board Open publishes the explicit future LA descriptor
   [PASS] SET_LOGIC: explicit all-lanes mask resets a previously selected subset
+  [PASS] ENF legacy: unequal channel chunks reject whole before same-sequence valid grid
   [PASS] builders: header+chunk reproduce the golden response datagram
   [PASS] builders: SET_NET payload 192.168.137.1:50000 -> C0 A8 89 01 50 C3 (dot-order IP + port LE)
   [PASS] open -> Idle
@@ -5514,9 +5537,9 @@ build R282.484 · 2026-11-02 — Guard stream rate metadata, Scope trim, and MSO
   [PASS] logic push: a late event cannot replay earlier samples
   [PASS] logic push: a forward event with overlapping samples is refused
   [PASS] logic push: a missing event is not silently stitched
-  [PASS] logic push: host queue eviction cannot be silent
+  [PASS] logic push: host preserves the queued prefix and reports unknown overflow after it
   [PASS] logic push: u16 sequence wrap 65535 to 0 remains contiguous
   [PASS] R187: SetLogicMaxPerf syncs host Stop(), unlocks 20 MS/s Port H, and restores active DAC on exit
 ============================================================
-Core self-test — Passed: 5127   Failed: 0
-Slowest cases: Transport/ENF device (R248) 6352 ms · STFT 3787 ms · The Morlet scalogram (R196) 3450 ms · The lock meter (GPT-F15) 1837 ms · Scope 1243 ms
+Core self-test — Passed: 5150   Failed: 0
+Slowest cases: Transport/ENF device (R248) 6400 ms · The Morlet scalogram (R196) 5507 ms · STFT 3837 ms · The lock meter (GPT-F15) 1873 ms · Scope 1349 ms
