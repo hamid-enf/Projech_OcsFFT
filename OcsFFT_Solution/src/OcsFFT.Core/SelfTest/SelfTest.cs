@@ -197,6 +197,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Filtered noise RMS, fixed seed and window (R547)", FilteredNoiseRmsTests.Run);
             RunCase("Numeric boundary guards (R548)", NumericGuardContractTests.Run);
             RunCase("Loop seam law and table grid (R549)", LoopSeamLawTests.Run);
+            RunCase("Amplitude glide and filter guards (R550)", AmplitudeGlideAndFilterGuardTests.Run);
             RunCase("Signal modulation family + list sweep (E4.7)", ModulationFamilyTests.Run);
             RunCase("Sequence + burst - the playlist engine (E4.7)", SequenceBurstTests.Run);
             RunCase("Pulse + the arb library (E4.7)", PulseLibraryTests.Run);
