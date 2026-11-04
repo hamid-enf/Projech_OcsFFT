@@ -62,18 +62,39 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(two.Validate() == null,
                 "R541: a two-tone modulator has no known fm, so the rule stays silent");
 
-            // The refusal is not cosmetic: the folded sideband really lands in band.
-            var mod = new ArbitrarySignal(new double[] { 0.0, 1.0, 0.0, -1.0 }, 10000.0, true);
-            double[] x = ModulatedSignal.Am(10000.0, 3000.0, 2.0, mod, 0.5).Generate(10000);
-            double carrier = Amplitude(x, 3000.0, 10000.0);
-            double lower = Amplitude(x, 500.0, 10000.0);
-            double image = Amplitude(x, 4500.0, 10000.0);
-            double clean = Amplitude(x, 5500.0, 10000.0);
+            // The refusal is not cosmetic: the folded sideband really lands in
+            // band. R542 correction (the owner's build caught this): at fs=10000
+            // the bins 4500 and 5500 are the SAME bin — fs-5500 = 4500 — so
+            // "5500 must be silent" was never a physical statement. The proof is
+            // a CONTROL wave whose sidebands sit at 2000/4000: its 4500 bin is
+            // silent, while the aliasing wave carries 0.5 there, and the 5500
+            // reading reproduces the 4500 reading exactly (the alias identity).
+            var foldedMod = new ArbitrarySignal(new double[] { 0.0, 1.0, 0.0, -1.0 }, 10000.0, true);
+            double[] folded = ModulatedSignal.Am(10000.0, 3000.0, 2.0, foldedMod, 0.5).Generate(10000);
+            double carrier = Amplitude(folded, 3000.0, 10000.0);
+            double lower = Amplitude(folded, 500.0, 10000.0);
+            double image = Amplitude(folded, 4500.0, 10000.0);
+            double aliasTwin = Amplitude(folded, 5500.0, 10000.0);
+
+            var controlMod = new ArbitrarySignal(new double[]
+            {
+                0.0, 0.5877852522924731, 0.9510565162951535, 0.9510565162951535, 0.5877852522924731,
+                0.0, -0.5877852522924731, -0.9510565162951535, -0.9510565162951535, -0.5877852522924731
+            }, 10000.0, true);
+            double[] control = ModulatedSignal.Am(10000.0, 3000.0, 2.0, controlMod, 0.5).Generate(10000);
+            double control4500 = Amplitude(control, 4500.0, 10000.0);
+            double control2000 = Amplitude(control, 2000.0, 10000.0);
+
             SelfTest.Check(Math.Abs(carrier - 2.0) < 0.02 && Math.Abs(lower - 0.5) < 0.02
-                    && Math.Abs(image - 0.5) < 0.02 && clean < 0.02,
+                    && Math.Abs(image - 0.5) < 0.02 && control4500 < 0.02
+                    && Math.Abs(control2000 - 0.5) < 0.02
+                    && Math.Abs(image - aliasTwin) < 1e-9,
                 "R541: the beyond-Nyquist sideband folds onto 4500 Hz",
                 "carrier " + carrier.ToString("F3") + ", lower " + lower.ToString("F3")
-                    + ", image@4500 " + image.ToString("F3") + ", @5500 " + clean.ToString("F3"));
+                    + ", image@4500 " + image.ToString("F3")
+                    + ", control@4500 " + control4500.ToString("F3")
+                    + ", control@2000 " + control2000.ToString("F3")
+                    + ", 5500 reads the same bin " + aliasTwin.ToString("F3"));
         }
     }
 }
