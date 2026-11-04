@@ -9,6 +9,35 @@ history; nothing is deleted.
 
 ---
 
+## R594 — the native engine learns the shape a scope actually has
+
+**Standing order:** «موتور گرافیکی خودمون رو هم همواره توسعه بدیم … بعد فاز بعدیمون اینکه این موتور گرافیکی خودمون رو جایگزین اسکی چارت میکنیم» — keep developing our own engine; the next phase replaces SciChart with it.
+
+### The gap
+
+`NativeDenseAnalog` stores an **explicit X array** and `NativeEnvelopeProjection.Build` finds the visible span with two binary searches. That is correct for an arbitrary scatter of points and wrong for an oscilloscope: a scope trace is always a **uniform grid**, so the X array is N redundant doubles and the binary search re-derives an index that is closed-form arithmetic.
+
+### What shipped — `NativeUniformAnalog.cs`
+
+- A dense analog record carrying `X0` + `Dx` instead of an X array. `XAt(i) = X0 + i*Dx`, deliberately **not** a running sum — a running sum accumulates rounding error across a megapoint record.
+- `NativeUniformProjection.LowerBound/UpperBound` in **closed form**, each with an O(1) correction loop, because `(x - X0)/Dx` can land a hair either side of an exact integer and the only acceptable answer is the one the binary search would have given.
+- `NativeUniformProjection.Build` — the same envelope, same NaN/break masking, and **deliberately the identical `BinOf` expression**. Any "faster" rearrangement of that arithmetic would move pixels.
+
+**Structural wins (no timing is claimed — there is no compiler here):** at the lab's 262 144-sample ceiling the X array alone is exactly **2 097 152 bytes (2 MB)** that this record never allocates, and each bounds lookup drops from **18 binary-search probes to O(1)**.
+
+### And it is where the time origin belongs
+
+A decimated low-rate trace does not start at the trigger: every output sample is a boxcar average whose true instant is the group **centre**. Carrying that as `X0` makes R591/R593's offset **structural** — the record cannot be drawn at the wrong instant because a caller forgot to add it. The 1 kS/s dial's decimated trace is exactly `X0 = 0.405405 ms`, `Dx = 1/925 s`.
+
+### Witness
+
+`tools/mirrors/mirror_r594_uniform_envelope.py`, exit 0: **4 800 closed-form bounds compared against the binary search** (including viewport edges landing exactly on samples) and **120 envelopes compared bin-for-bin** against the explicit-X path — **0 differences**. The binding rule is that this is not a different picture, only a cheaper one.
+
+### Two findings this round surfaced
+
+1. **C38 (P1, new):** the native engine has **zero** automated coverage, and the build graph is why — under `EnableNet10`, Core targets `net10.0` while Charting.Native targets `net10.0-windows`, so a `ProjectReference` from Core is **illegal**. Attempting it would have broken the build. The fix is a public registration hook on `SelfTest` plus a battery in the App, which already references both. **This must close before SciChart is replaced.**
+2. **Nine mirrors in `tools/mirrors/` contain `or True`**, which makes a check pass unconditionally. One was in this round's own first draft and was removed. The rest are unaudited and some are plainly fabricated witnesses.
+
 ## R593 — triggered mode runs below the board's floor (C04)
 
 **The complaint, from R270:** «سامپل ریت در فرکانس های پایین تر در حالت تریگر اجرا نمیشه» — *"at lower sample rates it won't run in triggered mode."*

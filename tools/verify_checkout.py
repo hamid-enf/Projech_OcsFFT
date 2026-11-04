@@ -31,6 +31,19 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    # --- R594: the native engine gains the scope's own grid ------------
+    ("R594", "the uniform-grid record exists",
+     "OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeUniformAnalog.cs",
+     "public sealed class NativeUniformAnalog", None),
+    ("R594", "its X is x0 + i*dx, never a drifting running sum",
+     "OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeUniformAnalog.cs",
+     "public double XAt(int index) { return X0 + index * Dx; }", None),
+    ("R594", "the closed-form visible bounds replace the binary search",
+     "OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeUniformAnalog.cs",
+     "public static int LowerBound(NativeUniformAnalog record, double x)", None),
+    ("R594", "and the envelope over a uniform record draws the same picture",
+     "OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeUniformAnalog.cs",
+     "public static NativeEnvelope Build(NativeUniformAnalog record", None),
     # --- R593: triggered runs below the board floor (C04) ---------------
     ("R593", "the triggered decimation plan lives in Core",
      "OcsFFT_Solution/src/OcsFFT.Core/Signals/TriggeredDecimation.cs",
@@ -76,7 +89,7 @@ MARKERS = [
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.593";', None),
+     'public const string Id = "R282.594";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",
