@@ -1019,7 +1019,18 @@ static int16_t port_engine_sample(uint8_t ch, uint32_t n, uint8_t resolution)
         raw = (uint16_t)(raw << (16u - resolution));
     }
     v = (int16_t)((uint16_t)raw ^ 0x8000u);  /* offset binary -> signed */
-    return (resolution == 8u) ? (int16_t)(v >> 8) : v;
+    /* R590: the source now returns the LEFT-ALIGNED i16 at EVERY
+     * resolution. It used to return (v >> 8) at 8-bit -- a narrowed
+     * [-128,127] code that exactly ONE consumer compensated for (the
+     * legacy RAW packer, paired with the host's raw*256.0). The other
+     * three read it raw and were all 256x small: the five aggregate
+     * modes (MINMAX/AVG/SKIP/RMS/SUM, whose wire is resolution-
+     * INDEPENDENT i16/i32 -- see ENF_WindowWireBytes), the on-board FFT
+     * (enf_fft_volts), and packed RAW v1 (whose (v & 0xFF) test escaped
+     * to 16 bits on 255 of 256 codes). The narrowing belongs to the RAW
+     * PACKER alone, which now takes the high byte -- a BIT-IDENTICAL
+     * wire byte. Mirror: tools/mirrors/mirror_r590_adc8_scale.py. */
+    return v;
 }
 
 static int16_t port_engine_sample64(uint8_t ch, uint64_t n, uint8_t resolution)

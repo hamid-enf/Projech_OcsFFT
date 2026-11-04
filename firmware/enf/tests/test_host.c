@@ -1095,6 +1095,38 @@ int main(void)
         o = ENF_PackWindow(ENF_TM_RAW, 4, v4, 16, out, sizeof(out));
         check("pack: RAW i16 == doc bytes",
               o == 8 && bytes_eq(out, g_dgram_data_doc + 23, 8));
+
+        /* ---- R590: the 8-bit RAW packer owns the narrowing ----------
+         * Until R590 the SOURCE pre-narrowed to [-128,127] and this
+         * packer wrote (v & 0xFF). Exactly one consumer compensated
+         * (legacy RAW + the host's raw*256.0); the five aggregate modes,
+         * the on-board FFT and packed RAW v1 all read the narrowed code
+         * straight and were 256x small. The source now always hands out
+         * the LEFT-ALIGNED i16 and the byte is taken HERE.
+         * Mirror: tools/mirrors/mirror_r590_adc8_scale.py */
+        {
+            int16_t la[4];
+            int bi, rt_ok = 1;
+            la[0] = (int16_t)0x7F00;   /* code 255, full scale  */
+            la[1] = (int16_t)0x0000;   /* code 128, mid scale   */
+            la[2] = (int16_t)0x8000;   /* code   0, zero volts  */
+            la[3] = (int16_t)0xFF00;   /* code 127, one below mid */
+            o = ENF_PackWindow(ENF_TM_RAW, 4, la, 8, out, sizeof(out));
+            check("pack: RAW 8-bit emits the HIGH byte (R590)",
+                  o == 4 && out[0] == 0x7Fu && out[1] == 0x00u &&
+                  out[2] == 0x80u && out[3] == 0xFFu);
+            /* the host's decode law: (sbyte)b * 256 rebuilds the code */
+            for (bi = 0; bi < 4; bi++)
+                if ((int16_t)((int16_t)(signed char)out[bi] * 256) != la[bi])
+                    rt_ok = 0;
+            check("pack: the host's raw*256 round-trips all four (R590)", rt_ok);
+            /* an aggregate over the SAME window now stays left-aligned,
+             * so the host's sums/SumK decode lands on the right volts */
+            o = ENF_PackWindow(ENF_TM_MINMAX, 4, la, 8, out, sizeof(out));
+            check("pack: MINMAX at 8-bit spans the real rail (R590)",
+                  o == 4 && read_i16_le_test(out) == (int16_t)0x8000 &&
+                  read_i16_le_test(out + 2) == (int16_t)0x7F00);
+        }
         o = ENF_PackWindow(ENF_TM_MINMAX, 4, v4, 16, out, sizeof(out));
         check("pack: MINMAX == golden (signed extremes)",
               o == 4 && bytes_eq(out, g_pack_minmax_doc, 4));

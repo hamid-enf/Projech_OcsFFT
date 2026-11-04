@@ -31,6 +31,27 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    # --- R590: 8-bit aggregates stop reading 256x small -------------------
+    ("R590", "the sample source no longer pre-narrows at 8-bit",
+     "firmware/enf/enf_stm32_port.c",
+     "the source now returns the LEFT-ALIGNED i16 at EVERY", None),
+    ("R590", "the RAW packer owns the narrowing (the high byte)",
+     "firmware/enf/enf_stream.c",
+     "out[o++] = (uint8_t)(((uint16_t)v >> 8) & 0xFFu);", None),
+    ("R590", "the 8-bit RAW packer has a test at last (all ten were res-16)",
+     "firmware/enf/tests/test_host.c",
+     "pack: RAW 8-bit emits the HIGH byte (R590)", None),
+    ("R590", "the port stub pins the left-aligned law",
+     "firmware/enf/tests/stubs/test_port_stub.c",
+     "engine: 8-bit resolution left-aligns (R590)", None),
+    ("R590", "the measured-witness mirror is present",
+     "tools/mirrors/mirror_r590_adc8_scale.py",
+     "mirror_r590_adc8_scale: all invariants hold", None),
+    # The stamp marker is owned by the NEWEST round -- every round bumps it,
+    # so pinning it to an older round would break on the next bump by design.
+    ("R590", "the build stamps are on the R114 parity law",
+     "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
+     'public const string Id = "R282.590";', None),
     # --- R589: the scope's deep ring stops losing samples in silence ------
     ("R589", "DeepRing carries lifetime loss books",
      "OcsFFT_Solution/src/OcsFFT.Core/Signals/ScopeAcquisition.cs",
@@ -56,11 +77,6 @@ MARKERS = [
     ("R589", "CI run #1's real find is fixed: Counter(0) is REFUSED, not empty",
      "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/FiveFrontBatteryTests.cs",
      "R589: a counter of zero states is REFUSED, not silently empty", None),
-    # The stamp marker is owned by the NEWEST round -- every round bumps it,
-    # so pinning it to an older round would break on the next bump by design.
-    ("R589", "the build stamps are on the R114 parity law",
-     "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.589";', None),
     # --- R588: the live capture stops losing samples to a UI stall ---------
     ("R588", "the triple-buffered ingest type exists in Core",
      "OcsFFT_Solution/src/OcsFFT.Core/Capture/LiveIngestBuffer.cs",

@@ -490,8 +490,28 @@ int main(void)
               port->engine_sample(0, 0u, 16) == 0 &&
               port->engine_sample(1, 1u, 16) == 32767 &&
               port->engine_sample(2, 1u, 16) == -1);
-        check("engine: 8-bit resolution shifts",
-              port->engine_sample(1, 1u, 8) == 127);
+        /* R590: the source returns the LEFT-ALIGNED i16 at every
+         * resolution. 0xFFFF at 8-bit keeps its top byte (code 255),
+         * left-aligns to 0xFF00 and reads as signed 32512; the old
+         * expectation of 127 was the narrowed code, which is now what
+         * the RAW PACKER emits as its wire byte, not what the source
+         * hands the aggregates. Proving all three facts, because the
+         * 256x aggregate bug lived in exactly this gap. */
+        check("engine: 8-bit resolution left-aligns (R590)",
+              port->engine_sample(1, 1u, 8) == 32512);
+        check("engine: 8-bit is REAL quantization, not a label (R590)",
+              (port->engine_sample(1, 1u, 8) & 0x00FF) == 0);
+        /* An 8-bit conversion lands RIGHT-ALIGNED as 0..255 in the
+         * halfword (raw << 8 would overflow a 16-bit code away), so
+         * mid-scale is 0x80 -- not 0x8000. Proving it here pins the
+         * ring's 8-bit content convention, which is what the R590
+         * left-alignment math depends on. */
+        stub_adc_ring[0][2] = 0x0080u;         /* 8-bit mid-scale */
+        check("engine: 8-bit mid-scale (code 128) is exactly zero (R590)",
+              port->engine_sample(0, 2u, 8) == 0);
+        stub_adc_ring[0][3] = 0x00FFu;         /* 8-bit full-scale */
+        check("engine: 8-bit full-scale (code 255) left-aligns to 32512 (R590)",
+              port->engine_sample(0, 3u, 8) == 32512);
 
         /* the lap law: all three lap together (equal rates, equal rings) */
         stub_dma1_stream1.NDTR = 16384u - 90u;

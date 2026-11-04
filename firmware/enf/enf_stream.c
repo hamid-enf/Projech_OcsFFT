@@ -269,7 +269,11 @@ static uint16_t pack_window_src(uint8_t mode, uint16_t k, uint8_t ch,
             int16_t v = src(ctx, ch, n0 + j, resolution);
             if (resolution == 8) {
                 if (o + 1 > cap) return 0;
-                out[o++] = (uint8_t)(v & 0xFFu);
+                /* R590: the HIGH byte of the left-aligned i16. The source
+                 * no longer pre-narrows, so the narrowing lives here --
+                 * the only place that actually needs a byte. The emitted
+                 * byte is bit-identical to the pre-R590 wire. */
+                out[o++] = (uint8_t)(((uint16_t)v >> 8) & 0xFFu);
             } else {
                 if (o + 2 > cap) return 0;
                 o = (uint16_t)(o + wr_i16(out + o, v));

@@ -9,6 +9,147 @@ history; nothing is deleted.
 
 ---
 
+## R590 — the 8-bit ADC bug: a scope reading 1.65 V where the truth is 2.47 V
+
+**Stamp:** `R282.590` · `0.1.590` · 2026-11-04
+
+### Why this round exists
+
+CI is off (the private repo's free Actions minutes ran out, so run #2 onward
+never started). But the firmware **does** compile here, with gcc, in 24
+seconds, under `-Wall -Wextra -Werror` *and* AddressSanitizer + UBSan. So this
+round went where proof is actually available.
+
+The target came from `docs/DEBUGS_V011_REFERENCE_2026-11-02.md` §223, which had
+been sitting open:
+
+> RAW 8-bit is now **0/256 mismatch** — fixed. But **MINMAX, AVG, SKIP, RMS and
+> SUM still mismatch**, the diagnostic still exits 1, and *"the aggregate format
+> is shared for 8 and 16 bit and does not declare its scale contract."*
+
+### One line, three victims
+
+`enf_stm32_port.c`, `port_engine_sample()`:
+
+```c
+if (resolution >= 8u && resolution < 16u) raw = (uint16_t)(raw << (16u - resolution));
+v = (int16_t)((uint16_t)raw ^ 0x8000u);          /* left-aligned i16 */
+return (resolution == 8u) ? (int16_t)(v >> 8) : v;   /* <-- the bug */
+```
+
+At 8 bits the **sample source** handed out a narrowed `[-128, 127]` code.
+Exactly one consumer compensated:
+
+| consumer | reads the narrowed code | result |
+|---|---|---|
+| legacy RAW packer + host `raw[i] * 256.0` | compensates | **correct** |
+| MINMAX / AVG / SKIP / RMS / SUM | no | **256× too small** |
+| on-board FFT (`enf_fft_volts`) | no | **256× too small** |
+| packed RAW v1 | no | **escapes to 16-bit, and 256× small** |
+
+The aggregate wire is resolution-*independent* — `ENF_WindowWireBytes` returns
+2 or 4 bytes for MINMAX/AVG/SKIP/RMS/SUM regardless of resolution, and only RAW
+consults `resolution`. So the host decodes aggregates as
+
+```csharp
+double code = sums != null ? sums[i] / (double)pending.SumK   // RawI8 NEVER applied
+    : pending.RawI8 ? raw[i] * 256.0 : raw[i];                // only here
+```
+
+and nothing ever re-widened them.
+
+Packed RAW is the third casualty and the most quietly expensive: it escapes to
+16 bits whenever `(v & 0xFF) != 0`, and a narrowed code has a non-zero low byte
+for **255 of 256 codes**. The bandwidth saving essentially never happened.
+
+### The measured damage
+
+From `tools/mirrors/mirror_r590_adc8_scale.py` (exit 0):
+
+- A **3/4-rail DC input** read through 8-bit AVG: **1.6468 V measured, 2.4654 V
+  true — 0.82 V of error.**
+- MINMAX at 8-bit spanned **1.6372 .. 1.6500 V** instead of **0 .. 3.2744 V**.
+  The instrument reported a 13 mV window where the signal actually filled the
+  whole rail.
+- The on-board FFT saw a peak `|code|` of **128** instead of **32768**.
+- Packed RAW: **255 of 256** codes forced the 16-bit escape; now **0**.
+
+**And why nobody caught it at the bench:** code 128 is the bug's *only* fixed
+point. Mid-scale left-aligns to `0x8000`, which offset-binary maps to signed
+`0`, and `0 >> 8` is still `0`. A DC-at-half-rail sanity check — the most
+natural thing to try — sees **nothing wrong**. That is exactly why the old
+reference note says *"RMS and the value 128 need separate investigation"*.
+
+### The fix: the narrowing belongs to the packer, not the source
+
+The source now returns the left-aligned i16 at every resolution; the RAW packer
+takes the high byte:
+
+```c
+out[o++] = (uint8_t)(((uint16_t)v >> 8) & 0xFFu);   /* enf_stream.c */
+```
+
+Properties, each proven in the mirror:
+
+1. **The legacy RAW wire byte is bit-identical** for all 256 codes — no host
+   change, no protocol change, no compatibility break.
+2. Aggregates land on the correct scale, so the host's existing
+   `sums[i] / SumK` decode is suddenly right.
+3. Packed RAW stops escaping.
+4. The on-board FFT gets honest volts.
+5. **AVG/RMS regain real averaging precision** — averaging two adjacent 8-bit
+   codes now recovers the half-LSB midpoint (128) instead of snapping to the
+   1-code grid. The narrowing had been throwing the averaging gain away.
+6. Resolutions 10/12/14/16 are bit-identical before and after; the narrowing
+   was an 8-bit-only special case.
+
+### What the battery caught — twice
+
+This round's two mistakes were both *mine*, and both were caught by execution
+rather than by review:
+
+- The mirror rejected my claim that mid-scale AVG shows the error. It doesn't;
+  128 is the fixed point. The witness now asserts that *as the law*.
+- The C battery rejected my new port-stub check `engine_sample(0,0,8) == 0`. An
+  8-bit conversion lands **right-aligned as 0..255** in the halfword, so
+  mid-scale is `0x80`, not `0x8000`. The witness now pins that convention too.
+
+`test_port_stub.c`'s single `engine: 8-bit resolution shifts` check pinned the
+*old* convention. Per the standing rule it was **strengthened, not deleted** —
+one check became four, proving left-alignment, real quantization, mid-scale and
+full-scale.
+
+A genuine gap also closed: **all ten `ENF_PackWindow` calls used resolution 16**,
+so the 8-bit RAW packer had no test at all. It has three now.
+
+### Verification (all executed locally, this round)
+
+| battery | result |
+|---|---|
+| `firmware/enf` host tests | **295/295** |
+| the same under **ASan + UBSan** | **295/295** |
+| FFTA parity (2 backends) | **34/34** ×2 |
+| port stub tests | **217/217** |
+| `mirror_r590_adc8_scale.py` | exit 0 |
+
+### Files
+
+| file | change |
+|---|---|
+| `firmware/enf/enf_stm32_port.c` | the source stops pre-narrowing at 8-bit |
+| `firmware/enf/enf_stream.c` | the RAW packer takes the high byte |
+| `firmware/enf/tests/test_host.c` | **+3** — the first 8-bit RAW packer tests |
+| `firmware/enf/tests/stubs/test_port_stub.c` | 1 check → 4, pinning the new law |
+| `tools/mirrors/mirror_r590_adc8_scale.py` | **new** — 13 witnesses, exit 0 |
+| `tools/verify_checkout.py` | 6 R590 markers |
+
+**Host C# is deliberately untouched** — `RawI8` occurs in only three places,
+all in the decode path, and no fixture pinned the old wrong aggregate values.
+The fix needs a **firmware flash** to reach the board; the PC side needs
+nothing.
+
+---
+
 ## R589 — the first CI verdict in the project's history, and the first real bug it caught
 
 **Stamp:** `R282.589` · `0.1.589` · 2026-11-04
