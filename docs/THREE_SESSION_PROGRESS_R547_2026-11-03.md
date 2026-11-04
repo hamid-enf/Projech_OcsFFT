@@ -1,6 +1,6 @@
 # R547 — SL-10: RMS نویز فیلترشده با seed و پنجرهٔ مشخص
 
-**وضعیت:** در سندباکس کامپایل نشد؛ منتظر تست جمعی مالک. (۸ بررسی، فایل `SelfTest/FilteredNoiseRmsTests.cs`)
+**وضعیت (R551):** مالک اجرا کرد — `Passed: 5203 · Failed: 0`؛ هر ۳۵ بررسی این سشن سبز و **SL-10 بسته شد**. (۸ بررسی، فایل `SelfTest/FilteredNoiseRmsTests.cs`)
 
 پنجره و seed ثابت‌اند: `fs = 10 kHz`, `noiseRms = 0.1`, `Window = 100000`, `SeedA = 4242`, `SeedB = 99`.
 
