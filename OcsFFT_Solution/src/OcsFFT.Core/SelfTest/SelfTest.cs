@@ -214,6 +214,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Frame decoder accounting (R574)", FrameDecoderAccountingTests.Run);
             RunCase("Logic preset rates and export mask (R575)", LogicPresetLawTests.Run);
             RunCase("Pattern plan truth (R579)", PatternTruthLawTests.Run);
+            RunCase("Deep measurement, masks and block compaction (R582)", DeepMaskBlockTests.Run);
             RunCase("Signal modulation family + list sweep (E4.7)", ModulationFamilyTests.Run);
             RunCase("Sequence + burst - the playlist engine (E4.7)", SequenceBurstTests.Run);
             RunCase("Pulse + the arb library (E4.7)", PulseLibraryTests.Run);
