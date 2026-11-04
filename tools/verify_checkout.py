@@ -31,6 +31,19 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    # --- R599: XY, where a circle must stay a circle -------------------
+    ("R599", "the engine battery reaches XY and the aspect law",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "the aspect is preserved, never stretched to fill", None),
+    ("R599", "a single pair is a legitimate XY trace",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "One dot is a legitimate constellation", None),
+    ("R599", "an extreme aspect is refused, not drawn thin",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "drawn as a one-pixel hairline", None),
+    ("R599", "the XY mirror printed those laws first",
+     "tools/mirrors/mirror_r599_native_xy.py",
+     "where a circle must stay a circle", None),
     # --- R598: the LA's own lanes reach the battery --------------------
     ("R598", "the lane window is searched on index/fs, not time*fs",
      "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
@@ -144,7 +157,7 @@ MARKERS = [
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.598";', None),
+     'public const string Id = "R282.599";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",

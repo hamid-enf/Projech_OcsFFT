@@ -9,6 +9,49 @@ history; nothing is deleted.
 
 ---
 
+## R599 — XY, where a circle must stay a circle
+
+**The fifth engine area.** Lissajous figures, I/Q constellations,
+transfer curves. XY carries one duty the time-domain path never has: it
+must preserve its **aspect ratio**, or a circle is drawn as an ellipse
+and the instrument lies about the signal.
+
+**The aspect law, pinned.** `NativeXyAspect.TryFit` takes
+`scale = min(width/XSpan, height/YSpan)` — the SAME scale on both axes,
+which is the entire point — and then CENTRES the result. A square
+viewport in a 400x200 area draws a **200x200 square at Left = 100**, not
+a stretched 400x200 rectangle. A 2:1 viewport in a square area draws
+**400x200 at Top = 100**. Nothing below the 8-unit minimum is drawable,
+and an extreme aspect (1e6 : 1) is **refused rather than drawn as a
+one-pixel hairline**.
+
+**Also pinned** (mirror `mirror_r599_native_xy.py`, **18 laws, exit 0**):
+XY accepts a **single** pair, unlike the analog record which needs two —
+one dot is a legitimate constellation · a non-finite member is not a
+refusal but "no pair" · normalisation puts min at 0, centre at 0.5, max
+at 1 with both bounds inclusive · a hole yields no point AND severs the
+line · the survivors keep their **original `SampleIndex`** (0 and 3, not
+0 and 1) — which is what lets a readout name the real sample · an
+explicit break severs exactly one link · a pair outside the viewport
+yields no point yet the line may still cross the screen · the density
+grid is a fixed **48 x 32** that CLAMPS the far edge into the last cell
+instead of running off the array, and repeated hits stack in one cell ·
+the hit test measures distance in **screen** units, caps the radius at
+64 inclusive, and **on a tie retains the FIRST input sample**.
+
+**The mirror refuted the author once more.** The first draft of the
+screen-distance law queried `(0.5, 0.5)` — which IS one of the points,
+so the distance was zero at every scale and the law could not be seen.
+The mirror failed it; the query moved off the point.
+
+The battery is now **120 checks** over five engine areas.
+
+**Gates:** mirrors R595 (11), R596 (14), R597 (10), R598 (13), R599 (18)
+exit 0 · `mirror_integrity` clean · static **543/543 EXIT=0** ·
+`verify_checkout` CURRENT (61 markers), with every marker token verified
+CONTIGUOUS before writing it — the R598 lesson. Stamp
+**R282.599 / 0.1.599**. **C# UNVERIFIED.**
+
 ## R598 — the battery reaches the Logic Analyzer's own lanes
 
 **The fourth engine area, and the one with a history.**

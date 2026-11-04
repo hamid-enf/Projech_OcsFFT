@@ -88,6 +88,7 @@ namespace Enf.OcsFFT.App
             Navigation();
             Ticks();
             DigitalLanes();
+            XyPlot();
         }
 
         // ---- L1 -------------------------------------------------------
@@ -394,6 +395,166 @@ namespace Enf.OcsFFT.App
                 && NativeUniformProjection.Build(
                     rec, view, NativeEnvelopeProjection.MaxBins).VisibleSampleCount == 4,
                 "both bin-count extremes are accepted and see the whole record");
+        }
+
+        // ---- R599: the XY plot ---------------------------------------
+        // Lissajous figures, I/Q constellations, transfer curves. XY has
+        // one duty the time-domain path never has: it must preserve its
+        // ASPECT RATIO, or a circle is drawn as an ellipse and the
+        // instrument lies about the signal.
+        // Mirrored by tools/mirrors/mirror_r599_native_xy.py (18 laws).
+        private static void XyPlot()
+        {
+            NativeViewport v;
+            NativeViewport.TryCreate(-1.0, 1.0, -1.0, 1.0, out v);
+
+            // ---- the trace's own contract -----------------------------
+            CoreSelfTest.Check(
+                new NativeXyTrace(new double[] { 0.5 }, new double[] { 0.5 }, null).Count == 1,
+                "XY accepts a SINGLE pair — unlike the analog record, which needs two. "
+                + "One dot is a legitimate constellation");
+            CoreSelfTest.CheckThrows<ArgumentNullException>(
+                delegate { new NativeXyTrace(null, new double[] { 1.0 }, null); },
+                "a null X array is refused");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { new NativeXyTrace(new double[] { 1.0, 2.0 }, new double[] { 1.0 }, null); },
+                "mismatched X and Y lengths are refused");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { new NativeXyTrace(new double[0], new double[0], null); },
+                "an empty XY trace is refused");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { new NativeXyTrace(new double[] { 2e9 }, new double[] { 0.0 }, null); },
+                "a finite coordinate beyond the lab limit is refused");
+            CoreSelfTest.Check(
+                new NativeXyTrace(new double[] { double.NaN, 1.0 },
+                    new double[] { 0.0, double.PositiveInfinity }, null).Count == 2,
+                "a non-finite member is NOT a refusal — it simply means 'no pair'");
+
+            // ---- normalisation ----------------------------------------
+            NativeXyGeometry g = NativeXyProjection.Build(
+                new NativeXyTrace(new double[] { -1.0, 0.0, 1.0 },
+                                  new double[] { -1.0, 0.0, 1.0 }, null), v);
+            CoreSelfTest.Check(g.PointCount == 3
+                && g.PointAt(0).X == 0.0 && g.PointAt(0).Y == 0.0
+                && g.PointAt(1).X == 0.5 && g.PointAt(1).Y == 0.5
+                && g.PointAt(2).X == 1.0 && g.PointAt(2).Y == 1.0,
+                "normalisation puts the viewport's min at 0, its centre at 0.5 and its "
+                + "max at 1, with BOTH bounds inclusive");
+
+            // ---- holes sever the line, and indices survive ------------
+            NativeXyGeometry holed = NativeXyProjection.Build(
+                new NativeXyTrace(new double[] { 0.0, double.NaN, 0.5, 0.25 },
+                                  new double[] { 0.0, 0.5, double.NaN, 0.25 }, null), v);
+            CoreSelfTest.Check(holed.PointCount == 2
+                && holed.PointAt(0).SampleIndex == 0
+                && holed.PointAt(1).SampleIndex == 3,
+                "a pair with a non-finite member yields NO point, and the survivors keep "
+                + "their ORIGINAL SampleIndex — 0 and 3, not 0 and 1");
+            CoreSelfTest.Check(holed.SegmentCount == 0,
+                "a hole also SEVERS the line: the pair after it is not joined to the "
+                + "pair before it");
+
+            NativeXyGeometry broken = NativeXyProjection.Build(
+                new NativeXyTrace(new double[] { 0.0, 0.2, 0.4, 0.6 },
+                                  new double[] { 0.0, 0.2, 0.4, 0.6 },
+                                  new bool[] { false, false, true, false }), v);
+            CoreSelfTest.Check(broken.PointCount == 4 && broken.SegmentCount == 2,
+                "an explicit break severs one link and only one — index 0 is never a "
+                + "link either, so four points inside the viewport give two segments");
+
+            NativeXyGeometry outside = NativeXyProjection.Build(
+                new NativeXyTrace(new double[] { 0.0, 5.0, 0.5 },
+                                  new double[] { 0.0, 5.0, 0.5 }, null), v);
+            CoreSelfTest.Check(outside.PointCount == 2
+                && outside.PointAt(0).SampleIndex == 0
+                && outside.PointAt(1).SampleIndex == 2,
+                "a pair outside the viewport yields no POINT, yet the line may still "
+                + "cross the screen — the segments are clipped, not dropped");
+
+            // ---- the density grid -------------------------------------
+            NativeXyDensity d = NativeXyDensity.Build(NativeXyProjection.Build(
+                new NativeXyTrace(new double[] { -1.0, 1.0, 0.0 },
+                                  new double[] { -1.0, 1.0, 0.0 }, null), v));
+            CoreSelfTest.Check(NativeXyDensity.Columns == 48 && NativeXyDensity.Rows == 32
+                && d.VisiblePairs == 3 && d.OccupiedCells == 3 && d.MaxCellCount == 1
+                && d.CountAt(0, 0) == 1 && d.CountAt(47, 31) == 1 && d.CountAt(24, 16) == 1,
+                "density bins into a fixed 48 x 32 grid and CLAMPS the far edge into the "
+                + "last cell instead of running off the end of the array");
+            double[] same = new double[7];
+            NativeXyDensity stacked = NativeXyDensity.Build(NativeXyProjection.Build(
+                new NativeXyTrace(same, same, null), v));
+            CoreSelfTest.Check(stacked.VisiblePairs == 7 && stacked.OccupiedCells == 1
+                && stacked.MaxCellCount == 7,
+                "repeated hits stack in ONE cell: occupied stays 1 while the peak counts");
+
+            // ---- THE law of an XY plot: one scale, then centre --------
+            NativeXyLayout fit;
+            CoreSelfTest.Check(
+                NativeXyAspect.TryFit(v, 400.0, 200.0, out fit)
+                && fit.Width == 200.0 && fit.Height == 200.0
+                && fit.Left == 100.0 && fit.Top == 0.0,
+                "a SQUARE viewport in a 400x200 area draws a 200x200 SQUARE, centred "
+                + "horizontally — the aspect is preserved, never stretched to fill");
+            NativeViewport wide;
+            NativeViewport.TryCreate(0.0, 2.0, 0.0, 1.0, out wide);
+            NativeXyLayout fit2;
+            CoreSelfTest.Check(
+                NativeXyAspect.TryFit(wide, 400.0, 400.0, out fit2)
+                && fit2.Width == 400.0 && fit2.Height == 200.0
+                && fit2.Left == 0.0 && fit2.Top == 100.0,
+                "a 2:1 viewport in a square area draws 400x200, centred vertically");
+            NativeXyLayout bad;
+            CoreSelfTest.Check(NativeXyAspect.MinimumPlotSize == 8.0
+                && !NativeXyAspect.TryFit(v, 7.9, 100.0, out bad)
+                && !NativeXyAspect.TryFit(v, 100.0, 7.9, out bad)
+                && !NativeXyAspect.TryFit(v, double.NaN, 100.0, out bad)
+                && !NativeXyAspect.TryFit(v, 2e9, 100.0, out bad),
+                "nothing below the 8-unit minimum is drawable, and a NaN or oversized "
+                + "area is refused");
+            NativeViewport hairline;
+            NativeViewport.TryCreate(0.0, 1e6, 0.0, 1.0, out hairline);
+            CoreSelfTest.Check(!NativeXyAspect.TryFit(hairline, 100.0, 100.0, out bad),
+                "an extreme aspect is REFUSED rather than drawn as a one-pixel hairline");
+
+            // ---- the hit test -----------------------------------------
+            NativeXyGeometry hits = NativeXyProjection.Build(
+                new NativeXyTrace(new double[] { -1.0, 0.0, 1.0, 0.0 },
+                                  new double[] { -1.0, 0.0, 1.0, 0.0 }, null), v);
+            NativeSamplePoint found;
+            CoreSelfTest.Check(
+                NativeXyHitTest.TryNearest(hits, 0.5, 0.5, 100.0, 100.0, 10.0, out found)
+                && found.SampleIndex == 1,
+                "the hit test returns the nearest ORIGINAL pair, and on a TIE it retains "
+                + "the FIRST input sample — index 1, not the identical index 3");
+            CoreSelfTest.Check(
+                NativeXyHitTest.TryNearest(hits, 0.55, 0.55, 10.0, 10.0, 6.0, out found)
+                && !NativeXyHitTest.TryNearest(hits, 0.55, 0.55, 1000.0, 1000.0, 6.0, out found),
+                "distance is measured in SCREEN units: the same data offset is within "
+                + "reach on a small plot and out of reach on a large one");
+            CoreSelfTest.Check(
+                !NativeXyHitTest.TryNearest(hits, -0.1, 0.5, 100.0, 100.0, 10.0, out found)
+                && !NativeXyHitTest.TryNearest(hits, 1.1, 0.5, 100.0, 100.0, 10.0, out found)
+                && !NativeXyHitTest.TryNearest(hits, 0.5, 0.5, 0.0, 100.0, 10.0, out found)
+                && !NativeXyHitTest.TryNearest(hits, 0.5, 0.5, 100.0, 100.0, 0.0, out found)
+                && !NativeXyHitTest.TryNearest(hits, 0.5, 0.5, 100.0, 100.0, 64.1, out found)
+                && NativeXyHitTest.TryNearest(hits, 0.5, 0.5, 100.0, 100.0, 64.0, out found),
+                "the hit test's refusals, including the 64-unit radius cap whose boundary "
+                + "is inclusive");
+
+            // ---- Build's refusals -------------------------------------
+            CoreSelfTest.CheckThrows<ArgumentNullException>(
+                delegate { NativeXyProjection.Build(null, v); },
+                "XY Build refuses a null trace");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate {
+                    NativeXyProjection.Build(
+                        new NativeXyTrace(new double[] { 0.0 }, new double[] { 0.0 }, null),
+                        default(NativeViewport));
+                },
+                "XY Build refuses an invalid viewport");
+            CoreSelfTest.CheckThrows<ArgumentNullException>(
+                delegate { NativeXyDensity.Build(null); },
+                "the density grid refuses a null geometry");
         }
 
         // ---- R598: the digital lanes ---------------------------------
