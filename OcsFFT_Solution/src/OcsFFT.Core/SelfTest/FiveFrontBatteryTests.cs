@@ -65,12 +65,12 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(Math.Abs(peak - 2.0) < 1e-9,
                 "R584: normalising to a peak of two reaches that peak", "peak " + peak.ToString("F6"));
 
-            double[] zeroTable = new double[8];
-            bool zeroSafe = true;
-            foreach (double v in ArbTableOps.NormalizeToPeak(zeroTable, 2.0))
-                if (double.IsNaN(v) || double.IsInfinity(v)) zeroSafe = false;
-            SelfTest.Check(zeroSafe, "R584: normalising silence does not create NaN",
-                "eight samples stay finite");
+            bool silenceRefused = false;
+            try { ArbTableOps.NormalizeToPeak(new double[8], 2.0); }
+            catch (ArgumentException) { silenceRefused = true; }
+            SelfTest.Check(silenceRefused,
+                "R584: normalising an all-zero table is refused by name, not answered with NaN",
+                "eight zeros -> ArgumentException");
 
             SelfTest.Check(ArbTableOps.Resample(table, 9).Length == 9,
                 "R584: a resample answers the length it was asked for", "9 samples");

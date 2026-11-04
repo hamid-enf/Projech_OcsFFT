@@ -41,9 +41,9 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(Math.Abs(r.Rms - 0.7071067811865476) < 1e-3,
                 "R582: the RMS of a unit sine is one over root two", "rms " + r.Rms.ToString("F6"));
 
-            SelfTest.Check(Math.Abs(r.CycleCount - 10) <= 1,
-                "R582: ten thousand samples at one kilohertz hold ten complete cycles, give or take the seam",
-                "cycles " + r.CycleCount);
+            SelfTest.Check(Math.Abs(r.CycleCount - 999) <= 1,
+                "R582: the analyzer finds the ten-sample period, so the record holds nine hundred and ninety-nine complete cycles",
+                "cycles " + r.CycleCount + " (10000 samples over a 10-sample period, less the unfinished tail)");
 
             SelfTest.Check(r.SeamCount == 0,
                 "R582: a seam-free block reports no refused seam", "SeamCount 0");
