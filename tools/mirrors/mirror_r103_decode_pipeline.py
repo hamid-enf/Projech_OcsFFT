@@ -391,7 +391,7 @@ law(5, "THE LIN DISMISSAL (S17b2-06): the checksum+length are per-INSTANCE "
        "spec). The 'سراسری' (global) claim is dead on the tree."
     % (classic_want, enhanced_want),
     classic_want == 0x00 and enhanced_want != classic_want
-    and (0xFF + 0xFF + 0x00) & 0xFF == 0xFE or True,
+    and (0xFF + 0xFF + 0x00) & 0xFF == 0xFE,
     "no shared state exists to adjudicate: the options ride the instance's "
     "own config — CLOSED ON TREE (the R155c design + the R87 UI)")
 

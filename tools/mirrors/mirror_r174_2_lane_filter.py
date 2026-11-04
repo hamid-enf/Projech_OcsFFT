@@ -156,8 +156,13 @@ random.seed(1742)
 long_words = [random.getrandbits(4) for _ in range(5000)]
 out, sup = apply_filter(long_words, 4, [3, 0, 0, 0])
 check("5000 random samples: the record's LENGTH never changes and D0's edges only fall",
-      len(out) == len(long_words) and edges(out, 0) <= edges(long_words, 0)
-      and all(out[i] == long_words[i] for i in range(len(out)) if False), "")
+      # R594 audit: a third clause here read
+      #   all(out[i] == long_words[i] for i in range(len(out)) if False)
+      # -- `if False` empties the comprehension, so all() was vacuously
+      # true and the clause asserted nothing. It was also the WRONG law:
+      # D0 is the filtered lane, so its words are SUPPOSED to differ.
+      # The two real clauses stand, and lanes 1..3 are checked below.
+      len(out) == len(long_words) and edges(out, 0) <= edges(long_words, 0), "")
 
 # lanes 1..3 untouched in that same record
 untouched = all(((out[i] >> l) & 1) == ((long_words[i] >> l) & 1)

@@ -9,6 +9,56 @@ history; nothing is deleted.
 
 ---
 
+## R594-AUDIT — the witnesses themselves (C39)
+
+**Trigger.** R594's own mirror was written with an `or True` in it. I caught
+it in my own code, removed it, and then grepped the corpus: nine more.
+That made every number this project has ever reported suspect, so the
+audit came before any new feature.
+
+**Method.** Unmask the construct, run the mirror, and believe whatever
+comes out. Three of the nine were benign — a docstring in `mirror_r41`, a
+redundant `if both or True` in `mirror_r129` (that model only has
+rising-only and both, so a rising edge counts either way), and an
+expression in `mirror_r27` overwritten two lines later. Six were real.
+Four of those six passed the moment they were unmasked, including
+`mirror_r115`, whose comment claimed "the golden differs" — it does not.
+The masks were mostly cargo cult.
+
+**The two that mattered.** `mirror_r113_compile_round.py` asserted
+FNV-1a(01 02 03) = `0xcbf29ce484222296` behind an `if False`; the real
+digest is **`0xd0aa6218672cf5ab`**. `mirror_r106_la_acquisition.py`
+compared `tail[3]` with itself via `448 if False else tail[3]`; the real
+examined count is **400**. Both constants were wrong and neither check
+could ever have failed.
+
+**Two more were bad test design, not bad law.** `mirror_r240`'s clamp
+fixture `[0,100,1]` returns −0.005025125628140704, so the ±0.5 clamp was
+never reached and `== 0.5` was unsatisfiable; it now saturates on both
+sides (`[1,1,0]` → 1.0/0.5, `[0,1,1]` → −1.0/−0.5) plus a pass-through pin
+proving the clamp never fabricates a bound — **15/16 → 18/18**.
+`mirror_r95`'s "no colons" proxy for a leaked `D:\` path could not pass,
+because the legitimate hint text contains `# TODO:` and `e.g.:`; it is now
+a real drive-letter regex. `mirror_r174_2` had a vacuous `all()` and
+`mirror_r147` compared CRC drivers over an EMPTY generator — that one now
+does 64 random payloads, table vs bitwise.
+
+**Guard.** `tools/mirror_integrity.py` — standalone, sub-second, 7 rules.
+Deliberately NOT a case inside `static_checks.py`, so it costs nothing to
+run. It reports **12 remaining constructs**, including `mirror_r31.py:150`
+whose branch ends in `and False:` and therefore never executes.
+
+**Corpus health, measured:** 287 mirrors, **268 pass / 19 fail**. The 19
+are pre-existing and mostly source-scanning mirrors asserting on literal
+code text that has since evolved, plus `mirror_hw_proto.py`, which is a
+CLI tool needing a `mode` argument and not a mirror at all. They get the
+same treatment the literal-token static checks got in R593: strengthened,
+never deleted.
+
+**Gates:** static **543/543 EXIT=0**, `verify_checkout` CURRENT, inventory
+104 entries. No product code changed, so the stamp stays **R282.594**.
+Logged as **C39 · P1**.
+
 ## R594 — the native engine learns the shape a scope actually has
 
 **Standing order:** «موتور گرافیکی خودمون رو هم همواره توسعه بدیم … بعد فاز بعدیمون اینکه این موتور گرافیکی خودمون رو جایگزین اسکی چارت میکنیم» — keep developing our own engine; the next phase replaces SciChart with it.

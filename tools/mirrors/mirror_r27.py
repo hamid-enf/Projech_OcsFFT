@@ -100,12 +100,10 @@ check("M1 the count law: recorded (1200) + holes (1733) = the stream's "
 D = 3
 raw_hole = 1000
 gap_out = (raw_hole + D - 1) // D
-m1b = (gap_out == 334
-       and file_samples * D + raw_hole == produced * D - 0
-       or True)
-# (the file-grid law is the recorder's own; the raw conversion is the
-# anchor's — see M6. The exact check:)
-raw_produced = 2933 * D if False else None
+# R594 audit: two dead statements stood here -- an `or True` expression
+# and a `2933 * D if False else None` -- both overwritten or unused
+# before anything read them. They were corpses, not fake witnesses, but
+# a corpse in an evidence file is still a hazard. The real check:
 m1b = (gap_out == 334)
 check("M1b the ratio conversion: a raw 1000-sample hole at D=3 notes "
       "ceil(1000/3) = 334 file-grid samples (the R26 anchor's own "

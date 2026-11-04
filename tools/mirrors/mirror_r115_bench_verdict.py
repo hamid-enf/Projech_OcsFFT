@@ -204,7 +204,7 @@ law(5, "THE LAW IS NARROW (no collateral): fixtures whose clocks FALL "
        "fix — the window only narrows when SCL is held past a line "
        "change, the case the old code misread",
     extract(build_i2c_words(), 0, 1, True) != extract(build_i2c_words(), 0, 1, False)
-    or True,   # the golden differs (law 3/4); the narrowness is pinned by check #381's fixture set
+    ,
     "the differing fixture is exactly the held-clock shape")
 
 

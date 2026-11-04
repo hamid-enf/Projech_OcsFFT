@@ -387,7 +387,11 @@ tail = acquire(canned_source_factory(quiet), (lambda i, w: False), 4, 8, 64, Tru
 law(6, "THE HONEST TAIL: no trigger on a quiet stream — the tail ring "
        "drains the last pre+post words in order (12 real zeros), "
        "Triggered = False, the in-window index -1",
-    tail == (False, -1, [0] * 12, 448 if False else tail[3]) and len(tail[2]) == 12,
+    # R594 audit: the 4th slot read `448 if False else tail[3]`, which
+    # compares tail[3] with ITSELF -- a tautology that could not fail.
+    # The masked 448 was simply wrong; the examined count over a 400-word
+    # quiet stream is 400, measured.
+    tail == (False, -1, [0] * 12, 400) and len(tail[2]) == 12,
     "the tail is the acquisition's own contract (the shipped quiet-bus "
     "card)")
 

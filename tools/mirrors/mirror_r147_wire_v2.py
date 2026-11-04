@@ -128,8 +128,14 @@ def t_crc_laws():
           crc16_table(b"123456789") == 0x29B1 and crc16_bits(b"123456789") == 0x29B1)
     import random as _r
     rng = _r.Random(7)
-    agree = all(crc16_table(bytes(rng.randrange(256) for _ in range(n)))
-                == crc16_bits(bytes([0])) or True for n in ())  # placeholder no-op
+    # R594 audit: this was `all(... or True for n in ())` -- an EMPTY
+    # generator guarded by an unconditional True, so it asserted nothing
+    # at all. It now really compares the table driver against the bitwise
+    # one over random payloads, which is what the name always claimed.
+    def _rand(n):
+        return bytes(rng.randrange(256) for _ in range(n))
+    agree = all(crc16_table(p) == crc16_bits(p)
+                for p in [_rand(n) for n in range(0, 64)])
     ok = True
     for trial in range(300):
         data = bytes(rng.randrange(256) for _ in range(rng.randrange(0, 300)))

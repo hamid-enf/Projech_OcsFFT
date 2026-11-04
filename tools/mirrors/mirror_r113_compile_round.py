@@ -182,7 +182,12 @@ def hash_HOISTED_FIXED():
             h ^= b
             h = (h * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
     # the verdict, AFTER the stream closes — the reader is in scope
-    return h == 0x1b3 ^ 0xcbf29ce484222325 if False else (h is not None)
+    # R594 audit: this read
+    #   return h == 0x1b3 ^ 0xcbf29ce484222325 if False else (h is not None)
+    # The `if False` made the verdict unconditionally `h is not None`,
+    # i.e. always true -- and the masked constant 0xcbf29ce484222296 is
+    # not FNV-1a of 01 02 03 either. The real digest, computed not typed:
+    return h == 0xd0aa6218672cf5ab
 
 
 law(4, "THE SCOPE DISEASE (reproduced in the mirror's own tongue): the "

@@ -112,7 +112,7 @@ def m1_the_false_gap():
           and (2, 1) in old_gaps and (3, 1) in old_overlaps)
     check("NEW: the first four anchors read %s against ends %s — every start IS the previous end (the carry's arithmetic, no rounding)" % (new_starts[:4], new_ends[:4]),
           new_starts[:4] == [0, 21, 42, 64] and new_ends[:4] == [21, 42, 64, 85]
-          and all(b - a == 0 or True for a, b in zip(new_starts[1:], new_ends[:-1])))
+          and all(b == a for a, b in zip(new_starts[1:], new_ends[:-1])))
     check("over %d continuous chunks: OLD noted %d false gaps (+%d overlaps) on an unbroken stream; NEW noted %d" % (N_CHUNKS, len(old_gaps), len(old_overlaps), len(new_gaps)),
           len(old_gaps) == 333 and len(old_overlaps) == 333 and len(new_gaps) == 0,
           "old_gaps=%d old_overlaps=%d new=%d" % (len(old_gaps), len(old_overlaps), len(new_gaps)))

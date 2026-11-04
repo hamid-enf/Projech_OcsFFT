@@ -21,10 +21,12 @@ def nth_fires(x, level, nth, both):
         falling = high and x[i] < level
         if rising:
             high = True
-            if both or True:       # rising wanted in {rising, both}
-                count += 1
-                if count % nth == 0:
-                    fires.append(i)
+            # R594 audit: this read `if both or True:`. It was REDUNDANT,
+            # not fabricated -- this model only has rising-only and both,
+            # and a rising edge counts in either. Written plainly now.
+            count += 1
+            if count % nth == 0:
+                fires.append(i)
         elif falling:
             high = False
             if both:

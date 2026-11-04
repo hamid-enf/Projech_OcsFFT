@@ -162,7 +162,7 @@ for mode in ("AVG", "RMS", "SKIP", "SUM"):
     sum_k = k if mode == "SUM" else 1
     old_code = host_code(agg(mode, old_vals), mode, sum_k, True)
     new_code = host_code(agg(mode, new_vals), mode, sum_k, True)
-    check(abs(new_code) > abs(old_code) * 100 or mode == "SKIP" and True,
+    check(abs(new_code) > abs(old_code) * 100 or mode == "SKIP",
           "R590: %s is wrong today" % mode,
           "old code %.1f (%.4f V) -> fixed %.1f (%.4f V)"
           % (old_code, to_volts(old_code), new_code, to_volts(new_code)))

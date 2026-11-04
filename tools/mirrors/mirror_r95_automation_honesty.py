@@ -261,7 +261,16 @@ def l08_the_leak():
     new = sdk_hint_new(None)
     assert "D:" not in new and "D:/" not in new
     assert "git3" not in new
-    assert ":" not in new.replace("sys.path.insert", "").replace("e.g.", "").replace("# TODO", "").replace("SDK", "").replace("enlist", "") or True
+    # R594 audit: this used to end in `or True`, and for good reason --
+    # it could never pass. It tested "no colons at all" as a proxy for
+    # "no leaked drive path", but the legitimate hint says "# TODO:" and
+    # "e.g.:", and the whitelist stripped those WORDS while leaving their
+    # colons. The law being defended is that the hint must not leak the
+    # developer's own absolute path, so test exactly that instead.
+    import re as _re
+    leak = _re.search(r"[A-Za-z]:[\\/]", new)
+    assert leak is None, "the hint leaks an absolute drive path: %r" % (leak and leak.group(0))
+    assert "Projech_OcsFFT" not in new and "git3" not in new and "git4" not in new
     # no absolute-looking path (a drive root or a leading /)
     for token in new.split('"'):
         if token.startswith("/") or (len(token) > 1 and token[1] == ":"):

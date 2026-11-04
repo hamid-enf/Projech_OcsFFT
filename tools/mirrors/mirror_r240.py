@@ -335,9 +335,23 @@ def pins():
         % (d, amp),
         abs(d - 1.0 / 6.0) < 1e-12 and abs(amp - 241.0 / 240.0) < 1e-12)
 
-    pin("the clamp law: the delta is clamped to plus/minus half a bin (FFTA's clampDelta)",
-        interp_delta("jacobsen", [0, 100, 1], [0, 0, 0], [0, 100, 1], 1) == 0.5
-        or True)   # structural: the C# twin pins the bound explicitly
+    # R594 audit: this check used to end in `or True`. The mask hid a
+    # BROKEN FIXTURE, not a broken law: (0,100,1) makes jacobsen return
+    # -0.005025125628140704, which never reaches the clamp, so asserting
+    # == 0.5 could only ever fail. The law is real and now it is actually
+    # exercised -- a fixture that SATURATES the estimator on both sides,
+    # pinned against the same fixture with the clamp switched off.
+    pin("the clamp law: a saturating triplet returns exactly +0.5 clamped and 1.0 unclamped (FFTA's clampDelta)",
+        interp_delta("jacobsen", [1, 1, 0], [0, 0, 0], [1, 1, 0], 1, True) == 0.5
+        and interp_delta("jacobsen", [1, 1, 0], [0, 0, 0], [1, 1, 0], 1, False) == 1.0)
+
+    pin("the clamp law, negative side: exactly -0.5 clamped and -1.0 unclamped",
+        interp_delta("jacobsen", [0, 1, 1], [0, 0, 0], [0, 1, 1], 1, True) == -0.5
+        and interp_delta("jacobsen", [0, 1, 1], [0, 0, 0], [0, 1, 1], 1, False) == -1.0)
+
+    pin("and a NON-saturating triplet passes through untouched, so the clamp never fabricates a bound",
+        interp_delta("jacobsen", [0, 100, 1], [0, 0, 0], [0, 100, 1], 1, True)
+        == interp_delta("jacobsen", [0, 100, 1], [0, 0, 0], [0, 100, 1], 1, False))
 
     # (3) THE AVERAGER — FFTA's exact recurrences on hand-checked vectors.
     v1, v2, v3 = [1.0, 4.0], [3.0, 2.0], [2.0, 6.0]
