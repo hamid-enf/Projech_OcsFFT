@@ -98,6 +98,10 @@ namespace Enf.OcsFFT.Core.Signals
         /// samples (rounded).</summary>
         public static int CycleCount(double frequencyHz, double sampleRateHz, int tableLength)
         {
+            // R553: FoldFrequency already refuses a non-finite or negative
+            // frequency; this half did not, so a NaN quietly became
+            // (int)Math.Round(NaN) == 0 whole cycles. Same guard, same name.
+            NumericGuard.NonNegativeFinite(frequencyHz, "frequencyHz");
             NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (tableLength < 1) throw new ArgumentOutOfRangeException("tableLength");
             return (int)Math.Round(frequencyHz * tableLength / sampleRateHz);
