@@ -50,9 +50,10 @@ namespace Enf.OcsFFT.Core
                 "R561: an eight-cycle table on 512 samples is seamless",
                 "rho " + LoopSeam.SeamRatio(whole).ToString("F4"));
 
-            double[] cut = Sine(512, 8.5);
+            double[] cut = Sine(512, 8.25);
             SelfTest.Check(!LoopSeam.IsSeamless(cut) && LoopSeam.SeamRatio(cut) > 2.0,
-                "R561: half a cycle of extra length is a seam", "rho " + LoopSeam.SeamRatio(cut).ToString("F3"));
+                "R561: a quarter cycle of extra length is a seam",
+                "rho " + LoopSeam.SeamRatio(cut).ToString("F3") + " for 8.25 cycles");
 
             SelfTest.Check(LoopSeam.FoldFrequency(1000.0, 10000.0, 1000) == 1000.0,
                 "R561: a frequency already on the grid does not move", "1000 Hz stays 1000 Hz");

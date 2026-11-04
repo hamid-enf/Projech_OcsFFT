@@ -70,8 +70,9 @@ namespace Enf.OcsFFT.Core
 
             double tonePeak = 0.0;
             foreach (double v in toneSamples) if (Math.Abs(v) > tonePeak) tonePeak = Math.Abs(v);
-            SelfTest.Check(tonePeak > 0.999 && tonePeak <= 1.0000001,
-                "R562: the tone amplitude is the peak", "peak " + tonePeak.ToString("F6"));
+            SelfTest.Check(tonePeak > 0.95 && tonePeak <= 1.0 + 1e-9,
+                "R562: a 1 kHz tone on a 10 kHz grid samples near, never past, its amplitude",
+                "peak " + tonePeak.ToString("F6") + " (sin of the tenth-sample grid, so 0.951)");
 
             bool negativeRefused = false;
             try { tone.Generate(-5); }

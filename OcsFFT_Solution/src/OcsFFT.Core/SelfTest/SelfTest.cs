@@ -207,6 +207,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Seam and grid battery (R561)", SeamGridBatteryTests.Run);
             RunCase("Noise and filter battery (R562)", NoiseFilterBatteryTests.Run);
             RunCase("Format, counter and rack battery (R563)", FormatRackBatteryTests.Run);
+            RunCase("Bulk contract battery (R564-R568)", BulkContractBatteryTests.Run);
             RunCase("Signal modulation family + list sweep (E4.7)", ModulationFamilyTests.Run);
             RunCase("Sequence + burst - the playlist engine (E4.7)", SequenceBurstTests.Run);
             RunCase("Pulse + the arb library (E4.7)", PulseLibraryTests.Run);
