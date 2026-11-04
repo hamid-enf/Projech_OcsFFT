@@ -1,8 +1,8 @@
 # R552 / R553 — best whole-cycle length, grid ratio, and the cycle-count guard
 
-**وضعیت:** در سندباکس کامپایل نشد؛ منتظر تست جمعی مالک. (۱۶ بررسی + ۱ تغییر محصول)
+**وضعیت:** در سندباکس کامپایل نشد؛ منتظر تست جمعی مالک. (۱۵ بررسی + ۱ تغییر محصول) — **تأییدشده با تست مالک: `5218/0`**
 
-## R552 — ۱۱ بررسی
+## R552 — ۱۰ بررسی
 
 `SelfTest/SeamGridAndCycleGuardTests.cs`
 
@@ -33,4 +33,4 @@ NumericGuard.NonNegativeFinite(frequencyHz, "frequencyHz");
 
 ## انتظار از تست جمعی
 
-`5203 + 16 = 5219`، با بخش‌های `Best whole-cycle length (R552)` ۶ خط، `Sample grid ratio properties (R552)` ۵ خط و `Cycle count guards (R553)` ۵ خط.
+`5203 + 15 = 5218` ✅ (اجرای مالک)، با بخش‌های `Best whole-cycle length (R552)` ۶ خط، `Sample grid ratio properties (R552)` ۴ خط و `Cycle count guards (R553)` ۵ خط.
