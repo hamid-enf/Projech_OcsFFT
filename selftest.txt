@@ -502,6 +502,118 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R557: Reset() rewinds the emitted-word count
   [PASS] R557: a negative count is refused and zero yields nothing
 
+— Signal Lab math battery (R559)
+  [PASS] R559: sum is elementwise on all four samples
+  [PASS] R559: subtract keeps the sign of A minus B
+  [PASS] R559: multiply multiplies, and zero stays zero
+  [PASS] R559: AM is A times one plus half B, sample by sample
+  [PASS] R559: envelope max picks the larger magnitude-bearing sample
+  [PASS] R559: soft clip is 3 tanh of the sum over 3
+  [PASS] R559: every operator returns exactly the input length
+  [PASS] R559: B at zero leaves the sum and the AM untouched and zeroes the product
+  [PASS] R559: summing a signal with its negation is exactly zero
+  [PASS] R559: a modulation of minus two silences the carrier exactly
+  [PASS] R559: the soft clip never leaves plus or minus three and stays odd
+  [PASS] R559: for tiny inputs the soft clip is the plain sum, not a scaled one
+  [PASS] R559: envelope max does not care which channel is A
+  [PASS] R559: a thousand-sample cancellation is still exact
+  [PASS] R559: empty pairs stay empty for all six operators
+  [PASS] R559: an unmatched tail is refused by every operator
+  [PASS] R559: a missing B is refused, never read as silence
+
+— Sweep battery (R560)
+  [PASS] R560: the same sweep in two chunks equals the sweep in one call
+  [PASS] R560: Reset rewinds the sweep exactly
+  [PASS] R560: a constant 1 kHz sweep repeats every ten samples at 10 kHz
+  [PASS] R560: the legacy origin still starts one step ahead of zero
+  [PASS] R560: the amplitude is the peak, so 2.0 means a peak of two volts
+  [PASS] R560: a DC offset of 0.5 raises the mean to 0.5
+  [PASS] R560: the amplitude glide is linear in volts at every quarter
+  [PASS] R560: the generated samples follow the glide, the late window is louder
+  [PASS] R560: the bidirectional glide peaks at T/2 and comes home at T
+  [PASS] R560: the zero-phase origin starts exactly at zero
+  [PASS] R560: the exponential sweep stays finite and inside its amplitude
+  [PASS] R560: an exponential sweep from 200 to 4000 Hz really climbs in frequency
+  [PASS] R560: a sweep may fall as well as rise
+  [PASS] R560: SamplesEmitted adds across chunks
+  [PASS] R560: asking for zero samples emits nothing and changes no counter
+  [PASS] R560: a negative count is refused
+  [PASS] R560: a rising sweep wraps its ramp without a level cliff
+  [PASS] R560: an amplitude of zero is silence, not a normalised tone
+  [PASS] R560: the glide at zero amplitude reports zero at every time
+
+— Seam and grid battery (R561)
+  [PASS] R561: a rising ramp wraps by three natural steps and is refused
+  [PASS] R561: a two-sample step wraps by exactly one step, so it is legal
+  [PASS] R561: a one-sample table has no seam to measure
+  [PASS] R561: a constant table is seamless
+  [PASS] R561: a missing table is refused
+  [PASS] R561: an eight-cycle table on 512 samples is seamless
+  [FAIL] R561: half a cycle of extra length is a seam — rho 0.999
+  [PASS] R561: a frequency already on the grid does not move
+  [PASS] R561: zero folds to zero
+  [PASS] R561: 4996 Hz folds up to the Nyquist bin
+  [PASS] R561: the fold reports the grid value it lands on, it does not wrap it
+  [PASS] R561: zero frequency is zero cycles
+  [PASS] R561: the best length for 1 kHz at 10 kHz is a thousand samples
+  [PASS] R561: 3 kHz reduces to the same ten-sample step
+  [PASS] R561: no legal length in range reports minus one
+  [PASS] R561: a one-sample minimum is refused
+  [PASS] R561: the cycle count still refuses NaN and negatives
+  [PASS] R561: the fold refuses a NaN frequency
+  [PASS] R561: an identity grid offers one tick per sample and honours the cap
+  [PASS] R561: identity ticks never carry a fraction
+  [PASS] R561: a fast source and a zero tick budget are refused
+  [PASS] R561: NaN on either side of the grid is refused
+
+— Noise and filter battery (R562)
+  [PASS] R562: one seed reproduces twenty thousand samples
+  [PASS] R562: a neighbouring seed is a different stream
+  [PASS] R562: chunking does not change the noise
+  [PASS] R562: Reset rewinds the stream exactly
+  [PASS] R562: the white RMS lands on 0.1 within five percent
+  [PASS] R562: noise of zero is silence, not a low floor
+  [PASS] R562: a DC-only source is exactly the offset
+  [PASS] R562: a unit sine reads RMS 1 over root two
+  [FAIL] R562: the tone amplitude is the peak — peak 0.951057
+  [PASS] R562: a negative count is refused by the generator
+  [PASS] R562: a Nyquist cutoff is an exact passthrough
+  [PASS] R562: a cutoff above Nyquist is still a passthrough and stays finite
+  [PASS] R562: the normalised low-pass holds the 0.1 RMS
+  [PASS] R562: the plain low-pass attenuates instead of preserving
+  [PASS] R562: the filtered stream is deterministic for a fixed seed
+  [PASS] R562: the filter Reset rewinds the inner source and the state
+  [PASS] R562: NaN, zero and negative cutoffs and a missing source are all refused
+  [PASS] R562: a cutoff near DC stays finite and quiet
+  [PASS] R562: a wider cutoff passes more noise than a narrow one
+  [PASS] R562: the filter emits exactly the number of samples it is asked for
+  [PASS] R562: the filter reports its inner source rate
+
+— Format, counter and rack battery (R563)
+  [PASS] R563: one byte below a kilobyte stays a plain count
+  [PASS] R563: 1024 bytes roll into the kB unit
+  [PASS] R563: a gigabyte keeps its unit
+  [PASS] R563: zero and negative bytes read zero
+  [PASS] R563: a rate is the byte formatter plus a per-second suffix
+  [PASS] R563: only whole thousands become k
+  [PASS] R563: only whole millions become M
+  [PASS] R563: a half million falls back to k, not to a rounded M
+  [PASS] R563: the counter totals three adds
+  [PASS] R563: Reset clears the total and the window
+  [PASS] R563: one add after a reset is its own window
+  [PASS] R563: the default rack has one line per digital output
+  [PASS] R563: every default line config exists
+  [PASS] R563: a default rack drives every line low
+  [PASS] R563: all latched lines set the whole output mask
+  [PASS] R563: lines one and three make the word ten
+  [PASS] R563: the rack counts the words it emitted
+  [PASS] R563: the count adds across calls
+  [PASS] R563: Reset rewinds the word count
+  [PASS] R563: a negative word count is refused
+  [PASS] R563: zero words emits nothing and counts nothing
+  [PASS] R563: the rack reports the rate it was built with
+  [PASS] R563: a faster rack still works
+
 — Signal modulation family + list sweep (E4.7)
   [PASS] pm: dev 90 deg + constant +1 -> exactly cos(2*pi*f*t) (formula re-implementation, max diff 9.62E-014)
   [PASS] pm: deviation 0 == pure carrier RMS (the modulator is ignored)
@@ -3364,15 +3476,15 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] tail reports skipped
 
 — TerminalRenderer
-  [PASS] partial lines joined across chunks: 10:01:13.285Hello\n10:01:13.285ping\n
+  [PASS] partial lines joined across chunks: 10:07:38.077Hello\n10:07:38.077ping\n
   [PASS] tx rendered
   [PASS] timestamp at line starts only
-  [PASS] direction switch breaks the line: 10:01:13.292abc\n10:01:13.292def\n
+  [PASS] direction switch breaks the line: 10:07:38.083abc\n10:07:38.083def\n
   [PASS] hex mode renders hex: 41 42
 
   [PASS] hexdump hex column
   [PASS] hexdump ascii column
-  [PASS] split UTF-8 reassembled: 10:01:13.292Hé
+  [PASS] split UTF-8 reassembled: 10:07:38.084Hé
 
 — CommandButton
   [PASS] auto-send below minimum rejected
@@ -5661,5 +5773,12 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] logic push: u16 sequence wrap 65535 to 0 remains contiguous
   [PASS] R187: SetLogicMaxPerf syncs host Stop(), unlocks 20 MS/s Port H, and restores active DAC on exit
 ============================================================
-Core self-test — Passed: 5244   Failed: 0
-Slowest cases: Transport/ENF device (R248) 6302 ms · STFT 3963 ms · The Morlet scalogram (R196) 3570 ms · The lock meter (GPT-F15) 1849 ms · Scope 1258 ms
+Core self-test — Passed: 5344   Failed: 2
+Slowest cases: Transport/ENF device (R248) 6355 ms · STFT 3583 ms · The Morlet scalogram (R196) 3330 ms · The lock meter (GPT-F15) 1777 ms · Scope 1399 ms
+============================================================
+FAILURES (2) — copy this block back instead of the whole log
+— Seam and grid battery (R561)
+  [FAIL] R561: half a cycle of extra length is a seam — rho 0.999
+— Noise and filter battery (R562)
+  [FAIL] R562: the tone amplitude is the peak — peak 0.951057
+============================================================
