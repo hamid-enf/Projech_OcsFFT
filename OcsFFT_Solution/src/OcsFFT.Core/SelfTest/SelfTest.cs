@@ -202,6 +202,11 @@ namespace Enf.OcsFFT.Core
             RunCase("Display formatters (R554)", StatsFormatTests.Run);
             RunCase("Sweep constructor guards (R555)", SweepConstructorGuardTests.Run);
             RunCase("Rate counter and output rack (R557)", RateCounterAndOutputRackTests.Run);
+            RunCase("Signal Lab math battery (R559)", MathOpBatteryTests.Run);
+            RunCase("Sweep battery (R560)", SweepBatteryTests.Run);
+            RunCase("Seam and grid battery (R561)", SeamGridBatteryTests.Run);
+            RunCase("Noise and filter battery (R562)", NoiseFilterBatteryTests.Run);
+            RunCase("Format, counter and rack battery (R563)", FormatRackBatteryTests.Run);
             RunCase("Signal modulation family + list sweep (E4.7)", ModulationFamilyTests.Run);
             RunCase("Sequence + burst - the playlist engine (E4.7)", SequenceBurstTests.Run);
             RunCase("Pulse + the arb library (E4.7)", PulseLibraryTests.Run);
