@@ -1,4 +1,6 @@
-﻿**R282.583، ۲۰۲۶-۱۱-۰۳:** اجرای مالک `6325/2` — دو شاهد شمارش سیکل در `DeepMeasure` اصلاح شد (شمارش مرزمحور: `999` و اختلاف دقیق `1000`). نقشهٔ هفت‌جریان (Scope، Signal Lab، Waveform editor، Measurement، Digital output، Logic analyzer، Offload) ثبت شد. انتظار `6327/0`.
+﻿**R282.584، ۲۰۲۶-۱۱-۰۳:** پنج جبهه در یک راند با ۲۴ شاهد: Scope (`CursorMath`)، Waveform editor (`ArbTableOps`)، Digital output (`PatternTable`/`SerialPattern`)، Logic analyzer (`CompactMaskedPrefix`). انتظار `6351`. [شرح](THREE_SESSION_PROGRESS_R584_2026-11-03.md).
+
+**R282.583، ۲۰۲۶-۱۱-۰۳:** اجرای مالک `6325/2` — دو شاهد شمارش سیکل در `DeepMeasure` اصلاح شد (شمارش مرزمحور: `999` و اختلاف دقیق `1000`). نقشهٔ هفت‌جریان (Scope، Signal Lab، Waveform editor، Measurement، Digital output، Logic analyzer، Offload) ثبت شد. انتظار `6327/0`.
 
 **R282.582، ۲۰۲۶-۱۱-۰۳:** سه خانوادهٔ نو با ۱۹ شاهد: `DeepMeasure` (۱۱: اکسترمم‌های شبکه، RMS، ۱۰ سیکل، `NaN` شمرده‌شده)، `MaskLibrary` (۳: ساخت پوشش و دو رد)، `LogicBlock.Compact` (۵: تعداد run). انتظار `6327`. [شرح](THREE_SESSION_PROGRESS_R582_2026-11-03.md).
 
