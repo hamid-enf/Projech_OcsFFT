@@ -31,6 +31,32 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    # --- R588: the live capture stops losing samples to a UI stall ---------
+    ("R588", "the triple-buffered ingest type exists in Core",
+     "OcsFFT_Solution/src/OcsFFT.Core/Capture/LiveIngestBuffer.cs",
+     "public sealed class LiveIngestBuffer", None),
+    ("R588", "the LA worker writes to the ingest buffer instead of locking the record",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
+     "_liveIngest.Write(words, words.Length", None),
+    ("R588", "the drain joins the buffer to the ring (TryEnter for the worker)",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
+     "private void DrainLiveIngest(bool blocking)", None),
+    ("R588", "StopLive drains the staged backlog BEFORE freezing the record",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
+     "if (_liveIngest != null) _liveIngest.Flush();", None),
+    ("R588", "the self-test battery is registered and will run",
+     "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+     "LiveIngestBufferTests.Run", None),
+    ("R588", "the measured-witness mirror is present (no more guessed expected values)",
+     "tools/mirrors/mirror_r588_live_ingest.py",
+     "mirror_r588_live_ingest: all invariants hold", None),
+    ("R588", "the build stamps are back on the R114 parity law",
+     "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
+     'public const string Id = "R282.588";', None),
+    # --- R587: the CI build of record (activation is the owner's one copy) --
+    ("R587", "the CI workflow that puts a real compiler in the loop",
+     "tools/ci/build-and-selftest.yml",
+     "name: build-and-selftest", None),
     ("R441-SCOPE-SAMPLE", "Scope JSON samples use the shared exact-number formatter",
      "OcsFFT_Solution/src/OcsFFT.Core/Signals/ScopeExport.cs",
      "writer.Write(Json.FormatDouble(channels[c][channels[c].Length - rows + i]));", None),
