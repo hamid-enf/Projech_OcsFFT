@@ -1,4 +1,4 @@
-> **مرجع به‌روز v0.11 و self-test ۲۰۲۶-۱۱-۰۲:** [سند سه سشن و وضعیت تک‌تک شناسه‌ها](DEBUGS_V011_REFERENCE_2026-11-02.md) را بر تاریخچهٔ پایین مقدم بدانید. گزارش کاربر **R282.484، 5127/0** است، اما دو placeholder مربوط به FFTA و Script Lab در همان شمارش **skipped** هستند؛ آزمون Windows/WPF یا برد فرض نشود. ممیزی تازه اختلاف مقیاس ۸بیتی RAW و پنج حالت انتقال دیگر را در `EnfDevice` با برد ساختگی بازتولید کرد؛ diagnostic با **exit 1** باز است.
+﻿> **مرجع به‌روز v0.11 و self-test ۲۰۲۶-۱۱-۰۲:** [سند سه سشن و وضعیت تک‌تک شناسه‌ها](DEBUGS_V011_REFERENCE_2026-11-02.md) را بر تاریخچهٔ پایین مقدم بدانید. گزارش کاربر **R282.484، 5127/0** است، اما دو placeholder مربوط به FFTA و Script Lab در همان شمارش **skipped** هستند؛ آزمون Windows/WPF یا برد فرض نشود. ممیزی تازه اختلاف مقیاس ۸بیتی RAW و پنج حالت انتقال دیگر را در `EnfDevice` با برد ساختگی بازتولید کرد؛ diagnostic با **exit 1** باز است.
 >
 > **وضعیت تاریخی R477–R484:** گزارش پیشین کاربر **Core 5115/0** با build و skipped نامعلوم بود؛ جدول‌های تاریخی پایین حفظ شده‌اند. [`R484`](SCOPE_MSO_SPI_INTEGRITY_R484_2026-11-02.md) و کد جاری را بر snapshotهای قبلی مقدم بدانید.
 >
@@ -184,11 +184,11 @@
 | SL-23 | گزارش خود موارد SNR، WaveOut layout، speaker ring و چند مولد را صحیح ارزیابی کرده؛ باگ جدید محسوب نشوند، اما مستقلاً همه بازآزمایی نشدند. |
 | SL-24 | **اصلاح:** Undo/Redo جدول جاری را clone و نرخ/source note را همراه snapshot بازمی‌گرداند؛ C# **۱۳/۰** شامل مدل ۱۰٬۰۰۰ عملیات، fake-UI **۷/۰**، structural **۱۲/۱۲** و mirror **۱۷/۱۷**. history هر کانال جداست؛ copy مقصد، swap و tracked build هدف را invalidate می‌کنند. تنظیمات خروجی مانند scale/offset/invert/range fit داخل history نیستند و UI صریح می‌گوید. XAML/WPF واقعی اجرا نشده است. |
 | SL-25 | **اصلاح محافظه‌کار و مصنوعی:** بازگشت کاذب plateau در C# بازتولید و continuation/excursion به آن افزوده شد؛ **6/18→24/0** و دو جهش. cut معتبر ممکن است به‌دلیل شواهد ناکافی رد شود؛ period و pin واقعی بازند. |
-| SL-26 | باز: قرارداد resample حلقه‌ای در برابر endpoint-inclusive و حفظ سازگاری با مصرف‌کنندگان. |
+| SL-26 | **بسته (شاهد در Self-Test، build R282.538):** هر دو قرارداد pin شده‌اند — `arb ops: resample is endpoint-inclusive linear ([0,10] -> [0, 2.5, 5, 7.5, 10])` و `arb ops: periodic resample interpolates the last-to-first seam; fixed fs changes period`؛ مصرف‌کننده‌ها (Arb ops) روی همین دو مسیر کار می‌کنند. |
 | SL-27 | باز: پیچیدگی moving average، لبه/phase و حالت دایره‌ای؛ قبل از تغییر benchmark و مرجع عددی. |
 | SL-28 | باز: توضیح پیش‌فرض DC shift، محدودیت و مقایسهٔ خروجی/جدول خام. |
 | SL-29 | **اصلاح با قرارداد صریح:** parser sweep/Arb/FSK توکن نامعتبر و non-finite را با index رد می‌کند و جدول جزئی نمی‌دهد. comma/semicolon/whitespace جداکننده‌اند؛ `1,25` دو مقدار است و tooltip هشدار می‌دهد. C# **10/10** و wiring **2/2**؛ UI واقعی هنوز اجرا نشده است. |
-| SL-30 | باز: تعریف Smooth/anchor و seam؛ روش جایگزین را بدون سازگاری فرض نکن. |
+| SL-30 | **بسته (شاهد در Self-Test، build R282.538):** anchor مرکزی با لبه‌های جزئی و حالت دوره‌ای با درز، هر دو عددی pin شده‌اند — `arb smooth: the centered moving average with partial edges ([0,10,0,10] w3 -> [5, 3.33, 6.67, 5])`، `arb smooth: periodic mode averages across the seam instead of partial edges`، `arb smooth: window 1 is the identity`. |
 | SL-31 | گزارش presets و UI آموزشی را Info دانسته و منطق grade را نخوانده؛ مورد باگ اثبات‌شده نیست. |
 
 ایده‌های این سشن، نه تغییرات انجام‌شده: خودراستی‌آزمایی recipe، سنتز coherent و پیش‌جبران ZOH، band-limited oscillator/DDS، دادهٔ واقعی با pulse shaping، بردار ground-truth Peeler، تزریق نقص seedدار، dither/noise shaping و پخش ring-buffer با underrun. بدون اثبات عددی/بردی وارد مسیر واقعی نشوند.
