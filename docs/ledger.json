@@ -1,0 +1,104 @@
+{
+  "updated": "2026-11-03",
+  "commit": "R282.584",
+  "streams": [
+    {
+      "id": 1,
+      "name": "Scope",
+      "done": 4,
+      "open": 17,
+      "queued": 6
+    },
+    {
+      "id": 2,
+      "name": "Mixed / Measurement / Signal Lab",
+      "done": 35,
+      "open": 22,
+      "queued": 3
+    },
+    {
+      "id": 3,
+      "name": "LA / Digital Output / offload",
+      "done": 1,
+      "open": 50,
+      "queued": 24
+    }
+  ],
+  "closed": [
+    {
+      "row": "SL-26",
+      "front": 2,
+      "witness": "selftest 62-63"
+    },
+    {
+      "row": "SL-30",
+      "front": 2,
+      "witness": "selftest 333-335"
+    },
+    {
+      "row": "SL-32",
+      "front": 2,
+      "witness": "AM/DSB sideband section"
+    },
+    {
+      "row": "SL-14",
+      "front": 2,
+      "witness": "Signal Lab math contract (R544)"
+    },
+    {
+      "row": "SL-11",
+      "front": 2,
+      "witness": "Sweep phase origin (R545)"
+    },
+    {
+      "row": "SL-10",
+      "front": 2,
+      "witness": "Filtered noise RMS (R547)"
+    },
+    {
+      "row": "SL-15",
+      "front": 2,
+      "witness": "selftest 4114-4123"
+    },
+    {
+      "row": "SL-17",
+      "front": 2,
+      "witness": "selftest 62-63, 121"
+    },
+    {
+      "row": "SL-27",
+      "front": 2,
+      "witness": "selftest 333-335"
+    },
+    {
+      "row": "SL-04",
+      "front": 2,
+      "witness": "selftest 76-77 + R549/R561"
+    },
+    {
+      "row": "SL-12",
+      "front": 2,
+      "witness": "selftest 23-24, 204-205"
+    },
+    {
+      "row": "SL-28",
+      "front": 2,
+      "witness": "DC offset (R571), run 6308/0"
+    },
+    {
+      "row": "SL-13",
+      "front": 2,
+      "witness": "Live budget (R572) + decoder (R574), run 6308/0"
+    },
+    {
+      "row": "SL-05",
+      "front": 2,
+      "witness": "Live budget ceiling (R572), run 6308/0"
+    },
+    {
+      "row": "SL-18",
+      "front": 2,
+      "witness": "Spectral coherence (R573), run 6308/0"
+    }
+  ]
+}
