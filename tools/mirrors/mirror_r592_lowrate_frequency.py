@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+# =====================================================================
+# R592 — C03 reproduced: why the scope gives NO frequency at the
+# low-rate dial.
+#
+#   «الان 50 هرتز بود، فرکانس چنل یک رو به هم نداد»
+#   "it was 50 Hz and it didn't give me channel 1's frequency"
+#
+# docs/BUG_INVENTORY_R271.md C03 (P0, REPORTED) guessed two causes:
+#   (a) the rate source is the dial, not the effective rate
+#   (b) the min-cycles gate does not re-evaluate at effective rates
+#
+# (a) IS WRONG. Traced in R592:
+#     MeasurementRateHz() -> _drainStatsPublished.AcqRateHz
+#                         -> _drainAcqRateHz = rate
+#                         -> geo.ActiveSampleRate = _activeSampleRate
+#     and _activeSampleRate = boardEffGrid / _decimFactor = 925 S/s at
+#     the 1 kS/s dial. The effective rate is already what the engine is
+#     handed. There is no dial leak.
+#
+# (b) There is no "min-cycles gate" either. The real gate is
+#     RunningMeasurements.AdaptStaleReference(), and this mirror is a
+#     faithful port of it plus the Schmitt edge detector, so the
+#     condition can be measured instead of argued.
+#
+# THE ACTUAL MECHANISM UNDER TEST
+#   * every AdaptCadence = 1024 SAMPLES FED, AdaptStaleReference asks
+#     whether the RECORD WINDOW's extremes still reach both stamp rails:
+#         drives = rmax >= mid + band && rmin <= mid - band
+#     with band = 5% of the running reference Vpp.
+#   * if not, RebuildEdgeReference() wipes the crossing ring
+#     (_crossingCount = 0).
+#   * FrequencyHz needs >= 2 crossings, so a wipe blanks the reading
+#     until two fresh up-crossings exist.
+#   * the record window is ceil(effectiveRate * 10 * secondsPerDiv)
+#     SAMPLES -- the R275 "the record describes the VISIBLE WINDOW" law.
+#
+# The question this mirror answers with numbers: for which
+# (signal Hz, s/div, effective rate) does the reading go to zero, and is
+# it a flicker or a permanent zero?
+# =====================================================================
+
+import math
+import sys
+
+FAILURES = []
+ADAPT_CADENCE = 1024
+CROSSING_RING = 64
+
+
+def check(ok, name, detail=""):
+    print(("[PASS] " if ok else "[FAIL] ") + name + ("  " + detail if detail else ""))
+    if not ok:
+        FAILURES.append(name)
+
+
+class Running(object):
+    """A faithful port of the parts of RunningMeasurements that decide
+    whether FrequencyHz answers: the run-continuous reference, the R282x
+    asymmetric Schmitt, the R275/R276 record window and its rebuild."""
+
+    def __init__(self, rec_window):
+        self.rec_window = rec_window      # samples; 0 = trigger regime
+        self.ref_min = 0.0
+        self.ref_max = 0.0
+        self.ref_has = False
+        self.up_armed = False
+        self.down_armed = False
+        self.epoch_min = float("inf")
+        self.crossings = []               # absolute sub-sample positions
+        self.down_count = 0
+        self.samples_since_up = 0
+        self.abs_index = 0
+        self.adapt_fed = 0
+        self.record = []                  # the last rec_window samples
+        self.rebuilds = 0
+        self.last_sample = None
+
+    # -- the record ring ------------------------------------------------
+    def _record_push(self, s):
+        if self.rec_window <= 0:
+            return
+        self.record.append(s)
+        if len(self.record) > self.rec_window:
+            del self.record[0:len(self.record) - self.rec_window]
+
+    # -- R276 ------------------------------------------------------------
+    def _rebuild(self, rmin, rmax):
+        self.ref_min = rmin
+        self.ref_max = rmax
+        self.up_armed = True
+        self.epoch_min = float("inf")
+        self.down_armed = False
+        self.crossings = []
+        self.down_count = 0
+        self.rebuilds += 1
+
+    def _adapt(self):
+        if self.rec_window <= 0 or not self.ref_has or not self.record:
+            return
+        rmin, rmax = min(self.record), max(self.record)
+        if rmax <= rmin:
+            return                        # a flat window never rebuilds
+        ref_vpp = self.ref_max - self.ref_min
+        if ref_vpp <= 0:
+            self._rebuild(rmin, rmax)
+            return
+        mid = 0.5 * (self.ref_min + self.ref_max)
+        band = 0.05 * ref_vpp
+        drives = rmax >= mid + band and rmin <= mid - band
+        pace_stale = False
+        if len(self.crossings) >= 2:
+            med = self.median_interval()
+            if med > 0 and self.samples_since_up > 3.0 * med:
+                pace_stale = True
+        if (not drives) or pace_stale:
+            self._rebuild(rmin, rmax)
+
+    # -- the feed ---------------------------------------------------------
+    def add(self, sample):
+        if not self.ref_has:
+            self.ref_min = self.ref_max = sample
+            self.ref_has = True
+        else:
+            if sample < self.ref_min:
+                self.ref_min = sample
+            if sample > self.ref_max:
+                self.ref_max = sample
+        if sample < self.epoch_min:
+            self.epoch_min = sample
+        self.samples_since_up += 1
+        self._record_push(sample)
+
+        mid = 0.5 * (self.ref_min + self.ref_max)
+        if self.ref_max > self.ref_min:
+            band = 0.05 * (self.ref_max - self.ref_min)
+            if not self.up_armed:
+                if sample < mid:
+                    self.up_armed = True
+            elif sample >= mid + band:
+                self.up_armed = False
+                self.samples_since_up = 0
+                if self.epoch_min < mid:
+                    prev = self.last_sample if self.last_sample is not None else sample
+                    denom = sample - prev
+                    f = (mid + band - prev) / denom if denom > 0 else 0.0
+                    f = min(1.0, max(0.0, f))
+                    self.crossings.append(self.abs_index - 1 + f)
+                    if len(self.crossings) > CROSSING_RING:
+                        del self.crossings[0]
+            if not self.down_armed:
+                if sample > mid:
+                    self.down_armed = True
+            elif sample <= mid - band:
+                self.down_armed = False
+                self.down_count += 1
+
+        self.last_sample = sample
+        self.abs_index += 1
+        self.adapt_fed += 1
+        if self.adapt_fed % ADAPT_CADENCE == 0:
+            self._adapt()
+
+    # -- the readers -------------------------------------------------------
+    def median_interval(self):
+        if len(self.crossings) < 2:
+            return 0.0
+        gaps = [b - a for a, b in zip(self.crossings, self.crossings[1:]) if b > a]
+        if not gaps:
+            return 0.0
+        gaps.sort()
+        n = len(gaps)
+        return gaps[n // 2] if n % 2 else 0.5 * (gaps[n // 2 - 1] + gaps[n // 2])
+
+    def frequency_hz(self, rate):
+        med = self.median_interval()
+        if med <= 0:
+            return 0.0
+        if self.samples_since_up > 3.0 * med:
+            return 0.0
+        return rate / med
+
+
+def run_case(sig_hz, rate_hz, sec_per_div, seconds=6.0, amp=1.0):
+    """Feed a clean sine and sample the reading the way the UI does
+    (once per 50 ms repaint). Returns (readings, rebuilds, rec_window)."""
+    rec_window = int(math.ceil(rate_hz * 10.0 * sec_per_div))
+    m = Running(rec_window)
+    n = int(rate_hz * seconds)
+    tick = max(1, int(rate_hz * 0.05))
+    readings = []
+    for i in range(n):
+        m.add(amp * math.sin(2.0 * math.pi * sig_hz * i / rate_hz))
+        if i % tick == 0 and i > tick:
+            readings.append(m.frequency_hz(rate_hz))
+    return readings, m.rebuilds, rec_window
+
+
+print("=" * 70)
+print("R592 — C03 reproduced: the low-rate frequency readout")
+print("=" * 70)
+
+# ---------------------------------------------------------------------
+# 1. the healthy case -- a long visible window
+# ---------------------------------------------------------------------
+print("\n-- 1. control: 50 Hz at the 1 kS/s dial, 100 ms/div --")
+r, rebuilds, win = run_case(50.0, 925.0, 0.100)
+good = sum(1 for v in r if abs(v - 50.0) < 0.5)
+check(good == len(r) and rebuilds == 0,
+      "R592: a visible window holding many cycles reads 50 Hz on every tick",
+      "window %d samples, %d/%d good, %d rebuilds" % (win, good, len(r), rebuilds))
+
+# ---------------------------------------------------------------------
+# 2. THE BUG -- the visible window is shorter than one cycle
+# ---------------------------------------------------------------------
+print("\n-- 2. the failure: the same signal, a short timebase --")
+r, rebuilds, win = run_case(50.0, 925.0, 0.001)
+zeros = sum(1 for v in r if v == 0.0)
+check(zeros > 0,
+      "R592: at 1 ms/div the reading COLLAPSES TO ZERO -- C03 reproduced",
+      "window %d samples (%.1f%% of a cycle), %d/%d ticks blank, %d rebuilds"
+      % (win, 100.0 * win / (925.0 / 50.0), zeros, len(r), rebuilds))
+
+check(rebuilds > 0,
+      "R592: and the cause is AdaptStaleReference wiping the crossing ring",
+      "%d rebuilds in 6 s" % rebuilds)
+
+# ---------------------------------------------------------------------
+# 3. the condition, swept -- window vs one signal period
+# ---------------------------------------------------------------------
+print("\n-- 3. the exact condition --")
+rows = []
+for spd in (0.0005, 0.001, 0.0018, 0.002, 0.005, 0.010, 0.050):
+    r, rb, win = run_case(50.0, 925.0, spd)
+    cycles = (10.0 * spd) * 50.0          # visible window in signal periods
+    blank = sum(1 for v in r if v == 0.0)
+    rows.append((spd, cycles, win, blank, len(r), rb))
+    print("     %7.4f s/div  window %6.2f cycles (%4d samples)  "
+          "blank %2d/%2d ticks  rebuilds %d"
+          % (spd, cycles, win, blank, len(r), rb))
+
+broken = [x for x in rows if x[3] > 0]
+healthy = [x for x in rows if x[3] == 0]
+# State only what was measured: every blanking window is strictly below
+# one period, and the worst healthy window is at or below one period too,
+# so the boundary is BRACKETED, not pinned. Do not claim a sharp edge the
+# sweep did not resolve.
+check(broken and healthy
+      and max(x[1] for x in broken) < min(x[1] for x in healthy),
+      "R592: blanking is confined to the SHORTEST windows and the two "
+      "regimes are cleanly separated by window length",
+      "blanks up to %.2f cycles; clean from %.2f cycles"
+      % (max(x[1] for x in broken), min(x[1] for x in healthy)))
+
+# ---------------------------------------------------------------------
+# 4. it is NOT the sample rate -- the same window fails at 1 MS/s
+# ---------------------------------------------------------------------
+print("\n-- 4. the inventory blamed the dial; the dial is innocent --")
+r_lo, rb_lo, win_lo = run_case(50.0, 925.0, 0.001)
+r_hi, rb_hi, win_hi = run_case(50.0, 1.0e6, 0.001, seconds=2.0)
+blank_lo = sum(1 for v in r_lo if v == 0.0)
+blank_hi = sum(1 for v in r_hi if v == 0.0)
+check(blank_lo > 0 and blank_hi > 0,
+      "R592: the SAME 1 ms/div window blanks at 925 S/s AND at 1 MS/s",
+      "925 S/s: %d blank (%d samples) | 1 MS/s: %d blank (%d samples)"
+      % (blank_lo, win_lo, blank_hi, win_hi))
+
+check(rb_hi > rb_lo,
+      "R592: a high rate feeds 1024 samples sooner, so it rebuilds MORE "
+      "often -- the dial only changes the CADENCE, never the verdict",
+      "rebuilds %d at 925 S/s vs %d at 1 MS/s" % (rb_lo, rb_hi))
+
+# ---------------------------------------------------------------------
+# 5. the real rate dependency: how long a blank LASTS
+# ---------------------------------------------------------------------
+print("\n-- 5. severity vs rate, MEASURED (not modelled) --")
+# The adapt cadence is 1024 SAMPLES FED, so a FASTER rate reaches the
+# check more often in wall-clock terms. Measure the blanking directly at
+# each rate instead of predicting it.
+sev = []
+for rate in (925.0, 3700.0, 1.0e6):
+    rr, rbb, ww = run_case(50.0, rate, 0.001, seconds=2.0)
+    blanks = sum(1 for v in rr if v == 0.0)
+    sev.append((rate, blanks, len(rr), rbb))
+    print("     %9.0f S/s  window %6d samples  blank %3d/%3d ticks  "
+          "rebuilds %4d  (adapt every %.4f s)"
+          % (rate, ww, blanks, len(rr), rbb, ADAPT_CADENCE / rate))
+
+lo = [x for x in sev if x[0] == 925.0][0]
+hi = [x for x in sev if x[0] == 1.0e6][0]
+check(hi[1] > lo[1] and hi[3] > lo[3],
+      "R592 (THE INVENTORY IS WRONG ABOUT THE DIAL): this mechanism is "
+      "STRICTLY WORSE at HIGH rates -- the low-rate dial suffers it LEAST, "
+      "so the ring-wipe alone does NOT explain a low-rate complaint",
+      "925 S/s: %d/%d blank, %d rebuilds | 1 MS/s: %d/%d blank, %d rebuilds"
+      % (lo[1], lo[2], lo[3], hi[1], hi[2], hi[3]))
+
+check(lo[1] * 10 < lo[2],
+      "R592 (SCOPE LIMIT): at 925 S/s the blanking is a brief FLICKER, "
+      "not the permanent dead reading the bench reported -- C03's "
+      "persistent zero still has an UNFOUND cause",
+      "only %d of %d ticks blank at the low-rate dial" % (lo[1], lo[2]))
+
+# ---------------------------------------------------------------------
+# 6. the fix's acceptance test: a window floor of one period
+# ---------------------------------------------------------------------
+print("\n-- 6. what a fix must satisfy --")
+# A record window of at least ~2 signal periods removes every rebuild.
+for cycles in (0.5, 0.9, 1.0, 2.0):
+    spd = cycles / (10.0 * 50.0)
+    r, rb, win = run_case(50.0, 925.0, spd)
+    blank = sum(1 for v in r if v == 0.0)
+    print("     window %.1f cycles -> %d blank ticks, %d rebuilds"
+          % (cycles, blank, rb))
+
+r2, rb2, win2 = run_case(50.0, 925.0, 2.0 / (10.0 * 50.0))
+check(rb2 == 0 and all(abs(v - 50.0) < 0.5 for v in r2),
+      "R592: a record window of TWO signal periods removes every rebuild "
+      "and every blank -- the fix is a floor on the record window, not a "
+      "change to the rate source",
+      "%d rebuilds, %d readings all 50 Hz" % (rb2, len(r2)))
+
+print()
+print("=" * 70)
+if FAILURES:
+    print("mirror_r592_lowrate_frequency: %d FAILED" % len(FAILURES))
+    for f in FAILURES:
+        print("   - " + f)
+    sys.exit(1)
+print("mirror_r592_lowrate_frequency: all invariants hold")
+print("=" * 70)
