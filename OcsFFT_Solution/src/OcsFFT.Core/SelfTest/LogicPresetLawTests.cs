@@ -72,6 +72,28 @@ namespace Enf.OcsFFT.Core
 
             SelfTest.Check(LogicLaws.ExportWordMask(new[] { true, true, true }, 0) == 0u,
                 "R575: a lane count of zero masks everything out", "0x0");
+
+            int accessorOk = 0;
+            for (int i = 0; i < presets.Length; i++)
+                if (LogicLaws.PresetRateAt(i) == presets[i]) accessorOk++;
+            SelfTest.Check(accessorOk == presets.Length,
+                "R578: the accessor agrees with the table on every cell",
+                accessorOk + " of " + presets.Length + " cells");
+
+            bool distinct = true;
+            for (int i = 0; i < presets.Length; i++)
+                for (int j = i + 1; j < presets.Length; j++)
+                    if (presets[i] == presets[j]) distinct = false;
+            SelfTest.Check(distinct,
+                "R578: no preset rate appears twice", presets.Length + " distinct entries");
+
+            bool[] sixteen = new bool[16];
+            for (int i = 0; i < sixteen.Length; i++) sixteen[i] = true;
+            SelfTest.Check(LogicLaws.ExportWordMask(sixteen, 16) == 0xffffu,
+                "R578: sixteen set lanes export as the full word", "0xFFFF");
+
+            SelfTest.Check(LogicLaws.ExportWordMask(new bool[0], 0) == 0u,
+                "R578: an empty lane array exports nothing", "0x0");
         }
     }
 }
