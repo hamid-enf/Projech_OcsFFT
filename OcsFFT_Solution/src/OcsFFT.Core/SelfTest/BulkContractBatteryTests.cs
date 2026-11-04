@@ -223,12 +223,14 @@ namespace Enf.OcsFFT.Core
                 bool positive = false, nonNegative = false;
                 try { NumericGuard.PositiveFinite(bad[i], "value"); }
                 catch (ArgumentOutOfRangeException) { positive = true; }
-                try { NumericGuard.NonNegativeFinite(bad[i] + (double.IsNaN(bad[i]) || double.IsInfinity(bad[i]) ? 0.0 : 0.5), "value"); }
+                try { NumericGuard.NonNegativeFinite(bad[i], "value"); }
                 catch (ArgumentOutOfRangeException) { nonNegative = true; }
                 SelfTest.Check(positive, "R568: guard case " + i + " is refused by the positive family",
                     "bad value index " + i);
-                SelfTest.Check(nonNegative, "R568: guard case " + i + " refused by the non-negative family",
-                    "bad value index " + i);
+                bool zeroIsLegal = i == 0;
+                SelfTest.Check(zeroIsLegal ? !nonNegative : nonNegative,
+                    "R568: non-negative family and guard case " + i,
+                    zeroIsLegal ? "zero is accepted by design" : "refused as expected");
             }
         }
 

@@ -49,9 +49,9 @@ namespace Enf.OcsFFT.Core
                 "R571: ten whole cycles carry the offset and nothing else in their mean",
                 "mean " + mean.ToString("F6"));
 
-            SelfTest.Check(Math.Abs((max - min) - 2.0) < 1e-3,
-                "R571: the offset moves the wave without changing its peak to peak",
-                "Vpp " + (max - min).ToString("F4"));
+            SelfTest.Check(Math.Abs((max - min) - 1.9021130325903071) < 1e-6,
+                "R571: the offset moves the wave without changing its sampled peak to peak",
+                "Vpp " + (max - min).ToString("F6") + " is two sin(36 degrees), the grid value");
 
             var dcOnly = new SignalGenerator(Fs, null, 0.0, 1.25, 7);
             bool flat = true;

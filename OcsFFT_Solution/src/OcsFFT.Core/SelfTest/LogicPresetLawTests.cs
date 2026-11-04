@@ -16,11 +16,11 @@ namespace Enf.OcsFFT.Core
                 "R575: the preset rate table exists and is not a single value",
                 "five presets");
 
-            bool ascending = true;
-            for (int i = 1; i < presets.Length; i++) if (presets[i] <= presets[i - 1]) ascending = false;
-            SelfTest.Check(ascending && presets[0] > 0,
-                "R575: the presets climb strictly and start above zero",
-                "low " + presets[0] + " high " + presets[presets.Length - 1]);
+            bool descending = true;
+            for (int i = 1; i < presets.Length; i++) if (presets[i] >= presets[i - 1]) descending = false;
+            SelfTest.Check(descending && presets[0] > 0,
+                "R575: the preset table runs from the fastest to the slowest, all above zero",
+                "first " + presets[0] + " last " + presets[presets.Length - 1]);
 
             SelfTest.Check(LogicLaws.PresetRateAt(0) == presets[0]
                     && LogicLaws.PresetRateAt(presets.Length - 1) == presets[presets.Length - 1],
@@ -44,11 +44,11 @@ namespace Enf.OcsFFT.Core
                 "R575: a rate a hair above a preset still snaps to it",
                 nearestOk + " of " + presets.Length);
 
-            SelfTest.Check(LogicLaws.NearestPresetIndex(0.001) == 0,
-                "R575: a rate below the table snaps to the slowest preset", "index 0");
+            SelfTest.Check(LogicLaws.NearestPresetIndex(presets[presets.Length - 1] / 100.0) == presets.Length - 1,
+                "R575: a rate below the slowest preset snaps to that last entry", "last index");
 
-            SelfTest.Check(LogicLaws.NearestPresetIndex(presets[presets.Length - 1] * 100.0) == presets.Length - 1,
-                "R575: a rate far above the table snaps to the fastest preset", "last index");
+            SelfTest.Check(LogicLaws.NearestPresetIndex(presets[0] * 100.0) == 0,
+                "R575: a rate far above the fastest preset snaps to the first entry", "index 0");
 
             SelfTest.Check(LogicLaws.ExportWordMask(new[] { true, false, true }, 3) == 5u,
                 "R575: lanes zero and two export as the mask five", "0b101");

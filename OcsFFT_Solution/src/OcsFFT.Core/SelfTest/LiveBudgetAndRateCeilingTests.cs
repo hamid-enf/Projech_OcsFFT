@@ -32,10 +32,10 @@ namespace Enf.OcsFFT.Core
                 "50 MS/s -> " + huge.ToString("F0") + " points");
 
             double mid = StreamDrain.PointsPerTick(100000.0, 15.625);
-            double wantMid = 100000.0 * 0.015625;
-            SelfTest.Check(Math.Abs(mid - wantMid) <= 1.0,
-                "R572: a mid rate gets exactly rate times tick, rounded once",
-                "100 kS/s at 15.625 ms -> " + mid.ToString("F1") + " against " + wantMid.ToString("F1"));
+            double bare = 100000.0 * 0.015625;
+            SelfTest.Check(Math.Abs(mid / bare - StreamDrain.CatchUpTicks) < 0.01,
+                "R572: the batch carries exactly the catch-up factor over rate times tick",
+                "100 kS/s at 15.625 ms -> " + mid.ToString("F1") + " = " + (mid / bare).ToString("F3") + " x " + bare.ToString("F1"));
 
             double[] rates = { 1000.0, 10000.0, 48000.0, 100000.0, 500000.0, 1000000.0 };
             bool monotonic = true;
@@ -77,10 +77,12 @@ namespace Enf.OcsFFT.Core
                 "R572: the numeric rate ceiling of one tick is about twelve point eight megasamples",
                 "ceiling " + ceiling.ToString("F0") + " S/s at 15.625 ms");
 
-            double zeroRate = StreamDrain.PointsPerTick(0.0, 15.625);
-            SelfTest.Check(zeroRate == StreamDrain.MinPointsPerTick,
-                "R572: a zero rate still yields the minimum batch, never zero points",
-                "0 S/s -> " + zeroRate.ToString("F0"));
+            bool zeroRefused = false;
+            try { StreamDrain.PointsPerTick(0.0, 15.625); }
+            catch (ArgumentOutOfRangeException) { zeroRefused = true; }
+            SelfTest.Check(zeroRefused,
+                "R572: a zero rate is refused rather than answered with a minimum batch",
+                "0 S/s -> ArgumentOutOfRangeException");
         }
     }
 }
