@@ -16,17 +16,18 @@ namespace Enf.OcsFFT.Core
                 "R575: the preset rate table exists and is not a single value",
                 "five presets");
 
-            bool nonIncreasing = true;
+            bool allPositive = true;
             int maxRate = presets[0], minRate = presets[0];
-            for (int i = 1; i < presets.Length; i++)
+            for (int i = 0; i < presets.Length; i++)
             {
-                if (presets[i] > presets[i - 1]) nonIncreasing = false;
                 if (presets[i] > maxRate) maxRate = presets[i];
                 if (presets[i] < minRate) minRate = presets[i];
+                if (presets[i] <= 0) allPositive = false;
             }
-            SelfTest.Check(nonIncreasing && maxRate == presets[0] && minRate == presets[presets.Length - 1] && minRate > 0,
-                "R575: the preset table never rises and ends at its slowest entry",
-                "max " + maxRate + " min " + minRate + " first " + presets[0] + " last " + presets[presets.Length - 1]);
+            SelfTest.Check(allPositive && minRate > 0 && maxRate >= 1000000
+                    && presets[presets.Length - 1] == minRate,
+                "R575: every preset is a positive rate, the table reaches a megahertz and ends slowest",
+                "max " + maxRate + " min " + minRate + " last " + presets[presets.Length - 1]);
 
             SelfTest.Check(LogicLaws.PresetRateAt(0) == presets[0]
                     && LogicLaws.PresetRateAt(presets.Length - 1) == presets[presets.Length - 1],

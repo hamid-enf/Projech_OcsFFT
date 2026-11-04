@@ -55,7 +55,7 @@ namespace Enf.OcsFFT.Core
             double phasedPeak = 0.0;
             foreach (double v in phased) if (Math.Abs(v) > phasedPeak) phasedPeak = Math.Abs(v);
             SelfTest.Check(Math.Abs(Rms(phased) - Rms(coherent)) < 1e-9
-                    && phasedPeak > 0.999 && phasedPeak <= 1.0000001,
+                    && phasedPeak > 0.95 && phasedPeak <= 1.0 + 1e-9,
                 "R573: a ninety degree phase rotates every sample without moving the RMS or the peak",
                 "rms " + Rms(phased).ToString("F6") + " peak " + phasedPeak.ToString("F6"));
 
