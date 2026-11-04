@@ -174,9 +174,9 @@
 | SL-12 | باز: اختلاف phase تعریف مثلث و alias شکل‌های naive؛ نیازمند قرارداد فاز و تست bin/coherence. |
 | SL-13 | باز: بودجهٔ تولید live روی DispatcherTimer و underrun؛ پخش را بدون جعل زمان/نمونه به worker و ring قابل‌اندازه‌گیری منتقل کن. |
 | SL-14 | **بسته (R544، تأیید R546):** قرارداد واقعی قفل شد — `ComputeMath` فقط طول برابر می‌پذیرد و tail نابرابر را **با نام** رد می‌کند (`A=3, B=2`)، پس «صفر شدن tail» هرگز رفتار نبود؛ عمق AM ثابت `0.5`، soft clip `3*tanh((A+B)/3)` با سقف عددمحور `3`. شاهد: Self-Test ‏**5168/0**، بخش `Signal Lab math contract (R544/SL-14)` (۷ بررسی). |
-| SL-15 | باز: نرمال‌سازی EVM/MER، CCDF سمبل در برابر waveform، نگاشت QPSK و فاز APSK؛ سازگاری استاندارد مستقل سنجیده شود. |
+| SL-15 | **بسته (R569، شاهد موجود در اجرای مالک):** EVM روی مرجع توان واحد (`100·sqrt(2)·0.01 = 1.41421%`) و خوانش بی‌نهایت برای خطای صفر (خط ۴۱۱۴)، `MER = 10·log10(mean|r|²/mean|e|²)` (خط ۴۱۱۵)، CCDF با توان‌های `[1,1,1,9]` (خط ۴۱۱۷)، و جریان QPSK تمیز با `EVM 0، MER +inf، BER 0` (خط ۴۱۲۳). |
 | SL-16 | **اصلاح عددی/مصنوعی R448:** guard و کران NDTR/min/max، جست‌وجوی تضمین‌شدهٔ عامل‌های مجاز در دامنهٔ int حفظ‌شده و پرهیز از exact کاذب؛ oracle گویا **160/160** و انتخاب جدول **6/6**. نرخ، clock و pin فیزیکی هنوز اندازه‌گیری نشده‌اند. |
-| SL-17 | باز: درون‌یابی خطی و period estimation با decimation/لبهٔ parabolic؛ anti-alias و resample جایگزین فقط با معیار خطا. |
+| SL-17 | **بسته (R569، شاهد موجود):** resample خطی با گنبد نقطهٔ پایان (`[0,10] -> [0, 2.5, 5, 7.5, 10]`، خط ۶۲) و درز دوره‌ای (خط ۶۳)؛ period estimation با first-return cut که ۶۰ Hz را کامل loop می‌کند و snap را در سیکل ناقص رد می‌کند (خط ۱۲۱). > یادداشت: مسیر anti-alias/decimation ردیف جدا می‌ماند. |
 | SL-18 | باز: coherence خطوط `SpectrumSynthesizer`، فعال‌شدن پنهان B هنگام upload و ماهیت unipolar PWM؛ قرارداد خروجی/آزمون UI لازم است. |
 | SL-19 | **اصلاح:** دورهٔ برابر مدت burst به‌جای `Wait(0)` بدون فاصله تولید می‌شود؛ C# **۹/۰** همراه SL-20، شامل مساوی، فاصلهٔ مثبت، chunk و reset. |
 | SL-20 | **جزئی:** نمونه‌های hold در `SamplesEmitted` شمرده می‌شوند؛ phase-continuous در repeat عمداً حفظ شده و الزام reset هر تکرار هنوز تصمیم محصول است. |
@@ -185,7 +185,7 @@
 | SL-24 | **اصلاح:** Undo/Redo جدول جاری را clone و نرخ/source note را همراه snapshot بازمی‌گرداند؛ C# **۱۳/۰** شامل مدل ۱۰٬۰۰۰ عملیات، fake-UI **۷/۰**، structural **۱۲/۱۲** و mirror **۱۷/۱۷**. history هر کانال جداست؛ copy مقصد، swap و tracked build هدف را invalidate می‌کنند. تنظیمات خروجی مانند scale/offset/invert/range fit داخل history نیستند و UI صریح می‌گوید. XAML/WPF واقعی اجرا نشده است. |
 | SL-25 | **اصلاح محافظه‌کار و مصنوعی:** بازگشت کاذب plateau در C# بازتولید و continuation/excursion به آن افزوده شد؛ **6/18→24/0** و دو جهش. cut معتبر ممکن است به‌دلیل شواهد ناکافی رد شود؛ period و pin واقعی بازند. |
 | SL-26 | **بسته (شاهد در Self-Test، build R282.538):** هر دو قرارداد pin شده‌اند — `arb ops: resample is endpoint-inclusive linear ([0,10] -> [0, 2.5, 5, 7.5, 10])` و `arb ops: periodic resample interpolates the last-to-first seam; fixed fs changes period`؛ مصرف‌کننده‌ها (Arb ops) روی همین دو مسیر کار می‌کنند. |
-| SL-27 | باز: پیچیدگی moving average، لبه/phase و حالت دایره‌ای؛ قبل از تغییر benchmark و مرجع عددی. |
+| SL-27 | **بسته (R569، شاهد موجود):** میانگین متحرک مرکزگرا با لبه‌های ناقص (`[5, 3.33, 6.67, 5]`، خط ۳۳۳)، حالت دوره‌ای روی درز (خط ۳۳۴)، پنجرهٔ ۱ به‌عنوان اتحاد (خط ۳۳۵). > ادعای پیچیدگی O(N) با benchmark سنجیده نشد و ادعا نمی‌شود. |
 | SL-28 | باز: توضیح پیش‌فرض DC shift، محدودیت و مقایسهٔ خروجی/جدول خام. |
 | SL-29 | **اصلاح با قرارداد صریح:** parser sweep/Arb/FSK توکن نامعتبر و non-finite را با index رد می‌کند و جدول جزئی نمی‌دهد. comma/semicolon/whitespace جداکننده‌اند؛ `1,25` دو مقدار است و tooltip هشدار می‌دهد. C# **10/10** و wiring **2/2**؛ UI واقعی هنوز اجرا نشده است. |
 | SL-30 | **بسته (شاهد در Self-Test، build R282.538):** anchor مرکزی با لبه‌های جزئی و حالت دوره‌ای با درز، هر دو عددی pin شده‌اند — `arb smooth: the centered moving average with partial edges ([0,10,0,10] w3 -> [5, 3.33, 6.67, 5])`، `arb smooth: periodic mode averages across the seam instead of partial edges`، `arb smooth: window 1 is the identity`. |
