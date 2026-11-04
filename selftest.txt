@@ -470,6 +470,27 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R553: an empty table still has no cycle count
   [PASS] R553: the legal cases are unchanged by the new guard
 
+— Display formatters (R554)
+  [PASS] R554: zero and negative byte counts read as 0 B
+  [PASS] R554: below 1 kB the count stays a whole number with a space
+  [PASS] R554: 1024 bytes become one kB, not 1024 B
+  [PASS] R554: 1536 bytes stay in the kB unit
+  [PASS] R554: a megabyte is a megabyte
+  [PASS] R554: the top unit is TB and it does not roll over
+  [PASS] R554: a rate is the byte formatter plus /s
+  [PASS] R554: a negative rate reads 0 B/s instead of a negative number
+  [PASS] R554: points keep their exact value unless a whole k or M divides them
+  [PASS] R554: one million rounds up to M, one less does not
+
+— Sweep constructor guards (R555)
+  [PASS] R555: a zero or negative start frequency is not a sweep start
+  [PASS] R555: a Nyquist start or end is refused (the sweep would sit on the fold)
+  [PASS] R555: NaN slips past no clause — it is refused at both ends (GPT-F10)
+  [PASS] R555: a zero or negative sweep period is refused
+  [PASS] R555: a NaN or infinite period is refused
+  [PASS] R555: a NaN sample rate is refused
+  [PASS] R555: a legal sweep still starts clean and emits what it is asked for
+
 — Signal modulation family + list sweep (E4.7)
   [PASS] pm: dev 90 deg + constant +1 -> exactly cos(2*pi*f*t) (formula re-implementation, max diff 9.62E-014)
   [PASS] pm: deviation 0 == pure carrier RMS (the modulator is ignored)
@@ -3332,15 +3353,15 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] tail reports skipped
 
 — TerminalRenderer
-  [PASS] partial lines joined across chunks: 09:46:03.614Hello\n09:46:03.614ping\n
+  [PASS] partial lines joined across chunks: 09:58:05.249Hello\n09:58:05.249ping\n
   [PASS] tx rendered
   [PASS] timestamp at line starts only
-  [PASS] direction switch breaks the line: 09:46:03.620abc\n09:46:03.620def\n
+  [PASS] direction switch breaks the line: 09:58:05.256abc\n09:58:05.256def\n
   [PASS] hex mode renders hex: 41 42
 
   [PASS] hexdump hex column
   [PASS] hexdump ascii column
-  [PASS] split UTF-8 reassembled: 09:46:03.620Hé
+  [PASS] split UTF-8 reassembled: 09:58:05.256Hé
 
 — CommandButton
   [PASS] auto-send below minimum rejected
@@ -5629,5 +5650,5 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] logic push: u16 sequence wrap 65535 to 0 remains contiguous
   [PASS] R187: SetLogicMaxPerf syncs host Stop(), unlocks 20 MS/s Port H, and restores active DAC on exit
 ============================================================
-Core self-test — Passed: 5218   Failed: 0
-Slowest cases: Transport/ENF device (R248) 6297 ms · STFT 3457 ms · The Morlet scalogram (R196) 3362 ms · The lock meter (GPT-F15) 1742 ms · Scope 1301 ms
+Core self-test — Passed: 5235   Failed: 0
+Slowest cases: Transport/ENF device (R248) 6295 ms · The Morlet scalogram (R196) 3617 ms · STFT 3537 ms · The lock meter (GPT-F15) 1971 ms · Scope 1209 ms
