@@ -9,6 +9,44 @@ history; nothing is deleted.
 
 ---
 
+## R598 — the battery reaches the Logic Analyzer's own lanes
+
+**The fourth engine area, and the one with a history.**
+`NativeLogicSlice.FromVisibleWords` turns captured bus WORDS into
+drawable lanes. It is the DISPLAY half of the subsystem whose
+acquisition P0 was closed back in R588 — and it had no coverage at all.
+
+**The finding worth keeping.** The engine binary-searches the visible
+window on `index / fs` and deliberately refuses to multiply the
+endpoints by `fs`. The source says why in a comment; this round proves
+it with the project's own number: at the board's **3700 Hz**,
+`(31/3700) * 3700` is **30.999999999999996**, not 31. Anything that
+multiplies an endpoint by the sample rate lands on the wrong sample.
+The first draft of this law used `fs = 3` and claimed a divergence that
+does not exist — `(1/3)*3` is exactly 1.0 — and **the mirror failed it**.
+The real counter-example was then searched for, not guessed.
+
+**Also pinned:** both window endpoints are INCLUSIVE (10..20 ms at
+1 kS/s is **eleven** samples, not ten) · a lane is its BIT and nothing
+else · the mask decides which lanes EXIST, so unselected lanes are
+absent rather than drawn blank · an explicit seam breaks the line only
+**strictly inside** the window, so index 0 and an out-of-range seam are
+ignored · `RecordBreaks` counts each seam **once, not once per displayed
+lane** · a uniform segment length seams on multiples measured in
+**absolute capture indices**, and the offset shifts them by exactly
+itself (4, 12, 20 — the first draft forgot the third and the mirror
+caught that too) · an **empty** seam array OVERRIDES the uniform length,
+because explicit beats implicit · eleven refusals including a mask bit
+above `laneCount`, which is unauthorized even though the word carries it
+· and more than 8192 visible samples is **refused, never cropped
+silently**, with exactly 8192 accepted.
+
+The battery is now **97 checks** over four engine areas.
+
+**Gates:** mirrors R595 (11), R596 (14), R597 (10), R598 (13) exit 0 ·
+`mirror_integrity` clean · static **543/543 EXIT=0** · `verify_checkout`
+CURRENT (57 markers). Stamp **R282.598 / 0.1.598**. **C# UNVERIFIED.**
+
 ## R597 — the engine battery learns what the eye reads (axis ticks)
 
 **The third engine area.** R595 covered the projection spine (what

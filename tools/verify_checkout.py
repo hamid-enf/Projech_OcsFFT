@@ -31,6 +31,19 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    # --- R598: the LA's own lanes reach the battery --------------------
+    ("R598", "the lane window is searched on index/fs, not time*fs",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "two DISAGREE on sample 31", None),
+    ("R598", "a seam counts once, not once per displayed lane",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "not once per displayed lane", None),
+    ("R598", "an empty seam array overrides the uniform length",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "explicit beats", None),
+    ("R598", "the lane mirror printed those laws first",
+     "tools/mirrors/mirror_r598_native_logic_lanes.py",
+     "index/fs picks 31", None),
     # --- R597: the tick labels the eye reads ---------------------------
     ("R597", "the battery pins that no tick label may lie or collide",
      "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
@@ -131,7 +144,7 @@ MARKERS = [
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.597";', None),
+     'public const string Id = "R282.598";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",

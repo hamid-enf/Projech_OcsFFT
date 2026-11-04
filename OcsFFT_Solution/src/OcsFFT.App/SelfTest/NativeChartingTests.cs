@@ -87,6 +87,7 @@ namespace Enf.OcsFFT.App
             DecimationTie();
             Navigation();
             Ticks();
+            DigitalLanes();
         }
 
         // ---- L1 -------------------------------------------------------
@@ -393,6 +394,135 @@ namespace Enf.OcsFFT.App
                 && NativeUniformProjection.Build(
                     rec, view, NativeEnvelopeProjection.MaxBins).VisibleSampleCount == 4,
                 "both bin-count extremes are accepted and see the whole record");
+        }
+
+        // ---- R598: the digital lanes ---------------------------------
+        // The Logic Analyzer's own path into the engine. This is the
+        // DISPLAY half of the subsystem whose acquisition P0 closed in
+        // R588, and it had no coverage at all.
+        // Mirrored by tools/mirrors/mirror_r598_native_logic_lanes.py (13 laws).
+        private static void DigitalLanes()
+        {
+            uint[] words = new uint[1000];
+            for (int i = 0; i < words.Length; i++)
+                words[i] = (uint)((i & 0xF) | (((i / 8) % 2 != 0) ? 0x10 : 0));
+
+            // ---- both endpoints are inclusive -------------------------
+            NativeDigitalSnapshot s = NativeLogicSlice.FromVisibleWords(
+                words, 1000.0, 8, 0xFF, 0, 0, null, 0.010, 0.020);
+            CoreSelfTest.Check(s.FirstSampleIndex == 10 && s.SampleCount == 11,
+                "both window endpoints are INCLUSIVE: 10..20 ms at 1 kS/s keeps "
+                + "samples 10..20, which is ELEVEN of them, not ten",
+                s.FirstSampleIndex + "/" + s.SampleCount);
+
+            // ---- index/fs, never time*fs ------------------------------
+            // At the board's own 3700 Hz, (31/3700)*3700 is
+            // 30.999999999999996 -- so anything that multiplies the
+            // endpoint by fs lands on the WRONG sample. The engine
+            // binary-searches index/fs instead, and this pins that.
+            const double boardFs = 3700.0;
+            double visMin = 31 / boardFs;
+            uint[] flat = new uint[100];
+            NativeDigitalSnapshot b = NativeLogicSlice.FromVisibleWords(
+                flat, boardFs, 1, 0x1, 0, 0, null, visMin, 0.02);
+            CoreSelfTest.Check(b.FirstSampleIndex == 31 && (int)(visMin * boardFs) == 30,
+                "the window is searched on index/fs, NOT on time*fs — at 3700 Hz the "
+                + "two DISAGREE on sample 31, and the engine takes the right one",
+                b.FirstSampleIndex + " vs " + (int)(visMin * boardFs));
+
+            // ---- a lane is the bit, nothing else ----------------------
+            NativeDigitalSnapshot bits = NativeLogicSlice.FromVisibleWords(
+                words, 1000.0, 8, 0xFF, 0, 0, null, 0.0, 0.015);
+            NativeTrace lane0 = bits.Document.SeriesAt(0).Trace;
+            NativeTrace lane4 = bits.Document.SeriesAt(4).Trace;
+            CoreSelfTest.Check(lane0.YAt(0) == 0.0 && lane0.YAt(1) == 1.0
+                && lane0.YAt(2) == 0.0 && lane0.YAt(3) == 1.0
+                && lane4.YAt(7) == 0.0 && lane4.YAt(8) == 1.0,
+                "a lane is its BIT and nothing else: lane 0 of a counting bus "
+                + "alternates, lane 4 flips every eighth sample");
+
+            // ---- the mask decides which lanes exist at all ------------
+            NativeDigitalSnapshot masked = NativeLogicSlice.FromVisibleWords(
+                words, 1000.0, 8, 0xA0, 0, 0, null, 0.0, 0.010);
+            CoreSelfTest.Check(masked.LaneCount == 2,
+                "only the masked lanes become series — the unselected ones are ABSENT, "
+                + "not drawn blank (mask 0xA0 of eight lanes gives two)",
+                masked.LaneCount.ToString());
+
+            // ---- seams --------------------------------------------------
+            int[] seams = new int[] { 0, 5, 12, 20, 999, 1500 };
+            NativeDigitalSnapshot seamed = NativeLogicSlice.FromVisibleWords(
+                words, 1000.0, 4, 0xF, 0, 0, seams, 0.010, 0.020);
+            NativeTrace seamLane = seamed.Document.SeriesAt(0).Trace;
+            CoreSelfTest.Check(seamed.RecordBreaks == 2
+                && seamLane.BreakBefore(2) && seamLane.BreakBefore(10)
+                && !seamLane.BreakBefore(1) && !seamLane.BreakBefore(5),
+                "an explicit seam breaks the line only STRICTLY inside the window — "
+                + "index 0, a seam past the window and an out-of-range one are ignored",
+                seamed.RecordBreaks.ToString());
+            CoreSelfTest.Check(seamed.RecordBreaks == 2 && seamed.LaneCount == 4,
+                "RecordBreaks counts each seam ONCE, not once per displayed lane");
+
+            NativeDigitalSnapshot uniform = NativeLogicSlice.FromVisibleWords(
+                words, 1000.0, 2, 0x3, 8, 0, null, 0.010, 0.030);
+            NativeTrace ul = uniform.Document.SeriesAt(0).Trace;
+            CoreSelfTest.Check(uniform.RecordBreaks == 2
+                && ul.BreakBefore(6) && ul.BreakBefore(14),
+                "a uniform segment length seams on multiples of itself measured in "
+                + "ABSOLUTE capture indices (start + i), not window indices");
+            NativeDigitalSnapshot shifted = NativeLogicSlice.FromVisibleWords(
+                words, 1000.0, 2, 0x3, 8, 2, null, 0.010, 0.030);
+            NativeTrace sl = shifted.Document.SeriesAt(0).Trace;
+            CoreSelfTest.Check(shifted.RecordBreaks == 3
+                && sl.BreakBefore(4) && sl.BreakBefore(12) && sl.BreakBefore(20),
+                "the segment offset shifts those seams by exactly itself (4, 12, 20)",
+                shifted.RecordBreaks.ToString());
+            NativeDigitalSnapshot explicitNone = NativeLogicSlice.FromVisibleWords(
+                words, 1000.0, 2, 0x3, 8, 0, new int[0], 0.010, 0.030);
+            CoreSelfTest.Check(explicitNone.RecordBreaks == 0,
+                "an EMPTY seam array OVERRIDES the uniform length — explicit beats "
+                + "implicit, so the line stays unbroken");
+
+            // ---- the refusals -----------------------------------------
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeLogicSlice.FromVisibleWords(null, 1000.0, 2, 0x3, 0, 0, null, 0.0, 0.01); },
+                "a null capture is refused");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeLogicSlice.FromVisibleWords(new uint[1], 1000.0, 2, 0x3, 0, 0, null, 0.0, 0.01); },
+                "a one-sample capture is refused");
+            CoreSelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { NativeLogicSlice.FromVisibleWords(words, 0.0, 2, 0x3, 0, 0, null, 0.0, 0.01); },
+                "a zero sample rate is refused");
+            CoreSelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { NativeLogicSlice.FromVisibleWords(words, double.NaN, 2, 0x3, 0, 0, null, 0.0, 0.01); },
+                "a NaN sample rate is refused");
+            CoreSelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { NativeLogicSlice.FromVisibleWords(words, 1000.0, 0, 0x3, 0, 0, null, 0.0, 0.01); },
+                "a lane count below one is refused");
+            CoreSelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                delegate { NativeLogicSlice.FromVisibleWords(words, 1000.0, 17, 0x3, 0, 0, null, 0.0, 0.01); },
+                "a lane count above MaxDigitalLanes is refused");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeLogicSlice.FromVisibleWords(words, 1000.0, 2, 0x0, 0, 0, null, 0.0, 0.01); },
+                "an empty lane mask is refused");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeLogicSlice.FromVisibleWords(words, 1000.0, 4, 0x1F, 0, 0, null, 0.0, 0.01); },
+                "a mask bit above laneCount is UNAUTHORIZED even though the word carries it");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeLogicSlice.FromVisibleWords(words, 1000.0, 2, 0x3, 0, 0, null, 0.02, 0.01); },
+                "an inverted visible interval is refused");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeLogicSlice.FromVisibleWords(words, 1000.0, 2, 0x3, 0, 0, null, 0.0100, 0.0105); },
+                "a window holding fewer than two samples is refused by name");
+
+            uint[] big = new uint[20000];
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeLogicSlice.FromVisibleWords(big, 1000.0, 1, 0x1, 0, 0, null, 0.0, 10.0); },
+                "more than 8192 visible samples is REFUSED, never cropped silently");
+            CoreSelfTest.Check(
+                NativeLogicSlice.FromVisibleWords(big, 1000.0, 1, 0x1, 0, 0, null,
+                    0.0, 8.191).SampleCount == 8192,
+                "and exactly 8192 is accepted — the ceiling is inclusive");
         }
 
         // ---- R597: axis ticks ----------------------------------------
