@@ -1,0 +1,86 @@
+﻿// R572 (SL-13, and the numeric half of SL-05): the live budget is arithmetic,
+// so it can be pinned without a DispatcherTimer. Time is never faked here: the
+// only quantities are points per tick and the capacity they imply.
+using System;
+using Enf.OcsFFT.Core.Signals;
+
+namespace Enf.OcsFFT.Core
+{
+    internal static class LiveBudgetAndRateCeilingTests
+    {
+        public static void Run()
+        {
+            SelfTest.Section("Live budget and rate ceiling (R572/SL-13)");
+
+            SelfTest.Check(StreamDrain.MinPointsPerTick == 1000 && StreamDrain.MaxPointsPerTick == 200000
+                    && StreamDrain.SlicePointsPerPull == 4096 && StreamDrain.CatchUpTicks == 3.0,
+                "R572: the budget constants are the declared ones",
+                "min 1000, max 200000, slice 4096, catch up 3 ticks");
+
+            SelfTest.Check(StreamDrain.SlicePointsPerPull <= StreamDrain.MaxPointsPerTick,
+                "R572: one pull can never exceed what a whole tick may carry",
+                "4096 inside 200000");
+
+            double tiny = StreamDrain.PointsPerTick(0.5, 15.625);
+            SelfTest.Check(tiny == StreamDrain.MinPointsPerTick,
+                "R572: a rate too small for one tick still carries the minimum batch",
+                "0.5 S/s -> " + tiny.ToString("F0") + " points");
+
+            double huge = StreamDrain.PointsPerTick(50000000.0, 15.625);
+            SelfTest.Check(huge == StreamDrain.MaxPointsPerTick,
+                "R572: an impossible rate is clamped at the ceiling instead of asked for",
+                "50 MS/s -> " + huge.ToString("F0") + " points");
+
+            double mid = StreamDrain.PointsPerTick(100000.0, 15.625);
+            double wantMid = 100000.0 * 0.015625;
+            SelfTest.Check(Math.Abs(mid - wantMid) <= 1.0,
+                "R572: a mid rate gets exactly rate times tick, rounded once",
+                "100 kS/s at 15.625 ms -> " + mid.ToString("F1") + " against " + wantMid.ToString("F1"));
+
+            double[] rates = { 1000.0, 10000.0, 48000.0, 100000.0, 500000.0, 1000000.0 };
+            bool monotonic = true;
+            double previous = -1.0;
+            foreach (double r in rates)
+            {
+                double points = StreamDrain.PointsPerTick(r, 15.625);
+                if (points < previous) monotonic = false;
+                previous = points;
+            }
+            SelfTest.Check(monotonic,
+                "R572: the batch never shrinks when the rate grows",
+                "six rates from 1 kS/s to 1 MS/s climb monotonically");
+
+            bool covers = true;
+            foreach (double r in new[] { 2000.0, 20000.0, 200000.0 })
+            {
+                double points = StreamDrain.PointsPerTick(r, 15.625);
+                double capacity = StreamDrain.DrainCapacityHz((int)points, 15.625);
+                if (capacity < r * 0.999) covers = false;
+            }
+            SelfTest.Check(covers,
+                "R572: the capacity implied by the batch covers the rate that asked for it",
+                "three rates, capacity never below demand");
+
+            bool debtHeadroom = true;
+            foreach (double r in new[] { 5000.0, 50000.0, 500000.0 })
+            {
+                double debt = StreamDrain.DebtPointsPerTick(r, 15.625);
+                double normal = StreamDrain.PointsPerTick(r, 15.625);
+                if (debt < normal) debtHeadroom = false;
+            }
+            SelfTest.Check(debtHeadroom,
+                "R572: the catch-up batch is never smaller than the steady one",
+                "three rates, debt batch at least the normal batch");
+
+            double ceiling = StreamDrain.DrainCapacityHz(StreamDrain.MaxPointsPerTick, 15.625);
+            SelfTest.Check(ceiling > 12000000.0 && ceiling < 13000000.0,
+                "R572: the numeric rate ceiling of one tick is about twelve point eight megasamples",
+                "ceiling " + ceiling.ToString("F0") + " S/s at 15.625 ms");
+
+            double zeroRate = StreamDrain.PointsPerTick(0.0, 15.625);
+            SelfTest.Check(zeroRate == StreamDrain.MinPointsPerTick,
+                "R572: a zero rate still yields the minimum batch, never zero points",
+                "0 S/s -> " + zeroRate.ToString("F0"));
+        }
+    }
+}
