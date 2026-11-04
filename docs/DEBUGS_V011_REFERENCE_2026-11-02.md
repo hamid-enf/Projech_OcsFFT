@@ -2,7 +2,9 @@
 
 # مرجع وضعیت سه سشن Debugs v0.11
 
-**ارجاع جاری R282.540:** دامنهٔ مؤثر AM/DSB/Sum/FM/PM و تون سینوسی با فرم بسته و oracle موج واقعی محاسبه می‌شود؛ رابط «computed…not measured» و dBm فقط با بار اعلام‌شده؛ ‏SL-06 بسته (شمار **۳۲/۹۷/۳۳**)، battery ‏**۲۵۹/۲۵۹** و static ‏**۵۴۳/۵۴۳**؛ sideband-alias و rail DAC باز. [شرح](THREE_SESSION_PROGRESS_R540_2026-11-03.md).
+**ارجاع جاری R282.541:** sideband بالای AM/DSB-SC در Nyquist صریح رد می‌شود (پیش‌تر alias بی‌صدا)؛ قاعده تک-تون + oracle طراحی شد ولی **کامپایل/اجرا نشد** (سندباکس بدون csc)؛ BOM ‏**۵۱۶/۰** و آکولاد سبز، شاهد نهایی با build مالک. شمار **۳۲/۹۷/۳۳**. [شرح](THREE_SESSION_PROGRESS_R541_2026-11-03.md).
+
+**ارجاع پیشین R282.540:** دامنهٔ مؤثر AM/DSB/Sum/FM/PM و تون سینوسی با فرم بسته و oracle موج واقعی محاسبه می‌شود؛ رابط «computed…not measured» و dBm فقط با بار اعلام‌شده؛ ‏SL-06 بسته (شمار **۳۲/۹۷/۳۳**)، battery ‏**۲۵۹/۲۵۹** و static ‏**۵۴۳/۵۴۳**؛ sideband-alias و rail DAC باز. [شرح](THREE_SESSION_PROGRESS_R540_2026-11-03.md).
 
 **ارجاع پیشین R282.539:** پنج شاهد کهنهٔ آزمون (anchor جهش SPI، BOM غایب، کنترل بی‌اثر teardown-hint، pin شمارش R529، هشدار کاذب sweep نگهبان GPT-F10) ترمیم شد؛ battery ‏**۲۵۹/۲۵۹** و static ‏**۵۴۳/۵۴۳** (اجرای اول ‏**۵۴۲/۵۴۳**)، نه Windows/برد. رفتار محصول جز BOM تغییر نکرد؛ ‏SL-06 باز و شمار **۳۱/۹۸/۳۳**. [شرح](THREE_SESSION_PROGRESS_R539_2026-11-03.md).
 

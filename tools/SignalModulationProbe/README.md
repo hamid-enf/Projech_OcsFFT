@@ -30,3 +30,20 @@ Mutation builds must compile and trigger the named assertion; build failures
 are not counted as catches. This does not execute Windows, WPF, a DAC or an
 STM32 board. The wider source generator can carry other unvalidated values and
 is not covered by this parameter-specific change.
+
+## R541 — the AM/DSB upper sideband at Nyquist (unverified build)
+
+`SignalRecipe.Validate()` now refuses AM/DSB-SC when `carrier + fm` reaches or
+passes Nyquist, because that sideband folds back into the band on a DAC with no
+anti-alias filter. Only a plain single-tone modulator has a known fm; two tones,
+tables, noise, layers and channel B stay unchecked rather than guessed.
+
+Two checks were added: the rule (inside accepted, at/over Nyquist refused, exact
+Nyquist refused, DSB too, two-tone silent) and the physics (Goertzel on a
+directly built AM wave: carrier 2.000 at 3 kHz, lower 0.500 at 500 Hz, the folded
+image 0.500 at 4500 Hz, nothing at 5500 Hz). Three mutations target the rule.
+
+**These were written where no C# compiler exists, so they have NOT been compiled
+or executed.** Text-only checks passed (BOM 516/0, brace balance clean). Treat the
+round as pending until the owner's build runs the commands in
+docs/THREE_SESSION_PROGRESS_R541_2026-11-03.md.

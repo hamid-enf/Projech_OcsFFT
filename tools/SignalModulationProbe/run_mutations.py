@@ -7,6 +7,9 @@ ROOT = Path(__file__).resolve().parents[2]; HERE = Path(__file__).resolve().pare
 S = ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Signals/ModulatedSignal.cs'
 R = ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Signals/SignalRecipe.cs'
 CASES = [
+ ('sideband-refusal-removed', R, 'upperHz >= nyquist', 'upperHz > nyquist * 100.0', 'recipe refuses an AM upper sideband at or beyond Nyquist'),
+ ('sideband-boundary-open', R, 'upperHz >= nyquist', 'upperHz > nyquist', 'recipe refuses an AM upper sideband at or beyond Nyquist'),
+ ('sideband-ignores-modulator', R, 'upperHz = CarrierHz + tone.FrequencyHz;', 'upperHz = CarrierHz;', 'recipe refuses an AM upper sideband at or beyond Nyquist'),
  ('amplitude-nan', S, 'double.IsNaN(amplitude) || double.IsInfinity(amplitude)', 'double.IsInfinity(amplitude)', 'constructor rejects nonfinite amplitude Amplitude'),
  ('amplitude-infinity', S, 'double.IsNaN(amplitude) || double.IsInfinity(amplitude)', 'double.IsNaN(amplitude)', 'constructor rejects nonfinite amplitude Frequency'),
  ('deviation-nan', S, 'double.IsNaN(depthOrDeviation) || double.IsInfinity(depthOrDeviation)', 'double.IsInfinity(depthOrDeviation)', 'constructor rejects nonfinite deviation Frequency'),

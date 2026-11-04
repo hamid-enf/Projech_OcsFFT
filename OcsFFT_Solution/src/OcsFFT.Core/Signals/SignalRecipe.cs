@@ -1049,6 +1049,24 @@ namespace Enf.OcsFFT.Core.Signals
         /// Full validation. Returns null when the recipe is buildable,
         /// otherwise a plain-language error (shown directly in the UI).
         /// </summary>
+
+        // R541: the upper sideband of AM/DSB-SC with ONE plain tone modulator,
+        // or false when fm is not knowable (tables, noise, layers, B, IQ).
+        private bool TrySidebandUpperHz(out double upperHz)
+        {
+            upperHz = 0.0;
+            if (!(CarrierHz > 0.0)) return false;
+            if (Modulator == null || Modulator.Kind != SignalRecipeKind.Tones) return false;
+            if (Modulator.ChannelB != null || Modulator.NoiseRms != 0.0 || Modulator.NoiseSigmaVolts != 0.0)
+                return false;
+            if (Modulator.Layers != null && Modulator.Layers.Count > 0) return false;
+            if (Modulator.Tones == null || Modulator.Tones.Count != 1) return false;
+            ToneRecipe tone = Modulator.Tones[0];
+            if (tone == null || !(tone.FrequencyHz > 0.0) || double.IsInfinity(tone.FrequencyHz)) return false;
+            upperHz = CarrierHz + tone.FrequencyHz;
+            return !double.IsInfinity(upperHz);
+        }
+
         public string Validate()
         {
             if (!(SampleRateHz > 0) || double.IsInfinity(SampleRateHz)) return "Sample rate must be finite and positive.";
@@ -1192,6 +1210,21 @@ namespace Enf.OcsFFT.Core.Signals
                         return "Sum weight must be finite and non-negative.";
                     if (Modulator == null) return "The modulation needs a modulator signal.";
                     if (Modulator.SampleRateHz != SampleRateHz) return "Modulator sample rate must match the carrier sample rate.";
+                    // R541: AM and DSB-SC put a sideband at carrier +/- fm. A DAC
+                    // reconstructs from samples with no anti-alias filter here, so
+                    // a sideband at or beyond Nyquist folds back INTO the band and
+                    // the wave is no longer the wave the panel describes. Refuse
+                    // it instead of shipping a silent alias. Only a plain
+                    // single-tone modulator has a known fm; anything else stays
+                    // unchecked rather than guessed.
+                    if (Kind == SignalRecipeKind.Am || Kind == SignalRecipeKind.DsbSc)
+                    {
+                        double upperHz;
+                        if (TrySidebandUpperHz(out upperHz) && upperHz >= nyquist)
+                            return "The upper sideband (" + upperHz.ToString("0.##")
+                                + " Hz = carrier + modulator) reaches Nyquist (" + nyquist.ToString("0.##")
+                                + " Hz) and would alias; lower the carrier or the modulation frequency.";
+                    }
                     return Modulator.Validate();
 
                 case SignalRecipeKind.MultiFsk:
