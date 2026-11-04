@@ -48,15 +48,15 @@ namespace Enf.OcsFFT.Core
                 "10000, 1e-9 and double.Epsilon accepted");
 
             SelfTest.Check(Refused(() => NumericGuard.PositiveFinite(0.0, "fs"), "fs"),
-                "R548: a rate of exactly zero is not a rate", "0 -> ArgumentOutOfRangeException("fs")");
+                "R548: a rate of exactly zero is not a rate", "0 -> ArgumentOutOfRangeException(fs)");
             SelfTest.Check(Refused(() => NumericGuard.PositiveFinite(-1.0, "fs"), "fs"),
-                "R548: a negative rate is refused", "-1 -> "fs"");
+                "R548: a negative rate is refused", "-1 -> fs");
             SelfTest.Check(Refused(() => NumericGuard.PositiveFinite(double.NaN, "fs"), "fs"),
-                "R548: NaN is refused (NaN <= 0 is false, so the old guard let it through)", "NaN -> "fs"");
+                "R548: NaN is refused (NaN <= 0 is false, so the old guard let it through)", "NaN -> fs");
             SelfTest.Check(Refused(() => NumericGuard.PositiveFinite(double.PositiveInfinity, "fs"), "fs"),
-                "R548: +Infinity is refused", "+Inf -> "fs"");
+                "R548: +Infinity is refused", "+Inf -> fs");
             SelfTest.Check(Refused(() => NumericGuard.PositiveFinite(double.NegativeInfinity, "fs"), "fs"),
-                "R548: -Infinity is refused", "-Inf -> "fs"");
+                "R548: -Infinity is refused", "-Inf -> fs");
 
             SelfTest.Check(Message("my own wording"),
                 "R548: a site keeps its own wording in the message",
@@ -73,11 +73,11 @@ namespace Enf.OcsFFT.Core
                 "R548: zero is legal in the non-negative family", "0 and 5 accepted");
 
             SelfTest.Check(Refused(() => NumericGuard.NonNegativeFinite(-0.0001, "foldHz"), "foldHz"),
-                "R548: the non-negative family still refuses a negative", "-0.0001 -> "foldHz"");
+                "R548: the non-negative family still refuses a negative", "-0.0001 -> foldHz");
             SelfTest.Check(Refused(() => NumericGuard.NonNegativeFinite(double.NaN, "foldHz"), "foldHz"),
-                "R548: the non-negative family still refuses NaN", "NaN -> "foldHz"");
+                "R548: the non-negative family still refuses NaN", "NaN -> foldHz");
             SelfTest.Check(Refused(() => NumericGuard.NonNegativeFinite(double.PositiveInfinity, "foldHz"), "foldHz"),
-                "R548: the non-negative family still refuses +Infinity", "+Inf -> "foldHz"");
+                "R548: the non-negative family still refuses +Infinity", "+Inf -> foldHz");
         }
     }
 }
