@@ -732,3 +732,100 @@ it holds scratch data, so there is no startup copy to forget.
 through the Cortex-M7's AHBS slave port. It is the only controller on
 the part that can fill a DTCM buffer. If a DMA-fed buffer ever has to
 live in the fastest memory, the MDMA is the one that puts it there.
+
+---
+
+# §22 — R611: why the decode got worse as the rate went up
+
+His report, and it is the most useful shape a bug report can have —
+a defect that **scales with a knob**:
+
+| sample rate | nonsense |
+|---|---|
+| 2 MS/s | 10–15 % |
+| 5 MS/s | 50–60 % |
+| 10 MS/s | nearly all of it |
+
+A decoder that is simply *wrong* is wrong at every rate. A decoder
+whose output degrades smoothly with rate is not the thing that is
+broken — something upstream is failing **more often** as the rate
+climbs, and the decoder is faithfully reporting the damage.
+
+## §22.1 What it was not
+
+Worth recording, because each was plausible and each cost a look:
+
+* **Not sampling density.** Raising the rate gives *more* samples per
+  bit cell. If density were the problem, 10 MS/s would be the best
+  case, not the worst.
+* **Not the timebase.** `_liveRate` already tracks the board's reported
+  actual rate through `_liveActualRateLatch`, applied in the drain.
+* **Not the u16 offsets in the RLE block.** The pair offset really is
+  a u16 against a u32 `samples`, and the firmware framer really does
+  write it without validation — but `LogicBlock.ValidateRle` rejects a
+  truncated offset, because truncation breaks the strictly-increasing
+  rule. That path throws; it does not fabricate.
+* **Not the window budget.** `DefaultMaxWindows` is 4096.
+
+## §22.2 What it was
+
+`LiveIngestBuffer.Write` refuses samples when the hard budget is full.
+It **counted** them — `_dropped`, `_budgetRefusals`, and a visible
+"INGEST BUDGET FULL" line in the UI — and then discarded them.
+
+What it never did was set `_nextIsSeam`.
+
+So the very next accepted samples were appended as a **continuation**.
+The record spliced two non-adjacent instants with nothing between them.
+Downstream there is no way to tell that from real data: the planner
+saw one contiguous run, no window boundary landed on the hole, and a
+decoder read a bit cell that was half from before the gap and half from
+after. Bit order shifts, a clock edge lands inside a data cell, and the
+word that comes out is nonsense — faithfully derived from samples that
+were never adjacent.
+
+The rate scaling falls straight out: the budget only refuses when the
+consumer cannot keep up. Rare at 2 MS/s. Common at 5. Nearly
+continuous at 10. **The ratio of bad frames to good is the ratio of
+spliced regions to clean ones**, which is exactly the curve he
+measured.
+
+## §22.3 The law, stated once
+
+> **Every path that discards a sample must mark the next accepted
+> sample as a seam. Counting a loss is not the same as declaring one.**
+
+This is the third appearance of that same defect in three rounds:
+
+| round | where | what was counted but not declared |
+|---|---|---|
+| R606 | the frame encoder | 16 bytes or 2, with nothing saying which |
+| R610 | the board's push stream | a link overrun, which threw instead |
+| R611 | the host's own ingest buffer | a budget refusal, silently spliced |
+
+Each time the machinery to do it honestly already existed and the
+losing path simply did not reach it.
+
+## §22.4 The control
+
+`mirror_r588_live_ingest.py` now carries the two scenarios the C#
+witnesses assert, **and a control that removes the fix and reproduces
+the defect**:
+
+```
+64 KB/1024/2: refused            = 1024
+64 KB/1024/2: blocks after drain = 1
+64 KB/1024/2: that block IsSeam  = True
+control (fix removed): IsSeam    = False
+```
+
+A regression test that cannot fail against the old code is not evidence
+of anything. This one can, on demand.
+
+The first draft of the C# witnesses would have **failed**, and the
+mirror is what caught it: they asserted on the *first* drained block,
+but after a refusal the fill block still holds samples from before the
+hole — and that block is correctly **not** a seam. Drain to empty
+first; the single block that follows is the one carrying post-gap data.
+That is precisely the discipline the header of `LiveIngestBufferTests`
+demands, and it earned its keep again.

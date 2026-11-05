@@ -15,6 +15,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Enf.OcsFFT.Core.Capture;
 
 namespace Enf.OcsFFT.Core
@@ -33,6 +34,8 @@ namespace Enf.OcsFFT.Core
             ResetSemantics();
             InterleavedFuzz();
             DefaultsAreUsable();
+            RefusalDeclaresItsHole();                 // R611
+            RefusalDeclaresItsHoleAtAnotherShape();   // R611
         }
 
         // --- 1. declared shape -----------------------------------------
@@ -357,6 +360,103 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(!string.IsNullOrEmpty(line) && line.IndexOf("no sample lost") >= 0,
                 "R588: the status line states the loss position out loud",
                 line);
+        }
+
+        // ==============================================================
+        // R611 - the bug behind "the decode is nonsense above 2 MS/s".
+        //
+        // When the hard budget refused samples they were COUNTED and
+        // thrown away, and the next accepted samples were appended as
+        // though they continued the previous ones. The record spliced two
+        // non-adjacent instants with no seam between them, the planner saw
+        // one contiguous run, no window boundary landed on the hole, and a
+        // decoder read a bit cell that was half from before the gap and
+        // half from after.
+        //
+        // It scaled with sample rate because the budget only refuses when
+        // the consumer cannot keep up: rare at 2 MS/s, common at 5, nearly
+        // continuous at 10. The decoders were never at fault.
+        //
+        // EVERY NUMBER BELOW WAS EXECUTED IN mirror_r588_live_ingest.py,
+        // including a control run with the fix removed that produces
+        // IsSeam=false - the exact defect, reproduced on demand.
+        // ==============================================================
+        private static void RefusalDeclaresItsHole()
+        {
+            // 64 KB budget, 1024-sample blocks, 2 staging slots: the mirror
+            // exhausts this on the 17th write of 1024 and refuses 1024.
+            var b = new LiveIngestBuffer(64L * 1024, 1024, 2);
+
+            long refused = 0;
+            int writes = 0;
+            while (writes < 500 && refused == 0)
+            {
+                refused += b.Write(Ramp((uint)(writes * 1024), 1024), 1024, false);
+                writes++;
+            }
+            SelfTest.Check(refused > 0,
+                "R611: the fixture really does exhaust the ingest budget",
+                "refused=" + refused.ToString(CultureInfo.InvariantCulture)
+                    + " after " + writes.ToString(CultureInfo.InvariantCulture) + " writes");
+
+            // Drain to EMPTY. Flush can fail while the budget is still full,
+            // so alternate - this is how a real consumer recovers, and the
+            // mirror does exactly the same.
+            for (int i = 0; i < 10; i++)
+            {
+                b.DrainTo(delegate(uint[] w, int n, bool seam) { });
+                b.Flush();
+            }
+            b.DrainTo(delegate(uint[] w, int n, bool seam) { });
+
+            var seams = new List<bool>();
+            b.Write(Fill(512, 0xABCDu), 512, false);
+            b.Flush();
+            b.DrainTo(delegate(uint[] w, int n, bool seam) { seams.Add(seam); });
+
+            SelfTest.Check(seams.Count == 1 && seams[0],
+                "R611: samples accepted after a refusal open a NEW segment - "
+                + "a hole the record cannot see is a hole the decoder reads straight through",
+                "blocks=" + seams.Count.ToString(CultureInfo.InvariantCulture)
+                    + " firstIsSeam=" + (seams.Count > 0 ? seams[0].ToString() : "n/a"));
+        }
+
+        // The same law at a second shape, because a law that only holds at
+        // one block size is a coincidence. Counting a loss is not the same
+        // as declaring one - and this is the third time that exact defect
+        // has turned up: the frame encoder (R606), the board's push gap
+        // (R610), and now the host's own buffer.
+        private static void RefusalDeclaresItsHoleAtAnotherShape()
+        {
+            var b = new LiveIngestBuffer(32L * 1024, 512, 2);
+            long refused = 0;
+            int writes = 0;
+            while (writes < 500 && refused == 0)
+            {
+                refused += b.Write(Fill(512, (uint)writes), 512, false);
+                writes++;
+            }
+            SelfTest.Check(refused > 0 && b.BudgetRefusals > 0 && b.BudgetExhausted,
+                "R611: a refusal is counted - it always was, and that was the trap",
+                "refused=" + refused.ToString(CultureInfo.InvariantCulture)
+                    + " refusals=" + b.BudgetRefusals.ToString(CultureInfo.InvariantCulture));
+
+            for (int i = 0; i < 10; i++)
+            {
+                b.DrainTo(delegate(uint[] w, int n, bool seam) { });
+                b.Flush();
+            }
+            b.DrainTo(delegate(uint[] w, int n, bool seam) { });
+
+            var seams = new List<bool>();
+            b.Write(Fill(256, 0x5A5Au), 256, false);
+            b.Flush();
+            b.DrainTo(delegate(uint[] w, int n, bool seam) { seams.Add(seam); });
+
+            SelfTest.Check(seams.Count == 1 && seams[0],
+                "R611: ...and now it is also DECLARED, which is the part that mattered",
+                "blocks=" + seams.Count.ToString(CultureInfo.InvariantCulture)
+                    + " firstIsSeam=" + (seams.Count > 0 ? seams[0].ToString() : "n/a"));
         }
 
         // --- helpers ----------------------------------------------------

@@ -315,6 +315,11 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 Interlocked.Add(ref _dropped, refused);
                 Interlocked.Increment(ref _budgetRefusals);
+                // R611: the same law as RefuseAll. This path is the common
+                // one -- a write that is PARTLY accepted and then hits the
+                // budget -- and it was the quietest, because the caller sees
+                // a small non-zero return and the record looks healthy.
+                _nextIsSeam = true;
             }
             return refused;
         }
@@ -330,10 +335,32 @@ namespace Enf.OcsFFT.Core.Capture
             return PublishFill(false);
         }
 
+        /// <summary>R611: refuse samples AND remember that refusing them
+        /// tore the stream.
+        ///
+        /// This used to only count. The samples vanished and the very next
+        /// Write continued as though nothing had happened, so the record
+        /// spliced two non-adjacent instants together with no seam between
+        /// them. Downstream there is no way to tell that apart from real
+        /// data: the planner saw one contiguous run, no window boundary was
+        /// placed at the hole, and the decoder read a bit cell that was half
+        /// from before the gap and half from after. That is what "the
+        /// decode is nonsense above 2 MS/s" was — not a decoder fault at
+        /// all, and not the link: the host's own buffer quietly closing a
+        /// hole it had just made.
+        ///
+        /// The rate scaling follows directly. The budget refuses when the
+        /// consumer cannot keep up, which is rare at 2 MS/s, common at 5,
+        /// and nearly continuous at 10.
+        ///
+        /// THE LAW, and it has no exceptions: every path that discards a
+        /// sample must mark the next accepted sample as a seam. Counting a
+        /// loss is not the same as declaring one.</summary>
         private long RefuseAll(int count)
         {
             Interlocked.Add(ref _dropped, count);
             Interlocked.Increment(ref _budgetRefusals);
+            _nextIsSeam = true;   // R611: the hole must be visible downstream
             return count;
         }
 

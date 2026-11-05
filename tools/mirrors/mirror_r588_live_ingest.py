@@ -116,6 +116,10 @@ class LiveIngestBuffer(object):
                 if not self._publish_fill(True):
                     self.dropped += count
                     self.budget_refusals += 1
+                    # R611: a refused write TORE the stream. Declaring the
+                    # hole is the whole point -- counting it was never
+                    # enough. Mirrors the C# RefuseAll.
+                    self.next_is_seam = True
                     return count
             else:
                 self.fill.is_seam = True
@@ -138,6 +142,10 @@ class LiveIngestBuffer(object):
         if refused > 0:
             self.dropped += refused
             self.budget_refusals += 1
+            # R611: the common path -- a write PARTLY accepted that then
+            # hits the budget. It was the quietest of the two, because the
+            # caller sees a small non-zero return and the record looks fine.
+            self.next_is_seam = True
         return refused
 
     def flush(self):
@@ -355,6 +363,59 @@ def scenario_interleaved_fuzz():
           "the counters agree with the payload")
 
 
+def scenario_r611():
+    print("\n--- R611. every path that discards a sample declares a seam ---")
+    _ref, _w, _m = r611_scenario(64 * 1024, 1024, 2, 1024)
+    witness("64 KB/1024/2: refused", _ref)
+    witness("64 KB/1024/2: writes to exhaust", _w)
+    witness("64 KB/1024/2: blocks after drain", len(_m))
+    witness("64 KB/1024/2: that block IsSeam", _m[0] if _m else None)
+    check(len(_m) == 1 and _m[0] is True,
+          "post-refusal samples must open a new segment")
+
+    _ref2, _w2, _m2 = r611_scenario(32 * 1024, 512, 2, 512)
+    witness("32 KB/512/2: refused", _ref2)
+    witness("32 KB/512/2: blocks after drain", len(_m2))
+    witness("32 KB/512/2: that block IsSeam", _m2[0] if _m2 else None)
+    check(len(_m2) == 1 and _m2[0] is True,
+          "the law must hold at a second shape, or it is a coincidence")
+
+    # The control. A regression test that cannot FAIL on the old code is not
+    # evidence of anything, so reproduce the defect on demand: same scenario,
+    # the one line removed.
+    class _Unfixed(LiveIngestBuffer):
+        def write(self, words, count, is_discontinuity):
+            before = self.next_is_seam
+            n = LiveIngestBuffer.write(self, words, count, is_discontinuity)
+            if n > 0:
+                self.next_is_seam = before   # undo R611
+            return n
+
+
+    def _control():
+        b = _Unfixed(64 * 1024, 1024, 2)
+        refused = 0
+        w = 0
+        while w < 500 and refused == 0:
+            refused += b.write(list(range(w * 1024, (w + 1) * 1024)), 1024, False)
+            w += 1
+        for _ in range(10):
+            b.drain_to(lambda a, n, s: None)
+            b.flush()
+        b.drain_to(lambda a, n, s: None)
+        marks = []
+        b.write([0xABCD] * 512, 512, False)
+        b.flush()
+        b.drain_to(lambda a, n, s: marks.append(s))
+        return marks
+
+
+    _ctl = _control()
+    witness("control (fix removed): IsSeam", _ctl[0] if _ctl else None)
+    check(len(_ctl) == 1 and _ctl[0] is False,
+          "the control must reproduce the defect, or these laws prove nothing")
+
+
 def main():
     print("=" * 66)
     print("R588 mirror — LiveIngestBuffer")
@@ -366,6 +427,7 @@ def main():
     scenario_budget_ceiling()
     scenario_reset()
     scenario_interleaved_fuzz()
+    scenario_r611()
 
     print("\n" + "=" * 66)
     if FAILED:
@@ -374,6 +436,36 @@ def main():
     print("mirror_r588_live_ingest: all invariants hold")
     print("=" * 66)
     return 0
+
+
+
+# =====================================================================
+# R611 - the refusal seam. These two scenarios are the measured source
+# for the C# witnesses in LiveIngestBufferTests.RefusalDeclaresItsHole*.
+# The first draft of those witnesses asserted on the FIRST drained block
+# and would have failed: after a refusal the fill block still holds
+# samples from BEFORE the hole, and that block is correctly not a seam.
+# Drain to empty first, then the single block that follows is the one
+# carrying post-gap data.
+# =====================================================================
+def r611_scenario(budget, block, staging, chunk):
+    b = LiveIngestBuffer(budget, block, staging)
+    refused = 0
+    writes = 0
+    while writes < 500 and refused == 0:
+        refused += b.write(list(range(writes * chunk, (writes + 1) * chunk)),
+                           chunk, False)
+        writes += 1
+    for _ in range(10):
+        b.drain_to(lambda w, n, s: None)
+        b.flush()
+    b.drain_to(lambda w, n, s: None)
+    marks = []
+    b.write([0xABCD] * (chunk // 2), chunk // 2, False)
+    b.flush()
+    b.drain_to(lambda w, n, s: marks.append(s))
+    return refused, writes, marks
+
 
 
 if __name__ == "__main__":

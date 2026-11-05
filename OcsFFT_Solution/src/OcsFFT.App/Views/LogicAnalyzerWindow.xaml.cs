@@ -4477,8 +4477,15 @@ namespace Enf.OcsFFT.App.Views
                     loss += "  ·  buffer grew " + ingestNow.GrowthEvents.ToString(
                         "N0", CultureInfo.InvariantCulture) + "\u00d7";
                 if (refused > 0)
+                    // R611: say what it DOES to the data, not just that it
+                    // happened. The count was always here; what was missing
+                    // is that the samples either side are no longer adjacent
+                    // -- which until R611 the record could not express, so
+                    // the decoder read straight through the hole.
                     loss += "  ·  INGEST BUDGET FULL: " + refused.ToString(
-                        "N0", CultureInfo.InvariantCulture) + " refused";
+                        "N0", CultureInfo.InvariantCulture)
+                        + " refused (seams marked — this PC is not draining fast"
+                        + " enough; lower the rate, fewer lanes, or narrow the decode span)";
             }
             LiveText.Text = state + " · " + totalReceived.ToString("N0", CultureInfo.InvariantCulture)
                 + " received / " + held.ToString("N0", CultureInfo.InvariantCulture) + " held"
