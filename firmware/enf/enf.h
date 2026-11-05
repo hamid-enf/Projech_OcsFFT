@@ -476,12 +476,19 @@ extern "C" {
  * the Cortex-M7's AHBS slave port. If you ever want a DMA-fed buffer
  * in DTCM, the master DMA is the only one that can fill it.
  *
+ * THE SECTION NAME IS ".dtcmram", NOT ".dtcm". The stock CubeIDE H7
+ * script people actually paste uses *(.dtcmram*), so the macro matches
+ * that. Get this wrong and nothing fails: the orphan section lands in
+ * RAM_D1 next to .bss and you simply never reach DTCM. Check with
+ * tools/lint_linker_script.py, which compares this exact string against
+ * the globs in your .ld.
+ *
  * firmware/enf/enf_dtcm.ld supplies the section. Unlike .itcm this one
  * is NOLOAD-safe for scratch (nothing to copy), but a buffer that
  * needs an initial value still needs the same AT> FLASH treatment -
  * so this macro is for SCRATCH ONLY and says so. */
 #if defined(__GNUC__) || defined(__clang__)
-#  define ENF_SECTION_DTCM  __attribute__((section(".dtcm"), aligned(8)))
+#  define ENF_SECTION_DTCM  __attribute__((section(".dtcmram"), aligned(8)))
 #else
 #  define ENF_SECTION_DTCM  /* no placement language: stays in .bss */
 #endif

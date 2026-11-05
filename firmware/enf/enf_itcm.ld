@@ -82,3 +82,21 @@
   } >ITCMRAM AT> FLASH
 
   _siitcm = LOADADDR(.itcm);  /* where the image sits in flash */
+
+/* ===================================================================
+ * WHY THE CUBEIDE MEMORY VIEW MAY SAY "ITCMRAM 0 %"
+ *
+ * Almost always: because the section is EMPTY, not because this
+ * fragment is wrong. ENF_DECODE_IN_ITCM defaults to 0, which makes
+ * ENF_DECODE_HOT expand to nothing, which means no function carries
+ * section(".itcm"), which means .itcm has zero bytes in it. The script
+ * is fine; the switch is off. Build with -DENF_DECODE_IN_ITCM=1.
+ *
+ * Run tools/lint_linker_script.py against your real .ld and it will
+ * tell you which of the two it is, without guessing.
+ *
+ * PROOF AT RUNTIME, once the switch is on:
+ *     printf("%p\n", (void *)ENF_DecodeFeed);
+ *   below 0x00010000 - ITCM, it took.
+ *   0x08xxxxxx       - still flash. The safe failure, not a crash.
+ * =================================================================== */

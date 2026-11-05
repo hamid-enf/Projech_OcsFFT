@@ -62,12 +62,12 @@
  *   expect it as a lower WORST CASE rather than a higher average.
  */
 
-  .dtcm (NOLOAD) :
+  .dtcmram (NOLOAD) :
   {
     . = ALIGN(8);
     _sdtcm = .;
-    *(.dtcm)
-    *(.dtcm*)
+    *(.dtcmram)
+    *(.dtcmram*)
     . = ALIGN(8);
     _edtcm = .;
   } >DTCMRAM

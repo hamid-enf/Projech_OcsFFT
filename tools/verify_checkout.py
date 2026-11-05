@@ -392,17 +392,30 @@ MARKERS = [
     ("R607", "the three refusals name their own reason now",
      "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DigitalWireTests.cs",
      "                    new HwDecodeFrame { StartSample = 2000, Value = 0x10, Kind = HwFrameKind.Mosi },", None),
+    # Pin the WARNING, not the attribute string: R608 had to rename the
+    # section from .dtcm to .dtcmram and this row went MISSING for a
+    # change that was a fix. A marker should name the behaviour that
+    # must survive, not a spelling that may legitimately move.
     ("R607", "DTCM has a placement macro and the DMA warning that goes with it",
      "firmware/enf/enf.h",
-     '#  define ENF_SECTION_DTCM  __attribute__((section(".dtcm"), aligned(8)))', None),
+     " * DMA1 and DMA2 CANNOT SEE DTCM.", None),
     ("R607", "the DTCM fragment leads with the rule that matters",
      "firmware/enf/enf_dtcm.ld",
      " * DMA1 AND DMA2 CANNOT ACCESS DTCM.", None),
+    ("R608", "the DTCM macro matches the glob CubeIDE actually ships",
+     "firmware/enf/enf.h",
+     '#  define ENF_SECTION_DTCM  __attribute__((section(".dtcmram"), aligned(8)))', None),
+    ("R608", "the linker lint cross-checks emitted names against .ld globs",
+     "tools/lint_linker_script.py",
+     "but NO output section in this script", None),
+    ("R608", "and knows why the memory view reads 0 percent",
+     "tools/lint_linker_script.py",
+     "That - not a script bug - is why the memory view shows ", None),
     # The stamp marker is owned by the NEWEST round -- every round bumps it,
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.607";', None),
+     'public const string Id = "R282.608";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",
