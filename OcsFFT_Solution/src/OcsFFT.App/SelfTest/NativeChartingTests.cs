@@ -89,6 +89,7 @@ namespace Enf.OcsFFT.App
             Ticks();
             DigitalLanes();
             XyPlot();
+            SpectrumPath();
         }
 
         // ---- L1 -------------------------------------------------------
@@ -395,6 +396,543 @@ namespace Enf.OcsFFT.App
                 && NativeUniformProjection.Build(
                     rec, view, NativeEnvelopeProjection.MaxBins).VisibleSampleCount == 4,
                 "both bin-count extremes are accepted and see the whole record");
+        }
+
+        // ---- R600: the spectrum display path -------------------------
+        // NativeSpectrumBars / NativeSpectrumInspector / NativeSpectrumSlice
+        // / NativeFrequencyTicks -- the sixth engine area, and the place an
+        // instrument is most tempted to lie. Three temptations, three
+        // refusals:
+        //
+        //   1. A screen column is narrower than the bin grid, so something
+        //      must be dropped. The bar shows the LARGEST SUPPLIED bin --
+        //      never an average, never an interpolation -- and where a gap
+        //      touches the column it shows NOTHING AT ALL, erasing a peak
+        //      it had already found rather than drawing it beside a hole.
+        //   2. Zooming must not resample. The slice windows by the
+        //      analyzer's OWN STORED frequencies, never by recomputing
+        //      bin * width; the two disagree once accumulation has drifted,
+        //      and the stored value is the one that is true.
+        //   3. The axis unit follows ABSOLUTE FREQUENCY, not bandwidth --
+        //      the exact opposite of NativeTimeTicks (R597), which follows
+        //      the SPAN. A 10 Hz zoom on a 1 MHz carrier stays in MHz.
+        //
+        // Mirrored by tools/mirrors/mirror_r600_native_spectrum.py (100
+        // laws). The mirror refuted this author's first draft of its L3,
+        // which asserted that finite bins either side of a +infinity still
+        // report their peaks. They do not. IsFinite() rejects infinity
+        // exactly as it rejects NaN, so the infinity raises the same two
+        // gap events and erases its finite neighbours -- the fixture
+        // disproved its own law. That is the tenth consecutive round in
+        // which the mirror has caught the author before the C# was written.
+        private static void SpectrumPath()
+        {
+            NativeViewport v16;
+            NativeViewport.TryCreate(0.0, 16.0, -10.0, 10.0, out v16);
+            NativeViewport invalid = default(NativeViewport);
+
+            // 16 buckets over a 16-wide view: every boundary is a dyadic
+            // rational, so the bucket index of an integer sample IS that
+            // integer, exactly. (A 10-wide fixture is ambiguous -- the
+            // mirror's first attempt tripped over (int)(0.3 * 10) == 2.)
+            double[] gx = new double[17];
+            double[] gy = new double[17];
+            for (int i = 0; i < 17; i++) { gx[i] = i; gy[i] = i; }
+            NativeTrace grid16 = new NativeTrace(gx, gy, null, NativeTraceMode.Analog);
+            NativeTrace digital = new NativeTrace(
+                new double[] { 0.0, 1.0, 2.0, 3.0 },
+                new double[] { 0.0, 1.0, 1.0, 0.0 }, null, NativeTraceMode.DigitalStep);
+
+            // ---- the bar builder's refusals ---------------------------
+            CoreSelfTest.Check(NativeSpectrumBars.MaxBins == 48,
+                "NativeSpectrumBars.MaxBins is 48 screen buckets");
+            CoreSelfTest.CheckThrows<ArgumentNullException>(
+                delegate { NativeSpectrumBars.Build(null, v16, 8); },
+                "a null trace is refused");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeSpectrumBars.Build(digital, v16, 8); },
+                "a DigitalStep trace is refused - spectrum bars are an analog instrument");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeSpectrumBars.Build(grid16, invalid, 8); },
+                "an invalid (default) viewport is refused");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeSpectrumBars.Build(grid16, v16, 0); },
+                "bins = 0 is refused");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeSpectrumBars.Build(grid16, v16, 49); },
+                "bins = 49 is refused");
+            CoreSelfTest.Check(NativeSpectrumBars.Build(grid16, v16, 1).Count == 1
+                && NativeSpectrumBars.Build(grid16, v16, 48).Count == 48,
+                "both ends of the 1..48 bucket range are ACCEPTED");
+
+            // ---- the far edge clamps, it does not overflow ------------
+            NativeSpectrumBars edge = NativeSpectrumBars.Build(grid16, v16, 16);
+            CoreSelfTest.Check(edge.At(15).HasValue && edge.At(15).Peak == 16.0,
+                "a sample exactly on XMax clamps INTO the last bucket, so bucket 15 "
+                + "holds both x=15 and x=16 and reports the larger of them, 16");
+            CoreSelfTest.Check(edge.At(14).HasValue && edge.At(14).Peak == 14.0,
+                "while its neighbour reports its own single bin, 14");
+
+            // ---- THE HEADLINE: a gap erases a peak already found ------
+            double[] ynan = new double[17];
+            for (int i = 0; i < 17; i++) ynan[i] = i;
+            ynan[8] = double.NaN;
+            NativeSpectrumBars holed = NativeSpectrumBars.Build(
+                new NativeTrace(gx, ynan, null, NativeTraceMode.Analog), v16, 16);
+            int holedGaps = 0, holedValues = 0;
+            for (int b = 0; b < 16; b++)
+            {
+                if (holed.At(b).Gap) holedGaps++;
+                if (holed.At(b).HasValue) holedValues++;
+            }
+            CoreSelfTest.Check(holedGaps == 5
+                && holed.At(6).Gap && holed.At(10).Gap
+                && !holed.At(5).Gap && !holed.At(11).Gap,
+                "ONE unknown bin masks FIVE buckets, 6 through 10: a hole raises two gap "
+                + "events - entering it and leaving it - each widened by one neighbour "
+                + "on either side",
+                "gaps=" + holedGaps.ToString(CultureInfo.InvariantCulture));
+            CoreSelfTest.Check(!holed.At(6).HasValue && holed.At(6).Peak == 0.0,
+                "bucket 6 held a perfectly good finite bin (x=6, y=6) and the builder "
+                + "STILL reports no value and Peak 0.0 - it erases a peak it had already "
+                + "found rather than draw it beside a hole");
+            CoreSelfTest.Check(holedValues == 11,
+                "eleven of the sixteen buckets survive that single unknown bin",
+                "values=" + holedValues.ToString(CultureInfo.InvariantCulture));
+
+            // ---- +infinity is a hole too ------------------------------
+            NativeSpectrumBars infected = NativeSpectrumBars.Build(
+                new NativeTrace(new double[] { 1.0, 2.0, 3.0, 20.0 },
+                    new double[] { 5.0, double.PositiveInfinity, 7.0, 99.0 },
+                    null, NativeTraceMode.Analog), v16, 16);
+            int infectedValues = 0, infectedGaps = 0;
+            for (int b = 0; b < 16; b++)
+            {
+                if (infected.At(b).HasValue) infectedValues++;
+                if (infected.At(b).Gap) infectedGaps++;
+            }
+            CoreSelfTest.Check(infectedGaps == 5 && infected.At(0).Gap && infected.At(4).Gap,
+                "+INFINITY is not merely skipped: IsFinite rejects it exactly as it "
+                + "rejects NaN, so it opens the very same gap, here over buckets 0..4",
+                "gaps=" + infectedGaps.ToString(CultureInfo.InvariantCulture));
+            CoreSelfTest.Check(infectedValues == 0,
+                "and that erases its FINITE neighbours at x=1 and x=3 as well - not one "
+                + "bar survives the fixture");
+            CoreSelfTest.Check(!infected.At(14).Gap && !infected.At(15).Gap,
+                "the bin beyond XMax (x=20 in a 0..16 view) contributes NEITHER a peak "
+                + "NOR a gap; had it, buckets 14 and 15 would be masked too");
+
+            // ---- a seam alone, with every level finite ----------------
+            bool[] seam = new bool[17];
+            seam[8] = true;
+            NativeSpectrumBars broken = NativeSpectrumBars.Build(
+                new NativeTrace(gx, gy, seam, NativeTraceMode.Analog), v16, 16);
+            int brokenGaps = 0;
+            for (int b = 0; b < 16; b++) if (broken.At(b).Gap) brokenGaps++;
+            CoreSelfTest.Check(brokenGaps == 4 && broken.At(6).Gap && broken.At(9).Gap,
+                "a record seam with EVERY level finite still masks four buckets, 6..9 - "
+                + "one gap event where the unknown bin raised two",
+                "gaps=" + brokenGaps.ToString(CultureInfo.InvariantCulture));
+
+            // ---- a gap entirely outside the view masks nothing --------
+            NativeViewport far;
+            NativeViewport.TryCreate(10.0, 26.0, -10.0, 10.0, out far);
+            double[] fx = new double[31];
+            double[] fy = new double[31];
+            bool[] fbreak = new bool[31];
+            for (int i = 0; i < 31; i++) { fx[i] = i; fy[i] = i; }
+            fbreak[3] = true;
+            NativeSpectrumBars outside = NativeSpectrumBars.Build(
+                new NativeTrace(fx, fy, fbreak, NativeTraceMode.Analog), far, 16);
+            int outsideGaps = 0;
+            for (int b = 0; b < 16; b++) if (outside.At(b).Gap) outsideGaps++;
+            CoreSelfTest.Check(outsideGaps == 0
+                && outside.At(0).Peak == 10.0 && outside.At(15).Peak == 26.0,
+                "a seam whose whole span lies left of XMin is discarded, so bucket 0 keeps "
+                + "its value and the far edge still clamps x=26 into bucket 15");
+
+            // ---- the bucket sweep -------------------------------------
+            Lcg barRng = new Lcg(0x5350454342415253UL);          // "SPECBARS"
+            int sweptValued = 0, sweptGapped = 0;
+            double peakSum = 0.0;
+            for (int t = 0; t < 200; t++)
+            {
+                int n = barRng.NextInt(4, 40);
+                double cursor = barRng.NextDouble() * 100.0;
+                double[] sx = new double[n];
+                double[] sy = new double[n];
+                bool[] sb = new bool[n];
+                for (int i = 0; i < n; i++)
+                {
+                    cursor += 0.5 + barRng.NextDouble() * 3.0;
+                    sx[i] = cursor;
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    // CONSTANT draw count per sample - both doubles are always
+                    // drawn - so this battery and the mirror walk a
+                    // byte-identical LCG stream even across the NaN branch.
+                    double d = barRng.NextDouble();
+                    double value = barRng.NextDouble() * 20.0 - 10.0;
+                    sy[i] = d < 0.08 ? double.NaN : value;
+                    sb[i] = barRng.NextDouble() < 0.06;
+                }
+                double vmin = sx[0] + barRng.NextDouble() * 5.0 - 2.0;
+                double vmax = vmin + 2.0 + barRng.NextDouble() * (sx[n - 1] - sx[0]);
+                int bins = barRng.NextInt(1, 49);
+                NativeViewport sweepView;
+                NativeViewport.TryCreate(vmin, vmax, -20.0, 20.0, out sweepView);
+                NativeSpectrumBars built = NativeSpectrumBars.Build(
+                    new NativeTrace(sx, sy, sb, NativeTraceMode.Analog), sweepView, bins);
+                for (int k = 0; k < bins; k++)
+                {
+                    NativeSpectrumBar bar = built.At(k);
+                    if (bar.HasValue) { sweptValued++; peakSum += bar.Peak; }
+                    if (bar.Gap) sweptGapped++;
+                }
+            }
+            CoreSelfTest.Check(sweptValued == 938 && sweptGapped == 1334,
+                "200 pseudo-random spectra yield exactly 938 valued and 1334 gapped "
+                + "buckets - the totals the mirror printed, which also cross-checked the "
+                + "shipping difference-array masking against a naive coverage test on "
+                + "every bucket of every trial",
+                "valued=" + sweptValued.ToString(CultureInfo.InvariantCulture)
+                + " gapped=" + sweptGapped.ToString(CultureInfo.InvariantCulture));
+            CoreSelfTest.Check(Math.Abs(peakSum - 277.8264419800277) < 0.000000001,
+                "and their peaks sum to the mirror's 277.8264419800277",
+                peakSum.ToString("R", CultureInfo.InvariantCulture));
+
+            // ---- the inspector: refusals ------------------------------
+            NativeTrace negative = new NativeTrace(
+                new double[] { -1.0, 0.0, 1.0, 2.0 },
+                new double[] { 1.0, 2.0, 3.0, 4.0 }, null, NativeTraceMode.Analog);
+            NativeTrace spec = new NativeTrace(
+                new double[] { 0.0, 1.0, 2.0, 3.0, 4.0 },
+                new double[] { 1.0, 5.0, 5.0, 2.0, 9.0 }, null, NativeTraceMode.Analog);
+            int peak;
+            CoreSelfTest.Check(
+                !NativeSpectrumInspector.TryMaxKnown(negative, 0.0, 2.0, out peak),
+                "a trace whose FIRST frequency is negative is refused - a spectrum does "
+                + "not start below 0 Hz");
+            CoreSelfTest.Check(
+                !NativeSpectrumInspector.TryMaxKnown(digital, 0.0, 2.0, out peak)
+                && !NativeSpectrumInspector.TryMaxKnown(spec, 2.0, 2.0, out peak)
+                && !NativeSpectrumInspector.TryMaxKnown(spec, double.NaN, 2.0, out peak)
+                && !NativeSpectrumInspector.TryMaxKnown(spec, 0.0, double.PositiveInfinity, out peak),
+                "a digital trace, an empty interval and non-finite bounds are all refused");
+
+            // ---- the ASYMMETRY ----------------------------------------
+            NativeViewport negView;
+            NativeViewport.TryCreate(-2.0, 2.0, -10.0, 10.0, out negView);
+            int negBars = 0;
+            NativeSpectrumBars negBuilt = NativeSpectrumBars.Build(negative, negView, 8);
+            for (int b = 0; b < negBuilt.Count; b++) if (negBuilt.At(b).HasValue) negBars++;
+            CoreSelfTest.Check(negBars > 0,
+                "yet NativeSpectrumBars.Build has NO nonnegative-frequency guard and "
+                + "renders that very same trace - the three layers disagree about what a "
+                + "legal spectrum is, and only the inspector and the slice refuse it");
+
+            // ---- the inspector: the answer ----------------------------
+            CoreSelfTest.Check(
+                NativeSpectrumInspector.TryMaxKnown(spec, 0.0, 3.0, out peak) && peak == 1,
+                "a TIE between bin 1 and bin 2 retains the EARLIER bin, 1 - the "
+                + "comparison is strictly greater-than");
+            CoreSelfTest.Check(
+                NativeSpectrumInspector.TryMaxKnown(spec, 4.0, 5.0, out peak) && peak == 4
+                && NativeSpectrumInspector.TryMaxKnown(spec, 0.0, 1.0, out peak) && peak == 1,
+                "BOTH interval bounds are inclusive");
+            NativeTrace infSpec = new NativeTrace(
+                new double[] { 0.0, 1.0, 2.0, 3.0, 4.0 },
+                new double[] { 1.0, double.PositiveInfinity, 5.0, double.NaN, 2.0 },
+                null, NativeTraceMode.Analog);
+            CoreSelfTest.Check(
+                NativeSpectrumInspector.TryMaxKnown(infSpec, 0.0, 4.0, out peak) && peak == 2,
+                "+infinity outranks nothing: the reported maximum is the finite 5.0 at "
+                + "bin 2, because an unknown level is never a known maximum");
+            NativeTrace unknown = new NativeTrace(
+                new double[] { 0.0, 1.0, 2.0 },
+                new double[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity },
+                null, NativeTraceMode.Analog);
+            CoreSelfTest.Check(
+                !NativeSpectrumInspector.TryMaxKnown(unknown, 0.0, 2.0, out peak),
+                "a window whose every level is unknown yields NO index - the engine does "
+                + "not invent a floor");
+
+            // ---- the early-break scan against a full scan -------------
+            Lcg maxRng = new Lcg(0x4D41584B4E4F574EUL);          // "MAXKNOWN"
+            int probes = 0, hits = 0, disagreements = 0;
+            for (int t = 0; t < 120; t++)
+            {
+                int n = maxRng.NextInt(3, 30);
+                double cursor = maxRng.NextDouble() * 10.0;
+                double[] px = new double[n];
+                double[] py = new double[n];
+                for (int i = 0; i < n; i++)
+                {
+                    cursor += 0.25 + maxRng.NextDouble() * 2.0;
+                    px[i] = cursor;
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    double d = maxRng.NextDouble();
+                    double value = maxRng.NextDouble() * 40.0 - 20.0;
+                    py[i] = d < 0.10 ? double.NaN : value;
+                }
+                NativeTrace probe = new NativeTrace(px, py, null, NativeTraceMode.Analog);
+                for (int q = 0; q < 5; q++)
+                {
+                    double lo = px[0] + maxRng.NextDouble() * (px[n - 1] - px[0]);
+                    double hi = lo + 0.1 + maxRng.NextDouble() * (px[n - 1] - px[0]);
+                    probes++;
+                    int engine;
+                    bool got = NativeSpectrumInspector.TryMaxKnown(probe, lo, hi, out engine);
+                    // INDEPENDENT reference: no early exit, no ordering
+                    // assumption. The engine's scan stops at the first bin
+                    // above xMax; that is only safe because NativeTrace
+                    // refuses any X array that is not strictly increasing.
+                    int brute = -1;
+                    double best = double.NegativeInfinity;
+                    for (int i = 0; i < probe.Count; i++)
+                    {
+                        double hz = probe.XAt(i);
+                        double level = probe.YAt(i);
+                        if (hz < lo || hz > hi) continue;
+                        if (double.IsNaN(level) || double.IsInfinity(level)) continue;
+                        if (brute < 0 || level > best) { brute = i; best = level; }
+                    }
+                    if (got) hits++;
+                    if ((got ? engine : -1) != brute) disagreements++;
+                }
+            }
+            CoreSelfTest.Check(probes == 600 && hits == 541 && disagreements == 0,
+                "across 600 probes the engine's early-break scan NEVER disagrees with a "
+                + "full scan, and finds a maximum in 541 of them",
+                "probes=" + probes.ToString(CultureInfo.InvariantCulture)
+                + " hits=" + hits.ToString(CultureInfo.InvariantCulture)
+                + " differ=" + disagreements.ToString(CultureInfo.InvariantCulture));
+
+            // ---- recentring on one bin --------------------------------
+            double[] cx = new double[101];
+            double[] cy = new double[101];
+            for (int i = 0; i < 101; i++) { cx[i] = i; cy[i] = i % 7; }
+            NativeTrace spectrum100 = new NativeTrace(cx, cy, null, NativeTraceMode.Analog);
+            NativeViewport window;
+            NativeViewport.TryCreate(40.0, 60.0, -1.0, 1.0, out window);
+            NativeViewport centred;
+            CoreSelfTest.Check(
+                NativeSpectrumInspector.TryCenterBin(spectrum100, 10, window, out centred)
+                && centred.XMin == 0.0 && centred.XMax == 20.0,
+                "centring on the 10 Hz bin from a 40..60 Hz window gives exactly 0..20 Hz");
+            CoreSelfTest.Check(
+                NativeSpectrumInspector.TryCenterBin(spectrum100, 0, window, out centred)
+                && centred.XMin == -10.0 && centred.XMax == 10.0
+                && centred.YMin == -1.0 && centred.YMax == 1.0,
+                "centring on 0 Hz gives -10..10 Hz: the WINDOW may cross zero even though "
+                + "the TRACE may not, and Y is never touched");
+            NativeViewport unreachable;
+            NativeViewport.TryCreate(-500.0, -480.0, -1.0, 1.0, out unreachable);
+            CoreSelfTest.Check(
+                !NativeSpectrumInspector.TryCenterBin(spectrum100, 10, unreachable, out centred),
+                "a current window outside the pannable bounds - the data range widened by "
+                + "two spans each way, here -200..300 - is refused outright");
+            CoreSelfTest.Check(
+                !NativeSpectrumInspector.TryCenterBin(spectrum100, -1, window, out centred)
+                && !NativeSpectrumInspector.TryCenterBin(spectrum100, 101, window, out centred)
+                && !NativeSpectrumInspector.TryCenterBin(negative, 1, window, out centred)
+                && !NativeSpectrumInspector.TryCenterBin(spectrum100, 10, invalid, out centred),
+                "an out-of-range index, a negative first frequency and an invalid viewport "
+                + "are all refused");
+
+            Lcg centreRng = new Lcg(0x43454E544552424EUL);       // "CENTERBN"
+            int accepted = 0, invisible = 0, offCentre = 0;
+            for (int t = 0; t < 400; t++)
+            {
+                int index = centreRng.NextInt(0, 101);
+                double left = centreRng.NextDouble() * 100.0;
+                double span = 0.5 + centreRng.NextDouble() * 40.0;
+                NativeViewport before;
+                if (!NativeViewport.TryCreate(left, left + span, -1.0, 1.0, out before)) continue;
+                NativeViewport after;
+                if (!NativeSpectrumInspector.TryCenterBin(spectrum100, index, before, out after))
+                    continue;
+                accepted++;
+                double hz = spectrum100.XAt(index);
+                if (after.XMin > hz || after.XMax < hz) invisible++;
+                bool clamped = after.XMin == -200.0 || after.XMax == 300.0;
+                if (!clamped && Math.Abs((after.XMin + after.XSpan * 0.5) - hz) > 0.000000001)
+                    offCentre++;
+            }
+            CoreSelfTest.Check(accepted == 400 && invisible == 0 && offCentre == 0,
+                "across 400 recentrings the chosen bin is ALWAYS left visible, and lands "
+                + "exactly at centre wherever the pan was not clamped at a bound",
+                "accepted=" + accepted.ToString(CultureInfo.InvariantCulture)
+                + " invisible=" + invisible.ToString(CultureInfo.InvariantCulture)
+                + " off=" + offCentre.ToString(CultureInfo.InvariantCulture));
+
+            // ---- the slice: inclusive, and identity-preserving --------
+            double[] hz100 = new double[100];
+            double[] db100 = new double[100];
+            for (int i = 0; i < 100; i++) { hz100[i] = i; db100[i] = -i; }
+            NativeSpectrumSnapshot slice =
+                NativeSpectrumSlice.FromVisible(hz100, db100, 10.0, 20.0);
+            CoreSelfTest.Check(slice.Count == 11 && slice.FirstBin == 10 && slice.TotalBins == 100,
+                "a 10..20 Hz window over a 1 Hz grid yields ELEVEN bins - both ends "
+                + "inclusive - keeps the ORIGINAL FirstBin 10 and remembers all 100 "
+                + "source bins",
+                "count=" + slice.Count.ToString(CultureInfo.InvariantCulture));
+            NativeSpectrumSnapshot between =
+                NativeSpectrumSlice.FromVisible(hz100, db100, 10.5, 20.5);
+            CoreSelfTest.Check(between.FirstBin == 11 && between.Count == 10,
+                "a window landing between bins starts at the first bin at or above minHz");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeSpectrumSlice.FromVisible(hz100, db100, 10.1, 10.9); },
+                "a window containing NO bin is refused");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeSpectrumSlice.FromVisible(hz100, db100, 10.1, 11.0); },
+                "a window containing ONE bin is refused - no silent crop to a degenerate "
+                + "trace");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeSpectrumSlice.FromVisible(hz100, db100, 20.0, 20.0); },
+                "an empty frequency interval is refused");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    NativeSpectrumSlice.FromVisible(new double[] { -1.0, 0.0, 1.0, 2.0 },
+                        new double[] { 1.0, 2.0, 3.0, 4.0 }, -1.0, 2.0);
+                },
+                "a negative source frequency is refused here too, by NativeFilterResponse");
+
+            double[] bigHz = new double[8300];
+            double[] bigDb = new double[8300];
+            for (int i = 0; i < 8300; i++) { bigHz[i] = i; bigDb[i] = 0.0; }
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeSpectrumSlice.FromVisible(bigHz, bigDb, 0.0, 8299.0); },
+                "more than 8192 visible bins is REFUSED, not cropped");
+            CoreSelfTest.Check(
+                NativeSpectrumSlice.FromVisible(bigHz, bigDb, 0.0, 8191.0).Count == 8192,
+                "exactly 8192 visible bins is ACCEPTED - the boundary is inclusive");
+
+            // ---- stored coordinates, never bin * width ----------------
+            double[] accumulated = new double[400];
+            double[] accDb = new double[400];
+            double width = 0.1;
+            accumulated[0] = 0.0;
+            for (int i = 1; i < 400; i++) accumulated[i] = accumulated[i - 1] + width;
+            for (int i = 0; i < 400; i++) accDb[i] = -i;
+            CoreSelfTest.Check(accumulated[6] != 6 * width,
+                "an ACCUMULATED frequency grid has already parted company with the "
+                + "MULTIPLIED one by bin 6: 0.5999999999999999 against 0.6000000000000001",
+                accumulated[6].ToString("R", CultureInfo.InvariantCulture) + " vs "
+                + (6 * width).ToString("R", CultureInfo.InvariantCulture));
+            NativeSpectrumSnapshot drifted = NativeSpectrumSlice.FromVisible(
+                accumulated, accDb, 6 * width, 6 * width + 50.0 * width);
+            CoreSelfTest.Check(drifted.FirstBin == 7,
+                "so a window asked for at 6*width selects bin SEVEN. The search honours "
+                + "what the analyzer actually STORED and refuses to recompute the grid "
+                + "and pretend bin 6 is in range - a display that resampled here would "
+                + "be reporting a bin the analyzer never produced",
+                "FirstBin=" + drifted.FirstBin.ToString(CultureInfo.InvariantCulture));
+
+            // ---- the frequency axis -----------------------------------
+            NativeFrequencyTicks kilo = NativeFrequencyTicks.Create(0.0, 1000.0);
+            CoreSelfTest.Check(kilo.Count == 5
+                && kilo.LabelAt(0) == "0 kHz" && kilo.LabelAt(1) == "0.25 kHz"
+                && kilo.LabelAt(2) == "0.5 kHz" && kilo.LabelAt(3) == "0.75 kHz"
+                && kilo.LabelAt(4) == "1 kHz",
+                "a 0..1 kHz axis is labelled in kHz at the quarter points");
+            CoreSelfTest.Check(kilo.FractionAt(0) == 0.0 && kilo.FractionAt(2) == 0.5
+                && kilo.FractionAt(4) == 1.0,
+                "and its fractions run 0 .. 1 across the axis");
+
+            NativeFrequencyTicks carrier = NativeFrequencyTicks.Create(1000000.0, 1000010.0);
+            CoreSelfTest.Check(carrier.LabelAt(0) == "1 MHz"
+                && carrier.LabelAt(1) == "1.0000025 MHz"
+                && carrier.LabelAt(4) == "1.00001 MHz",
+                "THE CONTRAST: a TEN HERTZ window around a 1 MHz carrier stays labelled "
+                + "in MHz. The frequency unit follows ABSOLUTE frequency; NativeTimeTicks "
+                + "(R597) picks its unit from the SPAN. The two axis layers deliberately "
+                + "disagree, and a narrow zoom must not relabel MHz as Hz",
+                carrier.LabelAt(1));
+
+            NativeFrequencyTicks giga = NativeFrequencyTicks.Create(0.0, 1000000000.0);
+            CoreSelfTest.Check(giga.LabelAt(0) == "0 GHz" && giga.LabelAt(4) == "1 GHz",
+                "GHz is reachable at exactly ONE magnitude - the lab coordinate limit 1e9");
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate { NativeFrequencyTicks.Create(0.0, 1500000000.0); },
+                "because 1.5 GHz is refused by the axis itself, NativeTrace.CoordinateLimit "
+                + "capping the magnitude");
+
+            CoreSelfTest.Check(
+                NativeFrequencyTicks.Create(0.0, 1000.0).LabelAt(4).EndsWith(" kHz")
+                && NativeFrequencyTicks.Create(0.0, 999.0).LabelAt(4).EndsWith(" Hz")
+                && NativeFrequencyTicks.Create(0.0, 1000000.0).LabelAt(4).EndsWith(" MHz")
+                && NativeFrequencyTicks.Create(0.0, 999999.0).LabelAt(4).EndsWith(" kHz"),
+                "the unit thresholds are inclusive at the bottom: 1e3 is kHz, 999 is Hz, "
+                + "1e6 is MHz, 999999 is kHz");
+            CoreSelfTest.Check(
+                NativeFrequencyTicks.Create(-5000.0, 10.0).LabelAt(4).EndsWith(" kHz"),
+                "and the magnitude is the larger ABSOLUTE endpoint, so a negative minimum "
+                + "can choose the unit");
+
+            NativeFrequencyTicks nearZero = NativeFrequencyTicks.Create(-0.4, 1000.0);
+            CoreSelfTest.Check(nearZero.LabelAt(0) == "0 kHz",
+                "a tick that scales to -0.0004 is labelled 0 kHz - .NET would render it "
+                + "as the string -0 and the engine strips the sign",
+                nearZero.LabelAt(0));
+
+            // ---- the frequency axis sweep, across ten decades ---------
+            // A literal decade table, never Math.Pow(10, n): the mirror and
+            // this battery must walk byte-identical inputs, and a library
+            // pow is the wrong place to discover that they do not.
+            double[] decades = new double[]
+            {
+                1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0,
+                1000000.0, 10000000.0, 100000000.0, 1000000000.0
+            };
+            Lcg tickRng = new Lcg(0x465245515449434BUL);         // "FREQTICK"
+            int sweeps = 0, tickTotal = 0, badOrder = 0;
+            int hzAxes = 0, kHzAxes = 0, mHzAxes = 0, gHzAxes = 0;
+            for (int t = 0; t < 500; t++)
+            {
+                int decade = tickRng.NextInt(0, 10);
+                double unitBase = decades[decade];
+                double lo = tickRng.NextDouble() * unitBase;
+                double hi = lo + 0.001 + tickRng.NextDouble() * unitBase;
+                if (hi > 1000000000.0) hi = 1000000000.0;
+                if (hi - lo < 0.000000001) continue;
+                sweeps++;
+                NativeFrequencyTicks ft = NativeFrequencyTicks.Create(lo, hi);
+                tickTotal += ft.Count;
+                string last = ft.LabelAt(ft.Count - 1);
+                string unit = last.Substring(last.LastIndexOf(' ') + 1);
+                if (unit == "GHz") gHzAxes++;
+                else if (unit == "MHz") mHzAxes++;
+                else if (unit == "kHz") kHzAxes++;
+                else hzAxes++;
+                double previous = double.NegativeInfinity;
+                for (int i = 0; i < ft.Count; i++)
+                {
+                    string label = ft.LabelAt(i);
+                    double parsed = double.Parse(label.Substring(0, label.LastIndexOf(' ')),
+                        NumberStyles.Float, CultureInfo.InvariantCulture);
+                    if (parsed <= previous) badOrder++;
+                    previous = parsed;
+                }
+            }
+            CoreSelfTest.Check(sweeps == 500 && tickTotal == 2500 && badOrder == 0,
+                "500 frequency axes spread across ten decades produce 2500 ticks, every "
+                + "one of which parses back STRICTLY INCREASING",
+                "sweeps=" + sweeps.ToString(CultureInfo.InvariantCulture)
+                + " ticks=" + tickTotal.ToString(CultureInfo.InvariantCulture)
+                + " badOrder=" + badOrder.ToString(CultureInfo.InvariantCulture));
+            CoreSelfTest.Check(hzAxes == 183 && kHzAxes == 158 && mHzAxes == 143
+                && gHzAxes == 16,
+                "and the decade sweep lands on the mirror's exact unit census: Hz 183, "
+                + "kHz 158, MHz 143, GHz 16",
+                "Hz=" + hzAxes.ToString(CultureInfo.InvariantCulture)
+                + " kHz=" + kHzAxes.ToString(CultureInfo.InvariantCulture)
+                + " MHz=" + mHzAxes.ToString(CultureInfo.InvariantCulture)
+                + " GHz=" + gHzAxes.ToString(CultureInfo.InvariantCulture));
         }
 
         // ---- R599: the XY plot ---------------------------------------
@@ -975,7 +1513,14 @@ namespace Enf.OcsFFT.App
             // ---- the round trip ---------------------------------------
             NativeViewport start;
             NativeViewport.TryCreate(2.0, 6.0, -1.0, 1.0, out start);
-            NativeViewport half, back;
+            NativeViewport half;
+            // 'back' MUST carry an explicit initial value. An 'out' argument in the RIGHT
+            // operand of && is NOT definitely assigned after the expression: the compiler
+            // cannot see that 'trip' being true implies the second TryZoomX ran, so reading
+            // back.XMin below is CS0165. Found by the first real compile of this battery
+            // (R601). The zero viewport is not the expected answer, so this initial value
+            // cannot manufacture a pass - 'trip &&' still guards the read.
+            NativeViewport back = default(NativeViewport);
             bool trip = NativeNavigation.TryZoomX(start, fitMin, fitMax, 0.25, 0.5, out half)
                 && NativeNavigation.TryZoomX(half, fitMin, fitMax, 0.25, 2.0, out back);
             CoreSelfTest.Check(trip

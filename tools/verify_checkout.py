@@ -31,6 +31,32 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    # --- R601: the first real compile of the engine battery ------------
+    ("R601", "the compiler's first word on this battery is recorded in the code",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "operand of && is NOT definitely assigned after the expression", None),
+    ("R601", "the refused read is guarded by an explicit initial value",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "NativeViewport back = default(NativeViewport);", None),
+    ("R601", "a lint now stands where no compiler can be run",
+     "tools/cs_definite_assignment.py",
+     "CS0165: Use of unassigned local variable 'x'", None),
+    ("R601", "that lint was calibrated against code that really compiles",
+     "tools/cs_definite_assignment.py",
+     "reported 124 hazards across a solution that compiles cleanly today", None),
+    # --- R600: the spectrum display path -------------------------------
+    ("R600", "the spectrum battery refuses to draw beside a hole",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "ONE unknown bin masks FIVE buckets", None),
+    ("R600", "an infinity is a hole, not merely a skipped sample",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "+INFINITY is not merely skipped", None),
+    ("R600", "the frequency unit follows the carrier, not the bandwidth",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "a TEN HERTZ window around a 1 MHz carrier", None),
+    ("R600", "the spectrum mirror printed those laws first",
+     "tools/mirrors/mirror_r600_native_spectrum.py",
+     "A spectrum display is where an instrument is most tempted", None),
     # --- R599: XY, where a circle must stay a circle -------------------
     ("R599", "the engine battery reaches XY and the aspect law",
      "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
@@ -157,7 +183,7 @@ MARKERS = [
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.599";', None),
+     'public const string Id = "R282.601";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",

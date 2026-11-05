@@ -9,6 +9,153 @@ history; nothing is deleted.
 
 ---
 
+## R601 — the first real compile, and the one trap it found
+
+**For six rounds this battery was written blind.** There is no .NET
+toolchain in the sandbox where R595–R600 were authored; every law was
+pinned by a Python mirror and shipped unbuilt, with each round's report
+saying so in as many words. On R599 the owner finally ran the compiler of
+record. It returned **exactly one error**, and it was not in R599:
+
+```
+NativeChartingTests.cs(982,29): error CS0165: Use of unassigned local variable 'back'
+```
+
+**The trap is in R596's navigation round trip**, and it is a good one,
+because the code reads as though it cannot possibly be wrong:
+
+```csharp
+NativeViewport half, back;
+bool trip = NativeNavigation.TryZoomX(start, fitMin, fitMax, 0.25, 0.5, out half)
+         && NativeNavigation.TryZoomX(half,  fitMin, fitMax, 0.25, 2.0, out back);
+Check(trip && Math.Abs(back.XMin - 2.0) < 1e-12, "...");
+```
+
+`trip` can only be true if the second call ran, so `back` must be
+assigned — that is the human reading, and it is correct about the
+*runtime*. It is not how C# decides. A local is definitely assigned after
+`a && b` only if it is definitely assigned after `a` **alone**, because
+the right operand may be skipped. The compiler never consults the value of
+`trip`. So the read is refused, and the whole App project with it.
+
+**The fix** gives `back` an explicit initial value and leaves the law
+exactly as it was. `trip &&` still guards the read, and the zero viewport
+is not the expected answer (2.0, not 0.0), so the initial value cannot
+manufacture a pass — it can only fail louder.
+
+**What the failed build nevertheless proved.** A C# compilation reports
+every definite-assignment error it finds, not the first. One error across
+1582 lines and ~172 assertions means **both target frameworks accepted
+everything else** — six engine areas of self-test code, written against a
+library this sandbox cannot even reference, type-checked clean on the
+first attempt. That is the first external verification this campaign has
+had. The assertions still have not *run*.
+
+**`tools/cs_definite_assignment.py` — a lint where no compiler can go.**
+Mirrors catch wrong *laws*; nothing here caught wrong *C#*. This tool
+reads the one trap above and is deliberately separate from
+`static_checks.py`, like `tools/mirror_integrity.py`, so it stays cheap
+enough to run after every edit.
+
+It was calibrated the only honest way — against code that is known to
+compile. The first draft reported **124 hazards** across a solution that
+builds cleanly, every one of them the legal guard idiom:
+
+```csharp
+if (!TryFinite(entry, "left", out left) || !TryFinite(entry, "top", out top))
+    return null;                      // both ARE definitely assigned below
+```
+
+When a `||` chain is false, every operand has run. Two corrections brought
+it to zero: look only at statements that **assign the boolean to a local**
+(not `if`/`while` guards), and treat `&&`/`||` as short-circuiting the
+`out` only when the operator sits at a **shallower nesting depth** — which
+clears an `||` inside a `delegate { }` passed as an earlier argument, the
+last false positive in `OscilloscopeWindow`.
+
+Result: **494 files scanned, 0 hazards** on the fixed tree; the pre-fix
+file still reports `back` and nothing else; three synthetic controls (the
+`||` guard, a read inside the same `&&` chain, an `||` inside a delegate
+body) are correctly left alone. The tool's header states its limits
+plainly: it does not model `if` headers, ternaries, loops or types, and a
+clean run means one trap is absent, nothing more.
+
+**Shipped with R600** (the spectrum display path), because every commit on
+this branch must build.
+
+## R600 — the spectrum display path: a bar beside a hole shows nothing
+
+**The sixth engine area, and the one where an instrument is most tempted
+to lie.** `NativeSpectrumBars`, `NativeSpectrumInspector`,
+`NativeSpectrumSlice` and `NativeFrequencyTicks` — 215 lines across
+three files — had **zero** executable coverage. Three temptations, three
+refusals, all now pinned.
+
+**1. The bar erases a peak it had already found.** A screen column is
+narrower than the bin grid, so something must be dropped. Each of the at
+most **48** buckets reports the **largest supplied bin** inside it —
+never an average, never an interpolation. But where a gap touches the
+column, the bar reports **nothing at all**: `Gap = true`,
+`HasValue = false`, `Peak = 0.0`. The masking runs *after* the peaks are
+collected and **overwrites** them. In the fixture, bucket 6 holds a
+perfectly good finite bin at `(x=6, y=6)` and the builder still refuses
+to show it, because a hole two buckets away bled into it. **One unknown
+bin masks five buckets** (6 through 10): a hole raises **two** gap events
+— entering it and leaving it — and each is widened by one neighbour on
+either side. A record **seam** with every level finite raises only one
+event and masks four.
+
+**`+Infinity` is a hole, not a skipped sample.** `IsFinite()` rejects
+infinity exactly as it rejects `NaN`, so an infinite level opens the same
+gap. In the second fixture a single `+Infinity` at x=2 erases the finite
+bins at x=1 and x=3 as well — **not one bar survives**.
+
+**2. The zoom honours what the analyzer STORED.** `NativeSpectrumSlice`
+windows by binary search over the actual stored frequencies, never by
+recomputing `bin_index * bin_width`. The two disagree: an **accumulated**
+0.1 Hz grid has already parted company with the multiplied one **by bin
+6** (`0.5999999999999999` against `0.6000000000000001`), so a window
+asked for at `6*width` legitimately starts at **bin 7**. Both ends are
+inclusive, `FirstBin`/`TotalBins` preserve the original identity, and
+**8192 visible bins is accepted while 8193 is refused, not cropped**.
+
+**3. The frequency unit follows the CARRIER, not the bandwidth.** This is
+the exact opposite of `NativeTimeTicks` (R597), which picks its unit from
+the **span**. A **ten hertz** window around a 1 MHz carrier stays labelled
+in **MHz** (`1 MHz`, `1.0000025 MHz`, …) instead of flipping to Hz. The
+two axis layers deliberately disagree. A quiet consequence: **GHz is
+reachable at exactly one magnitude** — `NativeTrace.CoordinateLimit` caps
+an axis at 1e9, so only an endpoint of exactly ±1e9 ever selects it.
+
+**Also pinned** (mirror `mirror_r600_native_spectrum.py`, **100 laws,
+exit 0**): the far edge **clamps into the last bucket** rather than
+overflowing · a tie in `TryMaxKnown` retains the **earlier** bin · an
+infinite level is never reported as a maximum, and an all-unknown window
+returns no index at all · recentring leaves the chosen bin **visible** in
+all 400 sweep cases and exactly centred wherever the pan was not clamped ·
+a tick scaling to `-0.0004` is labelled **`0 kHz`**, never `-0` · and the
+three layers **disagree about what a legal spectrum is** — the inspector
+and the slice both refuse a trace whose first frequency is negative,
+while `NativeSpectrumBars.Build` has no such guard and renders it.
+
+**The mirror refuted the author for the tenth round running.** The first
+draft of L3 claimed that finite bins either side of a `+Infinity` still
+report their peaks, and proved it with a fixture that contained the
+infinity. They do not — the infinity opens a gap that erases them. The
+fixture disproved its own law, and the law was split in two. A second
+draft asserted that `TryMaxKnown`'s early `break` could abandon a scan
+on a non-monotonic trace; that trace is **unconstructable**, because
+`NativeTrace` refuses any X array that is not strictly increasing. It was
+replaced with an equivalence proof against a full scan over 600 probes.
+Both refutations are recorded in the mirror, not deleted from it.
+
+The battery is now **172 checks** over six engine areas.
+
+**Gates:** mirrors R595 (11), R596 (14), R597 (10), R598 (13), R599 (18),
+R600 (100) exit 0 · `mirror_integrity` clean · static **543/543 EXIT=0** ·
+`verify_checkout` CURRENT, every marker token verified CONTIGUOUS before
+writing. Stamp **R282.600 / 0.1.600**. **C# UNVERIFIED.**
+
 ## R599 — XY, where a circle must stay a circle
 
 **The fifth engine area.** Lissajous figures, I/Q constellations,
