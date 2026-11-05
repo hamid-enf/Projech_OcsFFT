@@ -35,6 +35,19 @@ namespace Enf.OcsFFT.Core.Signals
         public int Pairs;
 
         public bool IsRunLength { get { return (Flags & 0x01) != 0; } }
+
+        /// <summary>R604: the block carries a PACKED sample stream rather
+        /// than run-length pairs. The board measures both encodings of the
+        /// same block and sends the smaller, so this flag is a measurement,
+        /// not a mode the user has to choose.</summary>
+        public bool IsPacked { get { return (Flags & 0x02) != 0; } }
+
+        /// <summary>R604: the lanes the packed body carries (packed blocks
+        /// only). Zero on a run-length block.</summary>
+        public int LaneMask;
+
+        /// <summary>R604: bits per packed sample = popcount(LaneMask).</summary>
+        public int PackedBits;
     }
 
     /// <summary>A parsed block: its header and its (offset, word) pairs.</summary>
@@ -48,6 +61,16 @@ namespace Enf.OcsFFT.Core.Signals
         /// (ENF_LOGIC_STREAM_MAX_PAIRS = 340; 7 + 17 + 340*4 = 1384 &lt; 1440-byte UDP payload).</summary>
         public const int MaxStreamPairs = 340;
         public const int FlagRunLength = 0x01;
+        public const int FlagPacked = 0x02;
+
+        /// <summary>R604: a packed block's header is three bytes longer —
+        /// the lane mask and the width ride with it, so the host never has
+        /// to remember which mask was in force when a block was built.</summary>
+        public const int PackedHeaderBytes = 20;
+
+        /// <summary>R604: the packed body, LSB-first, `PackedBits` bits per
+        /// sample. Null on a run-length block.</summary>
+        public byte[] PackedBody;
 
         public readonly LogicBlockHeader Header;
         /// <summary>The pairs in block order (offset inside the block).</summary>
@@ -102,6 +125,23 @@ namespace Enf.OcsFFT.Core.Signals
                     + " pairs need " + need + " bytes, the payload holds " + payload.Length + ".");
             }
             var block = new LogicBlock(header);
+            if (header.IsPacked)
+            {
+                // R604 — the packed flavour. `pairs` is zero on the wire so
+                // a pre-R604 reader sees a well-formed EMPTY block instead
+                // of reading the body as garbage pairs, and the unknown flag
+                // bit makes it refuse by name rather than draw nonsense.
+                if (payload.Length < PackedHeaderBytes)
+                {
+                    throw new ArgumentException("A packed logic block needs "
+                        + PackedHeaderBytes + " header bytes; the payload holds "
+                        + payload.Length + ".");
+                }
+                header.LaneMask = payload[17] | (payload[18] << 8);
+                header.PackedBits = payload[19];
+                block.ReadPackedBody(payload);
+                return block;
+            }
             int at = HeaderBytes;
             for (int i = 0; i < header.Pairs; i++)
             {
@@ -138,6 +178,70 @@ namespace Enf.OcsFFT.Core.Signals
                     throw new ArgumentException("Logic RLE offsets must increase strictly within the sample span.");
                 previous = offset;
             }
+        }
+
+        /// <summary>R604: read and validate a packed block's body.</summary>
+        private void ReadPackedBody(byte[] payload)
+        {
+            if ((Header.Flags & ~(FlagRunLength | FlagPacked)) != 0)
+                throw new ArgumentException("Unsupported logic block flags; this build reads the run-length and packed formats only.");
+            if (Header.RateHz == 0)
+                throw new ArgumentException("A logic block needs a non-zero sample rate.");
+            if (Header.Samples > int.MaxValue)
+                throw new ArgumentException("Logic block sample count exceeds the representable expansion length.");
+            if (Header.LaneMask == 0 || Header.PackedBits <= 0 || Header.PackedBits > 16)
+                throw new ArgumentException("A packed logic block needs a lane mask and a 1..16 bit width.");
+            if (LogicLaws.LaneBits(Header.LaneMask) != Header.PackedBits)
+                throw new ArgumentException("The packed width " + Header.PackedBits
+                    + " does not match its lane mask 0x"
+                    + Header.LaneMask.ToString("X4", System.Globalization.CultureInfo.InvariantCulture)
+                    + " — the block would decode onto the wrong pins.");
+            int need = LogicLaws.PackedBytes((int)Header.Samples, Header.PackedBits);
+            if (payload.Length - PackedHeaderBytes < need)
+                throw new ArgumentException("The packed logic block is cut: "
+                    + Header.Samples + " samples need " + need + " bytes, the payload holds "
+                    + (payload.Length - PackedHeaderBytes) + ".");
+            PackedBody = new byte[need];
+            Array.Copy(payload, PackedHeaderBytes, PackedBody, 0, need);
+        }
+
+        /// <summary>R604: expand a packed body back to canonical lane words.
+        /// A lane outside the mask reads zero — the same law an un-captured
+        /// group already obeys, so a lane nobody sampled is a flat low line
+        /// and never a level the user might believe.</summary>
+        public ushort[] ExpandPacked()
+        {
+            if (!Header.IsPacked || PackedBody == null)
+                throw new ArgumentException("This block does not carry a packed body.");
+            int count = (int)Header.Samples;
+            int bits = Header.PackedBits;
+            var words = new ushort[count];
+            int acc = 0;
+            int held = 0;
+            int at = 0;
+            for (int i = 0; i < count; i++)
+            {
+                while (held < bits)
+                {
+                    int b = at < PackedBody.Length ? PackedBody[at] : 0;
+                    at++;
+                    acc |= b << held;
+                    held += 8;
+                }
+                int v = acc & ((1 << bits) - 1);
+                acc >>= bits;
+                held -= bits;
+                words[i] = LogicLaws.ExpandLanes((ushort)v, Header.LaneMask);
+            }
+            return words;
+        }
+
+        /// <summary>R604: the samples of this block whatever its encoding —
+        /// the one door the rest of the app uses, so nothing downstream has
+        /// to know which wire the board chose.</summary>
+        public ushort[] ExpandAny()
+        {
+            return Header.IsPacked ? ExpandPacked() : Expand();
         }
 
         /// <summary>Expand the run-length pairs into a full span of words

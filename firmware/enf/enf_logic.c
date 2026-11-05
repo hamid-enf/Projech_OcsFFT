@@ -701,6 +701,200 @@ uint16_t ENF_LogicBlock(uint16_t seq, uint8_t flags, uint32_t first, uint32_t sa
     return o;
 }
 
+/* ---- R604: the packed wire -------------------------------------------- */
+/* His idea, in his words: «اگر دیتا کمتر از 4 بیت هست، جمعش میکنیم تو 1
+ * بایت ... پهنای باند نصف میشه».  It is right, and the arithmetic says
+ * exactly how right: popcount(lane_mask) bits per sample instead of a
+ * 16-bit word, so three SPI lanes shrink a sample 5.33x and one lane
+ * shrinks it 16x.  What it does NOT do is beat the RLE form on a quiet
+ * bus, where one pair covers a million samples - which is why nothing
+ * here decides the encoding on its own.  ENF_LogicChooseEncoding
+ * measures both and the caller sends the smaller. */
+
+uint8_t ENF_LogicLaneBits(uint16_t lane_mask)
+{
+    uint8_t bits = 0u;
+    uint16_t m = lane_mask;
+    while (m != 0u) {
+        bits = (uint8_t)(bits + (uint8_t)(m & 1u));
+        m = (uint16_t)(m >> 1);
+    }
+    return bits;
+}
+
+uint16_t ENF_LogicCompactLanes(uint16_t word, uint16_t lane_mask)
+{
+    uint16_t out = 0u;
+    uint8_t bit = 0u;
+    uint8_t i;
+    for (i = 0u; i < 16u; i++) {
+        if (((lane_mask >> i) & 1u) == 0u) {
+            continue;
+        }
+        if (((word >> i) & 1u) != 0u) {
+            out = (uint16_t)(out | (uint16_t)(1u << bit));
+        }
+        bit = (uint8_t)(bit + 1u);
+    }
+    return out;
+}
+
+uint16_t ENF_LogicExpandLanes(uint16_t compact, uint16_t lane_mask)
+{
+    uint16_t out = 0u;
+    uint8_t bit = 0u;
+    uint8_t i;
+    for (i = 0u; i < 16u; i++) {
+        if (((lane_mask >> i) & 1u) == 0u) {
+            continue;
+        }
+        if (((compact >> bit) & 1u) != 0u) {
+            out = (uint16_t)(out | (uint16_t)(1u << i));
+        }
+        bit = (uint8_t)(bit + 1u);
+    }
+    return out;
+}
+
+uint32_t ENF_LogicPackedBytes(uint32_t count, uint8_t bits)
+{
+    if (bits == 0u || count == 0u) {
+        return 0u;
+    }
+    /* count*bits can reach 2^32 on a huge block; the caller's cap is the
+     * real wall, but the arithmetic must not wrap on the way there. */
+    if (count > (0xFFFFFFFFu - 7u) / (uint32_t)bits) {
+        return 0u;
+    }
+    return (count * (uint32_t)bits + 7u) / 8u;
+}
+
+uint32_t ENF_LogicPackSamples(const uint16_t *words, uint32_t count,
+                              uint16_t lane_mask,
+                              uint8_t *out, uint32_t cap)
+{
+    uint8_t bits = ENF_LogicLaneBits(lane_mask);
+    uint32_t need = ENF_LogicPackedBytes(count, bits);
+    uint32_t written = 0u;
+    uint32_t acc = 0u;
+    uint8_t held = 0u;
+    uint32_t i;
+    if (words == NULL || out == NULL || bits == 0u || need == 0u || need > cap) {
+        return 0u;
+    }
+    for (i = 0u; i < count; i++) {
+        uint32_t v = (uint32_t)ENF_LogicCompactLanes(words[i], lane_mask);
+        acc |= (v << held);
+        held = (uint8_t)(held + bits);
+        while (held >= 8u) {
+            out[written++] = (uint8_t)(acc & 0xFFu);
+            acc >>= 8;
+            held = (uint8_t)(held - 8u);
+        }
+    }
+    if (held > 0u) {
+        out[written++] = (uint8_t)(acc & 0xFFu);
+    }
+    return written;
+}
+
+uint32_t ENF_LogicUnpackSamples(const uint8_t *blob, uint32_t blob_len,
+                                uint32_t count, uint16_t lane_mask,
+                                uint16_t *out, uint32_t cap)
+{
+    uint8_t bits = ENF_LogicLaneBits(lane_mask);
+    uint32_t need = ENF_LogicPackedBytes(count, bits);
+    uint32_t acc = 0u;
+    uint8_t held = 0u;
+    uint32_t at = 0u;
+    uint32_t i;
+    if (blob == NULL || out == NULL || bits == 0u || count > cap) {
+        return 0u;
+    }
+    if (need == 0u || need > blob_len) {
+        return 0u;   /* a short payload is a cut block, never a guess */
+    }
+    for (i = 0u; i < count; i++) {
+        uint16_t v;
+        while (held < bits) {
+            acc |= ((uint32_t)blob[at++]) << held;
+            held = (uint8_t)(held + 8u);
+        }
+        v = (uint16_t)(acc & (uint32_t)((1u << bits) - 1u));
+        acc >>= bits;
+        held = (uint8_t)(held - bits);
+        out[i] = ENF_LogicExpandLanes(v, lane_mask);
+    }
+    return count;
+}
+
+uint8_t ENF_LogicChooseEncoding(uint32_t samples, uint32_t pairs,
+                                uint16_t lane_mask,
+                                uint32_t *out_rle_bytes,
+                                uint32_t *out_packed_bytes)
+{
+    uint8_t bits = ENF_LogicLaneBits(lane_mask);
+    uint32_t rle = (uint32_t)ENF_LOGIC_BLOCK_HEADER + pairs * 4u;
+    uint32_t packed = ENF_LogicPackedBytes(samples, bits);
+    if (packed != 0u) {
+        packed += (uint32_t)ENF_LOGIC_PACKED_HEADER;
+    }
+    if (out_rle_bytes != NULL) {
+        *out_rle_bytes = rle;
+    }
+    if (out_packed_bytes != NULL) {
+        *out_packed_bytes = packed;
+    }
+    /* A zero width cannot be packed at all, and a TIE keeps the older
+     * wire: a host that has never seen a packed block must not be handed
+     * one for nothing. */
+    if (packed == 0u || packed >= rle) {
+        return ENF_LOGIC_FLAG_RLE;
+    }
+    return ENF_LOGIC_FLAG_PACKED;
+}
+
+uint16_t ENF_LogicPackedBlock(uint16_t seq, uint32_t first, uint32_t samples,
+                              uint32_t rate, uint16_t lane_mask,
+                              const uint16_t *words,
+                              uint8_t *out, uint16_t cap)
+{
+    uint8_t bits = ENF_LogicLaneBits(lane_mask);
+    uint32_t body = ENF_LogicPackedBytes(samples, bits);
+    uint32_t need = (uint32_t)ENF_LOGIC_PACKED_HEADER + body;
+    uint16_t o = 0u;
+    uint32_t wrote;
+    if (out == NULL || words == NULL || bits == 0u || body == 0u || need > cap) {
+        return 0u;
+    }
+    out[o++] = (uint8_t)(seq & 0xFFu);
+    out[o++] = (uint8_t)((seq >> 8) & 0xFFu);
+    out[o++] = (uint8_t)(ENF_LOGIC_FLAG_PACKED);
+    out[o++] = (uint8_t)(first & 0xFFu);
+    out[o++] = (uint8_t)((first >> 8) & 0xFFu);
+    out[o++] = (uint8_t)((first >> 16) & 0xFFu);
+    out[o++] = (uint8_t)((first >> 24) & 0xFFu);
+    out[o++] = (uint8_t)(samples & 0xFFu);
+    out[o++] = (uint8_t)((samples >> 8) & 0xFFu);
+    out[o++] = (uint8_t)((samples >> 16) & 0xFFu);
+    out[o++] = (uint8_t)((samples >> 24) & 0xFFu);
+    out[o++] = (uint8_t)(rate & 0xFFu);
+    out[o++] = (uint8_t)((rate >> 8) & 0xFFu);
+    out[o++] = (uint8_t)((rate >> 16) & 0xFFu);
+    out[o++] = (uint8_t)((rate >> 24) & 0xFFu);
+    out[o++] = 0u;    /* pairs = 0: a pre-R604 reader sees an empty block */
+    out[o++] = 0u;
+    out[o++] = (uint8_t)(lane_mask & 0xFFu);
+    out[o++] = (uint8_t)((lane_mask >> 8) & 0xFFu);
+    out[o++] = bits;
+    wrote = ENF_LogicPackSamples(words, samples, lane_mask,
+                                 &out[o], (uint32_t)(cap - o));
+    if (wrote != body) {
+        return 0u;
+    }
+    return (uint16_t)(o + (uint16_t)wrote);
+}
+
 /* ---- the software trigger --------------------------------------------- */
 
 /* Find the first sample where (word & mask) == value, then report the

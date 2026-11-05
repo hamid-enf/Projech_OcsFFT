@@ -149,3 +149,122 @@ host, so they have the most to gain.
 3. Does he want Stage 1 (the activity summary) on its own first? It is small,
    it is safe, and it is the piece that makes whole-record decoding cheap
    even with zero hardware decoders.
+
+---
+
+# R604 — the stage that was built
+
+Everything above was a plan. This section is what the repository now
+contains, and what it is worth. Written after the code, so it describes the
+code rather than an intention.
+
+## 8. The enabled-lane packed wire — SHIPPED (firmware + host)
+
+His second idea, the cheap one. The device no longer has only the
+run-length encoding; it measures both encodings for every block and sends
+the smaller, naming which in the block flags.
+
+```
+rle_bytes    = 17 + 4 * edges                                  FLAG_RLE    0x01
+packed_bytes = 20 + ceil(samples * popcount(lane_mask) / 8)    FLAG_PACKED 0x02
+break-even     edges = samples * bits / 32
+```
+
+The packed header is the RLE header plus `[lane_mask u16][bits u8]`, and its
+`pairs` field is **pinned to zero**. That one decision is what makes this
+safe to deploy against field firmware: a pre-R604 host reads a perfectly
+well-formed EMPTY block instead of walking the packed body as garbage pairs,
+and the unknown flag bit makes it refuse the block *by name*.
+
+Compaction preserves lane order, LSB-first, and an inactive lane expands
+back to 0 — never to a guess. A tie keeps RLE. A zero lane mask has no
+packed form and falls back to RLE.
+
+What it buys, at the link's real ~10 MB/s:
+
+| rate | lanes | raw 16-bit | packed | fits |
+|---|---|---|---|---|
+| 20 MS/s | 16 (raw) | 40.0 MB/s | — | **no** |
+| 20 MS/s | 3 | — | 7.5 MB/s | yes |
+| 20 MS/s | 7 | — | 17.5 MB/s | **no** |
+| 10 MS/s | 7 | — | 8.75 MB/s | yes |
+
+So the **20 MS/s Max-Perf line is now partly true and the rest is stated**:
+it is reachable with three lanes or fewer, and it is not reachable with
+seven. Of the nine rate×lane combinations in the battery, eight fit; the
+only failure is 7 lanes at 20 MS/s. The app prints this sentence on the
+decode bar instead of leaving it in a datasheet.
+
+## 9. Decoding on the board — SHIPPED (device engine + host twin)
+
+His first idea. `firmware/enf/enf_logic_decode.c` is the device engine:
+four slots, SPI (all four CPOL/CPHA modes, CS-aware, MOSI and MISO) and
+UART (centre-sampled, framing-checked), dispatched per sample word.
+
+The wire is two frame shapes:
+
+* **FULL, 16 B** — `[start u64][dur u16][slot u8][kind u8][value u16][flags u16]`,
+  absolute sample index, always legal.
+* **COMPACT, 2 B** — `[delta u8][value u8]`, legal **only** when a base frame
+  exists, the gap is ≤255, the value fits a byte, the flags are zero, and the
+  slot and kind are unchanged.
+
+The last condition is the important one: **an error is never compacted
+away**. A framing fault or a CS break always costs a full frame, because the
+two-byte form has nowhere to put the truth.
+
+What it buys: a 1 Mbit/s SPI bus decoded is 250 kB/s — **30× less than the
+same bus packed at 20 MS/s**, and exactly 40 such buses fit the link. This
+is a *bandwidth* win, not a CPU win; the host twin does the same work on its
+own copy.
+
+### The overrun contract (a real bug, found by the battery)
+
+The first implementation passed `NULL` to the per-protocol feeders when
+there was no room for a frame, and the feeders' own `if (out != NULL)`
+guards meant the frame was never even produced — so a dropped frame left no
+trace at all. Two self-tests failed at 370/372 and that is how it was found.
+
+The rule now, in both C and C#: **decode into a local frame first, then
+decide whether it fits.** On no room, `dropped++` (a cumulative census) and
+`overrun_pending = 1`; the next frame that *does* fit is stamped
+`ENF_DEC_FLAG_OVERRUN` and the pending marker clears. A hole in the
+annotation stream is therefore always visible at the place it happened.
+
+### Refusals, by name
+
+`clock lane == data lane` · `bits == 0 or > 16` · lane index outside the
+board's 7 · `slot >= 4` · UART `samples_per_bit < 3`. SPI **follows the
+observed clock**, so an off-frequency bus still decodes; only UART uses the
+configured bit cell, and the refusal says so and names the fix.
+
+## 10. The rebuilt clock — SHIPPED, and labelled
+
+His high-performance variant: carry the DATA line only, rebuild the clock on
+the host from the configured decode frequency, treat CS as implied by the
+presence of data. It is the cheapest wire of the three and it is the one
+that can mislead, so the provenance is carried everywhere the data goes:
+the decode-source menu says `board + rebuilt clock`, and **every decoded row
+is labelled `reconstructed`** in its `src` column. A rebuilt waveform sits
+on the frame's own samples and is a *drawing*, not a measurement. The normal
+mode that still carries the clock remains the default.
+
+## 11. Fallback
+
+The three opcodes (`0x24/0x25/0x26`) are above everything current firmware
+knows, so an un-flashed board answers `ST_BAD_CMD`. The app falls back to
+host decoding **and says so** — the source menu records what was requested,
+the row labels record what actually happened.
+
+## 12. What is still not done
+
+* The opcodes are specified and the engine exists; **the transport glue that
+  actually issues `0x25` over the serial link is not written**, so on a real
+  board today the menu's board modes still decode on the host. The engine,
+  the wire format, the budget and the labelling are all in place and tested
+  — the command plumbing is the remaining step.
+* Only SPI and UART have device engines. I2C, CAN, 1-Wire and the rest fall
+  back to the host, correctly and visibly, until their engines are written.
+* None of the C# in this round has been compiled — there is no .NET
+  toolchain in this sandbox. The firmware half is compiled, `-Werror`, and
+  clean under ASan/UBSan.

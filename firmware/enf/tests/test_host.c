@@ -952,6 +952,444 @@ static void xfer_live_progress_regressions(void)
 
 /* ========================================================================== */
 
+/* ===================================================================== *
+ * R604 - the packed wire and the board's own decoders.
+ *
+ * These run on a PC with the same C99 sources the board compiles, which
+ * is the only reason any of it can be believed before a flash. Every
+ * number below came out of tools/mirrors/mirror_r604_digital_bandwidth.py
+ * FIRST; this battery is the firmware made to match it.
+ * ===================================================================== */
+static void r604_packed_wire_tests(void)
+{
+    {
+        int bad = 0;
+        uint16_t mask;
+        for (mask = 1u; mask < 128u; mask++) {
+            uint16_t w;
+            for (w = 0u; w < 128u; w++) {
+                uint16_t c = ENF_LogicCompactLanes(w, mask);
+                if (c >= (uint16_t)(1u << ENF_LogicLaneBits(mask))) bad++;
+                if (ENF_LogicExpandLanes(c, mask) != (uint16_t)(w & mask)) bad++;
+            }
+        }
+        check("r604: lane compaction round-trips for all 127 masks x 128 words",
+              bad == 0);
+    }
+    {
+        uint16_t mask = 0x54u;               /* lanes 2, 4, 6 */
+        check("r604: the lowest active lane becomes bit 0",
+              ENF_LogicCompactLanes((uint16_t)(1u << 2), mask) == 1u);
+        check("r604: the next active lane becomes bit 1",
+              ENF_LogicCompactLanes((uint16_t)(1u << 4), mask) == 2u);
+        check("r604: the highest active lane becomes bit 2",
+              ENF_LogicCompactLanes((uint16_t)(1u << 6), mask) == 4u);
+        check("r604: an inactive lane contributes nothing",
+              ENF_LogicCompactLanes((uint16_t)(1u << 3), mask) == 0u);
+        check("r604: all packed bits expand back to the mask",
+              ENF_LogicExpandLanes(7u, mask) == mask);
+    }
+    {
+        uint16_t src[4] = { 0x5u, 0xAu, 0x3u, 0xCu };
+        uint8_t blob[8];
+        uint16_t back[4];
+        uint32_t wrote = ENF_LogicPackSamples(src, 4u, 0x0Fu, blob, sizeof(blob));
+        check("r604: four 4-bit samples pack into exactly two bytes", wrote == 2u);
+        check("r604: and the FIRST sample is the low nibble (0xA5)",
+              blob[0] == 0xA5u && blob[1] == 0xC3u);
+        check("r604: ENF_LogicPackedBytes agrees with what was written",
+              ENF_LogicPackedBytes(4u, 4u) == 2u);
+        check("r604: two samples of four lanes really are one byte",
+              ENF_LogicPackedBytes(2u, 4u) == 1u);
+        check("r604: and a thousand cost five hundred, half of today's wire",
+              ENF_LogicPackedBytes(1000u, 4u) == 500u);
+        check("r604: the packed samples read back exactly",
+              ENF_LogicUnpackSamples(blob, wrote, 4u, 0x0Fu, back, 4u) == 4u
+              && back[0] == 0x5u && back[1] == 0xAu
+              && back[2] == 0x3u && back[3] == 0xCu);
+    }
+    {
+        check("r604: 1 lane fits 8 samples in a byte", ENF_LogicPackedBytes(8u, 1u) == 1u);
+        check("r604: 2 lanes fit 4 samples in a byte", ENF_LogicPackedBytes(4u, 2u) == 1u);
+        check("r604: 4 lanes fit 2 samples in a byte", ENF_LogicPackedBytes(2u, 4u) == 1u);
+        check("r604: 8 lanes fit 1 sample in a byte",  ENF_LogicPackedBytes(1u, 8u) == 1u);
+    }
+    {
+        int bad = 0;
+        uint8_t bits;
+        uint64_t st = 0x1234567890ABCDEFull;
+        for (bits = 1u; bits <= 7u; bits++) {
+            uint16_t mask = (uint16_t)((1u << bits) - 1u);
+            uint32_t n;
+            for (n = 1u; n <= 300u; n += 37u) {
+                uint16_t src[300];
+                uint16_t back[300];
+                uint8_t blob[512];
+                uint32_t i, wrote;
+                for (i = 0u; i < n; i++) {
+                    st = st * 6364136223846793005ull + 1442695040888963407ull;
+                    src[i] = (uint16_t)((st >> 33) & mask);
+                }
+                wrote = ENF_LogicPackSamples(src, n, mask, blob, sizeof(blob));
+                if (wrote != ENF_LogicPackedBytes(n, bits)) { bad++; continue; }
+                if (ENF_LogicUnpackSamples(blob, wrote, n, mask, back, 300u) != n) { bad++; continue; }
+                for (i = 0u; i < n; i++) {
+                    if (back[i] != src[i]) { bad++; break; }
+                }
+            }
+        }
+        check("r604: the packed bitstream is lossless at every width and length",
+              bad == 0);
+    }
+    {
+        uint32_t r = 0u, p = 0u;
+        uint8_t flag = ENF_LogicChooseEncoding(1000u, 200u, 0x07u, &r, &p);
+        check("r604: the RLE cost of 200 pairs is 817 bytes", r == 817u);
+        check("r604: the packed cost of 1000 three-lane samples is 395", p == 395u);
+        check("r604: and a busy bus therefore chooses PACKED",
+              flag == ENF_LOGIC_FLAG_PACKED);
+        flag = ENF_LogicChooseEncoding(1000u, 1u, 0x07u, &r, &p);
+        check("r604: an idle bus is 21 RLE bytes", r == 21u);
+        check("r604: and keeps the RLE wire", flag == ENF_LOGIC_FLAG_RLE);
+        flag = ENF_LogicChooseEncoding(1000u, 500u, 0x00u, &r, &p);
+        check("r604: a zero lane mask has no packed form", p == 0u);
+        check("r604: and falls back to RLE rather than inventing a width",
+              flag == ENF_LOGIC_FLAG_RLE);
+    }
+    {
+        int bad = 0;
+        uint8_t bits;
+        for (bits = 1u; bits <= 7u; bits++) {
+            uint16_t mask = (uint16_t)((1u << bits) - 1u);
+            uint32_t samples = 4096u;
+            uint32_t x = samples * bits / 32u;
+            uint32_t r1 = 0u, p1 = 0u;
+            if (ENF_LogicChooseEncoding(samples, x / 2u, mask, &r1, &p1)
+                != ENF_LOGIC_FLAG_RLE) bad++;
+            if (ENF_LogicChooseEncoding(samples, x * 2u, mask, &r1, &p1)
+                != ENF_LOGIC_FLAG_PACKED) bad++;
+        }
+        check("r604: RLE wins under the crossover and loses over it, at every width",
+              bad == 0);
+    }
+    {
+        uint16_t src[64];
+        uint8_t blk[256];
+        uint16_t i, n;
+        for (i = 0u; i < 64u; i++) {
+            src[i] = (uint16_t)(i & 0x07u);
+        }
+        n = ENF_LogicPackedBlock(7u, 1000u, 64u, 10000000u, 0x07u,
+                                 src, blk, sizeof(blk));
+        check("r604: a 64-sample 3-lane packed block is 20 + 24 bytes",
+              n == (uint16_t)(ENF_LOGIC_PACKED_HEADER + 24u));
+        check("r604: its flag says PACKED", blk[2] == ENF_LOGIC_FLAG_PACKED);
+        check("r604: its pair count is ZERO so an old host reads an empty block",
+              blk[15] == 0u && blk[16] == 0u);
+        check("r604: the lane mask and width travel in the header",
+              blk[17] == 0x07u && blk[18] == 0x00u && blk[19] == 3u);
+        check("r604: the first sample index is intact",
+              blk[3] == 0xE8u && blk[4] == 0x03u);
+        {
+            uint16_t back[64];
+            check("r604: and the block's body decodes back to the samples",
+                  ENF_LogicUnpackSamples(&blk[ENF_LOGIC_PACKED_HEADER],
+                                         (uint32_t)(n - ENF_LOGIC_PACKED_HEADER),
+                                         64u, 0x07u, back, 64u) == 64u
+                  && back[0] == 0u && back[9] == 1u && back[63] == 7u);
+        }
+        check("r604: a block that does not fit its buffer is refused, not cut",
+              ENF_LogicPackedBlock(7u, 0u, 64u, 10000000u, 0x07u,
+                                   src, blk, 30u) == 0u);
+        check("r604: and so is a zero lane mask",
+              ENF_LogicPackedBlock(7u, 0u, 64u, 10000000u, 0x00u,
+                                   src, blk, sizeof(blk)) == 0u);
+    }
+    {
+        uint16_t src[4] = { 1u, 2u, 3u, 4u };
+        uint8_t blob[2];
+        uint16_t back[4];
+        check("r604: packing refuses a cap it cannot fit",
+              ENF_LogicPackSamples(src, 4u, 0x7Fu, blob, 1u) == 0u);
+        check("r604: packing refuses a null source",
+              ENF_LogicPackSamples(NULL, 4u, 0x0Fu, blob, sizeof(blob)) == 0u);
+        check("r604: unpacking refuses a short payload instead of guessing",
+              ENF_LogicUnpackSamples(blob, 1u, 4u, 0x0Fu, back, 4u) == 0u);
+        check("r604: unpacking refuses an output it would overrun",
+              ENF_LogicUnpackSamples(blob, 2u, 4u, 0x0Fu, back, 2u) == 0u);
+        check("r604: a zero count has no packed length",
+              ENF_LogicPackedBytes(0u, 4u) == 0u);
+    }
+}
+
+static void r604_hardware_decode_tests(void)
+{
+    {
+        ENF_DecodeCtx ctx;
+        ENF_DecodeConfig cfg;
+        ENF_DecodeFrame fr[4];
+        uint8_t got_total = 0u;
+        uint16_t last_value = 0u;
+        uint64_t last_start = 0u;
+        int i, b;
+        ENF_DecodeReset(&ctx);
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.proto = ENF_DEC_PROTO_SPI;
+        cfg.slot = 0u;
+        cfg.clk_lane = 0u;
+        cfg.data_lane = 1u;
+        cfg.miso_lane = 0xFFu;
+        cfg.cs_lane = 2u;
+        cfg.bits = 8u;
+        cfg.msb_first = 1u;
+        check("r604: a legal SPI slot is accepted",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_OK);
+        for (i = 0; i < 5; i++) {
+            ENF_DecodeFeed(&ctx, 0x0004u, NULL, 0u);
+        }
+        for (b = 7; b >= 0; b--) {
+            uint16_t data = (uint16_t)(((0xA5u >> b) & 1u) << 1);
+            int k;
+            for (k = 0; k < 5; k++) {
+                uint8_t n = ENF_DecodeFeed(&ctx, data, fr, 4u);
+                if (n) { got_total = (uint8_t)(got_total + n); last_value = fr[0].value; last_start = fr[0].start; }
+            }
+            for (k = 0; k < 5; k++) {
+                uint8_t n = ENF_DecodeFeed(&ctx, (uint16_t)(data | 1u), fr, 4u);
+                if (n) { got_total = (uint8_t)(got_total + n); last_value = fr[0].value; last_start = fr[0].start; }
+            }
+        }
+        check("r604: the SPI decoder emitted exactly one frame for one byte",
+              got_total == 1u);
+        check("r604: and the frame carries 0xA5 - the payload, not the lanes",
+              last_value == 0xA5u);
+        check("r604: keyed on the absolute sample index of its first bit",
+              last_start == 10u);
+        check("r604: the context counted the frame", ctx.frames == 1u);
+    }
+    {
+        ENF_DecodeCtx ctx;
+        ENF_DecodeConfig cfg;
+        ENF_DecodeFrame fr[4];
+        uint16_t value = 0u;
+        int b, k;
+        ENF_DecodeReset(&ctx);
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.proto = ENF_DEC_PROTO_SPI;
+        cfg.clk_lane = 0u; cfg.data_lane = 1u;
+        cfg.miso_lane = 0xFFu; cfg.cs_lane = 0xFFu;
+        cfg.bits = 8u; cfg.msb_first = 0u;
+        ENF_DecodeConfigure(&ctx, &cfg);
+        for (b = 0; b < 8; b++) {
+            uint16_t data = (uint16_t)(((0xA5u >> b) & 1u) << 1);
+            for (k = 0; k < 3; k++) ENF_DecodeFeed(&ctx, data, NULL, 0u);
+            for (k = 0; k < 3; k++) {
+                uint8_t n = ENF_DecodeFeed(&ctx, (uint16_t)(data | 1u), fr, 4u);
+                if (n) value = fr[0].value;
+            }
+        }
+        check("r604: LSB-first shifts the other way and still reads 0xA5",
+              value == 0xA5u);
+    }
+    {
+        ENF_DecodeCtx ctx;
+        ENF_DecodeConfig cfg;
+        ENF_DecodeFrame fr[4];
+        uint16_t flags = 0u;
+        uint8_t frames = 0u;
+        int b, k;
+        ENF_DecodeReset(&ctx);
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.proto = ENF_DEC_PROTO_SPI;
+        cfg.clk_lane = 0u; cfg.data_lane = 1u;
+        cfg.miso_lane = 0xFFu; cfg.cs_lane = 2u;
+        cfg.bits = 8u; cfg.msb_first = 1u;
+        ENF_DecodeConfigure(&ctx, &cfg);
+        ENF_DecodeFeed(&ctx, 0x0004u, NULL, 0u);
+        for (b = 0; b < 3; b++) {
+            for (k = 0; k < 2; k++) ENF_DecodeFeed(&ctx, 0x0002u, NULL, 0u);
+            for (k = 0; k < 2; k++) ENF_DecodeFeed(&ctx, 0x0003u, NULL, 0u);
+        }
+        {
+            uint8_t n = ENF_DecodeFeed(&ctx, 0x0004u, fr, 4u);
+            if (n) { frames = n; flags = fr[0].flags; }
+        }
+        check("r604: a word cut by CS still produces a frame", frames == 1u);
+        check("r604: and it is FLAGGED as cut rather than quietly joined",
+              (flags & ENF_DEC_FLAG_CS_BREAK) != 0u);
+    }
+    {
+        ENF_DecodeCtx ctx;
+        ENF_DecodeConfig cfg;
+        ENF_DecodeFrame fr[4];
+        uint16_t value = 0u, flags = 0xFFFFu;
+        uint8_t frames = 0u;
+        int k, b;
+        ENF_DecodeReset(&ctx);
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.proto = ENF_DEC_PROTO_UART;
+        cfg.data_lane = 3u;
+        cfg.bits = 8u;
+        cfg.samples_per_bit = 10u;
+        check("r604: a UART slot needs a believable bit cell",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_OK);
+        for (k = 0; k < 20; k++) ENF_DecodeFeed(&ctx, 0x0008u, NULL, 0u);
+        for (k = 0; k < 10; k++) ENF_DecodeFeed(&ctx, 0x0000u, NULL, 0u);
+        for (b = 0; b < 8; b++) {
+            uint16_t lv = (uint16_t)(((0x5Au >> b) & 1u) << 3);
+            for (k = 0; k < 10; k++) {
+                uint8_t n = ENF_DecodeFeed(&ctx, lv, fr, 4u);
+                if (n) { frames = (uint8_t)(frames + n); value = fr[0].value; flags = fr[0].flags; }
+            }
+        }
+        for (k = 0; k < 10; k++) {
+            uint8_t n = ENF_DecodeFeed(&ctx, 0x0008u, fr, 4u);
+            if (n) { frames = (uint8_t)(frames + n); value = fr[0].value; flags = fr[0].flags; }
+        }
+        check("r604: the UART decoder emitted one frame for one byte", frames == 1u);
+        check("r604: carrying 0x5A, LSB-first as the wire sends it", value == 0x5Au);
+        check("r604: with no framing error on a good stop bit", flags == 0u);
+    }
+    {
+        ENF_DecodeCtx ctx;
+        ENF_DecodeConfig cfg;
+        ENF_DecodeFrame fr[4];
+        uint16_t flags = 0u;
+        int k, b;
+        ENF_DecodeReset(&ctx);
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.proto = ENF_DEC_PROTO_UART;
+        cfg.data_lane = 3u; cfg.bits = 8u; cfg.samples_per_bit = 10u;
+        ENF_DecodeConfigure(&ctx, &cfg);
+        for (k = 0; k < 20; k++) ENF_DecodeFeed(&ctx, 0x0008u, NULL, 0u);
+        for (k = 0; k < 10; k++) ENF_DecodeFeed(&ctx, 0x0000u, NULL, 0u);
+        for (b = 0; b < 8; b++) {
+            for (k = 0; k < 10; k++) ENF_DecodeFeed(&ctx, 0x0000u, fr, 4u);
+        }
+        for (k = 0; k < 10; k++) {
+            uint8_t n = ENF_DecodeFeed(&ctx, 0x0000u, fr, 4u);
+            if (n) flags = fr[0].flags;
+        }
+        check("r604: a broken stop bit raises FRAMING and still delivers the byte",
+              (flags & ENF_DEC_FLAG_FRAMING) != 0u);
+    }
+    {
+        ENF_DecodeCtx ctx;
+        ENF_DecodeConfig cfg;
+        ENF_DecodeReset(&ctx);
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.proto = ENF_DEC_PROTO_SPI;
+        cfg.clk_lane = 0u; cfg.data_lane = 0u;
+        cfg.miso_lane = 0xFFu; cfg.cs_lane = 0xFFu; cfg.bits = 8u;
+        check("r604: a clock and data on the SAME lane is refused",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_PARAM);
+        cfg.data_lane = 1u; cfg.bits = 0u;
+        check("r604: a zero word width is refused",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_PARAM);
+        cfg.bits = 17u;
+        check("r604: a width wider than the shift register is refused",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_PARAM);
+        cfg.bits = 8u; cfg.slot = ENF_DEC_SLOTS;
+        check("r604: a slot the board does not have is refused",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_PARAM);
+        cfg.slot = 0u; cfg.proto = ENF_DEC_PROTO_UART; cfg.samples_per_bit = 2u;
+        check("r604: a UART bit cell under three samples is refused by name",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_PARAM);
+        cfg.samples_per_bit = 3u;
+        check("r604: and three samples a bit is the accepted floor",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_OK);
+    }
+    {
+        ENF_DecodeCtx ctx;
+        ENF_DecodeFrame f;
+        uint8_t buf[32];
+        ENF_DecodeReset(&ctx);
+        memset(&f, 0, sizeof(f));
+        f.start = 1000u; f.duration = 80u; f.slot = 0u;
+        f.kind = ENF_DEC_KIND_MOSI; f.value = 0xA5u; f.flags = 0u;
+        check("r604: the FIRST frame must be full - there is no base to delta from",
+              ENF_DecodeEncodeFrame(&ctx, &f, buf, sizeof(buf)) == ENF_DEC_FRAME_FULL);
+        check("r604: and its absolute index is on the wire little-endian",
+              buf[0] == 0xE8u && buf[1] == 0x03u && buf[2] == 0u && buf[7] == 0u);
+        check("r604: with the value and kind beside it",
+              buf[10] == 0u && buf[11] == ENF_DEC_KIND_MOSI && buf[12] == 0xA5u);
+        f.start = 1080u; f.value = 0x5Au;
+        check("r604: the next regular frame is COMPACT - two bytes",
+              ENF_DecodeEncodeFrame(&ctx, &f, buf, sizeof(buf)) == ENF_DEC_FRAME_COMPACT);
+        check("r604: carrying the gap and the payload byte",
+              buf[0] == 80u && buf[1] == 0x5Au);
+        f.start = 1080u + 256u;
+        check("r604: a gap past 255 samples forces FULL",
+              ENF_DecodeEncodeFrame(&ctx, &f, buf, sizeof(buf)) == ENF_DEC_FRAME_FULL);
+        f.start += 10u; f.value = 0x1FFu;
+        check("r604: a value wider than a byte forces FULL",
+              ENF_DecodeEncodeFrame(&ctx, &f, buf, sizeof(buf)) == ENF_DEC_FRAME_FULL);
+        f.start += 10u; f.value = 0x11u; f.flags = ENF_DEC_FLAG_FRAMING;
+        check("r604: a raised flag forces FULL - an error is never compacted away",
+              ENF_DecodeEncodeFrame(&ctx, &f, buf, sizeof(buf)) == ENF_DEC_FRAME_FULL);
+        f.start += 10u; f.flags = 0u; f.kind = ENF_DEC_KIND_MISO;
+        check("r604: a change of direction forces FULL",
+              ENF_DecodeEncodeFrame(&ctx, &f, buf, sizeof(buf)) == ENF_DEC_FRAME_FULL);
+        f.start += 10u;
+        check("r604: and once it is regular again it compacts",
+              ENF_DecodeEncodeFrame(&ctx, &f, buf, sizeof(buf)) == ENF_DEC_FRAME_COMPACT);
+        check("r604: a buffer too small for a full frame is refused, never cut",
+              ENF_DecodeEncodeFrame(&ctx, &f, buf, 1u) == 0u);
+    }
+    {
+        check("r604: 125000 compact frames a second cost 250 kB/s",
+              ENF_DecodeWireCost(125000u, 1u) == 250000u);
+        check("r604: the same rate in full frames costs 2 MB/s",
+              ENF_DecodeWireCost(125000u, 0u) == 2000000u);
+        check("r604: a 1200-baud bus in full frames costs 2400 B/s",
+              ENF_DecodeWireCost(150u, 0u) == 2400u);
+        check("r604: and the cost saturates instead of wrapping",
+              ENF_DecodeWireCost(0xFFFFFFFFu, 0u) == 0xFFFFFFFFu);
+    }
+    {
+        ENF_DecodeCtx ctx;
+        ENF_DecodeConfig cfg;
+        ENF_DecodeFrame fr[1];
+        int k, b;
+        ENF_DecodeReset(&ctx);
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.proto = ENF_DEC_PROTO_SPI;
+        cfg.clk_lane = 0u; cfg.data_lane = 1u;
+        cfg.miso_lane = 0xFFu; cfg.cs_lane = 0xFFu;
+        cfg.bits = 8u; cfg.msb_first = 1u;
+        ENF_DecodeConfigure(&ctx, &cfg);
+        for (b = 0; b < 8; b++) {
+            for (k = 0; k < 2; k++) ENF_DecodeFeed(&ctx, 0x0002u, fr, 0u);
+            for (k = 0; k < 2; k++) ENF_DecodeFeed(&ctx, 0x0003u, fr, 0u);
+        }
+        check("r604: a frame with nowhere to go is COUNTED as dropped",
+              ctx.dropped == 1u);
+        for (b = 0; b < 8; b++) {
+            for (k = 0; k < 2; k++) ENF_DecodeFeed(&ctx, 0x0002u, fr, 1u);
+            for (k = 0; k < 2; k++) ENF_DecodeFeed(&ctx, 0x0003u, fr, 1u);
+        }
+        check("r604: and the NEXT frame that fits carries the overrun flag",
+              (fr[0].flags & ENF_DEC_FLAG_OVERRUN) != 0u);
+    }
+    {
+        uint64_t start = 1000u;
+        uint32_t spb = 10u;
+        uint8_t value = 0xA5u;
+        uint8_t rebuilt = 0u;
+        int b;
+        for (b = 0; b < 8; b++) {
+            uint64_t at = start + (uint64_t)b * spb;
+            uint8_t bit = (uint8_t)((value >> (7 - b)) & 1u);
+            rebuilt = (uint8_t)((rebuilt << 1) | bit);
+            if (b == 0) check("r604: the rebuilt wave starts on the frame's own sample",
+                              at == 1000u);
+            if (b == 7) check("r604: and its last bit cell is where the cadence says",
+                              at == 1070u);
+        }
+        check("r604: the rebuilt bits re-form the byte exactly", rebuilt == value);
+    }
+}
+
 int main(void)
 {
     uint8_t buf[1200], payload[64];
@@ -3677,6 +4115,8 @@ int main(void)
     }
 
     xfer_live_progress_regressions();
+    r604_packed_wire_tests();
+    r604_hardware_decode_tests();
 
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;

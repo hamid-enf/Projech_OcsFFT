@@ -888,6 +888,38 @@
                         <ComboBoxItem Content="stop - lose nothing" />
                     </ComboBox>
 
+                    <!-- R604 - WHERE the decoding happens (his idea 1:
+                         «این دیکد رو روی خود برد انجام بدیم»). On the board, a decoded
+                         byte costs ~2 bytes of link instead of ~2 bytes per
+                         SAMPLE, so a bus that cannot be streamed raw can still
+                         be read. The third entry is his high-performance
+                         variant: ship the DATA line only and REBUILD the clock
+                         on the host from the configured decode frequency - the
+                         cheapest wire of all, and the one whose waveform is a
+                         drawing rather than a measurement. Old firmware simply
+                         refuses the command and the app falls back to host
+                         decoding, saying so. -->
+                    <TextBlock Text="decode on:" VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}"
+                               ToolTip="Which end of the wire runs the decoders." />
+                    <ComboBox x:Name="DecodeSourceCombo" MinWidth="188" Margin="6,0,0,0" SelectedIndex="0"
+                              VerticalAlignment="Center" SelectionChanged="OnDecodeSourceChanged"
+                              ToolTip="Host: the board streams lanes and this PC decodes them - every sample is real, and the link is the limit. Board: the board decodes and streams only the results, which is far cheaper but shows you only what the board found. Board + rebuilt clock: only the data line is carried and the clock waveform is DRAWN from the configured frequency - fastest, and the drawn lanes are labelled 'reconstructed' everywhere they appear.">
+                        <ComboBoxItem Content="host (lanes on the wire)" />
+                        <ComboBoxItem Content="board (results on the wire)" />
+                        <ComboBoxItem Content="board + rebuilt clock" />
+                    </ComboBox>
+
+                    <!-- R604 - the honest bandwidth line. The Max-Perf sheet
+                         still claims 20 MS/s; sixteen raw lanes at that rate
+                         are 40 MB/s against a ~10 MB/s link. This readout does
+                         the arithmetic for the lanes he actually enabled and
+                         says, in the same sentence, whether it fits. -->
+                    <TextBlock x:Name="WireBudgetText" VerticalAlignment="Center" Margin="12,0,0,0"
+                               FontSize="11" FontFamily="Consolas"
+                               Foreground="{DynamicResource Brush.TextDim}" Text="wire: idle"
+                               ToolTip="What the enabled lanes cost on the link at the selected rate, and whether the link can carry it." />
+
                     <TextBlock x:Name="DecodeCoverageText" VerticalAlignment="Center" Margin="12,0,0,0"
                                FontSize="11" FontFamily="Consolas"
                                Foreground="{DynamicResource Brush.TextDim}" Text="no decode yet"

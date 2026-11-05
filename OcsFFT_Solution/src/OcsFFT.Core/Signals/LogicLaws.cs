@@ -526,5 +526,77 @@ namespace Enf.OcsFFT.Core.Signals
             }
             return string.Empty;
         }
+
+        // =================================================================
+        // R604 — LANE COMPACTION (his idea 2).
+        //
+        // «شاید من نیاز نداشته باشم که همزمان 7 بیتش فعال باشه و پهنای باند
+        //  اشغال کنم» — and he is right: today a sample costs a 16-bit word
+        // whether one lane is alive or thirteen. Compaction squeezes the
+        // ACTIVE lanes down to contiguous low bits, in lane order, so the
+        // wire pays popcount(mask) bits a sample and nothing for the lanes
+        // nobody asked for.
+        //
+        // A lane outside the mask reads ZERO on the way back — the same law
+        // ENF_LogicPackWord already uses for an un-captured group, so a lane
+        // that was not sampled is a flat low line the host can NAME, never a
+        // random level it might believe.
+        //
+        // The twin of ENF_LogicCompactLanes / ENF_LogicExpandLanes.
+        // =================================================================
+
+        /// <summary>How many bits one sample costs on the packed wire.</summary>
+        public static int LaneBits(int laneMask)
+        {
+            int n = 0;
+            int m = laneMask & 0xFFFF;
+            while (m != 0) { n += (m & 1); m >>= 1; }
+            return n;
+        }
+
+        /// <summary>Squeeze the active lanes of <paramref name="word"/> down
+        /// to contiguous low bits, in lane order.</summary>
+        public static ushort CompactLanes(ushort word, int laneMask)
+        {
+            int outWord = 0;
+            int bit = 0;
+            for (int i = 0; i < 16; i++)
+            {
+                if (((laneMask >> i) & 1) == 0) continue;
+                if (((word >> i) & 1) != 0) outWord |= (1 << bit);
+                bit++;
+            }
+            return (ushort)outWord;
+        }
+
+        /// <summary>The exact inverse: put each packed bit back on its lane.</summary>
+        public static ushort ExpandLanes(ushort compact, int laneMask)
+        {
+            int outWord = 0;
+            int bit = 0;
+            for (int i = 0; i < 16; i++)
+            {
+                if (((laneMask >> i) & 1) == 0) continue;
+                if (((compact >> bit) & 1) != 0) outWord |= (1 << i);
+                bit++;
+            }
+            return (ushort)outWord;
+        }
+
+        /// <summary>The packed body length: ceil(count * bits / 8).</summary>
+        public static int PackedBytes(int count, int bits)
+        {
+            if (bits <= 0 || count <= 0) return 0;
+            long need = ((long)count * bits + 7) / 8;
+            return need > int.MaxValue ? 0 : (int)need;
+        }
+
+        /// <summary>The edge count at which the packed and run-length wires
+        /// cost the same. The BOARD measures both per block and sends the
+        /// smaller; this only ever explains the choice.</summary>
+        public static double CrossoverEdges(int samples, int laneMask)
+        {
+            return samples * (double)LaneBits(laneMask) / 32.0;
+        }
     }
 }

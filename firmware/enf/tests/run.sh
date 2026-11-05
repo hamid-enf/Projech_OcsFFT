@@ -16,7 +16,7 @@ echo "== building with $CC =="
 "$CC" -std=c99 -Wall -Wextra -Werror -O2 -I. \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
     ../enf_ctl.c ../enf_device.c ../enf_fft.c ../enf_dac.c ../enf_pwm.c \
-    ../enf_logic.c \
+    ../enf_logic.c ../enf_logic_decode.c \
     test_host.c -o build/test_host
 
 echo "== running =="
@@ -31,7 +31,7 @@ echo "== building with $CC + ASan/UBSan =="
 if "$CC" -std=c99 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -I. \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
     ../enf_ctl.c ../enf_device.c ../enf_fft.c ../enf_dac.c ../enf_pwm.c \
-    ../enf_logic.c \
+    ../enf_logic.c ../enf_logic_decode.c \
     test_host.c -o build/test_host_asan 2>build/asan_build_err.txt; then
     ./build/test_host_asan
 else

@@ -458,6 +458,25 @@ typedef struct enf_device ENF_Device;   /* forward: the laws below take it */
 #define ENF_BOARD_LA_LANES      7u
 #define ENF_BOARD_LA_GROUPS     ENF_LOGIC_GROUP_H
 
+/* R604 - THE PACKED BLOCK (his idea 2: «همون ترفندی که برای ADC زدیم»).
+ *
+ * The RLE form costs FOUR BYTES PER EDGE no matter how many lanes are
+ * alive, so a fast three-lane SPI bus pays the same per edge as a
+ * thirteen-lane one.  The packed form costs popcount(lane_mask) BITS PER
+ * SAMPLE and nothing per edge.  They cross at edges = samples*bits/32 -
+ * one edge every ~10.7 samples on three lanes - so neither rule wins on
+ * its own and the device must MEASURE BOTH AND SEND THE SMALLER.
+ *
+ *   [seq u16][flags u8][first u32][samples u32][rate u32]
+ *   [pairs u16 = 0][lane_mask u16][bits u8] then ceil(samples*bits/8)
+ *
+ * `pairs` stays in the header at zero so a pre-R604 host that only knows
+ * the RLE shape reads a well-formed EMPTY block instead of garbage, and
+ * the unknown flag bit makes it refuse by name. */
+#define ENF_LOGIC_PACKED_HEADER 20u
+#define ENF_LOGIC_FLAG_RLE      0x01u
+#define ENF_LOGIC_FLAG_PACKED   0x02u
+
 typedef struct {
     uint32_t rate_hz;
     uint32_t depth;
@@ -491,6 +510,159 @@ void     ENF_LogicStreamPoll(ENF_Device *dev, uint8_t flush);
  * it reports the exact consumed prefix. Resume at that sample in a new block.
  * If a cut is needed and out_count is NULL, returns 0 (discard partial arrays).
  * A long constant span may still be represented by a single offset-zero pair. */
+/* R604 - lane compaction: squeeze the ACTIVE lanes down to contiguous low
+ * bits, in lane order (lane 2 of mask 0b1010100 becomes bit 1).  A lane
+ * outside the mask reads ZERO on the way back - the same law
+ * ENF_LogicPackWord already uses for an un-captured group. */
+uint16_t ENF_LogicCompactLanes(uint16_t word, uint16_t lane_mask);
+uint16_t ENF_LogicExpandLanes(uint16_t compact, uint16_t lane_mask);
+uint8_t  ENF_LogicLaneBits(uint16_t lane_mask);
+
+/* R604 - the packed payload: LSB-first, `bits` bits per sample, zero
+ * padded to the next byte.  The SAMPLE COUNT travels in the header, so
+ * the pad is never ambiguous.  Returns the bytes written, 0 on refusal. */
+uint32_t ENF_LogicPackedBytes(uint32_t count, uint8_t bits);
+uint32_t ENF_LogicPackSamples(const uint16_t *words, uint32_t count,
+                              uint16_t lane_mask,
+                              uint8_t *out, uint32_t cap);
+uint32_t ENF_LogicUnpackSamples(const uint8_t *blob, uint32_t blob_len,
+                                uint32_t count, uint16_t lane_mask,
+                                uint16_t *out, uint32_t cap);
+
+/* R604 - the chooser. Measures the two encodings of the SAME block and
+ * reports which one is smaller, with both sizes, so the caller can send
+ * the cheaper wire and the host can be told which it got. Returns the
+ * flag (ENF_LOGIC_FLAG_RLE or ENF_LOGIC_FLAG_PACKED). */
+uint8_t  ENF_LogicChooseEncoding(uint32_t samples, uint32_t pairs,
+                                 uint16_t lane_mask,
+                                 uint32_t *out_rle_bytes,
+                                 uint32_t *out_packed_bytes);
+
+/* R604 - build the packed block payload (the twin of ENF_LogicBlock). */
+uint16_t ENF_LogicPackedBlock(uint16_t seq, uint32_t first, uint32_t samples,
+                              uint32_t rate, uint16_t lane_mask,
+                              const uint16_t *words,
+                              uint8_t *out, uint16_t cap);
+
+/* ===================================================================== *
+ * R604 - HARDWARE DECODE (his idea 1)
+ * ---------------------------------------------------------------------
+ * «به جای اینکه کل دیتای خام اون خط‌ها رو مدام بفرستیم و پهنای باند
+ *  اترنت رو مشغول کنیم، دیکود روی خود سخت افزار انجام میدیم و صرفاً
+ *  بایت های دیتای اصلی رو میفرستیم»
+ *
+ * WHY THIS IS THE BIG ONE.  Packing the lanes shrinks a sample; decoding
+ * on the board removes the samples.  A 1 Mbit/s SPI bus watched at
+ * 10 MS/s costs 3.75 MB/s of packed lanes and 250 kB/s of decoded bytes:
+ * thirty times less, and forty such buses fit the link.
+ *
+ * WHY THE FRAME HAD TO SHRINK TOO.  A 16-byte annotation per decoded
+ * byte would cost 2 MB/s on that bus - barely better than packing.  So a
+ * frame has two forms and the device picks per frame:
+ *
+ *   FULL    16 B  [start u64][dur u16][slot u8][kind u8][value u16][flags u16]
+ *   COMPACT  2 B  [delta u8][value u8]
+ *
+ * COMPACT is legal ONLY while the whole truth fits in it: the gap since
+ * the previous frame is <= 255 samples, the value is <= 255, the slot
+ * and kind are unchanged and no flag is raised.  The instant any of that
+ * stops being true the device sends FULL.  The device never invents a
+ * cadence it did not observe - that is the rule that makes the saving
+ * safe to believe.
+ *
+ * The host twin lives in OcsFFT.Core and the arithmetic of both is
+ * tools/mirrors/mirror_r604_digital_bandwidth.py.
+ * ===================================================================== */
+#define ENF_DEC_SLOTS            4u     /* decoders that can run at once */
+#define ENF_DEC_FRAME_FULL      16u
+#define ENF_DEC_FRAME_COMPACT    2u
+#define ENF_DEC_DELTA_MAX      255u
+
+#define ENF_DEC_PROTO_NONE       0u
+#define ENF_DEC_PROTO_SPI        1u
+#define ENF_DEC_PROTO_UART       2u
+
+#define ENF_DEC_KIND_DATA        0u
+#define ENF_DEC_KIND_MOSI        1u
+#define ENF_DEC_KIND_MISO        2u
+
+#define ENF_DEC_FLAG_FRAMING  0x0001u   /* UART: the stop bit was not high */
+#define ENF_DEC_FLAG_CS_BREAK 0x0002u   /* SPI: CS rose mid-word */
+#define ENF_DEC_FLAG_OVERRUN  0x0004u   /* the frame queue lost frames */
+
+/* A decoder slot as the host configures it. Lane numbers are LA lane
+ * indices (D0..D6 on this board), never pin numbers. */
+typedef struct {
+    uint8_t  proto;          /* ENF_DEC_PROTO_* */
+    uint8_t  slot;
+    uint8_t  clk_lane;       /* SPI */
+    uint8_t  data_lane;      /* SPI MOSI / UART RX */
+    uint8_t  miso_lane;      /* SPI, 0xFF when unused */
+    uint8_t  cs_lane;        /* SPI, 0xFF when unused */
+    uint8_t  cpol;           /* SPI clock idle level */
+    uint8_t  cpha;           /* SPI sampling edge */
+    uint8_t  bits;           /* word width, 1..16 */
+    uint8_t  msb_first;
+    uint8_t  cs_active_high;
+    uint32_t samples_per_bit;/* UART: the bit cell, in samples */
+} ENF_DecodeConfig;
+
+typedef struct {
+    uint64_t start;
+    uint16_t duration;
+    uint8_t  slot;
+    uint8_t  kind;
+    uint16_t value;
+    uint16_t flags;
+} ENF_DecodeFrame;
+
+/* The running state of one slot. Zeroed by ENF_DecodeReset. */
+typedef struct {
+    ENF_DecodeConfig cfg;
+    uint8_t  active;
+    uint8_t  prev_clk;
+    uint8_t  prev_data;
+    uint8_t  prev_cs;
+    uint8_t  have_prev;
+    uint8_t  in_word;
+    uint8_t  bit_count;
+    uint16_t shift_mosi;
+    uint16_t shift_miso;
+    uint64_t word_start;
+    /* UART */
+    uint8_t  rx_state;       /* 0 idle, 1 in frame */
+    uint32_t rx_at;          /* samples since the start bit */
+    uint32_t rx_next;        /* the next sampling instant */
+    uint8_t  rx_bits;
+    uint16_t rx_value;
+    uint64_t rx_start;
+} ENF_DecodeSlot;
+
+typedef struct {
+    ENF_DecodeSlot slots[ENF_DEC_SLOTS];
+    uint64_t index;          /* the absolute sample index fed so far */
+    uint64_t last_emit;      /* the start of the previous frame */
+    uint8_t  last_slot;
+    uint8_t  last_kind;
+    uint8_t  have_last;
+    uint32_t frames;
+    uint32_t dropped;         /* cumulative - the census number */
+    uint8_t  overrun_pending; /* a discontinuity the next frame must announce */
+} ENF_DecodeCtx;
+
+void     ENF_DecodeReset(ENF_DecodeCtx *ctx);
+uint8_t  ENF_DecodeConfigure(ENF_DecodeCtx *ctx, const ENF_DecodeConfig *cfg);
+/* Feed ONE sample word. Emits at most one frame per slot into `out`;
+ * returns how many frames were written. */
+uint8_t  ENF_DecodeFeed(ENF_DecodeCtx *ctx, uint16_t word,
+                        ENF_DecodeFrame *out, uint8_t cap);
+/* Encode a frame onto the wire, choosing COMPACT when it can tell the
+ * whole truth. Returns the bytes written (2 or 16), 0 on refusal. */
+uint8_t  ENF_DecodeEncodeFrame(ENF_DecodeCtx *ctx, const ENF_DecodeFrame *f,
+                               uint8_t *out, uint8_t cap);
+/* The bytes/second a decoded bus costs, for the host's honest readout. */
+uint32_t ENF_DecodeWireCost(uint32_t frames_per_sec, uint8_t compactable);
+
 uint32_t ENF_LogicCompact(const uint16_t *words, uint32_t count,
                           uint16_t *out_index, uint16_t *out_word,
                           uint32_t cap_pairs, uint32_t *out_count,

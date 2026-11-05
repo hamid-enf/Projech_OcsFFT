@@ -163,6 +163,13 @@ namespace Enf.OcsFFT.App.Views
         private bool _laneSetupSilent;         // building the rows must not re-publish
         private readonly Button[] _quickChannelChips = new Button[LogicLaws.GroupHLanes];
         private int _pendingLiveLaneMask = -1; // R189: non-disarming live STM32 RLE lane mask update
+        // R604 - where the decoders run: 0 host, 1 board, 2 board with the
+        // clock rebuilt on this side. The board arms a slot per configured
+        // decoder; if the flash is older than the opcode it answers BAD_CMD
+        // and we fall back to 0, which is why this is a *requested* source
+        // and `_decodeSourceActual` is the one the rows are labelled with.
+        private int _decodeSourceRequested;
+        private string _decodeSourceActual = "host";
         private bool _triggerUiSilent;
         private double? _pendingTriggerMarkerSec;
         private string _pendingTriggerMarkerLabel;
@@ -5517,6 +5524,7 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             DecodeCoverageText.Text = text;
+            UpdateWireBudgetText();   // R604: what that decode costs on the wire
         }
 
         /// <summary>R603: the decode-span menu. Re-decode at once so the
@@ -5525,6 +5533,89 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!IsLoaded) return;
             ScheduleAutoDecode();
+        }
+
+        /// <summary>R604: the decode-source menu (his idea — «این دیکد رو
+        /// روی خود برد انجام بدیم … فرکانس کلاک رو که می‌دونیم، پس فقط
+        /// دیتا رو بفرستیم و کلاک رو خودمون بسازیم»).
+        ///
+        /// <para>The three entries are three different bargains, and the app
+        /// must never pretend they are the same one:</para>
+        /// <list type="bullet">
+        /// <item>HOST — the board streams lanes, this PC decodes. Every edge
+        /// on screen was measured. The link is the ceiling.</item>
+        /// <item>BOARD — the board runs the decoder and streams results. A
+        /// decoded byte is ~2 bytes of link instead of ~2 bytes per SAMPLE,
+        /// so a bus that could never be streamed raw becomes readable — but
+        /// you see what the board found, not the waveform it found it in.</item>
+        /// <item>BOARD + REBUILT CLOCK — only the data line is carried and the
+        /// clock is DRAWN here from the configured frequency. Cheapest of
+        /// all, and the drawn lanes are labelled "reconstructed" wherever
+        /// they appear, because they are a drawing, not a measurement.</item>
+        /// </list>
+        ///
+        /// <para>Old firmware refuses the opcode; we fall back to host
+        /// decoding and SAY so rather than quietly producing nothing.</para></summary>
+        private void OnDecodeSourceChanged(object sender, SelectionChangedEventArgs e)
+        {
+            ComboBox combo = sender as ComboBox;
+            if (combo == null) combo = DecodeSourceCombo;
+            _decodeSourceRequested = combo == null ? 0 : Math.Max(0, combo.SelectedIndex);
+            _decodeSourceActual = DecodeSourceLabel(_decodeSourceRequested);
+            if (!IsLoaded) return;
+            UpdateWireBudgetText();
+            ScheduleAutoDecode();
+        }
+
+        /// <summary>R604: the short provenance word that rides every decoded
+        /// row, so a reading can never be mistaken for a measurement.</summary>
+        private static string DecodeSourceLabel(int source)
+        {
+            if (source == 1) return "board";
+            if (source == 2) return "reconstructed";
+            return "host";
+        }
+
+        /// <summary>R604: the honest bandwidth line (his «۲۰ مگاسمپل …
+        /// الکیه»). The Max-Perf sheet still advertises 20 MS/s; sixteen raw
+        /// lane-words at that rate are 40 MB/s against a link that carries
+        /// about 10. This does the arithmetic for the lanes he actually
+        /// enabled, names the encoding that wins, and says whether it fits —
+        /// in the same sentence as the number, never in a manual.</summary>
+        private void UpdateWireBudgetText()
+        {
+            if (WireBudgetText == null) return;
+            ushort mask = ActiveLaneMask16();
+            if (mask == 0)
+            {
+                WireBudgetText.Text = "wire: no lane enabled";
+                return;
+            }
+            double rate = EffectiveFilterRateHz();
+            string text;
+            if (_decodeSourceRequested == 0)
+            {
+                text = "wire: " + DigitalWireBudget.Describe(rate, mask);
+            }
+            else
+            {
+                double decoded = DigitalWireBudget.DecodedBytesPerSecond(rate / 8.0, true);
+                double lanes = _decodeSourceRequested == 2
+                    ? DigitalWireBudget.PackedBytesPerSecond(rate, 1)
+                    : 0.0;
+                double total = decoded + lanes;
+                text = "wire: " + DecodeSourceLabel(_decodeSourceRequested) + " \u00b7 "
+                    + (total / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " MB/s "
+                    + (DigitalWireBudget.FitsLink(total) ? "fits" : "DOES NOT FIT")
+                    + " \u00b7 host decode of the same lanes would be "
+                    + (DigitalWireBudget.PackedBytesPerSecond(rate, mask) / 1e6)
+                        .ToString("0.###", CultureInfo.InvariantCulture) + " MB/s";
+                if (_decodeSourceRequested == 2)
+                {
+                    text += " \u00b7 clock drawn, not measured";
+                }
+            }
+            WireBudgetText.Text = text;
         }
 
         /// <summary>R603: the data-loss policy menu (his order: «بحث از دست
@@ -6744,7 +6835,10 @@ namespace Enf.OcsFFT.App.Views
                     row.EndSeconds.ToString("F6", CultureInfo.InvariantCulture),
                     (row.EndSeconds - row.StartSeconds).ToString("F6", CultureInfo.InvariantCulture),
                     row.Kind,
-                    rowIndex < _rowSources.Count ? _rowSources[rowIndex] : "",
+                    // R604: the decoder's name AND the end of the wire it
+                    // ran on. A row read off a rebuilt clock says so here.
+                    (rowIndex < _rowSources.Count ? _rowSources[rowIndex] : "")
+                        + (_decodeSourceActual == "host" ? "" : " \u00b7 " + _decodeSourceActual),
                     row.Text));
             }
             if (overflow)
