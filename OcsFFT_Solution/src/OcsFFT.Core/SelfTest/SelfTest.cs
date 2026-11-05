@@ -293,6 +293,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Pattern trigger", LogicTriggerTests.Run);
             RunCase("Deep-record decode planner (R603)", DeepDecodeTests.Run);
             RunCase("Digital wire: packed lanes and board decoders (R604)", DigitalWireTests.Run);
+            RunCase("Decoder fleet on the board (R605)", DecoderFleetTests.Run);
             RunCase("Hardening/decoder fuzz", DecoderFuzzTests.Run);
             RunCase("Protocols/search + auto-detect (E2.5)", ProtocolTests.Run);
             RunCase("LA adoption - lane rules + measurements (E4.7)", LaneRulesTests.Run);

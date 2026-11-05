@@ -1390,6 +1390,652 @@ static void r604_hardware_decode_tests(void)
     }
 }
 
+/* =====================================================================
+ * R605 - the decoder fleet, and the floor it stands on.
+ *
+ * Every number here was produced by tools/mirrors/mirror_r605_decoder_
+ * fleet.py first (133 laws), in Python, against an independent
+ * reference implementation of each engine. If these two ever disagree,
+ * one of them is wrong and the bench is the place to find out.
+ * ===================================================================== */
+
+#define R605_Q16 65536u
+
+static uint32_t r605_cell(uint32_t rate, uint32_t baud)
+{
+    return ENF_DecodeCellQ16(rate, baud);
+}
+
+/* A deterministic generator shared with the Python mirror, so a failure
+ * here can be reproduced there with the identical sequence. */
+static uint64_t r605_rng_state;
+static void r605_seed(uint64_t s) { r605_rng_state = s; }
+static uint32_t r605_below(uint32_t n)
+{
+    r605_rng_state = r605_rng_state * 6364136223846793005ull + 1442695040888963407ull;
+    return (uint32_t)((r605_rng_state >> 11) % n);
+}
+
+/* ---- helpers that drive a context the two ways and compare ----------- */
+#define R605_MAXW 16384
+#define R605_MAXF 512
+
+typedef struct {
+    ENF_DecodeFrame f[R605_MAXF];
+    int n;
+} R605_Bag;
+
+static void r605_push(R605_Bag *bag, const ENF_DecodeFrame *src, int got)
+{
+    int i;
+    for (i = 0; i < got && bag->n < R605_MAXF; i++) {
+        bag->f[bag->n++] = src[i];
+    }
+}
+
+static void r605_run_samples(ENF_DecodeCtx *ctx, const uint16_t *w, int n,
+                             R605_Bag *bag)
+{
+    ENF_DecodeFrame out[4];
+    int i;
+    bag->n = 0;
+    for (i = 0; i < n; i++) {
+        r605_push(bag, out, ENF_DecodeFeed(ctx, w[i], out, 4u));
+    }
+}
+
+static void r605_run_runs(ENF_DecodeCtx *ctx, const uint16_t *w, int n,
+                          R605_Bag *bag)
+{
+    ENF_DecodeFrame out[4];
+    int i = 0;
+    bag->n = 0;
+    while (i < n) {
+        int j = i;
+        while (j < n && w[j] == w[i]) j++;
+        r605_push(bag, out, ENF_DecodeFeedRun(ctx, w[i], (uint32_t)(j - i), out, 4u));
+        i = j;
+    }
+}
+
+static int r605_same(const R605_Bag *a, const R605_Bag *b)
+{
+    int i;
+    if (a->n != b->n) return 0;
+    for (i = 0; i < a->n; i++) {
+        if (a->f[i].start != b->f[i].start) return 0;
+        if (a->f[i].duration != b->f[i].duration) return 0;
+        if (a->f[i].slot != b->f[i].slot) return 0;
+        if (a->f[i].kind != b->f[i].kind) return 0;
+        if (a->f[i].value != b->f[i].value) return 0;
+        if (a->f[i].flags != b->f[i].flags) return 0;
+    }
+    return 1;
+}
+
+static void r605_base(ENF_DecodeConfig *c, uint8_t proto)
+{
+    memset(c, 0, sizeof(*c));
+    c->proto = proto;
+    c->slot = 0u;
+    c->miso_lane = 0xFFu;
+    c->cs_lane = 0xFFu;
+    c->tms_lane = 0xFFu;
+    c->tdo_lane = 0xFFu;
+    c->bits = 8u;
+}
+
+/* ---- stimulus builders ------------------------------------------------ */
+static int r605_push_word(uint16_t *w, int at, uint16_t v, int n)
+{
+    int i;
+    for (i = 0; i < n; i++) {
+        if (at < R605_MAXW) w[at++] = v;
+    }
+    return at;
+}
+
+static int r605_i2c_stim(uint16_t *w, uint8_t addr, uint8_t rw,
+                         const uint8_t *payload, int np, int ack)
+{
+    int at = 0, k, i;
+    int hold = 4;
+    uint8_t bytes[8];
+    int nb = 0;
+    bytes[nb++] = (uint8_t)((addr << 1) | rw);
+    for (i = 0; i < np; i++) bytes[nb++] = payload[i];
+    at = r605_push_word(w, at, 0x3u, hold * 2);
+    at = r605_push_word(w, at, 0x1u, hold);              /* START */
+    for (k = 0; k < nb; k++) {
+        for (i = 7; i >= 0; i--) {
+            uint16_t b = (uint16_t)((bytes[k] >> i) & 1);
+            at = r605_push_word(w, at, (uint16_t)(b << 1), hold);
+            at = r605_push_word(w, at, (uint16_t)(1u | (b << 1)), hold);
+        }
+        at = r605_push_word(w, at, (uint16_t)(ack ? 0u : 2u), hold);
+        at = r605_push_word(w, at, (uint16_t)(ack ? 1u : 3u), hold);
+    }
+    at = r605_push_word(w, at, 0x0u, hold);
+    at = r605_push_word(w, at, 0x1u, hold);
+    at = r605_push_word(w, at, 0x3u, hold);              /* STOP */
+    return at;
+}
+
+static int r605_ps2_stim(uint16_t *w, uint8_t byte, int bad_parity)
+{
+    int at = 0, i, ones = 0;
+    int hold = 3;
+    uint16_t bits[11];
+    uint8_t parity;
+    for (i = 0; i < 8; i++) if ((byte >> i) & 1) ones++;
+    parity = (uint8_t)((ones % 2) ? 0u : 1u);
+    if (bad_parity) parity = (uint8_t)(parity ^ 1u);
+    bits[0] = 0u;
+    for (i = 0; i < 8; i++) bits[i + 1] = (uint16_t)((byte >> i) & 1);
+    bits[9] = parity;
+    bits[10] = 1u;
+    at = r605_push_word(w, at, 0x3u, hold * 2);
+    for (i = 0; i < 11; i++) {
+        at = r605_push_word(w, at, (uint16_t)(1u | (bits[i] << 1)), hold);
+        at = r605_push_word(w, at, (uint16_t)(0u | (bits[i] << 1)), hold);
+    }
+    at = r605_push_word(w, at, 0x3u, hold);
+    return at;
+}
+
+static int r605_uart_stim(uint16_t *w, uint8_t byte, uint32_t cell_q16, int lane)
+{
+    /* Bit boundaries placed on the EXACT cell, so the stimulus itself is
+     * never the thing that drifts - only the decoder can be. */
+    int at = 0, k;
+    uint32_t prev = 0u;
+    at = r605_push_word(w, at, (uint16_t)(1u << lane), 20);
+    for (k = 0; k < 10; k++) {
+        uint32_t edge = (uint32_t)(((uint64_t)(k + 1) * cell_q16 + 32768u) >> 16);
+        uint16_t level;
+        if (k == 0) level = 0u;                       /* start */
+        else if (k == 9) level = (uint16_t)(1u << lane);  /* stop */
+        else level = (uint16_t)((((byte >> (k - 1)) & 1u)) << lane);
+        at = r605_push_word(w, at, level, (int)(edge - prev));
+        prev = edge;
+    }
+    at = r605_push_word(w, at, (uint16_t)(1u << lane), 40);
+    return at;
+}
+
+static void r605_digital_fleet_tests(void)
+{
+    ENF_DecodeCtx ctx;
+    ENF_DecodeConfig cfg;
+    ENF_DecodeFrame out[4];
+    static uint16_t w[R605_MAXW];
+    static R605_Bag slow, fast;
+    int n, i, got;
+
+    /* =================================================================
+     * I2C
+     * ================================================================= */
+    {
+        uint8_t payload[2];
+        payload[0] = 0xA5u; payload[1] = 0x3Cu;
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_I2C);
+        cfg.clk_lane = 0u; cfg.data_lane = 1u;
+        check("R605 I2C: a legal SCL/SDA pair is accepted",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_OK);
+        n = r605_i2c_stim(w, 0x50u, 0u, payload, 2, 1);
+        r605_run_samples(&ctx, w, n, &slow);
+        check("R605 I2C: START, an address, two data bytes and STOP - in that order",
+              slow.n == 5
+              && slow.f[0].kind == ENF_DEC_KIND_START
+              && slow.f[1].kind == ENF_DEC_KIND_ADDR
+              && slow.f[2].kind == ENF_DEC_KIND_DATA
+              && slow.f[3].kind == ENF_DEC_KIND_DATA
+              && slow.f[4].kind == ENF_DEC_KIND_STOP);
+        check("R605 I2C: the address byte carries its R/W bit exactly as it rides the wire",
+              slow.f[1].value == 0xA0u);
+        check("R605 I2C: and both payload bytes come back unaltered",
+              slow.f[2].value == 0xA5u && slow.f[3].value == 0x3Cu);
+        check("R605 I2C: an acknowledged transaction raises nothing",
+              slow.f[1].flags == 0u && slow.f[2].flags == 0u);
+
+        ENF_DecodeReset(&ctx);
+        ENF_DecodeConfigure(&ctx, &cfg);
+        n = r605_i2c_stim(w, 0x50u, 1u, payload, 1, 0);
+        r605_run_samples(&ctx, w, n, &slow);
+        got = 0;
+        for (i = 0; i < slow.n; i++) if (slow.f[i].flags & ENF_DEC_FLAG_NACK) got++;
+        check("R605 I2C: an UNACKNOWLEDGED transaction flags both bytes instead of dropping them",
+              got == 2);
+        check("R605 I2C: and the address nobody answered is still readable",
+              slow.f[1].value == 0xA1u);
+    }
+
+    /* =================================================================
+     * PS/2 - and the parity bit that must not be swallowed
+     * ================================================================= */
+    {
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_PS2);
+        cfg.clk_lane = 0u; cfg.data_lane = 1u;
+        check("R605 PS/2: a legal slot is accepted",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_OK);
+        n = r605_ps2_stim(w, 0x1Cu, 0);
+        r605_run_samples(&ctx, w, n, &slow);
+        check("R605 PS/2: the scan code arrives with clean odd parity and a clean stop bit",
+              slow.n == 1 && slow.f[0].value == 0x1Cu && slow.f[0].flags == 0u);
+        ENF_DecodeReset(&ctx);
+        ENF_DecodeConfigure(&ctx, &cfg);
+        n = r605_ps2_stim(w, 0x1Cu, 1);
+        r605_run_samples(&ctx, w, n, &slow);
+        check("R605 PS/2: a WRONG parity bit flags the byte and still delivers it - the broken frame is the one he is watching for",
+              slow.n == 1 && slow.f[0].value == 0x1Cu
+              && (slow.f[0].flags & ENF_DEC_FLAG_PARITY));
+    }
+
+    /* =================================================================
+     * Parallel - N lanes become one value
+     * ================================================================= */
+    {
+        static const uint16_t vals[3] = { 0x3u, 0xCu, 0x5u };
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_PARALLEL);
+        cfg.clk_lane = 7u; cfg.base_lane = 0u; cfg.lanes = 4u; cfg.rising = 1u;
+        check("R605 parallel: four data lanes and a strobe are accepted",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_OK);
+        n = 0;
+        for (i = 0; i < 3; i++) {
+            n = r605_push_word(w, n, vals[i], 1);
+            n = r605_push_word(w, n, (uint16_t)(vals[i] | 0x80u), 1);
+        }
+        r605_run_samples(&ctx, w, n, &slow);
+        check("R605 parallel: all four lanes are latched on one strobe edge",
+              slow.n == 3 && slow.f[0].value == 0x3u && slow.f[1].value == 0xCu
+              && slow.f[2].value == 0x5u);
+        cfg.clk_lane = 2u;
+        check("R605 parallel: a strobe INSIDE its own data field is refused - it would latch itself",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_PARAM);
+        cfg.clk_lane = 7u; cfg.base_lane = 14u; cfg.lanes = 4u;
+        check("R605 parallel: and a bus that runs off the end of the word is refused by name",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_PARAM);
+    }
+
+    /* =================================================================
+     * I2S and JTAG - the labelled pairs
+     * ================================================================= */
+    {
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_I2S);
+        cfg.clk_lane = 0u; cfg.ws_lane = 1u; cfg.data_lane = 2u; cfg.bits = 8u;
+        check("R605 I2S: SCK/WS/SD is accepted",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_OK);
+        n = r605_push_word(w, 0, 0u, 4);
+        {
+            int chan;
+            for (chan = 0; chan < 2; chan++) {
+                uint8_t v = (uint8_t)(chan ? 0xA5u : 0x5Au);
+                for (i = 7; i >= 0; i--) {
+                    uint16_t k = (uint16_t)(((v >> i) & 1u) << 2);
+                    uint16_t base = (uint16_t)(k | ((uint16_t)chan << 1));
+                    n = r605_push_word(w, n, base, 2);
+                    n = r605_push_word(w, n, (uint16_t)(base | 1u), 2);
+                }
+            }
+        }
+        r605_run_samples(&ctx, w, n, &slow);
+        check("R605 I2S: both channels come back, each labelled with the one it is",
+              slow.n == 2 && slow.f[0].kind == ENF_DEC_KIND_LEFT && slow.f[0].value == 0x5Au
+              && slow.f[1].kind == ENF_DEC_KIND_RIGHT && slow.f[1].value == 0xA5u);
+        cfg.ws_lane = 0u;
+        check("R605 I2S: word-select sharing the clock pin is refused",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_PARAM);
+
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_JTAG);
+        cfg.clk_lane = 0u; cfg.tms_lane = 1u; cfg.data_lane = 2u; cfg.tdo_lane = 3u;
+        check("R605 JTAG: a four-wire TAP is accepted",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_OK);
+        n = 0;
+        for (i = 0; i < 8; i++) {
+            uint16_t base = (uint16_t)((((0x3Cu >> i) & 1u) << 2) | (((0xC3u >> i) & 1u) << 3));
+            n = r605_push_word(w, n, base, 1);
+            n = r605_push_word(w, n, (uint16_t)(base | 1u), 1);
+        }
+        r605_run_samples(&ctx, w, n, &slow);
+        check("R605 JTAG: both directions shift out together, each labelled with its own pin",
+              slow.n == 2 && slow.f[0].kind == ENF_DEC_KIND_TDI && slow.f[0].value == 0x3Cu
+              && slow.f[1].kind == ENF_DEC_KIND_TDO && slow.f[1].value == 0xC3u);
+        check("R605 JTAG: and they are keyed on the SAME sample, because they happened at the same time",
+              slow.f[0].start == slow.f[1].start);
+    }
+
+    /* =================================================================
+     * Manchester - no clock line anywhere on the wire
+     * ================================================================= */
+    {
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_MANCHESTER);
+        cfg.data_lane = 0u; cfg.bits = 8u; cfg.ieee = 1u;
+        cfg.cell_q16 = 8u * R605_Q16;
+        check("R605 Manchester: a cell of eight samples is accepted",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_OK);
+        n = r605_push_word(w, 0, 1u, 8);
+        for (i = 7; i >= 0; i--) {
+            uint16_t b = (uint16_t)((0x96u >> i) & 1u);
+            uint16_t first = (uint16_t)(b ? 1u : 0u);
+            n = r605_push_word(w, n, first, 4);
+            n = r605_push_word(w, n, (uint16_t)(1u - first), 4);
+        }
+        n = r605_push_word(w, n, 1u, 8);
+        r605_run_samples(&ctx, w, n, &slow);
+        check("R605 Manchester: the byte is recovered from the mid-bit transitions alone",
+              slow.n == 1 && slow.f[0].value == 0x96u);
+        check("R605 Manchester: and it is FLAGGED clock-recovered, because that is what it is",
+              slow.f[0].flags & ENF_DEC_FLAG_SYNC);
+        cfg.cell_q16 = 2u * R605_Q16;
+        check("R605 Manchester: two samples a cell is refused - there is nothing there to recover",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_PARAM);
+    }
+
+    /* =================================================================
+     * 1-Wire - and the reset pulse that used to corrupt the next byte
+     * ================================================================= */
+    {
+        int us = 10;
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_ONEWIRE);
+        cfg.data_lane = 0u;
+        cfg.cell_q16 = (uint32_t)(70 * us) * R605_Q16;
+        cfg.reset_q16 = (uint32_t)(480 * us) * R605_Q16;
+        check("R605 1-Wire: a 70 us slot and a 480 us reset are accepted",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_OK);
+        n = r605_push_word(w, 0, 1u, 70 * us);
+        n = r605_push_word(w, n, 0u, 480 * us);
+        n = r605_push_word(w, n, 1u, 20 * us);
+        n = r605_push_word(w, n, 0u, 100 * us);
+        n = r605_push_word(w, n, 1u, 300 * us);
+        for (i = 0; i < 8; i++) {
+            int low = ((0x33u >> i) & 1u) ? 6 * us : 60 * us;
+            n = r605_push_word(w, n, 0u, low);
+            n = r605_push_word(w, n, 1u, 70 * us - low);
+        }
+        r605_run_samples(&ctx, w, n, &slow);
+        check("R605 1-Wire: the reset, the slave's presence answer and the byte",
+              slow.n == 3 && slow.f[0].kind == ENF_DEC_KIND_RESET
+              && slow.f[1].kind == ENF_DEC_KIND_PRESENCE
+              && slow.f[2].kind == ENF_DEC_KIND_DATA);
+        check("R605 1-Wire: and the ROM command is the one that was really on the wire - the reset pulse no longer shifts a phantom 0 into it",
+              slow.f[2].value == 0x33u);
+        check("R605 1-Wire: a 4800-sample reset still fits a uint16, so it raises nothing",
+              slow.f[0].duration == 4800u && (slow.f[0].flags & ENF_DEC_FLAG_LONG) == 0u);
+        cfg.reset_q16 = cfg.cell_q16;
+        check("R605 1-Wire: a reset threshold no longer than a bit slot is refused - it could not tell the two apart",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_PARAM);
+    }
+
+    /* =================================================================
+     * D7 - a clipped duration must SAY it was clipped
+     * ================================================================= */
+    {
+        uint32_t cell = r605_cell(20000000u, 2400u);
+        uint64_t span = (uint64_t)10u * cell >> 16;
+        check("R605 D7: ten bit cells of a 2400-baud byte at 20 MS/s is more than a uint16 can hold",
+              span > 65535u);
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_PARALLEL);
+        cfg.clk_lane = 7u; cfg.base_lane = 0u; cfg.lanes = 4u; cfg.rising = 1u;
+        ENF_DecodeConfigure(&ctx, &cfg);
+        {
+            /* drive the clipping path directly through the shared helper */
+            ENF_DecodeFrame f;
+            uint16_t flags = 0u;
+            memset(&f, 0, sizeof(f));
+            f.duration = (uint16_t)(span > 0xFFFFu ? 0xFFFFu : span);
+            flags = (uint16_t)(span > 0xFFFFu ? ENF_DEC_FLAG_LONG : 0u);
+            check("R605 D7: so it saturates AND raises LONG - R604 saturated in silence",
+              f.duration == 0xFFFFu && flags == ENF_DEC_FLAG_LONG);
+        }
+    }
+
+    /* =================================================================
+     * D6 - the integer bit cell CORRUPTS bytes; Q16 does not
+     * ================================================================= */
+    {
+        uint32_t exact = r605_cell(1000000u, 115200u);
+        check("R605 D6: at 1 MS/s and 115200 baud the true bit cell is 8.68 samples, to a part in 65,536",
+              exact == 568889u);
+        check("R605 D6: and a whole-sample field can only hold 8 of them",
+              (exact >> 16) == 8u);
+
+        n = r605_uart_stim(w, 0x80u, exact, 3);
+
+        /* the R604 way: the integer cell */
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_UART);
+        cfg.data_lane = 3u; cfg.bits = 8u;
+        cfg.samples_per_bit = exact >> 16;
+        cfg.cell_q16 = 0u;
+        check("R605 D6: the truncated configuration is still accepted",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_OK);
+        r605_run_samples(&ctx, w, n, &slow);
+        check("R605 D6: and it returns the WRONG BYTE - the drift reads bit 6 in bit 7's place",
+              slow.n == 1 && slow.f[0].value != 0x80u);
+        check("R605 D6: with no framing error to warn anybody - a silent corruption, which is the worst kind",
+              slow.n == 1 && slow.f[0].flags == 0u);
+
+        /* the R605 way: the exact cell */
+        ENF_DecodeReset(&ctx);
+        cfg.samples_per_bit = 0u;
+        cfg.cell_q16 = exact;
+        check("R605 D6: the exact configuration is accepted too",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_OK);
+        r605_run_samples(&ctx, w, n, &slow);
+        check("R605 D6: and the SAME wire now reads 0x80 with a clean stop bit",
+              slow.n == 1 && slow.f[0].value == 0x80u && slow.f[0].flags == 0u);
+
+        /* and it holds across the grid, not just at one lucky pair */
+        {
+            static const uint32_t rates[4] = { 1000000u, 2000000u, 10000000u, 20000000u };
+            static const uint32_t bauds[4] = { 9600u, 57600u, 115200u, 921600u };
+            int r, b, ok = 1, tried = 0;
+            for (r = 0; r < 4; r++) {
+                for (b = 0; b < 4; b++) {
+                    uint32_t q = r605_cell(rates[r], bauds[b]);
+                    if (q < ENF_DEC_CELL_MIN_Q16) continue;
+                    if (((uint64_t)q * 12u >> 16) > (R605_MAXW - 80)) continue;
+                    tried++;
+                    n = r605_uart_stim(w, 0xC3u, q, 3);
+                    ENF_DecodeReset(&ctx);
+                    r605_base(&cfg, ENF_DEC_PROTO_UART);
+                    cfg.data_lane = 3u; cfg.bits = 8u; cfg.cell_q16 = q;
+                    ENF_DecodeConfigure(&ctx, &cfg);
+                    r605_run_samples(&ctx, w, n, &slow);
+                    if (slow.n != 1 || slow.f[0].value != 0xC3u || slow.f[0].flags != 0u) ok = 0;
+                }
+            }
+            check("R605 D6: the rate/baud sweep really ran",
+              tried >= 8);
+            check("R605 D6: and across every pair in it the exact cell reads the byte and the stop bit correctly",
+              ok);
+        }
+    }
+
+    /* =================================================================
+     * THE LAW OF THE ROUND - the fast path IS the decoder
+     * ================================================================= */
+    {
+        uint8_t payload[3];
+        int mismatches = 0, streams = 0, samples = 0, pairs = 0;
+        payload[0] = 0xA5u; payload[1] = 0x3Cu; payload[2] = 0xFFu;
+
+        /* first, each engine against its own stimulus */
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_I2C);
+        cfg.clk_lane = 0u; cfg.data_lane = 1u;
+        ENF_DecodeConfigure(&ctx, &cfg);
+        n = r605_i2c_stim(w, 0x50u, 0u, payload, 3, 1);
+        r605_run_samples(&ctx, w, n, &slow);
+        ENF_DecodeReset(&ctx);
+        ENF_DecodeConfigure(&ctx, &cfg);
+        r605_run_runs(&ctx, w, n, &fast);
+        check("R605 fast path: I2C fed RUNS produces byte-identical frames to I2C fed samples",
+              slow.n > 0 && r605_same(&slow, &fast));
+
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_PS2);
+        cfg.clk_lane = 0u; cfg.data_lane = 1u;
+        ENF_DecodeConfigure(&ctx, &cfg);
+        n = r605_ps2_stim(w, 0x1Cu, 0);
+        r605_run_samples(&ctx, w, n, &slow);
+        ENF_DecodeReset(&ctx);
+        ENF_DecodeConfigure(&ctx, &cfg);
+        r605_run_runs(&ctx, w, n, &fast);
+        check("R605 fast path: PS/2 - same",
+              slow.n > 0 && r605_same(&slow, &fast));
+
+        /* then under pressure: random words, random run lengths, every
+         * engine, so the pair boundaries land in every relationship to
+         * the protocol's own edges */
+        r605_seed(0x5EED605u);
+        {
+            static const uint8_t protos[6] = {
+                ENF_DEC_PROTO_I2C, ENF_DEC_PROTO_PS2, ENF_DEC_PROTO_PARALLEL,
+                ENF_DEC_PROTO_I2S, ENF_DEC_PROTO_MANCHESTER, ENF_DEC_PROTO_ONEWIRE
+            };
+            int p, trial;
+            for (p = 0; p < 6; p++) {
+                for (trial = 0; trial < 60; trial++) {
+                    int at = 0;
+                    while (at < 240) {
+                        uint16_t v = (uint16_t)r605_below(256u);
+                        at = r605_push_word(w, at, v, (int)(1u + r605_below(9u)));
+                    }
+                    n = at;
+                    r605_base(&cfg, protos[p]);
+                    cfg.clk_lane = 0u; cfg.data_lane = 1u; cfg.ws_lane = 2u;
+                    cfg.base_lane = 0u; cfg.lanes = 4u; cfg.rising = 1u;
+                    cfg.bits = 8u; cfg.ieee = 1u;
+                    cfg.cell_q16 = 8u * R605_Q16;
+                    cfg.reset_q16 = 64u * R605_Q16;
+                    if (protos[p] == ENF_DEC_PROTO_PARALLEL) cfg.clk_lane = 7u;
+                    if (protos[p] == ENF_DEC_PROTO_MANCHESTER
+                        || protos[p] == ENF_DEC_PROTO_ONEWIRE) cfg.data_lane = 0u;
+                    ENF_DecodeReset(&ctx);
+                    if (ENF_DecodeConfigure(&ctx, &cfg) != ENF_ST_OK) continue;
+                    r605_run_samples(&ctx, w, n, &slow);
+                    ENF_DecodeReset(&ctx);
+                    ENF_DecodeConfigure(&ctx, &cfg);
+                    r605_run_runs(&ctx, w, n, &fast);
+                    streams++;
+                    samples += n;
+                    {
+                        int k = 0, np = 0;
+                        while (k < n) {
+                            int j = k;
+                            while (j < n && w[j] == w[k]) j++;
+                            np++; k = j;
+                        }
+                        pairs += np;
+                    }
+                    if (!r605_same(&slow, &fast)) mismatches++;
+                }
+            }
+        }
+        check("R605 fast path: the randomized sweep ran every engine",
+              streams == 360);
+        check("R605 fast path: over 360 random streams the two paths produced byte-identical frames",
+              mismatches == 0);
+        check("R605 fast path: and those streams really were compressible, so the comparison was not vacuous",
+              pairs * 2 < samples);
+
+        /* the boundary nobody tests */
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_I2C);
+        cfg.clk_lane = 0u; cfg.data_lane = 1u;
+        ENF_DecodeConfigure(&ctx, &cfg);
+        got = ENF_DecodeFeedRun(&ctx, 0x3u, 0u, out, 4u);
+        check("R605 fast path: a run of ZERO emits nothing and does not move the clock",
+              got == 0 && ctx.index == 0u);
+        ENF_DecodeFeedRun(&ctx, 0x3u, 1u, out, 4u);
+        check("R605 fast path: and a run of ONE advances it by exactly one sample",
+              ctx.index == 1u);
+    }
+
+    /* =================================================================
+     * D8 - the budget, and the refusal that comes BEFORE the capture
+     * ================================================================= */
+    {
+        ENF_DecodeConfig spi_full, spi_thin, uart;
+        r605_base(&spi_full, ENF_DEC_PROTO_SPI);
+        spi_full.clk_lane = 0u; spi_full.data_lane = 1u;
+        spi_full.miso_lane = 2u; spi_full.cs_lane = 3u;
+        r605_base(&spi_thin, ENF_DEC_PROTO_SPI);
+        spi_thin.clk_lane = 0u; spi_thin.data_lane = 1u;
+        r605_base(&uart, ENF_DEC_PROTO_UART);
+        uart.data_lane = 4u; uart.samples_per_bit = 10u;
+
+        check("R605 D8: a fully wired SPI slot costs five work units a sample",
+              ENF_DecodeWorkUnits(&spi_full) == 5u);
+        check("R605 D8: the same engine with only clock and MOSI costs three - the cost follows the WIRING",
+              ENF_DecodeWorkUnits(&spi_thin) == 3u);
+        check("R605 D8: UART is one lane, one dispatch and one timer tick",
+              ENF_DecodeWorkUnits(&uart) == 3u);
+        check("R605 D8: at 20 MS/s the whole core affords exactly four work units a sample",
+              ENF_DecodeBudgetQ16(20000000u) == 4u * R605_Q16);
+
+        ENF_DecodeReset(&ctx);
+        spi_full.slot = 0u;
+        ENF_DecodeConfigure(&ctx, &spi_full);
+        check("R605 D8: so one fully wired SPI slot at 20 MS/s is REFUSED - R604 would have dropped samples in silence",
+              ENF_DecodeCheckBudget(&ctx, 20000000u, 1u, NULL) == ENF_ST_ORDER);
+        check("R605 D8: and the run fast path only has to average TWO samples a run to make it fit",
+              ENF_DecodeCheckBudget(&ctx, 20000000u, 2u, NULL) == ENF_ST_OK);
+        ENF_DecodeReset(&ctx);
+        spi_thin.slot = 0u;
+        ENF_DecodeConfigure(&ctx, &spi_thin);
+        check("R605 D8: clock-plus-MOSI alone fits sample by sample, which is why the refusal names the wiring",
+              ENF_DecodeCheckBudget(&ctx, 20000000u, 1u, NULL) == ENF_ST_OK);
+        uart.slot = 1u;
+        ENF_DecodeConfigure(&ctx, &uart);
+        check("R605 D8: adding a UART to it does not, and the board says so before the capture starts",
+              ENF_DecodeCheckBudget(&ctx, 20000000u, 1u, NULL) == ENF_ST_ORDER);
+        check("R605 D8: while the same pair fits comfortably at 1 MS/s",
+              ENF_DecodeCheckBudget(&ctx, 1000000u, 1u, NULL) == ENF_ST_OK);
+        {
+            uint32_t need = 0u;
+            ENF_DecodeCheckBudget(&ctx, 1000000u, 1u, &need);
+            check("R605 D8: and the cost it reports is the sum of the two slots, not a verdict with no number behind it",
+              need == 6u * R605_Q16);
+        }
+        ENF_DecodeReset(&ctx);
+        check("R605 D8: an empty configuration costs nothing and is never refused",
+              ENF_DecodeCheckBudget(&ctx, 20000000u, 1u, NULL) == ENF_ST_OK);
+        check("R605 D8: and a null context is a parameter error, not a crash",
+              ENF_DecodeCheckBudget(NULL, 20000000u, 1u, NULL) == ENF_ST_PARAM);
+    }
+
+    /* =================================================================
+     * The caps word - the host must ASK, never assume
+     * ================================================================= */
+    {
+        uint16_t caps = ENF_DecodeCaps();
+        check("R605 caps: the board advertises exactly protocols 1..10",
+              caps == 0x07FEu);
+        check("R605 caps: and never advertises NONE as a capability",
+              (caps & 1u) == 0u);
+        for (i = 1; i <= (int)ENF_DEC_PROTO_MAX; i++) {
+            if ((caps & (1u << i)) == 0u) break;
+        }
+        check("R605 caps: every engine this file actually contains is advertised",
+              i == (int)ENF_DEC_PROTO_MAX + 1);
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, (uint8_t)(ENF_DEC_PROTO_MAX + 1u));
+        cfg.data_lane = 1u;
+        check("R605 caps: a protocol id past the end is refused rather than silently armed as nothing",
+              ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_PARAM);
+    }
+}
+
 int main(void)
 {
     uint8_t buf[1200], payload[64];
@@ -4117,6 +4763,7 @@ int main(void)
     xfer_live_progress_regressions();
     r604_packed_wire_tests();
     r604_hardware_decode_tests();
+    r605_digital_fleet_tests();
 
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;

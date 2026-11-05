@@ -5615,7 +5615,67 @@ namespace Enf.OcsFFT.App.Views
                     text += " \u00b7 clock drawn, not measured";
                 }
             }
+            // R605 - and what the BOARD would have to do to serve it. A
+            // configuration the core cannot run at this rate is refused
+            // here, with the rate that would work, instead of being
+            // discovered later as a stream with holes in it.
+            text += DescribeDecodeOffload(rate);
             WireBudgetText.Text = text;
+        }
+
+        /// <summary>R605: the offload sentence (his order - «سایر دیکدرها
+        /// رو هم بیار توی کار»).
+        ///
+        /// <para>Ten of the app's sixteen decoders have an engine on the
+        /// board; four more ride one of those engines with the layer
+        /// assembled here; CAN and CAN-FD stay on this side and say so.
+        /// This names which of the three applies to the decoder he has
+        /// selected, and - when the board would run it - whether the core
+        /// can keep up at the capture rate he has chosen.</para></summary>
+        private string DescribeDecodeOffload(double rateHz)
+        {
+            if (_decodeSourceRequested == 0) return string.Empty;
+            string name = SelectedDecoderName();
+            if (string.IsNullOrEmpty(name)) return string.Empty;
+            string plan = DecoderFleet.PlanFor(name, HwProtocols.CurrentCaps);
+            string line = " \u00b7 " + name + ": " + plan;
+            HwDecoderEntry entry = DecoderFleet.Find(name);
+            if (entry == null || entry.Tier == HwDecodeTier.HostOnly)
+            {
+                return line;
+            }
+            var slots = new List<HwDecodeConfig>();
+            slots.Add(new HwDecodeConfig
+            {
+                Protocol = entry.Primitive,
+                ClockLane = 0,
+                DataLane = 1,
+                MisoLane = -1,
+                CsLane = -1,
+                Lanes = 1,
+                BaseLane = 0,
+                Bits = 8,
+                SamplesPerBit = 10
+            });
+            if (DecodeBudget.Fits(slots, rateHz, 1.0))
+            {
+                return line;
+            }
+            double max = DecodeBudget.MaxRate(slots, 1.0);
+            return line + " \u2014 the core cannot run it at this rate; "
+                + (max / 1e6).ToString("0.##", CultureInfo.InvariantCulture)
+                + " MS/s would work";
+        }
+
+        /// <summary>The decoder the decode bar is currently showing, or an
+        /// empty string when nothing is selected.</summary>
+        private string SelectedDecoderName()
+        {
+            if (DecoderCombo == null) return string.Empty;
+            var item = DecoderCombo.SelectedItem as ComboBoxItem;
+            if (item != null && item.Content != null) return item.Content.ToString();
+            return DecoderCombo.SelectedItem == null
+                ? string.Empty : DecoderCombo.SelectedItem.ToString();
         }
 
         /// <summary>R603: the data-loss policy menu (his order: «بحث از دست

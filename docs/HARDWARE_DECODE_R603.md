@@ -268,3 +268,131 @@ the row labels record what actually happened.
 * None of the C# in this round has been compiled — there is no .NET
   toolchain in this sandbox. The firmware half is compiled, `-Werror`, and
   clean under ASan/UBSan.
+
+---
+
+# R605 — the rest of the fleet, and the floor underneath it
+
+R604 put two decoders on the board. This section is the other sixteen
+and the three things that were missing beneath all of them.
+
+## 13. Three tiers, because the honest answer is not eighteen engines
+
+| tier | count | what it means |
+|---|---|---|
+| **A — engine on the board** | 10 | SPI · UART · I2C · Parallel bus · PS/2 · Manchester · 1-Wire · I2S · JTAG · NEC-IR |
+| **B — layer on a board engine** | 5 | SMBus←I2C · Modbus RTU←UART · Modbus ASCII←UART · LIN←UART · DMX512←UART |
+| **C — host only, said out loud** | 3 | CAN · CAN FD · Activity |
+
+Tier B is the interesting one. SMBus is I2C plus a PEC byte; Modbus, LIN
+and DMX are UART plus framing rules. A second device engine for each
+would cost SRAM and buy nothing, because the expensive part — the
+per-sample bit recovery — is already running down there. The host
+assembles the layer from the primitive's frames.
+
+Tier C is three refusals, each with its reason on screen. CAN and CAN FD
+need destuffing and a 15-bit CRC over a variable-length frame, which is
+not something this round can put on the device honestly. Activity needs
+no protocol engine at all — the packed lane wire from R604 already
+carries everything it reads, so offloading it would save nothing.
+
+`DecoderFleet` is the only place that decides this. The battery
+enumerates the Logic Analyzer's real decoder registry and fails if any
+decoder is missing from the catalogue or any catalogue entry names a
+decoder that does not exist. **The first draft of this file guessed six
+names wrong** (`DMX` for `DMX512`, `Parallel` for `Parallel bus`, …) and
+every one of them would have made the feature silently do nothing.
+
+## 14. Three defects, in R604's own new code
+
+### D6 · P0 · the integer bit cell CORRUPTS bytes
+
+`samples_per_bit` was a whole number of samples. At 1 MS/s and 115200
+baud the true cell is **8.68** samples and the field held **8**. By the
+stop bit the sampling instant has walked `9.5 × 0.68 = 6.47` samples —
+**0.745 of a cell**. Bit 7 is then read three quarters of a cell early
+and returns bit 6's level whenever the two differ.
+
+The worst part is not the wrong byte. It is that the stop bit moves with
+it, lands in bit 7's cell, and reads high — so **there is no framing
+error to warn anybody**. The C battery proves this directly: the same
+wire, decoded twice, returns the wrong byte with clean flags under the
+old field and `0x80` under the new one.
+
+The fix is a **16.16 fixed-point cell**. Across a 5×8 rate/baud grid the
+Q16 sampling instant never leaves one thousandth of a cell. A zero Q16
+field still means "use the whole-sample one", so every R604
+configuration keeps meaning exactly what it meant.
+
+### D7 · P2 · a clipped duration said nothing
+
+`duration` is `uint16` and R604 saturated it silently, turning a
+300,000-sample transaction into a confident `65535`. It now raises
+`FLAG_LONG`, and the row says the number is clipped.
+
+Where this is reachable is derived rather than assumed: a 1-Wire reset
+would need a capture rate of **136 MS/s** before it overflowed, which is
+far above this board's ceiling — but at 20 MS/s **every UART slower than
+3051 baud** overflows, so 2400 baud, a real legacy rate, is clipped.
+
+### D8 · P0 · nothing bounded what could be armed
+
+Four slots at 20 MS/s is **80 million slot dispatches a second** against
+a 480 MHz core — **six cycles each**, which is not enough to read one
+lane. R604 would simply have dropped samples and said nothing.
+
+A configuration now has a **cost**, in work units: one lane read plus
+the branch after it, plus one more for an engine with no clock to lean
+on. The cost follows the **wiring**, not the protocol name:
+
+| slot | work units | at 20 MS/s (budget 4.0) |
+|---|---|---|
+| SPI, clock + MOSI | 3 | fits |
+| SPI, + MISO + CS | 5 | **refused** |
+| UART | 3 | fits alone |
+| SPI thin + UART | 6 | **refused** — 13.33 MS/s would work |
+
+The board refuses before the capture starts, and the app shows the rate
+that *would* work.
+
+## 15. The performance infrastructure: feeding runs, not samples
+
+Every engine here is **edge-driven** — it compares incoming levels
+against the ones it kept, and does nothing when nothing changed. A run
+of identical samples therefore contains **at most one decision**.
+
+The LA's compressor already produces `(word, run)` pairs before anything
+else sees the stream, so feeding runs costs nothing extra to produce:
+
+```
+ENF_DecodeFeedRun(ctx, word, run, out, cap)
+HardwareDecodeTwin.FeedRun(word, run, sink, capacity)
+```
+
+A bus that is idle 90% of the time stops costing anything while it is
+idle. The fully wired SPI slot that D8 refuses at 20 MS/s needs the runs
+to average only **two samples** to fit.
+
+**The contract is the only thing that makes this safe**, and it is the
+law the batteries hammer hardest:
+
+> `FeedRun(word, n)` produces exactly the frames that `n` calls to
+> `Feed(word)` produce — same values, same **absolute** indices, same
+> flags.
+
+Checked over **360 random streams in C** and **840 in Python**, across
+every engine, with random run lengths so the pair boundaries land in
+every relationship to the protocols' own edges — plus the boundary
+nobody tests, a run of zero and a run of one.
+
+## 16. What is still not done
+
+* **The transport glue is still not written.** `0x24/0x25/0x26` are
+  specified and the engines exist, but nothing issues them over the
+  serial link yet, so on real hardware today the board modes still
+  decode on the host. This is now the single remaining step and it is
+  the same sentence R604 §12 carried.
+* CAN and CAN FD remain host decoders, by the reason printed above.
+* No C# in this round has been compiled here — there is still no .NET
+  toolchain in this sandbox. The firmware half is compiled under
+  `-Werror` and clean under ASan/UBSan.

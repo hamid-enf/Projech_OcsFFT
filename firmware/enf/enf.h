@@ -581,14 +581,59 @@ uint16_t ENF_LogicPackedBlock(uint16_t seq, uint32_t first, uint32_t samples,
 #define ENF_DEC_PROTO_NONE       0u
 #define ENF_DEC_PROTO_SPI        1u
 #define ENF_DEC_PROTO_UART       2u
+/* R605 - the rest of the fleet. Ten engines, ids 1..10, advertised as a
+ * bit per id in the caps word so the host never has to guess what this
+ * flash can do. SMBus rides I2C; Modbus, LIN and DMX ride UART; CAN and
+ * CAN-FD stay on the host and the app says so. */
+#define ENF_DEC_PROTO_I2C        3u
+#define ENF_DEC_PROTO_PARALLEL   4u
+#define ENF_DEC_PROTO_PS2        5u
+#define ENF_DEC_PROTO_MANCHESTER 6u
+#define ENF_DEC_PROTO_ONEWIRE    7u
+#define ENF_DEC_PROTO_I2S        8u
+#define ENF_DEC_PROTO_JTAG       9u
+#define ENF_DEC_PROTO_NEC        10u
+#define ENF_DEC_PROTO_MAX        10u
+#define ENF_DEC_CAPS_VERSION      1u
+/* bits 1..10 set, bit 0 (NONE) never set */
+#define ENF_DEC_CAPS_PROTOS  0x07FEu
 
 #define ENF_DEC_KIND_DATA        0u
 #define ENF_DEC_KIND_MOSI        1u
 #define ENF_DEC_KIND_MISO        2u
+#define ENF_DEC_KIND_ADDR        3u   /* I2C address byte */
+#define ENF_DEC_KIND_START       4u   /* I2C START */
+#define ENF_DEC_KIND_STOP        5u   /* I2C STOP */
+#define ENF_DEC_KIND_LEFT        6u   /* I2S */
+#define ENF_DEC_KIND_RIGHT       7u
+#define ENF_DEC_KIND_TDI         8u   /* JTAG */
+#define ENF_DEC_KIND_TDO         9u
+#define ENF_DEC_KIND_RESET      10u   /* 1-Wire */
+#define ENF_DEC_KIND_PRESENCE   11u
 
 #define ENF_DEC_FLAG_FRAMING  0x0001u   /* UART: the stop bit was not high */
 #define ENF_DEC_FLAG_CS_BREAK 0x0002u   /* SPI: CS rose mid-word */
 #define ENF_DEC_FLAG_OVERRUN  0x0004u   /* the frame queue lost frames */
+#define ENF_DEC_FLAG_NACK     0x0008u   /* I2C: the ACK slot was high */
+#define ENF_DEC_FLAG_PARITY   0x0010u   /* PS/2: odd parity failed */
+#define ENF_DEC_FLAG_LONG     0x0020u   /* R605 D7: the duration SATURATED */
+#define ENF_DEC_FLAG_SYNC     0x0040u   /* the clock was recovered, not read */
+#define ENF_DEC_FLAG_RECON    0x0080u   /* the clock was DRAWN by the host */
+
+/* R605 D6 - the bit cell as 16.16 fixed point. An integer count of
+ * samples per bit is not a rounding nit: at 1 MS/s and 115200 baud the
+ * true cell is 8.68 samples, the field holds 8, and by the stop bit the
+ * sampling instant has walked 0.74 of a CELL. Bit 7 is then read three
+ * quarters of a cell early and returns bit 6 whenever they differ. */
+#define ENF_DEC_Q16            65536u
+#define ENF_DEC_CELL_MIN_Q16  196608u   /* three samples a bit, exactly */
+
+/* R605 D8 - a configuration the board cannot run must be refused before
+ * it starts, not discovered as dropped samples. One work unit is one
+ * lane read plus the branch that follows it; the core affords
+ * ENF_DEC_CORE_HZ / ENF_DEC_CYCLES_PER_WU of them a second. */
+#define ENF_DEC_CORE_HZ     480000000u
+#define ENF_DEC_CYCLES_PER_WU       6u
 
 /* A decoder slot as the host configures it. Lane numbers are LA lane
  * indices (D0..D6 on this board), never pin numbers. */
@@ -604,7 +649,20 @@ typedef struct {
     uint8_t  bits;           /* word width, 1..16 */
     uint8_t  msb_first;
     uint8_t  cs_active_high;
-    uint32_t samples_per_bit;/* UART: the bit cell, in samples */
+    uint32_t samples_per_bit;/* UART: the bit cell, in whole samples */
+    /* R605: the same cell in 16.16. Non-zero wins; zero means "take
+     * samples_per_bit", so every R604 configuration still means what it
+     * meant. ENF_DecodeCellQ16 builds it exactly from rate and baud. */
+    uint32_t cell_q16;
+    uint8_t  base_lane;      /* PARALLEL: the lowest data lane */
+    uint8_t  lanes;          /* PARALLEL: how many data lanes */
+    uint8_t  ws_lane;        /* I2S word select */
+    uint8_t  tms_lane;       /* JTAG */
+    uint8_t  tdo_lane;       /* JTAG */
+    uint8_t  ieee;           /* MANCHESTER: 1 = IEEE 802.3, 0 = G.E. Thomas */
+    uint8_t  active_low;     /* NEC IR: the carrier burst pulls the line low */
+    uint8_t  rising;         /* PARALLEL: latch on the rising strobe */
+    uint32_t reset_q16;      /* 1-WIRE: the reset threshold, in samples */
 } ENF_DecodeConfig;
 
 typedef struct {
@@ -636,6 +694,25 @@ typedef struct {
     uint8_t  rx_bits;
     uint16_t rx_value;
     uint64_t rx_start;
+    uint32_t cell_q16;       /* R605: the RESOLVED bit cell, 16.16 */
+    uint32_t rx_at_q16;      /* R605: the exact walk, in 16.16 samples */
+    uint32_t rx_next_q16;
+    /* R605 - the shared state of the eight new engines. They are
+     * mutually exclusive per slot, so one set of fields serves all of
+     * them and the slot stays small enough for four of them in SRAM. */
+    uint8_t  p_a;            /* previous level of the first lane  */
+    uint8_t  p_b;            /* ...of the second                  */
+    uint8_t  p_c;            /* ...of the third                   */
+    uint8_t  started;        /* I2C: inside a transaction         */
+    uint8_t  first_byte;     /* I2C: the next byte is the address */
+    uint8_t  locked;         /* MANCHESTER: the mid-bit lock      */
+    uint8_t  header;         /* NEC: the AGC lead-in was just seen*/
+    uint8_t  after_reset;    /* 1-WIRE: the presence window       */
+    uint8_t  chan;           /* I2S: the channel being shifted    */
+    uint8_t  pend_flags;     /* PS/2: the parity verdict          */
+    uint16_t shift_b;        /* the second direction (TDO)        */
+    uint64_t edge_at;        /* the last transition, absolute     */
+    uint64_t mid_at;         /* MANCHESTER: the last MID-BIT only */
 } ENF_DecodeSlot;
 
 typedef struct {
@@ -662,6 +739,34 @@ uint8_t  ENF_DecodeEncodeFrame(ENF_DecodeCtx *ctx, const ENF_DecodeFrame *f,
                                uint8_t *out, uint8_t cap);
 /* The bytes/second a decoded bus costs, for the host's honest readout. */
 uint32_t ENF_DecodeWireCost(uint32_t frames_per_sec, uint8_t compactable);
+
+/* ---- R605 -------------------------------------------------------------
+ * Feed ONE word that held for `run` consecutive samples. This is the
+ * shape the LA's RLE stage already produces, and it is the whole
+ * performance story of the round: an edge-driven engine does its work
+ * once and then steps the clock, instead of doing it `run` times.
+ *
+ * THE CONTRACT, and the only reason this is safe: the frames this
+ * writes are byte-for-byte the frames `run` calls to ENF_DecodeFeed
+ * would write - same values, same absolute indices, same flags. A run
+ * of 0 emits nothing and does not move the clock. */
+uint8_t  ENF_DecodeFeedRun(ENF_DecodeCtx *ctx, uint16_t word, uint32_t run,
+                           ENF_DecodeFrame *out, uint8_t cap);
+/* The exact bit cell in 16.16 samples, rounded to nearest. */
+uint32_t ENF_DecodeCellQ16(uint32_t rate_hz, uint32_t baud);
+/* What one armed slot costs per sample, in work units (D8). */
+uint8_t  ENF_DecodeWorkUnits(const ENF_DecodeConfig *cfg);
+/* The work units the core affords per sample at this capture rate,
+ * scaled by ENF_DEC_Q16 so the caller never needs floating point. */
+uint32_t ENF_DecodeBudgetQ16(uint32_t rate_hz);
+/* ENF_ST_OK when everything armed in `ctx` can really run at `rate_hz`;
+ * ENF_ST_ORDER when it cannot. The host is told BEFORE the capture
+ * starts, instead of being handed a stream with holes in it. */
+uint8_t  ENF_DecodeCheckBudget(const ENF_DecodeCtx *ctx, uint32_t rate_hz,
+                               uint32_t mean_run, uint32_t *out_need_q16);
+/* The caps word this flash advertises: bit N set means protocol N runs
+ * on the board. Bit 0 is never set. */
+uint16_t ENF_DecodeCaps(void);
 
 uint32_t ENF_LogicCompact(const uint16_t *words, uint32_t count,
                           uint16_t *out_index, uint16_t *out_word,

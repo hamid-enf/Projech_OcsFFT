@@ -60,7 +60,18 @@ namespace Enf.OcsFFT.Core.Signals
     {
         None = 0,
         Spi = 1,
-        Uart = 2
+        Uart = 2,
+        // R605 - the rest of the fleet. The numbers are the wire contract
+        // (ENF_DEC_PROTO_*) and the bit positions of the caps word, so
+        // they may never be reordered.
+        I2c = 3,
+        Parallel = 4,
+        Ps2 = 5,
+        Manchester = 6,
+        OneWire = 7,
+        I2s = 8,
+        Jtag = 9,
+        NecIr = 10
     }
 
     /// <summary>What a frame carries (the twin of ENF_DEC_KIND_*).</summary>
@@ -68,7 +79,18 @@ namespace Enf.OcsFFT.Core.Signals
     {
         Data = 0,
         Mosi = 1,
-        Miso = 2
+        Miso = 2,
+        // R605 - a frame that does not say which wire it came off is a
+        // frame the user has to guess about.
+        Addr = 3,
+        Start = 4,
+        Stop = 5,
+        Left = 6,
+        Right = 7,
+        Tdi = 8,
+        Tdo = 9,
+        Reset = 10,
+        Presence = 11
     }
 
     /// <summary>One decoded word, keyed on an ABSOLUTE SAMPLE INDEX.
@@ -89,6 +111,13 @@ namespace Enf.OcsFFT.Core.Signals
         public const int FlagFraming = 0x0001;
         public const int FlagCsBreak = 0x0002;
         public const int FlagOverrun = 0x0004;
+        // R605 - the fleet's own verdicts. Every one of them is a thing
+        // the user is watching FOR, so none of them may be swallowed.
+        public const int FlagNack = 0x0008;    // I2C: the ACK slot was high
+        public const int FlagParity = 0x0010;  // PS/2: odd parity failed
+        public const int FlagLong = 0x0020;    // D7: the duration SATURATED
+        public const int FlagSync = 0x0040;    // the clock was recovered
+        public const int FlagRecon = 0x0080;   // the clock was DRAWN here
 
         public bool HasFraming { get { return (Flags & FlagFraming) != 0; } }
         public bool HasCsBreak { get { return (Flags & FlagCsBreak) != 0; } }
@@ -97,6 +126,30 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>The human sentence for this frame's flags, or empty.
         /// A flag that cannot be named is still named, by number — a
         /// decoded stream must never carry a condition nobody reads.</summary>
+        /// <summary>R605 — the human name of what this frame carries. A
+        /// decoded row that says "9" where it means "TDO" is a row the
+        /// user has to decode a second time, by hand.</summary>
+        public string KindLabel()
+        {
+            switch (Kind)
+            {
+                case HwFrameKind.Data: return "data";
+                case HwFrameKind.Mosi: return "MOSI";
+                case HwFrameKind.Miso: return "MISO";
+                case HwFrameKind.Addr: return "address";
+                case HwFrameKind.Start: return "START";
+                case HwFrameKind.Stop: return "STOP";
+                case HwFrameKind.Left: return "left";
+                case HwFrameKind.Right: return "right";
+                case HwFrameKind.Tdi: return "TDI";
+                case HwFrameKind.Tdo: return "TDO";
+                case HwFrameKind.Reset: return "reset";
+                case HwFrameKind.Presence: return "presence";
+                default:
+                    return "device kind " + ((int)Kind).ToString(CultureInfo.InvariantCulture);
+            }
+        }
+
         public string DescribeFlags()
         {
             if (Flags == 0) return string.Empty;
@@ -104,7 +157,14 @@ namespace Enf.OcsFFT.Core.Signals
             if (HasFraming) parts.Add("framing error (the stop bit was low)");
             if (HasCsBreak) parts.Add("chip select rose mid-word");
             if (HasOverrun) parts.Add("frames were lost before this one");
-            int known = FlagFraming | FlagCsBreak | FlagOverrun;
+            if ((Flags & FlagNack) != 0) parts.Add("not acknowledged");
+            if ((Flags & FlagParity) != 0) parts.Add("odd parity failed");
+            if ((Flags & FlagLong) != 0)
+                parts.Add("longer than 65,535 samples — the duration shown is clipped");
+            if ((Flags & FlagSync) != 0) parts.Add("clock recovered from the data");
+            if ((Flags & FlagRecon) != 0) parts.Add("clock drawn here, not measured");
+            int known = FlagFraming | FlagCsBreak | FlagOverrun | FlagNack
+                | FlagParity | FlagLong | FlagSync | FlagRecon;
             int rest = Flags & ~known;
             if (rest != 0)
             {
@@ -130,7 +190,32 @@ namespace Enf.OcsFFT.Core.Signals
         public int Bits = 8;
         public bool MsbFirst = true;
         public bool CsActiveHigh;
-        public int SamplesPerBit;         // UART only
+        public int SamplesPerBit;         // UART only, whole samples
+
+        // ---- R605 ------------------------------------------------------
+        /// <summary>The bit cell in 16.16 samples. Non-zero wins over
+        /// SamplesPerBit; zero means "take SamplesPerBit", so every R604
+        /// configuration still means exactly what it meant. D6: the whole
+        /// -sample field is not a rounding nit - at 1 MS/s and 115200 baud
+        /// it reads bit 6 in bit 7's place, with a clean stop bit.</summary>
+        public long CellQ16;
+        public int BaseLane = -1;         // PARALLEL: the lowest data lane
+        public int Lanes;                 // PARALLEL: how many data lanes
+        public int WsLane = -1;           // I2S word select
+        public int TmsLane = -1;          // JTAG
+        public int TdoLane = -1;          // JTAG
+        public bool Ieee = true;          // MANCHESTER: IEEE 802.3 polarity
+        public bool ActiveLow = true;     // NEC IR: the burst pulls the line low
+        public bool LatchOnRising = true; // PARALLEL
+        public long ResetQ16;             // 1-WIRE: the reset threshold
+
+        /// <summary>The resolved cell: CellQ16 when set, otherwise
+        /// SamplesPerBit widened. One place, so no caller has to ask which
+        /// of the two fields was filled in.</summary>
+        public long ResolvedCellQ16
+        {
+            get { return CellQ16 != 0 ? CellQ16 : (long)SamplesPerBit * BitCell.Q16; }
+        }
 
         /// <summary>The refusal, by name, or empty when the slot is legal.
         /// The twin of ENF_DecodeConfigure's ENF_ST_PARAM ladder — the two
@@ -159,12 +244,63 @@ namespace Enf.OcsFFT.Core.Signals
                 if (MisoLane >= boardLanes)
                     return "the MISO lane D" + MisoLane + " is not a lane this board samples";
             }
-            if (Protocol == HwProtocol.Uart)
+            // ---- R605: the fleet's own refusals, every one by name ----
+            if (Protocol == HwProtocol.I2c || Protocol == HwProtocol.Ps2
+                || Protocol == HwProtocol.I2s || Protocol == HwProtocol.Jtag)
             {
-                if (SamplesPerBit < 3)
-                    return "a UART bit cell needs at least 3 samples to read its centre; "
-                        + "this capture rate gives " + SamplesPerBit
-                        + " — raise the sample rate or lower the baud";
+                if (ClockLane < 0 || ClockLane >= boardLanes)
+                    return "the clock lane must be D0..D" + (boardLanes - 1)
+                        + "; D" + ClockLane + " is not a lane this board samples";
+                if (ClockLane == DataLane)
+                    return "one wire cannot be both the clock and the data";
+            }
+            if (Protocol == HwProtocol.I2s)
+            {
+                if (WsLane < 0 || WsLane >= boardLanes)
+                    return "I2S needs a word-select lane; D" + WsLane
+                        + " is not a lane this board samples";
+                if (WsLane == ClockLane || WsLane == DataLane)
+                    return "word-select cannot share a wire with the clock or the data";
+            }
+            if (Protocol == HwProtocol.Jtag)
+            {
+                if (TdoLane >= boardLanes)
+                    return "the TDO lane D" + TdoLane + " is not a lane this board samples";
+                if (TmsLane >= boardLanes)
+                    return "the TMS lane D" + TmsLane + " is not a lane this board samples";
+            }
+            if (Protocol == HwProtocol.Parallel)
+            {
+                if (ClockLane < 0 || ClockLane >= boardLanes)
+                    return "a parallel bus needs a strobe lane; D" + ClockLane
+                        + " is not a lane this board samples";
+                if (Lanes < 1 || Lanes > 16)
+                    return "a parallel bus is 1..16 lanes wide; " + Lanes + " is not";
+                if (BaseLane < 0 || BaseLane + Lanes > boardLanes)
+                    return "D" + BaseLane + ".." + "D" + (BaseLane + Lanes - 1)
+                        + " runs off the end of this board's " + boardLanes + " lanes";
+                if (ClockLane >= BaseLane && ClockLane < BaseLane + Lanes)
+                    return "the strobe D" + ClockLane
+                        + " is inside the data field it latches — it would latch itself";
+            }
+            if (Protocol == HwProtocol.OneWire)
+            {
+                if (ResetQ16 <= ResolvedCellQ16)
+                    return "the 1-Wire reset threshold must be longer than a bit slot, "
+                        + "or a reset and a write-0 cannot be told apart";
+            }
+            // The clockless four have no edge to lean on, so the configured
+            // cell IS their clock. Under three samples a cell there is
+            // nothing there to recover, and the fix is named.
+            if (Protocol == HwProtocol.Uart || Protocol == HwProtocol.Manchester
+                || Protocol == HwProtocol.OneWire || Protocol == HwProtocol.NecIr)
+            {
+                if (ResolvedCellQ16 < BitCell.MinQ16)
+                    return "a " + Protocol + " bit cell needs at least 3 samples to read its centre; "
+                        + "this capture rate gives "
+                        + (ResolvedCellQ16 / (double)BitCell.Q16).ToString("0.##",
+                            System.Globalization.CultureInfo.InvariantCulture)
+                        + " — raise the sample rate or lower the bit rate";
             }
             return string.Empty;
         }
@@ -197,6 +333,8 @@ namespace Enf.OcsFFT.Core.Signals
             public bool RxBusy;
             public long RxAt;
             public long RxNext;
+            public long RxAtQ16;      // R605 D6: the exact walk
+            public long RxNextQ16;
             public int RxBits;
             public int RxValue;
             public long RxStart;
@@ -363,19 +501,26 @@ namespace Enf.OcsFFT.Core.Signals
                     s.RxAt = 0;
                     s.RxBits = 0;
                     s.RxValue = 0;
-                    s.RxNext = c.SamplesPerBit + (c.SamplesPerBit / 2);
+                    // R605 D6 - 1.5 cells after the edge, computed in
+                    // 16.16 because the cell is almost never a whole
+                    // number of samples. The truncated version walked
+                    // 0.74 of a CELL by the stop bit at 1 MS/s / 115200
+                    // and returned bit 6 in bit 7's place.
+                    s.RxAtQ16 = 0;
+                    s.RxNextQ16 = c.ResolvedCellQ16 + (c.ResolvedCellQ16 >> 1);
                 }
                 s.PrevData = rx;
                 return false;
             }
             s.PrevData = rx;
             s.RxAt++;
-            if (s.RxAt < s.RxNext) return false;
+            s.RxAtQ16 += BitCell.Q16;
+            if (s.RxAtQ16 < s.RxNextQ16) return false;
             if (s.RxBits < c.Bits)
             {
                 if (rx) s.RxValue |= (1 << s.RxBits);
                 s.RxBits++;
-                s.RxNext += c.SamplesPerBit;
+                s.RxNextQ16 += c.ResolvedCellQ16;
                 return false;
             }
             frame.StartSample = s.RxStart;
@@ -392,6 +537,36 @@ namespace Enf.OcsFFT.Core.Signals
         {
             if (v < 0) return 0;
             return v > 65535L ? 65535 : (int)v;
+        }
+
+        /// <summary>R605 D7 — saturate AND say so. R604 clipped in silence,
+        /// which turned a 300,000-sample transaction into a confident
+        /// "65535" with nothing on the row to mark it.</summary>
+        public static int ClampDuration(long span, ref int flags)
+        {
+            if (span > 65535L)
+            {
+                flags |= HwDecodeFrame.FlagLong;
+                return 65535;
+            }
+            return span < 0 ? 0 : (int)span;
+        }
+
+        /// <summary>R605 — feed ONE word that held for <paramref name="run"/>
+        /// consecutive samples, the shape the LA's compressor already makes.
+        ///
+        /// <para>Every engine here is edge-driven, so a run contains at most
+        /// one decision — the first sample — and the rest can only move the
+        /// clock. THE CONTRACT: this writes byte-for-byte the frames that
+        /// <paramref name="run"/> calls to Feed would write, including their
+        /// absolute indices. A run of 0 emits nothing and does not move the
+        /// clock.</para></summary>
+        public int FeedRun(int word, long run, IList<HwDecodeFrame> sink, int capacity)
+        {
+            if (run <= 0) return 0;
+            int n = Feed(word, sink, capacity);
+            _index += run - 1;      // Feed already advanced it by one
+            return n;
         }
     }
 

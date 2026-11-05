@@ -61,9 +61,7 @@ uint8_t ENF_DecodeConfigure(ENF_DecodeCtx *ctx, const ENF_DecodeConfig *cfg)
     if (ctx == NULL || cfg == NULL || cfg->slot >= ENF_DEC_SLOTS) {
         return ENF_ST_PARAM;
     }
-    if (cfg->proto != ENF_DEC_PROTO_NONE
-        && cfg->proto != ENF_DEC_PROTO_SPI
-        && cfg->proto != ENF_DEC_PROTO_UART) {
+    if (cfg->proto > ENF_DEC_PROTO_MAX) {
         return ENF_ST_PARAM;
     }
     if (cfg->proto != ENF_DEC_PROTO_NONE) {
@@ -91,12 +89,74 @@ uint8_t ENF_DecodeConfigure(ENF_DecodeCtx *ctx, const ENF_DecodeConfig *cfg)
             return ENF_ST_PARAM;
         }
     }
+    /* R605 - the fleet's own refusals, every one of them by name. A
+     * clock that is also the data line, a width nobody can hold, a lane
+     * off the end of the word: all of them would have produced
+     * confident nonsense, so none of them is allowed to start. */
+    if (cfg->proto == ENF_DEC_PROTO_I2C || cfg->proto == ENF_DEC_PROTO_PS2
+        || cfg->proto == ENF_DEC_PROTO_I2S || cfg->proto == ENF_DEC_PROTO_JTAG
+        || cfg->proto == ENF_DEC_PROTO_PARALLEL) {
+        if (cfg->clk_lane >= 16u) {
+            return ENF_ST_PARAM;
+        }
+        if (cfg->proto != ENF_DEC_PROTO_PARALLEL
+            && cfg->clk_lane == cfg->data_lane) {
+            return ENF_ST_PARAM;
+        }
+    }
+    if (cfg->proto == ENF_DEC_PROTO_I2S) {
+        if (cfg->ws_lane >= 16u || cfg->ws_lane == cfg->clk_lane
+            || cfg->ws_lane == cfg->data_lane) {
+            return ENF_ST_PARAM;
+        }
+    }
+    if (cfg->proto == ENF_DEC_PROTO_JTAG) {
+        if (cfg->tdo_lane != LANE_NONE && cfg->tdo_lane >= 16u) {
+            return ENF_ST_PARAM;
+        }
+        if (cfg->tms_lane != LANE_NONE && cfg->tms_lane >= 16u) {
+            return ENF_ST_PARAM;
+        }
+    }
+    if (cfg->proto == ENF_DEC_PROTO_PARALLEL) {
+        /* The strobe cannot be one of the data lines it latches, and a
+         * bus wider than the word is a bus that cannot be read. */
+        if (cfg->lanes == 0u || cfg->lanes > 16u
+            || (uint16_t)cfg->base_lane + (uint16_t)cfg->lanes > 16u) {
+            return ENF_ST_PARAM;
+        }
+        if (cfg->clk_lane >= cfg->base_lane
+            && cfg->clk_lane < (uint8_t)(cfg->base_lane + cfg->lanes)) {
+            return ENF_ST_PARAM;
+        }
+    }
+    if (cfg->proto == ENF_DEC_PROTO_ONEWIRE) {
+        /* A reset threshold that is not longer than a bit slot cannot
+         * tell a reset from a write-0, and would report both wrongly. */
+        if (cfg->reset_q16 <= cfg->cell_q16) {
+            return ENF_ST_PARAM;
+        }
+    }
+    if (cfg->proto == ENF_DEC_PROTO_MANCHESTER
+        || cfg->proto == ENF_DEC_PROTO_ONEWIRE
+        || cfg->proto == ENF_DEC_PROTO_NEC) {
+        /* These three have no clock line at all, so the configured cell
+         * IS their clock. Under three samples a cell there is nothing
+         * to recover and the host is told to raise the rate. */
+        uint32_t cell = cfg->cell_q16 != 0u ? cfg->cell_q16
+                                            : (cfg->samples_per_bit * ENF_DEC_Q16);
+        if (cell < ENF_DEC_CELL_MIN_Q16) {
+            return ENF_ST_PARAM;
+        }
+    }
     if (cfg->proto == ENF_DEC_PROTO_UART) {
         /* Three samples a bit is the floor at which a centre sample is
          * meaningfully inside its own cell. Below that the host must
          * raise the capture rate, and is told so instead of being given
          * confident nonsense. */
-        if (cfg->samples_per_bit < 3u) {
+        uint32_t cell = cfg->cell_q16 != 0u ? cfg->cell_q16
+                                            : (cfg->samples_per_bit * ENF_DEC_Q16);
+        if (cell < ENF_DEC_CELL_MIN_Q16) {
             return ENF_ST_PARAM;
         }
     }
@@ -104,6 +164,12 @@ uint8_t ENF_DecodeConfigure(ENF_DecodeCtx *ctx, const ENF_DecodeConfig *cfg)
     memset(s, 0, sizeof(*s));
     s->cfg = *cfg;
     s->cfg.slot = cfg->slot;
+    /* R605 - resolve the bit cell ONCE, here, so no engine ever has to
+     * ask which of the two fields the host filled in. A zero Q16 cell
+     * means "take the whole-sample field", which is what every R604
+     * configuration still says, so they all keep meaning what they meant. */
+    s->cell_q16 = cfg->cell_q16 != 0u ? cfg->cell_q16
+                                      : (cfg->samples_per_bit * ENF_DEC_Q16);
     s->active = (uint8_t)(cfg->proto != ENF_DEC_PROTO_NONE);
     return ENF_ST_OK;
 }
@@ -226,21 +292,27 @@ static uint8_t uart_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
             s->rx_at = 0u;
             s->rx_bits = 0u;
             s->rx_value = 0u;
-            /* the centre of data bit 0 is 1.5 cells after the edge */
-            s->rx_next = c->samples_per_bit + (c->samples_per_bit / 2u);
+            /* R605 D6 - the centre of data bit 0 is 1.5 cells after the
+             * edge, and that 1.5 is computed in 16.16 because the cell
+             * is almost never a whole number of samples. At 1 MS/s and
+             * 115200 baud the truncated version walked 0.74 of a CELL
+             * off by the stop bit and read bit 6 in bit 7's place. */
+            s->rx_at_q16 = 0u;
+            s->rx_next_q16 = s->cell_q16 + (s->cell_q16 >> 1);
         }
         s->prev_data = rx;
         return 0u;
     }
     s->prev_data = rx;
     s->rx_at++;
-    if (s->rx_at < s->rx_next) {
+    s->rx_at_q16 += ENF_DEC_Q16;
+    if (s->rx_at_q16 < s->rx_next_q16) {
         return 0u;
     }
     if (s->rx_bits < c->bits) {
         s->rx_value = (uint16_t)(s->rx_value | ((uint16_t)rx << s->rx_bits));
         s->rx_bits = (uint8_t)(s->rx_bits + 1u);
-        s->rx_next += c->samples_per_bit;
+        s->rx_next_q16 += s->cell_q16;
         return 0u;
     }
     /* this sample is the stop bit's centre */
@@ -258,6 +330,459 @@ static uint8_t uart_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
     return emitted;
 }
 
+/* =====================================================================
+ * R605 - the rest of the fleet.
+ *
+ * Eight engines join SPI and UART. Each one is written to the same two
+ * rules, because those rules are what make the board trustworthy:
+ *
+ *   1. A frame is keyed on the ABSOLUTE sample it happened at, so a
+ *      decoded row and a drawn waveform always line up.
+ *   2. Something broken is FLAGGED and delivered, never dropped. A
+ *      NACKed byte, a bad parity bit and a clipped duration are the
+ *      things he is watching for; a decoder that hides them is worse
+ *      than no decoder.
+ *
+ * All eight are edge-driven, which is what earns them the run fast
+ * path at the bottom of this file.
+ * ===================================================================== */
+
+/* R605 D7 - saturate AND say so. R604 clipped in silence, which turned
+ * a 300,000-sample transaction into a confident "65535". */
+static uint16_t clip_dur(uint64_t span, uint16_t *flags)
+{
+    if (span > 0xFFFFu) {
+        *flags = (uint16_t)(*flags | ENF_DEC_FLAG_LONG);
+        return 0xFFFFu;
+    }
+    return (uint16_t)span;
+}
+
+static void frame_out(ENF_DecodeFrame *out, uint64_t start, uint64_t span,
+                      uint8_t slot, uint8_t kind, uint16_t value, uint16_t flags)
+{
+    out->start = start;
+    out->duration = clip_dur(span, &flags);
+    out->slot = slot;
+    out->kind = kind;
+    out->value = value;
+    out->flags = flags;
+}
+
+/* ---- I2C --------------------------------------------------------------
+ * START is SDA falling while SCL is high, STOP is SDA rising while SCL
+ * is high, and bits ride SCL's rising edge. The ninth bit is the ACK:
+ * a NACK is a FLAG on the byte it belongs to, so the address that was
+ * never answered is still on screen. */
+static uint8_t i2c_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
+                        ENF_DecodeFrame *out)
+{
+    const ENF_DecodeConfig *c = &s->cfg;
+    uint8_t scl = lane_of(word, c->clk_lane);
+    uint8_t sda = lane_of(word, c->data_lane);
+    uint8_t emitted = 0u;
+
+    if (!s->have_prev) {
+        s->p_a = scl; s->p_b = sda; s->have_prev = 1u;
+        return 0u;
+    }
+    if (s->p_a && scl) {
+        if (s->p_b && !sda) {
+            frame_out(out, ctx->index, 1u, c->slot, ENF_DEC_KIND_START, 0u, 0u);
+            emitted = 1u;
+            s->started = 1u; s->bit_count = 0u; s->shift_mosi = 0u;
+            s->first_byte = 1u; s->word_start = ctx->index;
+        } else if (!s->p_b && sda) {
+            frame_out(out, ctx->index, 1u, c->slot, ENF_DEC_KIND_STOP, 0u, 0u);
+            emitted = 1u;
+            s->started = 0u; s->bit_count = 0u;
+        }
+    } else if (!s->p_a && scl) {
+        if (s->started) {
+            if (s->bit_count == 0u) {
+                s->word_start = ctx->index;
+            }
+            if (s->bit_count < 8u) {
+                s->shift_mosi = (uint16_t)(((s->shift_mosi << 1) | sda) & 0xFFu);
+                s->bit_count = (uint8_t)(s->bit_count + 1u);
+            } else {
+                uint16_t flags = (uint16_t)(sda ? ENF_DEC_FLAG_NACK : 0u);
+                uint8_t kind = (uint8_t)(s->first_byte ? ENF_DEC_KIND_ADDR
+                                                       : ENF_DEC_KIND_DATA);
+                frame_out(out, s->word_start, ctx->index - s->word_start + 1u,
+                          c->slot, kind, s->shift_mosi, flags);
+                emitted = 1u;
+                s->first_byte = 0u;
+                s->bit_count = 0u; s->shift_mosi = 0u;
+            }
+        }
+    }
+    s->p_a = scl; s->p_b = sda;
+    return emitted;
+}
+
+/* ---- PS/2 -------------------------------------------------------------
+ * Eleven bits on the clock's FALLING edge: start(0), D0..D7 LSB first,
+ * ODD parity, stop(1). A wrong parity bit flags the byte and still
+ * delivers it. */
+static uint8_t ps2_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
+                        ENF_DecodeFrame *out)
+{
+    const ENF_DecodeConfig *c = &s->cfg;
+    uint8_t clk = lane_of(word, c->clk_lane);
+    uint8_t dat = lane_of(word, c->data_lane);
+    uint8_t falling;
+
+    if (!s->have_prev) {
+        s->p_a = clk; s->have_prev = 1u;
+        return 0u;
+    }
+    falling = (uint8_t)(s->p_a && !clk);
+    s->p_a = clk;
+    if (!falling) {
+        return 0u;
+    }
+    if (s->bit_count == 0u) {
+        if (dat) {
+            return 0u;                 /* not a start bit - stay idle */
+        }
+        s->word_start = ctx->index;
+        s->shift_mosi = 0u;
+        s->rx_bits = 0u;               /* the running 1-count */
+        s->bit_count = 1u;
+        return 0u;
+    }
+    if (s->bit_count <= 8u) {
+        if (dat) {
+            s->shift_mosi = (uint16_t)(s->shift_mosi | (1u << (s->bit_count - 1u)));
+            s->rx_bits = (uint8_t)(s->rx_bits + 1u);
+        }
+        s->bit_count = (uint8_t)(s->bit_count + 1u);
+        return 0u;
+    }
+    if (s->bit_count == 9u) {
+        s->pend_flags = (uint8_t)((((uint8_t)(s->rx_bits + dat) & 1u) == 1u)
+                                  ? 0u : ENF_DEC_FLAG_PARITY);
+        s->bit_count = 10u;
+        return 0u;
+    }
+    {
+        uint16_t flags = (uint16_t)(s->pend_flags
+                                    | (uint16_t)(dat ? 0u : ENF_DEC_FLAG_FRAMING));
+        frame_out(out, s->word_start, ctx->index - s->word_start + 1u,
+                  c->slot, ENF_DEC_KIND_DATA, s->shift_mosi, flags);
+    }
+    s->bit_count = 0u;
+    return 1u;
+}
+
+/* ---- Parallel bus -----------------------------------------------------
+ * `lanes` data lines latched on one strobe edge. The cheapest engine
+ * here and the one with the best ratio: N lanes become one value. */
+static uint8_t par_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
+                        ENF_DecodeFrame *out)
+{
+    const ENF_DecodeConfig *c = &s->cfg;
+    uint8_t clk = lane_of(word, c->clk_lane);
+    uint8_t edge;
+    uint16_t value;
+
+    if (!s->have_prev) {
+        s->p_a = clk; s->have_prev = 1u;
+        return 0u;
+    }
+    edge = (uint8_t)(c->rising ? (!s->p_a && clk) : (s->p_a && !clk));
+    s->p_a = clk;
+    if (!edge) {
+        return 0u;
+    }
+    value = (uint16_t)((word >> c->base_lane)
+                       & (uint16_t)((1u << c->lanes) - 1u));
+    frame_out(out, ctx->index, 1u, c->slot, ENF_DEC_KIND_DATA, value, 0u);
+    return 1u;
+}
+
+/* ---- I2S --------------------------------------------------------------
+ * SCK/WS/SD. A WS transition starts the other channel's sample; bits
+ * arrive MSB first on SCK's rising edge. */
+static uint8_t i2s_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
+                        ENF_DecodeFrame *out)
+{
+    const ENF_DecodeConfig *c = &s->cfg;
+    uint8_t sck = lane_of(word, c->clk_lane);
+    uint8_t ws  = lane_of(word, c->ws_lane);
+    uint8_t sd  = lane_of(word, c->data_lane);
+    uint8_t rising;
+
+    if (!s->have_prev) {
+        s->p_a = sck; s->p_b = ws; s->have_prev = 1u;
+        return 0u;
+    }
+    if (ws != s->p_b) {
+        s->bit_count = 0u; s->shift_mosi = 0u;
+        s->chan = ws;
+        s->word_start = ctx->index;
+    }
+    s->p_b = ws;
+    rising = (uint8_t)(!s->p_a && sck);
+    s->p_a = sck;
+    if (!rising || s->bit_count >= c->bits) {
+        return 0u;
+    }
+    s->shift_mosi = (uint16_t)((s->shift_mosi << 1) | sd);
+    s->bit_count = (uint8_t)(s->bit_count + 1u);
+    if (s->bit_count < c->bits) {
+        return 0u;
+    }
+    frame_out(out, s->word_start, ctx->index - s->word_start + 1u, c->slot,
+              (uint8_t)(s->chan ? ENF_DEC_KIND_RIGHT : ENF_DEC_KIND_LEFT),
+              s->shift_mosi, 0u);
+    return 1u;
+}
+
+/* ---- JTAG -------------------------------------------------------------
+ * The TAP state machine is the host's business. The board does the
+ * cheap, high-rate half: shift TDI and TDO on TCK's rising edge and
+ * hand up a labelled pair every `bits`. Two frames at once, so this is
+ * the one engine that can need two output slots. */
+static uint8_t jtag_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
+                         ENF_DecodeFrame *out, uint8_t cap)
+{
+    const ENF_DecodeConfig *c = &s->cfg;
+    uint8_t tck = lane_of(word, c->clk_lane);
+    uint8_t rising;
+    uint64_t span;
+
+    if (!s->have_prev) {
+        s->p_a = tck; s->have_prev = 1u;
+        return 0u;
+    }
+    rising = (uint8_t)(!s->p_a && tck);
+    s->p_a = tck;
+    if (!rising) {
+        return 0u;
+    }
+    if (s->bit_count == 0u) {
+        s->word_start = ctx->index;
+        s->shift_mosi = 0u; s->shift_b = 0u;
+    }
+    s->shift_mosi = (uint16_t)(s->shift_mosi
+                               | ((uint16_t)lane_of(word, c->data_lane) << s->bit_count));
+    s->shift_b = (uint16_t)(s->shift_b
+                            | ((uint16_t)lane_of(word, c->tdo_lane) << s->bit_count));
+    s->bit_count = (uint8_t)(s->bit_count + 1u);
+    if (s->bit_count < c->bits) {
+        return 0u;
+    }
+    s->bit_count = 0u;
+    if (cap < 2u) {
+        return 0u;        /* the caller counts this as a drop, as it must */
+    }
+    span = ctx->index - s->word_start + 1u;
+    frame_out(&out[0], s->word_start, span, c->slot, ENF_DEC_KIND_TDI, s->shift_mosi, 0u);
+    frame_out(&out[1], s->word_start, span, c->slot, ENF_DEC_KIND_TDO, s->shift_b, 0u);
+    return 2u;
+}
+
+/* ---- Manchester -------------------------------------------------------
+ * One line, no clock anywhere. The MID-BIT transition IS the data
+ * (IEEE 802.3: a rising mid-bit is 0). A transition less than three
+ * quarters of a cell after the last MID-BIT is a boundary and carries
+ * nothing - and, critically, it must NOT become the reference for the
+ * next one. The first version of this engine let it, and silently lost
+ * every other bit. */
+static uint8_t manch_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
+                          ENF_DecodeFrame *out)
+{
+    const ENF_DecodeConfig *c = &s->cfg;
+    uint8_t v = lane_of(word, c->data_lane);
+    uint8_t rising;
+    uint8_t b;
+    uint32_t cell = s->cell_q16;         /* the resolved cell, Q16 */
+
+    if (!s->have_prev) {
+        s->p_a = v; s->have_prev = 1u; s->mid_at = ctx->index;
+        return 0u;
+    }
+    if (v == s->p_a) {
+        return 0u;
+    }
+    rising = (uint8_t)(!s->p_a && v);
+    s->p_a = v;
+    if (!s->locked) {
+        s->locked = 1u;
+        s->mid_at = ctx->index;
+        s->bit_count = 0u; s->shift_mosi = 0u; s->word_start = ctx->index;
+    } else {
+        uint64_t gap = ctx->index - s->mid_at;
+        if (gap * ENF_DEC_Q16 < (uint64_t)((cell / 4u) * 3u)) {
+            return 0u;                   /* boundary: no data, no reference */
+        }
+        s->mid_at = ctx->index;
+    }
+    b = (uint8_t)(c->ieee ? (rising ? 0u : 1u) : (rising ? 1u : 0u));
+    if (s->bit_count == 0u) {
+        s->word_start = ctx->index;
+    }
+    s->shift_mosi = (uint16_t)(s->shift_mosi
+                               | ((uint16_t)b << (c->bits - 1u - s->bit_count)));
+    s->bit_count = (uint8_t)(s->bit_count + 1u);
+    if (s->bit_count < c->bits) {
+        return 0u;
+    }
+    frame_out(out, s->word_start, ctx->index - s->word_start + 1u, c->slot,
+              ENF_DEC_KIND_DATA, s->shift_mosi, ENF_DEC_FLAG_SYNC);
+    s->bit_count = 0u; s->shift_mosi = 0u;
+    return 1u;
+}
+
+/* ---- 1-Wire -----------------------------------------------------------
+ * One line, pure timing, and no sampling instant at all. The bit is
+ * the LOW DURATION measured at the rising edge: write-1 is 6 us,
+ * write-0 is 60 us of a 70 us slot. The first version armed a sample
+ * 30% into every falling edge - including the reset pulse's own - and
+ * shifted a spurious 0 into every byte after a reset. */
+static uint8_t ow_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
+                       ENF_DecodeFrame *out)
+{
+    const ENF_DecodeConfig *c = &s->cfg;
+    uint8_t v = lane_of(word, c->data_lane);
+    uint64_t low;
+    uint8_t b;
+
+    if (!s->have_prev) {
+        s->p_a = v; s->have_prev = 1u;
+        return 0u;
+    }
+    if (s->p_a && !v) {
+        s->edge_at = ctx->index;
+        s->p_a = v;
+        return 0u;
+    }
+    if (s->p_a || !v) {
+        s->p_a = v;
+        return 0u;
+    }
+    low = ctx->index - s->edge_at;
+    s->p_a = v;
+    if (low * ENF_DEC_Q16 >= (uint64_t)c->reset_q16) {
+        frame_out(out, s->edge_at, low, c->slot, ENF_DEC_KIND_RESET, 0u, 0u);
+        s->after_reset = 1u; s->bit_count = 0u; s->shift_mosi = 0u;
+        return 1u;
+    }
+    if (s->after_reset && low * ENF_DEC_Q16 >= (uint64_t)(c->reset_q16 / 32u)) {
+        frame_out(out, s->edge_at, low, c->slot, ENF_DEC_KIND_PRESENCE, 0u, 0u);
+        s->after_reset = 0u;
+        return 1u;
+    }
+    b = (uint8_t)((low * ENF_DEC_Q16) < (uint64_t)((s->cell_q16 / 10u) * 3u) ? 1u : 0u);
+    if (s->bit_count == 0u) {
+        s->word_start = s->edge_at;
+    }
+    s->shift_mosi = (uint16_t)(s->shift_mosi | ((uint16_t)b << s->bit_count));
+    s->bit_count = (uint8_t)(s->bit_count + 1u);
+    if (s->bit_count < 8u) {
+        return 0u;
+    }
+    frame_out(out, s->word_start, ctx->index - s->word_start + 1u, c->slot,
+              ENF_DEC_KIND_DATA, s->shift_mosi, 0u);
+    s->bit_count = 0u; s->shift_mosi = 0u;
+    return 1u;
+}
+
+/* ---- NEC IR -----------------------------------------------------------
+ * Pulse distance: every burst is one tick, and the GAP after it is the
+ * bit - one tick is 0, three is 1. The 9 ms AGC lead-in and its 4.5 ms
+ * space are a HEADER; counting that space as a bit cost a spurious
+ * leading 1 in the first version. */
+static uint8_t nec_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
+                        ENF_DecodeFrame *out)
+{
+    const ENF_DecodeConfig *c = &s->cfg;
+    uint8_t raw = lane_of(word, c->data_lane);
+    uint8_t a = (uint8_t)(c->active_low ? !raw : raw);
+    uint64_t span;
+    uint8_t was;
+    uint32_t ticks;
+
+    if (!s->have_prev) {
+        s->p_a = a; s->have_prev = 1u; s->edge_at = ctx->index;
+        return 0u;
+    }
+    if (a == s->p_a) {
+        return 0u;
+    }
+    span = ctx->index - s->edge_at;
+    s->edge_at = ctx->index;
+    was = s->p_a;
+    s->p_a = a;
+    if (was) {
+        s->header = (uint8_t)(span * ENF_DEC_Q16 >= (uint64_t)s->cell_q16 * 4u);
+        return 0u;
+    }
+    if (s->header) {
+        s->header = 0u;
+        s->bit_count = 0u; s->shift_mosi = 0u; s->shift_b = 0u;
+        return 0u;
+    }
+    ticks = (uint32_t)((span * ENF_DEC_Q16 + (s->cell_q16 / 2u)) / s->cell_q16);
+    if (s->bit_count == 0u) {
+        s->word_start = ctx->index;
+    }
+    if (ticks >= 2u && s->bit_count < 16u) {
+        s->shift_mosi = (uint16_t)(s->shift_mosi | (uint16_t)(1u << s->bit_count));
+    }
+    s->bit_count = (uint8_t)(s->bit_count + 1u);
+    if (s->bit_count < 32u) {
+        return 0u;
+    }
+    frame_out(out, s->word_start, ctx->index - s->word_start + 1u, c->slot,
+              ENF_DEC_KIND_DATA, s->shift_mosi, 0u);
+    s->bit_count = 0u; s->shift_mosi = 0u;
+    return 1u;
+}
+
+/* One slot, one sample. Writes up to two frames into `scratch` (JTAG
+ * reports TDI and TDO together) and returns how many it produced -
+ * whether or not the caller has anywhere to put them. */
+static uint8_t slot_step(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
+                         ENF_DecodeFrame *scratch)
+{
+    switch (s->cfg.proto) {
+    case ENF_DEC_PROTO_SPI:        return spi_feed(ctx, s, word, &scratch[0]);
+    case ENF_DEC_PROTO_UART:       return uart_feed(ctx, s, word, &scratch[0]);
+    case ENF_DEC_PROTO_I2C:        return i2c_feed(ctx, s, word, &scratch[0]);
+    case ENF_DEC_PROTO_PARALLEL:   return par_feed(ctx, s, word, &scratch[0]);
+    case ENF_DEC_PROTO_PS2:        return ps2_feed(ctx, s, word, &scratch[0]);
+    case ENF_DEC_PROTO_MANCHESTER: return manch_feed(ctx, s, word, &scratch[0]);
+    case ENF_DEC_PROTO_ONEWIRE:    return ow_feed(ctx, s, word, &scratch[0]);
+    case ENF_DEC_PROTO_I2S:        return i2s_feed(ctx, s, word, &scratch[0]);
+    case ENF_DEC_PROTO_JTAG:       return jtag_feed(ctx, s, word, scratch, 2u);
+    case ENF_DEC_PROTO_NEC:        return nec_feed(ctx, s, word, &scratch[0]);
+    default:                       return 0u;
+    }
+}
+
+/* Hand one produced frame to the caller, or count it as lost. This is
+ * the R604 drop contract, now in one place so every engine obeys it. */
+static void publish(ENF_DecodeCtx *ctx, const ENF_DecodeFrame *f,
+                    ENF_DecodeFrame *out, uint8_t cap, uint8_t *n)
+{
+    ENF_DecodeFrame copy = *f;
+    if (out == NULL || *n >= cap) {
+        ctx->dropped++;              /* the cumulative census number */
+        ctx->overrun_pending = 1u;   /* and the discontinuity to announce */
+        return;
+    }
+    if (ctx->overrun_pending) {
+        copy.flags = (uint16_t)(copy.flags | ENF_DEC_FLAG_OVERRUN);
+        ctx->overrun_pending = 0u;
+    }
+    out[*n] = copy;
+    ctx->frames++;
+    *n = (uint8_t)(*n + 1u);
+}
+
 uint8_t ENF_DecodeFeed(ENF_DecodeCtx *ctx, uint16_t word,
                        ENF_DecodeFrame *out, uint8_t cap)
 {
@@ -268,8 +793,9 @@ uint8_t ENF_DecodeFeed(ENF_DecodeCtx *ctx, uint16_t word,
     }
     for (i = 0u; i < ENF_DEC_SLOTS; i++) {
         ENF_DecodeSlot *s = &ctx->slots[i];
-        ENF_DecodeFrame scratch;
-        uint8_t got = 0u;
+        ENF_DecodeFrame scratch[2];
+        uint8_t got;
+        uint8_t k;
         if (!s->active) {
             continue;
         }
@@ -278,30 +804,146 @@ uint8_t ENF_DecodeFeed(ENF_DecodeCtx *ctx, uint16_t word,
          * told to decode when there is space cannot know it produced
          * anything, so a lost frame would be invisible - which is exactly
          * the silent-cap disease this project keeps closing. */
-        memset(&scratch, 0, sizeof(scratch));
-        if (s->cfg.proto == ENF_DEC_PROTO_SPI) {
-            got = spi_feed(ctx, s, word, &scratch);
-        } else if (s->cfg.proto == ENF_DEC_PROTO_UART) {
-            got = uart_feed(ctx, s, word, &scratch);
+        memset(scratch, 0, sizeof(scratch));
+        got = slot_step(ctx, s, word, scratch);
+        for (k = 0u; k < got; k++) {
+            publish(ctx, &scratch[k], out, cap, &n);
         }
-        if (got == 0u) {
-            continue;
-        }
-        if (out == NULL || n >= cap) {
-            ctx->dropped++;              /* the cumulative census number */
-            ctx->overrun_pending = 1u;   /* and the discontinuity to announce */
-            continue;
-        }
-        if (ctx->overrun_pending) {
-            scratch.flags = (uint16_t)(scratch.flags | ENF_DEC_FLAG_OVERRUN);
-            ctx->overrun_pending = 0u;
-        }
-        out[n] = scratch;
-        ctx->frames++;
-        n = (uint8_t)(n + 1u);
     }
     ctx->index++;
     return n;
+}
+
+/* ---- R605: the run fast path -----------------------------------------
+ * Every engine in this file is EDGE-DRIVEN: it compares the incoming
+ * levels against the ones it kept, and when nothing changed it does
+ * nothing. A run of `run` identical words therefore contains at most
+ * one decision - the first sample - and the remaining run-1 samples
+ * can only move the clock.
+ *
+ * That is the whole performance story. The LA's compressor already
+ * produces (word, run) pairs before anything else sees the stream, so
+ * feeding runs costs nothing extra to produce and turns a per-SAMPLE
+ * cost into a per-EDGE one. A bus that is idle 90% of the time stops
+ * costing anything at all while it is idle.
+ *
+ * The contract is the only thing that makes it safe, and it is checked
+ * exhaustively in test_host.c against the slow path: the frames are
+ * byte-identical, including their absolute indices. */
+uint8_t ENF_DecodeFeedRun(ENF_DecodeCtx *ctx, uint16_t word, uint32_t run,
+                          ENF_DecodeFrame *out, uint8_t cap)
+{
+    uint8_t n = 0u;
+    uint8_t i;
+    if (ctx == NULL || run == 0u) {
+        return 0u;
+    }
+    for (i = 0u; i < ENF_DEC_SLOTS; i++) {
+        ENF_DecodeSlot *s = &ctx->slots[i];
+        ENF_DecodeFrame scratch[2];
+        uint8_t got;
+        uint8_t k;
+        if (!s->active) {
+            continue;
+        }
+        memset(scratch, 0, sizeof(scratch));
+        got = slot_step(ctx, s, word, scratch);
+        for (k = 0u; k < got; k++) {
+            publish(ctx, &scratch[k], out, cap, &n);
+        }
+    }
+    ctx->index += run;
+    return n;
+}
+
+uint32_t ENF_DecodeCellQ16(uint32_t rate_hz, uint32_t baud)
+{
+    uint64_t q;
+    if (baud == 0u) {
+        return 0u;
+    }
+    q = (((uint64_t)rate_hz << 16) + (baud / 2u)) / baud;
+    return (uint32_t)(q > 0xFFFFFFFFu ? 0xFFFFFFFFu : q);
+}
+
+/* R605 D8 - what one armed slot costs per sample. One work unit is one
+ * lane read plus the branch after it; a clockless engine pays one more
+ * because it must also advance its own timer. The cost follows the
+ * WIRING, not the protocol name: a SPI slot with no MISO and no CS is
+ * genuinely cheaper than one with both, and the refusal has to say so. */
+uint8_t ENF_DecodeWorkUnits(const ENF_DecodeConfig *cfg)
+{
+    uint8_t lanes = 0u;
+    uint8_t timed = 0u;
+    if (cfg == NULL || cfg->proto == ENF_DEC_PROTO_NONE) {
+        return 0u;
+    }
+    switch (cfg->proto) {
+    case ENF_DEC_PROTO_SPI:
+        lanes = 2u;
+        if (cfg->miso_lane != LANE_NONE) lanes++;
+        if (cfg->cs_lane != LANE_NONE) lanes++;
+        break;
+    case ENF_DEC_PROTO_UART:       lanes = 1u; timed = 1u; break;
+    case ENF_DEC_PROTO_I2C:        lanes = 2u; break;
+    case ENF_DEC_PROTO_PARALLEL:   lanes = (uint8_t)(1u + cfg->lanes); break;
+    case ENF_DEC_PROTO_PS2:        lanes = 2u; break;
+    case ENF_DEC_PROTO_MANCHESTER: lanes = 1u; timed = 1u; break;
+    case ENF_DEC_PROTO_ONEWIRE:    lanes = 1u; timed = 1u; break;
+    case ENF_DEC_PROTO_I2S:        lanes = 3u; break;
+    case ENF_DEC_PROTO_JTAG:
+        lanes = 2u;
+        if (cfg->data_lane != LANE_NONE) lanes++;
+        if (cfg->tdo_lane != LANE_NONE) lanes++;
+        break;
+    case ENF_DEC_PROTO_NEC:        lanes = 1u; timed = 1u; break;
+    default: return 0u;
+    }
+    return (uint8_t)(lanes + 1u + timed);
+}
+
+uint32_t ENF_DecodeBudgetQ16(uint32_t rate_hz)
+{
+    uint64_t wu;
+    if (rate_hz == 0u) {
+        return 0xFFFFFFFFu;
+    }
+    wu = ((uint64_t)(ENF_DEC_CORE_HZ / ENF_DEC_CYCLES_PER_WU) << 16) / rate_hz;
+    return (uint32_t)(wu > 0xFFFFFFFFu ? 0xFFFFFFFFu : wu);
+}
+
+uint8_t ENF_DecodeCheckBudget(const ENF_DecodeCtx *ctx, uint32_t rate_hz,
+                              uint32_t mean_run, uint32_t *out_need_q16)
+{
+    uint64_t need = 0u;
+    uint8_t i;
+    if (ctx == NULL) {
+        return ENF_ST_PARAM;
+    }
+    if (mean_run == 0u) {
+        mean_run = 1u;        /* a caller who does not know pays full price */
+    }
+    for (i = 0u; i < ENF_DEC_SLOTS; i++) {
+        const ENF_DecodeSlot *s = &ctx->slots[i];
+        if (!s->active) {
+            continue;
+        }
+        /* The run fast path divides an edge-driven engine's cost by the
+         * mean run length. Nothing here is credited to a timed engine,
+         * so the number this returns is pessimistic by construction -
+         * which is the only safe direction for a refusal to lean. */
+        need += ((uint64_t)ENF_DecodeWorkUnits(&s->cfg) << 16) / mean_run;
+    }
+    if (out_need_q16 != NULL) {
+        *out_need_q16 = (uint32_t)(need > 0xFFFFFFFFu ? 0xFFFFFFFFu : need);
+    }
+    return (uint8_t)(need <= (uint64_t)ENF_DecodeBudgetQ16(rate_hz)
+                     ? ENF_ST_OK : ENF_ST_ORDER);
+}
+
+uint16_t ENF_DecodeCaps(void)
+{
+    return (uint16_t)ENF_DEC_CAPS_PROTOS;
 }
 
 uint8_t ENF_DecodeEncodeFrame(ENF_DecodeCtx *ctx, const ENF_DecodeFrame *f,
