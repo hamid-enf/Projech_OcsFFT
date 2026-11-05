@@ -90,6 +90,7 @@ namespace Enf.OcsFFT.App
             DigitalLanes();
             XyPlot();
             SpectrumPath();
+            EdgeCursor();
         }
 
         // ---- L1 -------------------------------------------------------
@@ -396,6 +397,339 @@ namespace Enf.OcsFFT.App
                 && NativeUniformProjection.Build(
                     rec, view, NativeEnvelopeProjection.MaxBins).VisibleSampleCount == 4,
                 "both bin-count extremes are accepted and see the whole record");
+        }
+
+        // ---- R602: snapping a cursor to an edge -----------------------
+        // NativeDigitalEdges -- the seventh engine area, and the most
+        // dangerous helper in the file, because its output is read as a
+        // MEASUREMENT. A cursor that lands on a transition tells the
+        // operator "the edge is HERE", and every timing number they then
+        // write down inherits that claim.
+        //
+        // So the file carries three contracts, and the third exists purely
+        // to refuse. TryNearestCovered first demands that the cursor's OWN
+        // interval be known; if the segment bracketing the cursor carries a
+        // break or a non-finite end, nothing is snapped at all. It then
+        // walks outward only through known segments, so the nearest edge
+        // BEYOND a break is unreachable even though the plain lookup
+        // returns it happily. That contrast is pinned below on a
+        // deliberately NON-uniform lane: even spacing makes every break
+        // look symmetric and hides the difference entirely.
+        //
+        // Mirrored by tools/mirrors/mirror_r602_native_edges.py (27 laws),
+        // which also carries an independent full-run expansion the C# side
+        // does not duplicate. The mirror refuted this author's draft of
+        // L10c, which claimed the gap at sample 10 pushes the cursor onto
+        // the edge at 12. It does not: killing sample 10 leaves the edges
+        // at 8 and 12 EQUIDISTANT, and the tie rule hands it to the
+        // earlier one. Eleventh consecutive round in which the mirror
+        // caught the author before the C# was written.
+        private static void EdgeCursor()
+        {
+            double[] ux = new double[20];
+            double[] uy = new double[20];
+            for (int i = 0; i < 20; i++) { ux[i] = i; uy[i] = (i / 2) % 2; }
+            NativeTrace lane = new NativeTrace(ux, uy, null, NativeTraceMode.DigitalStep);
+
+            // ---- the trace contract underneath -------------------------
+            CoreSelfTest.CheckThrows<ArgumentException>(
+                delegate
+                {
+                    new NativeTrace(new double[] { 0.0, 1.0 }, new double[] { 0.0, 0.5 },
+                                    null, NativeTraceMode.DigitalStep);
+                },
+                "a digital level that is neither 0 nor 1 nor a gap is refused");
+            CoreSelfTest.Check(
+                new NativeTrace(new double[] { 0.0, 1.0 }, new double[] { 0.0, double.NaN },
+                                null, NativeTraceMode.DigitalStep).Count == 2
+                && new NativeTrace(new double[] { 0.0, 1.0 },
+                                   new double[] { 0.0, double.PositiveInfinity },
+                                   null, NativeTraceMode.DigitalStep).Count == 2,
+                "a NON-FINITE level is accepted: it is a declared GAP, not an illegal value");
+
+            // ---- refusals ----------------------------------------------
+            double r0;
+            CoreSelfTest.Check(
+                !NativeDigitalEdges.TryNearest(null, 0.0, 1.0, out r0)
+                && !NativeDigitalEdges.TryNearest(
+                        new NativeTrace(ux, uy, null, NativeTraceMode.Analog), 3.0, 5.0, out r0)
+                && !NativeDigitalEdges.TryNearest(lane, double.NaN, 5.0, out r0)
+                && !NativeDigitalEdges.TryNearest(lane, 3.0, double.NaN, out r0)
+                && !NativeDigitalEdges.TryNearest(lane, 3.0, -0.000001, out r0),
+                "the lookup refuses a null trace, an ANALOG trace, a non-finite cursor "
+                + "and a negative radius");
+
+            double z0, z1;
+            CoreSelfTest.Check(
+                NativeDigitalEdges.TryNearest(lane, 2.0, 0.0, out z0) && z0 == 2.0
+                && !NativeDigitalEdges.TryNearest(lane, 2.000001, 0.0, out z1),
+                "a radius of exactly ZERO is legal, and lands only on the edge itself");
+
+            // ---- where an edge IS ---------------------------------------
+            double later;
+            CoreSelfTest.Check(
+                NativeDigitalEdges.TryNearest(lane, 2.0, 0.0, out later) && later == 2.0
+                && lane.YAt(1) == 0.0 && lane.YAt(2) == 1.0,
+                "an edge is reported at the LATER sample of the changing pair");
+
+            NativeTrace firstPair = new NativeTrace(
+                new double[] { 0.0, 1.0, 2.0, 3.0 },
+                new double[] { 0.0, 1.0, 1.0, 1.0 }, null, NativeTraceMode.DigitalStep);
+            double second;
+            CoreSelfTest.Check(
+                NativeDigitalEdges.TryNearest(firstPair, 0.0, 10.0, out second) && second == 1.0,
+                "index 0 has no predecessor, so the EARLIEST edge a lane can report is "
+                + "its SECOND sample, never its first");
+
+            double flatEdge;
+            CoreSelfTest.Check(
+                !NativeDigitalEdges.TryNearest(
+                    new NativeTrace(ux, new double[20], null, NativeTraceMode.DigitalStep),
+                    9.0, 1000000.0, out flatEdge),
+                "equal neighbours are NOT an edge: a lane that never changes has nothing "
+                + "to snap to, at any radius");
+
+            bool[] breakAt4 = new bool[20];
+            breakAt4[4] = true;
+            NativeTrace broken = new NativeTrace(ux, uy, breakAt4, NativeTraceMode.DigitalStep);
+            double keptEdge, goneEdge, fallBack;
+            CoreSelfTest.Check(
+                lane.YAt(3) != lane.YAt(4)
+                && NativeDigitalEdges.TryNearest(lane, 4.0, 0.0, out keptEdge) && keptEdge == 4.0
+                && !NativeDigitalEdges.TryNearest(broken, 4.0, 0.0, out goneEdge)
+                && NativeDigitalEdges.TryNearest(broken, 4.0, 2.0, out fallBack) && fallBack == 2.0,
+                "a sample marked BreakBefore is never an edge, even though the levels "
+                + "either side really do differ");
+
+            double[] holedY = new double[20];
+            for (int i = 0; i < 20; i++) holedY[i] = uy[i];
+            holedY[6] = double.NaN;
+            NativeTrace holed = new NativeTrace(ux, holedY, null, NativeTraceMode.DigitalStep);
+            double wasThere, nowGone, nextOne;
+            CoreSelfTest.Check(
+                NativeDigitalEdges.TryNearest(lane, 6.0, 0.5, out wasThere) && wasThere == 6.0
+                && !NativeDigitalEdges.TryNearest(holed, 6.0, 0.5, out nowGone)
+                && NativeDigitalEdges.TryNearest(holed, 6.0, 2.5, out nextOne) && nextOne == 4.0,
+                "a non-finite neighbour is never an edge: the gap at sample 6 erases the "
+                + "transition that was there");
+
+            double tie;
+            CoreSelfTest.Check(
+                NativeDigitalEdges.TryNearest(lane, 3.0, 2.0, out tie) && tie == 2.0
+                && Math.Abs(3.0 - 2.0) == Math.Abs(4.0 - 3.0),
+                "on a TIE the EARLIER sample time wins");
+
+            double onBoundary, pastBoundary;
+            CoreSelfTest.Check(
+                NativeDigitalEdges.TryNearest(lane, 3.0, 1.0, out onBoundary) && onBoundary == 2.0
+                && !NativeDigitalEdges.TryNearest(lane, 3.0, 0.9999999999, out pastBoundary),
+                "maxDistance is INCLUSIVE at its exact boundary");
+
+            // ---- the viewport overload -----------------------------------
+            double w0, w1, w2, w3;
+            CoreSelfTest.Check(
+                !NativeDigitalEdges.TryNearest(lane, 3.0, 5.0, double.NaN, 10.0, out w0)
+                && !NativeDigitalEdges.TryNearest(lane, 3.0, 5.0, 0.0, double.NaN, out w1)
+                && !NativeDigitalEdges.TryNearest(lane, 3.0, 5.0, 10.0, 9.0, out w2)
+                && NativeDigitalEdges.TryNearest(lane, 3.0, 5.0, 4.0, 4.0, out w3) && w3 == 4.0,
+                "the viewport overload refuses a non-finite or inverted window, but a "
+                + "ZERO-WIDTH window is legal and still inclusive");
+
+            double lowIn, lowOut;
+            CoreSelfTest.Check(
+                NativeDigitalEdges.TryNearest(lane, 3.0, 5.0, 2.0, 19.0, out lowIn) && lowIn == 2.0
+                && NativeDigitalEdges.TryNearest(lane, 3.0, 5.0, 2.0000001, 19.0, out lowOut)
+                && lowOut == 4.0,
+                "the visible window is INCLUSIVE at its lower bound");
+
+            double highIn, highOut;
+            CoreSelfTest.Check(
+                NativeDigitalEdges.TryNearest(lane, 19.0, 5.0, 0.0, 18.0, out highIn)
+                && highIn == 18.0
+                && NativeDigitalEdges.TryNearest(lane, 19.0, 5.0, 0.0, 17.9, out highOut)
+                && highOut == 16.0,
+                "the visible window is INCLUSIVE at its upper bound");
+
+            double nearCursor, hidden;
+            CoreSelfTest.Check(
+                NativeDigitalEdges.TryNearest(lane, 10.1, 0.5, out nearCursor)
+                && nearCursor == 10.0
+                && !NativeDigitalEdges.TryNearest(lane, 10.1, 0.5, 10.5, 19.0, out hidden),
+                "an edge just outside the window is not a visible edge, however near the "
+                + "cursor stands");
+
+            double noView;
+            CoreSelfTest.Check(
+                NativeDigitalEdges.TryNearest(lane, 19.0, 5.0, out noView) && noView == 18.0,
+                "the three-argument overload has NO viewport: it answers the same whatever "
+                + "is on screen");
+
+            // ---- the covered lookup, which exists to refuse ---------------
+            double c0, c1, c2;
+            CoreSelfTest.Check(
+                !NativeDigitalEdges.TryNearestCovered(lane, 3.0, 5.0, 4.0, 19.0, out c0)
+                && !NativeDigitalEdges.TryNearestCovered(lane, 3.0, 5.0, 0.0, 2.0, out c1)
+                && NativeDigitalEdges.TryNearestCovered(lane, 3.0, 5.0, 0.0, 19.0, out c2)
+                && c2 == 2.0,
+                "the covered lookup refuses a cursor outside the visible window");
+
+            double s0, s1, s2;
+            CoreSelfTest.Check(
+                !NativeDigitalEdges.TryNearestCovered(lane, -0.5, 5.0, -10.0, 30.0, out s0)
+                && !NativeDigitalEdges.TryNearestCovered(lane, 19.5, 5.0, -10.0, 30.0, out s1)
+                && NativeDigitalEdges.TryNearestCovered(lane, 19.0, 5.0, -10.0, 30.0, out s2)
+                && s2 == 18.0,
+                "the covered lookup refuses a cursor outside the trace's own span");
+
+            double[] unknownY = new double[20];
+            for (int i = 0; i < 20; i++) unknownY[i] = uy[i];
+            unknownY[10] = double.NaN;
+            NativeTrace unknownHere = new NativeTrace(ux, unknownY, null, NativeTraceMode.DigitalStep);
+            double u0, u1;
+            CoreSelfTest.Check(
+                !NativeDigitalEdges.TryNearestCovered(unknownHere, 10.0, 5.0, 0.0, 19.0, out u0)
+                && NativeDigitalEdges.TryNearest(unknownHere, 10.0, 5.0, out u1) && u1 == 8.0
+                && Math.Abs(8.0 - 10.0) == Math.Abs(12.0 - 10.0),
+                "the covered lookup refuses when the cursor stands ON an unknown sample, "
+                + "while the plain lookup answers 8.0 - the EARLIER of the two edges the "
+                + "gap left equidistant");
+
+            // A deliberately NON-uniform lane with a break in the middle.
+            // Even spacing makes every break look symmetric; uneven spacing
+            // is what exposes the difference between the two lookups.
+            NativeTrace gappy = new NativeTrace(
+                new double[] { 0.0, 10.0, 20.0, 30.0, 40.0, 41.0, 50.0, 60.0 },
+                new double[] { 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0 },
+                new bool[] { false, false, false, false, false, true, false, false },
+                NativeTraceMode.DigitalStep);
+
+            double insideBroken, refusedThere;
+            CoreSelfTest.Check(
+                NativeDigitalEdges.TryNearest(gappy, 40.5, 15.0, out insideBroken)
+                && insideBroken == 40.0
+                && !NativeDigitalEdges.TryNearestCovered(gappy, 40.5, 15.0, 0.0, 60.0,
+                                                         out refusedThere),
+                "the cursor's OWN interval must be known first: a break inside the "
+                + "bracketing segment refuses the snap outright");
+
+            double across, within, clipped;
+            CoreSelfTest.Check(
+                NativeDigitalEdges.TryNearest(gappy, 44.0, 15.0, out across) && across == 40.0
+                && NativeDigitalEdges.TryNearestCovered(gappy, 44.0, 15.0, 0.0, 60.0, out within)
+                && within == 50.0
+                && !NativeDigitalEdges.TryNearestCovered(gappy, 44.0, 15.0, 0.0, 45.0,
+                                                         out clipped),
+                "THE HEADLINE: the plain lookup snaps ACROSS the break to the nearer edge "
+                + "at 40, the covered lookup cannot reach it and answers 50 from inside "
+                + "its own run, and the visible window still clips that");
+
+            double onSample, onEdgeSample;
+            CoreSelfTest.Check(
+                NativeDigitalEdges.TryNearestCovered(gappy, 41.0, 15.0, 0.0, 60.0, out onSample)
+                && onSample == 50.0
+                && NativeDigitalEdges.TryNearestCovered(gappy, 40.0, 15.0, 0.0, 60.0,
+                                                        out onEdgeSample)
+                && onEdgeSample == 40.0,
+                "a cursor exactly ON a sample skips the bracketing-segment demand, because "
+                + "there is no interval to be ignorant about");
+
+            // ---- the sweep: the shipped shortcuts against brute force ------
+            // TryNearestCore is not a scan. It binary-searches for its first
+            // candidate and breaks out early, and both shortcuts are chances
+            // to be wrong. Same seed and same draw ORDER as the mirror, so
+            // the counts below are a cross-language pin, not two opinions.
+            Lcg rng = new Lcg(0x4544474553525F36UL);
+            int sweeps = 0, coreMismatch = 0, coveredAnswers = 0, coveredRefusals = 0;
+            int coveredNearer = 0, plainNearer = 0;
+
+            for (int lanes = 0; lanes < 40; lanes++)
+            {
+                double[] sx = new double[60];
+                for (int i = 1; i < 60; i++) sx[i] = sx[i - 1] + 0.25 + rng.NextDouble() * 3.0;
+                double[] sy = new double[60];
+                double level = 0.0;
+                for (int i = 0; i < 60; i++)
+                {
+                    if (rng.NextInt(0, 100) < 8) { sy[i] = double.NaN; }
+                    else
+                    {
+                        if (rng.NextInt(0, 100) < 40) level = 1.0 - level;
+                        sy[i] = level;
+                    }
+                }
+                bool[] sb = new bool[60];
+                for (int i = 0; i < 60; i++) sb[i] = rng.NextInt(0, 100) < 6;
+                sb[0] = false;
+                NativeTrace swept = new NativeTrace(sx, sy, sb, NativeTraceMode.DigitalStep);
+                double span = sx[59] - sx[0];
+
+                for (int q = 0; q < 30; q++)
+                {
+                    double time = sx[0] + rng.NextDouble() * span;
+                    double radius = rng.NextDouble() * span * 0.3;
+                    double a = sx[0] + rng.NextDouble() * span;
+                    double b = sx[0] + rng.NextDouble() * span;
+                    double vmin = Math.Min(a, b), vmax = Math.Max(a, b);
+                    sweeps++;
+
+                    double real, brute;
+                    bool realFound = NativeDigitalEdges.TryNearest(swept, time, radius,
+                                                                   vmin, vmax, out real);
+                    bool bruteFound = BruteNearestEdge(swept, time, radius, vmin, vmax, out brute);
+                    if (realFound != bruteFound || (realFound && real != brute)) coreMismatch++;
+
+                    double covered;
+                    if (NativeDigitalEdges.TryNearestCovered(swept, time, radius,
+                                                             vmin, vmax, out covered))
+                    {
+                        coveredAnswers++;
+                        if (!realFound || Math.Abs(covered - time) < Math.Abs(real - time))
+                            coveredNearer++;
+                        if (realFound && Math.Abs(real - time) < Math.Abs(covered - time))
+                            plainNearer++;
+                    }
+                    else coveredRefusals++;
+                }
+            }
+
+            CoreSelfTest.Check(sweeps == 1200 && coreMismatch == 0,
+                "the binary search plus early break is EXACTLY an exhaustive scan over "
+                + "1200 random queries");
+            CoreSelfTest.Check(coveredAnswers == 264 && coveredRefusals == 936,
+                "the sweep exercised BOTH outcomes - 264 answers, 936 refusals - so a "
+                + "lookup that always refused could not have passed it");
+            CoreSelfTest.Check(coveredNearer == 0,
+                "the covered window is a SUBSET of the visible one, so the covered lookup "
+                + "may refuse or fall back but can NEVER invent an edge nearer than the "
+                + "plain lookup found");
+            CoreSelfTest.Check(plainNearer == 7,
+                "and the fall-back really happens 7 times, so the law above is not vacuous");
+        }
+
+        /// <summary>Exhaustive reference for the edge lookup: no binary
+        /// search, no early break. Minimum distance wins, earliest sample
+        /// time breaking a tie.</summary>
+        private static bool BruteNearestEdge(NativeTrace trace, double time, double maxDistance,
+                                             double visibleMin, double visibleMax, out double edge)
+        {
+            edge = double.NaN;
+            if (trace == null || trace.Mode != NativeTraceMode.DigitalStep
+                || !NativeTrace.IsFinite(time) || !NativeTrace.IsFinite(maxDistance)
+                || maxDistance < 0.0) return false;
+            bool found = false;
+            double best = 0.0;
+            for (int i = 1; i < trace.Count; i++)
+            {
+                double x = trace.XAt(i);
+                if (x < visibleMin || x > visibleMax) continue;
+                double a = trace.YAt(i - 1), b = trace.YAt(i);
+                if (trace.BreakBefore(i) || !NativeTrace.IsFinite(a)
+                    || !NativeTrace.IsFinite(b) || a == b) continue;
+                double distance = Math.Abs(x - time);
+                if (distance > maxDistance) continue;
+                if (!found || distance < best) { found = true; best = distance; edge = x; }
+            }
+            return found;
         }
 
         // ---- R600: the spectrum display path -------------------------

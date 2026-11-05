@@ -31,6 +31,19 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    # --- R602: a cursor may not snap across a break --------------------
+    ("R602", "the engine battery reaches the edge cursor",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "the plain lookup snaps ACROSS the break to the nearer edge", None),
+    ("R602", "an unknown sample under the cursor refuses the snap",
+     "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
+     "refuses when the cursor stands ON an unknown sample", None),
+    ("R602", "the edge mirror printed those laws first",
+     "tools/mirrors/mirror_r602_native_edges.py",
+     "NativeDigitalEdges: a cursor must not snap across a break", None),
+    ("R602", "the covered lookup's whole purpose is recorded",
+     "tools/mirrors/mirror_r602_native_edges.py",
+     "nearest edge beyond a break is UNREACHABLE even though the plain", None),
     # --- R601: the first real compile of the engine battery ------------
     ("R601", "the compiler's first word on this battery is recorded in the code",
      "OcsFFT_Solution/src/OcsFFT.App/SelfTest/NativeChartingTests.cs",
@@ -183,7 +196,7 @@ MARKERS = [
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.601";', None),
+     'public const string Id = "R282.602";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",

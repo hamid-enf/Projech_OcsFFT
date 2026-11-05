@@ -9,6 +9,82 @@ history; nothing is deleted.
 
 ---
 
+## R602 — the battery RUNS, and a cursor that may not snap across a break
+
+**First, the number that ends six rounds of "unverified".** The owner
+built the fixed tree and ran the suite:
+
+```
+Core self-test — Passed: 6650   Failed: 0
+```
+
+The pre-campaign baseline was **6423 / 0**, so the campaign has added
+**+227 assertions and broken nothing**. Of those 227, exactly **172**
+belong to the engine battery: 172 `CoreSelfTest.Check*` call sites in
+`NativeChartingTests.cs`, and a brace-depth scan confirms **not one of
+them sits inside a loop**, so the call-site count is the runtime count.
+The remaining 55 come from R588–R594, whose four new test files hold 121
+call sites between them — the 6423 baseline evidently already contained
+part of that work. Every `تأییدنشده` marker on rows R595–R601 in
+`docs/PROGRESS_TABLE.md` is now retired.
+
+Six engine areas went from written-blind to **executed and green**.
+
+**Now the seventh area: `NativeDigitalEdges`** — the lookup behind "drag
+the cursor and it clicks onto the transition". It is the most dangerous
+helper in the engine, because its output is read as a **measurement**. A
+cursor that lands on a transition tells the operator *the edge is HERE*,
+and every timing number they then write down inherits that claim. So the
+file carries three contracts, and the third exists purely to refuse.
+
+**What an edge is, and is not.** An actual 0/1 change between two
+adjacent supplied samples. Equal neighbours are not an edge. A sample
+marked `BreakBefore` is not an edge. A non-finite neighbour is not an
+edge — unknown is never a transition. The edge is reported at the
+**later** sample's time, so the earliest edge a lane can report is its
+**second** sample; index 0 has no predecessor and can never be one.
+`maxDistance` is inclusive and may be zero. On a tie the **earlier**
+sample wins.
+
+**`TryNearestCovered` is the honest one.** It first demands that the
+cursor's *own* interval be known: if the segment bracketing the cursor
+carries a break or a non-finite end, nothing is snapped at all. It then
+walks outward only through known segments.
+
+The contrast needed a **deliberately non-uniform lane** — even spacing
+makes every break look symmetric and hides the difference completely. On
+`x = [0, 10, 20, 30, 40, 41, 50, 60]` with a break before sample 5, a
+cursor at 44 with a 15-unit radius:
+
+| lookup | answer | why |
+|---|---|---|
+| `TryNearest` | **40.0** | distance 4 — it crosses the break without noticing |
+| `TryNearestCovered` | **50.0** | distance 6 — 40 is on the far side of the break |
+| cursor at 40.5 | **refused** | the cursor's own interval *is* the broken one |
+
+**What is cross-checked rather than restated.** `TryNearestCore` is not a
+scan: it binary-searches for its first candidate and breaks out early,
+and both shortcuts are chances to be wrong. The mirror therefore carries
+an **independent exhaustive reference** and an **independent definition
+of the covered window** that expands through the whole known run with no
+radius shortcut at all. Over 1200 random queries on 40 generated lanes:
+**0 disagreements** for both. The C# side repeats the brute-force
+comparison in-process against the same seed and draw order, so the
+counts are a cross-language pin: 1200 queries, 264 covered answers, 936
+refusals, and the plain lookup strictly nearer **7** times.
+
+That last number matters. It makes the companion law — *the covered
+lookup may refuse or fall back but may never invent an edge nearer than
+the plain one found* — **non-vacuous**: the fall-back provably happens.
+
+**The mirror refuted the author again, the eleventh round running.** The
+draft of L10c claimed that killing sample 10 with a gap pushes the cursor
+onto the edge at 12. It does not: the gap leaves the edges at 8 and 12
+**equidistant**, and the tie rule hands it to the earlier one. 8.0.
+
+`tools/mirrors/mirror_r602_native_edges.py` — 27 laws, EXIT 0. C# side
++26 assertions; the battery is now **198** across seven engine areas.
+
 ## R601 — the first real compile, and the one trap it found
 
 **For six rounds this battery was written blind.** There is no .NET
