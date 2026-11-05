@@ -9,6 +9,160 @@ history; nothing is deleted.
 
 ---
 
+## R603 — a record is not a window: the Logic Analyzer's deep decode
+
+**His order ended the test campaign and named the real work:** «از حوزه این
+تست های کوچیک خارج بشیم … بخش عمده باگ های ما توی بخش لاجیک آنالایزر هست که
+بیشتر از 1 مگا سامپل دیگه خوب کار نمیکنه توی دیکد کردن … دیکد کردن رو ببریم
+سمت سخت افزار … بحث از دست نرفتن داده … یه منو هم براش در نظر بگیر.»
+
+### What was actually wrong (read, not guessed)
+
+`LogicAnalyzerWindow.RunDecodersCore()` had exactly two decode shapes, and
+neither of them is a RECORD.
+
+**D1 — the live decode was a hard 250,000-sample tail.**
+`private const int LiveDecodeMaxSamples = 250000;` fed
+`_liveRecord.LatestContiguousWithGapContext(...)`. The retention record
+(`Core/Capture/LiveRecord.cs`) offers budgets of **100 MB / 1 GB / 10 GB /
+100 GB** — 26.2 M to 26.9 G samples. At 1 MS/s the decoder saw **0.25 s** of
+that, and the table still just said "rows".
+
+The multiplier nobody had named: **the producer caps inside the decoders are
+PER DECODE CALL.** `ObservedClockBitGuide.MaxAnnotations = 8192` (I2S, PS/2)
+and `JtagDecoder.MaxShiftBits = 65536` are spent by the first few
+milliseconds of a deep capture and then produce nothing for the rest of it.
+That is why a bigger buffer was never the fix and why *windowing* is: each
+window gets its own cap.
+
+**D2 — the clock stopped once the ring wrapped.** Both the live chart
+(`t0 = (count - tail.Length) / rate`, L4059) and the decode offset
+(`liveTimeOffset = (heldCount - words.Length) / snapshotRate`) computed time
+from `LiveRecord.Count` ALONE. Count stops growing the moment the budget is
+reached, while the stream keeps running — so every timestamp was
+`DroppedSamples / rate` seconds too early and the axis froze in place. The
+record had tracked `_dropped` since R170; it simply never handed it out.
+
+### The engine — `Core/Signals/DeepDecodePlanner.cs` (429 lines)
+
+A deep record is decoded as a SEQUENCE of bounded windows. Each window is
+four sample indices, `Start <= OwnedStart < OwnedEnd <= End`:
+
+* `[Start, End)` — what the decoder reads.
+* `[OwnedStart, OwnedEnd)` — whose rows this window KEEPS.
+* `LeadIn = OwnedStart - Start` — re-synchronisation room, so a decoder
+  dropped into the middle of a byte does not emit that byte twice.
+* `LeadOut = End - OwnedEnd` — completion room, so a frame that STARTS
+  inside the owned range FINISHES inside the same window.
+
+The owned ranges tile the record exactly, so the union of the kept rows is
+the same set a single infinite-memory decode would have produced, for every
+frame no longer than `Guard + 1` samples. `Stride = Budget - 2*Guard`.
+
+The shipped defaults are a **1 Mi-sample window** and a **64 Ki guard**, and
+that pair was chosen for one reason: the owned stride is then **917,504**
+samples, so **any capture at or below 917,504 samples produces a one-window
+plan and takes the old single-pass path byte for byte.** That zone contains
+both `LogicLaws.MaxDepth` (262,144 — every capture the board itself can
+take) and the 250,000-sample live cap being removed. The windowing engages
+exactly where he said the instrument breaks — above about one megasample —
+and nowhere else. Cost on a 10 MSa record: 11 windows, 11,310,720 samples
+read for 10,000,000, **13.1%** — measured, not estimated.
+
+A seam is a hard wall: no window ever spans two hardware bursts, because
+splicing them would invent an edge that never happened on the wire.
+
+### The mirror refuted the author again
+
+`tools/mirrors/mirror_r603_deep_decode.py` — **19,309 laws, EXIT 0**, written
+before the C#. Its brute single-pass reference (frames laid end to end,
+restarting at each seam) is what proves L6: decode every window in
+isolation, keep a row only when its window owns the start sample, and the
+union equals the truth exactly — 0 holes, 0 duplicates, with **76 frames
+genuinely straddling an owned boundary** across the fixtures (the
+anti-vacuity counter).
+
+The 10 MSa sample-work golden was **guessed 11,424,768 and is really
+11,425,408** — the eleventh round running in which the arithmetic beat the
+author's head-count.
+
+Two laws exist only because the merge is the weak point:
+
+* **L16** — sample → seconds → sample must be exact, because a decoder
+  reports SECONDS and the merge has to recover an index to decide ownership.
+  144 points over the whole preset rate ladder: 0 mismatches.
+* **L17** — a decoder may report a frame start half a sample late. Ownership
+  still has to be unique. It is: both neighbouring windows apply the SAME
+  bias to the SAME physical sample and land on the same absolute index, so
+  the bias moves a boundary and never the uniqueness. Verified for biases
+  {0, 0.5, -0.25, 0.49, -0.5} over 240 rows.
+
+### What changed in the window
+
+* `LiveRecord.OldestAbsoluteSample` / `NewestAbsoluteSampleExclusive` /
+  `NewestSampleSeconds(rate)` — the base the ring always knew.
+  `TotalAppended == Dropped + Count` is now an asserted invariant.
+* `RunDecodersCore()` builds a `DeepDecodePlan` over the decode capture,
+  using seams from `LogicFilter.BuildSeamIndexArray` so the plan and the
+  slices can never disagree.
+* `DecodePlanned(...)` runs every PROTOCOL decoder over the plan's windows
+  and merges by ownership. **A capture of 57,344 samples or fewer produces a
+  one-window plan and takes the old single-pass path byte for byte** — the
+  change is scoped to deep records only.
+* The `ActivityDecoder` keeps its own deliberate 250 k prefix rule (it is the
+  overview scan) and is explicitly excluded from the plan.
+* `liveTimeOffset` now includes `absoluteBase`.
+
+### The menus he asked for (`LogicAnalyzerWindow.xaml`, the decode bar)
+
+* **decode span** — `newest 250 k` (the old hard-wired limit, kept as a
+  choice) / `1 M` / **`8 M` (default)** / `64 M` / `whole record`. A FROZEN
+  capture is never restricted by it: its depth is already the depth he asked
+  for.
+* **when memory fills** — `rotate oldest (ring)` (today's behaviour, drops
+  counted) or **`stop — lose nothing`**, which ends the capture on the first
+  sample that would be lost, so the record kept is provably complete.
+  Enforced in `OnLiveTick` before anything is drawn.
+* **a coverage line** that prints `N decode windows · X of Y samples (Z%)`
+  and the word **INCOMPLETE** when the plan does not reach the whole record.
+  The table may no longer say "rows" when it means "rows from the last
+  quarter second".
+
+### Honest status
+
+Compiled: **no** — there is still no .NET toolchain in the sandbox. The
+planner's arithmetic is proved twice (an independent Python model and 57 C#
+assertions that reproduce its goldens), the C# is BOM-correct, brace- and
+paren-balanced, CS0165-clean (the `out` inside a `?:` arm was caught and
+pre-initialised), and the XAML parses as well-formed XML. Expected
+self-test: **6676 → 6733** (+57).
+
+### The half that would have made things worse
+Fixing the decode time base alone would have been a NET LOSS. The rows would
+have carried honest absolute times while the axis beneath them still counted
+only held samples — a row at 26.4644 s on an axis that stops at 0.25 s is
+worse than two consistent lies. So every home of the defect went in the same
+change: the decode offset, the live tick's `t0`/`end`, the **Fit** view (which
+drew the fitted window at `0.0` even though `droppedPlusSkipped`, the absolute
+index of its first drawn sample, was already computed two lines above it for
+the segment offset) and the **measurement-region card**, which reads its
+region off the chart's own clock.
+
+### The 1-megasample wall itself
+`OnLiveTick`'s `Math.Min(1048576L, zoomSamples)` is almost certainly the
+literal wall in his report. The cap is KEPT — 1,048,576 samples is 4 MB of
+lane words per repaint, and a renderer asked for ten million points at the
+live tick rate does not draw a truer picture, only a slower one. What is gone
+is the silence: the literal is now `LiveChartMaxTailSamples`, and a zoom that
+asks for more is told, in the live status line, exactly how much it is seeing
+**and that decode is not capped the same way**. After this round a drawing
+limit and a decoding limit are different things, and the instrument says
+which one it just hit.
+
+Hardware decode is designed, not built: see `docs/HARDWARE_DECODE_R603.md`.
+
+---
+
 ## R602 — the battery RUNS, and a cursor that may not snap across a break
 
 **First, the number that ends six rounds of "unverified".** The owner

@@ -849,6 +849,49 @@
                     <TextBlock x:Name="SearchStatus" VerticalAlignment="Center" Margin="10,0,0,0"
                                FontSize="11" FontFamily="Consolas"
                                Foreground="{DynamicResource Brush.TextDim}" Text="" />
+
+                    <!-- R603 - THE DEEP-RECORD DECODE MENU (his report: the
+                         logic analyzer stops decoding well above 1 Msample).
+                         The live decode used to be a hard 250,000-sample tail
+                         of a record whose budget reaches 100 GB. The span is
+                         his choice now; the decoder still never sees more than
+                         one bounded planner window at a time, so a deep record
+                         costs time, never responsiveness - and the coverage
+                         line says out loud how much of the record was read. -->
+                    <Rectangle Width="1" Height="18" Margin="16,0,10,0" VerticalAlignment="Center"
+                               Fill="{DynamicResource Brush.Border}" />
+                    <TextBlock Text="decode span:" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}"
+                               ToolTip="How many of the NEWEST live samples one decode pass reads. A frozen capture is never restricted here - its depth is already the depth you asked for." />
+                    <ComboBox x:Name="DecodeSpanCombo" MinWidth="128" Margin="6,0,0,0" SelectedIndex="2"
+                              VerticalAlignment="Center" SelectionChanged="OnDecodeSpanChanged"
+                              ToolTip="Live decode span. 250 k was the old hard-wired limit; 8 M is the default; 'whole record' decodes everything the memory budget still holds.">
+                        <ComboBoxItem Content="newest 250 k" />
+                        <ComboBoxItem Content="newest 1 M" />
+                        <ComboBoxItem Content="newest 8 M" />
+                        <ComboBoxItem Content="newest 64 M" />
+                        <ComboBoxItem Content="whole record" />
+                    </ComboBox>
+
+                    <!-- R603 - the data-loss policy (his order: give the
+                         "no data must be lost" discussion a menu). The ring is
+                         the right default for an always-on instrument and its
+                         drops are already counted - but counting a loss is not
+                         the same as refusing one. -->
+                    <TextBlock Text="when memory fills:" VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}"
+                               ToolTip="What the live record does when its memory budget is reached." />
+                    <ComboBox x:Name="DataLossPolicyCombo" MinWidth="150" Margin="6,0,0,0" SelectedIndex="0"
+                              VerticalAlignment="Center" SelectionChanged="OnDataLossPolicyChanged"
+                              ToolTip="Rotate: the oldest samples leave, counted, and the capture continues (the always-on default). Stop: the capture ends the moment a sample would be lost, so the record you keep is provably complete.">
+                        <ComboBoxItem Content="rotate oldest (ring)" />
+                        <ComboBoxItem Content="stop - lose nothing" />
+                    </ComboBox>
+
+                    <TextBlock x:Name="DecodeCoverageText" VerticalAlignment="Center" Margin="12,0,0,0"
+                               FontSize="11" FontFamily="Consolas"
+                               Foreground="{DynamicResource Brush.TextDim}" Text="no decode yet"
+                               ToolTip="How much of the record the last decode pass actually covered." />
                 </WrapPanel>
                     <TabControl x:Name="DecodeResultsTabs" Grid.Row="5" Margin="0,8,0,0" Height="320">
                         <TabItem Header="Decode rows">

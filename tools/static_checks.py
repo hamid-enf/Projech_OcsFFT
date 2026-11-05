@@ -42464,7 +42464,11 @@ def check_stm32_la_porth_profile():
         "capture": ("OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs", (
             "ProtocolAutoDetect.Detect(_capture, LaneVisibility())",
             "activity.Decode(decodeTarget, inst.Config, availableLanes)",
-            "parallel.Decode(decodeTarget, inst.Config, availableLanes)",
+            # R603: the parallel bus still receives the board's available
+            # lanes, but through the ONE dispatch point the windowed and
+            # single-pass decode paths share (InvokeDecoder).
+            "parallel.Decode(capture, config, availableLanes)",
+            "DecodePlanned(decoder, parallel, liveSpi, decodeTarget,",
             "_rawSegmentStarts, ActiveLaneMask32())",
             "Words = haveInput ? _rawWords : _capture.Words",
             "bool unknownGroupTopology = !LogicLaws.IsStm32BoardProfile(caps);",
@@ -45803,7 +45807,7 @@ def check_r441_spi_live_wiring():
         result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as ex:
         return ["SPI live dispatch guard could not run: %s" % ex]
-    if result.returncode != 0 or "R441 SPI LIVE WIRING: 6/6 guards passed" not in result.stdout:
+    if result.returncode != 0 or "R441 SPI LIVE WIRING: 8/8 guards passed" not in result.stdout:
         return ["SPI live dispatch guard failed: " + (result.stdout + result.stderr)[-2000:]]
     return []
 

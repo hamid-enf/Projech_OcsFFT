@@ -92,6 +92,31 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>True once the ring has wrapped at least once.</summary>
         public bool Overflowed { get { return _dropped > 0; } }
 
+        /// <summary>R603: the ABSOLUTE index of the oldest sample still held.
+        ///
+        /// <para>The bug this closes: the live chart computed its time axis as
+        /// <c>t0 = (Count - tail)/rate</c> and the decode offset as
+        /// <c>(Count - window)/rate</c>. Both use Count alone, so once the
+        /// budget is reached and the ring starts rotating, Count stops growing
+        /// while the stream keeps running: every timestamp is DroppedSamples/rate
+        /// seconds too early and the axis freezes. The record always KNEW the
+        /// dropped count; it just never handed it out. Record sample 0 is
+        /// absolute sample DroppedSamples — never 0 after a wrap.</para></summary>
+        public long OldestAbsoluteSample { get { return _dropped; } }
+
+        /// <summary>R603: one past the absolute index of the newest sample
+        /// held. Equals TotalAppendedSamples for every reachable state.</summary>
+        public long NewestAbsoluteSampleExclusive { get { return _dropped + _count; } }
+
+        /// <summary>R603: the honest elapsed stream time of the newest sample,
+        /// dropped samples included. Returns 0 for a non-positive rate rather
+        /// than inventing an infinity.</summary>
+        public double NewestSampleSeconds(double sampleRateHz)
+        {
+            if (sampleRateHz <= 0.0) return 0.0;
+            return (_dropped + _count) / sampleRateHz;
+        }
+
         public double CapacityMegabytes { get { return CapacitySamples * 4.0 / (1024.0 * 1024.0); } }
 
         public void Reset()

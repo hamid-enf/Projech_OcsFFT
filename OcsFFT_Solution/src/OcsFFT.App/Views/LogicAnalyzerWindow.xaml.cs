@@ -265,6 +265,51 @@ namespace Enf.OcsFFT.App.Views
         private long _lastLiveDecodeScheduleMs;
         private const int LiveDecodeMaxSamples = 250000;
         private const int LiveDecodeMaxRowsPerInstance = 8192;
+        // ==================================================================
+        // R603 — THE DEEP-RECORD DECODE (his report, verbatim: «بخش عمده باگ
+        // های ما توی بخش لاجیک آنالایزر هست که بیشتر از 1 مگا سامپل دیگه خوب
+        // کار نمیکنه توی دیکد کردن»).
+        //
+        // Two defects, one missing idea.
+        //
+        //  D1  The live decode was a HARD 250,000-sample tail. The retention
+        //      record goes to 100 GB; at 1 MS/s the decoder saw 0.25 s of it
+        //      — 2.5% of a 10 MSa record — and the table still just said
+        //      "rows". Worse, the producer caps inside the decoders
+        //      (ObservedClockBitGuide.MaxAnnotations = 8192, JtagDecoder's
+        //      65536-bit shift ceiling) are PER DECODE CALL: one giant call
+        //      over a deep capture spends the whole cap in its first
+        //      milliseconds and silently stops producing guides. Decoding in
+        //      bounded windows gives each window its own cap, which is why
+        //      windowing — not a bigger buffer — is the fix.
+        //
+        //  D2  Both the live chart and the decode offset computed time from
+        //      _liveRecord.Count ALONE. Once the ring reaches its budget
+        //      Count stops growing while the stream keeps running, so every
+        //      timestamp was DroppedSamples/rate seconds too early and the
+        //      axis froze. LiveRecord always knew the dropped count; R603
+        //      hands it out (OldestAbsoluteSample) and uses it here.
+        //
+        // The planner (Core/Signals/DeepDecodePlanner.cs) owns the
+        // arithmetic and is proved against an independent model in
+        // tools/mirrors/mirror_r603_deep_decode.py.
+        // ==================================================================
+        private int _decodeWindowSamples = DeepDecodePlanner.DefaultWindowSamples;
+        private int _decodeGuardSamples = DeepDecodePlanner.DefaultGuardSamples;
+        private DeepDecodePlan _lastDecodePlan;
+        private int _lastDecodeWindowsRun;
+        private int _lastDecodeGuardFrames;
+        private bool _stopLiveOnOverflow;
+
+        /// <summary>R603/C42 — the live CHART's tail ceiling, named at last.
+        /// 1,048,576 samples is 4 MB of lane words per repaint and the honest
+        /// limit of what the lane renderer can draw at the live tick rate.
+        /// THE CAP IS NOT THE DEFECT; the silence was — a zoom that asked for
+        /// more used to get this and no word about it, which is exactly the
+        /// "1 megasample wall" he hit. It is announced now, and it binds the
+        /// CHART ONLY: decode runs over the planner's windows, not this.</summary>
+        private const long LiveChartMaxTailSamples = 1L << 20;
+        private long _liveChartTailAsked;
         private readonly List<string> _rowSources = new List<string>();       // parallel to _decodeRows (the src column)
         private readonly List<string> _visibleSources = new List<string>();   // parallel to _visibleRows
         private static readonly Color[] InstancePalette = new Color[]
@@ -2381,6 +2426,7 @@ namespace Enf.OcsFFT.App.Views
                         : _liveRecord.Tail((int)FitMax, out fitBurstStarts);
                 }
                 double span = all.Length / (double)_liveRate;
+                double fitT0 = 0.0;
                 _liveFollow = false;             // a fit is the user's view, not the follow's
                 _liveWindowSeconds = span;
                 _userPinnedLiveZoom = false;
@@ -2391,11 +2437,18 @@ namespace Enf.OcsFFT.App.Views
                     long droppedPlusSkipped = wrapped + (held - all.Length);
                     int segOff = _liveChunk > 1 ? (int)(droppedPlusSkipped % _liveChunk) : 0;
                     LaneChart.SetCaptureSegments(_liveChunk, segOff, fitBurstStarts);
-                    LaneChart.ShowCapture(all, _liveRate, 0.0);
-                    LaneChart.SetViewWindow(0, span, true);
+                    // R603/D2: Fit used to draw this window starting at 0.0 —
+                    // the same lie the live tick told. droppedPlusSkipped is
+                    // already the absolute index of the first sample drawn, so
+                    // the fitted view sits where the data really is on the
+                    // stream clock and agrees with the live axis and the rows.
+                    fitT0 = droppedPlusSkipped / (double)_liveRate;
+                    LaneChart.ShowCapture(all, _liveRate, fitT0);
+                    LaneChart.SetViewWindow(fitT0, fitT0 + span, true);
                 }
                 SyncRecordNavigator();
                 HintText.Text = "Fit: the live record (" + FormatSeconds(span)
+                    + (fitT0 > 0.0 ? ", starting " + FormatSeconds(fitT0) + " into the stream" : string.Empty)
                     + ") in view. Live is paused; End returns to the newest sample.";
                 return;
             }
@@ -4017,23 +4070,39 @@ namespace Enf.OcsFFT.App.Views
                 _liveDirty = false;
                 return;
             }
+            // R603: the no-data-loss policy is checked before anything is
+            // drawn, so the capture stops on the FIRST rotated sample rather
+            // than one repaint later.
+            if (_stopLiveOnOverflow && EnforceNoDataLossPolicy()) return;
             _liveDirty = false;
             long count;
+            long absoluteBase;
             uint[] tail;
             double rate;
             lock (_liveGate)
             {
                 rate = _liveRate;
                 int wantedTail = LiveViewSamples;
+                _liveChartTailAsked = 0L;
                 if (_liveWindowSeconds > 0.0 && rate > 0.0)
                 {
                     long zoomSamples = (long)Math.Ceiling(_liveWindowSeconds * rate * 1.15);
                     if (zoomSamples > wantedTail)
                     {
-                        wantedTail = (int)Math.Min(1048576L, zoomSamples);
+                        wantedTail = (int)Math.Min(LiveChartMaxTailSamples, zoomSamples);
+                        // R603/C42: remember what the zoom actually asked for,
+                        // so the status line can admit the difference.
+                        if (zoomSamples > LiveChartMaxTailSamples) _liveChartTailAsked = zoomSamples;
                     }
                 }
                 count = _liveRecord.Count;
+                // R603/D2: the time base counts the samples the ring DROPPED.
+                // Count alone stops growing at the budget while the stream
+                // keeps running — the axis froze and every timestamp was
+                // DroppedSamples/rate seconds early. The decode offset was
+                // fixed the same way, and both must agree or a row would
+                // land at a time the axis does not show.
+                absoluteBase = _liveRecord.OldestAbsoluteSample;
                 tail = wantedTail == LiveViewSamples
                     ? _liveRecord.LatestContiguous(LiveViewSamples)
                     : _liveRecord.LatestContiguous(wantedTail);
@@ -4057,8 +4126,8 @@ namespace Enf.OcsFFT.App.Views
             }
             LaneChart.SetVisibleLanes(LaneVisibility());
             UpdateLaneEdgeCounts(tail);
-            double t0 = (count - tail.Length) / rate;
-            double end = count / rate;
+            double t0 = (absoluteBase + count - tail.Length) / rate;
+            double end = (absoluteBase + count) / rate;
             double tailSpan = tail.Length / rate;
             double span = _liveWindowSeconds > 0.0
                 ? Math.Min(_liveWindowSeconds, Math.Max(1.0 / Math.Max(1.0, rate), tailSpan))
@@ -4340,7 +4409,13 @@ namespace Enf.OcsFFT.App.Views
                 + " (" + FormatSeconds(_liveChunk / (double)Math.Max(1, timerRate)) + ")"
                 + " · " + (totalReceived * 4.0 / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture)
                 + "/" + _liveRecord.CapacityMegabytes.ToString("0.#", CultureInfo.InvariantCulture) + " MB"
-                + rates + quality + loss;
+                + rates + quality + loss
+                + (_liveChartTailAsked > 0L
+                    ? "  \u00b7  CHART CAP: drawing the newest "
+                        + LiveChartMaxTailSamples.ToString("N0", CultureInfo.InvariantCulture)
+                        + " of the " + _liveChartTailAsked.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples this zoom covers (decode is NOT capped \u2014 it windows the whole span)"
+                    : string.Empty);
             if (QuickLiveStatusText != null)
             {
                 QuickLiveStatusText.Text = state + " · "
@@ -4872,9 +4947,13 @@ namespace Enf.OcsFFT.App.Views
             {
                 uint[] tail;
                 long count;
+                long cardBase;
                 lock (_liveGate)
                 {
                     count = _liveRecord.Count;
+                    // R603/D2: a region is read off the chart's own clock, so
+                    // this window's origin must be the chart's — absolute.
+                    cardBase = _liveRecord.OldestAbsoluteSample;
                     tail = _liveRecord.LatestContiguous(LiveViewSamples);
                 }
                 if (tail != null && tail.Length > 1)
@@ -4883,7 +4962,7 @@ namespace Enf.OcsFFT.App.Views
                     tail = LogicFilter.Apply(tail, ChannelCatalog.DigitalInputCount,
                         _laneMinSamples, out ignoredSuppressed);
                     source = new LogicCapture(tail, _liveRate, ChannelCatalog.DigitalInputCount);
-                    t0 = (count - tail.Length) / (double)_liveRate;
+                    t0 = (cardBase + count - tail.Length) / (double)_liveRate;
                 }
             }
             if (source == null) { card.Stats.Text = "\u2014"; return; }
@@ -5242,6 +5321,263 @@ namespace Enf.OcsFFT.App.Views
             if (!_autoDecodeTimer.IsEnabled) _autoDecodeTimer.Start();
         }
 
+        // ==================================================================
+        // R603 — the deep-record decode helpers.
+        // ==================================================================
+
+        /// <summary>R603: how many of the newest live samples a decode pass
+        /// may read. This replaces the hard 250,000 constant with the user's
+        /// own choice (the "decode span" menu). A FROZEN capture is never
+        /// restricted here: its depth is already the depth he asked for.</summary>
+        private long LiveDecodeSpanSamples()
+        {
+            int index = DecodeSpanCombo != null ? DecodeSpanCombo.SelectedIndex : 2;
+            switch (index)
+            {
+                case 0: return 250000L;
+                case 1: return 1000000L;
+                case 3: return 64000000L;
+                case 4: return long.MaxValue;     // the whole held record
+                default: return 8000000L;
+            }
+        }
+
+        /// <summary>R603: the one dispatch point for "run this decoder over
+        /// this capture", so the windowed path and the single-pass path can
+        /// never drift apart.</summary>
+        private static DecoderResult InvokeDecoder(IDecoder decoder, ParallelBusDecoder parallel,
+            SpiDecoder liveSpi, LogicCapture capture, DecoderConfig config, bool[] availableLanes)
+        {
+            if (parallel != null) return parallel.Decode(capture, config, availableLanes);
+            if (liveSpi != null) return liveSpi.DecodeWithLatestBitGuides(capture, config);
+            return decoder.Decode(capture, config);
+        }
+
+        /// <summary>R603: one planner window as a capture of its own. The
+        /// seams are re-derived through the SAME law the planner used, so a
+        /// slice can never disagree with the plan that produced it. An
+        /// explicit empty seam array is the honest statement "this slice is
+        /// contiguous" — null would mean "fall back to uniform seams".</summary>
+        private static LogicCapture SliceCapture(LogicCapture source, long start, long end)
+        {
+            if (source == null) return null;
+            if (start < 0L) start = 0L;
+            if (end > source.SampleCount) end = source.SampleCount;
+            long length = end - start;
+            if (length < 2L) return null;
+            if (start == 0L && length == source.SampleCount) return source;
+            var words = new uint[length];
+            Array.Copy(source.Words, (int)start, words, 0, (int)length);
+            int[] absolute = LogicFilter.BuildSeamIndexArray(source.SampleCount,
+                source.SegmentLength, source.SegmentOffset, source.SegmentStarts);
+            var local = new List<int>();
+            for (int i = 0; i < absolute.Length; i++)
+            {
+                long shifted = absolute[i] - start;
+                if (shifted > 0L && shifted < length) local.Add((int)shifted);
+            }
+            return new LogicCapture(words, source.SampleRateHz, source.LaneCount)
+            {
+                SegmentLength = 0,
+                SegmentOffset = 0,
+                SegmentStarts = local.ToArray()
+            };
+        }
+
+        /// <summary>R603 — THE FIX. Decode a capture of any depth as the
+        /// planner's sequence of bounded, overlapping, seam-honest windows.
+        ///
+        /// <para>A row survives only when the window that produced it OWNS
+        /// the sample the row STARTS on. The owned ranges tile the record
+        /// exactly, so the union is the same set a single infinite decode
+        /// would have produced: no hole at a boundary, no row counted twice.
+        /// The lead-out guard is what lets a frame that starts inside the
+        /// owned range finish inside the same window; the lead-in guard lets
+        /// the decoder re-synchronise before it reaches work it owns.</para>
+        ///
+        /// <para>The honesty point: a frame LONGER than the guard cannot be
+        /// completed inside one window, so those are counted and named in a
+        /// warning instead of quietly going missing.</para></summary>
+        private DecoderResult DecodePlanned(IDecoder decoder, ParallelBusDecoder parallel,
+            SpiDecoder liveSpi, LogicCapture capture, DecoderConfig config,
+            bool[] availableLanes, DeepDecodePlan plan,
+            out int windowsRun, out int guardLengthFrames)
+        {
+            windowsRun = 1;
+            guardLengthFrames = 0;
+            if (capture == null) return null;
+            if (plan == null || plan.Count <= 1)
+            {
+                return InvokeDecoder(decoder, parallel, liveSpi, capture, config, availableLanes);
+            }
+            windowsRun = 0;
+            double rate = capture.SampleRateHz > 0.0 ? capture.SampleRateHz : 1.0;
+            var merged = new DecoderResult();
+            for (int wi = 0; wi < plan.Count; wi++)
+            {
+                DecodeWindow win = plan.Windows[wi];
+                // A window that owns nothing can only duplicate a neighbour's
+                // rows; the planner never emits one, and this says so.
+                if (win.OwnedLength <= 0L) continue;
+                LogicCapture slice = SliceCapture(capture, win.Start, win.End);
+                if (slice == null) continue;
+                DecoderResult part = InvokeDecoder(decoder, parallel, liveSpi, slice,
+                    config, availableLanes);
+                windowsRun++;
+                if (part == null) continue;
+                if (part.Error != null && merged.Error == null) merged.Error = part.Error;
+                for (int i = 0; i < part.Warnings.Count; i++)
+                {
+                    if (!merged.Warnings.Contains(part.Warnings[i]))
+                        merged.Warnings.Add(part.Warnings[i]);
+                }
+                double shift = win.Start / rate;
+                for (int i = 0; i < part.Rows.Count; i++)
+                {
+                    DecoderRow row = part.Rows[i];
+                    long startSample = win.Start + (long)Math.Floor(row.StartSeconds * rate + 0.5);
+                    if (!win.Owns(startSample)) continue;
+                    long endSample = win.Start + (long)Math.Floor(row.EndSeconds * rate + 0.5);
+                    if (plan.Guard > 0L && endSample - startSample >= plan.Guard) guardLengthFrames++;
+                    merged.Rows.Add(new DecoderRow(row.StartSeconds + shift,
+                        row.EndSeconds + shift, row.Kind, row.Text, row.Lane, row.Stream,
+                        row.TransactionStartSeconds.HasValue
+                            ? (double?)(row.TransactionStartSeconds.Value + shift) : null));
+                }
+                for (int i = 0; i < part.Annotations.Count; i++)
+                {
+                    DecoderAnnotation a = part.Annotations[i];
+                    long startSample = win.Start + (long)Math.Floor(a.StartSeconds * rate + 0.5);
+                    if (!win.Owns(startSample)) continue;
+                    merged.Annotations.Add(new DecoderAnnotation(a.StartSeconds + shift,
+                        a.EndSeconds + shift, a.Lane, a.Label, a.Track));
+                }
+                for (int i = 0; i < part.BitAnnotations.Count; i++)
+                {
+                    DecoderAnnotation a = part.BitAnnotations[i];
+                    long startSample = win.Start + (long)Math.Floor(a.StartSeconds * rate + 0.5);
+                    if (!win.Owns(startSample)) continue;
+                    merged.BitAnnotations.Add(new DecoderAnnotation(a.StartSeconds + shift,
+                        a.EndSeconds + shift, a.Lane, a.Label, a.Track));
+                }
+            }
+            if (guardLengthFrames > 0)
+            {
+                merged.Warnings.Add("R603: "
+                    + guardLengthFrames.ToString("N0", CultureInfo.InvariantCulture)
+                    + " frame(s) are as long as the decode guard ("
+                    + plan.Guard.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples). A frame longer than the guard cannot be completed "
+                    + "inside one window — raise the guard or lower the sample rate.");
+            }
+            return merged;
+        }
+
+        /// <summary>R603: the decode-coverage line. The table must never say
+        /// "rows" when it means "rows from the last quarter second".</summary>
+        private void UpdateDecodeCoverageText()
+        {
+            if (DecodeCoverageText == null) return;
+            DeepDecodePlan plan = _lastDecodePlan;
+            if (plan == null || plan.Count == 0)
+            {
+                DecodeCoverageText.Text = "no decode yet";
+                return;
+            }
+            string text = plan.Describe();
+            if (_lastDecodeWindowsRun > 0)
+            {
+                text += " \u00b7 " + _lastDecodeWindowsRun.ToString("N0", CultureInfo.InvariantCulture)
+                    + " run";
+            }
+            if (_lastDecodeGuardFrames > 0)
+            {
+                text += " \u00b7 (!) " + _lastDecodeGuardFrames.ToString("N0", CultureInfo.InvariantCulture)
+                    + " frame(s) as long as the guard";
+            }
+            if (_liveRunning && _liveRecord != null)
+            {
+                long held;
+                long dropped;
+                lock (_liveGate)
+                {
+                    held = _liveRecord.Count;
+                    dropped = _liveRecord.DroppedSamples;
+                }
+                if (held > plan.TotalSamples)
+                {
+                    text += " \u00b7 live record holds "
+                        + held.ToString("N0", CultureInfo.InvariantCulture)
+                        + " — widen the decode span to reach the rest";
+                }
+                if (dropped > 0L)
+                {
+                    text += " \u00b7 " + dropped.ToString("N0", CultureInfo.InvariantCulture)
+                        + " oldest samples already rotated out";
+                }
+            }
+            DecodeCoverageText.Text = text;
+        }
+
+        /// <summary>R603: the decode-span menu. Re-decode at once so the
+        /// choice is never a setting that does nothing until the next edit.</summary>
+        private void OnDecodeSpanChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            ScheduleAutoDecode();
+        }
+
+        /// <summary>R603: the data-loss policy menu (his order: «بحث از دست
+        /// نرفتن داده … یه منو هم براش در نظر بگیر»).
+        ///
+        /// <para>The retention record is a RING: when the budget is reached
+        /// the oldest samples rotate out. That is the right default for an
+        /// always-on instrument, and the drop is already counted — but it is
+        /// not always the right ANSWER. "Stop when full" turns the budget
+        /// into a guarantee: the capture ends the moment the first sample
+        /// would be lost, so the record on screen is provably complete.</para></summary>
+        private void OnDataLossPolicyChanged(object sender, SelectionChangedEventArgs e)
+        {
+            ComboBox policyCombo = sender as ComboBox;
+            if (policyCombo == null) policyCombo = DataLossPolicyCombo;
+            _stopLiveOnOverflow = policyCombo != null && policyCombo.SelectedIndex == 1;
+            if (!IsLoaded) return;
+            if (_stopLiveOnOverflow && _liveRunning && _liveRecord != null
+                && _liveRecord.Overflowed)
+            {
+                EnforceNoDataLossPolicy();
+            }
+            else
+            {
+                UpdateDecodeCoverageText();
+            }
+        }
+
+        /// <summary>R603: stop the live capture the moment the ring would
+        /// start losing samples, when he asked for no loss. Returns true when
+        /// it stopped the capture.</summary>
+        private bool EnforceNoDataLossPolicy()
+        {
+            if (!_stopLiveOnOverflow || !_liveRunning || _liveRecord == null) return false;
+            long dropped;
+            long held;
+            lock (_liveGate)
+            {
+                dropped = _liveRecord.DroppedSamples;
+                held = _liveRecord.Count;
+            }
+            if (dropped <= 0L) return false;
+            StopLive(true);
+            HintText.Text = "No-data-loss policy: the live record reached its budget, so the capture "
+                + "stopped instead of rotating samples out. "
+                + held.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples held, "
+                + dropped.ToString("N0", CultureInfo.InvariantCulture)
+                + " already lost before the policy could act — raise the memory budget "
+                + "or lower the sample rate to capture longer.";
+            return true;
+        }
+
         /// <summary>D-2 (his order — the real-time direction): the decode
         /// engine as a CALLABLE — the decode rides the capture (OnCapture
         /// appends the summary line), the button re-runs after a config
@@ -5287,10 +5623,20 @@ namespace Enf.OcsFFT.App.Views
                 int[] liveSeams;
                 long heldCount;
                 int snapshotRate;
+                long absoluteBase;
                 lock (_liveGate)
                 {
                     heldCount = _liveRecord.Count;
-                    words = _liveRecord.LatestContiguousWithGapContext(LiveDecodeMaxSamples, out liveSeams);
+                    // R603 / D2: record sample 0 is absolute sample
+                    // DroppedSamples once the ring has wrapped — never 0.
+                    absoluteBase = _liveRecord.OldestAbsoluteSample;
+                    // R603 / D1: the span is the user's choice now, not a
+                    // hard 250,000. The decoder still never sees more than
+                    // one planner window at a time.
+                    long wantSpan = LiveDecodeSpanSamples();
+                    if (wantSpan > int.MaxValue) wantSpan = int.MaxValue;
+                    if (wantSpan < 2L) wantSpan = 2L;
+                    words = _liveRecord.LatestContiguousWithGapContext((int)wantSpan, out liveSeams);
                     snapshotRate = _liveRate;
                 }
                 if (words != null && words.Length > 1 && snapshotRate > 0)
@@ -5306,15 +5652,37 @@ namespace Enf.OcsFFT.App.Views
                     {
                         SegmentStarts = liveSeams
                     };
-                    liveTimeOffset = Math.Max(0.0, heldCount - words.Length) / snapshotRate;
+                    // R603 / D2: the dropped samples ARE elapsed stream time.
+                    // Count alone froze every decode timestamp after a wrap.
+                    liveTimeOffset = Math.Max(0.0, absoluteBase + heldCount - words.Length) / snapshotRate;
                     liveSnapshot = true;
                 }
             }
             if (decodeCapture == null)
             {
                 HintText.Text = "Capture or start Live first — the decoder needs real samples.";
+                _lastDecodePlan = null;
+                _lastDecodeWindowsRun = 0;
+                UpdateDecodeCoverageText();
                 return null;
             }
+            // R603: plan the whole decodeCapture as a sequence of bounded,
+            // seam-honest, overlapping windows. The seams come from the one
+            // law that already owns them, so the plan and the slices agree.
+            DeepDecodePlan decodePlan = DeepDecodePlanner.Build(
+                decodeCapture.SampleCount,
+                _decodeWindowSamples,
+                _decodeGuardSamples,
+                DeepDecodePlanner.Widen(LogicFilter.BuildSeamIndexArray(
+                    decodeCapture.SampleCount, decodeCapture.SegmentLength,
+                    decodeCapture.SegmentOffset, decodeCapture.SegmentStarts)),
+                DecodeScope.WholeRecord,
+                DeepDecodePlanner.DefaultMaxWindows,
+                0L,
+                0L);
+            _lastDecodePlan = decodePlan;
+            _lastDecodeWindowsRun = 0;
+            _lastDecodeGuardFrames = 0;
             HarvestEditor();   // D-1: the editor's panels + pin map -> the selected instance
             UpdateLaneBadges();   // D-4: every mapped pin carries its decoder's name ON the channel
             RebuildDecoderTabs();   // R123: titles follow the harvested settings
@@ -5388,13 +5756,27 @@ namespace Enf.OcsFFT.App.Views
                     ParallelBusDecoder parallel = decoder as ParallelBusDecoder;
                     SpiDecoder liveSpi = liveSnapshot ? decoder as SpiDecoder : null;
                     bool[] availableLanes = LaneVisibility();
+                    // R603: the ActivityDecoder is the deliberately bounded
+                    // overview scan and keeps its own 250k prefix rule; every
+                    // PROTOCOL decoder now runs over the planner's windows, so
+                    // a deep record is decoded whole without any single call
+                    // spending a producer cap on its first milliseconds.
+                    // CS0165: an `out` written in ONE arm of a ?: is not
+                    // definitely assigned afterwards — both start at 0.
+                    int plannedWindowsRun = 0;
+                    int guardLengthFrames = 0;
                     result = activity != null
                         ? activity.Decode(decodeTarget, inst.Config, availableLanes)
-                        : (parallel != null
-                            ? parallel.Decode(decodeTarget, inst.Config, availableLanes)
-                            : (liveSpi != null
-                                ? liveSpi.DecodeWithLatestBitGuides(decodeTarget, inst.Config)
-                                : decoder.Decode(decodeTarget, inst.Config)));
+                        : DecodePlanned(decoder, parallel, liveSpi, decodeTarget,
+                            inst.Config, availableLanes,
+                            activityBounded ? null : decodePlan,
+                            out plannedWindowsRun, out guardLengthFrames);
+                    if (activity == null)
+                    {
+                        if (plannedWindowsRun > _lastDecodeWindowsRun)
+                            _lastDecodeWindowsRun = plannedWindowsRun;
+                        _lastDecodeGuardFrames += guardLengthFrames;
+                    }
                     // Multi-lane decoders can append all MOSI before MISO.
                     // Caps must be chronological, not insertion-order/lane caps.
                     DecoderDisplayOrder.SortChronologically(result);
@@ -5556,6 +5938,15 @@ namespace Enf.OcsFFT.App.Views
             }
             RebuildDecodeTable();
             ExportDecodeButton.IsEnabled = _decodeRows.Count > 0;
+            UpdateDecodeCoverageText();   // R603: the coverage is part of the answer
+            if (decodePlan != null && decodePlan.Count > 1)
+            {
+                summary.Append("R603 ").Append(decodePlan.Describe()).Append(" \u00b7 ");
+            }
+            if (decodePlan != null && !decodePlan.Complete)
+            {
+                summary.Append("(!) the plan does NOT cover the whole record \u00b7 ");
+            }
             ApplyDecoderGuideOptions();
             LaneChart.SetDecoderBands(allBands);
             RebuildTimeline(timeline, liveSnapshot ? decodeCapture : null);

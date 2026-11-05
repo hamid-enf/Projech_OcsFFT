@@ -291,6 +291,7 @@ namespace Enf.OcsFFT.Core
             RunCase("I2C decoder", I2cTests.Run);
             RunCase("SPI decoder", SpiTests.Run);
             RunCase("Pattern trigger", LogicTriggerTests.Run);
+            RunCase("Deep-record decode planner (R603)", DeepDecodeTests.Run);
             RunCase("Hardening/decoder fuzz", DecoderFuzzTests.Run);
             RunCase("Protocols/search + auto-detect (E2.5)", ProtocolTests.Run);
             RunCase("LA adoption - lane rules + measurements (E4.7)", LaneRulesTests.Run);
