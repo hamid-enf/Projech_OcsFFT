@@ -332,8 +332,10 @@ namespace Enf.OcsFFT.Core.Signals
             public long WordStart;
             public bool RxBusy;
             public long RxAt;
-            public long RxNext;
-            public long RxAtQ16;      // R605 D6: the exact walk
+            // R605 D6 - the walk is 16.16 now. The old whole-sample RxNext
+            // went with it; leaving the field behind would have been a
+            // permanently-zero number that looked like state.
+            public long RxAtQ16;
             public long RxNextQ16;
             public int RxBits;
             public int RxValue;
@@ -560,11 +562,21 @@ namespace Enf.OcsFFT.Core.Signals
         /// clock. THE CONTRACT: this writes byte-for-byte the frames that
         /// <paramref name="run"/> calls to Feed would write, including their
         /// absolute indices. A run of 0 emits nothing and does not move the
-        /// clock.</para></summary>
+        /// clock.</para>
+        ///
+        /// <para>Returns the number of frames actually WRITTEN to
+        /// <paramref name="sink"/> - not the number decoded. A frame the
+        /// capacity refused is counted as a drop, exactly as the firmware's
+        /// ENF_DecodeFeedRun counts it, so the two never disagree.</para>
+        /// </summary>
         public int FeedRun(int word, long run, IList<HwDecodeFrame> sink, int capacity)
         {
             if (run <= 0) return 0;
-            int n = Feed(word, sink, capacity);
+            // Feed reports through the sink, not a return value, so count
+            // the difference rather than inventing a second contract.
+            int before = sink == null ? 0 : sink.Count;
+            Feed(word, sink, capacity);
+            int n = (sink == null ? 0 : sink.Count) - before;
             _index += run - 1;      // Feed already advanced it by one
             return n;
         }
@@ -626,6 +638,206 @@ namespace Enf.OcsFFT.Core.Signals
                 lastKind = f.Kind;
             }
             return outBytes.ToArray();
+        }
+
+        // ---- R606 : the READ envelope ---------------------------------
+        //
+        // Encode above writes 16 bytes or 2, and NOTHING in those bytes
+        // says which it wrote. That cost nothing for as long as nobody
+        // read the stream back - the batteries only ever compared one
+        // encoder against the other - and it became the blocker the
+        // moment the transport glue had to parse a reply.
+        //
+        // The frame encoder is NOT changed. The framing goes in the
+        // reply, where it belongs, at a cost of one bit a frame:
+        //
+        //   off 0  dropped      u32 LE
+        //   off 4  count        u16 LE
+        //   off 6  payloadBytes u16 LE
+        //   off 8  bitmap       ceil(count/8) B, bit i set = frame i FULL
+        //   off 8+bm            the frames, as the encoder wrote them
+        //
+        // Bit SET = FULL on purpose: frame 0 can never be compact, so
+        // bit 0 is always 1 and a zeroed buffer is REFUSED rather than
+        // read as a valid all-compact reply.
+
+        /// <summary>The reply header: dropped u32, count u16, payload u16.</summary>
+        public const int ReplyHeaderBytes = 8;
+
+        /// <summary>The twin of ENF_DecodeBuildReply. Used by the batteries
+        /// and by the device simulator; the board builds the real one.</summary>
+        public static byte[] EncodeReply(IList<HwDecodeFrame> frames, long dropped)
+        {
+            int count = frames == null ? 0 : frames.Count;
+            byte[] payload = Encode(frames);
+            var tags = new bool[count];
+            // Re-run the decision the encoder made. CanCompact is the same
+            // predicate Encode uses, so the two cannot drift.
+            bool haveBase = false;
+            long lastStart = 0;
+            int lastSlot = 0;
+            HwFrameKind lastKind = HwFrameKind.Data;
+            for (int i = 0; i < count; i++)
+            {
+                HwDecodeFrame f = frames[i];
+                if (CanCompact(f, haveBase, lastStart, lastSlot, lastKind))
+                {
+                    tags[i] = false;
+                    lastStart = f.StartSample;
+                    continue;
+                }
+                tags[i] = true;
+                haveBase = true;
+                lastStart = f.StartSample;
+                lastSlot = f.Slot;
+                lastKind = f.Kind;
+            }
+            int bmLen = (count + 7) / 8;
+            var body = new byte[ReplyHeaderBytes + bmLen + payload.Length];
+            body[0] = (byte)(dropped & 0xFF);
+            body[1] = (byte)((dropped >> 8) & 0xFF);
+            body[2] = (byte)((dropped >> 16) & 0xFF);
+            body[3] = (byte)((dropped >> 24) & 0xFF);
+            body[4] = (byte)(count & 0xFF);
+            body[5] = (byte)((count >> 8) & 0xFF);
+            body[6] = (byte)(payload.Length & 0xFF);
+            body[7] = (byte)((payload.Length >> 8) & 0xFF);
+            for (int i = 0; i < count; i++)
+            {
+                if (tags[i])
+                {
+                    body[ReplyHeaderBytes + (i >> 3)] |= (byte)(1 << (i & 7));
+                }
+            }
+            Buffer.BlockCopy(payload, 0, body,
+                ReplyHeaderBytes + bmLen, payload.Length);
+            return body;
+        }
+
+        /// <summary>Parse a CmdDecodeRead reply. Returns null and names the
+        /// reason in <paramref name="refusal"/> rather than handing back
+        /// frames it is not sure of - a desynchronised stream decodes into
+        /// values that are confident and wrong, which is the one outcome a
+        /// protocol analyzer must never produce.</summary>
+        public static List<HwDecodeFrame> DecodeReply(byte[] body, int length,
+            out long dropped, out string refusal)
+        {
+            dropped = 0;
+            refusal = string.Empty;
+            if (body == null || length < ReplyHeaderBytes)
+            {
+                refusal = "a decode reply is at least " + ReplyHeaderBytes
+                    + " bytes; this one is "
+                    + (body == null ? 0 : length);
+                return null;
+            }
+            if (length > body.Length) length = body.Length;
+            dropped = (long)body[0] | ((long)body[1] << 8)
+                | ((long)body[2] << 16) | ((long)body[3] << 24);
+            int count = body[4] | (body[5] << 8);
+            int payBytes = body[6] | (body[7] << 8);
+            int bmLen = (count + 7) / 8;
+            if (length != ReplyHeaderBytes + bmLen + payBytes)
+            {
+                refusal = "the reply is " + length + " bytes; its header "
+                    + "describes " + (ReplyHeaderBytes + bmLen + payBytes);
+                return null;
+            }
+            if (count > 0 && (body[ReplyHeaderBytes] & 1) == 0)
+            {
+                refusal = "frame 0 is marked COMPACT, and a compact frame "
+                    + "has nothing to delta against";
+                return null;
+            }
+            int full = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if ((body[ReplyHeaderBytes + (i >> 3)] & (1 << (i & 7))) != 0)
+                {
+                    full++;
+                }
+            }
+            int need = full * HardwareDecodeTwin.FrameFullBytes
+                + (count - full) * HardwareDecodeTwin.FrameCompactBytes;
+            if (need != payBytes)
+            {
+                refusal = "the bitmap describes " + full + " full and "
+                    + (count - full) + " compact frames, which need " + need
+                    + " bytes; the header says " + payBytes;
+                return null;
+            }
+            var frames = new List<HwDecodeFrame>(count);
+            int at = ReplyHeaderBytes + bmLen;
+            long lastStart = 0;
+            int lastSlot = 0;
+            int lastKind = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if ((body[ReplyHeaderBytes + (i >> 3)] & (1 << (i & 7))) != 0)
+                {
+                    long s = 0;
+                    for (int b = 0; b < 8; b++)
+                    {
+                        s |= (long)body[at + b] << (8 * b);
+                    }
+                    var f = new HwDecodeFrame();
+                    f.StartSample = s;
+                    f.DurationSamples = body[at + 8] | (body[at + 9] << 8);
+                    f.Slot = body[at + 10];
+                    f.Kind = (HwFrameKind)body[at + 11];
+                    f.Value = body[at + 12] | (body[at + 13] << 8);
+                    f.Flags = body[at + 14] | (body[at + 15] << 8);
+                    frames.Add(f);
+                    at += HardwareDecodeTwin.FrameFullBytes;
+                    lastStart = s;
+                    lastSlot = f.Slot;
+                    lastKind = (int)f.Kind;
+                }
+                else
+                {
+                    var f = new HwDecodeFrame();
+                    f.StartSample = lastStart + body[at];
+                    f.DurationSamples = 0;   // the one field COMPACT drops
+                    f.Slot = lastSlot;
+                    f.Kind = (HwFrameKind)lastKind;
+                    f.Value = body[at + 1];
+                    f.Flags = 0;
+                    frames.Add(f);
+                    at += HardwareDecodeTwin.FrameCompactBytes;
+                    lastStart = f.StartSample;
+                }
+            }
+            return frames;
+        }
+
+        /// <summary>How many bytes a reply of this shape occupies. The host
+        /// uses it to size its request so the board never has to truncate.</summary>
+        public static int ReplyBytes(int count, int fullCount)
+        {
+            if (count < 0) count = 0;
+            if (fullCount < 0) fullCount = 0;
+            if (fullCount > count) fullCount = count;
+            return ReplyHeaderBytes + (count + 7) / 8
+                + fullCount * HardwareDecodeTwin.FrameFullBytes
+                + (count - fullCount) * HardwareDecodeTwin.FrameCompactBytes;
+        }
+
+        /// <summary>The most frames a 1024-byte ctl reply can carry if every
+        /// one of them is FULL: 63. Derived, never typed in.</summary>
+        public static int MaxFramesAllFull(int capBytes)
+        {
+            int n = 0;
+            while (ReplyBytes(n + 1, n + 1) <= capBytes) n++;
+            return n;
+        }
+
+        /// <summary>The most frames a 1024-byte ctl reply can carry when only
+        /// frame 0 is FULL: 471.</summary>
+        public static int MaxFramesMostlyCompact(int capBytes)
+        {
+            int n = 0;
+            while (ReplyBytes(n + 1, 1) <= capBytes) n++;
+            return n;
         }
     }
 

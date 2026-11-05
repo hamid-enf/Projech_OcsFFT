@@ -396,3 +396,221 @@ nobody tests, a run of zero and a run of one.
 * No C# in this round has been compiled here — there is still no .NET
   toolchain in this sandbox. The firmware half is compiled under
   `-Werror` and clean under ASan/UBSan.
+
+---
+
+# §17 — R606: the transport glue, and the defect it exposed
+
+§16 of this note ended with one honest sentence: the opcodes exist, the
+engines exist, and *nothing issues them over the serial link*. R606 is
+that step. Writing it found a protocol defect that three rounds of
+green batteries had not.
+
+## §17.1 The defect
+
+`ENF_DecodeEncodeFrame` writes **16 bytes or 2**, and decides which from
+the context. Nothing in the emitted bytes records the decision.
+
+That makes the encoder a function, not a bijection. **A reader cannot
+parse the stream.** The first two bytes of a FULL frame are the low half
+of an absolute sample index; they can hold any value a COMPACT frame's
+`[delta][value]` pair can hold. There is no tag, no length prefix, and
+no reserved bit pattern to key off.
+
+It survived R604 and R605 because **the batteries only ever compared one
+encoder against the other**. The C wrote bytes, the C# wrote bytes, the
+mirror wrote bytes, and all three agreed — perfectly, 435 times. Nobody
+read any of them back, because until R606 nothing needed to.
+
+The lesson is narrow and worth keeping: *an encoder proved only against
+another encoder has not been proved to be decodable.* Round-trip at
+least one case, or the agreement is between two copies of the same
+assumption.
+
+## §17.2 The fix, and what it costs
+
+The frame encoder is **not changed**. 464 firmware checks and the host
+twin rest on its exact bytes, and the shape of a frame is not the thing
+that was wrong. The framing goes in the **reply**, where framing belongs:
+
+```
+off 0  dropped       u32 LE   frames decoded and thrown away (cumulative)
+off 4  count         u16 LE   frames in this reply
+off 6  payloadBytes  u16 LE   bytes after the bitmap
+off 8  bitmap        ceil(count/8) B — bit i set = frame i is FULL
+off 8+bm             the frames, byte for byte as the encoder wrote them
+```
+
+**One bit per frame.** On a 63-frame all-FULL reply the envelope costs
+1.59 % of the payload; the COMPACT form still saves 87 % over FULL.
+
+Two deliberate redundancies:
+
+* **Bit set means FULL, not COMPACT.** Frame 0 can never be compact —
+  there is no base to delta against — so bit 0 is always 1 in a
+  well-formed reply. A zeroed or missing bitmap therefore reads as an
+  impossible claim and is *refused*. The other polarity would make a
+  zeroed buffer look like a valid all-compact reply.
+* **`payloadBytes` is carried although it is derivable** from the
+  bitmap (`16·full + 2·compact`). Carrying it makes it a checksum *on
+  the framing*: if the two disagree the reply is refused by name,
+  instead of being parsed into frames that are confident and wrong.
+
+A protocol analyzer may return nothing. It may not return a plausible
+wrong answer.
+
+## §17.3 The capacity, derived
+
+With `EnfProtocol.MaxPayload = 1024`:
+
+| Reply shape | Frames | Bytes |
+|---|---|---|
+| every frame FULL | **63** | 1024 |
+| 64 all-FULL | — | 1040 — does not fit |
+| only frame 0 FULL | **471** | 1023 |
+| 472 mostly-COMPACT | — | 1025 — does not fit |
+
+`HwFrameCodec.MaxFramesAllFull` / `MaxFramesMostlyCompact` compute these;
+neither number is typed into the source. The firmware's
+`ENF_DecodeBuildReply` reaches the same two ceilings, which is how the
+independent Python model and the real C cross-check each other.
+
+The builder is **two-pass** on purpose. Its first version reserved the
+bitmap for the number of frames *requested* rather than the number that
+finally *fit*, and packed 61 all-FULL frames where 63 fit — it was
+paying for a 25-byte bitmap it needed 8 bytes of. Pass one measures with
+the real encoder and rewinds the context; pass two writes at the offset
+pass one established. Neither pass re-implements the FULL/COMPACT rule.
+
+## §17.4 The fallback law
+
+A board flashed before R606 answers `ST_BAD_CMD` to `0x24`. That is a
+**normal answer**, not an error: `QueryDecodeCaps` returns a caps object
+whose `Describe()` begins with the words `host decode —` and names the
+reason. It never throws, and it never reports a board mode that silently
+ran on the PC.
+
+`EnfDevice.Decode.cs` is the whole surface:
+
+| Method | Opcode | On old flash |
+|---|---|---|
+| `QueryDecodeCaps()` | `0x24` | caps with `Fallback` set, `BoardDecodes == false` |
+| `ConfigureDecode(slots, lanes)` | `0x25` | returns the reason as a string |
+| `ReadDecodeFrames(max)` | `0x26` | batch with `Refusal` set, no frames |
+| `DrainDecodeFrames(max)` | `0x26`× | loops until dry, bounded at 512 iterations |
+
+`ConfigureDecode` re-runs `HwDecodeConfig.Refusal` before the command
+goes out, so the UI can never offer a setting the board will reject —
+and if the board's own D8 budget check refuses anyway (`ST_ORDER`), the
+board wins and the message says so.
+
+---
+
+# §18 — Is SPI the most expensive peripheral to decode?
+
+**No. It is third, and only when you wire all four of its lines.**
+
+The authority is `ENF_DecodeWorkUnits`, one line: `wu = lanes + 1 + timed`.
+The core affords `480 MHz / 6 cycles = 80 000 000 work units a second`.
+
+| Protocol | wu | max sample rate |
+|---|---|---|
+| **Parallel, 8 data lanes** | **10** | **8 000 000 S/s** |
+| Parallel, 4 data lanes | 6 | 13 333 333 |
+| SPI — clk+MOSI+MISO+CS | 5 | 16 000 000 |
+| JTAG — TCK+TMS+TDI+TDO | 5 | 16 000 000 |
+| SPI — clk+MOSI+MISO | 4 | 20 000 000 |
+| I2S | 4 | 20 000 000 |
+| **SPI — clk+MOSI** | **3** | **26 666 666** |
+| UART, I2C, PS/2, Manchester, 1-Wire, NEC-IR | 3 | 26 666 666 |
+
+Two things fall out of that table.
+
+**An 8-bit parallel bus costs twice what full SPI costs.** It is the
+expensive one, by a wide margin, and it is the only decoder in the fleet
+that cannot reach 10 MS/s at all.
+
+**SPI is not one cost.** Fully wired it is 5 wu; clock-and-MOSI only, it
+is 3 — exactly as cheap as I2C or UART. The budget refusal names the
+**wiring**, not the protocol. If SPI feels expensive, it is because SPI
+is the protocol people habitually probe with all four wires attached.
+
+## §18.1 Your 10–12 MS/s — the number is right, the reason is not
+
+You said you assume roughly 10–12 MS/s of usable debug bandwidth. **That
+figure is real and it is 11.43 MS/s**, but it has nothing to do with
+decode cost:
+
+```
+link payload ceiling        10 000 000 B/s
+packed, 7 lanes (Port H)     7 bits = 0.875 B per sample
+                            ------------------------------
+10 000 000 / 0.875        =  11 428 571 S/s
+```
+
+It is a **link** number, not a CPU number. The decode budget allows
+26.7 MS/s for a thin SPI and 16 MS/s for a fat one; neither is anywhere
+near 11.4. What stops you at 11.4 MS/s is that **7 packed lanes at
+20 MS/s need 17.5 MB/s and the Ethernet carries 10.**
+
+| What crosses the wire at 20 MS/s | Bytes/s | vs the 10 MB/s link |
+|---|---|---|
+| raw 16-bit words | 40 000 000 | 4.0× over |
+| packed, 7 lanes | 17 500 000 | 1.75× over |
+| packed, 2 lanes (thin SPI) | 5 000 000 | fits |
+| **decoded 1 MHz SPI, COMPACT frames** | **250 000** | **2.5 % of the link** |
+
+That last row is the entire argument for R604–R606. Decoding a 1 MHz SPI
+bus on the board costs **20× less wire** than shipping even the
+two-lane packed stream — because decoded frames cost bytes per
+*transaction*, and packed samples cost bytes per *sample*, and the
+sample rate is 20× the byte rate of the bus you are watching.
+
+**So: your bandwidth problem is not SPI and it is not the decoder. It is
+that you are shipping samples when you could be shipping bytes.** The
+glue in §17 is what finally lets you stop.
+
+---
+
+# §19 — Performance: the three switches
+
+All three are in `enf.h`, all three default to safe, and **all five
+combinations of them produce an identical 464/464**. That last fact is
+the only reason it is responsible to offer them.
+
+| Switch | Default | What it trades |
+|---|---|---|
+| `ENF_DECODE_HINTS` | **1** | nothing — free, and cannot misplace code |
+| `ENF_DECODE_O3` | 0 | flash size, scoped to this one translation unit |
+| `ENF_DECODE_IN_ITCM` | 0 | **requires a linker change, or the board HardFaults** |
+
+`ENF_DECODE_HINTS` is on by default because `__builtin_expect` cannot
+move code or change a value; it only tells the compiler which way the
+fall-through should lie. Every engine is overwhelmingly "no edge this
+sample, return", and a capture that alternates between buses retrains
+the M7's predictor constantly.
+
+`ENF_DECODE_O3` is scoped with `#pragma GCC push_options` / `pop_options`
+so no other translation unit inherits an optimisation level it was not
+validated at.
+
+`ENF_DECODE_IN_ITCM` places `slot_step`, `ENF_DecodeFeed` and
+`ENF_DecodeFeedRun` in a `.itcm` section. **Read `firmware/enf/enf_itcm.ld`
+before enabling it.** Unlike `.sdram`, ITCM is not a NOLOAD scratch
+region: the code must be copied from flash before anything calls it, and
+a section declared without the copy jumps into uninitialised RAM on the
+first decoded edge. The fragment carries the section, the symbols and
+the copy loop; the default stays 0 so that nothing here can brick a
+board by being merged.
+
+**What to expect.** The decode path is a switch over small engines; its
+cost is instruction fetch, not arithmetic. ITCM should show up as a
+**lower worst case**, not a higher average — the average was already
+fine because the I-cache was warm. A capture does not fail because the
+mean was too slow; it fails because one sample landed badly while the
+cache was cold and the ring overran.
+
+**The honest ceiling on all of this**: the biggest decode win in the tree
+is still `FeedRun`, which divides an edge-driven engine's per-sample cost
+by the mean run length. A bus that is idle 90 % of the time stops costing
+anything while it is idle. No compiler flag competes with that.

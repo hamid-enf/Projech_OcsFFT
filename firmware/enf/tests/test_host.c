@@ -1563,6 +1563,316 @@ static int r605_uart_stim(uint16_t *w, uint8_t byte, uint32_t cell_q16, int lane
     return at;
 }
 
+/* =====================================================================
+ * R606 - the decode READ envelope.
+ *
+ * These replay mirror_r606_decode_transport.py's laws against the real
+ * builder. The mirror derived them with no C in sight; if the two ever
+ * disagree, one of them is wrong and the disagreement is the finding.
+ * ===================================================================== */
+
+#define R606_CAP 1024u
+
+static uint16_t r606_bm_len(uint16_t count) { return (uint16_t)((count + 7u) / 8u); }
+
+/* The parser, written to the enf.h layout and nothing else - deliberately
+ * NOT sharing code with the builder, so a shared mistake cannot hide. */
+static int r606_parse(const uint8_t *body, uint16_t len, ENF_DecodeFrame *out,
+                      uint16_t max_out, uint16_t *out_n, uint32_t *out_dropped,
+                      const char **why)
+{
+    uint16_t count, payload, bm, at, i, full = 0u;
+    uint64_t last_start = 0u;
+    uint8_t last_slot = 0u, last_kind = 0u;
+
+    *why = "";
+    if (body == NULL || len < ENF_DEC_REPLY_HEADER) { *why = "short"; return 0; }
+    *out_dropped = (uint32_t)body[0] | ((uint32_t)body[1] << 8)
+                 | ((uint32_t)body[2] << 16) | ((uint32_t)body[3] << 24);
+    count = (uint16_t)(body[4] | (body[5] << 8));
+    payload = (uint16_t)(body[6] | (body[7] << 8));
+    bm = r606_bm_len(count);
+    if ((uint32_t)len != (uint32_t)ENF_DEC_REPLY_HEADER + bm + payload) {
+        *why = "length"; return 0;
+    }
+    if (count > 0u && (body[ENF_DEC_REPLY_HEADER] & 1u) == 0u) {
+        *why = "frame0"; return 0;
+    }
+    for (i = 0u; i < count; i++) {
+        if (body[ENF_DEC_REPLY_HEADER + (i >> 3)] & (1u << (i & 7u))) full++;
+    }
+    if ((uint32_t)full * ENF_DEC_FRAME_FULL
+        + (uint32_t)(count - full) * ENF_DEC_FRAME_COMPACT != payload) {
+        *why = "bitmap"; return 0;
+    }
+    if (count > max_out) { *why = "room"; return 0; }
+    at = (uint16_t)(ENF_DEC_REPLY_HEADER + bm);
+    for (i = 0u; i < count; i++) {
+        if (body[ENF_DEC_REPLY_HEADER + (i >> 3)] & (1u << (i & 7u))) {
+            uint64_t s = 0u; int b;
+            for (b = 0; b < 8; b++) s |= ((uint64_t)body[at + b]) << (8 * b);
+            out[i].start = s;
+            out[i].duration = (uint16_t)(body[at + 8] | (body[at + 9] << 8));
+            out[i].slot = body[at + 10];
+            out[i].kind = body[at + 11];
+            out[i].value = (uint16_t)(body[at + 12] | (body[at + 13] << 8));
+            out[i].flags = (uint16_t)(body[at + 14] | (body[at + 15] << 8));
+            at = (uint16_t)(at + ENF_DEC_FRAME_FULL);
+            last_start = s; last_slot = out[i].slot; last_kind = out[i].kind;
+        } else {
+            out[i].start = last_start + body[at];
+            out[i].duration = 0u;
+            out[i].slot = last_slot;
+            out[i].kind = last_kind;
+            out[i].value = body[at + 1];
+            out[i].flags = 0u;
+            at = (uint16_t)(at + ENF_DEC_FRAME_COMPACT);
+            last_start = out[i].start;
+        }
+    }
+    *out_n = count;
+    return 1;
+}
+
+static void r606_frame(ENF_DecodeFrame *f, uint64_t start, uint16_t dur,
+                       uint8_t slot, uint8_t kind, uint16_t val, uint16_t flg)
+{
+    f->start = start; f->duration = dur; f->slot = slot;
+    f->kind = kind; f->value = val; f->flags = flg;
+}
+
+static void r606_decode_transport_tests(void)
+{
+    static uint8_t buf[R606_CAP];
+    static ENF_DecodeFrame src[512];
+    static ENF_DecodeFrame got[512];
+    ENF_DecodeCtx ctx;
+    uint16_t placed, used, n;
+    uint32_t dropped;
+    const char *why;
+    uint16_t i;
+
+    /* L05/L06 - one FULL frame, and frame 0 is always marked FULL. */
+    ENF_DecodeReset(&ctx);
+    r606_frame(&src[0], 1000u, 8u, 0u, 3u, 0x41u, 0u);
+    placed = ENF_DecodeBuildReply(&ctx, src, 1u, 0u, buf, R606_CAP, &used);
+    check("R606 L05 one FULL frame makes a 25-byte reply",
+          placed == 1u && used == (uint16_t)(ENF_DEC_REPLY_HEADER + 1u
+                                             + ENF_DEC_FRAME_FULL));
+    check("R606 L06 frame 0 is marked FULL",
+          (buf[ENF_DEC_REPLY_HEADER] & 1u) != 0u);
+
+    /* L07/L08/L09 - the second frame compacts, and survives the trip. */
+    ENF_DecodeReset(&ctx);
+    r606_frame(&src[0], 1000u, 8u, 0u, 3u, 0x41u, 0u);
+    r606_frame(&src[1], 1010u, 8u, 0u, 3u, 0x42u, 0u);
+    placed = ENF_DecodeBuildReply(&ctx, src, 2u, 0u, buf, R606_CAP, &used);
+    check("R606 L07 the second frame costs 2 bytes",
+          placed == 2u && used == (uint16_t)(ENF_DEC_REPLY_HEADER + 1u
+                                  + ENF_DEC_FRAME_FULL + ENF_DEC_FRAME_COMPACT));
+    check("R606 L08 the bitmap says FULL then COMPACT",
+          (buf[ENF_DEC_REPLY_HEADER] & 0x03u) == 0x01u);
+    check("R606 L09 the pair parses back",
+          r606_parse(buf, used, got, 512u, &n, &dropped, &why) && n == 2u
+          && got[0].start == 1000u && got[0].duration == 8u
+          && got[0].value == 0x41u
+          && got[1].start == 1010u && got[1].value == 0x42u
+          && got[1].slot == 0u && got[1].kind == 3u && got[1].flags == 0u);
+
+    /* L10 - an empty reply is legal and carries only the header. */
+    ENF_DecodeReset(&ctx);
+    placed = ENF_DecodeBuildReply(&ctx, src, 0u, 7u, buf, R606_CAP, &used);
+    check("R606 L10 an empty reply is the header alone",
+          placed == 0u && used == ENF_DEC_REPLY_HEADER
+          && r606_parse(buf, used, got, 512u, &n, &dropped, &why)
+          && n == 0u && dropped == 7u);
+
+    /* L11..L15 - the refusals, each for its own reason. */
+    ENF_DecodeReset(&ctx);
+    r606_frame(&src[0], 1000u, 8u, 0u, 3u, 0x41u, 0u);
+    r606_frame(&src[1], 1010u, 8u, 0u, 3u, 0x42u, 0u);
+    placed = ENF_DecodeBuildReply(&ctx, src, 2u, 0u, buf, R606_CAP, &used);
+    check("R606 L11 a short reply is refused",
+          !r606_parse(buf, 3u, got, 512u, &n, &dropped, &why));
+    buf[ENF_DEC_REPLY_HEADER] &= (uint8_t)0xFEu;
+    check("R606 L12 clearing frame 0's bit is refused by name",
+          !r606_parse(buf, used, got, 512u, &n, &dropped, &why)
+          && why[0] == 'f');
+    buf[ENF_DEC_REPLY_HEADER] |= 1u;
+    buf[6] = (uint8_t)(buf[6] + 2u);
+    check("R606 L13 a lying payload count is refused",
+          !r606_parse(buf, used, got, 512u, &n, &dropped, &why));
+    buf[6] = (uint8_t)(buf[6] - 2u);
+    buf[ENF_DEC_REPLY_HEADER] |= 2u;
+    check("R606 L14 a bitmap that needs more bytes than are there is refused",
+          !r606_parse(buf, used, got, 512u, &n, &dropped, &why)
+          && why[0] == 'b');
+    buf[ENF_DEC_REPLY_HEADER] &= (uint8_t)0xFDu;
+    check("R606 L15 a truncated payload is refused",
+          !r606_parse(buf, (uint16_t)(used - 1u), got, 512u, &n, &dropped, &why));
+
+    /* L17/L18 - the all-FULL ceiling is 63 frames in 1024 bytes. A frame
+     * is forced FULL by giving every one of them a flag. */
+    ENF_DecodeReset(&ctx);
+    for (i = 0u; i < 200u; i++) {
+        r606_frame(&src[i], (uint64_t)(1000u + i * 4u), 8u, 0u, 3u,
+                   (uint16_t)(i & 0xFFu), 0x20u);
+    }
+    placed = ENF_DecodeBuildReply(&ctx, src, 200u, 0u, buf, R606_CAP, &used);
+    check("R606 L17 an all-FULL reply stops at 63 frames", placed == 63u);
+    check("R606 L18 and it fits inside the 1024-byte ctl payload",
+          used <= R606_CAP
+          && used == (uint16_t)(ENF_DEC_REPLY_HEADER + r606_bm_len(63u)
+                                + 63u * ENF_DEC_FRAME_FULL));
+    check("R606 L18b the truncated reply still parses whole",
+          r606_parse(buf, used, got, 512u, &n, &dropped, &why) && n == 63u);
+
+    /* L19 - a mostly-COMPACT reply reaches 471. */
+    ENF_DecodeReset(&ctx);
+    for (i = 0u; i < 512u; i++) {
+        r606_frame(&src[i], (uint64_t)(1000u + i * 4u), 0u, 0u, 3u,
+                   (uint16_t)(i & 0xFFu), 0u);
+    }
+    placed = ENF_DecodeBuildReply(&ctx, src, 512u, 0u, buf, R606_CAP, &used);
+    check("R606 L19 a mostly-COMPACT reply reaches 471 frames", placed == 471u);
+    check("R606 L19b and it still fits", used <= R606_CAP);
+    check("R606 L19c and it parses back to 471 frames",
+          r606_parse(buf, used, got, 512u, &n, &dropped, &why) && n == 471u
+          && got[470].start == (uint64_t)(1000u + 470u * 4u));
+
+    /* L23..L28 - every reason a frame cannot compact. */
+    {
+        struct { const char *name; uint64_t start; uint8_t slot; uint8_t kind;
+                 uint16_t value; uint16_t flags; int expect_full; } cases[] = {
+            { "R606 L23 a delta over 255 forces FULL",
+              1000u + ENF_DEC_DELTA_MAX + 1u, 0u, 3u, 0x42u, 0u, 1 },
+            { "R606 L24 a delta of exactly 255 still compacts",
+              1000u + ENF_DEC_DELTA_MAX, 0u, 3u, 0x42u, 0u, 0 },
+            { "R606 L25 a value over 0xFF forces FULL",
+              1010u, 0u, 3u, 0x100u, 0u, 1 },
+            { "R606 L26 any flag forces FULL", 1010u, 0u, 3u, 0x42u, 0x20u, 1 },
+            { "R606 L27 a different slot forces FULL",
+              1010u, 1u, 3u, 0x42u, 0u, 1 },
+            { "R606 L28 a different kind forces FULL",
+              1010u, 0u, 4u, 0x42u, 0u, 1 }
+        };
+        size_t c;
+        for (c = 0u; c < sizeof(cases) / sizeof(cases[0]); c++) {
+            ENF_DecodeReset(&ctx);
+            r606_frame(&src[0], 1000u, 8u, 0u, 3u, 0x41u, 0u);
+            r606_frame(&src[1], cases[c].start, 8u, cases[c].slot,
+                       cases[c].kind, cases[c].value, cases[c].flags);
+            placed = ENF_DecodeBuildReply(&ctx, src, 2u, 0u, buf, R606_CAP, &used);
+            check(cases[c].name,
+                  placed == 2u
+                  && (((buf[ENF_DEC_REPLY_HEADER] >> 1) & 1u)
+                      == (unsigned)cases[c].expect_full));
+        }
+    }
+
+    /* L29 - the randomized round trip, on the bench's shared LCG and the
+     * SAME seed the Python mirror uses, so the two walk identical streams. */
+    {
+        uint64_t s = 0x5EED606u;
+        int streams, ok_streams = 0, compact_seen = 0, full_seen = 0;
+        for (streams = 0; streams < 600; streams++) {
+            uint16_t cnt, k;
+            uint64_t start;
+            uint8_t slot, kind;
+            int ok = 1;
+            s = s * 6364136223846793005ull + 1442695040888963407ull;
+            cnt = (uint16_t)(1u + ((s >> 33) & 0x7FFFFFFFu) % 24u);
+            s = s * 6364136223846793005ull + 1442695040888963407ull;
+            start = ((s >> 33) & 0x7FFFFFFFu) % 5000u;
+            s = s * 6364136223846793005ull + 1442695040888963407ull;
+            slot = (uint8_t)(((s >> 33) & 0x7FFFFFFFu) % 4u);
+            s = s * 6364136223846793005ull + 1442695040888963407ull;
+            kind = (uint8_t)(1u + ((s >> 33) & 0x7FFFFFFFu) % 5u);
+            for (k = 0u; k < cnt; k++) {
+                uint32_t r;
+                uint16_t val, flg, dur;
+                s = s * 6364136223846793005ull + 1442695040888963407ull;
+                r = (uint32_t)((s >> 33) & 0x7FFFFFFFu);
+                if (r % 9u == 0u) {
+                    s = s * 6364136223846793005ull + 1442695040888963407ull;
+                    slot = (uint8_t)(((s >> 33) & 0x7FFFFFFFu) % 4u);
+                    s = s * 6364136223846793005ull + 1442695040888963407ull;
+                    kind = (uint8_t)(1u + ((s >> 33) & 0x7FFFFFFFu) % 5u);
+                    s = s * 6364136223846793005ull + 1442695040888963407ull;
+                    start += 200u + ((s >> 33) & 0x7FFFFFFFu) % 600u;
+                } else {
+                    s = s * 6364136223846793005ull + 1442695040888963407ull;
+                    start += 1u + ((s >> 33) & 0x7FFFFFFFu) % 200u;
+                }
+                s = s * 6364136223846793005ull + 1442695040888963407ull;
+                r = (uint32_t)((s >> 33) & 0x7FFFFFFFu);
+                s = s * 6364136223846793005ull + 1442695040888963407ull;
+                val = (uint16_t)(((s >> 33) & 0x7FFFFFFFu)
+                                 % ((r % 7u == 0u) ? 0x200u : 0x100u));
+                s = s * 6364136223846793005ull + 1442695040888963407ull;
+                flg = (uint16_t)((((s >> 33) & 0x7FFFFFFFu) % 13u == 0u)
+                                 ? 0x20u : 0u);
+                s = s * 6364136223846793005ull + 1442695040888963407ull;
+                dur = (uint16_t)(((s >> 33) & 0x7FFFFFFFu) % 65536u);
+                r606_frame(&src[k], start, dur, slot, kind, val, flg);
+            }
+            ENF_DecodeReset(&ctx);
+            placed = ENF_DecodeBuildReply(&ctx, src, cnt, (uint32_t)streams,
+                                          buf, R606_CAP, &used);
+            if (placed != cnt) { ok = 0; }
+            if (ok && !r606_parse(buf, used, got, 512u, &n, &dropped, &why)) {
+                ok = 0;
+            }
+            if (ok && (n != cnt || dropped != (uint32_t)streams)) { ok = 0; }
+            for (k = 0u; ok && k < cnt; k++) {
+                int is_full = (buf[ENF_DEC_REPLY_HEADER + (k >> 3)]
+                               & (1u << (k & 7u))) != 0;
+                if (is_full) { full_seen = 1; } else { compact_seen = 1; }
+                if (got[k].start != src[k].start
+                    || got[k].slot != src[k].slot
+                    || got[k].kind != src[k].kind
+                    || got[k].value != src[k].value
+                    || got[k].flags != src[k].flags) { ok = 0; }
+                /* the duration is the ONE field the compact form drops */
+                if (is_full && got[k].duration != src[k].duration) { ok = 0; }
+            }
+            if (ok) { ok_streams++; }
+        }
+        check("R606 L29 600 randomized streams round trip", ok_streams == 600);
+        check("R606 L30 the streams exercised the compact form", compact_seen);
+        check("R606 L31 the streams exercised the full form", full_seen);
+    }
+
+    /* L38 - the undo. When a frame does not fit, the ctx must be left
+     * describing only the frames that WERE sent, or the next reply's
+     * deltas chain off a frame the host never saw. */
+    {
+        ENF_DecodeCtx a, b;
+        uint16_t used_a, used_b, placed_a;
+        static uint8_t small[64];
+        ENF_DecodeReset(&a);
+        for (i = 0u; i < 120u; i++) {
+            r606_frame(&src[i], (uint64_t)(1000u + i * 4u), 0u, 0u, 3u,
+                       (uint16_t)(i & 0xFFu), 0u);
+        }
+        placed_a = ENF_DecodeBuildReply(&a, src, 120u, 0u, small,
+                                        (uint16_t)sizeof(small), &used_a);
+        check("R606 L38 a small buffer stops cleanly, not mid-frame",
+              placed_a > 0u && placed_a < 120u && used_a <= sizeof(small)
+              && r606_parse(small, used_a, got, 512u, &n, &dropped, &why)
+              && n == placed_a);
+        /* the same frames, built one at a time into a context that only
+         * ever saw the accepted ones, must agree exactly */
+        ENF_DecodeReset(&b);
+        (void)ENF_DecodeBuildReply(&b, src, placed_a, 0u, buf, R606_CAP, &used_b);
+        check("R606 L39 the context matches one built from the sent frames only",
+              a.last_emit == b.last_emit && a.last_slot == b.last_slot
+              && a.last_kind == b.last_kind && a.have_last == b.have_last);
+        check("R606 L40 and the next reply continues the delta chain",
+              a.last_emit == src[placed_a - 1u].start);
+    }
+}
+
 static void r605_digital_fleet_tests(void)
 {
     ENF_DecodeCtx ctx;
@@ -4764,6 +5074,7 @@ int main(void)
     r604_packed_wire_tests();
     r604_hardware_decode_tests();
     r605_digital_fleet_tests();
+    r606_decode_transport_tests();
 
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;

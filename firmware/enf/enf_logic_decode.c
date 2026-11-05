@@ -39,6 +39,14 @@
 
 #define LANE_NONE 0xFFu
 
+#if ENF_DECODE_O3 && (defined(__GNUC__) || defined(__clang__))
+/* Scoped on purpose: popped at the end of the file, so no other
+ * translation unit inherits an optimisation level it was not
+ * validated at. */
+#pragma GCC push_options
+#pragma GCC optimize ("O3")
+#endif
+
 static uint8_t lane_of(uint16_t word, uint8_t lane)
 {
     if (lane >= 16u) {
@@ -745,7 +753,7 @@ static uint8_t nec_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
 /* One slot, one sample. Writes up to two frames into `scratch` (JTAG
  * reports TDI and TDO together) and returns how many it produced -
  * whether or not the caller has anywhere to put them. */
-static uint8_t slot_step(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
+ENF_DECODE_HOT static uint8_t slot_step(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
                          ENF_DecodeFrame *scratch)
 {
     switch (s->cfg.proto) {
@@ -783,7 +791,7 @@ static void publish(ENF_DecodeCtx *ctx, const ENF_DecodeFrame *f,
     *n = (uint8_t)(*n + 1u);
 }
 
-uint8_t ENF_DecodeFeed(ENF_DecodeCtx *ctx, uint16_t word,
+ENF_DECODE_HOT uint8_t ENF_DecodeFeed(ENF_DecodeCtx *ctx, uint16_t word,
                        ENF_DecodeFrame *out, uint8_t cap)
 {
     uint8_t n = 0u;
@@ -830,7 +838,7 @@ uint8_t ENF_DecodeFeed(ENF_DecodeCtx *ctx, uint16_t word,
  * The contract is the only thing that makes it safe, and it is checked
  * exhaustively in test_host.c against the slow path: the frames are
  * byte-identical, including their absolute indices. */
-uint8_t ENF_DecodeFeedRun(ENF_DecodeCtx *ctx, uint16_t word, uint32_t run,
+ENF_DECODE_HOT uint8_t ENF_DecodeFeedRun(ENF_DecodeCtx *ctx, uint16_t word, uint32_t run,
                           ENF_DecodeFrame *out, uint8_t cap)
 {
     uint8_t n = 0u;
@@ -1008,3 +1016,110 @@ uint32_t ENF_DecodeWireCost(uint32_t frames_per_sec, uint8_t compactable)
     }
     return frames_per_sec * width;
 }
+
+/* ------------------------------------------------------------------
+ * R606 - build the CmdDecodeRead reply. See enf.h for the layout and
+ * for why the framing lives here and not in the frame encoder.
+ *
+ * TWO PASSES, and the first version of this was wrong for a reason
+ * worth writing down. The bitmap's length depends on how many frames
+ * finally FIT, which is not known until the loop ends. Reserving it
+ * for the number of frames REQUESTED makes the arithmetic safe and the
+ * reply short: asked for 200 all-FULL frames in 1024 bytes it packed
+ * 61 where 63 fit, because it was paying for a 25-byte bitmap it only
+ * needed 8 bytes of. The capacity battery caught it.
+ *
+ * So: pass one measures - it runs the REAL encoder into a 16-byte
+ * scratch to learn each frame's width, tests each against the FINAL
+ * layout, and then rewinds the context. Pass two writes at the offset
+ * that is now known exactly. Neither pass re-implements the FULL vs
+ * COMPACT rule; both ask ENF_DecodeEncodeFrame, so the two can never
+ * drift from each other or from the host twin.
+ *
+ * Capacity is honoured exactly. The encoder mutates the ctx as it
+ * writes, so a frame that does not fit has its mutation undone from a
+ * saved copy; otherwise the next reply's compact deltas would chain
+ * off a frame the host never received. */
+uint16_t ENF_DecodeBuildReply(ENF_DecodeCtx *ctx, const ENF_DecodeFrame *frames,
+                              uint16_t count, uint32_t dropped,
+                              uint8_t *out, uint16_t cap, uint16_t *out_used)
+{
+    ENF_DecodeCtx start;
+    uint16_t placed = 0u;
+    uint16_t used = 0u;
+    uint16_t bm_len;
+    uint16_t i;
+    uint8_t *payload;
+    uint8_t *bitmap;
+
+    if (out_used != NULL) {
+        *out_used = 0u;
+    }
+    if (ctx == NULL || out == NULL || cap < ENF_DEC_REPLY_HEADER) {
+        return 0u;
+    }
+    if (frames == NULL) {
+        count = 0u;
+    }
+
+    /* ---- pass one: how many fit, measured against the final layout ---- */
+    start = *ctx;
+    for (i = 0u; i < count; i++) {
+        uint64_t save_emit = ctx->last_emit;
+        uint8_t save_slot = ctx->last_slot;
+        uint8_t save_kind = ctx->last_kind;
+        uint8_t save_have = ctx->have_last;
+        uint8_t scratch[ENF_DEC_FRAME_FULL];
+        uint8_t w;
+        uint32_t need;
+
+        w = ENF_DecodeEncodeFrame(ctx, &frames[i], scratch,
+                                  (uint8_t)ENF_DEC_FRAME_FULL);
+        need = (uint32_t)ENF_DEC_REPLY_HEADER
+             + (uint32_t)((placed + 1u + 7u) / 8u)
+             + (uint32_t)used + (uint32_t)w;
+        if (w == 0u || need > (uint32_t)cap) {
+            ctx->last_emit = save_emit;
+            ctx->last_slot = save_slot;
+            ctx->last_kind = save_kind;
+            ctx->have_last = save_have;
+            break;
+        }
+        used = (uint16_t)(used + w);
+        placed++;
+    }
+    *ctx = start;
+
+    /* ---- pass two: write it, at the offset pass one established ---- */
+    bm_len = (uint16_t)((placed + 7u) / 8u);
+    bitmap = out + ENF_DEC_REPLY_HEADER;
+    payload = bitmap + bm_len;
+    memset(bitmap, 0, bm_len);
+    used = 0u;
+    for (i = 0u; i < placed; i++) {
+        uint8_t w = ENF_DecodeEncodeFrame(ctx, &frames[i], payload + used,
+                                          (uint8_t)ENF_DEC_FRAME_FULL);
+        if (w == (uint8_t)ENF_DEC_FRAME_FULL) {
+            bitmap[i >> 3] = (uint8_t)(bitmap[i >> 3] | (1u << (i & 7u)));
+        }
+        used = (uint16_t)(used + w);
+    }
+
+    out[0] = (uint8_t)(dropped & 0xFFu);
+    out[1] = (uint8_t)((dropped >> 8) & 0xFFu);
+    out[2] = (uint8_t)((dropped >> 16) & 0xFFu);
+    out[3] = (uint8_t)((dropped >> 24) & 0xFFu);
+    out[4] = (uint8_t)(placed & 0xFFu);
+    out[5] = (uint8_t)((placed >> 8) & 0xFFu);
+    out[6] = (uint8_t)(used & 0xFFu);
+    out[7] = (uint8_t)((used >> 8) & 0xFFu);
+
+    if (out_used != NULL) {
+        *out_used = (uint16_t)(ENF_DEC_REPLY_HEADER + bm_len + used);
+    }
+    return placed;
+}
+
+#if ENF_DECODE_O3 && (defined(__GNUC__) || defined(__clang__))
+#pragma GCC pop_options
+#endif

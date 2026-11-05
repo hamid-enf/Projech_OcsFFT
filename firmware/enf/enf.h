@@ -394,6 +394,72 @@ extern "C" {
 #  define ENF_SECTION_SDRAM  /* no placement language: stays in .bss */
 #endif
 
+/* ------------------------------------------------------------------
+ * R606 - THE DECODE HOT PATH, and the three switches that move it.
+ *
+ * His request was "preprocessor directives, compiler pragmas, anything
+ * that raises performance". Here they are, and every one of them is
+ * OFF by default, because each one trades something real away and the
+ * default build must stay the build that is known to work.
+ *
+ * ENF_DECODE_IN_ITCM    place the decode engine in ITCM-RAM
+ * ENF_DECODE_O3         compile the decode engine at -O3
+ * ENF_DECODE_HINTS      give the compiler the branch probabilities
+ *
+ * ---- 1. ITCM ------------------------------------------------------
+ * The M7 fetches from ITCM in ONE cycle with no bus contention and no
+ * cache to miss. Flash on this part is 2-3 wait states at 480 MHz; the
+ * I-cache hides that until a capture evicts it, which is exactly when
+ * the decode path is hottest. 64 KB of ITCM sits unused in this design.
+ *
+ * THE CATCH, and it is a real one: unlike `.sdram`, ITCM is NOT a
+ * NOLOAD scratch section. The code must be COPIED from flash to ITCM
+ * before main() runs. If the section is declared without the copy, the
+ * board jumps into uninitialised RAM and HardFaults on the first
+ * decoded edge. firmware/enf/enf_itcm.ld carries both the section and
+ * the copy; paste it, or leave this switch at 0. That is why the
+ * default is 0 and why nothing here turns it on for you.
+ *
+ * ---- 2. -O3 -------------------------------------------------------
+ * The decode engines are small loops over a switch. -O3 unrolls and
+ * inlines them where -O2 will not. It costs flash, and ONLY the decode
+ * translation unit is affected - the pragma is scoped, so the rest of
+ * the firmware keeps the optimisation level it was validated at.
+ *
+ * ---- 3. branch hints ----------------------------------------------
+ * Every engine is overwhelmingly "no edge this sample, return". The
+ * M7's branch predictor learns that, but only after it has been
+ * trained, and a capture that alternates between buses retrains it
+ * constantly. Telling the compiler lets it lay the fall-through out
+ * straight and push the refusals off the hot line.
+ *
+ * NONE of these changes a single decoded value. The 464-check battery
+ * must pass identically with every combination, which is the only
+ * reason it is safe to offer them. */
+#ifndef ENF_DECODE_IN_ITCM
+#  define ENF_DECODE_IN_ITCM 0
+#endif
+#ifndef ENF_DECODE_O3
+#  define ENF_DECODE_O3 0
+#endif
+#ifndef ENF_DECODE_HINTS
+#  define ENF_DECODE_HINTS 1      /* free, and cannot misplace code */
+#endif
+
+#if ENF_DECODE_IN_ITCM && (defined(__GNUC__) || defined(__clang__))
+#  define ENF_DECODE_HOT __attribute__((section(".itcm")))
+#else
+#  define ENF_DECODE_HOT
+#endif
+
+#if ENF_DECODE_HINTS && (defined(__GNUC__) || defined(__clang__))
+#  define ENF_LIKELY(x)   __builtin_expect(!!(x), 1)
+#  define ENF_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#else
+#  define ENF_LIKELY(x)   (x)
+#  define ENF_UNLIKELY(x) (x)
+#endif
+
 /* C99 has no _Static_assert and this tree builds -std=c99 -Werror, so the
  * compile-time check is the typedef trick — used where a ledger number and a
  * buffer's real size must never drift apart. */
@@ -577,6 +643,7 @@ uint16_t ENF_LogicPackedBlock(uint16_t seq, uint32_t first, uint32_t samples,
 #define ENF_DEC_FRAME_FULL      16u
 #define ENF_DEC_FRAME_COMPACT    2u
 #define ENF_DEC_DELTA_MAX      255u
+#define ENF_DEC_REPLY_HEADER     8u   /* R606: dropped u32 + count u16 + payload u16 */
 
 #define ENF_DEC_PROTO_NONE       0u
 #define ENF_DEC_PROTO_SPI        1u
@@ -690,7 +757,10 @@ typedef struct {
     /* UART */
     uint8_t  rx_state;       /* 0 idle, 1 in frame */
     uint32_t rx_at;          /* samples since the start bit */
-    uint32_t rx_next;        /* the next sampling instant */
+    /* R606: rx_next went when R605 moved the walk to 16.16 (rx_next_q16).
+     * C does not warn about a struct field nothing writes, so it sat here
+     * looking like state while being permanently zero. The C# twin's
+     * RxNext was the same field and DID warn (CS0649); both are gone. */
     uint8_t  rx_bits;
     uint16_t rx_value;
     uint64_t rx_start;
@@ -767,6 +837,34 @@ uint8_t  ENF_DecodeCheckBudget(const ENF_DecodeCtx *ctx, uint32_t rate_hz,
 /* The caps word this flash advertises: bit N set means protocol N runs
  * on the board. Bit 0 is never set. */
 uint16_t ENF_DecodeCaps(void);
+
+/* ------------------------------------------------------------------
+ * R606 - the decode READ envelope (CmdDecodeRead = 0x26).
+ *
+ * ENF_DecodeEncodeFrame writes 16 bytes or 2, and NOTHING in those
+ * bytes says which it wrote. That was invisible for as long as nobody
+ * read the stream back; it stops being invisible the moment the host
+ * has to parse a reply. The frame encoder is unchanged - 435 checks
+ * and the C# twin rest on its exact bytes - so the framing goes in the
+ * REPLY, where it belongs, and costs ONE BIT a frame:
+ *
+ *   off 0  dropped      u32 LE   frames decoded and thrown away
+ *   off 4  count        u16 LE   frames in this reply
+ *   off 6  payload      u16 LE   bytes after the bitmap
+ *   off 8  bitmap       ceil(count/8) B, bit i set = frame i is FULL
+ *   off 8+bm            the frames, byte for byte as the encoder wrote
+ *
+ * Bit SET means FULL on purpose: frame 0 can never be compact, so bit 0
+ * is always 1 and a zeroed buffer is rejected instead of being read as
+ * a valid all-compact reply.
+ *
+ * Returns the number of frames actually placed, which may be fewer than
+ * `count` when `cap` runs out - the host then asks again. *out_used
+ * receives the bytes written. The ctx is left describing exactly the
+ * frames that WERE placed, so the next reply's deltas stay correct. */
+uint16_t ENF_DecodeBuildReply(ENF_DecodeCtx *ctx, const ENF_DecodeFrame *frames,
+                              uint16_t count, uint32_t dropped,
+                              uint8_t *out, uint16_t cap, uint16_t *out_used);
 
 uint32_t ENF_LogicCompact(const uint16_t *words, uint32_t count,
                           uint16_t *out_index, uint16_t *out_word,

@@ -57,6 +57,39 @@ TAP_COMPAT_METHODS = {
 # product tree. LogicRecordIntegrityProbe exercises success and status errors.
 # Exact kind/path/name only; do not exempt unrelated dead code.
 PUBLIC_COMPAT_METHODS = {
+    # ------------------------------------------------------------------
+    # R606: the decode transport glue has NO CALLER YET, and the census is
+    # right to say so. Both halves of the reason are worth recording,
+    # because the second one is a decision and not an oversight:
+    #
+    #  1. THE FIRMWARE HANDLER DOES NOT EXIST. enf_ctl.c does not yet
+    #     answer 0x24/0x25/0x26. A board flashed today replies
+    #     ST_BAD_CMD, which this layer turns into an honest "host decode"
+    #     sentence. Wiring a caller would exercise the fallback and
+    #     nothing else.
+    #
+    #  2. THE OBVIOUS CALL SITE WOULD BE A REGRESSION. The natural place
+    #     is LogicAnalyzerWindow.DescribeDecodeOffload, which runs on the
+    #     UI thread every time the readout refreshes. QueryDecodeCaps
+    #     issues a SERIAL COMMAND and blocks for up to CommandTimeoutMs.
+    #     Putting a blocking link round-trip in a readout path would
+    #     freeze the window on every settings change - in a round whose
+    #     subject is performance. It needs an async or cached-at-connect
+    #     path, which is its own piece of work.
+    #
+    # These stay whitelisted until the firmware handler lands; at that
+    # point the caller arrives with it and these five lines come out.
+    # See docs/HARDWARE_DECODE_R603.md §17.4.
+    ("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Decode.cs", "QueryDecodeCaps"):
+        "R606 transport glue; no caller until enf_ctl.c answers 0x24 (see HARDWARE_DECODE_R603.md §17.4)",
+    ("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Decode.cs", "ConfigureDecode"):
+        "R606 transport glue; no caller until enf_ctl.c answers 0x25",
+    ("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Decode.cs", "ReadDecodeFrames"):
+        "R606 transport glue; no caller until enf_ctl.c answers 0x26",
+    ("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Decode.cs", "DrainDecodeFrames"):
+        "R606 transport glue; the drain loop over ReadDecodeFrames, same gate",
+    ("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Decode.cs", "LaneByte"):
+        "R606 transport glue; the LANE_NONE 0xFF/-1 conversion ConfigureDecode uses",
     ("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs", "ReadLogicBlock"):
         "public direct logic block read, independently exercised by LogicRecordIntegrityProbe",
     # R526 preserves the voltage-only public wrapper for external callers;

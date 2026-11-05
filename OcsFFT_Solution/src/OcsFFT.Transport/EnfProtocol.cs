@@ -209,6 +209,14 @@ namespace Enf.OcsFFT.Transport
         public const byte CmdLogicStreamArm = 0x21;  // R185/R186: circular/DBM LA stream arm ([push u8] optional)
         public const byte CmdLogicStreamRead = 0x22; // R185: gapless unread slice [dropped u32 LE][LogicBlock]
         public const byte CmdPwmSyncStart = 0x23;    // R189: <10 ns synchronous multi-timer PWM pattern release ([mask u8])
+        // R604 reserved these three; R606 is where they start going out on
+        // the wire. A board flashed before R606 answers ST_BAD_CMD, and the
+        // host is required to fall back to decoding on the PC AND SAY SO -
+        // silently pretending the board did the work is the one behaviour
+        // that would make the offload feature a lie.
+        public const byte CmdDecodeCaps = 0x24;   // -> [protoMask u16][slots u8][ver u8]
+        public const byte CmdDecodeConfig = 0x25; // <- [slot u8][proto u8][...lanes/cell]
+        public const byte CmdDecodeRead = 0x26;   // -> the R606 decode reply envelope
         public const byte TagAdcPacing = 0x52;       // R185: 0 = Shared TIM6_TRGO (default, omitted), 1 = Independent TIM6/8/3
         public const byte TagLogicPush = 0x59;       // R186: u8 = 1 when autonomous UDP EvLogicStream push is active
         public const byte TagLogicLaneMask = 0x5A;   // R189: u16 active RLE lane bitmask (omitted when 0xFFFF)
