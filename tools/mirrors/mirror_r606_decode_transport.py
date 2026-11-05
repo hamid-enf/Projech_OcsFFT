@@ -551,6 +551,69 @@ check("L48 a full-duplex bus produces twice the frames of a half-duplex "
       len(spi_words(1, 2)) == 2 * len(spi_words(1, 2, have_miso=False)))
 
 
+
+# --------------------------------------------------------------------
+# L49..L52 - R609: the live decode duty gate.
+#
+# The live decoder runs on a DispatcherTimer, which means it runs ON THE
+# UI THREAD. A pass costing more than its own schedule is re-entered as
+# fast as the dispatcher can drain, the duty cycle passes 100 %, and the
+# window stops repainting. That is not a leak and not the chart - it is
+# a decode whose cost outgrew its schedule as the record filled.
+#
+# A fixed period cannot fix this, because the right period depends on
+# the machine and the record. A RATIO can: hold the decoder to 1/N of
+# wall time and the remaining (N-1)/N always belongs to the UI.
+LA = read("OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs")
+
+check("L49 the live decode gate is a ratio, not another fixed period",
+      "private const int LiveDecodeDutyDivisor" in LA)
+
+check("L50 the pass is measured, never estimated from sample count",
+      "_liveClock.ElapsedMilliseconds - decodeStartMs" in LA,
+      "an estimate is wrong on every machine but the one guessed for")
+
+check("L51 the gate blocks on measured cost, not only the 500 ms floor",
+      "if (now < _liveDecodeNextAllowedMs) return;" in LA)
+
+check("L52 a throttled decode admits it and names the control that fixes it",
+      "_liveDecodeThrottled" in LA and "narrow the decode span" in LA,
+      "a number with no remedy beside it just breeds distrust")
+
+
+def duty(cost_ms, divisor, secs=20, floor=500):
+    """Share of wall time the UI thread spends inside the decoder."""
+    t_ms = 0.0
+    last_sched = float(-floor)
+    next_allowed = 0.0
+    busy = 0.0
+    while t_ms < secs * 1000:
+        if t_ms - last_sched >= floor and (divisor is None or t_ms >= next_allowed):
+            last_sched = t_ms
+            busy += cost_ms
+            t_ms += cost_ms
+            if divisor is not None:
+                next_allowed = t_ms + cost_ms * (divisor - 1)
+        else:
+            t_ms += 33
+    return busy / (secs * 1000) * 100
+
+
+DIV = int(cs_const(LA, "LiveDecodeDutyDivisor", 5))
+
+check("L53 without the gate, a pass dearer than its floor eats the thread",
+      duty(900, None) > 95.0,
+      "his 8,000,000-sample span is exactly this case")
+
+check("L54 with the gate, the UI keeps its share whatever the pass costs",
+      all(duty(c, DIV) <= 100.0 / DIV + 3.0 for c in (120, 400, 700, 900, 1500, 4000)),
+      "the ratio must hold at every cost, which is the point of a ratio")
+
+check("L55 the gate never makes a CHEAP decode slower than the floor did",
+      duty(120, DIV) >= duty(120, None) - 5.0,
+      "throttling must cost nothing when there is nothing to throttle")
+
+
 # --------------------------------------------------------------------
 if __name__ == "__main__":
     bad = [c for c in CHECKS if not c[1]]

@@ -270,6 +270,23 @@ namespace Enf.OcsFFT.App.Views
         // re-decodes after this debounce; the capture path decodes at once.
         private readonly DispatcherTimer _autoDecodeTimer;
         private long _lastLiveDecodeScheduleMs;
+        // R609: what the LAST decode pass actually cost, and the earliest
+        // the next live pass may start. The live decode is driven by a
+        // DispatcherTimer, so RunDecodersCore() runs ON THE UI THREAD: a
+        // pass that takes 900 ms is 900 ms in which nothing repaints and
+        // no input is handled. With a fixed 500 ms gate and a span of
+        // 8,000,000 samples the duty cycle goes OVER 100 % and the window
+        // simply stops responding. These two fields turn the fixed gate
+        // into a self-tuning one.
+        private long _lastDecodeMs;
+        private long _liveDecodeNextAllowedMs;
+        private bool _liveDecodeThrottled;
+        /// <summary>R609: the live decoder may consume at most one part in
+        /// this many of wall-clock time. 5 => 20 % decode, 80 % left for
+        /// the UI. It is a RATIO, not a period, which is why it holds on a
+        /// slow laptop and on a 64 M record alike: the cost measures
+        /// itself.</summary>
+        private const int LiveDecodeDutyDivisor = 5;
         private const int LiveDecodeMaxSamples = 250000;
         private const int LiveDecodeMaxRowsPerInstance = 8192;
         // ==================================================================
@@ -644,7 +661,19 @@ namespace Enf.OcsFFT.App.Views
             {
                 _autoDecodeTimer.Stop();
                 if (_capture == null && !_liveRunning) return;
+                // R609: measure the pass. This is the only honest input to
+                // the duty-cycle gate below -- guessing from sample count
+                // would be wrong on every machine but the one guessed for.
+                long decodeStartMs = _liveClock.IsRunning ? _liveClock.ElapsedMilliseconds : 0L;
                 string summary = RunDecodersCore();
+                if (_liveClock.IsRunning)
+                {
+                    _lastDecodeMs = Math.Max(0L, _liveClock.ElapsedMilliseconds - decodeStartMs);
+                    // Hold the UI thread for at most 1/N of wall time.
+                    long quiet = _lastDecodeMs * (LiveDecodeDutyDivisor - 1);
+                    _liveDecodeNextAllowedMs = _liveClock.ElapsedMilliseconds + quiet;
+                    _liveDecodeThrottled = quiet > 500L;
+                }
                 if (summary != null) HintText.Text = summary;
             };
             BaudBox.TextChanged += delegate { ScheduleAutoDecode(); };
@@ -3766,6 +3795,9 @@ namespace Enf.OcsFFT.App.Views
             _liveMeasuredRxRate = 0.0;
             _liveLaneEdgeSummary = "";
             _lastLiveDecodeScheduleMs = -500;
+            _lastDecodeMs = 0L;                 // R609: a new run, no history yet
+            _liveDecodeNextAllowedMs = 0L;
+            _liveDecodeThrottled = false;
             _liveStop = false;
             _liveDirty = false;
             _livePushedSamples = 0;
@@ -5323,7 +5355,17 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_loadingEditor || !_liveRunning || _liveRecord == null || _autoDecodeTimer == null) return;
             long now = _liveClock.ElapsedMilliseconds;
+            // R609: two gates, and the SECOND one is the one that matters.
+            // The 500 ms floor keeps a cheap decode from running every
+            // frame. The duty gate keeps an EXPENSIVE decode from running
+            // before the UI has had its share of the time -- without it a
+            // pass costing more than 500 ms is re-entered as fast as the
+            // dispatcher can drain, which is what "it freezes after a few
+            // seconds" actually is. It is not a leak and not the chart:
+            // it is a decode whose cost grew past its own schedule as the
+            // record filled.
             if (now - _lastLiveDecodeScheduleMs < 500) return;
+            if (now < _liveDecodeNextAllowedMs) return;
             _lastLiveDecodeScheduleMs = now;
             if (!_autoDecodeTimer.IsEnabled) _autoDecodeTimer.Start();
         }
@@ -5521,6 +5563,23 @@ namespace Enf.OcsFFT.App.Views
                 {
                     text += " \u00b7 " + dropped.ToString("N0", CultureInfo.InvariantCulture)
                         + " oldest samples already rotated out";
+                }
+            }
+            // R609: the cost, in the open. A decode span is a promise to
+            // do work twice a second; the user is entitled to see what he
+            // promised. When the duty gate is holding the rate down, say
+            // so AND say which control fixes it -- a number with no remedy
+            // next to it just makes people distrust the window.
+            if (_liveRunning && _lastDecodeMs > 0L)
+            {
+                text += " \u00b7 " + _lastDecodeMs.ToString("N0", CultureInfo.InvariantCulture)
+                    + " ms/pass";
+                if (_liveDecodeThrottled)
+                {
+                    text += " \u2014 (!) costs more than its own schedule, so live decode is"
+                        + " held to 1/" + LiveDecodeDutyDivisor.ToString(CultureInfo.InvariantCulture)
+                        + " of the time to keep the window responsive;"
+                        + " narrow the decode span for a faster live refresh";
                 }
             }
             DecodeCoverageText.Text = text;
