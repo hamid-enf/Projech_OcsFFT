@@ -324,6 +324,14 @@ namespace Enf.OcsFFT.App.Views
         private int _lastDecodeWindowsRun;
         private int _lastDecodeGuardFrames;
         private bool _stopLiveOnOverflow;
+        // R610: board-side push overruns survived under the "continue"
+        // policy. Counted separately from the host ring's DroppedSamples,
+        // because they are NOT the same event and conflating them is what
+        // made the old message so confusing: one is "your rolling window
+        // scrolled", the other is "the link could not keep up and there is
+        // a real hole in the stream".
+        private long _livePushGapSamples;
+        private long _livePushGapEvents;
 
         /// <summary>R603/C42 — the live CHART's tail ceiling, named at last.
         /// 1,048,576 samples is 4 MB of lane words per repaint and the honest
@@ -3795,6 +3803,8 @@ namespace Enf.OcsFFT.App.Views
             _liveMeasuredRxRate = 0.0;
             _liveLaneEdgeSummary = "";
             _lastLiveDecodeScheduleMs = -500;
+            _livePushGapSamples = 0L;           // R610: per-run, like the overrun counter
+            _livePushGapEvents = 0L;
             _lastDecodeMs = 0L;                 // R609: a new run, no history yet
             _liveDecodeNextAllowedMs = 0L;
             _liveDecodeThrottled = false;
@@ -3930,10 +3940,38 @@ namespace Enf.OcsFFT.App.Views
                                     if (dropped > 0)
                                     {
                                         System.Threading.Interlocked.Add(ref _liveStreamOverruns, (long)dropped);
-                                        freezeAfterPushInterruption = true;
-                                        throw new InvalidOperationException("push stream reported "
-                                            + dropped.ToString(CultureInfo.InvariantCulture)
-                                            + " dropped sample(s); the affected payload was not accepted because an older board may hide a gap inside it");
+                                        // R610: this used to throw unconditionally, which
+                                        // made Live unusable above ~1 MS/s: the board's
+                                        // arena absorbs the shortfall for a second or two
+                                        // and then reports an overrun, and the whole run
+                                        // ended on the first one.
+                                        //
+                                        // The user already HAS a control for this -- the
+                                        // loss policy -- and the push path was the one
+                                        // place that ignored it. "Stop" still stops. But
+                                        // "continue" now means what it says: count the
+                                        // loss, and mark the next append as a SEAM.
+                                        //
+                                        // The seam is the whole reason this is safe. The
+                                        // worry in the old comment was real: an RLE payload
+                                        // can hide a gap inside it, so samples either side
+                                        // of the hole must never be read as adjacent. A
+                                        // discontinuity does exactly that -- LiveRecord
+                                        // records the burst boundary, DeepDecodePlanner
+                                        // widens it, and no decoder reads across it. The
+                                        // affected payload is still refused; what changed
+                                        // is that the RUN survives it.
+                                        if (_stopLiveOnOverflow)
+                                        {
+                                            freezeAfterPushInterruption = true;
+                                            throw new InvalidOperationException("push stream reported "
+                                                + dropped.ToString(CultureInfo.InvariantCulture)
+                                                + " dropped sample(s); the affected payload was not accepted because an older board may hide a gap inside it");
+                                        }
+                                        System.Threading.Interlocked.Add(ref _livePushGapSamples, (long)dropped);
+                                        System.Threading.Interlocked.Increment(ref _livePushGapEvents);
+                                        firstSlice = true;   // the NEXT accepted slice opens a new burst
+                                        continue;            // this payload is still refused
                                     }
                                     if (span == null || span.Length == 0) break;
                                     var words = new uint[span.Length];
@@ -5563,6 +5601,19 @@ namespace Enf.OcsFFT.App.Views
                 {
                     text += " \u00b7 " + dropped.ToString("N0", CultureInfo.InvariantCulture)
                         + " oldest samples already rotated out";
+                }
+                // R610: the OTHER kind of loss, named as the different thing
+                // it is. Rotation means the window scrolled; a push gap means
+                // the link could not keep up and the stream has a hole in it.
+                long gapSamples = System.Threading.Interlocked.Read(ref _livePushGapSamples);
+                long gapEvents = System.Threading.Interlocked.Read(ref _livePushGapEvents);
+                if (gapEvents > 0L)
+                {
+                    text += " \u00b7 (!) " + gapEvents.ToString("N0", CultureInfo.InvariantCulture)
+                        + " link overrun(s), "
+                        + gapSamples.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples never arrived \u2014 seams marked, no decoder reads across them;"
+                        + " lower the sample rate or fewer lanes to stop the link losing data";
                 }
             }
             // R609: the cost, in the open. A decode span is a promise to

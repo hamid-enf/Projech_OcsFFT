@@ -829,102 +829,133 @@
                      clicking a row zooms the chart to that frame; clicking an
                      inline band selects its row; Export writes every row that
                      matches the filter (not just the visible page). -->
-                <WrapPanel x:Name="DecodeFilterRow" Grid.Row="4" Margin="0,6,0,2">
-                    <TextBlock Text="{DynamicResource Str.Filter}" VerticalAlignment="Center" />
-                    <TextBox x:Name="DecodeFilterBox" MinWidth="150" Margin="6,0,0,0" VerticalAlignment="Center"
-                             TextChanged="OnDecodeFilterChanged"
-                             ToolTip="Filter rows by kind or text (case-insensitive). Empty = all rows." />
-                    <TextBlock x:Name="DecodeCountText" VerticalAlignment="Center" Margin="10,0,0,0"
-                               FontSize="11" FontFamily="Consolas"
-                               Foreground="{DynamicResource Brush.TextDim}" Text="0 rows" />
-                    <Button x:Name="ExportDecodeButton" Content="{DynamicResource Str.Export}" MinWidth="80" Margin="12,0,0,0"
-                            Click="OnExportDecode" IsEnabled="False"
-                            ToolTip="Export the rows matching the current filter to CSV (all of them, not just the visible page)." />
-                    <TextBlock Text="Pattern" VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"
-                               Foreground="{DynamicResource Brush.TextDim}" />
-                    <TextBox x:Name="PatternBox" MinWidth="110" Margin="6,0,0,0" VerticalAlignment="Center"
-                             KeyDown="OnPatternKeyDown"
-                             ToolTip="Byte-sequence search over the decoded streams — hex (45 4E 46) or text (ENF). Enter / Find jumps through the matches." />
-                    <Button x:Name="PatternFindButton" Content="Find" MinWidth="64" Margin="6,0,0,0" Click="OnFindPattern" />
-                    <TextBlock x:Name="SearchStatus" VerticalAlignment="Center" Margin="10,0,0,0"
-                               FontSize="11" FontFamily="Consolas"
-                               Foreground="{DynamicResource Brush.TextDim}" Text="" />
+                <!-- ==================================================================
+                     R610 - THE DECODE STRIP, REBUILT.
 
-                    <!-- R603 - THE DEEP-RECORD DECODE MENU (his report: the
-                         logic analyzer stops decoding well above 1 Msample).
-                         The live decode used to be a hard 250,000-sample tail
-                         of a record whose budget reaches 100 GB. The span is
-                         his choice now; the decoder still never sees more than
-                         one bounded planner window at a time, so a deep record
-                         costs time, never responsiveness - and the coverage
-                         line says out loud how much of the record was read. -->
-                    <Rectangle Width="1" Height="18" Margin="16,0,10,0" VerticalAlignment="Center"
-                               Fill="{DynamicResource Brush.Border}" />
-                    <TextBlock Text="decode span:" VerticalAlignment="Center" FontSize="11"
-                               Foreground="{DynamicResource Brush.TextDim}"
-                               ToolTip="How many of the NEWEST live samples one decode pass reads. A frozen capture is never restricted here - its depth is already the depth you asked for." />
-                    <ComboBox x:Name="DecodeSpanCombo" MinWidth="128" Margin="6,0,0,0" SelectedIndex="2"
-                              VerticalAlignment="Center" SelectionChanged="OnDecodeSpanChanged"
-                              ToolTip="Live decode span. 250 k was the old hard-wired limit; 8 M is the default; 'whole record' decodes everything the memory budget still holds.">
-                        <ComboBoxItem Content="newest 250 k" />
-                        <ComboBoxItem Content="newest 1 M" />
-                        <ComboBoxItem Content="newest 8 M" />
-                        <ComboBoxItem Content="newest 64 M" />
-                        <ComboBoxItem Content="whole record" />
-                    </ComboBox>
+                     What was wrong: ten unrelated control groups lived in ONE
+                     flat WrapPanel. A WrapPanel breaks between CHILDREN, so at
+                     most window widths it broke between a label and the combo
+                     it labels - "decode span:" on one line, its value on the
+                     next - and the two long monospace readouts at the end
+                     shoved everything around every time a number changed.
 
-                    <!-- R603 - the data-loss policy (his order: give the
-                         "no data must be lost" discussion a menu). The ring is
-                         the right default for an always-on instrument and its
-                         drops are already counted - but counting a loss is not
-                         the same as refusing one. -->
-                    <TextBlock Text="when memory fills:" VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"
-                               Foreground="{DynamicResource Brush.TextDim}"
-                               ToolTip="What the live record does when its memory budget is reached." />
-                    <ComboBox x:Name="DataLossPolicyCombo" MinWidth="150" Margin="6,0,0,0" SelectedIndex="0"
-                              VerticalAlignment="Center" SelectionChanged="OnDataLossPolicyChanged"
-                              ToolTip="Rotate: the oldest samples leave, counted, and the capture continues (the always-on default). Stop: the capture ends the moment a sample would be lost, so the record you keep is provably complete.">
-                        <ComboBoxItem Content="rotate oldest (ring)" />
-                        <ComboBoxItem Content="stop - lose nothing" />
-                    </ComboBox>
+                     The fix is structural, not cosmetic:
+                       1. THREE BANDS by purpose, not one queue.
+                            rows you read  /  how live decodes  /  what it cost
+                       2. Every label+control is ONE horizontal StackPanel, so
+                          the wrap algorithm treats the pair as an atom and can
+                          never split it.
+                       3. The two status readouts get their own band at the
+                          bottom, where growing text pushes nothing.
 
-                    <!-- R604 - WHERE the decoding happens (his idea 1:
-                         «این دیکد رو روی خود برد انجام بدیم»). On the board, a decoded
-                         byte costs ~2 bytes of link instead of ~2 bytes per
-                         SAMPLE, so a bus that cannot be streamed raw can still
-                         be read. The third entry is his high-performance
-                         variant: ship the DATA line only and REBUILD the clock
-                         on the host from the configured decode frequency - the
-                         cheapest wire of all, and the one whose waveform is a
-                         drawing rather than a measurement. Old firmware simply
-                         refuses the command and the app falls back to host
-                         decoding, saying so. -->
-                    <TextBlock Text="decode on:" VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"
-                               Foreground="{DynamicResource Brush.TextDim}"
-                               ToolTip="Which end of the wire runs the decoders." />
-                    <ComboBox x:Name="DecodeSourceCombo" MinWidth="188" Margin="6,0,0,0" SelectedIndex="0"
-                              VerticalAlignment="Center" SelectionChanged="OnDecodeSourceChanged"
-                              ToolTip="Host: the board streams lanes and this PC decodes them - every sample is real, and the link is the limit. Board: the board decodes and streams only the results, which is far cheaper but shows you only what the board found. Board + rebuilt clock: only the data line is carried and the clock waveform is DRAWN from the configured frequency - fastest, and the drawn lanes are labelled 'reconstructed' everywhere they appear.">
-                        <ComboBoxItem Content="host (lanes on the wire)" />
-                        <ComboBoxItem Content="board (results on the wire)" />
-                        <ComboBoxItem Content="board + rebuilt clock" />
-                    </ComboBox>
+                     The name DecodeFilterRow stays: SetWorkspaceMode toggles
+                     its Visibility.
+                     ================================================================== -->
+                <StackPanel x:Name="DecodeFilterRow" Grid.Row="4" Margin="0,6,0,2">
 
-                    <!-- R604 - the honest bandwidth line. The Max-Perf sheet
-                         still claims 20 MS/s; sixteen raw lanes at that rate
-                         are 40 MB/s against a ~10 MB/s link. This readout does
-                         the arithmetic for the lanes he actually enabled and
-                         says, in the same sentence, whether it fits. -->
-                    <TextBlock x:Name="WireBudgetText" VerticalAlignment="Center" Margin="12,0,0,0"
-                               FontSize="11" FontFamily="Consolas"
-                               Foreground="{DynamicResource Brush.TextDim}" Text="wire: idle"
-                               ToolTip="What the enabled lanes cost on the link at the selected rate, and whether the link can carry it." />
+                    <!-- BAND 1 - the rows themselves: find them, search them, export them. -->
+                    <WrapPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,4">
+                            <TextBlock Text="{DynamicResource Str.Filter}" VerticalAlignment="Center" />
+                            <TextBox x:Name="DecodeFilterBox" MinWidth="150" Margin="6,0,0,0" VerticalAlignment="Center"
+                                     TextChanged="OnDecodeFilterChanged"
+                                     ToolTip="Filter rows by kind or text (case-insensitive). Empty = all rows." />
+                            <TextBlock x:Name="DecodeCountText" VerticalAlignment="Center" Margin="10,0,0,0"
+                                       FontSize="11" FontFamily="Consolas"
+                                       Foreground="{DynamicResource Brush.TextDim}" Text="0 rows" />
+                        </StackPanel>
 
-                    <TextBlock x:Name="DecodeCoverageText" VerticalAlignment="Center" Margin="12,0,0,0"
-                               FontSize="11" FontFamily="Consolas"
-                               Foreground="{DynamicResource Brush.TextDim}" Text="no decode yet"
-                               ToolTip="How much of the record the last decode pass actually covered." />
-                </WrapPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,4">
+                            <TextBlock Text="Pattern" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="PatternBox" MinWidth="110" Margin="6,0,0,0" VerticalAlignment="Center"
+                                     KeyDown="OnPatternKeyDown"
+                                     ToolTip="Byte-sequence search over the decoded streams - hex (45 4E 46) or text (ENF). Enter / Find jumps through the matches." />
+                            <Button x:Name="PatternFindButton" Content="Find" MinWidth="64" Margin="6,0,0,0" Click="OnFindPattern" />
+                            <TextBlock x:Name="SearchStatus" VerticalAlignment="Center" Margin="10,0,0,0"
+                                       FontSize="11" FontFamily="Consolas"
+                                       Foreground="{DynamicResource Brush.TextDim}" Text="" />
+                        </StackPanel>
+
+                        <Button x:Name="ExportDecodeButton" Content="{DynamicResource Str.Export}" MinWidth="80"
+                                Margin="0,0,0,4" VerticalAlignment="Center"
+                                Click="OnExportDecode" IsEnabled="False"
+                                ToolTip="Export the rows matching the current filter to CSV (all of them, not just the visible page)." />
+                    </WrapPanel>
+
+                    <!-- BAND 2 - the three settings that decide what a live decode
+                         pass actually does. They belong together because they trade
+                         against each other: a wider span costs time, the policy says
+                         what happens when the budget runs out, and the source decides
+                         whether the link or this PC is the limit. -->
+                    <Border Margin="0,6,0,0" Padding="9,7" CornerRadius="5"
+                            Background="#FF191D28" BorderBrush="#FF2F3B52" BorderThickness="1">
+                        <StackPanel>
+                            <TextBlock Text="LIVE DECODE" FontSize="10" FontWeight="Bold" Margin="0,0,0,6"
+                                       Foreground="#FF7DD3FC" />
+                            <WrapPanel>
+                                <!-- R603 - the deep-record decode menu. -->
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,20,4">
+                                    <TextBlock Text="span" VerticalAlignment="Center" FontSize="11" Width="42"
+                                               Foreground="{DynamicResource Brush.TextDim}"
+                                               ToolTip="How many of the NEWEST live samples one decode pass reads. A frozen capture is never restricted here - its depth is already the depth you asked for." />
+                                    <ComboBox x:Name="DecodeSpanCombo" MinWidth="128" SelectedIndex="2"
+                                              VerticalAlignment="Center" SelectionChanged="OnDecodeSpanChanged"
+                                              ToolTip="Live decode span. Every pass re-reads this many samples, so this is the single biggest lever on live smoothness: 250 k is cheap, 8 M is the default, 'whole record' decodes everything the budget still holds.">
+                                        <ComboBoxItem Content="newest 250 k" />
+                                        <ComboBoxItem Content="newest 1 M" />
+                                        <ComboBoxItem Content="newest 8 M" />
+                                        <ComboBoxItem Content="newest 64 M" />
+                                        <ComboBoxItem Content="whole record" />
+                                    </ComboBox>
+                                </StackPanel>
+
+                                <!-- R603/R610 - the loss policy. R610: it now governs
+                                     BOTH kinds of loss, which is why the wording changed
+                                     from "when memory fills" to "on sample loss". -->
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,20,4">
+                                    <TextBlock Text="on loss" VerticalAlignment="Center" FontSize="11" Width="52"
+                                               Foreground="{DynamicResource Brush.TextDim}"
+                                               ToolTip="What live does when samples are lost - either because the host memory budget filled, or because the board's push stream overran." />
+                                    <ComboBox x:Name="DataLossPolicyCombo" MinWidth="168" SelectedIndex="0"
+                                              VerticalAlignment="Center" SelectionChanged="OnDataLossPolicyChanged"
+                                              ToolTip="Continue: the loss is counted, a seam is marked so no decoder reads across the hole, and live keeps running. Stop: live ends at the first lost sample, so the record you keep is provably complete. Continue is the right default for an always-on instrument; Stop is the right one when you are about to trust the record.">
+                                        <ComboBoxItem Content="continue, mark the seam" />
+                                        <ComboBoxItem Content="stop - lose nothing" />
+                                    </ComboBox>
+                                </StackPanel>
+
+                                <!-- R604 - WHERE the decoding happens. -->
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,20,4">
+                                    <TextBlock Text="run on" VerticalAlignment="Center" FontSize="11" Width="48"
+                                               Foreground="{DynamicResource Brush.TextDim}"
+                                               ToolTip="Which end of the wire runs the decoders." />
+                                    <ComboBox x:Name="DecodeSourceCombo" MinWidth="188" SelectedIndex="0"
+                                              VerticalAlignment="Center" SelectionChanged="OnDecodeSourceChanged"
+                                              ToolTip="Host: the board streams lanes and this PC decodes them - every sample is real, and the link is the limit. Board: the board decodes and streams only the results, which is far cheaper but shows you only what the board found. Board + rebuilt clock: only the data line is carried and the clock waveform is DRAWN from the configured frequency - fastest, and the drawn lanes are labelled 'reconstructed' everywhere they appear.">
+                                        <ComboBoxItem Content="host (lanes on the wire)" />
+                                        <ComboBoxItem Content="board (results on the wire)" />
+                                        <ComboBoxItem Content="board + rebuilt clock" />
+                                    </ComboBox>
+                                </StackPanel>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- BAND 3 - what it actually cost. Its own band because these
+                         two strings GROW, and anything sharing a line with them gets
+                         shoved sideways every time a number changes. -->
+                    <WrapPanel Margin="0,6,0,0">
+                        <TextBlock x:Name="WireBudgetText" VerticalAlignment="Center" Margin="0,0,16,0"
+                                   FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Brush.TextDim}" Text="wire: idle"
+                                   ToolTip="What the enabled lanes cost on the link at the selected rate, and whether the link can carry it." />
+                        <TextBlock x:Name="DecodeCoverageText" VerticalAlignment="Center"
+                                   FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Brush.TextDim}" Text="no decode yet"
+                                   ToolTip="How much of the record the last decode pass actually covered, and what that pass cost." />
+                    </WrapPanel>
+                </StackPanel>
                     <TabControl x:Name="DecodeResultsTabs" Grid.Row="5" Margin="0,8,0,0" Height="320">
                         <TabItem Header="Decode rows">
 <ListView x:Name="DecodeList" Grid.Column="0" FontSize="11.5" ScrollViewer.HorizontalScrollBarVisibility="Auto"

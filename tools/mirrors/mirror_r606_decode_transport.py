@@ -614,6 +614,65 @@ check("L55 the gate never makes a CHEAP decode slower than the floor did",
       "throttling must cost nothing when there is nothing to throttle")
 
 
+
+# --------------------------------------------------------------------
+# L56..L62 - R610: two different events were both called "dropped".
+#
+#   ROTATION  the host ring reached its budget and the oldest samples
+#             scrolled out. The window moved. Nothing is missing from
+#             the stream; you just are not keeping all of it.
+#   LINK GAP  the board's push stream overran. Samples never arrived.
+#             There is a real HOLE, and the samples either side of it
+#             are NOT adjacent in time.
+#
+# The loss-policy combo governed the first and was ignored by the
+# second, which always threw. So a user who had chosen "continue" still
+# lost the run on the first overrun -- which above ~1 MS/s arrives in a
+# second or two. The seam machinery to handle it honestly already
+# existed and was simply never reached.
+XAML = read("OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml")
+
+check("L56 the push path consults the loss policy instead of always throwing",
+      "if (_stopLiveOnOverflow)" in LA and "_livePushGapSamples" in LA)
+
+check("L57 continuing marks a SEAM, so no decoder reads across the hole",
+      "firstSlice = true;   // the NEXT accepted slice opens a new burst" in LA,
+      "this is the whole reason continuing is safe")
+
+check("L58 the lossy payload is still refused, only the RUN survives",
+      "continue;            // this payload is still refused" in LA)
+
+check("L59 'stop - lose nothing' still stops, unchanged",
+      "an older board may hide a gap inside it" in LA)
+
+check("L60 a link gap is counted apart from a ring rotation",
+      "_livePushGapEvents" in LA and "link overrun(s)" in LA,
+      "conflating them is what made the old message unreadable")
+
+# Match the LABEL, not the prose: the first version of this law searched
+# the whole file and found the phrase inside the comment that explains
+# the rename. A law that a comment can satisfy is not a law.
+check("L61 the policy's own wording covers both kinds of loss now",
+      "continue, mark the seam" in XAML
+      and 'Text="when memory fills:"' not in XAML)
+
+# ---- the layout law --------------------------------------------------
+# A WrapPanel breaks between CHILDREN. A label and its combo sitting as
+# two siblings can therefore land on different lines. Pairing them in a
+# horizontal StackPanel makes them one atom.
+import re as _re
+_strip = XAML[XAML.index('x:Name="DecodeFilterRow"'):XAML.index('<TabControl x:Name="DecodeResultsTabs"')]
+_combos = _re.findall(r'<ComboBox x:Name="(\w+)"', _strip)
+_atoms = _re.findall(r'<StackPanel Orientation="Horizontal".*?</StackPanel>', _strip, _re.S)
+check("L62 every combo in the decode strip is paired with its label in one atom",
+      all(any(('x:Name="%s"' % c) in a for a in _atoms) for c in _combos),
+      "loose combos: " + ", ".join(
+          c for c in _combos if not any(('x:Name="%s"' % c) in a for a in _atoms)))
+
+check("L63 the strip keeps the name SetWorkspaceMode toggles",
+      'x:Name="DecodeFilterRow"' in XAML)
+
+
 # --------------------------------------------------------------------
 if __name__ == "__main__":
     bad = [c for c in CHECKS if not c[1]]
