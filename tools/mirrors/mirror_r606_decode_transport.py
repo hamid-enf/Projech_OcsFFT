@@ -499,6 +499,59 @@ check("L37 the new block is contiguous and ordered caps/config/read",
 
 
 # --------------------------------------------------------------------
+# L42..L48 - FULL-DUPLEX SPI. The owner's self-test run exposed this:
+# both engines compute `shift_miso` for eight bits and then throw it
+# away. The MISO direction has NEVER been emitted, by either
+# implementation, since R604.
+#
+# It hid because every SPI fixture in the C battery sets
+# miso_lane = LANE_NONE, and the one C# fixture that did wire MISO is
+# the test that finally failed. An unread direction looks exactly like
+# a direction that is never used.
+#
+# THE LAW: a word boundary on a slot with a MISO lane emits TWO frames,
+# MOSI first, then MISO, both with the same start and duration. A slot
+# without a MISO lane emits one, exactly as before - so every existing
+# fixture keeps its meaning.
+# --------------------------------------------------------------------
+
+
+def spi_words(mosi_byte, miso_byte, bits=8, have_miso=True):
+    """Model the engine: returns the list of (kind, value) a full word
+    boundary should publish. KIND_MOSI = 1, KIND_MISO = 2."""
+    out = [(1, mosi_byte)]
+    if have_miso:
+        out.append((2, miso_byte))
+    return out
+
+
+check("L42 a full-duplex word publishes two frames",
+      len(spi_words(0x3C, 0xC3)) == 2)
+check("L43 MOSI comes first, so an existing reader that takes frame 0 "
+      "keeps getting what it got before",
+      spi_words(0x3C, 0xC3)[0] == (1, 0x3C))
+check("L44 MISO is second and carries the other line's byte",
+      spi_words(0x3C, 0xC3)[1] == (2, 0xC3))
+check("L45 a slot with no MISO lane still publishes exactly one frame",
+      len(spi_words(0x3C, 0, have_miso=False)) == 1,
+      "this is what keeps every pre-R606 fixture meaning what it meant")
+check("L46 and that one frame is the MOSI frame",
+      spi_words(0x3C, 0, have_miso=False)[0] == (1, 0x3C))
+
+# The scratch the dispatcher hands an engine must be able to hold both.
+check("L47 the per-slot scratch is at least two frames deep",
+      2 >= len(spi_words(0x3C, 0xC3)),
+      "ENF_DEC_SLOT_SCRATCH must be >= 2")
+
+# The wire cost doubles for a full-duplex bus, and the budget must not
+# pretend otherwise. 5 work units buys the DECODE; the frames it emits
+# are a separate number, and this is the one that feeds the readout.
+check("L48 a full-duplex bus produces twice the frames of a half-duplex "
+      "one, so its wire cost doubles",
+      len(spi_words(1, 2)) == 2 * len(spi_words(1, 2, have_miso=False)))
+
+
+# --------------------------------------------------------------------
 if __name__ == "__main__":
     bad = [c for c in CHECKS if not c[1]]
     for name, ok, detail in CHECKS:

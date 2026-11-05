@@ -436,6 +436,56 @@ extern "C" {
  * NONE of these changes a single decoded value. The 464-check battery
  * must pass identically with every combination, which is the only
  * reason it is safe to offer them. */
+/* ------------------------------------------------------------------
+ * R606 - DTCM, and the one rule that decides what may live there.
+ *
+ * The H743 has three fast memories and they are NOT interchangeable:
+ *
+ *   ITCM  64 KB  @ 0x00000000   code, 1-cycle fetch, no cache needed
+ *   DTCM 128 KB  @ 0x20000000   data, 1-cycle access, zero contention
+ *   AXI  512 KB  @ 0x24000000   RAM_D1 - everything else lives here
+ *
+ * DTCM is the fastest data memory on the part. It is tightly coupled to
+ * the core, so it never contends with a DMA burst, never misses a
+ * cache, and needs no clean/invalidate dance.
+ *
+ * ===== AND THAT IS EXACTLY WHY IT IS DANGEROUS =====
+ *
+ * DMA1 and DMA2 CANNOT SEE DTCM. They sit on the AHB matrix in domain
+ * D2; the TCMs hang off the Cortex-M7 itself. A buffer a DMA fills
+ * must NOT be placed here - the transfer does not fault, it simply
+ * reads or writes nothing useful, and you get a silent stream of
+ * zeroes or stale data. That failure looks exactly like a dead sensor.
+ *
+ * So, concretely, for THIS design:
+ *
+ *   MUST NOT go in DTCM          why
+ *   ---------------------------  --------------------------------
+ *   the ADC circular buffers     DMA1 Streams 1/4/5 fill them
+ *   the LA logic record pool     DMA2 fills it from TIM4
+ *   the DAC pattern tables       DMA1 Stream 2 drains them
+ *
+ *   SHOULD go in DTCM            why
+ *   ---------------------------  --------------------------------
+ *   ENF_DecodeCtx (512 B)        CPU-only, touched EVERY sample
+ *   FFT scratch / twiddles       CPU-only, random access
+ *   the main stack               usually already there by default
+ *
+ * The one exception worth knowing, and it ties to the MDMA note in
+ * docs/MDMA_BANDWIDTH_R606.md: the MDMA *can* reach the TCMs, through
+ * the Cortex-M7's AHBS slave port. If you ever want a DMA-fed buffer
+ * in DTCM, the master DMA is the only one that can fill it.
+ *
+ * firmware/enf/enf_dtcm.ld supplies the section. Unlike .itcm this one
+ * is NOLOAD-safe for scratch (nothing to copy), but a buffer that
+ * needs an initial value still needs the same AT> FLASH treatment -
+ * so this macro is for SCRATCH ONLY and says so. */
+#if defined(__GNUC__) || defined(__clang__)
+#  define ENF_SECTION_DTCM  __attribute__((section(".dtcm"), aligned(8)))
+#else
+#  define ENF_SECTION_DTCM  /* no placement language: stays in .bss */
+#endif
+
 #ifndef ENF_DECODE_IN_ITCM
 #  define ENF_DECODE_IN_ITCM 0
 #endif

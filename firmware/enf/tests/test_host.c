@@ -1843,6 +1843,79 @@ static void r606_decode_transport_tests(void)
         check("R606 L31 the streams exercised the full form", full_seen);
     }
 
+    /* L42..L46 - FULL DUPLEX. The owner's self-test run found that
+     * neither engine ever published the MISO direction: eight bits were
+     * shifted into shift_miso and dropped. It hid because every SPI
+     * fixture in THIS battery sets miso_lane = LANE_NONE - a direction
+     * nobody reads looks exactly like a direction nobody uses. This is
+     * the fixture that stops it hiding again. */
+    {
+        ENF_DecodeCtx dx;
+        ENF_DecodeConfig cfg;
+        ENF_DecodeFrame fr[8];
+        uint8_t got, total = 0u;
+        int bit, k;
+
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.proto = ENF_DEC_PROTO_SPI;
+        cfg.slot = 1u;
+        cfg.clk_lane = 0u;
+        cfg.data_lane = 1u;
+        cfg.miso_lane = 2u;
+        cfg.cs_lane = 0xFFu;
+        cfg.bits = 8u;
+        cfg.msb_first = 1u;
+        ENF_DecodeReset(&dx);
+        check("R606 L42 the full-duplex slot configures",
+              ENF_DecodeConfigure(&dx, &cfg) == ENF_ST_OK);
+        for (bit = 7; bit >= 0; bit--) {
+            uint16_t m = (uint16_t)((((0x3Cu >> bit) & 1u) << 1)
+                                  | (((0xC3u >> bit) & 1u) << 2));
+            for (k = 0; k < 2; k++) {
+                got = ENF_DecodeFeed(&dx, m, &fr[total],
+                                     (uint8_t)(8u - total));
+                total = (uint8_t)(total + got);
+            }
+            for (k = 0; k < 2; k++) {
+                got = ENF_DecodeFeed(&dx, (uint16_t)(m | 1u), &fr[total],
+                                     (uint8_t)(8u - total));
+                total = (uint8_t)(total + got);
+            }
+        }
+        check("R606 L43 a full-duplex word publishes TWO frames", total == 2u);
+        check("R606 L44 MOSI is first and carries 0x3C",
+              total == 2u && fr[0].kind == ENF_DEC_KIND_MOSI
+              && fr[0].value == 0x3Cu);
+        check("R606 L45 MISO is second and carries 0xC3",
+              total == 2u && fr[1].kind == ENF_DEC_KIND_MISO
+              && fr[1].value == 0xC3u);
+        check("R606 L46 both frames describe the SAME transaction",
+              total == 2u && fr[0].start == fr[1].start
+              && fr[0].duration == fr[1].duration
+              && fr[0].slot == fr[1].slot);
+
+        /* ...and the half-duplex slot is untouched: one frame, as before. */
+        cfg.miso_lane = 0xFFu;
+        ENF_DecodeReset(&dx);
+        (void)ENF_DecodeConfigure(&dx, &cfg);
+        total = 0u;
+        for (bit = 7; bit >= 0; bit--) {
+            uint16_t m = (uint16_t)(((0x3Cu >> bit) & 1u) << 1);
+            for (k = 0; k < 2; k++) {
+                got = ENF_DecodeFeed(&dx, m, &fr[total], (uint8_t)(8u - total));
+                total = (uint8_t)(total + got);
+            }
+            for (k = 0; k < 2; k++) {
+                got = ENF_DecodeFeed(&dx, (uint16_t)(m | 1u), &fr[total],
+                                     (uint8_t)(8u - total));
+                total = (uint8_t)(total + got);
+            }
+        }
+        check("R606 L47 a slot with no MISO lane still publishes exactly one",
+              total == 1u && fr[0].kind == ENF_DEC_KIND_MOSI
+              && fr[0].value == 0x3Cu);
+    }
+
     /* L38 - the undo. When a frame does not fit, the ctx must be left
      * describing only the frames that WERE sent, or the next reply's
      * deltas chain off a frame the host never saw. */

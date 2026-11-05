@@ -189,9 +189,20 @@ uint8_t ENF_DecodeConfigure(ENF_DecodeCtx *ctx, const ENF_DecodeConfig *cfg)
  * The decoder follows the OBSERVED clock, so a bus running faster or
  * slower than the user typed still decodes correctly — the configured
  * frequency is only ever used to DRAW a reconstructed clock. */
+/* R606: SPI is the one engine that can publish TWO frames at a word
+ * boundary - MOSI and MISO - so it takes the scratch ARRAY, like jtag.
+ *
+ * It did not, until the owner ran the self-test. Both this function and
+ * its C# twin shifted eight bits into shift_miso and then dropped them
+ * on the floor. It hid because every SPI fixture in this battery sets
+ * miso_lane = LANE_NONE; a direction nobody reads looks exactly like a
+ * direction nobody uses. The C# battery's full-duplex fixture is what
+ * finally said so. */
 static uint8_t spi_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
-                        ENF_DecodeFrame *out)
+                        ENF_DecodeFrame *scratch, uint8_t cap)
 {
+    ENF_DecodeFrame *out = &scratch[0];
+    uint8_t n = 0u;
     const ENF_DecodeConfig *c = &s->cfg;
     uint8_t clk = lane_of(word, c->clk_lane);
     uint8_t mosi = lane_of(word, c->data_lane);
@@ -223,6 +234,13 @@ static uint8_t spi_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
             out->value = s->shift_mosi;
             out->flags = ENF_DEC_FLAG_CS_BREAK;
             emitted = 1u;
+            n = 1u;
+            if (c->miso_lane != LANE_NONE && cap >= 2u) {
+                scratch[1] = scratch[0];
+                scratch[1].kind = ENF_DEC_KIND_MISO;
+                scratch[1].value = s->shift_miso;
+                n = 2u;
+            }
         }
         s->bit_count = 0u;
         s->shift_mosi = 0u;
@@ -232,7 +250,7 @@ static uint8_t spi_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
     s->prev_cs = selected;
     if (!selected) {
         s->prev_clk = clk;
-        return emitted;
+        return n;
     }
     /* which clock transition samples the data */
     if (c->cpha == 0u) {
@@ -244,7 +262,7 @@ static uint8_t spi_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
     }
     s->prev_clk = clk;
     if (!sampling) {
-        return emitted;
+        return n;
     }
     if (s->bit_count == 0u) {
         s->word_start = ctx->index;
@@ -260,7 +278,7 @@ static uint8_t spi_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
     }
     s->bit_count = (uint8_t)(s->bit_count + 1u);
     if (s->bit_count < c->bits) {
-        return emitted;
+        return n;
     }
     if (out != NULL && emitted == 0u) {
         uint64_t span = ctx->index - s->word_start + 1u;
@@ -271,9 +289,19 @@ static uint8_t spi_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
         out->value = s->shift_mosi;
         out->flags = 0u;
         emitted = 1u;
+        n = 1u;
+        /* R606: the other direction of the same word. Same start, same
+         * duration - they are one transaction, read on two wires. */
+        if (c->miso_lane != LANE_NONE && cap >= 2u) {
+            scratch[1] = scratch[0];
+            scratch[1].kind = ENF_DEC_KIND_MISO;
+            scratch[1].value = s->shift_miso;
+            n = 2u;
+        }
     }
     s->bit_count = 0u;
-    return emitted;
+    (void)emitted;
+    return n;
 }
 
 /* ---- UART -------------------------------------------------------------
@@ -757,7 +785,7 @@ ENF_DECODE_HOT static uint8_t slot_step(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, u
                          ENF_DecodeFrame *scratch)
 {
     switch (s->cfg.proto) {
-    case ENF_DEC_PROTO_SPI:        return spi_feed(ctx, s, word, &scratch[0]);
+    case ENF_DEC_PROTO_SPI:        return spi_feed(ctx, s, word, scratch, 2u);
     case ENF_DEC_PROTO_UART:       return uart_feed(ctx, s, word, &scratch[0]);
     case ENF_DEC_PROTO_I2C:        return i2c_feed(ctx, s, word, &scratch[0]);
     case ENF_DEC_PROTO_PARALLEL:   return par_feed(ctx, s, word, &scratch[0]);

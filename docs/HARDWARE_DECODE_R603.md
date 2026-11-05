@@ -614,3 +614,121 @@ cache was cold and the ring overran.
 is still `FeedRun`, which divides an edge-driven engine's per-sample cost
 by the mean run length. A bus that is idle 90 % of the time stops costing
 anything while it is idle. No compiler flag competes with that.
+
+---
+
+# §20 — R607: what his self-test run found
+
+He ran the battery. **6863 passed, 2 failed.** Both were R604 checks, and
+both were real — R604's and R605's C# batteries had never been executed
+on a machine with a .NET toolchain, so they had been shipping unrun since
+`ec39885`.
+
+## §20.1 The MISO wire had never been published
+
+```
+[FAIL] R604: a full-duplex SPI slot returns BOTH directions,
+       each labelled with the line it came off — 1
+```
+
+One frame where two were expected. The test was right and **both engines
+were wrong, in the same way, for three rounds**:
+
+* `spi_feed` in `enf_logic_decode.c` shifted eight bits into
+  `s->shift_miso` and then only ever wrote `scratch[0]` — the MOSI
+  frame. The dispatcher had always handed it a two-frame scratch.
+* `FeedSpi` in `HardwareDecode.cs` had the signature
+  `bool FeedSpi(..., out HwDecodeFrame frame)` — **singular**. The twin
+  could not express two frames from one sample even in principle.
+
+**Why nothing caught it.** Every SPI fixture in the firmware battery sets
+`miso_lane = LANE_NONE`. The only fixture anywhere that wired a real
+MISO lane is the C# check that failed. A direction nobody reads back
+looks exactly like a direction nobody uses — the same shape of blindness
+as §17.1, where an encoder was only ever checked against another
+encoder.
+
+**The fix, in both languages identically:** a word boundary on a slot
+with a MISO lane publishes **two** frames, MOSI then MISO, sharing the
+same start, duration and slot. A slot without a MISO lane publishes one,
+exactly as before, so every pre-existing fixture keeps its meaning. The
+firmware battery gained a full-duplex fixture and went 464 → **470**.
+
+**A consequence worth stating:** a full-duplex bus now emits twice the
+frames, so its wire cost doubles. The §18 figure for a 1 MHz SPI bus —
+250 kB/s as COMPACT frames, 2.5 % of the link — becomes **500 kB/s, 5 %
+of the link, for both directions**. Still 10× cheaper than the two-lane
+packed stream, and now it is actually carrying both halves of the
+conversation.
+
+## §20.2 An anti-vacuity check earning its keep
+
+```
+[FAIL] R604: anti-vacuity - a regular frame really does compact
+```
+
+`CanCompact` was asked for a frame that *should* compact and said no.
+The frame was built with `Kind` left at its default (`Data`) while the
+base kind passed in was `Mosi` — so it was refused on the kind
+mismatch.
+
+The interesting part is the three checks immediately above it. They pass
+`HwFrameKind.Mosi` as the base and also leave `Kind` at its default, and
+they each assert a refusal:
+
+* a gap past 255 samples
+* a value wider than a byte
+* a framing flag
+
+**All three were returning `false` for the kind mismatch, not for the
+reason in their name.** Three false passes, sitting next to each other,
+invisible — because a check that asserts "this is refused" cannot tell
+you *which* refusal fired.
+
+The anti-vacuity check is the only reason they surfaced. That is
+precisely the job it exists to do, and it could only do it once someone
+ran the battery. All four fixtures now carry `Kind = HwFrameKind.Mosi`,
+and a fifth check was added that asserts the kind mismatch **on
+purpose**, so the thing that was masking the others is now itself a law.
+
+---
+
+# §21 — DTCM and ITCM: what may live there
+
+He asked whether the fast memories are being used, and noted that DTCM
+should be faster. Both are true, and there is one rule that decides
+everything.
+
+| Memory | Size | Address | Who can reach it |
+|---|---|---|---|
+| ITCM | 64 KB | `0x00000000` | the core's instruction fetch |
+| DTCM | 128 KB | `0x20000000` | **the core only** — and the MDMA |
+| AXI SRAM (RAM_D1) | 512 KB | `0x24000000` | everything |
+
+**DMA1 and DMA2 cannot access DTCM.** They are on the AHB matrix in
+domain D2; the TCMs hang off the Cortex-M7 itself. A DMA pointed at a
+DTCM address does not fault — it transfers nothing useful, and you get
+zeroes or stale bytes. That failure looks exactly like a dead sensor.
+
+So, for this design specifically:
+
+| Must NOT go in DTCM | Why |
+|---|---|
+| the ADC circular buffers | DMA1 Streams 1/4/5 fill them |
+| the LA logic record pool | DMA2 fills it from TIM4 |
+| the DAC pattern tables | DMA1 Stream 2 drains them |
+
+| Should go in DTCM | Why |
+|---|---|
+| **`ENF_DecodeCtx` — 512 B** | CPU-only, read and written every sample |
+| FFT scratch and twiddles | CPU-only, random access |
+| the main stack | usually there already in the Cube template |
+
+`ENF_SECTION_DTCM` and `firmware/enf/enf_dtcm.ld` supply the placement.
+The fragment is NOLOAD and therefore safe in a way `enf_itcm.ld` is not:
+it holds scratch data, so there is no startup copy to forget.
+
+**The connection to the MDMA note:** the master DMA *can* reach the TCMs,
+through the Cortex-M7's AHBS slave port. It is the only controller on
+the part that can fill a DTCM buffer. If a DMA-fed buffer ever has to
+live in the fastest memory, the MDMA is the one that puts it there.

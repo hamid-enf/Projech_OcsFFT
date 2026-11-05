@@ -257,19 +257,39 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(wire[0] == 0xE8 && wire[1] == 0x03 && wire[16] == 80 && wire[17] == 0x5A,
                 "R604: the absolute index rides little-endian and the compact frame carries the gap and the payload byte",
                 wire[16].ToString(CultureInfo.InvariantCulture));
+            // R606 - every frame below must carry Kind = Mosi, because the
+            // base kind passed to CanCompact is Mosi. The first draft left
+            // Kind at its default (Data), so all THREE refusals below were
+            // returning false for a reason the check does not name: the
+            // kind mismatch, not the gap, the width or the flag. They were
+            // false passes. The anti-vacuity check underneath is what
+            // exposed it - it asked for a frame that DOES compact, and got
+            // false. That is exactly the job an anti-vacuity check exists
+            // to do, and it only got to do it once the battery was run.
             SelfTest.Check(!HwFrameCodec.CanCompact(
-                    new HwDecodeFrame { StartSample = 2000, Value = 0x10 }, true, 1000, 0, HwFrameKind.Mosi),
+                    new HwDecodeFrame { StartSample = 2000, Value = 0x10, Kind = HwFrameKind.Mosi },
+                    true, 1000, 0, HwFrameKind.Mosi),
                 "R604: a gap past 255 samples cannot be compacted - the wire would have to lie about when");
             SelfTest.Check(!HwFrameCodec.CanCompact(
-                    new HwDecodeFrame { StartSample = 1010, Value = 0x1FF }, true, 1000, 0, HwFrameKind.Mosi),
+                    new HwDecodeFrame { StartSample = 1010, Value = 0x1FF, Kind = HwFrameKind.Mosi },
+                    true, 1000, 0, HwFrameKind.Mosi),
                 "R604: nor a value wider than a byte");
             SelfTest.Check(!HwFrameCodec.CanCompact(
-                    new HwDecodeFrame { StartSample = 1010, Value = 0x10, Flags = HwDecodeFrame.FlagFraming },
+                    new HwDecodeFrame { StartSample = 1010, Value = 0x10, Kind = HwFrameKind.Mosi,
+                        Flags = HwDecodeFrame.FlagFraming },
                     true, 1000, 0, HwFrameKind.Mosi),
                 "R604: and NEVER an error - a framing fault is never compacted away");
             SelfTest.Check(HwFrameCodec.CanCompact(
-                    new HwDecodeFrame { StartSample = 1010, Value = 0x10 }, true, 1000, 0, HwFrameKind.Mosi),
+                    new HwDecodeFrame { StartSample = 1010, Value = 0x10, Kind = HwFrameKind.Mosi },
+                    true, 1000, 0, HwFrameKind.Mosi),
                 "R604: anti-vacuity - a regular frame really does compact");
+            // R606 - and the mismatch that was masking them, now asserted
+            // on purpose instead of by accident.
+            SelfTest.Check(!HwFrameCodec.CanCompact(
+                    new HwDecodeFrame { StartSample = 1010, Value = 0x10, Kind = HwFrameKind.Miso },
+                    true, 1000, 0, HwFrameKind.Mosi),
+                "R606: a frame off the OTHER wire cannot compact onto this "
+                    + "one - the kind is part of what a compact frame inherits");
 
             // =============================================================
             // THE OTHER DIRECTION OF AN SPI BUS, AND THE COUNTERS
@@ -294,6 +314,13 @@ namespace Enf.OcsFFT.Core
                 bothWays = duplexFrames[0].Kind == HwFrameKind.Mosi && duplexFrames[0].Value == 0x3C
                     && duplexFrames[1].Kind == HwFrameKind.Miso && duplexFrames[1].Value == 0xC3;
             }
+            // R606 - this is the check that found it. Until R606 BOTH
+            // engines shifted eight bits into ShiftMiso and then dropped
+            // them: the C twin could only return one frame per slot, and
+            // the firmware's spi_feed only ever filled scratch[0]. Every
+            // other SPI fixture in both batteries sets MISO to "none", so
+            // a direction nobody read looked exactly like a direction
+            // nobody used.
             SelfTest.Check(bothWays,
                 "R604: a full-duplex SPI slot returns BOTH directions, each labelled with the line it came off",
                 bothWays ? "MOSI 0x3C + MISO 0xC3" : duplexFrames.Count.ToString(CultureInfo.InvariantCulture));

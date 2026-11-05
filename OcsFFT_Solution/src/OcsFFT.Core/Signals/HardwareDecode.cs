@@ -381,37 +381,51 @@ namespace Enf.OcsFFT.Core.Signals
         /// The same contract as ENF_DecodeFeed, including the drop count:
         /// a frame with nowhere to go is COUNTED and the next one that
         /// fits announces the discontinuity.</summary>
+        /// <summary>The per-slot scratch, two deep because SPI can publish
+        /// MOSI and MISO from one sample. The twin of the C dispatcher's
+        /// `ENF_DecodeFrame scratch[2]`.</summary>
+        private readonly HwDecodeFrame[] _scratch = new HwDecodeFrame[2];
+
         public void Feed(int word, IList<HwDecodeFrame> into, int cap)
         {
             for (int i = 0; i < Slots; i++)
             {
                 SlotState s = _slots[i];
                 if (s == null) continue;
-                HwDecodeFrame frame;
-                bool got = s.Cfg.Protocol == HwProtocol.Spi
-                    ? FeedSpi(s, word, out frame)
-                    : FeedUart(s, word, out frame);
-                if (!got) continue;
-                if (into == null || (cap >= 0 && into.Count >= cap))
+                // R606: SPI publishes TWO frames at a word boundary when a
+                // MISO lane is wired - the firmware's slot_step has always
+                // handed its engines a two-frame scratch for exactly this,
+                // and this twin could only express one. Eight bits were
+                // shifted into ShiftMiso and dropped, in both languages,
+                // since R604.
+                int got = s.Cfg.Protocol == HwProtocol.Spi
+                    ? FeedSpi(s, word, _scratch)
+                    : FeedUart(s, word, _scratch);
+                for (int k = 0; k < got; k++)
                 {
-                    _dropped++;
-                    _overrunPending = true;
-                    continue;
+                    HwDecodeFrame frame = _scratch[k];
+                    if (into == null || (cap >= 0 && into.Count >= cap))
+                    {
+                        _dropped++;
+                        _overrunPending = true;
+                        continue;
+                    }
+                    if (_overrunPending)
+                    {
+                        frame.Flags |= HwDecodeFrame.FlagOverrun;
+                        _overrunPending = false;
+                    }
+                    into.Add(frame);
                 }
-                if (_overrunPending)
-                {
-                    frame.Flags |= HwDecodeFrame.FlagOverrun;
-                    _overrunPending = false;
-                }
-                into.Add(frame);
             }
             _index++;
         }
 
-        private bool FeedSpi(SlotState s, int word, out HwDecodeFrame frame)
+        private int FeedSpi(SlotState s, int word, HwDecodeFrame[] scratch)
         {
             HwDecodeConfig c = s.Cfg;
-            frame = new HwDecodeFrame();
+            int n = 0;
+            HwDecodeFrame frame = new HwDecodeFrame();
             bool clk = Lane(word, c.ClockLane);
             bool mosi = Lane(word, c.DataLane);
             bool miso = c.MisoLane < 0 ? false : Lane(word, c.MisoLane);
@@ -426,7 +440,7 @@ namespace Enf.OcsFFT.Core.Signals
                 s.PrevClk = clk;
                 s.PrevCs = selected;
                 s.HavePrev = true;
-                return false;
+                return 0;
             }
             bool emitted = false;
             if (c.CsLane >= 0 && s.PrevCs && !selected)
@@ -440,13 +454,22 @@ namespace Enf.OcsFFT.Core.Signals
                     frame.Value = s.ShiftMosi;
                     frame.Flags = HwDecodeFrame.FlagCsBreak;
                     emitted = true;
+                    scratch[0] = frame;
+                    n = 1;
+                    if (c.MisoLane >= 0)
+                    {
+                        scratch[1] = frame;
+                        scratch[1].Kind = HwFrameKind.Miso;
+                        scratch[1].Value = s.ShiftMiso;
+                        n = 2;
+                    }
                 }
                 s.BitCount = 0;
                 s.ShiftMosi = 0;
                 s.ShiftMiso = 0;
             }
             s.PrevCs = selected;
-            if (!selected) { s.PrevClk = clk; return emitted; }
+            if (!selected) { s.PrevClk = clk; return n; }
 
             bool sampling;
             if (!c.SampleOnSecondEdge)
@@ -454,7 +477,7 @@ namespace Enf.OcsFFT.Core.Signals
             else
                 sampling = !c.ClockIdleHigh ? (s.PrevClk && !clk) : (!s.PrevClk && clk);
             s.PrevClk = clk;
-            if (!sampling) return emitted;
+            if (!sampling) return n;
 
             if (s.BitCount == 0)
             {
@@ -473,7 +496,7 @@ namespace Enf.OcsFFT.Core.Signals
                 if (miso) s.ShiftMiso |= (1 << s.BitCount);
             }
             s.BitCount++;
-            if (s.BitCount < c.Bits) return emitted;
+            if (s.BitCount < c.Bits) return n;
             if (!emitted)
             {
                 frame.StartSample = s.WordStart;
@@ -482,18 +505,28 @@ namespace Enf.OcsFFT.Core.Signals
                 frame.Kind = HwFrameKind.Mosi;
                 frame.Value = s.ShiftMosi;
                 frame.Flags = 0;
-                emitted = true;
+                scratch[0] = frame;
+                n = 1;
+                // R606: the other direction of the same word. Same start,
+                // same duration - one transaction, read on two wires.
+                if (c.MisoLane >= 0)
+                {
+                    scratch[1] = frame;
+                    scratch[1].Kind = HwFrameKind.Miso;
+                    scratch[1].Value = s.ShiftMiso;
+                    n = 2;
+                }
             }
             s.BitCount = 0;
-            return emitted;
+            return n;
         }
 
-        private bool FeedUart(SlotState s, int word, out HwDecodeFrame frame)
+        private int FeedUart(SlotState s, int word, HwDecodeFrame[] scratch)
         {
             HwDecodeConfig c = s.Cfg;
-            frame = new HwDecodeFrame();
+            HwDecodeFrame frame = new HwDecodeFrame();
             bool rx = Lane(word, c.DataLane);
-            if (!s.HavePrev) { s.PrevData = rx; s.HavePrev = true; return false; }
+            if (!s.HavePrev) { s.PrevData = rx; s.HavePrev = true; return 0; }
             if (!s.RxBusy)
             {
                 if (s.PrevData && !rx)
@@ -512,18 +545,18 @@ namespace Enf.OcsFFT.Core.Signals
                     s.RxNextQ16 = c.ResolvedCellQ16 + (c.ResolvedCellQ16 >> 1);
                 }
                 s.PrevData = rx;
-                return false;
+                return 0;
             }
             s.PrevData = rx;
             s.RxAt++;
             s.RxAtQ16 += BitCell.Q16;
-            if (s.RxAtQ16 < s.RxNextQ16) return false;
+            if (s.RxAtQ16 < s.RxNextQ16) return 0;
             if (s.RxBits < c.Bits)
             {
                 if (rx) s.RxValue |= (1 << s.RxBits);
                 s.RxBits++;
                 s.RxNextQ16 += c.ResolvedCellQ16;
-                return false;
+                return 0;
             }
             frame.StartSample = s.RxStart;
             frame.DurationSamples = Clamp16(_index - s.RxStart + 1);
@@ -532,7 +565,8 @@ namespace Enf.OcsFFT.Core.Signals
             frame.Value = s.RxValue;
             frame.Flags = rx ? 0 : HwDecodeFrame.FlagFraming;
             s.RxBusy = false;
-            return true;
+            scratch[0] = frame;
+            return 1;
         }
 
         private static int Clamp16(long v)
