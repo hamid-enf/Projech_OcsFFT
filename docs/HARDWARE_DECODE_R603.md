@@ -1166,3 +1166,77 @@ deserves its own round with the host in the loop.
 4. The duty gate leaves the table stale with no "pending" indication.
 5. 64–100 MB of LOH per decode pass, the 32 MB tail copy under `_liveGate`.
 6. The live chart tail cap (§24.6).
+
+---
+
+# §26 — R615: the build I broke, and the guard that would have caught it
+
+R613 shipped a helper declared as
+
+```csharp
+private bool LooksGenuinelyLate(EnfLogicPushEvent ev)
+```
+
+**`EnfLogicPushEvent` has never existed.** The real type is
+`EnfLogicStreamEvent` (`EnfProtocol.cs:2347`). I inferred the name from
+the surrounding vocabulary instead of reading the declaration, and the
+owner found it the only way left open to him — `dotnet build`, two
+projects down.
+
+## §26.1 Why nothing caught it
+
+**There is no C# compiler in the agent sandbox.** Every C# check we run
+is a Python lint over text: `static_checks.py`, `cs_void_in_value.py`,
+`cs_definite_assignment.py`, the mirrors. Not one of them resolves a
+type. So a name that is merely *plausible* passes all 543 checks and
+fails at the only place that actually compiles — his machine.
+
+That is not a lint gap, it is a **category** gap, and it had already
+bitten once in a different costume: R611's patcher asserted on the
+escape `\u00b7` where the file holds a literal `·`.
+
+## §26.2 The guard
+
+`tools/cs_type_exists.py`. It does not try to be a compiler. It answers
+one narrow question that is cheap and still covers the whole class:
+
+> every `Enf`-prefixed identifier used in a **parameter position** must
+> be declared somewhere in the solution.
+
+Scoped deliberately — only `Enf*` names, because those are ours and
+cannot come from the BCL or a package; only parameter lists, because
+that is where a bad name hides from every other lint and where it broke
+the build. **A check that is narrow and true beats one that is broad
+and noisy.**
+
+Verified against the real defect: restoring `EnfLogicPushEvent` makes
+it report
+
+```
+EnfDevice.Logic.cs:917: 'EnfLogicPushEvent' is used as a parameter type
+                        but is declared nowhere
+```
+
+and exit non-zero. (It needed one correction of its own first: the
+closing paren is outside the captured parameter group, so the last
+parameter had no terminator and the pattern silently matched nothing —
+a check that cannot fail is worth less than no check, because it buys
+false confidence.)
+
+**Not yet in CI.** The agent's GitHub App cannot write
+`.github/workflows/`, so adding the step is a one-line change the owner
+has to make himself:
+
+```yaml
+      - name: Project types resolve
+        run: python tools/cs_type_exists.py
+```
+
+Put it beside the other static checks. Until then the guard is local
+and runs with the rest of the battery.
+
+## §26.3 The standing rule
+
+**Never infer a type, member, or constant name from context. Read the
+declaration.** `grep -n` costs one call; a broken build costs the owner
+a round trip and the trust that the thing I handed him builds.

@@ -914,7 +914,7 @@ namespace Enf.OcsFFT.Transport
         /// carries no block, or we have no sample baseline yet, there is no
         /// witness -- and an unwitnessed claim of lateness is exactly how the
         /// old defect stayed silent, so we refuse to assume it.</summary>
-        private bool LooksGenuinelyLate(EnfLogicPushEvent ev)
+        private bool LooksGenuinelyLate(EnfLogicStreamEvent ev)
         {
             if (!_logicPushHasSample) return false;
             if (ev.BlockBytes == null || ev.BlockBytes.Length < 17) return false;
