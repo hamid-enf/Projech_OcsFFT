@@ -460,7 +460,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             var bitCells = new BitCellCollector(result, lane, fs, latestBitGuides);
             int seamIndex = 0;
             bool waitForCsIdle = false;
-            bool unalignedWithoutCs = false;
+            // R621 (§25.4 item 3): how many gaps this capture resumed across
+            // with no CS to re-frame on. Reported, never silent.
+            int gapResumesWithoutCs = 0;
             double? transactionStart = null;
 
             for (int i = 1; i < n; i++)
@@ -482,7 +484,33 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     pendingBitStart = -1;
                     launchStart = -1;
                     transactionStart = null; // never carry a CS identity over a gap
-                    if (cs == null) unalignedWithoutCs = true;
+                    // R621 (§25.4 item 3) -- THE SEAM THAT ENDED THE DECODE.
+                    //
+                    // This used to set a latch, `unalignedWithoutCs`, that was
+                    // NEVER cleared, and three lines below it `continue`d on
+                    // every remaining sample. So on a capture with no CS
+                    // mapped, the FIRST seam silently ended the decode for the
+                    // entire rest of the record -- and seams are exactly what
+                    // a fast capture is full of.
+                    //
+                    // The reasoning behind it was right and the remedy was
+                    // too broad. Without CS there is no framing point, so the
+                    // byte phase after a gap genuinely is unknown. But this
+                    // decoder already has the vocabulary for that:
+                    // alignmentUncertain, which (line ~453) is set for the
+                    // WHOLE capture whenever cs == null and which no code path
+                    // can clear while cs is null -- every clearing site is
+                    // guarded by `cs != null`. So the words after a gap were
+                    // always going to carry the uncertainty tag and the "?"
+                    // suffix. Discarding them bought no extra honesty; it only
+                    // threw away the data.
+                    //
+                    // Resume, stay uncertain, and say how many gaps it took.
+                    if (cs == null)
+                    {
+                        gapResumesWithoutCs++;
+                        alignmentUncertain = true;   // already true; stated, not assumed
+                    }
                     else
                     {
                         waitForCsIdle = capture.Level(cs.Value, i) == csActive;
@@ -493,7 +521,6 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     }
                     continue;
                 }
-                if (unalignedWithoutCs) continue;
 
                 // R104 (S17b-03, his V2 audit): THE CS-ABORT HOLE — the old
                 // walk reset the partial only at a SAMPLING EDGE while CS
@@ -623,6 +650,14 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
             }
             if (pendingBit) omittedBitAnnotations++;
+            if (gapResumesWithoutCs > 0)
+            {
+                result.Warnings.Add("SPI D" + lane.ToString(CultureInfo.InvariantCulture) + ": "
+                    + gapResumesWithoutCs.ToString(CultureInfo.InvariantCulture)
+                    + " capture gap(s) crossed with no CS mapped. Byte alignment cannot be "
+                    + "re-established without a deselect/reselect, so every word here is "
+                    + "marked uncertain -- map CS to get framed, trustworthy words.");
+            }
             if (coincidentCsClock > 0)
             {
                 result.Warnings.Add("SPI D" + lane.ToString(CultureInfo.InvariantCulture)

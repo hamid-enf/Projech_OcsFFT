@@ -493,11 +493,17 @@ MARKERS = [
     ("R620", "the live decode buffer is reused outside the record lock",
      "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
      "CopyLatestContiguousWithGapContext", None),
+    ("R621", "a live decode plan keeps the newest windows, not the oldest",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
+     "liveSnapshot ? DecodeScope.NewestWindows", None),
+    ("R621", "a capture gap no longer ends the SPI decode when CS is unmapped",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/SpiDecoder.cs",
+     "gapResumesWithoutCs", None),
     # The stamp marker is owned by the NEWEST round -- every round bumps it,
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.620";', None),
+     'public const string Id = "R282.621";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",

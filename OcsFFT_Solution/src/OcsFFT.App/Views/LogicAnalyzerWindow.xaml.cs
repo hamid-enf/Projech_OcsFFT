@@ -6161,7 +6161,24 @@ namespace Enf.OcsFFT.App.Views
                 DeepDecodePlanner.Widen(LogicFilter.BuildSeamIndexArray(
                     decodeCapture.SampleCount, decodeCapture.SegmentLength,
                     decodeCapture.SegmentOffset, decodeCapture.SegmentStarts)),
-                DecodeScope.WholeRecord,
+                // R621 (§25.4 item 2) — WHICH windows the budget keeps.
+                //
+                // DecodeScope.NewestWindows is documented in the enum itself
+                // as "the fast live view", and the live path never used it.
+                // With WholeRecord, SelectFirst returns first = 0: the OLDEST
+                // windows the budget allows. On a frozen capture that is a
+                // defensible default. On a LIVE one it is backwards -- the
+                // chart is drawing the newest samples at the right edge while
+                // the decode table lists rows from the far end of the same
+                // span, so the two disagree and the table looks like nonsense.
+                //
+                // It only bites when the budget bites, which is why it looks
+                // rate-dependent: windows are split at every seam, so a
+                // seam-dense record multiplies them. At 5 MS/s over an
+                // 8,000,000-sample span with a 0.1 ms seam period that is
+                // ~16,000 windows against a 4,096 budget -- the newest ~74 %
+                // of what he is looking at was never decoded at all.
+                liveSnapshot ? DecodeScope.NewestWindows : DecodeScope.WholeRecord,
                 DeepDecodePlanner.DefaultMaxWindows,
                 0L,
                 0L);

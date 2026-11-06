@@ -1668,3 +1668,82 @@ The ranked table is down to four low-severity entries. The remaining
 **high-value** work is §25.4's list — the dead packed encoder, the
 4096-window prefix truncation, SPI-without-CS, the duty gate, the chart
 tail cap — which is where the next rounds go.
+
+
+# §31 R621 — which samples actually get decoded
+
+Two entries from §25.4. Neither ever raised an error. Both made the
+decode table quietly about the **wrong samples**, which at the bench is
+indistinguishable from "the decode is garbage".
+
+## §31.1 Item 2 — the live plan decoded the oldest windows
+
+`DecodeScope.NewestWindows` is documented **in the enum itself** as
+*"the newest windows the budget allows — the fast live view"*. The live
+path never used it. It passed `WholeRecord`, and `SelectFirst`'s
+`WholeRecord` branch is `first = 0` — the **oldest** run the budget
+allows.
+
+So the chart drew the newest samples at the right edge while the decode
+table listed rows from the far end of the same span. The two disagreed,
+and the table was not wrong so much as *about something else*.
+
+It only bites when the budget bites, which is why it looked
+rate-dependent. Windows are split at every seam, so a seam-dense record
+multiplies them:
+
+> 5 MS/s · 8,000,000-sample span · 0.1 ms seam period
+> ≈ **16,000 windows** against a **4,096** budget
+> → the newest **~74 %** of what he was looking at was never decoded.
+
+A live plan now asks for the newest run. A frozen capture still decodes
+oldest-first. The budget itself is untouched — item 2 was always about
+*which* windows, not how many.
+
+## §31.2 Item 3 — one seam ended the SPI decode for the whole record
+
+```csharp
+if (cs == null) unalignedWithoutCs = true;
+...
+if (unalignedWithoutCs) continue;
+```
+
+That latch was **never cleared**. With no CS mapped, the first capture
+gap ended the decode for the entire rest of the record — and a fast
+capture is full of gaps.
+
+The reasoning behind it was right: without CS there is no framing
+point, so the byte phase after a gap genuinely is unknown. The remedy
+was too broad. This decoder already owns the vocabulary for exactly
+that doubt — `alignmentUncertain`, which is set for the **whole**
+capture whenever `cs == null`, and which **no path can clear while
+`cs` is null** (every clearing site is inside a `cs != null` test).
+Those post-gap words were always going to carry the uncertainty tag and
+the `?` suffix. Discarding them bought no extra honesty; it only threw
+the data away.
+
+It now resumes, stays uncertain, counts the gaps, and warns:
+
+> *"N capture gap(s) crossed with no CS mapped. Byte alignment cannot
+> be re-established without a deselect/reselect, so every word here is
+> marked uncertain — map CS to get framed, trustworthy words."*
+
+## §31.3 The guard
+
+`mirror_r621_decode_coverage.py`, 13 laws. The interesting one is
+structural rather than textual: it finds every
+`alignmentUncertain = false;` site and proves each is unreachable when
+`cs` is null (inside a `cs != null` test, or inside the `else` of
+`if (cs == null)`), and it fails if a **third** site ever appears.
+That invariant is *why* resuming is safe, so it is the thing worth
+pinning. Control-verified on three reverts.
+
+## §31.4 §25.4 after this round
+
+| item | status |
+|---|---|
+| 1 | packed encoder — firmware, open |
+| 2, 3 | **this round** |
+| 4 | duty gate leaves the table stale with no "pending" indication |
+| 5 | closed R620 |
+| 6 | live chart tail cap |
