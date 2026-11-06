@@ -1776,3 +1776,108 @@ pinning. Control-verified on eight reverts.
 | 2, 3, 4 | **this round** |
 | 5 | closed R620 |
 | 6 | live chart tail cap |
+
+
+# §32 R621b / R622 — his bench report, and the one measurement that settles it
+
+## §32.1 R621b — the self-test was right and I was not
+
+`SPI decoder (6.4)` failed after R621:
+
+> `LA audit: SPI without CS does not invent word alignment after a
+> capture gap — rows 2`
+
+The law is correct. Across a gap an **unknown number of bits** is
+missing, so restarting the bit count picks an arbitrary phase and emits
+**bit-rotated** bytes — wrong values that merely *looked* hedged
+because they carried an uncertainty tag. R621 widened the fix too far.
+
+But the §25.4 complaint stands as well: the old latch skipped every
+remaining **sample**, so the whole post-seam segment vanished, bit
+guides included.
+
+They are separable, and that is the resolution:
+
+| | survives a gap? |
+|---|---|
+| **bit cell** — this lane was at this level at this clock edge | **yes**, observed fact |
+| **word phase** — where a byte begins | **no**, the gap destroyed it |
+
+So the walk continues and the bit guides keep being drawn; **words**
+stop until a framing point exists, which without CS means not again.
+The withheld words are counted and reported, never silently dropped.
+Two new self-test cases pin both halves.
+
+## §32.2 R622 — why "worse at a higher sample rate" is the whole clue
+
+His numbers:
+
+| rate | result |
+|---|---|
+| 2 MS/s | decode good, ~90 % accurate, some *uncertain data transition* |
+| 5 MS/s | nearly all *uncertain data transition*, more *uncertain alignment* |
+| 10 MS/s | worse again |
+
+plus the impulse pulses, still present after five shipped fixes.
+
+`transitionAtSample` — the flag behind "uncertain data transition" —
+fires when the data line changes in the **same sample interval** as the
+clock's sampling edge. SPI launches data half a bit period before it
+samples it, so the two are
+
+> `Fs / (2 · Fsclk)` samples apart
+
+and the flag can only fire when **`Fs < 2 · Fsclk`**. **Raising `Fs`
+must make it rarer.** It does the opposite.
+
+A clean capture cannot behave this way. Something is destroying the
+sample-to-sample time relationship, and doing it *more often the faster
+we ask*. That is a statement about the capture path, not about his
+probes or his protocol.
+
+## §32.3 The measurement that names the culprit
+
+`LogicSpikeCensus` does not guess. It measures the two signatures that
+separate the candidates:
+
+* **width** — interior runs ≤ 3 samples, far below any bit cell the
+  capture could resolve;
+* **coincidence** — whether spikes on different lanes start at the
+  **same sample**. This is the decisive one.
+
+> An analog fault — ringing, crosstalk, a poor ground return — hits
+> **one lane at a time**. A silent splice, a torn buffer or a mis-packed
+> word corrupts **every lane in the same sample**, because every lane
+> lives in the same 32-bit word.
+
+A third view, spike position **mod 32**, separates a bit-packer fault
+(spikes piled on one word position) from a splice (spikes scattered).
+
+Every threshold is derived from the data: a flat 32-bucket histogram
+gives `1.0/32.0`, and the pile-up test is four times that. No
+hand-computed constant — the standing rule for diagnostics.
+
+Output, on the same samples the decoders just read, printed only when
+non-zero:
+
+> `DBG spike: 8,000,000 samples, runs <= 3 samples = 1,204 (150.5/Msample)
+> · D0=402 · D1=398 · D2=404 · coincident 97.1% => DIGITAL: most spikes
+> hit several lanes in the SAME sample, which no analog fault can do …`
+
+**What to do with it:** run it at 2, at 5 and at 10 MS/s and copy the
+three lines back. If `/Msample` is flat across the three, spikes are
+proportional to samples — a per-sample fault in the pipeline. If
+`coincident` is high, the probes are exonerated and the capture path is
+named. Either answer eliminates half the remaining search space, which
+is more than the last four rounds managed between them.
+
+## §32.4 R622b — the guard that should have existed already
+
+`LogicSpikeCensus.cs` was first written as `namespace
+OcsFFT.Core.Signals`; the whole assembly is `Enf.OcsFFT.Core.Signals`.
+Nothing in the tree objected — `cs_type_exists` resolved the type
+because the type *did* exist, just not where its callers were looking.
+It would have been a **CS0246 on his machine and nowhere else**, which
+is the exact failure mode this toolchain exists to prevent.
+`tools/cs_namespace_root.py` now checks all **502** declarations
+against each project's `RootNamespace`.

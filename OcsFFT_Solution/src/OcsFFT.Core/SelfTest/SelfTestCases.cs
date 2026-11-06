@@ -12155,6 +12155,68 @@ namespace Enf.OcsFFT.Core
                     "LA audit: SPI without CS does not invent word alignment after a capture gap",
                     unaligned.Error ?? ("rows " + unaligned.Rows.Count));
 
+                // R621b: the law above says no INVENTED WORDS. It never said
+                // "decode nothing". A bit cell is observed fact -- this lane
+                // was at this level at this clock edge -- and survives a gap
+                // that destroys only the word phase. The old code threw both
+                // away; keeping the second half is the whole of SS25.4 item 3.
+                int cellsPastGap = 0;
+                foreach (DecoderAnnotation cell in unaligned.BitAnnotations)
+                {
+                    if (cell.StartSeconds >= seam / Fs) cellsPastGap++;
+                }
+                SelfTest.Check(cellsPastGap > 0,
+                    "LA audit: SPI without CS still draws bit guides past a gap (only words stop)",
+                    "cells past the gap " + cellsPastGap);
+                SelfTest.Check(unaligned.Warnings.Exists(delegate(string warning)
+                    { return warning.IndexOf("NOT shown", StringComparison.Ordinal) >= 0; }),
+                    "LA audit: the words withheld past a gap are counted and reported");
+
+                // R622 -- the impulse-pulse census, and the discriminator it
+                // exists for. A one-sample pulse on ONE lane is spikeAnalog; the
+                // same sample corrupted on EVERY lane is the shared 32-bit
+                // word, so it is the capture path. The census must tell those
+                // two apart or it is just another number.
+                {
+                    var spikeClean = new uint[4096];
+                    for (int i = 0; i < spikeClean.Length; i++) spikeClean[i] = (uint)((i / 16) & 1);
+                    LogicSpikeCensus.Census spikeNone = LogicSpikeCensus.Analyze(spikeClean, spikeClean.Length, 4,
+                        LogicSpikeCensus.DefaultMaxSpikeSamples);
+                    SelfTest.Check(spikeNone.TotalSpikes == 0,
+                        "R622: a clean square wave has no narrow pulses",
+                        "spikes " + spikeNone.TotalSpikes);
+
+                    var spikeOneLane = (uint[])spikeClean.Clone();
+                    for (int i = 100; i < 1000; i += 97) spikeOneLane[i] ^= 1u << 2;
+                    LogicSpikeCensus.Census spikeAnalog = LogicSpikeCensus.Analyze(spikeOneLane, spikeOneLane.Length, 4,
+                        LogicSpikeCensus.DefaultMaxSpikeSamples);
+                    SelfTest.Check(spikeAnalog.TotalSpikes > 0 && spikeAnalog.CoincidentShare <= 0.05
+                        && LogicSpikeCensus.Describe(spikeAnalog, 3).IndexOf("ANALOG/WIRE",
+                            StringComparison.Ordinal) >= 0,
+                        "R622: single-lane spikes are called out as per-lane, not the capture path",
+                        "spikes " + spikeAnalog.TotalSpikes + " coincident " + spikeAnalog.CoincidentShare);
+
+                    var spikeAllLanes = (uint[])spikeClean.Clone();
+                    for (int i = 100; i < 1000; i += 97) spikeAllLanes[i] ^= 0xFu;
+                    LogicSpikeCensus.Census spikeDigital = LogicSpikeCensus.Analyze(spikeAllLanes, spikeAllLanes.Length, 4,
+                        LogicSpikeCensus.DefaultMaxSpikeSamples);
+                    SelfTest.Check(spikeDigital.CoincidentShare >= 0.5
+                        && LogicSpikeCensus.Describe(spikeDigital, 3).IndexOf("DIGITAL",
+                            StringComparison.Ordinal) >= 0,
+                        "R622: a sample corrupted on every lane is called out as the capture path",
+                        "coincident " + spikeDigital.CoincidentShare);
+
+                    // The width bound is a bound: a run one sample longer is
+                    // traffic, not a spike.
+                    var spikeWide = (uint[])spikeClean.Clone();
+                    for (int i = 200; i < 800; i += 64) { spikeWide[i] ^= 1u << 1; spikeWide[i + 1] ^= 1u << 1;
+                        spikeWide[i + 2] ^= 1u << 1; spikeWide[i + 3] ^= 1u << 1; }
+                    LogicSpikeCensus.Census spikeWidths = LogicSpikeCensus.Analyze(spikeWide, spikeWide.Length, 4, 3);
+                    SelfTest.Check(spikeWidths.Lanes[1].Spikes == 0,
+                        "R622: a four-sample run is not counted against a three-sample bound",
+                        "spikes " + spikeWidths.Lanes[1].Spikes);
+                }
+
                 var uniform = new LogicCapture(combined, Fs, 10)
                 { SegmentLength = seam, SegmentOffset = 0 };
                 DecoderResult uniformResult = spi.Decode(uniform, seamConfig);

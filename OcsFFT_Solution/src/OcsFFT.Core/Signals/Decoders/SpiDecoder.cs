@@ -463,6 +463,10 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             // R621 (§25.4 item 3): how many gaps this capture resumed across
             // with no CS to re-frame on. Reported, never silent.
             int gapResumesWithoutCs = 0;
+            // R621b: after a gap with no CS the BIT CELLS are still observed
+            // fact, but the word phase is not. Words stop; the walk does not.
+            bool wordsUnframed = false;
+            int unframedWordsSuppressed = 0;
             double? transactionStart = null;
 
             for (int i = 1; i < n; i++)
@@ -508,8 +512,29 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     // Resume, stay uncertain, and say how many gaps it took.
                     if (cs == null)
                     {
+                        // R621b -- CORRECTING R621. R621 let the walk resume
+                        // AND emit words again, and his self-test caught it:
+                        // "SPI without CS does not invent word alignment after
+                        // a capture gap", 2 rows where 0 were owed. The test is
+                        // right. An unknown number of bits is missing across a
+                        // gap, so bit counting restarted at an arbitrary phase
+                        // and produced BIT-ROTATED bytes -- wrong values that
+                        // merely looked hedged because they carried a tag.
+                        //
+                        // But the original complaint stands too: the old latch
+                        // skipped every remaining SAMPLE, so the whole
+                        // post-seam segment vanished, bit guides included.
+                        //
+                        // The two are separable. A bit cell is an observed
+                        // fact -- this lane was at this level at this clock
+                        // edge -- and does not depend on word framing. The
+                        // word phase is the only thing the gap destroyed.
+                        // So: the walk continues and the bit guides keep
+                        // being drawn; WORDS stop until a framing point
+                        // exists, which without CS means not again.
                         gapResumesWithoutCs++;
-                        alignmentUncertain = true;   // already true; stated, not assumed
+                        wordsUnframed = true;
+                        alignmentUncertain = true;
                     }
                     else
                     {
@@ -639,10 +664,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     text += widthTag;
                     if (wordUncertain) text += " " + SamplingUncertaintyTag;
                     if (wordAlignmentUncertain) text += " " + AlignmentUncertaintyTag;
-                    result.Rows.Add(new DecoderRow(start / fs, i / fs, kind, text,
-                        lane, null, transactionStart));
-                    result.Annotations.Add(new DecoderAnnotation(start / fs, i / fs, lane,
-                        hex + widthTag + ((wordUncertain || wordAlignmentUncertain) ? " ?" : "")));
+                    // R621b: a word assembled from a phase the gap destroyed
+                    // is not a hedged answer, it is a wrong one. Count it and
+                    // say so; never show it as a byte.
+                    if (wordsUnframed) unframedWordsSuppressed++;
+                    else
+                    {
+                        result.Rows.Add(new DecoderRow(start / fs, i / fs, kind, text,
+                            lane, null, transactionStart));
+                        result.Annotations.Add(new DecoderAnnotation(start / fs, i / fs, lane,
+                            hex + widthTag + ((wordUncertain || wordAlignmentUncertain) ? " ?" : "")));
+                    }
                     bitCount = 0;
                     value = 0;
                     wordUncertain = false;
@@ -654,9 +686,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             {
                 result.Warnings.Add("SPI D" + lane.ToString(CultureInfo.InvariantCulture) + ": "
                     + gapResumesWithoutCs.ToString(CultureInfo.InvariantCulture)
-                    + " capture gap(s) crossed with no CS mapped. Byte alignment cannot be "
-                    + "re-established without a deselect/reselect, so every word here is "
-                    + "marked uncertain -- map CS to get framed, trustworthy words.");
+                    + " capture gap(s) crossed with no CS mapped. An unknown number of bits "
+                    + "is missing, so the byte phase after a gap cannot be recovered without a "
+                    + "deselect/reselect: bit guides continue, but "
+                    + unframedWordsSuppressed.ToString(CultureInfo.InvariantCulture)
+                    + " word(s) past the first gap are NOT shown rather than shown "
+                    + "bit-rotated -- map CS to get framed words across gaps.");
             }
             if (coincidentCsClock > 0)
             {

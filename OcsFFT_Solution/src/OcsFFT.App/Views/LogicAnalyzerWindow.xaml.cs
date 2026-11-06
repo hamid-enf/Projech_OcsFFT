@@ -6499,6 +6499,22 @@ namespace Enf.OcsFFT.App.Views
             {
                 summary.Append("(!) the plan does NOT cover the whole record \u00b7 ");
             }
+            // R622: the impulse-pulse census. Runs on the SAME samples the
+            // decoders just read, so its verdict and their complaints are
+            // about one set of data. Printed only when there is something to
+            // report -- a diagnostic that prints on every pass stops being
+            // read by the third one.
+            if (decodeCapture != null && decodeCapture.SampleCount > 0)
+            {
+                LogicSpikeCensus.Census spikes = LogicSpikeCensus.Analyze(
+                    decodeCapture.Words, decodeCapture.SampleCount,
+                    decodeCapture.LaneCount, LogicSpikeCensus.DefaultMaxSpikeSamples);
+                if (spikes.TotalSpikes > 0)
+                {
+                    summary.Append(LogicSpikeCensus.Describe(
+                        spikes, LogicSpikeCensus.DefaultMaxSpikeSamples)).Append(" \u00b7 ");
+                }
+            }
             ApplyDecoderGuideOptions();
             LaneChart.SetDecoderBands(allBands);
             RebuildTimeline(timeline, liveSnapshot ? decodeCapture : null);

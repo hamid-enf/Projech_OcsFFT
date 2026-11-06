@@ -17,6 +17,7 @@ SRC  = os.path.join(ROOT, "OcsFFT_Solution", "src")
 LA   = os.path.join(SRC, "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")
 SPI  = os.path.join(SRC, "OcsFFT.Core", "Signals", "Decoders", "SpiDecoder.cs")
 PLAN = os.path.join(SRC, "OcsFFT.Core", "Signals", "DeepDecodePlanner.cs")
+CASES = os.path.join(SRC, "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
 
 def strip(src):
     out, i, n = [], 0, len(src)
@@ -40,7 +41,7 @@ def strip(src):
     return ''.join(out)
 
 def main():
-    for p in (LA, SPI, PLAN):
+    for p in (LA, SPI, PLAN, CASES):
         if not os.path.isfile(p):
             print("mirror_r621: missing " + os.path.basename(p)); return 1
     la_raw = io.open(LA, encoding="utf-8-sig", newline="").read()
@@ -73,17 +74,33 @@ def main():
         "item 2 is about WHICH windows, not how many")
 
     # ---------------- item 3 ------------------------------------------------
-    law("r621: the permanent no-CS latch is gone",
+    law("r621: the latch that skipped every remaining SAMPLE is gone",
         "unalignedWithoutCs" not in spi,
-        "it was set at the first seam and never cleared, so the rest of the "
-        "record was skipped")
+        "it was set at the first seam and never cleared, so the whole "
+        "post-seam segment vanished, bit guides included")
     law("r621: a gap with no CS is counted",
         "gapResumesWithoutCs++" in spi)
     law("r621: and the decode resumes rather than stopping",
         not re.search(r'if \(\w*[Uu]naligned\w*\) continue;', spi))
-    law("r621: the resumed words stay alignment-uncertain",
-        re.search(r'gapResumesWithoutCs\+\+;\s*alignmentUncertain = true;', spi) is not None,
-        "resuming without the uncertainty tag would be worse than skipping")
+    # R621b -- CORRECTING R621, which his self-test caught. A gap destroys
+    # the word phase but not the bit cells, and those are separable.
+    law("r621b: a gap with no CS stops WORDS",
+        re.search(r'gapResumesWithoutCs\+\+;\s*wordsUnframed = true;', spi) is not None,
+        "an unknown number of bits is missing, so restarting the bit count "
+        "produces BIT-ROTATED bytes -- wrong values that merely look hedged")
+    law("r621b: no word is emitted from a phase the gap destroyed",
+        re.search(r'if \(wordsUnframed\) unframedWordsSuppressed\+\+;\s*else', spi) is not None)
+    law("r621b: but the bit guides keep being drawn",
+        "bitCells.Add" in spi and not re.search(r'if \(wordsUnframed\) continue;', spi),
+        "a bit cell is observed fact and does not depend on word framing; "
+        "that is the half of the post-seam segment that IS recoverable")
+    law("r621b: the suppressed words are counted, not quietly dropped",
+        "unframedWordsSuppressed.ToString(" in spi)
+    law("r621b: his audit law is still asserted by the self-test",
+        "SPI without CS does not invent word alignment after a capture gap"
+        in io.open(CASES, encoding="utf-8-sig", newline="").read(),
+        "the mirror and the self-test must agree about this, or one of them "
+        "is decoration")
     # THE INVARIANT RESUMING DEPENDS ON: alignmentUncertain, once true for a
     # cs == null capture, is never cleared. Checked structurally rather than
     # by nearby text, because the two real sites prove it in different ways.
