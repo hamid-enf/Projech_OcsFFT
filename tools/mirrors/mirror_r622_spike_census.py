@@ -78,6 +78,48 @@ def main():
     law("r622: the width bound is proven to be a bound",
         "a four-sample run is not counted against a three-sample bound" in cases)
 
+    # ---- R624: the verdict must carry the evidence that earns it --------
+    law("r624: the coincidence verdict is a comparison against luck",
+        "ExpectedCoincidencesByChance" in cen
+        and re.search(r'census\.CoincidentSpikes > census\.ExpectedCoincidencesByChance \* 20\.0', cen) is not None,
+        "an absolute ceiling answered MIXED for 3,800 coincidences against "
+        "an expectation of 1.6 -- what matters is how far observation runs "
+        "ahead of luck, not an arbitrary floor")
+    law("r624: the null hypothesis is computed from this capture",
+        re.search(r'double pairs = \(double\)census\.TotalSpikes \* \(census\.TotalSpikes - 1\) / 2\.0;', cen)
+        is not None and "pairs / sampleCount" in cen)
+    law("r624: the counts behind the share are printed",
+        'Append(" of ")' in cen and "chance would give " in cen,
+        "'50 %' out of four events and out of four thousand are different "
+        "claims; the first version printed only the share")
+    law("r624: a 32-bucket histogram is not read below 32 points",
+        "census.TotalSpikes >= census.WordPositionHistogram.Length" in cen,
+        "with four spikes a two-item pile-up is an 18 % coincidence -- the "
+        "birthday problem, announced as 'the bit packer'")
+    law("r624: and the pile-up must beat three sigma",
+        "threeSigmaCount" in cen and "3.0 * sigma" in cen)
+    law("r624: the packing inference is conditional, not asserted",
+        "if one sample is one word" in cen,
+        "a sample index mod 32 only means packing where the transport packs "
+        "32 samples per word")
+    law("r624: the narrowest run is always reported",
+        "ShortestInteriorRun" in cen and "narrowest run " in cen,
+        "a capture whose only defect is 6 samples wide used to report 'no "
+        "narrow pulses' -- blind, and silent about being blind")
+    # NB: the C# holds the ESCAPE SEQUENCE \u00b7, not the character, so a
+    # law written with a real middle dot never matches. Match on text that
+    # carries no escape at all.
+    law("r624: so is the run-width distribution",
+        "RunWidthHistogram" in cen and 'Append(" ' + chr(92) + 'u00b7 widths")' in cen)
+    law("r624: an empty spike list says what it did NOT look at",
+        "If the pulses you SEE are wider than that" in cen)
+    for tag, text in (("tiny-histogram", "a 32-bucket histogram is not read from a handful of spikes"),
+                      ("shows-luck", "the coincidence verdict shows the luck it is beating"),
+                      ("few-can-decide", "few spikes can still be decisive when luck is ruled out"),
+                      ("wide-glitch", "a glitch wider than the bound is still reported, not called absent"),
+                      ("widths-shown", "the run-width distribution is always shown")):
+        law("r624 " + tag + ": proven by a self-test", text in cases)
+
     for b in bad: print("  [FAIL] " + b)
     print("mirror_r622_spike_census: %d/%d" % (len(laws) - len(bad), len(laws)))
     return 1 if bad else 0

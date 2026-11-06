@@ -1960,3 +1960,80 @@ Every entry is now resolved: #1, #3, #4, #5 (R613) · #2, #10 (R619) ·
 #6, #11 (R620) · #12, #14 (already satisfied) · **#7, #8, #9, #13
 (R623)**. §25.4 has one open item left, and it is firmware: the packed
 encoder on the push path, parked with the seam hunt.
+
+
+# §34 R624 — the census said two things; only one was earned
+
+His 2 MS/s bench run, 5,000,000 samples:
+
+```
+DBG spike: 5,000,000 samples, runs <= 3 samples = 4 (0.8/Msample)
+ · D0=1 · D1=1 · D2=2 · coincident 50.0%
+ => DIGITAL ... and 50.0% start at word position 30 (flat would be 3.1%)
+ => the bit packer/unpacker, not the link
+```
+
+**Four spikes.** Two verdicts. They do not stand together.
+
+## §34.1 The coincidence verdict was right, and for a reason worth keeping
+
+Under independence a given pair of spikes shares a sample with
+probability `1/N`, and four spikes make `4·3/2 = 6` pairs:
+
+> expected coincidences = `6 / 5,000,000` = **0.0000012**
+
+Observing **two** is a one-in-a-million event. The verdict holds **at
+n = 4** — not because four is a large number, but because the null
+hypothesis makes coincidence essentially impossible. A *share* alone
+could never have told anyone that, so the line now prints the counts
+and the expectation beside it, and the test compares observation
+against **twenty times luck** rather than an absolute ceiling. (The
+ceiling was itself wrong: it answered "MIXED" for 3,800 coincidences
+against an expectation of 1.6.)
+
+## §34.2 The word-position verdict was not earned, twice over
+
+**Statistically:** four items in thirty-two buckets collide by luck
+about **18 %** of the time — the birthday problem. "The bit packer"
+was announced from ordinary noise. A 32-bucket histogram cannot be
+read until it holds at least one expected count per bucket, so that is
+now the gate (`S ≥ 32`), plus a 3σ excess.
+
+**Semantically, and worse:** in this capture format **one sample *is*
+one 32-bit word** and the lanes are bits *inside* it. A sample index
+modulo 32 therefore has nothing to do with bit packing. The position
+is now reported as a position, with the packing inference stated
+conditionally.
+
+## §34.3 The blindness the four spikes actually exposed
+
+0.8 spikes per million is **not** a capture full of impulse pulses. If
+he can see pulses, they are **wider than the three-sample bound** —
+and the census reported "no narrow pulses" without ever saying what it
+had declined to look at.
+
+It now always prints the **narrowest interior run** and a power-of-two
+**run-width histogram**, and an empty spike list says so explicitly:
+
+> `narrowest run 6 samples · widths 6-7=1 32-63=98 64-127=4,210
+>  -- nothing at or under the 3-sample bound. If the pulses you SEE are
+>  wider than that, they are in the width list above, not here`
+
+That single line is what the next bench run needs: the width
+distribution shows where the traffic sits and whether a separate
+narrow population exists beside it.
+
+## §34.4 What this does and does not say about the 2 MS/s decode
+
+It says the capture path put at least one corrupted **sample** into
+that record — two lanes changed in the same sample, which no probe
+fault does. It does **not** explain a decode quality drop, because
+four corrupted samples cannot move 44 rows by much.
+
+Checked and ruled out as causes of a *frozen, CS-mapped* SPI decode
+changing between R620 and R623: the SPI gap path only fires when
+`cs == null` (he has CS mapped), the decode-scope change only applies
+to a live snapshot, and the ingest changes are capture-side. **No
+mechanism in R621–R623 touches that path.** The honest conclusion is
+that the variable is the capture, not the decoder — which the new
+width histogram is designed to settle.

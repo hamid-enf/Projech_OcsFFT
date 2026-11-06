@@ -74,6 +74,24 @@ namespace Enf.OcsFFT.Core.Signals
             /// lane also spikes. Uniform random spikes would almost never do
             /// this; a corrupted word makes it the rule.</summary>
             public double CoincidentShare;
+            /// <summary>R624: the spikes that actually coincided. A share is
+            /// not evidence on its own -- "50 %" out of four events and
+            /// "50 %" out of four thousand are different claims.</summary>
+            public long CoincidentSpikes;
+            /// <summary>R624: how many coincidences independent spikes would
+            /// have produced here by luck. Computed from THIS capture's own
+            /// spike count and length, so the verdict carries its own null
+            /// hypothesis instead of asking the reader to trust a word.</summary>
+            public double ExpectedCoincidencesByChance;
+            /// <summary>R624: run lengths bucketed by power of two
+            /// (0:1, 1:2-3, 2:4-7, 3:8-15 ...). The census was blind to
+            /// anything wider than the spike bound, which is exactly how a
+            /// real glitch could sit in the capture and be reported as
+            /// "no narrow pulses".</summary>
+            public long[] RunWidthHistogram;
+            /// <summary>R624: shortest INTERIOR run on any lane -- the honest
+            /// answer to "how narrow does this capture actually get".</summary>
+            public long ShortestInteriorRun;
         }
 
         /// <summary>Walks every enabled lane once. O(samples * lanes), no
@@ -93,6 +111,8 @@ namespace Enf.OcsFFT.Core.Signals
             census.LaneCount = laneCount;
             census.Lanes = new LaneCensus[laneCount];
             census.WordPositionHistogram = new long[32];
+            census.RunWidthHistogram = new long[24];
+            census.ShortestInteriorRun = long.MaxValue;
 
             // One pass per lane; spike starts are marked in a shared counter
             // per sample so coincidence falls out without a second pass.
@@ -119,6 +139,16 @@ namespace Enf.OcsFFT.Core.Signals
                     // their shortness is an artefact of where we cut. Only
                     // interior runs are evidence.
                     bool interior = runStart > 0 && i < sampleCount;
+                    if (interior)
+                    {
+                        if (runLength < census.ShortestInteriorRun)
+                            census.ShortestInteriorRun = runLength;
+                        int bucket = 0;
+                        int span = runLength;
+                        while (span > 1 && bucket < census.RunWidthHistogram.Length - 1)
+                        { span >>= 1; bucket++; }
+                        census.RunWidthHistogram[bucket]++;
+                    }
                     if (interior && runLength <= maxSpikeSamples)
                     {
                         lc.Spikes++;
@@ -144,8 +174,15 @@ namespace Enf.OcsFFT.Core.Signals
                     coincidentSpikes += spikeStartsPerSample[i];
                 }
             }
+            if (census.ShortestInteriorRun == long.MaxValue) census.ShortestInteriorRun = 0;
+            census.CoincidentSpikes = coincidentSpikes;
             census.CoincidentShare = census.TotalSpikes > 0
                 ? (double)coincidentSpikes / census.TotalSpikes : 0.0;
+            // The null hypothesis, computed rather than asserted: if every
+            // spike were independent, a given PAIR would share a sample with
+            // probability 1/sampleCount, and there are S(S-1)/2 pairs.
+            double pairs = (double)census.TotalSpikes * (census.TotalSpikes - 1) / 2.0;
+            census.ExpectedCoincidencesByChance = sampleCount > 0 ? pairs / sampleCount : 0.0;
 
             int top = 0;
             for (int p = 1; p < 32; p++)
@@ -179,9 +216,34 @@ namespace Enf.OcsFFT.Core.Signals
                       .ToString("0.0", CultureInfo.InvariantCulture))
                   .Append("/Msample)");
             }
+            // R624: say how narrow this capture actually gets, ALWAYS. The
+            // first version printed only a count of runs under the bound, so
+            // a capture full of 6-sample glitches reported "no narrow
+            // pulses" -- the census was blind to the very thing it was
+            // written to find, and said nothing about being blind.
+            sb.Append(" \u00b7 narrowest run ")
+              .Append(census.ShortestInteriorRun.ToString("N0", CultureInfo.InvariantCulture))
+              .Append(census.ShortestInteriorRun == 1 ? " sample" : " samples");
+            if (census.RunWidthHistogram != null)
+            {
+                sb.Append(" \u00b7 widths");
+                for (int b = 0; b < census.RunWidthHistogram.Length; b++)
+                {
+                    if (census.RunWidthHistogram[b] == 0) continue;
+                    long lo = 1L << b;
+                    long hi = (1L << (b + 1)) - 1L;
+                    sb.Append(' ').Append(lo.ToString(CultureInfo.InvariantCulture));
+                    if (hi > lo) sb.Append('-').Append(hi.ToString(CultureInfo.InvariantCulture));
+                    sb.Append('=').Append(census.RunWidthHistogram[b]
+                        .ToString("N0", CultureInfo.InvariantCulture));
+                }
+            }
             if (census.TotalSpikes == 0)
             {
-                sb.Append(" -- no narrow pulses in this span");
+                sb.Append(" -- nothing at or under the ")
+                  .Append(maxSpikeSamples.ToString(CultureInfo.InvariantCulture))
+                  .Append("-sample bound. If the pulses you SEE are wider than that, "
+                        + "they are in the width list above, not here");
                 return sb.ToString();
             }
             for (int i = 0; i < census.Lanes.Length; i++)
@@ -191,15 +253,34 @@ namespace Enf.OcsFFT.Core.Signals
                 sb.Append(" \u00b7 D").Append(lc.Lane.ToString(CultureInfo.InvariantCulture))
                   .Append("=").Append(lc.Spikes.ToString("N0", CultureInfo.InvariantCulture));
             }
+            // R624: the share AND the counts behind it. "50 %" out of four
+            // events and "50 %" out of four thousand are different claims,
+            // and the first version printed only the share.
             sb.Append(" \u00b7 coincident ")
+              .Append(census.CoincidentSpikes.ToString("N0", CultureInfo.InvariantCulture))
+              .Append(" of ")
+              .Append(census.TotalSpikes.ToString("N0", CultureInfo.InvariantCulture))
+              .Append(" (")
               .Append((census.CoincidentShare * 100.0).ToString("0.0", CultureInfo.InvariantCulture))
-              .Append("%");
+              .Append("%, chance would give ")
+              .Append(census.ExpectedCoincidencesByChance.ToString("0.####", CultureInfo.InvariantCulture))
+              .Append(")");
 
-            // THE VERDICT. The reference point is computed, not chosen: if
-            // spikes were independent per lane, the chance of two landing on
-            // the same sample is vanishing, so any substantial coincidence is
-            // structural. Half is far past any plausible accident.
-            if (census.CoincidentShare >= 0.5)
+            // THE VERDICT, and it must carry its own null hypothesis. A
+            // coincidence rate means nothing until you know how many
+            // coincidences luck alone would have produced in a capture this
+            // long with this many spikes -- that number is computed above
+            // from the capture itself. Two coincidences against an
+            // expectation of 0.000001 is decisive even when the total is
+            // four; a share alone could never have told you that.
+            // The test is a COMPARISON, not a fixed ceiling. An earlier
+            // draft asked for the chance expectation to be below 0.05 in
+            // absolute terms; that answered "MIXED" for 3,800 coincidences
+            // against an expectation of 1.6, which is overwhelming evidence.
+            // What matters is how far observation runs ahead of luck.
+            if (census.CoincidentSpikes >= 2
+                && census.CoincidentSpikes > census.ExpectedCoincidencesByChance * 20.0
+                && census.CoincidentShare >= 0.5)
             {
                 sb.Append(" => DIGITAL: most spikes hit several lanes in the SAME sample, "
                     + "which no analog fault can do -- every lane shares one 32-bit word, "
@@ -218,10 +299,32 @@ namespace Enf.OcsFFT.Core.Signals
                     + "the per-lane counts above say which lanes carry the extra");
             }
 
-            // 32 buckets: a flat histogram gives each 1/32 = 3.125 %. Four
-            // times that is not a fluctuation.
+            // R624 -- WITHDRAWN AS A VERDICT, kept as an observation.
+            //
+            // The first version announced "the bit packer/unpacker" when one
+            // mod-32 bucket held four times its flat share. Two faults:
+            //
+            //  (1) STATISTICS. With four spikes in thirty-two buckets a
+            //      two-item pile-up happens by luck about 18 % of the time --
+            //      the birthday problem. It said "the bit packer" from
+            //      evidence that was ordinary. A 32-bucket histogram cannot
+            //      be read at all until it holds at least one expected count
+            //      per bucket, so that is now the gate, and it is derived
+            //      from the bucket count itself.
+            //
+            //  (2) MEANING. In this capture format one sample IS one 32-bit
+            //      word and the lanes are bits INSIDE it, so a sample index
+            //      modulo 32 has nothing to do with packing. The position
+            //      only carries that meaning where the transport packs 32
+            //      samples per word. So it is reported as what it is -- a
+            //      position -- and the inference is left to someone who
+            //      knows which format produced the data.
             double uniform = 1.0 / 32.0;
-            if (census.TopWordPositionShare >= uniform * 4.0)
+            double sigma = Math.Sqrt(census.TotalSpikes * uniform * (1.0 - uniform));
+            double threeSigmaCount = census.TotalSpikes * uniform + 3.0 * sigma;
+            if (census.TotalSpikes >= census.WordPositionHistogram.Length
+                && census.WordPositionHistogram[census.TopWordPosition] > threeSigmaCount
+                && census.TopWordPositionShare >= uniform * 4.0)
             {
                 sb.Append(" \u00b7 and ")
                   .Append((census.TopWordPositionShare * 100.0)
@@ -230,7 +333,11 @@ namespace Enf.OcsFFT.Core.Signals
                   .Append(census.TopWordPosition.ToString(CultureInfo.InvariantCulture))
                   .Append(" (flat would be ")
                   .Append((uniform * 100.0).ToString("0.0", CultureInfo.InvariantCulture))
-                  .Append("%) => the bit packer/unpacker, not the link");
+                  .Append("%, 3-sigma would be ")
+                  .Append(threeSigmaCount.ToString("0.0", CultureInfo.InvariantCulture))
+                  .Append(") -- if THIS capture came over the packed transport "
+                        + "that points at the bit packer; if one sample is one word "
+                        + "it is only a position and means nothing on its own");
             }
             return sb.ToString();
         }

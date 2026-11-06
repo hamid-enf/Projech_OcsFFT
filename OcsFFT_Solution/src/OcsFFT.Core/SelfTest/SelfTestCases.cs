@@ -12256,6 +12256,47 @@ namespace Enf.OcsFFT.Core
                         "R622: a sample corrupted on every lane is called out as the capture path",
                         "coincident " + spikeDigital.CoincidentShare);
 
+                    // R624 -- his 5,000,000-sample capture returned FOUR
+                    // spikes and the first census still announced "the bit
+                    // packer" from a two-item pile-up in a 32-bucket
+                    // histogram. That happens by luck about 18 % of the
+                    // time. A verdict must carry the evidence that earns it.
+                    {
+                        var r624 = new uint[5000];
+                        for (int i = 0; i < r624.Length; i++) r624[i] = (uint)((i / 50) & 1);
+                        r624[1000] ^= 0x7u; r624[2000] ^= 0x7u;   // 2 all-lane hits
+                        LogicSpikeCensus.Census tiny = LogicSpikeCensus.Analyze(r624, r624.Length, 4,
+                            LogicSpikeCensus.DefaultMaxSpikeSamples);
+                        string tinyText = LogicSpikeCensus.Describe(tiny, 3);
+                        SelfTest.Check(tinyText.IndexOf("bit packer", StringComparison.Ordinal) < 0,
+                            "R624: a 32-bucket histogram is not read from a handful of spikes",
+                            tinyText);
+                        SelfTest.Check(tinyText.IndexOf("chance would give", StringComparison.Ordinal) >= 0,
+                            "R624: the coincidence verdict shows the luck it is beating",
+                            tinyText);
+                        SelfTest.Check(tiny.ExpectedCoincidencesByChance < 1.0
+                            && tiny.CoincidentSpikes >= 2,
+                            "R624: few spikes can still be decisive when luck is ruled out",
+                            "coincident " + tiny.CoincidentSpikes
+                                + " expected " + tiny.ExpectedCoincidencesByChance);
+
+                        // The blindness that mattered: a capture whose only
+                        // defect is SIX samples wide used to report "no
+                        // narrow pulses" and say nothing about the bound.
+                        var r624wide = new uint[5000];
+                        for (int i = 0; i < r624wide.Length; i++) r624wide[i] = (uint)((i / 50) & 1);
+                        for (int k = 0; k < 6; k++) r624wide[1500 + k] ^= 1u << 1;
+                        LogicSpikeCensus.Census widec = LogicSpikeCensus.Analyze(r624wide,
+                            r624wide.Length, 4, LogicSpikeCensus.DefaultMaxSpikeSamples);
+                        string wideText = LogicSpikeCensus.Describe(widec, 3);
+                        SelfTest.Check(widec.TotalSpikes == 0 && widec.ShortestInteriorRun == 6L
+                            && wideText.IndexOf("narrowest run 6", StringComparison.Ordinal) >= 0,
+                            "R624: a glitch wider than the bound is still reported, not called absent",
+                            "spikes " + widec.TotalSpikes + " narrowest " + widec.ShortestInteriorRun);
+                        SelfTest.Check(wideText.IndexOf("widths", StringComparison.Ordinal) >= 0,
+                            "R624: the run-width distribution is always shown", wideText);
+                    }
+
                     // The width bound is a bound: a run one sample longer is
                     // traffic, not a spike.
                     var spikeWide = (uint[])spikeClean.Clone();
