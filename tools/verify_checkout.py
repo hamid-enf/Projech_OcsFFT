@@ -481,11 +481,17 @@ MARKERS = [
      "firmware/enf/enf_logic.c", "ENF_LogicPollGapMaxUs", None),
     ("R618", "the diag line derives the ring budget instead of quoting a constant",
      "firmware/enf/enf_stm32_port.c", "vs ring budget %lu us", None),
+    ("R619", "StartLive refuses while the previous receive thread is alive",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
+     "if (_liveWorker != null && _liveWorker.IsAlive)", None),
+    ("R619", "a rate change releases the live record only when no run owns it",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
+     "ReleaseLiveRecordOnRateChange", None),
     # The stamp marker is owned by the NEWEST round -- every round bumps it,
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.618";', None),
+     'public const string Id = "R282.619";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",

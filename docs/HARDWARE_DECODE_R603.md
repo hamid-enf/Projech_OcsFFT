@@ -1479,3 +1479,92 @@ whichever way it falls:
   keeping up, and every remaining explanation lives on the host or the
   wire. That would also retire D1/§24's whole saturation-spiral account
   as the cause of *this* symptom.
+
+
+# §29 R619 — back to the ranked list, from the top
+
+The owner's instruction: park the >2 MS/s seam hunt, work the audit's
+ranked defect table top-down, in parallel, because we are behind.
+
+Defect **#1** closed in R613. This round takes **#2** and **#10** — the
+two that can corrupt or fabricate what he sees, as opposed to merely
+mis-counting it.
+
+## §29.1 Defect #2 (CRITICAL) — two producers on a single-producer buffer
+
+```csharp
+_liveWorker.Join(600);     // the result: discarded
+_liveWorker = null;        // the reference: dropped regardless
+// R588: the producer thread has been joined, so this thread is now
+// the sole owner of the ingest buffer and may Flush it.
+```
+
+That comment was a **claim, not a fact**. When the join timed out — the
+usual cause is a board command in flight — the worker was still running
+and still writing, and this thread went on to `Flush()` and drain the
+same `LiveIngestBuffer`, which is single-producer by contract. Worse,
+`_liveWorker` was now `null`, so the next `StartLive` happily re-armed
+`_liveStop = false` and started a **second** worker into it: two runs
+spliced inside one unsealed block, with no seam.
+
+The fix is the law the Transport layer has carried since R186 —
+`UdpDatagramSource.Start()` refuses to start a second pump before the
+old thread exits. The UI layer simply never learned it.
+
+* `Join`'s answer is captured, with one 600 ms wait and one 2400 ms
+  retry.
+* `Flush()` + blocking drain run **only** if it really exited. If it did
+  not, neither runs — a Flush racing a live producer is the corruption
+  this defect is about; losing the tail block is the smaller harm.
+* The reference is **kept** on failure, so `StartLive` can see it.
+* `StartLive` refuses, by name, while it is alive, before a new ingest
+  buffer is built.
+
+## §29.2 Defect #10 — one keystroke kills the display
+
+Five rate handlers did this, unguarded:
+
+```csharp
+if (_liveRecord != null) _liveRecord = null;
+```
+
+`DrainLiveIngest` answers a null record with a silent `return`. So with
+Live running, a rate edit orphans the record the worker is feeding: the
+producer keeps filling the ingest buffer, nothing ever empties it, and
+roughly **26.8 s later** the 512 MiB budget starts refusing. No error,
+no seam, no explanation — the display just dies.
+
+**And it was never necessary.** A rate edit does not retune a running
+capture: `_liveRate` is latched at `StartLive`, and `LiveLoop` re-sends
+`SET_LOGIC` only for a lane-mask change. The record in flight is still
+a correct record at its own rate.
+
+All five now go through one `_liveRunning`-guarded helper, and the hint
+says *"Live is running: it keeps the rate it started at — the new rate
+applies to the next run"* instead of the UI silently doing nothing.
+
+**This one is worth his attention directly**: if his bench habit is to
+start Live and then turn the rate up, he has been hitting it, and some
+of what he has been reading as "garbage above 2 MS/s" may be this.
+
+## §29.3 The guard
+
+`tools/mirrors/mirror_r619_live_producer_laws.py`, 13 laws, wired into
+`static_checks` as a real subprocess run (the R168 pattern — a mirror
+that is merely *present* proves nothing). Control-verified on all three
+reverts: discarding the join result, removing the StartLive refusal,
+and returning one rate handler to a bare null each fail it by name.
+
+## §29.4 Next down the list
+
+| # | defect | severity |
+|---|---|---|
+| 3 | push-leg refusal discards samples uncounted ⇒ INTEGRITY reads high | high |
+| 4 | poll-leg losses never reach `_livePushGapSamples` ⇒ a whole loss category invisible | high |
+| 5 | one board `dropped` counted twice in the UI | medium |
+| 6 | `Header.Seq` parsed and never checked | medium |
+| 14 | no push-sequence witness for `delta ∈ (1, 0x8000)` | medium |
+| 11 | 32 MB LOH under `_liveGate` every decode pass | medium |
+
+#3/#4/#5 are one family — the integrity accounting — and are the next
+round.

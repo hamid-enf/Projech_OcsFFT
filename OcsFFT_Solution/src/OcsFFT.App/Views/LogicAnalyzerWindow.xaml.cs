@@ -2095,12 +2095,13 @@ namespace Enf.OcsFFT.App.Views
             UpdateRateDialVerdict(dialHz, false);
             UpdateDepthReadout();
             OnRateChangedLaneWidths();
-            if (_liveRecord != null) _liveRecord = null;
+            ReleaseLiveRecordOnRateChange();   // R619 defect #10: guarded by _liveRunning
             HintText.Text = "Capture rate " + FormatRate(_captureRate)
                 + (Math.Abs(exactHz - dialHz) >= 1.0
                     ? " (quantized from dial " + FormatRate(dialHz) + " to exact 240 MHz TIM4 divisor)"
                     : " (exact 240 MHz TIM4 divisor)")
                 + " \u2014 duration and decoder clocks follow it.";
+            HintText.Text += _liveRateChangeNote;   // R619 defect #10
         }
 
         /// <summary>R174.4 / R174.11 / R174.12: the rate combo.</summary>
@@ -2148,12 +2149,10 @@ namespace Enf.OcsFFT.App.Views
             UpdateRateDialVerdict(_captureRate, false);
             UpdateDepthReadout();
             OnRateChangedLaneWidths();
-            if (_liveRecord != null)
-            {
-                _liveRecord = null;   // a record at another rate is not this one's record
-            }
+            ReleaseLiveRecordOnRateChange();   // R619 defect #10: guarded by _liveRunning
             HintText.Text = "Capture rate " + FormatRate(_captureRate)
                 + " \u2014 the depth combo's duration and every decoder option follow it.";
+            HintText.Text += _liveRateChangeNote;   // R619 defect #10
         }
 
         /// <summary>R174.10 / R174.11 / R174.12: the custom-rate box.</summary>
@@ -2188,12 +2187,13 @@ namespace Enf.OcsFFT.App.Views
             UpdateRateDialVerdict(wanted, false);
             UpdateDepthReadout();
             OnRateChangedLaneWidths();
-            if (_liveRecord != null) _liveRecord = null;
+            ReleaseLiveRecordOnRateChange();   // R619 defect #10: guarded by _liveRunning
             HintText.Text = "Capture rate " + FormatRate(_captureRate)
                 + (Math.Abs(exactHz - wanted) >= 1.0
                     ? " (TIM4 exact 240 MHz divisor for typed " + FormatRate(wanted) + ")"
                     : "")
                 + " \u2014 the depth combo's duration and every decoder option follow it.";
+            HintText.Text += _liveRateChangeNote;   // R619 defect #10
         }
 
         /// <summary>R174.10: the rate a combo index names, read by the
@@ -2287,7 +2287,7 @@ namespace Enf.OcsFFT.App.Views
             UpdateRateDialVerdict(_captureRate, false);
             UpdateDepthReadout();
             OnRateChangedLaneWidths();
-            if (_liveRecord != null) _liveRecord = null;
+            ReleaseLiveRecordOnRateChange();   // R619 defect #10: guarded by _liveRunning
             // R174.10 / R174.12: hold down ONLY the windows that really drive
             // competing STM32H743 silicon (Oscilloscope's ADC, Digital Output's
             // PWM/Pattern DMA2+SDRAM, and ArbWaveEditor's DAC/AWG DMA1).
@@ -2298,6 +2298,7 @@ namespace Enf.OcsFFT.App.Views
                 + (board != null ? "the board acknowledged the quiesce request, physical state is not measured."
                     : "hardware state is not yet confirmed (no board).")
                 + hwNote + " Untick to request release.";
+            HintText.Text += _liveRateChangeNote;   // R619 defect #10
         }
 
         private void OnMaxPerfUnchecked(object sender, RoutedEventArgs e)
@@ -2347,12 +2348,13 @@ namespace Enf.OcsFFT.App.Views
             UpdateRateDialVerdict(_captureRate, false);
             UpdateDepthReadout();
             OnRateChangedLaneWidths();
-            if (_liveRecord != null) _liveRecord = null;
+            ReleaseLiveRecordOnRateChange();   // R619 defect #10: guarded by _liveRunning
             HintText.Text = "Max-performance LA off in software: held instruments are released and the "
                 + "capture rate returns to 1 MS/s; "
                 + (board == null ? "hardware state remains unknown (no board)."
                     : offAcknowledged ? "OFF was acknowledged; physical state is not measured."
                     : "no ON is acknowledged; the OFF request was not confirmed.") + hwNote;
+            HintText.Text += _liveRateChangeNote;   // R619 defect #10
         }
 
         private bool MayReleaseMaxPerfOnClose(Enf.OcsFFT.Transport.EnfDevice closingDev)
@@ -3793,6 +3795,25 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Live refused: the selected group width is not described by this board.";
                 return;
             }
+            // R619 (audit defect #2, CRITICAL) — the previous run's receive
+            // thread must be GONE before a new one is armed. StopLive used to
+            // discard Join's result and drop the reference regardless, so a
+            // worker still inside a slow board command stayed alive while this
+            // thread re-armed _liveStop and started a SECOND producer: two
+            // threads appending to one LiveIngestBuffer, which is
+            // single-producer by contract, splicing two runs inside one
+            // unsealed block. The Transport layer already carries this exact
+            // law (UdpDatagramSource.Start throws rather than start a second
+            // pump on the same buffer); the UI layer did not. Refuse, name the
+            // reason, and let him retry — never corrupt the capture silently.
+            if (_liveWorker != null && _liveWorker.IsAlive)
+            {
+                HintText.Text = "Live refused: the previous run's receive thread has not exited yet "
+                    + "(a board command is still in flight). It still owns the ingest buffer, and "
+                    + "starting now would put two producers on a single-producer buffer. Retry in a moment.";
+                return;
+            }
+            _liveWorker = null;
             _liveGroups = requestedGroups;
             _liveLaneExtent = requestedExtent;
             _liveRecord = new LiveRecord(SelectedBudgetBytes());
@@ -4407,6 +4428,36 @@ namespace Enf.OcsFFT.App.Views
             _liveLaneEdgeSummary = edgeText.ToString();
         }
 
+        /// <summary>R619 (audit defect #10) — releasing the live record on a
+        /// rate change, but ONLY when no run owns it.
+        ///
+        /// Five rate handlers did <c>if (_liveRecord != null) _liveRecord = null;</c>
+        /// unguarded. With Live running that orphans the record the worker is
+        /// feeding, and DrainLiveIngest answers a null record with a silent
+        /// <c>return</c> — so the producer keeps filling the ingest buffer and
+        /// nothing ever empties it, until the 512 MiB budget starts refusing
+        /// ~26.8 s later. A keystroke, and the display quietly dies.
+        ///
+        /// And it was never necessary: a rate edit does not retune a running
+        /// capture. The board keeps the rate StartLive sent it (_liveRate is
+        /// latched at start; the loop re-sends SET_LOGIC only for a lane-mask
+        /// change), so the record in flight is still a correct record at its
+        /// own rate. The new rate belongs to the next run, and the hint says
+        /// so instead of the UI silently doing nothing.</summary>
+        private string _liveRateChangeNote = "";
+
+        private void ReleaseLiveRecordOnRateChange()
+        {
+            if (_liveRunning)
+            {
+                _liveRateChangeNote = "  Live is running: it keeps the rate it started at"
+                    + " — the new rate applies to the next run.";
+                return;
+            }
+            _liveRateChangeNote = "";
+            if (_liveRecord != null) _liveRecord = null;
+        }
+
         /// <summary>R588: move whatever the live worker has staged in the
         /// triple buffer into the retention record.
         ///
@@ -4598,18 +4649,37 @@ namespace Enf.OcsFFT.App.Views
                 _liveTimer.Tick -= OnLiveTick;
                 _liveTimer = null;
             }
+            // R619 (audit defect #2, CRITICAL): Join's RESULT is the only
+            // thing that says who owns the ingest buffer from here on. It was
+            // discarded and the reference dropped unconditionally, so the
+            // comment below ("the producer thread has been joined") was a
+            // claim, not a fact — and when it was false this thread Flushed
+            // and drained a buffer another thread was still writing.
+            bool workerExited = true;
             if (_liveWorker != null)
             {
-                _liveWorker.Join(600);
-                _liveWorker = null;
+                workerExited = _liveWorker.Join(600);
+                if (!workerExited)
+                {
+                    // One longer wait before giving up: the usual cause is a
+                    // board command in flight, which ends on its own timeout.
+                    workerExited = _liveWorker.Join(2400);
+                }
+                if (workerExited) _liveWorker = null;   // else KEEP it: StartLive reads it
             }
-            // R588: the producer thread has been joined, so this thread is now
+            // R588: once the producer thread really has exited, this thread is
             // the sole owner of the ingest buffer and may Flush it. Drain
             // BEFORE anything reads _liveRecord — otherwise stopping would
             // throw away up to one whole staged block of real samples, which
             // is exactly the loss this buffer exists to prevent.
-            if (_liveIngest != null) _liveIngest.Flush();
-            DrainLiveIngest(true);
+            // R619: and if it has NOT exited, do neither. A Flush racing the
+            // producer is the corruption this defect is about; losing the tail
+            // block is the smaller harm, and it is stated rather than hidden.
+            if (workerExited)
+            {
+                if (_liveIngest != null) _liveIngest.Flush();
+                DrainLiveIngest(true);
+            }
             _liveRunning = false;
             _liveClock.Stop();
             RefreshLiveQualitySnapshot(true);
