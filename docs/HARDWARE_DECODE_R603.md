@@ -1291,3 +1291,105 @@ on one line.**
 **Never infer a type, member, or constant name from context. Read the
 declaration.** `grep -n` costs one call; a broken build costs the owner
 a round trip and the trust that the thing I handed him builds.
+
+
+# §27 R617 — the debug line was eating the capture
+
+The owner's report after R614: the strikes are **still there at 2 MS/s,
+5 MS/s and above**, and decode at 5 MS/s is worthless.
+
+Two of the three rounds between that report and R614 were me repairing
+my own build breakage. They moved nothing for him. This section is
+about the one thing in the loop I had logged as a curiosity in D5 and
+never costed.
+
+## §27.1 The arithmetic
+
+`port_uart_rx` — called from **every** `ENF_Poll` — does this first:
+
+```c
+now = port_now_us(NULL);
+if (now - dac_diag_last_us >= 1000000u) {
+    dac_diag_last_us = now;
+    dac_diag_line();
+}
+```
+
+`printf` here is Cube's `_write`, a **blocking** `HAL_UART_Transmit`.
+At 115200 baud one character costs **86.8 µs**. `dac_diag_line()` emits
+115–240 characters depending on branch — the `NOT STARTED` + `pwm: OFF`
+pair is ~172, the tones-on + pwm-on pair is ~241.
+
+| line | chars | blocking cost |
+|---|---|---|
+| NOT STARTED + pwm OFF | ~172 | **14.9 ms** |
+| tones on + pwm on | ~241 | **20.9 ms** |
+
+Now the other side. The raw ring may go undrained for
+`(depth − 256) / rate` before the port can no longer prove how many laps
+the DMA made and must discard the **whole ambiguous span**
+(`est_samples >= safe_cap`, `la_stream_queue_rle`). Live arms at
+`depthMax`, 65 536 samples:
+
+| rate | ring budget | 14.9 ms line | 20.9 ms line |
+|---|---|---|---|
+| 2 MS/s | 32.64 ms | survives | survives |
+| 5 MS/s | **13.06 ms** | **OVERRUN** | **OVERRUN** |
+| 10 MS/s | **6.53 ms** | **OVERRUN** | **OVERRUN** |
+
+**From 5 MS/s up, this diagnostic alone destroys a span once a second,
+every second** — and the destroyed span is reported to the host as
+`dropped`, which is exactly the seam he sees. A debug line that
+destroys the data it exists to help debug.
+
+It is scaffolding; its own comment says so. It now stands down while
+`la_running && la_circular_mode`, and resumes within one second of the
+stream stopping — which is also when its answer is worth reading.
+
+## §27.2 Why this does not explain 2 MS/s
+
+It does not, and I am not going to pretend it does. 20.9 ms against a
+32.64 ms budget survives. Either something else in the `while(1)` adds
+the remaining ~12 ms, or 2 MS/s has a different cause. **I have run out
+of things I can compute from here**, so R617 also stops guessing.
+
+## §27.3 The measurement
+
+`ENF_LogicStreamPoll` now records the interval since the previous poll
+— taken before it does any work, so the number covers everything else
+in the loop, not just this function — and keeps the **worst** one:
+
+```
+uint32_t ENF_LogicPollGapMaxUs(const ENF_Device *dev);
+void     ENF_LogicPollGapReset(ENF_Device *dev);
+```
+
+Reset on arm, so one run is never accused of the previous run's stall.
+Reported through the diag line that just stood down:
+
+```
+DBG la: worst poll gap NNNNN us in the last stream
+        (budget = (depth-256)/rate; 13056 us at 5 MS/s, depth 65536)
+```
+
+Zero cost during the run; printed within a second of its end.
+
+**Read it against the budget for the rate.** Over budget says the board
+was starved and threw the span away — the seam is the board, not the
+wire, and the gap size names what to hunt. Under budget at a rate that
+still shows seams kills the starvation theory outright and sends the
+hunt to the host.
+
+Eight witnesses, including two that corrected me: the first poll of a
+stream invents no gap, and a **refused** re-arm (`ENF_LogicStreamArm`
+returns `ENF_ST_BUSY` when already armed — I had assumed it re-armed)
+must not wipe the evidence. Control-verified: disabling the record
+fails exactly four of them, 478/482.
+
+## §27.4 The question that gates everything
+
+`dotnet build` rebuilds the PC app. **R614 was a firmware change.** If
+the board has not been re-flashed since, it is still running
+`budget = 4` and the 16× relief never reached the bench. The new
+`DBG la:` line is also the marker: if it does not appear after a Live
+run, the chip is not running this firmware.

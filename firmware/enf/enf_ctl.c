@@ -1016,6 +1016,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             && dev->port->logic_stream_peek_rle != NULL
             && dev->port->logic_stream_commit_rle != NULL) {
             dev->logic_push_mode = 1u;
+            ENF_LogicPollGapReset(dev);  /* R617: per-stream, not per-boot */
         }
         dev->cache_valid = 0;
         dev->echo_len = ENF_LogicEcho(&dev->logic, dev->echo, ENF_ECHO_BUF);

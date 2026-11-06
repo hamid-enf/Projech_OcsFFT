@@ -977,6 +977,16 @@ uint16_t ENF_LogicPackWord(uint16_t port_h, uint16_t port_d, uint16_t groups);
  * 128 KB buffers in .bss blew RAM_D1 by 129,376 bytes). */
 uint32_t ENF_LogicDepthMax(const ENF_Device *dev, uint16_t groups);
 
+/* R617 -- THE ONE NUMBER THAT SAYS WHETHER THE BOARD WAS STARVED.
+ * ENF_Poll runs from the Cube while(1); its rate is emergent, so a stall
+ * anywhere in that loop stops the logic drain. The raw ring tolerates
+ * (depth - 256) / rate seconds of no drain before it must discard the
+ * whole ambiguous span -- 32.6 ms at 2 MS/s, 13.1 ms at 5 MS/s and
+ * 6.5 ms at 10 MS/s for a 65536-sample ring. Measuring the worst gap
+ * turns "the decode is bad" into a number next to that budget. */
+uint32_t ENF_LogicPollGapMaxUs(const ENF_Device *dev);
+void     ENF_LogicPollGapReset(ENF_Device *dev);
+
 /* Optional, versioned START failure evidence. Values are source-defined,
  * not guesses from ERR_PARAM. engine = 1..3 or 0 when no engine was
  * selected; hal_status = 0..3 when a HAL call returned, otherwise 0xFF;
@@ -1397,6 +1407,8 @@ typedef struct enf_device {
     uint8_t    logic_push_mode;    /* R186: 1 = autonomous UDP EvLogicStream push */
     uint16_t   logic_push_seq;     /* R186: monotonic push sequence on EvLogicStream */
     uint64_t   logic_last_push_us; /* R186: last UDP push timestamp (8 ms idle coalesce) */
+    uint64_t   logic_poll_last_us;    /* R617: previous ENF_LogicStreamPoll entry */
+    uint32_t   logic_poll_gap_max_us; /* R617: worst gap between polls this stream */
 
     /* session */
     uint8_t    streaming;

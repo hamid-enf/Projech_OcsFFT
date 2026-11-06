@@ -765,6 +765,103 @@ static int oracle_xfer_contents(uint8_t mode, uint16_t k, uint8_t mask, uint32_t
 
 /* ------------------------------------------------------------------ */
 /* R614: the push poll is bounded by TIME, not by a block count.       */
+/* R617 -- the poll gap is measured, and it is measured per stream.
+ * The owner's seam is the port throwing away an ambiguous raw span
+ * because nothing drained the ring in time. Whether that happened is
+ * knowable only if the board records how long it actually went between
+ * polls, so these witnesses pin the measurement itself: it starts clean
+ * on arm, it keeps the WORST gap rather than the last one, and it never
+ * invents a gap out of the first poll (which has no predecessor). */
+static void r617_poll_gap_tests(void)
+{
+    ENF_Port r617_port = mock_port;
+    uint32_t i;
+
+    dev_reset();
+    r617_port.logic_stream_start = mock_logic_stream_start;
+    r617_port.logic_stream_read = mock_logic_stream_read;
+    r617_port.logic_stream_consume = mock_logic_stream_consume;
+    r617_port.logic_stream_peek_rle = mock_logic_stream_peek_rle;
+    r617_port.logic_stream_commit_rle = mock_logic_stream_commit_rle;
+    dev.port = &r617_port;
+    for (i = 0u; i < 8192u; i++) {
+        mock_logic_words[i] = (uint16_t)(i & 0x7Fu);
+    }
+    mock_logic_count = 8192u;
+    mock_stream_rpos = 0u;
+    mock_stream_dropped_next = 0u;
+    mock_now_us = 1000ull;
+
+    {
+        uint8_t lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                           ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x20u, 0x00u, 0x00u,
+                           ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+        uint8_t push1[] = { 1u };   /* raw byte, not a TLV (R614's lesson) */
+        feed_cmd(ENF_CMD_SET_LOGIC, 240, lcfg, (uint16_t)sizeof(lcfg));
+        feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 241, push1, (uint16_t)sizeof(push1));
+    }
+
+    /* Arming resets it: a gap carried over from a previous run would
+     * accuse this one of a stall it never had. */
+    mock_now_advance_us = 0ull;   /* the clock moves only where I move it */
+    check("r617: arming the stream clears the worst poll gap",
+          ENF_LogicPollGapMaxUs(&dev) == 0u);
+
+    /* The FIRST poll has no predecessor. A naive implementation would
+     * subtract zero and report the uptime as the gap -- the single most
+     * misleading number this measurement could produce. */
+    ENF_LogicStreamPoll(&dev, 0u);
+    check("r617: the first poll of a stream invents no gap",
+          ENF_LogicPollGapMaxUs(&dev) == 0u);
+
+    /* A 20 ms stall -- the cost of one blocking 115200-baud diag line,
+     * and more than the 13056 us the raw ring tolerates at 5 MS/s. */
+    mock_now_us += 20000ull;
+    ENF_LogicStreamPoll(&dev, 0u);
+    check("r617: a 20 ms stall between polls is recorded as 20000 us",
+          ENF_LogicPollGapMaxUs(&dev) == 20000u);
+
+    /* A prompt poll must not erase it. The worst gap is the one that
+     * breaks the capture; an average or a last-value would hide it. */
+    mock_now_us += 100ull;
+    ENF_LogicStreamPoll(&dev, 0u);
+    check("r617: a later prompt poll does not erase the worst gap",
+          ENF_LogicPollGapMaxUs(&dev) == 20000u);
+
+    /* A worse one replaces it. */
+    mock_now_us += 35000ull;
+    ENF_LogicStreamPoll(&dev, 0u);
+    check("r617: a worse gap replaces the previous worst",
+          ENF_LogicPollGapMaxUs(&dev) == 35000u);
+
+    /* A re-arm on an ALREADY-armed stream is refused with BUSY (see the
+     * logic_armed guard in ENF_LogicStreamArm -- I assumed otherwise and
+     * this witness corrected me). A refused command must not wipe the
+     * evidence of the stall that came before it. */
+    {
+        uint8_t push1[] = { 1u };
+        feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 242, push1, (uint16_t)sizeof(push1));
+    }
+    check("r617: a refused re-arm leaves the worst gap intact",
+          ENF_LogicPollGapMaxUs(&dev) == 35000u);
+
+    /* A real new stream -- stop, then arm -- starts from clean, so one
+     * run can never be accused of the previous run's stall. */
+    {
+        uint8_t push1[] = { 1u };
+        feed_cmd(ENF_CMD_LOGIC_STOP, 243, NULL, 0u);
+        feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 244, push1, (uint16_t)sizeof(push1));
+    }
+    check("r617: stop then arm clears the worst gap for the new stream",
+          ENF_LogicPollGapMaxUs(&dev) == 0u);
+
+    /* A NULL device answers 0 rather than dereferencing -- the accessor
+     * is called from the port's diag path, which has no guarantee. */
+    check("r617: the accessor tolerates a NULL device",
+          ENF_LogicPollGapMaxUs(NULL) == 0u);
+    ENF_LogicPollGapReset(NULL);   /* must not crash */
+}
+
 static void r614_poll_slice_tests(void)
 {
     ENF_Port r614_port = mock_port;
@@ -5270,6 +5367,7 @@ int main(void)
     }
 
     r614_poll_slice_tests();
+    r617_poll_gap_tests();
     xfer_live_progress_regressions();
     r604_packed_wire_tests();
     r604_hardware_decode_tests();

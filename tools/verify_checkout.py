@@ -475,11 +475,15 @@ MARKERS = [
      "d == null ? 0 : d.ReceiveBufferBytes", None),
     ("R616", "members read off an EnfDevice local are checked to exist",
      "tools/cs_type_exists.py", "has no member", None),
+    ("R617", "the once-per-second diag line stands down during a logic stream",
+     "firmware/enf/enf_stm32_port.c", "if (!(la_running != 0u && la_circular_mode != 0u))", None),
+    ("R617", "the worst gap between logic polls is measured and reported",
+     "firmware/enf/enf_logic.c", "ENF_LogicPollGapMaxUs", None),
     # The stamp marker is owned by the NEWEST round -- every round bumps it,
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.616";', None),
+     'public const string Id = "R282.617";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",

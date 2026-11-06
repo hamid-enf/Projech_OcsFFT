@@ -484,6 +484,19 @@ uint8_t ENF_LogicStop(ENF_Device *dev)
     return ENF_ST_OK;
 }
 
+uint32_t ENF_LogicPollGapMaxUs(const ENF_Device *dev)
+{
+    return (dev == NULL) ? 0u : dev->logic_poll_gap_max_us;
+}
+
+void ENF_LogicPollGapReset(ENF_Device *dev)
+{
+    if (dev != NULL) {
+        dev->logic_poll_gap_max_us = 0u;
+        dev->logic_poll_last_us = 0ull;
+    }
+}
+
 void ENF_LogicStreamPoll(ENF_Device *dev, uint8_t flush)
 {
     const ENF_Port *port;
@@ -502,6 +515,25 @@ void ENF_LogicStreamPoll(ENF_Device *dev, uint8_t flush)
     if (port == NULL || port->logic_stream_peek_rle == NULL
         || port->logic_stream_commit_rle == NULL) {
         return;
+    }
+
+    /* R617: measure the interval between consecutive polls BEFORE doing any
+     * work, so the number covers everything else in the while(1) -- not just
+     * this function. Compare it against (depth - 256) / rate: a gap past that
+     * is exactly when the port must throw the ambiguous raw span away, which
+     * is what reaches the screen as a seam. A port with no clock reports 0
+     * and the measurement simply stays silent rather than lying. */
+    {
+        uint64_t t_now = (port->now_us != NULL) ? port->now_us(port->ctx) : 0ull;
+        if (t_now != 0ull && dev->logic_poll_last_us != 0ull
+            && t_now > dev->logic_poll_last_us) {
+            uint64_t gap = t_now - dev->logic_poll_last_us;
+            if (gap > (uint64_t)dev->logic_poll_gap_max_us) {
+                dev->logic_poll_gap_max_us = (gap > 0xFFFFFFFFull)
+                                           ? 0xFFFFFFFFu : (uint32_t)gap;
+            }
+        }
+        dev->logic_poll_last_us = t_now;
     }
 
     for (step = 0u; step < budget; step++) {

@@ -132,6 +132,28 @@ static uint16_t uart_rd;
 static uint16_t uart_last_ndtr;
 static uint8_t  uart_started;
 
+/* R617 -- WHY THE DIAG LINE STANDS DOWN DURING A STREAM.
+ * printf() here is Cube's _write(), a BLOCKING HAL_UART_Transmit. At
+ * 115200 baud one character costs 86.8 us, and dac_diag_line() emits
+ * 115-240 characters depending on which branch it takes -- 10 ms to
+ * 21 ms with the core held and ENF_Poll unable to run.
+ *
+ * The logic raw ring tolerates (depth - 256) / rate seconds without a
+ * drain; past that the port cannot prove how many laps the DMA made and
+ * must discard the WHOLE ambiguous span (the est_samples >= safe_cap
+ * branch in la_stream_queue_rle). For the 65536-sample ring that budget
+ * is 32.6 ms at 2 MS/s, 13.1 ms at 5 MS/s, 6.5 ms at 10 MS/s.
+ *
+ * So from 5 MS/s upward this diagnostic ALONE overruns the ring once a
+ * second, every second, and the span it destroys is reported to the host
+ * as `dropped` -- a seam. It is scaffolding (see dac_diag_line) and it
+ * was costing more than everything it measures. It now waits for the
+ * stream to stop, which is also when its own answer is worth reading.
+ * These two are tentative definitions of the file-scope statics defined
+ * further down; C merges them, so no value moves. */
+static uint8_t la_running;
+static uint8_t la_circular_mode;
+
 static uint16_t port_uart_rx(void *ctx, uint8_t *out, uint16_t cap)
 {
     uint16_t wr, ndtr, n = 0;
@@ -141,7 +163,12 @@ static uint16_t port_uart_rx(void *ctx, uint8_t *out, uint16_t cap)
     now = port_now_us(NULL);
     if (now - dac_diag_last_us >= 1000000u) {
         dac_diag_last_us = now;
-        dac_diag_line();
+        /* R617: never while the stream is live -- see the note above. The
+         * timestamp still advances, so the first line after a run lands
+         * within a second and carries that run's worst poll gap. */
+        if (!(la_running != 0u && la_circular_mode != 0u)) {
+            dac_diag_line();
+        }
     }
     if (!uart_started) {
         if (HAL_UART_Receive_DMA(&huart1, uart_rx_buf, UART_RX_BUF) != HAL_OK) {
@@ -2509,6 +2536,15 @@ static void dac_diag_line(void)
     } else {
         printf("DBG pwm: OFF (ENF_PWM_Setup(freq_hz, duty_pct) starts it)\n");
     }
+    /* R617: the worst gap between two ENF_LogicStreamPoll calls in the last
+     * stream, in microseconds. Printed here because here is the one place
+     * that is guaranteed NOT to be inside a stream. Read it against the raw
+     * ring budget (depth - 256) / rate: 13056 us at 5 MS/s for a 65536-deep
+     * ring. Over budget means the board threw the span away -- the seam is
+     * the board being starved, not the wire. */
+    printf("DBG la: worst poll gap %lu us in the last stream"
+           " (budget = (depth-256)/rate; 13056 us at 5 MS/s, depth 65536)\n",
+           (unsigned long)ENF_LogicPollGapMaxUs(&ENF_DeviceInstance));
 }
 
 /* ---- the port ------------------------------------------------------------ */
