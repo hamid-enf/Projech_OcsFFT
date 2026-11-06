@@ -12433,6 +12433,71 @@ namespace Enf.OcsFFT.Core
                         "measured " + r626Measured + ", complained " + r626Complained);
                 }
 
+                {
+                    // R627: the shortest observed SCLK period is a MEASUREMENT.
+                    // Across merged windows the capture's answer is the minimum,
+                    // never the sum; the derived rate target moves the other way
+                    // and so takes the maximum. They cannot drift apart because
+                    // every window shares one sample rate.
+                    string[] r627Seg = new string[]
+                        { "shortest period ", " samples; target at least ", " S/s" };
+                    MeasurementMerge[] r627Rule = new MeasurementMerge[]
+                        { MeasurementMerge.Min, MeasurementMerge.Max };
+                    string[] r627Fmt = new string[] { "0.##", "R" };
+                    const double r627Fs = 2000000.0;
+
+                    var r627First = new DecoderResult();
+                    r627First.AddMeasuredWarning(r627Seg,
+                        new double[] { 6.0, (r627Fs / 6.0) * 8.0 }, r627Rule, r627Fmt);
+                    SelfTest.Check(r627First.Warnings.Count == 1
+                        && r627First.MeasuredWarnings.Count == 1,
+                        "R627: a measured warning renders immediately and is kept structurally",
+                        "warnings " + r627First.Warnings.Count);
+
+                    MeasuredWarning r627Worst = r627First.MeasuredWarnings[0];
+                    double[] r627Seen = new double[] { 4.0, 11.0, 5.0 };
+                    for (int ri = 0; ri < r627Seen.Length; ri++)
+                    {
+                        var r627Next = new DecoderResult();
+                        r627Next.AddMeasuredWarning(r627Seg,
+                            new double[] { r627Seen[ri], (r627Fs / r627Seen[ri]) * 8.0 },
+                            r627Rule, r627Fmt);
+                        r627Worst = r627Worst.Combine(r627Next.MeasuredWarnings[0]);
+                    }
+                    SelfTest.Check(r627Worst.Values[0] == 4.0,
+                        "R627: four windows seeing 6, 4, 11 and 5 report the capture's worst, 4",
+                        "merged " + r627Worst.Values[0]);
+
+                    var r627Fresh = new DecoderResult();
+                    r627Fresh.AddMeasuredWarning(r627Seg,
+                        new double[] { 4.0, (r627Fs / 4.0) * 8.0 }, r627Rule, r627Fmt);
+                    SelfTest.Check(r627Worst.Render() == r627Fresh.MeasuredWarnings[0].Render(),
+                        "R627: and min of the period agrees with max of the rate -- the two rules cannot drift apart",
+                        r627Worst.Render());
+
+                    // Identity must separate the rules: the same sentence
+                    // merged two different ways is two different claims.
+                    var r627Flipped = new DecoderResult();
+                    r627Flipped.AddMeasuredWarning(r627Seg, new double[] { 6.0, 1.0 },
+                        new MeasurementMerge[] { MeasurementMerge.Max, MeasurementMerge.Min },
+                        r627Fmt);
+                    SelfTest.Check(r627Flipped.MeasuredWarnings[0].Identity
+                        != r627First.MeasuredWarnings[0].Identity,
+                        "R627: the merge rules are part of a measured warning's identity",
+                        "identities differ");
+
+                    bool r627RefusedRules = false;
+                    try
+                    {
+                        new MeasuredWarning(r627Seg, new double[] { 1.0, 2.0 },
+                            new MeasurementMerge[] { MeasurementMerge.Min }, r627Fmt);
+                    }
+                    catch (ArgumentException) { r627RefusedRules = true; }
+                    SelfTest.Check(r627RefusedRules,
+                        "R627: a measured value with no merge rule of its own is refused",
+                        r627RefusedRules ? "refused" : "accepted");
+                }
+
                 var uniform = new LogicCapture(combined, Fs, 10)
                 { SegmentLength = seam, SegmentOffset = 0 };
                 DecoderResult uniformResult = spi.Decode(uniform, seamConfig);

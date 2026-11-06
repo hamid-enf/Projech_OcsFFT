@@ -239,6 +239,23 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (!MeasurementEvidence.Contains(evidenceKey)) MeasurementEvidence.Add(evidenceKey);
         }
 
+        /// <summary>R627: warnings carrying a MEASUREMENT rather than a count.
+        /// A shortest-observed period does not add up across merged windows --
+        /// it takes the extreme. Kept apart from CountedWarnings because the
+        /// combining rule is different and getting it wrong is silent.</summary>
+        public readonly List<MeasuredWarning> MeasuredWarnings = new List<MeasuredWarning>();
+
+        /// <summary>Record a warning whose varying parts are measurements, each
+        /// with its own combining rule. Renders into <see cref="Warnings"/>
+        /// immediately so an unmerged decode is byte-identical.</summary>
+        public void AddMeasuredWarning(string[] segments, double[] values,
+            MeasurementMerge[] rules, string[] formats)
+        {
+            MeasuredWarning warning = new MeasuredWarning(segments, values, rules, formats);
+            MeasuredWarnings.Add(warning);
+            Warnings.Add(warning.Render());
+        }
+
         /// <summary>Record a warning whose only varying part is one count.
         /// Appends the rendered text to <see cref="Warnings"/> exactly as a
         /// plain Add would, so single-window decoding is unchanged.</summary>
@@ -257,6 +274,101 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             CountedWarning warning = new CountedWarning(segments, counts);
             CountedWarnings.Add(warning);
             Warnings.Add(warning.Render());
+        }
+    }
+
+    /// <summary>R627: how a measurement combines when decode windows merge.
+    /// There is deliberately no Sum: a quantity that adds is a COUNT and
+    /// belongs in CountedWarning, where the arithmetic is already right.</summary>
+    public enum MeasurementMerge
+    {
+        /// <summary>Keep the smallest -- a shortest observed period.</summary>
+        Min = 0,
+        /// <summary>Keep the largest -- a rate target derived from one.</summary>
+        Max = 1
+    }
+
+    /// <summary>R627: a warning whose varying parts are measurements. Merging
+    /// two windows takes each value's extreme rather than their sum, so the
+    /// sentence describes the capture instead of whichever slice spoke last.</summary>
+    public sealed class MeasuredWarning
+    {
+        /// <summary>Invariant text around the values; one more entry than Values.</summary>
+        public readonly string[] Segments;
+        /// <summary>The measurements, in the order they appear in the sentence.</summary>
+        public readonly double[] Values;
+        /// <summary>How each value combines across windows.</summary>
+        public readonly MeasurementMerge[] Rules;
+        /// <summary>Per-value numeric format, so merging cannot alter rendering.</summary>
+        public readonly string[] Formats;
+
+        public MeasuredWarning(string[] segments, double[] values,
+            MeasurementMerge[] rules, string[] formats)
+        {
+            if (segments == null) throw new ArgumentNullException("segments");
+            if (values == null) throw new ArgumentNullException("values");
+            if (rules == null) throw new ArgumentNullException("rules");
+            if (formats == null) throw new ArgumentNullException("formats");
+            if (segments.Length != values.Length + 1)
+            {
+                throw new ArgumentException(
+                    "a measured warning needs exactly one more text segment than values",
+                    "segments");
+            }
+            if (rules.Length != values.Length || formats.Length != values.Length)
+            {
+                throw new ArgumentException(
+                    "every measured value needs its own merge rule and format",
+                    "rules");
+            }
+            Segments = segments;
+            Values = values;
+            Rules = rules;
+            Formats = formats;
+        }
+
+        /// <summary>Two measured warnings describe the same condition when their
+        /// invariant text AND their combining rules match. The rules are part of
+        /// identity: the same sentence merged two different ways is two claims.</summary>
+        public string Identity
+        {
+            get
+            {
+                StringBuilder sb = new StringBuilder(string.Join("\u0001", Segments));
+                for (int i = 0; i < Rules.Length; i++)
+                {
+                    sb.Append('\u0002');
+                    sb.Append((int)Rules[i]);
+                }
+                return sb.ToString();
+            }
+        }
+
+        /// <summary>The sentence a reader sees.</summary>
+        public string Render()
+        {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < Values.Length; i++)
+            {
+                sb.Append(Segments[i]);
+                sb.Append(Values[i].ToString(Formats[i], CultureInfo.InvariantCulture));
+            }
+            sb.Append(Segments[Segments.Length - 1]);
+            return sb.ToString();
+        }
+
+        /// <summary>Combine another window's measurement of the same condition.</summary>
+        public MeasuredWarning Combine(MeasuredWarning other)
+        {
+            if (other == null || other.Values.Length != Values.Length) return this;
+            double[] merged = new double[Values.Length];
+            for (int i = 0; i < Values.Length; i++)
+            {
+                merged[i] = Rules[i] == MeasurementMerge.Max
+                    ? Math.Max(Values[i], other.Values[i])
+                    : Math.Min(Values[i], other.Values[i]);
+            }
+            return new MeasuredWarning(Segments, merged, Rules, Formats);
         }
     }
 

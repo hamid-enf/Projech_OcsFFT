@@ -2178,3 +2178,69 @@ shortest periods render different sentences, so it can duplicate just
 as R625's counts did — but the correct merge for a shortest period is
 **min**, not sum. It is not yet implemented and no bench evidence
 demands it; recorded here so it is not rediscovered as a surprise.
+
+# §37 R627 — the trap R625 dug, and the guard that closes the class
+
+Having taught the merge to **add** counts across decode windows, the
+obvious next move was to route every remaining varying warning through
+the same channel. **That would have been a fresh lie.**
+
+> SPI sampling is sparse: the shortest observed SCLK period has about
+> **N** samples per full clock
+
+That N is a **measurement**, not a count:
+
+| four windows observe | 6 | 4 | 11 | 5 |
+|---|---|---|---|---|
+| the capture's answer (**min**) | | **4** | | |
+| what summing would print | | **26** | | |
+
+Twenty-six samples per clock describes a bus **six and a half times
+faster** than the one on his bench — printed with the authority of a
+measurement.
+
+## §37.1 The rules
+
+`MeasuredWarning` combines by `Min` or `Max`. The enum has **no
+`Sum`**, deliberately: a quantity that adds *is* a count and already
+has a home in `CountedWarning`.
+
+The derived rate target moves the opposite way and takes the **max**.
+The two cannot drift apart, because every window shares one
+`SampleRateHz` — so `max(8·Fs/p)` is exactly `8·Fs/min(p)`. That
+shared rate therefore stays **inside the invariant text**: extremising
+a constant would be the same error in miniature.
+
+The merge rules are part of the warning's **identity**. The same
+sentence combined two different ways is two different claims and must
+not fold.
+
+## §37.2 Ordering is now three-deep and load-bearing
+
+1. counted write-backs
+2. measured write-backs
+3. retraction removals — **last**, and walking **backwards**
+
+A `RemoveAt` shifts every slot index reserved above it, so retraction
+must come last. This is asserted structurally in both mirrors.
+
+## §37.3 The class is now guarded, not just the instance
+
+`tools/cs_window_safe_warnings.py` paren-walks **every**
+`Warnings.Add` in the tree, flags any that renders a runtime value,
+and demands each exception be listed **with the reason** merging
+cannot distort it.
+
+```
+cs_window_safe_warnings: 44 Warnings.Add sites scanned,
+                         7 allowed runtime values, 0 unsafe
+```
+
+The seven exceptions are compile-time caps, a lane number that *names*
+a condition rather than measuring it, and rack-file parsing — which is
+never windowed at all.
+
+A control that introduced a **brand-new** violation into
+`JtagDecoder.cs`, a file this round never touched, was caught. That is
+the property that matters: **the guard protects the future, not only
+the present.**

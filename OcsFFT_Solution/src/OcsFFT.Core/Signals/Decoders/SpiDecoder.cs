@@ -266,17 +266,39 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 // be recovered from this capture. Divide first so very large
                 // finite sample rates are not needlessly overflowed.
                 double rateTarget = (capture.SampleRateHz / samplesPerClock) * 8.0;
-                string target = double.IsInfinity(rateTarget)
-                    ? "The 8-samples/observed-clock target exceeds representable range. "
-                    : "For this observed clock, target at least "
-                        + rateTarget.ToString("R", CultureInfo.InvariantCulture) + " S/s; ";
-                result.Warnings.Add("SPI sampling is sparse: the shortest observed SCLK period has about "
-                    + samplesPerClock.ToString("0.##", CultureInfo.InvariantCulture)
-                    + " samples per full clock; 8 or more are recommended for edge placement. "
+                // R627: samplesPerClock is the SHORTEST period this window saw.
+                // Across merged windows the capture's shortest is the MINIMUM,
+                // never the sum -- and rateTarget, being 8*Fs/period, moves the
+                // other way, so it takes the MAXIMUM. The two stay consistent
+                // because every window shares one SampleRateHz: max(8*Fs/p) is
+                // exactly 8*Fs/min(p). The opening text is invariant, the rate
+                // of the capture is invariant, and only the two measurements
+                // vary -- so they are the only things carried as values.
+                string head = "SPI sampling is sparse: the shortest observed SCLK period has about ";
+                string middle = " samples per full clock; 8 or more are recommended for edge placement. "
                     + "Increase Logic Analyzer sample rate (the capture rate is "
                     + capture.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture)
-                    + " S/s). " + target + "the target may exceed hardware limits and does not prove timing. "
-                    + "A missing warning does not prove unobserved edges or physical timing are correct.");
+                    + " S/s). ";
+                string tail = "the target may exceed hardware limits and does not prove timing. "
+                    + "A missing warning does not prove unobserved edges or physical timing are correct.";
+                if (double.IsInfinity(rateTarget))
+                {
+                    result.AddMeasuredWarning(
+                        new string[] { head, middle
+                            + "The 8-samples/observed-clock target exceeds representable range. " + tail },
+                        new double[] { samplesPerClock },
+                        new MeasurementMerge[] { MeasurementMerge.Min },
+                        new string[] { "0.##" });
+                }
+                else
+                {
+                    result.AddMeasuredWarning(
+                        new string[] { head, middle + "For this observed clock, target at least ",
+                            " S/s; " + tail },
+                        new double[] { samplesPerClock, rateTarget },
+                        new MeasurementMerge[] { MeasurementMerge.Min, MeasurementMerge.Max },
+                        new string[] { "0.##", "R" });
+                }
             }
             else
             {

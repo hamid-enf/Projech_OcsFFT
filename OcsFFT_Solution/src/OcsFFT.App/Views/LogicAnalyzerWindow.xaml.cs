@@ -5771,6 +5771,11 @@ namespace Enf.OcsFFT.App.Views
             var retractSlot = new Dictionary<string, int>(StringComparer.Ordinal);
             var retractOrder = new List<string>();
             var perWindowRetractable = new Dictionary<string, bool>(StringComparer.Ordinal);
+            // R627: measurements take their extreme, never their sum.
+            var measuredTotals = new Dictionary<string, MeasuredWarning>(StringComparer.Ordinal);
+            var measuredSlot = new Dictionary<string, int>(StringComparer.Ordinal);
+            var measuredOrder = new List<string>();
+            var perWindowMeasured = new Dictionary<string, bool>(StringComparer.Ordinal);
             for (int wi = 0; wi < plan.Count; wi++)
             {
                 DecodeWindow win = plan.Windows[wi];
@@ -5810,6 +5815,23 @@ namespace Enf.OcsFFT.App.Views
                         merged.Warnings.Add(cw.Render());
                     }
                 }
+                for (int i = 0; i < part.MeasuredWarnings.Count; i++)
+                {
+                    MeasuredWarning mw = part.MeasuredWarnings[i];
+                    perWindowMeasured[mw.Render()] = true;
+                    MeasuredWarning seen;
+                    if (measuredTotals.TryGetValue(mw.Identity, out seen))
+                    {
+                        measuredTotals[mw.Identity] = seen.Combine(mw);
+                    }
+                    else
+                    {
+                        measuredTotals[mw.Identity] = mw;
+                        measuredOrder.Add(mw.Identity);
+                        measuredSlot[mw.Identity] = merged.Warnings.Count;
+                        merged.Warnings.Add(mw.Render());
+                    }
+                }
                 for (int i = 0; i < part.MeasurementEvidence.Count; i++)
                 {
                     evidenceSeen[part.MeasurementEvidence[i]] = true;
@@ -5828,6 +5850,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (perWindowCounted.ContainsKey(part.Warnings[i])) continue;
                     if (perWindowRetractable.ContainsKey(part.Warnings[i])) continue;
+                    if (perWindowMeasured.ContainsKey(part.Warnings[i])) continue;
                     if (!merged.Warnings.Contains(part.Warnings[i]))
                         merged.Warnings.Add(part.Warnings[i]);
                 }
@@ -5868,6 +5891,12 @@ namespace Enf.OcsFFT.App.Views
                 CountedWarning total = countedTotals[countedOrder[i]];
                 merged.CountedWarnings.Add(total);
                 merged.Warnings[countedSlot[countedOrder[i]]] = total.Render();
+            }
+            for (int i = 0; i < measuredOrder.Count; i++)
+            {
+                MeasuredWarning extreme = measuredTotals[measuredOrder[i]];
+                merged.MeasuredWarnings.Add(extreme);
+                merged.Warnings[measuredSlot[measuredOrder[i]]] = extreme.Render();
             }
             // Withdraw every negative finding some other window disproved.
             // Walked backwards so removing one slot cannot invalidate another;
