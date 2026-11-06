@@ -12308,6 +12308,69 @@ namespace Enf.OcsFFT.Core
                         "spikes " + spikeWidths.Lanes[1].Spikes);
                 }
 
+                {
+                    // R625: his bench showed the SAME D1 warning several times
+                    // with counts 2, 3, 4 -- one per planner window, folded by
+                    // nothing because a count inside the text defeats string
+                    // equality. The counts must ADD and the sentence appear once.
+                    var r625WinA = new DecoderResult();
+                    r625WinA.AddCountedWarning("SPI D1: ", 2, " sampling edge(s) share a sample interval.");
+                    var r625WinB = new DecoderResult();
+                    r625WinB.AddCountedWarning("SPI D1: ", 3, " sampling edge(s) share a sample interval.");
+                    var r625WinC = new DecoderResult();
+                    r625WinC.AddCountedWarning("SPI D1: ", 4, " sampling edge(s) share a sample interval.");
+
+                    SelfTest.Check(r625WinA.Warnings.Count == 1
+                        && r625WinA.Warnings[0] == "SPI D1: 2 sampling edge(s) share a sample interval.",
+                        "R625: a counted warning still renders into Warnings exactly as before",
+                        r625WinA.Warnings.Count > 0 ? r625WinA.Warnings[0] : "(none)");
+                    SelfTest.Check(r625WinA.CountedWarnings.Count == 1 && r625WinA.CountedWarnings[0].Counts[0] == 2L,
+                        "R625: the count is kept structurally, not only inside the sentence",
+                        "counted " + r625WinA.CountedWarnings.Count);
+                    SelfTest.Check(r625WinA.CountedWarnings[0].Identity == r625WinC.CountedWarnings[0].Identity,
+                        "R625: two windows reporting the same condition share one identity",
+                        r625WinA.CountedWarnings[0].Identity);
+                    SelfTest.Check(r625WinA.Warnings[0] != r625WinC.Warnings[0],
+                        "R625: and their rendered texts differ -- which is why equality cannot merge them",
+                        r625WinA.Warnings[0] + " | " + r625WinC.Warnings[0]);
+
+                    CountedWarning r625Summed = r625WinA.CountedWarnings[0]
+                        .Plus(r625WinB.CountedWarnings[0]).Plus(r625WinC.CountedWarnings[0]);
+                    SelfTest.Check(r625Summed.Counts[0] == 9L,
+                        "R625: 2 + 3 + 4 merged windows report 9, the number the owner can act on",
+                        "total " + r625Summed.Counts[0]);
+                    SelfTest.Check(r625Summed.Render() == "SPI D1: 9 sampling edge(s) share a sample interval.",
+                        "R625: the merged sentence is the original sentence with the total in it",
+                        r625Summed.Render());
+
+                    // A warning carrying two counts adds them elementwise.
+                    var r625GapA = new DecoderResult();
+                    r625GapA.AddCountedWarning(new string[] { "SPI D0: ", " gap(s), ", " word(s) withheld." },
+                        new long[] { 1L, 7L });
+                    var r625GapB = new DecoderResult();
+                    r625GapB.AddCountedWarning(new string[] { "SPI D0: ", " gap(s), ", " word(s) withheld." },
+                        new long[] { 2L, 9L });
+                    CountedWarning r625GapSum = r625GapA.CountedWarnings[0].Plus(r625GapB.CountedWarnings[0]);
+                    SelfTest.Check(r625GapSum.Render() == "SPI D0: 3 gap(s), 16 word(s) withheld.",
+                        "R625: a two-count warning sums each count on its own",
+                        r625GapSum.Render());
+
+                    // A different lane is a different condition and must NOT be
+                    // folded into the same total.
+                    var r625OtherLane = new DecoderResult();
+                    r625OtherLane.AddCountedWarning("SPI D2: ", 5, " sampling edge(s) share a sample interval.");
+                    SelfTest.Check(r625OtherLane.CountedWarnings[0].Identity != r625WinA.CountedWarnings[0].Identity,
+                        "R625: a different lane keeps its own identity and its own total",
+                        r625OtherLane.CountedWarnings[0].Identity);
+
+                    bool r625RejectedBadShape = false;
+                    try { new CountedWarning(new string[] { "a", "b" }, new long[] { 1L, 2L }); }
+                    catch (ArgumentException) { r625RejectedBadShape = true; }
+                    SelfTest.Check(r625RejectedBadShape,
+                        "R625: a malformed counted warning is refused, not rendered wrong",
+                        r625RejectedBadShape ? "refused" : "accepted");
+                }
+
                 var uniform = new LogicCapture(combined, Fs, 10)
                 { SegmentLength = seam, SegmentOffset = 0 };
                 DecoderResult uniformResult = spi.Decode(uniform, seamConfig);

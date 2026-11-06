@@ -145,8 +145,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int firstSeam = seams.Length == 0 ? capture.SampleCount : seams[0];
             if (seams.Length != 0)
             {
-                result.Warnings.Add("Manchester capture has " + seams.Length.ToString(CultureInfo.InvariantCulture)
-                    + " discontinuity boundary/boundaries. Only complete bytes before the first gap are decoded; "
+                result.AddCountedWarning("Manchester capture has ", seams.Length,
+                    " discontinuity boundary/boundaries. Only complete bytes before the first gap are decoded; "
                     + "after a gap neither bit phase nor byte alignment is known, so later data is withheld. "
                     + "Missing duration is not known.");
             }

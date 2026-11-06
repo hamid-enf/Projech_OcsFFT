@@ -20,6 +20,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 
 namespace Enf.OcsFFT.Core.Signals.Decoders
 {
@@ -198,8 +200,94 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// the UI surfaces it beside the summary (the fuzz battery's
         /// "zero errors" stays true — warnings never count as failures).</summary>
         public readonly List<string> Warnings = new List<string>();
+        /// <summary>R625: the structured twin of the counted entries in
+        /// <see cref="Warnings"/>. A warning like "SPI D1: 2 sampling edge(s)
+        /// share ..." is NOT idempotent under string equality: decode the same
+        /// capture in three planner windows and the counts come out 2, 3 and 4,
+        /// three different strings that a Contains-based merge cannot fold. The
+        /// invariant text and the varying counts are kept apart here so a merge
+        /// can ADD the counts and render the warning once. Empty for decoders
+        /// that emit no counted warnings; never a substitute for Warnings,
+        /// which always carries the rendered text for every reader.</summary>
+        public readonly List<CountedWarning> CountedWarnings = new List<CountedWarning>();
         /// <summary>Null when the decode succeeded; a human-readable reason otherwise.</summary>
         public string Error;
+
+        /// <summary>Record a warning whose only varying part is one count.
+        /// Appends the rendered text to <see cref="Warnings"/> exactly as a
+        /// plain Add would, so single-window decoding is unchanged.</summary>
+        public void AddCountedWarning(string prefix, long count, string suffix)
+        {
+            AddCountedWarning(new string[] { prefix, suffix }, new long[] { count });
+        }
+
+        /// <summary>Record a warning carrying several counts. <paramref name="segments"/>
+        /// holds the invariant text and must have exactly one more entry than
+        /// <paramref name="counts"/>; the rendering interleaves them. Constants
+        /// (caps, thresholds) belong INSIDE a segment — only quantities that
+        /// should add up across merged windows may be counts.</summary>
+        public void AddCountedWarning(string[] segments, long[] counts)
+        {
+            CountedWarning warning = new CountedWarning(segments, counts);
+            CountedWarnings.Add(warning);
+            Warnings.Add(warning.Render());
+        }
+    }
+
+    /// <summary>R625: a warning split into invariant text and the counts it
+    /// reports, so that merging several decode windows can sum the counts
+    /// instead of printing the same sentence once per window with a different
+    /// number in it. Identity is the invariant text alone.</summary>
+    public sealed class CountedWarning
+    {
+        /// <summary>Invariant text around the counts; one more entry than Counts.</summary>
+        public readonly string[] Segments;
+        /// <summary>The quantities, in the order they appear in the sentence.</summary>
+        public readonly long[] Counts;
+
+        public CountedWarning(string[] segments, long[] counts)
+        {
+            if (segments == null) throw new ArgumentNullException("segments");
+            if (counts == null) throw new ArgumentNullException("counts");
+            if (segments.Length != counts.Length + 1)
+            {
+                throw new ArgumentException(
+                    "a counted warning needs exactly one more text segment than counts",
+                    "segments");
+            }
+            Segments = segments;
+            Counts = counts;
+        }
+
+        /// <summary>Two counted warnings describe the same condition when their
+        /// invariant text matches; only then may their counts be added. The
+        /// separator is a control character so it cannot occur in warning prose.</summary>
+        public string Identity
+        {
+            get { return string.Join("\u0001", Segments); }
+        }
+
+        /// <summary>The sentence a reader sees.</summary>
+        public string Render()
+        {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < Counts.Length; i++)
+            {
+                sb.Append(Segments[i]);
+                sb.Append(Counts[i].ToString(CultureInfo.InvariantCulture));
+            }
+            sb.Append(Segments[Segments.Length - 1]);
+            return sb.ToString();
+        }
+
+        /// <summary>Add another window's counts for the same condition.</summary>
+        public CountedWarning Plus(CountedWarning other)
+        {
+            if (other == null || other.Counts.Length != Counts.Length) return this;
+            long[] sum = new long[Counts.Length];
+            for (int i = 0; i < Counts.Length; i++) sum[i] = Counts[i] + other.Counts[i];
+            return new CountedWarning(Segments, sum);
+        }
     }
 
     /// <summary>A protocol decoder over a logic capture (the phase-6 extension point).</summary>

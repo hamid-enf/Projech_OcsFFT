@@ -235,8 +235,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 capture.SegmentOffset, capture.SegmentStarts);
             if (seams.Length > 0)
             {
-                result.Warnings.Add("SPI capture has " + seams.Length.ToString(CultureInfo.InvariantCulture)
-                    + " discontinuity boundary/boundaries. Partial words are discarded; "
+                result.AddCountedWarning("SPI capture has ", seams.Length,
+                    " discontinuity boundary/boundaries. Partial words are discarded; "
                     + (cs != null
                         ? "if CS is active after a gap, decoding waits for CS to go idle before the next transaction. "
                         : "without CS, word alignment after a gap is unknown and later segments are skipped. ")
@@ -422,11 +422,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 if (_omitted > 0)
                 {
-                    _result.Warnings.Add("SPI D" + _lane.ToString(CultureInfo.InvariantCulture)
+                    // The cap is a CONSTANT and must never be summed across
+                    // merged windows, so it stays inside the invariant text;
+                    // only _omitted is a count.
+                    _result.AddCountedWarning(
+                        "SPI D" + _lane.ToString(CultureInfo.InvariantCulture)
                         + ": bit-cell chart guides are capped at the " + (_latest ? "latest " : "first ")
-                        + MaxBitCellAnnotationsPerLane.ToString(CultureInfo.InvariantCulture) + "; "
-                        + _omitted.ToString(CultureInfo.InvariantCulture)
-                        + (_latest ? " earlier" : " later") + " observed guide(s) omitted. Decoded words are unaffected.");
+                        + MaxBitCellAnnotationsPerLane.ToString(CultureInfo.InvariantCulture) + "; ",
+                        _omitted,
+                        (_latest ? " earlier" : " later") + " observed guide(s) omitted. Decoded words are unaffected.");
                 }
             }
         }
@@ -684,14 +688,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (pendingBit) omittedBitAnnotations++;
             if (gapResumesWithoutCs > 0)
             {
-                result.Warnings.Add("SPI D" + lane.ToString(CultureInfo.InvariantCulture) + ": "
-                    + gapResumesWithoutCs.ToString(CultureInfo.InvariantCulture)
-                    + " capture gap(s) crossed with no CS mapped. An unknown number of bits "
-                    + "is missing, so the byte phase after a gap cannot be recovered without a "
-                    + "deselect/reselect: bit guides continue, but "
-                    + unframedWordsSuppressed.ToString(CultureInfo.InvariantCulture)
-                    + " word(s) past the first gap are NOT shown rather than shown "
-                    + "bit-rotated -- map CS to get framed words across gaps.");
+                result.AddCountedWarning(
+                    new string[]
+                    {
+                        "SPI D" + lane.ToString(CultureInfo.InvariantCulture) + ": ",
+                        " capture gap(s) crossed with no CS mapped. An unknown number of bits "
+                            + "is missing, so the byte phase after a gap cannot be recovered without a "
+                            + "deselect/reselect: bit guides continue, but ",
+                        " word(s) past the first gap are NOT shown rather than shown "
+                            + "bit-rotated -- map CS to get framed words across gaps."
+                    },
+                    new long[] { gapResumesWithoutCs, unframedWordsSuppressed });
             }
             if (coincidentCsClock > 0)
             {
@@ -706,17 +713,19 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
             if (samplingTransitions > 0)
             {
-                result.Warnings.Add("SPI D" + lane.ToString(CultureInfo.InvariantCulture) + ": "
-                    + samplingTransitions.ToString(CultureInfo.InvariantCulture)
-                    + " sampling edge(s) share a sample interval with a data transition; "
+                result.AddCountedWarning(
+                    "SPI D" + lane.ToString(CultureInfo.InvariantCulture) + ": ",
+                    samplingTransitions,
+                    " sampling edge(s) share a sample interval with a data transition; "
                     + "physical edge order is unknown. Marked words/bits are uncertain; "
                     + "even unmarked data are not a guarantee of setup/hold or capture integrity.");
             }
             if (omittedBitAnnotations > 0)
             {
-                result.Warnings.Add("SPI D" + lane.ToString(CultureInfo.InvariantCulture) + ": "
-                    + omittedBitAnnotations.ToString(CultureInfo.InvariantCulture)
-                    + " bit-cell guide(s) omitted because a start or end boundary was not observed; "
+                result.AddCountedWarning(
+                    "SPI D" + lane.ToString(CultureInfo.InvariantCulture) + ": ",
+                    omittedBitAnnotations,
+                    " bit-cell guide(s) omitted because a start or end boundary was not observed; "
                     + "decoded words are unaffected.");
             }
             bitCells.Finish();

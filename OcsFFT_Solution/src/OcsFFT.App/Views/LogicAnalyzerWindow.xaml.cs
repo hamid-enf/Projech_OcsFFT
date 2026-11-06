@@ -5752,6 +5752,16 @@ namespace Enf.OcsFFT.App.Views
             windowsRun = 0;
             double rate = capture.SampleRateHz > 0.0 ? capture.SampleRateHz : 1.0;
             var merged = new DecoderResult();
+            // Counts summed across windows, keyed by the warning's invariant
+            // text. A counted warning RESERVES its slot in Warnings the first
+            // time it is seen and the running total is written back into that
+            // slot at the end, so merging changes the numbers and nothing else:
+            // the reader sees the same warnings in the same order a one-window
+            // decode would give, which appending the totals would not preserve.
+            var countedTotals = new Dictionary<string, CountedWarning>(StringComparer.Ordinal);
+            var countedSlot = new Dictionary<string, int>(StringComparer.Ordinal);
+            var countedOrder = new List<string>();
+            var perWindowCounted = new Dictionary<string, bool>(StringComparer.Ordinal);
             for (int wi = 0; wi < plan.Count; wi++)
             {
                 DecodeWindow win = plan.Windows[wi];
@@ -5765,8 +5775,35 @@ namespace Enf.OcsFFT.App.Views
                 windowsRun++;
                 if (part == null) continue;
                 if (part.Error != null && merged.Error == null) merged.Error = part.Error;
+                // R625: a warning that reports a COUNT is not idempotent under
+                // string equality. Decoding one capture in several planner
+                // windows made "SPI D1: 2 sampling edge(s) share a sample
+                // interval with a data transition" arrive as 2, then 3, then 4
+                // -- three different strings, so Contains folded none of them
+                // and the owner saw the same sentence repeated with no way to
+                // read a total. Counted warnings are summed by their invariant
+                // text and rendered once, below; their per-window renderings
+                // are skipped here so they cannot slip into the plain list.
+                for (int i = 0; i < part.CountedWarnings.Count; i++)
+                {
+                    CountedWarning cw = part.CountedWarnings[i];
+                    perWindowCounted[cw.Render()] = true;
+                    CountedWarning running;
+                    if (countedTotals.TryGetValue(cw.Identity, out running))
+                    {
+                        countedTotals[cw.Identity] = running.Plus(cw);
+                    }
+                    else
+                    {
+                        countedTotals[cw.Identity] = cw;
+                        countedOrder.Add(cw.Identity);
+                        countedSlot[cw.Identity] = merged.Warnings.Count;
+                        merged.Warnings.Add(cw.Render());
+                    }
+                }
                 for (int i = 0; i < part.Warnings.Count; i++)
                 {
+                    if (perWindowCounted.ContainsKey(part.Warnings[i])) continue;
                     if (!merged.Warnings.Contains(part.Warnings[i]))
                         merged.Warnings.Add(part.Warnings[i]);
                 }
@@ -5799,6 +5836,14 @@ namespace Enf.OcsFFT.App.Views
                     merged.BitAnnotations.Add(new DecoderAnnotation(a.StartSeconds + shift,
                         a.EndSeconds + shift, a.Lane, a.Label, a.Track));
                 }
+            }
+            // One sentence per condition, carrying the TOTAL across every
+            // window that reported it -- the number the owner can act on.
+            for (int i = 0; i < countedOrder.Count; i++)
+            {
+                CountedWarning total = countedTotals[countedOrder[i]];
+                merged.CountedWarnings.Add(total);
+                merged.Warnings[countedSlot[countedOrder[i]]] = total.Render();
             }
             if (guardLengthFrames > 0)
             {

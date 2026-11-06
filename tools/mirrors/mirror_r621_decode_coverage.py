@@ -95,7 +95,11 @@ def main():
         "a bit cell is observed fact and does not depend on word framing; "
         "that is the half of the post-seam segment that IS recoverable")
     law("r621b: the suppressed words are counted, not quietly dropped",
-        "unframedWordsSuppressed.ToString(" in spi)
+        "unframedWordsSuppressed++" in spi
+        and "unframedWordsSuppressed }" in spi,
+        "R625 moved this count out of the rendered sentence and into the "
+        "structured counted-warning channel so merged windows can add it; "
+        "it must still be incremented AND still reach the owner")
     law("r621b: his audit law is still asserted by the self-test",
         "SPI without CS does not invent word alignment after a capture gap"
         in io.open(CASES, encoding="utf-8-sig", newline="").read(),

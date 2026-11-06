@@ -2037,3 +2037,74 @@ to a live snapshot, and the ingest changes are capture-side. **No
 mechanism in R621–R623 touches that path.** The honest conclusion is
 that the variable is the capture, not the decoder — which the new
 width histogram is designed to settle.
+
+# §35 R625 — why he saw the same D1 warning four times
+
+From his 2 MS/s bench run, `R603 15 decode windows`:
+
+```
+D1: 2 sampling edge(s) share a sample interval with a data transition...
+D1: 3 sampling edge(s) share a sample interval with a data transition...
+D1: 4 sampling edge(s) share a sample interval with a data transition...
+```
+
+One sentence, three times, three numbers. **Not a decoder fault — a
+merge fault, and a self-inflicted one.**
+
+## §35.1 The mechanism
+
+`DecodePlanned` decodes each planner window separately and merges the
+results. Warnings were de-duplicated with `List.Contains`, i.e. exact
+string equality. Each window counts **its own** transitions, so the
+rendered sentences differ by the number inside them and nothing folds.
+
+The cost is not noise. **He cannot read a total.** Four bad edges or
+nine? The display could not say.
+
+## §35.2 What the fix refuses to do
+
+Parsing the number back out of a rendered sentence would be the
+obvious hack and it is wrong, because the parser cannot tell a
+**count** from a **constant**. Two warnings in this codebase embed a
+cap: JTAG's `MaxShiftBits` and SPI's `MaxBitCellAnnotationsPerLane`.
+Summing a cap across fifteen windows would print a ceiling fifteen
+times too high — a worse lie than the duplication.
+
+## §35.3 What it does instead
+
+`CountedWarning` keeps the invariant text and the counts apart:
+
+| field | holds |
+|---|---|
+| `Segments[]` | the sentence, split around each number |
+| `Counts[]` | the numbers, one fewer than the segments |
+| `Identity` | the segments alone — **the condition's name** |
+| `Plus(other)` | adds the counts elementwise |
+
+Two windows reporting the same condition produce the same `Identity`,
+so the merge recognises them and **adds**. Constants never become
+counts; they stay inside a segment, where no arithmetic reaches them.
+
+`DecoderResult.AddCountedWarning` appends the rendered sentence to
+`Warnings` exactly as a plain `Add` would, so every existing reader is
+untouched and a single-window decode is byte-identical.
+
+## §35.4 The detail that nearly slipped
+
+The first merge appended the totals at the end. A replay caught it:
+counted warnings jumped below the plain ones, silently reordering the
+list — and the comment I had written claimed the order was preserved.
+Each counted warning now **reserves its slot** on first sight and the
+total is written back in place. Merging changes the numbers and
+nothing else.
+
+His case now reads, once:
+
+> `SPI D1: 9 sampling edge(s) share a sample interval with a data transition...`
+
+## §35.5 What it does not claim
+
+This changes **reporting**, not decoding. Not one row moves. It does
+not explain the quality drop — it makes the evidence legible, so the
+next bench run reports a total that can be compared against another
+total instead of a scatter of per-window fragments.
