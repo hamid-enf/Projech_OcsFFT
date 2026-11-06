@@ -1,0 +1,1051 @@
+AUDIT BRIEF A — THE BOARD: from the pin to the wire
+
+Read-only audit of firmware/enf/ (principally enf_logic.c, enf.h, enf_stm32_port.c, enf_device.c, enf_stream.c). No file was modified. The test suite was run once to confirm the stated baseline: firmware/enf/tests/run.sh → 470/470, 470/470 (ASan/UBSan), 34/34, 34/34 (CMSIS), 217/217, 217/217 — all green, exactly as the brief says. Every defect below is therefore a runtime/throughput/accounting defect, not a correctness-of-arithmetic defect: the host tests are deterministic, single-threaded, and never model poll cadence, so none of them can see the failure the owner sees.
+0. Verdict (one paragraph)
+
+Yes — the board loses samples at 5 MS/s, and the loss is in the board's own consumer, not on the wire and not in the signal. The push path is a single-threaded pump (la_rle_pump_from_dbm) that must touch every raw sample in SDRAM, repackage it into an SDRAM RLE queue, and emit at most 4 datagrams × 340 pairs per ENF_Poll (enf_logic.c:493,509). For the owner's signal (~750k edges/s) that pair budget alone demands ≥ 551 polls/s sustained (one poll every ≤ 1.81 ms) at every sample rate, while each poll's work grows linearly with the sample rate because the RLE stage scans all samples, not just edges. The DMA ring that feeds the pump holds only 65,248 usable samples — 13.05 ms at 5 MS/s (1.95 ms if the portable default depth of 10,000 is ever used) — so any poll stall longer than that makes the pump discard the entire span (enf_stm32_port.c:3546). This creates the classic saturation spiral the owner reports: fine at 1 MS/s (~10–20 % of the core), marginal at 2 MS/s, collapsing at 5 MS/s, worse at 10 MS/s. The good news: mid-stream losses are mostly counted and reported in the dropped field; the bad news: dropped is a per-gap estimate derived from wall-clock time, not a census, and there are three genuinely silent truncations (enumerated in §4). The packed encoding that would halve the wire and datagram load at 5 MS/s on 3 lanes exists, is fully tested — and is never called on the push path (ENF_LogicChooseEncoding/ENF_LogicPackedBlock, enf_logic.c:831,857, have no production caller; the push loop hard-wires RLE at enf_logic.c:529). No single buffer in the firmware has the 91,650-sample / 18.33 ms signature; the code predicts the 18.3 ms period is a scheduler period (the inflated poll period under backlog), not a capacity period, and §6 gives the decisive rate-scaling test.
+1. The real pipeline, pin to sendto
+
+Signal assumptions used throughout, from the brief: SPI, 3 watched lanes of 7 captured (Port H only — ENF_BOARD_LA_GROUPS = ENF_LOGIC_GROUP_H, enf.h:580), SCLK 250 kHz, ≈ 750k lane-edges/s total, independent of sample rate. One RLE "pair" is emitted per word change, so pairs/s ≈ edges/s ≈ 750k (an upper bound at 1 MS/s, where edges closer than 1 µs coalesce).
+
+text
+
+PH8,PH9,PH11..PH15 (D0..D6; PH10 = TIM5_CH1, never touched)
+      │  GPIOH->IDR bits [15:8], one byte per sample
+      ▼
+TIM4 (240 MHz kernel, ENF_LOGIC_TIM_CLK_HZ enf.h:549)
+  PSC/ARR solved by ENF_LogicSolveTimerRate (enf_logic.c:71)
+  TIM4_UP DMAMUX request, one tick = one sample
+      ▼
+DMA2 stream (first free of Stream4/5/0/1/2/3, enf_stm32_port.c:2779ff)
+  DMA_PRIORITY_VERY_HIGH (enf_stm32_port.c:2864), PERIPH→MEM, MemInc
+  ≤2 MS/s: FIFO disabled, single-beat (la_init_fifo_mode, :2948)
+  >2 MS/s: FIFO enabled, HALFFULL threshold, MemBurst INC4 (:2866ff)
+  Hardware Double-Buffer Mode (DBM): M0AR/M1AR ping-pong
+  (HAL_DMAEx_MultiBufferStart, :2999)
+      ▼
+la_pool — 96 KB SDRAM (.sdram section, enf_stm32_port.c:2564,2582)
+  Port-H byte view la_buf_h_u8: depth samples × 1 B
+  depth = SET_LOGIC depth; port ceiling LA_PORT_SAMPLES_H1B = 65,504 (:2571)
+  → two DBM banks of 32,752 samples each (32 B-aligned, :2993ff)
+  safe consumer window = depth − 256 (:3538)
+      │  CPU reads only. Writer: DMA. Reader: pump below.
+      ▼
+la_rle_pump_from_dbm (enf_stm32_port.c:3514) — runs ONLY inside a peek,
+  i.e. only when ENF_LogicStreamPoll asks for data.
+  Copies raw ring → scratch[512] on stack via la_copy_contig_span
+  (D-cache invalidate per span, :3576), packs each byte to a 7-bit
+  word (ENF_LogicPackWord), masks with la_lane_mask, run-length
+  encodes in la_rle_push_words (:3482).
+      ▼
+SDRAM RLE queue (enf_stm32_port.c:2818–2822)
+  la_rle_word[65536] + la_rle_run[65536], 4 B/entry, 256 KB total
+  head: pump; tail: commit (same thread). Gap markers = two
+  consecutive run==0 entries carrying a u32 dropped count (:3457).
+  A run saturates at 65,535 and spills to a new entry (:3497).
+      ▼
+port_logic_stream_peek_rle (:3595) — merges queued runs into
+  (index u16, word u16) pairs; ≤ max_pairs and ≤ 65,535 samples
+  per peek (the u16-offset room law, :3630ff).
+      ▼
+ENF_LogicStreamPoll (enf_logic.c:487) — called from ENF_Poll
+  (enf_device.c:199). Per call: ≤ 4 blocks (16 on flush, :493).
+  Each block: ENF_LogicBlock (RLE always, :529), header 17 B
+  (enf.h:550), ≤ 340 pairs (enf.h:555) → ≤ 1,377 B.
+      ▼
+ENF_EmitLogicStream (enf_stream.c:94) — wraps the block:
+  12 B ENF header + 3 B chunk + 7 B event header
+  [0x06][push_seq u16][dropped u32] + block → ≤ 1,399 B ≤ MTU 1472.
+  Sends into dev->dg (ENF_Device.dg, 1472 B), then:
+      ▼
+port_stream_send (enf_stm32_port.c:231)
+  pbuf_alloc(PBUF_TRANSPORT, len, PBUF_RAM) (:243) → memcpy →
+  udp_sendto (:253) → pbuf_free. Success (rc==0) is the ONLY
+  condition under which the queue tail commits:
+  logic_stream_commit_rle (enf_logic.c:543 → enf_stm32_port.c:3668).
+
+Ownership summary: DMA writes the raw ring; the single main-loop thread is the only reader of the ring, the only writer/reader of the RLE queue, and the only sender. There is no interrupt, DMA callback, or second consumer anywhere on this path — the port's own header states the design ("we just poll the DMA counter — no IRQ, no callbacks", enf_stm32_port.c:9). Every throughput question below therefore reduces to one quantity: how often, and for how long, the main loop reaches enf_device.c:199.
+
+Note what is not in the pipeline: the on-board protocol decode (enf_logic_decode.c) is never fed from the logic path — ENF_DecodeFeed/ENF_DecodeFeedRun have no caller in enf_logic.c, enf_ctl.c, enf_device.c, or enf_stm32_port.c. The owner's regression question ("the board does nothing clever any more / does more clever") is, on this evidence, about RLE + the SDRAM staging queue, not about decode: decode is dead code on this path today.
+2. Steady-state budget at 1 / 2 / 5 / 10 / 20 MS/s
+2.1 The assumed poll rate — and the real one
+
+Assumption used for the first pass: the loop sustains whatever the pair budget requires (poll period 1.81 ms, computed below). Then I went and found the real structure:
+
+    There is no RTOS, no timer, and no period constant anywhere in firmware/enf/. ENF_Poll (enf_device.c:80) is called from the Cube while (1) loop next to MX_LWIP_Process() (firmware/enf/README.md:89–97, docs/ETH_BRINGUP.md Step 4: MX_LWIP_Process(); /* EVERY iteration */ then the app's polling).
+    So the poll rate is emergent: period = duration(MX_LWIP_Process) + duration(ENF_Poll), and duration(ENF_Poll) contains the pump, whose work is proportional to the backlog, which is proportional to the period. There is no floor under the poll rate. This is the single most important structural fact in the audit: the system's service rate falls as load rises, which is why the failure is a cliff at ~5 MS/s rather than a graceful degradation.
+
+2.2 The numbers
+
+Wire overhead per push datagram: 12 (ENF header) + 3 (chunk) + 7 (event) + 17 (block header) = 39 B. RLE payload: 4 B/pair. Packed payload: ceil(samples×bits/8) + 20 B header (enf.h:599), datagram payload ceiling ≈ 1,430 B.
+Rate	Samples in	DMA bytes in (1 B/sample)	RLE out (750k pairs/s)	Packed out, 3 lanes	Packed out, 7 lanes	Board actually sends
+1 MS/s	1.00 M/s	1.0 MB/s	3.00 MB/s + 2,206 dg/s×39 B ≈ 3.09 MB/s	0.375 MB/s ≈ 0.39 MB/s	0.875 ≈ 0.90 MB/s	RLE
+2 MS/s	2.00 M/s	2.0 MB/s	3.09 MB/s (flat)	0.75 ≈ 0.77 MB/s	1.75 ≈ 1.80 MB/s	RLE
+5 MS/s	5.00 M/s	5.0 MB/s	3.09 MB/s (24.7 % of 100 Mb/s payload; ~25 % on the wire)	1.875 ≈ 1.93 MB/s (1,311 dg/s)	4.375 ≈ 4.50 MB/s	RLE
+10 MS/s	10.0 M/s	10.0 MB/s	3.09 MB/s	3.75 ≈ 3.86 MB/s	8.75 ≈ 9.01 MB/s (72 % of link)	RLE
+20 MS/s (MaxPerf only)	20.0 M/s	20.0 MB/s	3.09 MB/s	7.50 ≈ 7.72 MB/s (62 %)	17.5 MB/s — does not fit	RLE
+
+Datagram/poll requirements (RLE, the shipped path):
+
+    Blocks/s required: 750,000 / 340 ≈ 2,206 datagrams/s at every rate (edge-limited, not rate-limited).
+    Per ENF_Poll: budget is 4 blocks (enf_logic.c:493) → polls/s ≥ 2,206 / 4 ≈ 551, poll period ≤ 1.81 ms, at every rate, forever, or the RLE queue grows without bound.
+    Samples each poll must pump: rate × period. At exactly 1.81 ms: 1,810 / 3,620 / 9,050 / 18,100 / 36,200 samples per poll at 1/2/5/10/20 MS/s.
+
+Headroom, honestly separated by resource:
+Resource	1 M	2 M	5 M	10 M	20 M
+Link (RLE 3.09 MB/s vs ~10 MB/s usable)	3.2×	3.2×	3.2×	3.2×	3.2×
+Raw-ring slack before forced discard (depth 65,504 − 256)	65.2 ms	32.6 ms	13.05 ms	6.52 ms	3.26 ms
+Same, at portable default depth 10,000	9.74 ms	4.87 ms	1.95 ms	0.97 ms	0.49 ms
+CPU: pump+peek+emit must process this many samples/s. At an estimated 30–90 cycles/sample all-in (SDRAM raw read + pack + SDRAM run RMW + peek re-walk + block copy + pbuf memcpy + UDP checksum) on a 480 MHz core	6–19 %	12–38 %	31–94 %	62–188 %	125–375 %
+
+(The cycles/sample figure is an estimate from the code shape — three SDRAM-touching passes per sample — and is flagged for bench confirmation in §8. Even at the optimistic end, 10 MS/s leaves nothing for MX_LWIP_Process, the UART command plane, and the ADC/FFT work in the same ENF_Poll.)
+
+Reading of the table. The link is never the problem on the shipped path — RLE's flat 3.09 MB/s is precisely what RLE is for. The binding constraints, in order, are (1) the 551 polls/s floor set by 4 × 340 pairs, (2) CPU per sample in the pump, which scales with rate even though the wire doesn't, and (3) the 13.05 ms ring slack at 5 MS/s, which converts any service hiccup longer than 13 ms into a whole-span discard. At 1 MS/s all three are slack; at 2 MS/s the CPU share doubles and occasional hiccups (see §7) start costing spans — "occasional garbage"; at 5 MS/s the pump is at or past saturation and the loop enters the spiral — "mostly nonsense". The owner's rate ladder is exactly what this budget predicts.
+3. Every site where the board discards a sample
+#	Site	Mechanism	Counted?	Reported in dropped?	Silent?
+S1	enf_stm32_port.c:3546 (la_rle_pump_from_dbm)	Pump finds est_samples ≥ safe_cap or raw_avail > safe_cap (ring lapped / about to lap): discards the entire ambiguous span, jumps la_q_rpos = wpos	Yes — la_rle_note_drop(pending) :3553, saturated	Yes — gap marker flushed ahead of later data (:3554), surfaces as next datagram's dropped	No (but see §4 on accuracy)
+S2	enf_stm32_port.c:3502 (la_rle_push_words)	SDRAM RLE queue full (65,536 entries): the new transition cannot be queued; sample dropped. Runs that merge into the tail run are not dropped	Yes — la_rle_note_drop(1) per rejected sample :3505	Yes — pending count becomes a gap marker when 2 slots free (la_rle_flush_gap :3457)	No
+S3	enf_stm32_port.c:3488	A gap is pending but the marker itself cannot be placed (queue full): every subsequent sample is dropped until it can	Yes, 1/sample :3491	Yes, delayed	No
+S4	enf_logic.c:538	ENF_EmitLogicStream fails (UDP/pbuf failure): not a discard — break without commit; tail held in SDRAM, retried next poll	n/a	n/a	No — this is the well-designed part of the path
+S5	enf_stm32_port.c:3566,3385	fifo_hold (16 samples, only >2 MS/s with FIFO): pump/read always hold back the last 16 samples	No	No	At STOP, yes: ENF_LogicStop flushes via the same peek (enf_logic.c:475), which still subtracts the hold, then disarms. The final ≤16 samples vanish uncounted. Trivial size, silent by construction
+S6	enf_logic.c:475–484	At STOP, if the flush emit fails, logic_stop disarms anyway; whatever remains in the SDRAM queue is abandoned	No	No	Yes — bounded by queue contents (≤65,536 runs) at the moment of stop
+S7	enf_stm32_port.c:243,253	pbuf_alloc failure or udp_sendto error → ENF_EmitLogicStream returns −1 → S4 (held, retried)	n/a	n/a	No. But a datagram that udp_sendto accepts and the MAC/ARP/PC then loses is invisible to the board: no counter exists past :253. Standard UDP loss — detectable host-side from push_seq/first, not board-side
+S8	enf_stm32_port.c:3321 + enf_ctl.c:1036 (pull path, LOGIC_STREAM_READ)	Same ring, same safe_cap logic (:3359): on overrun, jumps the read pointer and reports dropped in the reply's first 4 bytes	Yes	Yes (reply field, enf_ctl.c:1068 advances logic_written)	No
+S9	enf_ctl.c:958 (single-shot LOGIC_BLOCK)	Record is finite by design; port_logic_read cuts at la_filled ("the honest cut", enf_stm32_port.c:3205)	n/a	n/a	No — bounded capture, not streaming loss
+
+Net answer to "can it happen silently?": mid-stream, essentially no — S1/S2/S3 all feed the gap-marker machinery, and the marker is emitted before the post-gap block (and bypasses the 8 ms coalesce, §6, because the early-break requires dropped == 0, enf_logic.c:521). The silent losses are at the edges of the stream: the ≤16-sample FIFO tail at stop (S5), an abandoned queue on a failed stop-flush (S6), and post-sendto wire loss (S7). None of these explains periodic mid-stream gaps at 5 MS/s; S1 does, and S1 is reported — so if the host is drawing discontinuity marks, it is either honouring these dropped values or detecting the same gaps independently from first indices. Verifying which is Agent B's lane; board-side, the reports exist.
+4. Is dropped accurate?
+
+The dropped in ENF_EV_LOGIC_STREAM (enf_stream.c:94–112: [0x06][push_seq u16][dropped u32][block]) and in the pull reply is the gap immediately before this block, in samples — not a cumulative total, not blocks.
+
+    Units: samples, consistently. S2/S3 count individual rejected samples; S1 counts an estimated span of samples. logic_written is advanced by dropped + samples (enf_logic.c:527,544), so block first indices remain truthful across gaps if the estimate is right.
+    Accuracy of S1 (the big one): the span is not counted from DMA state — it cannot be, because NDTR/CT modulo la_depth cannot reveal completed laps. It is estimated from wall-clock: est_samples = dt_us × la_actual_rate (enf_stm32_port.c:3541–3544, and identically :3356 in the pull path), taking pending = max(est, raw_avail). This is a good estimate for a single stall with an honest µs clock, and it degrades exactly when you need it most: if the stall was caused by the clock's own polling being starved, dt_us is still correct (DWT accumulates), but if la_actual_rate differs from the true TIM4 rate (solved-divisor rounding is echoed honestly, so this is small), the error is proportional to the gap. It is an estimate, labelled as one in the code (:3440ff), and the host should treat it as ±(FIFO depth + rate error × gap), not as a census.
+    Saturation: yes, by design and correctly. la_rle_note_drop saturates at 0xFFFFFFFF (enf_stm32_port.c:3446–3449); gap-marker accumulation saturates too (:3465). It never wraps. Below saturation, S2/S3 portions are exact; any total containing an S1 portion is an estimate even when unsaturated (the code's own comment says so).
+    Partial pushes: the count survives them. Peek reads the head gap marker without consuming it (:3618–3625); commit consumes the marker only after a successful emit (enf_logic.c:543 → enf_stm32_port.c:3668, which skips the two marker entries first). A failed emit re-presents the same dropped on the next poll — no double-count, no loss. ctl_dseq likewise only advances on success (enf_stream.c:114).
+    Reset between runs: queue state (la_q_head/tail/dropped/rpos) is zeroed in la_arm (enf_stm32_port.c:3106–3111); logic_written, logic_block_seq, logic_push_seq, logic_last_push_us re-initialise in ENF_LogicStreamArm (enf_logic.c:460–465). No stale drop leaks into a new run.
+    Wraps that do exist: logic_written and block first are u32 — they wrap after 2³² samples ≈ 14.3 min at 5 MS/s, 7.2 min at 10 MS/s (protocol-consistent modulo 2³²; the host must unwrap). push_seq and logic_block_seq are u16, wrapping every 65,536 datagrams ≈ 29.7 s at 2,206 datagrams/s. None is a defect if the host unwraps; all are worth one line in the host's contract, which is B's lane to confirm.
+
+Verdict on Q4: dropped counts samples, saturates rather than wraps, resets per arm, and survives partial pushes. It is structurally honest and numerically approximate exactly in the S1 case that dominates at 5 MS/s.
+5. (Reserved — see §6 for the 18.3 ms hunt, §2 for budgets.)
+
+(Numbering below follows the brief's questions 5–8.)
+6. Where is the 18.3 ms?
+
+18.33 ms at 5 MS/s = 91,650 samples. I priced every candidate the brief names, at 5 MS/s:
+Candidate	Capacity / period	At 5 MS/s	Match?
+DBM bank (depth 65,504 / 2)	32,752 samples	6.55 ms	✗ (exactly ⅓ of it, ×2.8)
+Full raw ring / safe window (65,504 / 65,248)	65,248 samples	13.05 ms	✗ closest buffer, still 5.3 ms short
+Raw ring at default depth 10,000	9,744 usable	1.95 ms	✗
+SDRAM RLE queue, 65,536 runs	at 750k runs/s	87.4 ms	✗ (edge-driven, rate-independent)
+SDRAM RLE queue, pathological (edge every sample)	65,536 samples	13.1 ms	✗
+Peek sample ceiling (u16 room, :3630)	65,535 samples	13.1 ms	✗
+ENF_LOGIC_BLOCK_SCAN_MAX 8,192 (pull path only)	—	1.64 ms	✗, wrong path
+8 ms coalesce timer (enf_logic.c:523)	8.00 ms	8.00 ms	explains the sometimes 8 ms, not 18.3
+STATS cadence 100 ms (enf.h:531)	—	100 ms	✗
+lwIP/pbuf pool	sized in Cube lwipopts.h, not in this repo	would manifest as send failures (held, S4), not periodic gaps	✗ mechanism
+Inflated poll period under saturation	period = backlog × cycles/sample ÷ 480 MHz, self-consistent	91,650 samples ≈ 18.3 ms at ≈96 cycles/sample all-in	✓ only candidate that fits
+
+There is no 91,650-sample buffer in the firmware. The number 91,650 is rate × poll_period for a poll period of 18.33 ms, and ~96 cycles/sample is a plausible all-in cost for the pump+peek+emit chain over SDRAM (the pump alone makes three SDRAM-touching passes per sample; §2.2's sensitivity range brackets it). In the saturated regime the loop period is set by its own backlog: each poll pumps rate × period samples, taking rate × period × c / 480 MHz, so the period grows hyperbolically as rate × c / 480 MHz → 1. The observed second value, 18.52 ms, is the same fixed point measured on a slightly different backlog; the occasional clean 8.00 ms is the coalesce timer at enf_logic.c:523 showing through whenever the instantaneous edge rate dips (between SPI transactions, pairs < 128 and samples < 32,768 can both hold, and the break engages for one cycle).
+
+Decisive test — stated and answered: if the period were a fixed buffer overflowing, it must scale inversely with rate (≈46 ms at 2 MS/s, ≈9 ms at 10 MS/s for a 91,650-sample buffer; ≈32.8/13.1/6.6 ms if it were the real 65,504 ring). If it is the scheduler fixed point, the period stays near-constant or grows with rate while the severity (gap size, dropped per gap) grows steeply. My reading of the code predicts the scheduler behaviour, for three independent reasons: (a) no buffer has the required capacity; (b) the real ring (13.05 ms at 5 MS/s) is smaller than the observed period, so in a pure-capacity world gaps would arrive every ≤13.05 ms, not every 18.3 ms — the extra 5 ms is service time, i.e. the loop was busy, not absent; (c) the owner's own trend (worse at 10, better at 2, good at 1) is a CPU-saturation signature, whereas a capacity overflow at 2 MS/s would produce more widely spaced but equally total loss, not "occasional garbage". Bench confirmation is one measurement (§8, item I1): log gap period vs rate. ~33/13/6.5 ms ⇒ ring; ~flat/growing ⇒ scheduler. I predict the latter.
+
+One more board-side contributor to check on the bench: the once-per-second printf diag (§7) can stall a poll by milliseconds once a second — it produces isolated, not periodic-18 ms, gaps, but at 5 MS/s a 2–3 ms stall inside a 13.05 ms slack budget is not free.
+7. Priorities, preemption, and millisecond stalls (Q7, Q8)
+
+What runs during a logic capture:
+
+    DMA arbitration (not CPU preemption): LA stream DMA_PRIORITY_VERY_HIGH (enf_stm32_port.c:2864); ADC engines DMA1 HIGH (:645); pattern engine DMA2 HIGH (:1543); DAC test-tones and AWG DMA1 LOW (:2061, :2076, :2296). The LA DMA cannot be starved by any of these on its own controller, and its 1 B/sample (5 MB/s at 5 MS/s) is far below SDRAM capability.
+    Interrupts: the LA DMA raises none (polled NDTR design). ETH IRQ (Cube .ioc: NVIC.ETH_IRQn ... 0:0, preemption 0) only queues frames; delivery happens in MX_LWIP_Process in thread context. NVIC priorities live in the Cube project (.ioc shows ETH/DMA1/USART all at preempt-priority 0), not in firmware/enf/ — nothing in this repo sets an NVIC priority, so nothing here can be re-prioritised from this codebase.
+    The same ENF_Poll, in order (enf_device.c:80–204): (1) UART command drain (512 B chunks, looped while full); (2) if an ADC session is also streaming: engine batching capped at ENF_POLL_BATCH_MAX 2048 samples, plus fft_poll — an FFTA analysis up to N=16,384 that, if ever enabled concurrently with an LA stream, will stall the logic poll by its full compute time every window; (3) STATS every 100 ms (one small datagram); (4) the logic push itself; (5) ENF_PwmPoll (trivial flag reap, enf_pwm.c:652).
+    printf in the poll path: port_uart_rx — called at the top of every ENF_Poll — emits the once-per-second DAC/PWM diag (enf_stm32_port.c:140–144 → dac_diag_line() :2457, two lines, ~240 characters total). If the Cube printf retarget is a blocking HAL_UART_Transmit at 1 Mbaud, that is ~2.4 ms of stall once per second, inside the poll. The retarget is Cube code, not in this repo — unproven, and exactly the kind of thing §8 instruments.
+    MX_LWIP_Process: runs every loop iteration before ENF_Poll; Cube's implementation drains all queued RX frames and runs sys_check_timeouts. A broadcast burst on the bench segment can therefore delay a logic poll by an unbounded (in practice sub-ms to few-ms) amount. Not in this repo; same instrumentation settles it.
+    HAL_Delay: only at PHY reset (500 ms + 2,000 ms, boot only, enf_stm32_port.c:218,220) and a 3 ms DAC scaffold delay (:2137, also command/boot-time, never in a poll). No flash/EEPROM writes exist anywhere in the logic path. No HAL_Delay can stall a capture.
+
+Q8 — the known-suboptimal DMA/MDMA settings: do they matter here? Essentially no, on this path. MDMA Channel 0 (TLEN 32, SINGLE/SINGLE, LOW) is Cube-initialised and never used by the LA/RLE/UDP path — no MDMA symbol appears in the pump, peek, or send code. DMA1 Streams 1/2/4/5 CIRCULAR/FIFO-disabled/single-beat belong to the ADC (HIGH) and DAC (LOW) engines; during a pure LA capture the ADC engines are stopped and only the 20 kHz DAC test-tones (stopped entirely in MaxPerf, port_logic_maxperf :3676ff) share the bus, at negligible bandwidth. Against the stated SDRAM numbers (131 MB/s @ 32 B … 180 MB/s peak): the LA path moves ≈ 5 MB/s DMA-in + ~10–15 MB/s of CPU-side SDRAM traffic at 5 MS/s — an order of magnitude under the floor. The bottleneck is CPU cycles and poll cadence on a single thread, not SDRAM bandwidth and not these DMA settings. Fixing TLEN/burst/priority would not move the 5 MS/s cliff; it might matter to the ADC path, which is a different brief.
+8. The regression question (Q6): RLE vs the dumb packed path
+
+Per-encoding cost on this signal (750k edges/s), from §2:
+
+    Wire: RLE costs 4 B/edge, flat in rate: 3.09 MB/s at every rate. Packed costs rate × bits/8: crossover at rate = edges × 32 / bits — 8.0 MS/s for 3 lanes, 3.43 MS/s for 7 lanes. Below the crossover packed is smaller; above it, RLE is smaller. The shipped board sends RLE at all rates (enf_logic.c:529 hard-wires ENF_LogicBlock + ENF_LOGIC_FLAG_RLE; ENF_LogicChooseEncoding/ENF_LogicPackedBlock are defined at :831/:857, unit-tested in tests/test_host.c, and called by no production code). So the board picks wrong on wire size below the crossover — at 5 MS/s/3 lanes it sends 3.09 MB/s in 2,206 datagrams/s where packed would send 1.93 MB/s in 1,311 — and right above it. With a 7-lane mask the wire verdict flips at 5 MS/s (packed 4.50 > RLE 3.09), so which side the board is on depends on the live lane_mask; the datagram-rate verdict does not: RLE's 2,206/s is the highest CPU load per byte on the table at 5 MS/s.
+    CPU: this is where the regression lives. The old dumb path would touch each sample once, pack bits, and hand MTU-sized datagrams to UDP. The current path touches each sample at least three times (raw-ring copy+pack in the pump, run RMW in the SDRAM queue, re-walk + merge in peek) plus a per-datagram block copy and pbuf memcpy — and RLE saves none of that work, because the pump must scan quiet samples to know they are quiet. RLE's saving is purely on the wire, and the wire was never full. Meanwhile the pair budget (4 × 340) converts the edge rate into a hard 551 polls/s floor that the dumb path (4 × ~3,800 packed samples per poll at 3 lanes — for comparison, one packed datagram carries ~14 ms of 5 MS/s signal vs an RLE datagram's ~0.45 ms) would not impose at anything like the same stringency.
+    Latency: RLE adds the 8 ms coalesce on quiet data (enf_logic.c:521–524) and queue dwell under load; packed streaming latency is one datagram fill.
+    Memory bandwidth: RLE costs the 256 KB SDRAM queue's read-modify-write traffic on top of the raw ring; packed needs no intermediate queue at all.
+
+Is there a rate above which RLE is a net loss? On wire bytes alone, RLE wins above 8.0 MS/s (3 lanes) — that is its design point, and at 20 MS/s it is the only encoding that fits (3.09 vs 7.72 MB/s). On system cost — CPU per delivered sample, polls/s floor, stall sensitivity — RLE is a net loss at every rate on this signal, because its cost driver (scanning all samples through SDRAM twice) scales with rate while its benefit (wire) was never scarce below ~8 MS/s. The honest summary for the owner: the optimisation optimised the one resource that had 3× headroom, and paid for it in the two resources that had none (single-thread CPU and poll cadence). That is fully consistent with "decode was better when the PC did all the work": the dumb path's per-sample work was minimal and its failure mode (link saturation) sits at 11.4 MS/s, whereas the clever path's failure mode (pump saturation) sits at ~3–5 MS/s.
+9. Ranked defects
+Rank	Defect	Evidence	Confidence
+D1	Poll-throughput floor + CPU-proportional pump = saturation spiral. ≥551 polls/s required at all rates (4×340 pairs, 750k edges/s); pump work ∝ rate; no RTOS/timer guarantees the cadence. Predicts the exact 1-good/2-marginal/5-collapse/10-worse ladder	enf_logic.c:493,509; enf_stm32_port.c:3514,3571; enf_device.c:199; no period constant exists in firmware/enf/	High (arithmetic); Medium-High that it is the bench cause (needs I1)
+D2	Raw-ring slack too small for the service it feeds: 13.05 ms at 5 MS/s (depth 65,504), 1.95 ms at the portable default depth 10,000, 3.26 ms at 20 MS/s. Any poll stall past slack discards the whole span, not the excess	enf_stm32_port.c:2571,3538,3546–3557	High
+D3	Encoding chooser is dead code on the push path. RLE is sent at all rates/masks; at 5 MS/s/3 lanes this costs 1.6× the bytes and 1.68× the datagrams (and pbuf_alloc/udp_sendto calls) versus the packed form that ships, tested, in the same file	enf_logic.c:529 vs :831,:857 (no production caller; cf. grep over firmware/enf/*.c)	High (proof); Medium (share of the 5 MS/s failure — it aggravates D1, it is not D1)
+D4	dropped for ring overruns is a wall-clock estimate, presented on the wire identically to exact counts. Error grows with gap size and rate error; host cannot distinguish "lost exactly N" from "lost ≈N"	enf_stm32_port.c:3541–3553, comment :3440ff	High
+D5	Once-per-second printf diag inside port_uart_rx, i.e. inside every poll's first call; ~240 chars. If the retarget blocks at 1 Mbaud, ~2.4 ms stall/s inside a 13.05 ms slack budget	enf_stm32_port.c:140–144,2457	Medium (retarget is Cube code, not in repo — instrument, I3)
+D6	8 ms coalesce quantises quiet-period delivery and, beating against a ~1.8 ms poll, produces the observed clean 8.00 ms period whenever edge density dips between SPI frames. Not a loss mechanism by itself	enf_logic.c:521–524	Medium-High
+D7	Silent stop truncations: ≤16 FIFO-held samples at every stop >2 MS/s; whole residual queue if the stop-flush emit fails	enf_stm32_port.c:3099,3566; enf_logic.c:475–484	High (existence), Low (impact)
+D8	Known-suboptimal MDMA/DMA1 settings are not on this path and are not a factor at these bandwidths (see §7/Q8)	absence of MDMA in path; enf_stm32_port.c:645,1543,2061,2076,2296,2864	High
+10. What I could not determine from source — and exactly what to instrument
+#	Unknown	Instrumentation (where, what)
+I1	The real poll period and its distribution at 5 MS/s — the pivotal unknown (§2.1). Prediction: median ≪1.81 ms when idle, inflating to ~18 ms bursts under backlog	Toggle a spare GPIO (or DWT timestamps into a small SRAM ring) around ENF_Poll and around MX_LWIP_Process separately; histogram period and duration at 1/2/5/10 MS/s. Simultaneously log gap period from the host's discontinuity marks at the same four rates — this single run executes the §6 decisive test
+I2	Cycles/sample of the pump+peek+emit chain (my 30–90 estimate drives the cliff location)	DWT CYCCNT snapshots bracketing la_rle_pump_from_dbm (enf_stm32_port.c:3514), the peek loop (:3595), and port_stream_send (:231); report cycles vs samples pumped per call
+I3	Whether printf blocks, and for how long (D5)	Time dac_diag_line() with CYCCNT once per second; or count polls delayed >1 ms aligned to the 1 s boundary. Cube retarget source would also settle it by reading
+I4	How much of the loop is MX_LWIP_Process (RX bursts, timeouts) vs ENF_Poll	Same GPIO split as I1, second channel
+I5	The depth actually configured for Live on the bench (slack is 13.05 ms at 65,504 vs 1.95 ms at 10,000 — an order of magnitude of D2 severity rides on it)	Read back the SET_LOGIC echo at arm time; correlate with the first-gap delay after arm
+I6	Whether host marks correspond 1:1 to board dropped > 0 datagrams, or whether post-sendto UDP loss (S7) adds marks the board never counted	Capture the UDP stream (Wireshark on the bench segment): join push_seq/first continuity against the host's mark list. Board-side marks without wire gaps ⇒ S1/S2; wire gaps without dropped ⇒ S7/host ingest (B's lane)
+I7	SDRAM placement on the flashed binary (if .sdram is absent, la_pool/RLE queue sit in RAM_D1 — the boot probe prints this, enf_stm32_port.c:2665ff)	Read the DBG mem: boot line on the bench unit; it states pool/pattern addresses and whether they are in SDRAM
+
+End of report. No files were modified; the only execution was the read-only test-suite run cited in the preamble.
+
+
+
+
+
+
+
+
+
+
+# AUDIT BRIEF B — THE HOST INGEST: from the wire to the record
+**Scope:** `LogicAnalyzerWindow.xaml.cs`, `LiveIngestBuffer.cs`, `LiveRecord.cs`,
+`CaptureBuffer.cs`, `LiveIngestBufferTests.cs`, `tools/mirrors/mirror_r588_live_ingest.py`,
+plus the transport code those files actually touch (`EnfDevice.cs`,
+`EnfDevice.Logic.cs`, `EnfProtocol.cs`, `LogicBlock.cs`, `LogicFilter.cs`,
+`DigitalLaneChart.xaml.cs`).
+**Read-only.** No file in the checkout was modified. The only artefact produced is
+this document. Two in-memory experiments were run against
+`tools/mirrors/mirror_r588_live_ingest.py` by importing it from a scratch
+namespace; the mirror file itself is unchanged and still exits 0 on all
+invariants.
+All line numbers are from commit `374c6d2`.
+---
+## 0. Verdict
+**The seam machinery in this layer is, with one exception, honest: every seam it
+declares corresponds to a real discontinuity, and I could not construct a false
+seam from any of the sites that set one — run start, the boundary between two
+slices of the same block, a lane-mask change, a zero-length block, a duplicated
+or reordered datagram. Ring eviction provably creates no seam and renumbers
+nothing. That is the good news, and it is not what is hurting the decode.**
+**But the layer is lying in the *other* direction, in three separate ways, and
+all three are the same shape as the R606/R610/R611 defects: a loss happens, and
+the record is not told.** (a) The transport's 16-bit push sequence silently
+swallows a *forward* jump larger than 32,768 events as if it were a late
+datagram — the stream then recovers on its own at the sequence wrap with a
+65,536-event hole closed, uncounted and unseamed (`EnfDevice.Logic.cs:483-485`).
+That is the fourth violation, and it is the exact silent splice the machinery
+exists to prevent. (b) In the push leg, a block the host *refuses* because the
+board reported a gap has its own samples discarded while only the board's
+`dropped` figure is counted — the loss is under-reported, which makes the
+`INTEGRITY` number optimistic (`LogicAnalyzerWindow.xaml.cs:3940-3974`). (c) In
+the R185 poll leg the same loss is counted into `_liveStreamOverruns` but **not**
+into `_livePushGapSamples`, so it never enters the integrity formula at all
+(`:4023`, `:4040` vs `:4475-4478`).
+**On the 18.3 ms: it is not 91,650 samples of anything in this layer.** The
+smallest host capacity that can refuse a sample is 262,144 samples
+(`LiveIngestBuffer.DefaultBlockSamples`), which is 52.4 ms at 5 MS/s; the
+retention chunk is 1,048,576 samples (200 ms); the socket is 16 MiB, which at
+2,168 datagrams/s is 5.7 s. **The only host number that lands inside the
+observed band is not a sample capacity at all — it is a byte capacity: the
+Windows default 64 KiB UDP receive buffer holds 47 datagrams, which at the
+owner's own 3 MB/s of RLE payload is 21.9 ms, and is exactly 18.33 ms at
+3.58 MB/s.** The code *requests* 16 MiB at `EnfDevice.cs:216`; if that request
+failed or was capped, the 18.33/18.52 ms pair and its 1 % jitter fall straight
+out of payload-rate jitter on a 64 KiB buffer. I therefore rank "the effective
+`SO_RCVBUF` is not 16 MiB" as the highest-probability host-side explanation, and
+the *one* line to instrument to confirm or kill it is a read-back of
+`client.Client.ReceiveBufferSize` after the assignment. If it reads 16 MiB, the
+18 ms is Agent A's, and this layer's defects are real but not the cause of the
+period.
+---
+## 1. Data flow: every buffer and its size
+```
+  STM32H743                        ┌───────────────────────────── Windows / .NET ────────────────────────────┐
+  Double-buffer                    │                                                                          │
+  → SDRAM RLE queue                │                                                                          │
+  (65 536 runs, enf_stm32_port.c)  │                                                                          │
+        │                          │                                                                          │
+        │ ENF_LogicStreamPoll      │                                                                          │
+        │ ≤4 (≤16 flush) blocks    │                                                                          │
+        │ per poll, ≤340 pairs     │                                                                          │
+        ▼                          │                                                                          │
+   UDP datagram                    │                                                                          │
+   7 + 17 + 340×4 = 1 384 B        │                                                                          │
+   +28 B IP/UDP = 1 412 B          │                                                                          │
+        │                          │                                                                          │
+        │ ~2 168 datagrams/s       │                                                                          │
+        │ at 3 MB/s RLE payload    │                                                                          │
+        ▼                          │                                                                          │
+ ┌──────────────┐                  │  ┌────────────────────────────────────────────────────────────────────┐  │
+ │ kernel UDP   │  ◄── B1 ─────────┼──┤ SO_RCVBUF, EnfDevice.cs:216                                        │  │
+ │ receive      │  requested 16 MiB│  │   requested 16 777 216 B  →  12 122 datagrams  →  5.7 s at 2 168/s│  │
+ │ queue        │  NOT VERIFIED    │  │   if actually 65 536 B    →      47 datagrams  → 21.9 ms          │  │
+ │              │                  │  │   ← THE 18.3 ms CANDIDATE, see §5                                   │  │
+ └──────┬───────┘                  │  └────────────────────────────────────────────────────────────────────┘  │
+        │ blocking ReceiveFrom      │                                                                          │
+        ▼                          │  ┌────────────────────────────────────────────────────────────────────┐  │
+ ┌──────────────┐                  │  │ _rxBuffer, EnfDevice.cs:118 — 65 507 B, reused, zero-alloc        │  │
+ │ UDP pump     │──────────────────┼──┤ thread "ENF stream plane (UDP …)", EnfDevice.cs:226-229           │  │
+ │ thread       │                  │  │ EnfStreamParser.Feed → Event.TryParse → new byte[blkLen] per event│  │
+ │              │                  │  │   (EnfProtocol.cs:2377)  ≈ 1.4 KB × 2 168/s = 3 MB/s gen-0        │  │
+ └──────┬───────┘                  │  └────────────────────────────────────────────────────────────────────┘  │
+        │ handler runs ON the pump │                                                                          │
+        │ thread, under lock(_gate)│                                                                          │
+        │ = 374 lines, :2276-:2650 │                                                                          │
+        ▼                          │                                                                          │
+ ┌──────────────────────────────────┴──────────────────────────────────────────────────────────────────────┐  │
+ │ EnfDevice.Logic.cs                                                                                      │  │
+ │   _logicPushQueue: Queue<EnfLogicStreamEvent>, CAP 16 384 events  (:275, :283)                          │  │
+ │        overflow ⇒ events rejected, then THROW at the drain (:301-310, :462-464)                         │  │
+ │   LogicBlock.Parse(...).Expand()  → new ushort[Samples] per event, under _logicPushGate (:499-:527)     │  │
+ └──────────────────────────────────┬──────────────────────────────────────────────────────────────────────┘  │
+                                    │ WaitDequeueLogicStreamPush(waitMs=12 on batch 0, else 0)
+                                    ▼
+ ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+ │ LiveLoop  (thread "ENF logic live")                                                                     │
+ │   for batch 0..15: span = WaitDequeue…                                                                  │
+ │   var words = new uint[span.Length];  ← per event, :3977  (≈9 KB × 2 168/s = 19 MB/s gen-0)             │
+ └──────────────────────────────────┬──────────────────────────────────────────────────────────────────────┘
+                                    │ _liveIngest.Write(words, len, isSeam)
+                                    ▼
+ ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+ │ LiveIngestBuffer  — triple-buffered hand-off                                                            │
+ │   block      = 2^18 = 262 144 samples = 1 048 576 B  (LiveIngestBuffer.cs:123)   ← 52.4 ms at 5 MS/s    │
+ │   staging    = 3 pre-allocated, grows on demand      (:128)                       ← 157 ms floor        │
+ │   fill 1 + ready FIFO (unbounded) + free stack                                                          │
+ │   hard budget = 512 MiB = 134 217 728 samples        (:134)                       ← 26.8 s at 5 MS/s     │
+ │   refusal ⇒ _nextIsSeam = true (:280, :322, :363)                                                       │
+ └──────────────────────────────────┬──────────────────────────────────────────────────────────────────────┘
+                                    │ Flush() then DrainLiveIngest(false) → TryEnter(_liveGate)
+                                    │ only if the UI is not rendering
+                                    ▼
+ ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+ │ LiveRecord  — the retention ring                                                                        │
+ │   chunk = 2^20 = 1 048 576 samples = 4 194 304 B (LiveRecord.cs:36)                ← 200 ms at 5 MS/s    │
+ │   capacity = user budget / 4  (100 MB default ⇒ 26 214 400 samples ⇒ 5.24 s at 5 MS/s)                   │
+ │   _burstStartsAbs: exact absolute seam indices, pruned at the window start (:213-:225)                  │
+ │   TrimToCapacity() evicts oldest (:246-:273) — NO seam, NO renumbering (proved §6)                      │
+ └──────────────────────────────────┬──────────────────────────────────────────────────────────────────────┘
+                                    │ lock(_liveGate)
+                                    ▼
+ ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+ │ UI: DispatcherTimer 33 ms (:3867) → OnLiveTick                                                          │
+ │       LiveRecord.LatestContiguous(32 768)  (:133)                                                       │
+ │       DispatcherTimer 200 ms (:667) → RunDecodersCore → LatestContiguousWithGapContext(8 000 000)       │
+ │                                     = new uint[8 000 000] = 32 MB, ALLOCATED WHILE HOLDING _liveGate    │
+ │       (:5921-5933)          ← the R609 LOH engine, and it holds the lock the drain needs                │
+ └─────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+Sizes that matter, in one place:
+| object | samples | bytes | ms @ 5 MS/s | where |
+|---|---|---|---|---|
+| `DefaultBlockSamples` | 262 144 | 1 048 576 | 52.4 | `LiveIngestBuffer.cs:123` |
+| staging floor (3 blocks) | 786 432 | 3 145 728 | 157.3 | `:128` |
+| **hard budget 512 MiB** | 134 217 728 | 536 870 912 | 26 843 | `:134` |
+| `LiveRecord.ChunkSamples` | 1 048 576 | 4 194 304 | 209.7 | `LiveRecord.cs:36` |
+| default retention (100 MB) | 26 214 400 | 104 857 600 | 5 243 | `LiveRecord.cs:42` |
+| live chart tail | 32 768 | 131 072 | 6.55 | `LogicAnalyzerWindow:133` |
+| live decode span (default) | 8 000 000 | 32 000 000 | 1 600 | `:5452-5462` |
+| **socket, if 16 MiB took** | — | 16 777 216 | 5 770 | `EnfDevice.cs:216` |
+| **socket, if it did not** | — | 65 536 | **21.9** | Windows default |
+---
+## 2. Q1 — Is there a fourth violation?
+**Yes. I found four, one of them serious.**
+I walked every path in the host that can drop, refuse, truncate or skip a
+sample. The table is the evidence; the four violations follow it.
+| # | path | file:line | samples discarded? | counted? | seam marked? | verdict |
+|---|---|---|---|---|---|---|
+| 1 | whole-write refusal at budget | `LiveIngestBuffer.cs:280` → `:359-365` | yes | `_dropped`, `_budgetRefusals` | `_nextIsSeam = true` | **compliant (R611)** |
+| 2 | partial-write refusal at budget | `:297-301` → `:314-323` | yes | same | `_nextIsSeam = true` | **compliant (R611)** |
+| 3 | `DrainTo` skips `Count == 0` blocks | `:463` | no samples | n/a | n/a | fine |
+| 4 | `Reset()` discards the ready queue | `:485-491` | **yes** | no | no | **VIOLATION (latent — no caller)** |
+| 5 | `_liveStop` set between dequeue and write | `LA:3987`, `:4046`, `:4094` | **yes, newest block** | **no** | **no** | **VIOLATION** |
+| 6 | push leg refuses a payload carrying a reported gap | `LA:3940-3974` | **yes — the block's own samples** | only `dropped` | yes | **under-count (§7)** |
+| 7 | `StopLive` ignores `Flush()`'s false | `LA:4562` | yes if budget full | **no** | **no** | **VIOLATION (narrow)** |
+| 8 | `StopLive` treats a 600 ms join as success | `LA:4554-4555` | enables a 2nd producer | no | no | **VIOLATION (severe, §4)** |
+| 9 | rate box sets `_liveRecord = null` while live | `LA:2186` | no samples, but stalls the drain | no | n/a | see §7 |
+| 10 | `Append` truncates `count > words.Length` | `LiveRecord.cs:156-158` | yes | no | no | unreachable from `DrainTo` |
+| 11 | `Append` `room <= 0 → break` | `LiveRecord.cs:192` | yes | no | no | unreachable (chunk ≥ 1 sample) |
+| 12 | `Snapshot` past the int ceiling | `LiveRecord.cs:365-368` | read-side only | says so | n/a | fine |
+| 13 | push-sequence forward jump > 32 768 | `EnfDevice.Logic.cs:483-485` | **yes, ≥ 32 769 events** | **no** | **no** | **VIOLATION — the fourth** |
+| 14 | push-sequence exact 65 536 gap | same line | yes | no | no | same defect |
+| 15 | malformed datagram carrying a push event | `EnfProtocol.cs:810-823` | yes | `Garbage` | no | declared by the *next* seq gap → which aborts, #13 excepted |
+| 16 | push queue overflow | `EnfDevice.Logic.cs:301-310` | yes | `RejectedEvents` | no | throws at the drain — run stops, nothing follows |
+| 17 | `netGap > 0` inflates `dropped` | `EnfDevice.Logic.cs:507-517` | no (it *adds*) | yes | via #6 | correct arithmetic, see #6 |
+| 18 | lane-mask change mid-stream | `LA:3920-3924` | no | n/a | **no seam** | correct — see §3.4 |
+### 2.1 Violation 13 — the silent 65 536-event hole (highest severity)
+```
+EnfDevice.Logic.cs:483    ushort sequenceDelta = unchecked((ushort)(ev.PushSeq - _logicPushLastSequence));
+EnfDevice.Logic.cs:484    if (sequenceDelta == 0 || sequenceDelta > 0x8000)
+EnfDevice.Logic.cs:485        return new ushort[0]; // duplicate or late event; never replay it
+EnfDevice.Logic.cs:486    if (sequenceDelta != 1)
+EnfDevice.Logic.cs:487        throw new InvalidOperationException("Logic push sequence is discontinuous; …");
+```
+`sequenceDelta` is a *forward* difference in a 16-bit space. Two distinct
+conditions are collapsed into one test:
+* `delta == 0` — a genuine duplicate. Silently discarding is correct.
+* `delta > 0x8000` — **ambiguous**. This is either a *late* datagram (delta
+  near 0xFFFF) **or a very large forward hole** (delta anywhere in
+  `0x8001 … 0xFFFE`). The code assumes the former.
+Now follow the consequence. Let `L` be the last accepted sequence. Suppose the
+wire loses 40 000 consecutive events. The next event to arrive has
+`seq = L + 40 000`, so `delta = 40 000 > 0x8000` → **returned empty, no seam, no
+count, `_logicPushLastSequence` not advanced** (the only two assignments of it
+are at `:496` and `:520`, both on paths that have already passed the test).
+Every subsequent event therefore also compares against `L` and is also dropped.
+The host is now deaf. It recovers without a word at the sequence wrap:
+```
+arriving seq:  L+40000 … L+65535   → delta 40000…65535 → dropped
+               L        (wrap)     → delta 0            → dropped as "duplicate"
+               L+1                 → delta 1            → ACCEPTED
+```
+At `L+1` the host accepts the sample stream and appends it as a **continuation**
+of the samples it holds from `L`. The hole is exactly 65 536 events —
+at ~500 events/s, roughly two minutes of capture — and it is closed with no
+seam, no counter, and no message. `LiveRecord.Append` is called with
+`isDiscontinuity = false`, `_burstStartsAbs` gets no entry, the planner places
+no window boundary there, and every decoder reads a bit cell that is half from
+before the hole and half from after. This is verbatim the failure R611 was
+written to end.
+**Why the existing tests do not catch it:** the only witnesses for this path are
+in `EnfDeviceSelfTest.cs:1514-1518`, and they exercise `delta == 0` and a
+*backwards* delta. No test constructs a forward delta in `0x8001 … 0xFFFE`.
+**Why it is not the 18.3 ms story:** losing > 32 768 events requires either a
+multi-minute outage or a huge burst loss. It will not fire at 5 MS/s in a healthy
+run. It is, however, the first thing that will corrupt a long capture over a
+flaky link, and it fails *silently*, which is worse than failing loudly.
+**The fix shape (not wanted, but the proof needs the target):** a forward delta
+must never be classified as "late". The two cases have exact, opposite
+signatures — a late datagram has `delta` just under 0x10000, a forward hole has
+`delta` small-to-moderate — and the block's own `Header.First` (a 32-bit sample
+index) disambiguates them absolutely. `Header.Seq` (`LogicBlock.cs:105`) is
+parsed and **never read anywhere in the solution** — a per-block counter the
+board already sends, unused.
+### 2.2 Violation 5 — the race at shutdown
+```
+LA:3987   if (!_liveStop && _liveIngest != null)
+LA:3989       long refusedNow = _liveIngest.Write(words, words.Length, isSeam);
+```
+`words` has already been expanded and widened when this test runs. If the UI
+sets `_liveStop = true` (`:4545`) between the dequeue at `:3932` and this line,
+the payload is dropped on the floor: no counter, no seam, no message. `StopLive`
+then flushes (`:4562`) and drains (`:4563`) so the record looks perfectly clean,
+and the user has silently lost the newest block of the capture. Same shape at
+`:4046` and `:4094`.
+This is a genuine violation of the stated law — "every path that discards a
+sample must mark the next accepted sample as a seam" — although the
+discontinuity it creates is at the *end* of the record, where a seam has nothing
+to mark. The honest remedy is a counter, not a seam. Confidence: **certain** by
+inspection; impact: **low** (one block, at shutdown).
+### 2.3 Violation 4 — `LiveIngestBuffer.Reset()` discards without a seam
+`Reset()` (`:481-502`) dequeues every ready block, zeroes `Count` and `IsSeam`,
+pushes them to the free stack, and then zeroes `_totalWritten`, `_dropped`, and
+`_budgetRefusals`. Every sample in those blocks vanishes and **every counter that
+would have recorded it is reset to zero in the same breath**. If a caller ever
+reaches this while a producer is running, the loss is invisible in principle.
+Today there is no caller (`grep _liveIngest.Reset` finds none; `StartLive`
+constructs a fresh buffer instead at `:3797`). So: **latent, not live**. It is
+listed because it is the one method on the type whose contract is "forget
+everything", and because the fresh-buffer alternative at `:3797` is what exposes
+violation 8.
+### 2.4 Violation 7 — `Flush()`'s return value is ignored at stop
+`Flush()` returns `false` when `PublishFill` hits the budget
+(`LiveIngestBuffer.cs:332-336`, `:383-386`) and leaves the data in `_fill`. All
+four call sites ignore the return: `:3999`, `:4055`, `:4099`, `:4562`. In the
+running loop that is harmless (the fill block is retried next iteration). At
+`:4562` it is not: the producer has been joined, `DrainLiveIngest(true)` at
+`:4563` drains the *ready queue only*, and the fill block's samples never enter
+the record — uncounted, unseamed. Narrow (the 512 MiB budget must be full at
+stop), but real.
+### 2.5 Violation 8 — the 600 ms join is treated as a guarantee
+```
+LA:4554   _liveWorker.Join(600);
+LA:4555   _liveWorker = null;
+...
+LA:4562   if (_liveIngest != null) _liveIngest.Flush();   // "the producer thread has been joined"
+LA:4563   DrainLiveIngest(true);
+```
+`Join(600)` returns a bool and it is discarded. The comment at `:4557` — "the
+producer thread has been joined, so this thread is now the sole owner of the
+ingest buffer" — is **only true if the join succeeded**, and 600 ms is not
+enough in at least three cases on this exact thread:
+* `board.SetLogic(...)` in the mask-change path (`:3923`, `:4011`) is a command
+  round-trip with `_options.CommandTimeoutMs` (500 ms) × `tries` (2) → up to ~1 s.
+* `StopLogic()` in the `finally` at `:4066` is another command.
+* `WaitDequeueLogicStreamPush(12, …)` can return immediately, but the loop is
+  `while (!_liveStop)` with `DrainLiveIngest` and a 16-block batch inside.
+If the join times out, `StartLive` then runs to completion — `_liveStop = false`
+at `:3811`, a **new** `LiveIngestBuffer` at `:3797`, a new `LiveRecord` at
+`:3793` — while the old worker is still alive and reading `_liveIngest` through
+the field on every iteration. Two producer threads now write to one
+single-producer type, and `_liveStop = false` is precisely what un-pauses the
+old one. The result is a torn fill block: interleaved `Array.Copy` into
+`_fill.Words`, a `Count` advanced by both threads, `_totalWritten` and
+`_pendingSamples` double-incremented, and — because `PublishFill` publishes
+whichever block `_fill` points at — **samples from two different runs spliced
+into one block with `IsSeam = false`.** No seam can describe it, because the
+splice is *inside* a block.
+Confidence in the mechanism: **certain** by inspection (the bool is genuinely
+discarded, and `_liveStop = false` genuinely resurrects the old thread).
+Frequency: **per Start/Stop cycle that lands in a slow command** — so this is
+the "it got worse after I pressed Stop and Live again" defect, not the 18 ms one.
+### 2.6 The asymmetry between `:3979` and `:4036` — explained
+The brief asks why:
+```
+LA:3979   bool isSeam = firstSlice;              // push leg
+LA:4036   bool isSeam = firstSlice || dropped > 0;  // poll leg
+```
+They are equivalent in the push leg, and they are *necessarily* different
+because the two legs receive the loss report through different channels:
+* **Push leg (`:3940`).** `dropped` arrives on the same `EvLogicStream` event as
+  the payload, but the event *is* the loss report — `ENF_EmitLogicStream` is
+  called by the board with `(push_seq, dropped, blk)`, so a nonzero `dropped`
+  means "these samples were lost *before* this block". The handler therefore
+  takes the whole event out of the stream: `firstSlice = true; continue;`
+  (`:3973-3974`). The payload is refused, the seam is armed for the *next*
+  event, and by the time control reaches `:3979` on a later iteration `dropped`
+  is 0 by construction. `firstSlice` alone is therefore sufficient — but see
+  §2.2/§7 for what refusing the payload costs.
+* **Poll leg (`:4018`).** `ReadLogicStreamSlice` returns
+  `[droppedSamples u32][block]` in **one** reply. Refusing the block would throw
+  away good samples that are already in hand, so the block is *kept* and the
+  seam is hung on the same slice that carries it — hence `dropped > 0` must be
+  evaluated at the point of writing. Note also that the firmware bumps
+  `logic_written` by `dropped_samples` *before* building `first_idx`
+  (`firmware/enf/enf_ctl.c:1053-1072`), so the gap genuinely precedes the
+  payload: the seam belongs at the head of that slice, and `:4036` puts it
+  there.
+So the asymmetry is **justified by the wire shapes, not an oversight.** It is
+worth recording, because the *reason* it looks wrong is the actual defect nearby:
+the push leg's decision to refuse the payload (§2.2, §7) is the only thing that
+makes `:3979` simple, and it is also what loses the refused samples' count.
+---
+## 3. Q2 — Is there a FALSE seam?
+**No — I could not build one, and I tried every case the brief lists.** Each site
+that sets a seam is enumerated below with the discontinuity that proves it real.
+### 3.1 Sites that set a seam
+| site | file:line | the discontinuity | real? |
+|---|---|---|---|
+| ctor / `Reset()` | `LiveIngestBuffer.cs:194`, `:500` | no preceding sample exists | **yes** (run start) |
+| `Write(…, isDiscontinuity: true)` with a non-empty fill | `:276-281` | caller reports a hole; the fill is closed and a *marked* block opens | **yes** |
+| `Write(…, true)` with an empty fill | `:282-285` | same, block simply starts marked | **yes** |
+| `_nextIsSeam` set by `RefuseAll` | `:363` | samples were refused | **yes** |
+| `_nextIsSeam` set by partial refusal | `:322` | samples were refused | **yes** |
+| `firstSlice` at run start | `LA:3910` | first slice of a run | **yes** |
+| `firstSlice` re-armed after board `dropped` | `LA:3973`, `:4029` | board reports a hole | **yes** (board's figure, see §8 caveat) |
+| `dropped > 0` on a kept slice | `LA:4036` | gap precedes the payload (`enf_ctl.c:1053`) | **yes** |
+| every legacy finite slice | `LA:4096` (hard-coded `true`) | arm / settle / pull: real dead time between bursts | **yes** |
+| `MarkNextAppendDiscontinuous` | `LiveRecord.cs:138-141` | — | **dead**: the window no longer calls it (only self-tests do) |
+### 3.2 Run start — real
+`_nextIsSeam = true` in the constructor (`:194`) and `firstSlice = true` at
+`LA:3910` are two independent guarantees of the same thing. Redundant, not
+false: there is no sample before the first one, so the first block must open a
+segment. Confirmed by the mirror: `scenario_reset()` asserts exactly this and the
+C# witness mirrors it (`LiveIngestBufferTests.cs:276`).
+### 3.3 The boundary between two slices of the *same* block — real, and proved not to seam
+This is the case most likely to be an artefact: one `Write` of N samples that
+spans several 262 144-sample blocks. The continuation path is:
+```
+LiveIngestBuffer.cs:293   if (_fill.Room <= 0)
+LiveIngestBuffer.cs:297       if (!PublishFill(false))      ← nextIsSeam = false
+```
+I ran the mirror with 2 000 000 contiguous samples pushed through 286 flushes
+with intermittent drains:
+```
+B) 2,000,000 contiguous samples, 286 flushes, intermittent drains
+   segments                = 286
+   segments flagged seam   = 1 (expect 1: the run start only)
+```
+**286 published blocks, one seam.** The storage change is not a seam, as the
+comment at `:295-296` claims. Proven.
+### 3.4 Lane-mask change — no false seam, and no missing seam either
+`LA:3920-3924` and `:4008-4012` call `board.SetLogic(rate, depth, 0, 0, 0,
+groups, updatedMask)` while the stream runs. The firmware's own comment
+(`enf_logic.c:284-297`) says an already-armed stream is *not* re-armed when only
+the mask changes — it just calls `port_logic_set_lane_mask`, which sets
+`la_lane_mask` (`enf_stm32_port.c:3433-3437`). No samples are discarded, no time
+is lost, and `LogicLaws.ExpandLanes` zeroes lanes not in the mask. So the
+samples either side of the change are genuinely adjacent in time and **no seam is
+correct**. The honesty cost is elsewhere: a lane that was just masked out reads
+as a flat low line, which is a *fabricated level*, not a seam. Worth a UI note;
+not a seam defect.
+### 3.5 Zero-length or header-only block — no seam
+`WaitDequeueLogicStreamPush` returns `new ushort[0]` for `Header.Samples == 0 ||
+Pairs.Count == 0` (`:523-526`) and for `BlockBytes.Length < 17` (`:491-498`). The
+caller's reaction is `if (span == null || span.Length == 0) break;`
+(`LA:3976`) — a batch break, no `Write`, **no seam**, and the pending
+`dropped` was already consumed at `:3940` or is genuinely zero. Correct: nothing
+was accepted, so nothing needs marking. Note that the `droppedSamples` on the
+short-block path (`:493-494`) is still returned and will be counted by the
+caller, which is right.
+### 3.6 A block whose `samples` field disagrees with its payload — no seam
+`LogicBlock.Parse` refuses a cut block by name (`LogicBlock.cs:121-126`), refuses
+`Pairs > maxPairs` (`:112-116`), and `ValidateRle` refuses a first offset ≠ 0 and
+non-increasing offsets (`:171-184`). All of these **throw**, and the throw
+propagates out of `WaitDequeueLogicStreamPush` into `LiveLoop`'s catch
+(`LA:4106-4109`) → `failure` → `StopLive`. No seam is declared, because no
+samples are accepted. The record simply ends. Consistent.
+### 3.7 A duplicated or reordered datagram — no seam
+`EnfProtocol.cs:856-880` rejects `seqDiff == 0` (duplicate) and
+`seqDiff > 0x8000` (late) **before the chunk walk**, transactionally, so nothing
+half-commits. For logic push the same is done at `EnfDevice.Logic.cs:483-485`.
+Both return empty and the caller breaks the batch without writing. **No seam is
+invented**, which is right — a duplicate carries no new information and a late
+datagram's hole was already counted when the head passed it. (The ambiguity at
+`:484` is §2.1: the *forward* case is mis-handled, but it is mis-handled
+silently, not as a false seam.)
+### 3.8 The one place a seam count can be inflated — and it is not a false seam
+`_livePushGapEvents` (`LA:3972`) counts *events with `dropped > 0`*, and
+`_livePushGapSamples` counts the board's figure. A single event can report a
+large `dropped`; the seam count and the sample count therefore diverge, and the
+status line prints both. That is honest. The real inflation risk is **#6**: the
+refused payload's samples are neither counted nor seamed, so the *hole* the seam
+marks is larger than the number next to the seam. The seam is in the right
+place; the arithmetic beside it is wrong.
+### 3.9 Verdict on Q2
+No false seam. The R606/R610/R611 machinery is, on this evidence, sound: seams
+are placed at real discontinuities and only there. **The regression the owner
+describes cannot be blamed on the host inventing seams — but it *can* be blamed
+on the host declaring seams that correspond to losses the host itself helped
+cause (§4, §5) and on the host under-reporting those losses (§7).**
+---
+## 4. Q3 — Is UDP loss / reordering handled?
+**Two answers, and they are different.**
+### 4.1 The per-block 16-bit `seq` — parsed, never checked
+`LogicBlockHeader.Seq` is read at `LogicBlock.cs:105` and then **never
+referenced anywhere in the solution.** `grep -rn "Header\.Seq"` over
+`OcsFFT_Solution/src` returns nothing. The board increments it per emitted block
+(`enf_logic.c:543-548`) and the host discards it. So the one per-block integrity
+signal the protocol carries is unused.
+### 4.2 The per-event 16-bit `PushSeq` — checked, but the remedy is "stop the run"
+`EnfDevice.Logic.cs:476-488`. The check itself is well-designed: serial
+arithmetic, wrap-safe, refuses the whole event, and reports the gap in the
+*header's own* sample index (`Header.First`) rather than inventing a count
+(`:501-517`). But a detected gap `throw`s (`:486-487`), and that throw
+propagates to `LiveLoop`'s catch and stops Live
+(`LA:4106-4117`).
+**So a datagram lost by the OS or a switch is *not* silently spliced — it
+terminates the run.** The owner's observed symptom (continuous seams, Live still
+running) is therefore *not* wire loss; it is the board's own `dropped` field
+(R610's path). That is a useful elimination.
+But it is also a design inconsistency worth naming: **the board-reported loss
+continues with a seam (R610), while the wire-reported loss aborts the run.** The
+owner asked for "count the loss and keep the run" in R610 and got it; the same
+reasoning applies to a push-sequence gap, and does not apply. A `PushSeq` gap
+has an *exact* known consequence — the missing events' sample counts are
+unknown, but the *position* is known absolutely from `Header.First` on the next
+accepted block, which is precisely what turns a hole into a seam.
+### 4.3 The blind spot that matters
+`EnfDevice.Logic.cs:484-485` — see §2.1. A forward jump larger than 32 768
+events is treated as a late datagram, silently swallowed, and the stream then
+resumes at the wrap with a 65 536-event hole that is **spliced as if
+continuous**. This is the single most serious finding in this audit: it is
+silent, it is unbounded in magnitude, and it produces exactly the corruption
+described in §22 of `docs/HARDWARE_DECODE_R603.md`.
+### 4.4 What the host cannot see at all
+* A datagram lost by the OS **and** whose loss is hidden by the `> 0x8000` rule.
+* A block discarded by `LogicBlock.Parse` in the *last* event before the user
+  presses Stop (no subsequent sequence to reveal the gap).
+* The `Header.First` discontinuity is only validated when `_logicPushHasSample`
+  is already true (`:501`); the first event of a run is unchecked.
+---
+## 5. Q4/Q5 — Is the socket losing datagrams, and where is the 18.3 ms?
+### 5.1 The receive path, measured
+| property | value | file:line |
+|---|---|---|
+| `SO_RCVBUF` | **requested** 16 MiB; **never read back** | `EnfDevice.cs:216` |
+| `SIO_UDP_CONNRESET` | disabled (so ICMP port-unreachable cannot kill the socket) | `:219-222` |
+| receive buffer | one pre-allocated 65 507 B array, reused | `:118`, `:329-331` |
+| steady-state allocation on the pump | zero for the receive itself | `:327-331` |
+| receive cadence | blocking `ReceiveFrom` on a dedicated thread | `:320-363` |
+| per-datagram work on that thread | parser + `new byte[blkLen]` per logic event (`EnfProtocol.cs:2377`), `new List<>` staging, then `lock(_gate)` for 374 lines (`:2276-2650`) | — |
+| cross-thread lock on the hot path | pump needs `_logicPushGate` (`:2410` → `Logic.cs:297`) while the worker holds it across `LogicBlock.Expand()` (`Logic.cs:499-527`) | — |
+| the only millisecond-scale blocker | `Log.Write` → `File.AppendAllText` under a static gate (`Logging.cs:61-70`), reached from `NoteHandlerFault`/`HandleReceiveFailure` only on faults | — |
+**The pump is allocation-free only in the narrow sense** (no per-datagram array
+for the receive). It still allocates per *event* on the same thread: ~1.4 KB for
+the block copy, the `Expand()` `ushort[Samples]` (≈4.5 KB with 340 pairs at
+750 k edges/s), plus, on the worker, `new uint[span.Length]` (`LA:3977`,
+≈9 KB). At ~2 168 events/s that is **~30 MB/s of gen-0 garbage, produced on or
+around the thread that must call `ReceiveFrom`.** That is not a stall; it is a
+gen-0 collection every ~50-70 ms, each of which suspends that thread for a few
+hundred microseconds. It matters because it lands *at* the buffer we are about
+to size.
+### 5.2 How long a stall does it take to overflow the buffer you find?
+Datagram on the wire: `7 (event) + 17 (block header) + 340 × 4 (pairs) = 1 384 B`
+payload, `1 412 B` with IP/UDP. At the owner's stated 3 MB/s of RLE payload that
+is **~2 168 datagrams/s**.
+| buffer | datagrams held | stall to overflow | verdict at 18.3 ms |
+|---|---|---|---|
+| 16 MiB (if the request took) | 12 122 | **5.77 s** | cannot be the mechanism |
+| Windows default 65 536 B | **47** | **21.9 ms** | **inside the observed band** |
+| 1 MiB | 757 | 349 ms | no |
+| `LiveIngestBuffer` budget 512 MiB | 134 M samples | 26 843 ms | no |
+| one ingest block, 262 144 samples | — | 52.4 ms | no |
+| one `LiveRecord` chunk, 1 Mi samples | — | 209.7 ms | no |
+**The arithmetic points at exactly one number: 64 KiB.** 65 536 / 2 168 =
+**30.2 ms**? No — recompute carefully: 65 536 B / 1 412 B-per-datagram = 46.4
+datagrams; 46.4 / 2 168 = **21.4 ms**. At 3.58 MB/s (a 19 % higher payload rate,
+well inside the "~3 MB/s" in the brief) it is **18.33 ms**. The pair the owner
+reported, **18.33 ms and 18.52 ms, 1 % apart, is exactly what a fixed byte
+buffer over a payload rate that jitters by 1 % looks like.** And **"sometimes
+8 ms"** cannot be buffer overflow at all — 8 ms implies 8.2 MB/s, above the
+link — so it must be the board's own 8 ms push cadence
+(`enf_logic.c:531-535`) surfacing as a *second, independent* seam source.
+**That two-mechanism reading explains all three numbers the owner gave**, which
+is the strongest thing that can be said without a bench.
+### 5.3 The counter-argument, stated because it matters
+The brief's own table says the RLE rate is **flat in sample rate** (3.0 MB/s at
+1, 2, 5 and 10 MS/s) because edges belong to the signal. A *byte* buffer
+therefore overflows at the **same wall-clock period at every rate** — so a 64 KiB
+buffer would damage 1 MS/s exactly as much as 10 MS/s. The owner says 1 MS/s is
+good. Either (a) the buffer really is 16 MiB and this whole line of reasoning is
+dead, or (b) the seams are present at 1 MS/s too and simply *harmless* there,
+because at 1 MS/s the signal is oversampled 4× relative to 5 MS/s and a seam
+costs one bit cell instead of four. (b) is entirely plausible and is the reason
+the brief's "inverse scaling" test is not as decisive as it looks for a *byte*
+capacity: **inverse scaling distinguishes sample capacity from everything else;
+it does not distinguish sample capacity from nothing at all.**
+### 5.4 What my reading predicts
+* **No host object is 91 650 samples.** I searched every capacity in the layer
+  (table in §1). The nearest are 262 144 (ingest block) and 1 048 576
+  (`LiveRecord` chunk); neither divides 91 650 nor lands near 18.3 ms.
+* **Everything else on the host is either event-quantized or byte-quantized, and
+  both are rate-*invariant* here**, because the RLE byte rate and the event rate
+  are functions of the edge rate, not the sample rate.
+* Therefore: **if the bench shows the period scaling inversely (≈46 ms at
+  2 MS/s, ≈9 ms at 10 MS/s), the capacity is on the board or in the wire, not in
+  this layer.** If the bench shows the period roughly constant in *time* across
+  rates, it is a buffer level or a scheduler/FX, and §5.2's 64 KiB is the
+  candidate.
+### 5.5 The host stall that *is* rate-dependent — and it holds the drain's lock
+`RunDecodersCore` at `LA:5921-5935`:
+```
+LA:5921   lock (_liveGate)
+LA:5926       absoluteBase = _liveRecord.OldestAbsoluteSample;
+LA:5930       long wantSpan = LiveDecodeSpanSamples();      // default 8 000 000
+LA:5933       words = _liveRecord.LatestContiguousWithGapContext((int)wantSpan, out liveSeams);
+LA:5935   }
+```
+`wantSpan` defaults to **8 000 000** (`:5461`, `default: return 8000000L`),
+so `Tail()` allocates **`new uint[8 000 000]` = 32 MB on the LOH** and copies
+under `_liveGate`. This is one of R609's two 32 MB LOH allocations per decode
+pass, and it is the one that matters here, because `_liveGate` is the lock
+`DrainLiveIngest(false)` needs (`:4419`, `TryEnter`). The worker's drain therefore
+fails for the whole duration of the allocation plus the copy — a gen-2 GC trigger
+on a 32 MB object, followed by a 32 MB `Array.Copy` — and then
+`LogicFilter.Apply` (`:5943`) allocates a *second* 32 MB array outside the lock.
+The decode is throttled to ≥500 ms between passes with a 1/5 duty cap
+(`:5438-5439`, `:681-683`), so this is a **~500 ms-period stall**, not 18.3 ms.
+It is not the seam period, but it is why `_liveIngest` grows and why
+`_budgetRefusals` can ever be non-zero on a 512 MiB budget.
+**Sanity check on the ingest budget:** to fill 512 MiB you need the consumer to
+stall for 26.8 s at 5 MS/s. A 500 ms decode stall does not do it. So R611's
+refusal path is *not* the 5 MS/s mechanism either — which is a further argument
+that the seams the owner sees are board-reported (`dropped`), not
+host-refused. Good news: the R611 fix, while correct, is very unlikely to be
+what he is looking at.
+---
+## 6. Q6 — Ring eviction versus loss
+**Proved: eviction creates no seam, and cannot renumber or corrupt burst starts.**
+**(a) No seam can be produced.** The only writer of `_dropped` in `LiveRecord`
+is `Append` at `:200` (`_dropped += droppedNow`), and `droppedNow` comes only
+from `TrimToCapacity()` (`:198`). `TrimToCapacity` (`:246-273`) touches
+`_chunks`, `_chunkCounts`, `_head`, `_count` and its local `dropped` — it does
+**not** touch `_burstStartsAbs`, does not set `_pendingDiscontinuity`, and does
+not touch `_lastFrameSamples`. Since a seam exists only as an entry in
+`_burstStartsAbs`, eviction has no mechanism by which to create one. This is
+consistent with the deliberate policy stated at `LA:4470-4474` and with the
+separate reporting of `ring evicted` (`:4480`).
+**(b) No renumbering.** Burst starts are stored as **absolute** sample indices
+(`_burstStartsAbs`, `:51`), computed before the copy at `:162`:
+```
+LiveRecord.cs:162   long burstStartAbs = _dropped + _count;
+```
+Because `TrimToCapacity` subtracts exactly the same amount from `_count` that it
+adds to `_dropped`, the identity `_dropped + _count == _totalAppended` holds at
+every point outside `Append`'s loop. Projection then subtracts the *current*
+window start:
+```
+LiveRecord.cs:237   list.Add((int)(b - sliceStartAbs));      // b in (sliceStart, sliceEnd)
+LiveRecord.cs:348   burstStarts = ProjectBurstStarts(_dropped + (_count - result.Length), …);
+```
+So a burst start recorded when the ring was empty is expressed in the same
+absolute frame as a slice taken after 30 minutes of rotation. Relative indices
+shift consistently with the slice; nothing is renumbered or lost.
+**(c) Pruning is correct and conservative.** `PruneBurstStarts` (`:213-225`)
+drops entries `<= _dropped`, i.e. seams at or before the oldest sample still
+held — they cannot be projected into any slice and must not be. Entries older
+than the window are the only ones removed. That is right.
+**(d) The one thing eviction *does* hide, and it is by design.** A seam that
+falls off the front of the ring is gone, so a decoder windowed to the newest
+*N* samples after a wrap sees no seam even if a real one was inside the evicted
+region. `LatestContiguousWithGapContext` (`:294-307`) can only add one sample of
+lead-in when the slice starts *exactly* on a surviving burst start (`:301-302`);
+after eviction that is usually false. This is honest — the information no longer
+exists — but it is worth stating: **evicted seams are silent by construction,
+and the counters do not distinguish "no seam here" from "the seam was evicted".**
+**(e) One naming hazard that is not a bug but reads like one.** Two different
+types expose a property called `DroppedSamples` meaning opposite things:
+`LiveRecord.DroppedSamples` (`:90`) = ring eviction (not a loss), and
+`LiveIngestBuffer.DroppedSamples` (`:222`) = refusals (a real loss). Both appear
+on the same status line as `ring evicted N` and `INGEST BUDGET FULL: N refused`
+(`LA:4480`, `:4511`). Correct today, fragile: any future arithmetic that mixes
+them will be wrong in a way nothing catches.
+---
+## 7. Q7 — The counters
+| counter | definition | reset per run | double-count? | torn read? |
+|---|---|---|---|---|
+| `_livePushGapSamples` (`LA:333`) | board-reported `dropped`, **push leg + poll leg? — see below** | `:3806` (`= 0L`, plain write, before the thread starts) | **no in the push leg; the poll leg never adds to it at all** | read via `Interlocked.Read` (`:4475`, `:5641`) ✓ |
+| `_livePushGapEvents` (`:334`) | number of push events with `dropped > 0` | `:3807` | no | `Interlocked.Read` ✓ |
+| `_liveStreamOverruns` (`:136`) | **the same `dropped` values as `_livePushGapSamples`** | `:3848` | **yes, in the push leg: `:3942` and `:3971` both add the same `dropped`** | `Interlocked` ✓ |
+| `_liveIngestRefused` (`:97`) | samples `LiveIngestBuffer.Write` refused | `:3799` | no | `Interlocked` ✓ |
+| `LiveIngestBuffer.DroppedSamples` | refusals inside the buffer | `Reset()` only — **never called** | consistent with `_liveIngestRefused` (same source) | `Interlocked` ✓ |
+| `LiveIngestBuffer.BudgetRefusals` | number of *writes* that refused | idem | no | `Interlocked` ✓ |
+| `LiveRecord.DroppedSamples` | ring eviction | `Reset()` only | no | read under `_liveGate` (`:4457`) ✓ |
+| `LiveRecord.TotalAppendedSamples` | samples appended to the record | idem | no | under `_liveGate` (`:4456`) ✓ |
+### 7.1 The integrity formula
+```
+LA:4475   long missing = Interlocked.Read(ref _livePushGapSamples)
+LA:4476                  + Interlocked.Read(ref _liveIngestRefused);
+LA:4477   long offered = totalReceived + missing;
+LA:4478   double integrity = offered > 0L ? (100.0 * totalReceived / offered) : 100.0;
+```
+* **Can it exceed 100 %?** No. `totalReceived ≥ 0` and `missing ≥ 0`, so
+  `totalReceived / (totalReceived + missing) ≤ 1`. Both counters saturate
+  additively; no overflow is reachable (`long`). ✓
+* **Can it go negative?** No. ✓
+* **Does it omit a loss category?** **Yes — four:**
+  1. **The poll leg's losses never enter it.** `_livePushGapSamples` is added to
+     only at `LA:3971` (push leg). The R185 poll leg counts `dropped` into
+     `_liveStreamOverruns` at `:4023` and `:4040` and **never** into
+     `_livePushGapSamples`. A poll-leg loss is therefore invisible to
+     `integrity`, even though it produced a seam. **This is the omission the
+     brief asks about, and it is provable by grep.**
+  2. **The push leg's refused payload.** `:3940-3974` discards `span`, whose
+     `Samples` were real data, while adding only the board's `dropped`. The
+     denominator is short by `span.Length` for every such event. The seam is
+     correct; the number beside it is optimistic.
+  3. **`_livePushGapSamples` is reset per run but `LiveRecord` is not
+     guaranteed to be.** If `_liveRecord` is nulled mid-run (`:2186`), the drain
+     stops (`:4426-4427` returns before `DrainTo`), `totalReceived` freezes, and
+     `integrity` keeps reporting a healthy number for a record that is no longer
+     being written. The formula cannot detect that the record is dead.
+  4. **Push-sequence losses (§2.1) never appear as `missing` at all** — they
+     either abort the run (visible in another way) or are swallowed entirely
+     (invisible in every way).
+* **Does it double-count?** The formula does not, but the **display does**:
+  `loss` prints `stream drops {ovr}` (`:4479`) and then
+  `{missing} samples never arrived` (`:4484`), and in the push leg `ovr` and
+  `_livePushGapSamples` were incremented from the *same* `dropped` at `:3942`
+  and `:3971`. So one board report is presented as two different quantities.
+* **Staged but not yet drained** samples are excluded from `totalReceived`
+  (`LiveRecord.TotalAppendedSamples`, not `LiveIngestBuffer.TotalWritten`), so
+  during a long decode stall `integrity` under-reports the received count. It is
+  printed separately as `staged N` (`:4500-4501`), which mitigates but does not
+  fix the ratio.
+### 7.2 Torn reads
+All five counters named in the brief are `long` and are read with
+`Interlocked.Read`, on a 64-bit process, so no tearing. The resets at `:3806`,
+`:3807`, `:3848` are plain writes — safe only because they happen before
+`_liveWorker.Start()` at `:3873`. **That safety is contingent, and §2.5 is the
+case that breaks it:** a surviving worker from the previous run can be writing
+`_livePushGapSamples` (via `Interlocked.Add`) at the moment `StartLive` sets it
+to 0.
+`_liveDirty` (`:100`-ish, written at `:3993`, `:4052`, `:4102` by the worker;
+read at `:4140`-`:4154` by the UI) is a **plain `bool` with no barrier**. Atomic
+on .NET, but not guaranteed visible without one, and it is the flag that decides
+whether the UI repaints at all. Latent; low severity; should be `volatile`.
+---
+## 8. Q8 — Reproducing an 18 ms seam period without hardware
+The mirror is a faithful transcription and it already proves the two things that
+matter most. Two experiments I ran against it (import only, file unchanged):
+**(A) The ingest layer preserves a 91 650-sample seam cadence exactly
+one-for-one.** Offering 5 periods as 2 000-sample writes with a declared seam at
+each exact period boundary:
+```
+A) 5 periods of 91,650 samples
+   segments delivered      = 50
+   segments flagged seam   = 5
+   samples delivered       = 458,250 of 458,250
+   dropped                 = 0
+```
+**50 published blocks, exactly 5 seams, no loss, no extra seam.** So if the host
+were merely *carrying* an 18.3 ms seam cadence from the wire, the buffer would
+reproduce it perfectly and add nothing. **Conclusion: the 18.3 ms cannot be an
+artefact of the staging layer.** This is the mirror's most valuable negative
+result and it should become a permanent witness.
+**(B) 2 000 000 contiguous samples through 286 flushes produce exactly one
+seam** (§3.3) — the "same block, two slices" case, proved clean.
+**What the mirror cannot currently reproduce, and the scenario that would:** the
+mirror has no notion of a *time base*, no notion of a *producer stall*, and no
+notion of a *queue between the producer and the buffer*. An 18 ms seam period is
+a statement about a stalling producer, and the mirror models a producer that
+never stalls. To turn this into a permanent witness, extend the model (the file
+is the wrong place; a sibling `mirror_r613_stall_ingest.py` is the right one)
+with three inputs:
+1. **`producer_period_ms`** — the wall-clock interval at which the fake board
+   emits an event, and **`payload_bytes_per_event`** (1 384 B for a full block).
+2. **A bounded `ready` queue** standing in for the kernel socket buffer,
+   measured in **datagrams**, dropped from the *head* on overflow, exactly like
+   a full receive buffer.
+3. **`consumer_stall_ms`** — a periodic interval during which the consumer does
+   not drain (the decode pass). The driver must convert the stall into
+   datagrams lost via `payload_bytes_per_event`.
+With those, the reproduction is a **falsifiable, parameterised** claim:
+> **With a 47-datagram buffered queue and 1 384-byte events at 2 168 events/s, a
+> consumer that stalls for ≥ 21.4 ms once per 500 ms loses datagrams, and
+> because the loss is *between* events rather than inside one, the push sequence
+> jumps. Under the current code (`EnfDevice.Logic.cs:483-487`) that jump either
+> throws (delta = small) and stops Live, or — for delta > 32 768 — is swallowed
+> (§2.1). **The seams the owner sees cannot be produced by this path**, which is
+> itself the result: it proves the 18.3 ms seams must be board-reported
+> `dropped`, and it localises the host's contribution to §2.1 and §7.**
+**A second scenario the mirror can express today, and which I would make a
+witness immediately:** the "loss ⇒ seam ⇒ silent recovery" test that should have
+existed. Drive `LiveIngestBuffer` past its budget, then offer a
+`isDiscontinuity = false` write and assert the seam; then apply the R611 control
+(`scenario_r611`'s `_Unfixed`) and assert it does **not** — which is already
+done at `tools/mirrors/mirror_r588_live_ingest.py:426-470`. **The mirror is
+missing only the *transport* half of the law**, which is where §2.1 lives. That
+half should be a mirror of `WaitDequeueLogicStreamPush`'s sequence gate, and the
+input it needs is trivially small: a list of `(push_seq, first, samples,
+dropped)` tuples with a hole in it.
+### 8.1 What needs the bench, and exactly what to instrument
+Everything in this list is a claim I cannot close from source alone.
+| # | claim to settle | instrument | what counts as proof |
+|---|---|---|---|
+| **I1** | the effective `SO_RCVBUF` | after `EnfDevice.cs:216`, log `client.Client.ReceiveBufferSize` **and** `client.Client.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReceiveBuffer)` | 16 777 216 ⇒ §5.2's 64 KiB theory dies; ≈65 536 ⇒ it lives |
+| **I2** | how long the pump actually blocks in `ReceiveFrom` | `Stopwatch` around the call at `:329`; histogram of the top 0.1 %, sampled at 1 Hz | a p99 above ~46 ms (= one buffer at 2 168/s) means the pump, not the wire, is the limit |
+| **I3** | whether the pump ever waits on `_logicPushGate` | timestamps around `lock(_logicPushGate)` in `DrainParserLogicPushLocked` (`Logic.cs:297`) | any wait > 1 ms names the cross-thread handoff as a stall source |
+| **I4** | gen-0 / gen-2 pause distribution while Live runs | `GC.CollectionCount(0/2)` + `GCSettings.LatencyMode` + `GC.GetTotalAllocatedBytes(true)`, sampled 1 Hz; and the pause durations from `AppDomain.CurrentDomain`… or simply `GC.GetGCMemoryInfo().PauseDurations` | a gen-2 pause in the 10–50 ms band, recurring, would make §5.5 a suspect |
+| **I5** | **is the 18.3 ms period inverse-scaling in rate?** | run the same bus at 1, 2, 5, 10 MS/s and log the inter-seam *sample* distance from `_burstStartsAbs` (not the time) | constant **sample** distance ⇒ a sample capacity (and no host object matches, so board); constant **time** ⇒ a byte buffer or a scheduler; either way §5.4 predicts which |
+| **I6** | whether a seam at 5 MS/s coincides with a board `dropped` | log `(push_seq, Header.First, Header.Samples, dropped)` for every event at `EnfDevice.Logic.cs:490` and correlate with the seam indices | if `dropped > 0` on every seam event, the seams are board-reported and this layer is exonerated as the *cause* |
+| **I7** | whether §2.5's double producer ever happens | log `Thread.CurrentThread.ManagedThreadId` inside `LiveIngestBuffer.Write` and assert it is constant for a run; log the `Join(600)` return value at `:4554` | any second thread id, or any `false` from the join, converts §2.5 from "certain mechanism" to "occurring defect" |
+**Do not** turn on the ENF wire tap (R281) while measuring: it string-formats
+and enqueues **every datagram on the pump thread** (`EnfDevice.cs:2256-2260` →
+`SerialService.EnqueueWire`, `SerialService.cs:287-299`), which is 2 168
+allocations/s plus a lock on the very path under test. It is a measuring
+instrument that changes the measurement, and the brief should say so.
+---
+## 9. Ranked defects
+| # | defect | file:line | confidence | severity | frequency |
+|---|---|---|---|---|---|
+| **1** | A forward push-sequence jump > 32 768 is classified as "late" and silently swallowed; the stream then resumes at the wrap with a 65 536-event hole spliced as continuous | `EnfDevice.Logic.cs:483-485` | **certain** (by construction) | **critical** — silent, unbounded splice | rare (needs ≥ 32 769 lost events) |
+| **2** | `Join(600)` result discarded and `_liveStop = false` re-armed: a surviving worker and a new worker write into one single-producer buffer, splicing two runs inside one unsealed block | `LA:4554-4555`, `:3811`, `:3797` | **certain** mechanism, **unmeasured** occurrence | **critical** when it fires | per Stop/Start that lands in a slow command |
+| **3** | Push-leg refusal discards the block's own samples without counting them ⇒ `INTEGRITY` is optimistic | `LA:3940-3974` (with `:4475-4478`) | **certain** | high — the one number that explains the decode reads too high | every event with `dropped > 0` |
+| **4** | Poll-leg losses never reach `_livePushGapSamples` ⇒ omitted from `INTEGRITY` entirely | `LA:4023`, `:4040` vs `:4475-4476` | **certain** | high — a whole loss category invisible | every poll-leg gap |
+| **5** | One board `dropped` is counted twice in the UI (`stream drops` and `never arrived`) | `LA:3942` + `:3971`, printed `:4479`/`:4484` | **certain** | medium — misleading, not corrupting | every push-leg gap |
+| **6** | `Header.Seq` parsed and never checked: the protocol's per-block integrity signal is unused | `LogicBlock.cs:105`; no reader | **certain** | medium — a capability thrown away | always |
+| **7** | Samples discarded when `_liveStop` lands between dequeue and write, uncounted and unseamed | `LA:3987`, `:4046`, `:4094` | **certain** | low — newest block at shutdown | per Stop |
+| **8** | `Flush()`'s `false` ignored at stop ⇒ the fill block never enters the record | `LA:4562` | **certain** | low | budget-full at stop |
+| **9** | `LiveIngestBuffer.Reset()` discards unseamed and zeroes the counters that would have shown it | `LiveIngestBuffer.cs:481-502` | **certain** | low today (no caller) | latent |
+| **10** | Rate box sets `_liveRecord = null` while Live runs, freezing the drain for 26.8 s until the 512 MiB budget refuses | `LA:2186` → `:4426-4427` | **certain** | medium — a false-seam storm from a keystroke | user action |
+| **11** | `LatestContiguousWithGapContext(8 000 000)` allocates 32 MB **under `_liveGate`**, stalling the drain every decode pass | `LA:5921-5935` | **certain** | medium — the R609 LOH engine, on the drain's lock | every pass |
+| **12** | `_liveDirty` is a non-volatile `bool` deciding whether the UI repaints | `LA:3993` etc. | **certain** code, **unmeasured** effect | low | always |
+| **13** | Two `DroppedSamples` properties with opposite meanings on one status line | `LiveRecord.cs:90`, `LiveIngestBuffer.cs:222` | **certain** | low (footgun) | always |
+| **14** | No push-sequence witness for `delta ∈ (1, 0x8000)`; the mirror has no transport half | `EnfDeviceSelfTest.cs:1514-1518`; mirror | **certain** | medium — that is how #1 survived | — |
+### 9.1 On the owner's central question, one more time
+"A seam is only a service if it is true." **The seams this layer records are
+true.** I could not manufacture a false one, and the two cases most likely to
+produce one — two slices of the same block, and a duplicated datagram — are
+clean, the first proved by a 286-block run through the mirror.
+What is *not* true is the accounting around them, and one path that can splice
+without a seam at all. So the honest summary is the mirror image of the R611
+story: **R606/R610/R611 fixed the host *inventing* continuity where there was a
+hole. The remaining defect is the host *inventing* a hole where there is
+continuity — §2.1 — and, separately, *understating* the holes it correctly
+declares — §3 and §7.** Neither of those is the 18.3 ms. That number, on the
+host's own arithmetic, is most likely 47 datagrams of kernel buffer, and the
+single line that settles it is `EnfDevice.cs:216`.
+
+
+
+
+
+
+
+AUDIT BRIEF C — From the Record to the Eye: planning, decoding, drawing
+
+Read-only audit of arena/cd6d836e-projech-ocsfft @ 374c6d2. No files were modified.
+Verdict
+
+Given the record we are handed, the decode loss at 5 MS/s is overwhelmingly caused upstream of this layer, not by it — but this layer converts real, sparse seams into visible "nonsense" through three avoidable mechanisms: (1) at seam rates above ~1.2 kHz (segments under ~4096 samples at 5 MS/s) the DefaultMaxWindows = 4096 cap silently truncates the plan to a prefix of the record (40.96% coverage at a 0.1 ms seam period); (2) the SPI decoder's seam handling is "correct but useless" exactly as hypothesized — with CS mapped it re-acquires only at the next deselect/reselect, and without CS it skips the entire post-seam segment (SpiDecoder.cs:485-496); (3) the live decode duty gate (LogicAnalyzerWindow.xaml.cs:5438-5439) skips passes for 4 × lastPassCost whenever a pass exceeds ~125 ms, so at 5 MS/s over the default 8 M-sample span the table goes stale for seconds at a time while the chart keeps moving. What is unavoidable at this layer is only the ≤1 SPI word per seam per lane that genuinely straddles a discontinuity (≤0.17% of the 31,250 words/s at his 250 kHz SCLK) — provided CS framing exists. The 16.0 MS/s "ceiling" is a board-side work-unit budget (mirror_r605_decoder_fleet.py:205-249, 480 MHz / 6 cycles / 5 wu), not a host limit; the host has no such cliff at 5 MS/s, so the 2→5 MS/s degradation he sees is seams-per-second rising with link overruns plus the stale-pass effect, not CPU.
+Q1 — Price the seam policy (5 MS/s record, planner defaults: window 1,048,576, guard 65,536, stride 917,504, max 4096 windows)
+
+Simulated exactly as DeepDecodePlanner.PlanAll (DeepDecodePlanner.cs:325) does it — each segment between seams is windowed independently, guards clamped to the segment, so every segment shorter than 917,504 samples becomes exactly one window with zero guard:
+seam period	seam spacing	seams in 1 s (5,000,000 smp)	windows produced	under 4096 cap?	samples decoded / held	plan complete?	SPI words lost to straddling (max, per data lane)
+18.33 ms	91,650 smp	54	55	yes (55)	5,000,000 / 5,000,000 = 100%	yes	≤54/s (one word = 160 smp = 8 bits × 20 smp/bit) ≈ 0.17% of 31,250 words/s
+1 ms	5,000 smp	999	1,000	yes	100%	yes	≤999/s ≈ 3.2% of words
+0.1 ms	500 smp	9,999	10,000	NO — capped at 4096	2,048,000 / 5,000,000 = 40.96%	NO — "INCOMPLETE: 5,904 more windows needed"	≤4096/s in the decoded prefix; the other 5,904 segments are never decoded at all
+
+Same at the default live decode span of 8,000,000 samples (LiveDecodeSpanSamples(), index 2 = 8 M, :5452): 88 windows at 18.33 ms (100%, complete), 1,600 at 1 ms (100%), 16,000 at 0.1 ms → capped at 4096 → 25.60% coverage. Because SelectFirst with DecodeScope.WholeRecord keeps a contiguous run from the oldest sample (DeepDecodePlanner.cs:395-400), the 0.1 ms case decodes only the first 0.41 s of a 1 s record and the coverage line admits it — but the table still just shows rows, and everything after sample 2,048,000 is absent.
+
+Note the asymmetry: at 18.33 ms and 1 ms seam periods the seam policy costs nothing in coverage — the loss is only the straddled words. The policy only bites when seams are closer than ~stride/4096 ≈ 224 samples (≈45 µs at 5 MS/s) via the window cap, or closer than ~word-length via straddling.
+Q2 — What a decoder does at the start of a segment (SPI, his bus)
+
+SpiDecoder.DecodeLane at a seam index (SpiDecoder.cs:470-494): resets the partial word (bitCount = 0), then with CS mapped: if CS is active at the first post-gap sample, waitForCsIdle = true and the decoder emits nothing until CS is observed deselecting and re-asserting (:488, :496 skips via if (waitForCsIdle) continue;). If CS is inactive at the gap, decoding resumes on the next CS assertion. So with CS the decoder does re-acquire from CS — it never emits a misaligned first word — but the cost is everything from the seam to the next deselect/reselect: normally ≤1 partial word (160 samples at 5 MS/s = 0.17% of a 91,650-sample segment), but unbounded if CS sits active across the gap (the whole rest of the transaction/segment is dropped). Without CS, unalignedWithoutCs = true (:485) and if (unalignedWithoutCs) continue; (:496) skips the entire remaining segment — this is the literal "loudly nothing" the owner's hypothesis predicts, and with his 3-lane CS mapped it does not trigger. Inside planner windows (non-seam boundaries) the 65,536-sample lead-in (13.1 ms at 5 MS/s) lets CS re-acquire before the owned range, so window boundaries are cheap; seam boundaries get zero lead-in because guards clamp to the segment — but for CS-framed SPI that costs at most the straddled word. Net: at 91,650-sample segments the seam policy wastes ≤160 samples/segment — significant only when segments approach word length.
+Q3 — Is the old splice recoverable where safe?
+
+The information is half-available today. The board does report the dropped-sample count per link overrun (WaitDequeueLogicStreamPush(..., out dropped, ...) → _livePushGapSamples, LogicAnalyzerWindow.xaml.cs:3971), but LiveRecord stores only burst-start positions (_burstStartsAbs, LiveRecord.cs:44); MarkNextAppendDiscontinuous() (:138) carries no count. So at the record level: seams have positions, not lengths; only a global aggregate exists. To carry it, LiveRecord would need (burstStartAbs, gapSamplesBefore) pairs — a one-line structural change at ingest.
+
+Sound or dangerous? Dangerous in general, sound in one narrow case. Even with an exact gap length, the SCLK phase inside the gap is unobserved — a gap that is an exact multiple of the observed bit cell only preserves alignment if the clock kept running across it, which the record cannot prove (the board's timer may itself have stalled — that is often why samples were dropped). The safe subset that needs no gap length at all is what the decoder already does: re-acquire from the next CS deselect/reselect, losing ≤1 word per seam. A defensible extension would be: if gap length is carried AND CS is observed inactive on both sides of the gap, start fresh at the post-gap sample (current behaviour anyway); if gap is a known multiple of the observed full SCLK period AND CS is active on both sides, continuing the bit counter is only sound under a free-running-clock assumption the record cannot supply. Recommendation: carry the gap length (cheap, makes the seam mark quantifiable and enables future audited experiments), but keep refusing to decode across seams.
+Q4 — The 5 MS/s cliff (host profiling, static + model)
+
+The 16.0 MS/s number is the board decoder's ceiling, irrelevant to host decode. What actually changes between 2 and 5 MS/s on the host, per pass over the default 8 M-sample span:
+
+    Allocations — the R609 32 MB LOH allocations are still there. Every live pass does words = _liveRecord.LatestContiguousWithGapContext(8M, …) = new uint[8,000,000] = 32 MB on the LOH (:5933), plus shown = LogicFilter.Apply(words, …) = a second 32 MB LOH copy whenever any lane glitch filter is on (:5943; filter off returns the same array, LogicFilter.cs:228-230). Then SliceCapture allocates new uint[length] per window (:5489) — ~9 windows × up to 4 MB = ~36 MB more LOH per pass. Total ~64–100 MB of LOH churn per pass, on the UI thread (the decode runs inside the 200 ms DispatcherTimer tick, :668-686). LOH allocations of this size drive gen-2 collections — needs bench instrumentation (GC counters) to confirm pause counts, but the allocation pattern is certain.
+    LogicFilter.Apply: O(n × filtered lanes) with a per-sample inner loop (LogicFilter.cs:224-300) — at 8 M samples × 3 lanes ≈ 24 M iterations per pass, plus a full array copy.
+    Planner: trivial, O(segments + windows) — not a factor.
+    Decoder walk: SPI is O(n) per window with per-sample Level() calls; 8 M samples × 2 data lanes ≈ 16 M sample visits per pass.
+    Table rebuild: RebuildDecodeTable adds up to 5,000 WPF items one by one (:7016-7050) per pass.
+    Duty gate causes skipped, stale passes: ScheduleLiveAutoDecode returns early when now - lastSchedule < 500 ms or now < _liveDecodeNextAllowedMs (:5438-5439), where nextAllowed = lastEnd + lastDecodeMs × (5−1) (:681-683). A pass costing 600 ms forbids the next pass for 2.4 s; a pass costing 2 s forbids it for 8 s. During that window the chart repaints but the table shows the previous pass's rows — stale, and nothing says "decode pending" until after the fact (_liveDecodeThrottled only annotates when quiet > 500 ms, :5661-5667). This is the strongest candidate for "5 MS/s mostly nonsense" on the host: at 5 MS/s the same 8 M span covers only 1.6 s, seam count from link overruns roughly doubles-to-quintuples versus 2 MS/s, and if per-pass cost crosses ~125 ms the gate engages and the visible table freezes while data keeps arriving. Bench instrumentation needed: per-pass _lastDecodeMs distribution at 2/5/10 MS/s, GC gen-2 count/pause per pass, and skip count from the two gates.
+
+Q5 — Is the decode table lossy? Yes, at three announced caps
+
+Chain from decoded frame to visible row: (a) live per-instance KeepLatest(result, 8192) (LiveDecodeMaxRowsPerInstance, :291, applied at :6098) — keeps only the newest 8192 rows per instance and warns; at 5 MS/s the 1.6 s span holds up to 50,000 SPI words per lane, so ~84% of rows are dropped silently into the warning text; (b) table display cap tableCap = 5000 (:7016) with an honest "… and N more matching rows (Export writes them all)" overflow row (:7048-7052); (c) chart guides capped at 8192 per instance and 8192+16384 bands total (:6150-6180). The R609 "692-row rebuild" sits comfortably under all caps. So the table is truncation-honest (every cap is announced in warnings/status), but "announced in a warning" is not "visible as a row count limit" — at 5 MS/s the user sees the newest 8192/5000 rows and may read that as the whole decode.
+Q6 — THE ZOOM LIMIT, stated plainly
+
+The binding clamp is LiveChartMaxTailSamples = 1<<20 (1,048,576 samples), LogicAnalyzerWindow.xaml.cs:343, applied in OnLiveTick (:4162-4172): wantedTail = min(1,048,576, zoomSamples), then span = min(_liveWindowSeconds, tailSpan) (:4209-4211) and the view is pinned to [end − span, end] (:4318-4320). The other candidates do not bind first: ApplyLaneRange (:3324) is the Y axis; PushXRange (:4075) does no clamping; MaxViewSeconds = dataEnd × 1.06 (DigitalLaneChart.xaml.cs:3840) is downstream of the tail; the R80 sync only mirrors the view.
+rate	max visible span in live-follow	in samples	Fit (pauses live)
+1 MS/s	1.0486 s	1,048,576	5.0 s
+2 MS/s	0.5243 s	1,048,576	2.5 s
+5 MS/s	0.20972 s (≈209.7 ms)	1,048,576	1.0 s
+10 MS/s	0.10486 s (≈104.9 ms)	1,048,576	0.5 s
+
+So at 5 MS/s he cannot zoom out past 0.2097 s; at 10 MS/s, past 0.1049 s — exactly "cannot zoom out past some limit at higher rates", and the limit halves when the rate doubles. He is told, via the status line: "CHART CAP: drawing the newest 1,048,576 of the N samples this zoom covers (decode is NOT capped…)" (:4525-4531), and decode is indeed not capped by this (it windows the full 8 M span). Fit during live can show up to 5,000,000 samples (FitMax, :2459) but only by pausing follow.
+Q7 — Is the chart honest about what it is not drawing? Partially
+
+Pooled path (DigitalLaneChart.xaml.cs:1672, budget = 2 × width px, :1453): at 5 MS/s over a 1 s view with 1600 px, budget = 3200 points → blocks = min(1600, 5M, (3200−1)/3) = 1066 blocks ≈ 4,690 samples per drawn column (the brief's 3125 assumes one block per pixel; the code uses (budget−1)/3). Per block the renderer draws only a min/max envelope bar at the block start plus the end level; hasSeam is per block (:1585, :1790-1820).
+
+    A 1-sample glitch is visible in amplitude but mislocalized: the envelope bar is drawn at the block start, so a glitch anywhere in the 4,690-sample block appears as a full-height bar up to 0.94 ms away from its true position. If the lane's exact-transition tracking overflows the per-lane budget (_fastLaneOverflow, :1535-1560), the glitch collapses into the envelope entirely.
+    A 1-sample glitch inside a seam block is completely invisible: when hasSeam, the envelope is replaced by break + resume (:1820-1824) — all real transitions in that block are hidden behind the seam mark.
+    Seam collapse factor at his settings (1 s view, 1600 px, 1066 blocks): seam every 18.33 ms → 0.05 seams/block → collapse ≈ 1.0×, his "every 18.33 ms" is the true rate (~55/s); seam every 1 ms → ~0.94/block → ≈1.0× (true rate ~1,000/s, visible up to 1,066/s); seam every 0.1 ms → 9.38 seams/block collapse to one mark — true rate 10,000/s but at most 1,066 marks/s can show (9.4× under-report). So the visible seam period is a lower bound on the true seam rate only once seams are closer than ~4,690 samples (~0.94 ms at 5 MS/s).
+
+Q8 — Decode-versus-display disagreement
+
+They diverge in coverage by design, and the UI says so once: decode reads the newest LiveDecodeSpanSamples() = 8 M samples (1.6 s at 5 MS/s, :5933), while the chart can only ever draw the newest LiveChartMaxTailSamples = 1,048,576 (0.2097 s at 5 MS/s, :4169-4172) — the CHART CAP line (:4525-4531) is the only place the disagreement is named. Both paths run LogicFilter.Apply on the same words (:5943 decode, :4199-4205 chart), so the filtering agrees; the coverage and the rendering fidelity do not: decode is sample-exact over 8 M, the chart is envelope-pooled over ≤1 M, and per Q7 can hide glitches and collapse seams that the decode rows still describe. Within the table itself, zoom-to-row uses ZoomToTimeRange clamped to MaxViewSeconds (DigitalLaneChart.xaml.cs:3389-3401), consistent with the chart, not with the decode span.
+Ranked defects (file:line, confidence)
+
+    DefaultMaxWindows truncates seam-dense records to an oldest-first prefix — DeepDecodePlanner.cs:272 + SelectFirst (:395-400); at 0.1 ms seams, 59% of the 1 s record is never decoded. High confidence (arithmetic, simulated exactly).
+    SPI without CS skips the whole post-seam segment — SpiDecoder.cs:485 (unalignedWithoutCs = true) and :496 (if (unalignedWithoutCs) continue;). High confidence (code path is unconditional).
+    SPI with CS active across a seam drops everything until deselect/reselect — SpiDecoder.cs:488 + waitForCsIdle skip; unbounded loss per seam. High confidence.
+    Duty gate makes the table stale for 4×pass-cost with no "pending" indication — LogicAnalyzerWindow.xaml.cs:5438-5439, :681-683. High confidence statically; pass-cost distribution needs bench instrumentation.
+    ~64–100 MB of LOH allocation per live decode pass on the UI thread — 32 MB tail copy :5933, second 32 MB filter copy :5943, per-window copies :5489. High confidence on allocation; GC-pause impact needs bench instrumentation (GC counters).
+    Live zoom hard-capped at 1,048,576 samples (0.2097 s @5 MS/s, 0.1049 s @10 MS/s) — LiveChartMaxTailSamples :343, applied :4169-4172, :4209-4211. Announced only in the CHART CAP status line. High confidence.
+    Per-seam gap length is known at ingest but not carried at record level — dropped counted at :3971 but LiveRecord stores positions only (LiveRecord.cs:44, :138). High confidence.
+    Live row cap 8192/instance + table cap 5000 truncate the visible decode at 5 MS/s (50k words/lane/span) — :291, :6098, :7016; announced only in warnings. High confidence.
+    Pooled chart hides glitches in seam blocks and collapses >1 seams per block into one mark (up to 9.4× at 0.1 ms seams) — DigitalLaneChart.xaml.cs:1585, :1672, :1820-1824. High confidence (code path); visual severity medium.
+    Decode span (8 M) vs chart tail (1 M) coverage divergence — named only in one status line. High confidence.
+
+Needs bench instrumentation: per-pass _lastDecodeMs and gate-skip counts at 2/5/10 MS/s; GC gen-2 count/pause per pass; true link-overrun seam rate vs sample rate from _livePushGapEvents; confirmation that CS-idle-across-gap transactions occur on his bus (defect 3's real-world frequency).
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
