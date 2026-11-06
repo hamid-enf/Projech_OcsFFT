@@ -2108,3 +2108,73 @@ This changes **reporting**, not decoding. Not one row moves. It does
 not explain the quality drop — it makes the evidence legible, so the
 next bench run reports a total that can be compared against another
 total instead of a scatter of per-window fragments.
+
+# §36 R626 — the window said "I cannot measure" and the UI heard "your capture is bad"
+
+His 2 MS/s run printed, beside a decode holding **44 rows**:
+
+> SPI has no reliable observed clock-period estimate: too few complete
+> periods.
+
+Those two facts are incompatible, and his own numbers settle it:
+
+| quantity | value |
+|---|---|
+| periods `EstimateSamplesPerClock` requires | **4** |
+| periods ONE 8-bit word already supplies | **7** |
+| periods in 44 words | **~352** |
+
+**The sentence cannot be true of his capture.** It is true of a single
+**idle decode window** — the estimator restarts its period walk at
+every seam and every CS deassertion, and returns 0 below four periods.
+R603's deep decode split his sparse capture into **15 windows**, about
+2.9 rows each if evenly spread and far fewer where the traffic bursts.
+
+Each empty window honestly reported that it measured nothing. The
+merge folded those identical sentences into one — which then reads as
+a verdict on the whole recording. **He was told his capture was
+unverifiable when most of it was simply quiet.**
+
+## §36.1 Why silencing it would be the wrong fix
+
+If *nothing* in the capture ever measured the clock, the warning is
+real and must stand. The defect is not the sentence; it is that the
+sentence cannot be **withdrawn**.
+
+## §36.2 Retractable findings
+
+A negative finding now names the measurement it failed to make, and a
+window that succeeds records that name:
+
+```
+result.AddRetractableWarning(ObservedClockPeriodEvidence, "...no reliable...");
+result.NoteEvidence(ObservedClockPeriodEvidence);
+```
+
+Evidence from **any** window withdraws the complaint from **every**
+window. `NoteEvidence` is called from **both** success branches —
+including the one that still warns about sparse sampling, because a
+measurement that merely warns is still a measurement.
+
+Mechanically it shares R625's discipline: the complaint reserves its
+slot so withdrawing it cannot reorder the list, the removals run
+**after** the counted write-backs, and they walk **backwards** so no
+reserved index is invalidated.
+
+Fifteen idle windows now file **one** complaint between them — and if
+nothing measured the clock, that one complaint survives.
+
+## §36.3 Scope
+
+`samplesPerClock` feeds **nothing but these two warnings**. Not one
+decoded row changes. Like R625 this makes the evidence legible rather
+than altering the decode.
+
+## §36.4 Known remaining hazard of the same family
+
+The sparse-sampling warning embeds a **measurement** (`samples per
+full clock`), not a count. Two windows observing slightly different
+shortest periods render different sentences, so it can duplicate just
+as R625's counts did — but the correct merge for a shortest period is
+**min**, not sum. It is not yet implemented and no bench evidence
+demands it; recorded here so it is not rediscovered as a surprise.

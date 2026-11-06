@@ -210,8 +210,34 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// that emit no counted warnings; never a substitute for Warnings,
         /// which always carries the rendered text for every reader.</summary>
         public readonly List<CountedWarning> CountedWarnings = new List<CountedWarning>();
+        /// <summary>R626: warnings that assert a measurement COULD NOT be made.
+        /// "SPI has no reliable observed clock-period estimate" is true of an
+        /// idle decode window and false of the capture that window came from:
+        /// absence of evidence in one slice is not evidence of absence when a
+        /// sibling slice measured the very thing. Each entry names what it
+        /// failed to measure so a merge can WITHDRAW it.</summary>
+        public readonly List<RetractableWarning> RetractableWarnings = new List<RetractableWarning>();
+        /// <summary>R626: measurement keys this result DID establish. A merge
+        /// retracts any sibling's negative finding carrying one of these.</summary>
+        public readonly List<string> MeasurementEvidence = new List<string>();
         /// <summary>Null when the decode succeeded; a human-readable reason otherwise.</summary>
         public string Error;
+
+        /// <summary>Record a negative finding about <paramref name="evidenceKey"/>.
+        /// Rendered into <see cref="Warnings"/> immediately, exactly as a plain
+        /// Add would, so an unmerged decode is unchanged.</summary>
+        public void AddRetractableWarning(string evidenceKey, string text)
+        {
+            RetractableWarnings.Add(new RetractableWarning(evidenceKey, text));
+            Warnings.Add(text);
+        }
+
+        /// <summary>Record that this result DID measure <paramref name="evidenceKey"/>.</summary>
+        public void NoteEvidence(string evidenceKey)
+        {
+            if (string.IsNullOrEmpty(evidenceKey)) return;
+            if (!MeasurementEvidence.Contains(evidenceKey)) MeasurementEvidence.Add(evidenceKey);
+        }
 
         /// <summary>Record a warning whose only varying part is one count.
         /// Appends the rendered text to <see cref="Warnings"/> exactly as a
@@ -231,6 +257,29 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             CountedWarning warning = new CountedWarning(segments, counts);
             CountedWarnings.Add(warning);
             Warnings.Add(warning.Render());
+        }
+    }
+
+    /// <summary>R626: a warning that says a measurement could not be made,
+    /// paired with the name of the measurement so that merging decode windows
+    /// can withdraw it when another window succeeded.</summary>
+    public sealed class RetractableWarning
+    {
+        /// <summary>What could not be measured.</summary>
+        public readonly string EvidenceKey;
+        /// <summary>The sentence a reader sees while the finding stands.</summary>
+        public readonly string Text;
+
+        public RetractableWarning(string evidenceKey, string text)
+        {
+            if (string.IsNullOrEmpty(evidenceKey))
+            {
+                throw new ArgumentException(
+                    "a retractable warning must name the measurement it failed to make",
+                    "evidenceKey");
+            }
+            EvidenceKey = evidenceKey;
+            Text = text;
         }
     }
 

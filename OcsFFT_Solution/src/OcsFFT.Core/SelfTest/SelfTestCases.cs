@@ -12371,6 +12371,68 @@ namespace Enf.OcsFFT.Core
                         r625RejectedBadShape ? "refused" : "accepted");
                 }
 
+                {
+                    // R626: "SPI has no reliable observed clock-period estimate"
+                    // is true of an IDLE decode window and false of the capture
+                    // it was sliced from -- one 8-bit word already supplies
+                    // seven periods, and four are required. A deep decode of
+                    // sparse traffic makes many idle windows, each accusing the
+                    // whole capture. The finding must be withdrawable.
+                    var r626Idle = new DecoderResult();
+                    r626Idle.AddRetractableWarning(SpiDecoder.ObservedClockPeriodEvidence,
+                        "SPI has no reliable observed clock-period estimate.");
+                    SelfTest.Check(r626Idle.Warnings.Count == 1
+                        && r626Idle.Warnings[0] == "SPI has no reliable observed clock-period estimate.",
+                        "R626: a retractable finding still renders immediately, so an unmerged decode is unchanged",
+                        r626Idle.Warnings.Count > 0 ? r626Idle.Warnings[0] : "(none)");
+                    SelfTest.Check(r626Idle.RetractableWarnings.Count == 1
+                        && r626Idle.RetractableWarnings[0].EvidenceKey == SpiDecoder.ObservedClockPeriodEvidence,
+                        "R626: and it NAMES the measurement it failed to make",
+                        r626Idle.RetractableWarnings.Count > 0
+                            ? r626Idle.RetractableWarnings[0].EvidenceKey : "(none)");
+                    SelfTest.Check(r626Idle.MeasurementEvidence.Count == 0,
+                        "R626: a window that failed to measure offers no evidence",
+                        "evidence " + r626Idle.MeasurementEvidence.Count);
+
+                    var r626Busy = new DecoderResult();
+                    r626Busy.NoteEvidence(SpiDecoder.ObservedClockPeriodEvidence);
+                    r626Busy.NoteEvidence(SpiDecoder.ObservedClockPeriodEvidence);
+                    SelfTest.Check(r626Busy.MeasurementEvidence.Count == 1,
+                        "R626: evidence is recorded once however often it is noted",
+                        "evidence " + r626Busy.MeasurementEvidence.Count);
+                    SelfTest.Check(r626Busy.MeasurementEvidence.Contains(
+                            r626Idle.RetractableWarnings[0].EvidenceKey),
+                        "R626: the busy window's evidence answers the idle window's complaint",
+                        r626Busy.MeasurementEvidence[0]);
+                    SelfTest.Check(r626Busy.Warnings.Count == 0,
+                        "R626: noting evidence is silent -- it adds no text of its own",
+                        "warnings " + r626Busy.Warnings.Count);
+
+                    bool r626RefusedAnonymous = false;
+                    try { new RetractableWarning(null, "text"); }
+                    catch (ArgumentException) { r626RefusedAnonymous = true; }
+                    SelfTest.Check(r626RefusedAnonymous,
+                        "R626: a retractable warning with no measurement name is refused -- nothing could ever withdraw it",
+                        r626RefusedAnonymous ? "refused" : "accepted");
+
+                    // The decoder actually wires it: a capture with four clock
+                    // periods measures, one with too few does not.
+                    uint[] r626Busy8 = BuildSpiStream(new[] { 0x5A }, null, 0, 0);
+                    var r626BusyCap = new LogicCapture(r626Busy8, Fs, 10);
+                    DecoderResult r626BusyRes = spi.Decode(r626BusyCap, seamConfig);
+                    bool r626Measured = r626BusyRes.MeasurementEvidence.Contains(
+                        SpiDecoder.ObservedClockPeriodEvidence);
+                    bool r626Complained = false;
+                    for (int ri = 0; ri < r626BusyRes.RetractableWarnings.Count; ri++)
+                    {
+                        if (r626BusyRes.RetractableWarnings[ri].EvidenceKey
+                            == SpiDecoder.ObservedClockPeriodEvidence) r626Complained = true;
+                    }
+                    SelfTest.Check(r626Measured != r626Complained,
+                        "R626: SPI either measures the clock period or files a retractable complaint -- never both, never neither",
+                        "measured " + r626Measured + ", complained " + r626Complained);
+                }
+
                 var uniform = new LogicCapture(combined, Fs, 10)
                 { SegmentLength = seam, SegmentOffset = 0 };
                 DecoderResult uniformResult = spi.Decode(uniform, seamConfig);

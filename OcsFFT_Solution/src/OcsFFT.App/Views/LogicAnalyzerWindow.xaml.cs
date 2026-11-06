@@ -5762,6 +5762,15 @@ namespace Enf.OcsFFT.App.Views
             var countedSlot = new Dictionary<string, int>(StringComparer.Ordinal);
             var countedOrder = new List<string>();
             var perWindowCounted = new Dictionary<string, bool>(StringComparer.Ordinal);
+            // R626: negative findings ("could not measure X") and the evidence
+            // that withdraws them. Evidence from ANY window retracts the
+            // complaint from EVERY window, because the measurement describes
+            // the capture, not the slice.
+            var evidenceSeen = new Dictionary<string, bool>(StringComparer.Ordinal);
+            var retractText = new Dictionary<string, string>(StringComparer.Ordinal);
+            var retractSlot = new Dictionary<string, int>(StringComparer.Ordinal);
+            var retractOrder = new List<string>();
+            var perWindowRetractable = new Dictionary<string, bool>(StringComparer.Ordinal);
             for (int wi = 0; wi < plan.Count; wi++)
             {
                 DecodeWindow win = plan.Windows[wi];
@@ -5801,9 +5810,24 @@ namespace Enf.OcsFFT.App.Views
                         merged.Warnings.Add(cw.Render());
                     }
                 }
+                for (int i = 0; i < part.MeasurementEvidence.Count; i++)
+                {
+                    evidenceSeen[part.MeasurementEvidence[i]] = true;
+                }
+                for (int i = 0; i < part.RetractableWarnings.Count; i++)
+                {
+                    RetractableWarning rw = part.RetractableWarnings[i];
+                    perWindowRetractable[rw.Text] = true;
+                    if (retractText.ContainsKey(rw.EvidenceKey)) continue;
+                    retractText[rw.EvidenceKey] = rw.Text;
+                    retractOrder.Add(rw.EvidenceKey);
+                    retractSlot[rw.EvidenceKey] = merged.Warnings.Count;
+                    merged.Warnings.Add(rw.Text);
+                }
                 for (int i = 0; i < part.Warnings.Count; i++)
                 {
                     if (perWindowCounted.ContainsKey(part.Warnings[i])) continue;
+                    if (perWindowRetractable.ContainsKey(part.Warnings[i])) continue;
                     if (!merged.Warnings.Contains(part.Warnings[i]))
                         merged.Warnings.Add(part.Warnings[i]);
                 }
@@ -5844,6 +5868,21 @@ namespace Enf.OcsFFT.App.Views
                 CountedWarning total = countedTotals[countedOrder[i]];
                 merged.CountedWarnings.Add(total);
                 merged.Warnings[countedSlot[countedOrder[i]]] = total.Render();
+            }
+            // Withdraw every negative finding some other window disproved.
+            // Walked backwards so removing one slot cannot invalidate another;
+            // this runs AFTER the counted write-backs for the same reason.
+            for (int i = retractOrder.Count - 1; i >= 0; i--)
+            {
+                string key = retractOrder[i];
+                if (evidenceSeen.ContainsKey(key))
+                {
+                    merged.Warnings.RemoveAt(retractSlot[key]);
+                }
+                else
+                {
+                    merged.RetractableWarnings.Add(new RetractableWarning(key, retractText[key]));
+                }
             }
             if (guardLengthFrames > 0)
             {

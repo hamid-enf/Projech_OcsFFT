@@ -246,12 +246,21 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             double samplesPerClock = EstimateSamplesPerClock(capture, sclk.Value, cs, csActive, seams);
             if (samplesPerClock <= 0.0)
             {
-                result.Warnings.Add("SPI has no reliable observed clock-period estimate: too few complete periods. "
+                // R626: TRUE of this capture, and false of the recording it may
+                // be a slice of. One 8-bit word already supplies seven periods,
+                // so this fires on a window holding no traffic -- and a deep
+                // decode splits a sparse capture into many such windows. The
+                // finding is therefore retractable: if any sibling window DID
+                // measure the clock, the capture has an estimate and this
+                // sentence must not be shown as if it described the whole.
+                result.AddRetractableWarning(ObservedClockPeriodEvidence,
+                    "SPI has no reliable observed clock-period estimate: too few complete periods. "
                     + "Phase-coherent sampling can hide transitions; unobserved edges and capture quality cannot be verified. "
                     + "Check the planned output rate and the LA rate independently.");
             }
             else if (samplesPerClock < 8.0)
             {
+                result.NoteEvidence(ObservedClockPeriodEvidence);
                 // Estimate only from the shortest *observed* full period; a
                 // missing/aliased edge, glitch, or actual device limit cannot
                 // be recovered from this capture. Divide first so very large
@@ -268,6 +277,10 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     + capture.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture)
                     + " S/s). " + target + "the target may exceed hardware limits and does not prove timing. "
                     + "A missing warning does not prove unobserved edges or physical timing are correct.");
+            }
+            else
+            {
+                result.NoteEvidence(ObservedClockPeriodEvidence);
             }
 
             if (mosi != null)
@@ -287,6 +300,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// CS windows over the whole capture. At least four periods are needed
         /// for a warning. A glitch can conservatively trigger a warning; an
         /// aliased or unseen edge can never be ruled out by this estimate.</summary>
+        /// <summary>R626: names the measurement EstimateSamplesPerClock makes, so
+        /// a window that failed to make it can have its complaint withdrawn by a
+        /// window that succeeded.</summary>
+        public const string ObservedClockPeriodEvidence = "spi.observed-clock-period";
+
         private static double EstimateSamplesPerClock(LogicCapture capture, int sclk,
             int? cs, int csActive, int[] seams)
         {
