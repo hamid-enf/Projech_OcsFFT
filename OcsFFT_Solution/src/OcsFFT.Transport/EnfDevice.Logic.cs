@@ -481,8 +481,43 @@ namespace Enf.OcsFFT.Transport
             else
             {
                 ushort sequenceDelta = unchecked((ushort)(ev.PushSeq - _logicPushLastSequence));
-                if (sequenceDelta == 0 || sequenceDelta > 0x8000)
-                    return new ushort[0]; // duplicate or late event; never replay it
+                if (sequenceDelta == 0)
+                    return new ushort[0]; // a genuine duplicate; never replay it
+                if (sequenceDelta > 0x8000)
+                {
+                    // R613: THE FOURTH SILENT SPLICE, and the worst of them.
+                    //
+                    // A 16-bit forward difference above 0x8000 is AMBIGUOUS. It
+                    // is either a late datagram (delta just under 0x10000) or a
+                    // forward hole of more than 32768 events. The old code
+                    // assumed "late" for the whole range, and the consequence
+                    // was not merely a miscount -- it was deafness:
+                    //
+                    //   lose 40000 events, next arrival has delta 40000, it is
+                    //   swallowed, and _logicPushLastSequence is NOT advanced.
+                    //   Every later event is compared against the same stale
+                    //   watermark and is also swallowed. The host hears nothing
+                    //   until the sequence wraps back to it -- and then accepts
+                    //   the stream as a CONTINUATION, splicing a 65536-event
+                    //   hole with no seam, no counter, and no message.
+                    //
+                    // That is verbatim the failure R606/R610/R611 each fixed in
+                    // their own layer, and it is why the law is stated the way
+                    // it is: counting a loss is not the same as declaring one,
+                    // and swallowing one is worse than either.
+                    //
+                    // The two cases have an exact witness that costs nothing:
+                    // the block carries its own 32-bit ABSOLUTE sample index.
+                    // A late datagram repeats ground we have already covered; a
+                    // forward hole presents ground we have not reached. Serial
+                    // arithmetic on that index separates them with certainty.
+                    if (!LooksGenuinelyLate(ev))
+                        throw new InvalidOperationException(
+                            "Logic push sequence jumped forward by "
+                            + sequenceDelta.ToString(CultureInfo.InvariantCulture)
+                            + " events; the missing events' contents are unknown.");
+                    return new ushort[0]; // corroborated late arrival; never replay it
+                }
                 if (sequenceDelta != 1)
                     throw new InvalidOperationException("Logic push sequence is discontinuous; the missing event's contents are unknown.");
             }
@@ -870,6 +905,26 @@ namespace Enf.OcsFFT.Transport
         /// port answer LOGIC_BLOCK with ENF_ST_PARAM ("bad parameter") — a
         /// TIMING fact that has nothing to do with the flash's age. The old
         /// code surfaced it raw and the window blamed the firmware.</summary>
+        /// <summary>R613: is an event with a backwards-looking 16-bit sequence
+        /// delta a genuine LATE arrival, or a forward hole bigger than 32768?
+        ///
+        /// The block's own absolute sample index settles it. Late repeats
+        /// ground already covered (index before what we expect next);
+        /// a forward hole presents ground not yet reached. When the event
+        /// carries no block, or we have no sample baseline yet, there is no
+        /// witness -- and an unwitnessed claim of lateness is exactly how the
+        /// old defect stayed silent, so we refuse to assume it.</summary>
+        private bool LooksGenuinelyLate(EnfLogicPushEvent ev)
+        {
+            if (!_logicPushHasSample) return false;
+            if (ev.BlockBytes == null || ev.BlockBytes.Length < 17) return false;
+            uint first;
+            try { first = LogicBlock.Parse(ev.BlockBytes, LogicBlock.MaxStreamPairs).Header.First; }
+            catch (Exception) { return false; }
+            // Serial arithmetic: behind-or-equal means already covered.
+            return unchecked(first - _logicPushExpectedSample) >= 0x80000000u;
+        }
+
         private ushort[] PullRecord(int depth, int settle, ref string note, Func<bool> abort)
         {
             bool empty = false;

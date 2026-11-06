@@ -714,6 +714,58 @@ check("L71 a 60 % nonsense rate corresponds to a 40 % integrity",
       "his 5 MS/s report and the readout are the same sentence")
 
 
+
+# --------------------------------------------------------------------
+# L72..L79 - R613: the fourth silent splice, and the accounting around it.
+LOGIC_TX = read("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs")
+DEV_TX = read("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs")
+
+check("L72 a forward sequence jump is no longer swallowed as 'late'",
+      "if (sequenceDelta == 0)" in LOGIC_TX
+      and "jumped forward by" in LOGIC_TX,
+      "delta>0x8000 used to mean 'late' for the whole range")
+
+check("L73 lateness must be WITNESSED by the block's own sample index",
+      "private bool LooksGenuinelyLate" in LOGIC_TX
+      and "_logicPushExpectedSample) >= 0x80000000u" in LOGIC_TX)
+
+check("L74 an unwitnessed claim of lateness is refused, not assumed",
+      "if (!_logicPushHasSample) return false;" in LOGIC_TX
+      and "if (ev.BlockBytes == null || ev.BlockBytes.Length < 17) return false;" in LOGIC_TX)
+
+check("L75 the granted socket buffer is read back, never assumed",
+      "_receiveBufferBytes = client.Client.ReceiveBufferSize;" in DEV_TX
+      and "public int ReceiveBufferBytes" in DEV_TX)
+
+check("L76 integrity counts the loss BOTH legs report, not just the push leg",
+      "long missing = System.Threading.Interlocked.Read(ref _liveStreamOverruns)" in LA,
+      "_livePushGapSamples is the push leg only; the poll leg was invisible")
+
+check("L77 a payload the host itself refused is counted as loss",
+      "_liveRefusedPayloadSamples" in LA
+      and "ref _liveRefusedPayloadSamples, (long)span.Length);" in LA)
+
+check("L78 that counter is reset per run, like its siblings",
+      "_liveRefusedPayloadSamples = 0L;" in LA)
+
+check("L79 one loss is no longer printed twice under two names",
+      "board reported " in LA and "stream drops " not in LA)
+
+
+def late(first, expected):
+    """The R613 witness test, in Python."""
+    return ((first - expected) & 0xFFFFFFFF) >= 0x80000000
+
+
+check("L80 a repeat of covered ground is late",
+      late(1000, 5000) and late(4999, 5000))
+check("L81 ground not yet reached is NOT late - it is a hole",
+      not late(5000, 5000) and not late(45000, 5000))
+check("L82 the witness survives the 32-bit wrap",
+      late(0xFFFFFFF0, 0x00000010) is True
+      and late(0x00000010, 0xFFFFFFF0) is False)
+
+
 # --------------------------------------------------------------------
 if __name__ == "__main__":
     bad = [c for c in CHECKS if not c[1]]

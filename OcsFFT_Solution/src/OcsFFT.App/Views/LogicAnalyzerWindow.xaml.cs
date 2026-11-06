@@ -331,6 +331,11 @@ namespace Enf.OcsFFT.App.Views
         // scrolled", the other is "the link could not keep up and there is
         // a real hole in the stream".
         private long _livePushGapSamples;
+        // R613: the samples in a payload the host itself REFUSED because the
+        // board reported a gap inside it. The board's own `dropped` figure
+        // does not include them -- they arrived intact and we threw them
+        // away -- so without this they were loss that no counter held.
+        private long _liveRefusedPayloadSamples;
         private long _livePushGapEvents;
 
         /// <summary>R603/C42 — the live CHART's tail ceiling, named at last.
@@ -3804,6 +3809,7 @@ namespace Enf.OcsFFT.App.Views
             _liveLaneEdgeSummary = "";
             _lastLiveDecodeScheduleMs = -500;
             _livePushGapSamples = 0L;           // R610: per-run, like the overrun counter
+            _liveRefusedPayloadSamples = 0L;    // R613: same lifetime
             _livePushGapEvents = 0L;
             _lastDecodeMs = 0L;                 // R609: a new run, no history yet
             _liveDecodeNextAllowedMs = 0L;
@@ -3970,6 +3976,15 @@ namespace Enf.OcsFFT.App.Views
                                         }
                                         System.Threading.Interlocked.Add(ref _livePushGapSamples, (long)dropped);
                                         System.Threading.Interlocked.Increment(ref _livePushGapEvents);
+                                        // R613: the refused payload is loss too. These
+                                        // samples reached us whole and we dropped them on
+                                        // purpose; the board's `dropped` count knows
+                                        // nothing about them. Counting only the board's
+                                        // figure made INTEGRITY read high -- it reported
+                                        // the hole and hid the slice we threw after it.
+                                        if (span != null && span.Length > 0)
+                                            System.Threading.Interlocked.Add(
+                                                ref _liveRefusedPayloadSamples, (long)span.Length);
                                         firstSlice = true;   // the NEXT accepted slice opens a new burst
                                         continue;            // this payload is still refused
                                     }
@@ -4472,12 +4487,41 @@ namespace Enf.OcsFFT.App.Views
             // from the stream, you simply are not keeping all of it. Only
             // the two REAL losses count: the board's link overruns and this
             // PC's ingest refusals.
-            long missing = System.Threading.Interlocked.Read(ref _livePushGapSamples)
+            // R613: the audit found this sum wrong in two directions at once.
+            // _livePushGapSamples covers only the PUSH leg, so every loss the
+            // R185 poll leg reported was missing from the one number that is
+            // supposed to account for loss. _liveStreamOverruns is the figure
+            // that both legs feed, so it is the honest board-reported total --
+            // and the refused payloads have to be added, because the board
+            // cannot know about samples that only this host discarded.
+            long missing = System.Threading.Interlocked.Read(ref _liveStreamOverruns)
+                + System.Threading.Interlocked.Read(ref _liveRefusedPayloadSamples)
                 + System.Threading.Interlocked.Read(ref _liveIngestRefused);
             long offered = totalReceived + missing;
             double integrity = offered > 0L ? (100.0 * totalReceived / offered) : 100.0;
-            string loss = "  ·  stream drops " + ovr.ToString("N0", CultureInfo.InvariantCulture)
-                + "  ·  ring evicted " + ringDropped.ToString("N0", CultureInfo.InvariantCulture);
+            // R613: "stream drops" and the integrity figure were two names for
+            // one number, printed side by side as if they were separate losses.
+            string loss = "  ·  board reported " + ovr.ToString("N0", CultureInfo.InvariantCulture)
+                + " dropped  ·  ring evicted " + ringDropped.ToString("N0", CultureInfo.InvariantCulture)
+                + " (window moved, not loss)";
+            // R613: the kernel is a buffer we do not own and cannot count.
+            // If the OS refused our 16 MiB request and left the 64 KiB
+            // default, it holds ~47 of our 1412-byte datagrams -- about 21 ms
+            // of a 3 MB/s stream -- and anything lost there is invisible to
+            // every counter above. Say the granted size out loud whenever it
+            // is small enough to matter.
+            try
+            {
+                var devNow = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+                int rcv = devNow == null ? 0 : devNow.ReceiveBufferBytes;
+                if (rcv > 0 && rcv < 1024 * 1024)
+                    loss += "  \u00b7  SOCKET BUFFER " + (rcv / 1024).ToString("N0", CultureInfo.InvariantCulture)
+                        + " KB (asked for 16,384 KB \u2014 the OS refused). That holds about "
+                        + (rcv / 1412).ToString("N0", CultureInfo.InvariantCulture)
+                        + " push datagrams; any host stall longer than that loses them"
+                        + " inside the kernel, where no counter here can see them.";
+            }
+            catch (Exception) { }
             if (missing > 0L)
             {
                 loss += "  ·  INTEGRITY " + integrity.ToString("0.0", CultureInfo.InvariantCulture)

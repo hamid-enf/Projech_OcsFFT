@@ -938,3 +938,143 @@ the fix belongs on the board — a wider pair budget, a higher poll rate,
 or a hardware glitch filter.
 
 **Not yet confirmed. The instrumentation to confirm it now exists.**
+
+---
+
+# §24 — R613: the audit, and the answer to "why did it get worse"
+
+Three read-only audits (`docs/audit/`) ran over the chain: A the board,
+B the host ingest, C decode and display. **All three independently
+pointed at the board**, and A stated the regression in one sentence:
+
+> the optimisation optimised the one resource that had 3× headroom —
+> the wire — and paid for it in the two that had none: single-thread
+> CPU and poll cadence.
+
+## §24.1 The mechanism
+
+The push path is a **single-threaded pump** with no RTOS and no timer.
+`ENF_Poll` is called from the Cube `while(1)` loop, so the poll rate is
+*emergent*: it falls as load rises. That is a saturation spiral, not a
+graceful degradation, and it is why the failure is a cliff.
+
+Two budgets set the floor:
+
+- **4 blocks × 340 pairs per poll** ⇒ at ~750k edges/s the board needs
+  **≥551 polls/s, at every sample rate**, forever.
+- **The pump's work scales with the sample rate** even though the wire
+  does not, because RLE must scan *every* sample to know it is quiet.
+  It touches each sample three times through SDRAM where the old dumb
+  path touched it once.
+
+Raw-ring slack is **13.05 ms at 5 MS/s** (65,504 − 256 samples). Any
+poll stall past that discards **the whole span**, not the excess.
+
+| | old "dumb" path | today |
+|---|---|---|
+| per-sample work | touch once, pack, send | touch 3× through SDRAM |
+| failure mode | link saturation | pump saturation |
+| fails at | **11.4 MS/s** | **~3–5 MS/s** |
+
+That is the regression, exactly as he described it.
+
+## §24.2 The packed encoder is dead code
+
+`ENF_LogicChooseEncoding` and `ENF_LogicPackedBlock` exist at
+`enf_logic.c:831` and `:857`, are unit-tested, and have **no production
+caller**. The push loop hard-wires RLE at `:529`.
+
+At 5 MS/s on 3 lanes:
+
+| | bytes/s | datagrams/s | signal per datagram |
+|---|---|---|---|
+| RLE (shipped) | 3.09 MB/s | **2,206** | 0.45 ms |
+| packed (dead) | 1.93 MB/s | **1,311** | **~14 ms** |
+
+The datagram figure is the one that matters, because the 551 polls/s
+floor is a *datagram* floor. **Waking the chooser is the single
+highest-value change available**, and it is a firmware round.
+
+## §24.3 The 18.3 ms — two mechanisms, one line to settle it
+
+No buffer on either side is 91,650 samples. But a **byte** capacity
+lands exactly: the Windows default 64 KiB `SO_RCVBUF` holds ~47 of our
+1,412-byte datagrams = **21.4 ms at 3 MB/s, and 18.33 ms at 3.58 MB/s**.
+The 18.33/18.52 pair, 1 % apart, is what a fixed byte buffer over a
+1 %-jittering payload rate looks like. And **8 ms cannot be buffer
+overflow at all** (it would need 8.2 MB/s, above the link) — that is the
+board's own 8 ms push cadence, a second independent seam source.
+
+Two mechanisms explain all three of his numbers.
+
+The code *requests* 16 MiB at `EnfDevice.cs:216` — and a setter that
+silently does nothing is the worst kind. **R613 reads it back and prints
+it** whenever it is under 1 MiB. That one line confirms or kills the
+whole hypothesis at the bench.
+
+## §24.4 The fourth silent splice — fixed
+
+`EnfDevice.Logic.cs:483` collapsed two opposite conditions into one
+test. A 16-bit forward delta above `0x8000` is **either** a late
+datagram **or** a hole bigger than 32,768 events; the old code assumed
+"late" for the whole range. The consequence was not a miscount — it was
+**deafness**:
+
+```
+lose 40,000 events → next delta is 40,000 → swallowed, and
+_logicPushLastSequence is NOT advanced → every later event compares
+against the same stale watermark → also swallowed → the host hears
+nothing until the sequence wraps, then accepts the stream as a
+CONTINUATION, splicing a 65,536-event hole with no seam and no counter.
+```
+
+Verbatim the failure R606, R610 and R611 each fixed in their own layer.
+**Fourth appearance of the law**, and the first where the loss was
+*swallowed* rather than merely uncounted.
+
+The fix costs nothing: the block carries its own 32-bit absolute sample
+index. Late repeats ground already covered; a hole presents ground not
+yet reached. Serial arithmetic separates them with certainty, and an
+*unwitnessed* claim of lateness is now refused rather than assumed.
+
+## §24.5 The integrity number I shipped in R612 was wrong
+
+Three ways, all found by audit B, all fixed:
+
+1. `_livePushGapSamples` covers only the **push** leg — every loss the
+   R185 poll leg reported was absent from the one number meant to
+   account for loss. Now sums `_liveStreamOverruns`, which both legs feed.
+2. A payload the host **refuses** because the board reported a gap
+   inside it had its own samples discarded and counted by nobody. The
+   board cannot know about them — it sent them intact. Now counted.
+3. "stream drops" and the integrity figure were two names for one
+   number printed side by side as if they were separate losses.
+
+## §24.6 The zoom limit, answered
+
+`LiveChartMaxTailSamples = 1 << 20` (`LogicAnalyzerWindow.xaml.cs:343`),
+applied in `OnLiveTick`. Maximum visible span in live-follow is
+1,048,576 ÷ rate:
+
+| rate | max span |
+|---|---|
+| 1 MS/s | 1.049 s |
+| 2 MS/s | 0.524 s |
+| 5 MS/s | **0.210 s** |
+| 10 MS/s | **0.105 s** |
+
+It halves every time the rate doubles — exactly what he reported. Fit
+can show 5 M samples but only by pausing follow.
+
+## §24.7 What is queued, in value order
+
+1. **Wake the packed encoder on the push path** (§24.2) — firmware.
+2. `DefaultMaxWindows = 4096` truncates seam-dense records to an
+   oldest-first prefix (40.96 % coverage at a 0.1 ms seam period).
+3. SPI without CS skips the entire post-seam segment
+   (`SpiDecoder.cs:485`, `:496`).
+4. The duty gate leaves the table stale for 4× pass cost with no
+   "pending" indication.
+5. 64–100 MB of LOH per decode pass, the 32 MB tail copy taken **under
+   `_liveGate`** — the lock the drain needs.
+6. Raise the live chart tail cap, or tell the user why it is there.

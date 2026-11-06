@@ -120,6 +120,13 @@ namespace Enf.OcsFFT.Transport
             new IPEndPoint(IPAddress.Any, 0);
         private volatile bool _stopRequested;
         private readonly object _lifecycleGate = new object();
+        /// <summary>R613: the UDP receive buffer the OS actually granted, in
+        /// bytes, read back after the request. 0 = not started, -1 = the
+        /// read-back itself failed. A value far below the requested 16 MiB
+        /// means the kernel is the narrowest point in the whole stream.</summary>
+        public int ReceiveBufferBytes { get { return _receiveBufferBytes; } }
+        private int _receiveBufferBytes;
+
         private bool _started;
         private int _receiveErrors;
         private int _consecutiveReceiveFaults;
@@ -209,11 +216,27 @@ namespace Enf.OcsFFT.Transport
                 // the same buffer/client until the old thread actually exits.
                 if (_thread != null && _thread.IsAlive)
                     throw new InvalidOperationException("The previous UDP receive callback has not exited; retry after it finishes.");
+                _receiveBufferBytes = 0;
                 UdpClient client = null;
                 try
                 {
                     client = new UdpClient(new IPEndPoint(IPAddress.Any, _listenPort));
+                    // R613: ASK, THEN READ BACK. A setter that silently does
+                    // nothing is the worst kind. Windows caps SO_RCVBUF at the
+                    // stack's maximum and reports success either way, so a
+                    // request for 16 MiB can quietly leave the default 64 KiB
+                    // in place -- which holds only ~47 of our 1412-byte push
+                    // datagrams, i.e. about 21 ms of a 3 MB/s stream. A host
+                    // stall past that silently discards datagrams in the
+                    // kernel, where no counter of ours can see them.
+                    //
+                    // The audit put the observed ~18.3 ms seam period and a
+                    // 64 KiB buffer within 1 % of each other, so this one
+                    // read-back is the measurement that confirms or kills that
+                    // whole hypothesis. Publish it; never assume it.
                     client.Client.ReceiveBufferSize = 16 * 1024 * 1024;
+                    try { _receiveBufferBytes = client.Client.ReceiveBufferSize; }
+                    catch (Exception) { _receiveBufferBytes = -1; }
                     try
                     {
                         client.Client.IOControl(unchecked((int)0x9800000C),
