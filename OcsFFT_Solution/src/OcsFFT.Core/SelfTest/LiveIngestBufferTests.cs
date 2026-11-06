@@ -58,7 +58,7 @@ namespace Enf.OcsFFT.Core
                 "AllocatedBlocks = " + b.AllocatedBlocks);
 
             SelfTest.Check(b.ReadyBlocks == 0 && b.PendingSamples == 0
-                    && b.TotalWritten == 0 && b.DroppedSamples == 0,
+                    && b.TotalWritten == 0 && b.RefusedSamples == 0,
                 "R588: nothing is pending or lost before the first write",
                 "ready 0, pending 0, written 0, dropped 0");
 
@@ -126,7 +126,7 @@ namespace Enf.OcsFFT.Core
                 "seams[0]=true, the rest false");
 
             SelfTest.Check(b.PendingSamples == 0 && b.TotalDrained == 100
-                    && b.DroppedSamples == 0,
+                    && b.RefusedSamples == 0,
                 "R588: recycling clears the backlog and nothing was lost",
                 "pending 0, drained 100, dropped 0");
         }
@@ -184,9 +184,9 @@ namespace Enf.OcsFFT.Core
 
             b.Write(Ramp(0, 16 * 8), 16 * 8, true);   // consumer never runs
 
-            SelfTest.Check(b.DroppedSamples == 0,
+            SelfTest.Check(b.RefusedSamples == 0,
                 "R588: a stalled consumer costs RAM, never samples -- his order",
-                "DroppedSamples = " + b.DroppedSamples);
+                "RefusedSamples = " + b.RefusedSamples);
 
             SelfTest.Check(b.TotalWritten == 128,
                 "R588: all 128 samples were accepted while the consumer slept",
@@ -230,13 +230,13 @@ namespace Enf.OcsFFT.Core
                 "R588: exactly the budget was accepted",
                 "TotalWritten = " + b.TotalWritten);
 
-            SelfTest.Check(b.TotalWritten + b.DroppedSamples == 160,
+            SelfTest.Check(b.TotalWritten + b.RefusedSamples == 160,
                 "R588: accepted plus refused accounts for every offered sample",
-                b.TotalWritten + " + " + b.DroppedSamples + " = 160");
+                b.TotalWritten + " + " + b.RefusedSamples + " = 160");
 
-            SelfTest.Check(b.DroppedSamples == refused && b.BudgetRefusals == 1,
+            SelfTest.Check(b.RefusedSamples == refused && b.BudgetRefusals == 1,
                 "R588: the refusal is counted once and reported, never silent",
-                "dropped " + b.DroppedSamples + ", refusals " + b.BudgetRefusals);
+                "dropped " + b.RefusedSamples + ", refusals " + b.BudgetRefusals);
 
             SelfTest.Check(b.BudgetExhausted,
                 "R588: exhaustion raises the flag the status line must print",
@@ -264,7 +264,7 @@ namespace Enf.OcsFFT.Core
 
             SelfTest.Check(b.PendingSamples == 0 && b.ReadyBlocks == 0
                     && b.TotalWritten == 0 && b.TotalDrained == 0
-                    && b.DroppedSamples == 0 && b.GrowthEvents == 0,
+                    && b.RefusedSamples == 0 && b.GrowthEvents == 0,
                 "R588: Reset forgets the backlog and every counter",
                 "all zero");
 
@@ -317,9 +317,9 @@ namespace Enf.OcsFFT.Core
                 "R588: the fuzz never reorders, duplicates or splices",
                 "monotonic 0.." + (offered - 1));
 
-            SelfTest.Check(b.DroppedSamples == 0,
+            SelfTest.Check(b.RefusedSamples == 0,
                 "R588: no drop across the fuzz",
-                "DroppedSamples = " + b.DroppedSamples);
+                "RefusedSamples = " + b.RefusedSamples);
 
             SelfTest.Check(b.TotalWritten == offered && b.TotalDrained == offered,
                 "R588: the counters agree with the payload",

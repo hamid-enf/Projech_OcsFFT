@@ -67,11 +67,50 @@ def main():
     law("r619: StopLive records whether the worker exited",
         "bool workerExited" in code)
 
-    # the Flush/Drain pair must sit UNDER that answer, not beside it
-    m = re.search(r'if \(workerExited\)\s*\{[^}]*?_liveIngest\.Flush\(\)[^}]*?'
-                  r'DrainLiveIngest\(true\)[^}]*?\}', code, re.S)
+    # The Flush/Drain pair must sit UNDER that answer, not beside it.
+    #
+    # R623 note: this was a single regex whose [^}]*? could not cross a
+    # closing brace, so it broke the moment the guarded block grew a nested
+    # one (R623 #8 added the stranded-sample accounting inside it). The LAW
+    # was never about brace shape -- it is about containment -- so it is now
+    # walked properly. Weakening it to match the new text would have thrown
+    # away the guard; this proves the same thing more strictly.
+    def _guarded_block(src, head):
+        # There is more than one `if (workerExited)` and the first is a
+        # single-statement one with no block at all. Take the first that
+        # actually opens a brace immediately -- picking "the next { in the
+        # file" would walk a block this law never meant to inspect.
+        i, j = -1, -1
+        start = 0
+        while True:
+            i = src.find(head, start)
+            if i < 0: return None
+            k = i + len(head)
+            while k < len(src) and src[k] in " \t\r\n": k += 1
+            if k < len(src) and src[k] == "{":
+                j = k
+                break
+            start = i + len(head)
+        if j < 0: return None
+        depth, k = 0, j
+        while k < len(src):
+            if src[k] == "{": depth += 1
+            elif src[k] == "}":
+                depth -= 1
+                if depth == 0: return src[j:k + 1]
+            k += 1
+        return None
+
+    _blk = _guarded_block(code, "if (workerExited)")
+    m = (_blk is not None
+         and "_liveIngest.Flush()" in _blk
+         and "DrainLiveIngest(true)" in _blk)
+    # `m` is a bool now, not a match. `m is not None` would be True for
+    # False and would have silently disarmed this law -- caught by a control
+    # revert that failed to bite, which is the only reason control reverts
+    # are worth the minutes they cost.
     law("r619: Flush + blocking drain happen only when the worker really exited",
-        m is not None,
+        m is True,
         "a Flush racing a live producer is exactly defect #2")
 
     # the reference must survive a failed join, or StartLive cannot see it

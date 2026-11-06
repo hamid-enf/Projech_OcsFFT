@@ -12172,6 +12172,56 @@ namespace Enf.OcsFFT.Core
                     { return warning.IndexOf("NOT shown", StringComparison.Ordinal) >= 0; }),
                     "LA audit: the words withheld past a gap are counted and reported");
 
+                // R623 -- the last four entries of the audit's ranked table.
+                // All four are the same species: a sample, or a name, that
+                // goes missing without anyone being told. None of them
+                // crashes, which is why they survived twenty rounds.
+                {
+                    // #13: the two numbers that used to share one name. A
+                    // LiveRecord eviction is the window moving and must NEVER
+                    // enter a loss total; an ingest refusal is gone for good
+                    // and must always enter one.
+                    var r623ring = new LiveRecord(64, 16);
+                    r623ring.Append(new uint[80], 80, false);
+                    var r623buf = new LiveIngestBuffer(1024L * 1024L, 64, 3);
+                    SelfTest.Check(r623ring.DroppedSamples > 0 && r623buf.RefusedSamples == 0,
+                        "R623: refused and evicted are different numbers with different names",
+                        "evicted " + r623ring.DroppedSamples + " refused " + r623buf.RefusedSamples);
+
+                    // #9: Reset on the armed path loses nothing and says so;
+                    // Reset with a backlog says how much it threw away.
+                    var r623armed = new LiveIngestBuffer(1024L * 1024L, 64, 3);
+                    SelfTest.Check(r623armed.Reset() == 0L,
+                        "R623: Reset on the armed path reports no loss", "armed reset");
+                    var r623backlog = new LiveIngestBuffer(1024L * 1024L, 64, 3);
+                    r623backlog.Write(new uint[40], 40, false);
+                    r623backlog.Flush();
+                    long r623discarded = r623backlog.Reset();
+                    SelfTest.Check(r623discarded == 40L,
+                        "R623: Reset reports the backlog it discards",
+                        "discarded " + r623discarded);
+
+                    // #8: what Flush would strand is knowable BEFORE asking.
+                    var r623fill = new LiveIngestBuffer(1024L * 1024L, 64, 3);
+                    r623fill.Write(new uint[7], 7, false);
+                    long r623pending = r623fill.PendingFillSamples;
+                    bool r623published = r623fill.Flush();
+                    SelfTest.Check(r623pending == 7L && r623published,
+                        "R623: a final Flush that cannot publish reports the stranded samples",
+                        "pending " + r623pending + " published " + r623published);
+
+                    // #7: the law in Core terms -- a buffer accepts a slice
+                    // whatever a caller's stop flag says. The window's three
+                    // write sites are pinned by the mirror; this pins that
+                    // accepting it was always safe.
+                    var r623late = new LiveIngestBuffer(1024L * 1024L, 64, 3);
+                    long r623refused = r623late.Write(new uint[24], 24, true);
+                    r623late.Flush();
+                    SelfTest.Check(r623refused == 0L && r623late.TotalWritten == 24L,
+                        "R623: a slice already received is written even after the stop flag",
+                        "refused " + r623refused + " written " + r623late.TotalWritten);
+                }
+
                 // R622 -- the impulse-pulse census, and the discriminator it
                 // exists for. A one-sample pulse on ONE lane is spikeAnalog; the
                 // same sample corrupted on EVERY lane is the shared 32-bit

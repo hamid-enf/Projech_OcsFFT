@@ -4033,7 +4033,19 @@ namespace Enf.OcsFFT.App.Views
                                     if (actualRate > 0)
                                         System.Threading.Interlocked.Exchange(
                                             ref _liveActualRateLatch, (int)actualRate);
-                                    if (!_liveStop && _liveIngest != null)
+                                    // R623 (audit #7): these samples are ALREADY
+                                    // IN HAND -- the board produced them and the
+                                    // reply is parsed. Gating the write on
+                                    // _liveStop threw them away if the flag
+                                    // flipped in between, and nothing counted
+                                    // them, so the integrity figure called a
+                                    // capture complete that was not. Stopping is
+                                    // a reason to stop ASKING, not a reason to
+                                    // discard an answer already received. The
+                                    // loop conditions still end the run; the
+                                    // buffer is alive until the worker exits
+                                    // (R619 made StopLive wait for that).
+                                    if (_liveIngest != null)
                                     {
                                         long refusedNow = _liveIngest.Write(words, words.Length, isSeam);
                                         if (refusedNow > 0)
@@ -4092,7 +4104,19 @@ namespace Enf.OcsFFT.App.Views
                                     if (actualRate > 0)
                                         System.Threading.Interlocked.Exchange(
                                             ref _liveActualRateLatch, (int)actualRate);
-                                    if (!_liveStop && _liveIngest != null)
+                                    // R623 (audit #7): these samples are ALREADY
+                                    // IN HAND -- the board produced them and the
+                                    // reply is parsed. Gating the write on
+                                    // _liveStop threw them away if the flag
+                                    // flipped in between, and nothing counted
+                                    // them, so the integrity figure called a
+                                    // capture complete that was not. Stopping is
+                                    // a reason to stop ASKING, not a reason to
+                                    // discard an answer already received. The
+                                    // loop conditions still end the run; the
+                                    // buffer is alive until the worker exits
+                                    // (R619 made StopLive wait for that).
+                                    if (_liveIngest != null)
                                     {
                                         long refusedNow = _liveIngest.Write(words, words.Length, isSeam);
                                         if (refusedNow > 0)
@@ -4140,7 +4164,10 @@ namespace Enf.OcsFFT.App.Views
                         // R588: this leg polls whole finite slices, so each one is
                         // its own segment (the old Append(words, len) overload
                         // defaulted isDiscontinuity to true).
-                        if (!_liveStop && _liveIngest != null)
+                        // R623 (audit #7), third site: same law -- a slice the
+                        // board already handed over is written even if the
+                        // stop flag has flipped since the loop header.
+                        if (_liveIngest != null)
                         {
                             long refusedNow = _liveIngest.Write(words, words.Length, true);
                             if (refusedNow > 0)
@@ -4731,7 +4758,21 @@ namespace Enf.OcsFFT.App.Views
             // block is the smaller harm, and it is stated rather than hidden.
             if (workerExited)
             {
-                if (_liveIngest != null) _liveIngest.Flush();
+                // R623 (audit #8): Flush returns false when publishing the
+                // last partial block would breach the hard budget. The block
+                // is not discarded -- it simply stays in the fill slot -- but
+                // at STOP there is no later Flush, so those samples are gone
+                // and nobody was told. The `false` was dropped on the floor.
+                // Ask how many are at stake first, then account for them in
+                // the same total the integrity line already uses.
+                if (_liveIngest != null)
+                {
+                    long stranded = _liveIngest.PendingFillSamples;
+                    if (!_liveIngest.Flush() && stranded > 0)
+                    {
+                        System.Threading.Interlocked.Add(ref _liveIngestRefused, stranded);
+                    }
+                }
                 DrainLiveIngest(true);
             }
             _liveRunning = false;

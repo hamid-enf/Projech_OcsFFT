@@ -1881,3 +1881,82 @@ It would have been a **CS0246 on his machine and nowhere else**, which
 is the exact failure mode this toolchain exists to prevent.
 `tools/cs_namespace_root.py` now checks all **502** declarations
 against each project's `RootNamespace`.
+
+
+# §33 R623 — the audit's ranked table, closed
+
+The last four entries (#7, #8, #9, #13) are one species: **a sample, or
+a name, that goes missing without anyone being told.** None of them
+crashes. That is precisely why they outlived twenty rounds.
+
+## §33.1 #7 — a stop flag that discarded answers already received
+
+Three sites in `LiveLoop` wrote through
+
+```csharp
+if (!_liveStop && _liveIngest != null) { ... Write(words, ...) ... }
+```
+
+The samples in `words` were **already in hand** — the board produced
+them, the reply was parsed. If `_liveStop` flipped between the loop
+header and that line, they were dropped and **nothing counted them**,
+so the integrity figure called a capture complete that was not.
+
+> Stopping is a reason to stop **asking**, not a reason to discard an
+> answer already received.
+
+The loop conditions still end the run, and the buffer is alive until
+the worker exits — R619 made `StopLive` wait for exactly that.
+
+## §33.2 #8 — the `false` nobody read
+
+`Flush()` returns `false` when publishing the last partial block would
+breach the hard budget. The block is not destroyed; it stays in the
+fill slot. But at **stop** there is no later `Flush`, so those samples
+are gone — and the return value was dropped on the floor.
+
+The stop path now asks `PendingFillSamples` **before** flushing
+(asking afterwards reads a buffer that may already have been reset) and
+adds a refused flush to `_liveIngestRefused` — the same total the
+integrity line already uses. A second private counter would be a second
+truth.
+
+## §33.3 #9 — a Reset that could not report
+
+`Reset()` discards every undrained block **and** the fill block.
+Correct on arm; silent everywhere else. With no caller today, the first
+one to appear would have thrown away a live backlog and never found
+out. It now **returns** the sample count it discarded — zero on the
+intended path, a reportable number anywhere else.
+
+## §33.4 #13 — one name, two opposite meanings
+
+| property | meaning | belongs in a loss total? |
+|---|---|---|
+| `LiveRecord.DroppedSamples` | the ring window moved | **never** |
+| `LiveIngestBuffer.DroppedSamples` | refused and gone for good | **always** |
+
+One identifier apart. Renamed the second to **`RefusedSamples`** —
+13 occurrences, 11 of them in `LiveIngestBufferTests.cs` which a
+`head`-truncated grep had hidden and `cs_member_model` caught.
+`LiveRecord` keeps the name its real callers use.
+
+## §33.5 §25.4 item 6 — already satisfied, verified not assumed
+
+The live chart tail cap (`1 << 20`) does **not** need raising and does
+not need explaining: the status line already prints, and only when the
+cap actually bites,
+
+> `CHART CAP: drawing the newest 1,048,576 of the N samples this zoom
+> covers (decode is NOT capped — it windows the whole span)`
+
+A chart cannot usefully draw more points than the screen has pixels;
+the cap is right, it is stated, and it is explicitly scoped so nobody
+reads it as a decode limit. **Item 6 is closed by inspection.**
+
+## §33.6 The ranked table after this round
+
+Every entry is now resolved: #1, #3, #4, #5 (R613) · #2, #10 (R619) ·
+#6, #11 (R620) · #12, #14 (already satisfied) · **#7, #8, #9, #13
+(R623)**. §25.4 has one open item left, and it is firmware: the packed
+encoder on the push path, parked with the seam hunt.

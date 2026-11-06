@@ -217,9 +217,24 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>Samples handed to the consumer since the last <see cref="Reset"/>.</summary>
         public long TotalDrained { get { return Interlocked.Read(ref _totalDrained); } }
 
-        /// <summary>Samples refused because the in-flight budget was full.
+        /// <summary>R623 (audit #13) — this was called DroppedSamples, the
+        /// same name LiveRecord uses for the OPPOSITE thing. There, dropped
+        /// means "the ring budget evicted an old sample": the window moved
+        /// and nothing was lost. Here it means "a sample was REFUSED and is
+        /// gone for good". One of those belongs in a loss total and the
+        /// other must never be, and the two were a single identifier apart.
+        /// Nothing read this one yet, which is the only reason the trap had
+        /// not sprung.
+        ///
+        /// Samples refused because the in-flight budget was full.
         /// Zero is the contract; any other value is a reportable fault.</summary>
-        public long DroppedSamples { get { return Interlocked.Read(ref _dropped); } }
+        public long RefusedSamples { get { return Interlocked.Read(ref _dropped); } }
+
+        /// <summary>R623 (audit #8): samples sitting in the fill block that
+        /// have not been published yet. At stop these are lost if Flush
+        /// cannot publish them, so the caller needs the number BEFORE it
+        /// asks. Read it with the producer stopped.</summary>
+        public long PendingFillSamples { get { return _fill != null ? _fill.Count : 0L; } }
 
         /// <summary>Samples written but not yet drained.</summary>
         public long PendingSamples { get { return Interlocked.Read(ref _pendingSamples); } }
@@ -477,18 +492,31 @@ namespace Enf.OcsFFT.Core.Capture
         // ------------------------------------------------------------------
 
         /// <summary>Forget everything and begin a new segment. Call it on arm,
-        /// with the producer stopped.</summary>
-        public void Reset()
+        /// with the producer stopped.
+        ///
+        /// <para>R623 (audit #9): it throws away every undrained block and
+        /// the fill block with them. That is CORRECT on arm and silent
+        /// everywhere else, and "silent" is the part the audit objected to:
+        /// there is no caller today, so the first one to appear would
+        /// discard a live backlog and never find out. It now RETURNS how
+        /// many samples it discarded. A caller on the arm path ignores a
+        /// zero and loses nothing; a caller anywhere else gets a number it
+        /// can report, instead of a hole it cannot see.</para></summary>
+        /// <returns>Samples discarded — 0 on the intended (armed) path.</returns>
+        public long Reset()
         {
+            long discarded = 0;
             lock (_gate)
             {
                 while (_ready.Count > 0)
                 {
                     LiveIngestBlock b = _ready.Dequeue();
+                    discarded += b.Count;
                     b.Count = 0;
                     b.IsSeam = false;
                     _free.Push(b);
                 }
+                if (_fill != null) discarded += _fill.Count;
             }
             Interlocked.Exchange(ref _totalWritten, 0);
             Interlocked.Exchange(ref _totalDrained, 0);
@@ -498,6 +526,7 @@ namespace Enf.OcsFFT.Core.Capture
             Interlocked.Exchange(ref _growthEvents, 0);
             Interlocked.Exchange(ref _budgetRefusals, 0);
             _fill.ResetFor(true);
+            return discarded;
             _nextIsSeam = true;
         }
 
@@ -522,7 +551,7 @@ namespace Enf.OcsFFT.Core.Capture
                 text += " \u00b7 grew " + grew.ToString(CultureInfo.InvariantCulture)
                       + "\u00d7 to keep every sample";
             }
-            long lost = DroppedSamples;
+            long lost = RefusedSamples;
             text += lost > 0
                 ? " \u00b7 BUDGET FULL: " + lost.ToString("N0", CultureInfo.InvariantCulture)
                   + " sample(s) refused"
