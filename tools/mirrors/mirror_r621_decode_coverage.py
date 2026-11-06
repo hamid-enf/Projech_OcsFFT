@@ -107,6 +107,40 @@ def main():
     law("r621: the user is told how many gaps were crossed blind",
         "capture gap(s) crossed with no CS mapped" in spi_raw)
 
+    # ---------------- item 4: the silent duty gate ---------------------------
+    law("r621: the duty gate records that it withheld a refresh",
+        re.search(r'if \(now < _liveDecodeNextAllowedMs\) \{ _liveDecodePending = true; return; \}',
+                  la) is not None,
+        "a refusal that leaves no trace cannot be reported")
+    law("r621: the designed 2 Hz floor is NOT reported as staleness",
+        re.search(r'if \(now - _lastLiveDecodeScheduleMs < 500\) return;', la) is not None,
+        "flagging the ordinary cadence would make the warning permanent "
+        "and therefore meaningless")
+    # NOTE: `la` is comment-stripped, so these two match the raw text --
+    # they are about a specific site, identified by its comment.
+    law("r621: a completed pass clears the held-refresh flag",
+        "_liveDecodePending = false;     // R621: the held refresh ran" in la_raw)
+    law("r621: a completed pass stamps when the table was built",
+        "_lastDecodeCompletedMs = _liveClock.ElapsedMilliseconds;" in la)
+    law("r621: the status line states the table's age",
+        "table is " in la_raw and "s old" in la_raw)
+    law("r621: and says so when a refresh is being held",
+        "refresh pending" in la_raw)
+    law("r621: the age is quiet during normal operation",
+        re.search(r'if \(ageMs >= 1500L\)', la) is not None,
+        "1.5 s is three normal cadences; below that there is nothing to say")
+    law("r621: the live tick repaints the age without running a decode",
+        re.search(r'_liveDecodePending && _liveClock\.IsRunning', la) is not None,
+        "only a decode used to repaint this, and a decode is exactly what "
+        "the gate is withholding -- the age could never appear when it mattered")
+    law("r621: that repaint is throttled, not every frame",
+        re.search(r'paintNow - _lastStalenessPaintMs >= 500L', la) is not None,
+        "the tick is 33 ms; repainting every frame would reopen the cost "
+        "the duty gate exists to close")
+    law("r621: a new run starts with no staleness history",
+        all(s in la_raw for s in ("_liveDecodePending = false;         // R621: no held refresh yet",
+                                  "_lastDecodeCompletedMs = 0L;", "_lastStalenessPaintMs = 0L;")))
+
     for b in bad: print("  [FAIL] " + b)
     print("mirror_r621_decode_coverage: %d/%d" % (len(laws) - len(bad), len(laws)))
     return 1 if bad else 0

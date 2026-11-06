@@ -281,6 +281,13 @@ namespace Enf.OcsFFT.App.Views
         private long _lastDecodeMs;
         private long _liveDecodeNextAllowedMs;
         private bool _liveDecodeThrottled;
+        /// <summary>R621 (§25.4 item 4): when the duty gate refuses a
+        /// refresh the table on screen keeps describing an OLDER pass, and
+        /// until now it said so nowhere. A gate that is allowed to be
+        /// silent is a gate the user reads as a wrong decoder.</summary>
+        private bool _liveDecodePending;
+        private long _lastDecodeCompletedMs;
+        private long _lastStalenessPaintMs;
         /// <summary>R609: the live decoder may consume at most one part in
         /// this many of wall-clock time. 5 => 20 % decode, 80 % left for
         /// the UI. It is a RATIO, not a period, which is why it holds on a
@@ -686,7 +693,10 @@ namespace Enf.OcsFFT.App.Views
                     long quiet = _lastDecodeMs * (LiveDecodeDutyDivisor - 1);
                     _liveDecodeNextAllowedMs = _liveClock.ElapsedMilliseconds + quiet;
                     _liveDecodeThrottled = quiet > 500L;
+                    // R621: the table on screen is now exactly this old.
+                    _lastDecodeCompletedMs = _liveClock.ElapsedMilliseconds;
                 }
+                _liveDecodePending = false;     // R621: the held refresh ran
                 if (summary != null) HintText.Text = summary;
             };
             BaudBox.TextChanged += delegate { ScheduleAutoDecode(); };
@@ -3835,6 +3845,9 @@ namespace Enf.OcsFFT.App.Views
             _lastDecodeMs = 0L;                 // R609: a new run, no history yet
             _liveDecodeNextAllowedMs = 0L;
             _liveDecodeThrottled = false;
+            _liveDecodePending = false;         // R621: no held refresh yet
+            _lastDecodeCompletedMs = 0L;
+            _lastStalenessPaintMs = 0L;
             _liveStop = false;
             _liveDirty = false;
             _livePushedSamples = 0;
@@ -4174,6 +4187,23 @@ namespace Enf.OcsFFT.App.Views
             if (_liveRecord == null) return;
             UpdateLiveText();
             if (_liveDirty) ScheduleLiveAutoDecode();
+            // R621 (§25.4 item 4): the age only becomes visible if someone
+            // repaints it, and the only thing that used to repaint it was
+            // a decode -- the very thing the gate is withholding. So the
+            // age could never appear exactly when it mattered. Repaint it
+            // here, at most twice a second, and only while a refresh is
+            // actually being held: the text is pure string work over
+            // cached fields, so this does not reopen the cost the duty
+            // gate exists to close.
+            if (_liveDecodePending && _liveClock.IsRunning)
+            {
+                long paintNow = _liveClock.ElapsedMilliseconds;
+                if (paintNow - _lastStalenessPaintMs >= 500L)
+                {
+                    _lastStalenessPaintMs = paintNow;
+                    UpdateDecodeCoverageText();
+                }
+            }
             if (!_liveDirty) return;
             if (!_liveFollow)
             {
@@ -5579,7 +5609,12 @@ namespace Enf.OcsFFT.App.Views
             // it is a decode whose cost grew past its own schedule as the
             // record filled.
             if (now - _lastLiveDecodeScheduleMs < 500) return;
-            if (now < _liveDecodeNextAllowedMs) return;
+            // R621 (§25.4 item 4): the 500 ms floor above is the DESIGNED
+            // 2 Hz cadence and is not staleness. This one is different --
+            // it is the duty gate withholding a refresh the data has
+            // already asked for, for as long as 4x the pass cost. Record
+            // it so the status line can admit the table is not current.
+            if (now < _liveDecodeNextAllowedMs) { _liveDecodePending = true; return; }
             _lastLiveDecodeScheduleMs = now;
             if (!_autoDecodeTimer.IsEnabled) _autoDecodeTimer.Start();
         }
@@ -5797,6 +5832,21 @@ namespace Enf.OcsFFT.App.Views
             // promised. When the duty gate is holding the rate down, say
             // so AND say which control fixes it -- a number with no remedy
             // next to it just makes people distrust the window.
+            // R621 (§25.4 item 4): how old the table actually is. Shown
+            // only past 1.5 s -- three normal cadences -- so the ordinary
+            // 2 Hz rhythm stays quiet and the number means something when
+            // it does appear.
+            if (_liveRunning && _lastDecodeCompletedMs > 0L && _liveClock.IsRunning)
+            {
+                long ageMs = _liveClock.ElapsedMilliseconds - _lastDecodeCompletedMs;
+                if (ageMs >= 1500L)
+                {
+                    text += " \u00b7 (!) table is "
+                        + (ageMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture)
+                        + " s old";
+                    if (_liveDecodePending) text += ", refresh pending";
+                }
+            }
             if (_liveRunning && _lastDecodeMs > 0L)
             {
                 text += " \u00b7 " + _lastDecodeMs.ToString("N0", CultureInfo.InvariantCulture)

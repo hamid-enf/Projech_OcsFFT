@@ -1728,22 +1728,51 @@ It now resumes, stays uncertain, counts the gaps, and warns:
 > be re-established without a deselect/reselect, so every word here is
 > marked uncertain — map CS to get framed, trustworthy words."*
 
-## §31.3 The guard
+## §31.3 Item 4 — the duty gate held the table back in silence
 
-`mirror_r621_decode_coverage.py`, 13 laws. The interesting one is
+The duty gate (R609) is right: a pass costing more than its own
+schedule must not be re-entered, or the window stops responding. But it
+refused in silence, for as long as **4× the pass cost**, and the table
+left on screen went on looking current.
+
+The trap is sharper than it first appears:
+
+> the only thing that repainted the status line was **a decode** —
+> the very thing the gate was withholding.
+
+So even if the text had carried an age, it could never have been
+painted *while* the gate was holding. The indicator had to be given its
+own cheap repaint or it would be dead code.
+
+Now: a refusal records itself, a completed pass stamps when the table
+was built, and the live tick repaints the age at most **twice a
+second** while a refresh is held — pure string work over cached fields,
+so it does not reopen the cost the gate exists to close.
+
+Two deliberate silences remain, because a warning that is always on is
+not a warning:
+
+* the **500 ms floor** is the designed 2 Hz cadence, not staleness, and
+  is not flagged;
+* the age appears only past **1.5 s** — three normal cadences.
+
+> *"(!) table is 3.4 s old, refresh pending"*
+
+## §31.4 The guard
+
+`mirror_r621_decode_coverage.py`, 23 laws. The interesting one is
 structural rather than textual: it finds every
 `alignmentUncertain = false;` site and proves each is unreachable when
 `cs` is null (inside a `cs != null` test, or inside the `else` of
 `if (cs == null)`), and it fails if a **third** site ever appears.
 That invariant is *why* resuming is safe, so it is the thing worth
-pinning. Control-verified on three reverts.
+pinning. Control-verified on eight reverts.
 
-## §31.4 §25.4 after this round
+## §31.5 §25.4 after this round
 
 | item | status |
 |---|---|
 | 1 | packed encoder — firmware, open |
-| 2, 3 | **this round** |
-| 4 | duty gate leaves the table stale with no "pending" indication |
+| 2, 3, 4 | **this round** |
 | 5 | closed R620 |
 | 6 | live chart tail cap |
