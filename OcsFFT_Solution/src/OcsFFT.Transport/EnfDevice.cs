@@ -837,6 +837,19 @@ namespace Enf.OcsFFT.Transport
         {
             get { var d = _stream as UdpDatagramSource; return d == null ? 0 : d.DiagnosticHandlerFaults; }
         }
+
+        /// <summary>R613: the UDP receive buffer the OS actually granted,
+        /// in bytes. 0 = not started or not a UDP source, -1 = the read-back
+        /// itself failed. We ASK for 16 MiB; Windows caps SO_RCVBUF at the
+        /// stack's maximum and reports success either way, so a request that
+        /// quietly left the 64 KiB default would hold only ~47 of our
+        /// 1412-byte push datagrams -- about 21 ms of a 3 MB/s stream --
+        /// and anything lost in the kernel is invisible to every counter we
+        /// keep. Never assume a setter took; read it back and publish it.</summary>
+        public int ReceiveBufferBytes
+        {
+            get { var d = _stream as UdpDatagramSource; return d == null ? 0 : d.ReceiveBufferBytes; }
+        }
         /// <summary>UDP handler callback exceptions since source creation;
         /// unavailable on other sources, which report zero.</summary>
         public long DatagramHandlerFaults

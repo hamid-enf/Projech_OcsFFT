@@ -1235,7 +1235,58 @@ has to make himself:
 Put it beside the other static checks. Until then the guard is local
 and runs with the rest of the battery.
 
-## §26.3 The standing rule
+## §26.3 The second one, in the same round
+
+`dotnet build` came back again, with **CS1061**:
+
+> `'EnfDevice' does not contain a definition for 'ReceiveBufferBytes'`
+
+R613 added that property to `UdpDatagramSource` — the right class for a
+socket — and then read it off `EnfDevice`, which did not forward it.
+Fixed by following the idiom already two lines away
+(`DatagramDiagnosticHandlerFaults`, `EnfDevice.cs:838`).
+
+**And there is a guard that should have caught it.** `cs_member_model`
+checks exactly this shape — but it only infers a type from
+`var x = new T(...)`. I wrote
+
+```csharp
+var devNow = BoardSession.UsableDevice;
+```
+
+and `var` made the access invisible to the one check built for it. The
+line now carries its explicit type. **At a cross-project boundary the
+explicit type is not decoration — it is what arms the guard.**
+
+So `cs_type_exists.py` grew a second question: every member read off a
+local explicitly typed `EnfDevice` must exist on `EnfDevice`. One type
+only, deliberately — it is the main cross-project surface, it is split
+across four partials (exactly how a member lands in the wrong class),
+and it has no base class, so its surface is knowable.
+
+A first draft checked *every* `Enf*` type and produced **526 false
+alarms**; a second, 8. Both are worse than nothing, because a check
+that cries wolf trains you to ignore it — the very principle I had
+written one section above and then walked straight past. What fixed it
+was stripping comments and string literals (the guard was reporting
+that `EnfDevice` has no member `The`) and skipping identifiers reused
+for another type in the same file.
+
+Both controls reproduce the owner's exact errors:
+
+```
+EnfDevice.Logic.cs:917: 'EnfLogicPushEvent' is used as a parameter type
+                        but is declared nowhere
+LogicAnalyzerWindow.xaml.cs:4521: 'EnfDevice' has no member
+                        'ReceiveBufferBytes' (read off 'devNow')
+```
+
+One more self-inflicted lesson: rewriting the file split the message
+literal across two source lines, which silently broke the
+`verify_checkout` marker that greps for it. **A marker string must live
+on one line.**
+
+## §26.4 The standing rule
 
 **Never infer a type, member, or constant name from context. Read the
 declaration.** `grep -n` costs one call; a broken build costs the owner

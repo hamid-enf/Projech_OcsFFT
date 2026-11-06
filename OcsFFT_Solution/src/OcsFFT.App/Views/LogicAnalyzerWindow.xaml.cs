@@ -4512,7 +4512,12 @@ namespace Enf.OcsFFT.App.Views
             // is small enough to matter.
             try
             {
-                var devNow = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+                // R615: the explicit type is not decoration. cs_member_model
+                // only infers `var x = new T(...)`, so writing `var` here hid
+                // this very line's member access from the guard that exists to
+                // catch exactly this -- and it reached the owner as a CS1061.
+                Enf.OcsFFT.Transport.EnfDevice devNow =
+                    Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
                 int rcv = devNow == null ? 0 : devNow.ReceiveBufferBytes;
                 if (rcv > 0 && rcv < 1024 * 1024)
                     loss += "  \u00b7  SOCKET BUFFER " + (rcv / 1024).ToString("N0", CultureInfo.InvariantCulture)

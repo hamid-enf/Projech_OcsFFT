@@ -470,11 +470,16 @@ MARKERS = [
      "firmware/enf/tests/test_host.c", "r614_poll_slice_tests", None),
     ("R615", "project types in parameter position are checked to exist",
      "tools/cs_type_exists.py", "is used as a parameter type but is declared nowhere", None),
+    ("R616", "EnfDevice forwards the granted socket buffer to its callers",
+     "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs",
+     "d == null ? 0 : d.ReceiveBufferBytes", None),
+    ("R616", "members read off an EnfDevice local are checked to exist",
+     "tools/cs_type_exists.py", "has no member", None),
     # The stamp marker is owned by the NEWEST round -- every round bumps it,
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.615";', None),
+     'public const string Id = "R282.616";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",
