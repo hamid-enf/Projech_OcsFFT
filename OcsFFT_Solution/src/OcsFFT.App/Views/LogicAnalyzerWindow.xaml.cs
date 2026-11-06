@@ -4468,6 +4468,12 @@ namespace Enf.OcsFFT.App.Views
         /// = true is the UI's call: the UI is about to take the lock anyway,
         /// so it pays the drain and guarantees the backlog always lands even
         /// if the worker never wins the race.</para></summary>
+        /// <summary>R620 (audit defect #11): the decode window's reusable
+        /// sample buffer. Allocated and grown OUTSIDE _liveGate, so the lock
+        /// the live drain contends for never covers an LOH allocation. Only
+        /// the decode pass touches it, and only between its own passes.</summary>
+        private uint[] _liveDecodeScratch;
+
         private void DrainLiveIngest(bool blocking)
         {
             LiveIngestBuffer ingest = _liveIngest;
@@ -4555,6 +4561,24 @@ namespace Enf.OcsFFT.App.Views
             string loss = "  ·  board reported " + ovr.ToString("N0", CultureInfo.InvariantCulture)
                 + " dropped  ·  ring evicted " + ringDropped.ToString("N0", CultureInfo.InvariantCulture)
                 + " (window moved, not loss)";
+            // R620 (audit defect #6): the poll leg's own continuity verdict.
+            // Printed only when it has something to say -- a permanent
+            // "block gaps 0" trains the eye to skip the whole line.
+            try
+            {
+                Enf.OcsFFT.Transport.EnfDevice seqDev =
+                    Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+                long blockGaps = seqDev == null ? 0L : seqDev.LogicPollBlockGaps;
+                if (blockGaps > 0L)
+                {
+                    loss += "  \u00b7  " + blockGaps.ToString("N0", CultureInfo.InvariantCulture)
+                        + " whole blocks never arrived on the poll leg ("
+                        + (seqDev == null ? 0L : seqDev.LogicPollBlockGapEvents)
+                            .ToString("N0", CultureInfo.InvariantCulture)
+                        + " breaks, by block sequence)";
+                }
+            }
+            catch (Exception) { }   // a diagnostic may never break the status line
             // R613: the kernel is a buffer we do not own and cannot count.
             // If the OS refused our 16 MiB request and left the 64 KiB
             // default, it holds ~47 of our 1412-byte datagrams -- about 21 ms
@@ -6032,34 +6056,82 @@ namespace Enf.OcsFFT.App.Views
             double liveTimeOffset = 0.0;
             if (_liveRunning && _liveRecord != null)
             {
-                uint[] words;
-                int[] liveSeams;
-                long heldCount;
-                int snapshotRate;
-                long absoluteBase;
-                lock (_liveGate)
+                // R620: every one of these is now written inside a loop, and
+                // the C# definite-assignment rules do not look inside a loop
+                // body. Seed them all — an uninitialised liveSeams here would
+                // be CS0165 on his machine and nowhere else, which is the
+                // failure mode §26.1 is about (no C# compiler in the agent
+                // sandbox; every check we run is a text lint).
+                uint[] words = null;
+                int[] liveSeams = new int[0];
+                long heldCount = 0L;
+                int snapshotRate = 0;
+                long absoluteBase = 0L;
+                // R620 (audit defect #11): the 32 MB that used to be
+                // allocated INSIDE this lock.
+                //
+                // LatestContiguousWithGapContext's first act is
+                // `new uint[want]` — with the default 8,000,000-sample span
+                // that is 32 MB on the Large Object Heap, allocated and
+                // copied while holding _liveGate, which is the very lock
+                // DrainLiveIngest(false) needs (it TryEnters and gives up).
+                // So every decode pass stalled the capture drain for an LOH
+                // allocation plus a possible gen-2 collection, ~twice a
+                // second, and that is why _liveIngest grows and why
+                // _budgetRefusals can be non-zero on a 512 MiB budget.
+                //
+                // Now: ask the size under the lock (allocates nothing), grow
+                // a REUSED buffer outside it, and let the lock cover only the
+                // copy. In the steady state — record longer than the span —
+                // the planned size stops changing and the per-pass sample
+                // allocation becomes ZERO.
+                long wantSpan = LiveDecodeSpanSamples();
+                if (wantSpan > int.MaxValue) wantSpan = int.MaxValue;
+                if (wantSpan < 2L) wantSpan = 2L;
+                int wordCount = 0;
+                for (int attempt = 0; attempt < 2; attempt++)
                 {
-                    heldCount = _liveRecord.Count;
-                    // R603 / D2: record sample 0 is absolute sample
-                    // DroppedSamples once the ring has wrapped — never 0.
-                    absoluteBase = _liveRecord.OldestAbsoluteSample;
-                    // R603 / D1: the span is the user's choice now, not a
-                    // hard 250,000. The decoder still never sees more than
-                    // one planner window at a time.
-                    long wantSpan = LiveDecodeSpanSamples();
-                    if (wantSpan > int.MaxValue) wantSpan = int.MaxValue;
-                    if (wantSpan < 2L) wantSpan = 2L;
-                    words = _liveRecord.LatestContiguousWithGapContext((int)wantSpan, out liveSeams);
-                    snapshotRate = _liveRate;
+                    int need;
+                    lock (_liveGate)
+                    {
+                        heldCount = _liveRecord.Count;
+                        // R603 / D2: record sample 0 is absolute sample
+                        // DroppedSamples once the ring has wrapped — never 0.
+                        absoluteBase = _liveRecord.OldestAbsoluteSample;
+                        snapshotRate = _liveRate;
+                        need = _liveRecord.PlanLatestContiguousWithGapContext((int)wantSpan);
+                        if (need <= 0) { wordCount = 0; break; }
+                        if (_liveDecodeScratch != null && _liveDecodeScratch.Length >= need)
+                        {
+                            wordCount = _liveRecord.CopyLatestContiguousWithGapContext(
+                                _liveDecodeScratch, (int)wantSpan, out liveSeams);
+                            break;
+                        }
+                    }
+                    // Outside the lock, where a 32 MB LOH allocation belongs.
+                    // One retry only: the second pass either fits or the
+                    // record grew again, and a bounded loop cannot spin.
+                    _liveDecodeScratch = new uint[need];
                 }
-                if (words != null && words.Length > 1 && snapshotRate > 0)
+                words = wordCount > 0 ? _liveDecodeScratch : null;
+                if (words != null && wordCount > 1 && snapshotRate > 0)
                 {
                     int lanes = _liveLaneExtent;
                     // The live chart uses the lane glitch filters. Decode the
                     // same kind of filtered samples, not the untouched ring;
                     // the ring itself stays raw for freezing and re-filtering.
                     int ignoredSuppressed;
-                    uint[] shown = LogicFilter.Apply(words, ChannelCatalog.DigitalInputCount,
+                    // The scratch is a REUSED buffer, so its Length is a
+                    // high-water mark, not this slice's size. Hand the filter
+                    // exactly wordCount samples — passing the whole buffer
+                    // would decode a tail of stale words from an earlier pass.
+                    uint[] windowWords = words;
+                    if (wordCount != words.Length)
+                    {
+                        windowWords = new uint[wordCount];
+                        Array.Copy(words, windowWords, wordCount);
+                    }
+                    uint[] shown = LogicFilter.Apply(windowWords, ChannelCatalog.DigitalInputCount,
                         _laneMinSamples, 0, 0, liveSeams, out ignoredSuppressed);
                     decodeCapture = new LogicCapture(shown, snapshotRate, lanes)
                     {
@@ -6067,7 +6139,7 @@ namespace Enf.OcsFFT.App.Views
                     };
                     // R603 / D2: the dropped samples ARE elapsed stream time.
                     // Count alone froze every decode timestamp after a wrap.
-                    liveTimeOffset = Math.Max(0.0, absoluteBase + heldCount - words.Length) / snapshotRate;
+                    liveTimeOffset = Math.Max(0.0, absoluteBase + heldCount - wordCount) / snapshotRate;
                     liveSnapshot = true;
                 }
             }

@@ -1568,3 +1568,103 @@ and returning one rate handler to a bare null each fail it by name.
 
 #3/#4/#5 are one family — the integrity accounting — and are the next
 round.
+
+
+# §30 R620 — further down the ranked list
+
+Working the audit's table top-down. Re-reading it against the tree
+first, because several entries had already been closed:
+
+| # | status |
+|---|---|
+| 1 | closed R613 |
+| 2, 10 | closed R619 |
+| 3, 4, 5 | **already closed by R613** — the integrity sum is `_liveStreamOverruns + _liveRefusedPayloadSamples + _liveIngestRefused`, and the display was relabelled |
+| 12 | **already closed** — `_liveDirty` is `volatile` |
+| 14 | **already covered** — the `delta ∈ (1, 0x8000)` witness is *"a missing event is not silently stitched"*, and `mirror_r606_decode_transport` is the transport half |
+| **6, 11** | **this round** |
+
+## §30.1 Defect #6 — the signal nobody read
+
+`LogicBlockHeader.Seq` is parsed in `LogicBlock.cs:105` and read by
+nobody. On the push leg that was survivable — R613 made `Header.First`
+serial arithmetic the witness there, and `PushSeq` guards datagram
+order. But the **poll leg** (`LOGIC_STREAM_READ`, 0x22) had **no
+continuity check of any kind**. A lost reply was invisible unless the
+board happened to report `dropped`.
+
+And a lost reply is not hypothetical: `SendCommand(..., 2)` retries. If
+the first reply is lost, the board has already consumed those samples
+and the retry returns a **fresh** block. The old code spliced straight
+over the hole.
+
+The firmware makes `Seq` trustworthy for exactly this. One counter,
+`dev->logic_block_seq`, post-incremented only when a block is really
+built — the empty case breaks out at `if (words_read == 0u)` **before**
+the increment (`enf_ctl.c:1071-1078`). So consecutive non-empty replies
+carry consecutive sequence numbers, and a jump means blocks the board
+built that this host never received.
+
+Checked now with **unchecked 16-bit serial arithmetic**, so the
+65535 → 0 wrap is an ordinary delta of 1 and never a false
+65 535-block hole. Counted into `LogicPollBlockGaps` /
+`LogicPollBlockGapEvents`, reset per stream, and printed in the status
+line **only when non-zero** — a permanent "block gaps 0" trains the eye
+to skip the line.
+
+## §30.2 Defect #11 — 32 MB of LOH inside the live lock
+
+```csharp
+lock (_liveGate)
+{
+    ...
+    words = _liveRecord.LatestContiguousWithGapContext((int)wantSpan, out liveSeams);
+}
+```
+
+That method's first act is `new uint[want]`. At the default
+8,000,000-sample span that is **32 MB on the Large Object Heap**,
+allocated *and* copied while holding `_liveGate` — the very lock
+`DrainLiveIngest(false)` needs, which `TryEnter`s and gives up. So
+every decode pass stalled the capture drain for an LOH allocation plus
+a possible gen-2 collection, roughly twice a second. That is why
+`_liveIngest` grows and why `_budgetRefusals` can be non-zero on a
+512 MiB budget.
+
+Now: `PlanLatestContiguousWithGapContext` asks the size under the lock
+and allocates nothing; the buffer is grown **outside** the lock and
+**reused**; `CopyLatestContiguousWithGapContext` fills it under the
+lock. In the steady state — record longer than the span — the planned
+size stops changing and the per-pass sample allocation is **zero**.
+
+Two details that matter:
+
+* The consumer honours `wordCount`, never `_liveDecodeScratch.Length`.
+  A reused buffer's capacity is a high-water mark; handing the whole
+  thing to the filter would decode a tail of **stale words from an
+  earlier pass**.
+* `CopyLatestContiguousWithGapContext` **throws** on a short
+  destination rather than truncating. A quietly short decode window is
+  the exact bug class this file keeps fixing.
+
+## §30.3 One caught in flight
+
+Moving that code into a `for` loop made five locals assigned only
+inside the loop body, and C# definite-assignment does not look inside a
+loop. `int[] liveSeams;` would have been **CS0165 on his machine and
+nowhere else** — §26.1's failure mode exactly, since there is no C#
+compiler in the agent sandbox. All five are seeded at declaration.
+
+## §30.4 What is left
+
+| # | defect | severity |
+|---|---|---|
+| 7 | samples discarded when `_liveStop` lands between dequeue and write | low |
+| 8 | `Flush()`'s `false` ignored at stop | low |
+| 9 | `LiveIngestBuffer.Reset()` discards unseamed (no caller today) | low |
+| 13 | two `DroppedSamples` properties with opposite meanings | low (footgun) |
+
+The ranked table is down to four low-severity entries. The remaining
+**high-value** work is §25.4's list — the dead packed encoder, the
+4096-window prefix truncation, SPI-without-CS, the duty gate, the chart
+tail cap — which is where the next rounds go.

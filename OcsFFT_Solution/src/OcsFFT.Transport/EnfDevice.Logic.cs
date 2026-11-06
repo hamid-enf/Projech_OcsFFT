@@ -315,6 +315,38 @@ namespace Enf.OcsFFT.Transport
             src.Clear();
         }
 
+        // R620 (audit defect #6) -- THE POLL LEG'S ONLY CONTINUITY SIGNAL.
+        //
+        // LogicBlockHeader.Seq is parsed in LogicBlock.cs and, until now,
+        // read by nobody. On the PUSH leg that was defensible: R613 made
+        // Header.First serial arithmetic the witness there, and PushSeq
+        // guards the datagram order. But the POLL leg (LOGIC_STREAM_READ,
+        // 0x22) had NO continuity check of any kind -- a lost response was
+        // invisible unless the board itself happened to report `dropped`.
+        //
+        // The firmware makes Seq trustworthy for exactly this: ONE counter
+        // (dev->logic_block_seq) is post-incremented only when a block is
+        // really built and emitted -- enf_ctl.c:1078, with the empty case
+        // breaking out at `if (words_read == 0u)` BEFORE the increment. So
+        // consecutive non-empty replies carry consecutive seq, and a jump
+        // means the board built blocks this host never received. That is
+        // precisely the case a command retry produces: the board consumes
+        // the samples, the reply is lost, the retry returns a FRESH block.
+        // The old code spliced straight over it.
+        private int _logicPollLastBlockSeq = -1;   // -1 = no block seen yet
+        private long _logicPollBlockGaps;          // blocks the board built, we never got
+        private long _logicPollBlockGapEvents;     // how many discontinuities
+
+        /// <summary>R620: blocks the board emitted on the poll leg that never
+        /// reached this host, counted from LogicBlockHeader.Seq. Zero on a
+        /// healthy link; non-zero means whole blocks vanished and the samples
+        /// either side of them are NOT contiguous.</summary>
+        public long LogicPollBlockGaps { get { return Interlocked.Read(ref _logicPollBlockGaps); } }
+
+        /// <summary>R620: how many separate poll-leg discontinuities produced
+        /// <see cref="LogicPollBlockGaps"/>.</summary>
+        public long LogicPollBlockGapEvents { get { return Interlocked.Read(ref _logicPollBlockGapEvents); } }
+
         private void ResetLogicPushQueue()
         {
             lock (_logicPushGate)
@@ -325,6 +357,9 @@ namespace Enf.OcsFFT.Transport
                 _logicPushHasSequence = false;
                 _logicPushLastSequence = 0;
                 _logicPushQueueOverflowed = false;
+                _logicPollLastBlockSeq = -1;                 // R620: per-stream, like the push witness
+                Interlocked.Exchange(ref _logicPollBlockGaps, 0);
+                Interlocked.Exchange(ref _logicPollBlockGapEvents, 0);
                 Interlocked.Exchange(ref _logicPushQueueRejectedEvents, 0);
             }
         }
@@ -595,6 +630,21 @@ namespace Enf.OcsFFT.Transport
             Buffer.BlockCopy(body, 4, blkBytes, 0, blkLen);
             LogicBlock blk = LogicBlock.Parse(blkBytes);
             actualRateHz = blk.Header.RateHz;
+            // R620 (audit defect #6): the one continuity signal this leg has.
+            // Unsigned 16-bit serial arithmetic, so the 65535 -> 0 wrap is an
+            // ordinary delta of 1 and never a false alarm. delta == 0 would be
+            // the same block twice (the board never does that; treat it as no
+            // news rather than invent a negative gap).
+            if (_logicPollLastBlockSeq >= 0)
+            {
+                ushort seqDelta = unchecked((ushort)(blk.Header.Seq - _logicPollLastBlockSeq));
+                if (seqDelta > 1)
+                {
+                    Interlocked.Add(ref _logicPollBlockGaps, (long)(seqDelta - 1));
+                    Interlocked.Increment(ref _logicPollBlockGapEvents);
+                }
+            }
+            _logicPollLastBlockSeq = blk.Header.Seq;
             if (blk.Header.Samples == 0 || blk.Pairs.Count == 0)
             {
                 return new ushort[0];

@@ -306,6 +306,73 @@ namespace Enf.OcsFFT.Core.Capture
             return Tail(want);
         }
 
+        /// <summary>R620 (audit defect #11) — how many samples
+        /// <see cref="LatestContiguousWithGapContext"/> is about to return,
+        /// WITHOUT allocating anything.
+        ///
+        /// <para>The caller holds the record lock while it calls that method,
+        /// and the method's first act is <c>new uint[want]</c> — up to 32 MB
+        /// on the Large Object Heap, every decode pass, inside the one lock
+        /// the live drain needs. Asking the size first lets the caller own
+        /// (and reuse) the buffer, so the lock covers only the copy.</para></summary>
+        public int PlanLatestContiguousWithGapContext(int maxSamples)
+        {
+            if (maxSamples <= 0 || _count <= 0) return 0;
+            int cap = _lastFrameSamples > 0 ? Math.Min(maxSamples, _lastFrameSamples) : maxSamples;
+            int want = (int)Math.Min((long)cap, _count);
+            long sliceStart = _dropped + (_count - want);
+            if (want < int.MaxValue && _count > want && _burstStartsAbs.Count > 0
+                && _burstStartsAbs[_burstStartsAbs.Count - 1] == sliceStart)
+            {
+                want = want + 1;   // the same one-sample lead-in that method takes
+            }
+            return (int)Math.Min((long)want, _count);
+        }
+
+        /// <summary>R620 (audit defect #11) — the same slice as
+        /// <see cref="LatestContiguousWithGapContext"/>, written into a buffer
+        /// the CALLER owns and reuses. Returns the number of samples written.
+        ///
+        /// <para>Identical selection logic, zero allocation for the samples
+        /// themselves. <paramref name="destination"/> must be at least
+        /// <see cref="PlanLatestContiguousWithGapContext"/> long; a short one
+        /// is refused rather than quietly truncated, because a silently short
+        /// decode window is exactly the class of bug this file keeps
+        /// fixing.</para></summary>
+        public int CopyLatestContiguousWithGapContext(uint[] destination, int maxSamples,
+            out int[] burstStarts)
+        {
+            burstStarts = new int[0];
+            if (destination == null) throw new ArgumentNullException("destination");
+            int want = PlanLatestContiguousWithGapContext(maxSamples);
+            if (want <= 0) return 0;
+            if (destination.Length < want)
+            {
+                throw new ArgumentException("The destination holds " + destination.Length
+                    + " samples but this slice needs " + want
+                    + "; call PlanLatestContiguousWithGapContext first.", "destination");
+            }
+            long skip = _count - want;
+            long written = 0;
+            long chunkStart = 0;
+            for (int c = 0; c < _chunks.Count && written < want; c++)
+            {
+                int front = c == 0 ? _head : 0;
+                int have = _chunkCounts[c] - front;
+                long chunkEnd = chunkStart + have;
+                if (chunkEnd > skip)
+                {
+                    long localStart = Math.Max(0L, skip - chunkStart);
+                    int take = (int)Math.Min((long)(have - localStart), want - written);
+                    Array.Copy(_chunks[c], front + (int)localStart, destination, (int)written, take);
+                    written += take;
+                }
+                chunkStart = chunkEnd;
+            }
+            burstStarts = ProjectBurstStarts(_dropped + (_count - written), (int)written);
+            return (int)written;
+        }
+
         /// <summary>The newest <paramref name="maxSamples"/> samples (fewer when
         /// the record is shorter). This is what a live chart draws.</summary>
         public uint[] Tail(int maxSamples)

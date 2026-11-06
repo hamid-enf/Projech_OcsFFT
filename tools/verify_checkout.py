@@ -487,11 +487,17 @@ MARKERS = [
     ("R619", "a rate change releases the live record only when no run owns it",
      "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
      "ReleaseLiveRecordOnRateChange", None),
+    ("R620", "the poll leg checks the board's block sequence",
+     "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs",
+     "_logicPollLastBlockSeq", None),
+    ("R620", "the live decode buffer is reused outside the record lock",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
+     "CopyLatestContiguousWithGapContext", None),
     # The stamp marker is owned by the NEWEST round -- every round bumps it,
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.619";', None),
+     'public const string Id = "R282.620";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",
