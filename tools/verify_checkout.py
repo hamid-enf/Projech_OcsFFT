@@ -479,11 +479,13 @@ MARKERS = [
      "firmware/enf/enf_stm32_port.c", "if (!(la_running != 0u && la_circular_mode != 0u))", None),
     ("R617", "the worst gap between logic polls is measured and reported",
      "firmware/enf/enf_logic.c", "ENF_LogicPollGapMaxUs", None),
+    ("R618", "the diag line derives the ring budget instead of quoting a constant",
+     "firmware/enf/enf_stm32_port.c", "vs ring budget %lu us", None),
     # The stamp marker is owned by the NEWEST round -- every round bumps it,
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.617";', None),
+     'public const string Id = "R282.618";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",

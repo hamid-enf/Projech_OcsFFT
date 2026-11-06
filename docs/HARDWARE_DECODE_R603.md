@@ -1393,3 +1393,89 @@ the board has not been re-flashed since, it is still running
 `budget = 4` and the 16× relief never reached the bench. The new
 `DBG la:` line is also the marker: if it does not appear after a Live
 run, the chip is not running this firmware.
+
+
+# §28 R618 — §27's arithmetic was wrong, and the board now does its own
+
+The owner mentioned, in passing, that he had changed no Cube settings —
+the project is exactly what is in GitHub. That is an invitation to
+**read** rather than assume, and `firmware/cube/projeh_ocs_fft.ioc` is
+in this repository:
+
+```
+USART1.BaudRate=1000000
+```
+
+**Not 115200.** §27 costed the diagnostic line at the baud rate I
+assumed. At the real one:
+
+| line | chars | §27 claimed | truth @1 Mbaud |
+|---|---|---|---|
+| NOT STARTED + pwm OFF | ~172 | 14.93 ms | **1.72 ms** |
+| tones on + pwm on | ~241 | 20.92 ms | **2.41 ms** |
+
+| rate | ring budget | 2.41 ms line |
+|---|---|---|
+| 2 MS/s | 32.64 ms | 7.4 % |
+| 5 MS/s | 13.06 ms | 18.5 % |
+| 10 MS/s | 6.53 ms | 36.9 % |
+
+**So the diagnostic is not the cause of the seams at any rate.** §27's
+headline claim — "from 5 MS/s up this alone destroys a span once a
+second" — is **withdrawn**.
+
+What survives: 2.41 ms of blocking transmit is still 18.5 % of the
+budget at 5 MS/s and 37 % at 10 MS/s, spent on scaffolding, inside the
+one loop that must not stall. R617's change stands on that ground
+instead. It is a contributor, not the culprit.
+
+## §28.1 The third one
+
+This is the **third** time in five rounds that a name or a number came
+from context instead of from the declaration: `\u00b7` against a literal
+`·` (R611), the invented `EnfLogicPushEvent` (R613), `ReceiveBufferBytes`
+on the wrong class (R616) — and now a baud rate that was sitting in a
+tracked file the whole time. §26.3 said *read the declaration*. The rule
+is right; I keep applying it to C# and forgetting that the Cube
+configuration is a declaration too.
+
+## §28.2 The repair: the board states its own budget
+
+The fix is not to recompute the constant correctly. It is to stop
+shipping a hand-computed constant inside a diagnostic at all. The
+`DBG la:` line now derives the budget from `la_depth` and
+`la_actual_rate` — **the very variables the discard branch in
+`la_stream_queue_rle` tests** — and states its own verdict:
+
+```
+DBG la: worst poll gap 41230 us vs ring budget 13056 us
+        (depth 65536, rate 5000000 Hz)
+        - OVER BUDGET: the board discarded spans; the seam is the board
+```
+
+or
+
+```
+        - within budget: the board was NOT starved; hunt elsewhere
+```
+
+and, before any stream has run, `DBG la: no logic stream has run yet` —
+so an absent number is never read as a good one.
+
+Neither `la_depth` nor `la_actual_rate` is cleared on stop, so the line
+describes the run that just ended. There is nothing in it to trust: it
+is the board reporting its own geometry against its own measurement.
+
+## §28.3 Where the hunt stands
+
+I no longer have a suspect for the seams. What I have is an instrument
+that will produce the first hard number from the board in this entire
+investigation, and a verdict that cuts the search space in half
+whichever way it falls:
+
+- **over budget** — the board was starved; the gap size says by how
+  much, and the hunt is inside the Cube `while(1)`.
+- **within budget** — the starvation theory is dead, the board is
+  keeping up, and every remaining explanation lives on the host or the
+  wire. That would also retire D1/§24's whole saturation-spiral account
+  as the cause of *this* symptom.

@@ -153,6 +153,11 @@ static uint8_t  uart_started;
  * further down; C merges them, so no value moves. */
 static uint8_t la_running;
 static uint8_t la_circular_mode;
+/* R618: and the two the diag line needs to state its OWN budget rather
+ * than quote a number I worked out by hand. Neither is cleared on stop,
+ * so after a run they still describe the run that just ended. */
+static uint32_t la_depth;
+static uint32_t la_actual_rate;
 
 static uint16_t port_uart_rx(void *ctx, uint8_t *out, uint16_t cap)
 {
@@ -2536,15 +2541,35 @@ static void dac_diag_line(void)
     } else {
         printf("DBG pwm: OFF (ENF_PWM_Setup(freq_hz, duty_pct) starts it)\n");
     }
-    /* R617: the worst gap between two ENF_LogicStreamPoll calls in the last
-     * stream, in microseconds. Printed here because here is the one place
-     * that is guaranteed NOT to be inside a stream. Read it against the raw
-     * ring budget (depth - 256) / rate: 13056 us at 5 MS/s for a 65536-deep
-     * ring. Over budget means the board threw the span away -- the seam is
-     * the board being starved, not the wire. */
-    printf("DBG la: worst poll gap %lu us in the last stream"
-           " (budget = (depth-256)/rate; 13056 us at 5 MS/s, depth 65536)\n",
-           (unsigned long)ENF_LogicPollGapMaxUs(&ENF_DeviceInstance));
+    /* R617/R618: the worst gap between two ENF_LogicStreamPoll calls in
+     * the last stream, against the budget THIS BOARD actually had.
+     *
+     * R618: the first version of this line quoted "13056 us at 5 MS/s"
+     * -- my own arithmetic, baked into a diagnostic. A diagnostic that
+     * carries someone's hand-computed constant is a diagnostic that can
+     * be confidently wrong, and mine already had been (R617 costed the
+     * UART at 115200 baud; the .ioc in this repo says 1000000). So the
+     * line now derives the budget from la_depth and la_actual_rate --
+     * the very variables the discard branch in la_stream_queue_rle
+     * tests -- and states its own verdict. Nothing here to trust. */
+    {
+        uint32_t gap_us = ENF_LogicPollGapMaxUs(&ENF_DeviceInstance);
+        uint32_t safe   = (la_depth > 256u) ? (la_depth - 256u) : la_depth;
+        uint32_t budget = (la_actual_rate > 0u)
+            ? (uint32_t)(((uint64_t)safe * 1000000ull) / (uint64_t)la_actual_rate)
+            : 0u;
+        if (la_depth == 0u || la_actual_rate == 0u) {
+            printf("DBG la: no logic stream has run yet\n");
+        } else {
+            printf("DBG la: worst poll gap %lu us vs ring budget %lu us"
+                   " (depth %lu, rate %lu Hz) - %s\n",
+                   (unsigned long)gap_us, (unsigned long)budget,
+                   (unsigned long)la_depth, (unsigned long)la_actual_rate,
+                   (gap_us > budget)
+                     ? "OVER BUDGET: the board discarded spans; the seam is the board"
+                     : "within budget: the board was NOT starved; hunt elsewhere");
+        }
+    }
 }
 
 /* ---- the port ------------------------------------------------------------ */
