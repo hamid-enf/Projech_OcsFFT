@@ -673,6 +673,47 @@ check("L63 the strip keeps the name SetWorkspaceMode toggles",
       'x:Name="DecodeFilterRow"' in XAML)
 
 
+
+# --------------------------------------------------------------------
+# L64..L68 - R612: the seam mark, and the number that explains it.
+CHART = read("OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs")
+
+check("L64 the seam tick overshoot is a NAMED constant, not a magic 0.14",
+      "private const double SeamTickOvershoot" in CHART
+      and "baseY - SeamTickOvershoot * ampY" in CHART)
+
+check("L65 it is drawn OUTSIDE the legal 0/1 range on purpose",
+      "(1.0 + SeamTickOvershoot) * ampY" in CHART,
+      "a lane can only be 0 or 1, so anything outside cannot be data")
+
+check("L66 integrity counts only REAL loss, never ring rotation",
+      "_livePushGapSamples" in LA and "_liveIngestRefused" in LA
+      and "long offered = totalReceived + missing;" in LA
+      and "ringDropped" not in LA[LA.index("long missing ="):LA.index("double integrity")],
+      "the ring rotating means the window moved, nothing is missing")
+
+check("L67 the status line NAMES the mark instead of leaving it a mystery",
+      "that mark is NOT noise" in LA and "not adjacent in time" in LA)
+
+check("L68 and says why a low integrity reads as nonsense",
+      "there is no continuous stream left to decode" in LA)
+
+
+def integrity(received, missing):
+    offered = received + missing
+    return 100.0 * received / offered if offered > 0 else 100.0
+
+
+check("L69 integrity is 100 % when nothing was lost",
+      integrity(1000000, 0) == 100.0)
+check("L70 integrity falls with loss, and is never negative or over 100",
+      all(0.0 <= integrity(r, m) <= 100.0
+          for r in (0, 1, 1000, 10 ** 7) for m in (0, 1, 1000, 10 ** 7)))
+check("L71 a 60 % nonsense rate corresponds to a 40 % integrity",
+      abs(integrity(400000, 600000) - 40.0) < 1e-9,
+      "his 5 MS/s report and the readout are the same sentence")
+
+
 # --------------------------------------------------------------------
 if __name__ == "__main__":
     bad = [c for c in CHECKS if not c[1]]

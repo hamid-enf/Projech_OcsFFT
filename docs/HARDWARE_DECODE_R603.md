@@ -829,3 +829,112 @@ hole — and that block is correctly **not** a seam. Drain to empty
 first; the single block that follows is the one carrying post-gap data.
 That is precisely the discipline the header of `LiveIngestBufferTests`
 demands, and it earned its keep again.
+
+---
+
+# §23 — R612: the mark he could not read
+
+> «یک پالس ضربه … یک کمی هم دامنه منفی … از ناحیه چپ و راست سیگنال
+> قطع میشه»
+
+He described it precisely, zoomed into it, and could not tell whether
+it was noise, a wiring fault or a bug. It is none of those. It is the
+chart's **seam mark**, and it is drawn on purpose.
+
+## §23.1 The glyph, and why it is shaped that way
+
+`DigitalLaneChart`, at every discontinuity:
+
+```
+x − 0.80   the trace ends and BREAKS (NaN)     "data stops here"
+x − 0.45   a vertical tick from −0.14 to +1.14 of the lane amplitude
+x          the trace resumes at the post-gap level
+```
+
+The overshoot is the whole point. **A digital lane can only ever be 0
+or 1**, so anything drawn outside that range is, by construction, not
+data. It cannot be mistaken for a level because no level can live
+there. He read it as "about 5 % past the line"; it is 14 %.
+
+The two NaN breaks are what he saw as the trace being "cut from the
+left and right".
+
+## §23.2 It is the honest consequence of R610 and R611
+
+Before those rounds these holes existed and were **invisible**. The
+record spliced straight across them, the planner saw one contiguous
+run, and the decoder read a bit cell half from before the gap and half
+from after — producing wrong words with no warning at all.
+
+A visible mark is strictly better than a silent lie. But it is only
+better **if the user can read it**, and nothing in the UI said what it
+meant. That was a real failure, and this round fixes it: whenever
+integrity is below 100 % the live line now names the mark in words.
+
+## §23.3 The number that actually answers his question
+
+New in the live status line:
+
+```
+INTEGRITY 41.3% — 2,840,112 samples never arrived. Each gap is drawn on
+every lane as a vertical tick through the rails with the trace broken
+either side: that mark is NOT noise and NOT a glitch on your wire …
+Decoders stop at every one, which is why a low integrity reads as
+nonsense: there is no continuous stream left to decode.
+```
+
+Ring eviction is deliberately **not** counted. The ring rotating means
+the rolling window moved; nothing is missing. Only the two real losses
+count — the board's link overruns, and this PC's ingest refusals — and
+the line distinguishes them, because the fix is different for each.
+
+**"5 MS/s decodes to nonsense" and "integrity is 40 %" are the same
+sentence.** A decoder cannot read samples that do not exist.
+
+## §23.4 Where the loss is NOT coming from
+
+Worth stating, because the obvious suspect is innocent. His 3-lane SPI
+with a 250 kHz SCLK costs, on the wire:
+
+| rate | RLE | packed | on a ~10 MB/s link |
+|---|---|---|---|
+| 1 MS/s | 3.0 MB/s | 0.38 MB/s | 4 % |
+| 2 MS/s | 3.0 MB/s | 0.75 MB/s | 8 % |
+| 5 MS/s | 3.0 MB/s | 1.88 MB/s | 19 % |
+| 10 MS/s | 3.0 MB/s | 3.75 MB/s | 30 % |
+
+The RLE form is **flat** in the sample rate — edges belong to the
+signal, not to the clock you watch it with. So bandwidth is not the
+wall: even 10 MS/s is a third of the link.
+
+## §23.5 The mechanism that does scale
+
+`ENF_LOGIC_STREAM_MAX_PAIRS` is **340**, and `enf_logic.c` takes at
+most **4 blocks per poll** (`budget = flush ? 16 : 4`). The board's
+edge ceiling is therefore `4 × 340 × polls_per_second`:
+
+| polls/s | edges/s the board can ship |
+|---|---|
+| 125 | 170,000 |
+| 250 | 340,000 |
+| 500 | 680,000 |
+| 1000 | 1,360,000 |
+
+A 250 kHz SCLK on three lanes needs about 750,000 edges/s — **551
+polls/s** at four blocks each.
+
+And here is the part that scales with sample rate even though the
+signal does not: **at 1 MS/s, two edges closer than 1 µs merge into
+one. At 10 MS/s they are resolved separately — and so is every 100 ns
+ring and reflection on the wire.** The edge count the board must ship
+climbs toward the signal's true edge count while the pair budget per
+poll stays fixed.
+
+That matches his curve, and it is cheap to confirm: the per-lane edge
+counts in the live status line should rise **faster than linearly** in
+the rate if ringing is being resolved. If they do, the host-side
+minimum-pulse filter is the wrong tool (it runs after acquisition) and
+the fix belongs on the board — a wider pair budget, a higher poll rate,
+or a hardware glitch filter.
+
+**Not yet confirmed. The instrumentation to confirm it now exists.**

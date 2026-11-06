@@ -130,6 +130,38 @@ namespace Enf.OcsFFT.Charting.Views
         private uint[] _fastBlockAnd;
         private uint[] _fastBlockEndWord;
         private bool[] _fastBlockHasSeam;
+
+        /// <summary>R612: THE SEAM MARK - how far the tick overshoots the
+        /// lane rails, as a fraction of the lane amplitude.
+        ///
+        /// This is the glyph a user sees as "a strange impulse that goes
+        /// slightly past the line, with the trace cut either side of it",
+        /// and it is the single most misread thing the chart draws. It is
+        /// NOT noise, NOT a glitch on his wire, and NOT a decode fault. It
+        /// is a DISCONTINUITY: the samples to its left and the samples to
+        /// its right are not adjacent in time, because the stream lost the
+        /// samples in between.
+        ///
+        /// The shape is deliberate and each part carries meaning:
+        ///   x - 0.80  the trace ends and BREAKS (NaN)   - "data stops here"
+        ///   x - 0.45  a vertical tick from -OVER to 1+OVER through both
+        ///             rails - deliberately outside the legal 0/1 range so
+        ///             it can never be mistaken for a level
+        ///   x         the trace resumes at the post-gap level
+        ///
+        /// It overshoots BECAUSE a digital lane can only ever be 0 or 1:
+        /// anything drawn outside that range is, by construction, not data.
+        /// That is the whole point of the glyph.
+        ///
+        /// Its presence is the honest consequence of R610/R611. Before
+        /// those rounds these holes existed and were INVISIBLE - the record
+        /// spliced across them and the decoder read straight through,
+        /// producing wrong words with no warning at all. A visible mark is
+        /// strictly better than a silent lie, but it is only better if the
+        /// user can read it, so the live status line names it in words
+        /// whenever integrity is below 100 %.</summary>
+        private const double SeamTickOvershoot = 0.14;
+
         private readonly List<int>[] _fastLaneEvents = new List<int>[LaneCount];
         private readonly bool[] _fastLaneOverflow = new bool[LaneCount];
         private readonly int[] _fastLanePointEst = new int[LaneCount];
@@ -1689,8 +1721,9 @@ namespace Enf.OcsFFT.Charting.Views
                                 double xR = t0 + sSample * dt;
                                 EmitInto(xs, ys, ref pc, xL, baseY + previous * ampY);
                                 EmitInto(xs, ys, ref pc, xL, double.NaN);
-                                EmitInto(xs, ys, ref pc, xT, baseY - 0.14 * ampY);
-                                EmitInto(xs, ys, ref pc, xT, baseY + 1.14 * ampY);
+                                // R612: the seam mark. See SeamTickOvershoot.
+                                EmitInto(xs, ys, ref pc, xT, baseY - SeamTickOvershoot * ampY);
+                                EmitInto(xs, ys, ref pc, xT, baseY + (1.0 + SeamTickOvershoot) * ampY);
                                 EmitInto(xs, ys, ref pc, xT, double.NaN);
                                 EmitInto(xs, ys, ref pc, xR, baseY + sLvl * ampY);
                                 previous = sLvl;
@@ -1719,8 +1752,9 @@ namespace Enf.OcsFFT.Charting.Views
                                 double xR = t0 + i * dt;
                                 EmitInto(xs, ys, ref pc, xL, baseY + previous * ampY);
                                 EmitInto(xs, ys, ref pc, xL, double.NaN);
-                                EmitInto(xs, ys, ref pc, xT, baseY - 0.14 * ampY);
-                                EmitInto(xs, ys, ref pc, xT, baseY + 1.14 * ampY);
+                                // R612: the seam mark. See SeamTickOvershoot.
+                                EmitInto(xs, ys, ref pc, xT, baseY - SeamTickOvershoot * ampY);
+                                EmitInto(xs, ys, ref pc, xT, baseY + (1.0 + SeamTickOvershoot) * ampY);
                                 EmitInto(xs, ys, ref pc, xT, double.NaN);
                                 EmitInto(xs, ys, ref pc, xR, baseY + level * ampY);
                                 previous = level;

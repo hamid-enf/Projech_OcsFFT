@@ -4461,8 +4461,34 @@ namespace Enf.OcsFFT.App.Views
                 + " / timer " + FormatRate(timerRate)
                 + " / host RX " + FormatRate((int)Math.Max(0.0, Math.Min(int.MaxValue, _liveMeasuredRxRate)));
             string quality = _liveLaneEdgeSummary.Length == 0 ? "" : "  ·  " + _liveLaneEdgeSummary;
+            // R612: STREAM INTEGRITY - the one number that explains the
+            // decode. He asked why 5 MS/s decodes to nonsense while 2 MS/s
+            // is mostly fine. The answer was never a decoder fault: a large
+            // fraction of the stream never arrives, and a decoder cannot
+            // read samples that do not exist.
+            //
+            // Ring eviction is deliberately NOT counted as loss. The ring
+            // rotating means the rolling window moved; nothing is missing
+            // from the stream, you simply are not keeping all of it. Only
+            // the two REAL losses count: the board's link overruns and this
+            // PC's ingest refusals.
+            long missing = System.Threading.Interlocked.Read(ref _livePushGapSamples)
+                + System.Threading.Interlocked.Read(ref _liveIngestRefused);
+            long offered = totalReceived + missing;
+            double integrity = offered > 0L ? (100.0 * totalReceived / offered) : 100.0;
             string loss = "  ·  stream drops " + ovr.ToString("N0", CultureInfo.InvariantCulture)
                 + "  ·  ring evicted " + ringDropped.ToString("N0", CultureInfo.InvariantCulture);
+            if (missing > 0L)
+            {
+                loss += "  ·  INTEGRITY " + integrity.ToString("0.0", CultureInfo.InvariantCulture)
+                    + "% — " + missing.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples never arrived. Each gap is drawn on every lane as a"
+                    + " vertical tick through the rails with the trace broken either side:"
+                    + " that mark is NOT noise and NOT a glitch on your wire, it is this"
+                    + " app saying the samples across it are not adjacent in time."
+                    + " Decoders stop at every one, which is why a low integrity reads"
+                    + " as nonsense: there is no continuous stream left to decode.";
+            }
             // R588: the triple buffer states its own position out loud. A
             // non-zero backlog is normal (the UI is simply behind); a non-zero
             // refusal count is a reportable fault and must never be hidden.
