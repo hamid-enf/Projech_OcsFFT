@@ -82,9 +82,11 @@ static uint16_t mock_uart_rx(void *ctx, uint8_t *buf, uint16_t cap)
     return n;
 }
 
+static uint64_t mock_now_advance_us = 0;   /* R614: per-reading clock step */
 static uint64_t mock_now(void *ctx)
 {
     (void)ctx;
+    mock_now_us += mock_now_advance_us;
     return mock_now_us;
 }
 
@@ -760,6 +762,130 @@ static int oracle_xfer_contents(uint8_t mode, uint16_t k, uint8_t mask, uint32_t
 
 /* XFER regressions: the production Poll/packer and a synthetic engine,
  * not a board timing or link-throughput test. */
+
+/* ------------------------------------------------------------------ */
+/* R614: the push poll is bounded by TIME, not by a block count.       */
+static void r614_poll_slice_tests(void)
+{
+    ENF_Port r614_port = mock_port;
+
+    /* A dense signal: every sample differs from the last, so each peek
+     * fills its pair budget and the early-break never fires. This is the
+     * owner's 5 MS/s case in miniature -- the loop is supply-limited, and
+     * what it emits per poll is decided purely by the budget rule. */
+    {
+        uint32_t i;
+        dev_reset();
+        r614_port.logic_stream_start = mock_logic_stream_start;
+        r614_port.logic_stream_read = mock_logic_stream_read;
+        r614_port.logic_stream_consume = mock_logic_stream_consume;
+        r614_port.logic_stream_peek_rle = mock_logic_stream_peek_rle;
+        r614_port.logic_stream_commit_rle = mock_logic_stream_commit_rle;
+        dev.port = &r614_port;
+        for (i = 0u; i < 8192u; i++) {
+            mock_logic_words[i] = (uint16_t)(i & 0x7Fu);
+        }
+        mock_logic_count = 8192u;
+        mock_stream_rpos = 0u;
+        mock_stream_dropped_next = 0u;
+        mock_now_us = 1000ull;
+
+        {
+            uint8_t lcfg2[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                                ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x20u, 0x00u, 0x00u,
+                                ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+            uint8_t push1[] = { 1u };   /* raw byte, not a TLV */
+            feed_cmd(ENF_CMD_SET_LOGIC, 230, lcfg2, (uint16_t)sizeof(lcfg2));
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 231, push1, (uint16_t)sizeof(push1));
+        }
+
+        /* The clock does not advance, so the slice never expires and the
+         * block cap is what stops the loop. The point of the test is that
+         * one poll now clears far more than the old hard-wired 4. */
+        capture_reset();
+        ENF_Poll(&dev);
+        check("r614: a backlogged poll drains past the old 4-block ceiling",
+              dg_count > 4);
+        check("r614: and stops at the block cap, never unbounded",
+              dg_count <= (int)ENF_LOGIC_POLL_MAX_BLOCKS);
+    }
+
+    /* The slice must actually yield. Advance the mock clock past the slice
+     * on every call and the loop may do one block and then must give the
+     * core back -- this is the property that keeps lwIP alive. */
+    {
+        uint32_t i;
+        dev_reset();
+        r614_port.logic_stream_start = mock_logic_stream_start;
+        r614_port.logic_stream_read = mock_logic_stream_read;
+        r614_port.logic_stream_consume = mock_logic_stream_consume;
+        r614_port.logic_stream_peek_rle = mock_logic_stream_peek_rle;
+        r614_port.logic_stream_commit_rle = mock_logic_stream_commit_rle;
+        dev.port = &r614_port;
+        for (i = 0u; i < 8192u; i++) {
+            mock_logic_words[i] = (uint16_t)(i & 0x7Fu);
+        }
+        mock_logic_count = 8192u;
+        mock_stream_rpos = 0u;
+        mock_stream_dropped_next = 0u;
+        mock_now_us = 1000ull;
+
+        {
+            uint8_t lcfg2[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                                ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x20u, 0x00u, 0x00u,
+                                ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+            uint8_t push1[] = { 1u };   /* raw byte, not a TLV */
+            feed_cmd(ENF_CMD_SET_LOGIC, 232, lcfg2, (uint16_t)sizeof(lcfg2));
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 233, push1, (uint16_t)sizeof(push1));
+        }
+
+        capture_reset();
+        mock_now_advance_us = ENF_LOGIC_POLL_SLICE_US + 1u;
+        ENF_Poll(&dev);
+        mock_now_advance_us = 0u;
+        check("r614: an expired slice yields the core after making progress",
+              dg_count >= 1 && dg_count <= 2);
+    }
+
+    /* Progress is non-negotiable. Even if the clock is already past the
+     * slice when the poll starts, the first step must still run, or a slow
+     * loop would stall the stream completely instead of merely lagging. */
+    {
+        uint32_t i;
+        dev_reset();
+        r614_port.logic_stream_start = mock_logic_stream_start;
+        r614_port.logic_stream_read = mock_logic_stream_read;
+        r614_port.logic_stream_consume = mock_logic_stream_consume;
+        r614_port.logic_stream_peek_rle = mock_logic_stream_peek_rle;
+        r614_port.logic_stream_commit_rle = mock_logic_stream_commit_rle;
+        dev.port = &r614_port;
+        for (i = 0u; i < 4000u; i++) {
+            mock_logic_words[i] = (uint16_t)(i & 0x7Fu);
+        }
+        mock_logic_count = 4000u;
+        mock_stream_rpos = 0u;
+        mock_stream_dropped_next = 0u;
+        mock_now_us = 1000ull;
+
+        {
+            uint8_t lcfg2[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                                ENF_TAG_LOGIC_DEPTH, 4u, 0xA0u, 0x0Fu, 0x00u, 0x00u,
+                                ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+            uint8_t push1[] = { 1u };   /* raw byte, not a TLV */
+            feed_cmd(ENF_CMD_SET_LOGIC, 234, lcfg2, (uint16_t)sizeof(lcfg2));
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 235, push1, (uint16_t)sizeof(push1));
+        }
+
+        capture_reset();
+        mock_now_advance_us = 1000000u;  /* a whole second per reading */
+        ENF_Poll(&dev);
+        mock_now_advance_us = 0u;
+        check("r614: the first step always runs, however late the clock is",
+              dg_count >= 1);
+    }
+    dev_reset();
+}
+
 static void xfer_live_progress_regressions(void)
 {
     static const uint8_t modes[] = {
@@ -5143,6 +5269,7 @@ int main(void)
         }
     }
 
+    r614_poll_slice_tests();
     xfer_live_progress_regressions();
     r604_packed_wire_tests();
     r604_hardware_decode_tests();

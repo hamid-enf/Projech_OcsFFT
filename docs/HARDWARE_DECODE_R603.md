@@ -1078,3 +1078,91 @@ can show 5 M samples but only by pausing follow.
 5. 64–100 MB of LOH per decode pass, the 32 MB tail copy taken **under
    `_liveGate`** — the lock the drain needs.
 6. Raise the live chart tail cap, or tell the user why it is there.
+
+---
+
+# §25 — R614: the poll is bounded by time, not by a block count
+
+§24 named the saturation spiral and ranked it first. This is the fix.
+
+## §25.1 What was wrong
+
+```c
+uint8_t budget = flush ? 16u : 4u;
+```
+
+Four datagrams per `ENF_Poll`. That is not a workload limit — it is a
+**granularity** limit. The board still has to ship every datagram the
+signal generates, so a small per-poll count does not reduce the work;
+it only raises the poll rate needed to get through it.
+
+At ~750k edges/s and 340 pairs per datagram the stream needs ~2,206
+datagrams/s, so a budget of 4 **silently required 551 polls/s,
+sustained, at every sample rate.**
+
+Nothing guaranteed that rate. There is no RTOS and no timer: `ENF_Poll`
+is called from the Cube `while(1)` loop, so the poll rate is *emergent*,
+and the pump's work per poll grows with the backlog. A service rate
+that falls as load rises is a spiral, and it is why the failure was a
+cliff rather than a slope.
+
+## §25.2 A count cannot express the real constraint
+
+The actual requirement is *"do not hold the loop so long that lwIP
+starves"*. That is a statement about **time**, and a block count is a
+poor proxy for it — one that was chosen when the rates were lower and
+then silently became the ceiling.
+
+```c
+uint8_t budget = flush ? 16u : ENF_LOGIC_POLL_MAX_BLOCKS;  /* 64 */
+...
+if (!slice_open) { slice_start_us = now_us; slice_open = 1u; }
+else if (!flush && now_us >= slice_start_us
+         && (now_us - slice_start_us) >= ENF_LOGIC_POLL_SLICE_US) break;
+```
+
+`ENF_LOGIC_POLL_SLICE_US` is 2000 — about 1/8 of a 60 Hz frame, and
+comfortably inside the 13.05 ms raw-ring slack at 5 MS/s, so a full
+slice can never by itself cost a span.
+
+Three properties, each with a witness in `test_host.c`:
+
+- the loop **drains past the old 4-block ceiling** when backlogged;
+- an **expired slice yields the core** after making progress;
+- the **first step always runs**, however late the clock is — a slow
+  loop must lag, never stall.
+
+Required poll rate at 5 MS/s: **551/s → 35/s.** A 16× relief on the
+pivotal constraint, and it costs one constant and six lines.
+
+## §25.3 Correcting a number I gave the owner
+
+Audit A wrote that a packed datagram "carries ~14 ms of 5 MS/s signal",
+and I repeated it. **It is wrong,** and the real figures are more
+modest. With a 1,418 B block and a 20 B packed header the body holds
+11,184 bits:
+
+| | samples/datagram | datagrams/s @5 MS/s | vs RLE |
+|---|---|---|---|
+| RLE (shipped) | — (340 pairs) | **2,206** | — |
+| packed, 3 lanes | 3,728 (0.75 ms) | **1,341** | 1.65× better |
+| packed, 7 lanes | 1,597 (0.32 ms) | **3,131** | 1.42× **worse** |
+
+So packed is worth waking, but it is a **1.65× win on his 3-lane mask
+and a loss on the full 7-lane mask** — not the transformation I implied.
+The crossover is 8.0 MS/s for 3 lanes and 3.43 MS/s for 7. That is
+exactly why `ENF_LogicChooseEncoding` exists, and exactly why it must
+be *called* rather than hard-wired either way.
+
+R614 does not wake it. The budget was the larger and far safer lever,
+and it helps both encodings; the chooser is a wire-format change and
+deserves its own round with the host in the loop.
+
+## §25.4 Still queued, in value order
+
+1. Wake `ENF_LogicChooseEncoding` on the push path (§24.2, §25.3).
+2. `DefaultMaxWindows = 4096` truncates seam-dense records to a prefix.
+3. SPI without CS skips the whole post-seam segment (`SpiDecoder.cs:485`).
+4. The duty gate leaves the table stale with no "pending" indication.
+5. 64–100 MB of LOH per decode pass, the 32 MB tail copy under `_liveGate`.
+6. The live chart tail cap (§24.6).

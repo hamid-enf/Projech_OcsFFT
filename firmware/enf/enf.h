@@ -553,6 +553,33 @@ typedef struct enf_device ENF_Device;   /* forward: the laws below take it */
 #define ENF_LOGIC_BLOCK_MAX_PAIRS 240u    /* 17 + 240*4 = 977 B < the 1024
                                            * payload — the block's own ceiling */
 #define ENF_LOGIC_STREAM_MAX_PAIRS 340u   /* R186: 12+3+7+17 + 340*4 = 1399 B <= 1440 MTU */
+/* R614: THE POLL IS BOUNDED BY TIME, NOT BY A BLOCK COUNT.
+ *
+ * The push loop used to emit at most 4 datagrams per ENF_Poll. That
+ * is not a workload limit, it is a GRANULARITY limit -- the board
+ * still has to ship every datagram the signal generates, so a small
+ * per-poll count does not reduce the work, it only demands a higher
+ * poll rate to get through it. At ~750k edges/s and 340 pairs per
+ * datagram the stream needs ~2206 datagrams/s, so a budget of 4
+ * silently required 551 polls/s, sustained, at EVERY sample rate.
+ *
+ * Nothing guaranteed that rate. There is no RTOS and no timer here:
+ * ENF_Poll is called from the Cube while(1) loop, so the poll rate is
+ * EMERGENT, and the pump's work per poll grows with the backlog.
+ * A service rate that falls as load rises is a saturation spiral, and
+ * it is why the failure was a cliff at ~5 MS/s rather than a slope.
+ *
+ * A count cannot express the real constraint, which is "do not hold
+ * the loop so long that lwIP starves". Time can. The loop now drains
+ * as many datagrams as fit in one slice and then yields, so the
+ * throughput ceiling rises with the hardware instead of being pinned
+ * to a constant chosen when the rates were lower.
+ *
+ * 2 ms is ~1/8 of the 16 ms a 60 Hz host expects and comfortably
+ * inside the 13.05 ms raw-ring slack at 5 MS/s, so a full slice can
+ * never by itself cost a span. */
+#define ENF_LOGIC_POLL_SLICE_US   2000u
+#define ENF_LOGIC_POLL_MAX_BLOCKS 64u
 #define ENF_LOGIC_BLOCK_SCAN_MAX  8192u   /* R179: scan up to 8192 raw DMA words
                                            * per LOGIC_BLOCK request (u16 offset
                                            * fits <= 65535); ENF_LogicCompact still

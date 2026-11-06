@@ -462,11 +462,17 @@ MARKERS = [
     ("R613", "integrity counts the loss both legs report",
      "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
      "ref _liveStreamOverruns)", None),
+    ("R614", "the push poll is bounded by time, not a block count",
+     "firmware/enf/enf.h", "ENF_LOGIC_POLL_SLICE_US", None),
+    ("R614", "the old hard-wired 4-block ceiling is gone",
+     "firmware/enf/enf_logic.c", "ENF_LOGIC_POLL_MAX_BLOCKS", None),
+    ("R614", "the poll loop has witnesses at last",
+     "firmware/enf/tests/test_host.c", "r614_poll_slice_tests", None),
     # The stamp marker is owned by the NEWEST round -- every round bumps it,
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.613";', None),
+     'public const string Id = "R282.614";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",

@@ -490,8 +490,10 @@ void ENF_LogicStreamPoll(ENF_Device *dev, uint8_t flush)
     uint16_t idx[ENF_LOGIC_STREAM_MAX_PAIRS];
     uint16_t wrd[ENF_LOGIC_STREAM_MAX_PAIRS];
     uint8_t  blk_buf[ENF_LOGIC_BLOCK_HEADER + ENF_LOGIC_STREAM_MAX_PAIRS * 4u];
-    uint8_t  budget = flush ? 16u : 4u;
+    uint8_t  budget = flush ? 16u : (uint8_t)ENF_LOGIC_POLL_MAX_BLOCKS;
     uint8_t  step;
+    uint64_t slice_start_us = 0ull;   /* R614: see ENF_LOGIC_POLL_SLICE_US */
+    uint8_t  slice_open = 0u;
 
     if (dev == NULL || !dev->logic_armed || !dev->logic_push_mode) {
         return;
@@ -513,6 +515,18 @@ void ENF_LogicStreamPoll(ENF_Device *dev, uint8_t flush)
         uint32_t first_idx;
 
         if (pairs == 0u && dropped == 0u) {
+            break;
+        }
+        /* R614: yield the core once this poll has had its slice. Checked
+         * after the "is there anything at all" test so an idle poll still
+         * costs one peek, and never on the first step so the loop always
+         * makes progress even if the clock jumps. A port with no now_us
+         * reports 0 forever; the block cap then bounds the loop instead. */
+        if (!slice_open) {
+            slice_start_us = now_us;
+            slice_open = 1u;
+        } else if (!flush && now_us >= slice_start_us
+                   && (now_us - slice_start_us) >= ENF_LOGIC_POLL_SLICE_US) {
             break;
         }
         /* R186: avoid flooding Ethernet with tiny packets when lines are idle;
