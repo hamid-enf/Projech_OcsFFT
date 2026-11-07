@@ -3,6 +3,16 @@
 # R592 — C03 reproduced: why the scope gives NO frequency at the
 # low-rate dial.
 #
+# READ THIS FIRST (added in R629). The defect this mirror measures was
+# FIXED in R629, and this file is deliberately NOT updated to the fix:
+# the model below is a faithful port of the PRE-R629 AdaptStaleReference,
+# kept so the old behaviour stays MEASURABLE as history rather than
+# merely remembered. Every claim here is therefore in the past tense and
+# is a statement about the algorithm as it stood between R275 and R629,
+# not about today's product. The A/B that runs this same model under BOTH
+# algorithms, and so proves the fix against the defect instead of
+# asserting it, is tools/mirrors/mirror_r629_c37_frequency_cell.py.
+#
 #   «الان 50 هرتز بود، فرکانس چنل یک رو به هم نداد»
 #   "it was 50 Hz and it didn't give me channel 1's frequency"
 #
@@ -261,7 +271,8 @@ r_hi, rb_hi, win_hi = run_case(50.0, 1.0e6, 0.001, seconds=2.0)
 blank_lo = sum(1 for v in r_lo if v == 0.0)
 blank_hi = sum(1 for v in r_hi if v == 0.0)
 check(blank_lo > 0 and blank_hi > 0,
-      "R592: the SAME 1 ms/div window blanks at 925 S/s AND at 1 MS/s",
+      "R592 (PRE-R629 ALGORITHM): the SAME 1 ms/div window blanked at "
+      "925 S/s AND at 1 MS/s -- fixed in R629, measured there",
       "925 S/s: %d blank (%d samples) | 1 MS/s: %d blank (%d samples)"
       % (blank_lo, win_lo, blank_hi, win_hi))
 
@@ -387,10 +398,14 @@ check(w_lo is not None and w_lo <= 3.0 / 50.0,
       "%.3f s)" % (w_lo, 2.0 / 50.0))
 
 check(w_hi is None,
-      "R592 (THE DEFECT THAT IS REAL): at 1 MS/s with the same 1 ms/div "
-      "the frequency NEVER appears -- the ring is wiped every 1024 "
-      "samples (1 ms), far faster than two 50 Hz periods can accumulate",
-      "no correct reading in 8 s of signal")
+      "R592 (THE DEFECT THAT WAS REAL -- CLOSED BY R629): at 1 MS/s with "
+      "the same 1 ms/div the frequency NEVER appeared, because the ring "
+      "was wiped every 1024 samples (1 ms), far faster than two 50 Hz "
+      "periods can accumulate. This mirror still models the PRE-R629 "
+      "algorithm on purpose, so this check measures the old defect and "
+      "must keep passing; mirror_r629_c37_frequency_cell.py measures "
+      "today's engine, where the reading appears on every tick",
+      "no correct reading in 8 s of signal (pre-R629 algorithm)")
 
 print()
 print("=" * 70)

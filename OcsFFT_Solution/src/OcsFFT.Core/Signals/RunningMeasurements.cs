@@ -805,12 +805,44 @@ namespace Enf.OcsFFT.Core.Signals
             double band = 0.05 * refVpp;
             bool drives = rmax >= mid + band && rmin <= mid - band;
             bool paceStale = false;
-            if (_crossingCount >= 2)
+            bool havePace = _crossingCount >= 2;
+            if (havePace)
             {
                 double median = MedianUpInterval();
                 if (median > 0 && (double)_samplesSinceUp > 3.0 * median) paceStale = true;
             }
-            if (!drives || paceStale)
+            // R629 (C37): `drives` is a PROXY for "is the signal still
+            // driving the detector", and a record window shorter than one
+            // cycle cannot answer it -- the extremes of half a sine do not
+            // reach both rails however healthy the signal is. The rebuild
+            // that followed zeroed _crossingCount, which FrequencyHz needs
+            // two of, and because the cadence is counted in SAMPLES a fast
+            // rate reached the next check long before two crossings could
+            // accumulate: a 50 Hz sine at 1 MS/s on 1 ms/div blanked every
+            // tick for eight seconds and the true reading never appeared.
+            // Two rules, both the same discipline -- an unanswerable
+            // question must not return a verdict:
+            //
+            //  1. DIRECT EVIDENCE OUTRANKS THE PROXY. Once two crossings
+            //     exist the pace is measured, and that measurement answers
+            //     the staleness question outright; a short window's
+            //     extremes must not overrule it.
+            //  2. THE PROXY MAY ONLY CONDEMN WHAT THE WINDOW WATCHED. If
+            //     the most recent up-crossing lies outside the record
+            //     window, the window never saw the signal drive, so
+            //     !drives means "I cannot see it", not "it is gone".
+            //     Nothing has ever driven it is the one case where the
+            //     proxy is all there is, and there it still rules.
+            //
+            // A signal that truly stops is unaffected: silence makes the
+            // window flat (handled above) or trips paceStale, which rule 1
+            // deliberately leaves as the ONLY amplitude-independent way to
+            // declare the epoch over. A signal that shrinks while alive
+            // still re-references, because its up-crossings keep landing
+            // inside the window.
+            bool windowWatchedItDrive = _crossingCount == 0
+                || (double)_samplesSinceUp <= (double)RecordCount();
+            if (paceStale || (!havePace && windowWatchedItDrive && !drives))
             {
                 RebuildEdgeReference(rmin, rmax);
             }

@@ -28,6 +28,7 @@ import io
 import os
 import re
 import sys
+import tokenize
 
 MIRRORS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mirrors")
 
@@ -62,32 +63,111 @@ def is_comment(line):
     return line.lstrip().startswith("#")
 
 
-def scan():
+# R629 - A GUARD THAT READS PROSE AS CODE CRIES WOLF, AND A GUARD THAT
+# CRIES WOLF GETS WAVED AWAY.
+#
+# The original scanner matched its regexes against raw line text and
+# exempted only comments and whole-line docstrings. That is not enough,
+# because a mirror's CLAIM STRINGS are prose living on executable lines:
+#
+#     check("L65 it is drawn OUTSIDE the legal 0/1 range on purpose",
+#           "(1.0 + SeamTickOvershoot) * ampY" in CHART,
+#           "a lane can only be 0 or 1, so anything outside cannot be data")
+#
+# The words "0 or 1, " matched the `or-1` rule, and mirror_r606 stood
+# accused of a FABRICATED PASS although nothing is wrong with it. That
+# failure mode is worse than a miss: this guard's verdict is read as a
+# gate, and a gate that goes red over a SENTENCE teaches everyone to
+# wave the red away -- at which point the real fabricated pass it was
+# built to catch walks straight through.
+#
+# The fix is not to loosen a rule. It is to stop pretending a line of
+# SOURCE is a line of CODE. Python's own tokenizer knows exactly which
+# spans are STRING and COMMENT, so blank those spans and match the
+# rules against what REMAINS. Line numbers are preserved, so a real
+# violation still reports its own line and still quotes the real text;
+# multi-line strings are blanked across every row they cover. A file
+# that cannot be tokenized is NOT silently skipped -- it falls back to
+# the old line scan AND is reported as untokenizable, because a guard
+# that quietly stops looking is this same failure wearing a hat.
+def code_only_lines(path):
+    """Return the file's lines with every string and comment blanked.
+
+    Whitespace and line count are preserved, so a regex hit still maps
+    to the real line number.
+    """
+    raw = io.open(path, encoding="utf-8-sig", newline="").read().split("\n")
+    grid = [list(line) for line in raw]
+
+    def blank(srow, scol, erow, ecol):
+        # token coordinates are 1-based rows, 0-based columns
+        for r in range(srow, erow + 1):
+            idx = r - 1
+            if idx < 0 or idx >= len(grid):
+                continue
+            row = grid[idx]
+            lo = scol if r == srow else 0
+            hi = ecol if r == erow else len(row)
+            for c in range(lo, min(hi, len(row))):
+                if row[c] not in (" ", "\t"):
+                    row[c] = " "
+
+    killable = set([tokenize.STRING, tokenize.COMMENT])
+    for extra in ("FSTRING_START", "FSTRING_MIDDLE", "FSTRING_END"):
+        if hasattr(tokenize, extra):
+            killable.add(getattr(tokenize, extra))
+
+    with open(path, "rb") as handle:
+        for tok in tokenize.tokenize(handle.readline):
+            if tok.type in killable:
+                blank(tok.start[0], tok.start[1], tok.end[0], tok.end[1])
+
+    return ["".join(row) for row in grid]
+
+
+def scan(directory=None):
+    directory = directory or MIRRORS
     violations = []
     scanned = 0
-    for name in sorted(os.listdir(MIRRORS)):
+    for name in sorted(os.listdir(directory)):
         if not name.endswith(".py"):
             continue
-        path = os.path.join(MIRRORS, name)
+        path = os.path.join(directory, name)
         scanned += 1
         try:
             text = io.open(path, encoding="utf-8-sig").read()
         except Exception as exc:                       # pragma: no cover
             violations.append((name, 0, "unreadable", str(exc), ""))
             continue
+
+        raw_lines = text.split("\n")
+        try:
+            lines = code_only_lines(path)
+            tokenized = True
+        except Exception as exc:
+            lines = raw_lines
+            tokenized = False
+            violations.append(
+                (name, 0, "untokenizable",
+                 "could not be tokenized, so string literals could not be "
+                 "excluded; scanned line-by-line instead: " + str(exc), ""))
+
         in_doc = False
-        for n, line in enumerate(text.split("\n"), 1):
-            # a crude but sufficient docstring tracker: mirrors use
-            # triple-quoted prose heavily and it is not executable.
-            ticks = line.count('"""') + line.count("'''")
-            if ticks % 2 == 1:
-                in_doc = not in_doc
-                continue
-            if in_doc or is_comment(line):
-                continue
+        for n, line in enumerate(lines, 1):
+            if not tokenized:
+                # legacy path: the crude docstring tracker is all there is.
+                ticks = line.count('"""') + line.count("'''")
+                if ticks % 2 == 1:
+                    in_doc = not in_doc
+                    continue
+                if in_doc or is_comment(line):
+                    continue
             for rule, pattern, why in RULES:
                 if pattern.search(line):
-                    violations.append((name, n, rule, why, line.strip()[:110]))
+                    excerpt = (raw_lines[n - 1].strip()[:110]
+                               if n - 1 < len(raw_lines)
+                               else line.strip()[:110])
+                    violations.append((name, n, rule, why, excerpt))
     return scanned, violations
 
 

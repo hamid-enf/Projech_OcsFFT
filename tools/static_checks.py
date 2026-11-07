@@ -21685,6 +21685,19 @@ def check_r276_wire_swap_round():
     the analyzer rides ScopeTapHub.SnapshotLatest (CopyTail - the newest
     samples of the same tap the display uses), never the scope's meters.
 
+    R629 (C37) NARROWED THE PROXY, NOT THE LAW. The `drives` question is
+    a PROXY for "is the signal still driving the detector", and the R275
+    record window is the VISIBLE window - at a timebase showing less
+    than one period it cannot reach both rails however healthy the
+    signal is. Rebuilding on that zeroed _crossingCount, which
+    FrequencyHz needs two of, so a 50 Hz sine at 1 MS/s on 1 ms/div lost
+    its frequency cell permanently. The predicate is now
+    `paceStale || (!havePace && windowWatchedItDrive && !drives)`:
+    paceStale still fires alone (the only amplitude-independent way to
+    end an epoch, and the road every R276 case still takes), while the
+    proxy may only condemn a window that actually watched the signal
+    drive. Measured in mirror_r629_c37_frequency_cell.py.
+
     mirror_r276.py runs as part of this check: the bit-faithful twin of
     the whole class proves the old law's freeze (the swap armed once and
     never re-armed), the convergence (freq/duty/Vpp read the new source),
@@ -21701,12 +21714,48 @@ def check_r276_wire_swap_round():
         "private const long AdaptCadence = 1024;",
         # R282x: the asymmetric law — the drives question is the STAMP rails
         "bool drives = rmax >= mid + band && rmin <= mid - band;",
-        "if (!drives || paceStale)",
+        # R629 (C37) NARROWED THIS PREDICATE AND THE R276 LAW IS INTACT.
+        # The old text was `if (!drives || paceStale)`. `paceStale` still
+        # forces the rebuild ON ITS OWN -- it is deliberately the first
+        # disjunct, outside the group, because it is the only
+        # amplitude-independent way to declare an epoch over, and R276's
+        # swapped/shrunk/poisoned/DC-arrival cases all still converge
+        # through it or through the proxy below. What R629 removed is the
+        # PROXY's power to condemn a window that could never have
+        # answered: a record window shorter than one cycle cannot reach
+        # both stamp rails however healthy the signal is, so `!drives`
+        # there means "I cannot see it", not "it is gone". The proxy is
+        # now consulted only when no pace has been MEASURED (!havePace)
+        # and the window actually watched the signal drive
+        # (windowWatchedItDrive). See mirror_r629_c37_frequency_cell.py,
+        # which measures both algorithms in one model.
+        "bool havePace = _crossingCount >= 2;",
+        "bool windowWatchedItDrive = _crossingCount == 0",
+        "|| (double)_samplesSinceUp <= (double)RecordCount();",
+        "if (paceStale || (!havePace && windowWatchedItDrive && !drives))",
         "if (rmax <= rmin) return;   // a flat window: silence belongs to the R275 guard, not to a rebuild",
         # (the chatter floor line is gone with the Schmitt — R282w)
     ):
         if needle not in rm:
             problems.append("RunningMeasurements.cs lost '%s' (the R276 reference-adaptation law)" % needle)
+    # R629: paceStale must never be gated by the proxy's new guards --
+    # if it ever moves inside the parenthesised group, a signal that
+    # stopped while its last crossing sat outside the window would keep
+    # its stale reading forever, which is the R276 freeze returning by
+    # the back door.
+    adapt = rm[rm.find("private void AdaptStaleReference()"):]
+    adapt = adapt[:adapt.find("private void RebuildEdgeReference")]
+    for banned in ("if (!havePace && paceStale",
+                   "if (windowWatchedItDrive && paceStale",
+                   "if (!drives && paceStale"):
+        if banned in adapt:
+            problems.append("RunningMeasurements.cs: paceStale must reach the rebuild UNCONDITIONALLY "
+                            "(found '%s' - the R276 freeze returns if the pace evidence is gated)" % banned)
+    if "havePace" in adapt and "double median = MedianUpInterval();" in adapt:
+        # havePace must GUARD the pace measurement, not replace it
+        if adapt.find("bool havePace") > adapt.find("double median = MedianUpInterval();"):
+            problems.append("RunningMeasurements.cs: havePace must be established BEFORE the pace is measured")
+
     # the cadence: exactly one hook, inside AddSample, on the fixed grid
     if rm.count("AdaptStaleReference();") != 1:
         problems.append("RunningMeasurements.cs: AdaptStaleReference must be called from EXACTLY ONE place "
@@ -26202,6 +26251,46 @@ def check_r622_spike_census():
     run = subprocess.run([sys.executable, mirror], capture_output=True, text=True)
     if run.returncode != 0 or "[FAIL]" in run.stdout:
         problems.append("the R622 spike-census laws must hold:\n"
+                        + (run.stdout or "") + (run.stderr or ""))
+    return problems
+
+
+def check_r629_guard_reads_code_not_prose():
+    """R629 - mirror_integrity must not flag a sentence as a dead check."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r629_guard_prose_vs_code.py")
+    if not os.path.exists(mirror):
+        problems.append(
+            "tools/mirrors/mirror_r629_guard_prose_vs_code.py must exist")
+        return problems
+    run = subprocess.run([sys.executable, mirror],
+                         capture_output=True, text=True)
+    if run.returncode != 0 or "[FAIL]" in (run.stdout or ""):
+        problems.append("the R629 guard laws must hold:\n"
+                        + (run.stdout or "") + (run.stderr or ""))
+    guard = os.path.join(ROOT, "tools", "mirror_integrity.py")
+    run = subprocess.run([sys.executable, guard],
+                         capture_output=True, text=True)
+    if run.returncode != 0:
+        problems.append("tools/mirror_integrity.py must be green:\n"
+                        + (run.stdout or "") + (run.stderr or ""))
+    return problems
+
+
+def check_r629_c37_frequency_cell():
+    """R629 - the frequency cell survives a window shorter than one cycle."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r629_c37_frequency_cell.py")
+    if not os.path.exists(mirror):
+        problems.append(
+            "tools/mirrors/mirror_r629_c37_frequency_cell.py must exist")
+        return problems
+    run = subprocess.run([sys.executable, mirror],
+                         capture_output=True, text=True)
+    if run.returncode != 0 or "[FAIL]" in (run.stdout or ""):
+        problems.append("the R629 C37 laws must hold:\n"
                         + (run.stdout or "") + (run.stderr or ""))
     return problems
 
@@ -42599,6 +42688,8 @@ CHECKS.extend([
     ("R625 A WARNING THAT REPORTS A COUNT IS NOT IDEMPOTENT UNDER STRING EQUALITY, and his bench run is the proof: the same sentence, \"SPI D1: N sampling edge(s) share a sample interval with a data transition\", arrived four times with different N. R603's deep decode splits a long capture into planner windows and decodes each one, then merges; the merge de-duplicated warnings with List.Contains, which is exact string equality. Every window counts its OWN transitions, so window one says 2, window two says 3, window three says 4 -- three different strings, nothing folds, and the owner is shown the same defect three times with no way to read a total. He cannot tell whether that capture had 4 bad edges or 9. The fix refuses to parse English back out of a rendered sentence (which could not tell a COUNT from a CONSTANT -- summing JTAG's MaxShiftBits cap or SPI's per-lane guide cap would be a lie). Instead a warning that carries counts is built from them: CountedWarning holds the invariant text segments and the counts separately, renders by interleaving, and defines identity as the invariant text alone, so two windows reporting the same condition are recognisably the same condition and their counts ADD elementwise. DecoderResult.AddCountedWarning writes the rendered sentence into Warnings exactly as a plain Add would -- every existing reader is untouched and a single-window decode is byte-identical -- while recording the structure alongside. The merge sums by identity, skips the per-window renderings so they cannot leak into the plain list, and RESERVES each warning's slot on first sight so the total is written back in place: merging changes the numbers and nothing else, where appending the totals would have silently reordered the list. Six genuinely counted warnings were converted (five SPI including both of the ones he saw, one Manchester); the two CAP constants were deliberately left as text. Mirror: mirror_r625_counted_warnings.py (31 laws), control-verified on five reverts; nine self-test assertions including his exact 2/3/4 case, which must report 9", check_r625_counted_warnings),
     ("R626 ABSENCE OF EVIDENCE IN ONE WINDOW IS NOT EVIDENCE OF ABSENCE. His 2 MS/s run printed \"SPI has no reliable observed clock-period estimate: too few complete periods\" beside a decode holding 44 rows. Those are incompatible: EstimateSamplesPerClock needs FOUR complete SCLK periods and a single 8-bit word already supplies seven, so forty-four words carry roughly 352 and the sentence cannot be true of his capture. It is true of one IDLE decode window -- the estimator resets its period walk at every seam and every CS deassertion and returns 0 below four periods -- and R603's deep decode split his sparse capture into FIFTEEN windows, around 2.9 rows each if evenly spread and far fewer where the traffic is bursty. Each empty window honestly reports that it measured nothing; the merge folded those identical sentences into one, which then reads as a verdict on the whole recording. The owner is told his capture is unverifiable when in truth most of it was simply quiet. The remedy is not to silence the sentence but to make it WITHDRAWABLE: a negative finding now names the measurement it failed to make (RetractableWarning.EvidenceKey), a window that succeeds records that name (NoteEvidence) -- from BOTH success branches, because a measurement that merely warns about sparse sampling is still a measurement -- and the merge drops any complaint some sibling window disproved. The complaint reserves its slot like a counted warning so withdrawing it cannot reorder anything, and the removals run after the counted write-backs and walk backwards so no slot index is invalidated. Fifteen idle windows file one complaint between them, and if genuinely nothing measured the clock the complaint survives, once. samplesPerClock feeds nothing but these two warnings, so not one decoded row changes. Mirror: mirror_r626_retractable_findings.py (28 laws), control-verified on six reverts -- one of which did not bite on the first attempt and turned out to be a malformed control, not a weak law; eight self-test assertions including driving SpiDecoder end to end to prove it either measures or complains, never both and never neither", check_r626_retractable_findings),
     ("R627 A MEASUREMENT TAKES ITS EXTREME, NEVER ITS SUM -- and this is the trap R625 dug. Having taught the merge to ADD counts across decode windows, the obvious next move was to route every remaining varying warning through the same channel. That would have been a fresh lie. \"SPI sampling is sparse: the shortest observed SCLK period has about N samples per full clock\" reports a MEASUREMENT: four windows observing 6, 4, 11 and 5 describe a capture whose shortest period is 4, and summing them says 26 -- a bus six and a half times faster than the one on his bench, printed with the authority of a measurement. So MeasuredWarning combines by MIN or MAX and the enum deliberately has no Sum, because a quantity that adds IS a count and already has a home. The derived rate target moves the opposite way and takes the MAX; the two cannot drift apart because every window shares one SampleRateHz, making max(8*Fs/p) exactly 8*Fs/min(p) -- and that shared rate therefore stays INSIDE the invariant text, since extremising a constant would be the same error in miniature. The merge rules are part of the warning's identity: the same sentence combined two different ways is two different claims and must not fold. Ordering is now three-deep and load-bearing: counted write-backs, then measured write-backs, then retraction removals last and walking backwards, because a RemoveAt would shift every slot index reserved above it. Beyond the instance, the class is now guarded: cs_window_safe_warnings.py paren-walks every Warnings.Add in the tree, flags any that renders a runtime value, and demands each exception be listed with the reason merging cannot distort it -- 44 sites scanned, 7 justified exceptions (compile-time caps, a lane number that names rather than measures, and rack-file parsing which is never windowed), 0 unsafe. A control that introduced a brand-new violation into JtagDecoder -- a file this round never touched -- was caught, which is the property that matters: it guards the future, not just the present. Mirror: mirror_r627_measured_warnings.py (29 laws), control-verified on six reverts; five self-test assertions including the worked 6/4/11/5 case", check_r627_measured_warnings),
+    ("R629 A PROXY MAY NOT CONDEMN WHAT THE WINDOW NEVER WATCHED. The frequency cell died at high sample rates, and C37 had stood CONFIRMED since R592 with a measurement nobody could argue with: a 50 Hz sine at 1 ms/div read 38/38 blank at 1 MS/s with 121 rebuilds, the correct number never once appearing in eight seconds. AdaptStaleReference asked drives = rmax >= mid+band && rmin <= mid-band over the RECORD window -- and the record window is the R275 VISIBLE window, so a timebase showing less than one period cannot reach both rails however healthy the signal is. The rebuild that followed zeroed _crossingCount, FrequencyHz needs two of them, and because the adapt cadence counts SAMPLES a fast rate came back every 1024 and wiped the ring roughly nineteen times per cycle. The bug row prescribed a floor on the record window or a time-aware cadence; BOTH were refused. A floor breaks R275, where the window IS what the measurement cells describe, and widening it would make Vpp report samples the user cannot see. A cadence only changes how often the question is asked, and the QUESTION was the bug: drives is a PROXY, a sub-cycle window cannot answer it, and !drives there means I CANNOT SEE IT -- read as IT IS GONE. The same epistemic error R626 found in the decoder, absence of evidence taken for evidence of absence. Two rules, no new constants. (1) DIRECT EVIDENCE OUTRANKS THE PROXY: once two crossings exist the pace is MEASURED and settles staleness outright, so the amplitude proxy may no longer rebuild; paceStale stays untouched as the only amplitude-independent way to end an epoch. (2) THE PROXY MAY ONLY CONDEMN WHAT THE WINDOW WATCHED: if the last up-crossing lies outside RecordCount() the window never saw the signal drive, the sole exception being that nothing has EVER driven it, where the proxy is all there is. Neither half is redundant and the mirror proves it by running them separately -- pace-wins alone leaves 1 MS/s at 38/38 blank because the count never reaches 2 there, window-saw-it alone leaves 37/38 and regresses 3700 S/s. The fix is MEASURED against the defect, not asserted: mirror_r629_c37_frequency_cell.py installs either algorithm into ONE model, and 1 MS/s goes 38/38 blank and 121 rebuilds to 0 blank, 38 correct and 3 rebuilds, the slower rates to zero, the already-healthy long window unchanged in every number. The detector was not sold to buy it: a signal that truly STOPS still blanks all 40 readings, one that SHRINKS 25x while alive still re-references and reads 50.01 Hz. 13 laws, control-verified on four reverts", check_r629_c37_frequency_cell),
+    ("R629b A GUARD THAT READS PROSE AS CODE CRIES WOLF, AND A GUARD THAT CRIES WOLF GETS WAVED AWAY. Running the corpus guard this round turned it red: mirror_r606_decode_transport.py:687 accused of a fabricated pass under the or-1 rule. Nothing was wrong with it. The words lived in a CLAIM STRING -- \"a lane can only be 0 or 1, so anything outside cannot be data\" -- and mirror_integrity.py was matching its regexes against raw line text, exempting only comments and whole-line docstrings. This is worse than a missed violation. The guard's verdict is read as a gate, and a gate that goes red over a SENTENCE teaches everyone to wave the red away; the day it goes red over the real thing -- the if False that hid FNV-1a(01 02 03) as 0xcbf29ce484222296 when the true digest is 0xd0aa6218672cf5ab -- it gets waved away too. A false alarm in a guard is not noise, it is a slow repeal. The fix is not a loosened rule nor an exemption list that would grow an entry every time someone writes the word 'or' in English: Python's own tokenizer knows which spans are STRING and COMMENT, so code_only_lines blanks exactly those spans, preserving the line grid so a real hit still reports its own line number and still quotes the REAL source text rather than the blanked text it matched. The obvious risk in that fix is that a scanner now ignoring most of the file could ignore the violations too, so mirror_r629_guard_prose_vs_code.py PLANTS one for every rule and demands it is still caught -- after a multi-line string, beside prose on the same line, inside an f-string -- and plants the old false positive and demands it ABSENT. An untokenizable mirror is never silently skipped: it is reported AND falls back to the line scan, because a guard that quietly stops looking is the same failure wearing a hat. 22 laws, control-verified on four reverts (disabling the tokenizer, blanking every token, dropping the untokenizable report, and deleting the or-1 rule each break a different law). Corpus: 308 mirrors, 0 fabricated-pass constructs", check_r629_guard_reads_code_not_prose),
     ("R627b THE GUARD ITSELF, run standalone so its failure names the offending file and line rather than hiding inside a mirror summary", check_window_safe_warnings),
     ("R621b CORRECTING R621 -- his self-test caught it: \"SPI without CS does not invent word alignment after a capture gap\", 2 rows where 0 were owed. The test is right. An unknown number of bits is missing across a gap, so restarting the bit count picked an arbitrary phase and produced BIT-ROTATED bytes: wrong values that merely looked hedged because they carried an uncertainty tag. But the original SS25.4 complaint stands too -- the old latch skipped every remaining SAMPLE, so the whole post-seam segment vanished, bit guides included. The two are separable: a bit cell is observed fact (this lane was at this level at this clock edge) and does not depend on word framing, while the word phase is the only thing the gap destroyed. So the walk continues and the bit guides keep being drawn; WORDS stop until a framing point exists, which without CS means not again. The withheld words are counted and reported rather than silently dropped", check_r621b_spi_gap_words),
     ("R622b every C# file declares a namespace under its project's RootNamespace -- LogicSpikeCensus.cs was first written as `namespace OcsFFT.Core.Signals` when the whole assembly is `Enf.OcsFFT.Core.Signals`. Nothing objected: cs_type_exists resolved the type because the type DID exist, just not where its callers were looking. It would have been a CS0246 on his machine and nowhere else, the exact failure mode this toolchain exists to prevent. 502 declarations checked", check_cs_namespace_root),
