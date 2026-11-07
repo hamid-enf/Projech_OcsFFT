@@ -5146,6 +5146,104 @@ int main(void)
             dev_reset();
         }
 
+        {   /* R628: the three decode opcodes -- the wire that was missing.
+             * The engine, the codec and the reply envelope all shipped in
+             * R604..R606; until now 0x24 answered ST_BAD_CMD and every
+             * decoder ran on the PC however capable the flash was. */
+            ENF_Port d_port = mock_port;
+            uint8_t  d_lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                                  ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x20u, 0x00u, 0x00u,
+                                  ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+            uint8_t  d_cfg[12u * (ENF_DEC_SLOTS + 1u)];
+            uint8_t  d_two[2];
+            uint16_t d_caps;
+            uint32_t i3;
+
+            dev_reset();
+            d_port.logic_stream_start = mock_logic_stream_start;
+            d_port.logic_stream_read = mock_logic_stream_read;
+            d_port.logic_stream_consume = mock_logic_stream_consume;
+            dev.port = &d_port;
+            feed_cmd(ENF_CMD_DECODE_CAPS, 210, NULL, 0u);
+            d_caps = (uint16_t)((uint16_t)dev.resp_body[0]
+                   | ((uint16_t)dev.resp_body[1] << 8));
+            check("r628: DECODE_CAPS answers four bytes and no longer ST_BAD_CMD",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body_len == 4u);
+            check("r628: the caps word matches the engine and never claims bit 0",
+                  d_caps == ENF_DecodeCaps() && (d_caps & 1u) == 0u);
+            check("r628: CAPS reports the real slot count and the wire version",
+                  dev.resp_body[2] == (uint8_t)ENF_DEC_SLOTS
+                  && dev.resp_body[3] == (uint8_t)ENF_DEC_WIRE_VERSION);
+
+            feed_cmd(ENF_CMD_DECODE_CAPS, 211, d_two, 2u);
+            check("r628: CAPS takes no body and says so",
+                  dg_store[dg_count - 1][17] == ENF_ST_BAD_LEN);
+
+            /* A partial record can only be a host/board disagreement
+             * about the layout; guessing at it would mis-assign lanes. */
+            feed_cmd(ENF_CMD_DECODE_CONFIG, 212, d_cfg, 11u);
+            check("r628: DECODE_CONFIG refuses a body that is not whole records",
+                  dg_store[dg_count - 1][17] == ENF_ST_BAD_LEN);
+
+            for (i3 = 0u; i3 < sizeof(d_cfg); i3++) { d_cfg[i3] = 0u; }
+            d_cfg[0] = 0u;                      /* slot 0            */
+            d_cfg[1] = (uint8_t)ENF_DEC_PROTO_SPI;
+            d_cfg[2] = 0u;                      /* clk  = D0         */
+            d_cfg[3] = 1u;                      /* mosi = D1         */
+            d_cfg[4] = 0xFFu;                   /* no miso           */
+            d_cfg[5] = 2u;                      /* cs   = D2         */
+            d_cfg[6] = 8u;                      /* 8-bit words       */
+            d_cfg[7] = 0x04u;                   /* MSB first         */
+            feed_cmd(ENF_CMD_SET_LOGIC, 213, d_lcfg, sizeof(d_lcfg));
+            feed_cmd(ENF_CMD_DECODE_CONFIG, 214, d_cfg, 12u);
+            check("r628: one SPI slot arms, and arming is what makes a read legal",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.decode_armed == 1u);
+            check("r628: the opts byte is unpacked into the fields the engine reads",
+                  dev.decode.slots[0].cfg.msb_first == 1u
+                  && dev.decode.slots[0].cfg.cpol == 0u
+                  && dev.decode.slots[0].cfg.cs_lane == 2u
+                  && dev.decode.slots[0].cfg.bits == 8u);
+
+            /* More records than the board has slots is a host bug, and
+             * answering ST_PARAM is cheaper than half-arming. */
+            feed_cmd(ENF_CMD_DECODE_CONFIG, 215, d_cfg,
+                     (uint16_t)(12u * (ENF_DEC_SLOTS + 1u)));
+            check("r628: more records than slots is refused outright",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+
+            feed_cmd(ENF_CMD_DECODE_CONFIG, 216, d_cfg, 12u);
+            for (i3 = 0u; i3 < 500u; i3++) {
+                mock_logic_words[i3] = (uint16_t)((i3 < 250u) ? 1u : 0u);
+            }
+            mock_logic_count = 500u;
+            mock_stream_rpos = 0u;
+            mock_stream_dropped_next = 0u;
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 217, NULL, 0u);
+            feed_cmd(ENF_CMD_DECODE_READ, 218, NULL, 0u);
+            check("r628: DECODE_READ drains the capture and answers an envelope",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body_len >= 8u
+                  && mock_stream_rpos == 500u);
+            check("r628: the envelope's payload length agrees with what was sent",
+                  (uint16_t)((uint16_t)dev.resp_body[6]
+                           | ((uint16_t)dev.resp_body[7] << 8))
+                  <= (uint16_t)dev.resp_body_len);
+
+            /* An empty body is the documented way to disarm, and a read
+             * after it must refuse rather than return stale frames. */
+            feed_cmd(ENF_CMD_DECODE_CONFIG, 219, NULL, 0u);
+            check("r628: an empty config body disarms instead of needing a dummy slot",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.decode_armed == 0u);
+            feed_cmd(ENF_CMD_DECODE_READ, 220, NULL, 0u);
+            check("r628: reading with nothing armed is an order error, not an empty success",
+                  dg_store[dg_count - 1][17] == ENF_ST_ORDER);
+            feed_cmd(ENF_CMD_LOGIC_STOP, 221, NULL, 0u);
+            dev_reset();
+        }
+
         {   /* R186: Zero-loss ADC TX backpressure hold + Autonomous LA UDP push (EvLogicStream 0x06) */
             ENF_Port r186_port = mock_port;
             uint8_t push_on[] = { 1u };

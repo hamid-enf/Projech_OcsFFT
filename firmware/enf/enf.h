@@ -88,6 +88,32 @@ extern "C" {
  * Releases held timers (armed via ENF_TAG_PAT_HOLD = 1) back-to-back at CNT = 0
  * so 2-wire (I2C/SMBus) and 3-wire (SPI/I2S) protocol encoders start with <10 ns skew. */
 #define ENF_CMD_PWM_SYNC_START    0x23
+/* R628 - on-board decode. The engine, the frame codec and the reply
+ * envelope all shipped in R604..R606; these three opcodes are the wire
+ * that was missing, and without them the board answers ST_BAD_CMD and
+ * every decoder runs on the PC however capable the flash is. */
+#define ENF_CMD_DECODE_CAPS   0x24   /* -> [protoMask u16][slots u8][ver u8] */
+#define ENF_CMD_DECODE_CONFIG 0x25   /* <- N x 12-byte slot records */
+#define ENF_CMD_DECODE_READ   0x26   /* -> the R606 decode reply envelope */
+
+/* The decode wire version this flash speaks. The host reads it from
+ * CAPS and may refuse a mismatch; bump it only when a record layout or
+ * the reply envelope changes, never for a new protocol (that is what
+ * the caps mask is for). */
+#define ENF_DEC_WIRE_VERSION  1u
+
+/* One slot record on the 0x25 wire, in bytes. The host builds exactly
+ * this in EnfDevice.Decode.cs; the two numbers must agree or the board
+ * silently misreads lane assignments. */
+#define ENF_DEC_CFG_RECORD    12u
+
+/* Frames one 0x26 read may carry. A FULL frame is 16 bytes and the
+ * reply buffer is 1024, so 48 full frames plus the envelope and the
+ * bitmap fit with room to spare; anything the engine makes beyond this
+ * is COUNTED into the envelope's dropped field, never dropped quietly.
+ * ENF_DecodeBuildReply places only what truly fits, so this number can
+ * never overrun the buffer -- it only bounds the staging array. */
+#define ENF_DEC_READ_FRAMES   48u
 
 /* status codes */
 #define ENF_ST_OK            0x00
@@ -1399,6 +1425,13 @@ typedef struct enf_device {
     /* R160: the logic capture (SET_LOGIC; sticky like the rest) */
     ENF_LogicConfig logic;
     uint8_t    logic_armed;
+    /* R628: on-board decode state. `decode_armed` is set by 0x25 and is
+     * what makes 0x26 legal; `decode_dropped` accumulates frames the
+     * engine produced that no reply had room for, so the host is told
+     * it lost some rather than silently receiving fewer. */
+    ENF_DecodeCtx decode;
+    uint8_t    decode_armed;
+    uint32_t   decode_dropped;
     int8_t     logic_refusal;      /* R171.2: the port's raw code of the last refusal */
     uint8_t    logic_triggered;
     uint32_t   logic_written;

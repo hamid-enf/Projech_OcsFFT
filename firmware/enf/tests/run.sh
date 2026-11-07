@@ -68,7 +68,7 @@ FFTA_SRC="../../../libs/FFT_lib/src"
     $FFTA_SRC/ffta_profiler.c $FFTA_SRC/ffta_config.c $FFTA_SRC/ffta_ifft.c \
     $FFTA_SRC/ffta_mask.c \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
-    ../enf_ctl.c ../enf_device.c ../enf_fft.c ../enf_fft_engine.c \
+    ../enf_ctl.c ../enf_logic_decode.c ../enf_device.c ../enf_fft.c ../enf_fft_engine.c \
     ../enf_dac.c ../enf_pwm.c ../enf_logic.c \
     test_ffta_parity.c -o build/test_ffta_parity -lm
 
@@ -121,7 +121,7 @@ FFTA_BK="../../../libs/FFT_lib/backends/cmsis"
     "$CMSIS/Source/CommonTables/arm_common_tables.c" \
     "$CMSIS/Source/CommonTables/arm_const_structs.c" \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
-    ../enf_ctl.c ../enf_device.c ../enf_fft.c ../enf_fft_engine.c \
+    ../enf_ctl.c ../enf_logic_decode.c ../enf_device.c ../enf_fft.c ../enf_fft_engine.c \
     ../enf_dac.c ../enf_pwm.c ../enf_logic.c \
     test_ffta_parity.c -o build/test_ffta_parity_cmsis -lm
 

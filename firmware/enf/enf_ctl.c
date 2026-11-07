@@ -1091,6 +1091,180 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         break;
     }
 
+    /* R628 -----------------------------------------------------------
+     * ON-BOARD DECODE, the three opcodes that were never wired.
+     *
+     * Everything underneath these has shipped and is covered: the ten
+     * decode engines (R604), the 16.16 bit cell and the budget refusal
+     * (R605), the frame codec and the reply envelope (R606). What was
+     * missing was the wire. Until now the host asked 0x24, the board
+     * answered ST_BAD_CMD, and EnfDevice.Decode.cs honestly fell back
+     * to decoding on the PC -- which is why the offload stream showed
+     * no progress however much engine was built.
+     * ----------------------------------------------------------------*/
+    case ENF_CMD_DECODE_CAPS: {
+        uint16_t caps;
+        if (len != 0u) {
+            return ENF_ST_BAD_LEN;
+        }
+        caps = ENF_DecodeCaps();
+        b[o + 0] = (uint8_t)(caps & 0xFFu);
+        b[o + 1] = (uint8_t)((caps >> 8) & 0xFFu);
+        b[o + 2] = (uint8_t)ENF_DEC_SLOTS;
+        b[o + 3] = (uint8_t)ENF_DEC_WIRE_VERSION;
+        o = (uint16_t)(o + 4u);
+        break;
+    }
+
+    case ENF_CMD_DECODE_CONFIG: {
+        /* N whole 12-byte records, at most one per slot. An empty body
+         * is the documented way to DISARM: it resets the context and
+         * leaves nothing running, so a host that changes its mind does
+         * not have to send a dummy slot. */
+        uint16_t records;
+        uint16_t i;
+        uint32_t need_q16 = 0u;
+        uint8_t  status;
+        if ((len % ENF_DEC_CFG_RECORD) != 0u) {
+            return ENF_ST_BAD_LEN;
+        }
+        records = (uint16_t)(len / ENF_DEC_CFG_RECORD);
+        if (records > (uint16_t)ENF_DEC_SLOTS) {
+            return ENF_ST_PARAM;
+        }
+        if (records != 0u && payload == NULL) {
+            return ENF_ST_BAD_LEN;
+        }
+        ENF_DecodeReset(&dev->decode);
+        dev->decode_armed = 0u;
+        dev->decode_dropped = 0u;
+        for (i = 0u; i < records; i++) {
+            const uint8_t *r = payload + ((uint32_t)i * ENF_DEC_CFG_RECORD);
+            ENF_DecodeConfig cfg;
+            uint8_t opts;
+            memset(&cfg, 0, sizeof(cfg));
+            cfg.slot      = r[0];
+            cfg.proto     = r[1];
+            cfg.clk_lane  = r[2];
+            cfg.data_lane = r[3];
+            cfg.miso_lane = r[4];
+            cfg.cs_lane   = r[5];
+            cfg.bits      = r[6];
+            opts          = r[7];
+            cfg.cpol           = (uint8_t)((opts & 0x01u) ? 1u : 0u);
+            cfg.cpha           = (uint8_t)((opts & 0x02u) ? 1u : 0u);
+            cfg.msb_first      = (uint8_t)((opts & 0x04u) ? 1u : 0u);
+            cfg.cs_active_high = (uint8_t)((opts & 0x08u) ? 1u : 0u);
+            cfg.ieee           = (uint8_t)((opts & 0x10u) ? 1u : 0u);
+            cfg.active_low     = (uint8_t)((opts & 0x20u) ? 1u : 0u);
+            cfg.rising         = (uint8_t)((opts & 0x40u) ? 1u : 0u);
+            cfg.cell_q16 = (uint32_t)r[8]
+                         | ((uint32_t)r[9] << 8)
+                         | ((uint32_t)r[10] << 16)
+                         | ((uint32_t)r[11] << 24);
+            /* R605's contract: a zero 16.16 cell means "use whole
+             * samples", so derive the integer field rather than leaving
+             * a slot configured with neither. */
+            cfg.samples_per_bit = (uint32_t)(cfg.cell_q16 >> 16);
+            /* PARALLEL reuses the two lane bytes it does have. */
+            cfg.base_lane = r[2];
+            cfg.lanes     = r[6];
+            cfg.ws_lane   = r[5];
+            cfg.tms_lane  = r[4];
+            cfg.tdo_lane  = r[5];
+            status = ENF_DecodeConfigure(&dev->decode, &cfg);
+            if (status != ENF_ST_OK) {
+                ENF_DecodeReset(&dev->decode);
+                return status;
+            }
+        }
+        if (records != 0u) {
+            /* D8, R605: refuse BEFORE the capture rather than hand back
+             * a stream with holes. mean_run of 1 is the worst case --
+             * every sample an edge -- so a slot set that passes here
+             * cannot be overrun by a quieter bus. */
+            status = ENF_DecodeCheckBudget(&dev->decode, dev->logic.rate_hz,
+                                           1u, &need_q16);
+            if (status != ENF_ST_OK) {
+                ENF_DecodeReset(&dev->decode);
+                return status;
+            }
+            dev->decode_armed = 1u;
+        }
+        break;
+    }
+
+    case ENF_CMD_DECODE_READ: {
+        uint16_t want = 64u;
+        uint16_t words_read;
+        uint32_t dropped_samples = 0u;
+        static uint16_t decode_scan[ENF_LOGIC_BLOCK_SCAN_MAX];
+        static ENF_DecodeFrame decode_frames[ENF_DEC_READ_FRAMES];
+        uint16_t have = 0u;
+        uint16_t w;
+        uint16_t placed;
+        uint16_t used = 0u;
+        if (len != 0u && len != 2u) {
+            return ENF_ST_BAD_LEN;
+        }
+        if (payload != NULL && len == 2u) {
+            want = (uint16_t)((uint16_t)payload[0] | ((uint16_t)payload[1] << 8));
+        }
+        if (want == 0u || want > (uint16_t)ENF_DEC_READ_FRAMES) {
+            want = (uint16_t)ENF_DEC_READ_FRAMES;
+        }
+        if (!dev->decode_armed) {
+            return ENF_ST_ORDER;
+        }
+        if (dev->port == NULL || dev->port->logic_stream_read == NULL) {
+            return ENF_ST_UNSUPPORTED;
+        }
+        if (!dev->logic_armed) {
+            return ENF_ST_ORDER;
+        }
+        words_read = dev->port->logic_stream_read(dev->port->ctx, decode_scan,
+                                                  (uint16_t)ENF_LOGIC_BLOCK_SCAN_MAX,
+                                                  &dropped_samples);
+        /* Samples the capture lost never reached the decoder, so the
+         * frames they would have produced are lost too. Saying nothing
+         * here would let the host read a gap as a quiet bus. */
+        if (dropped_samples != 0u) {
+            dev->logic_written += dropped_samples;
+        }
+        for (w = 0u; w < words_read; w++) {
+            ENF_DecodeFrame spill[ENF_DEC_SLOTS];
+            uint8_t n = ENF_DecodeFeed(&dev->decode, decode_scan[w],
+                                       spill, (uint8_t)ENF_DEC_SLOTS);
+            uint8_t k;
+            for (k = 0u; k < n; k++) {
+                if (have < want) {
+                    decode_frames[have++] = spill[k];
+                } else {
+                    /* Counted, never silently discarded. The host sees
+                     * this in the envelope's `dropped` field and can
+                     * ask for more frames per read. */
+                    dev->decode_dropped++;
+                }
+            }
+        }
+        if (dev->port->logic_stream_consume != NULL && words_read > 0u) {
+            dev->port->logic_stream_consume(dev->port->ctx, words_read);
+        }
+        dev->logic_written += words_read;
+        placed = ENF_DecodeBuildReply(&dev->decode, decode_frames, have,
+                                      dev->decode_dropped,
+                                      b + o, (uint16_t)(ENF_RESP_BUF - o), &used);
+        if (used == 0u) {
+            return ENF_ST_OVERRUN;
+        }
+        /* Only the frames that actually went out stop being owed. */
+        if (placed >= have) {
+            dev->decode_dropped = 0u;
+        }
+        o = (uint16_t)(o + used);
+        break;
+    }
+
     case ENF_CMD_PWM_SYNC_START: {
         uint8_t started_mask = 0u;
         uint8_t sync_st = ENF_PwmSyncStartCommand(dev, payload, len, &started_mask);
