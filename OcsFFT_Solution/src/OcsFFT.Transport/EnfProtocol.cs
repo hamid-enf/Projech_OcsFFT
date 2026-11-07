@@ -215,7 +215,21 @@ namespace Enf.OcsFFT.Transport
         // silently pretending the board did the work is the one behaviour
         // that would make the offload feature a lie.
         public const byte CmdDecodeCaps = 0x24;   // -> [protoMask u16][slots u8][ver u8]
-        public const byte CmdDecodeConfig = 0x25; // <- [slot u8][proto u8][...lanes/cell]
+        public const byte CmdDecodeConfig = 0x25; // <- N x 22-byte slot records
+
+        /// <summary>R630: the decode wire layout this build speaks. The
+        /// board reports its own in the 0x24 caps reply and the two must
+        /// match exactly — a record layout the other end reads differently
+        /// does not fail, it mis-assigns lanes and decodes confidently
+        /// wrong. Bump it with the layout, never for a new protocol; that
+        /// is what the caps mask is for. Mirrors ENF_DEC_WIRE_VERSION.</summary>
+        public const int DecodeWireVersion = 2;
+
+        /// <summary>One 0x25 slot record, in bytes. Mirrors
+        /// ENF_DEC_CFG_RECORD. Deliberately not a multiple of the old 12,
+        /// so a host and a board that disagree are refused by length
+        /// instead of being half-parsed.</summary>
+        public const int DecodeConfigRecordBytes = 22;
         public const byte CmdDecodeRead = 0x26;   // -> the R606 decode reply envelope
         public const byte TagAdcPacing = 0x52;       // R185: 0 = Shared TIM6_TRGO (default, omitted), 1 = Independent TIM6/8/3
         public const byte TagLogicPush = 0x59;       // R186: u8 = 1 when autonomous UDP EvLogicStream push is active

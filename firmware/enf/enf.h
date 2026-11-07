@@ -93,19 +93,57 @@ extern "C" {
  * that was missing, and without them the board answers ST_BAD_CMD and
  * every decoder runs on the PC however capable the flash is. */
 #define ENF_CMD_DECODE_CAPS   0x24   /* -> [protoMask u16][slots u8][ver u8] */
-#define ENF_CMD_DECODE_CONFIG 0x25   /* <- N x 12-byte slot records */
+#define ENF_CMD_DECODE_CONFIG 0x25   /* <- N x 22-byte slot records */
 #define ENF_CMD_DECODE_READ   0x26   /* -> the R606 decode reply envelope */
 
 /* The decode wire version this flash speaks. The host reads it from
  * CAPS and may refuse a mismatch; bump it only when a record layout or
  * the reply envelope changes, never for a new protocol (that is what
  * the caps mask is for). */
-#define ENF_DEC_WIRE_VERSION  1u
+#define ENF_DEC_WIRE_VERSION  2u
 
 /* One slot record on the 0x25 wire, in bytes. The host builds exactly
  * this in EnfDevice.Decode.cs; the two numbers must agree or the board
- * silently misreads lane assignments. */
-#define ENF_DEC_CFG_RECORD    12u
+ * silently misreads lane assignments.
+ *
+ * R630 WIDENED THIS FROM 12 TO 22, AND THE 12 WAS A REAL BUG.
+ * ENF_DecodeConfig carries six fields the 12-byte record never had a
+ * place for -- base_lane, lanes, ws_lane, tms_lane, tdo_lane and
+ * reset_q16 -- and R628's handler tried to recover them by OVERLOADING
+ * the SPI lane bytes (base_lane from clk, lanes from bits, ws/tdo from
+ * cs, tms from miso). The host never agreed to that: HwDecodeConfig has
+ * its own BaseLane/Lanes/WsLane/TmsLane/TdoLane/ResetQ16 fields and sets
+ * them independently, and its own Refusal() REQUIRES the strobe to sit
+ * outside the data field. So base_lane = clk_lane made
+ * ENF_DecodeConfigure's own "the strobe would latch itself" test true
+ * for EVERY parallel configuration, I2S got ws_lane = 0xFF whenever the
+ * host left CS unused, JTAG got no TMS or TDO at all, and 1-Wire got a
+ * zero reset threshold that cannot tell a reset from a write-0. Four of
+ * the ten engines were unusable from the host and the R628 battery did
+ * not see it, because every test it wrote was SPI -- the one protocol
+ * the short record happens to describe completely.
+ *
+ * The layout, which EnfDevice.Decode.cs builds byte for byte:
+ *
+ *   0  slot            11  cell_q16 >> 24
+ *   1  proto           12  base_lane   PARALLEL: lowest data lane
+ *   2  clk_lane        13  lanes       PARALLEL: how many data lanes
+ *   3  data_lane       14  ws_lane     I2S word select
+ *   4  miso_lane       15  tms_lane    JTAG
+ *   5  cs_lane         16  tdo_lane    JTAG
+ *   6  bits            17  reserved, must be 0
+ *   7  opts            18  reset_q16 & 0xFF   1-WIRE threshold, 16.16
+ *   8  cell_q16 & 0xFF 19  reset_q16 >> 8
+ *   9  cell_q16 >> 8   20  reset_q16 >> 16
+ *  10  cell_q16 >> 16  21  reset_q16 >> 24
+ *
+ * 22 is deliberately NOT a multiple of 12. A body of 1..ENF_DEC_SLOTS
+ * v1 records is 12, 24, 36 or 48 bytes and none of those divides by 22,
+ * so an old host talking to this flash is refused with ST_BAD_LEN
+ * instead of being half-parsed into confident, wrong lane assignments;
+ * 22, 44, 66 and 88 likewise never divide by 12. The wire version is
+ * bumped to 2 as well, so the mismatch is named before it is felt. */
+#define ENF_DEC_CFG_RECORD    22u
 
 /* Frames one 0x26 read may carry. A FULL frame is 16 bytes and the
  * reply buffer is 1024, so 48 full frames plus the envelope and the

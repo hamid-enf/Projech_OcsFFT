@@ -1166,12 +1166,31 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
              * samples", so derive the integer field rather than leaving
              * a slot configured with neither. */
             cfg.samples_per_bit = (uint32_t)(cfg.cell_q16 >> 16);
-            /* PARALLEL reuses the two lane bytes it does have. */
-            cfg.base_lane = r[2];
-            cfg.lanes     = r[6];
-            cfg.ws_lane   = r[5];
-            cfg.tms_lane  = r[4];
-            cfg.tdo_lane  = r[5];
+            /* R630: the six fields the other six engines need, carried
+             * on the wire instead of inferred from SPI's lane bytes.
+             * The R628 inference was not merely imprecise, it was
+             * contradicted by the host: HwDecodeConfig sets BaseLane,
+             * Lanes, WsLane, TmsLane, TdoLane and ResetQ16 separately,
+             * and base_lane = clk_lane tripped this file's own "the
+             * strobe would latch itself" refusal on every parallel
+             * configuration. A field that is not on the wire must be
+             * PUT on the wire, never guessed from a neighbour. */
+            if (r[17] != 0u) {
+                /* Reserved, and reserved means zero. A host that fills
+                 * it is speaking a layout this flash does not know, and
+                 * guessing which one would mis-assign lanes. */
+                ENF_DecodeReset(&dev->decode);
+                return ENF_ST_PARAM;
+            }
+            cfg.base_lane = r[12];
+            cfg.lanes     = r[13];
+            cfg.ws_lane   = r[14];
+            cfg.tms_lane  = r[15];
+            cfg.tdo_lane  = r[16];
+            cfg.reset_q16 = (uint32_t)r[18]
+                          | ((uint32_t)r[19] << 8)
+                          | ((uint32_t)r[20] << 16)
+                          | ((uint32_t)r[21] << 24);
             status = ENF_DecodeConfigure(&dev->decode, &cfg);
             if (status != ENF_ST_OK) {
                 ENF_DecodeReset(&dev->decode);

@@ -2244,3 +2244,90 @@ A control that introduced a **brand-new** violation into
 `JtagDecoder.cs`, a file this round never touched, was caught. That is
 the property that matters: **the guard protects the future, not only
 the present.**
+
+---
+
+## §19 — R630: the slot record carries what the engines read
+
+R628 finally wired `0x24/0x25/0x26` into `enf_ctl.c` and the firmware
+battery answered **494/494**. The feature was still broken for **four of
+the ten engines**, and the way it hid is the part worth keeping.
+
+`ENF_DecodeConfig` (firmware) and `HwDecodeConfig` (host) both carry six
+fields that the 12-byte wire record had no place for:
+
+| field | who needs it |
+|---|---|
+| `base_lane` | PARALLEL — the lowest data lane |
+| `lanes` | PARALLEL — how many data lanes |
+| `ws_lane` | I2S — word select |
+| `tms_lane`, `tdo_lane` | JTAG |
+| `reset_q16` | 1-WIRE — the reset threshold |
+
+R628's handler recovered them by **overloading the SPI lane bytes**:
+`base_lane` from the clock byte, the bus width from the word width,
+word-select and TDO from chip-select, TMS from MISO. The host never
+agreed to that, and `HwDecodeConfig.Refusal()` says so in as many words:
+*the strobe D`n` is inside the data field it latches — it would latch
+itself*. Since the host **requires** the strobe to sit outside the data
+field, `base_lane = clk_lane` made the firmware's own copy of that same
+refusal fire for **every parallel bus that could ever be configured**.
+
+What each engine actually got:
+
+* **PARALLEL** — `ST_PARAM`, always. Unusable.
+* **I2S** — `ws_lane` = the CS byte = `0xFF` whenever the bus has no
+  chip-select, which an I2S bus never does. `ST_PARAM`, always.
+* **JTAG** — `tms_lane`/`tdo_lane` = `0xFF`. Armed, and decoding
+  nothing.
+* **1-WIRE** — `reset_q16` = 0, so a reset and a write-0 cannot be told
+  apart.
+
+**Why the battery did not notice.** Every `0x25` case R628 wrote was
+SPI, and SPI is the one protocol the short record describes completely.
+A test set that exercises the easy case of a shared format proves the
+format works *for the easy case*.
+
+### The record, as of R630
+
+22 bytes, and `ENF_DEC_CFG_RECORD` / `EnfProtocol.DecodeConfigRecordBytes`
+are the two names for it:
+
+```
+ 0 slot            11 cell_q16 >> 24
+ 1 proto           12 base_lane
+ 2 clk_lane        13 lanes
+ 3 data_lane       14 ws_lane
+ 4 miso_lane       15 tms_lane
+ 5 cs_lane         16 tdo_lane
+ 6 bits            17 reserved, must be 0
+ 7 opts            18 reset_q16 & 0xFF
+ 8 cell_q16 & 0xFF 19 reset_q16 >> 8
+ 9 cell_q16 >> 8   20 reset_q16 >> 16
+10 cell_q16 >> 16  21 reset_q16 >> 24
+```
+
+**22 is not a multiple of 12, on purpose.** A legal v1 body is 12, 24,
+36 or 48 bytes (at most `ENF_DEC_SLOTS` records) and none of those
+divides by 22, so an old host meeting this flash is refused with
+`ST_BAD_LEN` rather than half-parsed into confident, wrong lane
+assignments. The reverse holds too — 22, 44, 66 and 88 never divide by
+12. `ENF_DEC_WIRE_VERSION` is 2, and the host now **refuses a board
+whose version is not its own**, naming which end is behind instead of
+blaming the user.
+
+### Evidence
+
+* Firmware **503/503** (+9) under `-Werror`, ASan/UBSan clean, twice.
+  The new cases configure PARALLEL, I2S, JTAG and 1-Wire over the wire —
+  the four that had never been configured at all.
+* Control: restoring R628's inference fails exactly four of them;
+  separately dropping `reset_q16` fails the fifth. Every field earns its
+  place.
+* `tools/mirrors/mirror_r630_decode_record_contract.py` — **22 laws**.
+  It does not re-state the layout a third time. It **reads both ends**,
+  recovers which offset each field is written to and read from, and
+  demands they agree offset by offset; that every `ENF_DecodeConfig`
+  field is carried, derived or packed; that the host *sources* each
+  value from the config rather than a constant; and that the old
+  inference can never return. Five of five mutation controls bite.

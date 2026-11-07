@@ -5154,7 +5154,7 @@ int main(void)
             uint8_t  d_lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
                                   ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x20u, 0x00u, 0x00u,
                                   ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
-            uint8_t  d_cfg[12u * (ENF_DEC_SLOTS + 1u)];
+            uint8_t  d_cfg[ENF_DEC_CFG_RECORD * (ENF_DEC_SLOTS + 1u)];
             uint8_t  d_two[2];
             uint16_t d_caps;
             uint32_t i3;
@@ -5182,7 +5182,8 @@ int main(void)
 
             /* A partial record can only be a host/board disagreement
              * about the layout; guessing at it would mis-assign lanes. */
-            feed_cmd(ENF_CMD_DECODE_CONFIG, 212, d_cfg, 11u);
+            feed_cmd(ENF_CMD_DECODE_CONFIG, 212, d_cfg,
+                     (uint16_t)(ENF_DEC_CFG_RECORD - 1u));
             check("r628: DECODE_CONFIG refuses a body that is not whole records",
                   dg_store[dg_count - 1][17] == ENF_ST_BAD_LEN);
 
@@ -5196,7 +5197,7 @@ int main(void)
             d_cfg[6] = 8u;                      /* 8-bit words       */
             d_cfg[7] = 0x04u;                   /* MSB first         */
             feed_cmd(ENF_CMD_SET_LOGIC, 213, d_lcfg, sizeof(d_lcfg));
-            feed_cmd(ENF_CMD_DECODE_CONFIG, 214, d_cfg, 12u);
+            feed_cmd(ENF_CMD_DECODE_CONFIG, 214, d_cfg, ENF_DEC_CFG_RECORD);
             check("r628: one SPI slot arms, and arming is what makes a read legal",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.decode_armed == 1u);
@@ -5209,11 +5210,11 @@ int main(void)
             /* More records than the board has slots is a host bug, and
              * answering ST_PARAM is cheaper than half-arming. */
             feed_cmd(ENF_CMD_DECODE_CONFIG, 215, d_cfg,
-                     (uint16_t)(12u * (ENF_DEC_SLOTS + 1u)));
+                     (uint16_t)(ENF_DEC_CFG_RECORD * (ENF_DEC_SLOTS + 1u)));
             check("r628: more records than slots is refused outright",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM);
 
-            feed_cmd(ENF_CMD_DECODE_CONFIG, 216, d_cfg, 12u);
+            feed_cmd(ENF_CMD_DECODE_CONFIG, 216, d_cfg, ENF_DEC_CFG_RECORD);
             for (i3 = 0u; i3 < 500u; i3++) {
                 mock_logic_words[i3] = (uint16_t)((i3 < 250u) ? 1u : 0u);
             }
@@ -5241,6 +5242,151 @@ int main(void)
             check("r628: reading with nothing armed is an order error, not an empty success",
                   dg_store[dg_count - 1][17] == ENF_ST_ORDER);
             feed_cmd(ENF_CMD_LOGIC_STOP, 221, NULL, 0u);
+
+            /* ======================================================
+             * R630: the record grew from 12 bytes to 22, because six
+             * fields the engines read had never been on the wire.
+             * R628 inferred them from the SPI lane bytes and every one
+             * of these four cases would have failed -- three of them
+             * refused outright by this firmware's own validator, which
+             * is how the bug stayed invisible behind an all-SPI test
+             * set.
+             * ====================================================== */
+            feed_cmd(ENF_CMD_SET_LOGIC, 230, d_lcfg, sizeof(d_lcfg));
+
+            /* PARALLEL: a strobe OUTSIDE the data field, which is the
+             * only kind the host will build. Under R628 base_lane was
+             * the strobe itself, so "the strobe would latch itself"
+             * fired for every parallel bus ever configured. */
+            for (i3 = 0u; i3 < sizeof(d_cfg); i3++) { d_cfg[i3] = 0u; }
+            d_cfg[0]  = 0u;
+            d_cfg[1]  = (uint8_t)ENF_DEC_PROTO_PARALLEL;
+            d_cfg[2]  = 6u;                     /* strobe D6          */
+            d_cfg[3]  = 0u;                     /* data base, echoed  */
+            d_cfg[4]  = 0xFFu;
+            d_cfg[5]  = 0xFFu;
+            d_cfg[6]  = 8u;                     /* 8-bit words        */
+            d_cfg[7]  = 0x40u;                  /* latch on rising    */
+            d_cfg[12] = 0u;                     /* base lane D0       */
+            d_cfg[13] = 4u;                     /* four lanes wide    */
+            d_cfg[14] = 0xFFu;
+            d_cfg[15] = 0xFFu;
+            d_cfg[16] = 0xFFu;
+            feed_cmd(ENF_CMD_DECODE_CONFIG, 231, d_cfg, ENF_DEC_CFG_RECORD);
+            check("r630: a PARALLEL bus arms at last - R628 refused every one of them",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.decode_armed == 1u);
+            check("r630: and it latches the lanes the host asked for, not the strobe",
+                  dev.decode.slots[0].cfg.base_lane == 0u
+                  && dev.decode.slots[0].cfg.lanes == 4u
+                  && dev.decode.slots[0].cfg.clk_lane == 6u
+                  && dev.decode.slots[0].cfg.rising == 1u);
+
+            /* I2S: word-select is its own wire. Under R628 it came from
+             * the CS byte, which the host leaves 0xFF when unused. */
+            for (i3 = 0u; i3 < sizeof(d_cfg); i3++) { d_cfg[i3] = 0u; }
+            d_cfg[0]  = 1u;
+            d_cfg[1]  = (uint8_t)ENF_DEC_PROTO_I2S;
+            d_cfg[2]  = 0u;                     /* SCK  D0            */
+            d_cfg[3]  = 1u;                     /* SD   D1            */
+            d_cfg[4]  = 0xFFu;
+            d_cfg[5]  = 0xFFu;                  /* no CS on an I2S bus */
+            d_cfg[6]  = 16u;
+            d_cfg[7]  = 0x04u;
+            d_cfg[12] = 0xFFu;
+            d_cfg[13] = 0u;
+            d_cfg[14] = 2u;                     /* WS   D2            */
+            d_cfg[15] = 0xFFu;
+            d_cfg[16] = 0xFFu;
+            feed_cmd(ENF_CMD_DECODE_CONFIG, 232, d_cfg, ENF_DEC_CFG_RECORD);
+            check("r630: I2S word-select rides its own byte, so an I2S bus with no CS arms",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.decode.slots[1].cfg.ws_lane == 2u);
+
+            /* JTAG: TMS and TDO were simply not on the wire. */
+            for (i3 = 0u; i3 < sizeof(d_cfg); i3++) { d_cfg[i3] = 0u; }
+            d_cfg[0]  = 2u;
+            d_cfg[1]  = (uint8_t)ENF_DEC_PROTO_JTAG;
+            d_cfg[2]  = 0u;                     /* TCK  D0            */
+            d_cfg[3]  = 1u;                     /* TDI  D1            */
+            d_cfg[4]  = 0xFFu;
+            d_cfg[5]  = 0xFFu;
+            d_cfg[6]  = 8u;
+            d_cfg[7]  = 0x04u;
+            d_cfg[12] = 0xFFu;
+            d_cfg[13] = 0u;
+            d_cfg[14] = 0xFFu;
+            d_cfg[15] = 3u;                     /* TMS  D3            */
+            d_cfg[16] = 4u;                     /* TDO  D4            */
+            feed_cmd(ENF_CMD_DECODE_CONFIG, 233, d_cfg, ENF_DEC_CFG_RECORD);
+            check("r630: JTAG gets a TMS and a TDO instead of two 0xFF stand-ins",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.decode.slots[2].cfg.tms_lane == 3u
+                  && dev.decode.slots[2].cfg.tdo_lane == 4u);
+
+            /* 1-WIRE: the reset threshold decides reset from write-0.
+             * It was never transmitted, so it was always zero. */
+            for (i3 = 0u; i3 < sizeof(d_cfg); i3++) { d_cfg[i3] = 0u; }
+            d_cfg[0]  = 3u;
+            d_cfg[1]  = (uint8_t)ENF_DEC_PROTO_ONEWIRE;
+            d_cfg[2]  = 0xFFu;
+            d_cfg[3]  = 5u;                     /* the single wire D5 */
+            d_cfg[4]  = 0xFFu;
+            d_cfg[5]  = 0xFFu;
+            d_cfg[6]  = 8u;
+            d_cfg[7]  = 0x00u;
+            d_cfg[8]  = 0x00u;                  /* cell = 60 samples  */
+            d_cfg[9]  = 0x00u;
+            d_cfg[10] = 60u;
+            d_cfg[11] = 0x00u;
+            d_cfg[12] = 0xFFu;
+            d_cfg[13] = 0u;
+            d_cfg[14] = 0xFFu;
+            d_cfg[15] = 0xFFu;
+            d_cfg[16] = 0xFFu;
+            d_cfg[18] = 0x00u;                  /* reset = 480 samples */
+            d_cfg[19] = 0x00u;
+            d_cfg[20] = 224u;
+            d_cfg[21] = 0x01u;
+            feed_cmd(ENF_CMD_DECODE_CONFIG, 234, d_cfg, ENF_DEC_CFG_RECORD);
+            check("r630: the 1-Wire reset threshold crosses the wire, so a reset is not a write-0",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.decode.slots[3].cfg.reset_q16 == (480u * 65536u)
+                  && dev.decode.slots[3].cfg.cell_q16 == (60u * 65536u));
+
+            /* A v1 host cannot be half-parsed by a v2 board: no body of
+             * 1..SLOTS twelve-byte records divides by 22. */
+            check("r630: no v1 body length divides into v2 records - the old host is refused, never guessed",
+                  ((12u * 1u) % ENF_DEC_CFG_RECORD) != 0u
+                  && ((12u * 2u) % ENF_DEC_CFG_RECORD) != 0u
+                  && ((12u * 3u) % ENF_DEC_CFG_RECORD) != 0u
+                  && ((12u * 4u) % ENF_DEC_CFG_RECORD) != 0u);
+            for (i3 = 0u; i3 < sizeof(d_cfg); i3++) { d_cfg[i3] = 0u; }
+            d_cfg[1] = (uint8_t)ENF_DEC_PROTO_SPI;
+            d_cfg[3] = 1u;
+            d_cfg[6] = 8u;
+            feed_cmd(ENF_CMD_DECODE_CONFIG, 235, d_cfg, 12u);
+            check("r630: ... and a 12-byte body really is refused by this build",
+                  dg_store[dg_count - 1][17] == ENF_ST_BAD_LEN);
+
+            /* Reserved means zero. A host filling byte 17 is speaking a
+             * layout this flash does not know. */
+            for (i3 = 0u; i3 < sizeof(d_cfg); i3++) { d_cfg[i3] = 0u; }
+            d_cfg[1]  = (uint8_t)ENF_DEC_PROTO_SPI;
+            d_cfg[2]  = 0u;
+            d_cfg[3]  = 1u;
+            d_cfg[4]  = 0xFFu;
+            d_cfg[5]  = 0xFFu;
+            d_cfg[6]  = 8u;
+            d_cfg[17] = 1u;
+            feed_cmd(ENF_CMD_DECODE_CONFIG, 236, d_cfg, ENF_DEC_CFG_RECORD);
+            check("r630: a non-zero reserved byte is a layout this flash does not know, and is refused",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
+                  && dev.decode_armed == 0u);
+
+            check("r630: the caps reply advertises wire version 2, so the host can refuse a mismatch",
+                  ENF_DEC_WIRE_VERSION == 2u && ENF_DEC_CFG_RECORD == 22u);
+
             dev_reset();
         }
 

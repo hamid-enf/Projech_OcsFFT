@@ -167,6 +167,27 @@ namespace Enf.OcsFFT.Transport
             caps.ProtocolMask = body[0] | (body[1] << 8);
             caps.Slots = body[2];
             caps.Version = body[3];
+            if (caps.Version != EnfProtocol.DecodeWireVersion)
+            {
+                // R630: the version is not decoration. The 0x25 record grew
+                // from 12 bytes to 22 when it turned out six fields the
+                // engines need had never been on the wire at all, and a
+                // board reading this host's records under the other layout
+                // would not fail — it would arm the wrong lanes and answer
+                // with frames that look authoritative. Decode on the PC,
+                // and say which way the mismatch runs.
+                caps.Fallback = "this board speaks decode wire version "
+                    + caps.Version.ToString(CultureInfo.InvariantCulture)
+                    + " and this build speaks "
+                    + EnfProtocol.DecodeWireVersion.ToString(CultureInfo.InvariantCulture)
+                    + "; the slot record is laid out differently, so the "
+                    + (caps.Version < EnfProtocol.DecodeWireVersion
+                        ? "board needs its firmware updated"
+                        : "host is older than the board");
+                caps.ProtocolMask = 0;
+                _decodeCaps = caps;
+                return caps;
+            }
             if ((caps.ProtocolMask & 1) != 0)
             {
                 // Bit 0 is HwProtocol.None. A board claiming it is a board
@@ -181,7 +202,7 @@ namespace Enf.OcsFFT.Transport
 
         /// <summary>R606: arm the board's decoder slots (0x25). Returns the
         /// empty string on success, or the reason — the host then decodes on
-        /// the PC. The payload is one 12-byte record a slot; the board
+        /// the PC. The payload is one 22-byte record a slot; the board
         /// re-checks every field and answers ST_PARAM for the same
         /// configurations HwDecodeConfig.Refusal rejects here, so the UI can
         /// never offer a setting the board will reject.</summary>
@@ -203,7 +224,8 @@ namespace Enf.OcsFFT.Transport
                     + (caps.Slots == 1 ? "" : "s") + "; "
                     + slots.Count + " were requested";
             }
-            var payload = new List<byte>(slots.Count * 12);
+            var payload = new List<byte>(
+                slots.Count * EnfProtocol.DecodeConfigRecordBytes);
             for (int i = 0; i < slots.Count; i++)
             {
                 HwDecodeConfig cfg = slots[i];
@@ -243,6 +265,35 @@ namespace Enf.OcsFFT.Transport
                 payload.Add((byte)((cell >> 8) & 0xFF));
                 payload.Add((byte)((cell >> 16) & 0xFF));
                 payload.Add((byte)((cell >> 24) & 0xFF));
+                // ---- R630 ------------------------------------------------
+                // The six fields the other six engines need. Before this
+                // they were simply absent, and the board inferred them from
+                // the SPI lane bytes: base_lane from the clock, the bus
+                // width from Bits, word-select and TDO from CS, TMS from
+                // MISO. None of that is what this class means. Refusal()
+                // REQUIRES the strobe to sit outside the data field, so
+                // base_lane = ClockLane made the board's own "it would
+                // latch itself" refusal fire on every parallel bus; I2S
+                // received 0xFF for word-select whenever CS was unused;
+                // JTAG received no TMS or TDO; 1-Wire received no reset
+                // threshold and so could not tell a reset from a write-0.
+                // A field the wire does not carry must be ADDED to the
+                // wire, never guessed from the neighbour that happens to
+                // be nearby.
+                payload.Add(LaneByte(cfg.BaseLane));
+                payload.Add((byte)(cfg.Lanes < 0 ? 0
+                    : (cfg.Lanes > 255 ? 255 : cfg.Lanes)));
+                payload.Add(LaneByte(cfg.WsLane));
+                payload.Add(LaneByte(cfg.TmsLane));
+                payload.Add(LaneByte(cfg.TdoLane));
+                payload.Add(0);                       // reserved, must be 0
+                long reset = cfg.ResetQ16;
+                if (reset < 0) reset = 0;
+                if (reset > uint.MaxValue) reset = uint.MaxValue;
+                payload.Add((byte)(reset & 0xFF));
+                payload.Add((byte)((reset >> 8) & 0xFF));
+                payload.Add((byte)((reset >> 16) & 0xFF));
+                payload.Add((byte)((reset >> 24) & 0xFF));
             }
             EnfCtlResponse response;
             try
