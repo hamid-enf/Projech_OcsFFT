@@ -107,9 +107,22 @@ namespace Enf.OcsFFT.Core.Signals
         public const int Max = 10;
 
         /// <summary>The caps word a current flash advertises: a bit per
-        /// protocol id, and bit 0 (None) never set.</summary>
+        /// protocol id, and bit 0 (None) never set.
+        ///
+        /// <para>R631: this is an ASSUMPTION about a current flash, not an
+        /// answer from the board in front of the user. Anything shown to
+        /// him must come from EnfDevice.QueryDecodeCaps; this constant may
+        /// only be used where no board has answered, and only when the
+        /// sentence SAYS that is what happened.</para></summary>
         public const int CurrentCaps = 0x07FE;
-        public const int CapsVersion = 1;
+
+        /// <summary>The decode wire version a current flash speaks. Must
+        /// equal ENF_DEC_WIRE_VERSION and EnfProtocol.DecodeWireVersion —
+        /// Core cannot reference Transport, so the three are pinned
+        /// together by mirror_r631_decode_caps_provenance.py instead of by
+        /// the compiler. R630 took it from 1 to 2 when the slot record
+        /// grew to carry the six fields the engines actually read.</summary>
+        public const int CapsVersion = 2;
     }
 
     /// <summary>R605 — the catalogue, and the only place that decides

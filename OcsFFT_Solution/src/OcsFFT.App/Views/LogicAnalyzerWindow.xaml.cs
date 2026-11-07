@@ -106,6 +106,18 @@ namespace Enf.OcsFFT.App.Views
         private bool _analyzerClosed;
         private readonly DispatcherTimer _boardMonitorTimer = new DispatcherTimer();
         private Enf.OcsFFT.Transport.EnfDevice _displayedBoard;
+        // ---- R631 -------------------------------------------------------
+        // What THIS board answered when asked what it can decode (0x24).
+        // Until this round the offload sentence was built from
+        // HwProtocols.CurrentCaps, a compile-time constant that claims all
+        // ten engines — so the app told the user "board" for a decoder a
+        // board flashed last year cannot run, and DecoderFleet.PlanFor's
+        // own summary ("never a guess") was false at its only call site.
+        // The answer is kept PER DEVICE: a different board is a different
+        // answer, and a stale one must never be reused for it.
+        private Enf.OcsFFT.Transport.EnfDecodeCaps _boardDecodeCaps;
+        private Enf.OcsFFT.Transport.EnfDevice _decodeCapsFor;
+        private bool _decodeCapsQuerying;
         private string _displayedPort;
         private int _liveRate = 1000000;   // timer rate echoed by the board
         private int _liveRequestedRate = 1000000;
@@ -3565,7 +3577,12 @@ namespace Enf.OcsFFT.App.Views
             if (board != _displayedBoard && !_liveBoardOpening && !_boardCaptureBusy && !_liveRunning)
             {
                 _displayedBoard = board;
+                // R631: the capability answer belongs to the board that
+                // gave it. A new board has not answered anything yet.
+                _boardDecodeCaps = null;
+                _decodeCapsFor = null;
                 RefreshBoardState();
+                UpdateWireBudgetText();
                 if (board != null)
                     HintText.Text = "Board session available — " + DescribeBoard()
                         + ". Choose Capture or Live; no acquisition started automatically.";
@@ -6072,9 +6089,102 @@ namespace Enf.OcsFFT.App.Views
         /// about 10. This does the arithmetic for the lanes he actually
         /// enabled, names the encoding that wins, and says whether it fits —
         /// in the same sentence as the number, never in a manual.</summary>
+        /// <summary>R631: ask the board what it can decode, once per board,
+        /// off the UI thread.
+        ///
+        /// <para>The command plane is a strict FIFO (R153) and R282
+        /// established that a second thread may command the board, so this
+        /// is safe — but it is still a round trip over a serial link, and
+        /// the UI thread may not wait for it. The answer lands through the
+        /// dispatcher and is DISCARDED if the window has moved to another
+        /// board meanwhile, because an answer about a board that is no
+        /// longer shown is worse than no answer at all.</para>
+        ///
+        /// <para>It asks only while the wire is quiet. A capture in flight
+        /// keeps whatever is already known: the question is about what the
+        /// board COULD do, and that does not change mid-capture.</para></summary>
+        private void EnsureBoardDecodeCaps()
+        {
+            Enf.OcsFFT.Transport.EnfDevice board = _displayedBoard;
+            if (board == null)
+            {
+                // No board, no claim. The cached answer belonged to a board
+                // that is gone and may not outlive it.
+                _boardDecodeCaps = null;
+                _decodeCapsFor = null;
+                return;
+            }
+            if (_decodeCapsQuerying) return;
+            if (object.ReferenceEquals(board, _decodeCapsFor)) return;
+            if (_boardCaptureBusy || _liveRunning) return;
+            _decodeCapsQuerying = true;
+            System.Threading.Tasks.Task.Run(new Action(delegate
+            {
+                Enf.OcsFFT.Transport.EnfDecodeCaps answer = null;
+                try
+                {
+                    answer = board.QueryDecodeCaps();
+                }
+                catch (Exception)
+                {
+                    // QueryDecodeCaps already turns a refusal into a caps
+                    // object that says why. A throw here is the link
+                    // itself failing, and the window simply keeps saying
+                    // it has not been told.
+                    answer = null;
+                }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _decodeCapsQuerying = false;
+                    if (!object.ReferenceEquals(board, _displayedBoard))
+                    {
+                        return;
+                    }
+                    _boardDecodeCaps = answer;
+                    // Asked and answered — even when the answer was a
+                    // thrown link. One question per board: a window that
+                    // re-asks a dead port on every repaint is a window
+                    // that hangs on a dead port. A reconnect builds a new
+                    // device object, and that is a new board to ask.
+                    _decodeCapsFor = board;
+                    UpdateWireBudgetText();
+                }));
+            }));
+        }
+
+        /// <summary>R631: the capability word the offload sentence is
+        /// entitled to use, and where it came from. The constant is still
+        /// here, but it is no longer allowed to MASQUERADE as the board's
+        /// answer: when nothing has answered, the sentence says so.</summary>
+        private int EffectiveDecodeCaps(out string provenance)
+        {
+            if (_boardDecodeCaps != null
+                && object.ReferenceEquals(_decodeCapsFor, _displayedBoard))
+            {
+                if (_boardDecodeCaps.Fallback.Length != 0)
+                {
+                    provenance = " \u00b7 " + _boardDecodeCaps.Fallback;
+                    return 0;
+                }
+                provenance = " \u00b7 the board answered: "
+                    + _boardDecodeCaps.Describe();
+                return _boardDecodeCaps.ProtocolMask;
+            }
+            if (_displayedBoard == null)
+            {
+                provenance = " \u00b7 no board connected, so this is what a "
+                    + "current flash would do, not what yours will";
+                return HwProtocols.CurrentCaps;
+            }
+            provenance = " \u00b7 the board has not answered yet; this is "
+                + "what a current flash would do, not what yours will";
+            return HwProtocols.CurrentCaps;
+        }
+
         private void UpdateWireBudgetText()
         {
             if (WireBudgetText == null) return;
+            EnsureBoardDecodeCaps();
             ushort mask = ActiveLaneMask16();
             if (mask == 0)
             {
@@ -6127,8 +6237,10 @@ namespace Enf.OcsFFT.App.Views
             if (_decodeSourceRequested == 0) return string.Empty;
             string name = SelectedDecoderName();
             if (string.IsNullOrEmpty(name)) return string.Empty;
-            string plan = DecoderFleet.PlanFor(name, HwProtocols.CurrentCaps);
-            string line = " \u00b7 " + name + ": " + plan;
+            string provenance;
+            int caps = EffectiveDecodeCaps(out provenance);
+            string plan = DecoderFleet.PlanFor(name, caps);
+            string line = " \u00b7 " + name + ": " + plan + provenance;
             HwDecoderEntry entry = DecoderFleet.Find(name);
             if (entry == null || entry.Tier == HwDecodeTier.HostOnly)
             {
