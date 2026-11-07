@@ -21640,10 +21640,41 @@ def check_r275_rolling_window_round():
         problems.append("OscilloscopeWindow.xaml.cs: the StartTriggered meter reset must sit between the "
                         "mode read and PrepareDisplayForRun (found auto=%d reset=%d prep=%d)"
                         % (idx_auto, idx_reset, idx_prep))
-    # the rolling window must be the VISIBLE window (10 x s/div at the run's rate)
-    if "long recWindowSamples = _activeSampleRate > 0" not in scope:
-        problems.append("OscilloscopeWindow.xaml.cs: the rolling record window must be computed from "
-                        "_activeSampleRate * _rollingWindowSeconds (the visible window)")
+    # The rolling window must be the VISIBLE window (10 x s/div at the
+    # run's rate). Stated over STRUCTURE, not over the punctuation of one
+    # revision: R636 routed the rate through a named local so the fallback
+    # could stop being a zero, and the old literal pin read that STRONGER
+    # shape as a regression. The law is three things -- the window is
+    # ceil(rate x _rollingWindowSeconds), the rate it uses is
+    # _activeSampleRate when the run knows its grid, and whatever it falls
+    # back to is never 0 (window 0 is not an unknown grid, it IS the
+    # since-run-start law BUG-015 reports, so a fallback of 0 would silently
+    # undo this entire round).
+    win_src = scope[scope.find("void StartRolling()"):]
+    win_src = win_src[:win_src.find("ApplyRecordWindow(recWindowSamples")]
+    win_lines = [ln.strip() for ln in win_src.splitlines()
+                 if "recWindowSamples" in ln and "=" in ln]
+    if not win_lines:
+        problems.append("OscilloscopeWindow.xaml.cs: StartRolling must derive recWindowSamples "
+                        "(the R275 visible-window record)")
+    else:
+        derivation = " ".join(win_lines[-3:])
+        if "_rollingWindowSeconds" not in derivation or "Math.Ceiling" not in derivation:
+            problems.append("OscilloscopeWindow.xaml.cs: the rolling record window must be "
+                            "ceil(rate * _rollingWindowSeconds) -- the visible window, "
+                            "not a fixed span (found %r)" % derivation[:160])
+        rate_tok = derivation.split("Math.Ceiling(")[-1].split("*")[0]
+        rate_tok = rate_tok.replace("(", "").replace(")", "").strip()
+        if rate_tok != "_activeSampleRate":
+            carrier = [ln for ln in win_src.splitlines() if rate_tok + " =" in ln]
+            if not carrier or "_activeSampleRate" not in carrier[-1]:
+                problems.append("OscilloscopeWindow.xaml.cs: the rolling record window's rate "
+                                "(%r) must be _activeSampleRate, or a local carrying it "
+                                "(the run's own grid)" % rate_tok)
+            elif re.search(r":\s*0(\.0)?\s*;", carrier[-1]):
+                problems.append("OscilloscopeWindow.xaml.cs: the rolling record window's rate "
+                                "must never fall back to 0 -- window 0 is not an unknown grid, "
+                                "it is the since-run-start law (BUG-015). Use SelectedSampleRate()")
 
     tests = read_text(os.path.join(core, "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig", errors="replace")
     for label in (
@@ -26313,6 +26344,26 @@ def check_r632_filter_delay():
         problems.append("the R632 filter-delay laws must hold:\n"
                         + (run.stdout or "") + (run.stderr or ""))
     return problems
+
+def check_r636_record_window_rate():
+    """R636 (C15/BUG-015): the meter is acquitted and its last rolling
+    door is shut. The arithmetic drifts ~3e-13, not the reported 1e-4;
+    the reported face comes from the since-run-start law, where Vpp is a
+    LATCH beside averaging mean/RMS. StartRolling could still re-arm that
+    law by falling back to window 0 when it could not name its rate."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r636_record_window_rate.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r636_record_window_rate.py must exist")
+        return problems
+    run = subprocess.run([sys.executable, mirror],
+                         capture_output=True, text=True)
+    if run.returncode != 0 or "[FAIL]" in (run.stdout or ""):
+        problems.append("the R636 record-window laws must hold:\n"
+                        + (run.stdout or "") + (run.stderr or ""))
+    return problems
+
 
 def check_r635_one_channel_rule():
     """R635 (C07): one question, one rule. The axis follow, the offset
@@ -42830,6 +42881,7 @@ CHECKS.extend([
     ("R632 THE MATH TRACE MAY NOT BE LATE WITHOUT SAYING SO. His report was «پوزیشن ایکس رو ببرم روی 25 میلی» -- the math trace sitting 25 ms right of the channel it was computed from, found only by dragging the X position knob. C02(a) fixed the live-edge seed in R271; this closes C02(c), and the first thing it proves is that THE BUG ROW'S OWN HYPOTHESIS WAS WRONG. The row said 'movavg(N) delays N/2 samples (by design)'. It does not: MovingAverageCore CENTRES its window (left = N/2, right = N-1-left), so an odd N delays by exactly zero and an even N by exactly half a sample. A 'compensation' built on the row's claim would have shoved a correct filter N/2 samples off the truth. The delay is lp()'s: a one-pole RC holds slow components back by the centroid of its impulse response, exactly (1-a)/a samples, about 1/(2*pi*fc) seconds -- 24.80 ms measured at a 6.4 Hz cutoff, which is his 25 ms almost to the digit. fir()/firhp() are later still, by (taps-1)/2. The scope now states the number on the math trace's own notice line, behind the file-trustworthiness guard when there is one, and only where the trace actually drew. It deliberately does NOT silently compensate: a linear-phase FIR could honestly be shifted back by its exact (T-1)/2, but an RC's delay is a function of FREQUENCY, so a single shift would be right for one component and wrong for every other -- a trace wrong in a way nobody can see is worse than one that is late and says so. bq()'s delay varies with frequency and Q, so the sentence admits it is unstated rather than contributing a silent zero that would quietly understate the total. The mirror measures the real kernels rather than restating their algebra -- 34 laws including the scanner's own argument indexing (bandpass delays by its SECOND cutoff, fir by its THIRD argument), and it carries R631's lesson forward: a lag reported without the gain beside it is meaningless where the kernel annihilates or inverts the component, and measuring across a record's truncated edge windows invents a delay that is not there. Six of six mutation controls bite", check_r632_filter_delay),
     ("R633 A CHANNEL THE FORMULA NEVER NAMES MAY NOT HOLD THE MATH TRACE BACK. C02(b) asked for a bench number: it expected the math tail to end 'at least one operand slice' behind the channels -- a fixed strip at the right edge. The measurement says it is not a strip, it is a RATE. EvaluateMathAligned aligns over EVERY channel with samples queued and advances only by their COMMON overlap, and MathTickAdd queued every channel the pump touched whether the formula named it or not -- so the math trace advanced at the rate of the SLOWEST PULLED CHANNEL even when the formula never mentioned it. A rate deficit is never repaid: ported against the shipped queues the gap doubles when the run doubles -- 100 ms after 4.8 s, 3.2 s after 154 s, and still climbing -- and the named channel's pending queue grows in lockstep, so it leaks as well as lies. The asymmetry is not hypothetical: the project's own per-channel census prints pull=480/470/0 and the field holding it says 'a starved channel names itself'. Ten samples a second is his «شاید یک ثانیه عقب بیافته» after 48 seconds of running. The fix is not a bigger buffer: an unnamed channel never enters the pairing at all. MathEngine.ReferencesName decides on whole-identifier boundaries (CH1 is not found inside CH10, and a failed boundary keeps searching so CH1 is still found in 'CH10+CH1'), the mask is keyed to the formula string it was derived from so none of the several assignment sites can leave it stale, the gate empties any queue that channel already held so the law bites on the tick the formula changes, and a formula naming NO channel keeps every channel because a bare constant has nothing to be held back by. A formula that DOES name the slow channel is still held by it -- CH1+CH2 cannot be computed where CH2 has not arrived; the law narrows who may hold the trace back, it does not invent data. 28 laws, seven of seven mutation controls bite -- and two of them only bit after the mirror itself was fixed: a regex wildcard was crossing the whole 17000-line file to find its evidence, and eight boundary rows were testing a Python PORT while the shipped C# body went unconstrained", check_r633_math_pairing_gap),
     ("R634 THE DECIMATED TRACE IS FINALLY DRAWN AT THE INSTANT IT WAS MEASURED, NOT MERELY TOLD THAT IT IS NOT. C05. On the low-rate dials each output sample is the mean of a group of raw samples stamped at the group's FIRST raw sample, while the mean's true instant is the group's CENTRE, (span-1)/2 raw samples later. R591 computed that offset and put it in the low-rate announcement; R593 measured it on a real trace (a 50 Hz sine read 0.126446201546 at the trigger instead of 0.0); R594 built NativeUniformAnalog to carry it as X0 so that 'the record cannot be drawn at the wrong instant because a caller forgot to add it'. NOBODY EVER ADDED IT. GroupCenterOffsetSeconds's own summary says 'add this to the output grid's time origin' and outside the self-tests it had no callers at all; NativeUniformAnalog is constructed in NativeChartingTests and nowhere else in the product; TriggeredDecimation.GroupCenterOffsetSeconds is a wrapper with zero callers of its own. Four rounds of computing, measuring, self-testing and describing, and not one sample ever moved. The live drain applies it now -- one hoisted groupCentreR634 derived as GroupCenterOffsetSeconds(span, rate * span), so a grid that is not the nominal 3700 Hz still lands right, carried by the Y-T feed and the X-Y pair from the same arithmetic. Reproduced and then zeroed: the x4 dial's 0.126446201546 goes to 2.8e-17, and the x37 dial, where the same sine read +0.636 at the trigger, goes to zero -- this was never a cosmetic half-pixel. Correcting is the honest act here exactly where R632 refused to correct: a delay may be silently removed only where it is EXACT and CONSTANT, and this one is pure geometry, identical for every frequency, unlike the RC filters' frequency-dependent lag. The announcement still states the number because a correction the user cannot see is one they cannot check, and its wording was trued so it no longer calls the sample late now that it is not. Honest hole kept honest: the TRIGGERED capture path still does not apply the shift, and a law fails if the inventory row is relabelled FIXED while it is owed. 19 laws, six of six controls bite -- one of them the precedence trap this round actually fell into, where 'a ? b : c + d' parses as 'a ? b : (c + d)' and the first cut corrected only the null-snapshot branch, i.e. never, in a real run", check_r634_group_centre_applied),
+    ("R636 THE METER ACQUITTED, ITS LAST DOOR SHUT. C15/BUG-015: RMS and mean creep down as a rolling run ages, relative ~1e-4, while Vpp, frequency and duty sit still -- reported as proof that the arithmetic must be at fault, since the since-start accumulators are plain sum/count. Measured instead of argued: a port of the shipped accumulator drifts 3.25e-13 over a million samples, 308 million times too small; naive double summation would need N~9e11 (115 days at 100 kS/s) and even the absolute worst case after eight hours falls 313x short. The sliding window carries R275's wrap re-anchor, the segment shape accumulates each segment from zero, the non-finite guard advances neither sum nor count, and AC coupling settles in 15.9 ms from a primed filter. The real shape: under the since-run-start law Vpp is not an average, it is a LATCH -- min/max only ever widen -- so a source drooping 1e-4 reads as sagging mean and RMS beside a bit-identical Vpp whenever the signal crosses zero, which is the ordinary bench case. The mirror reproduces that triple from a drooping source and shows the windowed law moving all three together: the contradiction that sent the hunt at the arithmetic was manufactured by the meter. R275 gave the rolling record a window, but StartRolling still derived it as rate > 0 ? ceil(rate*win) : 0, and window 0 is not an unknown grid, it IS the since-run-start law -- while 37 lines above the same guard substitutes SelectedSampleRate() and the timebase requeue skips instead. One question, three sites, one answer that swapped the law. Now it takes the same safe rate, and a zero reaching the rolling-only ApplyRecordWindow says so out loud. 15 laws, five of five mutation controls bite", check_r636_record_window_rate),
     ("R635 ONE QUESTION, ONE RULE. C07. 'Where is the run's live edge?' is asked by four pieces of the rolling scope: the axis follow (TryGetLiveEdgeX), the offset cap (LiveHistorySpanSeconds), the zoom/pan adoption, and the cursor slide. Three of them answered it by walking the ATTACHED SOURCES. SlideRollingCursors walked the ENABLE CHECKBOXES. That is not a detail: a SciChart annotation outside the axis's VisibleRange is not clipped, it is INVISIBLE, so whenever the two rules disagreed the cursors rode an edge the axis was not showing and vanished -- the structural half of C01's flicker, which R271 could only treat with a clamp over the symptom. Enumerated rather than asserted: the two rules disagree on 52 of the 128 reachable two-channel states (41%), and 464 of the three-channel ones, in BOTH directions. A channel ATTACHED BUT UNCHECKED hands the axis an edge while the cursor loop skips it entirely, so the axis runs away and the cursors do not slide at all (22 states). A channel CHECKED BUT SOURCELESS -- four boxes ticked over two attached inputs, or a stale line left by a reconfigure -- is the cursors' whole basis and nothing to the axis (22 states). The fix is not a fifth rule: the checkbox governs what is DRAWN, never what TIME it is, so the odd site now calls the existing owners and the hand-rolled live-edge walk drops from eight copies to seven. After the change the cursors and the axis agree on every reachable state by construction rather than by coincidence, while visibility, the R278 held-drag yield, the R271 recent-move hold and the rolling-only guard are all untouched. 13 laws, five of five mutation controls bite", check_r635_one_channel_rule),
     ("R627b THE GUARD ITSELF, run standalone so its failure names the offending file and line rather than hiding inside a mirror summary", check_window_safe_warnings),
     ("R621b CORRECTING R621 -- his self-test caught it: \"SPI without CS does not invent word alignment after a capture gap\", 2 rows where 0 were owed. The test is right. An unknown number of bits is missing across a gap, so restarting the bit count picked an arbitrary phase and produced BIT-ROTATED bytes: wrong values that merely looked hedged because they carried an uncertainty tag. But the original SS25.4 complaint stands too -- the old latch skipped every remaining SAMPLE, so the whole post-seam segment vanished, bit guides included. The two are separable: a bit cell is observed fact (this lane was at this level at this clock edge) and does not depend on word framing, while the word phase is the only thing the gap destroyed. So the walk continues and the bit guides keep being drawn; WORDS stop until a framing point exists, which without CS means not again. The withheld words are counted and reported rather than silently dropped", check_r621b_spi_gap_words),

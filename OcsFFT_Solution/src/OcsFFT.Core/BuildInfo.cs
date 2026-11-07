@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.635 \u00b7 2026-11-05 \u2014 The MISO wire had never been published by either engine: eight bits were shifted and dropped, and every fixture that could have noticed had MISO switched off. His self-test run found it, and an anti-vacuity check found three neighbours passing for the wrong reason.";
+        public const string Tag = "R282.636 \u00b7 2026-11-07 \u2014 BUG-015 blamed the arithmetic for an RMS/mean droop; the shipped accumulator drifts 3.25e-13, 308 million times too small. Under the since-run-start law Vpp is a LATCH, not an average, so a drooping source reads as sagging RMS beside a frozen Vpp -- and StartRolling could still re-arm that law by falling back to window 0.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -53,6 +53,6 @@ namespace Enf.OcsFFT.Core
         /// paper; a crash log from any of those builds named the WRONG
         /// round). Both carriers (this id and the App exe version) are
         /// back on the every-round law from here.</summary>
-        public const string Id = "R282.635";
+        public const string Id = "R282.636";
     }
 }

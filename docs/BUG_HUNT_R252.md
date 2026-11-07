@@ -76,6 +76,46 @@ is the mode split (rolling's meters are since-run-start; triggered's reset per f
 capture). If triggered's rms decays over minutes too, the source droops; if only rolling's
 does, the app. The next paste decides. NOT "fixed" — honesty over closure.
 
+**R636 — the verdict, and the hypothesis above UPHELD.** The alternative was eliminated by
+measurement rather than by argument. A port of the shipped accumulator drifts **3.25e-13**
+relative over a million samples — **308 million times** too small to be the reported 1e-4.
+The standard bounds agree: naive `double` summation needs `N·ε ≈ 1e-4`, so **N ≈ 9e11**
+(115 days at 100 kS/s), and even the absolute worst case after an **8-hour** run falls
+**313×** short; stagnation (`Σ` so large a term rounds away) needs `N > 2/ε ≈ 1.8e16`. The
+three neighbouring mechanisms are clean too: the exact sliding window re-anchors its sums
+from the buffer at every wrap (measured 1e-14 **with and without** the anchor — the
+add/subtract error does not compound either way), the segment shape accumulates each
+1024-sample segment from zero and never subtracts an evicted value, the non-finite guard
+advances **neither** `_sum` nor `_count` (so there is no count/sum asymmetry to walk the
+mean down), and AC coupling is a 10 Hz pole — **τ = 15.9 ms**, settled in under 0.1 s, and
+primed at the switch besides, so it cannot be a multi-minute creep.
+
+So the meter's arithmetic is innocent and the hypothesis above is the verdict: **the source
+droops**. The magnitude fits an ADC reference warming up almost exactly (10–50 ppm/°C over a
+ten-degree warm-up is 1e-4 to 5e-4).
+
+**One sharpening, which the mirror taught rather than assumed.** "Vpp CANNOT decay" is true,
+but the frozen face needs one more condition: the droop must be **multiplicative** and the
+signal must **cross zero**. Then the positive peak shrinks downward and the negative peak
+shrinks upward, both landing *inside* the envelope already latched, and Vpp is bit-identical
+forever. On a signal that never crosses zero — a sine riding above a rail — the same droop
+walks `min` **down** and the latch *widens*, so Vpp drifts **up**. That is why the frozen
+face shows on ordinary AC bench work and not on a DC-offset rail. `mirror_r636` reproduces
+the full reported triple from a drooping source (Vpp identical to the last bit, mean and RMS
+each −3.75e-5) and shows R275's windowed law moving all three together, −7.5e-5 each: **one
+story, three meters.** The apparent contradiction that aimed this hunt at the arithmetic was
+manufactured by the meter's own asymmetry — an averaging mean and RMS reported beside a
+latching Vpp.
+
+**And the rolling face was not quite shut.** R275 gave the rolling record a window, but
+`StartRolling` still derived it as `_activeSampleRate > 0 ? ceil(rate × win) : 0`, and
+window 0 is not "I don't know the grid" — **it is the since-run-start law**, i.e. this bug's
+exact reported shape, re-armed silently. Thirty-seven lines above, the same guard substitutes
+`SelectedSampleRate()` (never 0, by its own fallback); the timebase-settled requeue *skips*
+instead of substituting. One question, three sites, and only this one answered it by swapping
+the measurement law. It now takes the same safe rate, and a zero arriving at the rolling-only
+`ApplyRecordWindow` is logged as the law change it is.
+
 ### BUG-020 · MED · the TRIGGER path bypasses the vertical channel config — **OPEN (found R257, designing the live tap)**
 The scope's vertical channel engine (`ScopeChannel`: coupling AC/DC, probe attenuation, BW limit, invert)
 runs in exactly TWO places: the rolling drain (ProcessAcquiredChunk) and AutoSweep. The TRIGGER path

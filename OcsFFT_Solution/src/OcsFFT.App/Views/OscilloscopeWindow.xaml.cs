@@ -4043,9 +4043,24 @@ namespace Enf.OcsFFT.App.Views
             // frozen 4.46 V on a 3 V sine, the DC-after-sine Vpp, the
             // run-to-run scatter). Triggered/AUTO keep window 0 (their
             // ResetRecord-per-capture law is the bench semantics already).
-            long recWindowSamples = _activeSampleRate > 0
-                ? (long)Math.Ceiling(_activeSampleRate * _rollingWindowSeconds)
-                : 0;
+            // R636 (BUG-015's last rolling door): the fallback must be a
+            // RATE, never a zero. Window 0 is not "I don't know the grid" —
+            // it is a DIFFERENT MEASUREMENT LAW: the since-run-start record
+            // R275 removed, in which Vpp LATCHES (min/max only ever widen)
+            // while mean/RMS keep averaging. That asymmetry IS BUG-015's
+            // reported face — against a slowly drooping source the averages
+            // follow it down and the latched Vpp cannot, so the pair reads
+            // as a contradiction the METER manufactured ("RMS and mean sag
+            // but Vpp is rock steady") and the hunt chased the arithmetic
+            // instead of the signal. Two sibling sites already answer this
+            // same question safely: the run header above substitutes
+            // SelectedSampleRate() (the dial — never 0, by its own
+            // fallback), and the timebase-settled requeue SKIPS rather than
+            // substitute. This one substituted the law. It no longer does.
+            // Rolling is never window 0; triggered/AUTO still are, by their
+            // own ResetRecord-per-capture law — they never reach here.
+            double recRate = _activeSampleRate > 0 ? _activeSampleRate : SelectedSampleRate();
+            long recWindowSamples = (long)Math.Ceiling(recRate * _rollingWindowSeconds);
             ApplyRecordWindow(recWindowSamples, _rollingWindowSeconds);
 
             _triggerMode = false;
@@ -7948,6 +7963,21 @@ namespace Enf.OcsFFT.App.Views
         /// NEWEST cap samples, the older history stays the chart's.</summary>
         private void ApplyRecordWindow(long windowSamples, double windowSeconds)
         {
+            // R636: both callers are ROLLING — StartRolling and the
+            // between-slices adoption. Triggered/AUTO never arrive here;
+            // they hold window 0 by never setting one. So a 0 landing HERE
+            // is always the rolling record silently reverting to the
+            // since-run-start law (latching Vpp beside averaging mean/RMS
+            // — BUG-015's reported face), and it is said out loud instead
+            // of being measured quietly.
+            if (windowSamples <= 0)
+            {
+                Log.Info("Rolling record window 0 — Vpp/mean/RMS revert to the "
+                    + "SINCE-RUN-START law: min/max latch (they only widen) while "
+                    + "mean/RMS keep averaging, so a drooping source reads as sagging "
+                    + "RMS beside a frozen Vpp (BUG-015's face). Expected only if the "
+                    + "run could not name its sample rate.");
+            }
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch].SetRecordWindow(windowSamples);
