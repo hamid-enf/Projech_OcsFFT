@@ -165,6 +165,29 @@
                             <ComboBoxItem Content="14 bit" />
                             <ComboBoxItem Content="16 bit" />
                         </ComboBox>
+                        <!-- R638 (C10, his «10 بیت گذاشتم، 12-13 نشون داد»):
+                             the combo swaps the HUB HEADER the instant it is
+                             touched (R262's deliberate mid-run law — the FFT
+                             panel's A13 detector needs the header to show the
+                             SETTING so it can catch a run whose samples
+                             outclass it), but the BOARD only arms the value at
+                             the next run's SET_ACQ_CONFIG. Between those two
+                             moments the nameplate and the silicon disagree and
+                             nothing beside the combo said so. The A13 line can
+                             only ever see HALF of that disagreement — it fires
+                             when the samples are CLEANER than the setting, and
+                             is structurally blind when the setting is cleaner
+                             than the samples (8 armed, 16 selected reads a
+                             truthful-looking "16 bit / ENOB 8"). This badge
+                             sees both, follows R119's queued law exactly, and
+                             clears when a run adopts the value. -->
+                        <Border x:Name="AdcPendingBadge" Visibility="Collapsed" VerticalAlignment="Center"
+                                Margin="8,0,0,0" Padding="5,1,5,1" CornerRadius="3"
+                                BorderBrush="{DynamicResource Brush.Warning}" BorderThickness="1"
+                                ToolTip="This ADC resolution change is QUEUED: the board arms the resolution register at a run's SET_ACQ_CONFIG, so the samples still arriving were digitised at the resolution THIS run started with. It applies automatically with the NEXT Run — no Stop needed. The badge clears when a run adopts it. (If it never takes even after a re-run, the flash is older than this repo's firmware: that engine accepts the config and silently samples at 16 bit.)">
+                            <TextBlock Text="queued — applies next RUN" FontSize="10.5"
+                                       Foreground="{DynamicResource Brush.Warning}" />
+                        </Border>
                         <!-- R278 (his sample-time order): the ADC sampling
                              window, the H7 ladder's own eight rungs. Default
                              8.5 c = the P1 hardcode, so a fresh app and an

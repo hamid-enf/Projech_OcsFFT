@@ -2875,16 +2875,70 @@ namespace Enf.OcsFFT.App.Views
             return (index >= 0 && index < bits.Length) ? bits[index] : 16;
         }
 
+        /// <summary>R638 (C10): the resolution THIS run actually armed —
+        /// 0 before the first run of the session. The board commands its
+        /// resolution register from the SET_ACQ_CONFIG a run start sends,
+        /// so between a combo touch and the next Run the nameplate and the
+        /// silicon disagree; this is the silicon's side of that pair.
+        /// Recorded by the same call that ANNOUNCES it to the hub, so the
+        /// announcement and the record cannot drift apart.</summary>
+        private int _runResolutionBits;
+
+        private int ArmRunResolutionBits()
+        {
+            _runResolutionBits = AdcResolutionBits();
+            return _runResolutionBits;
+        }
+
+        /// <summary>R638 (C10): the combo's value differs from what this
+        /// live run armed. R119's queued law, applied to the ADC: a hint is
+        /// overwritten by the next hint, a badge persists.
+        ///
+        /// WHY A BADGE AND NOT JUST THE A13 LINE. R272's A13 detector in
+        /// the FFT panel fires when the measured ENOB sits more than half a
+        /// bit ABOVE the setting — the samples are cleaner than the
+        /// nameplate. That catches only the half of the disagreement where
+        /// the armed resolution is the HIGHER one. Armed 8 while the combo
+        /// reads 16 produces a perfectly plausible "res 16 bit / ENOB 8"
+        /// and no detector anywhere fires: over the five-rung ladder that
+        /// is ten of the twenty mismatched states, invisible. The badge
+        /// does not measure anything, so it sees all twenty.</summary>
+        private bool AdcResolutionPending()
+        {
+            if (!_running || AdcResolutionCombo == null) return false;
+            return AdcResolutionBits() != _runResolutionBits;
+        }
+
+        /// <summary>R638: refresh the queued ADC badge WITHOUT the hint —
+        /// the run start/stop sites, exactly where RefreshTransferPendingBadge
+        /// already runs.</summary>
+        private void RefreshAdcPendingBadge()
+        {
+            if (AdcPendingBadge == null) return;
+            AdcPendingBadge.Visibility =
+                AdcResolutionPending() ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         private void OnAdcResolutionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (AdcResolutionCombo == null || DisplayHint == null) return;   // during InitializeComponent
             int bits = AdcResolutionBits();
             if (_tapProducer != null) ScopeTapHub.TrySetResolution(_tapProducer, bits);
             else ScopeTapHub.SetResolution(bits);   // before this scope has started a protected run
+            // R638 (C10): the header above swapped instantly, by R262's
+            // deliberate law; the BOARD did not. Say so at the control, the
+            // moment it happens, and keep saying it until a run adopts it.
+            RefreshAdcPendingBadge();
             double sqnr = 6.02 * bits + 1.76;
             DisplayHint.Text = "ADC resolution " + bits.ToString(CultureInfo.InvariantCulture)
                 + " bit — full-scale SQNR " + sqnr.ToString("F1", CultureInfo.InvariantCulture)
                 + " dB (6.02N+1.76). The FFT panel's ADC line and the THD+N preset's ENOB follow it; the frequency math itself is resolution-independent (stated, not faked)."
+                + (AdcResolutionPending()
+                    ? " THIS RUN IS STILL DIGITISING AT "
+                      + _runResolutionBits.ToString(CultureInfo.InvariantCulture)
+                      + " BIT — the board arms the resolution register at a run's SET_ACQ_CONFIG, so the samples still arriving carry the old quantization; Run again to adopt "
+                      + bits.ToString(CultureInfo.InvariantCulture) + " bit."
+                    : "")
                 + " The FULL chain: the next run's SET_ACQ_CONFIG carries it (TagResolution) and the board's ADCs run it on the real register — with this repo's firmware the engine READS THE RESOLUTION REGISTER BACK after writing it and refuses to start if it did not take (a running stream is the proof, never a label; 88/88 host tests). Reflash the board with this repo's firmware — an older engine accepts the config but silently samples at 16 bit.";
         }
 
@@ -4135,7 +4189,7 @@ namespace Enf.OcsFFT.App.Views
                 _tapWireRatio[twi] = -1;
                 _tapRawWireEnd[twi] = -1;
             }
-            ScopeTapHub.RunStarted(_sources.Length, tapRate, "rolling", AdcResolutionBits(),
+            ScopeTapHub.RunStarted(_sources.Length, tapRate, "rolling", ArmRunResolutionBits(),
                 BuildTapProvenance(tapRate, _acquireMode, _decimFactor), out _tapProducer);   // provenance and producer lease start together
             // R152: the tap hub's live-board handle is published by BoardSession
             // (the app's one board connection) — the FFT analyzer's
@@ -4233,6 +4287,7 @@ namespace Enf.OcsFFT.App.Views
             RunButton.Content = "Stop";
             ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();   // verified wire, not the checkbox request
             RefreshTransferPendingBadge();   // R119: this run adopted the queued XFER (or the queue never existed)
+            RefreshAdcPendingBadge();   // R638 (C10): the ADC queue rides the same law
             _streamTimer.Start();
             // R282at part B (law 8): the START order's last step — the
             // inputs are frozen + published, BeginStream already ran: the
@@ -4645,7 +4700,7 @@ namespace Enf.OcsFFT.App.Views
             ScopeChart.ClearAll();
             // R257: the run is LIVE on the tap hub (the triggered side
             // feeds the captured windows; the header names the regime).
-            ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered", AdcResolutionBits(),
+            ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered", ArmRunResolutionBits(),
                 BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, 1), out _tapProducer);   // triggered windows: no acquire-mode transform
             // R152: BoardSession publishes the tap hub's live-board
             // handle (the app session) — the parity panel follows the
@@ -4682,6 +4737,7 @@ namespace Enf.OcsFFT.App.Views
             RunButton.Content = "Stop";
             ConfigHint.Text = TransferHint() + ConfirmedPackedWireHint();   // verified wire, not the checkbox request
             RefreshTransferPendingBadge();   // R119: this run adopted the queued XFER (or the queue never existed)
+            RefreshAdcPendingBadge();   // R638 (C10): the ADC queue rides the same law
             int generation = ++_triggerGeneration;
             ScopeTapProducer triggerProducer = _tapProducer;
             _triggerTask = Task.Run(delegate { TriggerLoop(generation, triggerProducer); });
@@ -5037,6 +5093,7 @@ namespace Enf.OcsFFT.App.Views
                 StopRunDevice();   // R115: the border closes with the run
                 RunButton.Content = "Run";
                 RefreshTransferPendingBadge();   // R119: the run ended — the queue (if any) is over
+                RefreshAdcPendingBadge();   // R638 (C10): the ADC queue rides the same law
                 // R268 (his Single verdict: «سینگل رو که می‌زنم روی چارت
                 // اصلی دیتا دیگه نمایش داده نمی‌شه … مجبورم تیک اوورویو
                 // بذارم و بعد سینگل بزنم و بعد دوباره روی اوورویو بزنم»):
@@ -7975,6 +8032,7 @@ namespace Enf.OcsFFT.App.Views
             string deviceAccounting = StopRunDevice();   // R115: the border closes with the run
             RunButton.Content = "Run";
                 RefreshTransferPendingBadge();   // R119: the run ended — the queue (if any) is over
+                RefreshAdcPendingBadge();   // R638 (C10): the ADC queue rides the same law
             ScopeChart.EndStream();
             if (reason != null)
             {
