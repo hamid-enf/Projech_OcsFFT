@@ -28,6 +28,33 @@
 // The arithmetic below is therefore deliberately IDENTICAL to
 // NativeEnvelopeProjection's — same BinOf expression, same skip rule —
 // because any "optimisation" of the expression would change pixels.
+//
+// STATUS (R639): REACHED BY NOTHING. Measured, not assumed: of this
+// engine's 33 files, this is the only one the product cannot reach -
+// transitively, from any type it names. The census that says so is
+// tools/native_dead_surface.py, and it is careful, because the two
+// easier ways to count both lie (44 "dead" types one way, 4 the
+// other; the truth is this one file).
+//
+// KEPT ANYWAY, AND DELIBERATELY. Everything written above is the
+// STRUCTURAL answer to the bug class C05 - put the group's centre in
+// X0 and no caller can forget it. C05 was eventually fixed the other
+// way round: R634 in the live drain, R637 in the triggered path, both
+// by making callers remember. Seven sites now add that offset by
+// hand, which is precisely the failure mode this record was designed
+// to make impossible. Deleting the better design because the weaker
+// one shipped first is the wrong direction, so it stays.
+//
+// WHAT WIRING IT WOULD TAKE, for whoever picks this up: a uniform
+// twin of NativeDenseView. It needs an envelope plus visible bounds,
+// and all three already exist here in closed form - the hard part is
+// downstream, where NativeChartSurface's points, cursors and legend
+// are typed to NativeDenseAnalog. That is a renderer change, not a
+// dead-code round.
+//
+// THE FENCE: the census fails if any OTHER file joins this one, and
+// fails just as loudly if this file becomes reachable while still
+// listed as dead - so wiring it up requires deleting this note.
 using System;
 
 namespace Enf.OcsFFT.Charting.Native

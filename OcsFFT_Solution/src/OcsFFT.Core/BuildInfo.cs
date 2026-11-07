@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.638 \u00b7 2026-11-07 \u2014 The ADC combo relabels the hub the instant it is touched, but the board arms its resolution register only at a run's SET_ACQ_CONFIG. The FFT panel's A13 line sees only half of that disagreement; a queued badge at the control sees all twenty states.";
+        public const string Tag = "R282.639 \u00b7 2026-11-07 \u2014 Of the native engine's 33 files exactly one is unreachable from the product. It is R594's uniform record, the structural answer to the very offset bug R634 and R637 later fixed by making seven call sites remember. Kept, documented, and fenced by a census that fails if the dead set grows.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -53,6 +53,6 @@ namespace Enf.OcsFFT.Core
         /// paper; a crash log from any of those builds named the WRONG
         /// round). Both carriers (this id and the App exe version) are
         /// back on the every-round law from here.</summary>
-        public const string Id = "R282.638";
+        public const string Id = "R282.639";
     }
 }
