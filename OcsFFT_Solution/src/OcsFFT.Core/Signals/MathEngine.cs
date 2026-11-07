@@ -506,6 +506,39 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
+        /// <summary>R633 (C02-b): does this expression actually NAME this
+        /// channel? Whole-identifier only, so "CH1" is not found inside
+        /// "CH10" and a channel named in a comment-free formula is the
+        /// only kind of mention that counts.
+        ///
+        /// <para>The rolling math pairing needs this because it used to
+        /// align over every channel that had samples queued, named or
+        /// not: a channel the formula never mentions could hold the math
+        /// trace back to ITS feed rate, and the project's own census
+        /// already shows per-channel starvation (pull=480/470/0). Ten
+        /// samples a second of asymmetry is enough to put the math trace
+        /// arbitrarily far behind, forever.</para></summary>
+        public static bool ReferencesName(string expression, string name)
+        {
+            if (string.IsNullOrEmpty(expression)) return false;
+            if (string.IsNullOrEmpty(name)) return false;
+            int at = expression.IndexOf(name, StringComparison.Ordinal);
+            while (at >= 0)
+            {
+                int before = at - 1;
+                int after = at + name.Length;
+                bool leftClear = before < 0
+                    || (!char.IsLetterOrDigit(expression[before])
+                        && expression[before] != '_');
+                bool rightClear = after >= expression.Length
+                    || (!char.IsLetterOrDigit(expression[after])
+                        && expression[after] != '_');
+                if (leftClear && rightClear) return true;
+                at = expression.IndexOf(name, at + 1, StringComparison.Ordinal);
+            }
+            return false;
+        }
+
         private static bool IsIdentifier(string text)
         {
             if (string.IsNullOrEmpty(text)) return false;

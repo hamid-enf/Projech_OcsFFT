@@ -886,6 +886,12 @@ namespace Enf.OcsFFT.App.Views
         // pending-queue pairing; mspread 0 with math big = the render or
         // anchor side.
         private long _mathLastEndIndex;
+        // R633 (C02-b): which channels the CURRENT formula actually names.
+        // Keyed by the formula it was built from, so it re-derives itself
+        // no matter which of the formula's several assignment sites ran —
+        // a stale mask would silently drop a channel the user just added.
+        private bool[] _mathUsesChannel;
+        private string _mathUsesFormula;
         private const int MathPendingCap = 1 << 19;   // 512k samples/channel: a starved operand cannot grow its partner's queue forever
         // R255-a (the channel continuity law, BUG-013): toggling a channel is
         // DISPLAY-ONLY while a run is live — the trace hides instantly; the
@@ -16707,9 +16713,61 @@ namespace Enf.OcsFFT.App.Views
             _mathLastEndIndex = 0;   // R272b: the lag instrument resets with the queues
         }
 
+        /// <summary>R633 (C02-b): the channels the live formula names.
+        ///
+        /// <para>Falls back to "all of them" for a formula that names no
+        /// channel at all (a bare constant), because that is what the
+        /// pairing did before this law and a constant formula has no
+        /// channel to be held back by anyway.</para></summary>
+        private bool[] MathUsesChannels()
+        {
+            string formula = _mathFormula;
+            if (_mathUsesChannel != null
+                && _mathUsesChannel.Length == _sources.Length
+                && string.Equals(_mathUsesFormula, formula, StringComparison.Ordinal))
+            {
+                return _mathUsesChannel;
+            }
+            var mask = new bool[_sources.Length];
+            bool any = false;
+            for (int ch = 0; ch < mask.Length; ch++)
+            {
+                string name = _mathTickNames != null && ch < _mathTickNames.Length
+                    && _mathTickNames[ch] != null
+                    ? _mathTickNames[ch]
+                    : "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture);
+                mask[ch] = Core.Signals.MathEngine.ReferencesName(formula, name);
+                if (mask[ch]) any = true;
+            }
+            if (!any)
+            {
+                for (int ch = 0; ch < mask.Length; ch++) mask[ch] = true;
+            }
+            _mathUsesChannel = mask;
+            _mathUsesFormula = formula;
+            return mask;
+        }
+
         private void MathTickAdd(int ch, double[] chunk, long wireStartR65, bool seamR65)
         {
             if (chunk == null || chunk.Length == 0) return;
+            // R633 (C02-b): a channel the formula never names may not enter
+            // the pairing. EvaluateMathAligned aligns over every queue that
+            // holds samples and advances only by their COMMON overlap, so an
+            // unnamed channel that is pulled even slightly slower throttles
+            // the math trace to its rate — and the deficit never heals: the
+            // census's own pull=480/470/0 is ten samples a second, which is
+            // a second of lag every hundred seconds, without bound. Not
+            // queueing it is also why its buffer can no longer grow forever.
+            bool[] uses = MathUsesChannels();
+            if (ch < uses.Length && !uses[ch])
+            {
+                if (_mathPendLen != null && ch < _mathPendLen.Length)
+                {
+                    _mathPendLen[ch] = 0;
+                }
+                return;
+            }
             // R255-b: feeds the PENDING queue (absolute-anchored), not the
             // per-tick scratch — an unpaired tail survives the tick boundary
             // and pairs with its partner's next slice.
