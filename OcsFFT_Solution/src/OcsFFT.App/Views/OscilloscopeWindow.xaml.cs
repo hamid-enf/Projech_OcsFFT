@@ -16512,22 +16512,26 @@ namespace Enf.OcsFFT.App.Views
             // slice this tick — the rotation stall that froze the axis
             // (xq=-16..-96ms) froze the cursors against it, and the two
             // jittered apart. One clock, one motion.
-            double latest = 0.0;
+            // R635 (C07): ONE CHANNEL-CHOICE RULE.
+            //
+            // This loop used to pick its channels by the ENABLE CHECKBOX
+            // while the axis follow (TryGetLiveEdgeX) and the offset cap
+            // (LiveHistorySpanSeconds) picked theirs by the ATTACHED
+            // SOURCE. Two rules answering one question — "where is the
+            // run's live edge?" — and when they disagreed the cursors
+            // rode an edge the axis was not showing, which is the
+            // structural half of C01's flicker: a SciChart annotation
+            // outside the VisibleRange is simply invisible.
+            //
+            // The checkbox governs what is DRAWN, never what TIME it is.
+            // Three of the four sites already agreed; this was the one
+            // that did not, so it now calls the owners instead of
+            // carrying a fourth copy of the same loop. A rule that lives
+            // in one place cannot drift from itself.
+            double latest;
             double span = 0.0;
-            bool anyCursorBasis = false;
-            for (int ch = 0; ch < _enable.Length; ch++)
-            {
-                if (_enable[ch].IsChecked != true) continue;
-                double chLatest, spanSeconds;
-                if (!ScopeChart.TryGetDrawnWindow(ch, out chLatest, out spanSeconds)
-                    || spanSeconds <= 0)
-                {
-                    continue;
-                }
-                if (!anyCursorBasis || chLatest > latest) latest = chLatest;
-                if (spanSeconds > span) span = spanSeconds;
-                anyCursorBasis = true;
-            }
+            bool anyCursorBasis = TryGetLiveEdgeX(out latest);
+            if (anyCursorBasis) span = LiveHistorySpanSeconds();
             if (anyCursorBasis)
             {
 

@@ -410,8 +410,18 @@ def law_d_pins():
     check("D12 the re-pin + resume ride the unit clock",
           "the run's own clock, never the first channel's turn" in win
           and win.count("TryGetLiveEdgeX(out latestX)") >= 2)
-    check("D13 the cursor rides max-latest (anyCursorBasis)",
-          "anyCursorBasis = true;" in win and "if (anyCursorBasis)" in win)
+    # R635: this pinned the hand-rolled loop's own "anyCursorBasis =
+    # true;" line. The LAW is that the cursor rides the MAX live edge
+    # rather than the first channel that held a slice -- and R635 made
+    # that stronger by routing it through TryGetLiveEdgeX, the unit
+    # clock D11/D12 already pin, so the max is computed in exactly one
+    # place for the cursors and the axis alike.
+    _slide = win[win.find("private void SlideRollingCursors()"):]
+    _slide = _slide[:2600]
+    check("D13 the cursor rides max-latest (the unit live-edge clock)",
+          "TryGetLiveEdgeX(out latest)" in _slide
+          and "if (anyCursorBasis)" in win
+          and "_enable[ch].IsChecked != true" not in _slide)
     check("D14 the census Sigma= rides the emitted gate",
           "censusBoard.SumWindowsEmitted > 0" in win
           and '" Sigma=" + censusBoard.LastSumWindow' in win)
