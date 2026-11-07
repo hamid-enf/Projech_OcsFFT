@@ -496,6 +496,9 @@ MARKERS = [
     ("R621", "a live decode plan keeps the newest windows, not the oldest",
      "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
      "liveSnapshot ? DecodeScope.NewestWindows", None),
+    ("R637", "the triggered capture is drawn at the instant it was measured",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+     "private double TriggeredGroupCentreSeconds()", None),
     ("R636", "the rolling record window falls back to a RATE, never to the since-start law",
      "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
      "double recRate = _activeSampleRate > 0 ? _activeSampleRate : SelectedSampleRate();", None),
@@ -555,7 +558,7 @@ MARKERS = [
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.636";', None),
+     'public const string Id = "R282.637";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",

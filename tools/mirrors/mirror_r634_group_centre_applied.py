@@ -239,14 +239,27 @@ INVENTORY = io.open(os.path.join(ROOT, "docs", "BUG_INVENTORY_R271.md"),
                     encoding="utf-8").read()
 _c05 = ([l for l in INVENTORY.split("\n") if l.startswith("- **C05 ")]
         or [""])[0]
-check("L14b the inventory may not call C05 finished while the TRIGGERED "
-      "capture still does not apply the shift: this round fixed the "
-      "live drain, and the row has to keep saying what is left",
+# R637 closed the triggered half, so this guard inverts rather than
+# relaxes. Its job was never the phrase "still open" -- it was that the
+# ROW MUST NOT CLAIM MORE THAN THE CODE DOES. It now checks the claim
+# against the code in both directions: the row has to name both halves
+# and their rounds, and a row that says the triggered capture is fixed
+# is only allowed to say so while the application actually exists.
+_SCOPE_SRC = io.open(os.path.join(ROOT, "OcsFFT_Solution", "src",
+                                  "OcsFFT.App", "Views",
+                                  "OscilloscopeWindow.xaml.cs"),
+                     encoding="utf-8-sig").read()
+_trig_applied = _SCOPE_SRC.count("TriggeredGroupCentreSeconds()") >= 5
+_row_claims_trig = ("R637" in _c05
+                    and "still open" not in _c05.lower())
+check("L14b the C05 row must claim exactly what the code does -- both "
+      "halves named with their rounds, and the triggered claim backed "
+      "by a live application",
       "triggered" in _c05.lower() and "R634" in _c05
-      and "still open" in _c05.lower()
-      and "\u00b7 FIXED-" not in _c05,
-      "TriggeredDecimation.GroupCenterOffsetSeconds still has no "
-      "callers of its own")
+      and _row_claims_trig == _trig_applied,
+      "row says triggered done: %s | code applies it: %s (%d sites)"
+      % (_row_claims_trig, _trig_applied,
+         _SCOPE_SRC.count("TriggeredGroupCentreSeconds()")))
 
 # ---------------------------------------------------------------------
 # 6. the user is still told

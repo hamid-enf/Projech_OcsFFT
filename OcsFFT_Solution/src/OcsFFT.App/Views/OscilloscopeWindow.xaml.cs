@@ -5064,6 +5064,47 @@ namespace Enf.OcsFFT.App.Views
             }));
         }
 
+        /// <summary>R637 (C05, the triggered half): the seconds a DECIMATED
+        /// CAPTURE's x origin owes — the same law R634 applies to the live
+        /// drain, delegated rather than re-derived.
+        ///
+        /// On the low-rate dials every captured sample is the mean of
+        /// _decimFactor raw samples but is stamped at the group's FIRST raw
+        /// sample, so the whole window is drawn and measured (span-1)/2 raw
+        /// samples EARLY: 0.405405 ms at x4, where R593 measured a 50 Hz
+        /// sine reading 0.126446201546 at the trigger instant instead of
+        /// 0.0. TriggeredDecimation's own summary states the consequence —
+        /// "the x axis of a decimated capture must therefore carry
+        /// DecimationGeometry.GroupCenterOffsetSeconds, the SAME law R591
+        /// established for rolling. There is not a second time-origin law
+        /// for triggered; there is one law, used twice." It said so for
+        /// four rounds while its wrapper had zero production callers.
+        ///
+        /// ONE OWNER, NOT A FIFTH COPY. The triggered origin is written at
+        /// four places (the Y-T feed and the window range in
+        /// DisplayTriggered, the slice feed and the range in
+        /// RedrawFrozenRecord); they all read this, so they cannot drift
+        /// apart from each other or from the live path.
+        ///
+        /// The raw rate is DERIVED (output rate x span), R634's refinement,
+        /// so a grid that is not the nominal 3700 Hz still lands right —
+        /// TriggeredDecimation.GroupCenterOffsetSeconds(d) assumes the
+        /// nominal constant and is the weaker form. The span IS the
+        /// decimation factor: unlike the live drain, the triggered capture
+        /// applies no acquire-mode reshaping, so no HighRes pairing can
+        /// double the group (the mirror pins that). Returns 0 off the
+        /// low-rate dials, leaving the full-rate path untouched.
+        ///
+        /// NOT the loaded-capture path: a stored capture carries its own
+        /// rate and its own history, and _decimFactor describes THIS run,
+        /// not that file.</summary>
+        private double TriggeredGroupCentreSeconds()
+        {
+            int span = Core.Signals.DecimationGeometry.GroupSpan(_decimFactor, false);
+            return Core.Signals.DecimationGeometry.GroupCenterOffsetSeconds(
+                span, _activeSampleRate * span);
+        }
+
         private void DisplayTriggered(TriggeredCaptureResult result, bool requireRunning, ScopeTapProducer producer,
             ChannelFrontEndState[] capturedFrontEnds, long capturedSubscriptionEpoch)
         {
@@ -5153,7 +5194,8 @@ namespace Enf.OcsFFT.App.Views
                     int pre = result.Triggered ? result.TriggerIndexInWindow : 0;
                     // R267: the channel's X position rides the window's t0
                     // (the second selector of the position pair).
-                    double t0 = -pre / _activeSampleRate + XPosSeconds(ch);
+                    double t0 = -pre / _activeSampleRate + XPosSeconds(ch)
+                        + TriggeredGroupCentreSeconds();   // R637 (C05): the group's CENTRE instant, not its first raw sample
                     ScopeChart.SetLineData(ch, view, _activeSampleRate, t0,
                         _profile.ScopeMaxPointsPerRender);
                 }
@@ -5196,7 +5238,8 @@ namespace Enf.OcsFFT.App.Views
             }
 
             int preForRange = result.Triggered ? result.TriggerIndexInWindow : 0;
-            double rangeStart = -preForRange / _activeSampleRate;
+            double rangeStart = -preForRange / _activeSampleRate
+                + TriggeredGroupCentreSeconds();   // R637 (C05): the frame rides the same corrected origin as the trace
             _lastWindowT0 = rangeStart;   // stage 4.9: export/DeepMeasure window origin
             _lastWindowSpanSeconds = maxWindowLength / Math.Max(1e-9, _activeSampleRate);   // R268: the single's on-screen guarantee
             if (display == 0)
@@ -5315,7 +5358,8 @@ namespace Enf.OcsFFT.App.Views
                     {
                         ScopeChart.SetLineData(ch, Transform(ch, slice),
                             _activeSampleRate,
-                            -preOut / _activeSampleRate + XPosSeconds(ch),
+                            -preOut / _activeSampleRate + XPosSeconds(ch)
+                                + TriggeredGroupCentreSeconds(),   // R637 (C05): the frozen record is the SAME decimated capture
                             _profile.ScopeMaxPointsPerRender);
                     }
                     InvalidateSearchForNewWindow();
@@ -5323,7 +5367,8 @@ namespace Enf.OcsFFT.App.Views
                     _deepWindowFullRate = true;
                     if (!any)
                     {
-                        t0 = -preOut / _activeSampleRate;
+                        t0 = -preOut / _activeSampleRate
+                            + TriggeredGroupCentreSeconds();   // R637 (C05)
                         drawn = len;
                         any = true;
                     }
