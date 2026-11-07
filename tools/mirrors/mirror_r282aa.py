@@ -98,11 +98,15 @@ def main():
     # anchor is CONTINUITY-driven now: the start IS the previous output
     # end on a continuous raw stream; a REAL raw jump notes
     # ceil(missing/rawPerOutput).
-    ok_a3 = ("haveWireStart = TryGetWireStart(ch, generated, out wireStart);" in scope \
-        and "if (rate != _tapWireRate[ch] || rawPerOutput != _tapWireRatio[ch] || _tapWireEnd[ch] < 0)" in scope \
-        and "long gapOut = (missing + rawPerOutput - 1) / rawPerOutput;" in scope \
-        and "double xOffset = di != null ? di.XOffsetSeconds[ch]" in scope \
-        and "ScopeChart.FeedStreamMirror(ch, view, rate, xOffset, wireStart);" in scope)
+    # R634: the fourth pin used to carry the statement's punctuation
+    # ("double xOffset = di != null ? ..."). The LAW is that the feed
+    # reads the FROZEN snapshot; R634 bracketed the ternary to add a
+    # data-time term, which the old pin read as a regression.
+    ok_a3 = ("haveWireStart = TryGetWireStart(ch, generated, out wireStart);" in scope
+             and "if (rate != _tapWireRate[ch] || rawPerOutput != _tapWireRatio[ch] || _tapWireEnd[ch] < 0)" in scope
+             and "long gapOut = (missing + rawPerOutput - 1) / rawPerOutput;" in scope
+             and "di != null ? di.XOffsetSeconds[ch]" in scope
+             and "ScopeChart.FeedStreamMirror(ch, view, rate, xOffset, wireStart);" in scope)
     check("A3: the drain feeds the mirror THROUGH the wire clock (the "
           "fallback stays for the lossless demo sources)",
           ok_a3)

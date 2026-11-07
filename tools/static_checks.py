@@ -11489,7 +11489,10 @@ def check_r282at_part_b_worker():
         "_drainIn = _drainInputs;",
         "DisplayMode = DisplayMode,",
         "bool showCh = di != null ? di.Visible[ch]",
-        "double xOffset = di != null ? di.XOffsetSeconds[ch]",
+        # R634: the LAW is that the feed reads the FROZEN snapshot;
+        # the brackets around the ternary are punctuation and
+        # must not be pinned (R634 added a data-time term).
+        "di != null ? di.XOffsetSeconds[ch]",
         "int displayMode = di != null ? di.DisplayMode : DisplayMode;",
         "double vdiv = mathIn != null ? mathIn.MathVdiv : MathVdivOf();",
         "0, mathAnchor);   // R282at-B21: the math line's X-position rides the render's window",
@@ -11911,10 +11914,28 @@ def check_r282at_b21_audit_wave2():
             problems.append("the thread-fault law lost a pin (missing %r)" % tok)
     # (3) the B17 completion — the feed carries the SKEW ONLY
     for tok in ("? _chanSkew[ch] : 0.0;   // R282at-B21: the SKEW ONLY",
-                ": _chanSkew[ch];   // R282at-B21: the skew only",
+                "// R282at-B21: the skew only",
                 "0, mathAnchor);   // R282at-B21: the math line's X-position rides the render's window"):
         if tok not in scope:
             problems.append("the B17 completion lost a pin (missing %r)" % tok)
+    # R634: the law is "the feed carries the data-time offsets, the
+    # X-POSITION is pure view" -- so state it as the absence of the view
+    # control from the feed's own expression, rather than by pinning the
+    # statement's punctuation. The old pin ended at "_chanSkew[ch];" and
+    # therefore read R634's group-centre correction, a data-time term
+    # that belongs there, as a regression.
+    for lhs in ("double xOffset =", "double xOffsetXy ="):
+        at = scope.find(lhs)
+        if at < 0:
+            problems.append("the feed's %s assignment is gone" % lhs)
+            continue
+        stmt = scope[at:scope.index(";", at)]
+        if "XPosSeconds" in stmt or "MathXPos" in stmt:
+            problems.append("the B17 completion broke: the X-POSITION is "
+                            "back in the feed's data time (%s)" % lhs)
+        if "XOffsetSeconds[ch]" not in stmt or "_chanSkew[ch]" not in stmt:
+            problems.append("the feed stopped reading the frozen deskew "
+                            "snapshot (%s)" % lhs)
     for dead in ("? _chanSkew[ch] : 0.0)\n                    + XPosSeconds(ch);",   # the old snapshot bake (the static view's own t0 + XPosSeconds is legal and stays)
                  "public double MathXPosSeconds;   // the math line's X position",  # the dead snapshot field
                  "MathXPosSeconds = MathXPosSeconds(),"):  # its assignment
@@ -26292,6 +26313,25 @@ def check_r632_filter_delay():
         problems.append("the R632 filter-delay laws must hold:\n"
                         + (run.stdout or "") + (run.stderr or ""))
     return problems
+
+def check_r634_group_centre_applied():
+    """R634 (C05): the decimated trace is DRAWN at the instant it was
+    measured. R591 computed the group-centre offset, R593 measured it,
+    R594 built a record to carry it -- and nobody ever applied it. The
+    live drain applies it now; the triggered capture is still owed."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r634_group_centre_applied.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r634_group_centre_applied.py must exist")
+        return problems
+    run = subprocess.run([sys.executable, mirror],
+                         capture_output=True, text=True)
+    if run.returncode != 0 or "[FAIL]" in (run.stdout or ""):
+        problems.append("the R634 group-centre laws must hold:\n"
+                        + (run.stdout or "") + (run.stderr or ""))
+    return problems
+
 
 def check_r633_math_pairing_gap():
     """R633 (C02-b): a channel the formula never names may not hold the
@@ -42769,6 +42809,7 @@ CHECKS.extend([
     ("R631 THE APP MAY NOT TELL THE USER WHAT THE BOARD CAN DO UNTIL THE BOARD HAS BEEN ASKED. R606 built QueryDecodeCaps, R628 gave the board a handler to answer it and R630 made the answer worth having -- and nothing in the app had ever called it. The one sentence the user reads, the offload line beside the decoder he picked, was DecoderFleet.PlanFor(name, HwProtocols.CurrentCaps), and CurrentCaps is the compile-time constant 0x07FE meaning 'all ten engines'. So the app printed 'SPI: board' for a board flashed before the feature existed, and PlanFor's own summary -- 'where this decoder will ACTUALLY run, given what the board said it can do. Never a guess' -- was false at its only call site. The Logic Analyzer now asks 0x24 once per board, off the UI thread because it is a serial round trip, through the FIFO command plane R153 built and the off-thread precedent R282 set. The answer is stored WITH the device that gave it: a reply arriving after the window moved to another board is discarded, swapping boards drops the previous answer, and no board means no claim at all -- a cached capability word reused for the next board is the same lie with an extra step. A thrown link still counts as asked, because a window that re-asks a dead port on every repaint hangs on a dead port. The constant survives only inside EffectiveDecodeCaps and only where the sentence SAYS what it is: 'no board connected, so this is what a current flash would do, not what yours will'. A board that refuses is quoted in its own words and contributes a capability word of zero. Also closed here: HwProtocols.CapsVersion was still 1 after R630 took the wire to 2, and Core cannot reference Transport, so nothing but a law holds HwProtocols.CapsVersion, EnfProtocol.DecodeWireVersion and ENF_DEC_WIRE_VERSION together -- the mirror now does, and also pins CurrentCaps to exactly bits 1..ENF_DEC_PROTO_MAX so the assumption cannot drift from the firmware's protocol list. 24 laws, six of six mutation controls bite. The mirror's own first run repeated R629's lesson: its 'every use of the constant' law counted the COMMENT explaining the demotion as a use, so it now strips C# comments and string literals before counting -- a rule about code must be applied to code", check_r631_decode_caps_provenance),
     ("R632 THE MATH TRACE MAY NOT BE LATE WITHOUT SAYING SO. His report was «پوزیشن ایکس رو ببرم روی 25 میلی» -- the math trace sitting 25 ms right of the channel it was computed from, found only by dragging the X position knob. C02(a) fixed the live-edge seed in R271; this closes C02(c), and the first thing it proves is that THE BUG ROW'S OWN HYPOTHESIS WAS WRONG. The row said 'movavg(N) delays N/2 samples (by design)'. It does not: MovingAverageCore CENTRES its window (left = N/2, right = N-1-left), so an odd N delays by exactly zero and an even N by exactly half a sample. A 'compensation' built on the row's claim would have shoved a correct filter N/2 samples off the truth. The delay is lp()'s: a one-pole RC holds slow components back by the centroid of its impulse response, exactly (1-a)/a samples, about 1/(2*pi*fc) seconds -- 24.80 ms measured at a 6.4 Hz cutoff, which is his 25 ms almost to the digit. fir()/firhp() are later still, by (taps-1)/2. The scope now states the number on the math trace's own notice line, behind the file-trustworthiness guard when there is one, and only where the trace actually drew. It deliberately does NOT silently compensate: a linear-phase FIR could honestly be shifted back by its exact (T-1)/2, but an RC's delay is a function of FREQUENCY, so a single shift would be right for one component and wrong for every other -- a trace wrong in a way nobody can see is worse than one that is late and says so. bq()'s delay varies with frequency and Q, so the sentence admits it is unstated rather than contributing a silent zero that would quietly understate the total. The mirror measures the real kernels rather than restating their algebra -- 34 laws including the scanner's own argument indexing (bandpass delays by its SECOND cutoff, fir by its THIRD argument), and it carries R631's lesson forward: a lag reported without the gain beside it is meaningless where the kernel annihilates or inverts the component, and measuring across a record's truncated edge windows invents a delay that is not there. Six of six mutation controls bite", check_r632_filter_delay),
     ("R633 A CHANNEL THE FORMULA NEVER NAMES MAY NOT HOLD THE MATH TRACE BACK. C02(b) asked for a bench number: it expected the math tail to end 'at least one operand slice' behind the channels -- a fixed strip at the right edge. The measurement says it is not a strip, it is a RATE. EvaluateMathAligned aligns over EVERY channel with samples queued and advances only by their COMMON overlap, and MathTickAdd queued every channel the pump touched whether the formula named it or not -- so the math trace advanced at the rate of the SLOWEST PULLED CHANNEL even when the formula never mentioned it. A rate deficit is never repaid: ported against the shipped queues the gap doubles when the run doubles -- 100 ms after 4.8 s, 3.2 s after 154 s, and still climbing -- and the named channel's pending queue grows in lockstep, so it leaks as well as lies. The asymmetry is not hypothetical: the project's own per-channel census prints pull=480/470/0 and the field holding it says 'a starved channel names itself'. Ten samples a second is his «شاید یک ثانیه عقب بیافته» after 48 seconds of running. The fix is not a bigger buffer: an unnamed channel never enters the pairing at all. MathEngine.ReferencesName decides on whole-identifier boundaries (CH1 is not found inside CH10, and a failed boundary keeps searching so CH1 is still found in 'CH10+CH1'), the mask is keyed to the formula string it was derived from so none of the several assignment sites can leave it stale, the gate empties any queue that channel already held so the law bites on the tick the formula changes, and a formula naming NO channel keeps every channel because a bare constant has nothing to be held back by. A formula that DOES name the slow channel is still held by it -- CH1+CH2 cannot be computed where CH2 has not arrived; the law narrows who may hold the trace back, it does not invent data. 28 laws, seven of seven mutation controls bite -- and two of them only bit after the mirror itself was fixed: a regex wildcard was crossing the whole 17000-line file to find its evidence, and eight boundary rows were testing a Python PORT while the shipped C# body went unconstrained", check_r633_math_pairing_gap),
+    ("R634 THE DECIMATED TRACE IS FINALLY DRAWN AT THE INSTANT IT WAS MEASURED, NOT MERELY TOLD THAT IT IS NOT. C05. On the low-rate dials each output sample is the mean of a group of raw samples stamped at the group's FIRST raw sample, while the mean's true instant is the group's CENTRE, (span-1)/2 raw samples later. R591 computed that offset and put it in the low-rate announcement; R593 measured it on a real trace (a 50 Hz sine read 0.126446201546 at the trigger instead of 0.0); R594 built NativeUniformAnalog to carry it as X0 so that 'the record cannot be drawn at the wrong instant because a caller forgot to add it'. NOBODY EVER ADDED IT. GroupCenterOffsetSeconds's own summary says 'add this to the output grid's time origin' and outside the self-tests it had no callers at all; NativeUniformAnalog is constructed in NativeChartingTests and nowhere else in the product; TriggeredDecimation.GroupCenterOffsetSeconds is a wrapper with zero callers of its own. Four rounds of computing, measuring, self-testing and describing, and not one sample ever moved. The live drain applies it now -- one hoisted groupCentreR634 derived as GroupCenterOffsetSeconds(span, rate * span), so a grid that is not the nominal 3700 Hz still lands right, carried by the Y-T feed and the X-Y pair from the same arithmetic. Reproduced and then zeroed: the x4 dial's 0.126446201546 goes to 2.8e-17, and the x37 dial, where the same sine read +0.636 at the trigger, goes to zero -- this was never a cosmetic half-pixel. Correcting is the honest act here exactly where R632 refused to correct: a delay may be silently removed only where it is EXACT and CONSTANT, and this one is pure geometry, identical for every frequency, unlike the RC filters' frequency-dependent lag. The announcement still states the number because a correction the user cannot see is one they cannot check, and its wording was trued so it no longer calls the sample late now that it is not. Honest hole kept honest: the TRIGGERED capture path still does not apply the shift, and a law fails if the inventory row is relabelled FIXED while it is owed. 19 laws, six of six controls bite -- one of them the precedence trap this round actually fell into, where 'a ? b : c + d' parses as 'a ? b : (c + d)' and the first cut corrected only the null-snapshot branch, i.e. never, in a real run", check_r634_group_centre_applied),
     ("R627b THE GUARD ITSELF, run standalone so its failure names the offending file and line rather than hiding inside a mirror summary", check_window_safe_warnings),
     ("R621b CORRECTING R621 -- his self-test caught it: \"SPI without CS does not invent word alignment after a capture gap\", 2 rows where 0 were owed. The test is right. An unknown number of bits is missing across a gap, so restarting the bit count picked an arbitrary phase and produced BIT-ROTATED bytes: wrong values that merely looked hedged because they carried an uncertainty tag. But the original SS25.4 complaint stands too -- the old latch skipped every remaining SAMPLE, so the whole post-seam segment vanished, bit guides included. The two are separable: a bit cell is observed fact (this lane was at this level at this clock edge) and does not depend on word framing, while the word phase is the only thing the gap destroyed. So the walk continues and the bit guides keep being drawn; WORDS stop until a framing point exists, which without CS means not again. The withheld words are counted and reported rather than silently dropped", check_r621b_spi_gap_words),
     ("R622b every C# file declares a namespace under its project's RootNamespace -- LogicSpikeCensus.cs was first written as `namespace OcsFFT.Core.Signals` when the whole assembly is `Enf.OcsFFT.Core.Signals`. Nothing objected: cs_type_exists resolved the type because the type DID exist, just not where its callers were looking. It would have been a CS0246 on his machine and nowhere else, the exact failure mode this toolchain exists to prevent. 502 declarations checked", check_cs_namespace_root),

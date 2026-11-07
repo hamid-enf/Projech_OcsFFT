@@ -9760,6 +9760,39 @@ namespace Enf.OcsFFT.App.Views
             // 50). HighRes emits ONE point per pair — its rate honestly
             // halves. Average keeps the rate.
             double rate = geo.ActiveSampleRate;   // E-3 (R8-1): the snapshot's rate — never torn from its mode
+            // R634 (C05): THE DECIMATED TRACE'S TIME ORIGIN.
+            //
+            // Each output sample here is the mean of a group of raw
+            // samples, and the stream is stamped at the group's FIRST raw
+            // sample — but the mean's true measurement instant is the
+            // group's CENTRE, (span-1)/2 raw samples later. R591 computed
+            // that offset, R593 measured it (a 50 Hz sine read
+            // 0.126446201546 at the trigger instead of 0.0, an error of
+            // 0.405405 ms) and the low-rate announcement has stated it
+            // since. Nothing ever APPLIED it: GroupCenterOffsetSeconds's
+            // own summary says "add this to the output grid's time
+            // origin" and its only callers were self-tests, so every
+            // decimated trace was drawn and measured up to half an output
+            // sample early.
+            //
+            // This is the case where correcting is the honest act rather
+            // than the dishonest one, and the distinction is R632's: a
+            // delay may be silently removed only where it is EXACT and
+            // CONSTANT. This one is both — it is pure geometry, the same
+            // for every frequency and every sample in the stream —
+            // unlike the RC filters' frequency-dependent lag, which R632
+            // deliberately states instead. The announcement keeps saying
+            // it too: a correction the user cannot see is one they cannot
+            // check.
+            //
+            // The raw rate is DERIVED (output rate x span) rather than
+            // read from the board constant, so a grid that is not the
+            // nominal 3700 Hz still lands right.
+            int groupSpanR634 = Core.Signals.DecimationGeometry.GroupSpan(
+                geo.DecimFactor, geo.AcquireMode == AcquireMode.HighRes);
+            double groupCentreR634 =
+                Core.Signals.DecimationGeometry.GroupCenterOffsetSeconds(
+                    groupSpanR634, rate * groupSpanR634);
             if (geo.AcquireMode == AcquireMode.PeakDetect)
             {
                 chunk = ScopeAcquisition.PeakDetect(chunk);
@@ -10146,8 +10179,9 @@ namespace Enf.OcsFFT.App.Views
                 // pair below all read the same arithmetic (the tap's
                 // holes ARE the mirror's epoch breaks). The old duplicate
                 // computation lived here, AFTER the tap had been fed.
-                double xOffset = di != null ? di.XOffsetSeconds[ch]
-                    : _chanSkew[ch];   // R282at-B21: the skew only — the X-position is pure view (the B17 law completed)
+                double xOffset = (di != null ? di.XOffsetSeconds[ch]
+                    : _chanSkew[ch])   // R282at-B21: the skew only — the X-position is pure view (the B17 law completed)
+                    + groupCentreR634;   // R634 (C05): the deskew PLUS the group centre — the sample's true instant (the parentheses matter: ?: binds looser than +, so an unbracketed sum would have corrected the null-snapshot branch ONLY)
                 if (haveWireStart)
                 {
                     ScopeChart.FeedStreamMirror(ch, view, rate, xOffset, wireStart);
@@ -10175,7 +10209,8 @@ namespace Enf.OcsFFT.App.Views
                     // the tap's ledger and the main mirror feed — one
                     // arithmetic, one verdict (the old local twin
                     // recomputed it here; identical values, two laws).
-                    double xOffsetXy = di != null ? di.XOffsetSeconds[ch] : _chanSkew[ch];
+                    double xOffsetXy = (di != null ? di.XOffsetSeconds[ch] : _chanSkew[ch])
+                        + groupCentreR634;   // R634 (C05): the XY pair rides the same corrected instant
                     if (haveWireStart)
                     {
                         ScopeChart.FeedStreamMirror(ch, view, rate, xOffsetXy, wireStart);

@@ -60,7 +60,12 @@ namespace Enf.OcsFFT.Core.Signals
             return span;
         }
 
-        /// <summary>C05: the seconds every decimated sample is EARLY.
+        /// <summary>C05: the seconds every decimated sample WOULD BE
+        /// early if it were stamped at its group's first raw sample.
+        /// R634 adds this to the live output grid's time origin, so the
+        /// shipped trace is no longer early; the announcement still
+        /// states the number, because a correction the user cannot see
+        /// is one they cannot check.
         /// The boxcar's mass sits at the group centroid (span-1)/2, but
         /// the stream is stamped at the group's first raw sample. Add
         /// this to the output grid's time origin to put the samples where
@@ -101,9 +106,11 @@ namespace Enf.OcsFFT.Core.Signals
             double bits = ResolutionGainBits(span);
             return " Each output sample is the mean of " + span
                 + " raw samples: that buys +" + bits.ToString("0.00")
-                + " bits of resolution, and its true measurement instant is "
+                + " bits of resolution, and it is drawn at its true"
+                + " measurement instant, the group centre, "
                 + ms.ToString("0.000")
-                + " ms after the sample's own timestamp (the group centre).";
+                + " ms after the group's first raw sample (R634 applies"
+                + " this shift; before it the trace was that much early).";
         }
     }
 }
