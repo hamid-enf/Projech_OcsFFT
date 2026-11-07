@@ -11052,6 +11052,40 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // Dedicated warning text is independent of ConfigHint. Transient
+        /// <summary>R632 (C02-c): the math trace's own note, which must
+        /// now carry the FILTER DELAY when the formula has one.
+        ///
+        /// <para>His report was «پوزیشن ایکس رو ببرم روی 25 میلی» — the
+        /// math trace 25 ms right of the channel it came from. The bug row
+        /// blamed movavg; movavg is centred and delays by zero. The delay
+        /// is lp()'s: a one-pole RC holds slow components back by
+        /// (1-a)/a samples, which at a 6.4 Hz cutoff is 24.8 ms. The app
+        /// may not leave the user to discover that with the X position
+        /// knob, so it says the number. A file-guard note, when there is
+        /// one, keeps its place in front: it is about whether the data is
+        /// trustworthy at all, which outranks how late it is.</para></summary>
+        private string ComposeMathTraceNote(string guardNote)
+        {
+            string delay = string.Empty;
+            try
+            {
+                if (_mathFormula != null)
+                {
+                    delay = MathEngine.DescribeFilterDelay(
+                        _mathFormula, _activeSampleRate);
+                }
+            }
+            catch (Exception)
+            {
+                // A formula the engine cannot even scan is a formula the
+                // user is already being told about elsewhere.
+                delay = string.Empty;
+            }
+            if (string.IsNullOrEmpty(delay)) return guardNote;
+            if (string.IsNullOrEmpty(guardNote)) return delay;
+            return guardNote + "  \u00b7  " + delay;
+        }
+
         // errors/progress cannot erase the limitations of the visible trace.
         private void UpdateTraceNotices()
         {
@@ -14757,8 +14791,8 @@ namespace Enf.OcsFFT.App.Views
                 ScopeChart.SetLineData(5, mathView, _activeSampleRate,
                     _lastWindowT0 + MathXPosSeconds(),   // R268: the math pair's X half
                     _profile.ScopeMaxPointsPerRender);
-                _mathTraceNote = fileOwner == null ? null
-                    : "File Math: only declared gaps were checked; physical continuity is unverified.";
+                _mathTraceNote = ComposeMathTraceNote(fileOwner == null ? null
+                    : "File Math: only declared gaps were checked; physical continuity is unverified.");
                 UpdateTraceNotices();
             }
             catch (Exception mathEx)

@@ -636,6 +636,200 @@ namespace Enf.OcsFFT.Core.Signals
             throw new FormatException("Filter nesting too deep (64 rounds).");
         }
 
+        // ==================================================================
+        // R632 — C02(c): WHAT THE FILTER DELAYED, SAID OUT LOUD.
+        //
+        // His report was «پوزیشن ایکس رو ببرم روی 25 میلی» — the math
+        // trace sitting 25 ms to the right of the channel it was computed
+        // from. The bug row blamed movavg, "movavg(N) delays N/2 samples".
+        // IT DOES NOT: MovingAverageCore centres its window
+        // (left = N/2, right = N-1-left), so an odd N delays by exactly
+        // zero and an even N by exactly half a sample — measured, not
+        // argued, in mirror_r632_filter_delay.py.
+        //
+        // The delay is the RC pair. lp() is a one-pole IIR, and a one-pole
+        // RC delays slow components by (1-a)/a samples, which is about
+        // 1/(2*pi*fc) seconds: at fc = 6.4 Hz that is 24.8 ms, which is
+        // his 25 ms almost exactly. fir()/firhp() delay too, and far more
+        // visibly — a causal convolution of T taps delays by (T-1)/2.
+        //
+        // WHY THIS STATES RATHER THAN COMPENSATES. A linear-phase FIR can
+        // honestly be shifted back by its exact (T-1)/2, and that is the
+        // next step. An RC cannot: its delay is a function of FREQUENCY,
+        // so one shift would be right for one component and wrong for the
+        // rest, and a trace that is wrong in a way nobody can see is worse
+        // than one that is late and says so. So the app says it, and the
+        // number it says is checked against the real kernels by the
+        // mirror rather than being a second copy of their algebra.
+        // ==================================================================
+
+        /// <summary>R632: the delay a one-pole RC low-pass imposes on
+        /// components well below its cutoff, in samples. This is the
+        /// centroid of its impulse response, which for h[n] = a(1-a)^n is
+        /// exactly (1-a)/a.</summary>
+        public static double LowPassDelaySamples(double cutoffHz, double sampleRateHz)
+        {
+            if (double.IsNaN(cutoffHz) || double.IsNaN(sampleRateHz)
+                || cutoffHz <= 0 || sampleRateHz <= 0)
+            {
+                return 0.0;
+            }
+            double a = 1.0 - Math.Exp(-2.0 * Math.PI * cutoffHz / sampleRateHz);
+            if (!(a > 0.0)) return 0.0;
+            return (1.0 - a) / a;
+        }
+
+        /// <summary>R632: the delay of the centred rolling window the
+        /// movavg/envmax/envmin family share. Zero for an odd window;
+        /// exactly half a sample for an even one, because an even window
+        /// cannot straddle its centre and leans left by the house
+        /// convention (left = N/2, right = N-1-left).</summary>
+        public static double CenteredWindowDelaySamples(int windowSamples)
+        {
+            if (windowSamples < 1) return 0.0;
+            return (windowSamples % 2 == 0) ? 0.5 : 0.0;
+        }
+
+        /// <summary>R632: the delay a causal linear-phase FIR of this many
+        /// taps imposes — exactly (taps-1)/2, the centre of a symmetric
+        /// kernel that RationalFilter applies from sample zero.</summary>
+        public static double FirDelaySamples(int taps)
+        {
+            if (taps < 1) return 0.0;
+            return (taps - 1) / 2.0;
+        }
+
+        /// <summary>R632: the delay this formula's filters impose on slow
+        /// in-band components, in SAMPLES, plus a sentence for the user.
+        ///
+        /// <para>`unstated` comes back true when the formula contains a
+        /// filter whose delay this build does not claim to know — today
+        /// only bq(), whose group delay is a function of frequency and of
+        /// its own Q. A number that quietly omits one of the filters in
+        /// the chain would be worse than no number, so the caller is told
+        /// and must say so.</para></summary>
+        public static double FilterDelaySamples(string formula,
+            double sampleRateHz, out bool unstated)
+        {
+            unstated = false;
+            double total = 0.0;
+            if (string.IsNullOrEmpty(formula)) return 0.0;
+            string alternation = string.Join("|", FilterCallNames);
+            var pattern = new System.Text.RegularExpressions.Regex(
+                "\\b(" + alternation + ")\\s*\\(");
+            System.Text.RegularExpressions.Match match = pattern.Match(formula);
+            while (match.Success)
+            {
+                string name = match.Groups[1].Value;
+                int open = formula.IndexOf('(', match.Index + match.Length - 1);
+                var args = new List<string>();
+                if (open >= 0)
+                {
+                    int depth = 1, i = open + 1;
+                    var current = new System.Text.StringBuilder();
+                    while (i < formula.Length && depth > 0)
+                    {
+                        char c = formula[i];
+                        if (c == '(') { depth++; current.Append(c); }
+                        else if (c == ')')
+                        {
+                            depth--;
+                            if (depth > 0) current.Append(c);
+                        }
+                        else if (c == ',' && depth == 1)
+                        {
+                            args.Add(current.ToString().Trim());
+                            current.Length = 0;
+                        }
+                        else current.Append(c);
+                        i++;
+                    }
+                    args.Add(current.ToString().Trim());
+                }
+                total += CallDelaySamples(name, args, sampleRateHz, ref unstated);
+                match = match.NextMatch();
+            }
+            return total;
+        }
+
+        private static double CallDelaySamples(string name, List<string> args,
+            double sampleRateHz, ref bool unstated)
+        {
+            // args[0] is the channel; the numbers start at 1.
+            double first = ArgOrNaN(args, 1);
+            double second = ArgOrNaN(args, 2);
+            switch (name)
+            {
+                case "lp":
+                    return LowPassDelaySamples(first, sampleRateHz);
+                case "bandpass":
+                    // lp(high) over hp(low): the low-pass half sets the
+                    // delay, the complementary half does not add one.
+                    return LowPassDelaySamples(second, sampleRateHz);
+                case "hp":
+                    // x - lp(x). In its own passband the output IS the
+                    // input, so there is nothing to subtract from the clock.
+                    return 0.0;
+                case "movavg":
+                case "envmax":
+                case "envmin":
+                    return double.IsNaN(first)
+                        ? 0.0 : CenteredWindowDelaySamples((int)first);
+                case "fir":
+                case "firhp":
+                    // fir(CH, cutoff, taps, window)
+                    return double.IsNaN(second) ? 0.0 : FirDelaySamples((int)second);
+                default:
+                    // bq(): an RBJ biquad's group delay depends on the
+                    // frequency being measured and on Q. Saying nothing is
+                    // honest; saying a number would not be.
+                    unstated = true;
+                    return 0.0;
+            }
+        }
+
+        private static double ArgOrNaN(List<string> args, int index)
+        {
+            if (args == null || index >= args.Count) return double.NaN;
+            double value;
+            if (double.TryParse(args[index], NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out value))
+            {
+                return value;
+            }
+            return double.NaN;
+        }
+
+        /// <summary>R632: the sentence the scope prints beside a filtered
+        /// math trace. Empty when the formula has no filters and therefore
+        /// nothing to confess.</summary>
+        public static string DescribeFilterDelay(string formula, double sampleRateHz)
+        {
+            bool unstated;
+            double samples = FilterDelaySamples(formula, sampleRateHz, out unstated);
+            if (samples <= 0.0 && !unstated) return string.Empty;
+            string text;
+            if (samples > 0.0 && sampleRateHz > 0)
+            {
+                double ms = samples * 1000.0 / sampleRateHz;
+                text = "MATH DELAY: the filter puts this trace "
+                    + ms.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " ms (" + samples.ToString("0.##", CultureInfo.InvariantCulture)
+                    + " samples) behind its source";
+                text += " \u2014 that is the filter, not a fault";
+            }
+            else
+            {
+                text = "MATH DELAY";
+            }
+            if (unstated)
+            {
+                text += "; and bq() adds a delay that varies with frequency, "
+                    + "which this build does not state";
+            }
+            return text;
+        }
+
         private static void ValidateCutoff(double cutoffHz, double sampleRateHz)
         {
             if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0)
