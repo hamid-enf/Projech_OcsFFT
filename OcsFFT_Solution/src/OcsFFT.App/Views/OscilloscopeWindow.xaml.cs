@@ -5144,9 +5144,11 @@ namespace Enf.OcsFFT.App.Views
         /// apart from each other or from the live path.
         ///
         /// The raw rate is DERIVED (output rate x span), R634's refinement,
-        /// so a grid that is not the nominal 3700 Hz still lands right —
-        /// TriggeredDecimation.GroupCenterOffsetSeconds(d) assumes the
-        /// nominal constant and is the weaker form. The span IS the
+        /// so a grid that is not the nominal 3700 Hz still lands right.
+        /// TriggeredDecimation once exposed a one-argument twin that
+        /// assumed the nominal constant; R642 deleted it, because no
+        /// correct caller can want an offset computed against a rate the
+        /// board did not report. The span IS the
         /// decimation factor: unlike the live drain, the triggered capture
         /// applies no acquire-mode reshaping, so no HighRes pairing can
         /// double the group (the mirror pins that). Returns 0 off the

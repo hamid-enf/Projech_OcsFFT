@@ -239,7 +239,7 @@
 | B03 | باز: رفتار صف RLE و gap دقیق را در کد جاری و fixture صف/overflow دوباره بسنج؛ بدون proof روی برد «zero loss» اعلام نکن. |
 | B04 | **جزئی و اصلاح مهم نسبت به نسخهٔ گزارش:** `EnfDevice.Logic.WaitDequeueLogicStreamPush` قبلاً `netGap = First-(expected+dropped)` دارد، ولی برای sequence گمشده/queue overflow هنوز آگاهانه throw می‌کند؛ UI نیز می‌گوید push هنگام loss متوقف می‌شود. حذف throw بدون قرارداد loss-only event می‌تواند تعداد نامعلوم را جعل کند. |
 | B05 | باز: طول/ایندکس ۶۴بیتی gap در LiveRecord، CSV/VCD و زمان فشرده‌نشده؛ UI فعلی مواردی با «missing durations unknown» و export بدون marker را صریح می‌گوید. |
-| B06 | باز: decoder incremental خارج UI، snapshot و backpressure؛ `LiveDecodeMaxSamples=250000` و timer UI در سورس جاری‌اند. |
+| B06 | باز: decoder incremental خارج UI، snapshot و backpressure؛ timer UI در سورسِ جاری هست؛ ولی `LiveDecodeMaxSamples=250000` **دیگر نیست** — فراخوانش را R603 برداشت و خودِ ثابت را R641 حذف کرد، پس این سطر از گزارشِ اصلی منسوخ است. |
 | B07 | باز: printf/HAL_Delay در مسیر firmware و logging غیرمسدودکننده؛ زمان‌بندی را با DWT روی برد بسنج. |
 | B08 | **جزئی:** `enf_logic.c` قبلاً `logic_refusal` و زیرکدهای DMA/TIMER دارد؛ ادعای نبود کامل تشخیص منسوخ است. جزئیات HAL error، reset تایمر و ۵۰ Arm/Stop روی برد هنوز بررسی نشده‌اند. |
 | B09 | باز: priority/latency ISR پس از تعیین معماری DMA و بررسی پیکربندی واقعی، نه اعمال اعداد پیشنهادی کورکورانه. |

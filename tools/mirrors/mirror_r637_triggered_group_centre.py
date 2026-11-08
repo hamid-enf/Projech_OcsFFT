@@ -12,8 +12,8 @@
 # capture must therefore carry DecimationGeometry.
 # GroupCenterOffsetSeconds, the SAME law R591 established for rolling.
 # There is not a second time-origin law for triggered; there is one law,
-# used twice" - and its wrapper had ZERO production callers while it
-# said so.
+# used twice" - while the twin that hardcoded the grid had ZERO
+# production callers the whole time it said so (deleted in R642).
 #
 # WHY IT NEEDED ITS OWN ROUND, AND WHY IT IS ONE OWNER. The triggered x
 # origin is written at FOUR places: the Y-T feed and the window range in
@@ -38,9 +38,10 @@
 # ONE REFINEMENT CARRIED OVER FROM R634. The raw rate is DERIVED (output
 # rate x span) rather than read from the nominal 3700 Hz board constant,
 # so a grid that is not nominal still lands right.
-# TriggeredDecimation.GroupCenterOffsetSeconds(d) assumes the constant
-# and is therefore the WEAKER form - it stays unused by production on
-# purpose, and L7 pins that as a decision rather than an oversight.
+# TriggeredDecimation once carried a one-line twin that assumed that
+# constant - the WEAKER form. It stayed unused by production on
+# purpose for five rounds, and R642 deleted it rather than keep
+# fencing it: no CORRECT caller can want a hardcoded grid.
 # =====================================================================
 import io
 import math

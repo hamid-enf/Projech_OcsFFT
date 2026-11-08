@@ -127,11 +127,16 @@ namespace Enf.OcsFFT.Core
                 "R593 (WHY x0 IS MANDATORY): that value is the signal at the GROUP CENTRE, "
                 + "(D-1)/2 = 1.5 raw samples after the trigger", "matches to 5.7e-4 (curvature)");
 
-            SelfTest.Check(Math.Abs(TriggeredDecimation.GroupCenterOffsetSeconds(4) - 0.000405405405405) < 1e-12,
+            // R642: the nominal-grid wrapper is gone. These witnesses now
+            // call the law the way production calls it — with the raw rate
+            // DERIVED from the dial (output x span), R634's refinement —
+            // so the test can no longer pass through an arithmetic the
+            // product refuses to use.
+            SelfTest.Check(Math.Abs(DecimationGeometry.GroupCenterOffsetSeconds(4, 925.0 * 4) - 0.000405405405405) < 1e-12,
                 "R593: so the x axis owes R591's 0.405405 ms offset — one law, used by both paths",
                 "0.405405 ms");
 
-            SelfTest.Check(TriggeredDecimation.GroupCenterOffsetSeconds(1) == 0.0,
+            SelfTest.Check(DecimationGeometry.GroupCenterOffsetSeconds(1, 3700.0 * 1) == 0.0,
                 "R593: and at D=1 the offset is exactly zero — no existing capture moves",
                 "0 s");
         }

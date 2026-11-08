@@ -72,14 +72,6 @@ namespace Enf.OcsFFT.Core.Signals
             return (int)Math.Ceiling(DecimationGeometry.BoardLowRateGridHz / requestedHz);
         }
 
-        /// <summary>The group centre offset this plan's x axis owes — R591's
-        /// law, delegated rather than re-derived.</summary>
-        public static double GroupCenterOffsetSeconds(int decimFactor)
-        {
-            return DecimationGeometry.GroupCenterOffsetSeconds(
-                decimFactor, DecimationGeometry.BoardLowRateGridHz);
-        }
-
         /// <summary>Build the capture plan. <paramref name="maxRawSamples"/> is
         /// the capture buffer's own ceiling — the caller owns that number,
         /// this class never invents one.</summary>

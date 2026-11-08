@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.641 \u00b7 2026-11-09 \u2014 C40 was fixed in R603 but the constant it was named for, the 250,000-sample cap, sat unreferenced in the window for 38 rounds, still reading like the live bug. Deleted. Two constants that look just as dead are kept: the code reads their family as a range, so the interior members are what make 1 and 2 named indices rather than a gap.";
+        public const string Tag = "R282.642 \u00b7 2026-11-10 \u2014 TriggeredDecimation carried a one-line twin of the group-centre law that hardcoded the nominal 3700 Hz grid instead of deriving the rate. R637 refused to use it and said why, then left it public beside Plan(). Zero production callers for five rounds; at x74 on a grid 3 percent off it misplaces the origin by 0.2873 ms. Deleted, witnesses re-pointed at the derived form.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -53,6 +53,6 @@ namespace Enf.OcsFFT.Core
         /// paper; a crash log from any of those builds named the WRONG
         /// round). Both carriers (this id and the App exe version) are
         /// back on the every-round law from here.</summary>
-        public const string Id = "R282.641";
+        public const string Id = "R282.642";
     }
 }
