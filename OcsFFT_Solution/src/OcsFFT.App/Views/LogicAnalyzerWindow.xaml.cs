@@ -306,7 +306,6 @@ namespace Enf.OcsFFT.App.Views
         /// slow laptop and on a 64 M record alike: the cost measures
         /// itself.</summary>
         private const int LiveDecodeDutyDivisor = 5;
-        private const int LiveDecodeMaxSamples = 250000;
         private const int LiveDecodeMaxRowsPerInstance = 8192;
         // ==================================================================
         // R603 — THE DEEP-RECORD DECODE (his report, verbatim: «بخش عمده باگ

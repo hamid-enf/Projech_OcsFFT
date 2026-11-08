@@ -85,7 +85,8 @@ RETIRED = {
         "as MUST-BE-ABSENT, so obeying this mirror would re-break a P0.",
     "mirror_r193_lane_anchor_and_rack_restore.py":
         "adjudicated: same superseded call, plus the declaration of the "
-        "250000 cap itself. R603 replaced the cap with a span menu "
+        "250000 cap itself, which R641 deleted once R640 had proved no "
+        "live check named it. R603 replaced the cap with a span menu "
         "(250 k / 1 M / 8 M / 64 M / whole record).",
     "mirror_r282.py":
         "adjudicated in part: S5a asserts _deviceTeardown.Wait(1500); R8-2 "

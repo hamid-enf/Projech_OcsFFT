@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.640 \u00b7 2026-11-08 \u2014 The battery runs 273 of this repository's 318 mirrors. Of the 45 it never runs, 13 fail: they still assert the code of the day they were written, including a line verify_checkout pins as MUST-BE-ABSENT and a UI freeze a later round deleted. Every mirror is now RUN, UNWIRED-and-executed, or RETIRED with a written reason.";
+        public const string Tag = "R282.641 \u00b7 2026-11-09 \u2014 C40 was fixed in R603 but the constant it was named for, the 250,000-sample cap, sat unreferenced in the window for 38 rounds, still reading like the live bug. Deleted. Two constants that look just as dead are kept: the code reads their family as a range, so the interior members are what make 1 and 2 named indices rather than a gap.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -53,6 +53,6 @@ namespace Enf.OcsFFT.Core
         /// paper; a crash log from any of those builds named the WRONG
         /// round). Both carriers (this id and the App exe version) are
         /// back on the every-round law from here.</summary>
-        public const string Id = "R282.640";
+        public const string Id = "R282.641";
     }
 }
