@@ -14,8 +14,8 @@
     {
       "id": 2,
       "name": "Mixed / Measurement / Signal Lab",
-      "done": 28,
-      "open": 29,
+      "done": 31,
+      "open": 26,
       "queued": 3
     },
     {
@@ -101,6 +101,11 @@
       "row": "SL-18",
       "front": 2,
       "witness": "Spectral coherence (R573), run 6308/0"
+    },
+    {
+      "row": "SL-09",
+      "front": 2,
+      "witness": "R647 Front B: SampleGrid boundary(k)=floor(k*d+0.5); worst accumulated error 0.50 samples over 100,000 repetitions; a whole-sample duration is bit-identical to the old truncation"
     }
   ],
   "disputed": [
@@ -109,18 +114,6 @@
       "witness": "selftest 4114-4123",
       "book_status": "باز",
       "reason": "the witness covers part of the row; the book still asks for EVM/MER, CCDF and the QPSK/APSK mapping to be measured against an independent reference"
-    },
-    {
-      "row": "SL-17",
-      "witness": "selftest 62-63, 121",
-      "book_status": "باز",
-      "reason": "the interpolation now uses the real maxLag+1 neighbour and the formula oracle is 8/0, but the row's regression half is unmet"
-    },
-    {
-      "row": "SL-04",
-      "witness": "selftest 76-77 + R549/R561",
-      "book_status": "باز",
-      "reason": "coherent synthesis landed; the seam/crossfade effect on frequency and spur is still not finished"
     },
     {
       "row": "SL-13",
@@ -193,6 +186,51 @@
       "closes": false,
       "work": "Censused the sixteen decoders: twelve walk their segments, four never ask (NEC-IR, DMX, CAN, CAN-FD). SeamSafeRows is a backstop for those four.",
       "why_not_closed": "The backstop is SUBTRACTIVE: it refuses rows that were stitched across a gap, but it does not recover the rows a segment-aware decoder would find by resynchronising after one. Continuation and high rate are untouched and need the board."
+    },
+    {
+      "round": "R647",
+      "row": "MS-03",
+      "front": 2,
+      "closes": false,
+      "work": "The tone lock refined a coarse argmax with a golden section spanning +-2 Welch bins - a span set by the transform - over the full-record Hann projection, whose lobe is set by the record. At 524,288 samples the span covers eight lobes: three planted tones locked +4.791, -5.718 and +11.062 Hz off. An outward lobe walk bounded by MaxLobeScanPoints=512 brings the same three to +0.005, 0.000 and +0.001 Hz.",
+      "why_not_closed": "The row names leakage, competing peaks and the long-record fallback. The geometry defect behind all three is fixed and measured, but the cure is not uniformly better: a clean tone was already locked correctly at every length tested, and the narrow-span path is deliberately bit-identical. The row stays open until the remaining leakage cases are measured, not argued."
+    },
+    {
+      "round": "R647",
+      "row": "MS-11",
+      "front": 2,
+      "closes": false,
+      "work": "The outward scan's cost is counted in iterations and points rather than modelled, and MaxLobeScanPoints=512 is derived from that measurement.",
+      "why_not_closed": "Two of the three constants the row names - bndPad and edgePad - are still unmeasured."
+    },
+    {
+      "round": "R647",
+      "row": "SL-09",
+      "front": 2,
+      "closes": true,
+      "work": "A repeated duration truncated once and repeated the truncated count, so every repetition inherited the same error with the same sign (750 samples lost after a thousand 1.00075 ms bursts). SampleGrid makes boundary(k)=floor(k*d+0.5) and the per-step counter survives re-entry. Worst accumulated error 0.50 samples over 100,000 repetitions; whole-sample durations are bit-identical."
+    },
+    {
+      "round": "R647",
+      "row": "SL-17",
+      "front": 2,
+      "closes": true,
+      "work": "Three defects, one direction: a stride decimation that folded a 0.1249 fs tone, a search starting inside the lag-zero shoulder that refused eight full cycles as unmeasurable, and no confirmation of the winner (a 17-sample period returned as 272). Box average, first-negative-lag start, and full-rate sub-multiple confirmation: worst relative error over 31 documented cases 2.57e-3, against 3.1e+1, for +10.8% of the autocorrelation it protects."
+    },
+    {
+      "round": "R647",
+      "row": "SL-04",
+      "front": 2,
+      "closes": true,
+      "work": "A looped table is its own line spectrum, so MeasureSeamSpur answers exactly: 1008 samples of 21 whole cycles is one line at 1000.000 Hz (-297 dBc), while the 1024-sample table plays 984.375 Hz with a spur forest 14.1 dB down. The best crossfade in the ladder buys 6.2 dB. The product now says the uncomfortable part: only the length repairs the spectrum, and that is the repair that moves the pitch."
+    },
+    {
+      "round": "R647",
+      "row": "B05",
+      "front": 3,
+      "closes": false,
+      "work": "LogicGap is the gap vocabulary in one place: Unknown is the default, a gap list that does not have exactly one entry per seam is refused outright, counts are 64-bit, and ElapsedIndex adds a STEP at each measured hole. On the witness (3000 samples at 1 MS/s, holes of 1200 and 777) the record is 1977 samples - 1.977 ms - longer than the retained axis says, and the VCD X interval spans the real 1201 sample periods. The rule is strict: one unmeasured hole and the axis stays exactly as it is today, with the known length published per seam as missing_samples= instead. A record carrying no lengths exports byte-for-byte the file it did before.",
+      "why_not_closed": "NO PRODUCER IN THE PIPELINE MEASURES AN INTERIOR GAP. LiveRecord's burst starts are counted over retained plus ring-dropped samples, not over what existed at the source, so the dead time cannot be recovered after the fact. B05 ships as carriage - an API for whoever does know - plus the one length the product has always genuinely measured, the ring's own wrap, now published as StartSampleIndex. The exporter does not measure gaps and the round does not claim it does."
     }
   ],
   "baseline_history": {

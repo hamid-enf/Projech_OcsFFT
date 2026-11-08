@@ -166,6 +166,13 @@ namespace Enf.OcsFFT.App.Views
         private int _rawSegmentLength;         // R179: >0 when _rawWords came from multi-burst Live
         private int _rawSegmentOffset;         // R179: modulo offset of _rawWords[0] in SegmentLength
         private int[] _rawSegmentStarts;       // R182: exact relative burst-start seam indices
+        // R647 (B05): the acquisition index of the first PUBLISHED sample.
+        // Non-zero only when the live ring threw older samples away and
+        // counted them on the way out — the one gap length this product
+        // has always genuinely measured. Reset to 0 wherever the seam
+        // metadata is reset, so a frozen live start can never leak into
+        // a loaded file or a board capture.
+        private long _rawStartSample;
         private int _dockWorkspaceMode;        // R182: 0 = Protocol Decode, 1 = host Glitch & Pins, 2 = Timing & Stats
         private int[] _lastLaneEdgeCounts;     // R180: 1-pass cached edge counts for O(1) idle-lane stats
         private bool _deferAutoDecodeOnce;     // R180: avoid blocking UI on 5M-sample StopLive freeze
@@ -3102,6 +3109,7 @@ namespace Enf.OcsFFT.App.Views
                         _rawSegmentLength = 0;
                         _rawSegmentOffset = 0;
                         _rawSegmentStarts = null;
+                        _rawStartSample = 0;
                         PublishCapture(words, depth, sourceName, recordLanes: lanes);
                         return;
                     }
@@ -3440,6 +3448,7 @@ namespace Enf.OcsFFT.App.Views
             _rawSegmentLength = 0;
             _rawSegmentOffset = 0;
             _rawSegmentStarts = null;
+            _rawStartSample = 0;
             PublishCapture(words, depth, sourceName, recordLanes: recordLanes);
         }
 
@@ -3480,7 +3489,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 SegmentLength = _rawSegmentLength,
                 SegmentOffset = _rawSegmentOffset,
-                SegmentStarts = _rawSegmentStarts
+                SegmentStarts = _rawSegmentStarts,
+                StartSampleIndex = _rawStartSample
             };
             _laneEdgeCache.Clear();   // R106: the edge cache dies with its capture
             // Null falls back to uniform seams; an explicit empty array means
@@ -3906,6 +3916,7 @@ namespace Enf.OcsFFT.App.Views
             _rawSegmentLength = 0;
             _rawSegmentOffset = 0;
             _rawSegmentStarts = null;
+            _rawStartSample = 0;
             ReadLaneSetup();
             if (SourceCombo.SelectedIndex != BoardSourceIndex)
             {
@@ -4829,6 +4840,12 @@ namespace Enf.OcsFFT.App.Views
             _rawSegmentLength = _liveStreamGapless ? 0 : _liveChunk;
             _rawSegmentOffset = (!_liveStreamGapless && _liveChunk > 1) ? (int)(droppedPlusSkipped % _liveChunk) : 0;
             _rawSegmentStarts = burstStarts;
+            // R647 (B05): words[0] is not acquisition sample 0 — the ring
+            // dropped `wrapped` older samples and this tail skipped
+            // (held - words.Length) more. That sum is exactly how far in
+            // the first published sample sits, and it is MEASURED, not
+            // guessed, so the exports may draw a real axis with it.
+            _rawStartSample = droppedPlusSkipped;
             ReadLaneSetup();
             _deferAutoDecodeOnce = words.Length > 250000
                 && (DecodePanel == null || DecodePanel.Visibility != Visibility.Visible);
@@ -4868,6 +4885,7 @@ namespace Enf.OcsFFT.App.Views
             _rawSegmentLength = 0;
             _rawSegmentOffset = 0;
             _rawSegmentStarts = null;
+            _rawStartSample = 0;
             _pendingTriggerMarkerSec = null;
             _pendingTriggerMarkerLabel = null;
             if (_autoDecodeTimer != null) _autoDecodeTimer.Stop();
@@ -7840,6 +7858,7 @@ namespace Enf.OcsFFT.App.Views
                 _rawSegmentOffset = 0;
                 _rawSegmentStarts = document.SegmentStarts == null
                     ? new int[0] : (int[])document.SegmentStarts.Clone();
+                _rawStartSample = 0;   // R647 (B05): a replayed file does not know where it sat in an acquisition
                 _pendingTriggerMarkerSec = null;
                 _pendingTriggerMarkerLabel = null;
                 _deferAutoDecodeOnce = true;

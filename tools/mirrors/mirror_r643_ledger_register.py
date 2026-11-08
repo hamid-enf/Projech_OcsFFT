@@ -124,11 +124,27 @@ check("L5 every witness the book refuses is itemised rather than dropped "
 # ---------------------------------------------------------------- L6
 thin = [d["row"] for d in LED.get("disputed", [])
         if len(d.get("reason", "")) < 60 or not d.get("witness")]
+# R647: this law used to read `len(disputed) >= 6` - the number of
+# disputes the day it was written. That is the same category of mistake
+# L7 was built to call out: a frozen count forbids the only progress the
+# register exists to record, because the ONE legitimate way for a
+# dispute to disappear is for the book to close the row. So the floor is
+# replaced by the thing it was standing in for: a dispute may leave the
+# register only when the book itself now says DONE. Deleting an awkward
+# dispute whose row is still open fails this law; closing a row passes.
+R643_DISPUTES = ("SL-15", "SL-17", "SL-04", "SL-13", "SL-05", "SL-32")
+STATUS = {r["id"]: r["status"] for r in ROWS}
+recorded_now = {d["row"] for d in LED.get("disputed", [])}
+dropped = [r for r in R643_DISPUTES if r not in recorded_now]
+vanished = [r for r in dropped if STATUS.get(r) != LR.DONE]
 check("L6 and each dispute carries BOTH sides - the witness that was "
-      "earned and the condition the row still demands",
-      not thin and len(LED.get("disputed", [])) >= 6,
-      "%d disputes, none thinner than 60 characters of reason"
-      % len(LED.get("disputed", [])))
+      "earned and the condition the row still demands - and leaves the "
+      "register only when the book closes the row",
+      not thin and not vanished,
+      "%d disputes, none thinner than 60 characters of reason; %d of the "
+      "six R643 disputes resolved by the book (%s), 0 dropped while still "
+      "open" % (len(LED.get("disputed", [])), len(dropped),
+                ", ".join(dropped) or "none"))
 
 # ---------------------------------------------------------------- L7
 done = sum(c[LR.DONE] for c in COUNTS.values())

@@ -219,6 +219,8 @@ namespace Enf.OcsFFT.Core
             RunCase("Live ingest triple buffer (R588)", LiveIngestBufferTests.Run);
             RunCase("Conditioned metric provenance (R646/MM-01, MM-06)", ConditionedMetricTests.Run);
             RunCase("Seam-safe decoded rows (R646/A-PC-06, B-7)", SeamSafeRowsTests.Run);
+            RunCase("Loop grid, period and seam spur (R647/SL-09, SL-17, SL-04)", LoopGridTests.Run);
+            RunCase("Carrier lock on a long record (R647/MS-03, MS-11)", PeelerLockTests.Run);
             RunCase("DeepRing loss accounting (R589)", DeepRingLossTests.Run);
             RunCase("Decimation group geometry (R591)", DecimationGeometryTests.Run);
             RunCase("Triggered decimation below the board floor (R593/C04)", TriggeredDecimationTests.Run);
@@ -289,6 +291,7 @@ namespace Enf.OcsFFT.Core
             Area("Logic analyzer & decoders");
             RunCase("Logic analyzer", LogicAnalyzerTests.Run);
             RunCase("Logic Analyzer board profile and stored width", LogicBoardProfileTests.Run);
+            RunCase("Gap length and the elapsed export axis (R647/B05)", GapAxisTests.Run);
             RunCase("UART decoder", UartTests.Run);
             RunCase("I2C decoder", I2cTests.Run);
             RunCase("SPI decoder", SpiTests.Run);

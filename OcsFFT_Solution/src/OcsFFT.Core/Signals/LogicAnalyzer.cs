@@ -49,6 +49,21 @@ namespace Enf.OcsFFT.Core.Signals
         /// recorded by LiveRecord across fixed or variable-length hardware bursts.
         /// When non-null, takes precedence over uniform SegmentLength / SegmentOffset.</summary>
         public int[] SegmentStarts;
+        /// <summary>R647 (B05): how many samples are MISSING before each
+        /// seam, one entry per entry of the seam array the exporters
+        /// build — LogicGap.Unknown (-1) where nobody counted, which is
+        /// the default for every capture. A list whose length does not
+        /// match the seam count is ignored outright: a silent
+        /// misalignment would re-time every sample after it. 64-bit,
+        /// because a dead time is a sample count and a sample count on a
+        /// long record is not an int.</summary>
+        public long[] SegmentGapSamples;
+        /// <summary>R647 (B05): the acquisition index of Words[0]. Zero —
+        /// the default — means this record starts where the acquisition
+        /// started. A live record frozen after the ring wrapped starts
+        /// later than that, and the ring counted exactly how much
+        /// later.</summary>
+        public long StartSampleIndex;
 
         public LogicCapture(uint[] words, double sampleRateHz, int laneCount)
         {

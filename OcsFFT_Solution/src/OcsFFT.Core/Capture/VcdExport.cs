@@ -96,7 +96,7 @@ namespace Enf.OcsFFT.Core.Capture
             if (capture == null) throw new ArgumentNullException("capture");
             // Validate timing before opening/truncating an existing file.
             int[] seams = SeamsFor(capture);
-            VcdTiming timing = TimingFor(capture, seams.Length > 0);
+            VcdTiming timing = TimingFor(capture, seams);
             ValidateGapIntervals(seams, timing);
             using (var writer = new StreamWriter(path, false, new UTF8Encoding(false), 64 * 1024))
             {
@@ -136,6 +136,22 @@ namespace Enf.OcsFFT.Core.Capture
             public double Period;
             public bool Quantized;
             public bool ApproximateStep;
+            // R647 (B05): the axis this file is drawn on. Elapsed only
+            // when nothing on it is guessed — see LogicGap.AxisIsElapsed.
+            public bool Elapsed;
+            public long StartIndex;
+            public int[] Seams;
+            public long[] Gaps;
+
+            /// <summary>The index this file puts a retained sample at:
+            /// the acquisition index when the lengths are known, the
+            /// retained index — today's file — when they are not.</summary>
+            public long AxisIndex(int sample)
+            {
+                return Elapsed
+                    ? LogicGap.ElapsedIndex(StartIndex, sample, Seams, Gaps)
+                    : sample;
+            }
         }
 
         private static int[] SeamsFor(LogicCapture capture)
@@ -144,8 +160,24 @@ namespace Enf.OcsFFT.Core.Capture
                 capture.SegmentOffset, capture.SegmentStarts);
         }
 
-        private static VcdTiming TimingFor(LogicCapture capture, bool hasSeams)
+        /// <summary>R647 (B05): the measured hole lengths, but only if
+        /// they line up with the seams this export actually writes. A
+        /// capture may carry a list built for a different slice; using it
+        /// would re-time every sample after the misalignment.</summary>
+        private static long[] GapsFor(LogicCapture capture, int[] seams)
         {
+            return LogicGap.Aligned(seams, capture.SegmentGapSamples)
+                ? capture.SegmentGapSamples : null;
+        }
+
+        private static VcdTiming TimingFor(LogicCapture capture, int[] seams)
+        {
+            bool hasSeams = seams.Length > 0;
+            long[] gaps = GapsFor(capture, seams);
+            long startIndex = capture.StartSampleIndex;
+            if (startIndex < 0)
+                throw new NotSupportedException("A record cannot start before the acquisition did.");
+            bool elapsed = LogicGap.AxisIsElapsed(startIndex, seams, gaps);
             double period = 1.0 / capture.SampleRateHz;
             // An X placeholder needs at least one representable tick strictly
             // between adjacent retained samples. Otherwise refuse rather than
@@ -155,6 +187,14 @@ namespace Enf.OcsFFT.Core.Capture
             string label = null;
             long step = 0;
             bool approximate = false;
+            // R647 (B05): the index of the LAST stamp this file will carry.
+            // On an elapsed axis that is the last retained sample plus
+            // every hole before it — so every range guard below, and the
+            // unit choice itself, is made against the axis the file is
+            // actually drawn on.
+            long last = elapsed
+                ? LogicGap.ElapsedIndex(startIndex, capture.SampleCount - 1, seams, gaps)
+                : capture.SampleCount - 1;
             for (int i = 0; i < UnitSeconds.Length; i++)
             {
                 double raw = period / UnitSeconds[i];
@@ -162,7 +202,7 @@ namespace Enf.OcsFFT.Core.Capture
                 // A tiny per-sample deviation can become a whole coarse
                 // tick on a long record. Bound the end-of-record error too.
                 if (raw >= (hasSeams ? 2.0 : 1.0) && raw < 9223372036854774784.0
-                    && deviation < 1e-6 && deviation * (capture.SampleCount - 1) <= 0.25)
+                    && deviation < 1e-6 && deviation * last <= 0.25)
                 {
                     label = UnitLabels[i];
                     step = (long)Math.Round(raw);
@@ -171,7 +211,6 @@ namespace Enf.OcsFFT.Core.Capture
                 }
             }
             bool quantized = label == null;
-            int last = capture.SampleCount - 1;
             if (quantized)
             {
                 label = "1 ps";
@@ -186,16 +225,18 @@ namespace Enf.OcsFFT.Core.Capture
                 throw new NotSupportedException("VCD timestamp exceeds its signed 64-bit range.");
             }
             return new VcdTiming { Label = label, Step = step, Period = period,
-                Quantized = quantized, ApproximateStep = approximate };
+                Quantized = quantized, ApproximateStep = approximate,
+                Elapsed = elapsed, StartIndex = startIndex, Seams = seams, Gaps = gaps };
         }
 
         private static long Timestamp(int s, VcdTiming timing)
         {
             double period = timing.Period;
             long step = timing.Step;
+            long at = timing.AxisIndex(s);
             return timing.Quantized
-                ? (long)Math.Round(s * period / 1e-12)
-                : s * step;
+                ? (long)Math.Round(at * period / 1e-12)
+                : at * step;
         }
 
         private static void ValidateGapIntervals(int[] seams, VcdTiming timing)
@@ -210,7 +251,7 @@ namespace Enf.OcsFFT.Core.Capture
         private static void WriteVcd(TextWriter writer, LogicCapture capture, bool[] laneMask)
         {
             int[] seams = SeamsFor(capture);
-            VcdTiming timing = TimingFor(capture, seams.Length > 0);
+            VcdTiming timing = TimingFor(capture, seams);
             ValidateGapIntervals(seams, timing);
             WriteVcd(writer, capture, laneMask, seams, timing);
         }
@@ -233,11 +274,43 @@ namespace Enf.OcsFFT.Core.Capture
             }
             if (timing.ApproximateStep)
                 writer.Write("$comment sample period approximated by the chosen tick; maximum accumulated step error is at most one quarter tick plus floating-point rounding $end\n");
+            if (timing.Elapsed && seams.Length == 0)
+            {
+                // R647 (B05): no holes, but the window does not start at
+                // the beginning of the acquisition — and the ring counted
+                // exactly how much it threw away.
+                writer.Write("$comment ENF record_start_sample="
+                    + timing.StartIndex.ToString(CultureInfo.InvariantCulture)
+                    + "; the time axis is elapsed acquisition time, not time since this record $end\n");
+            }
             if (seams.Length > 0)
             {
-                writer.Write("$comment ENF discontinuity: retained sample axis; missing duration unknown; X is a symbolic interval, not elapsed time $end\n");
+                if (timing.Elapsed)
+                {
+                    // R647 (B05): every hole was measured, so the axis is
+                    // real and X spans the time that is actually missing.
+                    writer.Write("$comment ENF discontinuity: elapsed acquisition axis; every missing duration is measured; X spans the real gap $end\n");
+                    writer.Write("$comment ENF record_start_sample="
+                        + timing.StartIndex.ToString(CultureInfo.InvariantCulture)
+                        + "; total missing samples="
+                        + LogicGap.TotalMissing(seams, timing.Gaps).ToString(CultureInfo.InvariantCulture)
+                        + " $end\n");
+                }
+                else
+                {
+                    writer.Write("$comment ENF discontinuity: retained sample axis; missing duration unknown; X is a symbolic interval, not elapsed time $end\n");
+                }
                 for (int i = 0; i < seams.Length; i++)
-                    writer.Write("$comment ENF segment_start=" + seams[i].ToString(CultureInfo.InvariantCulture) + " $end\n");
+                {
+                    writer.Write("$comment ENF segment_start=" + seams[i].ToString(CultureInfo.InvariantCulture));
+                    // R647 (B05): a length that IS known is published even
+                    // when the axis cannot use it — the reader deserves
+                    // the number either way.
+                    long missing = LogicGap.MissingAt(seams, timing.Gaps, i);
+                    if (LogicGap.IsKnown(missing))
+                        writer.Write(" missing_samples=" + missing.ToString(CultureInfo.InvariantCulture));
+                    writer.Write(" $end\n");
+                }
             }
             writer.Write("$timescale ");
             writer.Write(label);

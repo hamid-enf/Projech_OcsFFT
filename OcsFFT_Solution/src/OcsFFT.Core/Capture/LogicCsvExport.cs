@@ -42,8 +42,40 @@ namespace Enf.OcsFFT.Core.Capture
             return laneMask == null || (lane < laneMask.Length && laneMask[lane]);
         }
 
+        /// <summary>R647 (B05): the axis this file is drawn on — the same
+        /// decision the VCD makes, from the same rule, so the two exports
+        /// of one capture can never disagree about when a sample
+        /// happened.</summary>
+        private struct CsvAxis
+        {
+            public long Start;
+            public int[] Seams;
+            public long[] Gaps;
+            public bool Elapsed;
+
+            public static CsvAxis For(LogicCapture capture, int[] seams)
+            {
+                var axis = new CsvAxis();
+                axis.Start = capture.StartSampleIndex;
+                if (axis.Start < 0)
+                    throw new NotSupportedException("A record cannot start before the acquisition did.");
+                axis.Seams = seams;
+                axis.Gaps = LogicGap.Aligned(seams, capture.SegmentGapSamples)
+                    ? capture.SegmentGapSamples : null;
+                axis.Elapsed = LogicGap.AxisIsElapsed(axis.Start, seams, axis.Gaps);
+                return axis;
+            }
+
+            public long IndexOf(int sample)
+            {
+                return Elapsed
+                    ? LogicGap.ElapsedIndex(Start, sample, Seams, Gaps)
+                    : sample;
+            }
+        }
+
         private static void Header(TextWriter writer, LogicCapture capture, string comment, bool[] laneMask,
-            DeviceCapabilities caps, int[] seams)
+            DeviceCapabilities caps, int[] seams, CsvAxis axis)
         {
             writer.Write("# ENF logic record — ");
             writer.WriteLine(comment);
@@ -79,16 +111,44 @@ namespace Enf.OcsFFT.Core.Capture
                 writer.Write(LogicLaws.BoardLaneName(caps, lane, capture.LaneCount));
             }
             writer.WriteLine();
+            if (axis.Elapsed && seams.Length == 0)
+            {
+                writer.WriteLine("# ENF record_start_sample="
+                    + axis.Start.ToString(CultureInfo.InvariantCulture)
+                    + "; time_s is elapsed acquisition time, not time since this record");
+            }
             if (seams.Length > 0)
             {
-                writer.WriteLine("# ENF discontinuity metadata: retained sample indices; missing duration unknown; time_s uses concatenated retained samples, not elapsed time");
+                if (axis.Elapsed)
+                {
+                    // R647 (B05): every hole measured, so time_s is real
+                    // elapsed time and the sample column stays the
+                    // retained index it has always been.
+                    writer.WriteLine("# ENF discontinuity metadata: retained sample indices; "
+                        + "every missing duration is measured; time_s is elapsed acquisition time");
+                    writer.WriteLine("# ENF record_start_sample="
+                        + axis.Start.ToString(CultureInfo.InvariantCulture)
+                        + "; total missing samples="
+                        + LogicGap.TotalMissing(seams, axis.Gaps).ToString(CultureInfo.InvariantCulture));
+                }
+                else
+                {
+                    writer.WriteLine("# ENF discontinuity metadata: retained sample indices; missing duration unknown; time_s uses concatenated retained samples, not elapsed time");
+                }
                 for (int i = 0; i < seams.Length; i++)
-                    writer.WriteLine("# ENF discontinuity before retained sample="
+                {
+                    writer.Write("# ENF discontinuity before retained sample="
                         + seams[i].ToString(CultureInfo.InvariantCulture));
+                    long missing = LogicGap.MissingAt(seams, axis.Gaps, i);
+                    if (LogicGap.IsKnown(missing))
+                        writer.Write(" missing_samples=" + missing.ToString(CultureInfo.InvariantCulture));
+                    writer.WriteLine();
+                }
             }
         }
 
-        private static void Row(TextWriter writer, LogicCapture capture, int sample, bool[] laneMask, uint wordMask)
+        private static void Row(TextWriter writer, LogicCapture capture, int sample, bool[] laneMask,
+            uint wordMask, CsvAxis axis)
         {
             uint word = capture.Words[sample] & wordMask;
             writer.Write(sample.ToString(CultureInfo.InvariantCulture));
@@ -96,7 +156,10 @@ namespace Enf.OcsFFT.Core.Capture
             // The legacy nine fractional digits are sufficient through
             // 1 GHz. Above that, fixed nanosecond rounding can collapse
             // adjacent samples, so use a round-trip numeric representation.
-            writer.Write(Inv(sample / capture.SampleRateHz,
+            // R647 (B05): the time column follows the axis — the retained
+            // index when nobody measured the holes (today's file), the
+            // acquisition index when everybody did.
+            writer.Write(Inv(axis.IndexOf(sample) / capture.SampleRateHz,
                 capture.SampleRateHz > 1e9 ? "R" : "0.#########"));
             writer.Write(',');
             writer.Write(word.ToString(CultureInfo.InvariantCulture));
@@ -137,8 +200,9 @@ namespace Enf.OcsFFT.Core.Capture
                 string description = seams.Length == 0
                     ? "run-length: one row per selected-lane CHANGE (lossless for selected lanes)"
                     : "run-length: one row per selected-lane CHANGE (lossless for selected retained samples)";
-                Header(writer, capture, description, laneMask, caps, seams);
-                Row(writer, capture, 0, laneMask, wordMask);
+                CsvAxis axis = CsvAxis.For(capture, seams);
+                Header(writer, capture, description, laneMask, caps, seams, axis);
+                Row(writer, capture, 0, laneMask, wordMask, axis);
                 rows++;
                 uint previous = capture.Words[0] & wordMask;
                 int seamIndex = 0;
@@ -150,7 +214,7 @@ namespace Enf.OcsFFT.Core.Capture
                     // Even an unchanged level starts a distinct segment: a
                     // reader must never infer continuity through the gap.
                     if (here == previous && !isSeam) continue;
-                    Row(writer, capture, i, laneMask, wordMask);
+                    Row(writer, capture, i, laneMask, wordMask, axis);
                     rows++;
                     previous = here;
                 }
@@ -183,16 +247,17 @@ namespace Enf.OcsFFT.Core.Capture
             uint wordMask = LogicLaws.ExportWordMask(laneMask, capture.LaneCount);
             using (var writer = new StreamWriter(path, false, new UTF8Encoding(false)))
             {
-                Header(writer, capture, "uniform grid, stride " + stride.ToString(CultureInfo.InvariantCulture), laneMask, caps, seams);
+                CsvAxis axis = CsvAxis.For(capture, seams);
+                Header(writer, capture, "uniform grid, stride " + stride.ToString(CultureInfo.InvariantCulture), laneMask, caps, seams, axis);
                 for (long i = 0; i < capture.SampleCount; i += stride)
                 {
-                    Row(writer, capture, (int)i, laneMask, wordMask);
+                    Row(writer, capture, (int)i, laneMask, wordMask, axis);
                     rows++;
                 }
                 int last = capture.SampleCount - 1;
                 if (last >= 0 && last % stride != 0)
                 {
-                    Row(writer, capture, last, laneMask, wordMask);
+                    Row(writer, capture, last, laneMask, wordMask, axis);
                     rows++;
                 }
             }

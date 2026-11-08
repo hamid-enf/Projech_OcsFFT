@@ -49,6 +49,13 @@ namespace Enf.OcsFFT.Core.Capture
         private readonly List<uint[]> _chunks = new List<uint[]>();
         private readonly List<int> _chunkCounts = new List<int>();
         private readonly List<long> _burstStartsAbs = new List<long>(); // R182: exact cumulative burst start indices
+        // R647 (B05): how many samples are MISSING immediately before the
+        // burst that starts at the same position in _burstStartsAbs.
+        // LogicGap.Unknown unless somebody who was in a position to know
+        // said otherwise — which is the normal case, because a readout
+        // dead time is not measurable from this side of the cable.
+        private readonly List<long> _burstGapsAbs = new List<long>();
+        private long _pendingMissing = LogicGap.Unknown;
         private int _head;          // samples consumed at the FRONT of _chunks[0]
         private long _count;
         private long _dropped;
@@ -124,6 +131,8 @@ namespace Enf.OcsFFT.Core.Capture
             _chunks.Clear();
             _chunkCounts.Clear();
             _burstStartsAbs.Clear();
+            _burstGapsAbs.Clear();
+            _pendingMissing = LogicGap.Unknown;
             _head = 0;
             _count = 0;
             _dropped = 0;
@@ -138,6 +147,21 @@ namespace Enf.OcsFFT.Core.Capture
         public void MarkNextAppendDiscontinuous()
         {
             _pendingDiscontinuity = true;
+        }
+
+        /// <summary>R647 (B05): the same mark, WITH the number of samples
+        /// the gap swallowed — 64-bit, because a dead time on a long
+        /// acquisition is not an int. Pass LogicGap.Unknown (the default
+        /// everywhere else) when nobody counted; the exports then behave
+        /// exactly as they always have. A negative value other than
+        /// Unknown is refused rather than rounded into one.</summary>
+        public void MarkNextAppendDiscontinuous(long missingSamples)
+        {
+            if (missingSamples < LogicGap.Unknown)
+                throw new ArgumentOutOfRangeException("missingSamples",
+                    "A gap is either a non-negative sample count or LogicGap.Unknown.");
+            _pendingDiscontinuity = true;
+            _pendingMissing = missingSamples;
         }
 
         /// <summary>Append one block. Returns the number of samples that had
@@ -158,6 +182,8 @@ namespace Enf.OcsFFT.Core.Capture
             if (count <= 0) return 0; // an empty append must not consume a pending gap
             isDiscontinuity = isDiscontinuity || _pendingDiscontinuity;
             _pendingDiscontinuity = false;
+            long pendingMissing = _pendingMissing;
+            _pendingMissing = LogicGap.Unknown;
             _totalAppended += count;
             long burstStartAbs = _dropped + _count;
             if (isDiscontinuity || _count == 0)
@@ -165,6 +191,7 @@ namespace Enf.OcsFFT.Core.Capture
                 if (_burstStartsAbs.Count == 0 || _burstStartsAbs[_burstStartsAbs.Count - 1] < burstStartAbs)
                 {
                     _burstStartsAbs.Add(burstStartAbs);
+                    _burstGapsAbs.Add(pendingMissing);
                 }
                 _lastFrameSamples = SaturateFrameSamples(count, CapacitySamples);
             }
@@ -221,6 +248,7 @@ namespace Enf.OcsFFT.Core.Capture
             if (dropIdx > 0)
             {
                 _burstStartsAbs.RemoveRange(0, dropIdx);
+                _burstGapsAbs.RemoveRange(0, Math.Min(dropIdx, _burstGapsAbs.Count));
             }
         }
 
@@ -237,6 +265,49 @@ namespace Enf.OcsFFT.Core.Capture
                 list.Add((int)(b - sliceStartAbs));
             }
             return list.ToArray();
+        }
+
+        /// <summary>R647 (B05): the measured gap length for each seam that
+        /// ProjectBurstStarts would report for the same slice — one entry
+        /// per seam, in the same order, LogicGap.Unknown where nobody
+        /// counted. The two lists are built by the same walk so they
+        /// cannot fall out of step.</summary>
+        private long[] ProjectBurstGaps(long sliceStartAbs, int sliceLength)
+        {
+            if (sliceLength <= 1 || _burstStartsAbs.Count == 0) return new long[0];
+            long sliceEndAbs = sliceStartAbs + sliceLength;
+            var list = new List<long>();
+            for (int i = 0; i < _burstStartsAbs.Count; i++)
+            {
+                long b = _burstStartsAbs[i];
+                if (b <= sliceStartAbs) continue;
+                if (b >= sliceEndAbs) break;
+                list.Add(i < _burstGapsAbs.Count ? _burstGapsAbs[i] : LogicGap.Unknown);
+            }
+            return list.ToArray();
+        }
+
+        /// <summary>R647 (B05): the gap lengths for the slice a Tail or
+        /// Snapshot of <paramref name="sliceLength"/> samples just
+        /// returned. Call it with the length of the array you were handed;
+        /// the result lines up with that call's burstStarts, entry for
+        /// entry.</summary>
+        public long[] SegmentGapsFor(int sliceLength)
+        {
+            if (sliceLength <= 0) return new long[0];
+            long want = Math.Min((long)sliceLength, _count);
+            long sliceStartAbs = _dropped + (_count - want);
+            return ProjectBurstGaps(sliceStartAbs, (int)want);
+        }
+
+        /// <summary>R647 (B05): the acquisition index of the first sample
+        /// a slice of <paramref name="sliceLength"/> samples starts at.
+        /// Zero only when nothing was ever dropped or skipped.</summary>
+        public long SliceStartSample(int sliceLength)
+        {
+            if (sliceLength <= 0) return _dropped + _count;
+            long want = Math.Min((long)sliceLength, _count);
+            return _dropped + (_count - want);
         }
 
         /// <summary>Drop the OLDEST samples until the record fits the budget.
