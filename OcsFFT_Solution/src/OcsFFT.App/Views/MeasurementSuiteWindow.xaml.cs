@@ -1417,8 +1417,25 @@ namespace Enf.OcsFFT.App.Views
                     ? "—"
                     : (r.MeanDuty * 100.0).ToString("0.###", CultureInfo.InvariantCulture) + " %";
             }
-            if (RiseText != null) RiseText.Text = FormatSeconds(r.MeanRiseSeconds);
-            if (FallText != null) FallText.Text = FormatSeconds(r.MeanFallSeconds);
+            // R646/MM-01: every edge panel says which wave it is describing.
+            // On a conditioned wave the transition, the ringing and the
+            // jitter are the FILTER's properties, not the signal's.
+            ConditionedMetricFloorReport floor =
+                ConditionedMetricFloor.Measure(SelectedDspMode(), _sampleRateHz);
+            bool edgeIsFilter = ConditionedMetricFloor.RiseIsTheFilters(floor, r.MeanRiseSeconds);
+            if (RiseText != null)
+            {
+                RiseText.Text = FormatSeconds(r.MeanRiseSeconds)
+                    + (edgeIsFilter ? "  \u2248 filter" : "");
+                RiseText.ToolTip = ConditionedMetricFloor.EdgeNote(floor, r.MeanRiseSeconds);
+            }
+            if (FallText != null)
+            {
+                FallText.Text = FormatSeconds(r.MeanFallSeconds)
+                    + (ConditionedMetricFloor.RiseIsTheFilters(floor, r.MeanFallSeconds)
+                        ? "  \u2248 filter" : "");
+                FallText.ToolTip = ConditionedMetricFloor.EdgeNote(floor, r.MeanFallSeconds);
+            }
 
             if (SlewRateText != null)
             {
@@ -1445,7 +1462,11 @@ namespace Enf.OcsFFT.App.Views
             if (OvershootText != null)
             {
                 OvershootText.Text = "+" + FormatPercent(r.OvershootPosPercent)
-                    + "  /  −" + FormatPercent(r.OvershootNegPercent);
+                    + "  /  −" + FormatPercent(r.OvershootNegPercent)
+                    + (floor.FabricatesRinging ? "  (filter rings \u00b1"
+                        + floor.StepOvershootPercent.ToString("0.00", CultureInfo.InvariantCulture)
+                        + "%)" : "");
+                OvershootText.ToolTip = ConditionedMetricFloor.RingingNote(floor);
             }
             if (MeanRmsText != null)
             {
@@ -1481,8 +1502,10 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
-                    JitterText.Text = FormatJitterSummary(r);
+                    JitterText.Text = FormatJitterSummary(r)
+                        + (floor.EdgeMetricsAreFilterLimited ? "  \u00b7 conditioned" : "");
                 }
+                JitterText.ToolTip = ConditionedMetricFloor.JitterNote(floor);
             }
             if (CycleSummaryText != null)
             {

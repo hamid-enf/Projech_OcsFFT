@@ -1274,6 +1274,11 @@ namespace Enf.OcsFFT.Core.Signals
                     Array.Copy(raw, y, n);
                     return y;
                 }
+                // R646/MM-06: the grid drifts and the nameplate does not. A
+                // projection at 50.000 Hz against a record at 49.8 Hz leaves
+                // the tone standing; the estimator returns the nameplate
+                // unchanged when the record really is at it.
+                fNotch = EstimateMainsHz(raw, sampleRateHz, fNotch);
                 // R183a: on typical oscilloscope captures (< 16 mains cycles, e.g. 20..200 ms),
                 // a narrow IIR notch resonator's settling time constant tau = Q/(pi*f0) exceeds
                 // the record window; exact 3-parameter least-squares coherent projection cancels
@@ -1308,7 +1313,7 @@ namespace Enf.OcsFFT.Core.Signals
             return ZeroPhaseFiltFilt(raw, b0, b1, b2, a1, a2);
         }
 
-        private static void ComputeButterworthLpfBiquad(double fcHz, double fsHz, out double b0, out double b1, out double b2, out double a1, out double a2)
+        internal static void ComputeButterworthLpfBiquad(double fcHz, double fsHz, out double b0, out double b1, out double b2, out double a1, out double a2)
         {
             double ratio = Math.Max(1e-4, Math.Min(0.45, fcHz / fsHz));
             double k = Math.Tan(Math.PI * ratio);
@@ -1335,10 +1340,123 @@ namespace Enf.OcsFFT.Core.Signals
             a2 = (1.0 - alpha) * norm;
         }
 
+        /// <summary>R646: how many samples this biquad's own step response
+        /// needs to settle inside 1e-4 of its final value. The reflection pad
+        /// has to be at least this long or the record's ends carry the
+        /// filter's startup instead of the signal.</summary>
+        internal static int RequiredPadSamples(double b0, double b1, double b2, double a1, double a2)
+        {
+            const int Cap = 4096;
+            const double Tol = 1.0e-4;
+            double z1 = 0.0;
+            double z2 = 0.0;
+            double[] step = new double[Cap];
+            for (int i = 0; i < Cap; i++)
+            {
+                double yi = b0 + z1;
+                z1 = b1 - a1 * yi + z2;
+                z2 = b2 - a2 * yi;
+                step[i] = yi;
+            }
+            double final = step[Cap - 1];
+            double scale = Math.Max(1.0, Math.Abs(final));
+            int last = 0;
+            for (int i = 0; i < Cap; i++)
+            {
+                if (Math.Abs(step[i] - final) > Tol * scale) last = i + 1;
+            }
+            int need = last + 1;
+            return need < Cap ? need : Cap;
+        }
+
+        /// <summary>R646/MM-06: the mains frequency the record actually
+        /// carries, found by least squares in a narrow band around the
+        /// nameplate value.
+        ///
+        /// <para>The nameplate is evaluated FIRST and kept unless a
+        /// candidate beats its residual by <c>MainsAcceptRatio</c>, so a
+        /// record that really is at 50.000 Hz is processed exactly as it
+        /// was before this round. The search runs on a decimated view: the
+        /// band of interest is three orders below the sample rate, so the
+        /// cost of looking does not grow with the record.</para></summary>
+        public static double EstimateMainsHz(double[] raw, double sampleRateHz, double nominalHz)
+        {
+            const double SearchHz = 1.5;
+            const int CoarseSteps = 60;
+            const int RefinePasses = 4;
+            const double MainsAcceptRatio = 0.9;
+            const int MinSearchSamples = 2048;
+
+            if (raw == null || !(sampleRateHz > 0.0) || !(nominalHz > 0.0)) return nominalHz;
+            int n = raw.Length;
+            if (n < 8) return nominalHz;
+
+            int stride = 1;
+            while (n / (stride * 2) >= MinSearchSamples
+                && sampleRateHz / (stride * 2) > 20.0 * nominalHz)
+            {
+                stride *= 2;
+            }
+            int m = n / stride;
+            double effFs = sampleRateHz / stride;
+
+            double a, b, c;
+            double baseSsr = Solve3ParamSineFit(raw, 0, stride, m, effFs, nominalHz, out a, out b, out c);
+            if (double.IsInfinity(baseSsr) || double.IsNaN(baseSsr)) return nominalHz;
+
+            double lo = Math.Max(nominalHz - SearchHz, 0.1);
+            double hi = Math.Min(nominalHz + SearchHz, 0.45 * effFs);
+            if (!(hi > lo)) return nominalHz;
+
+            double bestF = nominalHz;
+            double best = baseSsr;
+            double step = (hi - lo) / CoarseSteps;
+            for (int i = 0; i <= CoarseSteps; i++)
+            {
+                double f = lo + i * step;
+                double ssr = Solve3ParamSineFit(raw, 0, stride, m, effFs, f, out a, out b, out c);
+                if (!double.IsInfinity(ssr) && !double.IsNaN(ssr) && ssr < best)
+                {
+                    best = ssr;
+                    bestF = f;
+                }
+            }
+            for (int pass = 0; pass < RefinePasses; pass++)
+            {
+                double left = bestF - step * 0.5;
+                double right = bestF + step * 0.5;
+                if (left > 0.0)
+                {
+                    double ssr = Solve3ParamSineFit(raw, 0, stride, m, effFs, left, out a, out b, out c);
+                    if (!double.IsInfinity(ssr) && !double.IsNaN(ssr) && ssr < best)
+                    {
+                        best = ssr;
+                        bestF = left;
+                    }
+                }
+                if (right > 0.0)
+                {
+                    double ssr = Solve3ParamSineFit(raw, 0, stride, m, effFs, right, out a, out b, out c);
+                    if (!double.IsInfinity(ssr) && !double.IsNaN(ssr) && ssr < best)
+                    {
+                        best = ssr;
+                        bestF = right;
+                    }
+                }
+                step *= 0.5;
+            }
+            if (best >= MainsAcceptRatio * baseSsr) return nominalHz;
+            return bestF;
+        }
+
         private static double[] ZeroPhaseFiltFilt(double[] x, double b0, double b1, double b2, double a1, double a2)
         {
             int n = x.Length;
-            int pad = Math.Min(n - 1, 48);
+            // R646/MM-06: the pad is the filter's settling length, measured
+            // from these very coefficients. The fixed 48 that stood here was
+            // shorter than the tight mode needs (95), and the difference
+            // showed up as a bend in the first samples of every record.
+            int pad = Math.Min(n - 1, RequiredPadSamples(b0, b1, b2, a1, a2));
             int m = n + 2 * pad;
             var buf = new double[m];
             double x0 = x[0];

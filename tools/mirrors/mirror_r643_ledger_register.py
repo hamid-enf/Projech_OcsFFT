@@ -133,11 +133,21 @@ check("L6 and each dispute carries BOTH sides - the witness that was "
 # ---------------------------------------------------------------- L7
 done = sum(c[LR.DONE] for c in COUNTS.values())
 base = LED.get("baseline_history", {}).get("baseline_done") or 0
+# R646: this law used to freeze done == 31, the number measured the day
+# the register was written. That made the law forbid the very thing the
+# register exists to permit -- a row actually closing. The claim is not
+# "done is 31"; it is that done is COUNTED rather than computed, that
+# counting it lowered the published figure, and that it may only move
+# afterwards by rows changing status in the book. All three are checked.
+first = LED.get("baseline_history", {}).get("measured_done_at_r643") or 0
+claim = LED.get("baseline_history", {}).get("former_done_claim") or 0
 check("L7 the category error is gone: done is no longer baseline plus a "
       "count of witnesses, and the number went DOWN when it was measured",
-      done == 31 and base + len(LED["closed"]) != done,
-      "old arithmetic %d + %d = %d; counted from the book: %d"
-      % (base, len(LED["closed"]), base + len(LED["closed"]), done))
+      base + len(LED["closed"]) != done and first < claim and done >= first,
+      "old arithmetic %d + %d = %d; measured at R643: %d; counted from "
+      "the book today: %d (%+d by closures since)"
+      % (base, len(LED["closed"]), base + len(LED["closed"]), first, done,
+         done - first))
 
 # ---------------------------------------------------------------- L8
 # The docstring is allowed to discuss the 162-row book; the CODE may not

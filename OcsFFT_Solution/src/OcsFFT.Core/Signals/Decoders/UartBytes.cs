@@ -291,6 +291,24 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 + "its observed BREAK. Partial frames or continuous traffic may be omitted; missing samples remain unknown.");
         }
 
+        /// <summary>R646/B-7: say where an asynchronous bit boundary came
+        /// from. A clocked protocol's guides are bounded by observed opposite
+        /// clock edges (ObservedClockBitGuide) and are measurements. UART has
+        /// no clock on the wire: its cells are laid out from the CONFIGURED
+        /// baud starting at the observed falling start edge. That is a guide,
+        /// not an observation, and the difference is the whole of B-7 -- but
+        /// it is still not a span division: no cell is produced by cutting a
+        /// word's duration into equal pieces.</summary>
+        internal static void DeclareInferredBitCells(DecoderResult result)
+        {
+            if (result == null) return;
+            if (result.Warnings.Exists(delegate(string warning)
+                { return warning.StartsWith("Bit cell boundaries here are", StringComparison.Ordinal); })) return;
+            result.Warnings.Add("Bit cell boundaries here are DERIVED from the configured baud "
+                + "and the observed start edge, not measured from a clock line: they are guides. "
+                + "No cell is produced by dividing a word's span.");
+        }
+
         /// <summary>Add asynchronous UART start/data/parity/stop cells to
         /// the visualization stream. This is shared by UART, Modbus and LIN so
         /// their chart badges use the same byte extraction and bit timing.</summary>
@@ -300,6 +318,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         {
             if (capture == null || result == null || items == null || baud <= 0) return;
             AddDiscontinuityWarning(capture, result);
+            DeclareInferredBitCells(result);
             const int MaxBitAnnotations = 8192;
             double fs = capture.SampleRateHz;
             double samplesPerBit = fs / baud;

@@ -14,15 +14,15 @@
     {
       "id": 2,
       "name": "Mixed / Measurement / Signal Lab",
-      "done": 26,
-      "open": 31,
+      "done": 28,
+      "open": 29,
       "queued": 3
     },
     {
       "id": 3,
       "name": "LA / Digital Output / offload",
-      "done": 1,
-      "open": 50,
+      "done": 3,
+      "open": 48,
       "queued": 24
     }
   ],
@@ -157,12 +157,49 @@
       "closes": false,
       "work": "Pressure fuzz for the live ingest buffer: 403,344 samples offered against a 4 KB budget, 15,728 refused in 166 refusals, 47 holes torn. Every hole lands on a block boundary and every one is declared. R611's law is now enforced statically too: any method that discards a sample must declare the seam in the same body.",
       "why_not_closed": "R-01 asks for zero loss PROVEN under unlimited pressure. This measured 15,728 samples LOST under pressure. What is proven is the weaker and still valuable property: no loss is silent. Zero loss needs the board."
+    },
+    {
+      "round": "R646",
+      "row": "MM-01",
+      "front": 2,
+      "closes": true,
+      "work": "Edge metrics on a conditioned wave are the filter's, and every panel now says so. Floor measured through the product's own ConditionWave: 4.546633 / 22.465723 samples, ringing +-3.365196% with preshoot equal to overshoot."
+    },
+    {
+      "round": "R646",
+      "row": "MM-06",
+      "front": 2,
+      "closes": true,
+      "work": "The fixed 48-sample pad was shorter than the filter's settling (95); boundary error fell 30x. The 50.000 Hz projection left 5.893 mV of a 49.8 Hz grid standing; the frequency is now read off the record."
+    },
+    {
+      "round": "R646",
+      "row": "A-PC-06",
+      "front": 3,
+      "closes": true,
+      "work": "SeamSafeRows filters every decoder result: no row, word or bit cell may span a discontinuity. The hand-maintained list of seven 'verified' decoders, and the warning that drew the picture anyway, are gone."
+    },
+    {
+      "round": "R646",
+      "row": "B-7",
+      "front": 3,
+      "closes": true,
+      "work": "Censused: zero bit cells anywhere are produced by dividing a word's span. Clocked protocols take observed opposite edges; UART now declares its cells are guides derived from the configured baud."
+    },
+    {
+      "round": "R646",
+      "row": "A-PC-09",
+      "front": 3,
+      "closes": false,
+      "work": "Censused the sixteen decoders: twelve walk their segments, four never ask (NEC-IR, DMX, CAN, CAN-FD). SeamSafeRows is a backstop for those four.",
+      "why_not_closed": "The backstop is SUBTRACTIVE: it refuses rows that were stitched across a gap, but it does not recover the rows a segment-aware decoder would find by resynchronising after one. Continuation and high rate are untouched and need the board."
     }
   ],
   "baseline_history": {
     "baseline_done": 25,
     "former_done_claim": 40,
-    "note": "the previous ledger computed done = baseline_done(25) + len(closed)(15) = 40. That counted a WITNESS as a ROW. The book defines باز to include 'the implementation is partial, or an important condition of the request is still outstanding', so closing a witness does not close a row. Nine of the forty were not substantiated by the book; done is therefore 31, not 40. Nothing was deleted - all 15 witnesses are kept above and the 6 the book rejects are itemised in `disputed`."
+    "note": "the previous ledger computed done = baseline_done(25) + len(closed)(15) = 40. That counted a WITNESS as a ROW. The book defines باز to include 'the implementation is partial, or an important condition of the request is still outstanding', so closing a witness does not close a row. Nine of the forty were not substantiated by the book; done is therefore 31, not 40. Nothing was deleted - all 15 witnesses are kept above and the 6 the book rejects are itemised in `disputed`. R646: the first movement since the register was built. Four rows were advanced to انجام‌شده in the book itself with a written justification -- MM-01, MM-06 (stream 2), A-PC-06, B-7 (stream 3) -- so the counted figure is now 35/94/33. L7 of the R643 mirror used to freeze done == 31 and would have forbidden exactly this; it now asserts the invariant (counted, not computed; lower than the former claim of 40; never below the 31 first measured) instead of the snapshot.",
+    "measured_done_at_r643": 31
   },
   "note": "done/open/queued are the book's own status cells, counted. To move this table, move a row in docs/DEBUGS_V011_REFERENCE_2026-11-02.md and say why.",
   "rule": "Every round names a row of the book in `rounds` and says whether it closes it. `closes: true` is only legal when the book's own status cell for that row reads DONE, so a round cannot promote itself."

@@ -217,6 +217,8 @@ namespace Enf.OcsFFT.Core
             RunCase("Deep measurement, masks and block compaction (R582)", DeepMaskBlockTests.Run);
             RunCase("Five fronts: cursors, table ops, patterns, continuation (R584)", FiveFrontBatteryTests.Run);
             RunCase("Live ingest triple buffer (R588)", LiveIngestBufferTests.Run);
+            RunCase("Conditioned metric provenance (R646/MM-01, MM-06)", ConditionedMetricTests.Run);
+            RunCase("Seam-safe decoded rows (R646/A-PC-06, B-7)", SeamSafeRowsTests.Run);
             RunCase("DeepRing loss accounting (R589)", DeepRingLossTests.Run);
             RunCase("Decimation group geometry (R591)", DecimationGeometryTests.Run);
             RunCase("Triggered decimation below the board floor (R593/C04)", TriggeredDecimationTests.Run);

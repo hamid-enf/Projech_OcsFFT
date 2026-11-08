@@ -496,6 +496,12 @@ MARKERS = [
     ("R621", "a live decode plan keeps the newest windows, not the oldest",
      "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
      "liveSnapshot ? DecodeScope.NewestWindows", None),
+    ("R646a", "an edge metric says which wave it describes, the signal or the filter",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/ConditionedMetricFloor.cs",
+     "public static ConditionedMetricFloorReport Measure(DspConditionMode mode, double sampleRateHz)", None),
+    ("R646b", "no decoded row may span a capture discontinuity",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/SeamSafeRows.cs",
+     "public static SeamSafeVerdict Enforce(LogicCapture capture, DecoderResult result)", None),
     ("R645", "the ingest fuzz is tested under pressure, not only when nothing is refused",
      "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/LiveIngestBufferTests.cs",
      "PressureFuzz();                           // R645", None),
@@ -586,7 +592,7 @@ MARKERS = [
     # so pinning it to an older round would break on the next bump by design.
     ("R591", "the build stamps are on the R114 parity law",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.645";', None),
+     'public const string Id = "R282.646";', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",

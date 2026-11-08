@@ -6597,20 +6597,18 @@ namespace Enf.OcsFFT.App.Views
                     // Multi-lane decoders can append all MOSI before MISO.
                     // Caps must be chronological, not insertion-order/lane caps.
                     DecoderDisplayOrder.SortChronologically(result);
-                    // The protocols below explicitly handle capture seams.
-                    // Other decoders must not silently imply that a frozen
-                    // multi-segment capture is one continuous waveform.
-                    bool seamChecked = decoder is SpiDecoder || decoder is I2cDecoder
-                        || decoder is SmbusDecoder || decoder is UartDecoder
-                        || decoder is LinDecoder || decoder is ModbusRtuDecoder
-                        || decoder is ModbusAsciiDecoder;
-                    if (result != null && !seamChecked
-                        && LogicFilter.BuildSeamIndexArray(decodeTarget.SampleCount,
-                            decodeTarget.SegmentLength, decodeTarget.SegmentOffset,
-                            decodeTarget.SegmentStarts).Length > 0)
+                    // R646/A-PC-06: nothing is stitched across a gap, and the
+                    // display is not excused from that. What stood here was a
+                    // hand-maintained list of seven "verified" decoders -- while
+                    // ELEVEN walk their segments -- followed by a sentence that
+                    // told the user rows "may combine samples across a gap" and
+                    // then drew them. A row spanning a seam is not doubtful, it
+                    // is a claim about two instants that were never adjacent on
+                    // the wire. Every result is now filtered, whichever decoder
+                    // produced it, and the refusal is counted out loud.
+                    if (result != null)
                     {
-                        result.Warnings.Add("This decoder has not been verified for capture discontinuities; "
-                            + "rows may combine samples across a gap. Verify against a continuous segment.");
+                        SeamSafeRows.EnforceAndReport(decodeTarget, result);
                     }
                     if (liveSnapshot && result != null)
                     {
