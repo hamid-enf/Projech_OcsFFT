@@ -167,6 +167,27 @@ def problems():
         if entry["row"] not in [d["row"] for d in led.get("disputed", [])]:
             out.append("ledger calls %s closed but the book has no such row"
                        % entry["row"])
+
+    # The owner's rule, made mechanical: a round names a row, and may only
+    # claim a closure the book itself already records. For 56 rounds the
+    # rule was unfollowable because no list of rows was readable.
+    index = {(r["front"], r["id"]): r for r in rows}
+    for rnd in led.get("rounds", []):
+        key = (rnd.get("front"), rnd.get("row"))
+        row = index.get(key)
+        if row is None:
+            out.append("round %s names row %s in stream %s, which the book "
+                       "does not have" % (rnd.get("round"), rnd.get("row"),
+                                          rnd.get("front")))
+            continue
+        if rnd.get("closes") and row["status"] != DONE:
+            out.append("round %s claims to close %s, but the book still says "
+                       "%s - a round may not promote its own row"
+                       % (rnd.get("round"), row["id"], row["status"]))
+        if not rnd.get("closes") and len(rnd.get("why_not_closed", "")) < 40:
+            out.append("round %s names %s without closing it and must say "
+                       "why in why_not_closed" % (rnd.get("round"),
+                                                  rnd.get("row")))
     return out
 
 

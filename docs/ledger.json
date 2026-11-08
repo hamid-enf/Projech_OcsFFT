@@ -141,10 +141,21 @@
       "reason": "no row with this id exists in the book; the witness is real work but it was never a tracked row"
     }
   ],
+  "rounds": [
+    {
+      "round": "R644",
+      "row": "R-01",
+      "front": 3,
+      "closes": false,
+      "work": "CS0162 in the live capture buffer: Reset() set the seam flag AFTER its return, so the statement never ran. Fixed, and the whole class is now censused by tools/unreachable_code.py since this battery cannot compile.",
+      "why_not_closed": "R-01 asks for uninterrupted retention under unlimited pressure with zero loss PROVEN. This removed one latent state-hygiene defect on that path and proved nothing about pressure. A witness is not a row."
+    }
+  ],
   "baseline_history": {
     "baseline_done": 25,
     "former_done_claim": 40,
     "note": "the previous ledger computed done = baseline_done(25) + len(closed)(15) = 40. That counted a WITNESS as a ROW. The book defines باز to include 'the implementation is partial, or an important condition of the request is still outstanding', so closing a witness does not close a row. Nine of the forty were not substantiated by the book; done is therefore 31, not 40. Nothing was deleted - all 15 witnesses are kept above and the 6 the book rejects are itemised in `disputed`."
   },
-  "note": "done/open/queued are the book's own status cells, counted. To move this table, move a row in docs/DEBUGS_V011_REFERENCE_2026-11-02.md and say why."
+  "note": "done/open/queued are the book's own status cells, counted. To move this table, move a row in docs/DEBUGS_V011_REFERENCE_2026-11-02.md and say why.",
+  "rule": "Every round names a row of the book in `rounds` and says whether it closes it. `closes: true` is only legal when the book's own status cell for that row reads DONE, so a round cannot promote itself."
 }

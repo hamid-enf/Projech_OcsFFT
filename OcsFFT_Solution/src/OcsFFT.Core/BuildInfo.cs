@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.643 \u00b7 2026-11-11 \u2014 The 162-row table never moved because nothing read the book behind it: the ledger carried hand-written counts and its checker compared them to themselves. Counted for the first time, the book and the ledger disagreed by nine rows, and done fell 40 to 31 because the old arithmetic counted a witness as a row.";
+        public const string Tag = "R282.644 \u00b7 2026-11-12 \u2014 The owner's own build log carried a CS0162 the battery could never see: the seam flag in LiveIngestBuffer.Reset() sat after the return. The seam still reached the consumer via the block marking, but a method whose job is to forget everything was not forgetting that field. Fixed, and the whole class is now censused across 502 files because nothing here compiles.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -53,6 +53,6 @@ namespace Enf.OcsFFT.Core
         /// paper; a crash log from any of those builds named the WRONG
         /// round). Both carriers (this id and the App exe version) are
         /// back on the every-round law from here.</summary>
-        public const string Id = "R282.643";
+        public const string Id = "R282.644";
     }
 }

@@ -525,9 +525,18 @@ namespace Enf.OcsFFT.Core.Capture
             Interlocked.Exchange(ref _peakPendingSamples, 0);
             Interlocked.Exchange(ref _growthEvents, 0);
             Interlocked.Exchange(ref _budgetRefusals, 0);
+            // R644: this assignment used to sit AFTER the return, so it never
+            // ran. The seam still reached the consumer, because ResetFor(true)
+            // above marks the fill BLOCK -- the self-test proves it -- but the
+            // FIELD kept whatever value the pre-reset history had left in it,
+            // so Reset() was not a complete reset of state. Every other
+            // discarding path declares the seam this way (see RefuseAll), and
+            // the block marking is now the belt, not the only brace: a future
+            // change that swaps the fill block between Reset and the first
+            // Write can no longer drop the segment boundary in silence.
+            _nextIsSeam = true;
             _fill.ResetFor(true);
             return discarded;
-            _nextIsSeam = true;
         }
 
         /// <summary>The honest one-line summary for the status bar.</summary>
