@@ -66,6 +66,89 @@ namespace Enf.OcsFFT.Core.Signals
         public bool OutputExtractedLayer = false;
     }
 
+    /// <summary>R648 (MS-07): how much the locked frequency is worth.
+    ///
+    /// The peeler's lock ALWAYS returned a double. With fewer than eight
+    /// samples that double was 0.5*(fLo+fHi) - the midpoint of the
+    /// user's own search band, handed back as if it had been measured -
+    /// and on a record with no tone in it at all the double is the
+    /// argmax of noise. Both reached the window as "Fc=3.500 kHz".
+    ///
+    /// The statistic is the prominence of the chosen peak over the
+    /// MEDIAN of the search band, in dB, taken from the spectrum the
+    /// lock already builds, so it costs one pass over a band that is
+    /// already in memory.
+    ///
+    /// THE FLOOR IS MEASURED, NOT CHOSEN (tools/mirrors/mirror_r648_lock_quality.py,
+    /// 8192-sample records at 1 MS/s over an 820-bin band):
+    ///   * locks accurate to better than half a record bin - every trial
+    ///     down to -18 dB SNR - never score below 16.04 dB;
+    ///   * locks that are wrong by whole bins (-24 dB SNR and below,
+    ///     where the error jumps to 268 bins) never score above
+    ///     10.84 dB;
+    ///   * 200 noise-only records, no tone present, never score above
+    ///     12.81 dB.
+    /// 14 dB sits inside that measured gap. It is a SCREEN, not a proof:
+    /// the band between 12.81 and 16.04 dB is where the evidence is
+    /// genuinely thin, and the product prints the number itself so the
+    /// reader can see where in that range they are.</summary>
+    public struct LockQuality
+    {
+        /// <summary>False when no measurement happened at all and the
+        /// frequency is a fabrication (too few samples, an empty band,
+        /// or no spectral energy to compare against).</summary>
+        public bool Measured;
+        /// <summary>Peak over band-median, in dB. NaN when !Measured.</summary>
+        public double ProminenceDb;
+        /// <summary>Why it was not measured. Null when it was.</summary>
+        public string Reason;
+
+        /// <summary>The measured boundary - see the class remark.</summary>
+        public const double FloorDb = 14.0;
+
+        public bool AboveFloor
+        {
+            get { return Measured && ProminenceDb >= FloorDb; }
+        }
+
+        public static LockQuality NotMeasured(string reason)
+        {
+            return new LockQuality
+            {
+                Measured = false,
+                ProminenceDb = double.NaN,
+                Reason = reason
+            };
+        }
+
+        public static LockQuality From(double prominenceDb)
+        {
+            if (double.IsNaN(prominenceDb) || double.IsInfinity(prominenceDb))
+                return NotMeasured("no spectral energy in the search band");
+            return new LockQuality
+            {
+                Measured = true,
+                ProminenceDb = prominenceDb,
+                Reason = null
+            };
+        }
+
+        /// <summary>The phrase the window shows. A weak lock is not
+        /// hidden and not silently dropped - it is printed with the
+        /// number that makes it weak.</summary>
+        public string Describe()
+        {
+            if (!Measured)
+                return "lock NOT MEASURED (" + (Reason ?? "unknown") + ")";
+            string q = ProminenceDb.ToString("0.0", CultureInfo.InvariantCulture);
+            return AboveFloor
+                ? ("lock " + q + " dB")
+                : ("lock " + q + " dB - BELOW the " +
+                   FloorDb.ToString("0", CultureInfo.InvariantCulture) +
+                   " dB floor; treat as NOT FOUND");
+        }
+    }
+
     public sealed class MsoPeelerResult
     {
         public double[] OutputSamples;
@@ -78,6 +161,11 @@ namespace Enf.OcsFFT.Core.Signals
         public double SuppressionDb;
         public string DecodedBitsPreview;
         public string TelemetrySummary;
+        /// <summary>R648 (MS-07): the prominence behind LockedFrequencyHz,
+        /// in dB, or NaN when the frequency was not measured from a
+        /// spectrum at all. A reader that only wants the number can have
+        /// it without parsing the summary string.</summary>
+        public double LockQualityDb;
     }
 
     public static class MsoSignalPeeler
@@ -387,6 +475,16 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
 
+            // R648 (MS-07): below eight samples LockToneFrequencyHz
+            // returns the MIDPOINT OF THE SEARCH BAND - the caller's own
+            // parameter, handed back as a measurement. A record that
+            // short cannot locate a tone, so the mode that needs one
+            // refuses here instead of inventing an answer downstream.
+            if (UsesPrimaryFrequencyParam(req.Mode) && n < 8)
+                return Unavailable("Source A has " + n.ToString(CultureInfo.InvariantCulture)
+                    + " samples; at least 8 are needed before a tone can be located, "
+                    + "and a shorter record would only return the middle of the search band.");
+
             double fs = req.SampleRateHz;
             double inRms = ComputeRmsAc(cleanIn);
             if (!IsFinite(inRms)) return Unavailable("Input RMS is outside the finite numerical range.");
@@ -446,6 +544,7 @@ namespace Enf.OcsFFT.Core.Signals
                 LockedFrequencyHz = double.NaN, LockedPhaseDeg = double.NaN,
                 LockedAmplitudeVolts = double.NaN, InputRmsVolts = double.NaN,
                 OutputRmsVolts = double.NaN, SuppressionDb = double.NaN,
+                LockQualityDb = double.NaN,
                 DecodedBitsPreview = "", TelemetrySummary = "Unavailable: " + reason
             };
         }
@@ -460,7 +559,8 @@ namespace Enf.OcsFFT.Core.Signals
             double tol = Clamp(req.SearchTolerancePct, 0.05, 45.0) * 0.01;
             double fLo = Math.Max(0.05, fApprox * (1.0 - tol));
             double fHi = Math.Min(nyq, fApprox * (1.0 + tol));
-            double fCoarse = LockToneFrequencyHz(x, fs, fLo, fHi);
+            LockQuality lockQ;
+            double fCoarse = LockToneFrequencyHz(x, fs, fLo, fHi, out lockQ);
 
             int maxH = Math.Max(1, Math.Min(9, req.Harmonics));
             int activeH = 0;
@@ -507,7 +607,8 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             return BuildPeelResult(req, cleaned, extracted, fLock, fundPhaseDeg, fundAmp, inRms,
-                "VARPRO Tone Lock " + FormatHz(fLock) + " (H=" + activeH.ToString(CultureInfo.InvariantCulture) + ")");
+                "VARPRO Tone Lock " + FormatHz(fLock) + " (H=" + activeH.ToString(CultureInfo.InvariantCulture) + ")",
+                lockQ);
         }
 
         // ---- 2. Joint Symmetric-Sideband VARPRO + Interferer-Guarded AM Peeler
@@ -520,7 +621,8 @@ namespace Enf.OcsFFT.Core.Signals
             double tol = Clamp(req.SearchTolerancePct, 0.1, 40.0) * 0.01;
             double fLo = Math.Max(0.5, fApprox * (1.0 - tol));
             double fHi = Math.Min(nyq, fApprox * (1.0 + tol));
-            double fCoarse = LockToneFrequencyHz(x, fs, fLo, fHi);
+            LockQuality lockQ;
+            double fCoarse = LockToneFrequencyHz(x, fs, fLo, fHi, out lockQ);
             double fLock = RefineVarproFundamentalHz(x, fs, fCoarse, fLo, fHi, 1, nyq);
 
             double meanX = ComputeMean(x);
@@ -592,7 +694,8 @@ namespace Enf.OcsFFT.Core.Signals
                         var cleanedParam = new double[n];
                         for (int i = 0; i < n; i++) cleanedParam[i] = x[i] - paramExtracted[i];
                         return BuildPeelResult(req, cleanedParam, paramExtracted, fcLock2, paramCarrierPhaseDeg, paramCarrierAmp, inRms,
-                            "AM Sideband VARPRO Fc=" + FormatHz(fcLock2) + ", Fm=" + FormatHz(fmLock));
+                            "AM Sideband VARPRO Fc=" + FormatHz(fcLock2) + ", Fm=" + FormatHz(fmLock),
+                            lockQ);
                     }
                 }
             }
@@ -647,7 +750,8 @@ namespace Enf.OcsFFT.Core.Signals
             double carrierPhaseDeg = (Math.Atan2(meanQ, meanI) - Math.Atan2(gQ, gI)) * (180.0 / Math.PI);
 
             return BuildPeelResult(req, cleaned, extracted, fLock, carrierPhaseDeg, carrierAmp, inRms,
-                "AM 8th-Ord Lock Fc=" + FormatHz(fLock) + ", EnvBW=" + FormatHz(bwSafe));
+                "AM 8th-Ord Lock Fc=" + FormatHz(fLock) + ", EnvBW=" + FormatHz(bwSafe),
+                lockQ);
         }
 
         // ---- 2B. Exact Gate-Viterbi + Joint Oblique Subspace ASK/OOK Peeler
@@ -660,7 +764,8 @@ namespace Enf.OcsFFT.Core.Signals
             double tol = Clamp(req.SearchTolerancePct, 0.1, 40.0) * 0.01;
             double fLo = Math.Max(1.0, fApprox * (1.0 - tol));
             double fHi = Math.Min(nyq, fApprox * (1.0 + tol));
-            double fCoarse = LockToneFrequencyHz(x, fs, fLo, fHi);
+            LockQuality lockQ;
+            double fCoarse = LockToneFrequencyHz(x, fs, fLo, fHi, out lockQ);
             double fLock = RefineVarproFundamentalHz(x, fs, fCoarse, fLo, fHi, 1, nyq);
 
             double meanX = ComputeMean(x);
@@ -829,7 +934,8 @@ namespace Enf.OcsFFT.Core.Signals
             return BuildPeelResult(req, cleaned, extracted, fLock, phaseDeg, domAmp, inRms,
                 "ASK Viterbi-Lock Fc=" + FormatHz(fLock)
                 + ", Depth=" + (estDepth * 100.0).ToString("0", CultureInfo.InvariantCulture)
-                + "%, Edges=" + edgeCount.ToString(CultureInfo.InvariantCulture));
+                + "%, Edges=" + edgeCount.ToString(CultureInfo.InvariantCulture),
+                lockQ);
         }
 
         // ---- 2C. Costas + Viterbi Symbol-Locked BPSK Layer Peeler ---------
@@ -1200,7 +1306,8 @@ namespace Enf.OcsFFT.Core.Signals
             double fApprox = Clamp(req.ApproxFreqHz, 1.0, nyq);
             double fLo = Math.Max(0.5, fApprox * (1.0 - tol));
             double fHi = Math.Min(nyq, fApprox * (1.0 + tol));
-            double fCoarse = LockToneFrequencyHz(x, fs, fLo, fHi);
+            LockQuality lockQ;
+            double fCoarse = LockToneFrequencyHz(x, fs, fLo, fHi, out lockQ);
             double fLock = RefineVarproFundamentalHz(x, fs, fCoarse, fLo, fHi, 1, nyq);
 
             double meanX = ComputeMean(x);
@@ -1238,8 +1345,10 @@ namespace Enf.OcsFFT.Core.Signals
                 LockedAmplitudeVolts = meanEnv,
                 InputRmsVolts = inRms,
                 OutputRmsVolts = outRms,
+                LockQualityDb = lockQ.Measured ? lockQ.ProminenceDb : double.NaN,
                 DecodedBitsPreview = "",
                 TelemetrySummary = "AM Envelope Demod · Fc=" + FormatHz(fLock)
+                    + " · " + lockQ.Describe()
                     + " · Carrier=" + meanEnv.ToString("0.000", CultureInfo.InvariantCulture)
                     + " V · Baseband Vrms=" + outRms.ToString("0.000", CultureInfo.InvariantCulture) + " V"
             };
@@ -1374,7 +1483,8 @@ namespace Enf.OcsFFT.Core.Signals
             double fApprox = Clamp(req.ApproxFreqHz, 2.0, nyq);
             double fLo = Math.Max(1.0, fApprox * (1.0 - tol));
             double fHi = Math.Min(nyq, fApprox * (1.0 + tol));
-            double fCoarse = LockToneFrequencyHz(x, fs, fLo, fHi);
+            LockQuality lockQ;
+            double fCoarse = LockToneFrequencyHz(x, fs, fLo, fHi, out lockQ);
             double fLock = RefineVarproFundamentalHz(x, fs, fCoarse, fLo, fHi, 1, nyq);
 
             double symRate = Clamp(req.BandwidthOrModHz, Math.Max(1.0, fs / Math.Max(16, n)), 0.40 * fLock);
@@ -1411,8 +1521,10 @@ namespace Enf.OcsFFT.Core.Signals
                 LockedAmplitudeVolts = Math.Max(0.0, hiE - loE),
                 InputRmsVolts = inRms,
                 OutputRmsVolts = ComputeRmsAc(env),
+                LockQualityDb = lockQ.Measured ? lockQ.ProminenceDb : double.NaN,
                 DecodedBitsPreview = bits,
                 TelemetrySummary = "ASK/OOK Envelope · Fc=" + FormatHz(fLock)
+                    + " · " + lockQ.Describe()
                     + " · Thr=" + mid.ToString("0.000", CultureInfo.InvariantCulture) + " V"
                     + (bits.Length > 0 ? (" · Bits: " + bits) : "")
             };
@@ -1486,7 +1598,8 @@ namespace Enf.OcsFFT.Core.Signals
             double lockedPhaseDeg,
             double lockedAmpV,
             double inRms,
-            string head)
+            string head,
+            LockQuality quality = default(LockQuality))
         {
             double[] chosen = req.OutputExtractedLayer ? extracted : cleaned;
             double cleanRms = ComputeRmsAc(cleaned);
@@ -1504,8 +1617,14 @@ namespace Enf.OcsFFT.Core.Signals
                 InputRmsVolts = inRms,
                 OutputRmsVolts = outRms,
                 SuppressionDb = suppDb,
+                LockQualityDb = quality.Measured ? quality.ProminenceDb : double.NaN,
                 DecodedBitsPreview = "",
+                // R648 (MS-07): every locked frequency now travels with
+                // the evidence for it, in the same sentence that states
+                // it. A weak lock is printed, not hidden and not dropped.
                 TelemetrySummary = head
+                    + (quality.Measured || quality.Reason != null
+                        ? (" · " + quality.Describe()) : "")
                     + (Math.Abs(lockedPhaseDeg) > 1e-6
                         ? (" · \u03c6=" + lockedPhaseDeg.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + "\u00b0")
                         : "")
@@ -1581,10 +1700,31 @@ namespace Enf.OcsFFT.Core.Signals
         /// DetectInterfererSafeAmBw is: the battery measures this directly
         /// (R647/MS-03) instead of inferring it through the whole
         /// pipeline.</summary>
+        /// <summary>R648 (MS-07): the lock, unchanged, for the callers
+        /// that do not ask how good it was. Every number it returns is
+        /// bit-identical to the pre-R648 one.</summary>
         internal static double LockToneFrequencyHz(double[] x, double fs, double fLo, double fHi)
         {
+            LockQuality ignored;
+            return LockToneFrequencyHz(x, fs, fLo, fHi, out ignored);
+        }
+
+        /// <summary>R648 (MS-07): the same lock, plus the evidence. The
+        /// frequency is computed exactly as before - this overload only
+        /// reports the prominence of the peak it chose over the median
+        /// of the band it searched, and says plainly when there was no
+        /// measurement at all.</summary>
+        internal static double LockToneFrequencyHz(double[] x, double fs, double fLo, double fHi,
+            out LockQuality quality)
+        {
             int n = x.Length;
-            if (fHi <= fLo || n < 8) return 0.5 * (fLo + fHi);
+            if (fHi <= fLo || n < 8)
+            {
+                quality = LockQuality.NotMeasured(fHi <= fLo
+                    ? "the search band is empty"
+                    : "the record is shorter than 8 samples");
+                return 0.5 * (fLo + fHi);
+            }
             double mean = ComputeMean(x);
             // A stride-only scan aliases out-of-band energy into this search
             // range, even when its upper bound is below the reduced Nyquist.
@@ -1605,6 +1745,13 @@ namespace Enf.OcsFFT.Core.Signals
             }
             double bestF = Clamp(bestBin * df, fLo, fHi);
 
+            // R648 (MS-07): the evidence behind that choice, from the
+            // spectrum already in hand. The MEDIAN of the band is the
+            // reference, not the mean: a real carrier drags a mean
+            // upwards and flatters itself, while the median of a band
+            // that is mostly noise stays where the noise is.
+            quality = LockQuality.From(ProminenceDb(spectrum, first, last));
+
             // Refine with a full-record Hann projection. A narrow search band
             // is entirely covered; a wider band gets at least two FFT bins on
             // each side, including an off-grid spectral peak.
@@ -1620,6 +1767,30 @@ namespace Enf.OcsFFT.Core.Signals
             double b = Math.Min(fHi, bestF + span);
             if (b <= a + 1e-9) return bestF;
             return RefineTonePeakHz(xFullWin, fs, a, b);
+        }
+
+        /// <summary>R648 (MS-07): peak over band-median in dB, or NaN
+        /// when there is nothing to compare - a dead band has no
+        /// prominence, and saying NaN is the honest answer.</summary>
+        private static double ProminenceDb(double[] spectrum, int first, int last)
+        {
+            int count = last - first + 1;
+            if (spectrum == null || count < 3) return double.NaN;
+            var band = new double[count];
+            double peak = 0.0;
+            for (int i = 0; i < count; i++)
+            {
+                double v = spectrum[first + i];
+                if (!IsFinite(v) || v < 0.0) return double.NaN;
+                band[i] = v;
+                if (v > peak) peak = v;
+            }
+            Array.Sort(band);
+            double median = (count & 1) == 1
+                ? band[count >> 1]
+                : 0.5 * (band[(count >> 1) - 1] + band[count >> 1]);
+            if (!(peak > 0.0) || !(median > 0.0)) return double.NaN;
+            return 10.0 * Math.Log10(peak / median);
         }
 
         /// <summary>The largest number of probes the lobe scan will
