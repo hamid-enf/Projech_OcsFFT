@@ -327,12 +327,14 @@ q_at_first_bad = max(r[3] for r in bad)
 note("worst Q where the lock is good", "%.2f dB" % q_at_last_good)
 note("best median Q where it is bad", "%.2f dB" % q_at_first_bad)
 note("noise ceiling over %d trials" % NOISE_TRIALS, "%.2f dB" % worst_noise_q)
-check("L5 MS-07: the prominence is not decoration - it collapses where "
-      "the accuracy does and it never reaches that level on noise, so a "
-      "threshold between them is a MEASURED boundary and not a taste",
+check("L5 MS-07 (ROW-WISE, and L17 below is the stricter test): the "
+      "prominence collapses where the accuracy does and never reaches "
+      "that level on noise, so a threshold between them is MEASURED "
+      "rather than a taste. Read this per SNR ROW, not per trial",
       q_at_last_good > q_at_first_bad and q_at_last_good > worst_noise_q,
-      "accurate locks never score below %.2f dB; broken ones never above "
-      "%.2f dB; %d noise-only records never above %.2f dB"
+      "rows where every trial is accurate never score below %.2f dB; "
+      "rows that are broken never median above %.2f dB; %d noise-only "
+      "records never above %.2f dB"
       % (q_at_last_good, q_at_first_bad, NOISE_TRIALS, worst_noise_q))
 
 # ---------------------------------------------------------------------
@@ -494,6 +496,78 @@ check("L16 CURE: each printed Fc carries its verdict in the SAME "
       am_line in peeler and ask_line in peeler
       and '? (" ' + DOT + ' " + quality.Describe()) : ""' in peeler,
       "AM, ASK and the shared peel funnel each state the quality")
+
+
+# ---------------------------------------------------------------------
+# L17 - A CORRECTION TO THIS MIRROR, MADE IN R649.
+#
+# L4 and L5 above compare the WORST prominence of an SNR row in which
+# every trial was accurate against the MEDIAN of a row that was broken.
+# That is a fair description of the two populations in distribution,
+# and it is NOT the same statement as "an accurate lock always scores
+# above a broken one". R649 applied the stricter per-trial test to its
+# own statistic, found that it failed there, and then applied the same
+# test here. It fails here too, and the honest thing is to pin that
+# fact in the same file that made the looser claim.
+#
+# The floor still errs in the SAFE direction: the handful of accurate
+# trials that score low are labelled "below the floor; treat as NOT
+# FOUND", which is a false alarm, not a false confidence. But nobody
+# should read FloorDb as a guarantee that a lock above it is accurate.
+# ---------------------------------------------------------------------
+per_trial = []
+for snr_db in (30.0, 20.0, 10.0, 0.0, -10.0, -18.0, -24.0, -28.0, -32.0):
+    amp_pt = 10.0 ** (snr_db / 20.0)
+    for seed in range(12):
+        rep_pt = {}
+        x_pt = tone(N, FS, f_true, amp=amp_pt, noise=1.0, seed=300 + seed)
+        got_pt = lock_tone(x_pt, FS, f_lo, f_hi, rep_pt)
+        per_trial.append((abs(got_pt - f_true) / bin_hz, rep_pt["quality_db"]))
+
+acc_q = [q for (e, q) in per_trial if e < 0.5]
+brk_q = [q for (e, q) in per_trial if e >= 0.5]
+overlap_n = len([q for q in acc_q if q <= max(brk_q)])
+note("per-trial accurate", "%d, lowest Q %.2f dB" % (len(acc_q), min(acc_q)))
+note("per-trial broken", "%d, highest Q %.2f dB" % (len(brk_q), max(brk_q)))
+check("L17 CORRECTION (R649): per INDIVIDUAL TRIAL the populations "
+      "OVERLAP - %d accurate trials score at or below the best broken "
+      "one - so FloorDb is a PRESENCE screen and must never be read as "
+      "a per-lock accuracy guarantee. L4/L5 are row-wise statements and "
+      "now say so." % overlap_n,
+      overlap_n > 0,
+      "accurate trials reach down to %.2f dB while a broken trial "
+      "reaches %.2f dB; the floor errs toward false alarm, which is the "
+      "safe direction" % (min(acc_q), max(brk_q)))
+
+
+# ---------------------------------------------------------------------
+# L18 - A SECOND BLIND SPOT, FOUND BY R649's MUTATION CONTROLS.
+#
+# L15 counts the lock CALLS that ask for a quality and L16 pins the two
+# inline demod summaries. Neither notices if the quality is computed,
+# asked for, and then simply NOT PASSED to BuildPeelResult: deleting
+# the "lockQ);" argument line from a peel path left every law green
+# while that path silently went back to printing a bare Fc. Each of the
+# four R648 peel call sites is pinned here by its own telemetry text.
+# ---------------------------------------------------------------------
+peel_calls = [
+    ('"VARPRO Tone Lock " + FormatHz(fLock) + " (H=" + '
+     'activeH.ToString(CultureInfo.InvariantCulture) + ")",\n'
+     '                lockQ);'),
+    ('"AM Sideband VARPRO Fc=" + FormatHz(fcLock2) + ", Fm=" + '
+     'FormatHz(fmLock),\n                            lockQ);'),
+    ('"AM 8th-Ord Lock Fc=" + FormatHz(fLock) + ", EnvBW=" + '
+     'FormatHz(bwSafe),\n                lockQ);'),
+    ('+ "%, Edges=" + edgeCount.ToString(CultureInfo.InvariantCulture),\n'
+     '                lockQ);'),
+]
+missing = [c.split("\n")[0][:46] for c in peel_calls if c not in peeler]
+check("L18 (R649): every peel path that measured a quality also PASSES "
+      "it - a computed statistic that is dropped on the way to the "
+      "result object is worth nothing, and no earlier law noticed",
+      not missing,
+      "four peel call sites carry lockQ"
+      if not missing else "DROPPED: " + "; ".join(missing))
 
 print()
 print("=" * 70)

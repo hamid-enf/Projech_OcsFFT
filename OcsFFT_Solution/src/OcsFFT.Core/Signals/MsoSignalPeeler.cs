@@ -80,18 +80,27 @@ namespace Enf.OcsFFT.Core.Signals
     /// already in memory.
     ///
     /// THE FLOOR IS MEASURED, NOT CHOSEN (tools/mirrors/mirror_r648_lock_quality.py,
-    /// 8192-sample records at 1 MS/s over an 820-bin band):
-    ///   * locks accurate to better than half a record bin - every trial
-    ///     down to -18 dB SNR - never score below 16.04 dB;
-    ///   * locks that are wrong by whole bins (-24 dB SNR and below,
-    ///     where the error jumps to 268 bins) never score above
+    /// 8192-sample records at 1 MS/s over an 820-bin band), PER SNR ROW:
+    ///   * a row in which every one of the trials lands inside half a
+    ///     record bin - every row down to -18 dB SNR - never scores
+    ///     below 16.04 dB;
+    ///   * rows that are wrong by whole bins (-24 dB SNR and below,
+    ///     where the error jumps to 268 bins) never median above
     ///     10.84 dB;
     ///   * 200 noise-only records, no tone present, never score above
     ///     12.81 dB.
-    /// 14 dB sits inside that measured gap. It is a SCREEN, not a proof:
-    /// the band between 12.81 and 16.04 dB is where the evidence is
-    /// genuinely thin, and the product prints the number itself so the
-    /// reader can see where in that range they are.</summary>
+    ///
+    /// R649 CORRECTION - READ THIS BEFORE TRUSTING THE NUMBER. Those are
+    /// statements about POPULATIONS, not about one lock. Under a
+    /// per-trial test the two populations OVERLAP: an individual
+    /// accurate lock can score as low as 10.25 dB while an individual
+    /// broken one reaches 11.16 dB (mirror_r648_lock_quality.py L17).
+    /// So this is a PRESENCE screen - it answers "was there a carrier
+    /// here at all" - and it is NOT a guarantee that a lock above the
+    /// floor is accurate. The error it makes is the safe one: a good
+    /// lock that scores low is flagged as not found, never the
+    /// reverse. The product prints the dB number itself so the reader
+    /// can judge rather than trust a label.</summary>
     public struct LockQuality
     {
         /// <summary>False when no measurement happened at all and the
@@ -103,12 +112,33 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Why it was not measured. Null when it was.</summary>
         public string Reason;
 
-        /// <summary>The measured boundary - see the class remark.</summary>
+        /// <summary>The measured boundary for the Welch-band tone lock
+        /// (R648). See the class remark.</summary>
         public const double FloorDb = 14.0;
+
+        /// <summary>R649: the measured boundary for the squaring-loop
+        /// lock, whose prominence is taken over the 97 points of its own
+        /// coarse scan rather than over an 820-bin Welch band. It is a
+        /// DIFFERENT statistic and it was measured separately
+        /// (tools/mirrors/mirror_r649_costas_quality.py): 200 noise-only
+        /// records never exceed 12.59 dB, and at every SNR where the
+        /// lock is reliable - all 24 trials inside half a resolution
+        /// cell, down to -13 dB SNR - the worst score is still 18.93 dB.
+        /// 15 dB sits between them, 2.4 dB above the measured noise
+        /// ceiling and 3.9 dB below the reliable worst case. Like
+        /// FloorDb it is a PRESENCE screen: per individual trial the
+        /// accurate and broken populations overlap here too, and this
+        /// round says so rather than selling the number as a
+        /// guarantee.</summary>
+        public const double ScanFloorDb = 15.0;
+
+        /// <summary>The floor this particular measurement was judged
+        /// against - the two statistics do not share one.</summary>
+        public double AppliedFloorDb;
 
         public bool AboveFloor
         {
-            get { return Measured && ProminenceDb >= FloorDb; }
+            get { return Measured && ProminenceDb >= AppliedFloorDb; }
         }
 
         public static LockQuality NotMeasured(string reason)
@@ -117,11 +147,19 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 Measured = false,
                 ProminenceDb = double.NaN,
+                AppliedFloorDb = double.NaN,
                 Reason = reason
             };
         }
 
         public static LockQuality From(double prominenceDb)
+        {
+            return From(prominenceDb, FloorDb);
+        }
+
+        /// <summary>R649: the same measurement judged against the floor
+        /// that was measured for THIS statistic.</summary>
+        public static LockQuality From(double prominenceDb, double floorDb)
         {
             if (double.IsNaN(prominenceDb) || double.IsInfinity(prominenceDb))
                 return NotMeasured("no spectral energy in the search band");
@@ -129,6 +167,7 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 Measured = true,
                 ProminenceDb = prominenceDb,
+                AppliedFloorDb = floorDb,
                 Reason = null
             };
         }
@@ -144,7 +183,7 @@ namespace Enf.OcsFFT.Core.Signals
             return AboveFloor
                 ? ("lock " + q + " dB")
                 : ("lock " + q + " dB - BELOW the " +
-                   FloorDb.ToString("0", CultureInfo.InvariantCulture) +
+                   AppliedFloorDb.ToString("0", CultureInfo.InvariantCulture) +
                    " dB floor; treat as NOT FOUND");
         }
     }
@@ -973,7 +1012,9 @@ namespace Enf.OcsFFT.Core.Signals
             }
             double maxDf2 = 2.0 * fApprox * Clamp(req.SearchTolerancePct, 0.1, 25.0) * 0.01;
             double locked2DfHz, locked2PhiRad;
-            LockComplexToneHz(sqRe, sqIm, fs, -maxDf2, +maxDf2, out locked2DfHz, out locked2PhiRad);
+            LockQuality lockQ;
+            LockComplexToneHz(sqRe, sqIm, fs, -maxDf2, +maxDf2, out locked2DfHz,
+                out locked2PhiRad, out lockQ);
 
             double fLock = Clamp(fApprox + 0.5 * locked2DfHz, 2.0, nyq);
             double phi0 = 0.5 * locked2PhiRad;
@@ -1078,7 +1119,8 @@ namespace Enf.OcsFFT.Core.Signals
             double bpAmp = Math.Sqrt(aBp * aBp + bBp * bBp);
             double bpPhaseDeg = Math.Atan2(-bBp, aBp) * (180.0 / Math.PI);
             return BuildPeelResult(req, cleaned, extracted, fLock, bpPhaseDeg, bpAmp, inRms,
-                "BPSK Costas-Viterbi Fc=" + FormatHz(fLock) + ", Sym=" + FormatHz(symRate));
+                "BPSK Costas-Viterbi Fc=" + FormatHz(fLock) + ", Sym=" + FormatHz(symRate),
+                lockQ);
         }
 
         // ---- 3. Centroid-Locked 2-Pass Iterative Constant-Envelope FM Peeler
@@ -1439,7 +1481,9 @@ namespace Enf.OcsFFT.Core.Signals
             }
             double maxDf2 = 2.0 * fApprox * Clamp(req.SearchTolerancePct, 0.1, 25.0) * 0.01;
             double locked2DfHz, locked2PhiRad;
-            LockComplexToneHz(sqRe, sqIm, fs, -maxDf2, +maxDf2, out locked2DfHz, out locked2PhiRad);
+            LockQuality lockQ;
+            LockComplexToneHz(sqRe, sqIm, fs, -maxDf2, +maxDf2, out locked2DfHz,
+                out locked2PhiRad, out lockQ);
 
             double dfHz = 0.5 * locked2DfHz;
             double phi0 = 0.5 * locked2PhiRad;
@@ -1467,8 +1511,10 @@ namespace Enf.OcsFFT.Core.Signals
                 LockedAmplitudeVolts = outRms,
                 InputRmsVolts = inRms,
                 OutputRmsVolts = outRms,
+                LockQualityDb = lockQ.Measured ? lockQ.ProminenceDb : double.NaN,
                 DecodedBitsPreview = bits,
                 TelemetrySummary = "BPSK Costas Lock Fc=" + FormatHz(fApprox + dfHz)
+                    + " · " + lockQ.Describe()
                     + " (\u03c6=" + (phi0 * 180.0 / Math.PI).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)
                     + "\u00b0) · Sym=" + FormatHz(symRate)
                     + (bits.Length > 0 ? (" · Bits: " + bits) : "")
@@ -1877,7 +1923,9 @@ namespace Enf.OcsFFT.Core.Signals
             return re * re + im * im;
         }
 
-        private static void LockComplexToneHz(
+        /// <summary>R649 (MS-07): the squaring-loop lock, unchanged,
+        /// for callers that do not ask how much its answer is worth.</summary>
+        internal static void LockComplexToneHz(
             double[] zRe,
             double[] zIm,
             double fs,
@@ -1886,24 +1934,56 @@ namespace Enf.OcsFFT.Core.Signals
             out double lockedHz,
             out double lockedPhaseRad)
         {
+            LockQuality ignored;
+            LockComplexToneHz(zRe, zIm, fs, fLo, fHi, out lockedHz,
+                out lockedPhaseRad, out ignored);
+        }
+
+        /// <summary>R649 (MS-07): the same lock, plus the evidence.
+        /// Without it a record with no BPSK in it at all still produced
+        /// an offset - over 200 noise-only trials those offsets spread
+        /// across 15961 Hz of a 16000 Hz band - and the window printed
+        /// fApprox plus that offset as a measured carrier. The statistic
+        /// is the prominence of the chosen peak over the MEDIAN of the
+        /// 97 points this scan already computes, judged against
+        /// LockQuality.ScanFloorDb, which was measured for it.</summary>
+        internal static void LockComplexToneHz(
+            double[] zRe,
+            double[] zIm,
+            double fs,
+            double fLo,
+            double fHi,
+            out double lockedHz,
+            out double lockedPhaseRad,
+            out LockQuality quality)
+        {
             int n = zRe.Length;
             if (n < 4 || fHi <= fLo)
             {
                 lockedHz = 0.0;
                 lockedPhaseRad = 0.0;
+                quality = LockQuality.NotMeasured(n < 4
+                    ? "the record is shorter than 4 samples"
+                    : "the offset search band is empty");
                 return;
             }
             int steps = 96;
             double bestF = 0.0;
             double bestMag = -1.0;
+            var scan = new double[steps + 1];
             for (int s = 0; s <= steps; s++)
             {
                 double f = fLo + (fHi - fLo) * s / steps;
                 double re, im;
                 ComplexCorr(zRe, zIm, fs, f, out re, out im);
                 double mag = re * re + im * im;
+                scan[s] = mag;
                 if (mag > bestMag) { bestMag = mag; bestF = f; }
             }
+            // R649 (MS-07): the SAME peak-over-band-median used for the
+            // real-tone lock, over the scan this function already ran.
+            quality = LockQuality.From(ProminenceDb(scan, 0, steps),
+                LockQuality.ScanFloorDb);
             double span = Math.Max(2.0 * (fHi - fLo) / steps, fs / n);
             double a = Math.Max(fLo, bestF - span);
             double b = Math.Min(fHi, bestF + span);
