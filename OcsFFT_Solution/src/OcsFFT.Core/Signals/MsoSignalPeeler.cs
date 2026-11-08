@@ -1577,7 +1577,11 @@ namespace Enf.OcsFFT.Core.Signals
             return sb.ToString();
         }
 
-        private static double LockToneFrequencyHz(double[] x, double fs, double fLo, double fHi)
+        /// <summary>Internal, not private, for the same reason
+        /// DetectInterfererSafeAmBw is: the battery measures this directly
+        /// (R647/MS-03) instead of inferring it through the whole
+        /// pipeline.</summary>
+        internal static double LockToneFrequencyHz(double[] x, double fs, double fLo, double fHi)
         {
             int n = x.Length;
             if (fHi <= fLo || n < 8) return 0.5 * (fLo + fHi);
@@ -1607,11 +1611,79 @@ namespace Enf.OcsFFT.Core.Signals
             int nFull = Math.Max(1, n - 1);
             for (int i = 0; i < n; i++)
                 xFullWin[i] *= 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * i / nFull));
+            // R647 (MS-03/MS-11): the +-2*df span is MEASURED to be a
+            // four-fold margin on the coarse stage - over the mirror's
+            // sweep the Welch argmax is never more than 0.490 of a bin
+            // out - so the span itself is left exactly as it was.
             double span = Math.Max(2.0 * df, fs / Math.Max(16, n));
             double a = Math.Max(fLo, bestF - span);
             double b = Math.Min(fHi, bestF + span);
             if (b <= a + 1e-9) return bestF;
-            return GoldenSectionMax(delegate(double f) { return WindowedPowerAt(xFullWin, fs, f); }, a, b, 28);
+            return RefineTonePeakHz(xFullWin, fs, a, b);
+        }
+
+        /// <summary>The largest number of probes the lobe scan will
+        /// spend. It binds only past about eight million samples, where
+        /// the step grows beyond one record bin and the guarantee below
+        /// weakens with it.</summary>
+        private const int MaxLobeScanPoints = 512;
+
+        /// <summary>R647 (MS-03, the long-record fallback): find the peak
+        /// of the full-record projection inside [a, b].
+        ///
+        /// THE DEFECT THIS REPLACES. The span handed in is set by the
+        /// WELCH transform (+-2 * fs/fftLen). The function being searched
+        /// is the full-record Hann projection, whose main lobe is set by
+        /// the RECORD (+-2 * fs/n). Those are the same size only while the
+        /// record is no longer than the transform. A 524,288-sample record
+        /// searched over a 65,536-point transform's span covers EIGHT
+        /// lobes, and a golden section on a multi-lobe span is not a
+        /// search - its first two probes compare one sidelobe against
+        /// another, and that comparison carries no direction.
+        ///
+        /// A clean tone survives it (the lobe sits mid-span and the walk
+        /// falls into it from either side), which is why this went
+        /// unnoticed. Put a competing peak or ordinary noise in the span
+        /// and the measured error on a 524,288-sample record is 4.8, 5.7
+        /// and 11.1 record bins on the mirror's three witnesses - while
+        /// the SAME signals at 262,144 samples are right to a hundredth of
+        /// a bin. Doubling the data made the answer worse.
+        ///
+        /// THE REPAIR. A Hann main lobe is four record-bins wide, so
+        /// sampling the span every record-bin cannot step over it. Take
+        /// the best sample, then golden-section the one lobe around it.
+        /// When the span is already no wider than one lobe - every record
+        /// the transform covers, which is every record the product has
+        /// ever been measured on - the scan does not run at all and the
+        /// answer is bit-identical to the old one.</summary>
+        internal static double RefineTonePeakHz(double[] xFullWin, double fs, double a, double b)
+        {
+            int n = xFullWin.Length;
+            double binHz = fs / n;
+            int points = (int)Math.Ceiling((b - a) / binHz);
+            if (points <= 4)
+            {
+                // the span is inside one main lobe: unimodal, and the
+                // golden section is exactly the right instrument.
+                return GoldenSectionMax(
+                    delegate(double f) { return WindowedPowerAt(xFullWin, fs, f); }, a, b, 28);
+            }
+            if (points > MaxLobeScanPoints) points = MaxLobeScanPoints;
+            double step = (b - a) / points;
+            double bestF = a;
+            double bestPower = -1.0;
+            for (int j = 0; j <= points; j++)
+            {
+                double f = a + j * step;
+                double p = WindowedPowerAt(xFullWin, fs, f);
+                if (p > bestPower) { bestPower = p; bestF = f; }
+            }
+            double lobe = 2.0 * binHz;
+            double lo = Math.Max(a, bestF - lobe);
+            double hi = Math.Min(b, bestF + lobe);
+            if (hi <= lo + 1e-12) return bestF;
+            return GoldenSectionMax(
+                delegate(double f) { return WindowedPowerAt(xFullWin, fs, f); }, lo, hi, 28);
         }
 
         private static double WindowedPowerAt(double[] xw, double fs, double freqHz)
