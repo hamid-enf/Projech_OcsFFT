@@ -36,6 +36,7 @@ namespace Enf.OcsFFT.Core
             DefaultsAreUsable();
             RefusalDeclaresItsHole();                 // R611
             RefusalDeclaresItsHoleAtAnotherShape();   // R611
+            PressureFuzz();                           // R645
         }
 
         // --- 1. declared shape -----------------------------------------
@@ -457,6 +458,99 @@ namespace Enf.OcsFFT.Core
                 "R611: ...and now it is also DECLARED, which is the part that mattered",
                 "blocks=" + seams.Count.ToString(CultureInfo.InvariantCulture)
                     + " firstIsSeam=" + (seams.Count > 0 ? seams[0].ToString() : "n/a"));
+        }
+
+        // --- 11. R645: the fuzz, but under real pressure ----------------
+        // The R588 fuzz asserts RefusedSamples == 0 — a 4 MB budget against
+        // 64-sample blocks never once reaches the refusal path, so R611's
+        // law has only ever been exercised by two hand-built single-refusal
+        // cases, never under load. This one refuses 15,728 samples in 166
+        // separate refusals and tears 47 holes.
+        //
+        // The chunk sizes come from an LCG spelled out below instead of
+        // System.Random: the mirror has to generate the IDENTICAL sequence
+        // in Python for these witnesses to mean anything, and the two
+        // languages' built-in generators do not agree.
+        // mirror: offered=403344 accepted=387616 refused=15728
+        //         delivered=387616 budgetRefusals=166 gaps=47
+        //         gapsInsideABlock=0 undeclaredGaps=0
+        private static void PressureFuzz()
+        {
+            var b = new LiveIngestBuffer(4096, 64, 3);
+            uint state = 645u;
+            long offered = 0;
+            long refused = 0;
+            uint next = 0;
+
+            var values = new List<uint>();
+            var firstOfBlock = new List<bool>();
+            var blockIsSeam = new List<bool>();
+            Action<uint[], int, bool> sink = delegate(uint[] w, int c, bool seam)
+            {
+                for (int i = 0; i < c; i++)
+                {
+                    values.Add(w[i]);
+                    firstOfBlock.Add(i == 0);
+                    blockIsSeam.Add(seam);
+                }
+            };
+
+            for (int iter = 0; iter < 4000; iter++)
+            {
+                state = unchecked(state * 1103515245u + 12345u);
+                int n = 1 + (int)(state % 200u);
+                offered += n;
+                refused += b.Write(Ramp(next, n), n, false);
+                next += (uint)n;
+                state = unchecked(state * 1103515245u + 12345u);
+                if ((state >> 24) % 10u < 3u) b.DrainTo(sink);
+            }
+            b.Flush();
+            b.DrainTo(sink);
+
+            int gaps = 0;
+            int gapsInsideABlock = 0;
+            int undeclaredGaps = 0;
+            for (int i = 1; i < values.Count; i++)
+            {
+                if (values[i] == values[i - 1] + 1u) continue;
+                gaps++;
+                if (!firstOfBlock[i]) gapsInsideABlock++;
+                if (!blockIsSeam[i]) undeclaredGaps++;
+            }
+
+            SelfTest.Check(refused > 0 && b.BudgetRefusals == 166,
+                "R645: the pressure fuzz actually reaches the refusal path - "
+                    + "a control that never fires proves nothing",
+                "refused=" + refused.ToString(CultureInfo.InvariantCulture)
+                    + " over " + b.BudgetRefusals.ToString(CultureInfo.InvariantCulture)
+                    + " budget refusals");
+
+            SelfTest.Check(offered == 403344 && b.TotalWritten == 387616
+                    && refused == 15728 && offered == b.TotalWritten + refused,
+                "R645: every offered sample is either accepted or refused - "
+                    + "none vanishes unaccounted",
+                "offered=" + offered.ToString(CultureInfo.InvariantCulture)
+                    + " accepted=" + b.TotalWritten.ToString(CultureInfo.InvariantCulture)
+                    + " refused=" + refused.ToString(CultureInfo.InvariantCulture));
+
+            SelfTest.Check(values.Count == 387616 && b.PendingSamples == 0
+                    && b.TotalDrained == b.TotalWritten,
+                "R645: everything accepted is eventually delivered",
+                "delivered=" + values.Count.ToString(CultureInfo.InvariantCulture)
+                    + " pending=" + b.PendingSamples.ToString(CultureInfo.InvariantCulture));
+
+            SelfTest.Check(gaps == 47 && gapsInsideABlock == 0,
+                "R645: a hole NEVER appears inside a block - the record never "
+                    + "splices two non-adjacent instants into one segment",
+                "gaps=" + gaps.ToString(CultureInfo.InvariantCulture)
+                    + " interior=" + gapsInsideABlock.ToString(CultureInfo.InvariantCulture));
+
+            SelfTest.Check(undeclaredGaps == 0,
+                "R645: and every hole is DECLARED - R611's law holds under "
+                    + "load, not only in the two hand-built cases",
+                "gaps=" + gaps.ToString(CultureInfo.InvariantCulture)
+                    + " undeclared=" + undeclaredGaps.ToString(CultureInfo.InvariantCulture));
         }
 
         // --- helpers ----------------------------------------------------

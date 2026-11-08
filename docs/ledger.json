@@ -149,6 +149,14 @@
       "closes": false,
       "work": "CS0162 in the live capture buffer: Reset() set the seam flag AFTER its return, so the statement never ran. Fixed, and the whole class is now censused by tools/unreachable_code.py since this battery cannot compile.",
       "why_not_closed": "R-01 asks for uninterrupted retention under unlimited pressure with zero loss PROVEN. This removed one latent state-hygiene defect on that path and proved nothing about pressure. A witness is not a row."
+    },
+    {
+      "round": "R645",
+      "row": "R-01",
+      "front": 3,
+      "closes": false,
+      "work": "Pressure fuzz for the live ingest buffer: 403,344 samples offered against a 4 KB budget, 15,728 refused in 166 refusals, 47 holes torn. Every hole lands on a block boundary and every one is declared. R611's law is now enforced statically too: any method that discards a sample must declare the seam in the same body.",
+      "why_not_closed": "R-01 asks for zero loss PROVEN under unlimited pressure. This measured 15,728 samples LOST under pressure. What is proven is the weaker and still valuable property: no loss is silent. Zero loss needs the board."
     }
   ],
   "baseline_history": {

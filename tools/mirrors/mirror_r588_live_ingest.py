@@ -428,6 +428,7 @@ def main():
     scenario_reset()
     scenario_interleaved_fuzz()
     scenario_r611()
+    scenario_pressure_fuzz()
 
     print("\n" + "=" * 66)
     if FAILED:
@@ -466,6 +467,89 @@ def r611_scenario(budget, block, staging, chunk):
     b.drain_to(lambda w, n, s: marks.append(s))
     return refused, writes, marks
 
+
+
+
+# =====================================================================
+# R645 - the pressure fuzz. The R588 fuzz asserts RefusedSamples == 0:
+# it runs a 4 MB budget against 64-sample blocks and never once reaches
+# the refusal path, so R611's law -- every discarded sample must be
+# DECLARED by a seam on the next accepted one -- has never been
+# exercised under load, only in two hand-built single-refusal cases.
+#
+# The chunk sizes come from an LCG written out by hand rather than from
+# random.Random, because Python's Mersenne Twister and C#'s System.Random
+# produce different sequences from the same seed. The same arithmetic in
+# both languages is the only way a measured witness transfers.
+# =====================================================================
+def lcg_next(state):
+    return (state * 1103515245 + 12345) & 0xFFFFFFFF
+
+
+def scenario_pressure_fuzz():
+    b = LiveIngestBuffer(4096, 64, 3)
+    state = 645
+    offered = refused = 0
+    nxt = 0
+    delivered = []          # (value, is_first_of_block, block_is_seam)
+    gaps_inside_a_block = 0
+
+    def sink(words, count, is_seam):
+        for i in range(count):
+            delivered.append((words[i], i == 0, is_seam))
+
+    for _ in range(4000):
+        state = lcg_next(state)
+        n = 1 + (state % 200)
+        chunk = list(range(nxt, nxt + n))
+        nxt += n
+        offered += n
+        refused += b.write(chunk, n, False)
+        state = lcg_next(state)
+        if (state >> 24) % 10 < 3:
+            b.drain_to(sink)
+    b.flush()
+    b.drain_to(sink)
+
+    accepted = b.total_written
+    gaps = []
+    for i in range(1, len(delivered)):
+        if delivered[i][0] != delivered[i - 1][0] + 1:
+            gaps.append(i)
+            if not delivered[i][1]:
+                gaps_inside_a_block += 1
+    undeclared = [i for i in gaps if not delivered[i][2]]
+
+    witness("pressure.offered", offered)
+    witness("pressure.accepted", accepted)
+    witness("pressure.refused", refused)
+    witness("pressure.delivered", len(delivered))
+    witness("pressure.budget_refusals", b.budget_refusals)
+    witness("pressure.gaps", len(gaps))
+    witness("pressure.gaps_inside_a_block", gaps_inside_a_block)
+    witness("pressure.undeclared_gaps", len(undeclared))
+
+    check(refused > 0,
+          "R645: the pressure fuzz actually reaches the refusal path "
+          "(a control that never fires proves nothing)",
+          "refused=%d over %d budget refusals" % (refused, b.budget_refusals))
+    check(offered == accepted + refused,
+          "R645: every offered sample is either accepted or refused - "
+          "none vanishes unaccounted",
+          "offered=%d accepted=%d refused=%d" % (offered, accepted, refused))
+    check(accepted == len(delivered) and b.pending == 0,
+          "R645: everything accepted is eventually delivered",
+          "accepted=%d delivered=%d pending=%d"
+          % (accepted, len(delivered), b.pending))
+    check(gaps_inside_a_block == 0,
+          "R645: a hole NEVER appears inside a block - the record never "
+          "splices two non-adjacent instants into one contiguous segment",
+          "%d gaps, %d of them interior" % (len(gaps), gaps_inside_a_block))
+    check(not undeclared,
+          "R645: and every hole is DECLARED - R611's law holds under load, "
+          "not only in the two hand-built cases",
+          "%d gaps, %d undeclared" % (len(gaps), len(undeclared)))
+    return offered, accepted, refused, len(delivered), len(gaps)
 
 
 if __name__ == "__main__":
