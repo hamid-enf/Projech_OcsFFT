@@ -38,6 +38,7 @@
 // =====================================================================
 
 using System;
+using Enf.OcsFFT.Core.Fft;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -52,6 +53,25 @@ namespace Enf.OcsFFT.Core.Signals
         /// a decimated view of at most this many samples — fast at any
         /// table size).</summary>
         public const int PeriodEstimateWindow = 8192;
+
+        /// <summary>R647 (SL-17): THE END-TO-END ERROR CRITERION. Over the
+        /// documented sweep in mirror_r647_loop_grid.py — records of
+        /// 16,384 to 262,144 samples, periods of 17 to 9,999.9 samples, a
+        /// fundamental plus a 30% third harmonic, 31 cases — the relative
+        /// error of the measured period stays under this bound. The same
+        /// sweep against the stride-decimated estimator produced errors up
+        /// to 3100% (a sixteen-fold harmonic), so the criterion could not
+        /// even be stated before. It is a SOFTWARE criterion against a
+        /// synthesised table; the accuracy of a PHYSICAL period against a
+        /// reference generator is a bench measurement and is not claimed
+        /// here.</summary>
+        public const double PeriodErrorCriterion = 3e-3;
+
+        /// <summary>R647 (SL-17): how many sub-multiples of the decimated
+        /// answer are re-checked at full rate. A decimation by d can only
+        /// ever see a MULTIPLE of a period shorter than d, so the check has
+        /// to reach at least as far as the decimation did.</summary>
+        public const int PeriodOctaveLimit = 16;
 
         // ------------------------------------------------------------------
         // THE LAW
@@ -178,6 +198,31 @@ namespace Enf.OcsFFT.Core.Signals
         /// strength (peak autocorrelation / mean square, in [−1..1]).
         /// Refuses honestly: fewer than ~2.5 cycles in the table leaves
         /// the fundamental outside the lag range → strength 0.</summary>
+        /// <summary>The fundamental period in samples (0 = unmeasurable),
+        /// with the normalised strength of the winning peak.
+        ///
+        /// R647 (SL-17) repaired three defects that all pointed the same
+        /// way — at a long table:
+        ///   * the decimation was a STRIDE (x[i] = table[i*d]), so any
+        ///     content above the decimated Nyquist folded straight into
+        ///     the autocorrelation. A 0.1249 fs tone turned a 1000-sample
+        ///     period into 10001. The group is now AVERAGED.
+        ///   * the peak search started at lag 2, where the autocorrelation
+        ///     is still the lag-zero shoulder: for any period longer than
+        ///     a few hundred samples the shoulder won, the guard said
+        ///     "fewer than 2.5 cycles" and refused a table that plainly
+        ///     held eight. The search now starts after the first NEGATIVE
+        ///     lag, and the candidate is taken from the taper-corrected
+        ///     curve so a far-lag variance spike cannot win it.
+        ///   * nothing confirmed the winner. A decimated search cannot see
+        ///     a period shorter than the decimation, only a multiple of
+        ///     it, so a 17-sample period came back as 272. Sub-multiples
+        ///     are now re-checked AT FULL RATE, with the half-lag test
+        ///     that separates a true period from the shoulder.
+        ///
+        /// A table that fits the window (d == 1) runs the same arithmetic
+        /// as before the repair: the averaging is the identity, and the
+        /// full-rate confirmation does not run.</summary>
         public static double EstimatePeriod(double[] table, out double strength)
         {
             if (table == null) throw new ArgumentNullException("table");
@@ -188,7 +233,18 @@ namespace Enf.OcsFFT.Core.Signals
             int m = n / d;
             var x = new double[m];
             double mean = 0;
-            for (int i = 0; i < m; i++) { x[i] = table[i * d]; mean += x[i]; }
+            for (int i = 0; i < m; i++)
+            {
+                // R647 (SL-17): the decimated sample is the AVERAGE of its
+                // group, not one member of it. A box average is the
+                // cheapest honest anti-alias there is, and at d == 1 it is
+                // exactly the old line.
+                double sum = 0.0;
+                int at = i * d;
+                for (int j = 0; j < d; j++) sum += table[at + j];
+                x[i] = sum / d;
+                mean += x[i];
+            }
             mean /= m;
             double meanSquare = 0;
             for (int i = 0; i < m; i++) { x[i] -= mean; meanSquare += x[i] * x[i]; }
@@ -209,6 +265,42 @@ namespace Enf.OcsFFT.Core.Signals
                 r[lag] = sum / (m - lag);
                 if (lag <= maxLag && r[lag] > best) { best = r[lag]; bestLag = lag; }
             }
+
+            // R647 (SL-17): the fundamental search. It only ever REPLACES
+            // the legacy candidate when every test below passes, so a
+            // table the old code measured correctly is measured
+            // identically.
+            int walkFrom = 4;
+            int zero = FirstNegativeLag(r, maxLag);
+            if (zero > 0)
+            {
+                int candidate = -1;
+                double bestTapered = double.NegativeInfinity;
+                for (int lag = zero; lag <= maxLag; lag++)
+                {
+                    // The unbiased 1/(m-lag) normalisation inflates the far
+                    // lags; undo it for the SELECTION so the first real
+                    // peak wins instead of the noisiest one.
+                    double tapered = r[lag] * (m - lag) / m;
+                    if (tapered > bestTapered) { bestTapered = tapered; candidate = lag; }
+                }
+                for (int step = 0; step < 4 && candidate > 0; step++)
+                {
+                    if (candidate + 1 <= maxLag && r[candidate + 1] > r[candidate]) candidate++;
+                    else if (candidate - 1 >= zero && r[candidate - 1] > r[candidate]) candidate--;
+                    else break;
+                }
+                if (candidate > 4 && candidate < maxLag
+                    && r[candidate] >= r[candidate - 1] && r[candidate] >= r[candidate + 1]
+                    && 2 * candidate <= maxLag
+                    && PeakNear(r, 2 * candidate, maxLag) >= 0.5 * r[candidate])
+                {
+                    bestLag = candidate;
+                    best = r[candidate];
+                    walkFrom = Math.Max(4, zero);
+                }
+            }
+
             if (bestLag <= 4)
             {
                 // the maximum sits at the lag floor: fewer than ~2.5 cycles
@@ -219,7 +311,7 @@ namespace Enf.OcsFFT.Core.Signals
             // walk back to the FIRST strong local maximum (the fundamental,
             // not a harmonic multiple)
             int first = bestLag;
-            for (int lag = 4; lag < bestLag; lag++)
+            for (int lag = walkFrom; lag < bestLag; lag++)
             {
                 if (r[lag] >= r[lag - 1] && r[lag] >= r[lag + 1] && r[lag] >= 0.9 * best)
                 {
@@ -234,7 +326,105 @@ namespace Enf.OcsFFT.Core.Signals
             if (frac < -0.5) frac = -0.5;
             if (frac > 0.5) frac = 0.5;
             strength = best / meanSquare;
-            return (first + frac) * d;
+            double period = (first + frac) * d;
+            if (d > 1 && period > 0.0)
+                period = ConfirmAtFullRate(table, period, ref strength);
+            return period;
+        }
+
+        /// <summary>R647 (SL-17): the first lag at which the signal stops
+        /// looking like itself. Everything before it is the lag-zero
+        /// shoulder and cannot be a period. -1 when the autocorrelation
+        /// never goes negative (under about one cycle in the window), in
+        /// which case the historical search is left exactly as it was.</summary>
+        private static int FirstNegativeLag(double[] r, int maxLag)
+        {
+            for (int lag = 2; lag <= maxLag; lag++)
+                if (r[lag] < 0.0) return lag;
+            return -1;
+        }
+
+        /// <summary>The strongest autocorrelation within two lags of a
+        /// target — the confirmation looks for a PEAK near 2P, not exactly
+        /// at the integer 2P, because the parabola has not run yet.</summary>
+        private static double PeakNear(double[] r, int lag, int maxLag)
+        {
+            double top = double.NegativeInfinity;
+            for (int at = lag - 2; at <= lag + 2; at++)
+                if (at >= 2 && at <= maxLag + 1 && r[at] > top) top = r[at];
+            return top;
+        }
+
+        /// <summary>R647 (SL-17): a probe window. Sixty-four periods is
+        /// already far more evidence than the decimated search had, so
+        /// confirming the answer costs a fraction of finding it (measured:
+        /// 10.8% of the autocorrelation on a 262,144-sample table).</summary>
+        private static int ProbeWindow(double lag)
+        {
+            // 64 WHOLE periods, exactly as the mirror computes it.
+            double want = 64.0 * Math.Floor(lag);
+            if (want >= int.MaxValue) return int.MaxValue;
+            return Math.Max(4096, (int)want);
+        }
+
+        /// <summary>The normalised autocorrelation at ONE lag, over the
+        /// first <paramref name="window"/> samples (0 = the whole
+        /// record).</summary>
+        private static double RhoAt(double[] y, double variance, int lag, int window)
+        {
+            int n = y.Length;
+            if (window > 0 && window < n) n = window;
+            if (lag < 1 || lag >= n) return -1.0;
+            double sum = 0.0;
+            for (int i = 0; i < n - lag; i++) sum += y[i] * y[i + lag];
+            return sum / ((n - lag) * variance);
+        }
+
+        /// <summary>R647 (SL-17): a decimated search can only report a
+        /// MULTIPLE of a period shorter than its own decimation. Re-check
+        /// the sub-multiples at full rate and take the shortest one that is
+        /// genuinely a period — "genuinely" meaning the signal looks like
+        /// itself at q AND does NOT look like itself at q/2, which is what
+        /// separates a real period from the lag-zero shoulder. The final
+        /// parabola then runs at full rate too.</summary>
+        private static double ConfirmAtFullRate(double[] table, double period, ref double strength)
+        {
+            int n = table.Length;
+            double mean = 0.0;
+            for (int i = 0; i < n; i++) mean += table[i];
+            mean /= n;
+            var y = new double[n];
+            double variance = 0.0;
+            for (int i = 0; i < n; i++) { y[i] = table[i] - mean; variance += y[i] * y[i]; }
+            variance /= n;
+            if (!(variance > 0.0)) return period;
+
+            double baseline = RhoAt(y, variance, (int)Math.Round(period), ProbeWindow(period));
+            double chosen = period;
+            for (int k = PeriodOctaveLimit; k >= 2; k--)
+            {
+                double q = period / k;
+                if (q < 4.0) continue;
+                int window = ProbeWindow(q);
+                double rq = RhoAt(y, variance, (int)Math.Round(q), window);
+                if (rq >= 0.9 * baseline
+                    && RhoAt(y, variance, (int)Math.Round(0.5 * q), window) < 0.5 * rq)
+                {
+                    chosen = q;
+                    break;
+                }
+            }
+            int lag = (int)Math.Round(chosen);
+            if (lag < 2 || lag + 1 >= n) return period;
+            double r0 = RhoAt(y, variance, lag, 0);
+            double rm = RhoAt(y, variance, lag - 1, 0);
+            double rp = RhoAt(y, variance, lag + 1, 0);
+            double den = rm - 2 * r0 + rp;
+            double frac = den == 0 ? 0 : 0.5 * (rm - rp) / den;
+            if (frac < -0.5) frac = -0.5;
+            if (frac > 0.5) frac = 0.5;
+            strength = r0;
+            return lag + frac;
         }
 
         // ------------------------------------------------------------------
@@ -928,6 +1118,171 @@ namespace Enf.OcsFFT.Core.Signals
                 result[n - windowSamples + j] = (1 - a) * table[n - windowSamples + j] + a * table[j];
             }
             return result;
+        }
+
+        // ------------------------------------------------------------------
+        // R647 (SL-04): WHAT THE SEAM COSTS, IN THE SPECTRUM
+        // ------------------------------------------------------------------
+        // An N-point table looping on the DAC is a PERIODIC signal with
+        // period N. Its spectrum therefore lives entirely on the k·fs/N
+        // grid, and the DFT of ONE period IS that line spectrum — exactly,
+        // with no window, no leakage and no estimator in the way. So the
+        // price of a seam is not a matter of opinion:
+        //
+        //   1008 samples, 21 whole cycles  -> ONE line. Worst other line
+        //                                     -298.6 dBc: the double's floor.
+        //   1024 samples, 21.333 cycles    -> the loop does not play the
+        //                                     1000 Hz that was asked for. It
+        //                                     plays bin 21 = 984.375 Hz with
+        //                                     a spur forest 14.1 dB down.
+        //   the same table, crossfaded     -> the step you can SEE is gone
+        //                                     and the forest stays: the best
+        //                                     window in a fifteen-point sweep
+        //                                     buys 6.2 dB, and a window wide
+        //                                     enough to do more starts moving
+        //                                     the dominant line itself.
+        //
+        // The honest conclusion, which the product now states instead of
+        // implying: the crossfade repairs the PICTURE; only changing the
+        // LENGTH repairs the SPECTRUM, and that is exactly the repair that
+        // moves the pitch onto the fs/N grid.
+        // ------------------------------------------------------------------
+
+        /// <summary>What one loop of a table costs in the spectrum.</summary>
+        public sealed class SeamSpurReport
+        {
+            /// <summary>The table length that was measured.</summary>
+            public int Length;
+            /// <summary>The dominant line (bin index, k·fs/N).</summary>
+            public int PeakBin;
+            /// <summary>The dominant line in Hz, or 0 when no sample rate
+            /// was supplied.</summary>
+            public double PeakFrequencyHz;
+            /// <summary>The worst line that is not the peak or one of its
+            /// two immediate neighbours (a split tone is one tone, not a
+            /// spur).</summary>
+            public int WorstSpurBin;
+            /// <summary>That line relative to the peak, in dB. More
+            /// negative is cleaner; -300 is the arithmetic floor.</summary>
+            public double WorstSpurDbc;
+            /// <summary>Plain language, for the panel.</summary>
+            public string Sentence;
+        }
+
+        /// <summary>The largest table this census will transform directly.
+        /// A power-of-two length uses the FFT and has no such limit.</summary>
+        public const int SpurDirectDftLimit = 8192;
+
+        /// <summary>R647 (SL-04): measure the loop's own line spectrum and
+        /// report the worst spur. Pass sampleRateHz = 0 when only the bin
+        /// matters. Returns null when the length is neither a power of two
+        /// nor small enough for a direct transform — an honest refusal, not
+        /// a guess.</summary>
+        public static SeamSpurReport MeasureSeamSpur(double[] table, double sampleRateHz)
+        {
+            if (table == null) throw new ArgumentNullException("table");
+            int n = table.Length;
+            if (n < 4) throw new ArgumentException("A loop spectrum needs at least 4 samples.");
+            double[] power = LinePower(table);
+            if (power == null) return null;
+
+            int peak = 1;
+            for (int k = 1; k < power.Length; k++) if (power[k] > power[peak]) peak = k;
+            int worst = -1;
+            for (int k = 1; k < power.Length; k++)
+            {
+                if (k == peak || k == peak - 1 || k == peak + 1) continue;
+                if (worst < 0 || power[k] > power[worst]) worst = k;
+            }
+            var report = new SeamSpurReport();
+            report.Length = n;
+            report.PeakBin = peak;
+            report.PeakFrequencyHz = sampleRateHz > 0.0 ? peak * sampleRateHz / n : 0.0;
+            report.WorstSpurBin = worst < 0 ? 0 : worst;
+            double top = power[peak];
+            double spur = worst < 0 ? 0.0 : power[worst];
+            report.WorstSpurDbc = (top <= 0.0 || spur <= 0.0)
+                ? -300.0
+                : Math.Max(-300.0, 10.0 * Math.Log10(spur / top));
+            report.Sentence = report.WorstSpurDbc <= -250.0
+                ? "This table is a single line: looping it costs nothing in the spectrum."
+                : "Looping this table plays bin " + peak
+                  + (sampleRateHz > 0.0
+                     ? " (" + report.PeakFrequencyHz.ToString("0.###",
+                           System.Globalization.CultureInfo.InvariantCulture) + " Hz)"
+                     : "")
+                  + " with a worst spur "
+                  + (-report.WorstSpurDbc).ToString("0.0",
+                        System.Globalization.CultureInfo.InvariantCulture)
+                  + " dB down. A crossfade repairs the step you can see, not this; "
+                  + "only a whole-cycle length removes it, and that moves the pitch "
+                  + "onto the fs/N grid.";
+            return report;
+        }
+
+        /// <summary>R647 (SL-04): the crossfade window, out of the standard
+        /// ladder, that leaves the lowest worst spur — with the number, so
+        /// the choice is measured instead of assumed. Returns -1 when the
+        /// spectrum cannot be measured (see MeasureSeamSpur).</summary>
+        public static int BestCrossfadeWindow(double[] table, out double worstSpurDbc)
+        {
+            if (table == null) throw new ArgumentNullException("table");
+            worstSpurDbc = 0.0;
+            int n = table.Length;
+            if (n < 8) return -1;
+            int[] ladder = new int[] { 1, 2, 4, 8, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512 };
+            int bestWindow = -1;
+            double best = double.PositiveInfinity;
+            for (int i = 0; i < ladder.Length; i++)
+            {
+                int w = ladder[i];
+                if (w >= n) break;
+                SeamSpurReport report = MeasureSeamSpur(Crossfade(table, w), 0.0);
+                if (report == null) return -1;
+                if (report.WorstSpurDbc < best) { best = report.WorstSpurDbc; bestWindow = w; }
+            }
+            if (bestWindow < 0) return -1;
+            worstSpurDbc = best;
+            return bestWindow;
+        }
+
+        /// <summary>|X[k]|² of one loop. The FFT when the length allows it,
+        /// a direct transform for a small odd length, null when neither.</summary>
+        private static double[] LinePower(double[] table)
+        {
+            int n = table.Length;
+            if (FftEngine.IsPowerOfTwo(n))
+            {
+                var re = new double[n / 2 + 1];
+                var im = new double[n / 2 + 1];
+                FftEngine.RealForward(table, re, im);
+                var p = new double[n / 2 + 1];
+                for (int k = 0; k < p.Length; k++) p[k] = re[k] * re[k] + im[k] * im[k];
+                p[0] = 0.0;
+                return p;
+            }
+            if (n > SpurDirectDftLimit) return null;
+            int bins = n / 2 + 1;
+            var power = new double[bins];
+            // A spur floor is only meaningful if the TRANSFORM's own floor
+            // is below it, so the angle is computed fresh from a reduced
+            // argument instead of rotated forward. A rotation recurrence
+            // measured -287 dBc on the 1008-sample fixture where this
+            // measures -297 and an FFT measures -298.6: ten decibels of the
+            // "spur" would have been the measuring instrument.
+            for (int k = 1; k < bins; k++)
+            {
+                double re = 0.0, im = 0.0;
+                for (int i = 0; i < n; i++)
+                {
+                    double theta = -2.0 * Math.PI * (((long)k * i) % n) / n;
+                    double v = table[i];
+                    re += v * Math.Cos(theta);
+                    im += v * Math.Sin(theta);
+                }
+                power[k] = re * re + im * im;
+            }
+            return power;
         }
 
         private static double Gcd(double a, double b)

@@ -57,6 +57,14 @@ namespace Enf.OcsFFT.Core.Signals
         public ISampleSource Source;
         /// <summary>Waveform/Wait: samples per repeat.</summary>
         public long Samples;
+        /// <summary>R647 (SL-09): the EXACT, possibly fractional, length of
+        /// one repetition in samples. Zero keeps the historical behaviour
+        /// (Samples, repeated). When set, the engine lays repetition k at
+        /// SampleGrid.Boundary(k, ExactSamples), so the accumulated
+        /// position never drifts more than half a sample however long the
+        /// sequence runs. An exactly whole value produces exactly the old
+        /// layout.</summary>
+        public double ExactSamples;
         /// <summary>Waveform/Wait: how many repeats (>= 1).</summary>
         public int Repeats = 1;
         /// <summary>Wait: the idle level.</summary>
@@ -150,6 +158,51 @@ namespace Enf.OcsFFT.Core.Signals
         public double SampleRateHz { get; private set; }
         public long SamplesEmitted { get; private set; }
 
+        // R647 (SL-09): how many repetitions of each step have already been
+        // LAID DOWN since the last Reset. It deliberately survives
+        // EnterStep: a burst re-enters step 0 for every repetition, and if
+        // the counter restarted there the grid would restart with it and
+        // the drift would come straight back.
+        private long[] _gridIndex;
+
+        private static void RejectBadExact(SequenceStep step, int index)
+        {
+            if (step.ExactSamples == 0.0) return;
+            if (!(step.ExactSamples > 0.0) || double.IsInfinity(step.ExactSamples)
+                || double.IsNaN(step.ExactSamples)
+                || step.ExactSamples >= SampleGrid.MaxExactSamples)
+                throw new ArgumentOutOfRangeException("steps", "Step " + index
+                    + " has an exact length that is not a positive finite number of samples under 2^53.");
+        }
+
+        /// <summary>R647 (SL-09): the length of the repetition now in
+        /// progress. Without an exact length this is the declared integer
+        /// budget, unchanged.</summary>
+        private long LengthOf(int index)
+        {
+            SequenceStep step = _steps[index];
+            if (!(step.ExactSamples > 0.0)) return step.Samples;
+            long k = _gridIndex[index];
+            // Re-anchor long before the grid position stops being exact in a
+            // double. At one million repetitions a second this is a once in
+            // a geological age event, and it costs at most one sample.
+            if ((k + 1) * step.ExactSamples >= SampleGrid.MaxExactSamples)
+            {
+                k = 0;
+                _gridIndex[index] = 0;
+            }
+            return SampleGrid.Interval(k, step.ExactSamples);
+        }
+
+        /// <summary>R647 (SL-09): one repetition of the current step has
+        /// been laid down. The grid index advances even when the repetition
+        /// was empty, so a zero-length wait can never spin.</summary>
+        private void CompleteRepetition()
+        {
+            _gridIndex[_index]++;
+            _repeatIndex++;
+        }
+
         public SequenceSource(double sampleRateHz, IList<SequenceStep> steps)
             : this(sampleRateHz, steps, SequenceAdvanceMode.Auto)
         {
@@ -188,6 +241,7 @@ namespace Enf.OcsFFT.Core.Signals
                 var step = new SequenceStep
                 {
                     Kind = original.Kind, Source = original.Source, Samples = original.Samples,
+                    ExactSamples = original.ExactSamples,
                     Repeats = original.Repeats, IdleLevel = original.IdleLevel,
                     TargetIndex = original.TargetIndex, JumpTimes = original.JumpTimes,
                     SyncFlag = original.SyncFlag, MarkerFlag = original.MarkerFlag
@@ -200,6 +254,7 @@ namespace Enf.OcsFFT.Core.Signals
                         throw new ArgumentException("Step " + i + "'s source sample rate must match the sequence sample rate.");
                     if (step.Samples <= 0)
                         throw new ArgumentOutOfRangeException("steps", "Step " + i + " (waveform) needs a positive sample budget.");
+                    RejectBadExact(step, i);
                     if (step.Repeats < 1)
                         throw new ArgumentOutOfRangeException("steps", "Step " + i + " needs repeats >= 1.");
                 }
@@ -207,6 +262,7 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     if (step.Samples <= 0)
                         throw new ArgumentOutOfRangeException("steps", "Step " + i + " (wait) needs a positive duration.");
+                    RejectBadExact(step, i);
                     if (step.Repeats < 1)
                         throw new ArgumentOutOfRangeException("steps", "Step " + i + " needs repeats >= 1.");
                     if (double.IsNaN(step.IdleLevel) || double.IsInfinity(step.IdleLevel))
@@ -229,6 +285,7 @@ namespace Enf.OcsFFT.Core.Signals
             _advanceMode = advanceMode;
             _steps = captured;
             _jumpFired = new int[_steps.Length];
+            _gridIndex = new long[_steps.Length];
             Reset();
         }
 
@@ -249,10 +306,44 @@ namespace Enf.OcsFFT.Core.Signals
             if (burstCount < 1 || burstCount > MaxBurstCount)
                 throw new ArgumentOutOfRangeException("burstCount",
                     "The burst count must be 1.." + MaxBurstCount + " (the instrument anchor).");
+            return Burst(source, burstSamples, periodSamples, burstCount, idleLevel, 0.0, 0.0);
+        }
+
+        /// <summary>R647 (SL-09): the same burst, with the EXACT fractional
+        /// lengths the recipe asked for. The burst and the gap each ride
+        /// their own grid, so the start of burst k sits within ONE sample
+        /// of k * period for every k — instead of drifting by the truncated
+        /// remainder of every burst that came before it. Pass 0 for either
+        /// exact value to get the historical integer layout.</summary>
+        public static SequenceSource Burst(ISampleSource source, long burstSamples,
+            long periodSamples, long burstCount, double idleLevel,
+            double exactBurstSamples, double exactPeriodSamples)
+        {
+            if (source == null) throw new ArgumentNullException("source");
+            if (burstSamples <= 0)
+                throw new ArgumentOutOfRangeException("burstSamples", "The burst length must be positive.");
+            if (periodSamples < burstSamples)
+                throw new ArgumentOutOfRangeException("periodSamples",
+                    "The burst period must be at least the burst length (" + burstSamples + " samples).");
+            if (burstCount < 1 || burstCount > MaxBurstCount)
+                throw new ArgumentOutOfRangeException("burstCount",
+                    "The burst count must be 1.." + MaxBurstCount + " (the instrument anchor).");
+            bool exact = exactBurstSamples > 0.0 && exactPeriodSamples > 0.0
+                && !double.IsInfinity(exactPeriodSamples)
+                && exactPeriodSamples >= exactBurstSamples
+                && exactBurstSamples >= 1.0
+                && exactPeriodSamples < SampleGrid.MaxExactSamples;
             var steps = new List<SequenceStep>();
-            steps.Add(SequenceStep.Waveform(source, burstSamples, 1));
+            SequenceStep wave = SequenceStep.Waveform(source, burstSamples, 1);
+            if (exact) wave.ExactSamples = exactBurstSamples;
+            steps.Add(wave);
             if (periodSamples > burstSamples)
-                steps.Add(SequenceStep.Wait(periodSamples - burstSamples, idleLevel));
+            {
+                SequenceStep gap = SequenceStep.Wait(periodSamples - burstSamples, idleLevel);
+                if (exact && exactPeriodSamples - exactBurstSamples >= 1.0)
+                    gap.ExactSamples = exactPeriodSamples - exactBurstSamples;
+                steps.Add(gap);
+            }
             steps.Add(SequenceStep.Jump(0, (int)(burstCount - 1)));
             steps.Add(SequenceStep.Wait(long.MaxValue, idleLevel));
             return new SequenceSource(source.SampleRateHz, steps);
@@ -269,6 +360,7 @@ namespace Enf.OcsFFT.Core.Signals
             _sampleInRepeat = 0;
             _repeatIndex = 0;
             for (int i = 0; i < _jumpFired.Length; i++) _jumpFired[i] = 0;
+            for (int i = 0; i < _gridIndex.Length; i++) _gridIndex[i] = 0;
             _passEmitted = true;
             EnterStep(0);
             SamplesEmitted = 0;
@@ -327,10 +419,11 @@ namespace Enf.OcsFFT.Core.Signals
                     Advance();
                     continue;
                 }
-                long need = step.Samples - _sampleInRepeat;
+                long stepSamples = LengthOf(_index);
+                long need = stepSamples - _sampleInRepeat;
                 if (need <= 0)
                 {
-                    _repeatIndex++;
+                    CompleteRepetition();
                     if (_repeatIndex >= step.Repeats)
                     {
                         Advance();
@@ -365,12 +458,15 @@ namespace Enf.OcsFFT.Core.Signals
                 filled += got;
                 if (got < take)
                 {
-                    // a short return ends the STEP early — documented
+                    // a short return ends the STEP early — documented. The
+                    // grid still counts it: the next entry is the next
+                    // repetition, not a replay of this one.
+                    _gridIndex[_index]++;
                     Advance();
                 }
-                else if (_sampleInRepeat >= step.Samples)
+                else if (_sampleInRepeat >= stepSamples)
                 {
-                    _repeatIndex++;
+                    CompleteRepetition();
                     if (_repeatIndex >= step.Repeats)
                     {
                         Advance();

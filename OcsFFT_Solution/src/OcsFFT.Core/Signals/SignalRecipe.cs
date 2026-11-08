@@ -1024,6 +1024,22 @@ namespace Enf.OcsFFT.Core.Signals
             return true;
         }
 
+        /// <summary>R647 (SL-09): the same duration, NOT truncated. Zero
+        /// means "no grid for this one" — a duration the guard above
+        /// refuses, or one so long that a double can no longer place its
+        /// boundaries exactly. The guard itself is untouched: this method
+        /// decides where a boundary FALLS, never whether a recipe is
+        /// legal.</summary>
+        internal static double ExactDurationSamples(double seconds, double sampleRateHz)
+        {
+            long accepted;
+            if (!TryDurationSamples(seconds, sampleRateHz, out accepted)) return 0.0;
+            double exact = seconds * sampleRateHz;
+            if (!(exact > 0.0) || double.IsInfinity(exact) || double.IsNaN(exact)
+                || exact >= SampleGrid.MaxExactSamples) return 0.0;
+            return exact;
+        }
+
         internal static long RequireDurationSamples(double seconds, double sampleRateHz)
         {
             long samples;
@@ -1566,6 +1582,11 @@ namespace Enf.OcsFFT.Core.Signals
                         // output lines is the transport epoch's job).
                         var engineStep = SequenceStep.Waveform(Create(step.Recipe),
                             SignalRecipe.RequireDurationSamples(step.DurationSec, recipe.SampleRateHz), step.Repeats);
+                        // R647 (SL-09): a step that repeats inherits its own
+                        // rounding error once per repeat unless the engine
+                        // knows the exact length.
+                        engineStep.ExactSamples =
+                            SignalRecipe.ExactDurationSamples(step.DurationSec, recipe.SampleRateHz);
                         engineStep.SyncFlag = step.SyncFlag;
                         engineStep.MarkerFlag = step.MarkerFlag;
                         steps.Add(engineStep);
@@ -1574,10 +1595,15 @@ namespace Enf.OcsFFT.Core.Signals
                 }
 
                 case SignalRecipeKind.Burst:
+                    // R647 (SL-09): the burst TRAIN is the drift case that
+                    // bites hardest — the gap is repeated up to a million
+                    // times, so a truncated period walks the whole train.
                     return SequenceSource.Burst(Create(recipe.Modulator),
                         SignalRecipe.RequireDurationSamples(recipe.BurstDurationSec, recipe.SampleRateHz),
                         SignalRecipe.RequireDurationSamples(recipe.BurstPeriodSec, recipe.SampleRateHz),
-                        recipe.BurstCount, recipe.BurstIdleLevel);
+                        recipe.BurstCount, recipe.BurstIdleLevel,
+                        SignalRecipe.ExactDurationSamples(recipe.BurstDurationSec, recipe.SampleRateHz),
+                        SignalRecipe.ExactDurationSamples(recipe.BurstPeriodSec, recipe.SampleRateHz));
 
                 case SignalRecipeKind.Pulse:
                     return new PulseSource(recipe.SampleRateHz, recipe.PulsePeriodSec, recipe.PulseWidthSec,
