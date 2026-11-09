@@ -1,6 +1,6 @@
 {
- "updated": "2026-11-10",
- "commit": "R282.643",
+ "updated": "2026-11-09",
+ "commit": "R282.652",
  "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
  "streams": [
