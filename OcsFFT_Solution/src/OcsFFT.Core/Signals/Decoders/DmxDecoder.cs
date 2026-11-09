@@ -57,6 +57,10 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             public int Level;
             public int Start;
             public int Length;
+            /// <summary>R651 (A-PC-09): this run was cut short by a
+            /// capture discontinuity, not by a level change. Its length
+            /// is a lower bound, and the state machine must resync.</summary>
+            public bool SeamEnded;
         }
 
         public string Name { get { return "DMX512"; } }
@@ -117,7 +121,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int i = 0;
             while (i < runs.Count)
             {
-                if (runs[i].Level != 0 || runs[i].Length < breakSamples)
+                // R651 (A-PC-09): a low run that ENDS AT A SEAM was never
+                // seen to end, so its length is a lower bound. Accepting
+                // it as a BREAK would let missing time forge the start of
+                // a packet. Resync on the next segment instead.
+                if (runs[i].SeamEnded || runs[i].Level != 0
+                    || runs[i].Length < breakSamples)
                 {
                     i++;
                     continue;
@@ -255,12 +264,19 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         {
             var runs = new List<DmxRun>();
             uint[] words = capture.Words;
+            // R651 (A-PC-09): DMX reads BREAK, MAB and every slot by
+            // duration, so a run merged across a gap can forge a BREAK
+            // out of missing time. Runs now stop at the seam.
+            int[] seams = SeamRuns.SeamsOf(capture);
+            int segEnd = SeamRuns.SegmentEndAfter(seams, -1, words.Length);
             int i = 0;
             while (i < words.Length)
             {
+                if (i >= segEnd)
+                    segEnd = SeamRuns.SegmentEndAfter(seams, i, words.Length);
                 int level = (int)((words[i] >> lane) & 1);
                 int j = i;
-                while (j < words.Length && (int)((words[j] >> lane) & 1) == level)
+                while (j < segEnd && (int)((words[j] >> lane) & 1) == level)
                 {
                     j++;
                 }
@@ -268,6 +284,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 run.Level = level;
                 run.Start = i;
                 run.Length = j - i;
+                run.SeamEnded = SeamRuns.EndsAtSeam(seams, j, words.Length);
                 runs.Add(run);
                 i = j;
             }

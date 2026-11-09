@@ -165,11 +165,21 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             public readonly long StartSample;
             public readonly long Length;
 
+            /// <summary>R651 (A-PC-09): cut short by a capture
+            /// discontinuity rather than by a level change.</summary>
+            public readonly bool SeamEnded;
+
             public LevelRun(int level, long startSample, long length)
+                : this(level, startSample, length, false)
+            {
+            }
+
+            public LevelRun(int level, long startSample, long length, bool seamEnded)
             {
                 Level = level;
                 StartSample = startSample;
                 Length = length;
+                SeamEnded = seamEnded;
             }
         }
 
@@ -378,7 +388,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int i = 0;
             while (i < runs.Count)
             {
-                if (runs[i].Level == 1)
+                // R651 (A-PC-09): a dominant run cut short by a capture
+                // discontinuity cannot open a frame - the SOF it looks
+                // like may be the tail of missing time. Resync on the
+                // next segment.
+                if (runs[i].Level == 1 || runs[i].SeamEnded)
                 {
                     i++;
                     continue;
@@ -403,13 +417,20 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             uint[] words = capture.Words;
             uint mask = 1u << lane;
             int n = words.Length;
+            // R651 (A-PC-09): see SeamRuns. A run that swallows a gap is
+            // not a long bit, it is two bits with missing time between
+            // them, and CAN-FD's bit-rate switch makes that worse.
+            int[] seams = SeamRuns.SeamsOf(capture);
+            int segEnd = SeamRuns.SegmentEndAfter(seams, -1, n);
             int i = 0;
             while (i < n)
             {
+                if (i >= segEnd) segEnd = SeamRuns.SegmentEndAfter(seams, i, n);
                 int level = (words[i] & mask) != 0u ? 1 : 0;
                 int j = i;
-                while (j < n && (((words[j] & mask) != 0u) ? 1 : 0) == level) j++;
-                runs.Add(new LevelRun(level, i, j - i));
+                while (j < segEnd && (((words[j] & mask) != 0u) ? 1 : 0) == level) j++;
+                runs.Add(new LevelRun(level, i, j - i,
+                    SeamRuns.EndsAtSeam(seams, j, n)));
                 i = j;
             }
             return runs;

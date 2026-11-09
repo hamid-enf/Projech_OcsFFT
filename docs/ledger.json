@@ -21,8 +21,8 @@
   {
    "id": 3,
    "name": "LA / Digital Output / offload",
-   "done": 3,
-   "open": 48,
+   "done": 4,
+   "open": 47,
    "queued": 24
   }
  ],
@@ -111,6 +111,11 @@
    "row": "MS-07",
    "front": 2,
    "witness": "R650: the FM discriminator printed fCenter = the typed req.ApproxFreqHz on carrier-free records (24 of 24 within 2375 Hz of it); envelope constancy 20*log10(mean|z|/std|z|) now reports it against EnvelopeFloorDb = 12 dB - noise ceiling 6.09 dB, reliable worst case 19.01 dB, Rayleigh anchor 5.64 dB. With R648 (real-tone lock) and R649 (squaring-loop lock) all three printed carriers now carry measured evidence."
+  },
+  {
+   "row": "A-PC-09",
+   "front": 3,
+   "witness": "R651: the four seam-blind decoders (NEC-IR, DMX, CAN, CAN-FD) fused the tail of one segment with the head of the next into a single run - two 560 us NEC bursts either side of a gap became one 1120 us pulse, outside the 420..700 us burst window. SeamRuns.SegmentEndAfter caps every run builder at the segment end and EndsAtSeam marks the cut run, so NEC, DMX and CAN-FD resynchronise instead of losing the next segment. CAN is capped at the builder; its resync is the EOF-shaped scan it already had, which this round does not claim. SeamSafeRows stays behind it."
   }
  ],
  "disputed": [
@@ -243,6 +248,13 @@
    "front": 2,
    "closes": true,
    "work": "The last of the three carriers MS-07 named. A symmetric band-limited process has ~0 mean instantaneous frequency, so RunDemodFm handed the operator's own ApproxFreqHz back as a measurement. The evidence is the property an FM carrier has by definition - a constant envelope - taken from the iBand/qBand the demodulator already built. First floor of the three with a theoretical anchor: a Rayleigh envelope is 5.64 dB at any bandwidth. Presence test, not accuracy test. The round corrected its own stimulus (6.14 -> 6 modulation cycles), its own recollection of R648's floor (6.0 -> 14.0) and its own battery assertion (WEAK -> treat as NOT FOUND), and pinned all three as laws."
+  },
+  {
+   "round": "R651",
+   "row": "A-PC-09",
+   "front": 3,
+   "closes": true,
+   "work": "The half R646 left open. One primitive used four times rather than four copies: a run may touch a discontinuity but never straddle one. Also closed C37 in the owner's bug table - a P1 row that R629 had already cured and nobody moved, proved stale by running the shipped algorithm against the row's own words and the owner's own two-period acceptance criterion, with the R592 control retained so the claim stays falsifiable."
   }
  ],
  "baseline_history": {

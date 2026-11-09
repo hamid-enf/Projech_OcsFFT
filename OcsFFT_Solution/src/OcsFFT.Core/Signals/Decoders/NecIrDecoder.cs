@@ -64,6 +64,10 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             public int Level;
             public int Start;
             public int Length;
+            /// <summary>R651 (A-PC-09): this run was cut short by a
+            /// capture discontinuity, not by a level change. Its length
+            /// is a lower bound, and the state machine must resync.</summary>
+            public bool SeamEnded;
         }
 
         public string Name { get { return "NEC-IR"; } }
@@ -139,7 +143,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int i = 0;
             while (i < runs.Count)
             {
-                if (runs[i].Level != 0
+                // R651 (A-PC-09): a run the capture cut short is a lower
+                // bound, not a duration. A leader that ends at a seam was
+                // never seen to end; the decoder RESYNCS on the next run,
+                // which starts the new segment, instead of timing a pulse
+                // across missing time.
+                if (runs[i].SeamEnded
+                    || runs[i].Level != 0
                     || !(Micros(runs[i].Length, fs) >= leaderLo && Micros(runs[i].Length, fs) <= leaderHi))
                 {
                     i++;
@@ -189,6 +199,10 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 for (int k = 0; k < 32; k++)
                 {
                     if (j >= runs.Count) { failure = "cut"; break; }
+                    // R651 (A-PC-09): the frame does not continue across a
+                    // discontinuity. Abandon it here and let the scan
+                    // resynchronise in the next segment.
+                    if (runs[j].SeamEnded) { failure = "cut at a capture gap"; offender = j; break; }
                     double burstMicros = Micros(runs[j].Length, fs);
                     if (runs[j].Level != 0 || burstMicros < burstLo || burstMicros > burstHi)
                     {
@@ -276,13 +290,21 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         {
             var runs = new List<NecRun>();
             uint[] words = capture.Words;
+            // R651 (A-PC-09): a pulse may touch a discontinuity but never
+            // span one. Without this cap the 560 us burst either side of a
+            // gap was timed as ONE run whose length includes the missing
+            // time, and NEC decides every symbol by duration.
+            int[] seams = SeamRuns.SeamsOf(capture);
+            int segEnd = SeamRuns.SegmentEndAfter(seams, -1, words.Length);
             int i = 0;
             while (i < words.Length)
             {
+                if (i >= segEnd)
+                    segEnd = SeamRuns.SegmentEndAfter(seams, i, words.Length);
                 int raw = (int)((words[i] >> lane) & 1);
                 int level = raw == activeLevel ? 0 : 1; // normalize active pulse to low
                 int j = i;
-                while (j < words.Length)
+                while (j < segEnd)
                 {
                     int currentRaw = (int)((words[j] >> lane) & 1);
                     int currentLevel = currentRaw == activeLevel ? 0 : 1;
@@ -293,6 +315,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 run.Level = level;
                 run.Start = i;
                 run.Length = j - i;
+                run.SeamEnded = SeamRuns.EndsAtSeam(seams, j, words.Length);
                 runs.Add(run);
                 i = j;
             }

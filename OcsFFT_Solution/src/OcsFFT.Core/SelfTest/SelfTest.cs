@@ -219,6 +219,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Live ingest triple buffer (R588)", LiveIngestBufferTests.Run);
             RunCase("Conditioned metric provenance (R646/MM-01, MM-06)", ConditionedMetricTests.Run);
             RunCase("Seam-safe decoded rows (R646/A-PC-06, B-7)", SeamSafeRowsTests.Run);
+            RunCase("Runs that crossed a capture gap (R651/A-PC-09)", SeamRunsTests.Run);
             RunCase("Loop grid, period and seam spur (R647/SL-09, SL-17, SL-04)", LoopGridTests.Run);
             RunCase("Carrier lock on a long record (R647/MS-03, MS-11)", PeelerLockTests.Run);
             RunCase("Lock quality and the manufactured midpoint (R648/MS-07)", LockQualityTests.Run);

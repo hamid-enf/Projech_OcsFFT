@@ -274,12 +274,25 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             uint[] words = capture.Words;
             uint mask = 1u << lane;
             int n = words.Length;
+            // R651 (A-PC-09): THE WORST OF THE FOUR, because this builder
+            // does not merely time a run - it DIVIDES it by the bit period
+            // and emits a bit per quotient. The missing samples are not in
+            // the array, so the error is not padding: the tail of one
+            // segment and the head of the next are FUSED into a single run
+            // and then re-tiled as if they had been one continuous level.
+            // The bit count is round((a+b)/spb) instead of round(a/spb) +
+            // round(b/spb), and every bit the tiling places after the seam
+            // is stamped at a time that assumes continuity across a gap of
+            // unknown length. Capping the run at the seam stops it.
+            int[] seams = SeamRuns.SeamsOf(capture);
+            int segEnd = SeamRuns.SegmentEndAfter(seams, -1, n);
             int i = 0;
             while (i < n)
             {
+                if (i >= segEnd) segEnd = SeamRuns.SegmentEndAfter(seams, i, n);
                 int level = (words[i] & mask) != 0u ? 1 : 0;
                 int j = i;
-                while (j < n && (((words[j] & mask) != 0u) ? 1 : 0) == level) j++;
+                while (j < segEnd && (((words[j] & mask) != 0u) ? 1 : 0) == level) j++;
                 long length = j - i;
                 int k = Math.Max(1, (int)Math.Round(length / samplesPerBit));
                 for (long b = 0; b < k; b++)
