@@ -947,21 +947,57 @@ uint16_t ENF_LogicPackedBlock(uint16_t seq, uint32_t first, uint32_t samples,
  * capture's start so that `pre` samples sit BEFORE it. Returns 1 when the
  * pattern was seen, 0 when it was not (the caller keeps the whole record and
  * says "not triggered" — never a fabricated position). */
-int ENF_LogicFindTrigger(const uint16_t *words, uint32_t count, uint16_t mask,
-                         uint16_t value, uint32_t pre, uint32_t *start)
+/* R656 (R-05, B-8) - TWO QUESTIONS, AND THEY ARE NOT THE SAME QUESTION.
+ *
+ * The board and the PC both "search for a pattern", and until this round
+ * they answered different things while the product called both of them
+ * the trigger:
+ *
+ *   board  ENF_LogicFindTrigger : the first sample WHERE the pattern is
+ *                                 true. A record that already matches at
+ *                                 sample 0 answers 0.
+ *   PC     BusPatternTrigger    : the first sample where the bus ENTERS
+ *                                 the pattern - it needs a previous
+ *                                 sample that did not match, so the same
+ *                                 record answers "not found".
+ *
+ * Both are useful and neither is a bug on its own. Searching a captured
+ * record for every place a bus state occurs wants the level; arming a
+ * capture on an event wants the entry. What was wrong is that one word
+ * covered both, so the answer depended on WHERE the search ran and
+ * nothing said so.
+ *
+ * ENF_LogicFindPattern asks the question explicitly. ENF_LogicFindTrigger
+ * is kept, unchanged in behaviour, as the LEVEL form - every existing
+ * caller keeps the answer it had. */
+int ENF_LogicFindPattern(const uint16_t *words, uint32_t count, uint16_t mask,
+                         uint16_t value, uint8_t entry, uint32_t pre,
+                         uint32_t *start)
 {
     uint32_t i;
+    uint8_t prev_match = 0u;
+    uint8_t have_prev = 0u;
     if (words == NULL || count == 0u || mask == 0u) {
         return 0;
     }
     for (i = 0u; i < count; i++) {
-        if ((uint16_t)(words[i] & mask) != (uint16_t)(value & mask)) {
-            continue;
+        uint8_t match = (uint8_t)((uint16_t)(words[i] & mask)
+                                  == (uint16_t)(value & mask));
+        if (match && (!entry || (have_prev && !prev_match))) {
+            if (start != NULL) {
+                *start = (i > pre) ? (i - pre) : 0u;
+            }
+            return 1;
         }
-        if (start != NULL) {
-            *start = (i > pre) ? (i - pre) : 0u;
-        }
-        return 1;
+        prev_match = match;
+        have_prev = 1u;
     }
     return 0;
+}
+
+int ENF_LogicFindTrigger(const uint16_t *words, uint32_t count, uint16_t mask,
+                         uint16_t value, uint32_t pre, uint32_t *start)
+{
+    /* The LEVEL form, by name. Behaviour is byte-for-byte what it was. */
+    return ENF_LogicFindPattern(words, count, mask, value, 0u, pre, start);
 }

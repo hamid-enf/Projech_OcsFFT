@@ -47042,6 +47042,32 @@ def check_r655_decode_source_and_views():
         "tools", "mirrors", "mirror_r655_decode_source_and_views.py"))
 
 
+def check_r656_offload_parity():
+    """R656 (B-3, B13, B-8, B25): the product ships TWO decoders for every
+    offloadable protocol -- one in C# on the PC, one in C on the board --
+    and until this round nothing had ever run them on the same waveform.
+    enf_goldens.h pins the CTL/STREAM wire frames and contains no decode
+    vector at all; the board's ten engines were checked against
+    hand-written expectations, never against the engines whose answers the
+    user reads. Measured: 60 of 330 single-sample flips made the two
+    return different bytes, 30 of them a whole FABRICATED byte the board
+    invented on an idle line. Now 16,482 flips, 0 disagreements."""
+    return _run_mirror(os.path.join("tools", "offload_parity",
+                                    "run_parity.py"))
+
+
+def check_r656_lin_autobaud():
+    """R656 (B26): LIN puts 0x55 in every header so a receiver that does
+    not know the rate can measure it -- and the decoder demanded the
+    operator type the rate in order to read that field. At the shipped
+    default, one of six standard LIN rates decoded, four emitted a false
+    "sync byte is 0x66" that blamed the bus for the operator's setting,
+    and one produced absolute silence because the break gate is scaled by
+    the configured rate. Six of six now, with nothing configured."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r656_lin_autobaud.py"))
+
+
 def check_r655_bit_cell_coverage():
     """R655/R-06: nine of eighteen decoders drew a bit cell. Three of
     the nine that did not had every input they needed; the other six
@@ -47108,6 +47134,43 @@ CHECKS.extend([
      "10,704 cells: 10,704 bands collapse to 73 and the one error cell in "
      "ten thousand survives the widest zoom",
      check_r655_bit_cell_coverage),
+])
+
+# R656 -- THE BOARD'S HALF. R655 made the product say WHICH engine decoded;
+# these two ask whether the engines AGREE, which nothing in this repo had
+# ever asked. The first compiles the real firmware translation units and
+# runs them against the host law on identical waveforms; the second is the
+# protocol that carries its own clock and was never asked for it.
+CHECKS.extend([
+    ("R656/B-3+B13+B25+B-8 TWO DECODERS, NEVER COMPARED. The product ships "
+     "a C# decoder on the PC and a C decoder on the board for every "
+     "offloadable protocol. enf_goldens.h pins the wire frames and holds "
+     "no decode vector, so the two engines' ANSWERS had never been put "
+     "side by side. Three real divergences, all measured by executing the "
+     "firmware: the board armed a UART byte on a falling edge alone and "
+     "never revalidated the start bit, so one flipped sample on an idle "
+     "line made it emit a complete fabricated byte (30 of 330 flips); it "
+     "picked its sampling instant with ceil() where the PC uses "
+     "floor(x+0.5); and it re-armed at the stop bit's centre, half a cell "
+     "before the PC stops consuming the frame. 60 of 330 single-sample "
+     "flips split the two engines; after the cure, 0 of 16,482 across six "
+     "rate/baud combinations. B13: the budget that REFUSES configurations "
+     "was a formula nobody had measured -- it charges per wire while every "
+     "lane arrives in one word, over-charging an 8-lane parallel slot by "
+     "277% and refusing a capture the board runs comfortably.",
+     check_r656_offload_parity),
+    ("R656/B26 THE PROTOCOL THAT CARRIES ITS OWN CLOCK, AND WAS NEVER "
+     "ASKED FOR IT. LIN sends 0x55 in every header for one reason: it is "
+     "the byte that alternates on every bit, so a receiver can measure the "
+     "rate from its five falling edges -- a LIN slave is specified to boot "
+     "knowing nothing. The decoder required the operator to type the baud "
+     "and then used that number to read the field whose purpose is to "
+     "carry it. The break gate is 11*(rate/baud) samples, so a baud below "
+     "the truth made a working bus produce NOTHING -- no row, no error, no "
+     "warning -- and a baud above it sliced the bytes wrong and reported "
+     "'LIN sync byte is 0x66 (expected 0x55)', blaming the bus for the "
+     "setting. One of six standard rates decoded; six of six now.",
+     check_r656_lin_autobaud),
 ])
 
 

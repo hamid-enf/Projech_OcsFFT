@@ -1,0 +1,314 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""run_parity.py — R656: run the board's engines and the PC's law on the
+SAME waveforms and report every place they disagree.
+
+This is the "مرجع مشترک" (shared reference) B-8 asks for and the
+"equality با مرجع" B25 asks for, and it is the first thing in this repo
+that has ever compared the two decoders the product ships.
+
+What is proved by EXECUTION
+---------------------------
+The firmware C is compiled by gcc and run: parity_driver.c links the real
+translation units (enf_logic_decode.c, enf_logic.c) and calls the real
+entry points. Nothing here reimplements a board engine.
+
+What is proved by READING
+-------------------------
+There is no .NET in this sandbox, so the C# cannot be executed. host_law.py
+is a transcription of the shipped C#, and mirror_r656_offload_parity.py
+asserts the C# still says what the transcription says. That link is weaker
+than execution and is never called equality in the product.
+
+Usage:
+    python3 run_parity.py            # the battery, counted, exits 0/1
+    python3 run_parity.py --verbose  # every case, not just the failures
+"""
+
+import math
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+
+import host_law                                      # noqa: E402
+import vectors                                       # noqa: E402
+
+FIRMWARE = os.path.join(ROOT, "firmware", "enf")
+DRIVER = os.path.join(HERE, "build", "parity_driver")
+Q16 = 65536
+
+CC = os.environ.get("CC", "gcc")
+SOURCES = ["enf_logic_decode.c", "enf_logic.c"]
+
+
+def build():
+    """Compile the driver against the REAL firmware sources.
+
+    --gc-sections keeps the link to the translation units this driver
+    actually calls; without it the whole device (PWM, DAC, the Cube port)
+    would have to be linked to reach one decode engine.
+    """
+    out = os.path.join(HERE, "build")
+    if not os.path.isdir(out):
+        os.makedirs(out)
+    cmd = [CC, "-std=c99", "-Wall", "-Wextra", "-Werror", "-O2",
+           "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
+           "-I" + FIRMWARE]
+    cmd += [os.path.join(FIRMWARE, s) for s in SOURCES]
+    cmd += [os.path.join(HERE, "parity_driver.c"), "-o", DRIVER]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    if p.returncode != 0:
+        sys.stderr.write(p.stderr)
+        return False
+    return True
+
+
+def drive(lines):
+    p = subprocess.run([DRIVER], input="\n".join(lines) + "\n",
+                       capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RuntimeError("parity_driver failed (%d): %s"
+                           % (p.returncode, p.stdout.strip()))
+    frames, find, vote = [], None, None
+    for ln in p.stdout.splitlines():
+        f = ln.split()
+        if not f:
+            continue
+        if f[0] == "F":
+            frames.append({"start": int(f[1]), "duration": int(f[2]),
+                           "slot": int(f[3]), "kind": int(f[4]),
+                           "value": int(f[5]), "flags": int(f[6])})
+        elif f[0] == "FIND":
+            find = (int(f[1]), int(f[2]))
+        elif f[0] == "VOTE":
+            vote = (int(f[1]), int(f[2]))
+        elif f[0] == "REFUSED":
+            return None, None, None
+    return frames, find, vote
+
+
+def board_uart(words, lane, cell_q16, bits=8):
+    return drive(["proto uart", "opt data_lane %d" % lane,
+                  "opt bits %d" % bits, "opt cell_q16 %d" % cell_q16,
+                  "words %d" % len(words), " ".join(map(str, words))])[0]
+
+
+def board_find(words, mask, value, entry, pre=0):
+    return drive(["find %d %d %d %d" % (mask, value, 1 if entry else 0, pre),
+                  "words %d" % len(words), " ".join(map(str, words))])[1]
+
+
+# ---------------------------------------------------------------------------
+# The host's pattern search — OcsFFT.Core/Signals/DigitalTrigger.cs
+# ---------------------------------------------------------------------------
+
+def host_find(words, mask, value, entry, pre=0):
+    """BusPatternTrigger.Feed in Equal mode, scanned over the record.
+
+    The ENTRY form is the shipped law verbatim: a match only counts when
+    the PREVIOUS sample did not match, and there must BE a previous
+    sample (_hasPrev), so index 0 can never answer.
+    """
+    prev_match = False
+    has_prev = False
+    for i, w in enumerate(words):
+        match = (w & mask) == (value & mask)
+        if entry:
+            hit = has_prev and not prev_match and match
+        else:
+            hit = match
+        if hit:
+            return (1, i - pre if i > pre else 0)
+        prev_match = match
+        has_prev = True
+    return (0, 0)
+
+
+# ---------------------------------------------------------------------------
+# cases
+# ---------------------------------------------------------------------------
+
+class Battery(object):
+    def __init__(self, verbose=False):
+        self.passed = 0
+        self.failed = 0
+        self.verbose = verbose
+
+    def check(self, ok, name, detail=""):
+        if ok:
+            self.passed += 1
+            if self.verbose:
+                print("  pass  %s%s" % (name, (" — " + detail) if detail else ""))
+        else:
+            self.failed += 1
+            print("  FAIL  %s%s" % (name, (" — " + detail) if detail else ""))
+
+
+def uart_cases(b):
+    """Every single-sample flip, both engines, every rate."""
+    combos = [(1000000, 115200), (2000000, 9600), (500000, 115200),
+              (1000000, 9600), (4000000, 1000000), (2000000, 19200)]
+    lane = 3
+    values = [0x41, 0x55, 0xAA]
+    total_flips = 0
+    total_dis = 0
+    for fs, baud in combos:
+        spb = fs / float(baud)
+        cell = int(round(spb * Q16))
+        w = vectors.uart_wave(values, spb, lane=lane)
+
+        hb = host_law.uart_host(w, lane, spb)
+        bb = board_uart(w, lane, cell)
+        b.check([f["value"] for f in hb] == values,
+                "UART %d baud @ %d S/s: the PC reads the bytes that were sent" % (baud, fs))
+        b.check(bb is not None and [f["value"] for f in bb] == values,
+                "UART %d baud @ %d S/s: the board reads the bytes that were sent" % (baud, fs))
+
+        dis = 0
+        for i in range(len(w)):
+            g = vectors.glitch(w, i, lane)
+            h = [(f["value"], 1 if f["framing"] else 0)
+                 for f in host_law.uart_host(g, lane, spb)]
+            bo = board_uart(g, lane, cell)
+            bv = [(f["value"], 1 if (f["flags"] & 1) else 0) for f in bo]
+            if h != bv:
+                dis += 1
+                if b.verbose and dis <= 3:
+                    print("      flip@%d host=%s board=%s" % (i, h, bv))
+        total_flips += len(w)
+        total_dis += dis
+        b.check(dis == 0,
+                "UART %d baud @ %d S/s: no single flipped sample splits the two engines" % (baud, fs),
+                "%d of %d flips disagree" % (dis, len(w)))
+    print("    [measured] %d single-sample flips, %d disagreements"
+          % (total_flips, total_dis))
+
+
+def find_cases(b):
+    """The two search questions, and that the board can now ask both."""
+    w = [0x0003, 0x0003, 0x0000, 0x0003, 0x0001, 0x0003]
+    mask, value = 0x0003, 0x0003
+
+    # level: both must say sample 0
+    hb = host_find(w, mask, value, entry=False)
+    bb = board_find(w, mask, value, entry=False)
+    b.check(hb == bb == (1, 0),
+            "LEVEL search: a record that already matches answers sample 0 on both sides",
+            "host=%s board=%s" % (hb, bb))
+
+    # entry: both must say sample 3
+    hb = host_find(w, mask, value, entry=True)
+    bb = board_find(w, mask, value, entry=True)
+    b.check(hb == bb == (1, 3),
+            "ENTRY search: the first sample the bus ENTERS the pattern is 3 on both sides",
+            "host=%s board=%s" % (hb, bb))
+
+    # the two questions genuinely differ - that is why they need naming
+    b.check(host_find(w, mask, value, entry=False)
+            != host_find(w, mask, value, entry=True),
+            "and the two questions do NOT have the same answer, which is why one word for both was the bug")
+
+    # a record that never enters the pattern
+    never = [0x0003] * 8
+    b.check(host_find(never, mask, value, True) == board_find(never, mask, value, True) == (0, 0),
+            "ENTRY search: a bus that never leaves the pattern never enters it, on both sides")
+    b.check(host_find(never, mask, value, False) == board_find(never, mask, value, False) == (1, 0),
+            "LEVEL search: the same record matches at sample 0, on both sides")
+
+    # pre-trigger, swept, both modes
+    bad = 0
+    for pre in range(0, 7):
+        for entry in (False, True):
+            if host_find(w, mask, value, entry, pre) != board_find(w, mask, value, entry, pre):
+                bad += 1
+    b.check(bad == 0,
+            "pre-trigger offsets 0..6 in both modes place the window identically",
+            "%d of 14 disagree" % bad)
+
+    # randomised records
+    import random
+    rng = random.Random(656)
+    bad = 0
+    for _ in range(300):
+        n = rng.randint(1, 40)
+        rec = [rng.randint(0, 0x000F) for _ in range(n)]
+        m = rng.choice([0x0001, 0x0003, 0x0007, 0x000F])
+        v = rng.randint(0, 0x000F)
+        for entry in (False, True):
+            if host_find(rec, m, v, entry) != board_find(rec, m, v, entry):
+                bad += 1
+    b.check(bad == 0, "300 random records x 2 modes: the two searches agree everywhere",
+            "%d disagree" % bad)
+
+
+def budget_cases(b):
+    """The measured budget's constants, pinned to the firmware header."""
+    enf_h = open(os.path.join(FIRMWARE, "enf.h"), encoding="utf-8",
+                 errors="replace").read()
+    import re
+    per = re.search(r"#define\s+ENF_DEC_WU_PER_SLOT\s+(\d+)u", enf_h)
+    vote = re.search(r"#define\s+ENF_DEC_WU_VOTE\s+(\d+)u", enf_h)
+    b.check(per is not None and vote is not None,
+            "the firmware states the measured budget as named constants")
+    if not (per and vote):
+        return
+    fleet = open(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                              "Signals", "DecoderFleet.cs"),
+                 encoding="utf-8", errors="replace").read()
+    cper = re.search(r"WorkUnitsPerSlot\s*=\s*(\d+)\s*;", fleet)
+    cvote = re.search(r"WorkUnitsVote\s*=\s*(\d+)\s*;", fleet)
+    b.check(cper is not None and cper.group(1) == per.group(1),
+            "and the C# charges the same per-slot number the firmware does",
+            "C %s vs C# %s" % (per.group(1), cper.group(1) if cper else "missing"))
+    b.check(cvote is not None and cvote.group(1) == vote.group(1),
+            "and the same for the vote")
+    b.check("lanesUsed + 1 + (timed ? 1 : 0)" not in fleet,
+            "the per-wire formula is gone from the C#, not merely commented out")
+    b.check("lanes + 1u + timed" not in
+            open(os.path.join(FIRMWARE, "enf_logic_decode.c"),
+                 encoding="utf-8", errors="replace").read(),
+            "and gone from the firmware")
+
+
+def vote_cases(b):
+    """The vote span, and that the board declares when it is not the PC's."""
+    lane = 3
+    for fs, baud, want_parity in ((1000000, 115200, 1), (2000000, 9600, 0)):
+        spb = fs / float(baud)
+        cell = int(round(spb * Q16))
+        w = vectors.uart_wave([0x41], spb, lane=lane)
+        _, _, vote = drive(["proto uart", "opt data_lane %d" % lane,
+                            "opt bits 8", "opt cell_q16 %d" % cell,
+                            "words %d" % len(w), " ".join(map(str, w))])
+        span, parity = vote
+        pc_span = int(math.floor(spb / 4.0))
+        b.check(span == min(32, pc_span),
+                "UART %d @ %d: the board resolves the PC's vote span, capped" % (baud, fs),
+                "board %d, PC %d" % (span, pc_span))
+        b.check(parity == want_parity,
+                "UART %d @ %d: and it reports %s"
+                % (baud, fs, "identical sampling"
+                   if want_parity else "that the cap left the windows different"))
+
+
+def main():
+    verbose = "--verbose" in sys.argv
+    if not build():
+        print("mirror_r656 offload parity: BUILD FAILED")
+        return 1
+    print("R656 offload parity — the board's engines against the PC's law")
+    b = Battery(verbose)
+    uart_cases(b)
+    find_cases(b)
+    budget_cases(b)
+    vote_cases(b)
+    print("offload parity: %d/%d" % (b.passed, b.passed + b.failed))
+    return 1 if b.failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

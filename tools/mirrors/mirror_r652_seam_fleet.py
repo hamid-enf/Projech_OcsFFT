@@ -59,7 +59,17 @@ TEXT = dict((f, read(f)) for f in FILES)
 INFRA = set(["IDecoder.cs", "SeamRuns.cs", "SeamSafeRows.cs",
              "DecoderDisplayOrder.cs", "DecoderRoundTrip.cs",
              "DecodeTrigger.cs", "ProtocolTrigger.cs", "CommandChecksum.cs",
-             "ObservedClockBitGuide.cs"])
+             "ObservedClockBitGuide.cs",
+             # R656: a MEASUREMENT, not a decoder. LinSyncBaud has no
+             # Decode(), implements no IDecoder, and builds no runs or
+             # events; it turns the five falling edges of LIN's 0x55 into
+             # a baud rate with an error bar, which LinDecoder then uses.
+             # It is listed here because this census asks "is every
+             # DECODER accounted for against the seam", and a file that
+             # never produces a run cannot answer that question -- not
+             # because it is exempt from scrutiny. Its own guard is
+             # tools/mirrors/mirror_r656_lin_autobaud.py (17 laws).
+             "LinSyncBaud.cs"])
 
 CAPPED = ["NecIrDecoder.cs", "DmxDecoder.cs", "CanWireDecoder.cs",
           "CanFdWireDecoder.cs"]

@@ -178,8 +178,45 @@ uint8_t ENF_DecodeConfigure(ENF_DecodeCtx *ctx, const ENF_DecodeConfig *cfg)
      * configuration still says, so they all keep meaning what they meant. */
     s->cell_q16 = cfg->cell_q16 != 0u ? cfg->cell_q16
                                       : (cfg->samples_per_bit * ENF_DEC_Q16);
+    /* R656 - resolve the vote span ONCE, here, for the one family whose
+     * PC twin votes. The clocked engines (SPI, I2C, PS/2, I2S, JTAG,
+     * parallel) sample on an OBSERVED edge and their PC twins do not
+     * vote either, so giving them a window would CREATE a divergence
+     * rather than close one. Only UartBytes.cs votes on the PC, and
+     * UART is the only engine that gets a window here. */
+    s->vote_span = (cfg->proto == ENF_DEC_PROTO_UART)
+                 ? ENF_DEC_VOTE_SPAN(s->cell_q16) : 0u;
     s->active = (uint8_t)(cfg->proto != ENF_DEC_PROTO_NONE);
     return ENF_ST_OK;
+}
+
+/* R656 - what this slot actually resolved, so nobody has to assume. */
+uint8_t ENF_DecodeVoteSpan(const ENF_DecodeCtx *ctx, uint8_t slot)
+{
+    if (ctx == NULL || slot >= ENF_DEC_SLOTS) {
+        return 0u;
+    }
+    return ctx->slots[slot].vote_span;
+}
+
+uint8_t ENF_DecodeVoteParity(const ENF_DecodeCtx *ctx, uint8_t slot)
+{
+    const ENF_DecodeSlot *s;
+    uint32_t want;
+    if (ctx == NULL || slot >= ENF_DEC_SLOTS) {
+        return 0u;
+    }
+    s = &ctx->slots[slot];
+    if (!s->active) {
+        return 0u;
+    }
+    if (s->cfg.proto != ENF_DEC_PROTO_UART) {
+        /* Neither side votes: identical sampling, and saying so is not a
+         * boast - it is the reason these engines never disagreed. */
+        return 1u;
+    }
+    want = s->cell_q16 / 4u / ENF_DEC_Q16;   /* the PC's floor(spb/4) */
+    return (uint8_t)(want == (uint32_t)s->vote_span);
 }
 
 /* ---- SPI --------------------------------------------------------------
@@ -321,6 +358,33 @@ static uint8_t uart_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
         s->have_prev = 1u;
         return 0u;
     }
+    /* R656 - CONSUME THE WHOLE FRAME, as the PC does:
+     *
+     *     UartBytes.cs : s = floor(frameEnd)   // frameEnd = start +
+     *                    (1 + dataBits + parity + stopBits) * spb
+     *
+     * R605 returned to idle at the stop bit's centre, half a cell before
+     * the frame actually ends, and armed on any falling edge after that.
+     * The PC is blind over the same stretch because it has skipped past
+     * it. Measured: a single flipped sample in that half-cell window at
+     * a byte boundary was the LAST residual between the two engines -
+     * 2 of 3959 flips at 9600 baud - and there the BOARD was right and
+     * the PC wrong. Parity is not "the board obeys the PC": it is one
+     * law. This is the half-cell that makes it one. */
+    if (s->rx_state == 2u) {
+        s->rx_at++;
+        s->rx_at_q16 += ENF_DEC_Q16;
+        if (s->rx_at < s->rx_frame_end) {
+            s->prev_data = rx;
+            return 0u;
+        }
+        /* The hold ends ON this sample, and the PC can see a start edge
+         * exactly here (it resumes its scan AT floor(frameEnd)). So fall
+         * through to the idle test with prev_data still holding the
+         * previous level - returning here instead would swallow the edge
+         * of every back-to-back byte. */
+        s->rx_state = 0u;
+    }
     if (s->rx_state == 0u) {
         if (s->prev_data && !rx) {           /* the start bit's falling edge */
             s->rx_state = 1u;
@@ -335,6 +399,14 @@ static uint8_t uart_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
              * off by the stop bit and read bit 6 in bit 7's place. */
             s->rx_at_q16 = 0u;
             s->rx_next_q16 = s->cell_q16 + (s->cell_q16 >> 1);
+            s->vote_open = 0u;      /* R656: no window carries across frames */
+            s->vote_ones = 0u;
+            s->vote_total = 0u;
+            /* R656: one start bit + the data bits + one stop bit, the
+             * same product the PC's frameEnd is built from. */
+            s->rx_frame_end = (uint32_t)(((uint64_t)s->cell_q16
+                                          * (uint64_t)(2u + c->bits))
+                                         / ENF_DEC_Q16);
         }
         s->prev_data = rx;
         return 0u;
@@ -342,18 +414,112 @@ static uint8_t uart_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
     s->prev_data = rx;
     s->rx_at++;
     s->rx_at_q16 += ENF_DEC_Q16;
-    if (s->rx_at_q16 < s->rx_next_q16) {
-        return 0u;
+
+    /* R656 - REVALIDATE THE START BIT, which the PC has always done and
+     * the board never did:
+     *
+     *     UartBytes.cs : "Centre of the start bit; if it is high this
+     *                     was a glitch."
+     *
+     * R605 armed on the falling edge alone and was then committed to a
+     * whole byte. Measured: flipping ONE sample anywhere in the idle run
+     * before a frame made the board emit a complete, confident, entirely
+     * fabricated byte - 30 of 330 single-sample flips on a three-byte
+     * waveform - while the PC discarded every one of them. A decoder
+     * that invents data on a quiet line is worse than a noisy one.
+     *
+     * The level is read RAW here, not voted, because that is what the PC
+     * reads: the question is "was there an edge at all", not "what value
+     * does this cell carry". */
+    {
+        uint32_t half = (s->cell_q16 / 2u + (ENF_DEC_Q16 / 2u)) / ENF_DEC_Q16;
+        if (s->rx_at == half && rx) {
+            s->rx_state = 0u;
+            s->vote_open = 0u;
+            return 0u;
+        }
     }
+
+    /* R656 - the majority vote, the PC's law on a streaming engine.
+     *
+     * With no window (vote_span == 0) this is byte-for-byte R605's
+     * single sample at the centre, so every configuration that cannot
+     * afford a vote behaves exactly as it shipped.
+     *
+     * With a window the bit is NOT decided at the centre: the count
+     * opens vote_span samples early and the decision is taken when it
+     * closes, vote_span samples late. No history buffer - a streaming
+     * engine knows where the next centre IS, so it can start counting
+     * before reaching it. The window is clamped to the cell so two
+     * neighbouring bits can never count the same sample. */
+    {
+        /* R656 - the sampling INSTANT, as an integer sample offset from
+         * the start edge, computed the way the PC computes it:
+         *
+         *     UartBytes.cs : floor(start + (1.5 + k) * spb + 0.5)
+         *
+         * R605 fired on the first sample at or past the centre, which is
+         * ceil(), not floor(x + 0.5). The two engines therefore picked
+         * sample offsets up to one apart on the SAME waveform - harmless
+         * on a clean line, which is why it survived, and a different
+         * answer the moment anything lands on the odd sample. The board
+         * now rounds, like the PC, so the instant itself matches before
+         * any vote is counted. */
+        uint32_t centre = (s->rx_next_q16 + (ENF_DEC_Q16 / 2u)) / ENF_DEC_Q16;
+        uint32_t span = (uint32_t)s->vote_span;
+
+        if (span == 0u) {
+            if (s->rx_at < centre) {
+                return 0u;
+            }
+        } else {
+            uint32_t open_at = centre > span ? centre - span : 1u;
+            uint32_t shut_at = centre + span;
+            if (s->rx_at < open_at) {
+                return 0u;
+            }
+            if (s->rx_at <= shut_at) {
+                if (!s->vote_open) {
+                    s->vote_open = 1u;
+                    s->vote_ones = 0u;
+                    s->vote_total = 0u;
+                }
+                /* vote_total cannot overflow a uint8: the span is capped
+                 * at ENF_DEC_VOTE_MAX, so the widest window is 65. */
+                s->vote_ones = (uint8_t)(s->vote_ones + (rx ? 1u : 0u));
+                s->vote_total = (uint8_t)(s->vote_total + 1u);
+                if (s->rx_at < shut_at) {
+                    return 0u;          /* still inside the window */
+                }
+            }
+            /* the window has closed: the majority IS the bit */
+            if (s->vote_total != 0u) {
+                rx = (uint8_t)((uint32_t)s->vote_ones * 2u
+                               > (uint32_t)s->vote_total);
+            }
+            s->vote_open = 0u;
+        }
+    }
+
     if (s->rx_bits < c->bits) {
         s->rx_value = (uint16_t)(s->rx_value | ((uint16_t)rx << s->rx_bits));
         s->rx_bits = (uint8_t)(s->rx_bits + 1u);
         s->rx_next_q16 += s->cell_q16;
         return 0u;
     }
-    /* this sample is the stop bit's centre */
+    /* the stop bit has been read (voted, when there is a window) */
     if (out != NULL) {
-        uint64_t span = ctx->index - s->rx_start + 1u;
+        /* R656 - the span is measured to the stop bit's CENTRE, not to
+         * whatever sample the vote happened to close on. Without this a
+         * voted byte would report a duration vote_span samples longer
+         * than the same byte read without a vote, and the wire would
+         * show the window instead of the signal. */
+        uint64_t centre = s->rx_start
+            + (uint64_t)((s->rx_next_q16 + (ENF_DEC_Q16 / 2u)) / ENF_DEC_Q16);
+        uint64_t span = (centre >= s->rx_start ? centre - s->rx_start : 0u) + 1u;
+        if (centre > ctx->index) {
+            span = ctx->index - s->rx_start + 1u;
+        }
         out->start = s->rx_start;
         out->duration = (uint16_t)(span > 0xFFFFu ? 0xFFFFu : span);
         out->slot = c->slot;
@@ -362,7 +528,9 @@ static uint8_t uart_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
         out->flags = (uint16_t)(rx ? 0u : ENF_DEC_FLAG_FRAMING);
         emitted = 1u;
     }
-    s->rx_state = 0u;
+    /* R656: hold until the frame's nominal end instead of re-arming at
+     * the stop bit's centre. */
+    s->rx_state = (uint8_t)(s->rx_at >= s->rx_frame_end ? 0u : 2u);
     return emitted;
 }
 
@@ -909,33 +1077,22 @@ uint32_t ENF_DecodeCellQ16(uint32_t rate_hz, uint32_t baud)
  * genuinely cheaper than one with both, and the refusal has to say so. */
 uint8_t ENF_DecodeWorkUnits(const ENF_DecodeConfig *cfg)
 {
-    uint8_t lanes = 0u;
-    uint8_t timed = 0u;
-    if (cfg == NULL || cfg->proto == ENF_DEC_PROTO_NONE) {
+    uint32_t cell;
+    if (cfg == NULL || cfg->proto == ENF_DEC_PROTO_NONE
+        || cfg->proto > ENF_DEC_PROTO_MAX) {
         return 0u;
     }
-    switch (cfg->proto) {
-    case ENF_DEC_PROTO_SPI:
-        lanes = 2u;
-        if (cfg->miso_lane != LANE_NONE) lanes++;
-        if (cfg->cs_lane != LANE_NONE) lanes++;
-        break;
-    case ENF_DEC_PROTO_UART:       lanes = 1u; timed = 1u; break;
-    case ENF_DEC_PROTO_I2C:        lanes = 2u; break;
-    case ENF_DEC_PROTO_PARALLEL:   lanes = (uint8_t)(1u + cfg->lanes); break;
-    case ENF_DEC_PROTO_PS2:        lanes = 2u; break;
-    case ENF_DEC_PROTO_MANCHESTER: lanes = 1u; timed = 1u; break;
-    case ENF_DEC_PROTO_ONEWIRE:    lanes = 1u; timed = 1u; break;
-    case ENF_DEC_PROTO_I2S:        lanes = 3u; break;
-    case ENF_DEC_PROTO_JTAG:
-        lanes = 2u;
-        if (cfg->data_lane != LANE_NONE) lanes++;
-        if (cfg->tdo_lane != LANE_NONE) lanes++;
-        break;
-    case ENF_DEC_PROTO_NEC:        lanes = 1u; timed = 1u; break;
-    default: return 0u;
+    /* R656 - flat, because that is what the engine measured. See
+     * ENF_DEC_WU_PER_SLOT for the table this replaced and why. The
+     * protocol is still inspected, but only for the one thing that
+     * genuinely costs extra: the UART vote window. */
+    cell = cfg->cell_q16 != 0u ? cfg->cell_q16
+                               : (cfg->samples_per_bit * ENF_DEC_Q16);
+    if (cfg->proto == ENF_DEC_PROTO_UART
+        && ENF_DEC_VOTE_SPAN(cell) != 0u) {
+        return (uint8_t)(ENF_DEC_WU_PER_SLOT + ENF_DEC_WU_VOTE);
     }
-    return (uint8_t)(lanes + 1u + timed);
+    return (uint8_t)ENF_DEC_WU_PER_SLOT;
 }
 
 uint32_t ENF_DecodeBudgetQ16(uint32_t rate_hz)

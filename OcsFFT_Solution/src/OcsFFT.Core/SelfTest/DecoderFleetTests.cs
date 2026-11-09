@@ -244,21 +244,37 @@ namespace Enf.OcsFFT.Core
             {
                 Protocol = HwProtocol.Uart, DataLane = 4, Bits = 8, SamplesPerBit = 10
             };
-            SelfTest.Check(DecodeBudget.WorkUnits(spiFull) == 5,
-                "R605 D8: a fully wired SPI slot costs five work units a sample",
+            // R656 (B13) SUPERSEDES R605 D8's three cost claims. R605 said
+            // the cost "follows the WIRING"; nothing had ever measured it.
+            // tools/offload_parity benchmarks the real firmware engine and
+            // the fleet's per-sample cost spans 1.5x where the formula spanned
+            // 3.3x - a lane is a shift on a word already in hand, not a read.
+            // The worst case was an 8-lane parallel slot over-charged by 277%
+            // and REFUSED. Kept from R605: the absolute scale and the rule
+            // that a refusal leans pessimistic.
+            SelfTest.Check(DecodeBudget.WorkUnits(spiFull) == DecodeBudget.WorkUnitsPerSlot,
+                "R656: a fully wired SPI slot costs the flat per-slot charge - its wiring does not price it",
                 DecodeBudget.WorkUnits(spiFull).ToString(CultureInfo.InvariantCulture));
-            SelfTest.Check(DecodeBudget.WorkUnits(spiThin) == 3,
-                "R605 D8: the same engine with only clock and MOSI costs three - the cost follows the WIRING, not the name");
-            SelfTest.Check(DecodeBudget.WorkUnits(uart) == 3,
-                "R605 D8: UART is one lane, one dispatch and one timer tick");
+            SelfTest.Check(DecodeBudget.WorkUnits(spiThin) == DecodeBudget.WorkUnitsPerSlot,
+                "R656: and clock-plus-MOSI costs exactly the same, because it measured the same");
+            SelfTest.Check(DecodeBudget.WorkUnits(uart)
+                    == DecodeBudget.WorkUnitsPerSlot + DecodeBudget.WorkUnitsVote,
+                "R656: UART costs one unit more - the vote window is the one thing that really is extra work");
+            SelfTest.Check(DecodeBudget.WorkUnits(new HwDecodeConfig
+                {
+                    Protocol = HwProtocol.Uart, DataLane = 4, Bits = 8, SamplesPerBit = 3
+                }) == DecodeBudget.WorkUnitsPerSlot,
+                "R656: a UART cell too narrow to vote in pays the flat rate, because it does no extra work");
+            SelfTest.Check(DecodeBudget.WorkUnitsPerSlot == 4 && DecodeBudget.WorkUnitsVote == 1,
+                "R656: and the two constants are the firmware's ENF_DEC_WU_PER_SLOT and ENF_DEC_WU_VOTE");
             SelfTest.Check(Math.Abs(DecodeBudget.Available(20000000.0) - 4.0) < 1e-9,
                 "R605 D8: at 20 MS/s the whole 480 MHz core affords exactly four work units a sample",
                 DecodeBudget.Available(20000000.0).ToString("0.##", CultureInfo.InvariantCulture));
 
             var one = new List<HwDecodeConfig>();
             one.Add(spiFull);
-            SelfTest.Check(!DecodeBudget.Fits(one, 20000000.0, 1.0),
-                "R605 D8: so ONE fully wired SPI slot at 20 MS/s is refused - R604 would have dropped samples and said nothing");
+            SelfTest.Check(DecodeBudget.Fits(one, 20000000.0, 1.0),
+                "R656: ONE fully wired SPI slot at 20 MS/s is ACCEPTED - the old refusal priced wires, not work");
             SelfTest.Check(DecodeBudget.Fits(one, 20000000.0, 2.0),
                 "R605 D8: and the run fast path only has to average TWO samples a run to close it");
             var thin = new List<HwDecodeConfig>();
@@ -270,11 +286,12 @@ namespace Enf.OcsFFT.Core
                 "R605 D8: adding a UART to it does not, and the board says so before the capture starts");
             SelfTest.Check(DecodeBudget.Fits(thin, 1000000.0, 1.0),
                 "R605 D8: while the same pair fits comfortably at 1 MS/s");
-            SelfTest.Check(Math.Abs(DecodeBudget.Needed(thin, 1.0) - 6.0) < 1e-9,
-                "R605 D8: the cost it reports is the sum of the slots, never a verdict with no arithmetic behind it",
+            SelfTest.Check(Math.Abs(DecodeBudget.Needed(thin, 1.0)
+                    - (2 * DecodeBudget.WorkUnitsPerSlot + DecodeBudget.WorkUnitsVote)) < 1e-9,
+                "R605 D8 (intact, R656 numbers): the cost it reports is still the SUM of the slots, never a verdict with no arithmetic behind it",
                 DecodeBudget.Needed(thin, 1.0).ToString("0.##", CultureInfo.InvariantCulture));
-            SelfTest.Check(Math.Abs(DecodeBudget.MaxRate(thin, 1.0) - 13333333.333333334) < 1.0,
-                "R605 D8: and it quotes the highest rate that WOULD work - 13.33 MS/s for this pair",
+            SelfTest.Check(Math.Abs(DecodeBudget.MaxRate(thin, 1.0) - 8888888.888888889) < 1.0,
+                "R605 D8 (intact, R656 numbers): and it still quotes the highest rate that WOULD work - 8.89 MS/s for this pair",
                 (DecodeBudget.MaxRate(thin, 1.0) / 1e6).ToString("0.##", CultureInfo.InvariantCulture) + " MS/s");
             SelfTest.Check(DecodeBudget.Describe(thin, 20000000.0, 1.0)
                     .IndexOf("DOES NOT FIT", StringComparison.Ordinal) >= 0

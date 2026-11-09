@@ -299,14 +299,42 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>One lane read plus the branch after it.</summary>
         public const int CyclesPerWorkUnit = 6;
 
-        /// <summary>Work units one slot costs a sample. The cost follows
-        /// the WIRING, not the protocol name — a SPI slot with no MISO
-        /// and no CS is genuinely cheaper, and a refusal has to say so.</summary>
+        /// <summary>R656 (B13) — work units one slot costs a sample,
+        /// MEASURED rather than asserted.
+        ///
+        /// <para>R605 charged "lanesUsed + 1 + timed" and nothing had ever
+        /// checked it against an engine. tools/offload_parity benchmarks
+        /// the real firmware (min of 9 runs × 400 reps × 50,000 samples,
+        /// frames held at zero so the number is the per-sample scanning
+        /// cost this formula claims to model). The formula spans 3.3×
+        /// across the fleet; the engine spans 1.5×. An 8-lane parallel
+        /// slot was charged 3.33× a SPI slot and measured 0.88× — an
+        /// over-charge of 277%, paid as a REFUSAL of a configuration the
+        /// board runs comfortably.</para>
+        ///
+        /// <para>The reason is that a lane is not a read: every lane of a
+        /// sample arrives in one 16-bit word, so lane_of() is a shift and
+        /// a mask on a register already in hand. The charge is therefore
+        /// flat, calibrated on the most expensive configuration measured
+        /// (SPI with MISO and CS, 1.09×) and rounded up, so nothing is
+        /// under-charged. Must equal ENF_DEC_WU_PER_SLOT; the two are
+        /// pinned together by mirror_r656_offload_parity.py.</para>
+        ///
+        /// <para><paramref name="lanesUsed"/> is kept in the signature
+        /// because callers pass it and because the NEXT measurement may
+        /// find a lane count that does cost something; it is deliberately
+        /// unused rather than removed, and the mirror asserts that it is
+        /// unused so nobody "fixes" it back into the arithmetic.</para></summary>
+        public const int WorkUnitsPerSlot = 4;
+
+        /// <summary>The UART vote window — the one piece of genuinely
+        /// extra per-sample work, measured at +0..14% of a slot.</summary>
+        public const int WorkUnitsVote = 1;
+
         public static int WorkUnits(HwProtocol proto, int lanesUsed, bool timed)
         {
             if (proto == HwProtocol.None) return 0;
-            if (lanesUsed < 0) lanesUsed = 0;
-            return lanesUsed + 1 + (timed ? 1 : 0);
+            return WorkUnitsPerSlot;
         }
 
         /// <summary>The same, read off a configuration the user built.</summary>
@@ -339,7 +367,29 @@ namespace Enf.OcsFFT.Core.Signals
                 case HwProtocol.NecIr: lanes = 1; timed = true; break;
                 default: return 0;
             }
-            return WorkUnits(cfg.Protocol, lanes, timed);
+            // R656: `lanes` and `timed` no longer price the slot — the
+            // measurement says they do not. They are still computed so the
+            // switch keeps refusing a protocol it does not know, and so the
+            // next person to measure has the wiring in front of them.
+            int units = WorkUnits(cfg.Protocol, lanes, timed);
+            if (cfg.Protocol == HwProtocol.Uart
+                && VoteSpan(cfg.ResolvedCellQ16 / (double)BitCell.Q16) != 0)
+            {
+                units += WorkUnitsVote;
+            }
+            return units;
+        }
+
+        /// <summary>R656 — the UART vote span, the same law the board
+        /// resolves in ENF_DEC_VOTE_SPAN and the same one UartBytes has
+        /// used since R105: floor(samplesPerBit / 4), capped.</summary>
+        public const int VoteSpanMax = 32;
+
+        public static int VoteSpan(double samplesPerBit)
+        {
+            if (!(samplesPerBit > 0.0)) return 0;
+            int span = (int)Math.Floor(samplesPerBit / 4.0);
+            return span > VoteSpanMax ? VoteSpanMax : span;
         }
 
         /// <summary>Work units the core affords per sample at this rate.</summary>

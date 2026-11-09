@@ -73,9 +73,20 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
     {
         /// <summary>Pin role of the LIN line (required).</summary>
         public const string RxPin = "rx";
-        /// <summary>Option: baud rate (default "9600"; the break threshold
-        /// and the byte engine both scale with it).</summary>
+        /// <summary>Option: baud rate. R656: the default is now "auto",
+        /// because the LIN header carries the rate and always did — the
+        /// 0x55 sync field exists for no other reason. A number still
+        /// works and is still honoured as a fallback when the field
+        /// cannot be read, and when the two disagree the row says so.</summary>
         public const string BaudOption = "baud";
+
+        /// <summary>R656: what "baud" means when nobody typed anything.</summary>
+        public const string BaudAuto = "auto";
+
+        /// <summary>The rate used when the sync field cannot be measured
+        /// and the operator gave no number either. It is a last resort,
+        /// and whenever it is used the row SAYS it was used.</summary>
+        public const long BaudFallback = 9600L;
         /// <summary>Option: expected data bytes 0..8 (default "2"). LIN does
         /// not encode the length on the wire - the master's schedule knows
         /// it; extra trailing bytes are reported, never dropped.</summary>
@@ -112,12 +123,16 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 return result;
             }
 
-            string baudText = config.Option(BaudOption, "9600").Trim();
-            long baud;
-            if (!long.TryParse(baudText, NumberStyles.Integer, CultureInfo.InvariantCulture, out baud)
-                || baud <= 0)
+            string baudText = config.Option(BaudOption, BaudAuto).Trim();
+            bool baudAuto = baudText.Length == 0
+                || string.Equals(baudText, BaudAuto, StringComparison.OrdinalIgnoreCase);
+            long baud = BaudFallback;
+            if (!baudAuto
+                && (!long.TryParse(baudText, NumberStyles.Integer, CultureInfo.InvariantCulture, out baud)
+                    || baud <= 0))
             {
-                result.Error = "LIN option '" + BaudOption + "' must be a positive whole number, got '"
+                result.Error = "LIN option '" + BaudOption
+                    + "' must be a positive whole number or '" + BaudAuto + "', got '"
                     + baudText + "'.";
                 return result;
             }
@@ -150,7 +165,78 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     + checksumMode + "'.";
                 return result;
             }
-            double samplesPerBit = capture.SampleRateHz / baud;
+            double fs = capture.SampleRateHz;
+            int[] seams = LogicFilter.BuildSeamIndexArray(capture.SampleCount,
+                capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
+
+            // ---- R656 (B26): the header carries the rate -----------------
+            // The old order was baud -> break gate -> bytes -> check the
+            // sync byte, which made the operator's guess decide whether the
+            // protocol's own clock could be seen at all. The order is now
+            // the one the protocol describes: find the dominant runs, read
+            // the rate off the sync field that follows one, and only then
+            // decide which of those runs were really breaks.
+            List<long> dominant = FindDominantRuns(capture, rx.Value, seams);
+            LinSyncBaud.Measurement measured = null;
+            string baudNote = string.Empty;
+            foreach (long runEnd in dominant)
+            {
+                int segStart, segEnd;
+                LogicFilter.SegmentBoundsAt(capture.SampleCount, (int)runEnd, seams,
+                    out segStart, out segEnd);
+                LinSyncBaud.Measurement m = LinSyncBaud.Measure(capture, rx.Value,
+                    runEnd, segEnd);
+                if (m.Ok) { measured = m; break; }
+            }
+
+            double samplesPerBit;
+            if (measured != null)
+            {
+                samplesPerBit = measured.SamplesPerBit;
+                if (baudAuto)
+                {
+                    baud = (long)Math.Round(measured.BaudHz);
+                    baudNote = " · " + baud.ToString(CultureInfo.InvariantCulture)
+                        + " baud measured from the sync field"
+                        + (measured.Snapped
+                            ? " (" + measured.RawBaudHz.ToString("0.#", CultureInfo.InvariantCulture)
+                              + " off the edges, ±"
+                              + (measured.Uncertainty * 100.0).ToString("0.##", CultureInfo.InvariantCulture)
+                              + "%, the only standard rate in range)"
+                            : "");
+                }
+                else
+                {
+                    // The operator typed a number AND the wire answered.
+                    // The wire wins, and the disagreement is reported rather
+                    // than resolved in silence.
+                    string clash = LinSyncBaud.CompareSentence(measured.BaudHz, baud);
+                    if (clash.Length > 0)
+                    {
+                        result.Warnings.Add("LIN" + clash + ".");
+                        baudNote = clash;
+                        baud = (long)Math.Round(measured.BaudHz);
+                    }
+                }
+            }
+            else
+            {
+                // No readable sync field. Say which rate is being used and
+                // WHY, instead of producing nothing or blaming the bus.
+                samplesPerBit = fs / baud;
+                baudNote = baudAuto
+                    ? " · no readable sync field, so "
+                      + baud.ToString(CultureInfo.InvariantCulture)
+                      + " baud is assumed, not measured"
+                    : " · no readable sync field, so the configured "
+                      + baud.ToString(CultureInfo.InvariantCulture)
+                      + " baud is assumed, not measured";
+                result.Warnings.Add("LIN: the sync field could not be measured"
+                    + (dominant.Count == 0
+                        ? " (no dominant run long enough to be a break was found)"
+                        : "") + "; the rate below is assumed.");
+            }
+
             if (samplesPerBit < 2.0)
             {
                 result.Error = "LIN baud " + baud
@@ -159,15 +245,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 return result;
             }
 
-            double fs = capture.SampleRateHz;
-            int[] seams = LogicFilter.BuildSeamIndexArray(capture.SampleCount,
-                capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
             List<long> breaks = FindBreaks(capture, rx.Value, samplesPerBit, seams);
             // A LIN BREAK supplies its own resynchronization anchor; the
             // frame loop below accepts only bytes after that observed break
             // and before the next break or seam in the same segment.
             List<UartByte> items = UartBytes.ExtractForBreakDelimitedProtocol(
-                capture, rx.Value, baud, 8, 1, "none");
+                capture, rx.Value, (long)Math.Round(fs / samplesPerBit), 8, 1, "none");
             UartBytes.AddDiscontinuityWarning(capture, result);
             bool enhanced = checksumMode == "enhanced";
 
@@ -288,8 +371,68 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             return result;
         }
 
+        /// <summary>R656 — every dominant run in the capture, longest
+        /// first, with NO reference to a bit rate.
+        ///
+        /// <para>This is the scan that has to happen before a rate is
+        /// known, because the rate is measured from the field that follows
+        /// one of these runs. It returns the sample AFTER each run (where
+        /// the delimiter and then the sync field begin), longest run first
+        /// so the most break-like candidate is tried first.</para>
+        ///
+        /// <para>Deliberately not filtered by length: a filter needs a bit
+        /// time, and not having one is the whole reason this exists. The
+        /// length test happens in FindBreaks, once the wire has supplied
+        /// the number to test against.</para></summary>
+        private static List<long> FindDominantRuns(LogicCapture capture, int lane,
+            int[] seams)
+        {
+            var runs = new List<KeyValuePair<long, long>>();   // length, end
+            uint[] words = capture.Words;
+            uint mask = 1u << lane;
+            int n = words.Length;
+            int seamIndex = 0;
+            int segmentEnd = seams.Length > 0 ? seams[0] : n;
+            int i = 1;
+            while (i < n)
+            {
+                if (i >= segmentEnd)
+                {
+                    int segmentStart = segmentEnd;
+                    seamIndex++;
+                    segmentEnd = seamIndex < seams.Length ? seams[seamIndex] : n;
+                    i = segmentStart + 1;
+                    continue;
+                }
+                if (((words[i - 1] & mask) != 0u) && ((words[i] & mask) == 0u))
+                {
+                    int j = i;
+                    while (j < segmentEnd && (words[j] & mask) == 0u) j++;
+                    runs.Add(new KeyValuePair<long, long>(j - i, j));
+                    i = j;
+                }
+                else
+                {
+                    i++;
+                }
+            }
+            runs.Sort(delegate(KeyValuePair<long, long> a, KeyValuePair<long, long> b)
+            {
+                return b.Key.CompareTo(a.Key);
+            });
+            var ends = new List<long>(runs.Count);
+            foreach (KeyValuePair<long, long> r in runs) ends.Add(r.Value);
+            return ends;
+        }
+
         /// <summary>The break scan: an observed falling edge followed by
-        /// at least 11 bit times low within one continuous segment.</summary>
+        /// at least 11 bit times low within one continuous segment.
+        ///
+        /// <para>R656: unchanged in law, but the bit time it is given is
+        /// now MEASURED from the sync field rather than typed by the
+        /// operator. The gate itself was never wrong; the number fed to it
+        /// was, and a break gate scaled by a wrong rate is why a 19200 bus
+        /// read at 9600 produced absolute silence.</para></summary>
         private static List<long> FindBreaks(LogicCapture capture, int lane,
             double samplesPerBit, int[] seams)
         {

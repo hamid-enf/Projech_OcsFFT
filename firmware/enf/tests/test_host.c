@@ -2571,7 +2571,7 @@ static void r605_digital_fleet_tests(void)
      * D8 - the budget, and the refusal that comes BEFORE the capture
      * ================================================================= */
     {
-        ENF_DecodeConfig spi_full, spi_thin, uart;
+        ENF_DecodeConfig spi_full, spi_thin, uart, uart_narrow;
         r605_base(&spi_full, ENF_DEC_PROTO_SPI);
         spi_full.clk_lane = 0u; spi_full.data_lane = 1u;
         spi_full.miso_lane = 2u; spi_full.cs_lane = 3u;
@@ -2579,22 +2579,40 @@ static void r605_digital_fleet_tests(void)
         spi_thin.clk_lane = 0u; spi_thin.data_lane = 1u;
         r605_base(&uart, ENF_DEC_PROTO_UART);
         uart.data_lane = 4u; uart.samples_per_bit = 10u;
+        /* R656: three samples a bit is the floor the engine accepts, and
+         * floor(3/4) is zero - there is no room for a window there. */
+        r605_base(&uart_narrow, ENF_DEC_PROTO_UART);
+        uart_narrow.data_lane = 4u; uart_narrow.samples_per_bit = 3u;
 
-        check("R605 D8: a fully wired SPI slot costs five work units a sample",
-              ENF_DecodeWorkUnits(&spi_full) == 5u);
-        check("R605 D8: the same engine with only clock and MOSI costs three - the cost follows the WIRING",
-              ENF_DecodeWorkUnits(&spi_thin) == 3u);
-        check("R605 D8: UART is one lane, one dispatch and one timer tick",
-              ENF_DecodeWorkUnits(&uart) == 3u);
+        /* R656 (B13) SUPERSEDES R605 D8's three cost claims. R605 said
+          * the cost "follows the WIRING"; nothing had measured it, and
+          * tools/offload_parity did: across the whole fleet the engine's
+          * per-sample cost spans 1.5x while the formula spanned 3.3x,
+          * because every lane of a sample arrives in ONE word and a lane
+          * is a shift, not a read. The charge is flat now. What R605 got
+          * RIGHT and is kept: the absolute scale, and that a refusal must
+          * lean pessimistic. */
+        check("R656: a fully wired SPI slot costs the flat per-slot charge - the wiring does not price it",
+              ENF_DecodeWorkUnits(&spi_full) == ENF_DEC_WU_PER_SLOT);
+        check("R656: and the same engine with only clock and MOSI costs exactly the same, because it measured the same",
+              ENF_DecodeWorkUnits(&spi_thin) == ENF_DEC_WU_PER_SLOT);
+        check("R656: UART costs one unit more than the rest - the vote window is the one thing that really is extra work",
+              ENF_DecodeWorkUnits(&uart) == ENF_DEC_WU_PER_SLOT + ENF_DEC_WU_VOTE);
+        check("R656: a UART cell too narrow to vote in is charged the flat rate, because it does no extra work",
+              ENF_DecodeWorkUnits(&uart_narrow) == ENF_DEC_WU_PER_SLOT);
         check("R605 D8: at 20 MS/s the whole core affords exactly four work units a sample",
               ENF_DecodeBudgetQ16(20000000u) == 4u * R605_Q16);
 
         ENF_DecodeReset(&ctx);
         spi_full.slot = 0u;
         ENF_DecodeConfigure(&ctx, &spi_full);
-        check("R605 D8: so one fully wired SPI slot at 20 MS/s is REFUSED - R604 would have dropped samples in silence",
-              ENF_DecodeCheckBudget(&ctx, 20000000u, 1u, NULL) == ENF_ST_ORDER);
-        check("R605 D8: and the run fast path only has to average TWO samples a run to make it fit",
+        /* R656: this is the configuration the old formula turned away.
+          * It was charged 5 units against a 4-unit budget on the strength
+          * of its wiring; measured, it costs 1.09 of a clock-plus-MOSI
+          * slot, and the board runs it. The refusal was the bug. */
+        check("R656: a fully wired SPI slot at 20 MS/s is ACCEPTED - the old refusal priced wires, not work",
+              ENF_DecodeCheckBudget(&ctx, 20000000u, 1u, NULL) == ENF_ST_OK);
+        check("R656: and it still fits with the run fast path, which only ever made it cheaper",
               ENF_DecodeCheckBudget(&ctx, 20000000u, 2u, NULL) == ENF_ST_OK);
         ENF_DecodeReset(&ctx);
         spi_thin.slot = 0u;
@@ -2603,15 +2621,15 @@ static void r605_digital_fleet_tests(void)
               ENF_DecodeCheckBudget(&ctx, 20000000u, 1u, NULL) == ENF_ST_OK);
         uart.slot = 1u;
         ENF_DecodeConfigure(&ctx, &uart);
-        check("R605 D8: adding a UART to it does not, and the board says so before the capture starts",
+        check("R605 D8 (intact): adding a UART to it does not fit, and the board says so before the capture starts",
               ENF_DecodeCheckBudget(&ctx, 20000000u, 1u, NULL) == ENF_ST_ORDER);
         check("R605 D8: while the same pair fits comfortably at 1 MS/s",
               ENF_DecodeCheckBudget(&ctx, 1000000u, 1u, NULL) == ENF_ST_OK);
         {
             uint32_t need = 0u;
             ENF_DecodeCheckBudget(&ctx, 1000000u, 1u, &need);
-            check("R605 D8: and the cost it reports is the sum of the two slots, not a verdict with no number behind it",
-              need == 6u * R605_Q16);
+            check("R605 D8 (intact, R656 numbers): the cost it reports is still the SUM of the two slots, not a verdict with no number behind it",
+              need == (uint32_t)(2u * ENF_DEC_WU_PER_SLOT + ENF_DEC_WU_VOTE) * R605_Q16);
         }
         ENF_DecodeReset(&ctx);
         check("R605 D8: an empty configuration costs nothing and is never refused",

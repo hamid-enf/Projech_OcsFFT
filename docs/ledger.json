@@ -1,6 +1,6 @@
 {
- "updated": "2026-11-10",
- "commit": "R282.655",
+ "updated": "2026-11-11",
+ "commit": "R282.656",
  "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
  "streams": [
@@ -22,8 +22,8 @@
    "id": 3,
    "name": "LA / Digital Output / offload",
    "done": 10,
-   "open": 43,
-   "queued": 22
+   "open": 46,
+   "queued": 19
   }
  ],
  "closed": [
@@ -369,6 +369,54 @@
    "front": 3,
    "closes": true,
    "work": "Counting first, and the count was the first finding: a whole-file grep credited 18 of 18 decoders with bit cells (it counted comments), a per-class regex credited 3, and enumerating CALL SITES gave the truth -- 9 of 18. The nine that produced nothing were two completely different groups that the product could not tell apart. Three were simply unwired: JTAG has TCK on the wire and samples TDI/TDO on its edges; the parallel bus is the one protocol whose entire meaning is 'these N lanes on THIS strobe', so a user could read the value but not which strobe carried a lane's level; and DMX512 is 8N2 on one wire, literally the shape UartBytes already builds for UART, Modbus and LIN. All three are closed: 9 -> 12 of 18 (7 MEASURED from observed clock edges, 5 DERIVED from a configured rate and declared as such). The other six cannot have an honest cell -- Manchester recovers its clock so half the boundaries are not on the wire at all; 1-Wire and NEC-IR encode the bit AS a duration the row already spans; CAN and CAN FD stuff bits and change rate inside a frame; Activity reads no protocol -- and they used to say so by drawing nothing, which is indistinguishable from a broken feature. They now state the reason. BitGuideCoverage is verified AGAINST the decoder sources in both directions, so a decoder that gains or loses cells without the table moving fails the check. Chart cost was measured, not asserted: 10,704 cells collapse to 73 bands through DecoderBandPolicy.BuildLod and the single error cell in ten thousand survives the widest zoom. Recorded because it was wrong first: the initial benchmark spaced the cells apart, every merge run broke immediately, and the LOD appeared to do nothing (10,704 -> 10,001). A measured cell runs from the clock edge BEFORE its sampling edge to the one after, so cell N's end IS cell N+1's start -- the bug was in the mirror, and the plausible-looking number was the wrong one. Mirror: mirror_r655_bit_cell_coverage.py."
+  },
+  {
+   "round": "R656",
+   "row": "B-3",
+   "front": 3,
+   "closes": false,
+   "work": "Two decoders for every offloadable protocol -- C# on the PC, C on the board -- and nothing had ever run them on the same waveform; enf_goldens.h pins the CTL/STREAM wire frames and holds no decode vector at all. tools/offload_parity/ compiles the real firmware TUs and executes them. Three divergences in uart_feed: no majority vote, sampling instant ceil() vs floor(x+0.5), and -- dominant -- no start-bit revalidation, so one flipped sample on an idle line made the board emit a COMPLETE FABRICATED BYTE. 60 of 330 single-sample flips split the engines (30 fabricated); now 0 of 16,482 across six rate/baud combinations, re-measured every battery run. NOT CLAIMED: the independent correctness of the board's other EIGHT engines is unproven; C# matched by reading only, since this sandbox has no .NET.",
+   "why_not_closed": "The row asks for the independent correctness of EACH of the board's firmware decoders. R656 proved two of them -- UART by 16,482 executed trials and the pattern search by 2 x (7 offsets + 300 random records). The other eight engines were not run against anything, and enf_goldens.h still contains no decode vector. Two of ten is not the row."
+  },
+  {
+   "round": "R656",
+   "row": "B13",
+   "front": 3,
+   "closes": false,
+   "work": "The budget that REFUSES user configurations had never been measured. It charged per wire, but every lane of a sample arrives in ONE 16-bit word, so lane_of() is a shift and a mask on a register already in hand -- charging per wire modelled hardware that does not exist, and the cost was paid as a refusal. Measured (min of 9 x 400 reps x 50,000 samples, frames=0): parallel/8 formula 3.33 vs 0.88 measured (277% over-charge), ps2 1.00 vs 1.03 (the only under-charge). Formula spans 3.3x, engine spans 1.5x. Cured with a flat ENF_DEC_WU_PER_SLOT = 4 calibrated on the worst measured config so nothing is under-charged; a fully wired SPI slot at 20 MS/s is now allowed. NOT CLAIMED: edge/scheduler in firmware was not measured, and this was benchmarked on a desktop, not an STM32H743 -- what ports is the ratio and the lane_of() argument, not the nanoseconds.",
+   "why_not_closed": "The row asks for two things: edge/scheduler in firmware, and a measured budget. The budget is measured and cured. The edge/scheduler half was not touched, and the benchmark ran on a desktop rather than the STM32H743, so what transfers is the ratio and the lane_of() argument rather than the absolute cost."
+  },
+  {
+   "round": "R656",
+   "row": "B-8",
+   "front": 3,
+   "closes": false,
+   "work": "The two search engines answered different questions and nothing said so. The PC's BusPatternTrigger.Feed fires on _hasPrev && !_prevMatch && match -- the first sample the bus ENTERS the pattern, so sample 0 can never answer. ENF_LogicFindTrigger returns the first sample where the pattern IS true, index 0 included, and enf_stm32_port.c:2605 documents that deliberately. Both mask identically, so this was never a masking bug: it was one word covering two questions, with the answer depending on WHERE the search ran. On 0003 0003 0000 0003 0001 0003 with mask=value=0x0003, level answers 0 and entry answers 3. ENF_LogicFindPattern(..., entry, ...) asks explicitly; ENF_LogicFindTrigger is retained as the level form, so no existing caller's answer moved. Agreement over 7 pre-trigger offsets x 2 modes and 300 random records x 2 modes. NOT CLAIMED: hardware stats and on-board protocol detection were not built.",
+   "why_not_closed": "The row asks for trigger, search, stats AND detection in hardware behind a shared reference with a PC/HW source label. R656 built the shared reference and proved the search half. Hardware stats and on-board protocol detection do not exist, and the PC/HW label still covers decode only, not trigger/search/stats."
+  },
+  {
+   "round": "R656",
+   "row": "B25",
+   "front": 3,
+   "closes": false,
+   "work": "Equality with the reference is no longer a claim but a measurement, for two engines, by executing the firmware itself. tools/offload_parity/ compiles the real board translation units (--gc-sections so only the two called functions link) against a host transcription of UartBytes.ExtractCore. UART: 16,482 single-sample-flip trials over six combinations, 0 disagreements. Search: 7 offsets x 2 modes and 300 random records x 2 modes, full agreement. Where equality does NOT hold is now announced rather than hidden: ENF_DecodeVoteParity() returns 0 when the ENF_DEC_VOTE_MAX=32 cap truncates the board's window (9600 at 2 MS/s: PC 52, board 32). NOT CLAIMED: hardware stats and protocol detection were not built this round, and the equality of the board's remaining eight engines is unmeasured.",
+   "why_not_closed": "The row asks for hardware trigger, search, stats and protocol detection at equality with the reference. Equality is now executed rather than asserted, but only for UART decode and pattern search. Stats and protocol detection were not built, so the row's equality claim is established for part of its surface."
+  },
+  {
+   "round": "R656",
+   "row": "B26",
+   "front": 3,
+   "closes": false,
+   "work": "LIN puts 0x55 in every header for exactly one reason -- it alternates on every bit, so a receiver can measure the rate from its five falling edges across eight bit times; a LIN slave is specified to boot knowing nothing. The decoder demanded the rate from the OPERATOR and then used that number to read the field whose purpose is to carry it. Worse, the break gate is 11*fs/baud samples, so at the shipped default of 9600 a healthy 19200 bus (break 1354 samples vs a 2291.7 threshold) produced NOTHING -- no row, no error, no warning -- while lower rates emitted a false 'LIN sync byte is 0x66 (expected 0x55)' that blamed the bus for the setting. 1 of 6 standard rates decoded. The cure needed two stages and both were measured: an explicit error bar (RelativeUncertainty = 2/span) with snapping only INSIDE it, which alone fixed just 3 of 6 because a cell 0.02% long pushes floor(start + 10*cell) one sample past the next start edge; plus a one-directional QuantisationGuardSamples = 1/16 applied only when nothing snapped. Result 6 of 6 standard and 8 of 8 non-standard, and the snap never captures a non-standard rate. NOT CLAIMED: one of this row's four asks was done -- timeout/tick, CAN errors and SMBus/I2S/Parallel are untouched.",
+   "why_not_closed": "The row lists four asks: timeout/tick, LIN auto-baud, CAN errors, and the SMBus/I2S/Parallel firmware modes. Exactly one was done. The other three are untouched."
+  },
+  {
+   "round": "R656",
+   "row": "R-05",
+   "front": 3,
+   "closes": false,
+   "work": "Two of the three remaining asks closed: offload and qualified equality. Search is now measured on RAW data by executing the firmware against the PC, and that work found a real semantic divergence -- the PC fires on ENTRY into a pattern (sample 0 can never answer), the board on LEVEL. Both are legitimate; the defect was one word covering both. ENF_LogicFindPattern(..., entry, ...) makes the question explicit and ENF_LogicFindTrigger stays the level form, so no existing caller's answer changed. Equality over 7 pre-trigger offsets x 2 modes and 300 random records x 2 modes. NOT CLAIMED: continuous search -- FindPattern() at LogicAnalyzerWindow.xaml.cs:7859 still works on decoded events only and keeps a stale one-shot match count -- was NOT cured this round.",
+   "why_not_closed": "Of the three remaining asks -- continuous search, offload, and qualified equality against raw data -- R656 closed the last two. Continuous search was not cured: FindPattern() at LogicAnalyzerWindow.xaml.cs:7859 still searches decoded events only and carries a stale one-shot match count. The row cannot close while its first ask stands."
   }
  ],
  "baseline_history": {

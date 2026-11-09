@@ -843,12 +843,70 @@ uint16_t ENF_LogicPackedBlock(uint16_t seq, uint32_t first, uint32_t samples,
 #define ENF_DEC_Q16            65536u
 #define ENF_DEC_CELL_MIN_Q16  196608u   /* three samples a bit, exactly */
 
+/* R656 - the UART vote span, the SAME law the PC has used since R105:
+ * floor(samples_per_bit / 4) samples either side of the bit centre,
+ * majority wins. Expressed on the 16.16 cell so the board and the PC
+ * compute it from one number.
+ *
+ * The cap is a budget decision, not a signal one: a 2 MS/s capture of a
+ * 9600-baud line has a 208-sample cell and would vote over 105 samples a
+ * bit, which buys nothing a 32-sample window has not already bought and
+ * costs the slot its run fast path. Where the cap bites, the two engines
+ * no longer sample identically and ENF_DecodeVoteParity says so. */
+#define ENF_DEC_VOTE_MAX          32u
+#define ENF_DEC_VOTE_SPAN(cell)   ((uint8_t)(((cell) / 4u / ENF_DEC_Q16) > ENF_DEC_VOTE_MAX \
+                                   ? ENF_DEC_VOTE_MAX \
+                                   : ((cell) / 4u / ENF_DEC_Q16)))
+
 /* R605 D8 - a configuration the board cannot run must be refused before
  * it starts, not discovered as dropped samples. One work unit is one
  * lane read plus the branch that follows it; the core affords
  * ENF_DEC_CORE_HZ / ENF_DEC_CYCLES_PER_WU of them a second. */
 #define ENF_DEC_CORE_HZ     480000000u
 #define ENF_DEC_CYCLES_PER_WU       6u
+
+/* R656 (B13) - the budget, MEASURED instead of asserted.
+ *
+ * R605 charged a slot "lanes + 1 + timed" and nothing ever checked it.
+ * tools/offload_parity benchmarks the real engine (min of 9 runs x 400
+ * reps x 50,000 samples, frames held at zero so the number is the
+ * per-sample scanning cost the formula claims to model):
+ *
+ *     protocol        formula   measured (SPI = 1.00)
+ *     spi (clk+mosi)   1.00       1.00
+ *     spi +miso +cs    1.67       1.09
+ *     uart             1.00       0.94
+ *     i2c              1.00       0.89
+ *     parallel / 4     2.00       1.03
+ *     parallel / 8     3.33       0.88      <- over-charged by 277%
+ *     ps2              1.00       1.03
+ *     i2s              1.33       0.90
+ *     jtag             1.33       0.89
+ *     manchester       1.00       0.85
+ *     onewire          1.00       0.80
+ *     nec              1.00       0.72
+ *
+ * The formula spans 3.3x; the engine spans 1.5x. The reason is in
+ * lane_of(): every lane of a sample arrives in ONE 16-bit word, so a
+ * lane is a shift and a mask on a register already in hand, not a read.
+ * Charging per wire modelled hardware that does not exist, and the cost
+ * was a REFUSAL - an 8-lane parallel capture was turned away as three
+ * times too expensive by a board that runs it with room to spare.
+ *
+ * So the charge is flat, calibrated on the most expensive configuration
+ * measured (spi+miso+cs at 1.09) and rounded up: nothing is
+ * under-charged, and the worst over-charge falls from 277% to 85% (NEC,
+ * the cheapest engine and never the one that saturates a budget).
+ *
+ * The absolute scale is unchanged and still checks out: 4 work units at
+ * 6 cycles is 24 cycles a sample, and the desktop run lands at ~5.4 ns,
+ * which on a ~3 GHz part is ~16 - the same order, leaning pessimistic,
+ * which is the only safe direction for a refusal to lean. */
+#define ENF_DEC_WU_PER_SLOT         4u
+/* The UART vote window is the one piece of genuinely extra per-sample
+ * work this engine does; measured at +0..14% of a slot, charged as one
+ * unit rather than hidden. */
+#define ENF_DEC_WU_VOTE             1u
 
 /* A decoder slot as the host configures it. Lane numbers are LA lane
  * indices (D0..D6 on this board), never pin numbers. */
@@ -915,6 +973,27 @@ typedef struct {
     uint32_t cell_q16;       /* R605: the RESOLVED bit cell, 16.16 */
     uint32_t rx_at_q16;      /* R605: the exact walk, in 16.16 samples */
     uint32_t rx_next_q16;
+    /* R656 - the UART vote. The PC has majority-voted every UART bit
+     * since R105 (floor(spb/4) samples either side of the centre); the
+     * board read ONE sample. Measured on the same waveform through
+     * tools/offload_parity: flipping each of 330 samples in turn, the
+     * two engines returned DIFFERENT bytes at 60 of them - 57 where only
+     * the board was wrong - and the product had no way to say so. The
+     * span is resolved once, at configure, and is zero when the cell is
+     * too narrow to afford a vote (which is then DECLARED, not hidden).
+     *
+     * A streaming engine cannot look backwards, so the window is not
+     * built from history: the accumulation OPENS vote_span samples before
+     * the centre and the bit is decided when it CLOSES. Same window as
+     * the PC's, no buffer. */
+    uint8_t  vote_span;      /* samples either side of a bit centre */
+    uint32_t rx_frame_end;   /* R656: samples from the start edge to the
+                              * frame's nominal end - the stretch the PC
+                              * skips, so the board must not re-arm in it */
+    uint8_t  vote_open;      /* inside a vote window right now */
+    uint8_t  vote_ones;      /* high samples counted in this window */
+    uint8_t  vote_total;     /* samples counted in this window */
+    uint64_t rx_stop_at;     /* the stop bit's CENTRE, for the duration */
     /* R605 - the shared state of the eight new engines. They are
      * mutually exclusive per slot, so one set of fields serves all of
      * them and the slot stays small enough for four of them in SRAM. */
@@ -986,6 +1065,17 @@ uint8_t  ENF_DecodeCheckBudget(const ENF_DecodeCtx *ctx, uint32_t rate_hz,
  * on the board. Bit 0 is never set. */
 uint16_t ENF_DecodeCaps(void);
 
+/* R656 - the vote span this slot resolved, so the host can state the
+ * board's sampling law instead of assuming it. 0 = single sample. */
+uint8_t  ENF_DecodeVoteSpan(const ENF_DecodeCtx *ctx, uint8_t slot);
+
+/* R656 - does this slot sample the SAME WAY the PC decoder does? The
+ * honest answer is per-slot and per-rate, not a product-wide boast:
+ * returns 1 when the board's vote window equals the PC's, 0 when the
+ * cap or a narrow cell leaves them different. The UI prints the reason
+ * rather than claiming an equality it does not have. */
+uint8_t  ENF_DecodeVoteParity(const ENF_DecodeCtx *ctx, uint8_t slot);
+
 /* ------------------------------------------------------------------
  * R606 - the decode READ envelope (CmdDecodeRead = 0x26).
  *
@@ -1026,6 +1116,15 @@ uint32_t ENF_LogicCompactMasked(const uint16_t *words, uint32_t count,
 uint16_t ENF_LogicBlock(uint16_t seq, uint8_t flags, uint32_t first, uint32_t samples,
                         uint32_t rate, const uint16_t *index, const uint16_t *word,
                         uint16_t pairs, uint8_t *out, uint16_t cap);
+/* R656 - the same search, with the question stated. entry = 0 finds the
+ * first sample where the pattern IS true (what the board has always
+ * done); entry = 1 finds the first sample where the bus ENTERS it (what
+ * the PC's BusPatternTrigger has always done). One law, two questions,
+ * and the caller has to say which one it is asking. */
+int      ENF_LogicFindPattern(const uint16_t *words, uint32_t count, uint16_t mask,
+                              uint16_t value, uint8_t entry, uint32_t pre,
+                              uint32_t *start);
+
 int      ENF_LogicFindTrigger(const uint16_t *words, uint32_t count, uint16_t mask,
                               uint16_t value, uint32_t pre, uint32_t *start);
 /* R161: the group laws — ONE home for the lane count and the packing, so
