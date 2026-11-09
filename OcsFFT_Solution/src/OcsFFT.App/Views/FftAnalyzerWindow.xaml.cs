@@ -3193,7 +3193,13 @@ namespace Enf.OcsFFT.App.Views
             sb.Append("  window  ").Append(r.Window)
               .Append("  ENBW ").Append(r.EnbwBins.ToString("F3", nl)).Append(" bins").AppendLine();
             sb.Append("          (a window swap moves skirt/floor, never A1)").AppendLine();
+            // R653 (A07): the floor the window chose, and the floor the
+            // SIGNAL has. The first moves +1.76 dB when Rect becomes Hann
+            // on identical noise; the second is what to compare across
+            // windows and against a datasheet.
             sb.Append("  floor   ").Append(r.NoiseFloorDb.ToString("F1", nl)).Append(" dB")
+              .Append("   ENBW-norm ").Append(r.NoiseFloorEnbwDb.ToString("F1", nl))
+              .Append(" dB (window-independent)")
               // GPT-F05: THD is a QUALITY number — barred unless the source
               // was raw (the name rides the line instead of a fake number).
               .Append(_lastEligibility != null && !_lastEligibility.MetrologyAllowed
@@ -3640,7 +3646,16 @@ namespace Enf.OcsFFT.App.Views
             // and the user's own zoom; the DISPLAY geometry (the axis, the
             // bars' band) keeps its own view-side law (R259a).
             int minSepBins = Math.Max(2, (int)Math.Ceiling(_analysisFs / 2 / 25.0 / binHz));
-            int[] peaks = SpectrumAnalyzer.DominantPeaks(m.Db, 5, minSepBins);
+            // R653 (A08): the DC pocket is not a candidate. The guard is
+            // MEASURED, not a constant -- ceil(ENBW) of the window in use,
+            // so Rect guards one bin and a Blackman-Harris scan guards
+            // more, because the pocket is exactly as wide as the window
+            // makes it. With 2.5 V of un-removed DC the unguarded scan
+            // spent a chip on BIN 1 and never reached the fifth tone.
+            int dcGuardBins = m.EnbwBins > 0
+                ? (int)Math.Ceiling(m.EnbwBins)
+                : 1;
+            int[] peaks = SpectrumAnalyzer.DominantPeaks(m.Db, 5, minSepBins, dcGuardBins);
             // R272 (his «48.8 روی چارت، 50 در Measurement — این اختلاف رو
             // باید حل کنه»): the fundamental's chip rides the SAME numbers
             // the panel prints — the interpolated f0 and the lobe-fit

@@ -62,6 +62,19 @@ namespace Enf.OcsFFT.Core.Fft
         public double ThdPercent;
         /// <summary>Median of the single-sided dB spectrum (robust noise-floor estimate).</summary>
         public double NoiseFloorDb;
+
+        /// <summary>R653 (A07): the SAME floor with the window's ENBW
+        /// divided out, in dB. The plain floor carries 10*log10(ENBW) of
+        /// the window the operator happened to pick -- MEASURED at
+        /// +1.755 dB for Hann against Rect on identical white noise (the
+        /// theory says 1.761) -- which is why the panel has always had to
+        /// warn that "a window swap moves the floor". This number does
+        /// not move: it is the noise the SIGNAL has, not the noise the
+        /// WINDOW added, and it is the number to compare across windows,
+        /// across sessions and against a datasheet. The un-normalised
+        /// field stays exactly as it was: nothing that pinned it is
+        /// redefined by this round.</summary>
+        public double NoiseFloorEnbwDb;
         /// <summary>Bin resolution fs/N.</summary>
         public double BinWidthHz;
         /// <summary>R60 (S13-03): non-finite samples (NaN/±Inf) in the
@@ -237,6 +250,32 @@ namespace Enf.OcsFFT.Core.Fft
 
         public static int[] DominantPeaks(double[] db, int maxCount, int minSeparationBins)
         {
+            // R653 (A08): the shipped three-argument law, unchanged and
+            // still the one the C battery pins -- a zero guard IS the old
+            // behaviour, bin for bin.
+            return DominantPeaks(db, maxCount, minSeparationBins, 0);
+        }
+
+        /// <summary>R653 (A08, the R271 inventory's AUDIT row): the same
+        /// scan with DC's own LEAKAGE SKIRT excluded from the CANDIDATE
+        /// set. A03 fixed bin 0 itself; this is bins 1..ceil(ENBW), where
+        /// a large un-removed DC puts a skirt that is the loudest thing
+        /// on the screen after DC. MEASURED (2.5 V DC, five tones, Hann,
+        /// N=4096): the unguarded scan spent a chip slot on BIN 1 and
+        /// never reached the fifth real tone; with the guard all five are
+        /// found and no pocket bin is kept. The min-separation rule could
+        /// never have helped -- it only spaces peaks ALREADY KEPT, and the
+        /// skirt is kept first precisely because it is loud.
+        ///
+        /// This is a CANDIDATE rule, not a measurement rule (A03's
+        /// distinction): DC stays in the spectrum, stays drawn, stays
+        /// available to a user marker, and FftMetrics' exclusion
+        /// arithmetic is untouched. DECLARED COST: a genuine tone inside
+        /// the first ceil(ENBW) bins is not auto-chipped -- at 4096 and
+        /// 48 kS/s that is below ~24 Hz, and such a tone is
+        /// indistinguishable from the DC skirt by construction.</summary>
+        public static int[] DominantPeaks(double[] db, int maxCount, int minSeparationBins, int dcGuardBins)
+        {
             if (db == null) throw new ArgumentNullException("db");
             if (db.Length == 0 || maxCount <= 0) return new int[0];
             if (minSeparationBins < 0) minSeparationBins = 0;
@@ -251,7 +290,7 @@ namespace Enf.OcsFFT.Core.Fft
             var maxima = new List<int>();
             if (db.Length == 1)
             {
-                maxima.Add(0);
+                if (dcGuardBins <= 0) maxima.Add(0);   // R653 (A08)
             }
             else
             {
@@ -261,7 +300,8 @@ namespace Enf.OcsFFT.Core.Fft
                     bool rightOk = k == db.Length - 1 || db[k] >= db[k + 1];
                     bool strict = (k > 0 && db[k] > db[k - 1])
                         || (k < db.Length - 1 && db[k] > db[k + 1]);
-                    if (leftOk && rightOk && strict) maxima.Add(k);
+                    if (leftOk && rightOk && strict
+                        && k > dcGuardBins) maxima.Add(k);   // R653 (A08): the DC pocket is not a candidate
                 }
             }
             maxima.Sort(delegate(int x, int y) { return db[y].CompareTo(db[x]); });
@@ -831,6 +871,11 @@ namespace Enf.OcsFFT.Core.Fft
                 dbCopy[k - 1] = result.Db[k];
             }
             result.NoiseFloorDb = MedianNoiseFloorDb(dbCopy);
+            // R653 (A07): the ENBW-divided companion. Noise power per bin
+            // is ENBW*sigma^2 (Parseval; Harris 1978), so a dB floor
+            // carries exactly 10*log10(ENBW) of the window.
+            result.NoiseFloorEnbwDb = result.NoiseFloorDb
+                - 10.0 * Math.Log10(result.EnbwBins > 0 ? result.EnbwBins : 1.0);
 
             return result;
         }

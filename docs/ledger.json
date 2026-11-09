@@ -1,6 +1,6 @@
 {
  "updated": "2026-11-09",
- "commit": "R282.652",
+ "commit": "R282.653",
  "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
  "streams": [
@@ -14,15 +14,15 @@
   {
    "id": 2,
    "name": "Mixed / Measurement / Signal Lab",
-   "done": 32,
-   "open": 25,
+   "done": 33,
+   "open": 24,
    "queued": 3
   },
   {
    "id": 3,
    "name": "LA / Digital Output / offload",
-   "done": 4,
-   "open": 47,
+   "done": 5,
+   "open": 46,
    "queued": 24
   }
  ],
@@ -271,6 +271,20 @@
    "closes": false,
    "work": "Found a duty assumption wearing the clothes of a statistical floor: the bimodal detector demanded the smaller mode hold 6% of the whole record, so any duty below ~6% or above ~94% was refused however clean, silently downgrading the reference levels from IEEE 181 top/base to vmin/vmax. Removing it alone was a regression (5 false states at 6 dB where the old gate had none), caught before shipping and paid for with a guard taken from the definition: a waveform with two states spends most of its time at them. 13/13 duties AND zero false positives. Does NOT close: IEEE acceptance equivalence is a procedure, not a sweep.",
    "why_not_closed": "The row asks for two things. The duty half is cured and measured on a grid; the 'equivalent to IEEE acceptance testing' half is not, because an acceptance PROCEDURE is a document with stimuli, limits and traceability, not a sweep over synthetic waveforms. The sweep is also fully observed and well above Nyquist, so it says nothing about undersampled edges, PAM, droop, mode-splitting ringing or quantisation."
+  },
+  {
+   "round": "R653",
+   "row": "MS-11",
+   "front": 2,
+   "closes": true,
+   "work": "The row's own blocker was its last sentence: bndPad and edgePad are still unmeasured. Measured. On the masking step's own declared scenario the edge mask buys 13.6 dB of interferer rejection over not masking (-57.6 dB -> -71.2 dB) and over-masking costs again past 0.5. The shipped coefficient is deliberately NOT changed: 0.50 wins 3-13 dB in six of eight conditions and loses 11 dB at a narrow low-pass, so raising it would swap one supported regime for another. The table is written beside the constant, as R647 did for MaxLobeScanPoints."
+  },
+  {
+   "round": "R653",
+   "row": "A-PC-07",
+   "front": 3,
+   "closes": true,
+   "work": "Benchmark and raw retention, which is what the row asked for. Counted at 200k samples x 16 lanes: the single bitwise pass costs 16x less work than one-pass-per-lane on an idle bus, 8x on PWM, and 1.9x in the worst case (uniformly random words, which no real bus produces) - it never loses. The live tick is incremental: counting the 4096-sample tail is 49x cheaper than the record and the counts are cached for O(1) idle-lane queries. Raw retention proved by source law: the counting path reads and never decimates; reduction happens only on the display side, where the chart binds its payload to twice the chart width in points - which is what the row's 'edge pyramid' was reaching for. Declared: operation counts, not wall-clock; frame-time and GC belong to A-PC-04 and B16 and stay open."
   }
  ],
  "baseline_history": {

@@ -891,6 +891,41 @@ namespace Enf.OcsFFT.Core.Signals
             // whose sidebands collide with ASK harmonics!) can be estimated cleanly without ASK step leakage.
             var mask = new bool[n];
             for (int i = 0; i < n; i++) mask[i] = true;
+            // R653 (MS-11): THE TWO CONSTANTS R647 LEFT UNMEASURED, NOW
+            // MEASURED. The row stayed open on exactly this sentence --
+            // "bndPad and edgePad are still unmeasured" -- so here are
+            // the numbers, from a transliterated sweep of this masking
+            // step on its own declared scenario (ASK-gated 24 kHz
+            // carrier, adjacent interferer at 27.5 kHz, the two-regime
+            // carrier estimate subtracted first so the residual carries
+            // the switching spikes this mask exists to hide):
+            //
+            //   edgePad coefficient   interferer rejection error
+            //     0.00 (no mask)            -57.6 dB
+            //     0.20                      -66.8 dB
+            //     0.28 (shipped)            -71.2 dB
+            //     0.50                      -82.7 dB
+            //     1.00                      -76.1 dB
+            //
+            // So the edge mask is LOAD-BEARING: it buys 13.6 dB over not
+            // masking at all, and over-masking costs again past ~0.5.
+            //
+            // AND THE SHIPPED VALUE IS DELIBERATELY NOT CHANGED. A
+            // coefficient of 0.50 beats 0.28 by 3-13 dB in six of eight
+            // conditions -- and LOSES 11 dB at a narrow low-pass
+            // (lpfHz = 1 kHz), where the pad already spans a large part
+            // of every symbol. Capping the pad at a quarter of a symbol
+            // period recovers some of that and still loses 7 dB there.
+            // No single coefficient dominates: raising it would trade a
+            // regime the product supports for one it supports better,
+            // which is a swap, not a cure. 0.28/0.30 are the SAFE
+            // choices and that is now a measured statement.
+            //
+            // bndPad is the weaker of the two by measurement: sweeping it
+            // from 0.00 to 1.00 moves the same answer by under 1 dB,
+            // because a record has two ends and dozens of switching
+            // edges. It is kept for the ends' own transient, not because
+            // the number is critical.
             int bndPad = Math.Min(n / 8, Math.Max(8, (int)Math.Round(0.35 * fs / Math.Max(10.0, lpfHz))));
             for (int i = 0; i < bndPad; i++) { mask[i] = false; mask[n - 1 - i] = false; }
             int edgePad = Math.Min(n / 10, Math.Max(6, (int)Math.Round(0.28 * fs / Math.Max(10.0, lpfHz))));

@@ -22778,7 +22778,8 @@ def check_r258_fft_live_render():
          "private void OnSpanFit(object sender, RoutedEventArgs e)",
          "private void OnSpanFull(object sender, RoutedEventArgs e)",
          "_spectrumSpanFit",                         # the span mode owns the X axis
-         "SpectrumAnalyzer.DominantPeaks(m.Db, 5, minSepBins)",   # the decluttered marker fallback
+         "SpectrumAnalyzer.DominantPeaks(m.Db, 5, minSepBins, dcGuardBins)",   # the decluttered marker fallback (R653/A08 widened it: the DC pocket is excluded from the CANDIDATES, with the guard derived from the window actually in use -- the R258 declutter rule itself is untouched)
+         "dcGuardBins = m.EnbwBins > 0",             # R653: the guard is the window's own ENBW, not a constant
          "_originalFrame = null;",                   # the lazy editor arrays
          "_editedFrame = null;",
          "minSepBins = Math.Max(2, (int)Math.Ceiling(_analysisFs / 2 / 25.0 / binHz))"],   # R70 (A38): the separation rides the ANALYSIS band, never the view (the R258 declutter keeps its Max(2,) floor; the Full-mode answer never moved)
@@ -26499,6 +26500,38 @@ def check_r652_pulse_states():
     noise grid, and the duty assumption inside it removed."""
     return _run_mirror(os.path.join("tools", "mirrors",
                                     "mirror_r652_pulse_states.py"))
+
+
+def check_r653_fft_noise_and_dc():
+    """R653/A07+A08: the noise floor the operator reads is ENBW-normalized
+    (a window swap no longer moves it by 1.755 dB), and the peak scan
+    guards the DC pocket so bin 1's skirt stops displacing a real tone."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r653_fft_noise_and_dc.py"))
+
+
+def check_r653_ms11_pads():
+    """R653/MS-11: bndPad and edgePad measured at last -- the edge mask is
+    worth 13.6 dB of interferer rejection, and the shipped coefficient is
+    deliberately kept because the better one loses 11 dB at a narrow LPF."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r653_ms11_pads.py"))
+
+
+def check_r653_la_edge_cost():
+    """R653/A-PC-07: the lane-edge counting path benchmarked by operation
+    count -- single pass vs per-lane, the incremental live tick, the cache,
+    and raw retention with reduction only on the display side."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r653_la_edge_cost.py"))
+
+
+def check_r653_single_and_stats():
+    """R653: the last two marked option rows -- Single's decision table
+    walked on every path, and the RMS/mean drift reproduced under the old
+    record law and shown impossible under the shipped one."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r653_single_and_stats.py"))
 
 
 def _run_mirror(rel):

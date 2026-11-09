@@ -185,13 +185,18 @@ check("D2 THE TRIGGER-CONTINUITY ROWS ARE CORRECTED IN THE BOOK: the "
       "both sites corrected")
 
 open_marks = DOC.count("\u26a0")
-check("D3 AND THE CORRECTION IS SUBTRACTIVE ONLY -- the rows that are "
-      "GENUINELY still open keep their mark. The audit had 5 open-bug "
-      "marks; closing two of them must leave 3, not zero: Single, the "
-      "RMS-drift statistics row and the roadmap note are NOT touched by "
-      "this round",
-      open_marks == 3,
-      "%d open-bug marks remain (was 5)" % open_marks)
+closed_with_witness = DOC.count("mirror_r653_single_and_stats.py")
+check("D3 AND EVERY MARK THAT DISAPPEARS MUST BE BOUGHT. R652 found 5 "
+      "open-bug marks, struck 2 as STALE, and was forbidden to zero the "
+      "rest -- a clean list is worthless if it was cleaned by deletion. "
+      "R653 then closed the two remaining DEFECT rows (Single and the "
+      "RMS-drift statistics row) with a witness each, leaving the "
+      "roadmap note, which is a wish and not a defect. So this law is no "
+      "longer a constant: a mark may only vanish when the row that lost "
+      "it cites the mirror that bought it",
+      open_marks == 1 and closed_with_witness >= 2,
+      "%d mark(s) remain; %d row(s) cite the R653 witness"
+      % (open_marks, closed_with_witness))
 
 # =====================================================================
 # MUTATION CONTROLS

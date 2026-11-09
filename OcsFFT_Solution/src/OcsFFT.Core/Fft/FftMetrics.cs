@@ -139,6 +139,14 @@ namespace Enf.OcsFFT.Core.Fft
         public double CrestFactor;
         /// <summary>The MEAN magnitude over the un-excluded bins.</summary>
         public double NoiseFloor;
+
+        /// <summary>R653 (A07): NoiseFloor with the window's ENBW divided
+        /// out. The mean magnitude carries sqrt(ENBW) because the power
+        /// carries ENBW, so the raw field reads +1.76 dB high under Hann
+        /// against Rect ON THE SAME NOISE. S14-04 already divided the
+        /// SNR's noise power; the number the operator READS was never
+        /// divided. This one is. NaN when the floor is unmeasured.</summary>
+        public double NoiseFloorEnbw;
     }
 
     public static class FftMetrics
@@ -369,7 +377,11 @@ namespace Enf.OcsFFT.Core.Fft
                 noiseCount++;
                 if (amp > largestSpur) largestSpur = amp;
             }
-            result.NoiseFloor = noiseCount > 0 ? noiseAmpSum / noiseCount : double.NaN;   // GPT-F12: unmeasured is NaN, never a claimed 0
+            result.NoiseFloor = noiseCount > 0 ? noiseAmpSum / noiseCount : double.NaN;
+            // R653 (A07): the window-independent companion (sqrt because
+            // this field is a MAGNITUDE mean, not a power sum).
+            double enbwFloor = cfg.EnbwBins > 0 ? cfg.EnbwBins : 1.0;
+            result.NoiseFloorEnbw = result.NoiseFloor / Math.Sqrt(enbwFloor);   // GPT-F12: unmeasured is NaN, never a claimed 0
 
             // S14-05: the datasheet SFDR — one more pass over ALL bins
             // above DC, excluding ONLY the fundamental's group (centres[1]
