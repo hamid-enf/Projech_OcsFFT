@@ -73,10 +73,30 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly double _lower;
         private readonly double _upper;
         private readonly WindowEvent _event;
+        private readonly double _hysteresis;
         private bool _hasPrev;
+        private bool _inside;
         private double _prev;
 
         public WindowTrigger(double lower, double upper, WindowEvent windowEvent)
+            : this(lower, upper, windowEvent, 0)
+        {
+        }
+
+        /// <summary>R654 (F6): the band with a HYSTERESIS skirt. Every
+        /// other family has honored WaveformRule.Hysteresis since R152 —
+        /// the Window family was the one left at a bare comparison,
+        /// because it rides this stage-4.3 engine instead of the unified
+        /// one. A signal that rests ON a boundary then fires Enter/Exit
+        /// once per noise sample; the operator sees a trigger rate that
+        /// tracks the noise, not the signal. Entry must now cross
+        /// INWARD past lower+h / upper-h and exit must cross OUTWARD past
+        /// lower-h / upper+h, so the band has a sticky edge exactly like
+        /// the level machines. h = 0 is BIT-IDENTICAL to the old
+        /// comparison — the six pinned stage-4.3 cases still mean what
+        /// they meant.</summary>
+        public WindowTrigger(double lower, double upper, WindowEvent windowEvent,
+            double hysteresis)
         {
             // S12-04: NaN passes `lower > upper` both ways — refuse it here
             if (double.IsNaN(lower) || double.IsInfinity(lower)
@@ -88,32 +108,44 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentException("Window: lower must not exceed upper.");
             }
+            if (double.IsNaN(hysteresis) || double.IsInfinity(hysteresis) || hysteresis < 0)
+            {
+                throw new ArgumentException("The window hysteresis must be a finite value >= 0.");
+            }
             _lower = lower;
             _upper = upper;
             _event = windowEvent;
+            _hysteresis = hysteresis;
         }
 
         public void Reset()
         {
             _hasPrev = false;
+            _inside = false;
             _prev = 0;
         }
 
         public long Feed(long index, double sample)
         {
             long result = -1;
-            if (_hasPrev)
+            // The STATE is the band's own memory (h = 0 reproduces the
+            // old previous-sample comparison exactly, because the entry
+            // and exit tests become the same inclusive test).
+            bool enterTest = sample >= _lower + _hysteresis && sample <= _upper - _hysteresis;
+            bool exitTest = sample < _lower - _hysteresis || sample > _upper + _hysteresis;
+            if (!_hasPrev)
             {
-                bool wasInside = _prev >= _lower && _prev <= _upper;
-                bool isInside = sample >= _lower && sample <= _upper;
-                if (_event == WindowEvent.Enter)
-                {
-                    if (!wasInside && isInside) result = index;
-                }
-                else
-                {
-                    if (wasInside && !isInside) result = index;
-                }
+                _inside = sample >= _lower && sample <= _upper;
+            }
+            else if (!_inside && enterTest)
+            {
+                _inside = true;
+                if (_event == WindowEvent.Enter) result = index;
+            }
+            else if (_inside && exitTest)
+            {
+                _inside = false;
+                if (_event == WindowEvent.Exit) result = index;
             }
             _prev = sample;
             _hasPrev = true;

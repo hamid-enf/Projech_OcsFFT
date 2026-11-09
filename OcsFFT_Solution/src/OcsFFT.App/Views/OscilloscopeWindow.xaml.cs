@@ -622,6 +622,16 @@ namespace Enf.OcsFFT.App.Views
         private int _restartTicket;   // R282l: a queued teardown-waiting restart dies on any newer start
         private bool _startDeferArmed;   // R62 (S5-09): ONE auto-retry per Run — a second press gets the honest refusal
         private bool _startBusyRefusal;   // R100: TryBuildSources' LAST refusal was the BUSY one (UI thread only — both callers are button paths); only that verdict re-asks the defer law
+        // R654 (F5): DISPLAY HOLD — the display freezes, the acquisition
+        // does not. Stop already froze the display and that is exactly why
+        // the row stayed open: the only way to study a trace was to stop
+        // taking data, which means the event you were about to catch
+        // happens while you are reading the last one. Hold is volatile
+        // because the drain thread reads it while the UI thread writes it
+        // (the R282at lesson, already paid for once with _singleShot).
+        private volatile bool _displayHold;
+        private long _holdSamplesAtStart;       // the ring's lifetime input when the freeze began
+        private int _holdCapturesAtStart;       // the capture count when the freeze began
         private System.Windows.Threading.DispatcherTimer _singleArmTimer;   // R282m: the single's armed watchdog
         private volatile bool _singleRollingPending;   // R269: the one-window rolling single (R282at: volatile)
         // R282at (agent 3 F-08, the self-join law): the single's auto-stop
@@ -636,6 +646,11 @@ namespace Enf.OcsFFT.App.Views
         private TriggerEdge _trigEdge;
         private TriggerCoupling _trigCoupling;      // R180: DC/AC/Noise/HF
         private double _trigBand = 0.05;            // R180: the noise-reject band (V)
+        // R654 (F6): the ADVANCED families' hysteresis, in display volts.
+        // Core has honored WaveformRule.Hysteresis in every family machine
+        // since R152 and the panel never once set it — the engine's own
+        // Schmitt band existed and was unreachable from the instrument.
+        private double _trigHyst;                   // R654 (F6): the advanced-family hysteresis (V)
         private int _trigStable = 2;                // R180: the HF-reject width (samples)
         // Stage 4.3 advanced trigger config; R171 (E4.7): the family
         // catalog now rides the unified R152-R170 engine (WaveformRuleStream
@@ -2467,9 +2482,23 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (e.Key == Key.A)
             {
-                OnAutoSet(AutoSetButton, new RoutedEventArgs());
-                e.Handled = true;
-                ConfigHint.Text = "A — Auto-set.";
+                // R654 (F2): the two auto-sets are one key apart because
+                // they are two different promises. A = the RESCUE (R282y:
+                // a VISIBLE trace is NEVER touched). Shift+A = the bench
+                // AUTOSET, which moves the time base too — the thing the
+                // rescue is forbidden to do.
+                if ((Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift)
+                {
+                    OnFullAutoSet(FullAutoSetButton, new RoutedEventArgs());
+                    e.Handled = true;
+                    ConfigHint.Text = "Shift+A — Full auto-set.";
+                }
+                else
+                {
+                    OnAutoSet(AutoSetButton, new RoutedEventArgs());
+                    e.Handled = true;
+                    ConfigHint.Text = "A — Auto-set (Shift+A for the full one).";
+                }
             }
             else if (e.Key == Key.F9)
             {
@@ -4318,6 +4347,7 @@ namespace Enf.OcsFFT.App.Views
             var next_trigEdge = _trigEdge;
             var next_trigCoupling = _trigCoupling;
             var next_trigBand = _trigBand;
+            var next_trigHyst = _trigHyst;
             var next_trigStable = _trigStable;
             var next_pulseMin = _pulseMin;
             var next_pulseMax = _pulseMax;
@@ -4381,6 +4411,20 @@ namespace Enf.OcsFFT.App.Views
                 if (error == null && next_trigBand <= 0)
                 {
                     error = "noise-reject band must be > 0";
+                }
+            }
+            // R654 (F6): the hysteresis knob belongs to the NON-edge
+            // families (the Edge family states its band through the
+            // coupling knob beside it). A negative band is refused rather
+            // than silently floored: a sticky band is a safety rail, and a
+            // rail the operator thinks is set but is not is worse than no
+            // rail at all.
+            if (next_trigType != 0 && TrigHystBox != null)
+            {
+                next_trigHyst = Parse(TrigHystBox.Text, 0, ref error, "trigger hysteresis");
+                if (error == null && next_trigHyst < 0)
+                {
+                    error = "trigger hysteresis must be >= 0";
                 }
             }
             if (next_trigType == 0 && next_trigCoupling == TriggerCoupling.HfReject)
@@ -4526,6 +4570,7 @@ namespace Enf.OcsFFT.App.Views
                 _trigEdge = next_trigEdge;
                 _trigCoupling = next_trigCoupling;
                 _trigBand = next_trigBand;
+                _trigHyst = next_trigHyst;
                 _trigStable = next_trigStable;
                 _pulseMin = next_pulseMin;
                 _pulseMax = next_pulseMax;
@@ -4767,6 +4812,18 @@ namespace Enf.OcsFFT.App.Views
                 _singleArmTimer.Stop();
                 _singleArmTimer.Start();
             }
+            else if (_triggerMode && !_autoMode)
+            {
+                // R654 (F6): THE WAITING STATE, which the row asked for and
+                // only Single had. A continuous triggered run that never
+                // fires looks exactly like a dead instrument — the same
+                // complaint that produced R282m, one mode over. AUTO is
+                // excluded on purpose: its own free-run fallback already
+                // answers the question by drawing something.
+                EnsureSingleArmTimer();
+                _singleArmTimer.Stop();
+                _singleArmTimer.Start();
+            }
         }
 
         /// <summary>R282m: the single's armed watchdog — 5 s without a
@@ -4783,7 +4840,24 @@ namespace Enf.OcsFFT.App.Views
             _singleArmTimer.Tick += delegate
             {
                 if (_singleArmTimer != null) _singleArmTimer.Stop();
-                if (!_running || !_singleShot || _captureCount > 0) return;
+                if (!_running || _captureCount > 0) return;
+                if (!_singleShot)
+                {
+                    // R654 (F6): the same watchdog, speaking for a
+                    // continuous triggered run.
+                    if (!_triggerMode || _autoMode) return;
+                    ConfigHint.Text = "Triggered \u2014 still WAITING after 5 s: no capture yet ("
+                        + TriggerTypeName() + " on CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
+                        + " @ " + RawTrigLevel().ToString("+0.###;-0.###", CultureInfo.InvariantCulture)
+                        + " raw, " + (_trigEdge == TriggerEdge.Falling ? "falling" : "rising")
+                        + (_trigHyst > 0
+                            ? ", hysteresis " + _trigHyst.ToString("0.###", CultureInfo.InvariantCulture) + " V"
+                            : "")
+                        + "). Check the level / edge / channel, widen the hysteresis if the signal is chattering, "
+                        + "or switch Mode to Triggered (auto) to see the trace anyway.";
+                    UpdateStatus();
+                    return;
+                }
                 ConfigHint.Text = "Single \u2014 still ARMED after 5 s: the trigger has not fired ("
                     + TriggerTypeName() + " on CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
                     + " @ " + RawTrigLevel().ToString("+0.###;-0.###", CultureInfo.InvariantCulture)
@@ -5246,7 +5320,12 @@ namespace Enf.OcsFFT.App.Views
                 // mid-run is not DRAWN here either — it is still measured
                 // (the window is real; the census and the stats panel keep
                 // its numbers).
-                bool showCh = _chanVisible == null || _chanVisible[ch];
+                // R654 (F5): while the display is held the window is
+                // still retained, still tapped and still measured — it is
+                // simply not DRAWN. Everything above this line is the
+                // acquisition continuing; everything below it is the
+                // display, and only the display is frozen.
+                bool showCh = (_chanVisible == null || _chanVisible[ch]) && !_displayHold;
                 double[] view = showCh ? Transform(ch, window) : null;
                 if (showCh && display == 0)
                 {
@@ -5339,7 +5418,10 @@ namespace Enf.OcsFFT.App.Views
                   + maxWindowLength + ", examined " + result.Examined + " samples)"
                 : "NO TRIGGER — tail shown (source exhausted or stopped)";
             UpdateStatus();
-            UpdateCursorReadout();   // stage 4.4: fresh window under the cursors
+            // R654 (F5): a held readout keeps describing the trace that is
+            // on screen. A frozen trace under live numbers is a lie with
+            // two sources.
+            if (!_displayHold) UpdateCursorReadout();   // stage 4.4: fresh window under the cursors
             if (display == 0) DrawReference();   // stage 4.9: overlay on the triggered grid
             if (display == 0) DrawMath();        // R104: the math channel rides the same grid
             if (display == 0) DrawMask();        // R123 (E3.1 UI): the pass/fail mask rides the same grid
@@ -6106,6 +6188,7 @@ namespace Enf.OcsFFT.App.Views
                 : (int)SelectedTransferK();
             config["trig.coupling"] = Math.Max(0, TrigCouplingCombo.SelectedIndex);
             config["trig.reject"] = ParseScalar(TrigRejectBox.Text);
+            config["trig.hyst"] = ParseScalar(TrigHystBox.Text);   // R654 (F6)
             config["display.mode"] = Math.Max(0, DisplayCombo.SelectedIndex);
             config["trig.type"] = TrigTypeCombo.SelectedIndex;
             config["trig.channel"] = TrigChannelCombo.SelectedIndex;
@@ -6319,6 +6402,8 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             if (config.ContainsKey("trig.coupling")) TrigCouplingCombo.SelectedIndex = (int)CfgDouble(config, "trig.coupling", 0);
+            if (config.ContainsKey("trig.hyst")) TrigHystBox.Text = CfgDouble(config, "trig.hyst", 0)
+                .ToString("0.####", CultureInfo.InvariantCulture);   // R654 (F6)
             if (config.ContainsKey("trig.reject")) TrigRejectBox.Text = CfgDouble(config, "trig.reject", 0.05).ToString("R", CultureInfo.InvariantCulture);
             if (config.ContainsKey("display.mode")) DisplayCombo.SelectedIndex = (int)CfgDouble(config, "display.mode", 0);
             // R267: the external front end + the position pair restore
@@ -7134,6 +7219,30 @@ namespace Enf.OcsFFT.App.Views
         private void AnnounceAcquiredRate(double rateHz, ScopeTapProducer producer)
         {
             if (rateHz <= 0 || double.IsNaN(rateHz) || double.IsInfinity(rateHz)) return;
+            // R654 (F4): the boundary is a SAMPLE INDEX, not an event. The
+            // log keeps (epoch, rate, first sample) so a later reader can
+            // ask what rate produced sample N and whether a window spans
+            // two regimes — the question "how many seconds is this?" has
+            // no single answer across a boundary.
+            try
+            {
+                if (_rateEpochs == null)
+                {
+                    _rateEpochs = new Enf.OcsFFT.Core.Capture.RateEpochLog(rateHz, LifetimeSamples());
+                }
+                else if (rateHz != _rateEpochs.RateHz)
+                {
+                    long at = LifetimeSamples();
+                    double was = _rateEpochs.RateHz;
+                    long epoch = _rateEpochs.Advance(rateHz, at);
+                    _rateBoundaryNote = "rate boundary at sample "
+                        + at.ToString("N0", CultureInfo.InvariantCulture)
+                        + ": " + FormatRate(was) + "S/s → " + FormatRate(rateHz)
+                        + "S/s (epoch " + epoch.ToString(CultureInfo.InvariantCulture)
+                        + ") — a window that spans it has two time bases";
+                }
+            }
+            catch (ArgumentException) { }
             // The hub skips a same-rate allocation, and rechecks ownership on
             // every CAS retry. No shared last-rate cache survives a restart.
             ScopeTapHub.TrySetStreamRate(producer, rateHz);
@@ -7960,6 +8069,16 @@ namespace Enf.OcsFFT.App.Views
 
         private double _rateHz = 2.5e6;   // R266: the log dial's value (decade × mantissa)
 
+        // R654 (F4): the rate's own identity across this run. The row's
+        // complaint was that a finite per-frame rate and a change counter
+        // existed but no EPOCH did — so a consumer holding samples across
+        // a change had to compute seconds as samples/currentRate, which is
+        // only true when the rate never moved. HighRes halves the acquired
+        // stream mid-run (R282as), so that case is real here, not
+        // theoretical.
+        private Enf.OcsFFT.Core.Capture.RateEpochLog _rateEpochs;
+        private string _rateBoundaryNote;
+
         private void OnRateDialChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (RateDecadeSlider == null || RateMantissaSlider == null || RateReadout == null)
@@ -8018,6 +8137,14 @@ namespace Enf.OcsFFT.App.Views
             }
             _streamTimer.Stop();
             if (_singleArmTimer != null) _singleArmTimer.Stop();   // R282m: the watchdog dies with the run
+            // R654 (F5): a Stop releases the hold. A frozen display over a
+            // stopped instrument is two freezes with one button to undo
+            // them — the operator presses Run and nothing appears.
+            if (_displayHold)
+            {
+                _displayHold = false;
+                if (HoldButton != null) HoldButton.Content = "Hold";
+            }
             if (_autoTimer != null) _autoTimer.Stop();   // R236: AUTO's watchdog dies with the run
             _stopTriggered = true;
             _triggerGeneration++; // invalidate any queued callbacks from the task
@@ -8116,7 +8243,15 @@ namespace Enf.OcsFFT.App.Views
             if (!_running || _triggerMode) return;
             _uiTickFires++;   // R282at-B6 census tf=: the tick's own SURVIVAL count (utk measures cost, tf measures life — the starved bench read utk=0 for whole runs because the tick never ran)
             long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            PublishDrainInputs();   // R282at part B (law 2): the frozen snapshot refreshes at the tick head — the worker's next tick sees every knob
+            // R654 (F5): the hold lives HERE, at the snapshot. Not at the
+            // chart and not at the timer: the R282at snapshot is already
+            // the one thing every consumer on this side reads, so freezing
+            // it freezes the trace, the cursors and the measurement strip
+            // together and in agreement. The capture task never learns
+            // about it — the ring keeps filling at full rate.
+            if (!_displayHold)
+            {
+                PublishDrainInputs();   // R282at part B (law 2): the frozen snapshot refreshes at the tick head — the worker's next tick sees every knob
             // R282at-B6: the tick's REWRITE call is RETIRED — the B5
             // generation law owns the rewrite (the composition hook
             // consumes the newest unseen pull once per pass, coalesced).
@@ -8127,6 +8262,7 @@ namespace Enf.OcsFFT.App.Views
             // its own duties: the inputs refresh, the single's perform,
             // XY/persistence, the cursors, the readout throttle, the
             // census second.
+            }
 
             // R282at (the self-join law, agent 3 F-08): the worker SIGNALS
             // the single's auto-stop from its own half; the UI half
@@ -8137,6 +8273,10 @@ namespace Enf.OcsFFT.App.Views
                 Stop("Single (rolling): one window captured — Run resumes the stream.");
                 return;
             }
+            // R654 (F5): a held display draws nothing new. The single's
+            // auto-stop above still runs — a freeze must never wedge a
+            // state machine, only the pixels.
+            if (_displayHold) return;
             if (DisplayMode == 1) RenderXy();
             if (DisplayMode == 2) RenderPersistenceRolling();
 
@@ -10450,6 +10590,14 @@ namespace Enf.OcsFFT.App.Views
         private void RenderRollingLiveView(bool seriesRewrite)
         {
             if (!_running || DisplayMode != 0 || _viewLocked) return;
+            // R654 (F5): HOLD freezes the DISPLAY, and the gate sits here
+            // rather than at the composition hook so that every caller is
+            // frozen by one statement instead of each remembering to ask.
+            // The hook above keeps its pinned shape (R282ah/R282ai/B5/B6:
+            // the frame owns only the viewport pin), the drain keeps
+            // running, and the record keeps filling — the release shows
+            // the LATEST frame, which is the whole difference from Stop.
+            if (_displayHold) return;
             if (_sources == null) return;
             // R282at A5 (the heal as a queued request): the render tick
             // performs what the census asked — the ~2 MB/event rebuild
@@ -13507,6 +13655,58 @@ namespace Enf.OcsFFT.App.Views
             return false;
         }
 
+        /// <summary>R654 (F4 + F5): the two run-state facts that used to be
+        /// invisible — a rate boundary inside this run, and a frozen
+        /// display. Both are states an operator can be IN without being
+        /// told, and both make every number on the panel mean something
+        /// different.</summary>
+        private string RunStateSegment()
+        {
+            string suffix = "";
+            if (_displayHold)
+            {
+                suffix += "  |  HOLD (display frozen, acquisition running)";
+            }
+            if (_rateEpochs != null && _rateEpochs.MarkCount > 1)
+            {
+                suffix += "  |  rate epoch "
+                    + _rateEpochs.Epoch.ToString(CultureInfo.InvariantCulture)
+                    + (_rateBoundaryNote != null ? " · " + _rateBoundaryNote : "");
+
+                // R654 (F4): the epoch number alone is a fact about the
+                // RUN. This is the fact about the WINDOW YOU ARE READING,
+                // which is the one that can make a number wrong: if the
+                // visible span straddles a boundary, then every seconds
+                // figure derived from samples/currentRate is wrong, and
+                // wrong SILENTLY. Measured in the mirror: 1 s at 48 kS/s
+                // followed by 1 s at 480 kS/s is a 2.000 s record that the
+                // naive division reads as 1.100 s. So the span is named
+                // with the log's own piecewise arithmetic and the sample
+                // where the rate changed is printed beside it.
+                long newest = LifetimeSamples();
+                long oldest = newest - VisibleSampleSpan();
+                if (oldest < 0) oldest = 0;
+                if (_rateEpochs.SpansBoundary(oldest, newest))
+                {
+                    double trueSeconds = _rateEpochs.SecondsBetween(oldest, newest);
+                    suffix += " · THIS WINDOW CROSSES IT at sample "
+                        + _rateEpochs.BoundaryBetween(oldest, newest)
+                            .ToString("N0", CultureInfo.InvariantCulture)
+                        + " (epoch " + _rateEpochs.EpochAt(oldest)
+                            .ToString(CultureInfo.InvariantCulture)
+                        + "→" + _rateEpochs.EpochAt(newest)
+                            .ToString(CultureInfo.InvariantCulture)
+                        + "): it is " + trueSeconds.ToString("G4", CultureInfo.InvariantCulture)
+                        + " s, not " + (_activeSampleRate > 0
+                            ? ((newest - oldest) / _activeSampleRate)
+                                .ToString("G4", CultureInfo.InvariantCulture)
+                            : "?")
+                        + " s";
+                }
+            }
+            return suffix;
+        }
+
         private void UpdateStatusInner()
         {
             string tier = _profile.Tier.Label();
@@ -13526,6 +13726,13 @@ namespace Enf.OcsFFT.App.Views
                     // runs printed NOTHING (ENF: "census is not printed in
                     // trigger"). The call both feeds this line and writes
                     // the per-second log.
+                    // R654 (F4 + F5): the run-state segment sits BEFORE
+                    // the census tail on purpose. R256 pinned the GC
+                    // segment as the LAST term of this branch so that the
+                    // census writer can never be dropped by an edit that
+                    // appends past it, and that pin is worth more than the
+                    // word "suffix" in this method's name.
+                    + RunStateSegment()
                     + "  |  GC " + UpdateGcRates();
             }
             else
@@ -13549,6 +13756,7 @@ namespace Enf.OcsFFT.App.Views
                           + "  |  buf " + FormatRate(LiveBacklog()) + " · vis " + FormatRate(_activeSampleRate * _rollingWindowSeconds) + "/ch · ser " + FormatRate(ScopeChart.MaxStreamPoints()) + "/ch"
                         : "idle")
                     + ((_lastTriggerStatus.Length > 0 && !_running) ? "  |  " + _lastTriggerStatus : "")
+                    + RunStateSegment()   // R654 (F4 + F5)
                     + (_recorder != null
                         ? "  |  rec CH" + (_recChannel + 1) + " "
                           + (_recorder.BytesWritten / 1048576.0).ToString("F1", CultureInfo.InvariantCulture) + " MB"
@@ -16330,6 +16538,214 @@ namespace Enf.OcsFFT.App.Views
         // ~100..4300) sit thousands of divisions off the ±4 graticule and
         // the trace is invisible while the data flows.
         // ==================================================================
+        // ==================================================================
+        // R654 (F5): HOLD — freeze the display, keep acquiring.
+        // ==================================================================
+        private void OnDisplayHold(object sender, RoutedEventArgs e)
+        {
+            if (!_displayHold)
+            {
+                _displayHold = true;
+                _holdSamplesAtStart = LifetimeSamples();
+                _holdCapturesAtStart = _captureCount;
+                if (HoldButton != null) HoldButton.Content = "Held";
+                ConfigHint.Text = _running
+                    ? "HOLD — the display is frozen; the board keeps acquiring and the record keeps filling. "
+                      + "Cursors and measurements describe the frozen window. Press Hold again to rejoin the live stream."
+                    : "HOLD — the display is frozen. The scope is not running, so nothing is arriving behind it; "
+                      + "press Run to acquire while held.";
+            }
+            else
+            {
+                long grew = LifetimeSamples() - _holdSamplesAtStart;
+                int caps = _captureCount - _holdCapturesAtStart;
+                _displayHold = false;
+                if (HoldButton != null) HoldButton.Content = "Hold";
+                ConfigHint.Text = "Hold released — "
+                    + (grew > 0
+                        ? grew.ToString("N0", CultureInfo.InvariantCulture) + " samples arrived while frozen"
+                        : "no new samples arrived while frozen")
+                    + (caps > 0
+                        ? " and " + caps.ToString(CultureInfo.InvariantCulture) + " capture(s) landed behind it"
+                        : "")
+                    + ". The display is live again.";
+            }
+            UpdateStatus();
+        }
+
+        /// <summary>R654 (F5): the ring's lifetime input — the honest answer
+        /// to "did the instrument keep working while I was reading?". Not a
+        /// count of what is retained (the ring overwrites); the count of
+        /// what ARRIVED.</summary>
+        /// <summary>R654 (F4): how many samples the visible window holds —
+        /// the span a seconds figure would be computed over. Rolling reads
+        /// its own width; a triggered run reads the capture.</summary>
+        private long VisibleSampleSpan()
+        {
+            if (_triggerMode) return (long)(_preSamples + _postSamples);
+            double seconds = _rollingWindowSeconds > 0 ? _rollingWindowSeconds : 0;
+            double rate = _activeSampleRate > 0 ? _activeSampleRate : 0;
+            double n = seconds * rate;
+            if (n <= 0 || double.IsNaN(n) || double.IsInfinity(n)) return 0;
+            return (long)n;
+        }
+
+        private long LifetimeSamples()
+        {
+            long total = 0;
+            if (_deepBuffer != null)
+            {
+                for (int ch = 0; ch < _deepBuffer.Length; ch++)
+                {
+                    if (_deepBuffer[ch] == null) continue;
+                    long n = _deepBuffer[ch].TotalAppended;
+                    if (n > total) total = n;
+                }
+            }
+            return total;
+        }
+
+        // ==================================================================
+        // R654 (F2): FULL AUTO-SET — the horizontal and the trigger too.
+        //
+        // The button beside this one is a RESCUE and must stay one: R282y
+        // is the owner's own order that a VISIBLE trace is never moved
+        // («چنل دو من دی سی بود ... ولی اتو سد عملا اوردش وسط»). That law
+        // makes a bench AUTOSET impossible from the same button, because a
+        // bench AUTOSET moves everything on purpose. So this is a SECOND,
+        // explicit action: it says what it will do, it does it to the
+        // panel's own sliders, and every value it writes is one the
+        // operator can see and undo.
+        // ==================================================================
+        private void OnFullAutoSet(object sender, RoutedEventArgs e)
+        {
+            if (!_running && IsLazyFileCapture && !_deepWindowFullRate)
+            {
+                ConfigHint.Text = "Full auto-set: choose Go to sample for a full-rate file window first — "
+                    + "the sparse preview cannot measure a period.";
+                return;
+            }
+            int ch = Math.Max(0, Math.Min(_enable.Length - 1, _trigChannel));
+            if (_enable[ch].IsChecked != true)
+            {
+                ch = -1;
+                for (int k = 0; k < _enable.Length; k++)
+                {
+                    if (_enable[k].IsChecked == true) { ch = k; break; }
+                }
+            }
+            if (ch < 0)
+            {
+                ConfigHint.Text = "Full auto-set: every channel is off.";
+                return;
+            }
+
+            // The freshest RAW window, exactly as the rescue reads it: the
+            // last captured window if one exists, else the rolling tail.
+            double[] scan = null;
+            int scan0 = 0, scan1 = -1;
+            double[] window = _deepWindow[ch];
+            if (window != null && window.Length > 0)
+            {
+                scan = window;
+                scan0 = 0;
+                scan1 = window.Length - 1;
+            }
+            else if ((_running || _loadedCapture == null) && _deepBuffer[ch].Count > 0)
+            {
+                int n = _deepBuffer[ch].CopyTail(_statsTail);
+                scan = _statsTail;
+                scan0 = 0;
+                scan1 = n - 1;
+            }
+            if (scan == null || scan1 < scan0)
+            {
+                ConfigHint.Text = "Full auto-set: no data on CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                    + " yet — press Run first.";
+                return;
+            }
+
+            double fs = _activeSampleRate > 0 ? _activeSampleRate : _sources[ch].SampleRateHz;
+            AutoSetPlan plan = AutoSet.Plan(scan, scan0, scan1, fs,
+                VdivValues, SdivLadderValues, 10.0, 8.0);
+            if (plan.VdivIndex < 0)
+            {
+                ConfigHint.Text = "Full auto-set: " + plan.Reason;
+                return;
+            }
+
+            // Apply to the PANEL's own controls — never to a hidden copy.
+            _vdiv[ch].Value = plan.VdivIndex;
+            double posDiv = plan.PositionDiv;
+            if (posDiv < _position[ch].Minimum) posDiv = _position[ch].Minimum;
+            if (posDiv > _position[ch].Maximum) posDiv = _position[ch].Maximum;
+            _position[ch].Value = posDiv;
+            if (plan.Periodic && plan.TimeDivIndex >= 0 && SdivSlider != null)
+            {
+                SdivSlider.Value = plan.TimeDivIndex;
+                _sdivIndex = plan.TimeDivIndex;
+            }
+            if (plan.TriggerUsable)
+            {
+                TrigLevelBox.Text = plan.TriggerLevel.ToString("0.####", CultureInfo.InvariantCulture);
+                if (TrigEdgeCombo != null && TrigEdgeCombo.SelectedIndex == 1 && plan.TriggerRising)
+                {
+                    TrigEdgeCombo.SelectedIndex = 0;
+                }
+                if (TrigChannelCombo != null && TrigChannelCombo.Items.Count > ch)
+                {
+                    TrigChannelCombo.SelectedIndex = ch;
+                }
+            }
+            string note = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture) + " — " + plan.Reason;
+
+            // R654 (F3): the rate is the last decision, and it is the one
+            // that needs the measurement the plan just made. The ceiling
+            // is the board's, not a wish: the ADC sampling window caps it
+            // (AN5354) and the 2 MS/s transport caps that.
+            if (plan.Periodic)
+            {
+                double boardCeiling = 2000000.0;
+                try
+                {
+                    boardCeiling = Math.Min(2000000.0,
+                        AdcSampleTimeTable.MaxRateHz(AdcSampleTimeX10(), AdcResolutionBits()));
+                }
+                catch (Exception) { }
+                Enf.OcsFFT.Core.Capture.RateChoice choice =
+                    // R654 (F3): the chooser rides the PRODUCT'S OWN
+                    // ladder (R70/R248-3/R251f, 10 kS/s .. 10 GS/s), not a
+                    // ladder of its own. A second list would have been a
+                    // second truth: the dial, the legacy index map and the
+                    // auto-set would each have had their own idea of what
+                    // a nameable rate is, and they would drift the first
+                    // time a rung was added for a bench reason.
+                    Enf.OcsFFT.Core.Capture.RatePlan.Suggest(plan.MeasuredHz,
+                        RateLadderValues, boardCeiling, SelectedSampleRate());
+                if (choice.Unchanged || choice.RateHz <= 0)
+                {
+                    note += "  ·  " + choice.Reason;
+                }
+                else if (_running)
+                {
+                    // The rate dial renegotiates the board — one of the
+                    // three settings the option audit itself calls "by
+                    // design" stop-the-run. An auto-set must not stop a
+                    // running instrument behind the operator's back.
+                    note += "  ·  " + choice.Reason
+                        + " Stop and Run to adopt it (the rate renegotiates the board).";
+                }
+                else
+                {
+                    SetRateDial(choice.RateHz);
+                    note += "  ·  " + choice.Reason;
+                }
+            }
+            ConfigHint.Text = note;
+            OnAcquisitionConfigChanged(this, null);
+            UpdateStatus();
+        }
+
         private void OnAutoSet(object sender, RoutedEventArgs e)
         {
             if (!_running && IsLazyFileCapture && !_deepWindowFullRate)
@@ -17396,52 +17812,72 @@ namespace Enf.OcsFFT.App.Views
         /// (non-edge types). Every family but Window rides the unified
         /// R152-R170 engine; Window keeps its stage-4.3 band engine until
         /// the unified engine grows a band kind.</summary>
+        /// <summary>R654 (F6): stamp the panel's hysteresis onto a rule.
+        /// The knob is in DISPLAY volts and the rule's levels are RAW, so
+        /// the band rides the channel's own volts-to-raw delta — the same
+        /// conversion BuildEdgeStream has used for the noise-reject band
+        /// since R180. A band converted with the wrong scale is a band
+        /// that silently does nothing (or everything).</summary>
+        private WaveformRule Hyst(WaveformRule rule)
+        {
+            if (rule != null) rule.Hysteresis = RawHysteresis();
+            return rule;
+        }
+
+        private double RawHysteresis()
+        {
+            if (_trigHyst <= 0 || _chanCfg == null || _chanCfg.Length == 0) return 0;
+            int ch = Math.Max(0, Math.Min(_chanCfg.Length - 1, _trigChannel));
+            double raw = _chanCfg[ch].RawDeltaFromVolts(_trigHyst);
+            return raw > 0 ? raw : 0;
+        }
+
         private IStreamTrigger BuildAdvancedTrigger(double sampleRateHz, double rawLevel)
         {
             _setupHoldFeed = null;   // R282at-B24: only case 11 leaves it non-null
             switch (_trigType)
             {
                 case 1:
-                    return new WaveformRuleStream(PulseWidthRule(rawLevel, _trigEdge,
-                        _pulseCondition, _pulseMin, _pulseMax), sampleRateHz, _holdoffSeconds);
+                    return new WaveformRuleStream(Hyst(PulseWidthRule(rawLevel, _trigEdge,
+                        _pulseCondition, _pulseMin, _pulseMax)), sampleRateHz, _holdoffSeconds);
                 case 2:
                     // Thresholds are in the comparator's display-oriented
                     // raw scale; its input sign is adapted once at the edge.
                     return new WindowTrigger(OrientedLevel(_trigLower), OrientedLevel(_trigUpper),
-                        _windowEvent);
+                        _windowEvent, RawHysteresis());
                 case 3:
                     return new WaveformRuleStream(
-                        RuntRule(OrientedLevel(_trigLower), OrientedLevel(_trigUpper), _runtDirection),
+                        Hyst(RuntRule(OrientedLevel(_trigLower), OrientedLevel(_trigUpper), _runtDirection)),
                         sampleRateHz, _holdoffSeconds);
                 case 4:
-                    return new WaveformRuleStream(GlitchRule(rawLevel, _glitchPolarity, _glitchMax),
+                    return new WaveformRuleStream(Hyst(GlitchRule(rawLevel, _glitchPolarity, _glitchMax)),
                         sampleRateHz, _holdoffSeconds);
                 case 5:
-                    return new WaveformRuleStream(TimeoutRule(rawLevel, _timeoutSeconds),
+                    return new WaveformRuleStream(Hyst(TimeoutRule(rawLevel, _timeoutSeconds)),
                         sampleRateHz, _holdoffSeconds);
                 case 6:
-                    return new WaveformRuleStream(NthEdgeRule(rawLevel,
-                        _trigEdge, _nthEdgeCount),
+                    return new WaveformRuleStream(Hyst(NthEdgeRule(rawLevel,
+                        _trigEdge, _nthEdgeCount)),
                         sampleRateHz, _holdoffSeconds);
                 case 7:
                 case 8:
-                    return new WaveformRuleStream(RiseFallTimeRule(_trigType == 7,
-                        OrientedLevel(_trigLower), OrientedLevel(_trigUpper), _rfMin, _rfMax),
+                    return new WaveformRuleStream(Hyst(RiseFallTimeRule(_trigType == 7,
+                        OrientedLevel(_trigLower), OrientedLevel(_trigUpper), _rfMin, _rfMax)),
                         sampleRateHz, _holdoffSeconds);
                 case 9:
                 {
                     IStreamTrigger arm = new WaveformRuleStream(
-                        EdgeRule(OrientedLevel(_cmbLevelA), _cmbRisingA), sampleRateHz, 0);
+                        Hyst(EdgeRule(OrientedLevel(_cmbLevelA), _cmbRisingA)), sampleRateHz, 0);
                     IStreamTrigger fire = new WaveformRuleStream(
-                        EdgeRule(OrientedLevel(_cmbLevelB), _cmbRisingB), sampleRateHz, 0);
+                        Hyst(EdgeRule(OrientedLevel(_cmbLevelB), _cmbRisingB)), sampleRateHz, 0);
                     return new SequenceTrigger(arm, fire, _cmbWindowSeconds, sampleRateHz, _holdoffSeconds);
                 }
                 case 10:
                 {
                     IStreamTrigger arm = new WaveformRuleStream(
-                        EdgeRule(OrientedLevel(_cmbLevelA), _cmbRisingA), sampleRateHz, 0);
+                        Hyst(EdgeRule(OrientedLevel(_cmbLevelA), _cmbRisingA)), sampleRateHz, 0);
                     IStreamTrigger fire = new WaveformRuleStream(
-                        EdgeRule(OrientedLevel(_cmbLevelB), _cmbRisingB), sampleRateHz, 0);
+                        Hyst(EdgeRule(OrientedLevel(_cmbLevelB), _cmbRisingB)), sampleRateHz, 0);
                     return new EventCountTrigger(arm, fire, _cmbEvents, sampleRateHz, _holdoffSeconds);
                 }
                 case 11:

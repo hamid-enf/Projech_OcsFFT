@@ -24,14 +24,23 @@ LIVE = {  # name -> why it is live (documentation only)
     "Statistics": "scope measure path",
     "GateWindow": "scope measure path",
     "TopBase": "autoset / measures",
+    # R654: AN ORPHAN CAME BACK, which is the direction this census was
+    # built to notice and the direction it had never once reported. The
+    # full auto-set (F2) has to answer "how many periods fit on the
+    # screen", and that is Frequency's whole job -- so AutoSetPlan calls
+    # it and the orphan web Phase -> Frequency -> Median now has a
+    # production root. Median rides inside Frequency, so it is live too:
+    # a web is entered at one node, not member by member.
+    "Frequency": "the full auto-set's time base (R654/F2)",
+    "Median": "inside Frequency, which the auto-set calls (R654/F2)",
 }
-# The orphan WEB: Phase -> Delay, Phase -> Frequency -> Median (a
-# self-contained cluster, no production root) + three standalones.
+# The orphan WEB: Phase -> Delay (a self-contained cluster, no
+# production root) + three standalones.
 # (DmmAnalysis does NOT call Frequency -- it carries its own engine
 # under a comment claiming "same engine, one truth", which is a
 # prose claim, not a call; the live counter is RunningMeasurements.)
 ORPHANS = ("Area", "Delay", "Phase", "Overshoot", "Preshoot",
-           "Frequency", "Median", "AddMeasurement")
+           "AddMeasurement")
 
 
 def check(name, cond, detail=""):

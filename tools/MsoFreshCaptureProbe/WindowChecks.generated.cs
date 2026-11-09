@@ -165,6 +165,9 @@ internal sealed class WindowHarness
     public readonly FakeDispatcher Dispatcher = new FakeDispatcher();
     public MixedCapture _capture;
     public int _captureSegmentLen = 13;
+    // R654 (MS-05): the extracted capture-swap paths clear the BPSK
+    // reference vector, so the fake window has to own one too.
+    public int[] _bpskReferenceBits;
     public string _sourceNote = "previous note";
     public bool _capturing;
     public bool _liveActive;
@@ -500,6 +503,7 @@ private void UpdateDepthSummary()
                 try
                 {
                     _capture = MixedDemo.Generate(DemoFs, demoDepth);
+                    _bpskReferenceBits = null;   // R654 (MS-05): a reference belongs to ONE capture
                     _captureSegmentLen = 0;
                     _sourceNote = "synthetic demo (777 Hz + comparator/counter)";
                     ApplyNewCapture(!isLiveTick);
@@ -557,6 +561,7 @@ private void UpdateDepthSummary()
                     return;
                 }
                 _capture = candidate;
+                _bpskReferenceBits = null;   // R654 (MS-05): a reference belongs to ONE capture
                 _captureSegmentLen = 0;
                 _sourceNote = note + " [Scope Tap timing and continuity unverified]"
                     + (tapDepth > ScopeTapChannel.RingCapacity
@@ -621,6 +626,7 @@ private void UpdateDepthSummary()
                         return;
                     }
                     _capture = candidate;
+                    _bpskReferenceBits = null;   // R654 (MS-05): a reference belongs to ONE capture
                     _captureSegmentLen = 0;
                     _sourceNote = fallbackNote + " [Scope Tap only; LA held: " + held
                         + "; timing and continuity unverified]" + tapDepthNote;
@@ -884,6 +890,7 @@ private void UpdateDepthSummary()
                             return;
                         }
                         _capture = candidate;
+                        _bpskReferenceBits = null;   // R654 (MS-05): a reference belongs to ONE capture
                         _captureSegmentLen = segLen;
                         string depthProvenance = words == null ? " [no board LA words]"
                             : (burstCount > 1

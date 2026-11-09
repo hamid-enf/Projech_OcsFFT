@@ -46879,6 +46879,109 @@ def check_r529_static_controls():
 CHECKS.append(("R282.529 saturation, growth scopes and exact API exception controls", check_r529_static_controls))
 
 
+def check_r654_autoset_and_rate():
+    """R654/F2+F3+F4: the full auto-set plans all five dials together, the
+    rate chooser rides the ladder under the board ceiling and says when it
+    is shape-starved, and a rate change mints a numbered epoch instead of
+    letting samples/currentRate read 1.100 s for a 2.000 s record."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r654_autoset_and_rate.py"))
+
+
+def check_r654_hold_and_hysteresis():
+    """R654/F5+F6: one freeze on the shared snapshot while acquisition keeps
+    running, and the trigger hysteresis knob that was present in the engine
+    and unreachable from the panel -- including the Window family, which
+    rides the band engine and never saw WaveformRule.Hysteresis at all."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r654_hold_and_hysteresis.py"))
+
+
+def check_r654_bpsk_link():
+    """R654/MS-05: BER against Q(sqrt(2*Eb/N0)) on a stream whose symbol
+    clock had to be recovered, the 180-degree ambiguity resolved against a
+    reference vector or paid for at 2p(1-p) differentially, and a
+    confidence flag calibrated against the cases it must refuse."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r654_bpsk_link.py"))
+
+
+# R654 -- THE FOUR CHECKS R653 WROTE AND NEVER WIRED. R653's own commit
+# message reports "all 585 checks pass (581 + 4 new)". The battery was
+# ALREADY at 585 before that round (R652b, verified by loading both
+# revisions and measuring len(CHECKS)): the four functions below it
+# defined were never added to CHECKS, so the number was right by
+# coincidence and the four mirrors it shipped as executable specs were
+# executed by nobody. That is precisely the state R640 named the mirror
+# graveyard -- a spec that keeps asserting whatever the code looked like
+# the day it was written, with nothing to say when that stops being
+# true. The census (tools/mirror_coverage.py) still ran them in its
+# UNWIRED bucket, which proves they pass their own assertions, not that
+# the battery would ever notice if they stopped.
+CHECKS.extend([
+    ("R653/A07+A08 the FFT noise floor is ENBW-normalized and the peak scan "
+     "guards the DC pocket (WIRED IN R654 -- R653 defined this check and "
+     "never registered it)", check_r653_fft_noise_and_dc),
+    ("R653/MS-11 bndPad and edgePad measured, and the shipped coefficient "
+     "deliberately kept (WIRED IN R654)", check_r653_ms11_pads),
+    ("R653/A-PC-07 the lane-edge counting fleet benchmarked by operation "
+     "count, raw retention proved (WIRED IN R654)", check_r653_la_edge_cost),
+    ("R653 Single's decision table walked on every path, and the RMS/mean "
+     "drift reproduced then disproved (WIRED IN R654)",
+     check_r653_single_and_stats),
+    ("R654/F2+F3+F4 THE AUTO-SET THAT WAS A RESCUE, THE RATE THAT WAS A "
+     "GUESS, AND THE EPOCH NOBODY MINTED. AutoSet.Plan decides V/div, "
+     "s/div, rate, position and trigger together and refuses the trigger "
+     "on a DC record instead of inventing a level; it also exposed a real "
+     "defect -- MeasurementMath.TopBase is not robust enough for a PLANNER, "
+     "because one 40 V spike on a 2 Vpp sine drags the min/max midpoint to "
+     "19.5 V, the spike owns the upper half's mode, and the plan chose "
+     "10 V/div with a 19.556 V trigger while the time base was abandoned. "
+     "TopBase is untouched (many laws pin it); the planner-side trim CLIPS "
+     "to the 0.5/99.5 percent quantiles and never drops, because dropping "
+     "would shorten the record and move every crossing interval. RatePlan "
+     "holds the ladder under the board ceiling and reports 4.0 points per "
+     "period as SHAPE STARVED rather than pretending. RateEpoch mints a "
+     "numbered boundary per applied rate: 1 s at 48 kS/s then 1 s at "
+     "480 kS/s is 2.000 s and samples/currentRate reads 1.100 s, a 45 "
+     "percent silent error. 18 laws, 6 controls",
+     check_r654_autoset_and_rate),
+    ("R654/F5+F6 ONE FREEZE, AND A KNOB THAT EXISTED EVERYWHERE EXCEPT ON "
+     "THE PANEL. The row asked for the snapshot and the frozen "
+     "cursor/measurement to be designed separately and the measured answer "
+     "is that they must not be: one freeze on the shared R282at snapshot is "
+     "synchronous by construction, three freezes are three ways to "
+     "disagree. Behind it the instrument keeps working (25,000 samples "
+     "arrived while frozen), Stop releases the hold so no freeze can wedge "
+     "a state machine, and the status bar says so. The hysteresis band was "
+     "never dead, only unexposed: a 50 Hz line resting on the level through "
+     "a noisy ground fires 136 times against 9 real edges, and the Window "
+     "family -- which rides the stage-4.3 band engine and never saw "
+     "WaveformRule.Hysteresis at all -- made 12,428 exits where a skirt "
+     "clear of the noise leaves the one real excursion. h = 0 is "
+     "bit-identical to the old comparison, so this is an addition. "
+     "14 laws, 5 controls", check_r654_hold_and_hysteresis),
+    ("R654/MS-05 THE BPSK READOUT WHOSE HARD PROBLEMS SOMEBODY ELSE HAD "
+     "SOLVED. ModulationMath already declared it: feed a BASEBAND symbol "
+     "stream, one I/Q pair per symbol -- a stream sliced at the right "
+     "instants with the right polarity is a fixture's answer, not a "
+     "measurement. BpskLink recovers the clock with a Gardner detector "
+     "(recovered BER stays under 0.00075 across a full symbol of offset "
+     "where a blind slice at the nominal instant reaches 0.47), resolves "
+     "the 180-degree ambiguity against a reference vector and FLAGS it "
+     "(unresolved, the same record reads 1.000 or 0.000 depending on which "
+     "way the loop locked and both look like measurements), prices the "
+     "reference-free cure at the textbook 2p(1-p) measured to 2.4 percent, "
+     "lands within 1.31x of Q(sqrt(2*Eb/N0)), and publishes a confidence "
+     "flag calibrated against what it must refuse -- the eye opens to 7.7 "
+     "at the right symbol rate and 2.3 at a rate wrong by one percent, "
+     "while the obvious candidate (the loop's own residual) was tried first "
+     "and discarded on the measurement. Without a reference vector the BER "
+     "is NaN and the engine says so. 9 laws, 6 controls",
+     check_r654_bpsk_link),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

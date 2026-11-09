@@ -316,6 +316,30 @@ internal sealed class ScopeStub
     private void AnnounceAcquiredRate(double rateHz, ScopeTapProducer producer)
         {
             if (rateHz <= 0 || double.IsNaN(rateHz) || double.IsInfinity(rateHz)) return;
+            // R654 (F4): the boundary is a SAMPLE INDEX, not an event. The
+            // log keeps (epoch, rate, first sample) so a later reader can
+            // ask what rate produced sample N and whether a window spans
+            // two regimes — the question "how many seconds is this?" has
+            // no single answer across a boundary.
+            try
+            {
+                if (_rateEpochs == null)
+                {
+                    _rateEpochs = new Enf.OcsFFT.Core.Capture.RateEpochLog(rateHz, LifetimeSamples());
+                }
+                else if (rateHz != _rateEpochs.RateHz)
+                {
+                    long at = LifetimeSamples();
+                    double was = _rateEpochs.RateHz;
+                    long epoch = _rateEpochs.Advance(rateHz, at);
+                    _rateBoundaryNote = "rate boundary at sample "
+                        + at.ToString("N0", CultureInfo.InvariantCulture)
+                        + ": " + FormatRate(was) + "S/s → " + FormatRate(rateHz)
+                        + "S/s (epoch " + epoch.ToString(CultureInfo.InvariantCulture)
+                        + ") — a window that spans it has two time bases";
+                }
+            }
+            catch (ArgumentException) { }
             // The hub skips a same-rate allocation, and rechecks ownership on
             // every CAS retry. No shared last-rate cache survives a restart.
             ScopeTapHub.TrySetStreamRate(producer, rateHz);

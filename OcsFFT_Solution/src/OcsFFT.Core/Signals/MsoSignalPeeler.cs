@@ -64,6 +64,19 @@ namespace Enf.OcsFFT.Core.Signals
         public double SearchTolerancePct = 8.0;
         public int Harmonics = 1;
         public bool OutputExtractedLayer = false;
+
+        /// <summary>R654 (MS-05): the KNOWN pattern, for the BPSK decode.
+        /// A bit error rate measured without one is a self-graded exam —
+        /// the row's own words were «با بردار مرجع». Null is the normal
+        /// case and the result says so rather than inventing a number.
+        /// </summary>
+        public int[] ReferenceBits;
+
+        /// <summary>R654 (MS-05): decode transitions instead of levels.
+        /// Immune to the 180° phase ambiguity without any reference, at
+        /// the measured price of 2p(1-p) in the raw error rate p.
+        /// </summary>
+        public bool DifferentialDecode = false;
     }
 
     /// <summary>R648 (MS-07): how much the locked frequency is worth.
@@ -226,6 +239,26 @@ namespace Enf.OcsFFT.Core.Signals
         /// spectrum at all. A reader that only wants the number can have
         /// it without parsing the summary string.</summary>
         public double LockQualityDb;
+
+        /// <summary>R654 (MS-05): the measured bit error rate, or NaN
+        /// when no reference vector was supplied. NaN is the honest
+        /// answer, and it is not zero.</summary>
+        public double BitErrorRate = double.NaN;
+
+        /// <summary>R654 (MS-05): how many bits that BER was measured
+        /// over — a rate without a denominator is a rumour.</summary>
+        public int BitsCompared;
+
+        /// <summary>R654 (MS-05): true when the recovered stream had to
+        /// be inverted to match the reference — the 180° ambiguity, named
+        /// instead of silently halving or doubling the BER.</summary>
+        public bool PhaseInverted;
+
+        /// <summary>R654 (MS-05): the eye opening at the recovered
+        /// instants, and whether it is open enough to trust the bits.
+        /// </summary>
+        public double EyeOpening = double.NaN;
+        public bool SymbolClockLocked;
     }
 
     public static class MsoSignalPeeler
@@ -1573,6 +1606,37 @@ namespace Enf.OcsFFT.Core.Signals
             string bits = SliceSymbolsToBits(matched, fs, symRate, 0.0);
             double outRms = ComputeRmsAc(matched);
 
+            // R654 (MS-05): the three things this readout never did.
+            // SliceSymbolsToBits above samples at a FIXED instant with
+            // offset 0.0 and believes whatever polarity the squaring loop
+            // happened to land on — a stream already sliced at the right
+            // instant with the right polarity is a stream whose hard
+            // problems were solved by whoever built the fixture. The link
+            // layer recovers the symbol clock from the data (Gardner),
+            // resolves the 180° ambiguity against a reference vector or
+            // by decoding transitions, and reports a REAL BER — or NaN,
+            // which is the honest answer when nobody supplied a pattern.
+            double sps = symRate > 0 ? fs / symRate : 0.0;
+            BpskLinkResult link = null;
+            if (sps >= 2.0 && n >= 4 * (int)Math.Round(sps))
+            {
+                link = BpskLink.Recover(matched, sps, req.ReferenceBits,
+                    req.DifferentialDecode);
+            }
+            string linkNote = link == null
+                ? " · link: the record is shorter than four symbols"
+                : " · clock " + (link.TimingLocked ? "locked" : "NOT locked")
+                    + " (eye " + link.EyeQ.ToString("0.0", CultureInfo.InvariantCulture)
+                    + ", " + (link.Bits != null ? link.Bits.Length : 0)
+                        .ToString(CultureInfo.InvariantCulture)
+                    + " symbols) · "
+                    + (double.IsNaN(link.Ber)
+                        ? "BER needs a reference vector (it is not zero)"
+                        : "BER " + link.Ber.ToString("0.0000", CultureInfo.InvariantCulture)
+                          + " over " + link.BitsCompared.ToString(CultureInfo.InvariantCulture)
+                          + " bits by " + link.AmbiguityMethod
+                          + (link.PhaseInverted ? " (the stream was INVERTED — the 180° flip, caught)" : ""));
+
             return new MsoPeelerResult
             {
                 OutputSamples = matched,
@@ -1584,10 +1648,16 @@ namespace Enf.OcsFFT.Core.Signals
                 OutputRmsVolts = outRms,
                 LockQualityDb = lockQ.Measured ? lockQ.ProminenceDb : double.NaN,
                 DecodedBitsPreview = bits,
+                BitErrorRate = link != null ? link.Ber : double.NaN,
+                BitsCompared = link != null ? (int)link.BitsCompared : 0,
+                PhaseInverted = link != null && link.PhaseInverted,
+                EyeOpening = link != null ? link.EyeQ : double.NaN,
+                SymbolClockLocked = link != null && link.TimingLocked,
                 TelemetrySummary = "BPSK Costas Lock Fc=" + FormatHz(fApprox + dfHz)
                     + " · " + lockQ.Describe()
                     + " (\u03c6=" + (phi0 * 180.0 / Math.PI).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)
                     + "\u00b0) · Sym=" + FormatHz(symRate)
+                    + linkNote
                     + (bits.Length > 0 ? (" · Bits: " + bits) : "")
             };
         }

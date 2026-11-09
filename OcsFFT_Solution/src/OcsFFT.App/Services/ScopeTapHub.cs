@@ -842,6 +842,28 @@ namespace Enf.OcsFFT.App.Services
             get { return Interlocked.Read(ref _msoBoundaryEpoch); }
         }
 
+        /// <summary>R654 (F4): THE RATE EPOCH — one monotone number every
+        /// consumer can compare instead of comparing two doubles and
+        /// hoping. A rate change is not "a different number in the
+        /// header": it is a BOUNDARY, and samples either side of it have
+        /// different time bases. Consumers that cache per-rate state (bin
+        /// widths, decimation plans, eye windows) need to know that the
+        /// boundary happened even when the rate happens to come back to
+        /// the value they already had — which a double comparison cannot
+        /// tell them. The counter never goes backwards and never repeats.
+        /// </summary>
+        public static long RateEpoch
+        {
+            get { return Interlocked.Read(ref _rateEpoch); }
+        }
+
+        private static long _rateEpoch;
+
+        internal static void AdvanceRateEpoch()
+        {
+            Interlocked.Increment(ref _rateEpoch);
+        }
+
         internal static void AdvanceMsoBoundaryEpoch()
         {
             Interlocked.Increment(ref _msoBoundaryEpoch);
@@ -1109,6 +1131,10 @@ namespace Enf.OcsFFT.App.Services
                 object epoch = sampleRateHz == now.SampleRateHz
                     && string.Equals(nextProvenance.Signature, now.Provenance.Signature, StringComparison.Ordinal)
                     ? now.MsoFeedEpoch : null;
+                // R654 (F4): the rate really moved -> the epoch moves with
+                // it, before the header is published, so no consumer can
+                // read the new rate under the old epoch.
+                if (sampleRateHz != now.SampleRateHz) AdvanceRateEpoch();
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, sampleRateHz,
                     now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch, now.Producer);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);

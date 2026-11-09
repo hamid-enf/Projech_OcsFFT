@@ -109,6 +109,11 @@ namespace Enf.OcsFFT.App.Views
 
         private ScopeTapHub.Tap _tap;
         private MixedCapture _capture;
+
+        /// <summary>R654 (MS-05): the transmitted pattern, when the
+        /// capture is one whose transmitter we wrote. Null everywhere
+        /// else, and the readout says so.</summary>
+        private int[] _bpskReferenceBits;
         // Nonzero marks a multi-burst attempt; after align/crop this is not a
         // trustworthy segment index on the view's grid. Do not export it flat.
         private int _captureSegmentLen;
@@ -1296,6 +1301,15 @@ namespace Enf.OcsFFT.App.Views
             _capture = new MixedCapture(new double[][] { composite, pureBpsk }, words, fs,
                 LogicLaws.DetectedBoardLanes(CurrentBoardCapabilities()));
             _captureSegmentLen = 0;
+            // R654 (MS-05): this demo is the one capture in the product
+            // that KNOWS what was transmitted, so it is the one capture
+            // that can carry a reference vector. The BPSK decode stage
+            // reports a real bit error rate against it, with the 180°
+            // ambiguity resolved and named. On any other capture the
+            // field stays null and the readout says the BER needs a
+            // reference vector rather than printing a number it cannot
+            // have measured.
+            _bpskReferenceBits = trueBits;
             _sourceNote = "synthetic 3-Layer Composite Demo (AM 28.35 kHz +41\u00b0 + FM 52 kHz \u221263\u00b0 + BPSK 12.12 kHz +28\u00b0)";
 
             // Clear old math cards and create the 3-stage peeling + Costas recovery chain:
@@ -2163,7 +2177,11 @@ namespace Enf.OcsFFT.App.Views
                         BandwidthOrModHz = card.PeelerBwHz,
                         SearchTolerancePct = card.PeelerTolPct,
                         Harmonics = card.PeelerHarmonics,
-                        OutputExtractedLayer = card.PeelerOutputExtracted
+                        OutputExtractedLayer = card.PeelerOutputExtracted,
+                        // R654 (MS-05): null on every real capture — a BER
+                        // without a known pattern is a self-graded exam.
+                        ReferenceBits = card.PeelerMode == MsoPeelerMode.DemodBpskCostas
+                            ? _bpskReferenceBits : null
                     };
                     MsoPeelerResult pres = MsoSignalPeeler.Process(vecA, refB, preq);
                     card.EvaluatedSamples = pres.OutputSamples;
@@ -2842,6 +2860,7 @@ namespace Enf.OcsFFT.App.Views
                 try
                 {
                     _capture = MixedDemo.Generate(DemoFs, demoDepth);
+                    _bpskReferenceBits = null;   // R654 (MS-05): a reference belongs to ONE capture
                     _captureSegmentLen = 0;
                     _sourceNote = "synthetic demo (777 Hz + comparator/counter)";
                     ApplyNewCapture(!isLiveTick);
@@ -2897,6 +2916,7 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
                 _capture = candidate;
+                _bpskReferenceBits = null;   // R654 (MS-05): a reference belongs to ONE capture
                 _captureSegmentLen = 0;
                 _sourceNote = note + " [Scope Tap timing and continuity unverified]"
                     + (tapDepth > ScopeTapChannel.RingCapacity
@@ -2961,6 +2981,7 @@ namespace Enf.OcsFFT.App.Views
                         return;
                     }
                     _capture = candidate;
+                    _bpskReferenceBits = null;   // R654 (MS-05): a reference belongs to ONE capture
                     _captureSegmentLen = 0;
                     _sourceNote = fallbackNote + " [Scope Tap only; LA held: " + held
                         + "; timing and continuity unverified]" + tapDepthNote;
@@ -3224,6 +3245,7 @@ namespace Enf.OcsFFT.App.Views
                             return;
                         }
                         _capture = candidate;
+                        _bpskReferenceBits = null;   // R654 (MS-05): a reference belongs to ONE capture
                         _captureSegmentLen = segLen;
                         string depthProvenance = words == null ? " [no board LA words]"
                             : (burstCount > 1
@@ -3314,6 +3336,7 @@ namespace Enf.OcsFFT.App.Views
                 string sourceNote = System.IO.Path.GetFileName(dlg.FileName) + " — " + note
                     + " [aligned view; Save exports a derived file]";
                 _capture = candidate;
+                _bpskReferenceBits = null;   // R654 (MS-05): a reference belongs to ONE capture
                 _captureSegmentLen = 0;
                 _openedEnfcapPath = openedPath;
                 _openedEnfcapView = candidate;

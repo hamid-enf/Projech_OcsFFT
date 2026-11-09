@@ -91,6 +91,15 @@ namespace Enf.OcsFFT.App.Views
         // the wait-announcement flag (a short ring holds the ride; it must
         // not look dead while it waits).
         private double _liveMaskFs;
+
+        // R654 (F4): the rate EPOCH the mask was applied in. _liveMaskFs
+        // answers "is the rate different now"; it cannot answer "did the
+        // rate move at all since I was applied", because a rate that
+        // leaves and comes back compares equal. That second question is
+        // the one that matters here: a boundary inside the ring means a
+        // block can be assembled from samples on BOTH sides of it, and
+        // such a block has no single bin grid to be masked against.
+        private long _liveMaskEpoch;
         private bool _liveMaskWaitAnnounced;
         // R262 (the second «یک لحظه میاد و می‌ره»): the block-combo value
         // WHEN the mask was applied. The R261 retire condition compared the
@@ -887,6 +896,20 @@ namespace Enf.OcsFFT.App.Views
                     _liveMaskGain = null;
                     _liveMaskWaitAnnounced = false;
                     HintText.Text = "The live mask retired — the run's sample rate changed (its bins changed meaning). Re-apply it on the new rate.";
+                }
+                else if (ScopeTapHub.RateEpoch != _liveMaskEpoch)
+                {
+                    // R654 (F4): the rate is back where it was, so the
+                    // comparison above is silent — and it is silent about
+                    // the wrong thing. The ring now holds samples from two
+                    // time bases, so the next block can straddle the
+                    // boundary and its bins would mean two things at once.
+                    _liveMaskGain = null;
+                    _liveMaskWaitAnnounced = false;
+                    _liveMaskEpoch = ScopeTapHub.RateEpoch;
+                    HintText.Text = "The live mask retired — the sample rate MOVED and came back (rate epoch "
+                        + ScopeTapHub.RateEpoch.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + "), so the ring spans two time bases and a block can straddle the boundary. Re-apply it.";
                 }
             }
             // R269 (his «apply mask رو می‌زنم و بعد [live] channel رو فعال
@@ -4252,6 +4275,7 @@ namespace Enf.OcsFFT.App.Views
                 // changed meaning).
                 _liveMaskGain = (double[])mask.Clone();
                 _liveMaskFs = ScopeTapHub.Current.SampleRateHz;   // R261: the ride's grid
+                _liveMaskEpoch = ScopeTapHub.RateEpoch;   // R654 (F4): and the era it belongs to
                 _liveMaskComboAtApply = SelectedBlock();   // R262: the combo at Apply (the retire law)
                 _liveMaskWaitAnnounced = false;
                 _liveMaskSummary = _lastMaskSummary;

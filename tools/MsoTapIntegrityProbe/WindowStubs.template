@@ -148,6 +148,9 @@ internal sealed class WindowHarness
     public readonly FakeDispatcher Dispatcher = new FakeDispatcher();
     public MixedCapture _capture;
     public int _captureSegmentLen = 13;
+    // R654 (MS-05): the extracted capture-swap paths clear the BPSK
+    // reference vector, so the fake window has to own one too.
+    public int[] _bpskReferenceBits;
     public string _sourceNote = "previous note";
     public bool _capturing;
     public bool _liveActive;

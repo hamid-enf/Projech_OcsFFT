@@ -1,21 +1,21 @@
 {
- "updated": "2026-11-09",
- "commit": "R282.653",
+ "updated": "2026-11-10",
+ "commit": "R282.654",
  "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
  "streams": [
   {
    "id": 1,
    "name": "Scope",
-   "done": 4,
-   "open": 17,
-   "queued": 6
+   "done": 9,
+   "open": 15,
+   "queued": 3
   },
   {
    "id": 2,
    "name": "Mixed / Measurement / Signal Lab",
-   "done": 33,
-   "open": 24,
+   "done": 34,
+   "open": 23,
    "queued": 3
   },
   {
@@ -285,6 +285,48 @@
    "front": 3,
    "closes": true,
    "work": "Benchmark and raw retention, which is what the row asked for. Counted at 200k samples x 16 lanes: the single bitwise pass costs 16x less work than one-pass-per-lane on an idle bus, 8x on PWM, and 1.9x in the worst case (uniformly random words, which no real bus produces) - it never loses. The live tick is incremental: counting the 4096-sample tail is 49x cheaper than the record and the counts are cached for O(1) idle-lane queries. Raw retention proved by source law: the counting path reads and never decimates; reduction happens only on the display side, where the chart binds its payload to twice the chart width in points - which is what the row's 'edge pyramid' was reaching for. Declared: operation counts, not wall-clock; frame-time and GC belong to A-PC-04 and B16 and stay open."
+  },
+  {
+   "round": "R654",
+   "row": "F2",
+   "front": 1,
+   "closes": true,
+   "work": "The existing A button was a RESCUE: it only acted when nothing was visible. AutoSet.Plan is a pure planner (no UI, no board) that decides all five things the row named together - V/div off the product's own ladder, s/div for 2..5 periods on screen, the rate via RatePlan, vertical position from the mean, and the trigger at 50% of the top/base amplitude. Bench: 1 kHz 2 Vpp -> 0.5 V/div, 0.0002 s/div (2.0 periods); 50 Hz 6 Vpp -> 1 and 0.005 (2.5); 20 kHz square 1 Vpp -> 0.2 and 2e-05 (4.0); 100 Hz 20 mVpp -> 0.005 V/div; 2.5 V DC keeps the time base and DECLINES the trigger. Span always lands between 3.98 and 5.97 of 8 divisions; f0 error under 0.001% across four decades. A REAL DEFECT was measured and cured on the way: MeasurementMath.TopBase is not robust enough for a PLANNER - one 40 V spike on a 2 Vpp sine drags the min/max midpoint to 19.5 V, so the upper half holds only the spike, the spike becomes the mode, and the plan chose 10 V/div with a 19.556 V trigger while Frequency found no crossings and the time base was ABANDONED. TopBase itself is NOT changed (many laws pin it); the cure is planner-side AutoSet.ClipTails, which CLIPS to the 0.5%/99.5% quantiles rather than dropping (dropping would shorten the record and move every crossing interval). After the cure the spiked record plans identically to the clean one. Evidence: tools/mirrors/mirror_r654_autoset_and_rate.py"
+  },
+  {
+   "round": "R654",
+   "row": "F3",
+   "front": 1,
+   "closes": true,
+   "work": "RatePlan.Suggest takes the reference frequency and a 20-points-per-period target, picks the smallest rung of the product's own ladder that meets it, and holds it under the link/board ceiling using the SetRateDial formula. Measured on a 1 kS/s..2 MS/s ladder with a 2 MS/s ceiling: 1 kHz -> 20 kS/s (20.0 ppp); 10 kHz -> 200 kS/s; 50 kHz -> 1 MS/s; 200 kHz -> 2 MS/s (10.0); 500 kHz -> 2 MS/s at 4.0 ppp, which is explicitly reported as SHAPE STARVED - the ceiling does not pretend to be enough. A dither guard keeps a rate that is already good enough (50 kS/s at 50 ppp for a 1 kHz reference) but re-chooses 2 MS/s -> 20 kS/s for the same reference, so the ladder neither chatters nor sticks. Operational law: OnFullAutoSet moves the rate dial only when !_running - an auto-set never stops a running instrument. Evidence: tools/mirrors/mirror_r654_autoset_and_rate.py"
+  },
+  {
+   "round": "R654",
+   "row": "F4",
+   "front": 1,
+   "closes": true,
+   "work": "A change COUNTER says the rate moved but not WHERE, so any consumer treating samples/currentRate as time prints a wrong number with no warning after a change. Counted: 1 s at 48 kS/s then 1 s at 480 kS/s is a 2.000 s record, and the naive formula reads 1.100 s - a 45% SILENT error. The cure is ScopeTapHub.RateEpoch: every applied rate mints a NUMBERED boundary that every consumer sees one copy of. Epochs after 1k->2k->1k->2k->4k are 1,2,3,4 - never repeating even when the rate itself repeats; re-applying the same rate mints no boundary, so boundaries do not inflate; a backwards boundary RAISES instead of silently rewriting history. AnnounceAcquiredRate logs the same. Evidence: tools/mirrors/mirror_r654_autoset_and_rate.py The epoch has consumers or it would be decoration: the status line names a boundary the VISIBLE window crosses and prints the piecewise duration beside the naive one, and the FFT live mask -- retired until now by a double comparison that a rate which leaves and comes back passes silently -- is retired by an epoch move, because the ring then holds two time bases and a block can straddle the boundary."
+  },
+  {
+   "round": "R654",
+   "row": "F5",
+   "front": 1,
+   "closes": true,
+   "work": "The row asked for the snapshot and the frozen cursor/measurement to be 'designed separately'; the measured answer is that they must NOT be. There is ONE freeze and it sits on the R282at snapshot that all three consumers (render, cursors, measurements) already read, because three separate freezes are three ways to disagree while one freeze on the shared source is synchronous by construction. The instrument keeps working behind it: 25 ticks of frozen display took 25,000 fresh samples and the record kept them; the release shows the LATEST frame, not the frame from the moment of the freeze - which is exactly the difference from Stop, and it is written in the product. The release also REPORTS what you missed (the lifetime TotalApplied, not a window counter). A freeze never wedges a state machine: the single's auto-stop runs BEFORE the hold gate and Stop RELEASES the hold. In triggered mode the capture is still retained, tapped and measured; only the DRAWING is skipped. The status bar prints HOLD (display frozen, acquisition running). Evidence: tools/mirrors/mirror_r654_hold_and_hysteresis.py"
+  },
+  {
+   "round": "R654",
+   "row": "F6",
+   "front": 1,
+   "closes": true,
+   "work": "Four words were left and all four are closed - three of them worked already and needed proof rather than code. (1) HYSTERESIS: the band was not dead, it was UNEXPOSED - the engine had Hyst( at more than ten sites and no knob reached it. Price counted: a 50 Hz line resting on the level through a +-20 mV noisy ground fires 136 times against 9 real edges with no band; a 50 mV band gives 10. (2) WINDOWS was the family left furthest out, because it rides the stage-4.3 band engine rather than the rule engine, so WaveformRule.Hysteresis never reached it at all: a line resting on the upper bound made 12,428 exits, a 30 mV skirt cuts that to 31 (400x) and a skirt set clear of the noise leaves 0 - the one real excursion. That is why it is a knob and not a constant. (3) h = 0 is BIT-IDENTICAL to the old comparison over 20,000 random samples in both Enter and Exit, so this is an addition and every pinned law still means what it meant. (4) The waiting state names what it waits on in both modes, and AUTO was ALREADY family-blind - its free-run fallback rides _lastWindowAt, not the rule type, so no new code was written and this round VERIFIES rather than claims it. The knob speaks volts, the engine speaks raw, the conversion is the channel's own RawDeltaFromVolts, and it persists as trig.hyst. Evidence: tools/mirrors/mirror_r654_hold_and_hysteresis.py"
+  },
+  {
+   "round": "R654",
+   "row": "MS-05",
+   "front": 2,
+   "closes": true,
+   "work": "ModulationMath had already written why this row existed: no equalization, no carrier/clock recovery, no coding - feed a BASEBAND symbol stream. A stream already sliced at the right instants with the right polarity is one whose hard problems were solved by whoever built the fixture. BpskLink.Recover solves all three. BER is a measurement now and it lands on theory: across 0..8 dB, with a 0.4-symbol timing offset deliberately baked in, the curve stays within a factor of 1.31 of Q(sqrt(2*Eb/N0)). The 180 degree ambiguity is CAUGHT, not reported: an unresolved BER reads 1.000 or 0.000 on the same record depending on which way the loop locked, and both look like measurements; with the reference vector the inversion is found and FLAGGED. The second cure needs no reference at all - differential decoding reads transitions and an inversion leaves every transition unchanged - and its price is a FORMULA, not a slogan: 2p(1-p), which holds to 2.4% against p measured from the same record. The clock comes out of the data: swept across a full symbol of timing offset the recovered BER never exceeds 0.00075 while a blind slice at the nominal instant reaches 0.47. The confidence flag was calibrated against things it must REFUSE: the eye opens to 7.7 at the right symbol rate, 2.3 at a rate wrong by one percent, 2.2 at five percent, 1.3 on noise with no signal. The obvious candidate - the loop's own residual - was tried FIRST and discarded on the measurement (0.56 for a perfectly locked loop at 0 dB vs 0.52 for a wrong-rate loop in a clean record) and is published as a diagnostic only. Without a reference vector the BER is NaN and the engine says so. Evidence: tools/mirrors/mirror_r654_bpsk_link.py Wired into the product, not just Core: RunDemodBpsk (the line that prints BPSK Costas Lock Fc=) recovers the clock and publishes the lock, the eye and the BER beside it, and the three-layer peeler demo -- the one capture that KNOWS what was transmitted -- supplies its true bits as the reference vector, so that panel shows a real BER. On every other capture the reference is null and the line says the BER needs one. DifferentialEncode was REMOVED from the product: the repository's dead-code census refused it and was right -- this is a receiver, and building the encoded test vector is the test's job."
   }
  ],
  "baseline_history": {

@@ -117,9 +117,14 @@
                         <Button x:Name="SingleButton" Content="Single" MinWidth="66" Margin="6,0,0,0" Click="OnSingle"
                                 ToolTip="Single acquisition — shortcut: S" />
                         <Button Content="Clear" MinWidth="62" Margin="6,0,0,0" Click="OnClear" />
+                        <Button x:Name="HoldButton" Content="Hold" MinWidth="62" Margin="6,0,0,0" Click="OnDisplayHold"
+                                ToolTip="R654 (F5): freeze the DISPLAY and keep acquiring. Stop freezes the display by stopping the instrument — the event you were waiting for then happens while you read the last one. Hold freezes the trace, the cursors and the measurement strip together (they all ride one snapshot) while the board keeps streaming into the record; releasing it reports how many samples arrived behind the freeze." />
                         <Button x:Name="AutoSetButton" Content="Auto-set" MinWidth="74" Margin="6,0,0,0"
                                 VerticalAlignment="Center" Click="OnAutoSet"
-                                ToolTip="Fit V/div + position of every enabled channel to its live values. Shortcut: A" />
+                                ToolTip="Fit V/div + position of every enabled channel to its live values. Shortcut: A (Shift+A runs the full auto-set beside it)" />
+                        <Button x:Name="FullAutoSetButton" Content="Full auto-set" MinWidth="92" Margin="6,0,0,0"
+                                VerticalAlignment="Center" Click="OnFullAutoSet"
+                                ToolTip="R654 (F2): the bench AUTOSET — V/div, position, TIME/DIV and the 50 % trigger level, on the trigger channel. The Auto-set button beside it is a RESCUE and stays one: by the owner's R282y order it never moves a visible trace, so it can never choose a time base. This button is the explicit opposite: it moves everything, it says exactly what it moved, and it writes to the panel's own sliders." />
                         <TextBlock Text="Mode:" VerticalAlignment="Center" Margin="12,0,6,0" />
                         <ComboBox x:Name="ModeCombo" MinWidth="150" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
                             <ComboBoxItem Content="Rolling (free run)" />
@@ -1201,6 +1206,15 @@
                     <TextBox x:Name="TrigRejectBox" Width="56" Margin="6,0,0,0" Text="0.05" TextChanged="OnAcquisitionConfigChanged"
                              ToolTip="The coupling reject knob: the hysteresis band in V (Noise reject) or the sustained width in samples (HF reject). Ignored by DC and AC." />
                     <TextBlock x:Name="TrigRejectUnit" Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
+                    <!-- R654 (F6): the advanced families' HYSTERESIS. Core's
+                         rule engine has honored a Schmitt band in every family
+                         machine since R152; until now nothing in the panel
+                         could set it, so every non-edge family ran at zero and
+                         a chattering signal fired once per noise sample. -->
+                    <TextBlock Text="Hysteresis:" VerticalAlignment="Center" Margin="12,0,6,0" />
+                    <TextBox x:Name="TrigHystBox" Width="56" Text="0" TextChanged="OnAcquisitionConfigChanged"
+                             ToolTip="The sticky band for the NON-edge trigger families (pulse, runt, glitch, timeout, Nth edge, rise/fall, window, sequence, setup and hold), in volts. A crossing must pass level+band to arm and level-band to re-arm, so a signal resting on the level stops minting one trigger per noise sample. 0 = the plain crossing, bit-identical to every pinned case. The Edge family states its own band through the coupling knob beside it." />
+                    <TextBlock Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
                 </WrapPanel>
                 <!-- Stage 4.3: per-type trigger controls (visibility set in code) -->
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
