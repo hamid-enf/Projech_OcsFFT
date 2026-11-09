@@ -3671,6 +3671,7 @@ namespace Enf.OcsFFT.App.Views
                 if (k <= dcPocket) continue;   // R272: the DC pocket — bins inside ~ENBW of DC are leakage territory, never auto-chipped
                 double hz = (double)k * binHz;
                 double db = m.Db[k];
+                bool chipRefined = false;
                 if (k == fundBin && m.InterpolatedFundamentalHz > 0)
                 {
                     hz = m.InterpolatedFundamentalHz;   // the panel's number — ONE frequency on one screen
@@ -3680,9 +3681,47 @@ namespace Enf.OcsFFT.App.Views
                         if (db < -300.0) db = -300.0;
                     }
                 }
+                else
+                {
+                    // R652 (A01 + A02, the R271 inventory’s two confirmed
+                    // P0s on this very loop): R272 routed the FUNDAMENTAL’s
+                    // chip through the panel’s own numbers and left every
+                    // OTHER chip sitting on the bin centre — one screen,
+                    // two laws, which is the exact complaint R272 was
+                    // opened for («48.8 on the chart, 50 in Measurement»).
+                    // MEASURED, on a Hann-windowed tone parked at bin
+                    // 426.667: the chip read bin 427 — 0.333 bin = 3.90 Hz
+                    // out (A01) — and printed 0.63 dB of scalloping loss as
+                    // if it were the tone’s level (A02).
+                    //
+                    // THE CURE IS NOT NEW ARITHMETIC. SpectrumMarkers.
+                    // ReadRefined already IS the shared estimator — the
+                    // user markers ride it and the panel’s f0 rides the
+                    // same selection. The chips simply never called it. One
+                    // estimator for the whole screen is D04’s law, and the
+                    // WindowMatched default is what makes A02 curable at
+                    // all: the lobe fit’s scale is the tone’s amplitude,
+                    // scalloping-free.
+                    //
+                    // F-09’S CONTRACT COMES WITH IT: presence IS the
+                    // contract, never a silent substitution. A refined chip
+                    // is marked ·ref; when the estimator declines (None, or
+                    // no local max under the bin) the raw bin stands and
+                    // the missing mark says so.
+                    SpectrumMarkerReadout chip = SpectrumMarkers.ReadRefined(
+                        m, new SpectrumMarker { Number = 0, FrequencyHz = hz },
+                        SelectedInterpolation(), true);
+                    if (chip.Refined)
+                    {
+                        hz = chip.RefinedHz;
+                        db = chip.RefinedDb;
+                        chipRefined = true;
+                    }
+                }
                 peakXList.Add(hz);
                 peakLabelList.Add(FormatFreqHz(hz) + " "
-                    + db.ToString("0.0", CultureInfo.InvariantCulture) + "dB");
+                    + db.ToString("0.0", CultureInfo.InvariantCulture) + "dB"
+                    + (chipRefined ? " ·ref" : ""));
             }
             SpectrumChart.SetPointMarkers(peakXList.ToArray(), peakLabelList.ToArray());
             MarkerReadout.Text = "";

@@ -381,7 +381,32 @@ namespace Enf.OcsFFT.Core.Signals
                 double binW = vpp / StateHistogramBins;
                 double candBase = vmin + (loIdx + 0.5) * binW;
                 double candTop = vmin + (hiIdx + 0.5) * binW;
-                int minModeSupport = Math.Max(4, (int)(0.06 * validCount));
+                // R652 (MM-02): the support gate USED TO BE max(4, 6% of
+                // the record), and that 6% was a DUTY ASSUMPTION wearing
+                // the clothes of a statistical floor. IEEE Std 181 makes
+                // no such assumption: a 3% duty pulse has two states and
+                // a top/base, it simply spends little time at the top.
+                // Because the mode support was measured against the WHOLE
+                // RECORD, any duty below ~6% (or above ~94%) was rejected
+                // no matter how clean it was, and the report silently fell
+                // back to vmin/vmax -- which is precisely the min/max
+                // reference that IEEE 181 top/base exists to replace, and
+                // it rides the overshoot.
+                //
+                // MEASURED over a duty x SNR grid with the edges scaled to
+                // the shorter state (mirror_r652_pulse_states.py): the old
+                // gate recognised 5 of 13 clean duties between 2% and 98%;
+                // this one recognises 13 of 13. The loosening was NOT free
+                // to assume -- it was paid for by sweeping 6 unimodal
+                // families (sine, triangle, sawtooth, noise-only,
+                // sine+2nd, ramp) across 8 SNRs down to 6 dB: 144 cases,
+                // ZERO false positives, at this gate and at the shipped
+                // one alike. The absolute floor rises 4 -> 8 samples so a
+                // handful of bins can never pass as a state, and the
+                // valley test (<= 45% of the SMALLER mode) tightens as the
+                // smaller mode shrinks, so a short state is held to a
+                // STRICTER separation, not a looser one.
+                int minModeSupport = Math.Max(8, (int)(0.01 * validCount));
                 int smallerMode = Math.Min(loCnt, hiCnt);
 
                 // A sine's sample histogram is naturally U-shaped: peaks
@@ -408,10 +433,37 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                 }
 
+                // R652 (MM-02), THE OTHER HALF OF THE SAME CORRECTION:
+                // dropping the duty assumption above would have bought
+                // the short-duty pulses at the price of NOISE. Measured:
+                // with the looser support gate and nothing else, 160
+                // unimodal draws produced 5 false states at 6 dB SNR and
+                // 2 at 10 dB where the old gate produced none -- a real
+                // regression, and shipping it quietly would have traded
+                // one wrong answer for another.
+                //
+                // The guard that pays for it is not another duty rule, it
+                // is the DEFINITION: A WAVEFORM WITH TWO STATES SPENDS
+                // MOST OF ITS TIME AT THEM. Noise does not -- its samples
+                // spread across the whole range, so only a third of them
+                // land in the two dwell bands. Requiring 70% of the
+                // record to sit within 8% of vpp of one level or the
+                // other costs nothing a pulse has and everything noise
+                // lacks. MEASURED: 13 of 13 clean duties from 2% to 98%
+                // AND zero false positives at 6, 10, 14 and 20 dB -- the
+                // first configuration that beats the shipped gate on BOTH
+                // axes rather than trading them.
+                //
+                // ITS COST, DECLARED: a pulse whose ramps occupy more
+                // than about 15% of the period EACH (30% of the record in
+                // transition) no longer qualifies. That is a trapezoid on
+                // its way to being a triangle, and IEEE 181 top/base is
+                // already a doubtful reading there.
                 if ((candTop - candBase) >= 0.20 * vpp
                     && smallerMode >= minModeSupport
                     && valleyCnt <= 0.45 * smallerMode
                     && loPopulation > 0 && hiPopulation > 0
+                    && (loNear + hiNear) >= 0.70 * validCount
                     && loNear >= 0.55 * loPopulation && hiNear >= 0.55 * hiPopulation)
                 {
                     long wLo = 0;

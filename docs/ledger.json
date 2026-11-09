@@ -255,6 +255,22 @@
    "front": 3,
    "closes": true,
    "work": "The half R646 left open. One primitive used four times rather than four copies: a run may touch a discontinuity but never straddle one. Also closed C37 in the owner's bug table - a P1 row that R629 had already cured and nobody moved, proved stale by running the shipped algorithm against the row's own words and the owner's own two-period acceptance criterion, with the R592 control retained so the claim stays falsifiable."
+  },
+  {
+   "round": "R652",
+   "row": "B23",
+   "front": 3,
+   "closes": false,
+   "work": "Census, not a cure. The fleet had been rebuilt twice (R646, R651) without anyone counting the result: 4 SeamRuns-capped builders + 12 segment-aware walkers + 2 facades = 0 unaccounted, and the fleet-wide property holds - no decoder still walks raw samples by level without a seam bound. Does NOT close: standard conformance of each protocol's resync is a bench question this row asks for explicitly.",
+   "why_not_closed": "A census of MECHANISM is not a certificate of STANDARD conformance. The row asks whether each protocol's resync matches its own standard; that is a bench question against real traffic, and a census is not a bench."
+  },
+  {
+   "round": "R652",
+   "row": "MM-02",
+   "front": 2,
+   "closes": false,
+   "work": "Found a duty assumption wearing the clothes of a statistical floor: the bimodal detector demanded the smaller mode hold 6% of the whole record, so any duty below ~6% or above ~94% was refused however clean, silently downgrading the reference levels from IEEE 181 top/base to vmin/vmax. Removing it alone was a regression (5 false states at 6 dB where the old gate had none), caught before shipping and paid for with a guard taken from the definition: a waveform with two states spends most of its time at them. 13/13 duties AND zero false positives. Does NOT close: IEEE acceptance equivalence is a procedure, not a sweep.",
+   "why_not_closed": "The row asks for two things. The duty half is cured and measured on a grid; the 'equivalent to IEEE acceptance testing' half is not, because an acceptance PROCEDURE is a document with stimuli, limits and traceability, not a sweep over synthetic waveforms. The sweep is also fully observed and well above Nyquist, so it says nothing about undersampled edges, PAM, droop, mode-splitting ringing or quantisation."
   }
  ],
  "baseline_history": {
