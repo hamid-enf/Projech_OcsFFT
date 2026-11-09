@@ -1,6 +1,6 @@
 {
- "updated": "2026-11-11",
- "commit": "R282.656",
+ "updated": "2026-11-12",
+ "commit": "R282.657",
  "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
  "streams": [
@@ -21,8 +21,8 @@
   {
    "id": 3,
    "name": "LA / Digital Output / offload",
-   "done": 10,
-   "open": 46,
+   "done": 11,
+   "open": 45,
    "queued": 19
   }
  ],
@@ -417,6 +417,21 @@
    "closes": false,
    "work": "Two of the three remaining asks closed: offload and qualified equality. Search is now measured on RAW data by executing the firmware against the PC, and that work found a real semantic divergence -- the PC fires on ENTRY into a pattern (sample 0 can never answer), the board on LEVEL. Both are legitimate; the defect was one word covering both. ENF_LogicFindPattern(..., entry, ...) makes the question explicit and ENF_LogicFindTrigger stays the level form, so no existing caller's answer changed. Equality over 7 pre-trigger offsets x 2 modes and 300 random records x 2 modes. NOT CLAIMED: continuous search -- FindPattern() at LogicAnalyzerWindow.xaml.cs:7859 still works on decoded events only and keeps a stale one-shot match count -- was NOT cured this round.",
    "why_not_closed": "Of the three remaining asks -- continuous search, offload, and qualified equality against raw data -- R656 closed the last two. Continuous search was not cured: FindPattern() at LogicAnalyzerWindow.xaml.cs:7859 still searches decoded events only and carries a stale one-shot match count. The row cannot close while its first ask stands."
+  },
+  {
+   "round": "R657",
+   "row": "R-05",
+   "front": 3,
+   "closes": true,
+   "work": "The third and last of R-05's remaining asks: continuous search. FindPattern computed its matches ONCE against whatever the event database held at that instant, and every rebuild then ran _patternMatches.Clear() with a blank status line. That rebuild lives inside RunDecodersCore, which a LIVE capture runs on every pass, so the user typed a pattern, read '3/17', and a fraction of a second later the answer was gone -- while the pattern stayed in the box, so the feature looked armed. Measured: 8 of 8 rebuilds destroyed it. Two further defects sat behind that one and only became reachable once the search survived a rebuild. The user's position was an INDEX into a list rebuilt under it; a live ring discards its oldest samples, so match #4 of 17 is not match #4 of 19 one pass later -- measured, keeping the index walks the user 8 matches and 0.080 s down the record with no indication, which is why the mirror tries that half-fix and rejects it. And the report scanned _visibleRows for the row starting the match, then printed the position ANYWAY when it found none, leaving the previous row highlighted under a confident '4/17 @ 0.012345 s' -- and _visibleRows is whatever survives the decode-table filter box, capped at 5000 rows, so any typed filter or long capture pointed the user at the wrong row. Cured: the armed text is remembered only after it has parsed AND run, the rebuild re-runs it, the position is a position in the RECORD re-acquired each pass, retention past it says MATCH LOST rather than landing on a neighbour under the old number, and a match with no row on screen says so."
+  },
+  {
+   "round": "R657",
+   "row": "B-3",
+   "front": 3,
+   "closes": false,
+   "work": "Added the SPI engines to the parity measurement -- the pair this row names. The edge algebra and shift order agree EXACTLY, proved first across all four CPOL/CPHA modes on waveforms built for each mode, so the disagreement below cannot be blamed on a bad transcription. What does not agree is what a transaction ending MID-WORD means, and both sides decided deliberately and wrote it down in opposite directions: SpiDecoder.cs:599 declares 'THE LAW: deselection resets the partial AT THE SAMPLE' and drops the bits with no row and no warning, while enf_logic_decode.c declares 'CS rising mid-word is a real event, not a rounding error' and emits the partial word flagged ENF_DEC_FLAG_CS_BREAK. The same capture therefore yields a different ROW COUNT depending on where it was decoded -- measured for every partial length from 1 to 7 bits -- and nothing told the user. The complete words agree byte for byte, so the divergence is confined to the partial.",
+   "why_not_closed": "The row asks for the independent correctness of EACH firmware decoder. This round proved a second engine (SPI) and the search, taking the total to three of ten; seven engines have still never been run against the host law. The SPI divergence itself was NAMED and measured, not cured: R104 pinned the PC's row contract and dozens of rows depend on it, and no C# compiles in this sandbox, so the round removed the SILENCE -- the PC now counts the discarded bits and names the disagreement -- and left the law alone."
   }
  ],
  "baseline_history": {

@@ -47042,6 +47042,18 @@ def check_r655_decode_source_and_views():
         "tools", "mirrors", "mirror_r655_decode_source_and_views.py"))
 
 
+def check_r657_continuous_search():
+    """R657 (R-05): the search was a one-shot snapshot. Every decode
+    rebuild -- which a LIVE capture runs on every pass -- wiped the result
+    and blanked the status while the pattern sat in the box looking armed.
+    Behind that sat a position held as an INDEX into a list rebuilt under
+    it, which walks the user down the record as the ring discards, and a
+    report that printed a confident position even when the match had no
+    row on screen."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r657_continuous_search.py"))
+
+
 def check_r656_offload_parity():
     """R656 (B-3, B13, B-8, B25): the product ships TWO decoders for every
     offloadable protocol -- one in C# on the PC, one in C on the board --
@@ -47159,6 +47171,28 @@ CHECKS.extend([
      "lane arrives in one word, over-charging an 8-lane parallel slot by "
      "277% and refusing a capture the board runs comfortably.",
      check_r656_offload_parity),
+    ("R657/R-05 THE SEARCH THAT STOPPED ANSWERING, AND THE POSITION THAT "
+     "SLID. FindPattern computed its matches ONCE against whatever the "
+     "event database held at that instant, and every rebuild then ran "
+     "_patternMatches.Clear() with a blank status line. That rebuild sits "
+     "inside RunDecodersCore, which a LIVE capture runs on every pass, so "
+     "the user typed a pattern, read '3/17', and a fraction of a second "
+     "later the answer was gone -- while the pattern stayed in the box, so "
+     "the feature looked armed. Behind it sat a second defect that only "
+     "becomes reachable once the search survives: the user's position was "
+     "an INDEX into a list rebuilt under it, and a live ring discards its "
+     "oldest samples, so match #4 of 17 is not match #4 of 19 one pass "
+     "later -- measured here, keeping the index walks the user 8 matches "
+     "and 0.080 s down the record with no indication. A third was always "
+     "live: the report scanned _visibleRows for the row that starts the "
+     "match and, when it found none, printed the position anyway and left "
+     "the PREVIOUS row highlighted under it -- and _visibleRows is "
+     "whatever survives the table filter box, capped at 5000 rows. The "
+     "search now re-runs on every rebuild, the position is a position in "
+     "the RECORD re-acquired each time, retention past it says MATCH LOST "
+     "instead of landing on a neighbour under the old number, and a match "
+     "with no row on screen says so.",
+     check_r657_continuous_search),
     ("R656/B26 THE PROTOCOL THAT CARRIES ITS OWN CLOCK, AND WAS NEVER "
      "ASKED FOR IT. LIN sends 0x55 in every header for one reason: it is "
      "the byte that alternates on every bit, so a receiver can measure the "

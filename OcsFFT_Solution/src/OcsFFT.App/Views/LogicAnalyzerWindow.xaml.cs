@@ -409,6 +409,17 @@ namespace Enf.OcsFFT.App.Views
         // Find, with the jump cursor (Enter / Find cycles through them).
         private List<ProtocolMatch> _patternMatches = new List<ProtocolMatch>();
         private int _patternMatchIndex = -1;
+        // R657 (R-05, continuous search): the search used to be a one-shot
+        // snapshot. _patternMatches was computed once against whatever
+        // _events held at that instant, and the next decode pass -- which a
+        // LIVE capture runs over and over -- threw the result away and
+        // blanked the status line. The pattern stayed in the box, so the
+        // feature looked armed while it had stopped answering. Two fields
+        // make it continuous and honest: the text that is actually live,
+        // and the user's position expressed as a POSITION IN THE RECORD
+        // rather than an index into a list that gets rebuilt under it.
+        private string _patternLiveText = string.Empty;
+        private double _patternAnchorSeconds = double.NaN;
 
         /// <summary>R181: the lane chart. Created in code-behind (the
         /// R78/R79 namescope lesson: a UserControl is a XAML namescope
@@ -4966,9 +4977,12 @@ namespace Enf.OcsFFT.App.Views
                 AddTimelineDecoderEvents(_eventCapture, results);
             }
             _events = _eventCapture == null ? null : new EventDatabase(_eventCapture);
-            _patternMatches.Clear();   // R118: a new decode invalidates the old matches
-            _patternMatchIndex = -1;
-            if (SearchStatus != null) SearchStatus.Text = "";
+            // R118 invalidated the old matches here; R657 re-runs them.
+            // A new decode does invalidate the old RESULT, but wiping it was
+            // the wrong conclusion: under a live capture this path fires on
+            // every pass, so the user's search was erased several times a
+            // second while its text sat in the box looking active.
+            ReapplyPatternSearch();
             TimelineStrip.SetEvents(_events);
             TimelineHeaderText.Text = _events == null
                 ? Enf.OcsFFT.App.Loc.Get("Str.EventTimeline")
@@ -7856,6 +7870,53 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
+        /// <summary>R657: the one parser both the manual search and the
+        /// continuous re-run go through. It used to be inline in
+        /// FindPattern, which is why nothing else could re-run a search
+        /// without duplicating the hex/printable-text fallback -- and a
+        /// second copy of THAT would have been free to disagree about what
+        /// the user typed.</summary>
+        private static bool TryParseSearchPattern(string text,
+            out ProtocolPattern pattern, out string error)
+        {
+            pattern = null;
+            error = null;
+            try
+            {
+                pattern = ProtocolPattern.Parse(text);
+                return true;
+            }
+            catch (ArgumentException parseError)
+            {
+                if (parseError is ProtocolPattern.InvalidHexPrefixException && IsHexLikeSearch(text))
+                {
+                    error = "bad hex pattern: " + parseError.Message;
+                    return false;
+                }
+                // Not hex — accept literal text ("ENF") when printable.
+                bool printable = true;
+                foreach (char c in text)
+                {
+                    if (c < 0x20 || c > 0x7E) { printable = false; break; }
+                }
+                if (!printable)
+                {
+                    error = "bad pattern — hex (48 69) or text (Hi)";
+                    return false;
+                }
+                try
+                {
+                    pattern = ProtocolPattern.Text(text);
+                    return true;
+                }
+                catch (ArgumentException ex)
+                {
+                    error = "bad pattern: " + ex.Message;
+                    return false;
+                }
+            }
+        }
+
         private void FindPattern()
         {
             if (_events == null)
@@ -7866,50 +7927,31 @@ namespace Enf.OcsFFT.App.Views
             string text = PatternBox.Text.Trim();
             if (text.Length == 0)
             {
-                _patternMatches.Clear();
-                _patternMatchIndex = -1;
+                ClearPatternSearch();
                 SearchStatus.Text = "";
                 return;
             }
             ProtocolPattern pattern;
-            try
+            string error;
+            if (!TryParseSearchPattern(text, out pattern, out error))
             {
-                pattern = ProtocolPattern.Parse(text);
-            }
-            catch (ArgumentException parseError)
-            {
-                if (parseError is ProtocolPattern.InvalidHexPrefixException && IsHexLikeSearch(text))
-                {
-                    _patternMatches.Clear();
-                    _patternMatchIndex = -1;
-                    SearchStatus.Text = "bad hex pattern: " + parseError.Message;
-                    return;
-                }
-                // Not hex — accept literal text ("ENF") when printable.
-                bool printable = true;
-                foreach (char c in text)
-                {
-                    if (c < 0x20 || c > 0x7E) { printable = false; break; }
-                }
-                if (!printable)
-                {
-                    SearchStatus.Text = "bad pattern — hex (48 69) or text (Hi)";
-                    return;
-                }
-                try { pattern = ProtocolPattern.Text(text); }
-                catch (ArgumentException ex)
-                {
-                    SearchStatus.Text = "bad pattern: " + ex.Message;
-                    return;
-                }
+                ClearPatternSearch();
+                SearchStatus.Text = error;
+                return;
             }
             try { _patternMatches = ProtocolMatcher.Find(_events, pattern); }
             catch (Exception ex)
             {
+                ClearPatternSearch();
                 SearchStatus.Text = "search failed: " + ex.Message;
                 return;
             }
+            // R657: arm the continuous re-run only once the text has
+            // actually parsed and run. Text sitting in the box that was
+            // never searched must not start answering on its own.
+            _patternLiveText = text;
             _patternMatchIndex = -1;
+            _patternAnchorSeconds = double.NaN;
             if (_patternMatches.Count == 0)
             {
                 SearchStatus.Text = "0 matches";
@@ -7918,28 +7960,140 @@ namespace Enf.OcsFFT.App.Views
             JumpToNextPatternMatch();
         }
 
+        /// <summary>R657: forget the search completely -- result, position
+        /// and the armed text. Used when the box is emptied or the pattern
+        /// stops parsing, so a dead search cannot keep re-running.</summary>
+        private void ClearPatternSearch()
+        {
+            _patternMatches.Clear();
+            _patternMatchIndex = -1;
+            _patternLiveText = string.Empty;
+            _patternAnchorSeconds = double.NaN;
+        }
+
+        /// <summary>R657 (R-05): re-run the armed pattern against the event
+        /// database that was just rebuilt, and put the user back on the SAME
+        /// match rather than on the same INDEX. A live ring discards its
+        /// oldest samples, so match #4 of 17 is not match #4 of 19 one pass
+        /// later -- keeping the index would slide the user quietly across
+        /// the record. The anchor is the match's position in seconds; when
+        /// the record no longer contains it, the status says so instead of
+        /// landing on a neighbour under the same number.</summary>
+        private void ReapplyPatternSearch()
+        {
+            double anchor = _patternAnchorSeconds;
+            _patternMatches.Clear();
+            _patternMatchIndex = -1;
+            if (_events == null || _patternLiveText.Length == 0)
+            {
+                _patternAnchorSeconds = double.NaN;
+                if (SearchStatus != null) SearchStatus.Text = "";
+                return;
+            }
+            ProtocolPattern pattern;
+            string error;
+            if (!TryParseSearchPattern(_patternLiveText, out pattern, out error))
+            {
+                ClearPatternSearch();
+                if (SearchStatus != null) SearchStatus.Text = error;
+                return;
+            }
+            try { _patternMatches = ProtocolMatcher.Find(_events, pattern); }
+            catch (Exception ex)
+            {
+                ClearPatternSearch();
+                if (SearchStatus != null) SearchStatus.Text = "search failed: " + ex.Message;
+                return;
+            }
+            if (SearchStatus == null) return;
+            if (_patternMatches.Count == 0)
+            {
+                _patternAnchorSeconds = double.NaN;
+                SearchStatus.Text = "0 matches";
+                return;
+            }
+            if (double.IsNaN(anchor))
+            {
+                // Armed and re-run, but the user was not parked on anything.
+                SearchStatus.Text = _patternMatches.Count.ToString(CultureInfo.InvariantCulture)
+                    + " matches";
+                return;
+            }
+            int found = IndexOfMatchAt(anchor);
+            if (found < 0)
+            {
+                // The match the user was standing on is gone -- retention
+                // passed it, or this pass decoded it differently. Saying
+                // "4/19" here would be a different event under the old
+                // number, which is the failure this anchor exists to stop.
+                _patternAnchorSeconds = double.NaN;
+                SearchStatus.Text = "\u27f2 MATCH LOST \u00b7 "
+                    + _patternMatches.Count.ToString(CultureInfo.InvariantCulture)
+                    + " matches \u00b7 Find again";
+                return;
+            }
+            _patternMatchIndex = found;
+            ReportPatternMatch(found);
+        }
+
+        /// <summary>R657: the index of the match at this record position, or
+        /// -1. Same tolerance the row selection uses.</summary>
+        private int IndexOfMatchAt(double seconds)
+        {
+            for (int i = 0; i < _patternMatches.Count; i++)
+            {
+                if (Math.Abs(_patternMatches[i].StartSeconds - seconds) < 1e-12) return i;
+            }
+            return -1;
+        }
+
         private void JumpToNextPatternMatch()
         {
             if (_patternMatches.Count == 0) return;
             _patternMatchIndex = (_patternMatchIndex + 1) % _patternMatches.Count;
-            ProtocolMatch match = _patternMatches[_patternMatchIndex];
+            ReportPatternMatch(_patternMatchIndex);
+        }
+
+        /// <summary>R657: select the row that starts this match and say
+        /// where the user now is. Two things are deliberate.
+        ///
+        /// First, the match's position in SECONDS becomes the anchor, so
+        /// the next decode pass can put the user back on this same event
+        /// instead of on whatever ends up at this index.
+        ///
+        /// Second, it reports when the match has NO ROW ON SCREEN. The old
+        /// loop searched _visibleRows, and on failure simply fell out and
+        /// printed the position anyway -- leaving the previous selection
+        /// highlighted under a confident "4/17 @ 0.012345 s". That is not a
+        /// rare case: _visibleRows is whatever survives the decode-table
+        /// filter box, and it stops at a 5000-row display cap, so a long
+        /// capture or any typed filter can hide the very row being pointed
+        /// at. The match is real and the time is real; what was false was
+        /// the implication that the highlighted row is the one.</summary>
+        private void ReportPatternMatch(int index)
+        {
+            ProtocolMatch match = _patternMatches[index];
+            _patternAnchorSeconds = match.StartSeconds;
             // Same contract as the timeline click: select the row that
             // starts the match (the existing handler zooms the chart).
+            bool onScreen = false;
             for (int i = 0; i < _visibleRows.Count; i++)
             {
                 if (Math.Abs(_visibleRows[i].StartSeconds - match.StartSeconds) < 1e-12)
                 {
                     DecodeList.SelectedIndex = i;
                     DecodeList.ScrollIntoView(DecodeList.Items[i]);
+                    onScreen = true;
                     break;
                 }
             }
-            SearchStatus.Text = (_patternMatchIndex + 1).ToString(CultureInfo.InvariantCulture)
+            SearchStatus.Text = (index + 1).ToString(CultureInfo.InvariantCulture)
                 + "/" + _patternMatches.Count.ToString(CultureInfo.InvariantCulture) + " @ "
                 + match.StartSeconds.ToString("F6", CultureInfo.InvariantCulture) + " s"
                 + (match.Lane.HasValue
                     ? " D" + match.Lane.Value.ToString(CultureInfo.InvariantCulture)
-                    : "");
+                    : "")
+                + (onScreen ? "" : " \u00b7 (no row on screen \u2014 clear the table filter)");
         }
 
         // ==================================================================

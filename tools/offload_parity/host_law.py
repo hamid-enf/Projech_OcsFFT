@@ -173,3 +173,57 @@ def uart_board_model(words, lane, cell_q16, bits=8):
         out.append({"start": rx_start, "value": value, "framing": rx == 0})
         state = 0
     return out
+
+
+def spi_host(words, clk_lane=0, mosi_lane=1, cs_lane=2, cs_active=0,
+             cpol=0, cpha=0, bits=8, msb_first=True):
+    """The PC's SPI law (SpiDecoder.cs), restricted to the core both engines
+    implement: no seams, CS mapped, one data direction.
+
+    The edge algebra below is transcribed literally from SpiDecoder.cs:
+
+        leading  = cpol == 0 ? rising : falling
+        trailing = cpol == 0 ? falling : rising
+        sampleEdge = cpha == 0 ? leading : trailing
+
+    and the deselect branch is SpiDecoder.cs's stated law (R104, line 599):
+    "deselection resets the partial AT THE SAMPLE". The partial word is
+    dropped, with no row and no warning. The firmware's spi_feed does the
+    opposite on purpose. This function reproduces the PC, not the truth.
+    """
+    def lvl(w, lane):
+        return (w >> lane) & 1
+
+    out = []
+    bit_count = 0
+    value = 0
+    start = 0
+    for i in range(1, len(words)):
+        prev = lvl(words[i - 1], clk_lane)
+        cur = lvl(words[i], clk_lane)
+        rising = (prev == 0 and cur == 1)
+        falling = (prev == 1 and cur == 0)
+        leading = rising if cpol == 0 else falling
+        trailing = falling if cpol == 0 else rising
+        sample_edge = leading if cpha == 0 else trailing
+
+        if cs_lane is not None and lvl(words[i], cs_lane) != cs_active:
+            bit_count = 0          # THE LAW: drop the partial
+            value = 0
+            continue
+        if not sample_edge:
+            continue
+
+        bit = lvl(words[i], mosi_lane)
+        if bit_count == 0:
+            start = i
+        if msb_first:
+            value = (value << 1) | bit
+        else:
+            value |= bit << bit_count
+        bit_count += 1
+        if bit_count == bits:
+            out.append({"start": start, "value": value})
+            bit_count = 0
+            value = 0
+    return out

@@ -496,6 +496,16 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             bool wordAlignmentUncertain = false;
             bool alignmentUncertain = cs == null || (n > 0 && capture.Level(cs.Value, 0) == csActive);
             int samplingTransitions = 0;
+            // R657 (B-3): bits that a mid-word deselection threw away. The
+            // firmware's spi_feed emits this partial word with
+            // ENF_DEC_FLAG_CS_BREAK; this engine drops it, which R104 fixed
+            // as THE LAW and many rows depend on. The row contract is left
+            // alone -- what is removed here is the SILENCE, so the same
+            // capture cannot read as "nothing happened" on the PC and "a CS
+            // break" on the board with nothing telling the user that the
+            // two were asked the same question.
+            int droppedPartialWords = 0;
+            int droppedPartialBits = 0;
             int coincidentCsClock = 0;
             int coincidentDeselectClock = 0;
             int launchStart = -1;
@@ -636,6 +646,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         pendingBit = false;
                     }
                     launchStart = -1;
+                    if (bitCount > 0)
+                    {
+                        droppedPartialWords++;
+                        droppedPartialBits += bitCount;
+                    }
                     bitCount = 0;   // deselected: drop the partial
                     value = 0;
                     wordUncertain = false;
@@ -750,6 +765,18 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 result.Warnings.Add("SPI D" + lane.ToString(CultureInfo.InvariantCulture)
                     + ": CS deselection and SCLK changed in the same sample interval; physical edge order is unknown. "
                     + "A sampling edge there is omitted and any partial word may be incomplete; coincident ending guides are uncertain.");
+            }
+            if (droppedPartialWords > 0)
+            {
+                result.AddCountedWarning(
+                    "SPI D" + lane.ToString(CultureInfo.InvariantCulture) + ": ",
+                    droppedPartialWords,
+                    " transaction(s) ended mid-word; "
+                    + droppedPartialBits.ToString(CultureInfo.InvariantCulture)
+                    + " sampled bit(s) were discarded and produce no row. "
+                    + "The board's decoder reports these as a CS-break word, "
+                    + "so the same capture yields a different row count "
+                    + "depending on where it was decoded.");
             }
             if (samplingTransitions > 0)
             {

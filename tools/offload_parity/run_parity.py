@@ -25,8 +25,10 @@ Usage:
     python3 run_parity.py --verbose  # every case, not just the failures
 """
 
+import io
 import math
 import os
+import re
 import subprocess
 import sys
 
@@ -37,8 +39,22 @@ sys.path.insert(0, HERE)
 import host_law                                      # noqa: E402
 import vectors                                       # noqa: E402
 
+
 FIRMWARE = os.path.join(ROOT, "firmware", "enf")
 DRIVER = os.path.join(HERE, "build", "parity_driver")
+
+# R657: read from the firmware header rather than retyped, so a renumbered
+# kind or flag breaks the run instead of silently matching nothing.
+def _enf_const(name):
+    src = io.open(os.path.join(FIRMWARE, "enf.h"), encoding="utf-8").read()
+    m = re.search(r"#define\s+" + name + r"\s+(0[xX][0-9a-fA-F]+|\d+)u?", src)
+    if not m:
+        raise RuntimeError("enf.h does not define " + name)
+    return int(m.group(1), 0)
+
+
+KIND_MOSI = _enf_const("ENF_DEC_KIND_MOSI")
+FLAG_CS_BREAK = _enf_const("ENF_DEC_FLAG_CS_BREAK")
 Q16 = 65536
 
 CC = os.environ.get("CC", "gcc")
@@ -245,6 +261,130 @@ def find_cases(b):
             "%d disagree" % bad)
 
 
+def board_spi(words, clk=0, mosi=1, cs=2, bits=8, msb_first=1,
+              cpol=0, cpha=0, cs_active_high=0):
+    return drive(["proto spi", "opt clk_lane %d" % clk,
+                  "opt data_lane %d" % mosi, "opt cs_lane %d" % cs,
+                  "opt bits %d" % bits, "opt msb_first %d" % msb_first,
+                  "opt cpol %d" % cpol, "opt cpha %d" % cpha,
+                  "opt cs_active_high %d" % cs_active_high,
+                  "words %d" % len(words), " ".join(map(str, words))])[0]
+
+
+def spi_cases(b):
+    """R657 (B-3): the SPI engines, which is the pair this row names.
+
+    The sampling algebra and the shift order agree exactly -- that is
+    checked first, and over every CPOL/CPHA mode, so the disagreement
+    below cannot be mistaken for a broken transcription.
+
+    What does NOT agree is what a transaction that ends mid-word means.
+    Both sides decided deliberately and wrote it down, in opposite
+    directions:
+
+      SpiDecoder.cs:599   "THE LAW: deselection resets the partial AT THE
+                           SAMPLE" -- the bits are dropped, no row, no
+                           warning.
+      enf_logic_decode.c  "CS rising mid-word is a real event, not a
+                           rounding error: the partial word is reported
+                           with its flag instead of silently joining the
+                           next transaction."
+
+    So the same capture yields a different NUMBER OF ROWS depending on
+    where it was decoded, and neither side says so.
+    """
+    # ---- the agreeing core, all four modes ---------------------------
+    payload = [0xA5, 0x3C, 0x00, 0xFF, 0x81]
+    agree = 0
+    for msb in (1, 0):
+        w = vectors.spi_wave(payload, half=3, bits=8, msb_first=bool(msb))
+        host = host_law.spi_host(w, msb_first=bool(msb))
+        board = board_spi(w, msb_first=msb)
+        hv = [f["value"] for f in host]
+        bv = [f["value"] for f in board if f["kind"] == KIND_MOSI]
+        hs = [f["start"] for f in host]
+        bs = [f["start"] for f in board if f["kind"] == KIND_MOSI]
+        b.check(hv == bv == payload and hs == bs,
+                "spi msb_first=%d: both engines read the same words at the "
+                "same samples" % msb,
+                "%s" % bv)
+        agree += 1
+
+    # Every CPOL/CPHA combination, on a waveform built for that mode.
+    modes = 0
+    for cpol in (0, 1):
+        for cpha in (0, 1):
+            w = vectors.spi_wave(payload, half=3, cpha=cpha)
+            if cpol:
+                w = [x ^ 1 for x in w]          # invert the clock lane
+            host = host_law.spi_host(w, cpol=cpol, cpha=cpha)
+            board = board_spi(w, cpol=cpol, cpha=cpha)
+            hv = [f["value"] for f in host]
+            bv = [f["value"] for f in board if f["kind"] == KIND_MOSI]
+            if hv == bv == payload:
+                modes += 1
+    b.check(modes == 4,
+            "spi the sampling edge agrees in all four CPOL/CPHA modes, so "
+            "the edge algebra is transcribed correctly",
+            "%d/4" % modes)
+
+    # ---- the divergence, measured -------------------------------------
+    split = []
+    for extra in range(1, 8):
+        w = vectors.spi_wave([0xA5, 0x3C], half=3, extra_bits=extra)
+        host = host_law.spi_host(w)
+        board = board_spi(w)
+        hn = len(host)
+        bn = len([f for f in board if f["kind"] == KIND_MOSI])
+        if hn != bn:
+            split.append((extra, hn, bn))
+    b.check(len(split) == 7,
+            "spi THE DIVERGENCE: a transaction that ends mid-word makes the "
+            "two engines report a DIFFERENT NUMBER OF ROWS, for every "
+            "partial length 1..7 bits",
+            "PC %d rows vs board %d rows at each of %d lengths"
+            % (split[0][1], split[0][2], len(split)))
+
+    w = vectors.spi_wave([0xA5, 0x3C], half=3, extra_bits=5)
+    board = board_spi(w)
+    partial = [f for f in board if f["kind"] == KIND_MOSI
+               and (f["flags"] & FLAG_CS_BREAK)]
+    b.check(len(partial) == 1,
+            "spi the board flags the partial word as a CS break rather than "
+            "inventing a complete one -- the extra row is honest",
+            "value 0x%02X flags 0x%02X" % (partial[0]["value"],
+                                           partial[0]["flags"])
+            if partial else "none")
+    b.check(len(host_law.spi_host(w)) == 2,
+            "spi and the PC drops it with no row and no warning, which is "
+            "the half a user cannot see")
+
+    # The complete words are identical either way: the disagreement is
+    # confined to the partial, which is what makes it survivable to name
+    # rather than cure blind.
+    hv = [f["value"] for f in host_law.spi_host(w)]
+    bv = [f["value"] for f in board if f["kind"] == KIND_MOSI
+          and not (f["flags"] & FLAG_CS_BREAK)]
+    b.check(hv == bv == [0xA5, 0x3C],
+            "spi the COMPLETE words agree exactly, so the divergence is "
+            "confined to the partial word and nothing else moved",
+            str(bv))
+
+    # R657: the row contract stays as R104 pinned it -- what the PC no
+    # longer does is stay SILENT about the bits it threw away.
+    spi_src = io.open(os.path.join(
+        ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core", "Signals",
+        "Decoders", "SpiDecoder.cs"), encoding="utf-8-sig").read()
+    b.check("droppedPartialWords" in spi_src and "droppedPartialBits" in spi_src,
+            "spi the PC counts the bits a mid-word deselect discards")
+    b.check("different row count" in spi_src,
+            "spi and it names the disagreement itself, so a user reading "
+            "one engine's output is told the other would answer differently")
+    b.check("bitCount = 0;   // deselected: drop the partial" in spi_src,
+            "spi control: R104's row law is UNCHANGED -- this round removed "
+            "the silence, not the law")
+
+
 def budget_cases(b):
     """The measured budget's constants, pinned to the firmware header."""
     enf_h = open(os.path.join(FIRMWARE, "enf.h"), encoding="utf-8",
@@ -304,6 +444,7 @@ def main():
     b = Battery(verbose)
     uart_cases(b)
     find_cases(b)
+    spi_cases(b)
     budget_cases(b)
     vote_cases(b)
     print("offload parity: %d/%d" % (b.passed, b.passed + b.failed))

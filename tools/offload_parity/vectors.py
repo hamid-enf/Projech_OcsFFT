@@ -145,3 +145,53 @@ if __name__ == "__main__":
         print("GENERATOR FAIL: " + p)
     print("vectors selftest: %s" % ("clean" if not probs else "%d problems" % len(probs)))
     sys.exit(1 if probs else 0)
+
+
+# ---------------------------------------------------------------------------
+# SPI (R657)
+# ---------------------------------------------------------------------------
+
+def spi_wave(values, half, clk_lane=0, mosi_lane=1, cs_lane=2,
+             bits=8, msb_first=True, idle=6, extra_bits=0, cpha=0):
+    """A mode-0 SPI transaction: CS active low, data stable while the clock
+    is low, sampled on the rising edge.
+
+    `extra_bits` appends an INCOMPLETE word before CS is released. That is
+    the case the two engines disagree about, so it is a parameter rather
+    than a special vector: the same builder produces the agreeing and the
+    disagreeing waveform.
+    """
+    clk, mosi, cs = [], [], []
+
+    def push(c, m, s, n):
+        for _ in range(n):
+            clk.append(c)
+            mosi.append(m)
+            cs.append(s)
+
+    def cell(bit):
+        # CPHA selects which edge carries the data, so the CELL has to be
+        # built for the mode -- not merely decoded in it. With CPHA=0 the
+        # bit is already valid when the leading edge arrives; with CPHA=1
+        # the leading edge LAUNCHES it and the trailing edge samples it.
+        # Building one shape and reading it in both modes measures the
+        # waveform, not the engines.
+        if cpha:
+            push(1, bit, 0, half)  # leading edge launches this bit
+            push(0, bit, 0, half)  # trailing edge samples it
+        else:
+            push(0, bit, 0, half)  # CS asserted (active low), clock low
+            push(1, bit, 0, half)  # leading edge samples here
+
+    push(0, 0, 1, idle)            # idle, CS released
+    for v in values:
+        order = range(bits - 1, -1, -1) if msb_first else range(bits)
+        for b in order:
+            cell((v >> b) & 1)
+    for k in range(extra_bits):
+        cell((k + 1) & 1)          # a partial word, never completed
+    push(0, 0, 1, idle)            # CS released -- mid-word when extra_bits>0
+
+    words = merge(merge(to_words(clk, clk_lane), to_words(mosi, mosi_lane)),
+                  to_words(cs, cs_lane))
+    return words
