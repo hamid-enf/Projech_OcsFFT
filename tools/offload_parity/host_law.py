@@ -227,3 +227,30 @@ def spi_host(words, clk_lane=0, mosi_lane=1, cs_lane=2, cs_active=0,
             bit_count = 0
             value = 0
     return out
+
+
+def logic_expand(pairs, samples):
+    """The PC's LogicBlock.Expand(), transcribed literally.
+
+    Run-length pairs are (index, word). The tail deliberately keeps the
+    last pair's level: "a partial block is the port's honest cut, not
+    missing data". This function reproduces the PC, not the truth.
+    """
+    words = [0] * samples
+    if not pairs:
+        return words
+    at = 0
+    value = pairs[0][1]
+    for p in range(len(pairs)):
+        until = pairs[p + 1][0] if p + 1 < len(pairs) else samples
+        if until > samples:
+            until = samples
+        value = pairs[p][1]
+        for i in range(at, until):
+            words[i] = value
+        at = until
+        if at >= samples:
+            break
+    for i in range(at, samples):
+        words[i] = value
+    return words

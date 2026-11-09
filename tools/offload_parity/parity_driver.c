@@ -108,6 +108,8 @@ int main(void)
     int novote = 0;
     int do_find = 0;
     unsigned long find_mask = 0ul, find_value = 0ul;
+    unsigned long cap_pairs = 0ul, lane_mask = 0ul;
+    int do_compact = 0;
     unsigned long find_entry = 0ul, find_pre = 0ul;
 
     memset(&cfg, 0, sizeof cfg);
@@ -171,6 +173,14 @@ int main(void)
                 printf("ERR find needs mask value entry pre\n"); return 2;
             }
             do_find = 1;
+        } else if (!strcmp(key, "compact")) {
+            /* R658 (B13, the edge half): the board's RLE edge encoder, so
+             * the PC's LogicBlock.Expand can be run against the engine
+             * instead of against a reading of it. cap_pairs lane_mask */
+            if (sscanf(p, "%*s %lu %lu", &cap_pairs, &lane_mask) != 2) {
+                printf("ERR compact needs cap_pairs lane_mask\n"); return 2;
+            }
+            do_compact = 1;
         } else if (!strcmp(key, "novote")) {
             /* R656 test seam: measure the SAME engine with the vote
              * window shut, so the window's cost is a difference of two
@@ -187,6 +197,22 @@ int main(void)
         }
     }
 
+    if (do_compact) {
+        static uint16_t idx[4096];
+        static uint16_t val[4096];
+        uint32_t out_count = 0u, compacted = 0u, k;
+        uint32_t cap = (uint32_t)cap_pairs;
+        uint32_t pairs;
+        if (cap > 4096u) cap = 4096u;
+        pairs = ENF_LogicCompactMasked(g_words, count, (uint16_t)lane_mask,
+                                       idx, val, cap, &out_count, &compacted);
+        printf("COMPACT %lu %lu %lu\n", (unsigned long)pairs,
+               (unsigned long)out_count, (unsigned long)compacted);
+        for (k = 0u; k < pairs; k++) {
+            printf("P %u %u\n", (unsigned)idx[k], (unsigned)val[k]);
+        }
+        return 0;
+    }
     if (do_find) {
         uint32_t start = 0u;
         int found = ENF_LogicFindPattern(g_words, count, (uint16_t)find_mask,

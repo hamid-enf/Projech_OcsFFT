@@ -47054,6 +47054,44 @@ def check_r657_continuous_search():
                                     "mirror_r657_continuous_search.py"))
 
 
+def check_r658_poll_bound():
+    """R658 (B13): the poll scheduler's two bounds, and the witness that
+    could not tell them apart. R614 replaced a hard 4-datagram budget with
+    a 2 ms slice but left ENF_LOGIC_POLL_MAX_BLOCKS = 64 in the loop; its
+    tests asserted dg_count > 4 and dg_count <= 64, which holds whichever
+    bound fired. Worse, the mock ring was 8192 samples = 24 datagrams at
+    340 pairs, so the 64-block cap it claimed to prove was never once
+    reached. Both are now measured by executing the real loop across a
+    sweep of per-block costs."""
+    src = read_text(os.path.join("firmware", "enf", "tests", "test_host.c")).decode("utf-8", "replace")
+    fails = []
+    if "r658_poll_bound_tests" not in src:
+        fails.append("the R658 poll-bound sweep is gone from test_host.c")
+    if "static uint16_t mock_logic_words[32768];" not in src:
+        fails.append("mock_logic_words is back below 32768 samples, so the "
+                     "64-block cap is unreachable again and the cap "
+                     "witness goes vacuous")
+    hdr = read_text(os.path.join("firmware", "enf", "enf.h")).decode("utf-8", "replace")
+    slice_us = re.search(r"define\s+ENF_LOGIC_POLL_SLICE_US\s+(\d+)", hdr)
+    max_blocks = re.search(r"define\s+ENF_LOGIC_POLL_MAX_BLOCKS\s+(\d+)", hdr)
+    max_pairs = re.search(r"define\s+ENF_LOGIC_STREAM_MAX_PAIRS\s+(\d+)", hdr)
+    if not (slice_us and max_blocks and max_pairs):
+        fails.append("the poll-slice constants are no longer readable from "
+                     "enf.h, so the crossover cannot be recomputed")
+    else:
+        su, mb, mp = (int(slice_us.group(1)), int(max_blocks.group(1)),
+                      int(max_pairs.group(1)))
+        if su // mb != 31:
+            fails.append("the crossover moved: %d/%d = %d us per block, but "
+                         "the witnesses in test_host.c still say 31.25 -- "
+                         "retune the sweep" % (su, mb, su // mb))
+        if 8192 // mp != 24:
+            fails.append("ENF_LOGIC_STREAM_MAX_PAIRS changed, so the "
+                         "'8192 samples only supplied 24 blocks' finding no "
+                         "longer reads true")
+    return fails
+
+
 def check_r656_offload_parity():
     """R656 (B-3, B13, B-8, B25): the product ships TWO decoders for every
     offloadable protocol -- one in C# on the PC, one in C on the board --
@@ -47193,6 +47231,25 @@ CHECKS.extend([
      "instead of landing on a neighbour under the old number, and a match "
      "with no row on screen says so.",
      check_r657_continuous_search),
+    ("R658/B13 THE SCHEDULER BOUND NOBODY HAD MEASURED. R614 argued, "
+     "correctly, that a datagram COUNT cannot express the real "
+     "constraint: the poll rate here is emergent -- a bare Cube "
+     "while(1), no RTOS -- so a small per-poll budget does not reduce "
+     "the work, it silently demands a higher poll rate, and a service "
+     "rate that must RISE with load is a saturation spiral. It shipped "
+     "a 2 ms slice. But it left the 64-block cap in the loop and its "
+     "witnesses asserted only that the drain was more than 4 and no "
+     "more than 64, which is true whichever bound did the stopping. "
+     "Executing the real ENF_LogicStreamPoll across a sweep of "
+     "per-block costs shows the loop is COUNT-bounded below 2000/64 = "
+     "31.25 us of work per block and SLICE-bounded above it, so on "
+     "cheap blocks R614's cure is inert -- benign, because cheap blocks "
+     "are exactly the case the count can afford, but previously "
+     "assumed rather than known. The sweep also found the older "
+     "witness was vacuous: the mock ring held 8192 samples, which at "
+     "340 pairs per datagram is 24 blocks, so the 64-block cap it "
+     "claimed to bound was never once reached.",
+     check_r658_poll_bound),
     ("R656/B26 THE PROTOCOL THAT CARRIES ITS OWN CLOCK, AND WAS NEVER "
      "ASKED FOR IT. LIN sends 0x55 in every header for one reason: it is "
      "the byte that alternates on every bit, so a receiver can measure the "

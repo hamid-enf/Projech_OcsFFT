@@ -28,6 +28,7 @@ Usage:
 import io
 import math
 import os
+import random
 import re
 import subprocess
 import sys
@@ -385,6 +386,108 @@ def spi_cases(b):
             "the silence, not the law")
 
 
+def board_compact(words, cap_pairs, lane_mask):
+    out = subprocess.run([DRIVER], text=True, capture_output=True,
+                         input="compact %d %d\nwords %d\n%s\n"
+                         % (cap_pairs, lane_mask, len(words),
+                            " ".join(map(str, words))))
+    if out.returncode != 0:
+        raise RuntimeError("compact failed: " + out.stdout)
+    pairs, head = [], None
+    for ln in out.stdout.splitlines():
+        f = ln.split()
+        if not f:
+            continue
+        if f[0] == "COMPACT":
+            head = (int(f[1]), int(f[2]), int(f[3]))   # pairs, out_count, compacted
+        elif f[0] == "P":
+            pairs.append((int(f[1]), int(f[2])))
+    return head, pairs
+
+
+def edge_cases(b):
+    """R658 (B13, the edge half): the board's RLE edge encoder against the
+    PC's expander.
+
+    The board stores one (index, word) pair per CHANGE and the PC rebuilds
+    a full span from them. The two halves have shipped together since R604
+    and had never been run against each other: enf_goldens.h pins the wire
+    FRAMING of a block, not what comes back out of it. This compresses
+    with the real firmware and expands with the PC's law, which is the
+    only way the pair can be wrong together and still look right.
+    """
+    rng = random.Random(658)
+
+    # ---- control: a hand-checkable record ------------------------------
+    w = [3, 3, 0, 0, 5, 5]
+    head, pairs = board_compact(w, 100, 0xFFFF)
+    b.check(head[:2] == (3, 6) and pairs == [(0, 3), (2, 0), (4, 5)],
+            "edge control: three changes in six samples give three pairs at "
+            "0, 2 and 4", str(pairs))
+    b.check(host_law.logic_expand(pairs, 6) == w,
+            "edge control: the PC rebuilds exactly those six samples")
+
+    # ---- round trip over random records and masks ----------------------
+    trials = mismatches = 0
+    total_pairs = 0
+    for lanes in (1, 2, 3, 8, 16):
+        mask = (1 << lanes) - 1
+        for _ in range(60):
+            n = rng.randint(1, 400)
+            # A bus, not noise: hold a level for a while, then change.
+            words, v = [], rng.randrange(1 << lanes)
+            while len(words) < n:
+                run = rng.randint(1, 12)
+                words.extend([v] * run)
+                v = rng.randrange(1 << lanes)
+            words = words[:n]
+            head, pairs = board_compact(words, 4096, mask)
+            got = host_law.logic_expand(pairs, head[1])
+            want = [x & mask for x in words[:head[1]]]
+            trials += 1
+            total_pairs += head[0]
+            if got != want:
+                mismatches += 1
+    b.check(mismatches == 0 and trials == 300,
+            "edge the round trip is exact across 300 random records and 5 "
+            "lane masks: every sample the board compressed comes back out "
+            "of the PC's expander unchanged",
+            "%d trials, %d pairs, %d mismatches"
+            % (trials, total_pairs, mismatches))
+
+    # ---- the mask is applied by the board, and the PC inherits it ------
+    words = [0xFFFF] * 4
+    head, pairs = board_compact(words, 100, 0x000F)
+    b.check(head[0] == 1 and pairs[0][1] == 0x000F,
+            "edge the board stores the MASKED word, so lanes nobody asked "
+            "for never reach the wire", str(pairs))
+    b.check(host_law.logic_expand(pairs, head[1]) == [0x000F] * 4,
+            "edge and the PC rebuilds the masked record, not the original")
+
+    # ---- the cut: a pair budget smaller than the record ----------------
+    words = []
+    for i in range(50):
+        words.extend([i & 1] * 2)          # 50 changes
+    head, pairs = board_compact(words, 10, 0xFFFF)
+    b.check(head[0] == 10 and head[1] < len(words) and head[2] == 1,
+            "edge when the pair budget runs out the board CUTS and reports "
+            "how many samples it actually described, rather than truncating "
+            "silently", "%d pairs covering %d of %d samples"
+            % (head[0], head[1], len(words)))
+    b.check(host_law.logic_expand(pairs, head[1])
+            == [x & 0xFFFF for x in words[:head[1]]],
+            "edge and the prefix it did describe round-trips exactly, so a "
+            "cut block is short but never wrong")
+
+    # ---- a flat record is one pair, not zero ---------------------------
+    head, pairs = board_compact([0] * 64, 100, 0xFFFF)
+    b.check(head[0] == 1 and pairs == [(0, 0)],
+            "edge a record that never changes still emits its opening "
+            "level, so an all-low bus is not an empty block", str(pairs))
+    b.check(host_law.logic_expand(pairs, 64) == [0] * 64,
+            "edge control: and that one pair rebuilds all 64 samples")
+
+
 def budget_cases(b):
     """The measured budget's constants, pinned to the firmware header."""
     enf_h = open(os.path.join(FIRMWARE, "enf.h"), encoding="utf-8",
@@ -445,6 +548,7 @@ def main():
     uart_cases(b)
     find_cases(b)
     spi_cases(b)
+    edge_cases(b)
     budget_cases(b)
     vote_cases(b)
     print("offload parity: %d/%d" % (b.passed, b.passed + b.failed))

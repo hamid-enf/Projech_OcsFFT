@@ -1,6 +1,6 @@
 {
- "updated": "2026-11-12",
- "commit": "R282.657",
+ "updated": "2026-11-04",
+ "commit": "R282.658",
  "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
  "streams": [
@@ -21,8 +21,8 @@
   {
    "id": 3,
    "name": "LA / Digital Output / offload",
-   "done": 11,
-   "open": 45,
+   "done": 12,
+   "open": 44,
    "queued": 19
   }
  ],
@@ -116,6 +116,11 @@
    "row": "A-PC-09",
    "front": 3,
    "witness": "R651: the four seam-blind decoders (NEC-IR, DMX, CAN, CAN-FD) fused the tail of one segment with the head of the next into a single run - two 560 us NEC bursts either side of a gap became one 1120 us pulse, outside the 420..700 us burst window. SeamRuns.SegmentEndAfter caps every run builder at the segment end and EndsAtSeam marks the cut run, so NEC, DMX and CAN-FD resynchronise instead of losing the next segment. CAN is capped at the builder; its resync is the EOF-shaped scan it already had, which this round does not claim. SeamSafeRows stays behind it."
+  },
+  {
+   "row": "B13",
+   "front": 3,
+   "witness": "R658: the row's last two asks, both measured rather than argued. EDGE -- the board's RLE compressor ENF_LogicCompactMasked had never been run against the PC's LogicBlock.Expand; enf_goldens.h pinned a block's wire FRAMING, not what comes back out of it. 300 random records x 5 lane masks round-trip with 0 mismatches, the board stores the MASKED word so the PC rebuilds the masked record, a pair-budget cut reports out_count honestly and its prefix round-trips exactly, and a flat record still emits its opening pair. SCHEDULER -- R614 argued correctly that a datagram COUNT cannot express the constraint when the poll rate is emergent, but left a 64-block cap in the loop and asserted only dg_count > 4 and <= 64, which holds whichever bound fired. Executing the real ENF_LogicStreamPoll across nine per-block costs: the loop is COUNT-bounded below 2000/64 = 31.25 us per block and SLICE-bounded above it, so on cheap blocks R614's cure is inert -- benign, but previously assumed. The old witness was also vacuous: 8192 mock samples at 340 pairs is 24 blocks, so the 64-block cap was never once reached; the ring is now 32768. Evidence: r658_poll_bound_tests in test_host.c, edge_cases in run_parity.py."
   }
  ],
  "disputed": [
@@ -432,6 +437,13 @@
    "closes": false,
    "work": "Added the SPI engines to the parity measurement -- the pair this row names. The edge algebra and shift order agree EXACTLY, proved first across all four CPOL/CPHA modes on waveforms built for each mode, so the disagreement below cannot be blamed on a bad transcription. What does not agree is what a transaction ending MID-WORD means, and both sides decided deliberately and wrote it down in opposite directions: SpiDecoder.cs:599 declares 'THE LAW: deselection resets the partial AT THE SAMPLE' and drops the bits with no row and no warning, while enf_logic_decode.c declares 'CS rising mid-word is a real event, not a rounding error' and emits the partial word flagged ENF_DEC_FLAG_CS_BREAK. The same capture therefore yields a different ROW COUNT depending on where it was decoded -- measured for every partial length from 1 to 7 bits -- and nothing told the user. The complete words agree byte for byte, so the divergence is confined to the partial.",
    "why_not_closed": "The row asks for the independent correctness of EACH firmware decoder. This round proved a second engine (SPI) and the search, taking the total to three of ten; seven engines have still never been run against the host law. The SPI divergence itself was NAMED and measured, not cured: R104 pinned the PC's row contract and dozens of rows depend on it, and no C# compiles in this sandbox, so the round removed the SILENCE -- the PC now counts the discarded bits and names the disagreement -- and left the law alone."
+  },
+  {
+   "round": "R658",
+   "row": "B13",
+   "front": 3,
+   "closes": true,
+   "work": "Closed B13 by measuring its two remaining asks. The edge half is a clean verification: the board's RLE encoder and the PC's expander agree exactly across 300 random records and 5 lane masks, including masked-word storage, an honest out_count on a budget cut, and the opening pair of a flat record -- no defect found, an ask discharged. The scheduler half found two things. First, the shipped constants fix a crossover nobody had computed: 2000 us / 64 blocks = 31.25 us, below which the COUNT still bounds the loop and R614's time-slice cure does not govern. Second, and worse, R614's own cap witness was vacuous -- the mock ring held 8192 samples, which at ENF_LOGIC_STREAM_MAX_PAIRS = 340 is 24 datagrams, so the 64-block cap it claimed to prove was never reached in any run. The ring is now 32768 and the sweep executes the real ENF_LogicStreamPoll at nine per-block costs, matching min(cap, slice/cost) at every point. A note in the test records why this harness's crossover is half the board's: the mock clock advances on every READING and the push path reads it twice per block."
   }
  ],
  "baseline_history": {

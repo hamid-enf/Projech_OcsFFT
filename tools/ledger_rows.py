@@ -107,15 +107,23 @@ def reconcile(rows, led):
     witnesses. Where the two disagree the book wins: it is the owner's
     document and it states, per row, what is still missing.
     """
-    # The ledger's closed entries name SL-* rows, which live only in
-    # stream 2; match on id within the stream that owns that family.
+    # Ids are unique only WITHIN a front -- streams 1 and 3 each run their
+    # own B-numbered family, and B10..B14 exist in both. Keying on the id
+    # alone made this function answer about whichever row the book listed
+    # first, so closing stream 3's B13 was reported against stream 1's
+    # B13 and looked like a dispute. Every closed entry carries `front`,
+    # and the rounds loop below has always keyed on the pair; this is the
+    # other half of that same repair.
+    by_key = {(r["front"], r["id"]): r for r in rows}
     by_id = {}
     for r in rows:
         by_id.setdefault(r["id"], r)
     disputed, missing, agreed = [], [], []
     for entry in led.get("closed", []):
         rid = entry["row"]
-        row = by_id.get(rid)
+        row = by_key.get((entry.get("front"), rid))
+        if row is None and entry.get("front") is None:
+            row = by_id.get(rid)
         if row is None:
             missing.append(entry)
         elif row["status"] == DONE:

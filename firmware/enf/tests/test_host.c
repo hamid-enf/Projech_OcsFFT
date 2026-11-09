@@ -213,7 +213,13 @@ static int mock_pat_stop(void *ctx, uint8_t output)
  * programmable record (the portable compaction/framing is what we probe) */
 static int      mock_logic_starts, mock_logic_stops, mock_logic_reads;
 static uint32_t mock_logic_rate, mock_logic_depth;
-static uint16_t mock_logic_words[8192];
+/* R658: was [8192]. At ENF_LOGIC_STREAM_MAX_PAIRS = 340 pairs per
+ * datagram a dense signal exhausts 8192 samples after 24 blocks, so
+ * no test could ever reach ENF_LOGIC_POLL_MAX_BLOCKS = 64 -- R614's
+ * "stops at the block cap, never unbounded" witness was passing
+ * because the SUPPLY ran out, not because the cap held. 32768 gives
+ * 96 blocks of headroom so the cap can actually be exercised. */
+static uint16_t mock_logic_words[32768];
 static uint32_t mock_logic_count;
 
 static uint16_t mock_logic_groups;
@@ -860,6 +866,127 @@ static void r617_poll_gap_tests(void)
     check("r617: the accessor tolerates a NULL device",
           ENF_LogicPollGapMaxUs(NULL) == 0u);
     ENF_LogicPollGapReset(NULL);   /* must not crash */
+}
+
+/* R658 (B13, the scheduler half) -- WHICH BOUND ACTUALLY STOPS THE LOOP.
+ *
+ * R614 replaced a hard 4-datagram budget with a 2 ms time slice, and
+ * argued the case well: a count is a GRANULARITY limit, not a workload
+ * limit, so a small count does not reduce the work -- it silently demands
+ * a higher poll rate, and the poll rate here is EMERGENT (no RTOS, just
+ * the Cube while(1)). A service rate that falls as load rises is a
+ * saturation spiral.
+ *
+ * But the loop still carries ENF_LOGIC_POLL_MAX_BLOCKS = 64, and R614's
+ * own witnesses cannot tell which of the two bounds did the stopping:
+ * they assert dg_count > 4 and dg_count <= 64, which is true whether the
+ * slice fired or the count cap did. B13 asks for the scheduler to be
+ * MEASURED, so this sweeps the per-block cost and finds the crossover by
+ * execution rather than by reading the constants.
+ *
+ * The answer is arithmetic the two shipped constants already fix:
+ * the slice governs only when a block costs more than
+ * ENF_LOGIC_POLL_SLICE_US / ENF_LOGIC_POLL_MAX_BLOCKS = 2000/64 =
+ * 31.25 us. Below that the loop is still COUNT-bounded -- which is
+ * benign exactly because the blocks are cheap, but it is now a measured
+ * statement instead of an assumption. */
+static void r658_poll_bound_tests(void)
+{
+    ENF_Port r658_port = mock_port;
+    static const uint32_t costs[] = { 0u, 1u, 15u, 16u, 32u, 50u, 100u,
+                                      500u, 2000u };
+    /* min(block cap, ceil(1000/cost)) -- see the note below on why the
+     * mock's divisor is 1000 and the board's is 2000. */
+    static const int expect[]    = { 64,  64,  64,  63,  32,  20,  10,
+                                     2,    1 };
+    uint32_t c;
+    int count_bound = 0;
+    int slice_bound = 0;
+
+    for (c = 0u; c < sizeof costs / sizeof costs[0]; c++) {
+        uint32_t i;
+        int got;
+        dev_reset();
+        r658_port.logic_stream_start = mock_logic_stream_start;
+        r658_port.logic_stream_read = mock_logic_stream_read;
+        r658_port.logic_stream_consume = mock_logic_stream_consume;
+        r658_port.logic_stream_peek_rle = mock_logic_stream_peek_rle;
+        r658_port.logic_stream_commit_rle = mock_logic_stream_commit_rle;
+        dev.port = &r658_port;
+        /* 24000 samples of dense signal = ~70 datagrams of supply, so the
+         * 64-block cap is reachable and the loop is not secretly
+         * supply-limited the way every previous witness was. */
+        for (i = 0u; i < 24000u; i++) {
+            mock_logic_words[i] = (uint16_t)(i & 0x7Fu);
+        }
+        mock_logic_count = 24000u;
+        mock_stream_rpos = 0u;
+        mock_stream_dropped_next = 0u;
+        mock_now_us = 1000ull;
+        mock_now_advance_us = 0ull;
+        {
+            uint8_t lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                               ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x20u, 0x00u, 0x00u,
+                               ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+            uint8_t push1[] = { 1u };
+            feed_cmd(ENF_CMD_SET_LOGIC, 220, lcfg, (uint16_t)sizeof(lcfg));
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 221, push1, (uint16_t)sizeof(push1));
+        }
+        capture_reset();
+        mock_now_advance_us = (uint64_t)costs[c];
+        ENF_LogicStreamPoll(&dev, 0u);
+        mock_now_advance_us = 0ull;
+        got = dg_count;
+        if (got != expect[c]) {
+            printf("    r658: cost %lu us gave %d datagrams, expected %d\n",
+                   (unsigned long)costs[c], got, expect[c]);
+        }
+        check("r658: the measured datagrams-per-poll matches the bound the "
+              "two shipped constants imply", got == expect[c]);
+        if (costs[c] > 0u && got >= (int)ENF_LOGIC_POLL_MAX_BLOCKS) {
+            count_bound++;
+        } else if (costs[c] > 0u) {
+            slice_bound++;
+        }
+    }
+
+    /* THE CROSSOVER. On the board the slice measures real elapsed time,
+     * so it governs only once a block costs more than
+     * ENF_LOGIC_POLL_SLICE_US / ENF_LOGIC_POLL_MAX_BLOCKS = 31.25 us of
+     * actual work; below that the loop is COUNT-bounded, which is benign
+     * precisely because the blocks are cheap -- but it is now measured
+     * rather than assumed.
+     *
+     * In THIS harness the number is half that, and the reason is a
+     * property of the mock, not of the product: mock now_us advances the
+     * clock on every READING, and the push path reads it twice per block
+     * (once at the top of the step, once inside ENF_EmitLogicStream), so
+     * simulated time runs at 2x the per-block cost. The sweep above is
+     * therefore written against 1000/cost, and the board figure is
+     * asserted separately as the arithmetic it is. */
+    check("r658: on the board the slice governs only above "
+          "2000/64 = 31.25 us of work per block",
+          (ENF_LOGIC_POLL_SLICE_US / ENF_LOGIC_POLL_MAX_BLOCKS) == 31u);
+    check("r658: cheap blocks are count-bounded and expensive ones are "
+          "slice-bounded, and the sweep saw both",
+          count_bound == 2 && slice_bound == 6);
+    check("r658: and the block cap is now actually REACHED, which no "
+          "previous witness could do -- 8192 samples only ever supplied "
+          "24 of the 64 blocks it claimed to bound",
+          (8192u / ENF_LOGIC_STREAM_MAX_PAIRS) == 24u);
+
+    /* R614's narrative numbers, checked rather than trusted: ~750k edges/s
+     * at 340 pairs per datagram needs ~2206 datagrams/s, which the old
+     * 4-block budget turned into a sustained 551 polls/s demand. The
+     * 64-block budget asks for ~35 -- that ratio IS the cure, and it is
+     * the reason the failure was a cliff and not a slope. */
+    check("r658: the header's 2206 datagrams/s follows from 750k edges at "
+          "340 pairs", (750000u / 340u) == 2205u);
+    check("r658: the old 4-block budget demanded ~551 polls/s, sustained",
+          ((750000u / 340u) / 4u) == 551u);
+    check("r658: the shipped 64-block budget demands ~34, a 16x easier "
+          "deadline on an EMERGENT poll rate",
+          ((750000u / 340u) / ENF_LOGIC_POLL_MAX_BLOCKS) == 34u);
 }
 
 static void r614_poll_slice_tests(void)
@@ -5630,6 +5757,7 @@ int main(void)
 
     r614_poll_slice_tests();
     r617_poll_gap_tests();
+    r658_poll_bound_tests();
     xfer_live_progress_regressions();
     r604_packed_wire_tests();
     r604_hardware_decode_tests();
