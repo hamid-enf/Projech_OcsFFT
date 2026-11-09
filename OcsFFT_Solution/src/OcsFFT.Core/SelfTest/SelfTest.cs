@@ -223,6 +223,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Carrier lock on a long record (R647/MS-03, MS-11)", PeelerLockTests.Run);
             RunCase("Lock quality and the manufactured midpoint (R648/MS-07)", LockQualityTests.Run);
             RunCase("Squaring-loop lock quality (R649/MS-07)", CostasQualityTests.Run);
+            RunCase("FM discriminator lock quality (R650/MS-07)", FmQualityTests.Run);
             RunCase("DeepRing loss accounting (R589)", DeepRingLossTests.Run);
             RunCase("Decimation group geometry (R591)", DecimationGeometryTests.Run);
             RunCase("Triggered decimation below the board floor (R593/C04)", TriggeredDecimationTests.Run);

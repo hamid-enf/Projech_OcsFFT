@@ -1,244 +1,256 @@
 {
-  "updated": "2026-11-10",
-  "commit": "R282.643",
-  "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
-  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
-  "streams": [
-    {
-      "id": 1,
-      "name": "Scope",
-      "done": 4,
-      "open": 17,
-      "queued": 6
-    },
-    {
-      "id": 2,
-      "name": "Mixed / Measurement / Signal Lab",
-      "done": 31,
-      "open": 26,
-      "queued": 3
-    },
-    {
-      "id": 3,
-      "name": "LA / Digital Output / offload",
-      "done": 3,
-      "open": 48,
-      "queued": 24
-    }
-  ],
-  "closed": [
-    {
-      "row": "SL-26",
-      "front": 2,
-      "witness": "selftest 62-63"
-    },
-    {
-      "row": "SL-30",
-      "front": 2,
-      "witness": "selftest 333-335"
-    },
-    {
-      "row": "SL-32",
-      "front": 2,
-      "witness": "AM/DSB sideband section"
-    },
-    {
-      "row": "SL-14",
-      "front": 2,
-      "witness": "Signal Lab math contract (R544)"
-    },
-    {
-      "row": "SL-11",
-      "front": 2,
-      "witness": "Sweep phase origin (R545)"
-    },
-    {
-      "row": "SL-10",
-      "front": 2,
-      "witness": "Filtered noise RMS (R547)"
-    },
-    {
-      "row": "SL-15",
-      "front": 2,
-      "witness": "selftest 4114-4123"
-    },
-    {
-      "row": "SL-17",
-      "front": 2,
-      "witness": "selftest 62-63, 121"
-    },
-    {
-      "row": "SL-27",
-      "front": 2,
-      "witness": "selftest 333-335"
-    },
-    {
-      "row": "SL-04",
-      "front": 2,
-      "witness": "selftest 76-77 + R549/R561"
-    },
-    {
-      "row": "SL-12",
-      "front": 2,
-      "witness": "selftest 23-24, 204-205"
-    },
-    {
-      "row": "SL-28",
-      "front": 2,
-      "witness": "DC offset (R571), run 6308/0"
-    },
-    {
-      "row": "SL-13",
-      "front": 2,
-      "witness": "Live budget (R572) + decoder (R574), run 6308/0"
-    },
-    {
-      "row": "SL-05",
-      "front": 2,
-      "witness": "Live budget ceiling (R572), run 6308/0"
-    },
-    {
-      "row": "SL-18",
-      "front": 2,
-      "witness": "Spectral coherence (R573), run 6308/0"
-    },
-    {
-      "row": "SL-09",
-      "front": 2,
-      "witness": "R647 Front B: SampleGrid boundary(k)=floor(k*d+0.5); worst accumulated error 0.50 samples over 100,000 repetitions; a whole-sample duration is bit-identical to the old truncation"
-    }
-  ],
-  "disputed": [
-    {
-      "row": "SL-15",
-      "witness": "selftest 4114-4123",
-      "book_status": "باز",
-      "reason": "the witness covers part of the row; the book still asks for EVM/MER, CCDF and the QPSK/APSK mapping to be measured against an independent reference"
-    },
-    {
-      "row": "SL-13",
-      "witness": "Live budget (R572) + decoder (R574), run 6308/0",
-      "book_status": "باز",
-      "reason": "the row asks for live generation to leave the UI thread for a measurable worker with ring and underrun; the budget work did not move it"
-    },
-    {
-      "row": "SL-05",
-      "witness": "Live budget ceiling (R572), run 6308/0",
-      "book_status": "باز",
-      "reason": "the rate ceiling moved, but the row also requires a contract and a reference for ZOH droop/pre-compensation"
-    },
-    {
-      "row": "SL-32",
-      "witness": "AM/DSB sideband section",
-      "book_status": "ABSENT",
-      "reason": "no row with this id exists in the book; the witness is real work but it was never a tracked row"
-    }
-  ],
-  "rounds": [
-    {
-      "round": "R644",
-      "row": "R-01",
-      "front": 3,
-      "closes": false,
-      "work": "CS0162 in the live capture buffer: Reset() set the seam flag AFTER its return, so the statement never ran. Fixed, and the whole class is now censused by tools/unreachable_code.py since this battery cannot compile.",
-      "why_not_closed": "R-01 asks for uninterrupted retention under unlimited pressure with zero loss PROVEN. This removed one latent state-hygiene defect on that path and proved nothing about pressure. A witness is not a row."
-    },
-    {
-      "round": "R645",
-      "row": "R-01",
-      "front": 3,
-      "closes": false,
-      "work": "Pressure fuzz for the live ingest buffer: 403,344 samples offered against a 4 KB budget, 15,728 refused in 166 refusals, 47 holes torn. Every hole lands on a block boundary and every one is declared. R611's law is now enforced statically too: any method that discards a sample must declare the seam in the same body.",
-      "why_not_closed": "R-01 asks for zero loss PROVEN under unlimited pressure. This measured 15,728 samples LOST under pressure. What is proven is the weaker and still valuable property: no loss is silent. Zero loss needs the board."
-    },
-    {
-      "round": "R646",
-      "row": "MM-01",
-      "front": 2,
-      "closes": true,
-      "work": "Edge metrics on a conditioned wave are the filter's, and every panel now says so. Floor measured through the product's own ConditionWave: 4.546633 / 22.465723 samples, ringing +-3.365196% with preshoot equal to overshoot."
-    },
-    {
-      "round": "R646",
-      "row": "MM-06",
-      "front": 2,
-      "closes": true,
-      "work": "The fixed 48-sample pad was shorter than the filter's settling (95); boundary error fell 30x. The 50.000 Hz projection left 5.893 mV of a 49.8 Hz grid standing; the frequency is now read off the record."
-    },
-    {
-      "round": "R646",
-      "row": "A-PC-06",
-      "front": 3,
-      "closes": true,
-      "work": "SeamSafeRows filters every decoder result: no row, word or bit cell may span a discontinuity. The hand-maintained list of seven 'verified' decoders, and the warning that drew the picture anyway, are gone."
-    },
-    {
-      "round": "R646",
-      "row": "B-7",
-      "front": 3,
-      "closes": true,
-      "work": "Censused: zero bit cells anywhere are produced by dividing a word's span. Clocked protocols take observed opposite edges; UART now declares its cells are guides derived from the configured baud."
-    },
-    {
-      "round": "R646",
-      "row": "A-PC-09",
-      "front": 3,
-      "closes": false,
-      "work": "Censused the sixteen decoders: twelve walk their segments, four never ask (NEC-IR, DMX, CAN, CAN-FD). SeamSafeRows is a backstop for those four.",
-      "why_not_closed": "The backstop is SUBTRACTIVE: it refuses rows that were stitched across a gap, but it does not recover the rows a segment-aware decoder would find by resynchronising after one. Continuation and high rate are untouched and need the board."
-    },
-    {
-      "round": "R647",
-      "row": "MS-03",
-      "front": 2,
-      "closes": false,
-      "work": "The tone lock refined a coarse argmax with a golden section spanning +-2 Welch bins - a span set by the transform - over the full-record Hann projection, whose lobe is set by the record. At 524,288 samples the span covers eight lobes: three planted tones locked +4.791, -5.718 and +11.062 Hz off. An outward lobe walk bounded by MaxLobeScanPoints=512 brings the same three to +0.005, 0.000 and +0.001 Hz.",
-      "why_not_closed": "The row names leakage, competing peaks and the long-record fallback. The geometry defect behind all three is fixed and measured, but the cure is not uniformly better: a clean tone was already locked correctly at every length tested, and the narrow-span path is deliberately bit-identical. The row stays open until the remaining leakage cases are measured, not argued."
-    },
-    {
-      "round": "R647",
-      "row": "MS-11",
-      "front": 2,
-      "closes": false,
-      "work": "The outward scan's cost is counted in iterations and points rather than modelled, and MaxLobeScanPoints=512 is derived from that measurement.",
-      "why_not_closed": "Two of the three constants the row names - bndPad and edgePad - are still unmeasured."
-    },
-    {
-      "round": "R647",
-      "row": "SL-09",
-      "front": 2,
-      "closes": true,
-      "work": "A repeated duration truncated once and repeated the truncated count, so every repetition inherited the same error with the same sign (750 samples lost after a thousand 1.00075 ms bursts). SampleGrid makes boundary(k)=floor(k*d+0.5) and the per-step counter survives re-entry. Worst accumulated error 0.50 samples over 100,000 repetitions; whole-sample durations are bit-identical."
-    },
-    {
-      "round": "R647",
-      "row": "SL-17",
-      "front": 2,
-      "closes": true,
-      "work": "Three defects, one direction: a stride decimation that folded a 0.1249 fs tone, a search starting inside the lag-zero shoulder that refused eight full cycles as unmeasurable, and no confirmation of the winner (a 17-sample period returned as 272). Box average, first-negative-lag start, and full-rate sub-multiple confirmation: worst relative error over 31 documented cases 2.57e-3, against 3.1e+1, for +10.8% of the autocorrelation it protects."
-    },
-    {
-      "round": "R647",
-      "row": "SL-04",
-      "front": 2,
-      "closes": true,
-      "work": "A looped table is its own line spectrum, so MeasureSeamSpur answers exactly: 1008 samples of 21 whole cycles is one line at 1000.000 Hz (-297 dBc), while the 1024-sample table plays 984.375 Hz with a spur forest 14.1 dB down. The best crossfade in the ladder buys 6.2 dB. The product now says the uncomfortable part: only the length repairs the spectrum, and that is the repair that moves the pitch."
-    },
-    {
-      "round": "R647",
-      "row": "B05",
-      "front": 3,
-      "closes": false,
-      "work": "LogicGap is the gap vocabulary in one place: Unknown is the default, a gap list that does not have exactly one entry per seam is refused outright, counts are 64-bit, and ElapsedIndex adds a STEP at each measured hole. On the witness (3000 samples at 1 MS/s, holes of 1200 and 777) the record is 1977 samples - 1.977 ms - longer than the retained axis says, and the VCD X interval spans the real 1201 sample periods. The rule is strict: one unmeasured hole and the axis stays exactly as it is today, with the known length published per seam as missing_samples= instead. A record carrying no lengths exports byte-for-byte the file it did before.",
-      "why_not_closed": "NO PRODUCER IN THE PIPELINE MEASURES AN INTERIOR GAP. LiveRecord's burst starts are counted over retained plus ring-dropped samples, not over what existed at the source, so the dead time cannot be recovered after the fact. B05 ships as carriage - an API for whoever does know - plus the one length the product has always genuinely measured, the ring's own wrap, now published as StartSampleIndex. The exporter does not measure gaps and the round does not claim it does."
-    }
-  ],
-  "baseline_history": {
-    "baseline_done": 25,
-    "former_done_claim": 40,
-    "note": "the previous ledger computed done = baseline_done(25) + len(closed)(15) = 40. That counted a WITNESS as a ROW. The book defines باز to include 'the implementation is partial, or an important condition of the request is still outstanding', so closing a witness does not close a row. Nine of the forty were not substantiated by the book; done is therefore 31, not 40. Nothing was deleted - all 15 witnesses are kept above and the 6 the book rejects are itemised in `disputed`. R646: the first movement since the register was built. Four rows were advanced to انجام‌شده in the book itself with a written justification -- MM-01, MM-06 (stream 2), A-PC-06, B-7 (stream 3) -- so the counted figure is now 35/94/33. L7 of the R643 mirror used to freeze done == 31 and would have forbidden exactly this; it now asserts the invariant (counted, not computed; lower than the former claim of 40; never below the 31 first measured) instead of the snapshot.",
-    "measured_done_at_r643": 31
+ "updated": "2026-11-10",
+ "commit": "R282.643",
+ "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
+ "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
+ "streams": [
+  {
+   "id": 1,
+   "name": "Scope",
+   "done": 4,
+   "open": 17,
+   "queued": 6
   },
-  "note": "done/open/queued are the book's own status cells, counted. To move this table, move a row in docs/DEBUGS_V011_REFERENCE_2026-11-02.md and say why.",
-  "rule": "Every round names a row of the book in `rounds` and says whether it closes it. `closes: true` is only legal when the book's own status cell for that row reads DONE, so a round cannot promote itself."
+  {
+   "id": 2,
+   "name": "Mixed / Measurement / Signal Lab",
+   "done": 32,
+   "open": 25,
+   "queued": 3
+  },
+  {
+   "id": 3,
+   "name": "LA / Digital Output / offload",
+   "done": 3,
+   "open": 48,
+   "queued": 24
+  }
+ ],
+ "closed": [
+  {
+   "row": "SL-26",
+   "front": 2,
+   "witness": "selftest 62-63"
+  },
+  {
+   "row": "SL-30",
+   "front": 2,
+   "witness": "selftest 333-335"
+  },
+  {
+   "row": "SL-32",
+   "front": 2,
+   "witness": "AM/DSB sideband section"
+  },
+  {
+   "row": "SL-14",
+   "front": 2,
+   "witness": "Signal Lab math contract (R544)"
+  },
+  {
+   "row": "SL-11",
+   "front": 2,
+   "witness": "Sweep phase origin (R545)"
+  },
+  {
+   "row": "SL-10",
+   "front": 2,
+   "witness": "Filtered noise RMS (R547)"
+  },
+  {
+   "row": "SL-15",
+   "front": 2,
+   "witness": "selftest 4114-4123"
+  },
+  {
+   "row": "SL-17",
+   "front": 2,
+   "witness": "selftest 62-63, 121"
+  },
+  {
+   "row": "SL-27",
+   "front": 2,
+   "witness": "selftest 333-335"
+  },
+  {
+   "row": "SL-04",
+   "front": 2,
+   "witness": "selftest 76-77 + R549/R561"
+  },
+  {
+   "row": "SL-12",
+   "front": 2,
+   "witness": "selftest 23-24, 204-205"
+  },
+  {
+   "row": "SL-28",
+   "front": 2,
+   "witness": "DC offset (R571), run 6308/0"
+  },
+  {
+   "row": "SL-13",
+   "front": 2,
+   "witness": "Live budget (R572) + decoder (R574), run 6308/0"
+  },
+  {
+   "row": "SL-05",
+   "front": 2,
+   "witness": "Live budget ceiling (R572), run 6308/0"
+  },
+  {
+   "row": "SL-18",
+   "front": 2,
+   "witness": "Spectral coherence (R573), run 6308/0"
+  },
+  {
+   "row": "SL-09",
+   "front": 2,
+   "witness": "R647 Front B: SampleGrid boundary(k)=floor(k*d+0.5); worst accumulated error 0.50 samples over 100,000 repetitions; a whole-sample duration is bit-identical to the old truncation"
+  },
+  {
+   "row": "MS-07",
+   "front": 2,
+   "witness": "R650: the FM discriminator printed fCenter = the typed req.ApproxFreqHz on carrier-free records (24 of 24 within 2375 Hz of it); envelope constancy 20*log10(mean|z|/std|z|) now reports it against EnvelopeFloorDb = 12 dB - noise ceiling 6.09 dB, reliable worst case 19.01 dB, Rayleigh anchor 5.64 dB. With R648 (real-tone lock) and R649 (squaring-loop lock) all three printed carriers now carry measured evidence."
+  }
+ ],
+ "disputed": [
+  {
+   "row": "SL-15",
+   "witness": "selftest 4114-4123",
+   "book_status": "باز",
+   "reason": "the witness covers part of the row; the book still asks for EVM/MER, CCDF and the QPSK/APSK mapping to be measured against an independent reference"
+  },
+  {
+   "row": "SL-13",
+   "witness": "Live budget (R572) + decoder (R574), run 6308/0",
+   "book_status": "باز",
+   "reason": "the row asks for live generation to leave the UI thread for a measurable worker with ring and underrun; the budget work did not move it"
+  },
+  {
+   "row": "SL-05",
+   "witness": "Live budget ceiling (R572), run 6308/0",
+   "book_status": "باز",
+   "reason": "the rate ceiling moved, but the row also requires a contract and a reference for ZOH droop/pre-compensation"
+  },
+  {
+   "row": "SL-32",
+   "witness": "AM/DSB sideband section",
+   "book_status": "ABSENT",
+   "reason": "no row with this id exists in the book; the witness is real work but it was never a tracked row"
+  }
+ ],
+ "rounds": [
+  {
+   "round": "R644",
+   "row": "R-01",
+   "front": 3,
+   "closes": false,
+   "work": "CS0162 in the live capture buffer: Reset() set the seam flag AFTER its return, so the statement never ran. Fixed, and the whole class is now censused by tools/unreachable_code.py since this battery cannot compile.",
+   "why_not_closed": "R-01 asks for uninterrupted retention under unlimited pressure with zero loss PROVEN. This removed one latent state-hygiene defect on that path and proved nothing about pressure. A witness is not a row."
+  },
+  {
+   "round": "R645",
+   "row": "R-01",
+   "front": 3,
+   "closes": false,
+   "work": "Pressure fuzz for the live ingest buffer: 403,344 samples offered against a 4 KB budget, 15,728 refused in 166 refusals, 47 holes torn. Every hole lands on a block boundary and every one is declared. R611's law is now enforced statically too: any method that discards a sample must declare the seam in the same body.",
+   "why_not_closed": "R-01 asks for zero loss PROVEN under unlimited pressure. This measured 15,728 samples LOST under pressure. What is proven is the weaker and still valuable property: no loss is silent. Zero loss needs the board."
+  },
+  {
+   "round": "R646",
+   "row": "MM-01",
+   "front": 2,
+   "closes": true,
+   "work": "Edge metrics on a conditioned wave are the filter's, and every panel now says so. Floor measured through the product's own ConditionWave: 4.546633 / 22.465723 samples, ringing +-3.365196% with preshoot equal to overshoot."
+  },
+  {
+   "round": "R646",
+   "row": "MM-06",
+   "front": 2,
+   "closes": true,
+   "work": "The fixed 48-sample pad was shorter than the filter's settling (95); boundary error fell 30x. The 50.000 Hz projection left 5.893 mV of a 49.8 Hz grid standing; the frequency is now read off the record."
+  },
+  {
+   "round": "R646",
+   "row": "A-PC-06",
+   "front": 3,
+   "closes": true,
+   "work": "SeamSafeRows filters every decoder result: no row, word or bit cell may span a discontinuity. The hand-maintained list of seven 'verified' decoders, and the warning that drew the picture anyway, are gone."
+  },
+  {
+   "round": "R646",
+   "row": "B-7",
+   "front": 3,
+   "closes": true,
+   "work": "Censused: zero bit cells anywhere are produced by dividing a word's span. Clocked protocols take observed opposite edges; UART now declares its cells are guides derived from the configured baud."
+  },
+  {
+   "round": "R646",
+   "row": "A-PC-09",
+   "front": 3,
+   "closes": false,
+   "work": "Censused the sixteen decoders: twelve walk their segments, four never ask (NEC-IR, DMX, CAN, CAN-FD). SeamSafeRows is a backstop for those four.",
+   "why_not_closed": "The backstop is SUBTRACTIVE: it refuses rows that were stitched across a gap, but it does not recover the rows a segment-aware decoder would find by resynchronising after one. Continuation and high rate are untouched and need the board."
+  },
+  {
+   "round": "R647",
+   "row": "MS-03",
+   "front": 2,
+   "closes": false,
+   "work": "The tone lock refined a coarse argmax with a golden section spanning +-2 Welch bins - a span set by the transform - over the full-record Hann projection, whose lobe is set by the record. At 524,288 samples the span covers eight lobes: three planted tones locked +4.791, -5.718 and +11.062 Hz off. An outward lobe walk bounded by MaxLobeScanPoints=512 brings the same three to +0.005, 0.000 and +0.001 Hz.",
+   "why_not_closed": "The row names leakage, competing peaks and the long-record fallback. The geometry defect behind all three is fixed and measured, but the cure is not uniformly better: a clean tone was already locked correctly at every length tested, and the narrow-span path is deliberately bit-identical. The row stays open until the remaining leakage cases are measured, not argued."
+  },
+  {
+   "round": "R647",
+   "row": "MS-11",
+   "front": 2,
+   "closes": false,
+   "work": "The outward scan's cost is counted in iterations and points rather than modelled, and MaxLobeScanPoints=512 is derived from that measurement.",
+   "why_not_closed": "Two of the three constants the row names - bndPad and edgePad - are still unmeasured."
+  },
+  {
+   "round": "R647",
+   "row": "SL-09",
+   "front": 2,
+   "closes": true,
+   "work": "A repeated duration truncated once and repeated the truncated count, so every repetition inherited the same error with the same sign (750 samples lost after a thousand 1.00075 ms bursts). SampleGrid makes boundary(k)=floor(k*d+0.5) and the per-step counter survives re-entry. Worst accumulated error 0.50 samples over 100,000 repetitions; whole-sample durations are bit-identical."
+  },
+  {
+   "round": "R647",
+   "row": "SL-17",
+   "front": 2,
+   "closes": true,
+   "work": "Three defects, one direction: a stride decimation that folded a 0.1249 fs tone, a search starting inside the lag-zero shoulder that refused eight full cycles as unmeasurable, and no confirmation of the winner (a 17-sample period returned as 272). Box average, first-negative-lag start, and full-rate sub-multiple confirmation: worst relative error over 31 documented cases 2.57e-3, against 3.1e+1, for +10.8% of the autocorrelation it protects."
+  },
+  {
+   "round": "R647",
+   "row": "SL-04",
+   "front": 2,
+   "closes": true,
+   "work": "A looped table is its own line spectrum, so MeasureSeamSpur answers exactly: 1008 samples of 21 whole cycles is one line at 1000.000 Hz (-297 dBc), while the 1024-sample table plays 984.375 Hz with a spur forest 14.1 dB down. The best crossfade in the ladder buys 6.2 dB. The product now says the uncomfortable part: only the length repairs the spectrum, and that is the repair that moves the pitch."
+  },
+  {
+   "round": "R647",
+   "row": "B05",
+   "front": 3,
+   "closes": false,
+   "work": "LogicGap is the gap vocabulary in one place: Unknown is the default, a gap list that does not have exactly one entry per seam is refused outright, counts are 64-bit, and ElapsedIndex adds a STEP at each measured hole. On the witness (3000 samples at 1 MS/s, holes of 1200 and 777) the record is 1977 samples - 1.977 ms - longer than the retained axis says, and the VCD X interval spans the real 1201 sample periods. The rule is strict: one unmeasured hole and the axis stays exactly as it is today, with the known length published per seam as missing_samples= instead. A record carrying no lengths exports byte-for-byte the file it did before.",
+   "why_not_closed": "NO PRODUCER IN THE PIPELINE MEASURES AN INTERIOR GAP. LiveRecord's burst starts are counted over retained plus ring-dropped samples, not over what existed at the source, so the dead time cannot be recovered after the fact. B05 ships as carriage - an API for whoever does know - plus the one length the product has always genuinely measured, the ring's own wrap, now published as StartSampleIndex. The exporter does not measure gaps and the round does not claim it does."
+  },
+  {
+   "round": "R650",
+   "row": "MS-07",
+   "front": 2,
+   "closes": true,
+   "work": "The last of the three carriers MS-07 named. A symmetric band-limited process has ~0 mean instantaneous frequency, so RunDemodFm handed the operator's own ApproxFreqHz back as a measurement. The evidence is the property an FM carrier has by definition - a constant envelope - taken from the iBand/qBand the demodulator already built. First floor of the three with a theoretical anchor: a Rayleigh envelope is 5.64 dB at any bandwidth. Presence test, not accuracy test. The round corrected its own stimulus (6.14 -> 6 modulation cycles), its own recollection of R648's floor (6.0 -> 14.0) and its own battery assertion (WEAK -> treat as NOT FOUND), and pinned all three as laws."
+  }
+ ],
+ "baseline_history": {
+  "baseline_done": 25,
+  "former_done_claim": 40,
+  "note": "the previous ledger computed done = baseline_done(25) + len(closed)(15) = 40. That counted a WITNESS as a ROW. The book defines باز to include 'the implementation is partial, or an important condition of the request is still outstanding', so closing a witness does not close a row. Nine of the forty were not substantiated by the book; done is therefore 31, not 40. Nothing was deleted - all 15 witnesses are kept above and the 6 the book rejects are itemised in `disputed`. R646: the first movement since the register was built. Four rows were advanced to انجام‌شده in the book itself with a written justification -- MM-01, MM-06 (stream 2), A-PC-06, B-7 (stream 3) -- so the counted figure is now 35/94/33. L7 of the R643 mirror used to freeze done == 31 and would have forbidden exactly this; it now asserts the invariant (counted, not computed; lower than the former claim of 40; never below the 31 first measured) instead of the snapshot.",
+  "measured_done_at_r643": 31
+ },
+ "note": "done/open/queued are the book's own status cells, counted. To move this table, move a row in docs/DEBUGS_V011_REFERENCE_2026-11-02.md and say why.",
+ "rule": "Every round names a row of the book in `rounds` and says whether it closes it. `closes: true` is only legal when the book's own status cell for that row reads DONE, so a round cannot promote itself."
 }

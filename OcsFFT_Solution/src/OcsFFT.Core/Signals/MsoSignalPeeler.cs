@@ -132,8 +132,29 @@ namespace Enf.OcsFFT.Core.Signals
         /// guarantee.</summary>
         public const double ScanFloorDb = 15.0;
 
+        /// <summary>R650: the measured boundary for the FM paths, whose
+        /// statistic is neither of the other two. An FM carrier has a
+        /// CONSTANT ENVELOPE by definition - the modulation is in the
+        /// phase - so the evidence is 20*log10(mean|z| / std|z|) over
+        /// the baseband the demodulator has already built.
+        ///
+        /// THIS FLOOR HAS A THEORETICAL ANCHOR, which neither of the
+        /// others had: the envelope of a Gaussian baseband is Rayleigh,
+        /// whose mean/std ratio is 1.913 - that is 5.64 dB - no matter
+        /// what bandwidth it was filtered to. Measured through the
+        /// product's own filter (mirror_r650_fm_quality.py): 5.62 dB at
+        /// a 40 kHz cutoff, 5.18 dB at 12 kHz and 2.21 dB at 4 kHz,
+        /// where the band carries only about sixteen independent
+        /// samples. The narrow case errs DOWNWARD, away from a false
+        /// carrier. Over 40 noise-only records the ceiling was 6.09 dB,
+        /// while every SNR at which the carrier is recovered reliably
+        /// scores at least 19.01 dB. 12 dB sits between them with
+        /// 5.9 dB of clearance above the noise and 7.0 dB below the
+        /// reliable worst case - the widest margin of the three.</summary>
+        public const double EnvelopeFloorDb = 12.0;
+
         /// <summary>The floor this particular measurement was judged
-        /// against - the two statistics do not share one.</summary>
+        /// against - the three statistics do not share one.</summary>
         public double AppliedFloorDb;
 
         public bool AboveFloor
@@ -1176,6 +1197,10 @@ namespace Enf.OcsFFT.Core.Signals
 
             var totPhase = new double[n];
             var uBasis = new double[n];
+            // R650 (MS-07): same evidence, same floor, on the peel path.
+            LockQuality lockQ = LockQuality.From(
+                EnvelopeConstancyDb(iBand, qBand), LockQuality.EnvelopeFloorDb);
+
             var vBasis = new double[n];
             for (int i = 0; i < n; i++)
             {
@@ -1225,7 +1250,9 @@ namespace Enf.OcsFFT.Core.Signals
                 cleaned[i] = x[i] - sFm;
             }
             return BuildPeelResult(req, cleaned, extracted, fCenter, initPhaseDeg, fmAmp, inRms,
-                "FM 2-Pass Lock Fc=" + FormatHz(fCenter) + ", \u00b1BW=" + FormatHz(halfBw));
+                // R650: the verdict is appended by BuildPeelResult itself
+                // (R648's path) - do not concatenate it here as well.
+                "FM 2-Pass Lock Fc=" + FormatHz(fCenter) + ", \u00b1BW=" + FormatHz(halfBw), lockQ);
         }
 
         // ---- 4. Cross-Channel 41-Tap Symmetric Wiener Reference Canceler --
@@ -1426,6 +1453,13 @@ namespace Enf.OcsFFT.Core.Signals
             }
             if (n > 1) instHz[0] = instHz[1];
 
+            // R650 (MS-07): the evidence, from the baseband already in
+            // hand. Without it a pure-noise record printed Fc clustered
+            // within a couple of kHz of the operator's own fCenter -
+            // which reads as confirmation of their guess.
+            LockQuality lockQ = LockQuality.From(
+                EnvelopeConstancyDb(iBand, qBand), LockQuality.EnvelopeFloorDb);
+
             double smoothCut = Clamp(0.45 * halfBw, Math.Max(2.0, fs / n), 0.42 * fs);
             double[] smoothHz = FiltFiltButterworth4(instHz, fs, smoothCut, false);
             double meanHz = ComputeMean(smoothHz);
@@ -1443,8 +1477,10 @@ namespace Enf.OcsFFT.Core.Signals
                 LockedFrequencyHz = fCenter + meanHz,
                 InputRmsVolts = inRms,
                 OutputRmsVolts = outRms,
+                LockQualityDb = lockQ.Measured ? lockQ.ProminenceDb : double.NaN,
                 DecodedBitsPreview = "",
                 TelemetrySummary = "FM Discriminator · Fc=" + FormatHz(fCenter + meanHz)
+                    + " · " + lockQ.Describe()
                     + " · Scale 1V=" + FormatHz(normHz)
                     + " · Out Vrms=" + outRms.ToString("0.000", CultureInfo.InvariantCulture) + " V"
             };
@@ -1813,6 +1849,39 @@ namespace Enf.OcsFFT.Core.Signals
             double b = Math.Min(fHi, bestF + span);
             if (b <= a + 1e-9) return bestF;
             return RefineTonePeakHz(xFullWin, fs, a, b);
+        }
+
+        /// <summary>R650 (MS-07): how constant the envelope of a
+        /// complex baseband is, in dB - 20*log10(mean/std) of |z|. An
+        /// FM carrier is flat here by definition; Gaussian noise sits
+        /// at the Rayleigh value of 5.64 dB or below. NaN when there is
+        /// nothing to measure.</summary>
+        private static double EnvelopeConstancyDb(double[] re, double[] im)
+        {
+            if (re == null || im == null) return double.NaN;
+            int n = Math.Min(re.Length, im.Length);
+            if (n < 4) return double.NaN;
+            double sum = 0.0;
+            var env = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                double a = re[i], b = im[i];
+                if (!IsFinite(a) || !IsFinite(b)) return double.NaN;
+                double v = Math.Sqrt(a * a + b * b);
+                env[i] = v;
+                sum += v;
+            }
+            double mean = sum / n;
+            if (!(mean > 0.0)) return double.NaN;
+            double acc = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                double d = env[i] - mean;
+                acc += d * d;
+            }
+            double sd = Math.Sqrt(acc / n);
+            if (!(sd > 0.0)) return double.NaN;
+            return 20.0 * Math.Log10(mean / sd);
         }
 
         /// <summary>R648 (MS-07): peak over band-median in dB, or NaN
