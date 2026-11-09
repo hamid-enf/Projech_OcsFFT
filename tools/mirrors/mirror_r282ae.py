@@ -78,12 +78,25 @@ check("A1: the badge's three states — LIVE, the history detach, the freeze —
       "lock outranking everything (8 cases)",
       ok_a1)
 
+# R655 (F7) SUPERSESSION: the badge's WORD changed, its law did not.
+# R282ae's point was that a rolling run which has scrolled off the live
+# edge must not call itself "● LIVE": it must name the state and offer
+# the escape. R655 replaced the lag with a PAGE ANCHOR, and "HISTORY"
+# became the wrong word for it -- HISTORY meant "the page is sliding at
+# the data rate, this far behind", while the anchored page stands still
+# on the samples the user chose. So the text is now "⟲ ANCHORED −Xs"
+# and, once the retention ring has passed the anchored point, "⟲ ANCHOR
+# LOST −Xs" -- which is a state R282ae could not express at all: the
+# old badge said HISTORY whether or not history still held the thing
+# the user was looking at. The structural law below is unchanged.
 ok_a2 = ("else if (historyDetach)" in scope
-         and "⟲ HISTORY −" in scope
+         and "⟲ ANCHORED −" in scope
+         and "⟲ ANCHOR LOST −" in scope
          and "bool historyDetach = _running && !_triggerMode && DisplayMode == 0" in scope
          and "Click to resume live." in scope)
 check("A2: the scope carries the honest badge — the detach branch, the "
-      "history text with the live offset, the state computation, and the "
+      "offset text (R655: ANCHORED, and ANCHOR LOST once retention has "
+      "passed the anchor), the state computation, and the "
       "click-to-resume escape",
       ok_a2)
 
@@ -137,9 +150,21 @@ check("B2: the cap self-heals across rate changes — rate 100k→200k halves "
 # (R282ah evolution: the clamp moved from the tick into RenderRollingLiveView
 # — the per-frame rolling render — one nesting level shallower, and the
 # liveOffset recompute rides inside; the LAW is unchanged)
+# R655 (F7) SUPERSESSION of the ADOPT-TIME end only: the adopter used
+# to clamp _liveViewOffsetSeconds directly, inside the pan branch of
+# the ViewChanged handler ("if (_liveViewOffsetSeconds > historySpan)").
+# R655 moved adoption behind AdoptPageAnchor and re-derives the lag
+# every frame in ApplyPageAnchor, so the clamp now caps that derived
+# lag against the same LiveHistorySpanSeconds -- the identical law at
+# the identical boundary, one level of indirection later. It also does
+# something R282ae did not: it RECORDS the clamp (_pageAnchorClamped)
+# so the badge can admit the anchor was lost instead of silently
+# continuing to call the drifted page anchored.
 ok_b3 = ("private double LiveHistorySpanSeconds()" in scope
          and "double historyCap = LiveHistorySpanSeconds();" in scope
-         and "if (_liveViewOffsetSeconds > historySpan)" in scope
+         and "double retainedSpan = LiveHistorySpanSeconds();" in scope
+         and "if (lag > retainedSpan)" in scope
+         and "_pageAnchorClamped = true;" in scope
          and "if (_liveViewOffsetSeconds > historyCap)" in scope
          # R282at-B20 evolution: the render's clamp restructured in the B16
          # pass era — liveOffset recomputes OUTSIDE the clamp (the advance
@@ -147,9 +172,10 @@ ok_b3 = ("private double LiveHistorySpanSeconds()" in scope
          and "if (_liveViewOffsetSeconds > historyCap)\n            {\n                _liveViewOffsetSeconds = historyCap;\n            }\n            double liveOffset = _liveViewOffsetSeconds - subTickAdvance;" in scope
          and "UpdateViewBadge();" in scope)
 check("B3: both cap ends pinned — LiveHistorySpanSeconds, the adopter's "
-      "clamp, the rolling render's self-healing clamp (R282ah: per frame "
-      "now, with the sub-tick liveOffset recompute inside), and the badge "
-      "refresh that follows it",
+      "clamp (R655: on the per-frame derived lag, and it now records the "
+      "clamp so the badge can say ANCHOR LOST), the rolling render's "
+      "self-healing clamp (R282ah: per frame now, with the sub-tick "
+      "liveOffset recompute inside), and the badge refresh that follows it",
       ok_b3)
 
 # R282at-B20 evolution: the right edge is the B16 pass ternary (the pass's

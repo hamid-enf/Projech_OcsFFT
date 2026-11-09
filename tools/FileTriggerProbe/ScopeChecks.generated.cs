@@ -1097,7 +1097,12 @@ namespace FileTriggerProbe
             var cts = new CancellationTokenSource();
             _lazyScanCts = cts;
             CancellationToken token = cts.Token;
-            long[] lastReport = { Environment.TickCount };   // the 200 ms progress throttle
+            // R655 (F7): was { Environment.TickCount } -- a long holding a
+            // 32-bit counter, so a scan running across the wrap compared
+            // a negative `now` against a large positive base, the 200 ms
+            // gate never opened again, and the progress line froze for
+            // the rest of the file with no error anywhere.
+            long[] lastReport = { MonoClock.Ticks };   // the 200 ms progress throttle
             System.Threading.Tasks.Task.Run(delegate
             {
                 long result;
@@ -1113,8 +1118,8 @@ namespace FileTriggerProbe
                             fileTrigger, count, token,
                             delegate(long scanned, long total)
                             {
-                                long now = Environment.TickCount;
-                                if (now - lastReport[0] < 200) return;
+                                long now = MonoClock.Ticks;
+                                if (MonoClock.MsBetween(lastReport[0], now) < 200) return;
                                 lastReport[0] = now;
                                 long done = scanned;
                                 Dispatcher.BeginInvoke(new Action(delegate

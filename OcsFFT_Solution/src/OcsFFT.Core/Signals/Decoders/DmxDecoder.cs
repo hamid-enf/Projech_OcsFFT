@@ -118,6 +118,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             List<DmxRun> runs = BuildRuns(capture, dmx.Value);
             uint[] words = capture.Words;
 
+            // R655 (R-06): the asynchronous bit cells for every kept byte
+            // of every frame, handed to the shared UART builder once at the
+            // end so the 8192-cell cap is counted across the whole capture
+            // rather than per frame.
+            var cells = new List<UartByte>();
             int i = 0;
             while (i < runs.Count)
             {
@@ -220,6 +225,20 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         "slot " + k.ToString(CultureInfo.InvariantCulture) + " = "
                         + value.ToString(CultureInfo.InvariantCulture)));
                 }
+                // R655 (R-06, «پوشش تمام پروتکل‌ها»): the chart gets the
+                // same start/8 data/2 stop cells UART, Modbus and LIN draw
+                // — DMX is 8N2 on one wire, so it is the same asynchronous
+                // layout from the same shared builder, and it inherits that
+                // builder's declaration (DeclareInferredBitCells): these
+                // boundaries are DERIVED from the configured baud and the
+                // observed start edge, not measured from a clock line.
+                // Only the frame's KEPT bytes donate cells: a refused 513th
+                // slot has no row, so it may not have a bit guide either.
+                for (int k = 0; k < keep; k++)
+                {
+                    cells.Add(new UartByte(byteValues[k][0], byteValues[k][1],
+                        byteValues[k][1] + 11.0 * spb, true, -1, -1));
+                }
                 if (failedSlot >= 0)
                 {
                     // chronological order: the frame row and its slots come
@@ -242,6 +261,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     break;
                 }
                 i = j;
+            }
+            if (cells.Count > 0)
+            {
+                UartBytes.AddBitAnnotations(capture, dmx.Value, (long)Math.Round(baud),
+                    8, 2, "none", cells, result);
             }
             return result;
         }

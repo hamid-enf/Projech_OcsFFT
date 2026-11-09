@@ -202,6 +202,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
             bool haveTdi = tdi != null;
             bool haveTdo = tdo != null;
+            int omittedGuides = 0;   // R655 (R-06): cells the guide refused
             int state = -1;             // -1 = unknown (mid-capture start)
             int onesRun = 0;
             int unknownEdges = 0;
@@ -285,6 +286,20 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     {
                         tdiBits.Add(tdiBit);
                         tdoBits.Add(tdoBit);
+                        // R655 (R-06, «پوشش تمام پروتکل‌ها»): the bit cell
+                        // the chart draws, bounded by the OBSERVED opposite
+                        // TCK edges around this sampling edge -- never a
+                        // shift window's duration divided by its bit count
+                        // (B-7's law). JTAG was one of nine decoders that
+                        // produced frame bands and no cells at all, so a
+                        // shift of thirty-two bits was one coloured block
+                        // on the chart with no way to point at bit 17.
+                        if (haveTdi && !ObservedClockBitGuide.TryAdd(capture,
+                                tck.Value, tdi.Value, edge, true,
+                                "TDI", seams, result)) omittedGuides++;
+                        if (haveTdo && !ObservedClockBitGuide.TryAdd(capture,
+                                tck.Value, tdo.Value, edge, true,
+                                "TDO", seams, result)) omittedGuides++;
                     }
                     int next = Next[state, tmsBit];
                     if (next != state)
@@ -322,6 +337,25 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     + " bits are omitted, not wrapped or truncated into verified values.");
             if (sawCut)
                 result.Warnings.Add("JTAG capture ended before the shift exited; the partial value is uncertain.");
+            // R655 (R-06): a refused cell is a cell whose BOUNDARIES were
+            // not both observed in this segment, or one past the display
+            // cap. Either way the chart is missing it, and saying so is
+            // the difference between a guide and a decoration.
+            // R627: a count ADDS across merged decode windows, so it goes
+            // through the counted channel rather than being rendered here.
+            // Three omitted cells in one window and five in the next is
+            // eight omitted cells, and a plain Warnings.Add would print
+            // whichever window happened to be last.
+            if (omittedGuides > 0)
+                result.AddCountedWarning("JTAG bit guides omitted for ", omittedGuides,
+                    " cell(s): a boundary TCK edge was missing in the same "
+                    + "continuous segment, or the display cap was reached.");
+            // The cap is a compile-time constant: it is identical in every
+            // window, so it is invariant text and may be rendered inline.
+            if (result.BitAnnotations.Count >= ObservedClockBitGuide.MaxAnnotations)
+                result.Warnings.Add("JTAG bit guides are capped at the first "
+                    + ObservedClockBitGuide.MaxAnnotations.ToString(CultureInfo.InvariantCulture)
+                    + "; later cells may be missing, even in Live.");
             return result;
         }
 

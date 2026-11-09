@@ -342,7 +342,14 @@ namespace Enf.OcsFFT.App.Views
             string sourceName = _loadedCapture != null
                 ? (_loadedFileName ?? "capture")
                 : "live CH" + (_liveChannel + 1).ToString(CultureInfo.InvariantCulture);
-            long[] lastReport = { Environment.TickCount };   // the 200 ms progress throttle
+            // R655 (F7): MonoClock, not Environment.TickCount. The old
+            // seed stored a 32-bit counter in a long, so a scan that
+            // crossed the counter's 24.9-day wrap compared a NEGATIVE
+            // now against a large positive base and the gate never
+            // opened again -- the progress line froze for the rest of
+            // the file, with no error. Same defect, same cure, as the
+            // scope's lazy trigger scan.
+            long[] lastReport = { MonoClock.Ticks };   // the 200 ms progress throttle
             System.Threading.Tasks.Task.Run(delegate
             {
                 PooledStft pooled;
@@ -352,8 +359,8 @@ namespace Enf.OcsFFT.App.Views
                         windowParams, removeDc, token,
                         delegate(long done, long all)
                         {
-                            long now = Environment.TickCount;
-                            if (now - lastReport[0] < 200) return;   // the hint is one line, refreshed at most 5x/s
+                            long now = MonoClock.Ticks;
+                            if (MonoClock.MsBetween(lastReport[0], now) < 200) return;   // the hint is one line, refreshed at most 5x/s
                             lastReport[0] = now;
                             int pct = all > 0 ? (int)(100L * done / all) : 0;
                             Dispatcher.BeginInvoke(new Action(delegate
@@ -1752,7 +1759,9 @@ namespace Enf.OcsFFT.App.Views
                     ExportButton.Content = "Cancel…";
                     string path = dialog.FileName;
                     long totalFrames = _lastPooled.FrameCount;
-                    long[] lastReport = { Environment.TickCount };   // the 200 ms progress throttle
+                    // R655 (F7): the one clock -- see the note on the
+                    // other scan above; this site had the identical wrap.
+                    long[] lastReport = { MonoClock.Ticks };   // the 200 ms progress throttle
                     System.Threading.Tasks.Task.Run(delegate
                     {
                         try
@@ -1764,8 +1773,8 @@ namespace Enf.OcsFFT.App.Views
                                     writer, token,
                                     delegate(long done, long all)
                                     {
-                                        long now = Environment.TickCount;
-                                        if (now - lastReport[0] < 200) return;   // one line, at most 5x/s
+                                        long now = MonoClock.Ticks;
+                                        if (MonoClock.MsBetween(lastReport[0], now) < 200) return;   // one line, at most 5x/s
                                         lastReport[0] = now;
                                         int pct = all > 0 ? (int)(100L * done / all) : 0;
                                         Dispatcher.BeginInvoke(new Action(delegate

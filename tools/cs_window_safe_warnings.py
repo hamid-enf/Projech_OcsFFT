@@ -39,6 +39,11 @@ ALLOWED = {
         "MaxShiftBits":
             "a compile-time threshold; summing or extremising a cap would "
             "print a limit the code does not enforce",
+        # R655 (R-06)
+        "ObservedClockBitGuide.MaxAnnotations":
+            "a compile-time cap on drawn bit cells, identical in every "
+            "window; the COUNT of cells actually omitted rides "
+            "AddCountedWarning beside it, which is the quantity that adds",
     },
     "UartBytes.cs": {
         "MaxBitAnnotations":

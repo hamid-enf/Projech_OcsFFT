@@ -533,7 +533,17 @@ namespace Enf.OcsFFT.App.Views
         // R251c: the GC readout baselines (the confirmation instrument —
         // a non-zero Gen2 rate during a stutter is the LOH theory proven
         // on the spot).
-        private long _runStartTickMs;   // R251f: the flow census t=0
+        // R655 (F7, «clock واحد»): these two were `Environment.TickCount`
+        // WIDENED TO LONG, which is the one way to use that counter that
+        // is not wrap-safe. An int delta survives the 24.9-day wrap by
+        // unchecked two's complement; a long delta reads about
+        // -4.295e9 ms across it, so `elapsed >= 1000` and the lazy
+        // scan's `< 200` latch the wrong way and the per-second flow
+        // census stops for the rest of the run -- its re-base lives
+        // INSIDE the gate it just disabled. They are MonoClock ticks now:
+        // monotonic, sub-microsecond, and the same clock the renderer
+        // already uses for the sub-tick advance.
+        private long _runStartTicks;    // R251f: the flow census t=0 (MonoClock)
         /// <summary>R251i: the last ~64 census lines (one per second of a
         /// rolling run) — Tools > Copy performance census puts them on the
         /// clipboard. A report that carries its own build id can never
@@ -548,7 +558,7 @@ namespace Enf.OcsFFT.App.Views
         private long _censusByteBase = -1;    // R282: and payload bytes
         private int _censusCaptureBase;   // R255-a: the trigger census's per-second capture meter
         private int _gc0Base, _gc1Base, _gc2Base;
-        private long _gcBaseTickMs;
+        private long _gcBaseTicks;      // MonoClock, not Environment.TickCount
         private double _gc0Rate, _gc1Rate, _gc2Rate;
         // R251g (the phase profiler): the per-second WORST cost of every
         // named UI-thread phase. The FPS average hides the dips (one 200 ms
@@ -724,10 +734,10 @@ namespace Enf.OcsFFT.App.Views
         private int _persistRingCap;
         private readonly object _persistRingGate = new object();   // R282at-B52: the rebuild gate — the worker appends, the UI rebuilds, never unsynchronized
         private long _persistDroppedWindows;   // R282at-B52: the honest drop meter (stale windows the bounded drain could not afford)
-        private int _persistDropWarnMs;        // the drop warn's once-per-second gate
+        private long _persistDropWarnTicks;   // R655 (F7): the persistence-drop warn throttle, on the one clock
         private double[] _lastFiniteView;      // R282at-B53: per-channel hold-last memory — the finite law's boundary state
         private long _finiteSubstituted;       // R282at-B53: the audit counter (every substitution is named in the WARN)
-        private int _finiteWarnMs;             // the finite WARN's once-per-second gate
+        private long _finiteWarnTicks;   // R655 (F7): the finite-guard warn throttle, on the one clock
         private double[] _persistWindowScratch;
         private int _persistWindowScratchCap;
         private PersistenceMap _persistenceMap;
@@ -856,7 +866,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly CapturePyramidSlot _fileZoomPyramid = new CapturePyramidSlot();
         private bool _fileZoomPyramidClosed;
         private bool _autoMode;                         // Triggered (auto): the free-run fallback
-        private int _lastWindowAt;                      // AUTO's watchdog clock
+        private long _lastWindowTicks;                  // AUTO's watchdog clock (R655/F7: MonoClock)
         private DispatcherTimer _autoTimer;
         private double[][] _transformScratch;
         private double[][] _drainTransformScratch;   // R282at A6 (agent 1 F-20): the drain's OWN fork — the UI's display paths (DrawZoom was the one live sharer) never read the buffer the drain is writing
@@ -916,7 +926,11 @@ namespace Enf.OcsFFT.App.Views
         // and renegotiated at the next Run.
         private bool[] _chanVisible;
         private double[] _statsTail = new double[4096];
-        private int _readoutTickMs;   // the live readout throttle (66 ms = ~15 Hz)
+        // R655 (F7): MonoClock ticks, not Environment.TickCount. The
+        // counter's ~15.6 ms quantum is 23.7 % of this 66 ms interval --
+        // a throttle that cannot resolve a quarter of itself, standing
+        // next to a render budget measured to the microsecond.
+        private long _readoutTicks;   // the live readout throttle (66 ms = ~15 Hz)
         private int _readoutDueMs = 66;   // R282at-B3: the ADAPTIVE due interval (max(66, 3x the last measured read) — a heavy readout backs off instead of starving the render)
         // R282at-B3 (the meter-window memo): ONE ring-tail copy per channel
         // per readout refresh — the refresh's owner bumps the stamp; the
@@ -1048,7 +1062,11 @@ namespace Enf.OcsFFT.App.Views
         private bool _maskSaveWorkerRunningR67;
         private int _maskSaveDroppedR67;
         private const int MaskSaveQueueCapR67 = 4;
-        private DateTime _lastMaskMarkerRefresh = DateTime.MinValue;
+        // R655 (F7, «clock واحد»): was a DateTime. A wall clock is a
+        // timestamp, not a clock -- it STEPS. An NTP correction or a
+        // hand-set clock moved this throttle by the size of the step,
+        // backwards as easily as forwards. MonoClock cannot step.
+        private long _lastMaskMarkerTicks;
         private const double MaskMarkerRefreshSeconds = 0.25;   // fail markers at most 4x/s
         private const int MaskMaxFailMarkers = 8;
         // R186: the on-fail actions — the WHEN policy (edge rule) + the
@@ -1075,7 +1093,12 @@ namespace Enf.OcsFFT.App.Views
         private bool _cursorOffsetsValid;
         private double _cursorOffsetA;
         private double _cursorOffsetB;
-        private int _cursorLastUserMove;
+        // R655 (F7): the hold the row credits, now on the one clock. At
+        // 800 ms the 15.6 ms quantum was only 2 % -- this is not a bug
+        // fix, it is the reason there is one clock: the hold, the
+        // readout throttle and the render budget are now comparable
+        // numbers taken from the same source.
+        private long _cursorLastUserMoveTicks;
         private bool _slidingCursors;
         private bool _cursorMouseDrag;   // R278: the slide suspends for the whole press
         private bool _cursorUserPlaced;  // R282: the last move was a USER drag — re-adoption anchors to the data, never the 60/40 default
@@ -1098,6 +1121,25 @@ namespace Enf.OcsFFT.App.Views
         // only — where inspecting a frozen capture is the whole point.
         private double _liveViewWidthSeconds = double.NaN;
         private double _liveViewOffsetSeconds;
+        // R655 (F7, «لنگر صفحه»): THE PAGE ANCHOR. _liveViewOffsetSeconds
+        // is a LAG behind the newest sample, and a constant lag is not an
+        // anchor: every fresh sample carries the page left underneath
+        // whatever the user parked on, so the feature he panned to leaves
+        // the screen after exactly ONE WINDOW WIDTH of acquisition —
+        // 20 ms, or one and a quarter frames, at 2 ms/div. This holds the
+        // right edge he chose as a POSITION ON THE SESSION TIMELINE (the
+        // same seconds TryGetDrawnWindow reports), and the render tick
+        // re-derives the lag from it, so the page stays on the samples he
+        // was looking at while the record grows under it. NaN = following
+        // the live edge, which is still the default and still what Fit,
+        // the s/div knob and the LIVE badge restore. Core's ViewAnchor
+        // (OcsFFT.Core/Capture/ViewAnchor.cs) carries the arithmetic and
+        // its laws; this field is the window's instance of it.
+        private double _pageAnchorRightSeconds = double.NaN;
+        // R655 (F7): true when the retention ring passed the anchor and
+        // the page had to move to stay on the record. Reported in the
+        // badge — an anchor that silently slips is worse than none.
+        private bool _pageAnchorClamped;
         // R282f (his «زلزله مانند» — the whole chart racing back and forth
         // on X while the signals themselves sit clean): the per-tick
         // axis-vs-newest-sample lag, min/max over the census second. A
@@ -1200,7 +1242,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_cursorMouseDrag)
                 {
                     _cursorMouseDrag = false;
-                    _cursorLastUserMove = Environment.TickCount;   // the release grace
+                    _cursorLastUserMoveTicks = MonoClock.Ticks;   // the release grace
                 }
             };
             ScopeChart.MouseLeave += delegate
@@ -1209,7 +1251,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_cursorMouseDrag)
                 {
                     _cursorMouseDrag = false;
-                    _cursorLastUserMove = Environment.TickCount;
+                    _cursorLastUserMoveTicks = MonoClock.Ticks;
                 }
             };
 
@@ -1374,7 +1416,18 @@ namespace Enf.OcsFFT.App.Views
                         EnsureRollingRetention();
                         if (Math.Abs(width - prevWidth) > 1e-9)
                         {
-                            _liveViewOffsetSeconds = 0;   // a zoom keeps the right edge on live
+                            // R655 (F7): this used to be
+                            //     _liveViewOffsetSeconds = 0;   // a zoom keeps the right edge on live
+                            // which threw the user's position away on the
+                            // ONE gesture he makes after finding something:
+                            // zoom in to see it better. Parked 3 s back at
+                            // a 2 s window, a 2x zoom jumped the page 4 s
+                            // forward, back to live, and the thing he was
+                            // looking at was gone. A zoom now ADOPTS the
+                            // range the chart reports — the identical law
+                            // the pan branch below already used — so the
+                            // point he zoomed about stays where it was.
+                            AdoptPageAnchor(latestX, b, historySpan);
                         }
                         else if (ScopeChart.XViewMatchesPush())
                         {
@@ -1391,20 +1444,16 @@ namespace Enf.OcsFFT.App.Views
                         }
                         else
                         {
-                            _liveViewOffsetSeconds = latestX
-                                + (_activeSampleRate > 0 ? 1.0 / _activeSampleRate : 0.0) - b;
-                            if (_liveViewOffsetSeconds < 0) _liveViewOffsetSeconds = 0;
-                            // R282ae (the offset cap): the history scroll
-                            // can never walk past what the mirror still
-                            // holds — past it the render's window finds
-                            // NOTHING (the honest-miss law freezes the last
-                            // frame) while the window-blind axis keeps
-                            // advancing: a garbage view only the s/div knob
-                            // cured.
-                            if (_liveViewOffsetSeconds > historySpan)
-                            {
-                                _liveViewOffsetSeconds = historySpan;
-                            }
+                            // R655 (F7): the same law as the zoom branch
+                            // above — one place that turns "the chart is
+                            // showing [a, b]" into a page anchor. The
+                            // arithmetic it used to inline (the offset
+                            // from the right edge, the zero floor and
+                            // R282ae's history cap) lives in
+                            // AdoptPageAnchor, unchanged, because the pan
+                            // branch was already right; what was missing
+                            // was that the page should STAY there.
+                            AdoptPageAnchor(latestX, b, historySpan);
                         }
                         UpdateViewBadge();   // R282ae: the detach state is a badge state
                     }
@@ -1437,7 +1486,7 @@ namespace Enf.OcsFFT.App.Views
                 // offset back to the live edge, then re-pins IMMEDIATELY —
                 // ZoomExtents' fit-ALL hairball never reaches the screen.
                 _liveViewWidthSeconds = double.NaN;
-                _liveViewOffsetSeconds = 0;
+                ReleasePageAnchor();   // R655 (F7): Fit is one of the four escapes
                 UpdateViewBadge();
                 ResumeLiveWindow();
                 Log.Info("View: live again (fit).");
@@ -1963,10 +2012,10 @@ namespace Enf.OcsFFT.App.Views
             if (substituted > 0)
             {
                 _finiteSubstituted += substituted;
-                int nowMs = Environment.TickCount;
-                if (nowMs - _finiteWarnMs >= 1000)
+                long nowTicks = MonoClock.Ticks;   // R655 (F7): the one clock
+                if (MonoClock.DueSince(_finiteWarnTicks, 1000.0))
                 {
-                    _finiteWarnMs = nowMs;
+                    _finiteWarnTicks = nowTicks;
                     Log.Warn("non-finite sample(s) replaced with the hold-last value: " + substituted.ToString(CultureInfo.InvariantCulture)
                         + " in the last chunk (total " + _finiteSubstituted.ToString(CultureInfo.InvariantCulture)
                         + ") — the finite law (R282at-B53). A division, a log or an overflow upstream produced it; the arrays stay finite.");
@@ -2047,6 +2096,98 @@ namespace Enf.OcsFFT.App.Views
         // ------------------------------------------------------------------
         // R66: LIVE / ZOOMED view state.
         // ------------------------------------------------------------------
+        /// <summary>R655 (F7, «لنگر صفحه»): turn "the chart is showing
+        /// [a, b]" into a PAGE ANCHOR.
+        ///
+        /// <para>The offset arithmetic is R282ae's, unchanged: the lag
+        /// behind the newest sample, floored at zero and capped at what
+        /// the mirror still holds. What is new is the second line — the
+        /// right edge the user chose is remembered as a POSITION on the
+        /// session timeline, so the render tick can re-derive the lag as
+        /// the record grows and leave the page on the samples he was
+        /// looking at. A page that lands within one sample of the live
+        /// edge is not history: it goes back to FOLLOWING, which is why
+        /// a zoom at the live edge still rides it.</para></summary>
+        private void AdoptPageAnchor(double latestX, double rightEdge, double historySpan)
+        {
+            double sampleSeconds = _activeSampleRate > 0 ? 1.0 / _activeSampleRate : 0.0;
+            double lag = latestX + sampleSeconds - rightEdge;
+            if (lag <= sampleSeconds)
+            {
+                _liveViewOffsetSeconds = 0;
+                _pageAnchorRightSeconds = double.NaN;   // following the live edge
+                _pageAnchorClamped = false;
+                return;
+            }
+            // R282ae (the offset cap): the history scroll can never walk
+            // past what the mirror still holds — past it the render's
+            // window finds NOTHING (the honest-miss law freezes the last
+            // frame) while the window-blind axis keeps advancing: a
+            // garbage view only the s/div knob cured.
+            if (lag > historySpan) lag = historySpan;
+            _liveViewOffsetSeconds = lag;
+            _pageAnchorRightSeconds = latestX + sampleSeconds - lag;
+            _pageAnchorClamped = false;
+        }
+
+        /// <summary>R655 (F7): hand the page back to the live edge. Every
+        /// escape — Fit, the s/div knob, the LIVE badge, a new run —
+        /// comes through here, so "resume live" cannot mean three
+        /// different things in three handlers.</summary>
+        private void ReleasePageAnchor()
+        {
+            _liveViewOffsetSeconds = 0;
+            _pageAnchorRightSeconds = double.NaN;
+            _pageAnchorClamped = false;
+        }
+
+        /// <summary>R655 (F7): re-derive the lag from the anchor. Called
+        /// once per render tick BEFORE the span law reads the offset
+        /// (R282at-B8's canonical-form rule). A following page is left
+        /// alone; an anchored one keeps its samples while the record
+        /// grows, and when the retention ring finally passes it the page
+        /// is clamped AND the badge says so.</summary>
+        private void ApplyPageAnchor()
+        {
+            if (double.IsNaN(_pageAnchorRightSeconds)) return;
+            // R635's law (C07, "where is the run's live edge?" has ONE
+            // owner): the anchor asks TryGetLiveEdgeX like every other
+            // consumer rather than carrying a ninth copy of the walk.
+            double latestNow;
+            if (!TryGetLiveEdgeX(out latestNow)) return;
+            double sampleSeconds = _activeSampleRate > 0 ? 1.0 / _activeSampleRate : 0.0;
+            double lag = latestNow + sampleSeconds - _pageAnchorRightSeconds;
+            if (lag < 0) lag = 0;
+            if (lag <= sampleSeconds)
+            {
+                // A sub-sample lag is noise, not history (R282at-B8's own
+                // rule): hand the page back rather than letting it
+                // oscillate between anchored and following every tick.
+                ReleasePageAnchor();
+                return;
+            }
+            // Deliberately NOT named like the rolling render's own cap
+            // local: R282ae's B4 order law is pinned POSITIONALLY on the
+            // first occurrence of that declaration, and a second one
+            // earlier in the file silently moves the anchor the law
+            // measures from. The two are different quantities anyway —
+            // this caps a LAG derived from an anchor, the render's caps
+            // the standing offset — and one name hid that.
+            double retainedSpan = LiveHistorySpanSeconds();
+            if (lag > retainedSpan)
+            {
+                // R282ae's offset cap, kept: the page can never sit
+                // further back than the mirror still holds, or the render
+                // finds nothing while the axis keeps advancing. R655 adds
+                // the admission — the anchor the user chose is GONE, and
+                // the badge stops claiming otherwise.
+                lag = retainedSpan;
+                _pageAnchorClamped = true;
+                _pageAnchorRightSeconds = latestNow + sampleSeconds - lag;
+            }
+            _liveViewOffsetSeconds = lag;
+        }
+
         private void UpdateViewBadge()
         {
             if (ViewModeBadge == null) return;   // during InitializeComponent
@@ -2072,14 +2213,24 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (historyDetach)
             {
-                ViewModeBadge.Content = "⟲ HISTORY −"
+                // R655 (F7): ANCHORED is a different promise from the
+                // old HISTORY. The old one meant "the page is sliding at
+                // the data rate, this far behind"; this one means "the
+                // page is standing still on the samples you chose". The
+                // moment the retention ring passes it that stops being
+                // true, so the badge says so rather than letting the
+                // page drift away under the same word.
+                ViewModeBadge.Content = (_pageAnchorClamped
+                    ? "⟲ ANCHOR LOST −" : "⟲ ANCHORED −")
                     + _liveViewOffsetSeconds.ToString("0.###", CultureInfo.InvariantCulture)
                     + "s — resume live";
                 ViewModeBadge.Foreground = TryFindResource("Brush.Warning") as System.Windows.Media.Brush
                     ?? System.Windows.Media.Brushes.Orange;
-                ViewModeBadge.ToolTip = "The rolling view is "
+                ViewModeBadge.ToolTip = (_pageAnchorClamped
+                    ? "The retention ring passed the point you anchored to, so the page had to move to stay on the record. It is now "
+                    : "The page is ANCHORED (R655/F7): it stays on the samples you chose while the record keeps filling, currently ")
                     + _liveViewOffsetSeconds.ToString("0.###", CultureInfo.InvariantCulture)
-                    + " s behind the live edge (history scroll): the traces are time-shifted and a changed input shows only after that delay. Click to resume live.";
+                    + " s behind the live edge. The traces are time-shifted by that much and a changed input shows only after it. Click to resume live.";
             }
             else
             {
@@ -2101,7 +2252,7 @@ namespace Enf.OcsFFT.App.Views
             else
             {
                 _liveViewWidthSeconds = double.NaN;   // R282f: the knob owns the width again
-                _liveViewOffsetSeconds = 0;
+                ReleasePageAnchor();   // R655 (F7): the LIVE badge is an escape
                 ResumeLiveWindow();         // R282e: instant, not next-tick
                 Log.Info("View: live again (badge).");
             }
@@ -2159,7 +2310,7 @@ namespace Enf.OcsFFT.App.Views
             // custom width dies with the turn) and the offset returns to
             // the live edge.
             _liveViewWidthSeconds = double.NaN;
-            _liveViewOffsetSeconds = 0;
+            ReleasePageAnchor();   // R655 (F7): the s/div knob is an escape
             _displayWindowSamples = (int)WindowSamples(_activeSampleRate);
             if (_viewLocked)
             {
@@ -3696,7 +3847,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             if (_autoHandoffInFlight) return;   // R24: a handoff owns the cycle
-            if (Environment.TickCount - _lastWindowAt < AutoSweepBudgetMs()) return;
+            if (!MonoClock.DueSince(_lastWindowTicks, AutoSweepBudgetMs())) return;
             // The AUTO law: no edge for the whole budget -> the scope shows
             // life anyway (one free-run window), then re-arms the trigger.
             // R24/V2 S5-03: the WHOLE handoff rides a worker now — the UI
@@ -3757,7 +3908,7 @@ namespace Enf.OcsFFT.App.Views
                 _stopTriggered = false;
                 ScopeTapProducer triggerProducer = _tapProducer;
                 _triggerTask = Task.Run(delegate { TriggerLoop(generation, triggerProducer); });
-                _lastWindowAt = Environment.TickCount;
+                _lastWindowTicks = MonoClock.Ticks;
                 _autoHandoffInFlight = false;
             }));
         }
@@ -4108,7 +4259,7 @@ namespace Enf.OcsFFT.App.Views
             // R282f: a fresh run follows at the knob's width on the live
             // edge — no survivor width/offset from the previous run.
             _liveViewWidthSeconds = double.NaN;
-            _liveViewOffsetSeconds = 0;
+            ReleasePageAnchor();   // R655 (F7): a fresh run is an escape
 
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
@@ -4160,7 +4311,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 for (int ch = 0; ch < _envelopes.Length; ch++) _envelopes[ch].Reset();   // R235: a fresh envelope cycle
             }
-            _readoutTickMs = 0;   // R232: the first live tick refreshes the readout immediately
+            _readoutTicks = 0;   // R232: the first live tick refreshes the readout immediately
             _readoutDueMs = 66;   // R282at-B3: the adaptive throttle re-arms with the run
             // R251b (the drain law): the pull budget is RATE-AWARE and
             // CHANNEL-COUNT-INDEPENDENT — the old law divided the render
@@ -4192,7 +4343,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _fps.Reset();
-            _runStartTickMs = Environment.TickCount;   // R251f: the flow census t=0
+            _runStartTicks = MonoClock.Ticks;   // R251f: the flow census t=0
             _censusDropBase = -1;
             _censusDgramBase = -1;   // R282: the rx= meter re-baselines with the run
             _censusByteBase = -1;   // R251j: the drop rate re-baselines with the run's own taps
@@ -4237,7 +4388,7 @@ namespace Enf.OcsFFT.App.Views
             _gc0Base = GC.CollectionCount(0);   // R251c: the GC readout starts with the run
             _gc1Base = GC.CollectionCount(1);   // R251g: Gen1 pauses (5-15 ms) are a real dip source
             _gc2Base = GC.CollectionCount(2);
-            _gcBaseTickMs = Environment.TickCount;
+            _gcBaseTicks = MonoClock.Ticks;
             _gc0Rate = 0;
             _gc1Rate = 0;
             _gc2Rate = 0;
@@ -4759,11 +4910,11 @@ namespace Enf.OcsFFT.App.Views
             // PREVIOUS run's collections (and the very first run, zeros from
             // process start).
             _fps.Reset();
-            _runStartTickMs = Environment.TickCount;
+            _runStartTicks = MonoClock.Ticks;
             _gc0Base = GC.CollectionCount(0);
             _gc1Base = GC.CollectionCount(1);
             _gc2Base = GC.CollectionCount(2);
-            _gcBaseTickMs = Environment.TickCount;
+            _gcBaseTicks = MonoClock.Ticks;
             _gc0Rate = 0;
             _gc1Rate = 0;
             _gc2Rate = 0;
@@ -4786,7 +4937,7 @@ namespace Enf.OcsFFT.App.Views
             int generation = ++_triggerGeneration;
             ScopeTapProducer triggerProducer = _tapProducer;
             _triggerTask = Task.Run(delegate { TriggerLoop(generation, triggerProducer); });
-            _lastWindowAt = Environment.TickCount;   // R236: AUTO's watchdog starts armed
+            _lastWindowTicks = MonoClock.Ticks;   // R236: AUTO's watchdog starts armed
             if (_autoMode)
             {
                 EnsureAutoTimer();
@@ -5241,7 +5392,7 @@ namespace Enf.OcsFFT.App.Views
         private void DisplayTriggered(TriggeredCaptureResult result, bool requireRunning, ScopeTapProducer producer,
             ChannelFrontEndState[] capturedFrontEnds, long capturedSubscriptionEpoch)
         {
-            _lastWindowAt = Environment.TickCount;   // R236: AUTO's watchdog — a real window arrived
+            _lastWindowTicks = MonoClock.Ticks;   // R236: AUTO's watchdog — a real window arrived
             if (_singleArmTimer != null) _singleArmTimer.Stop();   // R282m: the armed watchdog silences on the first capture
             // requireRunning=false is the R106 history-load path: the same
             // pipeline (transform, ranges, cursors, math, stats) over a
@@ -8285,7 +8436,7 @@ namespace Enf.OcsFFT.App.Views
             // ~15 Hz on the live path (the 250 Hz StringBuilder + WPF text
             // churn was real UI time; user-driven cursor moves stay immediate
             // — they call UpdateCursorReadout directly)
-            if (Environment.TickCount - _readoutTickMs >= _readoutDueMs)
+            if (MonoClock.DueSince(_readoutTicks, _readoutDueMs))
             {
                 long read0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 UpdateCursorReadout();   // stage 4.4: values track the live stream
@@ -8293,7 +8444,7 @@ namespace Enf.OcsFFT.App.Views
                 double readMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - read0)
                     / System.Diagnostics.Stopwatch.Frequency;
                 if (readMs > _secReadMax) _secReadMax = readMs;
-                _readoutTickMs = Environment.TickCount;
+                _readoutTicks = MonoClock.Ticks;
                 // R282at-B3 (the adaptive throttle — the 64-line bench's
                 // rmax=97-161ms at the 5s window was the render-gap fuel):
                 // a read that cost T ms waits 3xT before the next — the
@@ -10662,6 +10813,12 @@ namespace Enf.OcsFFT.App.Views
             // offset AFTER it (the sub-sample snap + the history cap), so
             // the next pass compared against a stale identity and rewrote
             // for nothing. One canonical form, one identity.
+            // R655 (F7): the anchor first. An anchored page's lag is a
+            // DERIVED quantity — the distance from the newest sample to
+            // the position the user chose — so it has to be recomputed
+            // before anything reads it, or the page slides at the data
+            // rate exactly as it did before this round.
+            ApplyPageAnchor();
             if (_liveViewOffsetSeconds > 0 && _activeSampleRate > 0
                 && _liveViewOffsetSeconds < 1.0 / _activeSampleRate)
             {
@@ -11112,9 +11269,13 @@ namespace Enf.OcsFFT.App.Views
             {
                 // R153: throttled — one line per distinct fault per 5 s,
                 // never a per-frame I/O storm.
-                long now = DateTime.UtcNow.Ticks;
+                // R655 (F7): was DateTime.UtcNow.Ticks. This throttles
+                // CRASH DIAGNOSTICS, so a backward clock step silenced
+                // exactly the messages a crash report needs, for the size
+                // of the step, and said nothing about having done it.
+                long now = MonoClock.Ticks;
                 if (ex.GetType().FullName != _frameFaultSig
-                    || now - _frameFaultTicks > 5 * TimeSpan.TicksPerSecond)
+                    || MonoClock.MsBetween(_frameFaultTicks, now) > 5000.0)
                 {
                     _frameFaultSig = ex.GetType().FullName;
                     _frameFaultTicks = now;
@@ -12671,7 +12832,12 @@ namespace Enf.OcsFFT.App.Views
             var cts = new CancellationTokenSource();
             _lazyScanCts = cts;
             CancellationToken token = cts.Token;
-            long[] lastReport = { Environment.TickCount };   // the 200 ms progress throttle
+            // R655 (F7): was { Environment.TickCount } -- a long holding a
+            // 32-bit counter, so a scan running across the wrap compared
+            // a negative `now` against a large positive base, the 200 ms
+            // gate never opened again, and the progress line froze for
+            // the rest of the file with no error anywhere.
+            long[] lastReport = { MonoClock.Ticks };   // the 200 ms progress throttle
             System.Threading.Tasks.Task.Run(delegate
             {
                 long result;
@@ -12687,8 +12853,8 @@ namespace Enf.OcsFFT.App.Views
                             fileTrigger, count, token,
                             delegate(long scanned, long total)
                             {
-                                long now = Environment.TickCount;
-                                if (now - lastReport[0] < 200) return;
+                                long now = MonoClock.Ticks;
+                                if (MonoClock.MsBetween(lastReport[0], now) < 200) return;
                                 lastReport[0] = now;
                                 long done = scanned;
                                 Dispatcher.BeginInvoke(new Action(delegate
@@ -13032,8 +13198,8 @@ namespace Enf.OcsFFT.App.Views
         /// live path allocates nothing per tick, and this must read 0.</summary>
         private string UpdateGcRates()
         {
-            long now = Environment.TickCount;
-            long elapsed = now - _gcBaseTickMs;
+            long now = MonoClock.Ticks;
+            double elapsed = MonoClock.MsBetween(_gcBaseTicks, now);
             if (elapsed >= 1000)
             {
                 double seconds = elapsed / 1000.0;
@@ -13043,7 +13209,7 @@ namespace Enf.OcsFFT.App.Views
                 _gc0Base = GC.CollectionCount(0);
                 _gc1Base = GC.CollectionCount(1);
                 _gc2Base = GC.CollectionCount(2);
-                _gcBaseTickMs = now;
+                _gcBaseTicks = now;
                 // R251f (the flow census): the M->N record — one line per
                 // second of a live run (R255-a: ROLLING and TRIGGERED —
                 // trigger runs were blind before, so "trigger mode performs
@@ -13333,7 +13499,17 @@ namespace Enf.OcsFFT.App.Views
                         }
                     }
                     string census = "census build=" + Enf.OcsFFT.Core.BuildInfo.Id
-                        + " t=" + ((now - _runStartTickMs) / 1000.0).ToString("0", CultureInfo.InvariantCulture)
+                        // R655 (F7): the census is the one place that prints
+                        // what the numbers beside it were measured WITH. A
+                        // machine without a high-resolution counter quantises
+                        // every interval on this line to ~15.6 ms, which is
+                        // larger than the frame period it reports — the
+                        // reader is entitled to know that before trusting
+                        // fmax, and shown it rather than left to assume.
+                        + " clk=" + (MonoClock.HighResolution
+                            ? MonoClock.TickMs.ToString("G3", CultureInfo.InvariantCulture) + "ms"
+                            : "LOW-RES " + MonoClock.TickMs.ToString("0.##", CultureInfo.InvariantCulture) + "ms")
+                        + " t=" + (MonoClock.MsBetween(_runStartTicks, now) / 1000.0).ToString("0", CultureInfo.InvariantCulture)
                         + "s cint=" + seconds.ToString("0.00", CultureInfo.InvariantCulture)   // R282at-B8 (agent 1): the census's own TRUE interval — upd/rnd/pin/rwr are read-and-reset totals; a stretched second must never read as a burst (his B7 log: upd=544 over cint=5.75 = 47.3/s, not a storm)
                         + "s cfg=" + _enabledCount.ToString(CultureInfo.InvariantCulture) + "ch/"
                         + (_activeSampleRate / 1000.0).ToString("0", CultureInfo.InvariantCulture) + "k/"
@@ -14238,10 +14414,10 @@ namespace Enf.OcsFFT.App.Views
                     _persistRings[ch].RemoveHead(dropSamples);   // RemoveHead clamps at 0 — channels with less are simply emptied
                 }
                 _persistDroppedWindows += dropWindows;
-                int nowMs = Environment.TickCount;
-                if (nowMs - _persistDropWarnMs >= 1000)
+                long nowTicks = MonoClock.Ticks;   // R655 (F7): the one clock
+                if (MonoClock.DueSince(_persistDropWarnTicks, 1000.0))
                 {
-                    _persistDropWarnMs = nowMs;
+                    _persistDropWarnTicks = nowTicks;
                     Log.Warn("persistence drain capped — " + dropWindows.ToString(CultureInfo.InvariantCulture)
                         + " stale window(s) dropped this tick (total " + _persistDroppedWindows.ToString(CultureInfo.InvariantCulture)
                         + "): the producer outran the bounded drain; the phosphor keeps the newest history it can afford (R282at-B52).");
@@ -16063,9 +16239,9 @@ namespace Enf.OcsFFT.App.Views
                     MaskStatusText.Foreground = Brushes.IndianRed;
                 }
 
-                if ((DateTime.UtcNow - _lastMaskMarkerRefresh).TotalSeconds >= MaskMarkerRefreshSeconds)
+                if (MonoClock.DueSince(_lastMaskMarkerTicks, MaskMarkerRefreshSeconds * 1000.0))
                 {
-                    _lastMaskMarkerRefresh = DateTime.UtcNow;
+                    _lastMaskMarkerTicks = MonoClock.Ticks;
                     ScopeChart.ClearPointMarkers("scope.mask-fail");
                     DrawMaskBands();
                     int marked = Math.Min(result.Failures.Count, MaskMaxFailMarkers);
@@ -16984,7 +17160,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 // A user drag (or its release): pause the rolling slide,
                 // re-anchor the offsets from wherever the cursor now rests.
-                _cursorLastUserMove = Environment.TickCount;
+                _cursorLastUserMoveTicks = MonoClock.Ticks;
                 _cursorOffsetsValid = false;
                 _cursorUserPlaced = true;   // R282: this placement is the user's word
             }
@@ -17054,7 +17230,7 @@ namespace Enf.OcsFFT.App.Views
             if (!_running || _triggerMode) return;
             if (CursorsVerticalCheck == null || CursorsVerticalCheck.IsChecked != true) return;
             if (_cursorMouseDrag) return;   // R278: a HELD drag owns the cursor — no fight, no reset
-            if (Environment.TickCount - _cursorLastUserMove < CursorDragHoldMs) return;
+            if (!MonoClock.DueSince(_cursorLastUserMoveTicks, CursorDragHoldMs)) return;
 
             // R282g (his realtime cursor verdict — «کرسر آبی تو ریل تایم
             // واقعا مشکل داره»): the ride's reference is the run's OWN

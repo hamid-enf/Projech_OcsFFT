@@ -106,8 +106,8 @@ private void DrawMath()
                 ScopeChart.SetLineData(5, mathView, _activeSampleRate,
                     _lastWindowT0 + MathXPosSeconds(),   // R268: the math pair's X half
                     _profile.ScopeMaxPointsPerRender);
-                _mathTraceNote = fileOwner == null ? null
-                    : "File Math: only declared gaps were checked; physical continuity is unverified.";
+                _mathTraceNote = ComposeMathTraceNote(fileOwner == null ? null
+                    : "File Math: only declared gaps were checked; physical continuity is unverified.");
                 UpdateTraceNotices();
             }
             catch (Exception mathEx)

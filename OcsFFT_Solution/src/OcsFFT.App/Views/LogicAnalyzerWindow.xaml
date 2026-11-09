@@ -938,6 +938,23 @@
                                         <ComboBoxItem Content="board + rebuilt clock" />
                                     </ComboBox>
                                 </StackPanel>
+
+                                <!-- R655 (R-04/B-6) - WHICH VIEW. Three views over one
+                                     capture, not three windows: switching never restarts
+                                     the acquisition, and each view carries the same
+                                     provenance word as the other two. -->
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,20,4">
+                                    <TextBlock Text="view" VerticalAlignment="Center" FontSize="11" Width="48"
+                                               Foreground="{DynamicResource Brush.TextDim}"
+                                               ToolTip="Which of the three views over this capture is on screen." />
+                                    <ComboBox x:Name="DecodeViewCombo" MinWidth="150" SelectedIndex="1"
+                                              VerticalAlignment="Center" SelectionChanged="OnDecodeViewChanged"
+                                              ToolTip="Raw: the lane waveforms. Decoded: the decoder's rows. Timing: the observed transitions and the intervals between them, measured edge to edge - never a word's duration divided by its bit count. Switching between them NEVER restarts the capture, and all three print the same provenance.">
+                                        <ComboBoxItem Content="raw lanes" />
+                                        <ComboBoxItem Content="decoded rows" />
+                                        <ComboBoxItem Content="timing" />
+                                    </ComboBox>
+                                </StackPanel>
                             </WrapPanel>
                         </StackPanel>
                     </Border>
@@ -954,6 +971,14 @@
                                    FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
                                    Foreground="{DynamicResource Brush.TextDim}" Text="no decode yet"
                                    ToolTip="How much of the record the last decode pass actually covered, and what that pass cost." />
+                        <!-- R655 (B-5/B15/R-04/B-6): the provenance sentence. What the
+                             view on screen is allowed to claim, which end of the wire
+                             actually produced it, and - when the request was refused -
+                             what was asked for and why it could not be served. -->
+                        <TextBlock x:Name="DecodeViewText" VerticalAlignment="Center" Margin="16,0,0,0"
+                                   FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Brush.TextDim}" Text="view: decoded rows · host"
+                                   ToolTip="What this view is showing, where it came from, and whether any of it is a drawing rather than a measurement." />
                     </WrapPanel>
                 </StackPanel>
                     <TabControl x:Name="DecodeResultsTabs" Grid.Row="5" Margin="0,8,0,0" Height="320">

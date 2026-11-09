@@ -7,6 +7,7 @@ inside the text defeats the Contains() de-duplication the merge relied on.
 He could not read a total from it. These laws pin the structural channel
 that fixes it and the merge that uses it.
 """
+import re
 import io, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -89,9 +90,21 @@ law("AddCountedWarning(" in man,
     "Manchester's seam count is counted too")
 
 # --- and constants are NOT counted: summing a cap would be a lie ---
+# R655 (R-06) SUPERSESSION of the PROXY, not of the law. This read
+# "JtagDecoder.cs contains no AddCountedWarning at all", which was a
+# faithful proxy while JTAG had nothing worth counting. R655 gave it
+# something: the number of bit cells the guide REFUSED, which genuinely
+# adds across decode windows -- three refused in one window and five in
+# the next is eight -- and R627's guard requires exactly that channel
+# for it. The law being protected is narrower and is now stated
+# directly: the CAP must never be passed as a count.
+_jtag_counted = re.findall(r"AddCountedWarning\((?:[^()]|\([^()]*\))*\)", jtag)
 law("MaxShiftBits.ToString(CultureInfo.InvariantCulture)" in jtag
-    and "AddCountedWarning" not in jtag,
+    and all("MaxShiftBits" not in call for call in _jtag_counted),
     "a THRESHOLD constant (JTAG MaxShiftBits) is never turned into a summable count")
+law("AddCountedWarning(\"JTAG bit guides omitted for \", omittedGuides," in jtag,
+    "...while a real count in the same file DOES ride the counted channel "
+    "(R655/R-06: cells the guide refused, which add across windows)")
 law("MaxBitCellAnnotationsPerLane.ToString(CultureInfo.InvariantCulture)" in spi
     and "MaxBitCellAnnotationsPerLane," not in spi,
     "SPI's per-lane guide CAP stays inside the invariant text, never a count")

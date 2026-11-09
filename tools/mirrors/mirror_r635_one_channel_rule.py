@@ -197,7 +197,9 @@ check("L10 the checkbox still drives the line's visibility",
 check("L11 the slide still yields to a held drag and to a recent user "
       "move -- the R278/R271 holds are untouched",
       "if (_cursorMouseDrag) return;" in slide
-      and "_cursorLastUserMove < CursorDragHoldMs" in slide,
+      # R655 (F7): the 800 ms grace reads MonoClock now (one clock for
+      # rolling, zoom and fresh data) -- the hold itself is untouched.
+      and "MonoClock.DueSince(_cursorLastUserMoveTicks, CursorDragHoldMs)" in slide,
       "")
 check("L12 and it still refuses to run outside a live rolling view",
       "if (!_running || _triggerMode) return;" in slide,

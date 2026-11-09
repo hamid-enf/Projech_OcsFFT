@@ -179,6 +179,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             bool activeUncertain = false;
             bool previousClock = clk != null && ((words[0] >> clk.Value) & 1u) != 0u;
             int coincidentEnableEdges = 0, coincidentDataEdges = 0;
+            int omittedGuides = 0;      // R655 (R-06): cells the guide refused
             bool capped = false;
             for (int i = 0; i < n; i++)
             {
@@ -217,6 +218,30 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 if (!observed || !enabled) continue;
                 int value = (int)((words[i] >> d0.Value) & mask);
+                // R655 (R-06, «پوشش تمام پروتکل‌ها»): one cell per data
+                // lane per STROBE, bounded by the observed opposite clock
+                // edges around this sampling edge. The parallel bus is
+                // the clearest case of the gap this round found: it is
+                // the one decoder whose whole value is "N lanes on one
+                // strobe", and the chart could not show which strobe a
+                // lane's level belonged to. Unclocked buses get nothing
+                // here on purpose -- with no clock on the wire there is
+                // no observed boundary to draw, and inventing one would
+                // be the span division B-7 forbids.
+                if (clk != null
+                    && result.BitAnnotations.Count < ObservedClockBitGuide.MaxAnnotations)
+                {
+                    for (int lane = 0; lane < width; lane++)
+                    {
+                        if (!ObservedClockBitGuide.TryAdd(capture, clk.Value,
+                                d0.Value + lane, i, edge == "rising",
+                                "D" + lane.ToString(CultureInfo.InvariantCulture),
+                                seams, result))
+                        {
+                            omittedGuides++;
+                        }
+                    }
+                }
                 // A bus level changing in the sampling interval is visible,
                 // but the physical order of clock and data is not. Separate
                 // certainty changes even for equal adjacent sampled values.
@@ -234,6 +259,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
             if (!capped && activeStart >= 0) spans.Add(new BusSpan(activeStart, n, activeValue, activeUncertain));
 
+            // R655 (R-06): the cells the guide refused, named.
+            // R627: omitted cells are a COUNT -- they add across merged
+            // decode windows -- so they ride the counted channel.
+            if (omittedGuides > 0)
+                result.AddCountedWarning("Parallel bus bit guides omitted for ", omittedGuides,
+                    " cell(s): a boundary clock edge was missing in the same "
+                    + "continuous segment, or the display cap was reached.");
+            if (clk == null)
+                result.Warnings.Add("Parallel bus has no clock lane mapped, so no bit "
+                    + "cells are drawn: with nothing on the wire to bound them, any "
+                    + "cell here would be a division of a span rather than a measurement.");
             if (coincidentEnableEdges > 0)
                 result.Warnings.Add("Parallel bus enable and clock changed in the same sample; physical edge order is unknown, so ambiguous samples were omitted.");
             if (coincidentDataEdges > 0)

@@ -2095,6 +2095,13 @@ def check_type_mashups():
         "MessageBoxResult",   # System.Windows - blends MessageListRow + HarmonicGateResult by accident
         "StreamGeometryContext",  # System.Windows.Media; StreamSimulator + DrainTapContext are unrelated
         "StreamReader",  # System.IO; StreamSimulator + CaptureRangeReader are unrelated
+        # R655: System.Windows.WindowState. R655 added DecodeViewState,
+        # whose last six characters are "wState", and the repo already
+        # had WindowParams, whose first six are "Window" -- so the WPF
+        # type started reading as a blend of two repo types it has
+        # nothing to do with. The blend rule is working as designed;
+        # this is a framework name it cannot know about.
+        "WindowState",
     }
 
     def common_prefix(a, b):
@@ -6096,7 +6103,10 @@ def check_r232_scope_perf_and_acquisition():
                   # R282at-B3 evolution: the gate is ADAPTIVE now (>=
                   # _readoutDueMs = max(66, 3x the last measured read)) — a
                   # heavy readout backs off instead of starving the render
-                  "Environment.TickCount - _readoutTickMs >= _readoutDueMs",
+                  # R655 (F7, «clock واحد»): the counter's ~15.6 ms quantum is
+                  # 23.7 % of this 66 ms interval. MonoClock.DueSince is the
+                  # same gate on the monotonic high-resolution clock.
+                  "MonoClock.DueSince(_readoutTicks, _readoutDueMs)",
                   "int due = (int)Math.Ceiling(3.0 * readMs);",
                   "new ScopeAcquisition.DeepRing(DeepBufferCap)", "CopyTail(_statsTail)",
                   "MathTickAdd(ch, chunk, haveWireStart ? wireStart : -1, seamR65);"):   # R65: the math feed rides the wire clock (the fed-count anchor died with S8-07):
@@ -6454,7 +6464,8 @@ def check_r236_completion_round():
                   "_acqStats[ch].Add(tickVpp);", "_trendRing[ch].Add(tickVpp);",
                   "UpdateAnalysisOverlays();", "private void AutoSweep()",
                   "private void OnAutoSweepTimer(object sender, EventArgs e)",
-                  "_lastWindowAt = Environment.TickCount;"):
+                  # R655 (F7): the watchdog moved to the one clock.
+                  "_lastWindowTicks = MonoClock.Ticks;"):
         if token not in scope:
             problems.append("OscilloscopeWindow must carry '" + token + "'")
     tick = scope.split("private void OnStreamTick(")[1].split("\n        private void ")[0]
@@ -6476,7 +6487,7 @@ def check_r236_completion_round():
         problems.append("the rolling render must hand the sinc factor to the chart's render (RenderRollingLiveView — the R282ah home)")
     if "_measurements[ch].Add(chunk);" in tick and "_tickMeas[ch].Add(chunk);" not in tick:
         problems.append("the per-acquisition statistics must ride the tick (the _tickMeas scratch)")
-    if scope.count("_lastWindowAt = Environment.TickCount;") < 2:
+    if scope.count("_lastWindowTicks = MonoClock.Ticks;") < 2:
         problems.append("the AUTO watchdog must be armed at StartTriggered AND fed in DisplayTriggered")
 
     # (3) the chart deskew overload
@@ -10162,15 +10173,32 @@ def check_r282ae_round():
     except Exception as ex:
         return ["R282ae read failed: " + str(ex)]
     # the badge's third state
+    # R655 (F7) SUPERSESSION: the WORD changed, the law did not. R282ae
+    # banned a scrolled-off rolling run calling itself "LIVE"; R655
+    # replaced the constant LAG with a page ANCHOR, for which "HISTORY"
+    # was the wrong word -- it meant "sliding at the data rate, this far
+    # behind", while an anchored page stands still on chosen samples.
+    # The badge now reads ANCHORED, and ANCHOR LOST once the retention
+    # ring has passed the anchored point -- a state the old badge could
+    # not express, and silently mislabelled as HISTORY.
     for token in ("else if (historyDetach)",
-                  "\u27f2 HISTORY \u2212",
+                  "\u27f2 ANCHORED \u2212",
+                  "\u27f2 ANCHOR LOST \u2212",
                   "bool historyDetach = _running && !_triggerMode && DisplayMode == 0"):
         if token not in scope:
             problems.append("the honest badge lost its detach state (missing %r)" % token)
     # the offset cap, both ends (the adopter + the self-healing tick)
+    # R655 (F7) SUPERSESSION of the adopt-time end: the adopter clamped
+    # _liveViewOffsetSeconds inside the pan branch; adoption now goes
+    # through AdoptPageAnchor and the lag is re-derived per frame in
+    # ApplyPageAnchor, where the SAME LiveHistorySpanSeconds bound is
+    # applied -- plus the record of having clamped, which is what lets
+    # the badge admit the anchor was lost.
     for token in ("private double LiveHistorySpanSeconds()",
                   "double historyCap = LiveHistorySpanSeconds();",
-                  "if (_liveViewOffsetSeconds > historySpan)"):
+                  "double retainedSpan = LiveHistorySpanSeconds();",
+                  "if (lag > retainedSpan)",
+                  "_pageAnchorClamped = true;"):
         if token not in scope:
             problems.append("the offset cap is gone (missing %r)" % token)
     # the tick order law: cleanup -> cap -> badge -> right -> SetXRange
@@ -11286,7 +11314,7 @@ def check_r282at_b3_readout():
     # the adaptive throttle
     pins([
         "private int _readoutDueMs = 66;",
-        "if (Environment.TickCount - _readoutTickMs >= _readoutDueMs)",
+        "if (MonoClock.DueSince(_readoutTicks, _readoutDueMs))",   # R655 (F7)
         "int due = (int)Math.Ceiling(3.0 * readMs);",
         "if (due < 66) due = 66;",
         "if (due > 2000) due = 2000;   // the floor: never slower than 0.5 Hz",
@@ -30115,7 +30143,12 @@ def check_r22_lazy_scan_round():
                 "LazyTriggerScan.Run(",
                 "delegate(long start, int take) { return reader.ReadRange(start, take); }",
                 "if (generation != _lazyScanGeneration || !IsLazyFileCapture || _running) return;",
-                "if (now - lastReport[0] < 200) return;",
+                # R655 (F7) supersession: the 200 ms throttle is the same
+                # law on the one clock. The old form SEEDED a long from a
+                # 32-bit counter, so a scan crossing the 24.9-day wrap
+                # compared a negative now against a large positive base
+                # and froze the progress line for the rest of the file.
+                "if (MonoClock.MsBetween(lastReport[0], now) < 200) return;",
                 "else if (e.Key == Key.Escape && _lazyScanCts != null)",
                 "matchesCache = _lazyScanPath != null",
                 "matchesInFlight = _lazyScanRunPath != null",
@@ -35779,8 +35812,14 @@ def check_r84_static_stft_bounded_round():
         problems.append('the retire/restore arms must exist (the generation + button laws)')
     if sw.count('if (generation != _analyzeGeneration) return;') < 4:
         problems.append('every delivery must carry the generation guard (a stale delivery is dropped)')
-    if sw.count('if (now - lastReport[0] < 200) return;') != 2:
+    # R655 (F7) supersession: both Spectrogram scans had the SCOPE's wrap
+    # bug verbatim -- long[] lastReport = { Environment.TickCount } -- so
+    # they were cured in the same round. The throttle law is unchanged.
+    if sw.count('if (MonoClock.MsBetween(lastReport[0], now) < 200) return;') != 2:
         problems.append('the progress must ride the 200 ms throttle (one line, at most 5x/s)')
+    if 'Environment.TickCount' in sw:
+        problems.append('the progress throttle must read the one clock (R655/F7: '
+                        'a long seeded from a 32-bit counter freezes at the wrap)')
     if sw.count('if (e.Key == Key.Escape && _analyzeCts != null)') != 1:
         problems.append('Esc must cancel the in-flight job (the lazy-scan law)')
     if sw_raw.count('AnalyzeButton.Content = "Cancel…";') != 1 or sw_raw.count('ExportButton.Content = "Cancel…";') != 1:
@@ -46979,6 +47018,96 @@ CHECKS.extend([
      "and discarded on the measurement. Without a reference vector the BER "
      "is NaN and the engine says so. 9 laws, 6 controls",
      check_r654_bpsk_link),
+])
+
+
+# =====================================================================
+# R655 -- F7, B-5/B15, R-04/B-6 and R-06
+# =====================================================================
+def check_r655_view_anchor_and_clock():
+    """R655/F7: the scope read intervals off three different clocks,
+    one of which wraps and one of which steps, and its 'held' page was
+    a constant LAG that the newest sample carried out from under the
+    user. Registered the round it ships -- R654 had to go back and wire
+    four mirrors its predecessor defined and never registered."""
+    return _run_mirror(os.path.join(
+        "tools", "mirrors", "mirror_r655_view_anchor_and_clock.py"))
+
+
+def check_r655_decode_source_and_views():
+    """R655/B-5+B15+R-04+B-6: '_decodeSourceActual' was the user's
+    REQUEST renamed, while DecoderFleet.PlanFor already held the true
+    answer one call away; and the 'third view' was a dock mode."""
+    return _run_mirror(os.path.join(
+        "tools", "mirrors", "mirror_r655_decode_source_and_views.py"))
+
+
+def check_r655_bit_cell_coverage():
+    """R655/R-06: nine of eighteen decoders drew a bit cell. Three of
+    the nine that did not had every input they needed; the other six
+    cannot have an honest cell and said so by drawing nothing, which
+    is indistinguishable from a broken feature."""
+    return _run_mirror(os.path.join(
+        "tools", "mirrors", "mirror_r655_bit_cell_coverage.py"))
+
+
+CHECKS.extend([
+    ("R655/F7 ONE CLOCK, AND A PAGE ANCHOR THAT WAS A LAG. Nine interval "
+     "sites in OscilloscopeWindow read from three clocks -- a 32-bit "
+     "counter that wraps at 24.9 days with a 15.6 ms quantum, a wall clock "
+     "that STEPS on NTP correction, and Stopwatch -- next to a render "
+     "budget measured in microseconds. Three were outright broken: the "
+     "lazy scan's progress gate stored the counter in a long, so a scan "
+     "crossing the wrap compared a negative now against a large positive "
+     "base and froze the progress line for the rest of the file with no "
+     "error; the 5 s crash-diagnostic throttle and the 0.25 s mask-marker "
+     "refresh used the wall clock, so a backward step silenced exactly the "
+     "messages a crash report needs, for the size of the step, silently. "
+     "The rest were merely dishonest -- the live readout's 66 ms throttle "
+     "could not resolve 23.7 percent of itself. Separately, "
+     "_liveViewOffsetSeconds is a LAG behind the newest sample, so a "
+     "parked feature leaves the screen after one window width (20 ms at "
+     "2 ms/div) and the zoom branch discarded the position outright: "
+     "parked 3 s back at a 2 s window, a 2x zoom jumped 4 s forward to "
+     "live, on the one gesture a user makes after finding something. The "
+     "anchor is now a position on the session timeline, zoom and pan share "
+     "one adopt, the four escapes share one release, and when retention "
+     "passes the anchor the badge says ANCHOR LOST instead of letting the "
+     "page drift under the same word",
+     check_r655_view_anchor_and_clock),
+    ("R655/B-5+B15+R-04+B-6 THE PROVENANCE FIELD THAT REPORTED THE WISH, "
+     "AND THE VIEW THAT WAS A PANEL. OnDecodeSourceChanged's own XML doc "
+     "promises 'we fall back to host decoding and SAY so rather than "
+     "quietly producing nothing', and its body assigned "
+     "_decodeSourceActual = DecodeSourceLabel(_decodeSourceRequested) -- "
+     "'actual' was the request, relabelled. Ask for board against a flash "
+     "without the engine, or against CAN which has no board engine and "
+     "never will, and 100 percent of rows said 'board' while 100 percent "
+     "of the work ran on the host; the true plan was already printed by "
+     "DescribeDecodeOffload directly above the table contradicting it. "
+     "The decision is now arbitrated from DecoderFleet.PlanFor and the "
+     "live caps word, re-derived on the source combo, the decoder combo "
+     "and a board swap. Raw/Decoded/Timing became real views with their "
+     "own selector and their own provenance, switched over a capture that "
+     "keeps running",
+     check_r655_decode_source_and_views),
+    ("R655/R-06 THE BIT-CELL CENSUS, AND THE THREE DECODERS THAT HAD "
+     "EVERYTHING THEY NEEDED. Counting CALL SITES rather than grepping "
+     "files -- the grep credited 18 of 18 and a per-class regex credited "
+     "3 -- exactly 9 of the 18 catalogued decoders produced a bit cell. "
+     "JTAG samples TDI/TDO on observed TCK edges, the parallel bus is the "
+     "one protocol whose entire meaning is 'these N lanes on THIS strobe', "
+     "and DMX512 is 8N2 on one wire, literally the shape UartBytes already "
+     "builds for UART, Modbus and LIN: all three were an omission, now "
+     "closed, taking the census to 12 of 18 (7 measured from an observed "
+     "clock, 5 derived from a configured rate). The other six cannot have "
+     "an honest cell and used to say so by drawing nothing, which reads to "
+     "a user exactly like a broken feature; they now state the reason. "
+     "BitGuideCoverage is checked AGAINST the decoder sources in both "
+     "directions so the table cannot rot, and the LOD was benchmarked at "
+     "10,704 cells: 10,704 bands collapse to 73 and the one error cell in "
+     "ten thousand survives the widest zoom",
+     check_r655_bit_cell_coverage),
 ])
 
 

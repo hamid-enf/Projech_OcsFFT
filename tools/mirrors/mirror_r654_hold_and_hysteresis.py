@@ -238,7 +238,9 @@ check("H8 AND AUTO WAS ALREADY FAMILY-BLIND — verified, not claimed. The "
       "rescues an edge run; nothing in it reads the family. The row "
       "listed AUTO beside hysteresis, and only one of the two was "
       "missing",
-      "_lastWindowAt < AutoSweepBudgetMs()" in SCOPE
+      # R655 (F7): the watchdog is on MonoClock now -- the same law,
+      # the one clock. "no edge for the whole budget" is unchanged.
+      "MonoClock.DueSince(_lastWindowTicks, AutoSweepBudgetMs())" in SCOPE
       and "The AUTO law: no edge for the whole budget" in SCOPE
       and "_autoMode" in SCOPE,
       "the AUTO sweep is keyed on time, not on the trigger family")

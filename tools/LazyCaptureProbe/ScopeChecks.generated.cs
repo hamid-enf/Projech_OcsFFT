@@ -898,7 +898,7 @@ namespace LazyCaptureProbe
             {
                 // A user drag (or its release): pause the rolling slide,
                 // re-anchor the offsets from wherever the cursor now rests.
-                _cursorLastUserMove = Environment.TickCount;
+                _cursorLastUserMoveTicks = MonoClock.Ticks;
                 _cursorOffsetsValid = false;
                 _cursorUserPlaced = true;   // R282: this placement is the user's word
             }

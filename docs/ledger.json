@@ -1,14 +1,14 @@
 {
  "updated": "2026-11-10",
- "commit": "R282.654",
+ "commit": "R282.655",
  "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
  "streams": [
   {
    "id": 1,
    "name": "Scope",
-   "done": 9,
-   "open": 15,
+   "done": 10,
+   "open": 14,
    "queued": 3
   },
   {
@@ -21,9 +21,9 @@
   {
    "id": 3,
    "name": "LA / Digital Output / offload",
-   "done": 5,
-   "open": 46,
-   "queued": 24
+   "done": 10,
+   "open": 43,
+   "queued": 22
   }
  ],
  "closed": [
@@ -327,6 +327,48 @@
    "front": 2,
    "closes": true,
    "work": "ModulationMath had already written why this row existed: no equalization, no carrier/clock recovery, no coding - feed a BASEBAND symbol stream. A stream already sliced at the right instants with the right polarity is one whose hard problems were solved by whoever built the fixture. BpskLink.Recover solves all three. BER is a measurement now and it lands on theory: across 0..8 dB, with a 0.4-symbol timing offset deliberately baked in, the curve stays within a factor of 1.31 of Q(sqrt(2*Eb/N0)). The 180 degree ambiguity is CAUGHT, not reported: an unresolved BER reads 1.000 or 0.000 on the same record depending on which way the loop locked, and both look like measurements; with the reference vector the inversion is found and FLAGGED. The second cure needs no reference at all - differential decoding reads transitions and an inversion leaves every transition unchanged - and its price is a FORMULA, not a slogan: 2p(1-p), which holds to 2.4% against p measured from the same record. The clock comes out of the data: swept across a full symbol of timing offset the recovered BER never exceeds 0.00075 while a blind slice at the nominal instant reaches 0.47. The confidence flag was calibrated against things it must REFUSE: the eye opens to 7.7 at the right symbol rate, 2.3 at a rate wrong by one percent, 2.2 at five percent, 1.3 on noise with no signal. The obvious candidate - the loop's own residual - was tried FIRST and discarded on the measurement (0.56 for a perfectly locked loop at 0 dB vs 0.52 for a wrong-rate loop in a clean record) and is published as a diagnostic only. Without a reference vector the BER is NaN and the engine says so. Evidence: tools/mirrors/mirror_r654_bpsk_link.py Wired into the product, not just Core: RunDemodBpsk (the line that prints BPSK Costas Lock Fc=) recovers the clock and publishes the lock, the eye and the BER beside it, and the three-layer peeler demo -- the one capture that KNOWS what was transmitted -- supplies its true bits as the reference vector, so that panel shows a real BER. On every other capture the reference is null and the line says the BER needs one. DifferentialEncode was REMOVED from the product: the repository's dead-code census refused it and was right -- this is a receiver, and building the encoded test vector is the test's job."
+  },
+  {
+   "round": "R655",
+   "row": "F7",
+   "front": 1,
+   "closes": true,
+   "work": "Nine interval sites in OscilloscopeWindow read from THREE clocks -- a 32-bit counter (Environment.TickCount, 15.6 ms quantum, wraps at 24.9 days), a wall clock (DateTime.UtcNow, which STEPS on NTP correction) and Stopwatch -- while the render budget beside them is reported to the microsecond. Three were outright broken, not merely imprecise. The lazy scan's progress gate stored the 32-bit counter in a long, so a scan crossing the wrap compared a NEGATIVE now against a large positive base and the gate never opened again: the progress line froze for the rest of that file with no error. The 5 s crash-diagnostic throttle used the wall clock, so a backward step silenced exactly the messages a crash report needs, for the size of the step, silently; the 0.25 s mask-marker refresh had the same flaw. The rest were merely dishonest: the live readout's 66 ms throttle could not resolve 23.7% of itself. All nine now read MonoClock, and the census line prints the clock's own resolution so a low-res machine is visible rather than assumed. The identical wrap bug was found VERBATIM at two sites in SpectrogramWindow and cured in the same round rather than written about. Second half: _liveViewOffsetSeconds is a LAG behind the newest sample, and a constant lag is not an anchor -- every fresh sample carries the page left under whatever the user parked on, so a feature leaves the screen after exactly one window width: 20 ms, one and a quarter frames, at 2 ms/div. Worse, the zoom branch DISCARDED the position outright: parked 3 s back at a 2 s window, a 2x zoom jumped the page 4 s forward to live, on the one gesture a user makes after finding something. The chosen right edge is now held as a position on the session timeline (_pageAnchorRightSeconds) and the lag is re-derived every tick; zoom and pan share one law (AdoptPageAnchor), the four escapes share one release (ReleasePageAnchor), and when the retention ring passes the anchor the badge says ANCHOR LOST rather than letting the page drift under the same word. Mirror: mirror_r655_view_anchor_and_clock.py."
+  },
+  {
+   "round": "R655",
+   "row": "B-5",
+   "front": 3,
+   "closes": true,
+   "work": "OnDecodeSourceChanged's own XML doc promised 'old firmware refuses the opcode; we fall back to host decoding and SAY so rather than quietly producing nothing', and its body was _decodeSourceActual = DecodeSourceLabel(_decodeSourceRequested) -- 'actual' was the request, relabelled. Of the 18 catalogued decoders, 3 have no board engine at all (CAN, CAN FD, Activity) and 4 are layers over a primitive's engine. Ask for 'board' against a flash without the engine, or against CAN which never will have one, and 100% of rows said 'board' while 100% of the work ran on the host. The true answer was already computed one call away: DecoderFleet.PlanFor returns 'host (this firmware does not offer Spi)', and DescribeDecodeOffload printed it directly ABOVE the table contradicting it. DecodeSourceArbiter now derives the decision from PlanFor and the live caps word, and it is re-derived on the source combo, the decoder combo and a board swap -- the last being the case that made the label lie without the user touching anything. Mirror: mirror_r655_decode_source_and_views.py."
+  },
+  {
+   "round": "R655",
+   "row": "B15",
+   "front": 3,
+   "closes": true,
+   "work": "The same defect as B-5 from the other side, closed by the same arbiter: DecodeSourceArbiter over DecoderFleet.PlanFor and HwProtocols.CapsVersion. Every view's decode row now carries the ACTUAL source, and where a fallback happened a sentence names BOTH labels -- what was asked for and what ran, with the reason. Raw retention already existed; this round made it a VIEW rather than a column, so the Raw view states how many samples it holds and whether they are live."
+  },
+  {
+   "round": "R655",
+   "row": "R-04",
+   "front": 3,
+   "closes": true,
+   "work": "The 'third view' was a dock mode, not a view: three dock buttons swapped PANELS and none of them said what of the same data you were looking at. DecodeViewCombo now selects Raw/Decoded/Timing, the switch moves one tab's SelectedIndex over a capture that keeps running (no restart -- the law is written in DecodeViewSwitch.Switch with an out bool restartRequired), and each view carries its own provenance rather than one column of one table."
+  },
+  {
+   "round": "R655",
+   "row": "B-6",
+   "front": 3,
+   "closes": true,
+   "work": "The same row from the other side. The Timing view now states what its intervals are EVIDENCE of (Observed or reconstructed) -- something the lane statistics table had not said since stage 7. NOT CLAIMED: no second statistics path was built. LaneMeasurements already computes min/mean/max per lane, and a second one in Core would be two answers to one question -- the exact error R654/F5 measured, where three freezes were three ways to disagree. The two functions written for it (TryStatistics, AllObserved) were found DEAD by this round's own repo census and deleted."
+  },
+  {
+   "round": "R655",
+   "row": "R-06",
+   "front": 3,
+   "closes": true,
+   "work": "Counting first, and the count was the first finding: a whole-file grep credited 18 of 18 decoders with bit cells (it counted comments), a per-class regex credited 3, and enumerating CALL SITES gave the truth -- 9 of 18. The nine that produced nothing were two completely different groups that the product could not tell apart. Three were simply unwired: JTAG has TCK on the wire and samples TDI/TDO on its edges; the parallel bus is the one protocol whose entire meaning is 'these N lanes on THIS strobe', so a user could read the value but not which strobe carried a lane's level; and DMX512 is 8N2 on one wire, literally the shape UartBytes already builds for UART, Modbus and LIN. All three are closed: 9 -> 12 of 18 (7 MEASURED from observed clock edges, 5 DERIVED from a configured rate and declared as such). The other six cannot have an honest cell -- Manchester recovers its clock so half the boundaries are not on the wire at all; 1-Wire and NEC-IR encode the bit AS a duration the row already spans; CAN and CAN FD stuff bits and change rate inside a frame; Activity reads no protocol -- and they used to say so by drawing nothing, which is indistinguishable from a broken feature. They now state the reason. BitGuideCoverage is verified AGAINST the decoder sources in both directions, so a decoder that gains or loses cells without the table moving fails the check. Chart cost was measured, not asserted: 10,704 cells collapse to 73 bands through DecoderBandPolicy.BuildLod and the single error cell in ten thousand survives the widest zoom. Recorded because it was wrong first: the initial benchmark spaced the cells apart, every merge run broke immediately, and the LOD appeared to do nothing (10,704 -> 10,001). A measured cell runs from the clock edge BEFORE its sampling edge to the one after, so cell N's end IS cell N+1's start -- the bug was in the mirror, and the plausible-looking number was the wrong one. Mirror: mirror_r655_bit_cell_coverage.py."
   }
  ],
  "baseline_history": {

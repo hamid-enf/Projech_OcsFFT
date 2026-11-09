@@ -189,6 +189,20 @@ namespace Enf.OcsFFT.App.Views
         // and `_decodeSourceActual` is the one the rows are labelled with.
         private int _decodeSourceRequested;
         private string _decodeSourceActual = "host";
+        // R655 (B-5/B15): the line above was a LIE for 51 rounds. The
+        // handler set _decodeSourceActual = DecodeSourceLabel(requested),
+        // so "actual" was the request with a different name and every
+        // decoded row claimed a board that may not have the engine, may
+        // speak another wire version, or - for CAN and CAN FD - can
+        // never have one. The decision now comes from
+        // DecodeSourceArbiter, which already knows all three refusals,
+        // and the label is read off what will ACTUALLY happen.
+        private DecodeSourceDecision _decodeDecision;
+        // R655 (R-04/B-6): which of the three views is on screen. A
+        // switch may never restart the capture, so this field is the
+        // whole of the transition - there is no acquisition state
+        // behind it to rebuild.
+        private DecodeView _decodeView = DecodeView.Decoded;
         private bool _triggerUiSilent;
         private double? _pendingTriggerMarkerSec;
         private string _pendingTriggerMarkerLabel;
@@ -3591,7 +3605,12 @@ namespace Enf.OcsFFT.App.Views
                 _boardDecodeCaps = null;
                 _decodeCapsFor = null;
                 RefreshBoardState();
+                // R655 (B-5/B15): a board swap can change every one of the
+                // three refusals (engine present, wire version, answered at
+                // all), so the label has to be re-decided here too.
+                RefreshDecodeDecision();
                 UpdateWireBudgetText();
+                UpdateDecodeViewText();
                 if (board != null)
                     HintText.Text = "Board session available — " + DescribeBoard()
                         + ". Choose Capture or Live; no acquisition started automatically.";
@@ -5622,6 +5641,13 @@ namespace Enf.OcsFFT.App.Views
             if (!_loadingEditor) RebuildDecoderTabs();   // R123: the tab retitles with the new type
             if (!_loadingEditor && _selectedInstance >= 0 && _selectedInstance < _instances.Count)
                 RefreshDecoderGuideSupport(_instances[_selectedInstance]);
+            // R655 (B-5/B15): the decoder IS half of the source decision —
+            // CAN can never be a board decode and SPI can only be one on a
+            // flash that has the engine — so the label has to be re-decided
+            // here, not only when the "run on" combo moves.
+            RefreshDecodeDecision();
+            UpdateWireBudgetText();
+            UpdateDecodeViewText();
             ScheduleAutoDecode();   // D-3: a new type decodes at once (the always-on law)
         }
 
@@ -5781,7 +5807,10 @@ namespace Enf.OcsFFT.App.Views
             if (capture == null) return null;
             if (plan == null || plan.Count <= 1)
             {
-                return InvokeDecoder(decoder, parallel, liveSpi, capture, config, availableLanes);
+                DecoderResult single = InvokeDecoder(decoder, parallel, liveSpi,
+                    capture, config, availableLanes);
+                DeclareBitCellCoverage(single, decoder);
+                return single;
             }
             windowsRun = 0;
             double rate = capture.SampleRateHz > 0.0 ? capture.SampleRateHz : 1.0;
@@ -5956,7 +5985,29 @@ namespace Enf.OcsFFT.App.Views
                     + " samples). A frame longer than the guard cannot be completed "
                     + "inside one window — raise the guard or lower the sample rate.");
             }
+            DeclareBitCellCoverage(merged, decoder);
             return merged;
+        }
+
+        /// <summary>R655 (R-06): say where this decoder's bit cells come
+        /// from — measured from an observed clock, derived from a
+        /// configured rate, or absent for a stated reason.
+        ///
+        /// <para>It lives here, on the result DecodePlanned hands back,
+        /// rather than in each decoder, because six of eighteen decoders
+        /// had already been forgotten once and a per-decoder call is a
+        /// per-decoder chance to forget again. It is deliberately NOT
+        /// inside InvokeDecoder: that method is the per-WINDOW dispatch,
+        /// and a sentence added per window would be added N times for an
+        /// N-window plan.</para>
+        ///
+        /// <para>R627-safe by construction: the sentence renders no
+        /// runtime value, so merging windows cannot distort it and
+        /// ordinary de-duplication folds the copies.</para></summary>
+        private static void DeclareBitCellCoverage(DecoderResult result, IDecoder decoder)
+        {
+            if (result == null || decoder == null) return;
+            BitGuideCoverage.Declare(result, decoder.Name);
         }
 
         /// <summary>R603: the decode-coverage line. The table must never say
@@ -6085,10 +6136,57 @@ namespace Enf.OcsFFT.App.Views
             ComboBox combo = sender as ComboBox;
             if (combo == null) combo = DecodeSourceCombo;
             _decodeSourceRequested = combo == null ? 0 : Math.Max(0, combo.SelectedIndex);
-            _decodeSourceActual = DecodeSourceLabel(_decodeSourceRequested);
+            RefreshDecodeDecision();
             if (!IsLoaded) return;
             UpdateWireBudgetText();
+            UpdateDecodeViewText();
             ScheduleAutoDecode();
+        }
+
+        /// <summary>R655 (B-5/B15): decide what will ACTUALLY happen, and
+        /// label the rows with that.
+        ///
+        /// <para>The old body of OnDecodeSourceChanged assigned
+        /// <c>DecodeSourceLabel(_decodeSourceRequested)</c> to
+        /// <c>_decodeSourceActual</c>, which made the provenance column a
+        /// restatement of the combo. Three refusals were already known to
+        /// the app at that moment and none of them reached the label: a
+        /// host-only decoder (CAN, CAN FD, Activity) has no board engine
+        /// at all; a flash without the primitive's caps bit cannot run
+        /// it; and a board speaking a different decode wire version
+        /// cannot be asked in this build's words. The arbiter applies all
+        /// three in that order and returns the sentence that explains the
+        /// one it used.</para></summary>
+        private void RefreshDecodeDecision()
+        {
+            string provenance;
+            int caps = EffectiveDecodeCaps(out provenance);
+            bool assumed = _boardDecodeCaps == null
+                || !object.ReferenceEquals(_decodeCapsFor, _displayedBoard);
+            _decodeDecision = DecodeSourceArbiter.Decide(
+                (DecodeSource)_decodeSourceRequested, SelectedDecoderName(),
+                caps, assumed, HwProtocols.CapsVersion, RawSecondsHeld());
+            _decodeSourceActual = _decodeDecision.Label;
+        }
+
+        /// <summary>R655 (B-5/B15): how much raw lane data this side still
+        /// holds, for the raw window's own sentence. Under a board source
+        /// nothing new can land there, so the only honest thing to print
+        /// is the length of what is left.</summary>
+        private double RawSecondsHeld()
+        {
+            double rate = EffectiveFilterRateHz();
+            if (double.IsNaN(rate) || rate <= 0) return 0.0;
+            long held = 0;
+            if (_liveRecord != null)
+            {
+                lock (_liveGate) { held = _liveRecord.Count; }
+            }
+            else if (_capture != null)
+            {
+                held = _capture.SampleCount;
+            }
+            return held / rate;
         }
 
         /// <summary>R604: the short provenance word that rides every decoded
@@ -6098,6 +6196,101 @@ namespace Enf.OcsFFT.App.Views
             if (source == 1) return "board";
             if (source == 2) return "reconstructed";
             return "host";
+        }
+
+        /// <summary>R655 (R-04/B-6): change the view. The whole point of
+        /// the row is in the two lines that are NOT here — nothing stops
+        /// the capture, nothing re-arms the board, nothing rebuilds the
+        /// record. DecodeViewSwitch.Switch states that as a law with a
+        /// returned flag so it can be tested instead of assumed.</summary>
+        private void OnDecodeViewChanged(object sender, SelectionChangedEventArgs e)
+        {
+            ComboBox combo = sender as ComboBox;
+            if (combo == null) combo = DecodeViewCombo;
+            int index = combo == null ? 1 : Math.Max(0, Math.Min(2, combo.SelectedIndex));
+            DecodeViewState from = CurrentViewState();
+            bool restartRequired;
+            string note;
+            DecodeViewState to = DecodeViewSwitch.Switch(from, (DecodeView)index,
+                out restartRequired, out note);
+            _decodeView = to.View;
+            if (!IsLoaded) return;
+            // The switch is a SURFACE change and nothing else. The tab
+            // moves, the provenance sentence is rebuilt, and no line
+            // below touches _liveRunning, the board, the record or the
+            // decode schedule -- which is the whole of R-04's "انتقال
+            // بدون restart".
+            if (DecodeResultsTabs != null)
+            {
+                // 0 Decode rows, 1 Measurements, 2 Lanes, 3 Lane stats.
+                DecodeResultsTabs.SelectedIndex = _decodeView == DecodeView.Raw
+                    ? 2 : (_decodeView == DecodeView.Timing ? 3 : 0);
+            }
+            if (note.Length != 0) Log.Info("LA " + note);
+            UpdateDecodeViewText();
+        }
+
+        /// <summary>R655: the view session, as Core sees it. SessionId and
+        /// Running are carried so a switch can be PROVED not to have
+        /// touched them.</summary>
+        private DecodeViewState CurrentViewState()
+        {
+            DecodeViewState st = new DecodeViewState();
+            st.View = _decodeView;
+            // The capture SESSION's identity: a live run is identified by
+            // how much it has pushed (monotonic within a run and reset by
+            // a new one), a loaded capture by its sample count. Either
+            // way a view switch must leave it alone, which is the law
+            // being checked.
+            st.SessionId = _liveRunning
+                ? System.Threading.Interlocked.Read(ref _livePushedSamples)
+                : (_capture == null ? 0L : _capture.SampleCount);
+            st.Running = _liveRunning;
+            st.Source = _decodeDecision == null
+                ? DecodeSource.Host : _decodeDecision.Actual;
+            return st;
+        }
+
+        /// <summary>R655 (B-5/B15/R-04/B-6): the provenance sentence, on
+        /// whichever view is up. Before this round the only surface that
+        /// carried the source was one column of the decoded table, and
+        /// the word in it came from the combo rather than from what
+        /// happened.</summary>
+        private void UpdateDecodeViewText()
+        {
+            if (DecodeViewText == null) return;
+            if (_decodeDecision == null) RefreshDecodeDecision();
+            ViewClaims claims = DecodeViewSwitch.ClaimsFor(_decodeView, _decodeDecision);
+            string text = "view: " + ViewWord(_decodeView) + " \u00b7 " + claims.SourceLabel;
+            if (_decodeDecision != null && _decodeDecision.FellBack)
+            {
+                text += " \u00b7 asked for "
+                    + DecodeSourceArbiter.LabelOf(_decodeDecision.Requested)
+                    + ", fell back \u2014 " + _decodeDecision.Reason;
+            }
+            else if (_decodeDecision != null && _decodeDecision.Reason.Length != 0)
+            {
+                text += " \u00b7 " + _decodeDecision.Reason;
+            }
+            if (claims.ContainsDrawnLane) text += " \u00b7 contains a RECONSTRUCTED lane";
+            if (claims.Note.Length != 0) text += " \u00b7 " + claims.Note;
+            if (_decodeView == DecodeView.Timing)
+            {
+                // R655 (B-6): the Timing view says what its intervals ARE
+                // evidence of. The lane-statistics table has measured
+                // edge-to-edge widths since stage 7, and has never once
+                // said whether the edges in front of it were received.
+                TimingEvidence ev = DecodeViewSwitch.EvidenceFor(_decodeDecision, false);
+                text += " \u00b7 intervals: " + ev;
+            }
+            DecodeViewText.Text = text;
+        }
+
+        private static string ViewWord(DecodeView view)
+        {
+            if (view == DecodeView.Raw) return "raw lanes";
+            if (view == DecodeView.Timing) return "timing";
+            return "decoded rows";
         }
 
         /// <summary>R604: the honest bandwidth line (his «۲۰ مگاسمپل …
@@ -6257,7 +6450,18 @@ namespace Enf.OcsFFT.App.Views
             string provenance;
             int caps = EffectiveDecodeCaps(out provenance);
             string plan = DecoderFleet.PlanFor(name, caps);
+            // R655 (B-5/B15): this sentence and the table's Source column
+            // used to be able to disagree — the plan knew about the
+            // fallback and the label did not. Both now come from the one
+            // decision, so the bar and the rows cannot contradict.
+            if (_decodeDecision == null) RefreshDecodeDecision();
             string line = " \u00b7 " + name + ": " + plan + provenance;
+            if (_decodeDecision != null && _decodeDecision.FellBack)
+            {
+                line += " \u2014 rows are labelled '" + _decodeDecision.Label
+                    + "', not '" + DecodeSourceArbiter.LabelOf(_decodeDecision.Requested)
+                    + "'";
+            }
             HwDecoderEntry entry = DecoderFleet.Find(name);
             if (entry == null || entry.Tier == HwDecodeTier.HostOnly)
             {
