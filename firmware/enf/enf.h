@@ -809,7 +809,15 @@ uint16_t ENF_LogicPackedBlock(uint16_t seq, uint32_t first, uint32_t samples,
 #define ENF_DEC_PROTO_JTAG       9u
 #define ENF_DEC_PROTO_NEC        10u
 #define ENF_DEC_PROTO_MAX        10u
-#define ENF_DEC_CAPS_VERSION      1u
+/* R659: ENF_DEC_CAPS_VERSION lived here, stranded at 1 by R630 when
+ * the live number moved to 2 (the slot record grew). Nothing ever
+ * read it, but it sat beside ENF_DEC_CAPS_PROTOS wearing the name a
+ * maintainer would reach for when touching the caps response -- and
+ * the caps response is where the wire version is published. Sending
+ * 1 makes the host's own guard (caps.Version != DecodeWireVersion)
+ * refuse the board and quietly route EVERY protocol back to software
+ * decode, which is the exact failure the offload rows exist to stop.
+ * The one true number is ENF_DEC_WIRE_VERSION, above. */
 /* bits 1..10 set, bit 0 (NONE) never set */
 #define ENF_DEC_CAPS_PROTOS  0x07FEu
 

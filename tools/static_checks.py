@@ -47092,6 +47092,38 @@ def check_r658_poll_bound():
     return fails
 
 
+def check_r659_retention():
+    """R659 (R-01, B-1): backpressure must not be loss. The poll loop
+    claims "Non-destructive backpressure: hold RLE queue tail in SDRAM",
+    and the whole claim rests on ONE ordering: the emit is tested and the
+    loop breaks BEFORE logic_stream_commit_rle runs. Swap those two lines
+    and a refused datagram consumes the ring anyway -- the samples are
+    gone and nothing reports it. The witnesses in test_host.c rebuild the
+    record from the wire and require the datagrams to tile it exactly;
+    this pins the ordering they depend on."""
+    fails = []
+    src = read_text(os.path.join("firmware", "enf",
+                                 "enf_logic.c")).decode("utf-8", "replace")
+    emit = src.find("ENF_EmitLogicStream(dev, dev->logic_push_seq")
+    commit = src.find("port->logic_stream_commit_rle(port->ctx, samples)")
+    if emit < 0 or commit < 0:
+        fails.append("the poll loop's emit/commit pair is no longer "
+                     "recognisable in enf_logic.c")
+    elif commit < emit:
+        fails.append("logic_stream_commit_rle now runs BEFORE the emit is "
+                     "tested -- a refused datagram would consume the ring "
+                     "and the samples would be lost silently")
+    tests = read_text(os.path.join("firmware", "enf", "tests",
+                                   "test_host.c")).decode("utf-8", "replace")
+    if "r659_retention_tests" not in tests:
+        fails.append("the R659 retention witnesses are gone from test_host.c")
+    if "const uint32_t supplied = 24000u;" not in tests:
+        fails.append("the retention test's supply dropped below 24000 "
+                     "samples, which is one poll's worth -- the refusal "
+                     "stops firing and the test measures nothing")
+    return fails
+
+
 def check_r656_offload_parity():
     """R656 (B-3, B13, B-8, B25): the product ships TWO decoders for every
     offloadable protocol -- one in C# on the PC, one in C on the board --
@@ -47250,6 +47282,24 @@ CHECKS.extend([
      "340 pairs per datagram is 24 blocks, so the 64-block cap it "
      "claimed to bound was never once reached.",
      check_r658_poll_bound),
+    ("R659/R-01+B-1 BACKPRESSURE IS NOT LOSS, AND THE PROOF IS THE "
+     "RECORD, NOT A COUNTER. Both rows ask whether the capture survives "
+     "a transport that stops accepting: R-01 wants zero loss under "
+     "unbounded pressure, B-1 wants retention and backpressure. The loop "
+     "asserts it in a comment and the shape supports it -- the emit is "
+     "tested and the loop breaks before the ring is committed -- but "
+     "nothing had measured it, and a firmware counter agreeing with "
+     "itself proves nothing. The witnesses now rebuild the capture from "
+     "the WIRE: every LOGIC_STREAM datagram carries first_idx and "
+     "samples, and across a drain in which every other poll had its "
+     "transport refused those tiles must cover the record exactly -- no "
+     "gap, no overlap, no sample sent twice, summing to what was "
+     "supplied. Reversing the two lines so the commit happens first "
+     "turns four of these red. The overrun half is pinned too: a real "
+     "ring overrun is DECLARED on the wire and the next block is "
+     "re-indexed past the hole, so a lost sample never quietly becomes a "
+     "present one at the same index.",
+     check_r659_retention),
     ("R656/B26 THE PROTOCOL THAT CARRIES ITS OWN CLOCK, AND WAS NEVER "
      "ASKED FOR IT. LIN sends 0x55 in every header for one reason: it is "
      "the byte that alternates on every bit, so a receiver can measure the "

@@ -890,6 +890,165 @@ static void r617_poll_gap_tests(void)
  * 31.25 us. Below that the loop is still COUNT-bounded -- which is
  * benign exactly because the blocks are cheap, but it is now a measured
  * statement instead of an assumption. */
+/* R659 (R-01, B-1) -- RETENTION UNDER BACKPRESSURE, MEASURED END TO END.
+ *
+ * Both rows ask the same question from two sides: R-01 wants "zero loss
+ * proven under unbounded pressure", B-1 wants "retention, backpressure
+ * and end-to-end capacity". The loop claims it in a comment --
+ * "Non-destructive backpressure: hold RLE queue tail in SDRAM" -- and
+ * the shape supports it, because the emit failure breaks BEFORE
+ * commit_rle. But a comment is not a measurement, and the interesting
+ * question is not whether one datagram survives a refusal: it is whether
+ * the RECORD is still intact afterwards.
+ *
+ * So this reconstructs the record from the wire. Every LOGIC_STREAM
+ * datagram carries first_idx and samples, and together they must TILE
+ * the capture exactly: block k+1 starts where block k ended, no gap, no
+ * overlap, no sample delivered twice, and the total equal to what was
+ * supplied. That is the only form of "zero loss" that cannot be faked by
+ * a counter the firmware maintains about itself. */
+static void r659_retention_tests(void)
+{
+    ENF_Port r659_port = mock_port;
+    /* More than one poll can clear: the block cap is 64 datagrams and a
+     * dense signal fills 340 pairs each, so 24000 samples needs at least
+     * two polls and the refusal can actually land between them. At 8000
+     * the ring emptied in a single poll and the refusal never fired --
+     * the first version of this test measured nothing. */
+    const uint32_t supplied = 24000u;
+    uint32_t i;
+    uint32_t expect_next = 0u;
+    uint32_t delivered = 0u;
+    uint32_t total_dropped = 0u;
+    int gaps = 0, overlaps = 0, polls = 0, refusals = 0, d;
+    int held_ok = 1;
+
+    dev_reset();
+    r659_port.logic_stream_start = mock_logic_stream_start;
+    r659_port.logic_stream_read = mock_logic_stream_read;
+    r659_port.logic_stream_consume = mock_logic_stream_consume;
+    r659_port.logic_stream_peek_rle = mock_logic_stream_peek_rle;
+    r659_port.logic_stream_commit_rle = mock_logic_stream_commit_rle;
+    dev.port = &r659_port;
+    for (i = 0u; i < supplied; i++) {
+        mock_logic_words[i] = (uint16_t)(i & 0x7Fu);
+    }
+    mock_logic_count = supplied;
+    mock_stream_rpos = 0u;
+    mock_stream_dropped_next = 0u;
+    mock_now_us = 1000ull;
+    mock_now_advance_us = 0ull;
+    {
+        uint8_t lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                           ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x20u, 0x00u, 0x00u,
+                           ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+        uint8_t push1[] = { 1u };
+        feed_cmd(ENF_CMD_SET_LOGIC, 210, lcfg, (uint16_t)sizeof(lcfg));
+        feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 211, push1, (uint16_t)sizeof(push1));
+    }
+
+    capture_reset();
+    /* Drain the ring, refusing the transport on every other poll. The
+     * refusal lands in the MIDDLE of a poll's block run, which is the
+     * case that can actually lose a block: the loop has already peeked
+     * and built it when the send fails. */
+    while (polls < 400 && mock_stream_rpos < supplied) {
+        uint32_t rpos_before = mock_stream_rpos;
+        uint32_t written_before = dev.logic_written;
+        int refuse = (polls % 2) == 0;   /* refuse the FIRST poll too */
+        if (refuse) {
+            mock_send_fail_next = 1;
+            refusals++;
+        }
+        ENF_LogicStreamPoll(&dev, 0u);
+        polls++;
+        /* A refused send must COMMIT NOTHING for that block: the ring
+         * position and the written count move together or not at all. */
+        if ((mock_stream_rpos - rpos_before)
+            != (dev.logic_written - written_before)) {
+            held_ok = 0;
+        }
+    }
+
+    check("r659: the whole capture drains even though every other poll "
+          "had its transport refused",
+          mock_stream_rpos == supplied && dev.logic_written == supplied);
+    check("r659: a refused datagram commits nothing -- the ring position "
+          "and the delivered count never diverge",
+          held_ok && refusals > 0);
+
+    /* Now the record, rebuilt from the wire alone. */
+    for (d = 0; d < dg_count; d++) {
+        const unsigned char *g = dg_store[d];
+        uint32_t first, samples, dropped;
+        if (g[15] != ENF_EV_LOGIC_STREAM) {
+            continue;
+        }
+        dropped = (uint32_t)g[18] | ((uint32_t)g[19] << 8)
+                | ((uint32_t)g[20] << 16) | ((uint32_t)g[21] << 24);
+        total_dropped += dropped;
+        first = (uint32_t)g[25] | ((uint32_t)g[26] << 8)
+              | ((uint32_t)g[27] << 16) | ((uint32_t)g[28] << 24);
+        samples = (uint32_t)g[29] | ((uint32_t)g[30] << 8)
+                | ((uint32_t)g[31] << 16) | ((uint32_t)g[32] << 24);
+        if (samples == 0u) {
+            continue;
+        }
+        if (first > expect_next) {
+            gaps++;
+        } else if (first < expect_next) {
+            overlaps++;
+        }
+        expect_next = first + samples;
+        delivered += samples;
+    }
+    check("r659: the datagrams TILE the capture -- no gap, so not one "
+          "sample went missing across the refusals",
+          gaps == 0);
+    check("r659: ... and no overlap, so not one sample was delivered "
+          "twice when a block was rebuilt after a refusal",
+          overlaps == 0);
+    check("r659: ... and the tiles sum to exactly what was supplied",
+          delivered == supplied && expect_next == supplied);
+    check("r659: nothing was reported dropped, because the ring was "
+          "never overrun -- backpressure is not loss",
+          total_dropped == 0u);
+
+    /* The other half of the row: when the ring IS overrun the loss must
+     * be DECLARED, and the indices must stay true to the capture rather
+     * than silently closing up over the hole. */
+    {
+        uint32_t first_after = 0u, samples_after = 0u;
+        int found = 0;
+        mock_stream_rpos = 0u;
+        mock_logic_count = 1000u;
+        mock_stream_dropped_next = 777u;
+        capture_reset();
+        ENF_LogicStreamPoll(&dev, 0u);
+        for (d = 0; d < dg_count; d++) {
+            const unsigned char *g = dg_store[d];
+            if (g[15] != ENF_EV_LOGIC_STREAM) {
+                continue;
+            }
+            if (((uint32_t)g[18] | ((uint32_t)g[19] << 8)
+                 | ((uint32_t)g[20] << 16) | ((uint32_t)g[21] << 24)) == 777u) {
+                first_after = (uint32_t)g[25] | ((uint32_t)g[26] << 8)
+                            | ((uint32_t)g[27] << 16) | ((uint32_t)g[28] << 24);
+                samples_after = (uint32_t)g[29] | ((uint32_t)g[30] << 8)
+                              | ((uint32_t)g[31] << 16) | ((uint32_t)g[32] << 24);
+                found = 1;
+                break;
+            }
+        }
+        check("r659: an overrun is DECLARED on the wire, not absorbed",
+              found == 1 && samples_after > 0u);
+        check("r659: ... and the block after it is re-indexed PAST the "
+              "hole, so a lost sample never silently becomes a present "
+              "one at the same index",
+              found == 1 && first_after == supplied + 777u);
+    }
+}
+
 static void r658_poll_bound_tests(void)
 {
     ENF_Port r658_port = mock_port;
@@ -5758,6 +5917,7 @@ int main(void)
     r614_poll_slice_tests();
     r617_poll_gap_tests();
     r658_poll_bound_tests();
+    r659_retention_tests();
     xfer_live_progress_regressions();
     r604_packed_wire_tests();
     r604_hardware_decode_tests();

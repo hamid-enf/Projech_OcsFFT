@@ -52,6 +52,7 @@ FLEET = read("OcsFFT_Solution", "src", "OcsFFT.Core", "Signals",
              "DecoderFleet.cs")
 PROTO = read("OcsFFT_Solution", "src", "OcsFFT.Transport", "EnfProtocol.cs")
 ENF_H = read("firmware", "enf", "enf.h")
+CTL = read("firmware", "enf", "enf_ctl.c")
 DEC = read("OcsFFT_Solution", "src", "OcsFFT.Transport", "EnfDevice.Decode.cs")
 
 FAILURES = []
@@ -257,6 +258,22 @@ check("L18 Core, Transport and the firmware agree on the decode wire "
       core_ver == transport_ver == fw_ver and fw_ver >= 2,
       "HwProtocols.CapsVersion = %d, EnfProtocol.DecodeWireVersion = %d, "
       "ENF_DEC_WIRE_VERSION = %d" % (core_ver, transport_ver, fw_ver))
+
+# R659: and there must be exactly ONE version constant in the header.
+# A second one, named more like "the caps version" than the live one and
+# left behind at an older value, is not dead code -- it is a loaded gun
+# pointed at the caps response.
+stale = re.findall(r"#define\s+(ENF_DEC\w*VERSION\w*)\s+(\d+)u", ENF_H)
+check("L18b the firmware header defines exactly one decode version "
+      "constant - a stale twin beside the caps word is what a maintainer "
+      "reaches for by name, and publishing it downgrades the wire and "
+      "sends every protocol back to software decode",
+      [n for n, _v in stale] == ["ENF_DEC_WIRE_VERSION"],
+      "found %s" % (stale,))
+check("L18c ... and the caps response publishes that constant, not a "
+      "literal and not a neighbour",
+      "ENF_DEC_WIRE_VERSION" in CTL and "ENF_DEC_CAPS_VERSION" not in CTL,
+      "")
 
 # the caps word must describe the protocols the fleet actually claims
 m = re.search(r"CurrentCaps\s*=\s*0x([0-9A-Fa-f]+)\s*;", FLEET)

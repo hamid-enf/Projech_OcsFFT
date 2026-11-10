@@ -55,6 +55,11 @@ def _enf_const(name):
 
 
 KIND_MOSI = _enf_const("ENF_DEC_KIND_MOSI")
+KIND_START = _enf_const("ENF_DEC_KIND_START")
+KIND_STOP = _enf_const("ENF_DEC_KIND_STOP")
+KIND_ADDR = _enf_const("ENF_DEC_KIND_ADDR")
+KIND_DATA = _enf_const("ENF_DEC_KIND_DATA")
+FLAG_NACK = _enf_const("ENF_DEC_FLAG_NACK")
 FLAG_CS_BREAK = _enf_const("ENF_DEC_FLAG_CS_BREAK")
 Q16 = 65536
 
@@ -488,6 +493,241 @@ def edge_cases(b):
             "edge control: and that one pair rebuilds all 64 samples")
 
 
+def i2c_wave(ops, q=4, scl_lane=0, sda_lane=1, idle=6, tail=6, settle=0):
+    """Build an I2C waveform.
+
+    q       = samples per SCL half-phase, so 2*q samples per SCL period.
+    settle  = how many samples the SDA change LAGS the SCL rise. 0 is a
+              clean setup time (SDA settled while SCL was low, which is
+              what the bus specifies). A non-zero lag is what the SAMPLE
+              GRID produces when the real setup time is shorter than one
+              sample period -- at 4 samples per SCL period one sample is
+              25% of the period, while I2C standard mode only promises
+              250 ns of setup in a 10 us period, so the grid routinely
+              lands the two edges on adjacent samples.
+    """
+    s = []
+
+    def emit(scl, sda, n):
+        s.extend([(scl, sda)] * n)
+
+    emit(1, 1, idle)
+    for op in ops:
+        if op[0] == "start":
+            emit(1, 1, q); emit(1, 0, q); emit(0, 0, q)
+        elif op[0] == "restart":
+            emit(0, 1, q); emit(1, 1, q); emit(1, 0, q); emit(0, 0, q)
+        elif op[0] == "byte":
+            val, ack = op[1], op[2]
+            prev = s[-1][1]
+            for k in range(8):
+                bit = (val >> (7 - k)) & 1
+                if settle == 0:
+                    emit(0, bit, q); emit(1, bit, q)
+                else:
+                    emit(0, prev, q)
+                    emit(1, prev, settle); emit(1, bit, q - settle)
+                prev = bit
+            a = 0 if ack else 1
+            if settle == 0:
+                emit(0, a, q); emit(1, a, q)
+            else:
+                emit(0, prev, q); emit(1, prev, settle); emit(1, a, q - settle)
+        elif op[0] == "stop":
+            emit(0, 0, q); emit(1, 0, q); emit(1, 1, q)
+    emit(1, 1, tail)
+    return [(scl << scl_lane) | (sda << sda_lane) for scl, sda in s]
+
+
+def board_i2c(words, scl_lane=0, sda_lane=1):
+    return drive(["proto i2c", "opt bits 8",
+                  "opt clk_lane %d" % scl_lane,
+                  "opt data_lane %d" % sda_lane,
+                  "words %d" % len(words), " ".join(map(str, words))])[0]
+
+
+def _i2c_norm_board(frames):
+    """Board frames -> the comparable vocabulary.
+
+    The board has no RESTART kind, so a repeated START arrives as a plain
+    START; both sides are folded to 'cond' and the distinction is asserted
+    separately rather than hidden here.
+    """
+    out = []
+    for f in frames:
+        if f["kind"] in (KIND_START, KIND_STOP):
+            out.append(("cond", None, None))
+        elif f["kind"] in (KIND_ADDR, KIND_DATA):
+            out.append(("byte", f["value"], not (f["flags"] & FLAG_NACK)))
+    return out
+
+
+def _i2c_norm_host(items):
+    out = []
+    for it in items:
+        if it["kind"] in (host_law.I2C_START, host_law.I2C_RESTART,
+                          host_law.I2C_STOP):
+            out.append(("cond", None, None))
+        else:
+            out.append(("byte", it["value"], it["ack"]))
+    return out
+
+
+def _i2c_rand_txn(rnd):
+    """A random transaction plus the answer it MUST produce.
+
+    R657's lesson (the SPI mode sweep): scoring board == host can pass on
+    two engines being identically wrong, so every case here is scored
+    against the payload that was built, not against the other engine.
+    """
+    ops = [("start",)]
+    want = [("cond", None, None)]
+    n = rnd.randint(1, 4)
+    for k in range(n):
+        v = rnd.randrange(256)
+        a = rnd.random() < 0.8
+        ops.append(("byte", v, a))
+        want.append(("byte", v, a))
+        if k == 0 and rnd.random() < 0.25:
+            ops.append(("restart",))
+            want.append(("cond", None, None))
+            v2, a2 = rnd.randrange(256), rnd.random() < 0.8
+            ops.append(("byte", v2, a2))
+            want.append(("byte", v2, a2))
+    ops.append(("stop",))
+    want.append(("cond", None, None))
+    return ops, want
+
+
+def i2c_cases(b):
+    """R659 (B-3, B25): the third engine put side by side -- I2C.
+
+    I2cBytes.Extract is the SHARED core behind both I2cDecoder and
+    SmbusDecoder ("the one-truth rule"), so this covers the SMBus ask in
+    B26 at the byte level too.
+    """
+    rnd = random.Random(658)
+
+    # --- 1. A well-formed bus: the two engines must simply agree. -------
+    clean_dis = 0
+    clean_bad = 0
+    trials = 0
+    for q in (2, 3, 4, 6, 8):
+        for _ in range(200):
+            ops, want = _i2c_rand_txn(rnd)
+            w = i2c_wave(ops, q=q)
+            bd = _i2c_norm_board(board_i2c(w))
+            hs = _i2c_norm_host(host_law.i2c_host(w))
+            trials += 1
+            if bd != hs:
+                clean_dis += 1
+            if bd != want or hs != want:
+                clean_bad += 1
+    b.check(clean_dis == 0 and clean_bad == 0,
+            "i2c: on a well-formed bus the board and the PC agree AND are "
+            "right",
+            "%d transactions over 5 sample rates, %d disagreements, %d "
+            "wrong answers" % (trials, clean_dis, clean_bad))
+
+    # --- 2. THE RACE. ---------------------------------------------------
+    # One sample of settling lag between the SDA change and the SCL rise.
+    # R105 gave the PC a margin for exactly this and R115 made it read the
+    # SETTLED level of the high phase rather than the level at the edge.
+    # Neither crossed to the board, which still treats any SDA move while
+    # SCL is high as a condition and samples the bit at the edge instant.
+    tight_board_wrong = tight_host_wrong = tight_lost = 0
+    tight_trials = 0
+    for q in (2, 3):
+        for _ in range(200):
+            ops, want = _i2c_rand_txn(rnd)
+            w = i2c_wave(ops, q=q, settle=1)
+            bd = _i2c_norm_board(board_i2c(w))
+            hs = _i2c_norm_host(host_law.i2c_host(w))
+            tight_trials += 1
+            if bd != want:
+                tight_board_wrong += 1
+            if hs != want:
+                tight_host_wrong += 1
+            if not [x for x in bd if x[0] == "byte"]:
+                tight_lost += 1
+    b.check(tight_host_wrong == 0,
+            "i2c: at a marginal sample rate the PC's race margin recovers "
+            "every transaction",
+            "%d transactions, %d wrong" % (tight_trials, tight_host_wrong))
+    b.check(tight_board_wrong >= tight_trials - 1,
+            "i2c: the SAME captures are destroyed on the board, which has "
+            "no race margin",
+            "%d of %d wrong, and %d lost EVERY byte"
+            % (tight_board_wrong, tight_trials, tight_lost))
+    b.check(tight_lost >= 380,
+            "i2c: the board does not merely misread a bit -- the fake "
+            "conditions wipe the whole transaction",
+            "%d of %d captures returned not one byte"
+            % (tight_lost, tight_trials))
+
+    # --- 3. The bound, so the finding is not overstated. ----------------
+    # With a long high phase an SDA move in the middle of it IS a START or
+    # a STOP by the bus's own definition, and both engines say so. The
+    # divergence is confined to the marginal-rate regime.
+    loose_dis = 0
+    for q in (6, 8):
+        for _ in range(100):
+            ops, _want = _i2c_rand_txn(rnd)
+            w = i2c_wave(ops, q=q, settle=1)
+            bd = _i2c_norm_board(board_i2c(w))
+            hs = _i2c_norm_host(host_law.i2c_host(w))
+            if bd != hs:
+                loose_dis += 1
+    b.check(loose_dis <= 10,
+            "i2c: at a generous sample rate a mid-phase SDA move IS a "
+            "condition and both engines agree it is",
+            "%d of 200 disagreements" % loose_dis)
+
+    # --- 4. The distinction the board does not carry. -------------------
+    w = i2c_wave([("start",), ("byte", 0xA0, True), ("restart",),
+                  ("byte", 0xA1, True), ("stop",)], q=4)
+    frames = board_i2c(w)
+    items = host_law.i2c_host(w)
+    b.check(len([f for f in frames if f["kind"] == KIND_START]) == 2
+            and len([i for i in items
+                     if i["kind"] == host_law.I2C_RESTART]) == 1,
+            "i2c: the PC separates RESTART from START; the board emits "
+            "START for both -- a real difference in what the row SAYS, "
+            "with the same bytes under it",
+            "board STARTs=%d, host RESTARTs=%d"
+            % (len([f for f in frames if f["kind"] == KIND_START]),
+               len([i for i in items
+                    if i["kind"] == host_law.I2C_RESTART])))
+    bd = _i2c_norm_board(frames)
+    hs = _i2c_norm_host(items)
+    b.check(bd == hs,
+            "i2c: and once RESTART is folded to a condition the two "
+            "engines read the repeated-start transaction identically")
+
+    # --- 5. The address/data split, which the board DOES carry. ---------
+    w = i2c_wave([("start",), ("byte", 0x5A, True), ("byte", 0x77, True),
+                  ("stop",)], q=4)
+    frames = board_i2c(w)
+    addr = [f for f in frames if f["kind"] == KIND_ADDR]
+    data = [f for f in frames if f["kind"] == KIND_DATA]
+    items = [i for i in host_law.i2c_host(w) if i["kind"] == host_law.I2C_BYTE]
+    b.check(len(addr) == 1 and addr[0]["value"] == 0x5A
+            and len(data) == 1 and data[0]["value"] == 0x77
+            and [i["addr"] for i in items] == [True, False],
+            "i2c: both engines mark the first byte after START as the "
+            "address and the rest as data")
+
+    # --- 6. NACK is a flag on both sides, never a dropped row. ----------
+    w = i2c_wave([("start",), ("byte", 0x33, False), ("stop",)], q=4)
+    frames = board_i2c(w)
+    items = [i for i in host_law.i2c_host(w) if i["kind"] == host_law.I2C_BYTE]
+    nacked = [f for f in frames if f["flags"] & FLAG_NACK]
+    b.check(len(nacked) == 1 and nacked[0]["value"] == 0x33
+            and len(items) == 1 and items[0]["ack"] is False,
+            "i2c: a NACKed byte is delivered and flagged by both, not "
+            "dropped by either")
+
+
 def budget_cases(b):
     """The measured budget's constants, pinned to the firmware header."""
     enf_h = open(os.path.join(FIRMWARE, "enf.h"), encoding="utf-8",
@@ -549,6 +789,7 @@ def main():
     find_cases(b)
     spi_cases(b)
     edge_cases(b)
+    i2c_cases(b)
     budget_cases(b)
     vote_cases(b)
     print("offload parity: %d/%d" % (b.passed, b.passed + b.failed))

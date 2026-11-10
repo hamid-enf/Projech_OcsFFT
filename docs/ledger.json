@@ -1,6 +1,6 @@
 {
  "updated": "2026-11-04",
- "commit": "R282.658",
+ "commit": "R282.659",
  "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
  "streams": [
@@ -444,6 +444,54 @@
    "front": 3,
    "closes": true,
    "work": "Closed B13 by measuring its two remaining asks. The edge half is a clean verification: the board's RLE encoder and the PC's expander agree exactly across 300 random records and 5 lane masks, including masked-word storage, an honest out_count on a budget cut, and the opening pair of a flat record -- no defect found, an ask discharged. The scheduler half found two things. First, the shipped constants fix a crossover nobody had computed: 2000 us / 64 blocks = 31.25 us, below which the COUNT still bounds the loop and R614's time-slice cure does not govern. Second, and worse, R614's own cap witness was vacuous -- the mock ring held 8192 samples, which at ENF_LOGIC_STREAM_MAX_PAIRS = 340 is 24 datagrams, so the 64-block cap it claimed to prove was never reached in any run. The ring is now 32768 and the sweep executes the real ENF_LogicStreamPoll at nine per-block costs, matching min(cap, slice/cost) at every point. A note in the test records why this harness's crossover is half the board's: the mock clock advances on every READING and the push path reads it twice per block."
+  },
+  {
+   "round": "R659",
+   "row": "B-3",
+   "front": 3,
+   "closes": false,
+   "work": "Added I2C as the third engine run side by side. On a well-formed bus the two agree exactly: 1000 random transactions over 5 sample rates, 0 disagreements and 0 wrong answers. When the sample grid lands the SDA change one sample after the SCL rise -- routine at a marginal rate -- the PC's R105 race margin and R115 settled-bit rule read every transaction correctly (0 of 400 wrong) while the board, which has neither, treats any SDA move in an SCL-high phase as a condition: 400 of 400 wrong and 391 captures yielding not one byte. The bound is measured too: at a generous rate a mid-phase SDA move IS a condition by the bus's definition and both engines say so.",
+   "why_not_closed": "seven of ten engines are still unproven, and the I2C race margin was deliberately NOT ported to the board: the forward half of the PC's rule needs two samples of lookahead a sample-at-a-time streaming engine structurally cannot have, and the backward half alone would lose the minimal STOP. That is a design, not a patch, and it was not applied blind."
+  },
+  {
+   "round": "R659",
+   "row": "B25",
+   "front": 3,
+   "closes": false,
+   "work": "Equality extended to I2C and scored against the PAYLOAD, not against the other engine -- R657's lesson, and it paid again here: at a generous rate with a settling lag both engines 'agreed' and both were wrong, which only payload scoring exposes.",
+   "why_not_closed": "hardware stats and protocol detection are still unbuilt, and seven board engines remain unmeasured."
+  },
+  {
+   "round": "R659",
+   "row": "B26",
+   "front": 3,
+   "closes": false,
+   "work": "SMBus covered at the byte level by derivation: I2cBytes.Extract is the shared core behind both I2cDecoder and SmbusDecoder, so proving the I2C bytes proves those bytes for SMBus. Transaction grouping, PEC and the SMBus commands are NOT measured.",
+   "why_not_closed": "only the SMBus byte level is covered, and by derivation; timeout/tick, the CAN errors and the I2S/Parallel modes in firmware are untouched."
+  },
+  {
+   "round": "R659",
+   "row": "R-03",
+   "front": 3,
+   "closes": false,
+   "work": "Closed the version/caps half and found a live trap in it: ENF_DEC_CAPS_VERSION = 1u, a pre-R630 orphan read by nothing, sitting beside ENF_DEC_CAPS_PROTOS wearing the name a maintainer reaches for when editing the caps response -- which is where the wire version is published. Publishing 1 trips the host's own guard and routes every protocol back to software decode. Removed, with a guard against any second version constant.",
+   "why_not_closed": "the firmware decoders half is still incomplete - three of ten engines are proven."
+  },
+  {
+   "round": "R659",
+   "row": "R-01",
+   "front": 3,
+   "closes": false,
+   "work": "Turned 'zero loss' from a comment into a measurement by rebuilding the capture from the wire: across a drain in which every other poll had its transport refused, the LOGIC_STREAM datagrams tile the record exactly -- 24000 samples, 0 gaps, 0 overlaps, 0 lost. Reversing the commit/emit order turns four witnesses red. Overrun is declared and the next block re-indexed past the hole.",
+   "why_not_closed": "this is a host mock ring, not an STM32H743 at 20 MS/s; what was proven is the sample ACCOUNTING under refusal, not physical capacity under unbounded pressure."
+  },
+  {
+   "round": "R659",
+   "row": "B-1",
+   "front": 3,
+   "closes": false,
+   "work": "The same measurement read from this row's side: a refused datagram commits nothing, so the ring position and the delivered count never diverge. Retention is proven at the ACCOUNTING level; end-to-end capacity is not measured.",
+   "why_not_closed": "end-to-end capacity is unmeasured - the harness says nothing about real bandwidth, DMA or SDRAM depth."
   }
  ],
  "baseline_history": {

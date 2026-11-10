@@ -254,3 +254,105 @@ def logic_expand(pairs, samples):
     for i in range(at, samples):
         words[i] = value
     return words
+
+
+# ---------------------------------------------------------------------------
+# I2C — OcsFFT.Core/Signals/Decoders/I2cBytes.cs  (R658/R659)
+# ---------------------------------------------------------------------------
+# A transcription of I2cBytes.Extract, which is the SHARED engine behind
+# both I2cDecoder and SmbusDecoder ("the one-truth rule"). The parity
+# harness feeds one continuous segment, so the seam machinery collapses
+# to segment_start = 0 and segment_end = n; everything else is the
+# shipped law verbatim, including the two guards the comments name:
+#
+#   R105 THE RACE MARGIN  — a START/STOP fires only when the clock is
+#   PAUSED around the change (SCL high across the transition AND high
+#   two samples before, or still high two samples after). Without it a
+#   data change that settles just after the SCL rise raises a fake
+#   condition and kills the whole transaction.
+#
+#   R115 THE SETTLED BIT  — the bit is the level of the LAST constant SDA
+#   run inside the high phase, not the level at the rising edge. R115
+#   records a held-from-rise window reading 0x0F as an '0x03 R' address.
+#
+# Returned items are normalised to the board's frame vocabulary so the
+# two can be compared field by field.
+
+I2C_START = "start"
+I2C_RESTART = "restart"
+I2C_STOP = "stop"
+I2C_BYTE = "byte"
+
+
+def i2c_host(words, scl_lane=0, sda_lane=1):
+    """I2cBytes.Extract over one continuous segment."""
+    n = len(words)
+
+    def lvl(lane, i):
+        return (words[i] >> lane) & 1
+
+    seg_start, seg_end = 0, n
+    items = []
+    in_transaction = False
+    is_first_byte = False
+    bit_count = 0
+    value = 0
+    first_rise = 0
+
+    i = 1
+    while i < n:
+        scl_both_high = lvl(scl_lane, i - 1) == 1 and lvl(scl_lane, i) == 1
+        sda_falls = lvl(sda_lane, i - 1) == 1 and lvl(sda_lane, i) == 0
+        sda_rises = lvl(sda_lane, i - 1) == 0 and lvl(sda_lane, i) == 1
+        scl_rises = lvl(scl_lane, i - 1) == 0 and lvl(scl_lane, i) == 1
+
+        scl_paused = scl_both_high and (
+            (i >= seg_start + 2 and lvl(scl_lane, i - 2) == 1)
+            or (i + 2 < seg_end and lvl(scl_lane, i + 1) == 1
+                and lvl(scl_lane, i + 2) == 1))
+
+        if scl_paused and sda_falls:
+            items.append({"kind": I2C_RESTART if in_transaction else I2C_START,
+                          "value": 0, "addr": False, "ack": False,
+                          "start": 0, "cond": i})
+            in_transaction = True
+            is_first_byte = True
+            bit_count = 0
+            value = 0
+            i += 1
+            continue
+        if scl_paused and sda_rises:
+            items.append({"kind": I2C_STOP, "value": 0, "addr": False,
+                          "ack": False, "start": 0, "cond": i})
+            in_transaction = False
+            bit_count = 0
+            value = 0
+            i += 1
+            continue
+        if in_transaction and scl_rises:
+            high_end = i
+            while high_end + 1 < seg_end and lvl(scl_lane, high_end + 1) == 1:
+                high_end += 1
+            seg = i
+            for j in range(i + 1, high_end + 1):
+                if lvl(sda_lane, j) != lvl(sda_lane, j - 1):
+                    seg = j
+            if high_end == seg_end - 1 and seg > i:
+                sample_at = i + (seg - 1 - i) // 2
+            else:
+                sample_at = seg + (high_end - seg) // 2
+            bit = lvl(sda_lane, sample_at)
+            if bit_count == 0:
+                first_rise = i
+            if bit_count == 8:
+                items.append({"kind": I2C_BYTE, "value": value,
+                              "addr": is_first_byte, "ack": bit == 0,
+                              "start": first_rise, "cond": i})
+                is_first_byte = False
+                bit_count = 0
+                value = 0
+            else:
+                value = ((value << 1) | bit)
+                bit_count += 1
+        i += 1
+    return items
