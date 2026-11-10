@@ -356,3 +356,119 @@ def i2c_host(words, scl_lane=0, sda_lane=1):
                 bit_count += 1
         i += 1
     return items
+
+
+# ---------------------------------------------------------------------------
+# Parallel / PS2 / I2S — R660
+# ---------------------------------------------------------------------------
+
+def parallel_host(words, d0=0, width=8, clk=None, rising=True):
+    """ParallelBusDecoder: `width` consecutive lanes from d0, latched on
+    the configured clock edge."""
+    mask = (1 << width) - 1
+    out = []
+    if clk is None:
+        return out
+    for i in range(1, len(words)):
+        lv = (words[i] >> clk) & 1
+        pv = (words[i - 1] >> clk) & 1
+        edge = (not pv and lv) if rising else (pv and not lv)
+        if edge:
+            out.append({"start": i, "value": (words[i] >> d0) & mask})
+    return out
+
+
+def ps2_host(words, clk=0, dat=1):
+    """Ps2Decoder: eleven bits on the CLOCK FALLING edge -- start(0),
+    D0..D7 LSB first, ODD parity, stop(1). A wrong parity bit flags the
+    byte and still delivers it."""
+    out = []
+    bit_count = 0
+    data_bits = 0
+    parity_bit = 0
+    start_at = 0
+    for i in range(1, len(words)):
+        if not (((words[i - 1] >> clk) & 1) == 1 and ((words[i] >> clk) & 1) == 0):
+            continue
+        bit = (words[i] >> dat) & 1
+        if bit_count == 0:
+            if bit != 0:
+                continue              # idle: a 1 is not a start bit
+            start_at = i
+            bit_count = 1
+            data_bits = 0
+            continue
+        bit_count += 1
+        if bit_count <= 9:            # bitCount 2..9 -> data bits 0..7
+            data_bits |= bit << (bit_count - 2)
+            continue
+        if bit_count == 10:
+            parity_bit = bit
+            continue
+        ones = bin(data_bits).count("1") + parity_bit
+        flags = 0
+        if (ones & 1) != 1:
+            flags |= 1                # parity
+        if bit == 0:
+            flags |= 2                # framing: stop was not high
+        out.append({"start": start_at, "value": data_bits, "flags": flags})
+        bit_count = 0
+    return out
+
+
+def i2s_host(words, sck=0, ws=1, sd=2, bits=8, philips=True):
+    """I2sDecoder. In Philips format WS changes one clock BEFORE the new
+    word's MSB, so the MSB lands on the SECOND rising edge after the WS
+    transition (bitPos starts at -1, the one-clock delay slot). In
+    left-justified format the MSB is on the FIRST."""
+    out = []
+    have_prev = False
+    prev_ws = 0
+    word_open = False
+    bit_pos = 0
+    bit_count = 0
+    value = 0
+    word_ws = 0
+    start_rise = 0
+
+    def close():
+        nonlocal word_open, bit_count, value
+        if word_open and bit_count == bits:
+            out.append({"start": start_rise, "value": value, "chan": word_ws})
+        bit_count = 0
+        value = 0
+        word_open = False
+
+    def sample(i):
+        nonlocal bit_count, value, start_rise, bit_pos
+        if bit_count == 0:
+            start_rise = i
+            value = 0
+        value = (value << 1) | ((words[i] >> sd) & 1)
+        bit_count += 1
+        bit_pos += 1
+        if bit_count == bits:
+            close()
+
+    for i in range(1, len(words)):
+        if ((words[i - 1] >> sck) & 1) != 0 or ((words[i] >> sck) & 1) != 1:
+            continue
+        ws_now = (words[i] >> ws) & 1
+        if not have_prev:
+            prev_ws = ws_now
+            have_prev = True
+            continue
+        if ws_now != prev_ws:
+            if philips and word_open and bit_pos >= 0 and bit_count < bits:
+                sample(i)
+            close()
+            word_ws = ws_now
+            word_open = True
+            bit_pos = -1 if philips else 0
+        if word_open:
+            if bit_pos == -1:
+                bit_pos = 0
+            elif bit_pos < bits:
+                sample(i)
+        prev_ws = ws_now
+    return out

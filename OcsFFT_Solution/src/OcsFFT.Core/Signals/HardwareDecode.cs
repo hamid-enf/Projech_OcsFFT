@@ -209,6 +209,26 @@ namespace Enf.OcsFFT.Core.Signals
         public bool LatchOnRising = true; // PARALLEL
         public long ResetQ16;             // 1-WIRE: the reset threshold
 
+        /// <summary>R660 (B26) — how long a slot may sit MID-WORD with
+        /// nothing moving before its partial word is abandoned, in
+        /// samples. 0 means never, which is what every caller got
+        /// before this existed.
+        ///
+        /// It matters because every engine on the board is edge-driven.
+        /// A master that stalls mid-byte — a knocked cable, a held
+        /// reset — leaves its bits in the shift register indefinitely,
+        /// and the engine later completes the word from the bits of a
+        /// DIFFERENT transaction. Measured on SPI: four stale bits and
+        /// four new ones were published as 0xF5, a byte that was never
+        /// on the wire, carrying no flag, because to the engine it was
+        /// an ordinary byte. That is fabrication, not loss, and it is
+        /// the harder of the two to notice.
+        ///
+        /// The wire carries this on a log scale in one byte, so the
+        /// value actually used is rounded UP to the next power of two
+        /// between 16 and 32768 samples.</summary>
+        public long IdleTimeoutSamples;
+
         /// <summary>The resolved cell: CellQ16 when set, otherwise
         /// SamplesPerBit widened. One place, so no caller has to ask which
         /// of the two fields was filled in.</summary>

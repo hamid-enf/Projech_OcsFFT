@@ -261,6 +261,115 @@ namespace Enf.OcsFFT.Core.Signals
             return head;
         }
 
+        /// <summary>R660 (B-8) — EVERY reading, not just a decoded row.
+        ///
+        /// R655 gave decoded bytes a provenance label and stopped
+        /// there, which left the three readings that are just as
+        /// capable of coming from either end wearing no label at all:
+        ///
+        ///   • a TRIGGER position — BusPatternTrigger.Feed here, or
+        ///     ENF_LogicFindPattern on the board;
+        ///   • a SEARCH hit — the same two engines, same ambiguity;
+        ///   • a per-slot CENSUS — ENF_DecodeGetStats on the board, or
+        ///     counted here from raw lanes.
+        ///
+        /// R657 proved how much that silence costs: the two search
+        /// engines were answering two DIFFERENT questions (level
+        /// versus entry) and the answer depended on where it ran, with
+        /// nothing on screen to say where that was. The fix was to make
+        /// the question explicit; this is the other half — making the
+        /// ANSWER say where it came from.</summary>
+        public enum ReadingKind
+        {
+            /// <summary>A decoded frame.</summary>
+            Decode = 0,
+            /// <summary>Where the trigger condition was met.</summary>
+            Trigger = 1,
+            /// <summary>A pattern-search hit.</summary>
+            Search = 2,
+            /// <summary>Frames, errors, timeouts, edges for one slot.</summary>
+            Census = 3
+        }
+
+        /// <summary>The noun for a kind of reading, for the sentence
+        /// below. Kept beside the enum so adding a reading cannot
+        /// silently inherit another one's word.</summary>
+        public static string NameOf(ReadingKind kind)
+        {
+            if (kind == ReadingKind.Trigger) return "trigger";
+            if (kind == ReadingKind.Search) return "search";
+            if (kind == ReadingKind.Census) return "census";
+            return "decode";
+        }
+
+        /// <summary>Where a reading of this kind actually came from.
+        ///
+        /// The decision that was made for DECODING does not carry over
+        /// unexamined, because the ends do not have the same abilities
+        /// for every kind:
+        ///
+        ///   • a CENSUS is counted by the engine that did the decoding,
+        ///     so it follows the decode source exactly;
+        ///   • a TRIGGER or a SEARCH is a question about raw lanes.
+        ///     The board can answer it whatever it is decoding, but if
+        ///     the lanes are being streamed here anyway this PC
+        ///     answers it, because the answer then covers the whole
+        ///     retained record instead of the board's live window.
+        ///
+        /// Returns the label that must ride the reading: "host",
+        /// "board" or "reconstructed".</summary>
+        public static string LabelFor(ReadingKind kind,
+                                      DecodeSourceDecision d)
+        {
+            if (d == null) return "host";
+            if (kind == ReadingKind.Census) return d.Label;
+            if (kind == ReadingKind.Trigger || kind == ReadingKind.Search)
+            {
+                // Raw lanes are here, so the search runs here and sees
+                // more than the board could.
+                if (d.RawLanesOnWire) return "host";
+                // A drawn clock is not a measured lane, and a search
+                // must never claim to have looked at one.
+                if (d.ClockIsDrawn) return "board";
+                return d.Label;
+            }
+            return d.Label;
+        }
+
+        /// <summary>The one line that goes beside any reading: what it
+        /// is, where it came from, and — when the two engines can
+        /// disagree — which question was asked. Never only logged.</summary>
+        /// <param name="entrySemantics">true when the answer is "the
+        /// first sample that ENTERS the pattern", false when it is "the
+        /// first sample where the pattern HOLDS", and null when the
+        /// question does not arise — a search over decoded ROWS has no
+        /// such ambiguity, because a row is already an event. Passing a
+        /// bool here instead of a nullable would force every caller to
+        /// claim one of two answers to a question it may not have
+        /// asked, which is how the original defect got in.</param>
+        public static string DescribeReading(ReadingKind kind,
+                                             DecodeSourceDecision d,
+                                             bool? entrySemantics)
+        {
+            string label = LabelFor(kind, d);
+            string head = NameOf(kind) + ": " + label;
+            if (entrySemantics.HasValue
+                && (kind == ReadingKind.Trigger || kind == ReadingKind.Search))
+            {
+                // R657: "first sample where the pattern HOLDS" and
+                // "first sample where the bus ENTERS the pattern" are
+                // different answers on the same record. Showing the
+                // label without the question would only move the
+                // ambiguity, not end it.
+                head += entrySemantics.Value ? " · on entry" : " · while true";
+            }
+            if (d != null && d.ClockIsDrawn && kind != ReadingKind.Census)
+            {
+                head += " · clock drawn, not measured";
+            }
+            return head;
+        }
+
         private static string Seconds(double s)
         {
             if (s >= 1.0) return s.ToString("0.###", CultureInfo.InvariantCulture) + " s";

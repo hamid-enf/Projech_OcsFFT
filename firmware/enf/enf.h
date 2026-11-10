@@ -943,7 +943,31 @@ typedef struct {
     uint8_t  ieee;           /* MANCHESTER: 1 = IEEE 802.3, 0 = G.E. Thomas */
     uint8_t  active_low;     /* NEC IR: the carrier burst pulls the line low */
     uint8_t  rising;         /* PARALLEL: latch on the rising strobe */
+    /* R660: I2S frame format. 0 = left-justified (the MSB is valid on
+     * the FIRST SCK rise after the WS change); 1 = Philips I2S, where
+     * WS changes one clock BEFORE the MSB, so the first rise is a
+     * delay slot and the MSB lands on the SECOND. The board shipped
+     * left-justified only and the PC's I2sDecoder defaults to Philips,
+     * so every word of a standard I2S stream came back shifted one bit
+     * depending on where it was decoded. */
+    uint8_t  i2s_philips;
     uint32_t reset_q16;      /* 1-WIRE: the reset threshold, in samples */
+    /* R660 (B26) - THE IDLE TIMEOUT, in 16.16 samples. 0 = never.
+     *
+     * Every engine here is edge-driven, so a bus that stops mid-frame
+     * leaves the slot holding half a word FOREVER: the three bits of a
+     * truncated byte sit in the shift register until, minutes later,
+     * the next burst arrives and the engine cheerfully completes the
+     * word from bits that belong to a different transaction. The
+     * frame is not just late - it is WRONG, and it is wrong in the way
+     * that is hardest to see, because it looks like a normal byte.
+     *
+     * A real bus says so: I2C/SMBus has a 35 ms timeout, LIN has a
+     * frame slot, UART has a break. This is that rule, expressed once
+     * for the fleet: when a slot has been mid-frame and nothing has
+     * moved for this long, the partial word is ABANDONED and counted,
+     * never completed and never published. */
+    uint32_t idle_q16;
 } ENF_DecodeConfig;
 
 typedef struct {
@@ -965,6 +989,8 @@ typedef struct {
     uint8_t  have_prev;
     uint8_t  in_word;
     uint8_t  bit_count;
+    uint8_t  i2s_skip;       /* R660: Philips one-clock delay slot pending */
+    uint8_t  i2s_armed;      /* R660: a WS transition has been observed */
     uint16_t shift_mosi;
     uint16_t shift_miso;
     uint64_t word_start;
@@ -1017,11 +1043,29 @@ typedef struct {
     uint8_t  pend_flags;     /* PS/2: the parity verdict          */
     uint16_t shift_b;        /* the second direction (TDO)        */
     uint64_t edge_at;        /* the last transition, absolute     */
+    uint16_t last_word;      /* R660: for the edge census         */
+    uint8_t  seen_word;      /* R660: last_word is meaningful     */
+    uint64_t idle_from;      /* R660: when this slot last moved   */
     uint64_t mid_at;         /* MANCHESTER: the last MID-BIT only */
 } ENF_DecodeSlot;
 
+/* ---- R660 (B-8, B25): WHAT THE HARDWARE DECODER ACTUALLY DID -------
+ * The board reported frames and a dropped-sample census and nothing
+ * else, so "the bus is quiet" and "my slot is misconfigured and has
+ * been throwing away every byte" produced the same reading: zero
+ * frames. These are per-slot and monotonic, they cost one increment on
+ * a path that already branches, and they are the only way the host can
+ * tell a silent bus from a broken decode. */
+typedef struct {
+    uint32_t frames;         /* published, whatever the kind */
+    uint32_t errors;         /* carried FRAMING | PARITY | NACK | OVERRUN */
+    uint32_t timeouts;       /* partial words abandoned by idle_q16 */
+    uint32_t edges;          /* transitions the slot's engine acted on */
+} ENF_DecodeSlotStats;
+
 typedef struct {
     ENF_DecodeSlot slots[ENF_DEC_SLOTS];
+    ENF_DecodeSlotStats stats[ENF_DEC_SLOTS];
     uint64_t index;          /* the absolute sample index fed so far */
     uint64_t last_emit;      /* the start of the previous frame */
     uint8_t  last_slot;
@@ -1057,6 +1101,40 @@ uint32_t ENF_DecodeWireCost(uint32_t frames_per_sec, uint8_t compactable);
  * of 0 emits nothing and does not move the clock. */
 uint8_t  ENF_DecodeFeedRun(ENF_DecodeCtx *ctx, uint16_t word, uint32_t run,
                            ENF_DecodeFrame *out, uint8_t cap);
+/* ---- R660 (B-8, B25) --------------------------------------------------
+ * The per-slot census. Returns ENF_ST_PARAM for a slot that is not
+ * armed, so an empty reading can never be mistaken for a quiet bus. */
+uint8_t  ENF_DecodeGetStats(const ENF_DecodeCtx *ctx, uint8_t slot,
+                            ENF_DecodeSlotStats *out);
+/* Clear one slot's counters without disturbing its decode state. */
+uint8_t  ENF_DecodeClearStats(ENF_DecodeCtx *ctx, uint8_t slot);
+
+/* ---- R660 (B-8, B25): WHICH PROTOCOL IS THIS? -------------------------
+ * Scores a captured window against the protocols the board can decode
+ * and returns the best candidate, or ENF_DEC_PROTO_NONE when nothing
+ * fits well enough to be worth saying. This answers the question the
+ * operator actually has - "what am I looking at?" - which until now
+ * could only be answered by guessing a protocol, arming it, and seeing
+ * whether the output looked like anything.
+ *
+ * It is deliberately a SUGGESTION: it fills in the lanes and the cell
+ * it believes, and `confidence` says how strongly (0..100). A caller
+ * must still arm the slot. Nothing in the decode path depends on it,
+ * so a wrong guess costs a wasted arm and never a wrong byte. */
+typedef struct {
+    uint8_t  proto;
+    uint8_t  clk_lane;
+    uint8_t  data_lane;
+    uint8_t  confidence;     /* 0..100 */
+    uint32_t cell_q16;       /* the bit cell it believes, 0 when n/a */
+} ENF_DecodeGuess;
+
+/* `words` is a window of raw lane words, `count` how many. Returns the
+ * number of candidates written to `out` (best first), at most `cap`. */
+uint8_t  ENF_DecodeDetect(const uint16_t *words, uint32_t count,
+                          uint16_t lane_mask, ENF_DecodeGuess *out,
+                          uint8_t cap);
+
 /* The exact bit cell in 16.16 samples, rounded to nearest. */
 uint32_t ENF_DecodeCellQ16(uint32_t rate_hz, uint32_t baud);
 /* What one armed slot costs per sample, in work units (D8). */

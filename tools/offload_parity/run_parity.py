@@ -113,6 +113,38 @@ def drive(lines):
     return frames, find, vote
 
 
+def drive_meta(lines):
+    """R660: the same driver, for the answers that are not frames.
+
+    drive() returns a 3-tuple that a dozen call sites unpack, so the
+    detector's guesses and the per-slot census get their own reader
+    rather than a fourth element nobody asked for.
+    """
+    p = subprocess.run([DRIVER], input="\n".join(lines) + "\n",
+                       capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RuntimeError("parity_driver failed (%d): %s"
+                           % (p.returncode, p.stdout.strip()))
+    out = {"guesses": [], "stats": None, "refused": False}
+    for ln in p.stdout.splitlines():
+        f = ln.split()
+        if not f:
+            continue
+        if f[0] == "GUESS":
+            out["guesses"].append({"proto": int(f[1]), "clk": int(f[2]),
+                                   "data": int(f[3]), "conf": int(f[4]),
+                                   "cell_q16": int(f[5])})
+        elif f[0] == "STATS":
+            if f[1] == "REFUSED":
+                out["refused"] = True
+            else:
+                out["stats"] = {"frames": int(f[1]), "errors": int(f[2]),
+                                "timeouts": int(f[3]), "edges": int(f[4])}
+        elif f[0] == "REFUSED":
+            out["refused"] = True
+    return out
+
+
 def board_uart(words, lane, cell_q16, bits=8):
     return drive(["proto uart", "opt data_lane %d" % lane,
                   "opt bits %d" % bits, "opt cell_q16 %d" % cell_q16,
@@ -728,6 +760,522 @@ def i2c_cases(b):
             "dropped by either")
 
 
+KIND_LEFT = _enf_const("ENF_DEC_KIND_LEFT")
+KIND_RIGHT = _enf_const("ENF_DEC_KIND_RIGHT")
+KIND_RESET = _enf_const("ENF_DEC_KIND_RESET")
+KIND_PRESENCE = _enf_const("ENF_DEC_KIND_PRESENCE")
+KIND_TDI = _enf_const("ENF_DEC_KIND_TDI")
+KIND_TDO = _enf_const("ENF_DEC_KIND_TDO")
+FLAG_PARITY = _enf_const("ENF_DEC_FLAG_PARITY")
+FLAG_FRAMING = _enf_const("ENF_DEC_FLAG_FRAMING")
+
+
+def fleet_cases(b):
+    """R660 (B-3, R-03, B25, B26): the REST of the fleet.
+
+    B-3 asks for the independent correctness of the board's remaining
+    engines. Six of the ten had never been executed against anything but
+    hand-written expectations in test_host.c. Each engine below is driven
+    with a waveform built to the PROTOCOL, and the board's answer is
+    scored against the payload that was encoded -- not against another
+    engine, which R657 showed can agree while both are wrong.
+    """
+    rnd = random.Random(662)
+
+    # ---- Parallel: N lanes latched on one strobe edge -----------------
+    def par_wave(vals, q=3, d0=0, width=8, clk=12):
+        s = []
+        for v in [0] + list(vals):
+            s.extend([(0, v)] * q)
+            s.extend([(1, v)] * q)
+        s.extend([(0, 0)] * q)
+        return [(c << clk) | ((v & ((1 << width) - 1)) << d0) for c, v in s]
+
+    bad = 0
+    for _ in range(200):
+        vals = [rnd.randrange(256) for _ in range(rnd.randint(1, 6))]
+        w = par_wave(vals)
+        fr = drive(["proto parallel", "opt bits 8", "opt clk_lane 12",
+                    "opt data_lane 0", "opt base_lane 0", "opt lanes 8",
+                    "opt rising 1", "words %d" % len(w),
+                    " ".join(map(str, w))])[0]
+        bv = [f["value"] for f in fr if f["kind"] == KIND_DATA]
+        hv = [x["value"] for x in host_law.parallel_host(w, 0, 8, 12, True)]
+        if bv != hv or bv != [0] + list(vals):
+            bad += 1
+    b.check(bad == 0, "parallel: board and PC latch the same value on the "
+                      "same strobe edge", "200 random bursts, %d wrong" % bad)
+
+    # ---- PS/2: 11 bits on the clock's falling edge --------------------
+    def ps2_wave(vals, q=3, bad_parity=False, bad_stop=False):
+        s = [(1, 1)] * (q * 2)
+        for v in vals:
+            bits = [0] + [(v >> k) & 1 for k in range(8)]
+            par = 1 - (bin(v).count("1") & 1)
+            if bad_parity:
+                par ^= 1
+            bits.append(par)
+            bits.append(0 if bad_stop else 1)
+            for bit in bits:
+                s.extend([(1, bit)] * q)
+                s.extend([(0, bit)] * q)
+            s.extend([(1, 1)] * q)
+        s.extend([(1, 1)] * (q * 2))
+        return [c | (d << 1) for c, d in s]
+
+    bad = 0
+    for _ in range(200):
+        vals = [rnd.randrange(256) for _ in range(rnd.randint(1, 4))]
+        w = ps2_wave(vals)
+        fr = drive(["proto ps2", "opt bits 8", "opt clk_lane 0",
+                    "opt data_lane 1", "words %d" % len(w),
+                    " ".join(map(str, w))])[0]
+        bv = [f["value"] for f in fr if f["kind"] == KIND_DATA]
+        hv = [x["value"] for x in host_law.ps2_host(w)]
+        flagged = [f for f in fr
+                   if f["flags"] & (FLAG_PARITY | FLAG_FRAMING)]
+        if bv != hv or bv != vals or flagged:
+            bad += 1
+    b.check(bad == 0, "ps2: board and PC read the same byte on every clock "
+                      "falling edge, with no false parity or framing flag",
+            "200 random bursts, %d wrong" % bad)
+    w = ps2_wave([0x5A], bad_parity=True)
+    fr = drive(["proto ps2", "opt bits 8", "opt clk_lane 0",
+                "opt data_lane 1", "words %d" % len(w),
+                " ".join(map(str, w))])[0]
+    hv = host_law.ps2_host(w)
+    b.check(len(fr) == 1 and (fr[0]["flags"] & FLAG_PARITY)
+            and fr[0]["value"] == 0x5A
+            and len(hv) == 1 and (hv[0]["flags"] & 1) and hv[0]["value"] == 0x5A,
+            "ps2: a bad parity bit flags the byte on both sides and still "
+            "delivers it")
+
+    # ---- I2S: the format the board could not be told about ------------
+    def i2s_wave(words_, q=2, bits=8, philips=True):
+        s = [(0, 0, 0)] * q
+        for wi, v in enumerate(words_):
+            ch = wi & 1
+            seq = ([None] if philips else []) \
+                + [(v >> (bits - 1 - k)) & 1 for k in range(bits)]
+            for bit in seq:
+                lv = 0 if bit is None else bit
+                s.extend([(0, ch, lv)] * q)
+                s.extend([(1, ch, lv)] * q)
+        s.extend([(0, 0, 0)] * q)
+        return [c | (ws << 1) | (d << 2) for c, ws, d in s]
+
+    for philips in (True, False):
+        bad = 0
+        for _ in range(200):
+            vals = [rnd.randrange(256) for _ in range(rnd.randint(2, 6))]
+            w = i2s_wave(vals, philips=philips)
+            fr = drive(["proto i2s", "opt bits 8", "opt clk_lane 0",
+                        "opt ws_lane 1", "opt data_lane 2",
+                        "opt i2s_philips %d" % (1 if philips else 0),
+                        "words %d" % len(w), " ".join(map(str, w))])[0]
+            bv = [f["value"] for f in fr
+                  if f["kind"] in (KIND_LEFT, KIND_RIGHT)]
+            hv = [x["value"] for x in
+                  host_law.i2s_host(w, bits=8, philips=philips)]
+            # Neither side may guess the word whose WS boundary it never
+            # saw, so both start at the second word.
+            if bv != hv or bv != vals[1:]:
+                bad += 1
+        b.check(bad == 0,
+                "i2s: board and PC agree word for word in %s format"
+                % ("Philips" if philips else "left-justified"),
+                "200 random streams, %d wrong" % bad)
+
+    # The defect this round cured, pinned so it cannot come back: with
+    # the format flag OFF a Philips stream is read one bit out.
+    w = i2s_wave([0xA5, 0x3C, 0x5A, 0xC3], philips=True)
+    fr = drive(["proto i2s", "opt bits 8", "opt clk_lane 0", "opt ws_lane 1",
+                "opt data_lane 2", "opt i2s_philips 0",
+                "words %d" % len(w), " ".join(map(str, w))])[0]
+    shifted = [f["value"] for f in fr if f["kind"] in (KIND_LEFT, KIND_RIGHT)]
+    b.check(shifted == [0x1E, 0x2D, 0x61],
+            "i2s: and the old left-justified reading of a Philips stream "
+            "really is every word shifted one bit -- the defect, kept "
+            "visible so the flag cannot quietly stop mattering",
+            "%s" % [hex(v) for v in shifted])
+
+    # ---- Manchester: the mid-bit transition IS the data ---------------
+    def manch_wave(bits, cell=8):
+        # The engine locks on the FIRST transition and treats it as a
+        # MID-BIT, so the line must idle at the first half-cell's own
+        # level. Idling high regardless makes the idle->bit0 boundary a
+        # spurious transition and loses half the bytes -- a harness bug
+        # that cost 106 of 200 before it was found.
+        lvl = 1 if bits[0] else 0
+        s = [lvl] * cell
+        for bit in bits:
+            s.extend([1 if bit else 0] * (cell // 2))
+            s.extend([0 if bit else 1] * (cell // 2))
+        s.extend([s[-1]] * cell)
+        return [v << 3 for v in s]
+
+    bad = 0
+    for _ in range(200):
+        v = rnd.randrange(256)
+        w = manch_wave([(v >> (7 - k)) & 1 for k in range(8)])
+        fr = drive(["proto manchester", "opt bits 8", "opt data_lane 3",
+                    "opt ieee 1", "opt cell_q16 %d" % (8 * Q16),
+                    "words %d" % len(w), " ".join(map(str, w))])[0]
+        if [f["value"] for f in fr if f["kind"] == KIND_DATA] != [v]:
+            bad += 1
+    b.check(bad == 0, "manchester: every IEEE 802.3 byte comes back exactly, "
+                      "with no clock anywhere in the capture",
+            "200 random bytes, %d wrong" % bad)
+
+    # ---- 1-Wire: the bit is the LOW DURATION --------------------------
+    def ow_wave(vals, slot=70, reset=600):
+        s = [1] * slot
+        s.extend([0] * reset); s.extend([1] * slot)
+        s.extend([0] * 120);   s.extend([1] * slot)
+        for v in vals:
+            for k in range(8):
+                low = 6 if ((v >> k) & 1) else 60
+                s.extend([0] * low)
+                s.extend([1] * (slot - low))
+        s.extend([1] * slot)
+        return [v << 2 for v in s]
+
+    bad = 0
+    for _ in range(100):
+        vals = [rnd.randrange(256) for _ in range(rnd.randint(1, 3))]
+        w = ow_wave(vals)
+        fr = drive(["proto onewire", "opt bits 8", "opt data_lane 2",
+                    "opt cell_q16 %d" % (70 * Q16),
+                    "opt reset_q16 %d" % (600 * Q16 // 2),
+                    "words %d" % len(w), " ".join(map(str, w))])[0]
+        if ([f["value"] for f in fr if f["kind"] == KIND_DATA] != vals
+                or len([f for f in fr if f["kind"] == KIND_RESET]) != 1
+                or len([f for f in fr if f["kind"] == KIND_PRESENCE]) != 1):
+            bad += 1
+    b.check(bad == 0, "onewire: reset, presence and every byte are read from "
+                      "pure timing, and the reset pulse does not become a bit",
+            "100 random frames, %d wrong" % bad)
+
+    # ---- NEC IR: pulse distance, and the header that is not a bit -----
+    def nec_wave(code, tick=10):
+        s = [0] * (tick * 4)
+        s.extend([1] * (tick * 16)); s.extend([0] * (tick * 8))
+        for k in range(32):
+            s.extend([1] * tick)
+            s.extend([0] * (tick * 3 if ((code >> k) & 1) else tick))
+        s.extend([1] * tick); s.extend([0] * (tick * 4))
+        return [v << 1 for v in s]
+
+    bad = 0
+    for _ in range(100):
+        code = rnd.randrange(1 << 16)
+        w = nec_wave(code)
+        fr = drive(["proto nec", "opt bits 8", "opt data_lane 1",
+                    "opt active_low 0", "opt cell_q16 %d" % (10 * Q16),
+                    "words %d" % len(w), " ".join(map(str, w))])[0]
+        if [f["value"] for f in fr if f["kind"] == KIND_DATA] != [code]:
+            bad += 1
+    b.check(bad == 0, "nec: the 9 ms lead-in and its 4.5 ms space stay a "
+                      "HEADER, so no spurious leading 1 enters the payload",
+            "100 random frames, %d wrong" % bad)
+
+    # ---- JTAG: TDI and TDO shifted together ---------------------------
+    bad = 0
+    for _ in range(100):
+        ti = [rnd.randrange(2) for _ in range(8)]
+        to = [rnd.randrange(2) for _ in range(8)]
+        s = [(0, 0, 0)] * 2
+        for a, c in zip(ti, to):
+            s.extend([(0, a, c)] * 2)
+            s.extend([(1, a, c)] * 2)
+        s.extend([(0, 0, 0)] * 2)
+        w = [c | (i_ << 1) | (o << 2) for c, i_, o in s]
+        fr = drive(["proto jtag", "opt bits 8", "opt clk_lane 0",
+                    "opt data_lane 1", "opt tdo_lane 2", "opt tms_lane 3",
+                    "words %d" % len(w), " ".join(map(str, w))])[0]
+        wi = sum(v << k for k, v in enumerate(ti))
+        wo = sum(v << k for k, v in enumerate(to))
+        if ([f["value"] for f in fr if f["kind"] == KIND_TDI] != [wi]
+                or [f["value"] for f in fr if f["kind"] == KIND_TDO] != [wo]):
+            bad += 1
+    b.check(bad == 0, "jtag: TDI and TDO are shifted on the same TCK rise "
+                      "and reported as a labelled pair",
+            "100 random shifts, %d wrong" % bad)
+
+
+PROTO_SPI = _enf_const("ENF_DEC_PROTO_SPI")
+PROTO_UART = _enf_const("ENF_DEC_PROTO_UART")
+PROTO_I2C = _enf_const("ENF_DEC_PROTO_I2C")
+PROTO_MANCHESTER = _enf_const("ENF_DEC_PROTO_MANCHESTER")
+PROTO_ONEWIRE = _enf_const("ENF_DEC_PROTO_ONEWIRE")
+PROTO_NEC = _enf_const("ENF_DEC_PROTO_NEC")
+
+
+def _det_waves(rnd):
+    """Captures built to each protocol, for the detector to name."""
+    def spi(vals, q=3):
+        s = [(0, 0)] * q
+        for v in vals:
+            for k in range(7, -1, -1):
+                bit = (v >> k) & 1
+                s.extend([(0, bit)] * q)
+                s.extend([(1, bit)] * q)
+        s.extend([(0, 0)] * q)
+        return [c | (d << 1) for c, d in s]
+
+    def i2c(vals, q=4):
+        s = [(1, 1)] * q * 2
+        s.extend([(1, 0)] * q)                 # START: SDA falls, SCL high
+        for v in vals:
+            for k in range(7, -1, -1):
+                bit = (v >> k) & 1
+                s.extend([(0, bit)] * q)
+                s.extend([(1, bit)] * q)
+            s.extend([(0, 0)] * q)
+            s.extend([(1, 0)] * q)             # ACK
+        s.extend([(0, 0)] * q)
+        s.extend([(1, 0)] * q)
+        s.extend([(1, 1)] * q * 2)             # STOP
+        return [c | (d << 1) for c, d in s]
+
+    def uart(vals, spb=16):
+        s = [1] * spb * 2
+        for v in vals:
+            s.extend([0] * spb)
+            for k in range(8):
+                s.extend([(v >> k) & 1] * spb)
+            s.extend([1] * spb)
+        s.extend([1] * spb * 2)
+        return [x << 1 for x in s]
+
+    def manch(bits, cell=8):
+        s = [1 if bits[0] else 0] * cell
+        for bit in bits:
+            s.extend([1 if bit else 0] * (cell // 2))
+            s.extend([0 if bit else 1] * (cell // 2))
+        s.extend([s[-1]] * cell)
+        return [v << 1 for v in s]
+
+    def onewire(vals, slot=70, reset=600):
+        s = [1] * slot
+        s.extend([0] * reset); s.extend([1] * slot)
+        s.extend([0] * 120);   s.extend([1] * slot)
+        for v in vals:
+            for k in range(8):
+                low = 6 if ((v >> k) & 1) else 60
+                s.extend([0] * low)
+                s.extend([1] * (slot - low))
+        s.extend([1] * slot)
+        return [v << 1 for v in s]
+
+    def nec(code, tick=10):
+        s = [0] * (tick * 4)
+        s.extend([1] * (tick * 16)); s.extend([0] * (tick * 8))
+        for k in range(32):
+            s.extend([1] * tick)
+            s.extend([0] * (tick * 3 if ((code >> k) & 1) else tick))
+        s.extend([1] * tick); s.extend([0] * (tick * 4))
+        return [v << 1 for v in s]
+
+    return [
+        ("SPI", PROTO_SPI,
+         lambda: spi([rnd.randrange(256) for _ in range(4)])),
+        ("I2C", PROTO_I2C,
+         lambda: i2c([rnd.randrange(256) for _ in range(3)])),
+        ("UART", PROTO_UART,
+         lambda: uart([rnd.randrange(256) for _ in range(3)])),
+        ("Manchester", PROTO_MANCHESTER,
+         lambda: manch([rnd.randrange(2) for _ in range(8)])),
+        ("1-Wire", PROTO_ONEWIRE,
+         lambda: onewire([rnd.randrange(256)])),
+        ("NEC", PROTO_NEC, lambda: nec(rnd.randrange(1 << 16))),
+    ]
+
+
+def detect_cases(b):
+    """R660 (B-8, B25): WHICH PROTOCOL IS THIS?
+
+    Until now the operator's actual question could only be answered by
+    guessing a protocol, arming it, and seeing whether the output
+    looked like anything. ENF_DecodeDetect answers it from the shape of
+    the capture.
+
+    Every case below is scored against the protocol the waveform was
+    BUILT from, and the negative controls matter at least as much: a
+    detector that names something for every input is not a detector,
+    it is a random number generator with opinions.
+    """
+    rnd = random.Random(991)
+    # UART is the one member of the family with an IRREDUCIBLE overlap,
+    # and the floor says so honestly rather than being tuned away. See
+    # the ambiguity witness below for what the two misses actually are.
+    floor = {"UART": 38}
+    for name, want, make in _det_waves(rnd):
+        hits = 0
+        for _ in range(40):
+            w = make()
+            g = drive_meta(["detect 0", "words %d" % len(w),
+                            " ".join(map(str, w))])["guesses"]
+            if g and g[0]["proto"] == want:
+                hits += 1
+        need = floor.get(name, 40)
+        b.check(hits >= need,
+                "detect: a %s capture is named %s, unprompted%s"
+                % (name, name, "" if need == 40 else " (%d/40 or better)"
+                   % need),
+                "%d/40 top-1" % hits)
+
+    # THE AMBIGUITY, named instead of buried. A UART byte stream whose
+    # every run happens to be one or two bit-cells long is not merely
+    # hard to tell from Manchester - it is the SAME WAVEFORM. Both are
+    # two levels alternating at one or two units. No pulse-width
+    # analysis can separate them, so the detector reports Manchester
+    # and is not wrong to; it is the caller's reminder that this
+    # function suggests and does not decide.
+    def uart_bytes(vals, spb=16):
+        s = [1] * spb * 2
+        for v in vals:
+            s.extend([0] * spb)
+            for k in range(8):
+                s.extend([(v >> k) & 1] * spb)
+            s.extend([1] * spb)
+        s.extend([1] * spb * 2)
+        return [x << 1 for x in s]
+
+    # 0x55 and 0xAA alternate on every bit, so every run is exactly one
+    # cell: a perfect Manchester impostor.
+    w = uart_bytes([0x55, 0xAA, 0x55])
+    g = drive_meta(["detect 0", "words %d" % len(w),
+                    " ".join(map(str, w))])["guesses"]
+    b.check(g and g[0]["proto"] == PROTO_MANCHESTER,
+            "detect: a UART stream of 0x55/0xAA is reported as Manchester, "
+            "because at one cell per run the two waveforms are identical -- "
+            "the limit is stated, not tuned away",
+            "%s" % g)
+
+    # The lanes it reports must be usable, not decorative.
+    w = _det_waves(random.Random(5))[0][2]()
+    g = drive_meta(["detect 0", "words %d" % len(w),
+                    " ".join(map(str, w))])["guesses"]
+    b.check(g and g[0]["clk"] == 0 and g[0]["data"] == 1,
+            "detect: and it reports WHICH lane is the clock and which is "
+            "the data, not just the protocol name")
+
+    # ---- negative controls -------------------------------------------
+    silent = drive_meta(["detect 0", "words 500",
+                         " ".join(["0"] * 500)])["guesses"]
+    b.check(silent == [], "detect: a dead bus is named nothing at all")
+
+    loud = 0
+    for _ in range(60):
+        w = [rnd.randrange(8) for _ in range(400)]
+        g = drive_meta(["detect 0", "words %d" % len(w),
+                        " ".join(map(str, w))])["guesses"]
+        if g and g[0]["conf"] >= 75:
+            loud += 1
+    b.check(loud <= 3, "detect: white noise on three lanes almost never "
+                       "earns a confident name",
+            "%d/60 confident claims" % loud)
+
+    loud = 0
+    for _ in range(40):
+        w = []
+        for _ in range(300):
+            w.extend([rnd.randrange(2) << 1] * rnd.randint(1, 9))
+        g = drive_meta(["detect 0", "words %d" % len(w),
+                        " ".join(map(str, w))])["guesses"]
+        if g and g[0]["conf"] >= 75:
+            loud += 1
+    b.check(loud == 0,
+            "detect: and a lane with random pulse widths earns none -- the "
+            "dominant-cell gate, without which this was confidently calling "
+            "noise NEC 40 times out of 40",
+            "%d/40 confident claims" % loud)
+
+
+def census_cases(b):
+    """R660 (B-8, B25, B26): the census, and the timeout it counts.
+
+    The board reported frames and a dropped-sample total and nothing
+    else, so a quiet bus and a misconfigured slot that had been
+    discarding every byte produced the same reading: zero frames.
+    """
+    def spi_bits(bits, q=3):
+        s = []
+        for bit in bits:
+            s.extend([(0, bit)] * q)
+            s.extend([(1, bit)] * q)
+        return [c | (d << 1) for c, d in s]
+
+    def go(w, idle_q16):
+        d = ["proto spi", "opt clk_lane 0", "opt data_lane 1", "opt bits 8",
+             "stats"]
+        if idle_q16:
+            d.append("idle %d" % idle_q16)
+        d += ["words %d" % len(w), " ".join(map(str, w))]
+        return drive(d)[0], drive_meta(d)["stats"]
+
+    # A master that stalls after four bits and returns later with a
+    # whole byte. This is a cable being knocked, and it is the exact
+    # case the timeout exists for.
+    w = spi_bits([1, 0, 1, 0]) + [0] * 600 \
+        + spi_bits([1, 1, 1, 1, 0, 0, 0, 0]) + [0] * 20
+
+    fr_no, st_no = go(w, 0)
+    b.check([f["value"] for f in fr_no] == [0xF5] and st_no["timeouts"] == 0,
+            "census: WITHOUT a timeout the stalled master's four stale bits "
+            "are welded to the next byte's four and published as 0xF5 -- a "
+            "byte that was never on the wire",
+            "%s" % [hex(f["value"]) for f in fr_no])
+
+    fr_to, st_to = go(w, 100 * Q16)
+    b.check([f["value"] for f in fr_to] == [0x0F] and st_to["timeouts"] == 1,
+            "census: WITH it the partial word is abandoned and counted, and "
+            "the real byte that followed comes through clean",
+            "%s timeouts=%d" % ([hex(f["value"]) for f in fr_to],
+                                st_to["timeouts"]))
+
+    # The timeout must not chop a bus that is merely slow.
+    slow = spi_bits([1, 1, 1, 1, 0, 0, 0, 0], q=20) + [0] * 20
+    fr_s, st_s = go(slow, 100 * Q16)
+    b.check([f["value"] for f in fr_s] == [0x0F] and st_s["timeouts"] == 0,
+            "census: and a healthy but slow byte is NOT chopped -- an edge "
+            "is activity, so the idle clock only runs while the bus is "
+            "actually still")
+
+    # Errors are counted apart from frames.
+    def ps2_wave(v, q=3, bad_parity=False):
+        s = [(1, 1)] * (q * 2)
+        bits = [0] + [(v >> k) & 1 for k in range(8)]
+        par = 1 - (bin(v).count("1") & 1)
+        if bad_parity:
+            par ^= 1
+        bits += [par, 1]
+        for bit in bits:
+            s.extend([(1, bit)] * q)
+            s.extend([(0, bit)] * q)
+        s.extend([(1, 1)] * (q * 2))
+        return [c | (d << 1) for c, d in s]
+
+    for broken, want in ((False, 0), (True, 1)):
+        w2 = ps2_wave(0x5A, bad_parity=broken)
+        d = ["proto ps2", "opt clk_lane 0", "opt data_lane 1", "opt bits 8",
+             "stats", "words %d" % len(w2), " ".join(map(str, w2))]
+        st = drive_meta(d)["stats"]
+        b.check(st["frames"] == 1 and st["errors"] == want,
+                "census: a %s PS/2 byte counts as 1 frame and %d error"
+                % ("corrupt" if broken else "clean", want),
+                "%s" % st)
+
+    # And the reading refuses to exist for a slot nobody armed, so an
+    # empty census can never be read as a quiet bus.
+    d = ["proto spi", "opt clk_lane 0", "opt data_lane 1", "opt bits 0",
+         "stats", "words 8", "0 0 0 0 0 0 0 0"]
+    b.check(drive_meta(d)["refused"],
+            "census: an unarmed slot refuses to report a census rather than "
+            "returning zeros that look like silence")
+
+
 def budget_cases(b):
     """The measured budget's constants, pinned to the firmware header."""
     enf_h = open(os.path.join(FIRMWARE, "enf.h"), encoding="utf-8",
@@ -790,6 +1338,9 @@ def main():
     spi_cases(b)
     edge_cases(b)
     i2c_cases(b)
+    fleet_cases(b)
+    detect_cases(b)
+    census_cases(b)
     budget_cases(b)
     vote_cases(b)
     print("offload parity: %d/%d" % (b.passed, b.passed + b.failed))

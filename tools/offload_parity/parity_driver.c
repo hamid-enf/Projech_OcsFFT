@@ -90,6 +90,7 @@ static int set_opt(ENF_DecodeConfig *c, const char *k, unsigned long v)
     else if (!strcmp(k, "ieee"))        c->ieee = (uint8_t)v;
     else if (!strcmp(k, "active_low"))  c->active_low = (uint8_t)v;
     else if (!strcmp(k, "rising"))      c->rising = (uint8_t)v;
+    else if (!strcmp(k, "i2s_philips")) c->i2s_philips = (uint8_t)v;
     else if (!strcmp(k, "reset_q16"))   c->reset_q16 = (uint32_t)v;
     else return 0;
     return 1;
@@ -104,6 +105,8 @@ int main(void)
     uint32_t i;
     unsigned long frames = 0ul;
     unsigned long bench_reps = 0ul;
+    int do_detect = 0, do_stats = 0;
+    unsigned short detect_mask = 0u;
     int have_proto = 0;
     int novote = 0;
     int do_find = 0;
@@ -181,6 +184,21 @@ int main(void)
                 printf("ERR compact needs cap_pairs lane_mask\n"); return 2;
             }
             do_compact = 1;
+        } else if (!strcmp(key, "detect")) {
+            /* R660: ask the board which protocol this capture is. */
+            unsigned long mask = 0ul;
+            if (sscanf(p, "%*s %lu", &mask) != 1) {
+                mask = 0ul;
+            }
+            do_detect = 1;
+            detect_mask = (unsigned short)mask;
+        } else if (!strcmp(key, "stats")) {
+            do_stats = 1;
+        } else if (!strcmp(key, "idle")) {
+            unsigned long v = 0ul;
+            if (sscanf(p, "%*s %lu", &v) == 1) {
+                cfg.idle_q16 = (unsigned int)v;
+            }
         } else if (!strcmp(key, "novote")) {
             /* R656 test seam: measure the SAME engine with the vote
              * window shut, so the window's cost is a difference of two
@@ -220,6 +238,23 @@ int main(void)
                                          (uint8_t)find_entry,
                                          (uint32_t)find_pre, &start);
         printf("FIND %d %lu\n", found, (unsigned long)start);
+        printf("END 0 %lu\n", (unsigned long)count);
+        return 0;
+    }
+
+    if (do_detect) {
+        /* R660: the detector reads the capture, not the decoders, so it
+         * needs no armed slot at all. */
+        ENF_DecodeGuess g[4];
+        uint8_t ng = ENF_DecodeDetect(g_words, count, detect_mask, g,
+                                      (uint8_t)(sizeof g / sizeof g[0]));
+        uint8_t gi;
+        for (gi = 0u; gi < ng; gi++) {
+            printf("GUESS %u %u %u %u %lu\n", (unsigned)g[gi].proto,
+                   (unsigned)g[gi].clk_lane, (unsigned)g[gi].data_lane,
+                   (unsigned)g[gi].confidence,
+                   (unsigned long)g[gi].cell_q16);
+        }
         printf("END 0 %lu\n", (unsigned long)count);
         return 0;
     }
@@ -293,6 +328,17 @@ int main(void)
              / ((double)bench_reps * (double)count);
         printf("BENCH %.4f %u %lu\n", ns,
                (unsigned)ENF_DecodeWorkUnits(&cfg), bench_reps);
+    }
+
+    if (do_stats) {
+        ENF_DecodeSlotStats st;
+        if (ENF_DecodeGetStats(&ctx, cfg.slot, &st) == ENF_ST_OK) {
+            printf("STATS %lu %lu %lu %lu\n",
+                   (unsigned long)st.frames, (unsigned long)st.errors,
+                   (unsigned long)st.timeouts, (unsigned long)st.edges);
+        } else {
+            printf("STATS REFUSED\n");
+        }
     }
 
     printf("VOTE %u %u\n", (unsigned)ENF_DecodeVoteSpan(&ctx, cfg.slot),

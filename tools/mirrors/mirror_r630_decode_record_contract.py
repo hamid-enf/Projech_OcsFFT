@@ -115,6 +115,9 @@ def host_field(expr):
         ("cfg.BaseLane", "base_lane"), ("cfg.Lanes", "lanes"),
         ("cfg.WsLane", "ws_lane"), ("cfg.TmsLane", "tms_lane"),
         ("cfg.TdoLane", "tdo_lane"),
+        # R660: offset 17 stopped being reserved and now carries the
+        # idle timeout, log-scaled into one byte.
+        ("cfg.IdleTimeoutSamples", "idle_shift"),
     ]
     for needle, name in table:
         if needle in e:
@@ -153,6 +156,11 @@ for field in ("cell_q16", "reset_q16"):
         base = int(m.group(1))
         for k in range(4):
             fw_layout.setdefault(base + k, field)
+# R660: what used to be the reserved byte's refusal is now the idle
+# timeout's range check, and it names the same offset.
+m = re.search(r"if\s*\(r\[(\d+)\]\s*>\s*12u\)", parser)
+if m:
+    fw_layout.setdefault(int(m.group(1)), "idle_shift")
 m = re.search(r"if\s*\(r\[(\d+)\]\s*!=\s*0u\)", parser)
 if m:
     fw_layout.setdefault(int(m.group(1)), "reserved")
@@ -199,9 +207,14 @@ check("L5b the two 16.16 words are read from the config, not from a constant",
       "; ".join("%s = %s" % (n, got) for n, got, _ in sourced))
 
 bare = [a for a in adds if re.match(r"^\s*\d+\s*$", a)]
-check("L5c exactly one byte of the record is a literal, and it is the "
-      "reserved one",
-      len(bare) == 1 and host_layout[adds.index(bare[0])] == "reserved",
+# R660 took the last reserved byte for the idle timeout, so the record
+# now has NO literals at all: every one of the 22 offsets is sourced
+# from the caller's configuration. That is a strictly stronger law than
+# the one it replaces -- there is no longer any byte whose value the
+# host decides on the caller's behalf.
+check("L5c no byte of the record is a literal - every offset is sourced "
+      "from the configuration",
+      len(bare) == 0,
       "literal payload bytes: %r" % (bare,))
 
 # ---------------------------------------------------------------------
@@ -215,6 +228,14 @@ struct_fields = re.findall(r"^\s*uint(?:8|16|32)_t\s+(\w+)\s*;", struct, re.M)
 derived = set(["samples_per_bit"])
 # the opts byte expands into these on arrival
 packed = set(["cpol", "cpha", "msb_first", "cs_active_high", "ieee",
+              # R660: the I2S frame format rides bit 0x80 of opts -- the
+              # last free bit, which is why the record stayed 22 bytes
+              # and the wire version did not move.
+              "i2s_philips",
+              # R660: idle_q16 is the ENGINE's unit (16.16 samples); the
+              # WIRE carries it as idle_shift in the byte at offset 17,
+              # on a log scale. Carried, not inferred.
+              "idle_q16",
               "active_low", "rising"])
 carried = set(fw_layout.values())
 missing = [f for f in struct_fields
@@ -268,8 +289,21 @@ check("L12 ... and names which end is behind rather than blaming the user",
       "board needs its firmware updated" in HOST
       and "host is older than the board" in HOST,
       "")
-check("L13 the board refuses a non-zero reserved byte",
-      "ENF_ST_PARAM" in parser and re.search(r"r\[17\]\s*!=\s*0u", parser)
+# R660 took offset 17, which was the reserved byte, for the idle
+# timeout. The old law said the board must refuse a NON-ZERO reserved
+# byte; the new one says it must refuse a timeout it cannot honour.
+# These are the same law: a flash that does not implement the timeout
+# refuses the record instead of decoding without one, because decoding
+# without one is what fabricates a byte out of a stalled master's
+# leftover bits.
+check("L13 the board refuses an idle-timeout setting it cannot honour",
+      "ENF_ST_PARAM" in parser and re.search(r"r\[17\]\s*>\s*12u", parser)
+      is not None,
+      "")
+check("L13b and the timeout is carried in SAMPLES, not derived from the "
+      "bit cell - the engines that need it most are the clocked ones, "
+      "and a clocked slot may have no cell at all",
+      re.search(r"cfg\.idle_q16\s*=\s*\(r\[17\]\s*==\s*0u\)", parser)
       is not None,
       "")
 

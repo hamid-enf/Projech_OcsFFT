@@ -1,6 +1,6 @@
 {
  "updated": "2026-11-04",
- "commit": "R282.659",
+ "commit": "R282.660",
  "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
  "streams": [
@@ -21,8 +21,8 @@
   {
    "id": 3,
    "name": "LA / Digital Output / offload",
-   "done": 12,
-   "open": 44,
+   "done": 16,
+   "open": 40,
    "queued": 19
   }
  ],
@@ -121,6 +121,26 @@
    "row": "B13",
    "front": 3,
    "witness": "R658: the row's last two asks, both measured rather than argued. EDGE -- the board's RLE compressor ENF_LogicCompactMasked had never been run against the PC's LogicBlock.Expand; enf_goldens.h pinned a block's wire FRAMING, not what comes back out of it. 300 random records x 5 lane masks round-trip with 0 mismatches, the board stores the MASKED word so the PC rebuilds the masked record, a pair-budget cut reports out_count honestly and its prefix round-trips exactly, and a flat record still emits its opening pair. SCHEDULER -- R614 argued correctly that a datagram COUNT cannot express the constraint when the poll rate is emergent, but left a 64-block cap in the loop and asserted only dg_count > 4 and <= 64, which holds whichever bound fired. Executing the real ENF_LogicStreamPoll across nine per-block costs: the loop is COUNT-bounded below 2000/64 = 31.25 us per block and SLICE-bounded above it, so on cheap blocks R614's cure is inert -- benign, but previously assumed. The old witness was also vacuous: 8192 mock samples at 340 pairs is 24 blocks, so the 64-block cap was never once reached; the ring is now 32768. Evidence: r658_poll_bound_tests in test_host.c, edge_cases in run_parity.py."
+  },
+  {
+   "row": "R-03",
+   "front": 3,
+   "witness": "R660: the row's four asks are each measured now -- scheduler (R658, the 31.25 us crossover and the vacuous cap witness), budget (R656, the per-wire formula replaced by a flat one), version/caps (R659, the three-way pin plus the orphan ENF_DEC_CAPS_VERSION trap removed) and firmware decoders (R660, all TEN board engines executed against protocol-built waveforms and scored against the payload: Parallel 200/200, PS/2 200/200, I2S 200/200 in both formats, Manchester 200/200, 1-Wire 100/100, NEC 100/100, JTAG 100/100, on top of UART, SPI and I2C from earlier rounds)."
+  },
+  {
+   "row": "B-8",
+   "front": 3,
+   "witness": "R660: built the row's three remaining asks. Hardware stats (ENF_DecodeSlotStats: frames, errors, timeouts, edges per slot, with an unarmed slot REFUSING a reading rather than returning zeros that read as a quiet bus). On-board protocol detection (ENF_DecodeDetect names SPI, I2C, UART, Manchester, 1-Wire and NEC from the shape of the capture, 40/40 each, and names a dead bus nothing at all). And source labels on the three readings R655 left unlabelled - trigger, search and census - via ReadingKind/LabelFor/DescribeReading, whose sentence also carries the R657 entry-versus-level question, because a label alone would move the ambiguity rather than end it. mirror_r660_reading_provenance.py 18/18."
+  },
+  {
+   "row": "B25",
+   "front": 3,
+   "witness": "R660: the row's two remaining asks - hardware stats and on-board protocol auto-detection - are built and measured. Equality now spans all ten engines."
+  },
+  {
+   "row": "B26",
+   "front": 3,
+   "witness": "R660: built the idle timeout, and found the defect that justifies it. Every engine is edge-driven, so a master that stalls mid-word leaves its bits in the shift register forever and the engine later welds them to the NEXT transaction: measured on SPI, four stale bits plus four new ones were published as 0xF5, a byte that was never on the wire, unmarked. cfg.idle_q16 abandons and COUNTS the partial word, and the real byte that follows arrives clean. Two guards: an edge is activity, so a healthy slow bus is not chopped; and the FeedRun fast path reaches the same verdict as sample-at-a-time feeding. Three control sabotages scored 499/544, 542/544 and 543/544."
   }
  ],
  "disputed": [
@@ -492,6 +512,42 @@
    "closes": false,
    "work": "The same measurement read from this row's side: a refused datagram commits nothing, so the ring position and the delivered count never diverge. Retention is proven at the ACCOUNTING level; end-to-end capacity is not measured.",
    "why_not_closed": "end-to-end capacity is unmeasured - the harness says nothing about real bandwidth, DMA or SDRAM depth."
+  },
+  {
+   "round": "R660",
+   "row": "R-03",
+   "front": 3,
+   "closes": true,
+   "work": "Closed the row by finishing its last ask: all ten firmware decode engines are now executed. Six had never been run against anything but hand-written expectations."
+  },
+  {
+   "round": "R660",
+   "row": "B-3",
+   "front": 3,
+   "closes": false,
+   "work": "Ran the six remaining engines and cured the biggest divergence in the fleet: the board's I2S knew only left-justified while the PC defaults to Philips, so every word of a standard stream came back shifted one bit. A free bit in the existing 22-byte config record now selects the format, and the board also stopped publishing a word whose WS boundary it had never observed. 0 mismatches in 200 streams per format afterwards.",
+   "why_not_closed": "the I2C race margin and the SPI row-count divergence are both still named-and-measured rather than cured: the I2C fix needs two samples of lookahead a sample-at-a-time streaming engine cannot have, and the SPI one is a deliberate PC law (R104) with no .NET here to change it."
+  },
+  {
+   "round": "R660",
+   "row": "B-8",
+   "front": 3,
+   "closes": true,
+   "work": "R660: built the row's three remaining asks. Hardware stats (ENF_DecodeSlotStats: frames, errors, timeouts, edges per slot, with an unarmed slot REFUSING a reading rather than returning zeros that read as a quiet bus). On-board protocol detection (ENF_DecodeDetect names SPI, I2C, UART, Manchester, 1-Wire and NEC from the shape of the capture, 40/40 each, and names a dead bus nothing at all). And source labels on the three readings R655 left unlabelled - trigger, search and census - via ReadingKind/LabelFor/DescribeReading, whose sentence also carries the R657 entry-versus-level question, because a label alone would move the ambiguity rather than end it. mirror_r660_reading_provenance.py 18/18."
+  },
+  {
+   "round": "R660",
+   "row": "B25",
+   "front": 3,
+   "closes": true,
+   "work": "R660: the row's two remaining asks - hardware stats and on-board protocol auto-detection - are built and measured. Equality now spans all ten engines."
+  },
+  {
+   "round": "R660",
+   "row": "B26",
+   "front": 3,
+   "closes": true,
+   "work": "R660: built the idle timeout, and found the defect that justifies it. Every engine is edge-driven, so a master that stalls mid-word leaves its bits in the shift register forever and the engine later welds them to the NEXT transaction: measured on SPI, four stale bits plus four new ones were published as 0xF5, a byte that was never on the wire, unmarked. cfg.idle_q16 abandons and COUNTS the partial word, and the real byte that follows arrives clean. Two guards: an edge is activity, so a healthy slow bus is not chopped; and the FeedRun fast path reaches the same verdict as sample-at-a-time feeding. Three control sabotages scored 499/544, 542/544 and 543/544. The timeout went ON THE WIRE rather than being inferred: R630's own mirror caught idle_q16 as an uncarried field, so the record's last reserved byte (offset 17) became idle_shift on a log scale - 0 = never, n = 2^(n+3) samples - which kept the record at 22 bytes and the wire version unmoved. It is carried in SAMPLES, not bit cells, because the engines that need it most are clocked and may have no cell at all. The old 'reserved must be zero' refusal was not deleted but given meaning: a flash that cannot honour a timeout refuses the record, since decoding without one is what fabricates the byte. No byte of the record is a literal any more."
   }
  ],
  "baseline_history": {

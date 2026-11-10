@@ -726,11 +726,26 @@ static uint8_t i2s_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
         s->bit_count = 0u; s->shift_mosi = 0u;
         s->chan = ws;
         s->word_start = ctx->index;
+        /* R660: in Philips I2S the WS change precedes the MSB by one
+         * clock, so the next rise is a DELAY SLOT and carries no data.
+         * Left-justified has no such slot. */
+        s->i2s_skip = c->i2s_philips;
+        /* R660: and the FIRST observed WS transition is what establishes
+         * where a word begins. Before it the engine was accumulating
+         * from whatever sample the capture happened to start on and
+         * publishing the result as a word -- a value whose boundary was
+         * never observed. The PC refuses to guess it; so does this now. */
+        s->i2s_armed = 1u;
     }
     s->p_b = ws;
     rising = (uint8_t)(!s->p_a && sck);
     s->p_a = sck;
-    if (!rising || s->bit_count >= c->bits) {
+    if (!rising || !s->i2s_armed || s->bit_count >= c->bits) {
+        return 0u;
+    }
+    if (s->i2s_skip) {
+        s->i2s_skip = 0u;
+        s->word_start = ctx->index;
         return 0u;
     }
     s->shift_mosi = (uint16_t)((s->shift_mosi << 1) | sd);
@@ -949,6 +964,59 @@ static uint8_t nec_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
 /* One slot, one sample. Writes up to two frames into `scratch` (JTAG
  * reports TDI and TDO together) and returns how many it produced -
  * whether or not the caller has anywhere to put them. */
+/* ---- R660 (B26): the idle timeout ------------------------------------
+ * "Mid-frame" is not one flag, because the ten engines keep their
+ * progress in different places: a UART frame lives in rx_state, a
+ * shift-register protocol in bit_count, I2C in started, Manchester in
+ * its mid-bit lock, 1-Wire and NEC in a pulse that has begun and not
+ * ended. This asks all of them one question.
+ *
+ * Note what is deliberately NOT here: an idle 1-Wire or NEC line
+ * between frames is the protocol working normally, so only a slot
+ * that has actually accumulated something can time out. */
+static uint8_t slot_mid_frame(const ENF_DecodeSlot *s)
+{
+    if (s->rx_state != 0u) {
+        return 1u;
+    }
+    if (s->bit_count != 0u) {
+        return 1u;
+    }
+    if (s->in_word != 0u) {
+        return 1u;
+    }
+    if (s->cfg.proto == ENF_DEC_PROTO_I2C && s->started != 0u) {
+        return 1u;
+    }
+    return 0u;
+}
+
+/* Throw the partial word away and leave the slot ready for the next
+ * real start condition. Everything an engine could be holding is
+ * cleared, so nothing from before the gap can leak into after it. */
+static void slot_abandon(ENF_DecodeSlot *s)
+{
+    s->rx_state = 0u;
+    s->rx_bits = 0u;
+    s->rx_value = 0u;
+    s->vote_open = 0u;
+    s->vote_ones = 0u;
+    s->vote_total = 0u;
+    s->bit_count = 0u;
+    s->in_word = 0u;
+    s->shift_mosi = 0u;
+    s->shift_miso = 0u;
+    s->shift_b = 0u;
+    s->started = 0u;
+    s->first_byte = 0u;
+    s->locked = 0u;
+    s->header = 0u;
+    s->after_reset = 0u;
+    s->i2s_skip = 0u;
+    s->i2s_armed = 0u;
+    s->pend_flags = 0u;
+}
+
 ENF_DECODE_HOT static uint8_t slot_step(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
                          ENF_DecodeFrame *scratch)
 {
@@ -987,6 +1055,58 @@ static void publish(ENF_DecodeCtx *ctx, const ENF_DecodeFrame *f,
     *n = (uint8_t)(*n + 1u);
 }
 
+/* R660 (B-8, B25): the per-slot census. `last_word` lets the edge
+ * counter see a transition on any lane the slot actually watches -
+ * counting every sample would just re-report the sample rate. */
+static void decode_tally(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint8_t idx,
+                         uint16_t word, const ENF_DecodeFrame *fr, uint8_t got)
+{
+    ENF_DecodeSlotStats *st = &ctx->stats[idx];
+    uint8_t k;
+    if (s->seen_word == 0u || s->last_word != word) {
+        st->edges++;
+        /* R660 (B26): an edge is activity. Without this the timeout
+         * would fire in the middle of a perfectly healthy slow frame,
+         * which is worse than not having a timeout at all. */
+        s->idle_from = ctx->index;
+    }
+    s->last_word = word;
+    s->seen_word = 1u;
+    for (k = 0u; k < got; k++) {
+        st->frames++;
+        if ((fr[k].flags & (uint16_t)(ENF_DEC_FLAG_FRAMING | ENF_DEC_FLAG_PARITY
+                                      | ENF_DEC_FLAG_NACK
+                                      | ENF_DEC_FLAG_OVERRUN)) != 0u) {
+            st->errors++;
+        }
+    }
+}
+
+/* R660 (B26). The clock here is the slot's own last activity, not the
+ * last edge on the bus, because a slot watching lane 3 must not be
+ * kept alive by traffic on lane 9. */
+static void decode_idle_check(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint8_t idx)
+{
+    uint64_t gap;
+    if (s->cfg.idle_q16 == 0u) {
+        return;
+    }
+    if (!slot_mid_frame(s)) {
+        s->idle_from = ctx->index;
+        return;
+    }
+    if (ctx->index <= s->idle_from) {
+        return;
+    }
+    gap = ctx->index - s->idle_from;
+    if (gap > 0xFFFFFFFFu / ENF_DEC_Q16
+        || (uint32_t)gap * ENF_DEC_Q16 >= s->cfg.idle_q16) {
+        slot_abandon(s);
+        ctx->stats[idx].timeouts++;
+        s->idle_from = ctx->index;
+    }
+}
+
 ENF_DECODE_HOT uint8_t ENF_DecodeFeed(ENF_DecodeCtx *ctx, uint16_t word,
                        ENF_DecodeFrame *out, uint8_t cap)
 {
@@ -1009,7 +1129,15 @@ ENF_DECODE_HOT uint8_t ENF_DecodeFeed(ENF_DecodeCtx *ctx, uint16_t word,
          * anything, so a lost frame would be invisible - which is exactly
          * the silent-cap disease this project keeps closing. */
         memset(scratch, 0, sizeof(scratch));
+        /* R660 (B26): a slot that has been mid-frame with nothing
+         * moving for idle_q16 samples has lost its frame. Completing it
+         * later from the next burst's bits would publish a byte that
+         * was never on the wire, so it is abandoned and COUNTED. The
+         * check runs before the step so the sample that ends the gap
+         * can open a clean frame. */
+        decode_idle_check(ctx, s, i);
         got = slot_step(ctx, s, word, scratch);
+        decode_tally(ctx, s, i, word, scratch, got);
         for (k = 0u; k < got; k++) {
             publish(ctx, &scratch[k], out, cap, &n);
         }
@@ -1051,12 +1179,386 @@ ENF_DECODE_HOT uint8_t ENF_DecodeFeedRun(ENF_DecodeCtx *ctx, uint16_t word, uint
             continue;
         }
         memset(scratch, 0, sizeof(scratch));
+        decode_idle_check(ctx, s, i);
         got = slot_step(ctx, s, word, scratch);
+        decode_tally(ctx, s, i, word, scratch, got);
         for (k = 0u; k < got; k++) {
             publish(ctx, &scratch[k], out, cap, &n);
         }
     }
     ctx->index += run;
+    /* R660 (B26): the remaining run-1 samples are, by the definition of
+     * a run, pure idle - no edge, no decision. So the timeout they
+     * would have produced as individual Feed calls is evaluated once,
+     * here, at the clock they land on. The run contract is kept: the
+     * frames are the same and the verdict is the same, because an
+     * abandon is idempotent once the slot is clean. */
+    for (i = 0u; i < ENF_DEC_SLOTS; i++) {
+        if (ctx->slots[i].active) {
+            decode_idle_check(ctx, &ctx->slots[i], i);
+        }
+    }
+    return n;
+}
+
+/* ---- R660 (B-8, B25): the census readers ----------------------------- */
+uint8_t ENF_DecodeGetStats(const ENF_DecodeCtx *ctx, uint8_t slot,
+                           ENF_DecodeSlotStats *out)
+{
+    if (ctx == NULL || out == NULL || slot >= ENF_DEC_SLOTS) {
+        return ENF_ST_PARAM;
+    }
+    /* An unarmed slot returns PARAM rather than zeros, so "nothing
+     * happened" and "nothing was ever listening" cannot be read as the
+     * same answer - which was the whole defect this closes. */
+    if (!ctx->slots[slot].active) {
+        return ENF_ST_PARAM;
+    }
+    *out = ctx->stats[slot];
+    return ENF_ST_OK;
+}
+
+uint8_t ENF_DecodeClearStats(ENF_DecodeCtx *ctx, uint8_t slot)
+{
+    if (ctx == NULL || slot >= ENF_DEC_SLOTS) {
+        return ENF_ST_PARAM;
+    }
+    if (!ctx->slots[slot].active) {
+        return ENF_ST_PARAM;
+    }
+    memset(&ctx->stats[slot], 0, sizeof(ctx->stats[slot]));
+    return ENF_ST_OK;
+}
+
+/* ======================================================================
+ * R660 (B-8, B25) - WHICH PROTOCOL IS THIS?
+ *
+ * The operator's real question has always been "what am I looking at",
+ * and the only way to ask it was to guess a protocol, arm it, and see
+ * whether the output looked like anything. This answers it from the
+ * capture itself.
+ *
+ * It does NOT run the decoders. Running ten engines over a window to
+ * see which one does not complain would be both slow and circular -
+ * an engine that is wrong in the way R660 found in I2S produces
+ * confident output from nonsense. Instead it measures the SHAPE of
+ * each lane, because the shapes are what distinguish these protocols
+ * from each other:
+ *
+ *   - a CLOCK lane is near-periodic and busy: many edges, and the
+ *     intervals between them cluster tightly around one value;
+ *   - a DATA lane that belongs to that clock changes only ON clock
+ *     edges, never between them;
+ *   - I2C is the pair where the data lane goes low WHILE the clock is
+ *     high (a START) - that is illegal in SPI and is the signature;
+ *   - a single busy lane with no clock anywhere is self-clocked, and
+ *     the distribution of its pulse widths separates the three: two
+ *     tight widths an octave apart is Manchester, a long reset pulse
+ *     is 1-Wire, a 9 ms lead-in is NEC, everything else is UART.
+ *
+ * Every number it returns is a SUGGESTION with a confidence, and
+ * nothing in the decode path reads it, so a wrong guess costs one
+ * wasted arm and never a wrong byte.
+ * ====================================================================== */
+
+#define ENF_DET_MAX_LANES 16u
+
+typedef struct {
+    uint32_t edges;
+    uint32_t min_run;
+    uint32_t max_run;
+    uint32_t runs;
+    uint32_t total;          /* samples accounted for by runs */
+    uint32_t mode_run;       /* the most common run length */
+    uint32_t mode_hits;
+    /* The same three, with the FIRST run left out - see the note in
+     * ENF_DecodeDetect on why a capture's opening run is an artefact
+     * of when arm was pressed. */
+    uint32_t min_run_tail;
+    uint32_t max_run_tail;
+    uint32_t runs_tail;
+    uint32_t second_max;     /* the second longest run                */
+    uint32_t after_max;      /* the run immediately AFTER the longest */
+    uint8_t  two_widths;     /* every run is one of just two lengths */
+    uint8_t  first;
+} enf_det_lane;
+
+/* How steady the gaps between this lane's edges are, 0..100. A clock
+ * scores high; a data lane carrying real information does not. */
+static uint8_t det_regularity(const enf_det_lane *L)
+{
+    if (L->runs < 4u || L->mode_run == 0u) {
+        return 0u;
+    }
+    return (uint8_t)((L->mode_hits * 100u) / L->runs);
+}
+
+static void det_scan(const uint16_t *words, uint32_t count, uint8_t lane,
+                     enf_det_lane *L)
+{
+    uint32_t i;
+    uint32_t run = 1u;
+    uint8_t prev;
+    /* The run-length histogram is kept in a small fixed table: the
+     * interesting widths are short, and anything longer than the table
+     * is idle rather than signal. */
+    uint32_t hist[33];
+    uint32_t j;
+    uint8_t saw_max = 0u;
+    memset(L, 0, sizeof(*L));
+    memset(hist, 0, sizeof(hist));
+    L->min_run = 0xFFFFFFFFu;
+    L->min_run_tail = 0xFFFFFFFFu;
+    if (count < 2u) {
+        return;
+    }
+    prev = (uint8_t)((words[0] >> lane) & 1u);
+    L->first = prev;
+    for (i = 1u; i < count; i++) {
+        uint8_t cur = (uint8_t)((words[i] >> lane) & 1u);
+        if (cur == prev) {
+            run++;
+            continue;
+        }
+        L->edges++;
+        L->runs++;
+        L->total += run;
+        if (run < L->min_run) { L->min_run = run; }
+        if (run > L->max_run) { L->max_run = run; }
+        if (L->runs > 1u) {
+            L->runs_tail++;
+            if (run < L->min_run_tail) { L->min_run_tail = run; }
+            if (run > L->max_run_tail) {
+                L->second_max = L->max_run_tail;
+                L->max_run_tail = run;
+                L->after_max = 0u;
+                saw_max = 1u;
+            } else {
+                if (run > L->second_max) { L->second_max = run; }
+                if (saw_max) { L->after_max = run; saw_max = 0u; }
+            }
+            if (run <= 32u) { hist[run]++; }
+        }
+        run = 1u;
+        prev = cur;
+    }
+    if (L->min_run == 0xFFFFFFFFu) { L->min_run = 0u; }
+    if (L->min_run_tail == 0xFFFFFFFFu) { L->min_run_tail = 0u; }
+    for (j = 1u; j <= 32u; j++) {
+        if (hist[j] > L->mode_hits) {
+            L->mode_hits = hist[j];
+            L->mode_run = j;
+        }
+    }
+    /* "Two widths" means two POPULATED buckets, each with real weight -
+     * a stray sample of jitter must not make a two-level code look
+     * like a three-level one. */
+    {
+        uint32_t seen = 0u;
+        for (j = 1u; j <= 32u; j++) {
+            if (hist[j] * 10u >= L->runs_tail) {
+                seen++;
+            }
+        }
+        L->two_widths = (uint8_t)(seen <= 2u ? 1u : 0u);
+    }
+}
+
+/* R660: the invariant that actually separates a clocked bus from two
+ * unrelated signals is NOT "data moves while the clock is still" -
+ * real SPI changes its data ON a clock edge, which is why the first
+ * attempt at this scored SPI at 2%. The invariant is that the data is
+ * STABLE ACROSS THE SAMPLING EDGE: at every clock rise the data holds
+ * the same level before, during and after. That is what makes the bus
+ * readable, and it is true of SPI and I2C and of nothing accidental.
+ *
+ * `starts` separately counts the one event that is legal on I2C and
+ * forbidden on SPI: the data line falling while the clock stays high. */
+static uint8_t det_stable_at_rise(const uint16_t *words, uint32_t count,
+                                  uint8_t c, uint8_t d, uint32_t *starts)
+{
+    uint32_t i;
+    uint32_t rises = 0u;
+    uint32_t stable = 0u;
+    *starts = 0u;
+    if (count < 3u) {
+        return 0u;
+    }
+    for (i = 1u; i + 1u < count; i++) {
+        uint8_t cp = (uint8_t)((words[i - 1u] >> c) & 1u);
+        uint8_t cc = (uint8_t)((words[i] >> c) & 1u);
+        uint8_t dp = (uint8_t)((words[i - 1u] >> d) & 1u);
+        uint8_t dc = (uint8_t)((words[i] >> d) & 1u);
+        uint8_t dn = (uint8_t)((words[i + 1u] >> d) & 1u);
+        if (cp == 0u && cc == 1u) {
+            rises++;
+            if (dp == dc && dc == dn) {
+                stable++;
+            }
+        }
+        if (cp == 1u && cc == 1u && dp == 1u && dc == 0u) {
+            (*starts)++;
+        }
+    }
+    if (rises < 4u) {
+        return 0u;
+    }
+    return (uint8_t)((stable * 100u) / rises);
+}
+
+uint8_t ENF_DecodeDetect(const uint16_t *words, uint32_t count,
+                         uint16_t lane_mask, ENF_DecodeGuess *out,
+                         uint8_t cap)
+{
+    enf_det_lane L[ENF_DET_MAX_LANES];
+    uint8_t busy[ENF_DET_MAX_LANES];
+    uint8_t nbusy = 0u;
+    uint8_t n = 0u;
+    uint8_t i, j;
+    uint8_t clk = 0xFFu;
+    uint8_t best_reg = 0u;
+    uint8_t clocked_conf = 0u;
+
+    if (words == NULL || out == NULL || cap == 0u || count < 8u) {
+        return 0u;
+    }
+    if (lane_mask == 0u) {
+        lane_mask = 0xFFFFu;
+    }
+    for (i = 0u; i < ENF_DET_MAX_LANES; i++) {
+        memset(&L[i], 0, sizeof(L[i]));
+        if ((lane_mask & (uint16_t)(1u << i)) == 0u) {
+            continue;
+        }
+        det_scan(words, count, i, &L[i]);
+        if (L[i].edges >= 4u && nbusy < ENF_DET_MAX_LANES) {
+            busy[nbusy++] = i;
+        }
+    }
+    if (nbusy == 0u) {
+        return 0u;
+    }
+
+    /* The clock is the lane whose edge spacing is the most regular;
+     * ties go to the busier one, and then to the lower lane. */
+    for (j = 0u; j < nbusy; j++) {
+        uint8_t reg = det_regularity(&L[busy[j]]);
+        if (clk == 0xFFu || reg > best_reg
+            || (reg == best_reg && L[busy[j]].edges > L[clk].edges)) {
+            best_reg = reg;
+            clk = busy[j];
+        }
+    }
+
+    if (nbusy >= 2u && clk != 0xFFu && best_reg >= 40u) {
+        uint8_t best_d = 0xFFu;
+        uint8_t best_set = 0u;
+        uint32_t best_starts = 0u;
+        for (j = 0u; j < nbusy; j++) {
+            uint32_t starts = 0u;
+            uint8_t set;
+            if (busy[j] == clk) {
+                continue;
+            }
+            set = det_stable_at_rise(words, count, clk, busy[j], &starts);
+            if (best_d == 0xFFu || set > best_set) {
+                best_set = set;
+                best_d = busy[j];
+                best_starts = starts;
+            }
+        }
+        if (best_d != 0xFFu && best_set >= 60u) {
+            /* A START is legal on I2C and impossible on SPI, so one
+             * sighting decides between them. */
+            out[n].proto = (best_starts > 0u) ? ENF_DEC_PROTO_I2C
+                                              : ENF_DEC_PROTO_SPI;
+            out[n].clk_lane = clk;
+            out[n].data_lane = best_d;
+            out[n].confidence = (uint8_t)(best_set > 95u ? 95u : best_set);
+            out[n].cell_q16 = L[clk].mode_run * 2u * ENF_DEC_Q16;
+            clocked_conf = out[n].confidence;
+            n++;
+            if (n >= cap) {
+                return n;
+            }
+        }
+    }
+
+    /* ---- the self-clocked family ------------------------------------
+     * Only asked when no clocked pair explained the capture, so a
+     * clock lane can never be re-reported as a lone data line.
+     *
+     * The FIRST run is deliberately discarded: a capture begins in the
+     * middle of whatever the line was already doing, so its length is
+     * an artefact of when the operator pressed arm, not of the
+     * protocol. Keeping it is what made a Manchester byte look like a
+     * 3:1 pulse code. */
+    if (clocked_conf < 60u) {
+        uint8_t lane = busy[0];
+        const enf_det_lane *S = &L[lane];
+        uint32_t unit = S->min_run_tail ? S->min_run_tail : 1u;
+        uint32_t top = S->max_run_tail;
+        uint32_t ratio = top / unit;
+        uint8_t proto = ENF_DEC_PROTO_NONE;
+        uint8_t conf = 0u;
+        uint32_t cell = unit;
+
+        /* THE GATE, and the reason this says "I do not know" instead of
+         * guessing: a self-clocked code has ONE dominant pulse width -
+         * its bit cell - and everything else is a multiple of it. If
+         * the most common width does not account for at least a third
+         * of the pulses, the lane is carrying something this function
+         * has no business naming. Without this gate, random traffic
+         * with merging run lengths was confidently called NEC 40 times
+         * out of 40, which is worse than no detector at all. */
+        /* 1-Wire is tested BEFORE the dominant-width gate, because it
+         * is the one member of this family that does not have a
+         * dominant width: its bit is a short low inside a fixed slot,
+         * so a 1 is 6+64 and a 0 is 60+10 and all four widths are
+         * about equally common. What it does have is a reset pulse
+         * forty times the bit cell and four times the next longest run
+         * in the capture - a signature nothing else here produces. */
+        if (S->runs_tail >= 6u && ratio >= 40u
+            && top >= S->second_max * 4u) {
+            proto = ENF_DEC_PROTO_ONEWIRE;
+            conf = 80u;
+        } else if (S->runs_tail >= 6u && S->mode_hits * 3u >= S->runs_tail) {
+            if (ratio >= 10u && S->after_max * 2u >= top
+                && S->after_max * 4u <= top * 3u) {
+                /* The real NEC signature is not "something long" - it
+                 * is the PAIR: a 9 ms burst followed by a space of
+                 * almost exactly half it. An idle UART line has the
+                 * long run but never the pair. */
+                proto = ENF_DEC_PROTO_NEC;
+                conf = 75u;
+            } else if (ratio <= 2u && S->two_widths) {
+                /* A mid-bit transition code can NEVER hold a level for
+                 * more than one full cell - that is the property that
+                 * makes it self-clocking. So a capture with any run
+                 * three times the shortest is not Manchester, however
+                 * much the rest of it looks the part. */
+                proto = ENF_DEC_PROTO_MANCHESTER;
+                conf = 75u;
+                cell = unit * 2u;
+            } else if (ratio <= 12u) {
+                /* Runs that are whole multiples of one cell, with no
+                 * outlier and no pair: a start-stop code on its own
+                 * line. Named with less confidence than the others,
+                 * because that description also fits a lot of traffic
+                 * that is not UART. */
+                proto = ENF_DEC_PROTO_UART;
+                conf = 60u;
+            }
+        }
+        if (proto != ENF_DEC_PROTO_NONE && n < cap) {
+            out[n].proto = proto;
+            out[n].clk_lane = 0xFFu;
+            out[n].data_lane = lane;
+            out[n].confidence = conf;
+            out[n].cell_q16 = cell * ENF_DEC_Q16;
+            n++;
+        }
+    }
     return n;
 }
 

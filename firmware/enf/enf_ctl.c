@@ -1158,6 +1158,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             cfg.ieee           = (uint8_t)((opts & 0x10u) ? 1u : 0u);
             cfg.active_low     = (uint8_t)((opts & 0x20u) ? 1u : 0u);
             cfg.rising         = (uint8_t)((opts & 0x40u) ? 1u : 0u);
+            cfg.i2s_philips    = (uint8_t)((opts & 0x80u) ? 1u : 0u);
             cfg.cell_q16 = (uint32_t)r[8]
                          | ((uint32_t)r[9] << 8)
                          | ((uint32_t)r[10] << 16)
@@ -1175,13 +1176,31 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
              * strobe would latch itself" refusal on every parallel
              * configuration. A field that is not on the wire must be
              * PUT on the wire, never guessed from a neighbour. */
-            if (r[17] != 0u) {
-                /* Reserved, and reserved means zero. A host that fills
-                 * it is speaking a layout this flash does not know, and
-                 * guessing which one would mis-assign lanes. */
+            /* R660 (B26): offset 17 was the reserved byte, and reserved
+             * means "a host that fills this is speaking a layout this
+             * flash does not know". It now carries the IDLE TIMEOUT,
+             * and the old refusal becomes exactly the right behaviour
+             * for an old flash: it cannot honour a timeout, so it must
+             * refuse the record rather than decode without one and
+             * publish a fabricated byte.
+             *
+             * One byte, on a LOG scale: 0 = never, n = 2^(n+3) samples.
+             * A timeout needs dynamic range, not precision - "how long
+             * is too long" is never a question whose answer matters to
+             * the sample. 1..12 spans 16 to 32768 samples, which at
+             * 2 MS/s is 8 us to 16 ms, and 12 is the largest shift
+             * whose product with ENF_DEC_Q16 still fits in a u32.
+             *
+             * It is carried in SAMPLES and not in bit cells on purpose:
+             * the engines that need it most are the clocked ones, and a
+             * clocked slot may have no cell at all. */
+            if (r[17] > 12u) {
                 ENF_DecodeReset(&dev->decode);
                 return ENF_ST_PARAM;
             }
+            cfg.idle_q16 = (r[17] == 0u)
+                         ? 0u
+                         : ((uint32_t)1u << (r[17] + 3u)) * ENF_DEC_Q16;
             cfg.base_lane = r[12];
             cfg.lanes     = r[13];
             cfg.ws_lane   = r[14];

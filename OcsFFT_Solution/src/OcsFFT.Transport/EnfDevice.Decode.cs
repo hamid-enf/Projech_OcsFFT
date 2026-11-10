@@ -286,7 +286,14 @@ namespace Enf.OcsFFT.Transport
                 payload.Add(LaneByte(cfg.WsLane));
                 payload.Add(LaneByte(cfg.TmsLane));
                 payload.Add(LaneByte(cfg.TdoLane));
-                payload.Add(0);                       // reserved, must be 0
+                // R660 (B26): the idle timeout, on a log scale --
+                // 0 = never, n = 2^(n+3) samples. This byte was
+                // reserved, so a flash that predates the timeout
+                // refuses any record that asks for one, which is the
+                // only safe answer: without the timeout it would weld
+                // a stalled master's leftover bits to the next
+                // transaction and publish a byte that was never sent.
+                payload.Add(IdleShiftByte(cfg.IdleTimeoutSamples));
                 long reset = cfg.ResetQ16;
                 if (reset < 0) reset = 0;
                 if (reset > uint.MaxValue) reset = uint.MaxValue;
@@ -333,6 +340,31 @@ namespace Enf.OcsFFT.Transport
             }
             return string.Empty;
         }
+
+        /// <summary>R660 (B26): samples to the wire's log-scale byte.
+
+        /// 0 means never. Anything shorter than 16 samples is rounded UP
+
+        /// to 16 rather than down to never, because silently turning a
+
+        /// requested timeout into no timeout is the one answer the
+
+        /// caller cannot detect. 12 is the ceiling the board accepts.</summary>
+
+        internal static byte IdleShiftByte(long samples)
+
+        {
+
+            if (samples <= 0) return 0;
+
+            int n = 1;
+
+            while (n < 12 && (1L << (n + 3)) < samples) n++;
+
+            return (byte)n;
+
+        }
+
 
         private static byte LaneByte(int lane)
         {

@@ -907,6 +907,291 @@ static void r617_poll_gap_tests(void)
  * overlap, no sample delivered twice, and the total equal to what was
  * supplied. That is the only form of "zero loss" that cannot be faked by
  * a counter the firmware maintains about itself. */
+/* =====================================================================
+ * R660 (B-8, B25, B26) - THE CENSUS, THE TIMEOUT AND THE DETECTOR
+ *
+ * Three questions the board could not answer about its own decoding:
+ *   - what did this slot actually DO?        (stats were not kept)
+ *   - what happens when a master stalls?     (the partial word waited
+ *                                             forever and was then
+ *                                             welded to the next burst)
+ *   - what protocol IS this?                 (the operator had to guess,
+ *                                             arm it, and look)
+ * ===================================================================== */
+static uint32_t r660_push(uint16_t *w, uint32_t n, uint16_t v, uint32_t run)
+{
+    uint32_t i;
+    for (i = 0u; i < run; i++) {
+        w[n++] = v;
+    }
+    return n;
+}
+
+static void r660_census_tests(void)
+{
+    static uint16_t w[4096];
+    ENF_DecodeCtx ctx;
+    ENF_DecodeConfig cfg;
+    ENF_DecodeSlotStats st;
+    ENF_DecodeFrame out[8];
+    ENF_DecodeGuess g[4];
+    uint32_t n = 0u;
+    uint32_t i;
+    uint8_t got;
+    uint8_t ng;
+    uint16_t vals[8];
+    uint8_t nv = 0u;
+    int k;
+
+    /* ---- the census refuses to exist for a slot nobody armed ------- */
+    ENF_DecodeReset(&ctx);
+    check("R660 census: an unarmed slot refuses a reading rather than "
+          "returning zeros that read as a quiet bus",
+          ENF_DecodeGetStats(&ctx, 0u, &st) == ENF_ST_PARAM);
+    check("R660 census: and clearing one is refused for the same reason",
+          ENF_DecodeClearStats(&ctx, 0u) == ENF_ST_PARAM);
+
+    /* ---- a stalled SPI master --------------------------------------
+     * Four bits, then the clock stops dead, then a whole byte. */
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.slot = 0u; cfg.proto = ENF_DEC_PROTO_SPI;
+    cfg.clk_lane = 0u; cfg.data_lane = 1u; cfg.miso_lane = 0xFFu;
+    cfg.cs_lane = 0xFFu; cfg.bits = 8u;
+    {
+        static const uint8_t pre[4] = { 1u, 0u, 1u, 0u };
+        static const uint8_t post[8] = { 1u, 1u, 1u, 1u, 0u, 0u, 0u, 0u };
+        n = 0u;
+        for (k = 0; k < 4; k++) {
+            n = r660_push(w, n, (uint16_t)(pre[k] << 1), 3u);
+            n = r660_push(w, n, (uint16_t)((pre[k] << 1) | 1u), 3u);
+        }
+        n = r660_push(w, n, 0u, 600u);
+        for (k = 0; k < 8; k++) {
+            n = r660_push(w, n, (uint16_t)(post[k] << 1), 3u);
+            n = r660_push(w, n, (uint16_t)((post[k] << 1) | 1u), 3u);
+        }
+        n = r660_push(w, n, 0u, 20u);
+    }
+
+    /* With no timeout the stale bits are welded to the new ones. */
+    ENF_DecodeReset(&ctx);
+    cfg.idle_q16 = 0u;
+    check("R660 timeout: the stall configuration is accepted",
+          ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_OK);
+    nv = 0u;
+    for (i = 0u; i < n; i++) {
+        got = ENF_DecodeFeed(&ctx, w[i], out, 8u);
+        for (k = 0; k < (int)got; k++) {
+            if (nv < 8u) { vals[nv++] = out[k].value; }
+        }
+    }
+    check("R660 timeout: WITHOUT one, a master that stalls mid-byte has "
+          "its four stale bits welded to the next byte's four and "
+          "published as 0xF5 - a byte that was never on the wire",
+          nv == 1u && vals[0] == 0xF5u);
+    check("R660 timeout: and nothing is counted, because nothing noticed",
+          ENF_DecodeGetStats(&ctx, 0u, &st) == ENF_ST_OK
+          && st.timeouts == 0u && st.frames == 1u);
+
+    /* With one, the partial is abandoned and counted. */
+    ENF_DecodeReset(&ctx);
+    cfg.idle_q16 = 100u * ENF_DEC_Q16;
+    (void)ENF_DecodeConfigure(&ctx, &cfg);
+    nv = 0u;
+    for (i = 0u; i < n; i++) {
+        got = ENF_DecodeFeed(&ctx, w[i], out, 8u);
+        for (k = 0; k < (int)got; k++) {
+            if (nv < 8u) { vals[nv++] = out[k].value; }
+        }
+    }
+    check("R660 timeout: WITH one, the partial word is abandoned and the "
+          "real byte that followed comes through clean",
+          nv == 1u && vals[0] == 0x0Fu);
+    check("R660 timeout: and the abandonment is COUNTED, so the host can "
+          "see that the bus broke rather than inferring it",
+          ENF_DecodeGetStats(&ctx, 0u, &st) == ENF_ST_OK
+          && st.timeouts == 1u && st.frames == 1u);
+
+    /* A slow but healthy byte must not be chopped. */
+    {
+        static const uint8_t ok[8] = { 1u, 1u, 1u, 1u, 0u, 0u, 0u, 0u };
+        n = 0u;
+        for (k = 0; k < 8; k++) {
+            n = r660_push(w, n, (uint16_t)(ok[k] << 1), 20u);
+            n = r660_push(w, n, (uint16_t)((ok[k] << 1) | 1u), 20u);
+        }
+        n = r660_push(w, n, 0u, 20u);
+    }
+    ENF_DecodeReset(&ctx);
+    (void)ENF_DecodeConfigure(&ctx, &cfg);
+    nv = 0u;
+    for (i = 0u; i < n; i++) {
+        got = ENF_DecodeFeed(&ctx, w[i], out, 8u);
+        for (k = 0; k < (int)got; k++) {
+            if (nv < 8u) { vals[nv++] = out[k].value; }
+        }
+    }
+    check("R660 timeout: a healthy but SLOW byte is not chopped - an edge "
+          "is activity, so the idle clock only runs while the bus is still",
+          nv == 1u && vals[0] == 0x0Fu
+          && ENF_DecodeGetStats(&ctx, 0u, &st) == ENF_ST_OK
+          && st.timeouts == 0u);
+
+    /* The run fast path must reach the same verdict as sample feeding,
+     * which is the R605 contract and the easiest thing to break here. */
+    ENF_DecodeReset(&ctx);
+    (void)ENF_DecodeConfigure(&ctx, &cfg);
+    {
+        static const uint8_t pre[4] = { 1u, 0u, 1u, 0u };
+        static const uint8_t post[8] = { 1u, 1u, 1u, 1u, 0u, 0u, 0u, 0u };
+        nv = 0u;
+        for (k = 0; k < 4; k++) {
+            got = ENF_DecodeFeedRun(&ctx, (uint16_t)(pre[k] << 1), 3u, out, 8u);
+            got = ENF_DecodeFeedRun(&ctx, (uint16_t)((pre[k] << 1) | 1u), 3u,
+                                    out, 8u);
+        }
+        (void)ENF_DecodeFeedRun(&ctx, 0u, 600u, out, 8u);
+        for (k = 0; k < 8; k++) {
+            got = ENF_DecodeFeedRun(&ctx, (uint16_t)(post[k] << 1), 3u,
+                                    out, 8u);
+            for (i = 0u; i < got; i++) {
+                if (nv < 8u) { vals[nv++] = out[i].value; }
+            }
+            got = ENF_DecodeFeedRun(&ctx, (uint16_t)((post[k] << 1) | 1u), 3u,
+                                    out, 8u);
+            for (i = 0u; i < got; i++) {
+                if (nv < 8u) { vals[nv++] = out[i].value; }
+            }
+        }
+    }
+    check("R660 timeout: the RUN fast path abandons the same partial word "
+          "the sample path does - a run of 600 idle samples is one "
+          "decision, not six hundred",
+          nv == 1u && vals[0] == 0x0Fu
+          && ENF_DecodeGetStats(&ctx, 0u, &st) == ENF_ST_OK
+          && st.timeouts == 1u);
+
+    /* ---- errors are counted apart from frames ---------------------- */
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.slot = 0u; cfg.proto = ENF_DEC_PROTO_PS2;
+    cfg.clk_lane = 0u; cfg.data_lane = 1u; cfg.miso_lane = 0xFFu;
+    cfg.cs_lane = 0xFFu; cfg.bits = 8u;
+    for (k = 0; k < 2; k++) {
+        int bad = k;
+        int b;
+        uint8_t v = 0x5Au;
+        uint8_t par = 1u;
+        for (b = 0; b < 8; b++) { par = (uint8_t)(par ^ ((v >> b) & 1u)); }
+        if (bad) { par = (uint8_t)(par ^ 1u); }
+        n = 0u;
+        n = r660_push(w, n, 3u, 6u);
+        {
+            uint8_t bits[11];
+            int t;
+            bits[0] = 0u;
+            for (b = 0; b < 8; b++) { bits[1 + b] = (uint8_t)((v >> b) & 1u); }
+            bits[9] = par;
+            bits[10] = 1u;
+            for (t = 0; t < 11; t++) {
+                n = r660_push(w, n, (uint16_t)(1u | (bits[t] << 1)), 3u);
+                n = r660_push(w, n, (uint16_t)(bits[t] << 1), 3u);
+            }
+        }
+        n = r660_push(w, n, 3u, 6u);
+        ENF_DecodeReset(&ctx);
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        for (i = 0u; i < n; i++) {
+            (void)ENF_DecodeFeed(&ctx, w[i], out, 8u);
+        }
+        (void)ENF_DecodeGetStats(&ctx, 0u, &st);
+        if (bad) {
+            check("R660 census: a corrupt PS/2 byte counts as one frame AND "
+                  "one error, so a slot that is delivering nothing but "
+                  "rubbish cannot look like a healthy one",
+                  st.frames == 1u && st.errors == 1u);
+        } else {
+            check("R660 census: a clean PS/2 byte counts as one frame and "
+                  "no error",
+                  st.frames == 1u && st.errors == 0u);
+        }
+    }
+    check("R660 census: and clearing an armed slot zeroes the counters "
+          "without disturbing the decode state",
+          ENF_DecodeClearStats(&ctx, 0u) == ENF_ST_OK
+          && ENF_DecodeGetStats(&ctx, 0u, &st) == ENF_ST_OK
+          && st.frames == 0u && st.errors == 0u);
+
+    /* ---- the detector ---------------------------------------------- */
+    n = 0u;                                   /* a clean SPI capture */
+    n = r660_push(w, n, 0u, 3u);
+    for (k = 0; k < 24; k++) {
+        uint16_t d = (uint16_t)(((k * 7) & 1u) << 1);
+        n = r660_push(w, n, d, 3u);
+        n = r660_push(w, n, (uint16_t)(d | 1u), 3u);
+    }
+    n = r660_push(w, n, 0u, 3u);
+    ng = ENF_DecodeDetect(w, n, 0u, g, 4u);
+    check("R660 detect: a clocked capture is named SPI, with the clock "
+          "lane and the data lane identified - the operator no longer has "
+          "to guess a protocol, arm it, and look",
+          ng >= 1u && g[0].proto == ENF_DEC_PROTO_SPI
+          && g[0].clk_lane == 0u && g[0].data_lane == 1u
+          && g[0].confidence >= 60u);
+
+    n = 0u;                                   /* a dead bus */
+    n = r660_push(w, n, 0u, 500u);
+    check("R660 detect: a dead bus is named nothing at all, rather than "
+          "being given the least-bad label",
+          ENF_DecodeDetect(w, n, 0u, g, 4u) == 0u);
+
+    check("R660 detect: a window too short to hold evidence is refused",
+          ENF_DecodeDetect(w, 4u, 0u, g, 4u) == 0u);
+    check("R660 detect: and a NULL buffer is refused rather than read",
+          ENF_DecodeDetect(NULL, 500u, 0u, g, 4u) == 0u);
+
+    /* ---- the timeout is on the WIRE, not inferred ------------------
+     * Offset 17 was the reserved byte. A flash that predates the
+     * timeout refuses any record that asks for one, which is the only
+     * safe answer: decoding without the timeout is what fabricates a
+     * byte out of a stalled master's leftovers. */
+    {
+        uint8_t rec[ENF_DEC_CFG_RECORD];
+        uint32_t z;
+        uint8_t d_lcfg2[8];
+        dev_reset();
+        for (z = 0u; z < sizeof(d_lcfg2); z++) { d_lcfg2[z] = 0u; }
+        d_lcfg2[0] = 0x0Fu; d_lcfg2[1] = 0u;
+        d_lcfg2[2] = 0x40u; d_lcfg2[3] = 0x42u;
+        d_lcfg2[4] = 0x0Fu; d_lcfg2[5] = 0u;
+        feed_cmd(ENF_CMD_SET_LOGIC, 240, d_lcfg2, sizeof(d_lcfg2));
+        for (z = 0u; z < sizeof(rec); z++) { rec[z] = 0u; }
+        rec[0] = 0u; rec[1] = (uint8_t)ENF_DEC_PROTO_SPI;
+        rec[2] = 0u; rec[3] = 1u; rec[4] = 0xFFu; rec[5] = 0xFFu;
+        rec[6] = 8u;
+
+        rec[17] = 13u;                    /* one past what it can honour */
+        feed_cmd(ENF_CMD_DECODE_CONFIG, 241, rec, ENF_DEC_CFG_RECORD);
+        check("R660 wire: a timeout the flash cannot honour is REFUSED, "
+              "not silently decoded without one",
+              dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+
+        rec[17] = 4u;                     /* 2^7 = 128 samples */
+        feed_cmd(ENF_CMD_DECODE_CONFIG, 242, rec, ENF_DEC_CFG_RECORD);
+        check("R660 wire: a timeout it can honour is accepted and lands in "
+              "the slot as 128 samples",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.decode.slots[0].cfg.idle_q16
+                 == (uint32_t)128u * ENF_DEC_Q16);
+
+        rec[17] = 0u;
+        feed_cmd(ENF_CMD_DECODE_CONFIG, 243, rec, ENF_DEC_CFG_RECORD);
+        check("R660 wire: and zero still means never, so every record "
+              "written before the timeout existed means what it meant",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.decode.slots[0].cfg.idle_q16 == 0u);
+    }
+}
+
 static void r659_retention_tests(void)
 {
     ENF_Port r659_port = mock_port;
@@ -2561,7 +2846,16 @@ static void r605_digital_fleet_tests(void)
         cfg.clk_lane = 0u; cfg.ws_lane = 1u; cfg.data_lane = 2u; cfg.bits = 8u;
         check("R605 I2S: SCK/WS/SD is accepted",
               ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_OK);
-        n = r605_push_word(w, 0, 0u, 4);
+        /* R660: the first word now needs an OBSERVED WS transition. The
+         * engine used to accumulate from whatever sample the capture
+         * started on and publish the result as a word whose boundary it
+         * had never seen; the PC's I2sDecoder refuses exactly that
+         * ("the first clock in a segment does not establish where its
+         * word began"), and the board now agrees. So the stream opens
+         * with a WS-high clock cycle, and the left channel's WS fall is
+         * then a transition both engines can see. */
+        n = r605_push_word(w, 0, 2u, 2);
+        n = r605_push_word(w, n, 3u, 2);
         {
             int chan;
             for (chan = 0; chan < 2; chan++) {
@@ -2578,6 +2872,31 @@ static void r605_digital_fleet_tests(void)
         check("R605 I2S: both channels come back, each labelled with the one it is",
               slow.n == 2 && slow.f[0].kind == ENF_DEC_KIND_LEFT && slow.f[0].value == 0x5Au
               && slow.f[1].kind == ENF_DEC_KIND_RIGHT && slow.f[1].value == 0xA5u);
+        /* R660: and without that opening transition the same stream must
+         * yield ONE word, not two -- the left channel is no longer
+         * invented out of a boundary nobody observed. */
+        {
+            uint32_t m = r605_push_word(w, 0, 0u, 4);
+            int chan2;
+            for (chan2 = 0; chan2 < 2; chan2++) {
+                uint8_t v2 = (uint8_t)(chan2 ? 0xA5u : 0x5Au);
+                for (i = 7; i >= 0; i--) {
+                    uint16_t k2 = (uint16_t)(((v2 >> i) & 1u) << 2);
+                    uint16_t b2 = (uint16_t)(k2 | ((uint16_t)chan2 << 1));
+                    m = r605_push_word(w, m, b2, 2);
+                    m = r605_push_word(w, m, (uint16_t)(b2 | 1u), 2);
+                }
+            }
+            ENF_DecodeReset(&ctx);
+            (void)ENF_DecodeConfigure(&ctx, &cfg);
+            r605_run_samples(&ctx, w, m, &slow);
+            check("R660 I2S: a word whose WS boundary was never observed "
+                  "is not invented",
+                  slow.n == 1 && slow.f[0].kind == ENF_DEC_KIND_RIGHT
+                  && slow.f[0].value == 0xA5u);
+        }
+        ENF_DecodeReset(&ctx);
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
         cfg.ws_lane = 0u;
         check("R605 I2S: word-select sharing the clock pin is refused",
               ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_PARAM);
@@ -5673,8 +5992,19 @@ int main(void)
             check("r630: ... and a 12-byte body really is refused by this build",
                   dg_store[dg_count - 1][17] == ENF_ST_BAD_LEN);
 
-            /* Reserved means zero. A host filling byte 17 is speaking a
-             * layout this flash does not know. */
+            /* R660 REPLACED THIS LAW, deliberately. Byte 17 used to be
+             * reserved and "reserved means zero": a host that filled it
+             * was speaking a layout this flash did not know. R660 spent
+             * that byte on the idle timeout, and the old refusal became
+             * the right behaviour for the new field rather than a
+             * leftover - a flash that cannot honour a timeout must
+             * REFUSE the record, because decoding without one is what
+             * welds a stalled master's leftover bits to the next
+             * transaction and publishes a byte that was never sent.
+             *
+             * So the refusal is still tested, at the first value the
+             * board cannot honour; and the values it CAN honour are
+             * tested in r660_census_tests. */
             for (i3 = 0u; i3 < sizeof(d_cfg); i3++) { d_cfg[i3] = 0u; }
             d_cfg[1]  = (uint8_t)ENF_DEC_PROTO_SPI;
             d_cfg[2]  = 0u;
@@ -5682,9 +6012,10 @@ int main(void)
             d_cfg[4]  = 0xFFu;
             d_cfg[5]  = 0xFFu;
             d_cfg[6]  = 8u;
-            d_cfg[17] = 1u;
+            d_cfg[17] = 13u;
             feed_cmd(ENF_CMD_DECODE_CONFIG, 236, d_cfg, ENF_DEC_CFG_RECORD);
-            check("r630: a non-zero reserved byte is a layout this flash does not know, and is refused",
+            check("r630/R660: an idle-timeout setting byte 17 cannot express "
+                  "is a layout this flash does not know, and is refused",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM
                   && dev.decode_armed == 0u);
 
@@ -5918,6 +6249,7 @@ int main(void)
     r617_poll_gap_tests();
     r658_poll_bound_tests();
     r659_retention_tests();
+    r660_census_tests();
     xfer_live_progress_regressions();
     r604_packed_wire_tests();
     r604_hardware_decode_tests();

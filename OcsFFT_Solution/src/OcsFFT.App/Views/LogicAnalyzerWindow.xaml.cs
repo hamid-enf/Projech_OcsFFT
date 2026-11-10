@@ -8087,12 +8087,24 @@ namespace Enf.OcsFFT.App.Views
                     break;
                 }
             }
+            // R660 (B-8): a search hit says WHERE the rows it searched
+            // were decoded. ProtocolMatcher.Find runs here over decoded
+            // EVENTS, so the entry-versus-level question R657 settled
+            // for the raw-lane search does not arise -- a row is already
+            // an event -- and null says exactly that rather than making
+            // this call site claim one of two answers to a question it
+            // never asked. What does matter is the source: the same hit
+            // means something different when the rows behind it were
+            // decoded on the board, and until now nothing said which.
             SearchStatus.Text = (index + 1).ToString(CultureInfo.InvariantCulture)
                 + "/" + _patternMatches.Count.ToString(CultureInfo.InvariantCulture) + " @ "
                 + match.StartSeconds.ToString("F6", CultureInfo.InvariantCulture) + " s"
                 + (match.Lane.HasValue
                     ? " D" + match.Lane.Value.ToString(CultureInfo.InvariantCulture)
                     : "")
+                + " \u00b7 " + DecodeSourceArbiter.DescribeReading(
+                    DecodeSourceArbiter.ReadingKind.Search, _decodeDecision,
+                    null)
                 + (onScreen ? "" : " \u00b7 (no row on screen \u2014 clear the table filter)");
         }
 

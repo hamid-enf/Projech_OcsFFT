@@ -47092,6 +47092,72 @@ def check_r658_poll_bound():
     return fails
 
 
+def check_r660_census_timeout():
+    """R660 (B-8, B25, B26): three properties that are invisible to the
+    compiler and expensive to lose.
+
+    1. A census for a slot nobody armed must be REFUSED, not zeroed.
+       Returning zeros makes "the bus is quiet" and "my slot has been
+       discarding every byte" the same reading, which is the defect the
+       census exists to end.
+    2. The idle timeout must be kept alive by EDGES. If an edge stops
+       resetting the idle clock, the timeout starts chopping healthy
+       slow buses -- worse than having no timeout at all.
+    3. The timeout check must run BEFORE the step, so the sample that
+       ends a gap can open a clean frame instead of landing in the
+       partial word the gap should have killed.
+    """
+    fails = []
+    src = read_text(os.path.join("firmware", "enf",
+                                 "enf_logic_decode.c")).decode("utf-8",
+                                                               "replace")
+    if "ENF_DecodeGetStats" not in src:
+        fails.append("the R660 per-slot census is gone from the engine")
+    get = src.find("uint8_t ENF_DecodeGetStats")
+    if get >= 0:
+        body = src[get:get + 900]
+        if "!ctx->slots[slot].active" not in body:
+            fails.append("ENF_DecodeGetStats no longer refuses an unarmed "
+                         "slot -- an empty census would read as a quiet bus")
+    tally = src.find("static void decode_tally")
+    if tally < 0:
+        fails.append("decode_tally is gone, so nothing counts frames")
+    else:
+        body = src[tally:src.find("static void decode_idle_check")]
+        if "s->idle_from = ctx->index;" not in body:
+            fails.append("an edge no longer resets the idle clock, so the "
+                         "R660 timeout will chop healthy slow buses")
+    feed = src.find("ENF_DECODE_HOT uint8_t ENF_DecodeFeed(ENF_DecodeCtx")
+    if feed >= 0:
+        body = src[feed:feed + 2000]
+        chk = body.find("decode_idle_check(ctx, s, i)")
+        step = body.find("slot_step(ctx, s, word, scratch)")
+        if chk < 0 or step < 0:
+            fails.append("ENF_DecodeFeed no longer runs the idle check "
+                         "beside the step")
+        elif chk > step:
+            fails.append("the idle check now runs AFTER the step, so the "
+                         "sample that ends a gap lands in the partial word "
+                         "the gap should have killed")
+    if "ENF_DecodeDetect" not in src:
+        fails.append("the R660 protocol detector is gone")
+    det = src.find("uint8_t ENF_DecodeDetect(const uint16_t")
+    if det >= 0:
+        body = src[det:det + 6000]
+        if "S->mode_hits * 3u >= S->runs_tail" not in body:
+            fails.append("the detector's dominant-cell gate is gone -- "
+                         "without it, random traffic was confidently named "
+                         "NEC 40 times out of 40")
+    tests = read_text(os.path.join("firmware", "enf", "tests",
+                                   "test_host.c")).decode("utf-8", "replace")
+    if "r660_census_tests" not in tests:
+        fails.append("the R660 census witnesses are gone from test_host.c")
+    if "0xF5u" not in tests:
+        fails.append("the witness for the fabricated 0xF5 byte -- the one "
+                     "the timeout exists to prevent -- is gone")
+    return fails
+
+
 def check_r659_retention():
     """R659 (R-01, B-1): backpressure must not be loss. The poll loop
     claims "Non-destructive backpressure: hold RLE queue tail in SDRAM",
@@ -47300,6 +47366,25 @@ CHECKS.extend([
      "re-indexed past the hole, so a lost sample never quietly becomes a "
      "present one at the same index.",
      check_r659_retention),
+    ("R660/B-8,B25,B26 A DECODER THAT COULD NOT SAY WHAT IT HAD DONE, AND "
+     "A STALL THAT FABRICATED A BYTE. The board reported frames and a "
+     "dropped-sample total and nothing else, so a quiet bus and a "
+     "misconfigured slot that had been discarding every byte produced "
+     "the same reading: zero. Worse, every engine here is edge-driven, "
+     "so a master that stalled mid-word left its bits in the shift "
+     "register forever and then welded them to the next burst: four "
+     "stale bits plus four new ones were published as 0xF5, a byte that "
+     "was never on the wire, with nothing to mark it. R660 added a "
+     "per-slot census (frames, errors, timeouts, edges), an idle "
+     "timeout that abandons and COUNTS a partial word, and a detector "
+     "that names the protocol from the shape of the capture instead of "
+     "making the operator guess one and look. This pins the three "
+     "properties a compiler cannot see: an unarmed slot refuses a "
+     "census rather than returning zeros, an edge keeps the idle clock "
+     "alive so slow buses are not chopped, and the detector keeps its "
+     "dominant-cell gate -- without which it confidently called random "
+     "traffic NEC 40 times out of 40.",
+     check_r660_census_timeout),
     ("R656/B26 THE PROTOCOL THAT CARRIES ITS OWN CLOCK, AND WAS NEVER "
      "ASKED FOR IT. LIN sends 0x55 in every header for one reason: it is "
      "the byte that alternates on every bit, so a receiver can measure the "
