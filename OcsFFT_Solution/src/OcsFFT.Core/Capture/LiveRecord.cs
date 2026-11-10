@@ -62,6 +62,12 @@ namespace Enf.OcsFFT.Core.Capture
         private long _totalAppended;
         private int _lastFrameSamples; // R179: newest unbroken hardware burst length
         private bool _pendingDiscontinuity;
+        // R666 (A-PC-04): the allocation ledger. Counting is the whole
+        // point — the row asked for pooling to be TESTED, and a pool that
+        // cannot say how many allocations it avoided has not been.
+        private long _sliceAllocations;
+        private long _sliceAllocatedBytes;
+        private long _sliceCopiesIntoCallerBuffer;
 
         public LiveRecord(long budgetBytes)
             : this(budgetBytes, ChunkSamples)
@@ -444,6 +450,119 @@ namespace Enf.OcsFFT.Core.Capture
             return (int)written;
         }
 
+        /// <summary>R666 (A-PC-04): THE ONE COPY LAW. Every slice this class
+        /// hands out — allocated or into a caller's buffer — walks the chunk
+        /// list here, so the pooled path and the allocating path cannot
+        /// drift apart by a sample.
+        ///
+        /// <para>Writes the newest <paramref name="want"/> samples into
+        /// <paramref name="destination"/> and returns how many were really
+        /// written (fewer only if the chunk list holds fewer).</para></summary>
+        private long CopyNewestInto(uint[] destination, long want)
+        {
+            long skip = _count - want;
+            long written = 0;
+            long chunkStart = 0;
+            for (int c = 0; c < _chunks.Count && written < want; c++)
+            {
+                int front = c == 0 ? _head : 0;
+                int have = _chunkCounts[c] - front;
+                long chunkEnd = chunkStart + have;
+                if (chunkEnd > skip)
+                {
+                    long localStart = Math.Max(0L, skip - chunkStart);
+                    int take = (int)Math.Min((long)(have - localStart), want - written);
+                    Array.Copy(_chunks[c], front + (int)localStart, destination, (int)written, take);
+                    written += take;
+                }
+                chunkStart = chunkEnd;
+            }
+            return written;
+        }
+
+        /// <summary>R666 (A-PC-04): how many samples
+        /// <see cref="LatestContiguous"/> would return — WITHOUT allocating
+        /// anything.
+        ///
+        /// <para>The live chart asks for 32,768 samples on every repaint, and
+        /// LatestContiguous' first act is <c>new uint[want]</c>: 131,072
+        /// bytes, which is OVER the 85,000-byte Large Object Heap threshold.
+        /// Every live frame therefore put an LOH array on the heap — at 60
+        /// frames per second that is ~7.5 MB/s of large-object garbage on a
+        /// heap that is NOT compacted and is collected only by a gen-2
+        /// collection, which is the one that stops every thread. The pause it
+        /// causes lands in the middle of a capture.</para>
+        ///
+        /// <para>Ask the size, own the buffer, copy into it. The record
+        /// itself is untouched — this is pooling of the SLICE, never of the
+        /// data: nothing is overwritten, compressed or evicted to pay for
+        /// it.</para></summary>
+        public int PlanLatestContiguous(int maxSamples)
+        {
+            if (maxSamples <= 0 || _count <= 0) return 0;
+            int cap = _lastFrameSamples > 0
+                ? Math.Min(maxSamples, _lastFrameSamples)
+                : maxSamples;
+            return (int)Math.Min((long)cap, _count);
+        }
+
+        /// <summary>R666 (A-PC-04): the same slice as
+        /// <see cref="LatestContiguous"/>, written into a buffer the CALLER
+        /// owns and reuses. Returns the number of samples written.
+        ///
+        /// <para>A destination shorter than <see cref="PlanLatestContiguous"/>
+        /// is REFUSED, never quietly truncated: a live window that is
+        /// silently short is the exact class of bug this file keeps
+        /// fixing.</para></summary>
+        public int CopyLatestContiguous(uint[] destination, int maxSamples)
+        {
+            if (destination == null) throw new ArgumentNullException("destination");
+            int want = PlanLatestContiguous(maxSamples);
+            if (want <= 0) return 0;
+            if (destination.Length < want)
+            {
+                throw new ArgumentException("The destination holds " + destination.Length
+                    + " samples but this slice needs " + want
+                    + "; call PlanLatestContiguous first.", "destination");
+            }
+            _sliceCopiesIntoCallerBuffer++;
+            return (int)CopyNewestInto(destination, want);
+        }
+
+        /// <summary>R666 (A-PC-04): slices this record ALLOCATED.</summary>
+        public long SliceAllocations { get { return _sliceAllocations; } }
+
+        /// <summary>R666 (A-PC-04): bytes those allocations cost. Anything
+        /// at or above 85,000 bytes went to the Large Object Heap.</summary>
+        public long SliceAllocatedBytes { get { return _sliceAllocatedBytes; } }
+
+        /// <summary>R666 (A-PC-04): slices served into a caller's own buffer,
+        /// costing nothing on the heap. The point of the row is that this
+        /// number grows while the two above stand still.</summary>
+        public long SliceCopiesIntoCallerBuffer { get { return _sliceCopiesIntoCallerBuffer; } }
+
+        /// <summary>R666 (A-PC-04): the allocation ledger as one line — the
+        /// measurement the row asked for, not a claim that it got better.</summary>
+        public string DescribeAllocation()
+        {
+            // R666 (A-PC-04): read through the PROPERTIES, not the fields.
+            // The status line and any outside reader must never be able to
+            // quote two different numbers for the same counter, so there is
+            // exactly one read path and this is it.
+            long allocated = SliceAllocations;
+            long allocatedBytes = SliceAllocatedBytes;
+            long intoCaller = SliceCopiesIntoCallerBuffer;
+            long served = allocated + intoCaller;
+            double pooled = served > 0 ? 100.0 * intoCaller / served : 0.0;
+            return "slices " + served.ToString(CultureInfo.InvariantCulture)
+                + ": " + intoCaller.ToString(CultureInfo.InvariantCulture)
+                + " into caller buffers (" + pooled.ToString("0.0", CultureInfo.InvariantCulture)
+                + "%), " + allocated.ToString(CultureInfo.InvariantCulture)
+                + " allocated = " + (allocatedBytes / 1024.0 / 1024.0).ToString("0.00",
+                    CultureInfo.InvariantCulture) + " MB"
+                + (allocatedBytes > 0 ? " (LOH above 85,000 B per slice)" : "");
+        }
+
         /// <summary>The newest <paramref name="maxSamples"/> samples (fewer when
         /// the record is shorter). This is what a live chart draws.</summary>
         public uint[] Tail(int maxSamples)
@@ -460,23 +579,9 @@ namespace Enf.OcsFFT.Core.Capture
             if (maxSamples <= 0 || _count <= 0) return new uint[0];
             long want = Math.Min((long)maxSamples, _count);
             var result = new uint[want];
-            long skip = _count - want;
-            long written = 0;
-            long chunkStart = 0;
-            for (int c = 0; c < _chunks.Count && written < want; c++)
-            {
-                int front = c == 0 ? _head : 0;
-                int have = _chunkCounts[c] - front;
-                long chunkEnd = chunkStart + have;
-                if (chunkEnd > skip)
-                {
-                    long localStart = Math.Max(0L, skip - chunkStart);
-                    int take = (int)Math.Min((long)(have - localStart), want - written);
-                    Array.Copy(_chunks[c], front + (int)localStart, result, (int)written, take);
-                    written += take;
-                }
-                chunkStart = chunkEnd;
-            }
+            _sliceAllocations++;
+            _sliceAllocatedBytes += want * 4L;
+            long written = CopyNewestInto(result, want);
             if (written < want)
             {
                 var shorter = new uint[written];
@@ -505,6 +610,8 @@ namespace Enf.OcsFFT.Core.Capture
                 return Tail(int.MaxValue - 64, out burstStarts);
             }
             var all = new uint[_count];
+            _sliceAllocations++;                       // R666 (A-PC-04)
+            _sliceAllocatedBytes += _count * 4L;
             long written = 0;
             for (int c = 0; c < _chunks.Count; c++)
             {

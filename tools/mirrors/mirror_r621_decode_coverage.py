@@ -59,13 +59,22 @@ def main():
     law("r621: WholeRecord really is oldest-first",
         re.search(r'else\s*\{\s*first = 0;\s*\}', plan) is not None,
         "the whole point of item 2 is that first = 0 is the oldest run")
+    # R666 (A-PC-03) repoint: the ternary moved from the SCOPE argument to
+    # the PLANNER itself -- live still asks for the newest windows, and the
+    # frozen path now runs the resumable sweep (oldest-first AND carrying a
+    # cursor, so the record is covered across passes instead of the same
+    # oldest 4,096 windows forever). The law of item 2 is unchanged.
     law("r621: a live decode plan asks for the NEWEST windows",
-        re.search(r'liveSnapshot \? DecodeScope\.NewestWindows : DecodeScope\.WholeRecord',
-                  la) is not None,
+        re.search(r'DeepDecodePlan decodePlan = liveSnapshot\s*\?\s*DeepDecodePlanner\.Build\(',
+                  la) is not None
+        and "DecodeScope.NewestWindows," in la,
         "WholeRecord on a live capture decodes the far end of the span while "
         "the chart draws the near end")
     law("r621: a frozen capture still decodes oldest-first",
-        "DecodeScope.WholeRecord" in la)
+        re.search(r':\s*DeepDecodePlanner\.BuildSweep\(', la) is not None
+        and "_decodeSweepCursor," in la,
+        "R666: the frozen branch is the sweep, which starts at the oldest "
+        "undecoded window and reports where the next pass resumes")
     # the budget must still be stated to the user
     law("r621: an incomplete plan still says so",
         "INCOMPLETE" in io.open(PLAN, encoding="utf-8-sig", newline="").read())

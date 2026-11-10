@@ -71,7 +71,35 @@ namespace Enf.OcsFFT.Core.Signals
             public bool RateAboveSpec;
             /// <summary>S × 2 bytes — the circular DMA payload.</summary>
             public int DmaBytes;
+            /// <summary>R666 (SL-05): the ZERO-ORDER-HOLD amplitude droop at
+            /// the output frequency, in dB (always ≤ 0). The pin holds each
+            /// code for one sample period, so the staircase multiplies the
+            /// spectrum by sinc(f/fs) = sin(πf/fs)/(πf/fs). The FREQUENCY
+            /// solver here is exact to 0 ppm and said so; the AMPLITUDE was
+            /// never mentioned at all, so a tone the planner called perfect
+            /// could come out of the pin several tenths of a dB low.</summary>
+            public double ZohDroopDb;
+            /// <summary>The linear ZOH gain at Fout: sinc(Fout/Fs), in (0, 1].</summary>
+            public double ZohGain;
+            /// <summary>R666 (SL-05): the pre-emphasis the TABLE would need
+            /// to cancel the droop at Fout — 1/ZohGain. Above 1 it costs
+            /// headroom: a full-scale table cannot be pre-compensated, and
+            /// this says by how much it would have to shrink first.</summary>
+            public double ZohPrecompGain;
+            /// <summary>The first ZOH image, at Fs − Fout. It is real, it is
+            /// in the output, and it is attenuated by sinc of ITS OWN
+            /// frequency — not filtered away by anything on the board.</summary>
+            public double FirstImageHz;
+            /// <summary>The first image's own ZOH attenuation, in dB.</summary>
+            public double FirstImageDb;
+            /// <summary>R666 (SL-05): THE COUPLED CEILING. The table length S
+            /// and the rate ceiling are one constraint, not two: Fout =
+            /// K·Fs/S, so a longer table buys resolution and SPENDS
+            /// frequency. This is the highest Fout this S and K can reach
+            /// with Fs at or below the DAC's 1 Msps spec.</summary>
+            public double MaxInSpecFoutHz;
         }
+
 
         /// <summary>The DMA count register (NDTR) is 16-bit: the table may
         /// not exceed 65,535 points.</summary>
@@ -222,6 +250,40 @@ namespace Enf.OcsFFT.Core.Signals
             plan.ErrorPpm = (bestF - targetHz) / targetHz * 1e6;
             plan.RateAboveSpec = bestFs > SpecMaxFs;
             plan.DmaBytes = loopLength * 2;
+            // R666 (SL-05): the amplitude half of the contract. The solver
+            // above is about WHEN the samples come out; none of it says
+            // anything about HOW BIG they are once the pin has held each
+            // one for a whole sample period. At 10 samples per cycle the
+            // fundamental is already 0.144 dB down, at 4 samples 0.91 dB,
+            // at 2.5 samples 2.42 dB -- and the planner used to call all
+            // three "exact".
+            if (bestFs > 0.0 && plan.Fout > 0.0)
+            {
+                // ONE owner for the sinc law: DacClock.ZohGain, the same
+                // method the editor already calls. The plan does not get a
+                // private copy of it.
+                plan.ZohGain = ZohGain(plan.Fout, bestFs);
+                plan.ZohDroopDb = plan.ZohGain > 0.0
+                    ? 20.0 * Math.Log10(plan.ZohGain) : double.NegativeInfinity;
+                plan.ZohPrecompGain = plan.ZohGain > 0.0 ? 1.0 / plan.ZohGain : double.PositiveInfinity;
+                plan.FirstImageHz = bestFs - plan.Fout;
+                double imageGain = ZohGain(plan.FirstImageHz, bestFs);
+                plan.FirstImageDb = imageGain > 0.0
+                    ? 20.0 * Math.Log10(imageGain) : double.NegativeInfinity;
+            }
+            else
+            {
+                plan.ZohGain = double.NaN;
+                plan.ZohDroopDb = double.NaN;
+                plan.ZohPrecompGain = double.NaN;
+                plan.FirstImageHz = double.NaN;
+                plan.FirstImageDb = double.NaN;
+            }
+            // R666 (SL-05): the table length and the rate ceiling are ONE
+            // constraint. Fout = K·Fs/S, so growing the table to buy
+            // resolution spends the frequency ceiling in the same breath.
+            plan.MaxInSpecFoutHz = loopLength > 0
+                ? (double)cycles * SpecMaxFs / loopLength : double.NaN;
             return plan;
         }
 

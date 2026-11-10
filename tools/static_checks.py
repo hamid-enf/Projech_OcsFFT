@@ -1,4 +1,4 @@
-# =====================================================================
+﻿# =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
 # The repository static check suite. Re-established in run round 16 and
@@ -28999,8 +28999,12 @@ def check_r176_r177_real_streams():
     msuite = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "MeasurementSuiteWindow.xaml.cs")).decode("utf-8-sig")
     for token in ("ScopeTapHub.Subscribe()",
                   "CaptureFile.LoadUnified(",
-                  "IeeePulseMetrics.Analyze(_samples, _sampleRateHz, _thresholds, refMode)",
-                  "IeeePulseMetrics.Analyze(_samples, _sampleRateHz, gateStart, gateEnd, _thresholds, refMode)"):
+                  # R666 (MM-08): the suite's analysis moved onto a worker,
+                  # so the window's fields became the job's own locals. The
+                  # LAW is unchanged -- both arities still run on the real
+                  # rate -- only the names the needle must spell moved.
+                  "IeeePulseMetrics.Analyze(samples, rate, thresholds, refMode)",
+                  "IeeePulseMetrics.Analyze(samples, rate, gateStart, gateEnd, thresholds, refMode)"):
         if token not in msuite:
             problems.append("R177: MeasurementSuiteWindow.xaml.cs missing %r" % token)
 
@@ -43505,12 +43509,14 @@ def check_stm32_la_porth_profile():
             "public static uint ExportWordMask(")),
         "capture": ("OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs", (
             "ProtocolAutoDetect.Detect(_capture, LaneVisibility())",
-            "activity.Decode(decodeTarget, inst.Config, availableLanes)",
+            # R666 (A-PC-03): the decode moved onto a worker, so the call
+            # names the JOB's frozen copies instead of UI-thread locals.
+            "activity.Decode(job.Target, job.Config, job.AvailableLanes)",
             # R603: the parallel bus still receives the board's available
             # lanes, but through the ONE dispatch point the windowed and
             # single-pass decode paths share (InvokeDecoder).
             "parallel.Decode(capture, config, availableLanes)",
-            "DecodePlanned(decoder, parallel, liveSpi, decodeTarget,",
+            "DecodePlanned(job.Decoder, job.Parallel, job.LiveSpi,",
             "_rawSegmentStarts, ActiveLaneMask32())",
             "Words = haveInput ? _rawWords : _capture.Words",
             "bool unknownGroupTopology = !LogicLaws.IsStm32BoardProfile(caps);",
@@ -46870,7 +46876,7 @@ def check_r441_spi_live_wiring():
         result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as ex:
         return ["SPI live dispatch guard could not run: %s" % ex]
-    if result.returncode != 0 or "R441 SPI LIVE WIRING: 8/8 guards passed" not in result.stdout:
+    if result.returncode != 0 or "R441 SPI LIVE WIRING: 10/10 guards passed" not in result.stdout:
         return ["SPI live dispatch guard failed: " + (result.stdout + result.stderr)[-2000:]]
     return []
 
@@ -46959,7 +46965,7 @@ def check_sequence_ui_contract():
         result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as ex:
         return ["Sequence UI contract could not run: %s" % ex]
-    if result.returncode != 0 or "SEQUENCE UI CONTRACT: 2/2 XML/wiring, 7/7 negative controls" not in result.stdout:
+    if result.returncode != 0 or "SEQUENCE UI CONTRACT: 2/2 XML/wiring, 9/9 negative controls" not in result.stdout:
         return ["Sequence UI contract failed: " + (result.stdout + result.stderr)[-2000:]]
     return []
 
@@ -47992,6 +47998,73 @@ def check_r665_history_mask_go():
                                     "mirror_r665_history_mask_go.py"))
 
 
+
+def check_r666_mso_math():
+    """R666 (book rows MS-01, MS-02, MS-04): one
+    ReevaluateAllMathCards() is ~283 M MACs of tone lock plus ~903 M
+    operations of canceller on a 524,288-sample record, and 8 of its 23
+    call sites changed nothing but a colour, a Y nudge or a visibility
+    flag -- nudging a trace re-demodulated BPSK. MsoMathEngine returned a
+    ZERO-FILLED array when an input was missing (0 V is a measurement and
+    logic low is a level), and resampled onto another slot's grid by
+    nearest sample -- no interpolation, no anti-alias filter, up to one
+    source sample of timing error -- without ever saying so. And
+    RunCancelReference built its normal equations over the whole record
+    with the reference CLAMPED at both ends: on a 200-sample record with
+    41 taps, 40 rows (20%) were invented by holding the first and last
+    sample, under an ABSOLUTE ridge of 1e-8/n = 2e-14 at n = 5e5 against
+    a DC diagonal of n and a 1 mV signal diagonal a million times
+    smaller. Mirror: mirror_r666_mso_math.py (53 laws, numpy lstsq
+    reference: the clamped fit is 72x worse on a planted response),
+    control-verified on two reverts."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r666_mso_math.py"))
+
+
+def check_r666_signal_lab():
+    """R666 (book rows SL-05, SL-13, SL-15, SL-22): the DAC planner
+    solved the frequency to 0 ppm and said NOTHING about amplitude --
+    the zero-order hold costs 0.144 dB at 10 samples per cycle, 0.91 dB
+    at 4 and 2.42 dB at 2.5, and DacClockPlan had no droop field at all.
+    The live play clamp bounded the per-tick request at 4096 and then
+    ZEROED the carry: a 50 ms stall at 192 kS/s owes 9,600 samples,
+    takes 4,096 and abandoned 5,504 -- a 28.7 ms slip of the time base
+    with nothing on screen to say so -- while the generator ran on the
+    UI thread inside the tick it was meant to feed. EVM divided by an
+    ASSUMED 1.0 while MER divided by the RECEIVED power, so the two
+    numbers printed side by side could not both be right: MER was
+    optimistic by 10log10(1+EVM^2) and, on inner-ring 16-APSK traffic,
+    EVM itself read 2.77x low. And the spectrum shaper ran
+    O(length x lines) -- 100 lines on a 1 Msample table is 100,000,000
+    sin() calls -- inside the Click handler. Mirror:
+    mirror_r666_signal_lab.py (70 laws, numpy references for the sinc
+    droop, the EVM/MER identity and the pump's conservation law),
+    control-verified on two reverts."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r666_signal_lab.py"))
+
+
+def check_r666_la_pass_and_pool():
+    """R666 (book rows A-PC-03, A-PC-04, and MM-08's shape): the deep
+    decode ran ON THE UI THREAD -- R609 had already written that
+    diagnosis into the file and treated it with a duty gate, i.e. by
+    decoding less often, which keeps the window alive by keeping the
+    table stale -- and it never saw the whole record: Build() selected a
+    budgeted slice of windows and selected the SAME slice every pass, so
+    a record with more than 4,096 windows had a tail that was never
+    decoded once. Meanwhile the live repaint allocated 32,768 samples x
+    4 bytes = 131,072 B per frame, over the 85,000 B large-object
+    threshold: ~7.5 MB/s of LOH garbage at 60 fps, 0.44 GB a minute, on
+    a heap that is not compacted and is freed only by the gen-2 pause
+    that stops the capture thread too. Mirror:
+    mirror_r666_la_pass_and_pool.py (65 laws; the numpy model proves the
+    sweep tiles the record exactly once and that the old selection left
+    62.5% of it undecoded forever), control-verified on three
+    reverts."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r666_la_pass_and_pool.py"))
+
+
 CHECKS.extend([
     ("R664 THE AVERAGE MODE SOLD AN EMA AS N-CAPTURE AVERAGING, AND "
      "AUTO-SCALE Y QUIETLY RETIRED THE RULER. StreamAverager is an "
@@ -48139,6 +48212,49 @@ CHECKS.extend([
      "sentinel, so 't=0 is the trigger point' was asserted over a "
      "capture that denied having one.",
      check_r665_history_mask_go),
+    ("R666 A STYLE CHANGE RE-COMPUTED EVERY MATH CARD, A MISSING INPUT "
+     "CAME BACK AS ZEROS, AND THE CANCELLER FITTED 20% FABRICATED ROWS. "
+     "One ReevaluateAllMathCards() is ~283 M MACs of tone lock plus "
+     "~903 M operations of canceller at n = 524,288, and it was wired "
+     "to 23 call sites -- 8 of them pure style, so nudging a trace "
+     "re-demodulated BPSK. DigitalLaneToVolts and AlignAnalogLength "
+     "returned a ZERO-FILLED array when they could not do the job: 0 V "
+     "is a measurement and logic low is a level, and the nearest-sample "
+     "resampling onto another slot's grid (no interpolation, no "
+     "anti-alias filter, up to one source sample of error) was never "
+     "named. RunCancelReference clamped the reference at both ends, so "
+     "a 200-sample record with 41 taps fitted 40 invented rows, under "
+     "an absolute ridge of 2e-14 at n = 5e5 that was a rounding error "
+     "for the DC column and the whole answer for a 1 mV signal column.",
+     check_r666_mso_math),
+    ("R666 THE DAC PLANNER NEVER MENTIONED THE STAIRCASE, THE PLAY "
+     "CLAMP FORGOT WHAT IT DROPPED, AND EVM AND MER NAMED DIFFERENT "
+     "REFERENCES. A plan reported 0 ppm and called itself EXACT while "
+     "the zero-order hold took 0.144 dB at 10 samples per cycle, "
+     "0.91 dB at 4 and 2.42 dB at 2.5 -- DacClockPlan had no droop "
+     "field. The play tick clamped at 4096 and zeroed the carry: a "
+     "50 ms stall at 192 kS/s abandoned 5,504 samples, 28.7 ms of "
+     "time-base slip, silently, while generating on the UI thread. EVM "
+     "divided by an assumed 1.0 and MER by the received power, so MER "
+     "ran optimistic by 10log10(1+EVM^2) and inner-ring 16-APSK EVM "
+     "read 2.77x low. The spectrum shaper built up to 100,000,000 "
+     "sin() calls inside a Click handler.",
+     check_r666_signal_lab),
+    ("R666 THE DEEP DECODE RAN ON THE UI THREAD AND NEVER SAW THE WHOLE "
+     "RECORD, AND THE LIVE REPAINT FED THE LARGE OBJECT HEAP SIXTY "
+     "TIMES A SECOND. R609 diagnosed the freeze and treated it with a "
+     "duty gate -- decode less often, i.e. keep the window alive by "
+     "keeping the table stale -- while Build() re-selected the SAME "
+     "budgeted window slice on every pass, leaving the tail of a deep "
+     "record undecoded forever (62.5% of an 8-Msample record in the "
+     "model). The repaint's 32,768-sample slice is 131,072 B, over the "
+     "85,000 B LOH threshold: 7.5 MB/s of large-object garbage at "
+     "60 fps on a heap that is never compacted. Cured with the same "
+     "worker/generation/dropped-count template as MS-01 and MM-08, a "
+     "resumable sweep that tiles the record exactly once, and two "
+     "alternating slice buffers (the chart RETAINS the array it was "
+     "handed, so one buffer would have torn a zoom re-derivation).",
+     check_r666_la_pass_and_pool),
 ])
 
 

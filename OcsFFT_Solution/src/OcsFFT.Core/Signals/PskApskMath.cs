@@ -257,6 +257,7 @@ namespace Enf.OcsFFT.Core.Signals
             };
             double sumR2 = 0.0;
             double sumE2 = 0.0;
+            double sumRef2 = 0.0;
             for (int s = 0; s < n; s++)
             {
                 int best = 0;
@@ -277,16 +278,56 @@ namespace Enf.OcsFFT.Core.Signals
                 double eq = q[s] - ptsQ[best];
                 sumE2 += ex * ex + eq * eq;
                 sumR2 += i[s] * i[s] + q[s] * q[s];
+                // R666 (SL-15): the reference power of the point actually
+                // decided -- the only denominator both EVM and MER may use.
+                sumRef2 += ptsI[best] * ptsI[best] + ptsQ[best] * ptsQ[best];
             }
 
-            double evm = Math.Sqrt(sumE2 / n);      // the reference is 1.0
+            // R666 (SL-15): EVM AND MER NOW NAME THE SAME REFERENCE, AND
+            // IT IS THE MEASURED ONE.
+            //
+            // The old pair used two different denominators and printed
+            // them side by side as if they agreed:
+            //
+            //   evm = sqrt(sumE2 / n)        <- the reference is ASSUMED 1.0
+            //   MER = 10log10((sumR2/n) / (sumE2/n))  <- the RECEIVED power
+            //
+            // Neither is the standard ratio. EVM_rms is defined as the rms
+            // error vector over the rms REFERENCE vector, and MER as the
+            // reference power over the error power -- the same two
+            // quantities, so MER(dB) must be exactly -20log10(EVM). They
+            // were not, and the gap was not a rounding difference:
+            //
+            //   * sumR2 is the RECEIVED power = reference + error (plus a
+            //     cross term that averages away), so the old MER carried a
+            //     built-in optimism of 10log10(1 + EVM^2) -- +0.04 dB at
+            //     10 % EVM, +0.97 dB at 50 %.
+            //   * "the reference is 1.0" is true only when every decided
+            //     point has unit magnitude. That is PSK. It is NOT APSK
+            //     (rings at 1 and gamma, rescaled to unit AVERAGE power)
+            //     and NOT QAM (corners and inner points differ by design).
+            //     For those the constant 1.0 is the constellation's
+            //     average over ALL points, which equals the measured
+            //     reference power only if the symbols were uniformly
+            //     distributed over the whole constellation. A stream that
+            //     sits mostly on the inner ring of a 16-APSK has a true
+            //     reference power well below 1, and its EVM was reported
+            //     proportionally TOO SMALL.
+            //
+            // Both now divide by sumRef2, the power of the ideal points
+            // actually decided. For PSK this is identically n and every
+            // shipped PSK number is bit-identical; only the constellations
+            // that never had a unit reference move, which is the bug.
+            double evm = sumRef2 > 0.0 ? Math.Sqrt(sumE2 / sumRef2) : double.NaN;
             result.EvmRms = evm;
             result.EvmPercent = 100.0 * evm;
             result.EvmDb = evm > 0.0 ? 20.0 * Math.Log10(evm)
                 : double.NegativeInfinity;
-            result.MerDb = sumE2 > 0.0
-                ? 10.0 * Math.Log10((sumR2 / n) / (sumE2 / n))
+            result.MerDb = sumE2 > 0.0 && sumRef2 > 0.0
+                ? 10.0 * Math.Log10(sumRef2 / sumE2)
                 : double.PositiveInfinity;
+            result.ReferencePowerMean = sumRef2 / n;
+            result.ReceivedPowerMean = sumR2 / n;
             result.BitsTotal = (long)n * k;
             if (referenceLabels != null)
             {

@@ -143,6 +143,10 @@ namespace Enf.OcsFFT.App.Views
         /// record itself is as deep as the budget; the chart is a WINDOW on
         /// it (the Saleae/Logic rule: a live view shows "now").</summary>
         private const int LiveViewSamples = 32768;
+        /// <summary>R666 (A-PC-04): one shared empty slice. Handing back a
+        /// fresh zero-length array on every idle tick is a (small)
+        /// allocation for nothing at all.</summary>
+        private static readonly uint[] EmptyWords = new uint[0];
         private const int LiveTickMs = 33; // R185: 30 FPS smooth live display (throttled stats + 1-pass viewport emit)
         private volatile bool _liveStreamGapless;
         private long _liveStreamOverruns;
@@ -314,6 +318,51 @@ namespace Enf.OcsFFT.App.Views
         private long _lastDecodeMs;
         private long _liveDecodeNextAllowedMs;
         private bool _liveDecodeThrottled;
+        /// <summary>R666 (A-PC-03): the newest decode pass wins. A pass
+        /// that finishes after a newer one started is counted and
+        /// discarded, never drawn over fresher rows.</summary>
+        private int _decodeGeneration;
+        private bool _decodeInFlight;
+        private long _decodeDroppedPasses;
+        /// <summary>R666 (A-PC-03): where the resumable sweep continues —
+        /// DeepDecodePlanner.BuildSweep's cursor, so successive passes
+        /// decode the WHOLE record instead of one bounded window over and
+        /// over.</summary>
+        private long _decodeSweepCursor;
+        /// <summary>The record the sweep cursor belongs to. A different
+        /// record restarts the sweep instead of resuming into samples that
+        /// are not the ones it measured.</summary>
+        private long _decodeSweepTotal;
+        // ==================================================================
+        // R666 (A-PC-04): THE LIVE SLICE POOL.
+        //
+        // The repaint asks the record for its newest 32,768 samples. That
+        // array is 131,072 bytes — past the 85,000-byte Large Object Heap
+        // threshold — and it was built FRESH on every frame. At 60 fps that
+        // is ~7.5 MB/s of large-object garbage; the LOH is not compacted
+        // and is only collected by a gen-2 collection, the kind that
+        // suspends every thread, including the one draining the capture.
+        // A zoomed-out view asks for more and makes it worse.
+        //
+        // Two buffers, used alternately. The chart RETAINS the array it was
+        // last handed (_retainedWords, for remap and zoom re-derivation),
+        // so the one it holds must not be the one being refilled — which is
+        // exactly what ping-pong guarantees: frame N writes A while the
+        // chart holds B, frame N+1 writes B while the chart holds A. A
+        // single shared buffer would have let a repaint re-derive a zoom
+        // from samples that had already been overwritten.
+        //
+        // «با نگهداری داده»: the RECORD is untouched. This pools the
+        // VIEW's copy, not the data — nothing is compressed, nothing is
+        // evicted, and the ring still holds every raw sample it held
+        // before.
+        // ==================================================================
+        private uint[] _liveTailBufferA;
+        private uint[] _liveTailBufferB;
+        private bool _liveTailUseB;
+        private long _liveTailAllocations;
+        private long _liveTailReuses;
+        private long _liveTailResizes;
         /// <summary>R621 (§25.4 item 4): when the duty gate refuses a
         /// refresh the table on screen keeps describing an OLDER pass, and
         /// until now it said so nowhere. A gate that is allowed to be
@@ -4306,6 +4355,7 @@ namespace Enf.OcsFFT.App.Views
             long absoluteBase;
             uint[] tail;
             double rate;
+            int liveSliceNeed;
             lock (_liveGate)
             {
                 rate = _liveRate;
@@ -4330,9 +4380,34 @@ namespace Enf.OcsFFT.App.Views
                 // fixed the same way, and both must agree or a row would
                 // land at a time the axis does not show.
                 absoluteBase = _liveRecord.OldestAbsoluteSample;
-                tail = wantedTail == LiveViewSamples
-                    ? _liveRecord.LatestContiguous(LiveViewSamples)
-                    : _liveRecord.LatestContiguous(wantedTail);
+                // R666 (A-PC-04): ASK the size here (it allocates nothing),
+                // rent outside the lock, copy back inside it — R620's rule
+                // for the decode path, now for the repaint path.
+                liveSliceNeed = _liveRecord.PlanLatestContiguous(wantedTail);
+            }
+            tail = EmptyWords;
+            if (liveSliceNeed > 0)
+            {
+                uint[] liveBuffer = RentLiveTailBuffer(liveSliceNeed);
+                int liveGot;
+                lock (_liveGate)
+                {
+                    liveGot = _liveRecord.CopyLatestContiguous(liveBuffer, liveSliceNeed);
+                }
+                if (liveGot == liveBuffer.Length)
+                {
+                    tail = liveBuffer;
+                }
+                else if (liveGot > 0)
+                {
+                    // The record changed shape between the two locks. Rare,
+                    // bounded, and COUNTED — a slice of the wrong length is
+                    // never handed to the chart to paper over it.
+                    var exact = new uint[liveGot];
+                    Array.Copy(liveBuffer, exact, liveGot);
+                    tail = exact;
+                    _liveTailResizes++;
+                }
             }
             if (tail.Length < 2 || rate <= 0.0) return;
             bool needGlitchFilter = false;
@@ -4763,6 +4838,12 @@ namespace Enf.OcsFFT.App.Views
                         + LiveChartMaxTailSamples.ToString("N0", CultureInfo.InvariantCulture)
                         + " of the " + _liveChartTailAsked.ToString("N0", CultureInfo.InvariantCulture)
                         + " samples this zoom covers (decode is NOT capped \u2014 it windows the whole span)"
+                    : string.Empty)
+                // R666 (A-PC-04): the pool reports itself. A pool whose
+                // saving is asserted rather than counted has not been tested.
+                + (_liveTailReuses + _liveTailAllocations > 0L
+                    ? "  \u00b7  " + DescribeLiveTailPool() + "  \u00b7  record "
+                        + _liveRecord.DescribeAllocation()
                     : string.Empty);
             if (QuickLiveStatusText != null)
             {
@@ -5663,6 +5744,46 @@ namespace Enf.OcsFFT.App.Views
             UpdateWireBudgetText();
             UpdateDecodeViewText();
             ScheduleAutoDecode();   // D-3: a new type decodes at once (the always-on law)
+        }
+
+        /// <summary>R666 (A-PC-04): hand out the next slice buffer. A buffer
+        /// is re-allocated only when the slice LENGTH changes (start-up, a
+        /// zoom change, the ring still filling); in the steady state this
+        /// allocates nothing at all and the counters prove it.</summary>
+        private uint[] RentLiveTailBuffer(int need)
+        {
+            uint[] buffer = _liveTailUseB ? _liveTailBufferB : _liveTailBufferA;
+            if (buffer == null || buffer.Length != need)
+            {
+                buffer = new uint[need];
+                if (_liveTailUseB) _liveTailBufferB = buffer;
+                else _liveTailBufferA = buffer;
+                _liveTailAllocations++;
+            }
+            else
+            {
+                _liveTailReuses++;
+            }
+            _liveTailUseB = !_liveTailUseB;
+            return buffer;
+        }
+
+        /// <summary>R666 (A-PC-04): the pool's own ledger, for the status
+        /// line. Measured, not claimed.</summary>
+        private string DescribeLiveTailPool()
+        {
+            long served = _liveTailAllocations + _liveTailReuses;
+            if (served <= 0) return string.Empty;
+            double pooled = 100.0 * _liveTailReuses / served;
+            return "slice pool " + _liveTailReuses.ToString("N0", CultureInfo.InvariantCulture)
+                + " of " + served.ToString("N0", CultureInfo.InvariantCulture)
+                + " frames reused (" + pooled.ToString("0.0", CultureInfo.InvariantCulture)
+                + "%), " + _liveTailAllocations.ToString("N0", CultureInfo.InvariantCulture)
+                + " allocated"
+                + (_liveTailResizes > 0
+                    ? ", " + _liveTailResizes.ToString("N0", CultureInfo.InvariantCulture)
+                        + " short reads copied exactly"
+                    : "");
         }
 
         private void OnDecode(object sender, RoutedEventArgs e)
@@ -6600,6 +6721,42 @@ namespace Enf.OcsFFT.App.Views
             return shifted;
         }
 
+        /// <summary>R666 (A-PC-03): ONE instance's decode, flattened off
+        /// the UI. Every field is read from a control or an instance on the
+        /// UI thread and is plain data by the time the worker sees it —
+        /// that is the worker-purity rule, written as a type.</summary>
+        private sealed class DecodePassJob
+        {
+            public DecoderInstanceCfg Instance;
+            public IDecoder Decoder;
+            public DecoderConfig Config;
+            public LogicCapture Target;
+            public bool[] AvailableLanes;
+            public ParallelBusDecoder Parallel;
+            public SpiDecoder LiveSpi;
+            public bool IsActivity;
+            public bool ActivityBounded;
+            public bool PinsOff;
+            public int BandTrack;
+            public DecoderResult Result;
+            public int WindowsRun;
+            public int GuardFrames;
+            public Exception Failure;
+        }
+
+        /// <summary>R666 (A-PC-03): one decode PASS — the frozen snapshot,
+        /// its plan, and the jobs that will be run over it.</summary>
+        private sealed class DecodePass
+        {
+            public int Generation;
+            public LogicCapture Capture;
+            public DeepDecodePlan Plan;
+            public double LiveTimeOffset;
+            public bool LiveSnapshot;
+            public string HintBase;
+            public readonly List<DecodePassJob> Jobs = new List<DecodePassJob>();
+        }
+
         private string RunDecodersCore()
         {
             LogicCapture decodeCapture = _liveRunning ? null : _capture;
@@ -6705,13 +6862,30 @@ namespace Enf.OcsFFT.App.Views
             // R603: plan the whole decodeCapture as a sequence of bounded,
             // seam-honest, overlapping windows. The seams come from the one
             // law that already owns them, so the plan and the slices agree.
-            DeepDecodePlan decodePlan = DeepDecodePlanner.Build(
+            long[] decodeSeams = DeepDecodePlanner.Widen(LogicFilter.BuildSeamIndexArray(
+                decodeCapture.SampleCount, decodeCapture.SegmentLength,
+                decodeCapture.SegmentOffset, decodeCapture.SegmentStarts));
+            // R666 (A-PC-03), the FROZEN record: "the whole stream, not
+            // merely a bounded window" is literally this case. WholeRecord
+            // + a 4,096-window budget decoded the OLDEST 4,096 windows and
+            // then decoded the same ones again on the next pass; a record
+            // with more windows than the budget had a tail that was never
+            // decoded once. The sweep decodes the next slice each pass and
+            // carries its cursor, so the record is covered end to end in
+            // bounded pieces. The LIVE path keeps R621's NewestWindows:
+            // there the newest window is what the chart is showing, and
+            // sweeping away from it is the bug R621 fixed.
+            if (!liveSnapshot && decodeCapture.SampleCount != _decodeSweepTotal)
+            {
+                _decodeSweepCursor = 0L;   // a different record: start over
+                _decodeSweepTotal = decodeCapture.SampleCount;
+            }
+            DeepDecodePlan decodePlan = liveSnapshot
+                ? DeepDecodePlanner.Build(
                 decodeCapture.SampleCount,
                 _decodeWindowSamples,
                 _decodeGuardSamples,
-                DeepDecodePlanner.Widen(LogicFilter.BuildSeamIndexArray(
-                    decodeCapture.SampleCount, decodeCapture.SegmentLength,
-                    decodeCapture.SegmentOffset, decodeCapture.SegmentStarts)),
+                decodeSeams,
                 // R621 (§25.4 item 2) — WHICH windows the budget keeps.
                 //
                 // DecodeScope.NewestWindows is documented in the enum itself
@@ -6729,10 +6903,18 @@ namespace Enf.OcsFFT.App.Views
                 // 8,000,000-sample span with a 0.1 ms seam period that is
                 // ~16,000 windows against a 4,096 budget -- the newest ~74 %
                 // of what he is looking at was never decoded at all.
-                liveSnapshot ? DecodeScope.NewestWindows : DecodeScope.WholeRecord,
+                DecodeScope.NewestWindows,
                 DeepDecodePlanner.DefaultMaxWindows,
                 0L,
-                0L);
+                0L)
+                : DeepDecodePlanner.BuildSweep(
+                    decodeCapture.SampleCount,
+                    _decodeWindowSamples,
+                    _decodeGuardSamples,
+                    decodeSeams,
+                    DeepDecodePlanner.DefaultMaxWindows,
+                    _decodeSweepCursor,
+                    0L);
             _lastDecodePlan = decodePlan;
             _lastDecodeWindowsRun = 0;
             _lastDecodeGuardFrames = 0;
@@ -6744,6 +6926,150 @@ namespace Enf.OcsFFT.App.Views
             _rowSources.Clear();
             _visibleRows.Clear();
             _visibleSources.Clear();
+
+            // ==============================================================
+            // R666 (A-PC-03): THE DECODE LEAVES THE UI THREAD.
+            //
+            // R609 already wrote the diagnosis into this file: "the live
+            // decode is driven by a DispatcherTimer, so RunDecodersCore()
+            // runs ON THE UI THREAD: a pass that takes 900 ms is 900 ms in
+            // which nothing repaints and no input is handled", and the cure
+            // was a duty-cycle gate — i.e. decode LESS OFTEN so the freeze
+            // is a smaller fraction of the time. That keeps the window
+            // alive by keeping the table stale, and it still blocks for a
+            // whole pass every time it does run.
+            //
+            // The split is the same one MS-01 and MM-08 just made: every
+            // UI-owned value is read HERE (the lane switches, the pin maps,
+            // the capture snapshot, the plan), the decoders run on a worker
+            // over that frozen job list, and ApplyDecodePass builds the
+            // rows back on this thread under a generation guard. No control
+            // is touched inside the worker body.
+            //
+            // Paired with DeepDecodePlanner.BuildSweep above, the second
+            // half of the row is answered too: each pass decodes the next
+            // slice of the record instead of the same bounded window
+            // forever, and the summary says how much is still undecoded.
+            // ==============================================================
+            var pass = new DecodePass
+            {
+                Capture = decodeCapture,
+                Plan = decodePlan,
+                LiveTimeOffset = liveTimeOffset,
+                LiveSnapshot = liveSnapshot,
+                HintBase = HintText.Text
+            };
+            int instanceSlot = 0;
+            foreach (DecoderInstanceCfg inst in _instances)
+            {
+                var job = new DecodePassJob { Instance = inst, BandTrack = instanceSlot++ };
+                pass.Jobs.Add(job);
+                if (inst.DecoderIndex < 0 || inst.DecoderIndex >= _decoders.Length) continue;
+                IDecoder decoder = _decoders[inst.DecoderIndex];
+                job.Decoder = decoder;
+                job.Config = inst.Config;
+                foreach (KeyValuePair<string, int> pin in inst.Config.PinMap)
+                {
+                    if (pin.Value < 0 || pin.Value >= decodeCapture.LaneCount
+                        || pin.Value >= _laneOn.Length || !_laneOn[pin.Value])
+                    {
+                        job.PinsOff = true;
+                        break;
+                    }
+                }
+                if (job.PinsOff) continue;
+                job.AvailableLanes = LaneVisibility();
+                job.Target = decodeCapture;
+                job.IsActivity = decoder is ActivityDecoder;
+                job.Parallel = decoder as ParallelBusDecoder;
+                job.LiveSpi = liveSnapshot ? decoder as SpiDecoder : null;
+                if (inst.DecoderIndex == 0 && decodeCapture.SampleCount > 250000)
+                {
+                    var prefix = new uint[250000];
+                    Array.Copy(decodeCapture.Words, 0, prefix, 0, prefix.Length);
+                    int[] clippedSeams = null;
+                    if (decodeCapture.SegmentStarts != null)
+                    {
+                        var seamSub = new List<int>();
+                        for (int si = 0; si < decodeCapture.SegmentStarts.Length; si++)
+                        {
+                            int sv = decodeCapture.SegmentStarts[si];
+                            if (sv > 0 && sv < prefix.Length) seamSub.Add(sv);
+                        }
+                        clippedSeams = seamSub.ToArray();
+                    }
+                    job.Target = new LogicCapture(prefix, decodeCapture.SampleRateHz, decodeCapture.LaneCount)
+                    {
+                        SegmentLength = decodeCapture.SegmentLength,
+                        SegmentOffset = decodeCapture.SegmentOffset,
+                        SegmentStarts = clippedSeams
+                    };
+                    job.ActivityBounded = true;
+                }
+            }
+            int decodeGeneration = ++_decodeGeneration;
+            pass.Generation = decodeGeneration;
+            _decodeInFlight = true;
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                for (int ji = 0; ji < pass.Jobs.Count; ji++)
+                {
+                    DecodePassJob job = pass.Jobs[ji];
+                    if (job.Decoder == null || job.PinsOff) continue;
+                    try
+                    {
+                        if (job.IsActivity)
+                        {
+                            var activity = (ActivityDecoder)job.Decoder;
+                            job.Result = activity.Decode(job.Target, job.Config, job.AvailableLanes);
+                        }
+                        else
+                        {
+                            int windowsRun = 0;
+                            int guardFrames = 0;
+                            job.Result = DecodePlanned(job.Decoder, job.Parallel, job.LiveSpi,
+                                job.Target, job.Config, job.AvailableLanes,
+                                job.ActivityBounded ? null : pass.Plan,
+                                out windowsRun, out guardFrames);
+                            job.WindowsRun = windowsRun;
+                            job.GuardFrames = guardFrames;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        job.Failure = ex;
+                    }
+                }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (decodeGeneration != _decodeGeneration)
+                    {
+                        // A newer pass is already running: this one is
+                        // counted, not drawn, and never silently dropped.
+                        _decodeDroppedPasses++;
+                        return;
+                    }
+                    _decodeInFlight = false;
+                    _decodeSweepCursor = pass.Plan != null ? pass.Plan.ResumeFromSample : 0L;
+                    ApplyDecodePass(pass);
+                }));
+            });
+            // The answer arrives in ApplyDecodePass, which prints it itself.
+            return null;
+        }
+
+        /// <summary>R666 (A-PC-03): PHASE C — assemble what the worker
+        /// decoded. Everything in here touches the tables, the chart or the
+        /// instances, so it belongs on the UI thread; nothing in here
+        /// decodes. It runs only for the newest pass (the generation guard
+        /// in the launcher), so a superseded decode draws nothing.</summary>
+        private void ApplyDecodePass(DecodePass pass)
+        {
+            LogicCapture decodeCapture = pass.Capture;
+            DeepDecodePlan decodePlan = pass.Plan;
+            double liveTimeOffset = pass.LiveTimeOffset;
+            bool liveSnapshot = pass.LiveSnapshot;
+            long applyStartMs = _liveClock.IsRunning ? _liveClock.ElapsedMilliseconds : 0L;
             var allBands = new List<LaneBand>();
             var bitBands = new List<LaneBand>();
             var timeline = new List<KeyValuePair<string, DecoderResult>>();
@@ -6752,78 +7078,52 @@ namespace Enf.OcsFFT.App.Views
             int failCount = 0;
             int colorIndex = 0;
             int offLaneSkips = 0;
-            int instanceTrack = 0;
-            foreach (DecoderInstanceCfg inst in _instances)
+            // R666 (A-PC-03): the band track is the job's own slot now; the
+            // running counter moved to the pass builder with it.
+            foreach (DecodePassJob job in pass.Jobs)
             {
-                int bandTrack = instanceTrack++;
-                if (inst.DecoderIndex < 0 || inst.DecoderIndex >= _decoders.Length) continue;
-                IDecoder decoder = _decoders[inst.DecoderIndex];
-                // R174.2: a decoder whose PINS are switched off on the Lanes
-                // page is not run — decoding a lane nobody reads would be a
-                // fiction with a green tick. The summary counts the skips.
-                bool pinsOff = false;
-                foreach (KeyValuePair<string, int> pin in inst.Config.PinMap)
-                {
-                    if (pin.Value < 0 || pin.Value >= decodeCapture.LaneCount
-                        || pin.Value >= _laneOn.Length || !_laneOn[pin.Value])
-                    {
-                        pinsOff = true;
-                        break;
-                    }
-                }
-                if (pinsOff)
+                DecoderInstanceCfg inst = job.Instance;
+                int bandTrack = job.BandTrack;
+                if (job.Decoder == null) continue;
+                IDecoder decoder = job.Decoder;
+                // R174.2 (unchanged law, now decided on the UI thread
+                // where _laneOn lives): a decoder whose PINS are switched
+                // off on the Lanes page is not run — decoding a lane
+                // nobody reads would be a fiction with a green tick. The
+                // summary counts the skips.
+                if (job.PinsOff)
                 {
                     inst.LastResult = null;
                     offLaneSkips++;
                     continue;
                 }
+                // R666 (A-PC-03): THE DECODE ALREADY RAN, OFF THIS THREAD.
+                // Everything from here down is assembly of what the worker
+                // produced — rows, bands, warnings, the summary — and that
+                // is the only part that has to be here, because it touches
+                // the tables and the chart.
+                if (job.Failure != null)
+                {
+                    // R103 (S17b4-06): a THROWING decoder is ONE failed
+                    // instance, never the death of the whole decode-all.
+                    // The throw now happens on the worker; the verdict is
+                    // identical, and the other instances still decode.
+                    failCount++;
+                    inst.LastResult = null;
+                    summary.Append(decoder.Name).Append(" threw \u2014 ")
+                        .Append(job.Failure.Message).Append(" \u00b7 ");
+                    continue;
+                }
                 DecoderResult result;
                 try
                 {
-                    LogicCapture decodeTarget = decodeCapture;
-                    bool activityBounded = false;
-                    if (inst.DecoderIndex == 0 && decodeCapture.SampleCount > 250000)
-                    {
-                        var prefix = new uint[250000];
-                        Array.Copy(decodeCapture.Words, 0, prefix, 0, prefix.Length);
-                        int[] clippedSeams = null;
-                        if (decodeCapture.SegmentStarts != null)
-                        {
-                            var seamSub = new List<int>();
-                            for (int si = 0; si < decodeCapture.SegmentStarts.Length; si++)
-                            {
-                                int sv = decodeCapture.SegmentStarts[si];
-                                if (sv > 0 && sv < prefix.Length) seamSub.Add(sv);
-                            }
-                            clippedSeams = seamSub.ToArray();
-                        }
-                        decodeTarget = new LogicCapture(prefix, decodeCapture.SampleRateHz, decodeCapture.LaneCount)
-                        {
-                            SegmentLength = decodeCapture.SegmentLength,
-                            SegmentOffset = decodeCapture.SegmentOffset,
-                            SegmentStarts = clippedSeams
-                        };
-                        activityBounded = true;
-                    }
-                    ActivityDecoder activity = decoder as ActivityDecoder;
-                    ParallelBusDecoder parallel = decoder as ParallelBusDecoder;
-                    SpiDecoder liveSpi = liveSnapshot ? decoder as SpiDecoder : null;
-                    bool[] availableLanes = LaneVisibility();
-                    // R603: the ActivityDecoder is the deliberately bounded
-                    // overview scan and keeps its own 250k prefix rule; every
-                    // PROTOCOL decoder now runs over the planner's windows, so
-                    // a deep record is decoded whole without any single call
-                    // spending a producer cap on its first milliseconds.
-                    // CS0165: an `out` written in ONE arm of a ?: is not
-                    // definitely assigned afterwards — both start at 0.
-                    int plannedWindowsRun = 0;
-                    int guardLengthFrames = 0;
-                    result = activity != null
-                        ? activity.Decode(decodeTarget, inst.Config, availableLanes)
-                        : DecodePlanned(decoder, parallel, liveSpi, decodeTarget,
-                            inst.Config, availableLanes,
-                            activityBounded ? null : decodePlan,
-                            out plannedWindowsRun, out guardLengthFrames);
+                    LogicCapture decodeTarget = job.Target;
+                    bool activityBounded = job.ActivityBounded;
+                    ActivityDecoder activity = job.IsActivity ? decoder as ActivityDecoder : null;
+                    SpiDecoder liveSpi = job.LiveSpi;
+                    result = job.Result;
+                    int plannedWindowsRun = job.WindowsRun;
+                    int guardLengthFrames = job.GuardFrames;
                     if (activity == null)
                     {
                         if (plannedWindowsRun > _lastDecodeWindowsRun)
@@ -7018,7 +7318,7 @@ namespace Enf.OcsFFT.App.Views
             LaneChart.SetDecoderBands(allBands);
             RebuildTimeline(timeline, liveSnapshot ? decodeCapture : null);
             RefreshPageSummary();   // R123: the selected page's summary re-reads its own result
-            return "Decoded " + okCount.ToString(CultureInfo.InvariantCulture)
+            string passSummary = "Decoded " + okCount.ToString(CultureInfo.InvariantCulture)
                 + " instance(s)" + (failCount > 0 ? " · " + failCount.ToString(CultureInfo.InvariantCulture) + " error(s)" : "")
                 + (offLaneSkips > 0
                     ? " · " + offLaneSkips.ToString(CultureInfo.InvariantCulture)
@@ -7030,8 +7330,57 @@ namespace Enf.OcsFFT.App.Views
                     ? " · Live latest contiguous " + decodeCapture.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
                       + " samples at " + FormatRate((int)decodeCapture.SampleRateHz)
                     : "")
-                + " (one band colour per instance; errors stay red)";
+                + " (one band colour per instance; errors stay red)"
+                + DescribeDecodeSweep(pass);
+            // R666 (A-PC-03): the pass that just landed owns the hint. The
+            // callers used to print the return value; an answer that
+            // arrives later has to print itself.
+            HintText.Text = string.IsNullOrEmpty(pass.HintBase)
+                ? passSummary
+                : pass.HintBase + "  \u00b7  " + passSummary;
+            // R609's duty gate measured the wrong thing the moment the
+            // decode left this thread. What it must bound is UI-THREAD
+            // occupancy, and that is exactly this method.
+            if (_liveClock.IsRunning)
+            {
+                _lastDecodeMs = Math.Max(0L, _liveClock.ElapsedMilliseconds - applyStartMs);
+                long quiet = _lastDecodeMs * (LiveDecodeDutyDivisor - 1);
+                _liveDecodeNextAllowedMs = _liveClock.ElapsedMilliseconds + quiet;
+                _liveDecodeThrottled = quiet > 500L;
+                _lastDecodeCompletedMs = _liveClock.ElapsedMilliseconds;
+            }
+            _liveDecodePending = false;
         }
+
+        /// <summary>R666 (A-PC-03): the sweep sentence — how much of the
+        /// record this pass decoded, and where the next one continues. A
+        /// budget that bites is not allowed to be silent about it.</summary>
+        private string DescribeDecodeSweep(DecodePass pass)
+        {
+            if (pass == null || pass.Plan == null) return string.Empty;
+            DeepDecodePlan plan = pass.Plan;
+            if (plan.TotalWindows <= 1) return string.Empty;
+            string text = " \u00b7 sweep: " + plan.Count.ToString(CultureInfo.InvariantCulture)
+                + " of " + plan.TotalWindows.ToString(CultureInfo.InvariantCulture)
+                + " windows this pass ("
+                + (plan.CoveredFraction * 100.0).ToString("0.0", CultureInfo.InvariantCulture)
+                + "% of the record)";
+            if (plan.UncoveredSamples > 0)
+            {
+                text += ", " + plan.UncoveredSamples.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples still undecoded \u2014 the next pass continues at "
+                    + plan.ResumeFromSample.ToString("N0", CultureInfo.InvariantCulture)
+                    + " instead of re-reading this one";
+            }
+            if (plan.SweepWrapped) text += "; one full sweep complete, restarting at 0";
+            if (_decodeDroppedPasses > 0)
+            {
+                text += " \u00b7 " + _decodeDroppedPasses.ToString(CultureInfo.InvariantCulture)
+                    + " superseded pass(es) discarded";
+            }
+            return text;
+        }
+
 
         // ==================================================================
         // D-1 (R282.56, his order: «باید من ورودی‌ها رو بهش بدم ... شاید من

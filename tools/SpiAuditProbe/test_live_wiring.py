@@ -10,10 +10,20 @@ from tools.static_checks import _strip_comments_strings  # noqa: E402
 
 
 def problems(source):
+    # R666 (A-PC-03): the decode pass was split across a thread boundary --
+    # RunDecodersCore freezes the UI state and launches the worker,
+    # ApplyDecodePass assembles what came back. The laws below are about the
+    # PASS, so the pass is both halves; checking only the launcher would pass
+    # a build whose assembler had lost the live-SPI handling entirely.
     try:
-        body = extract_method(source, 'private string RunDecodersCore()')
+        launcher = extract_method(source, 'private string RunDecodersCore()')
     except ValueError:
         return ['missing decoder runner']
+    try:
+        applier = extract_method(source, 'private void ApplyDecodePass(DecodePass pass)')
+    except ValueError:
+        return ['missing decode-pass assembler']
+    body = launcher + '\n' + applier
     try:
         # R603: the decoder dispatch moved into ONE shared point so the
         # windowed path and the single-pass path can never drift apart.
@@ -24,8 +34,8 @@ def problems(source):
     hop = re.sub(r'\s+', '', _strip_comments_strings(dispatch))
     ordered = (
         'boolliveSnapshot=false;', 'if(_liveRunning&&_liveRecord!=null)', 'liveSnapshot=true;',
-        'SpiDecoderliveSpi=liveSnapshot?decoderasSpiDecoder:null;',
-        'DecodePlanned(decoder,parallel,liveSpi,decodeTarget,',
+        'job.LiveSpi=liveSnapshot?decoderasSpiDecoder:null;',
+        'DecodePlanned(job.Decoder,job.Parallel,job.LiveSpi,',
         'DecoderDisplayOrder.SortChronologically(result);',
         'if(liveSnapshot&&result!=null)', 'DecoderDisplayOrder.KeepLatest(result,LiveDecodeMaxRowsPerInstance)',
     )
@@ -43,6 +53,24 @@ def problems(source):
         result.append('live SPI dispatch, parallel lane mask or non-live fallback missing')
     if 'Live SPI retains the latest available bit guides;' not in body or 'Zoom alone cannot recover omitted guides.' not in body:
         result.append('live SPI omission warning missing')
+    # R666 (A-PC-03): WORKER PURITY. Everything between Task.Run and the
+    # dispatcher hop runs off the UI thread, so it may not read a control or
+    # a UI-owned array -- the decision about which lanes are on belongs to
+    # the job that was built on the UI thread.
+    marker = 'System.Threading.Tasks.Task.Run(delegate'
+    if marker not in launcher:
+        result.append('the decode pass no longer leaves the UI thread')
+    else:
+        worker = launcher.split(marker, 1)[1].split('Dispatcher.BeginInvoke', 1)[0]
+        clean = _strip_comments_strings(worker)
+        for token in ('HintText', 'DecodeList', 'LaneChart', '_laneOn', 'LaneVisibility()',
+                      'Box.', 'Combo.', 'Check.'):
+            if token in clean:
+                result.append('the decode worker reads UI state (%s)' % token)
+    if 'if (decodeGeneration != _decodeGeneration)' not in launcher:
+        result.append('a superseded decode pass is not guarded')
+    if '_decodeDroppedPasses++' not in launcher:
+        result.append('a superseded decode pass is dropped without being counted')
     return result
 
 
@@ -53,7 +81,9 @@ def main():
         ('latest dispatch', 'return liveSpi.DecodeWithLatestBitGuides(capture, config);', 'return liveSpi.Decode(capture, config);'),
         ('ordinary fallback', 'return decoder.Decode(capture, config);', 'return liveSpi.DecodeWithLatestBitGuides(capture, config);'),
         ('parallel lane mask', 'return parallel.Decode(capture, config, availableLanes);', 'return parallel.Decode(capture, config, null);'),
-        ('windowed path bypassed', 'DecodePlanned(decoder, parallel, liveSpi, decodeTarget,', 'InvokeDecoder(decoder, parallel, liveSpi, decodeTarget,'),
+        ('windowed path bypassed', 'DecodePlanned(job.Decoder, job.Parallel, job.LiveSpi,', 'InvokeDecoder(job.Decoder, job.Parallel, job.LiveSpi,'),
+        ('decode back on the UI thread', 'System.Threading.Tasks.Task.Run(delegate', 'if (true) System.Action.Nop(delegate'),
+        ('superseded pass drawn anyway', 'if (decodeGeneration != _decodeGeneration)', 'if (decodeGeneration == int.MinValue)'),
         ('mark snapshot', 'liveSnapshot = true;', 'liveSnapshot = false;'),
         ('missing live warning', 'Live SPI retains the latest available bit guides;', 'SPI guides are present;'),
     )

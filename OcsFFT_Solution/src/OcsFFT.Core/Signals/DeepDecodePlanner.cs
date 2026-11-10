@@ -175,6 +175,37 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Samples the plan is responsible for.</summary>
         public long CoveredSamples { get { return CoveredEndSample - CoveredStartSample; } }
 
+        /// <summary>R666 (A-PC-03): where the NEXT pass must start.
+        ///
+        /// <para>A budget-limited plan is not a failure, it is one PASS.
+        /// The old Build selected a window slice and stopped there
+        /// forever: the same first (or newest) 4,096 windows were
+        /// re-decoded on every refresh and the rest of the record was
+        /// never decoded at all — not slowly, not later, never. This
+        /// cursor is the owned end of the last window this pass planned,
+        /// so handing it back to BuildSweep continues from exactly there:
+        /// successive passes cover the WHOLE record, no window twice and
+        /// none skipped.</para></summary>
+        public long ResumeFromSample { get; internal set; }
+
+        /// <summary>R666 (A-PC-03): true when this pass reached the end of
+        /// the record and the cursor wrapped back to the start — one full
+        /// sweep of the record is complete at that moment.</summary>
+        public bool SweepWrapped { get; internal set; }
+
+        /// <summary>R666 (A-PC-03): the samples of this record NOT covered
+        /// by this single pass. Zero only for a complete plan.</summary>
+        public long UncoveredSamples
+        {
+            get
+            {
+                long covered = CoveredSamples;
+                if (covered < 0) covered = 0;
+                long rest = TotalSamples - covered;
+                return rest > 0 ? rest : 0;
+            }
+        }
+
         /// <summary>The honest fraction of the record this plan decodes.</summary>
         public double CoveredFraction
         {
@@ -404,6 +435,88 @@ namespace Enf.OcsFFT.Core.Signals
         {
             return Build(totalSamples, DefaultWindowSamples, DefaultGuardSamples,
                 null, scope, DefaultMaxWindows, 0, 0);
+        }
+
+        /// <summary>R666 (A-PC-03): THE RESUMABLE SWEEP — the planner half
+        /// of "incremental, and the whole stream, not one bounded window".
+        ///
+        /// <para>Identical window arithmetic to Build: the same stride, the
+        /// same seam splits, the same guard clamp. The ONLY difference is
+        /// WHICH windows a pass takes. Build takes a fixed slice decided by
+        /// the scope, and takes that same slice every time it is called.
+        /// BuildSweep takes the first maxWindows windows whose owned span
+        /// has not been decoded yet — "not yet" being everything at or past
+        /// resumeFromSample — and reports in ResumeFromSample where the
+        /// next pass must pick up. A caller that keeps feeding the cursor
+        /// back decodes the ENTIRE record across passes, in bounded,
+        /// interruptible pieces, and knows at every moment how much is
+        /// still undecoded.</para>
+        ///
+        /// <para>At the end of the record the cursor wraps to 0 and
+        /// SweepWrapped says so: a live record keeps growing, so the sweep
+        /// restarts rather than declaring itself finished with samples that
+        /// did not exist when it started.</para></summary>
+        public static DeepDecodePlan BuildSweep(long totalSamples, long maxWindowSamples,
+            long guardSamples, long[] seams, int maxWindows,
+            long resumeFromSample, long absoluteBaseSample)
+        {
+            var plan = new DeepDecodePlan();
+            long budget = maxWindowSamples < 1 ? 1 : maxWindowSamples;
+            plan.MaxWindowSamples = budget;
+            plan.Guard = ClampGuard(budget, guardSamples);
+            plan.AbsoluteBaseSample = absoluteBaseSample;
+            plan.TotalSamples = totalSamples > 0 ? totalSamples : 0;
+
+            long stride;
+            List<DecodeWindow> all = PlanAll(totalSamples, budget, guardSamples, seams, out stride);
+            plan.Stride = stride;
+            plan.TotalWindows = all.Count;
+            if (all.Count == 0)
+            {
+                plan.Complete = true;
+                plan.SweepWrapped = true;
+                plan.ResumeFromSample = 0;
+                return plan;
+            }
+            int take = maxWindows < 1 ? 1 : maxWindows;
+            if (take > all.Count) take = all.Count;
+            long cursor = resumeFromSample > 0 ? resumeFromSample : 0;
+            int first = 0;
+            if (cursor > 0)
+            {
+                // The first window still owing work. A cursor past the end
+                // restarts the sweep instead of planning nothing at all.
+                first = all.Count;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    if (all[i].OwnedEnd > cursor) { first = i; break; }
+                }
+                if (first >= all.Count)
+                {
+                    first = 0;
+                    plan.SweepWrapped = true;
+                }
+            }
+            if (first + take > all.Count) take = all.Count - first;
+            for (int i = 0; i < take; i++)
+            {
+                DecodeWindow w = all[first + i];
+                plan.Add(new DecodeWindow(w.Start, w.End, w.OwnedStart, w.OwnedEnd, i));
+            }
+            plan.Complete = take == all.Count;
+            plan.CoveredStartSample = all[first].OwnedStart;
+            plan.CoveredEndSample = all[first + take - 1].OwnedEnd;
+            if (first + take >= all.Count)
+            {
+                // The sweep reached the end of the record: wrap.
+                plan.ResumeFromSample = 0;
+                plan.SweepWrapped = true;
+            }
+            else
+            {
+                plan.ResumeFromSample = plan.CoveredEndSample;
+            }
+            return plan;
         }
 
         /// <summary>The whole planner.</summary>

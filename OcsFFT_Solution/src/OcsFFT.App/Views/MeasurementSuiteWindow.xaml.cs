@@ -100,6 +100,14 @@ namespace Enf.OcsFFT.App.Views
 
         private ScopeTapHub.Tap _tap;
         private DispatcherTimer _liveTimer;
+        /// <summary>R666 (MM-08): R282i's guard for the analysis worker --
+        /// a second request supersedes the first, and a retired delivery
+        /// writes nothing to the face.</summary>
+        private int _measureGeneration;
+        private bool _measureBusy;
+        /// <summary>Passes abandoned because a newer one started first.
+        /// A dropped measurement is a fact the readout owes the operator.</summary>
+        private long _measureDropped;
         private bool _liveMeasuring;
 
         private double[] _rawSamples;
@@ -1214,6 +1222,22 @@ namespace Enf.OcsFFT.App.Views
             RefreshMeasurementsOnly(countAsCapture);
         }
 
+        /// <summary>R666 (MM-08): THE ANALYSIS LEAVES THE UI THREAD.
+        ///
+        /// Four unbounded passes ran inside the handler that asked for
+        /// them -- the IEEE pulse analysis, the spectral quality FFT, the
+        /// four-parameter sine fit and the two-channel correlation -- and
+        /// the Live button fires all four on a 250 ms DispatcherTimer. A
+        /// tick that takes longer than 250 ms does not get skipped by a
+        /// DispatcherTimer; the next one is already queued, so the window
+        /// stops answering the mouse and the queue only grows. Changing a
+        /// threshold or the gate ran the same four passes synchronously.
+        ///
+        /// Now they run on a worker, with R282i's generation guard, and a
+        /// live tick that arrives while a pass is still running is DROPPED
+        /// and COUNTED rather than queued -- a measurement the operator
+        /// never sees is not worth the freeze, but pretending it did not
+        /// happen is worse.</summary>
         private void RefreshMeasurementsOnly(bool countAsCapture = false)
         {
             if (_samples == null || _samples.Length < 4) return;
@@ -1223,26 +1247,65 @@ namespace Enf.OcsFFT.App.Views
             IeeeReferenceMode refMode = SelectedReferenceMode();
             bool restartWithCurrent = ObserveStatisticsContext(gateStart, gateEnd, refMode);
 
-            if (gateStart == 0 && gateEnd == _samples.Length - 1)
+            if (_measureBusy)
             {
-                _ieee = IeeePulseMetrics.Analyze(_samples, _sampleRateHz, _thresholds, refMode);
-                _spectral = _ieee.NonFiniteSamples == 0
-                    ? IeeePulseMetrics.AnalyzeSpectralQuality(_samples, _sampleRateHz) : null;
+                // A pass is in flight. Supersede it rather than queue
+                // behind it, and say so when the drops are the live
+                // timer's rather than the operator's.
+                _measureDropped++;
             }
-            else
+            int generation = ++_measureGeneration;
+            double[] samples = _samples;
+            double[] reference = _refSamples;
+            double rate = _sampleRateHz;
+            ThresholdSet thresholds = _thresholds;
+            bool whole = gateStart == 0 && gateEnd == samples.Length - 1;
+            _measureBusy = true;
+            System.Threading.Tasks.Task.Run(delegate
             {
-                _ieee = IeeePulseMetrics.Analyze(_samples, _sampleRateHz, gateStart, gateEnd, _thresholds, refMode);
-                _spectral = _ieee.NonFiniteSamples == 0
-                    ? IeeePulseMetrics.AnalyzeSpectralQuality(_samples, _sampleRateHz, gateStart, gateEnd) : null;
-            }
+                IeeePulseReport ieee;
+                IeeeSpectralReport spectral;
+                if (whole)
+                {
+                    ieee = IeeePulseMetrics.Analyze(samples, rate, thresholds, refMode);
+                    spectral = ieee.NonFiniteSamples == 0
+                        ? IeeePulseMetrics.AnalyzeSpectralQuality(samples, rate) : null;
+                }
+                else
+                {
+                    ieee = IeeePulseMetrics.Analyze(samples, rate, gateStart, gateEnd, thresholds, refMode);
+                    spectral = ieee.NonFiniteSamples == 0
+                        ? IeeePulseMetrics.AnalyzeSpectralQuality(samples, rate, gateStart, gateEnd) : null;
+                }
+                double hint = (ieee != null && !double.IsNaN(ieee.MeanFrequencyHz) && ieee.MeanFrequencyHz > 0.0)
+                    ? ieee.MeanFrequencyHz
+                    : ((spectral != null && spectral.IsValid) ? spectral.FundamentalHz : double.NaN);
+                IeeeSineFitReport sine = IeeePulseMetrics.AnalyzeSineFit(samples, rate, gateStart, gateEnd, hint);
+                IeeeDualChannelReport dual = (reference != null && reference.Length >= 16)
+                    ? IeeePulseMetrics.AnalyzeDualChannel(samples, reference, rate, gateStart, gateEnd, hint)
+                    : null;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    ApplyMeasurementPass(generation, ieee, spectral, sine, dual,
+                        gateStart, gateEnd, countAsCapture, restartWithCurrent);
+                }));
+            });
+        }
 
-            double freqHint = (_ieee != null && !double.IsNaN(_ieee.MeanFrequencyHz) && _ieee.MeanFrequencyHz > 0.0)
-                ? _ieee.MeanFrequencyHz
-                : ((_spectral != null && _spectral.IsValid) ? _spectral.FundamentalHz : double.NaN);
-            _sineFit = IeeePulseMetrics.AnalyzeSineFit(_samples, _sampleRateHz, gateStart, gateEnd, freqHint);
-            _dualChannel = (_refSamples != null && _refSamples.Length >= 16)
-                ? IeeePulseMetrics.AnalyzeDualChannel(_samples, _refSamples, _sampleRateHz, gateStart, gateEnd, freqHint)
-                : null;
+        /// <summary>R666 (MM-08): the delivery. A superseded pass draws
+        /// nothing: the capture, the gate or the thresholds it answered
+        /// about are no longer the ones on screen.</summary>
+        private void ApplyMeasurementPass(int generation,
+            IeeePulseReport ieee, IeeeSpectralReport spectral,
+            IeeeSineFitReport sine, IeeeDualChannelReport dual,
+            int gateStart, int gateEnd, bool countAsCapture, bool restartWithCurrent)
+        {
+            if (generation != _measureGeneration) return;
+            _measureBusy = false;
+            _ieee = ieee;
+            _spectral = spectral;
+            _sineFit = sine;
+            _dualChannel = dual;
 
             UpdateWaveformGuides();
             UpdateLeftMeasurements(_ieee, _spectral);
@@ -1256,6 +1319,11 @@ namespace Enf.OcsFFT.App.Views
             UpdateCaptureStatsCard();
             RefreshLogReadout();
             UpdateTrend();
+            if (_measureDropped > 0 && StatusText != null)
+            {
+                StatusText.Text = StatusText.Text + " \u00b7 " + _measureDropped.ToString("N0", CultureInfo.InvariantCulture)
+                    + " analysis pass(es) superseded before they finished (the live tick is faster than the analysis).";
+            }
         }
 
         private bool ObserveStatisticsContext(int gateStart, int gateEnd, IeeeReferenceMode referenceMode)

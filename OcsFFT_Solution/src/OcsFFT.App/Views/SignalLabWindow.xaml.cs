@@ -63,6 +63,13 @@ namespace Enf.OcsFFT.App.Views
 
         private ISampleSource _playSource;
         private DualChannelSource _playPair;     // R165 (G9): dual play
+        /// <summary>R666 (SL-13): the live generator runs HERE, on its own
+        /// thread, and the tick only drains it. Null when nothing plays.</summary>
+        private LivePlayPump _playPump;
+        /// <summary>R666 (SL-22): R282i's guard for the spectrum shaper --
+        /// a second Build supersedes the first, and the loaded table is
+        /// never replaced by a superseded or failed one.</summary>
+        private int _spectrumGeneration;
         private bool _playPairSum;
         private bool _suppressAutoPreview;
         private bool _playFollowX = true;
@@ -1456,6 +1463,7 @@ namespace Enf.OcsFFT.App.Views
                     PreviewChart.SetXRange(0.0, Math.Max(1.0 / recipe.SampleRateHz, timedSeconds));
                 }
                 _playClock.Restart();
+                StartPlayPump();   // R666 (SL-13): generation off the UI thread.
                 _playTimer.Start();
                 _playing = true;
                 PlayButton.Content = "\u25a0 Stop";
@@ -1484,8 +1492,18 @@ namespace Enf.OcsFFT.App.Views
             if (pts < 64) pts = 64;
             if (pts > 4096)
             {
+                // R666 (SL-13): the clamp bounds the per-tick work, which is
+                // right. Zeroing the carry did something else entirely: it
+                // FORGOT the samples the stream owed. A 50 ms stall at
+                // 192 kS/s owes 9,600, takes 4,096 and lost 5,504 -- a
+                // 28.7 ms slip in the time base with nothing on screen to
+                // say so. The debt is now measured and reported; it is
+                // still not paid, because paying it would mean generating
+                // a burst the clock never asked for.
+                long abandoned = (long)Math.Floor(exact) - 4096L;
                 pts = 4096;
                 _playSampleCarry = 0.0;
+                if (_playPump != null && abandoned > 0) _playPump.NotePacingDebt(abandoned);
             }
             else
             {
@@ -1528,6 +1546,51 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        /// <summary>R666 (SL-13): build the pump for whichever source is
+        /// about to play. Only this delegate ever calls the generator, and
+        /// it is called on exactly one thread, so a stateful source is
+        /// never re-entered.</summary>
+        private void StartPlayPump()
+        {
+            StopPlayPump();
+            DualChannelSource pair = _playPair;
+            ISampleSource single = _playSource;
+            if (pair == null && single == null) return;
+            LivePlayPump.BlockGenerator gen;
+            if (pair != null)
+            {
+                gen = delegate(int want)
+                {
+                    double[][] both = pair.GeneratePair(want);
+                    if (both == null || both[0] == null) return null;
+                    return new LivePlayBlock { A = both[0], B = both[1] };
+                };
+            }
+            else
+            {
+                gen = delegate(int want)
+                {
+                    double[] block = single.Generate(want);
+                    if (block == null) return null;
+                    if (block.Length > want)
+                    {
+                        throw new InvalidOperationException("The source returned an oversized block.");
+                    }
+                    return new LivePlayBlock { A = block, B = null };
+                };
+            }
+            _playPump = new LivePlayPump(gen, LivePlayPump.DefaultChunkSamples,
+                LivePlayPump.DefaultMaxQueuedSamples);
+            _playPump.Start();
+        }
+
+        private void StopPlayPump()
+        {
+            if (_playPump == null) return;
+            _playPump.Dispose();
+            _playPump = null;
+        }
+
         private void OnPlayTick(object sender, EventArgs e)
         {
             if (!_playing) return;
@@ -1554,26 +1617,14 @@ namespace Enf.OcsFFT.App.Views
 
             if (_playPair != null)
             {
+                // R666 (SL-13): the tick DRAINS; it does not generate. The
+                // samples were built on the pump's own thread while this
+                // thread was drawing the previous ones.
                 double[][] both;
-                try { both = _playPair.GeneratePair(pointsPerTick); }
-                catch (Exception ex)
-                {
-                    int pendingA = _playPair.PendingSamplesA;
-                    int pendingB = _playPair.PendingSamplesB;
-                    StopPlay();
-                    UpdateStatus("pair stopped: " + ex.Message + " Pending A=" + pendingA + ", B=" + pendingB
-                        + " discarded when playback stopped; the unseen source tail is unknown.");
-                    return;
-                }
-                if (both[0].Length == 0)
-                {
-                    UpdateStatus("waiting for paired samples; pending A=" + _playPair.PendingSamplesA
-                        + ", B=" + _playPair.PendingSamplesB + ". A dry source is not assumed finished.");
-                    return;
-                }
+                if (!TryDrainPumpPair(pointsPerTick, out both)) return;
                 if (both[0].Length < pointsPerTick)
                     UpdateStatus("partial paired tick: " + both[0].Length + " of " + pointsPerTick
-                        + "; pending A=" + _playPair.PendingSamplesA + ", B=" + _playPair.PendingSamplesB + ".");
+                        + " \u00b7 " + _playPump.Accounting() + ".");
                 AppendRetainedPlayChunks(both[0], both[1]);
                 if (_speakerEngine != null) _speakerEngine.WriteChunk(both[0], both[1]);
                 if (_xyMode) XyChart.AppendTrail(both[0], both[1]);
@@ -1633,7 +1684,8 @@ namespace Enf.OcsFFT.App.Views
             }
             if (_playSource == null) return;
             double[] chunk;
-            if (!TryGenerateSingleChunk(pointsPerTick, out chunk)) return;
+            // R666 (SL-13): drained, not generated, for the same reason.
+            if (!TryDrainPumpSingle(pointsPerTick, out chunk)) return;
             if (chunk.Length == 0)
             {
                 if (_timedActive)
@@ -1665,24 +1717,93 @@ namespace Enf.OcsFFT.App.Views
         // A single source can fail after consuming part of a request. Do not
         // paint or play a fabricated replacement; stop and name the unknown
         // tail instead. A short, non-null block keeps the existing semantics.
-        private bool TryGenerateSingleChunk(int requested, out double[] chunk)
+        /// <summary>R666 (SL-13): take what the pump really has. A
+        /// shortfall is an UNDERRUN and is reported, never padded with
+        /// zeros and never hidden by generating inline (which would
+        /// re-enter a stateful source from the wrong thread).</summary>
+        private bool TryDrainPumpPair(int requested, out double[][] both)
         {
-            chunk = null;
-            try
+            both = null;
+            if (_playPump == null) return false;
+            if (_playPump.Failure != null)
             {
-                chunk = _playSource.Generate(requested);
-                if (chunk == null || chunk.Length > requested)
-                    throw new InvalidOperationException("The source returned a null or oversized block.");
-                return true;
-            }
-            catch (Exception ex)
-            {
-                chunk = null;
+                string why = _playPump.Failure;
+                string acct = _playPump.Accounting();
                 StopPlay();
-                UpdateStatus("source stopped: " + ex.Message
-                    + " Output from the failed call was not returned; the unseen source tail is unknown.");
+                UpdateStatus("pair stopped: " + why + " \u00b7 " + acct
+                    + "; the unseen source tail is unknown.");
                 return false;
             }
+            int shortfall;
+            List<LivePlayBlock> taken = _playPump.Drain(requested, out shortfall);
+            int total = 0;
+            for (int i = 0; i < taken.Count; i++) total += taken[i].Length;
+            if (total == 0)
+            {
+                if (_playPump.Exhausted && _playPump.Queued == 0)
+                {
+                    string acct = _playPump.Accounting();
+                    StopPlay();
+                    UpdateStatus("paired source exhausted \u00b7 " + acct + ".");
+                    return false;
+                }
+                UpdateStatus("waiting for paired samples \u00b7 " + _playPump.Accounting()
+                    + ". A dry source is not assumed finished.");
+                return false;
+            }
+            var a = new double[total];
+            var b = new double[total];
+            int at = 0;
+            for (int i = 0; i < taken.Count; i++)
+            {
+                LivePlayBlock blk = taken[i];
+                Array.Copy(blk.A, 0, a, at, blk.Length);
+                if (blk.B != null) Array.Copy(blk.B, 0, b, at, blk.Length);
+                at += blk.Length;
+            }
+            both = new double[][] { a, b };
+            return true;
+        }
+
+        private bool TryDrainPumpSingle(int requested, out double[] chunk)
+        {
+            chunk = null;
+            if (_playPump == null) return false;
+            if (_playPump.Failure != null)
+            {
+                string why = _playPump.Failure;
+                string acct = _playPump.Accounting();
+                StopPlay();
+                UpdateStatus("source stopped: " + why + " \u00b7 " + acct
+                    + "; the unseen source tail is unknown.");
+                return false;
+            }
+            int shortfall;
+            List<LivePlayBlock> taken = _playPump.Drain(requested, out shortfall);
+            int total = 0;
+            for (int i = 0; i < taken.Count; i++) total += taken[i].Length;
+            if (total == 0)
+            {
+                // Exhausted AND drained is the end of the source; dry but
+                // not exhausted is only a slow producer.
+                chunk = (_playPump.Exhausted && _playPump.Queued == 0) ? new double[0] : null;
+                if (chunk == null)
+                {
+                    UpdateStatus("waiting for samples \u00b7 " + _playPump.Accounting()
+                        + ". A dry source is not assumed finished.");
+                    return false;
+                }
+                return true;
+            }
+            var block = new double[total];
+            int at = 0;
+            for (int i = 0; i < taken.Count; i++)
+            {
+                Array.Copy(taken[i].A, 0, block, at, taken[i].Length);
+                at += taken[i].Length;
+            }
+            chunk = block;
+            return true;
         }
 
         /// <summary>R215: the timed run reached its exact sample count —
@@ -1721,6 +1842,55 @@ namespace Enf.OcsFFT.App.Views
             _playTimer.Stop();
             _playClock.Stop();
             _playing = false;
+            // R666 (SL-13): stop the producer FIRST, then account for what
+            // it had built and nobody drew. Generated == drawn + discarded
+            // + queued, and the operator is told all four.
+            string pumpAccount = null;
+            if (_playPump != null)
+            {
+                _playPump.Stop();
+                pumpAccount = _playPump.Accounting();
+                // R666 (SL-13): the pump counts SAMPLES because it owns no
+                // clock -- this window owns the rate, so converting the
+                // accounting into TIME belongs here. "5,504 samples of
+                // pacing debt" means nothing at a bench; "28.7 ms of stream
+                // time that never reached the chart" is the fact the
+                // operator needs in order to distrust the time axis.
+                double stopFs = _playPair != null
+                    ? _playPair.SampleRateHz
+                    : (_playSource != null ? _playSource.SampleRateHz : _retainedPlayRateHz);
+                long slipSamples = _playPump.PacingDebtSamples + _playPump.UnderrunSamples;
+                if (stopFs > 0.0)
+                {
+                    pumpAccount += " \u00b7 " + (_playPump.Drained / stopFs).ToString("0.000",
+                            CultureInfo.InvariantCulture)
+                        + " s of signal actually drawn";
+                    if (slipSamples > 0L)
+                    {
+                        pumpAccount += ", and the time base SLIPPED by "
+                            + (1000.0 * slipSamples / stopFs).ToString("0.0",
+                                CultureInfo.InvariantCulture)
+                            + " ms ("
+                            + _playPump.PacingDebtSamples.ToString("N0", CultureInfo.InvariantCulture)
+                            + " abandoned by the tick clamp + "
+                            + _playPump.UnderrunSamples.ToString("N0", CultureInfo.InvariantCulture)
+                            + " the generator never produced in time) \u2014 the x axis is"
+                            + " that much shorter than the wall clock";
+                    }
+                    else if (_playPump.ProducerStalls > 0L)
+                    {
+                        // Stalls alone are the HEALTHY direction: the
+                        // generator kept ahead and parked on a full ring.
+                        pumpAccount += ", no slip \u2014 the generator stayed ahead of"
+                            + " the draw the whole time";
+                    }
+                    else
+                    {
+                        pumpAccount += ", no slip";
+                    }
+                }
+                StopPlayPump();
+            }
             _timedActive = false;
             _timedRemaining = 0;
             _timedChunkTarget = 0;
@@ -1761,6 +1931,13 @@ namespace Enf.OcsFFT.App.Views
             PlayButton.Content = "\u25b6 Play";
             LoadPlayButton.Content = "Play as AWG";
             PreviewChart.EndStream();
+            if (pumpAccount != null)
+            {
+                // Every sample the generator built is accounted for here:
+                // drawn, still queued, or discarded at stop -- plus the
+                // underruns and the pacing debt the clamp abandoned.
+                UpdateStatus("play stopped \u00b7 " + pumpAccount + ".");
+            }
             if (_retainedPlayA.Count > 0 && _previewShows == null)
             {
                 _previewShows = "played";
@@ -2028,6 +2205,7 @@ namespace Enf.OcsFFT.App.Views
                 _previewShows = "loaded";
                 PreviewChart.ClearMarkers();
                 PreviewChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
+                StartPlayPump();   // R666 (SL-13): generation off the UI thread.
                 _playTimer.Start();
                 _playing = true;
                 PlayButton.Content = "Stop";
@@ -3211,18 +3389,53 @@ namespace Enf.OcsFFT.App.Views
                 UpdateStatus("spectrum shaper: the table length must be 16..1,000,000 samples");
                 return;
             }
-            try
+            // R666 (SL-22): THE SHAPER LEAVES THE UI THREAD.
+            //
+            // Synthesize() is O(length x lines) transcendental work and
+            // BOTH factors are operator input: the table reaches 1,000,000
+            // samples and the line list is unbounded. One hundred lines on
+            // a million-point table is a hundred million sin() calls inside
+            // the Click handler -- the window stops answering, there is no
+            // progress and no cancel, and the only hint that anything is
+            // happening is that nothing is.
+            //
+            // The data is kept: the editor's current table is NOT touched
+            // until the new one exists. A superseded or failed build leaves
+            // what was loaded exactly as it was.
+            int generation = ++_spectrumGeneration;
+            int lineCount = freqs.Count;
+            var fArr = new List<double>(freqs);
+            var aArr = new List<double>(amps);
+            var pArr = new List<double>(phases);
+            UpdateStatus("spectrum shaper: building " + Format.Points(length) + " samples from "
+                + lineCount + " line" + (lineCount == 1 ? "" : "s") + "…");
+            System.Threading.Tasks.Task.Run(delegate
             {
-                double[] table = SpectrumSynthesizer.Synthesize(fs, length, freqs, amps, phases);
-                LoadArbitraryTable(table, fs);
-                UpdateStatus("spectrum shaper: " + freqs.Count + " line" + (freqs.Count == 1 ? "" : "s") +
-                    " → " + Format.Points(length) + " samples @ " +
-                    Format.Points((int)Math.Min(int.MaxValue, fs)) + " S/s — loaded into the Arbitrary editor; non-coherent lines may jump on repeat");
-            }
-            catch (Exception ex)
-            {
-                UpdateStatus("spectrum shaper: " + ex.Message);
-            }
+                double[] built = null;
+                string failure = null;
+                try
+                {
+                    built = SpectrumSynthesizer.Synthesize(fs, length, fArr, aArr, pArr);
+                }
+                catch (Exception ex)
+                {
+                    failure = ex.Message;
+                }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (generation != _spectrumGeneration) return;   // superseded
+                    if (failure != null)
+                    {
+                        UpdateStatus("spectrum shaper: " + failure
+                            + " — the table already loaded was not replaced.");
+                        return;
+                    }
+                    LoadArbitraryTable(built, fs);
+                    UpdateStatus("spectrum shaper: " + lineCount + " line" + (lineCount == 1 ? "" : "s") +
+                        " → " + Format.Points(length) + " samples @ " +
+                        Format.Points((int)Math.Min(int.MaxValue, fs)) + " S/s — loaded into the Arbitrary editor; non-coherent lines may jump on repeat");
+                }));
+            });
         }
 
         /// <summary>SL-14: the carrier+noise one-click — the honest SNR math

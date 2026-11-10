@@ -203,6 +203,40 @@ No C# was compiled — this sandbox has no .NET.
 
 Until a log comes back, every one of these rows is **fixed in code and unconfirmed on hardware**.
 
+## 9-e. R666's bench card — ten BOOK rows, none of them from this document
+
+R666 closed no row of this audit: **every 🔲 here was already closed by R665.** Its ten rows come
+from the owner's book — `MS-01`, `MS-02`, `MS-04`, `MM-08`, `SL-05`, `SL-13`, `SL-15`, `SL-22`,
+`A-PC-03`, `A-PC-04` — and stream 1 contributed nothing at all, because **all twelve of its open
+rows need a bench or the board** (`F1 F9 F10 F11 B2 B5 B8 B9 B10 B11 B13 X1`). Evidence is
+executable only: `mirror_r666_mso_math.py` (53 laws), `mirror_r666_signal_lab.py` (70 laws) and
+`mirror_r666_la_pass_and_pool.py` (65 laws), all three registered in the battery (**621 checks**),
+each carrying an independent numpy reference. **No C# was compiled — this sandbox has no .NET**, so
+every row below is "right in the code, unconfirmed on hardware" until these steps are run.
+
+| # | Bench step | Row | What a PASS looks like |
+|---|---|---|---|
+| 1 | Open Mixed Signal with a 500 k-sample record and a math card running the canceller. Nudge the trace's Y position, change its colour, toggle its visibility | MS-01 | the picture restyles **instantly** and the card's numbers do not change. Before: a visible stall and a re-demodulation per nudge |
+| 2 | While a math card is computing, change a parameter twice quickly | MS-01 | the window stays responsive and only the **last** result is drawn; no flicker of an older answer |
+| 3 | Point a math card at an empty/absent slot | MS-02 | the card **refuses by name**. It must never show 0 V or logic-low as if measured |
+| 4 | Feed two slots with different lengths/rates and read the card's note | MS-02 | the note states the source length, the target grid, "nearest sample", "no anti-alias filter" and the ≤1-sample timing error |
+| 5 | Run Cancel-Ref on a **short** record (a few hundred samples) with a long tap count | MS-04 | it either fits only the valid span or refuses outright — it must not report a confident result built from held edges |
+| 6 | Run Cancel-Ref with a 1 mV coupled signal and a large DC offset | MS-04 | the solve stays conditioned; compare the recovered taps against a known injected delay |
+| 7 | Read the Cancel-Ref label after any run | MS-04 | it names the peak tap and weight, the ±20-sample span **in µs at the current rate**, the fit span and the edge-hold policy |
+| 8 | Open the Measurement Suite on a live source and drag the window while the suite updates | MM-08 | the UI stays responsive; the status reports any dropped (superseded) passes rather than hiding them |
+| 9 | Plan a DAC tone at f/fs = 0.25 (4 samples per cycle) and measure the pin amplitude on a scope | SL-05 | the measured level is ≈0.91 dB below the table's own amplitude, exactly as the plan now predicts |
+| 10 | Same plan: look for the first image at fs−f on a spectrum analyser | SL-05 | it is present at ≈−10.5 dB — the plan says so; the board does not remove it |
+| 11 | Grow the table length for resolution and watch the stated ceiling | SL-05 | `MaxInSpecFoutHz` falls as S grows: one constraint, not two |
+| 12 | Start live play, then stall the app (drag the window, open a dialog) for ~50 ms at 192 kS/s | SL-13 | the stop report shows a non-zero **pacing debt** and the underrun count; nothing is silently zero-padded |
+| 13 | Play a long stream and press Stop | SL-13 | the accounting line balances: generated = drained + dropped + queued |
+| 14 | Measure a 16-APSK stream that sits mostly on the **inner ring** | SL-15 | EVM reads ≈2.8× higher than the old build on the same data, and MER = −20·log10(EVM) to the digit |
+| 15 | Compare EVM/MER on plain QPSK against the old build | SL-15 | **identical numbers** — PSK's reference power is n either way |
+| 16 | Build a spectrum with 100 lines on a 1 M-sample table | SL-22 | the window stays responsive; the previously loaded table stays on screen until the new one is ready |
+| 17 | Press Build twice in a row, changing a line between | SL-22 | only the second table is loaded |
+| 18 | Decode a frozen record with more than 4,096 windows, pressing Decode repeatedly | A-PC-03 | each pass reports the sweep position and the undecoded remainder **falls**; the whole record is eventually decoded |
+| 19 | Decode a 5 MS/s live stream and interact with the window during the pass | A-PC-03 | the UI stays responsive; superseded passes are counted in the summary |
+| 20 | Run live view for a minute and watch the status line's pool ledger (and a GC profiler if available) | A-PC-04 | reuse approaches 100 %, allocations stay flat, and gen-2 collections during live view drop sharply |
+
 ## 10. Roadmap (post-panel-debug)
 
 Math's own V/div+position · trigger-panel continuity (no stop while rolling) · Single's repro round · BUG-009 (spike-poisoned Schmitt floor) · the maxrev fix deserves its own board-proven round · SuspendUpdates after §14 · SetXRange throttle · IGCC driver fix (the FPS front) · envelope mip.

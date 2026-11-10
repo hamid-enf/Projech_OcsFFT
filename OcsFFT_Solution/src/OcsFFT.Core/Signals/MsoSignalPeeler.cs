@@ -1338,13 +1338,38 @@ namespace Enf.OcsFFT.Core.Signals
             var atx = new double[dim];
             var row = new double[dim];
 
-            for (int i = 0; i < n; i++)
+            // R666 (MS-04): THE FIT IS BUILT ONLY WHERE THE FILTER IS REAL.
+            //
+            // Both loops below used to run over every i in [0, n) with the
+            // reference index CLAMPED at the ends (idx<0 -> 0, idx>=n ->
+            // n-1). For the prediction that is a defensible edge policy.
+            // For the NORMAL EQUATIONS it is not: the first 20 and last 20
+            // rows then contain a reference that was never acquired -- the
+            // same sample repeated up to 20 times -- and those fabricated
+            // rows carry exactly the same weight in the least squares as
+            // every measured one. On a short record (n = 200) that is 40 of
+            // 200 rows, 20 % of the evidence, invented by the edge rule.
+            //
+            // The fit now runs over the VALID span only, where all 41 taps
+            // land inside the record. The prediction still covers the whole
+            // record (so the output has the caller's length) and the edge
+            // policy there is unchanged and now declared.
+            int fitFirst = Math.Min(halfTaps, Math.Max(0, n - 1));
+            int fitLast = Math.Max(fitFirst, n - 1 - halfTaps);
+            int fitRows = fitLast - fitFirst + 1;
+            if (fitRows < dim)
+            {
+                return Unavailable("The reference canceller needs at least "
+                    + (dim + 2 * halfTaps).ToString(CultureInfo.InvariantCulture)
+                    + " samples to fit 41 taps plus a DC term without inventing"
+                    + " reference samples beyond the record; this window has "
+                    + n.ToString(CultureInfo.InvariantCulture) + ".");
+            }
+            for (int i = fitFirst; i <= fitLast; i++)
             {
                 for (int k = -halfTaps; k <= halfTaps; k++)
                 {
                     int idx = i + k;
-                    if (idx < 0) idx = 0;
-                    else if (idx >= n) idx = n - 1;
                     row[k + halfTaps] = b[idx];
                 }
                 row[dim - 1] = 1.0;
@@ -1360,10 +1385,34 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                 }
             }
-            double ridge = 1e-8 * Math.Max(1.0, ata[halfTaps, halfTaps] / n);
+            // R666 (MS-04): THE RIDGE WAS DECORATION, AND THE DC COLUMN
+            // WAS ON A DIFFERENT SCALE FROM THE OTHER 41.
+            //
+            // The old term was  ridge = 1e-8 * max(1, ata[c,c] / rows)  --
+            // that is 1e-8 times the MEAN reference power, added to a
+            // diagonal whose entries are rows times the mean power. The
+            // relative regularisation was therefore 1e-8 / rows: at
+            // 500,000 rows it is 2e-14, below the rounding of the double
+            // it was added to. A ridge that exists to stabilise a normal-
+            // equations solve -- which squares the condition number of the
+            // design matrix -- cannot be smaller than the arithmetic noise
+            // of the matrix it stabilises.
+            //
+            // And the DC column is a column of ones: its diagonal entry is
+            // `rows`, while a reference column's is rows*Pb. For a 1 mV
+            // reference (Pb = 1e-6) the DC diagonal is a MILLION times the
+            // others, so one scalar ridge cannot mean the same thing in
+            // both places. Each diagonal is now regularised RELATIVE TO
+            // ITSELF, with the mean diagonal as the floor so an all-zero
+            // column still gets a finite, documented nudge.
+            double diagSum = 0.0;
+            for (int r = 0; r < dim; r++) diagSum += ata[r, r];
+            double diagMean = diagSum / dim;
+            const double RidgeRelative = 1e-10;
             for (int r = 0; r < dim; r++)
             {
-                ata[r, r] += ridge;
+                double own = ata[r, r];
+                ata[r, r] = own + RidgeRelative * Math.Max(own, diagMean);
                 for (int c = 0; c < r; c++) ata[r, c] = ata[c, r];
             }
 
@@ -1383,9 +1432,42 @@ namespace Enf.OcsFFT.Core.Signals
                 extracted[i] = pred;
                 cleaned[i] = x[i] - pred;
             }
+            // R666 (MS-04): WHICH TAP WON, AND WHETHER THE SPAN WAS BIG
+            // ENOUGH TO HOLD THE ANSWER.
+            //
+            // The label printed w0 -- the CENTRE tap -- and nothing else.
+            // w0 is the right number only when the reference arrives in
+            // step with the signal. A reference delayed by 7 samples puts
+            // the energy on tap +7 and leaves w0 near zero, so a perfectly
+            // good cancellation read as a failed one. Worse: the 41 taps
+            // span +-20 samples and NOTHING said so, which at 1 MS/s is
+            // +-20 us -- a reference outside that window cannot be
+            // cancelled at all, and the old label could not tell that case
+            // apart from "there was nothing to cancel".
             double centerGain = weights[halfTaps];
-            return BuildPeelResult(req, cleaned, extracted, 0.0, 0.0, Math.Abs(centerGain), inRms,
-                "41-Tap Wiener Ref Lock (w0=" + centerGain.ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture) + ")");
+            int peakTap = 0;
+            double peakMag = -1.0;
+            for (int k = -halfTaps; k <= halfTaps; k++)
+            {
+                double mag = Math.Abs(weights[k + halfTaps]);
+                if (mag > peakMag) { peakMag = mag; peakTap = k; }
+            }
+            bool peakAtEdge = peakTap <= -halfTaps || peakTap >= halfTaps;
+            double spanUs = fs > 0.0 ? (halfTaps / fs) * 1e6 : double.NaN;
+            string label = "41-Tap Wiener Ref Lock (w0="
+                + centerGain.ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture)
+                + ", peak tap " + peakTap.ToString("+0;-0;0", CultureInfo.InvariantCulture)
+                + " w=" + weights[peakTap + halfTaps].ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture)
+                + ", span \u00b1" + halfTaps.ToString(CultureInfo.InvariantCulture) + " samples"
+                + (fs > 0.0 ? " = \u00b1" + spanUs.ToString("0.###", CultureInfo.InvariantCulture) + " \u00b5s" : "")
+                + ", fit on samples [" + fitFirst.ToString(CultureInfo.InvariantCulture) + " .. "
+                + fitLast.ToString(CultureInfo.InvariantCulture) + "], edges predicted with a held reference)"
+                + (peakAtEdge
+                    ? " \u2014 THE PEAK TAP IS AT THE EDGE OF THE SPAN: the reference delay may be"
+                      + " larger than \u00b1" + halfTaps.ToString(CultureInfo.InvariantCulture)
+                      + " samples, and what is left is not proof that the reference was absent."
+                    : "");
+            return BuildPeelResult(req, cleaned, extracted, 0.0, 0.0, Math.Abs(centerGain), inRms, label);
         }
 
         // ---- 5. Zero-Phase 8th-Order Surgical Filters (filtfilt 0 deg) ----

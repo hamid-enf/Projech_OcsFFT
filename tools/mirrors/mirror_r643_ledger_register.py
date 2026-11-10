@@ -42,6 +42,7 @@ import json
 import os
 import re
 import sys
+import tokenize
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -217,15 +218,23 @@ check("L12 the fence bites a hand-edited count: restoring the old 35/22 "
       "a count that disagrees with the book is reported, not accepted")
 
 # ---------------------------------------------------------------- L13
+# R666: this law used to flip SL-15 BY NAME. R666 closed SL-15, so the
+# flip became a no-op and the law failed for the exact opposite of its
+# own reason -- the register moved, which is the thing it exists to
+# permit. The claim is "flipping ONE row moves the derived total", not
+# "SL-15 is open", so the victim is chosen at runtime from whatever the
+# book still calls open.
+victim = next((r for r in ROWS if r["status"] == LR.OPEN), None)
 flipped = [dict(r) for r in ROWS]
 for r in flipped:
-    if r["id"] == "SL-15":
+    if victim is not None and r["id"] == victim["id"]:
         r["status"] = LR.DONE
-moved = LR.tally(flipped)[2][LR.DONE] != COUNTS[2][LR.DONE]
+moved = victim is not None and LR.tally(flipped) != COUNTS
 check("L13 and it bites the other direction too: a row flipped in the "
       "book moves the count, so the ledger must follow or fail",
       moved,
-      "flipping one status changes the derived total immediately")
+      "flipping one status (%s) changes the derived total immediately"
+      % (victim["id"] if victim else "no open row left"))
 
 # ---------------------------------------------------------------- L14
 check("L14 the open rows are nameable for the first time - the rule 'every "
@@ -236,12 +245,39 @@ check("L14 the open rows are nameable for the first time - the rule 'every "
       % COUNTS[3][LR.OPEN])
 
 # ---------------------------------------------------------------- L15
+# R666: this law used to ask whether the DIGITS of one derived count
+# appear anywhere in the parser's text. The day stream 2 fell to 12 open
+# rows those digits matched the "12" inside a "%-12s" format specifier
+# and the law failed for a reason that has nothing to do with the
+# register. The claim was never about substrings: it is that the parser
+# hard-codes NO stream inventory. So read real numeric LITERALS -- via
+# the tokenizer, so strings, comments and format specifiers cannot trip
+# it -- and forbid every inventory number the book currently derives.
+# Values under ten are structural (front ids, indices, column counts)
+# and len(ROWS) is the whole-corpus fence the parser is allowed to keep.
+PARSER = os.path.join(ROOT, "tools", "ledger_rows.py")
+_src = io.open(PARSER, encoding="utf-8").read()
+_from = _src[:_src.index("def parse_rows")].count("\n") + 1
+LITERALS = set()
+try:
+    with io.open(PARSER, encoding="utf-8") as fh:
+        for tok in tokenize.generate_tokens(fh.readline):
+            if tok.type == tokenize.NUMBER and tok.start[0] >= _from:
+                LITERALS.add(tok.string)
+except (tokenize.TokenError, IndentationError):
+    LITERALS = set(re.findall(r"(?<![\w.])\d+(?![\w.])",
+                              _src.split("def parse_rows")[1]))
+INVENTORY = set()
+for _c in COUNTS.values():
+    INVENTORY.add(sum(_c.values()))        # the stream's own size
+    INVENTORY.update(_c.values())          # and its three status counts
+planted = sorted(n for n in INVENTORY
+                 if n >= 10 and n != len(ROWS) and str(n) in LITERALS)
 check("L15 the register pins no per-stream inventory: it counts sections "
       "and status cells, so adding a row is detected rather than assumed",
-      "27" not in LR.__doc__ and str(COUNTS[2][LR.OPEN]) not in
-      io.open(os.path.join(ROOT, "tools", "ledger_rows.py"),
-              encoding="utf-8").read().split("def parse_rows")[1],
-      "no stream total appears in the parser")
+      "27" not in (LR.__doc__ or "") and not planted,
+      "no stream total appears in the parser"
+      if not planted else "planted inventory literals: %s" % planted)
 
 print()
 print("=" * 70)

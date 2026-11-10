@@ -1197,7 +1197,11 @@ namespace Enf.OcsFFT.App.Views
             int dacBits, clipped, codeMin, codeMax;
             ushort[] codes = EncodeForPin(loop, vref,
                 out dcOffset, out dacBits, out clipped, out codeMin, out codeMax);
-            double zoh = DacClock.ZohGain(plan.Fout, plan.Fs);
+            // R666 (SL-05): the staircase numbers now ride the PLAN
+            // (plan.ZohGain / ZohDroopDb / ZohPrecompGain / FirstImage*),
+            // computed once by the solver that knows fs, so the report and
+            // the verdict cannot drift apart. DacClock.ZohGain is still the
+            // one owner of the sinc law; the plan just calls it.
             // 4) the program
             string seamNote = fr.Path == "approx"
                 ? " The loop's own wrap still steps " + EngineeringFormat.Format(fr.SeamValueError, "V")
@@ -1258,9 +1262,37 @@ namespace Enf.OcsFFT.App.Views
                     ? " — [!] " + clipped.ToString("N0", CultureInfo.InvariantCulture)
                         + " samples CLIPPED in the code model (the table leaves 0..Vref)"
                     : " — nothing clipped")
-                + " Ideal zero-order-hold staircase model — the fundamental is scaled by ×"
-                + zoh.ToString("0.######", CultureInfo.InvariantCulture)
-                + "; the images live at n·fs ± f (your reconstruction filter's job)."
+                // R666 (SL-05): the staircase line used to print a bare
+                // gain factor and leave the operator to take its logarithm.
+                // The number that matters on a bench is the dB the tone
+                // comes out LOW, the pre-emphasis that would cancel it (and
+                // the headroom that costs), where the first image actually
+                // sits, and the fact that a longer table SPENDS the
+                // frequency ceiling it buys resolution with.
+                + " The pin is a zero-order-hold staircase — it holds each"
+                + " code for a whole sample period, so the fundamental comes"
+                + " out LOW by "
+                + Math.Abs(plan.ZohDroopDb).ToString("0.000", CultureInfo.InvariantCulture)
+                + " dB (×" + plan.ZohGain.ToString("0.######", CultureInfo.InvariantCulture)
+                + ", at " + (plan.Fs / Math.Max(1e-12, plan.Fout)).ToString("0.0", CultureInfo.InvariantCulture)
+                + " samples per cycle). This is the IDEAL staircase alone;"
+                + " the analog chain is extra and is not modelled here."
+                + (plan.ZohPrecompGain > 1.0 && !double.IsInfinity(plan.ZohPrecompGain)
+                    ? " To cancel it the table would have to be pre-emphasised ×"
+                        + plan.ZohPrecompGain.ToString("0.####", CultureInfo.InvariantCulture)
+                        + " at this frequency — which costs "
+                        + (100.0 - 100.0 / plan.ZohPrecompGain).ToString("0.0", CultureInfo.InvariantCulture)
+                        + "% of full scale, so a full-scale table must shrink first."
+                    : "")
+                + " First image: " + EngineeringFormat.Format(plan.FirstImageHz, "Hz")
+                + " (fs − f), itself " + Math.Abs(plan.FirstImageDb).ToString("0.00", CultureInfo.InvariantCulture)
+                + " dB down — real, in the output, and only your"
+                + " reconstruction filter removes it."
+                + " Ceiling: S=" + fr.CutLength.ToString("N0", CultureInfo.InvariantCulture)
+                + " and K=" + fr.Cycles.ToString(CultureInfo.InvariantCulture)
+                + " cap this channel at " + EngineeringFormat.Format(plan.MaxInSpecFoutHz, "Hz")
+                + " with fs at the 1 Msps spec — the table length and the"
+                + " rate ceiling are ONE constraint (f = K·fs/S), not two."
                 + (plan.RateAboveSpec
                     ? " [!] fs = " + EngineeringFormat.Format(plan.Fs, "Hz")
                         + " is ABOVE the DAC's 1 Msps spec (the buffer settles a full-scale step in ~1.7 µs typ)"

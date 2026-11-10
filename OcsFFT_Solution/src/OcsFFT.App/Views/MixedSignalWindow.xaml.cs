@@ -107,6 +107,47 @@ namespace Enf.OcsFFT.App.Views
             public TextBlock ImpactText;
         }
 
+        /// <summary>R666 (MS-01): ONE math stage, flattened into plain
+        /// numbers so a worker can evaluate it without touching a single
+        /// WPF object. Everything the DSP needs is copied in on the UI
+        /// thread; nothing in here is a control.</summary>
+        private sealed class MathEvalJob
+        {
+            public int MathIndex;
+            public bool IsPeelerStage;
+            public MsoMathOp Op;
+            public MsoPeelerMode PeelerMode;
+            public double PeelerFreqHz;
+            public double PeelerBwHz;
+            public double PeelerTolPct;
+            public int PeelerHarmonics;
+            public bool PeelerOutputExtracted;
+            public int[] ReferenceBits;
+            public bool NeedsB;
+            /// <summary>Resolved here when the input is an analog or digital
+            /// slot; null when it is a MATH slot, which only the worker can
+            /// resolve because the upstream stage has not run yet.</summary>
+            public double[] VecA;
+            public double[] VecB;
+            public int AMathIndex = -1;
+            public int BMathIndex = -1;
+            /// <summary>R666 (MS-02): what had to be done to put this input
+            /// on the record's grid, in words, or null when it was already
+            /// native. It travels to the face with the result.</summary>
+            public string ANote;
+            public string BNote;
+            // ---- filled by the worker ----
+            public double[] Output;
+            public string Summary;
+            public MsoMathImpact Impact;
+            public string Refusal;
+        }
+
+        /// <summary>R282i's law, applied to the MSO math chain: a second
+        /// evaluation supersedes the first, and a delivery whose generation
+        /// has been retired draws nothing.</summary>
+        private int _mathGeneration;
+
         private ScopeTapHub.Tap _tap;
         private MixedCapture _capture;
 
@@ -1140,7 +1181,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 double[] srcVec = ExtractSlotVoltageVector(cardState.SourceASlot, n);
                 double estFc, estBw;
-                if (MsoSignalPeeler.AutoEstimateCarrierAndMod(srcVec, fs, cardState.PeelerMode, out estFc, out estBw))
+                // R666 (MS-02): the extractor refuses with null now instead
+                // of handing back fabricated zeros.
+                if (srcVec != null
+                    && MsoSignalPeeler.AutoEstimateCarrierAndMod(srcVec, fs, cardState.PeelerMode, out estFc, out estBw))
                 {
                     cardState.PeelerFreqHz = Math.Round(estFc, 2);
                     cardState.PeelerBwHz = Math.Round(estBw, 2);
@@ -1785,8 +1829,9 @@ namespace Enf.OcsFFT.App.Views
                 border.Child = sp;
                 MathCardsPanel.Children.Add(border);
 
-                visChk.Checked += delegate { cardState.Visible = true; ReevaluateAllMathCards(); };
-                visChk.Unchecked += delegate { cardState.Visible = false; ReevaluateAllMathCards(); };
+                // R666 (MS-01): visibility is a display property. Restyle.
+                visChk.Checked += delegate { cardState.Visible = true; RestyleAllMathCards(); };
+                visChk.Unchecked += delegate { cardState.Visible = false; RestyleAllMathCards(); };
                 sendArbBtn.Click += delegate { SendMathCardToArbEditor(cardState); };
                 midChk.Checked += delegate
                 {
@@ -1802,7 +1847,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     int idx = vdivCombo.SelectedIndex;
                     if (idx >= 0 && idx < AnalogVdivSteps.Length) cardState.VoltsPerDiv = AnalogVdivSteps[idx];
-                    ReevaluateAllMathCards();
+                    RestyleAllMathCards();   // R666 (MS-01): V/div moves no sample.
                 };
                 vdivCombo.LostFocus += delegate
                 {
@@ -1810,7 +1855,7 @@ namespace Enf.OcsFFT.App.Views
                     if (vdivCombo.SelectedIndex < 0 && TryParseMathScale(vdivCombo.Text, out customVpd) && customVpd >= 1e-5)
                     {
                         cardState.VoltsPerDiv = Math.Min(100.0, customVpd);
-                        ReevaluateAllMathCards();
+                        RestyleAllMathCards();   // R666 (MS-01): display only.
                     }
                 };
                 mScaleDown.Click += delegate { NudgeMathScale(cardState, -1.0); };
@@ -1930,7 +1975,7 @@ namespace Enf.OcsFFT.App.Views
                     if (TryParseEngineeringVolts(yBox.Text, out yv, out hadSuf))
                     {
                         cardState.YPosDiv = hadSuf ? (yv / Math.Max(1e-9, cardState.VoltsPerDiv)) : yv;
-                        ReevaluateAllMathCards();
+                        RestyleAllMathCards();   // R666 (MS-01): display only.
                     }
                 };
                 xBox.TextChanged += delegate
@@ -1939,7 +1984,7 @@ namespace Enf.OcsFFT.App.Views
                     if (double.TryParse((xBox.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out xv))
                     {
                         cardState.XSkewUs = xv;
-                        ReevaluateAllMathCards();
+                        RestyleAllMathCards();   // R666 (MS-01): display only.
                     }
                 };
                 rmBtn.Click += delegate
@@ -2018,7 +2063,7 @@ namespace Enf.OcsFFT.App.Views
                 : (sign * stepMag * UnitIndexVoltsScale(unitIdx) / vpd);
             card.YPosDiv = Math.Max(-4.35, Math.Min(4.35, card.YPosDiv + deltaDiv));
             if (card.YPosBox != null) card.YPosBox.Text = FormatAxisNumber(card.YPosDiv);
-            ReevaluateAllMathCards();
+            RestyleAllMathCards();   // R666 (MS-01): a nudge is not a re-demodulation.
         }
 
         private void NudgeMathScale(MathCardState card, double sign)
@@ -2049,7 +2094,7 @@ namespace Enf.OcsFFT.App.Views
                 card.VdivCombo.SelectedIndex = -1;
                 card.VdivCombo.Text = FormatMathScale(card.VoltsPerDiv);
             }
-            ReevaluateAllMathCards();
+            RestyleAllMathCards();   // R666 (MS-01): a nudge is not a re-demodulation.
         }
 
         private bool IsUnavailableDigitalSlot(int slot)
@@ -2076,6 +2121,38 @@ namespace Enf.OcsFFT.App.Views
                 return true;
             }
             return false;
+        }
+
+        /// <summary>R666 (MS-02): the length the samples of this slot were
+        /// actually acquired at, before anything put them on the record's
+        /// grid. -1 when the slot has nothing to say.</summary>
+        private int SlotNativeLength(int slot)
+        {
+            if (_capture == null || slot < 0 || slot >= MsoUnifiedChart.TotalSlotCount) return -1;
+            if (slot < MsoUnifiedChart.AnalogCount)
+                return slot < _capture.AnalogChannelCount && _capture.Analog[slot] != null
+                    ? _capture.Analog[slot].Length : -1;
+            if (slot >= MsoUnifiedChart.FirstDigitalSlot && slot < MsoUnifiedChart.FirstMathSlot)
+                return _capture.Words != null ? _capture.Words.Length : -1;
+            if (slot >= MsoUnifiedChart.FirstMathSlot)
+            {
+                int index = slot - MsoUnifiedChart.FirstMathSlot;
+                for (int i = 0; i < _mathCards.Count; i++)
+                    if (_mathCards[i].Active && _mathCards[i].MathIndex == index
+                        && _mathCards[i].EvaluatedSamples != null)
+                        return _mathCards[i].EvaluatedSamples.Length;
+            }
+            return -1;
+        }
+
+        /// <summary>R666 (MS-02): the sentence this operand must carry, or
+        /// null when it was already on the record's own grid.</summary>
+        private string SlotGridNote(int slot, int targetLength, string what)
+        {
+            int native = SlotNativeLength(slot);
+            if (native < 0) return null;
+            MsoMathEngine.GridProvenance p = MsoMathEngine.Describe(native, targetLength, what);
+            return p.Native ? null : p.Note;
         }
 
         private double[] ExtractSlotVoltageVector(int slot, int targetLength)
@@ -2105,6 +2182,57 @@ namespace Enf.OcsFFT.App.Views
             return null;
         }
 
+        /// <summary>R666 (MS-01): REDRAW THE CARDS, COMPUTE NOTHING.
+        ///
+        /// V/div, Y position, X skew, visibility and the midline are
+        /// DISPLAY properties: not one of them changes a sample. They
+        /// nevertheless called ReevaluateAllMathCards(), which re-ran the
+        /// whole DSP chain of EVERY active card -- the Costas loop, the
+        /// outward lobe scan (up to 512 full-record power evaluations per
+        /// tone, each O(n)), the 42-parameter Wiener solve. Nudging a math
+        /// trace half a division re-demodulated the capture.
+        ///
+        /// This is the display half, and it is the ONLY thing those knobs
+        /// are allowed to call. It republishes nothing: the samples the
+        /// chart already holds are still the right samples.</summary>
+        private void RestyleAllMathCards()
+        {
+            for (int i = 0; i < _mathCards.Count; i++)
+            {
+                MathCardState card = _mathCards[i];
+                if (card == null || !card.Active) continue;
+                int slot = MsoUnifiedChart.FirstMathSlot + card.MathIndex;
+                string badge = "M" + (card.MathIndex + 1).ToString(CultureInfo.InvariantCulture);
+                MsoChart.ConfigureSlot(slot, card.Visible, card.VoltsPerDiv, card.YPosDiv,
+                    card.XSkewUs * 1e-6, badge);
+                MsoChart.SetSlotMidlineVisible(slot, card.ShowMidline);
+            }
+            SyncCursorReferenceScale();
+        }
+
+        /// <summary>R666 (MS-01): THE MSO MATH CHAIN LEAVES THE UI THREAD.
+        ///
+        /// Every stage of this chain is a full-record DSP pass, and some of
+        /// them are expensive in a way no button can suggest. One tone lock
+        /// alone (RefineTonePeakHz) evaluates the windowed power of the
+        /// WHOLE record at up to 512 scan points plus 28 golden-section
+        /// probes: 540 x n multiply-accumulates for ONE tone, which on a
+        /// 524,288-sample record is ~283 million operations. The 41-tap
+        /// Wiener canceller builds a 42x42 normal matrix in one pass of
+        /// n x 41 x 42 ~= 903 million accumulations on the same record.
+        /// Every one of those ran inside the Click/SelectionChanged handler
+        /// that asked for it, with the window frozen and no way to cancel.
+        ///
+        /// Now: the UI thread flattens each stage into a MathEvalJob
+        /// (plain numbers and arrays, no controls), the chain is walked on
+        /// a worker, and the delivery is marshalled back. The generation
+        /// guard is R282i's -- a second request supersedes the first, and a
+        /// retired delivery draws nothing.
+        ///
+        /// The DAG contract is unchanged and is still enforced: a stage may
+        /// only consume a LOWER-numbered stage, so the worker can resolve
+        /// math inputs from its own results in index order and no cycle or
+        /// previous-pass value can enter.</summary>
         private void ReevaluateAllMathCards()
         {
             int n = _capture != null ? _capture.SampleCount : 0;
@@ -2121,6 +2249,9 @@ namespace Enf.OcsFFT.App.Views
                 ordered[i].LastPeelerSummary = null;
             }
             Array.Sort(ordered, delegate(MathCardState a, MathCardState b) { return a.MathIndex.CompareTo(b.MathIndex); });
+
+            var jobs = new List<MathEvalJob>();
+            var cards = new List<MathCardState>();
             for (int i = 0; i < ordered.Length; i++)
             {
                 MathCardState card = ordered[i];
@@ -2128,12 +2259,15 @@ namespace Enf.OcsFFT.App.Views
                 int slot = MsoUnifiedChart.FirstMathSlot + card.MathIndex;
                 string badge = "M" + (card.MathIndex + 1).ToString(CultureInfo.InvariantCulture);
 
+                // The display properties belong to the chart whatever the
+                // evaluation decides, and they are published without it.
+                MsoChart.ConfigureSlot(slot, card.Visible, card.VoltsPerDiv, card.YPosDiv, card.XSkewUs * 1e-6, badge);
+                MsoChart.SetSlotMidlineVisible(slot, card.ShowMidline);
+
                 if (n <= 0 || !(fs > 0.0))
                 {
                     card.EvaluatedSamples = null;
                     MsoChart.SetMathSlotData(card.MathIndex, null, 0.0, badge);
-                    MsoChart.ConfigureSlot(slot, card.Visible, card.VoltsPerDiv, card.YPosDiv, card.XSkewUs * 1e-6, badge);
-                    MsoChart.SetSlotMidlineVisible(slot, card.ShowMidline);
                     string reason = card.IsPeelerStage
                         ? "Capture or load a record to run " + MsoSignalPeeler.ModeDisplayName(card.PeelerMode) + "."
                         : "Capture or open a record to evaluate " + MsoMathEngine.OperatorSymbol(card.Op) + ".";
@@ -2151,8 +2285,17 @@ namespace Enf.OcsFFT.App.Views
                 // cannot form a cycle or consume a previous-pass result.
                 bool invalidA = card.SourceASlot >= slot && card.SourceASlot < MsoUnifiedChart.TotalSlotCount;
                 bool invalidB = needsB && card.SourceBSlot >= slot && card.SourceBSlot < MsoUnifiedChart.TotalSlotCount;
-                if (invalidA || invalidB || IsUnavailableMathInput(card.SourceASlot)
-                    || (needsB && IsUnavailableMathInput(card.SourceBSlot)))
+                // R666 (MS-01): a MATH input cannot be judged here -- the
+                // stage that produces it has not run yet in this pass. Only
+                // the non-math inputs are resolved on the UI thread; the
+                // worker refuses an upstream stage that produced nothing.
+                bool aIsMath = card.SourceASlot >= MsoUnifiedChart.FirstMathSlot
+                    && card.SourceASlot < MsoUnifiedChart.TotalSlotCount;
+                bool bIsMath = card.SourceBSlot >= MsoUnifiedChart.FirstMathSlot
+                    && card.SourceBSlot < MsoUnifiedChart.TotalSlotCount;
+                if (invalidA || invalidB
+                    || (!aIsMath && IsUnavailableMathInput(card.SourceASlot))
+                    || (needsB && !bIsMath && IsUnavailableMathInput(card.SourceBSlot)))
                 {
                     card.EvaluatedSamples = null;
                     MsoChart.SetMathSlotData(card.MathIndex, null, 0.0, badge);
@@ -2163,55 +2306,151 @@ namespace Enf.OcsFFT.App.Views
                     if (card.ImpactText != null) card.ImpactText.Text = reason;
                     continue;
                 }
-                double[] vecA = ExtractSlotVoltageVector(card.SourceASlot, n);
-                if (card.IsPeelerStage)
+
+                MathEvalJob job = new MathEvalJob
                 {
-                    double[] refB = MsoSignalPeeler.UsesReferenceChannel(card.PeelerMode)
-                        ? ExtractSlotVoltageVector(card.SourceBSlot, n)
-                        : null;
+                    MathIndex = card.MathIndex,
+                    IsPeelerStage = card.IsPeelerStage,
+                    Op = card.Op,
+                    PeelerMode = card.PeelerMode,
+                    PeelerFreqHz = card.PeelerFreqHz,
+                    PeelerBwHz = card.PeelerBwHz,
+                    PeelerTolPct = card.PeelerTolPct,
+                    PeelerHarmonics = card.PeelerHarmonics,
+                    PeelerOutputExtracted = card.PeelerOutputExtracted,
+                    NeedsB = needsB,
+                    // R654 (MS-05): null on every real capture -- a BER
+                    // without a known pattern is a self-graded exam.
+                    ReferenceBits = card.PeelerMode == MsoPeelerMode.DemodBpskCostas
+                        ? _bpskReferenceBits : null,
+                    AMathIndex = aIsMath ? card.SourceASlot - MsoUnifiedChart.FirstMathSlot : -1,
+                    BMathIndex = (needsB && bIsMath) ? card.SourceBSlot - MsoUnifiedChart.FirstMathSlot : -1
+                };
+                job.VecA = aIsMath ? null : ExtractSlotVoltageVector(card.SourceASlot, n);
+                job.VecB = (needsB && !bIsMath) ? ExtractSlotVoltageVector(card.SourceBSlot, n) : null;
+                // R666 (MS-02): a cross-domain operand is a RESAMPLED
+                // operand, and the card says so rather than presenting the
+                // answer as if both inputs had been measured on one clock.
+                job.ANote = SlotGridNote(card.SourceASlot, n, "source A");
+                job.BNote = needsB ? SlotGridNote(card.SourceBSlot, n, "source B") : null;
+                jobs.Add(job);
+                cards.Add(card);
+
+                MsoChart.SetMathSlotData(card.MathIndex, null, 0.0, badge);
+                if (card.ImpactText != null)
+                {
+                    card.ImpactText.Text = "evaluating " + n.ToString("N0", CultureInfo.InvariantCulture)
+                        + " sample(s)\u2026";
+                }
+            }
+
+            SyncCursorReferenceScale();
+            if (jobs.Count == 0) return;
+
+            int generation = ++_mathGeneration;
+            int sampleCount = n;
+            double rate = fs;
+            MathEvalJob[] work = jobs.ToArray();
+            MathCardState[] owners = cards.ToArray();
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                EvaluateMathJobs(work, rate, sampleCount);
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    ApplyMathJobs(generation, work, owners, rate);
+                }));
+            });
+        }
+
+        /// <summary>R666 (MS-01): the worker body. It sees plain arrays and
+        /// plain numbers, and it resolves a math input from THIS pass's
+        /// results -- never from a card, never from the chart.</summary>
+        private static void EvaluateMathJobs(MathEvalJob[] jobs, double fs, int n)
+        {
+            var produced = new Dictionary<int, double[]>();
+            for (int i = 0; i < jobs.Length; i++)
+            {
+                MathEvalJob job = jobs[i];
+                double[] vecA = job.VecA;
+                if (job.AMathIndex >= 0)
+                {
+                    double[] upstream;
+                    vecA = produced.TryGetValue(job.AMathIndex, out upstream) && upstream != null
+                        ? MsoMathEngine.AlignAnalogLength(upstream, n) : null;
+                }
+                double[] vecB = job.VecB;
+                if (job.NeedsB && job.BMathIndex >= 0)
+                {
+                    double[] upstream;
+                    vecB = produced.TryGetValue(job.BMathIndex, out upstream) && upstream != null
+                        ? MsoMathEngine.AlignAnalogLength(upstream, n) : null;
+                }
+                if (vecA == null || (job.NeedsB && vecB == null))
+                {
+                    job.Refusal = "Input is unavailable on this board/capture or an upstream math stage.";
+                    continue;
+                }
+
+                if (job.IsPeelerStage)
+                {
                     MsoPeelerRequest preq = new MsoPeelerRequest
                     {
-                        Mode = card.PeelerMode,
+                        Mode = job.PeelerMode,
                         SampleRateHz = fs,
-                        ApproxFreqHz = card.PeelerFreqHz,
-                        BandwidthOrModHz = card.PeelerBwHz,
-                        SearchTolerancePct = card.PeelerTolPct,
-                        Harmonics = card.PeelerHarmonics,
-                        OutputExtractedLayer = card.PeelerOutputExtracted,
-                        // R654 (MS-05): null on every real capture — a BER
-                        // without a known pattern is a self-graded exam.
-                        ReferenceBits = card.PeelerMode == MsoPeelerMode.DemodBpskCostas
-                            ? _bpskReferenceBits : null
+                        ApproxFreqHz = job.PeelerFreqHz,
+                        BandwidthOrModHz = job.PeelerBwHz,
+                        SearchTolerancePct = job.PeelerTolPct,
+                        Harmonics = job.PeelerHarmonics,
+                        OutputExtractedLayer = job.PeelerOutputExtracted,
+                        ReferenceBits = job.ReferenceBits
                     };
-                    MsoPeelerResult pres = MsoSignalPeeler.Process(vecA, refB, preq);
-                    card.EvaluatedSamples = pres.OutputSamples;
-                    card.LastPeelerSummary = pres.TelemetrySummary;
-
-                    MsoChart.SetMathSlotData(card.MathIndex, pres.OutputSamples, fs, badge);
-                    MsoChart.ConfigureSlot(slot, card.Visible, card.VoltsPerDiv, card.YPosDiv, card.XSkewUs * 1e-6, badge);
-                    MsoChart.SetSlotMidlineVisible(slot, card.ShowMidline);
-                    if (card.ImpactText != null)
-                    {
-                        card.ImpactText.Text = pres.TelemetrySummary;
-                    }
+                    MsoPeelerResult pres = MsoSignalPeeler.Process(vecA, vecB, preq);
+                    job.Output = pres.OutputSamples;
+                    job.Summary = pres.TelemetrySummary;
                 }
                 else
                 {
-                    double[] vecB = MsoMathEngine.UsesSecondOperand(card.Op)
-                        ? ExtractSlotVoltageVector(card.SourceBSlot, n)
-                        : null;
-                    MsoMathResult res = MsoMathEngine.Evaluate(vecA, vecB, card.Op, fs);
-                    card.EvaluatedSamples = res.Samples;
-                    card.LastImpact = res.Impact;
-
-                    MsoChart.SetMathSlotData(card.MathIndex, res.Samples, fs, badge);
-                    MsoChart.ConfigureSlot(slot, card.Visible, card.VoltsPerDiv, card.YPosDiv, card.XSkewUs * 1e-6, badge);
-                    MsoChart.SetSlotMidlineVisible(slot, card.ShowMidline);
-                    if (card.ImpactText != null && res.Impact != null)
-                    {
-                        card.ImpactText.Text = res.Impact.SummaryText;
-                    }
+                    MsoMathResult res = MsoMathEngine.Evaluate(vecA, vecB, job.Op, fs);
+                    job.Output = res.Samples;
+                    job.Impact = res.Impact;
+                    job.Summary = res.Impact != null ? res.Impact.SummaryText : null;
                 }
+                produced[job.MathIndex] = job.Output;
+            }
+        }
+
+        /// <summary>R666 (MS-01): the delivery. A retired generation draws
+        /// nothing -- the capture or the settings that produced it are no
+        /// longer what the window is showing.</summary>
+        private void ApplyMathJobs(int generation, MathEvalJob[] jobs, MathCardState[] owners, double fs)
+        {
+            if (generation != _mathGeneration) return;
+            for (int i = 0; i < jobs.Length; i++)
+            {
+                MathEvalJob job = jobs[i];
+                MathCardState card = owners[i];
+                if (card == null || !card.Active) continue;
+                string badge = "M" + (card.MathIndex + 1).ToString(CultureInfo.InvariantCulture);
+                if (job.Refusal != null)
+                {
+                    card.EvaluatedSamples = null;
+                    MsoChart.SetMathSlotData(card.MathIndex, null, 0.0, badge);
+                    if (card.IsPeelerStage) card.LastPeelerSummary = job.Refusal;
+                    if (card.ImpactText != null) card.ImpactText.Text = job.Refusal;
+                    continue;
+                }
+                card.EvaluatedSamples = job.Output;
+                // R666 (MS-02): the grid note is part of the result, not a
+                // footnote -- an answer computed across two clocks is a
+                // different kind of answer from one computed on one.
+                string grid = job.ANote;
+                if (job.BNote != null) grid = grid == null ? job.BNote : (grid + " " + job.BNote);
+                string summary = job.Summary;
+                if (grid != null) summary = (summary == null ? "" : summary + " \u00b7 ") + grid;
+                if (job.IsPeelerStage) card.LastPeelerSummary = summary;
+                else card.LastImpact = job.Impact;
+                MsoChart.SetMathSlotData(card.MathIndex, job.Output, fs, badge);
+                if (card.ImpactText != null && summary != null) card.ImpactText.Text = summary;
             }
             SyncCursorReferenceScale();
         }

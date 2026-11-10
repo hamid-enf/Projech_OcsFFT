@@ -99,16 +99,85 @@ namespace Enf.OcsFFT.Core.Signals
                 && op != MsoMathOp.DerivativePerSecond && op != MsoMathOp.IntegralSeconds;
         }
 
+        /// <summary>R666 (MS-02): WHAT PUTTING TWO DOMAINS ON ONE GRID
+        /// ACTUALLY DID. A digital lane is sampled on the digital clock and
+        /// an analog channel on the analog clock; making them one array is
+        /// a RESAMPLE, and the only resample here is nearest-sample index
+        /// truncation -- idx = (int)(i * srcLen / targetLength). That is
+        /// not interpolation and never was. It costs up to one whole source
+        /// sample of timing error per point, it is not a filter so it
+        /// aliases whatever sits above the new Nyquist, and on top of all
+        /// of it the SKEW between the two acquisition domains is unknown
+        /// unless a shared trigger and clock were proved -- which this code
+        /// cannot prove and must not assume.
+        ///
+        /// The arithmetic is unchanged (changing it would change every
+        /// shipped result). What changes is that it now SAYS what it did,
+        /// and callers carry that sentence to the face. Describe() is the
+        /// one place that sentence is written.</summary>
+        public sealed class GridProvenance
+        {
+            /// <summary>True when the source already sat on the target grid
+            /// and not a single sample was invented or dropped.</summary>
+            public bool Native;
+            public int SourceLength;
+            public int TargetLength;
+            /// <summary>Worst timing error of the nearest-sample mapping, in
+            /// target samples (0 when native).</summary>
+            public double WorstShiftSamples;
+            public string Note;
+        }
+
+        /// <summary>R666 (MS-02): the sentence that must travel with any
+        /// vector this class put on a foreign grid.</summary>
+        public static GridProvenance Describe(int sourceLength, int targetLength, string what)
+        {
+            var p = new GridProvenance
+            {
+                SourceLength = sourceLength,
+                TargetLength = targetLength,
+                Native = sourceLength == targetLength && targetLength > 0
+            };
+            if (p.Native)
+            {
+                p.WorstShiftSamples = 0.0;
+                p.Note = null;
+                return p;
+            }
+            if (targetLength <= 0 || sourceLength <= 0)
+            {
+                p.WorstShiftSamples = double.NaN;
+                p.Note = what + ": no samples to place on the grid.";
+                return p;
+            }
+            double ratio = (double)sourceLength / targetLength;
+            // The mapped source index is floor(i * ratio): the sample used
+            // can sit up to one source sample behind the requested instant.
+            p.WorstShiftSamples = ratio;
+            p.Note = what + " was nearest-sample resampled "
+                + sourceLength.ToString("N0", CultureInfo.InvariantCulture) + " \u2192 "
+                + targetLength.ToString("N0", CultureInfo.InvariantCulture)
+                + " (no interpolation, no anti-alias filter; up to "
+                + ratio.ToString("0.###", CultureInfo.InvariantCulture)
+                + " source sample of timing error per point), and the skew between the"
+                + " acquisition domains is unknown unless a shared trigger and clock were proved.";
+            return p;
+        }
+
         /// <summary>Project a digital lane bit out of packed bus words onto an analog-compatible
         /// voltage array [0 .. logicHighVolts] aligned to targetLength.</summary>
         public static double[] DigitalLaneToVolts(uint[] digitalWords, int lane, int targetLength, double logicHighVolts)
         {
             if (targetLength <= 0) return new double[0];
-            var res = new double[targetLength];
+            // R666 (MS-02): a missing lane is NOT a lane held low. Returning
+            // an array of zeros handed the math engine a fabricated logic
+            // level that it cannot tell from a measured one; the caller's
+            // own "input unavailable" path is the honest answer.
             if (digitalWords == null || digitalWords.Length == 0 || lane < 0 || lane >= 32)
             {
-                return res;
+                return null;
             }
+            var res = new double[targetLength];
             double vHigh = (double.IsNaN(logicHighVolts) || double.IsInfinity(logicHighVolts) || logicHighVolts <= 0.0)
                 ? DefaultLogicHighVolts : logicHighVolts;
             uint mask = 1u << lane;
@@ -138,7 +207,8 @@ namespace Enf.OcsFFT.Core.Signals
         public static double[] AlignAnalogLength(double[] source, int targetLength)
         {
             if (targetLength <= 0) return new double[0];
-            if (source == null || source.Length == 0) return new double[targetLength];
+            // R666 (MS-02): a missing source is NOT a measured zero volts.
+            if (source == null || source.Length == 0) return null;
             if (source.Length == targetLength)
             {
                 var copy = new double[targetLength];
