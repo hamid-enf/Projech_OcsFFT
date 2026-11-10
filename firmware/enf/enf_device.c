@@ -66,15 +66,54 @@ void ENF_CtlFeed(ENF_Device *dev, const uint8_t *data, uint16_t len)
     ENF_CtlParse(&dev->parser, data, len, on_frame, dev);
 }
 
-/* P0 only. Split before multiplying: elapsed_us*rate overflowed after
- * roughly 107 days at 2 MS/s even though the session cursor was u64. */
-static uint64_t p0_target(uint64_t elapsed_us, uint32_t rate)
+/* ---- A-FW-04 (R661): the exact paced step ----------------------------
+ * How many samples the paced source produced since the previous poll.
+ * Three properties the old estimate did not have:
+ *
+ *   EXACT   the microsecond remainder is carried, so N polls of 1.5
+ *           sample-times produce exactly the same count as one poll of
+ *           1.5N - no rounding is thrown away, and none is invented.
+ *   BOUNDED a single step may not exceed ENF_P0_STEP_MAX_US. A larger
+ *           one is a clock fault; it is counted and clamped, never
+ *           converted into a backlog of imaginary samples.
+ *   SIGNED  a clock that moves backwards contributes ZERO and says so,
+ *           rather than being clamped into silence.
+ *
+ * Returns the sample count; *fault is set when the step was refused.
+ * The arithmetic cannot overflow: step_us <= 1e6 and rate <= 20e6, so
+ * the product is at most 2e13, comfortably inside u64. The old absolute
+ * estimate had to split the multiply before performing it, because
+ * elapsed_us * rate overflowed after about 107 days at 2 MS/s; bounding
+ * the STEP removes that hazard at the source rather than working around
+ * it, so the split is gone with the estimate it protected. */
+static uint64_t p0_step(ENF_Device *dev, uint64_t now, uint8_t *fault)
 {
-    uint64_t seconds = elapsed_us / 1000000ull;
-    uint64_t fraction = ((elapsed_us % 1000000ull) * rate) / 1000000ull;
-    if (rate == 0u) return 0u;
-    if (seconds > (UINT64_MAX - fraction) / rate) return UINT64_MAX;
-    return seconds * rate + fraction;
+    uint64_t step_us, units;
+    uint32_t rate = dev->cfg.rate;
+
+    *fault = 0u;
+    if (rate == 0u) {
+        dev->p0_last_us = now;
+        return 0u;
+    }
+    if (now < dev->p0_last_us) {
+        /* The clock went backwards. Production is not negative, so this
+         * contributes nothing - but it is recorded, because a timer that
+         * runs backwards is a fact the host is entitled to know. */
+        if (dev->p0_clock_backsteps != UINT32_MAX) dev->p0_clock_backsteps++;
+        dev->p0_last_us = now;
+        return 0u;
+    }
+    step_us = now - dev->p0_last_us;
+    if (step_us > (uint64_t)ENF_P0_STEP_MAX_US) {
+        if (dev->p0_clock_jumps != UINT32_MAX) dev->p0_clock_jumps++;
+        step_us = (uint64_t)ENF_P0_STEP_MAX_US;
+        *fault = 1u;
+    }
+    dev->p0_last_us = now;
+    units = step_us * (uint64_t)rate + dev->p0_carry_us;
+    dev->p0_carry_us = units % 1000000ull;
+    return units / 1000000ull;
 }
 
 void ENF_Poll(ENF_Device *dev)
@@ -156,8 +195,15 @@ void ENF_Poll(ENF_Device *dev)
                     ENF_StreamDataBatch(dev, dev->pack_pos, avail, 0);
             }
         } else {
-            uint64_t elapsed = now >= dev->t0_us ? now - dev->t0_us : 0u;
-            uint64_t target = p0_target(elapsed, dev->cfg.rate);
+            /* A-FW-04 (R661): an EXACT counter, not a re-derived estimate. */
+            uint8_t clock_fault = 0u;
+            uint64_t step = p0_step(dev, now, &clock_fault);
+            uint64_t target = (step > UINT64_MAX - dev->produced)
+                              ? UINT64_MAX : dev->produced + step;
+            if (clock_fault && !dev->overflow_evented) {
+                dev->overflow_evented = 1;
+                (void)ENF_EmitOverflowEvent(dev);
+            }
             if (target > dev->produced) {
                 uint16_t k = (dev->cfg.transfer != ENF_TM_RAW) ? dev->cfg.k : 1;
                 uint64_t backlog = ((target - dev->pack_pos) / k) * k;

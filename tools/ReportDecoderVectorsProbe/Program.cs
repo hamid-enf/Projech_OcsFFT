@@ -1,5 +1,12 @@
 // The report's archived RLE fixtures, run through real Core decoders.
 // Internal-roundtrip vectors are synthetic, not independent standards proof.
+//
+// R661: the two long-standing "disputes" here - the CAN FD CRC-17 and the
+// Manchester convention name - were adjudicated against independent
+// authorities rather than left recorded. See
+// tools/mirrors/mirror_r661_vector_adjudication.py. One went the product's
+// way and one went the vector's way; both are now settled, and the
+// comments below say which and why.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -104,19 +111,42 @@ internal static class ReportVectors
                         string hexPayload = string.Join(" ", formatted.ToArray());
                         ok &= r.Rows.Count == 1 && Text(r, 0, "can", "0x" + Hex(e.GetProperty("id").GetInt32(), 3), hexPayload, "CRC OK", "ACK"); break;
                     case "canfd_id123_12B_brs":
-                        // This is a regression check for the OBSERVED discrepancy,
-                        // not evidence that either CRC/switch interpretation is correct.
-                        // If it changes, investigate against an independent authority.
+                        // R661 ADJUDICATED THIS. It is no longer an open
+                        // discrepancy: tools/mirrors/mirror_r661_vector_adjudication.py
+                        // implements CRC-17 from ISO 11898-1, validates that
+                        // implementation against the CANalyzer-verified anchor
+                        // (ID 0x5AA, 8 x 0xFF, BRS on -> 98 stuffed bits, count
+                        // field 1100, CRC17 0x6BD) and only then judges.
+                        //
+                        // Verdict: 0xC893 is CORRECT and the product computes it.
+                        // The vector's wire carries 0x18E21, which is exactly what
+                        // a generator produces when it leaves the 4-bit stuff-count
+                        // field out of the CRC input - a field ISO 11898-1 requires.
+                        // So the VECTOR is defective and this refusal is the decoder
+                        // behaving correctly. The assertion stays, with its meaning
+                        // changed from "an unexplained difference" to "a known-bad
+                        // fixture that must keep being rejected".
                         ok &= r.Rows.Count == 1 && Text(r, 0, "error", "CAN FD CRC17 error", "want 0xC893", "got 0x18E21");
                         break;
                     case "nec_addr00_cmd16":
                         ok &= r.Rows.Count == 1 && Text(r, 0, "nec-frame", "addr 0x" + Hex(e.GetProperty("address").GetInt32(), 2), "cmd 0x" + Hex(e.GetProperty("command").GetInt32(), 2)); break;
                     case "manchester_ieee8023":
-                        int[] bytes = Bytes(e.GetProperty("bytes")); bool complemented = ByteRows(r, bytes, true);
-                        f.Config.SetOption("convention", "thomas"); DecoderResult risingOne = f.Decoder.Decode(f.Capture, f.Config);
-                        // The archived vector calls 1=rising 'IEEE802.3'; product calls it Thomas.
-                        // Test the observable directional mapping, but do not adjudicate the standard name here.
-                        ok &= complemented && ByteRows(risingOne, bytes, false) && Bounded(risingOne, f.Capture);
+                        // R661 ADJUDICATED THIS TOO, and the vector won.
+                        // IEEE 802.3 is 0 = high-to-low at mid-bit and
+                        // 1 = low-to-high; G.E. Thomas is the reverse. The
+                        // product had the two names swapped in the decoder, in
+                        // the firmware engine and in the self-test's own wire
+                        // generator - so every round trip passed while every
+                        // name was wrong, and a user who picked IEEE 802.3 to
+                        // read an Ethernet-style link got every bit inverted.
+                        //
+                        // With the names corrected, the vector's bytes now come
+                        // back AS THEMSELVES under ieee8023, and reading the
+                        // same wire as Thomas gives the complement.
+                        int[] bytes = Bytes(e.GetProperty("bytes"));
+                        bool direct = ByteRows(r, bytes, false);
+                        f.Config.SetOption("convention", "thomas"); DecoderResult asThomas = f.Decoder.Decode(f.Capture, f.Config);
+                        ok &= direct && ByteRows(asThomas, bytes, true) && Bounded(asThomas, f.Capture);
                         break;
                     case "dmx512_start0_4slots":
                         int[] slots = Bytes(e.GetProperty("slots")); ok &= r.Rows.Count == slots.Length + 1 && Text(r, 0, "dmx-frame", "SC 0x" + Hex(e.GetProperty("start_code").GetInt32(), 2), slots.Length + " slots");

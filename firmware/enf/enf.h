@@ -940,7 +940,12 @@ typedef struct {
     uint8_t  ws_lane;        /* I2S word select */
     uint8_t  tms_lane;       /* JTAG */
     uint8_t  tdo_lane;       /* JTAG */
-    uint8_t  ieee;           /* MANCHESTER: 1 = IEEE 802.3, 0 = G.E. Thomas */
+    /* MANCHESTER: 1 = IEEE 802.3, 0 = G.E. Thomas.
+     * R661: IEEE 802.3 is 0 = HIGH-to-LOW at mid-bit, 1 = LOW-to-HIGH.
+     * Thomas (1949) is the reverse. Both ends of this product had the
+     * two names swapped until R661 adjudicated the archived vector's
+     * complaint against the standard. */
+    uint8_t  ieee;
     uint8_t  active_low;     /* NEC IR: the carrier burst pulls the line low */
     uint8_t  rising;         /* PARALLEL: latch on the rising strobe */
     /* R660: I2S frame format. 0 = left-justified (the MSB is valid on
@@ -1260,6 +1265,64 @@ typedef struct ENF_AdcStartFault {
     uint32_t revision, actual_res, expected_res;
 } ENF_AdcStartFault;
 
+/* ---- A-FW-09 (R661): EVERY START REFUSAL EXPLAINS ITSELF -------------
+ * The stages above describe the ONE refusal that reaches silicon: the
+ * port's engine_start said no. START has ten other ways to refuse, and
+ * until R661 every one of them returned a bare status byte. Five of
+ * them return ERR_PARAM, so a host that got ERR_PARAM could not tell a
+ * bad packed-RAW resolution from an oversized K from an empty channel
+ * mask - it had to guess, and the row said so: "the host explains SOME
+ * refusals".
+ *
+ * These are the other ten, reported in the SAME additive body with
+ * version 2. They occupy 0x80.. so that even a reader which ignores the
+ * version byte cannot confuse a library substage with an ADC stage.
+ * hal_status is 0xFF throughout: no HAL call was made, because none of
+ * these refusals ever reached the hardware. */
+#define ENF_START_SUB_BAD_LEN         0x81u  /* payload is neither 0 nor 4 */
+#define ENF_START_SUB_PACKED_MAGIC    0x82u  /* the 'PK' magic is wrong */
+#define ENF_START_SUB_NO_CONFIG       0x83u  /* the config-first law */
+#define ENF_START_SUB_BUSY_FREEZE     0x84u  /* an engine fault is latched */
+#define ENF_START_SUB_BUSY_QUIESCE    0x85u  /* outputs are quiesced */
+#define ENF_START_SUB_BUSY_MAXPERF    0x86u  /* Max-Performance mode holds it */
+#define ENF_START_SUB_ALREADY         0x87u  /* already streaming */
+#define ENF_START_SUB_PORT_PAIRING    0x88u  /* wide callbacks half-supplied */
+#define ENF_START_SUB_PACKED_FORMAT   0x89u  /* packed RAW vs transfer/res */
+#define ENF_START_SUB_PACKED_UNAVAIL  0x8Au  /* the port cannot pack */
+#define ENF_START_SUB_K_TOO_BIG       0x8Bu  /* one window exceeds the budget */
+#define ENF_START_SUB_EMPTY_MASK      0x8Cu  /* no channel selected */
+#define ENF_START_SUB_LINK_BUDGET     0x8Du  /* B3: the aggregate exceeds the link */
+
+/* ---- B3 (R661): THE AGGREGATE FORMULA, MEASURED ----------------------
+ * The package shipped an ESTIMATE: "100BASE-TX sustains ~80 Mbit/s of
+ * design budget, so RAW 16-bit fits ~5 MS/s" (R242). That number was
+ * never confirmed against what this firmware actually puts on the wire,
+ * and the row said so: an estimate is not a measured capacity.
+ *
+ * It is measured now. Every datagram costs a 20-byte header plus three
+ * bytes of chunk header PER ACTIVE CHANNEL, and carries whole samples
+ * only, so the real cost of a session is
+ *
+ *     bytes = D * (20 + 3*C) + grid * C * window_bytes / window_grid
+ *
+ * where D is the datagram count implied by how many grid samples fit in
+ * one datagram. ENF_StreamWireBytes() computes exactly that, and
+ * r661_b3_aggregate_bench() asserts it against the bytes the packer
+ * really emits for every transfer mode and channel count - not within a
+ * tolerance, byte for byte.
+ *
+ * The overhead is NOT negligible and it is NOT constant: it grows with
+ * the channel count, because each extra channel adds its own chunk
+ * header to every datagram. At 3 channels of RAW it is 2.1%, which is
+ * the difference between fitting a rate and dropping it. */
+#define ENF_LINK_BUDGET_BPS   10000000u   /* 80 Mbit/s of 100BASE-TX, /8 */
+
+uint32_t ENF_StreamGridPerDatagram(uint8_t nch, uint8_t transfer, uint16_t k);
+uint64_t ENF_StreamWireBytes(uint8_t nch, uint8_t transfer, uint16_t k,
+                             uint64_t grid);
+uint64_t ENF_StreamAggregateBps(uint8_t nch, uint8_t transfer, uint16_t k,
+                                uint32_t rate_hz);
+
 typedef struct ENF_Port {
     void *ctx;
     /* Send one UDP datagram (the stream plane, device -> PC only).
@@ -1421,6 +1484,54 @@ typedef struct ENF_Port {
      * loss accounting across wrap. A sample64 hook is optional; otherwise
      * sample_fn receives the low 32 bits (valid for the STM32's power-of-two
      * rings and the P0 pattern, not for arbitrary modulo ring sizes). */
+    /* ---- A-FW-02 (R661): THE RING CONTRACT ---------------------------
+     * The row asked for a contract and a bench for the ring and for
+     * multiple laps. This is the contract; the bench is
+     * r661_ring_lap_bench() in tests/test_host.c, which drives forty
+     * laps of an 8192-unit ring with the producer deliberately
+     * outrunning the drain.
+     *
+     * THE ARRANGEMENT. The ADC writes into a double-buffered (DBM) DMA
+     * region; each transfer-complete interrupt retires one half. The
+     * port, not this library, owns that silicon: the library never sees
+     * a half, a lap, or an IRQ. It sees one number.
+     *
+     * WHAT engine_status64 MUST MEAN. W is the ABSOLUTE count of grid
+     * samples written since this session's START - one grid unit is one
+     * sample per active channel - and it is MONOTONE. It is not a ring
+     * offset and it is not reduced modulo the depth: the whole point of
+     * the wide callback is that a lap is a number that keeps going up,
+     * so "advanced by 100" can never be confused with "advanced by
+     * 2^32 + 100". With three engines running, W is the MINIMUM over
+     * them, because the slowest channel paces the common grid; a faster
+     * channel that has lapped further is reported on a later poll, not
+     * guessed at now.
+     *
+     * WHAT *lost MUST MEAN. The grid samples the pack cursor will never
+     * see because the DMA overwrote them before the main loop drained
+     * them. It is reported EXACTLY ONCE, at the poll that discovers it,
+     * and it is cleared by the act of reporting. A port that keeps
+     * returning the same loss double-counts; a port that forgets it
+     * under-counts. Both show up as a broken accounting identity.
+     *
+     * THE IDENTITY THE LIBRARY GUARANTEES IN RETURN.
+     *
+     *     pack_pos == sent + dropped        at every poll, exactly
+     *
+     * Everything the pack cursor has passed was either sent or
+     * overwritten; there is no third outcome and no rounding. Samples
+     * between pack_pos and produced are PENDING, which is a healthy
+     * backlog and not a loss. A refused datagram commits nothing: the
+     * cursor stays put and the span is retried, so backpressure never
+     * becomes silent loss (R659).
+     *
+     * WHY THE LEGACY 32-BIT PATH CANNOT PROVE THIS. engine_status
+     * returns a u32 that the library must unwrap by assuming any
+     * forward movement smaller than half the domain is real. That
+     * assumption is unfalsifiable from inside: a genuine 2^31 + k
+     * advance and a wrapped k advance are the same bits. The legacy
+     * path is therefore kept working but is NOT the subject of the lap
+     * bench, and ports that can count wide must. */
     uint64_t (*engine_status64)(void *ctx, uint64_t read_pos, uint64_t *lost);
     int16_t  (*engine_sample64)(uint8_t ch, uint64_t n, uint8_t resolution);
     /* Optional STOP/MAXPERF hook. Stop pacing and DMA, then publish the
@@ -1525,6 +1636,15 @@ typedef struct {
  * deficit is generated-and-dropped, honestly counted. MUST equal
  * POLL_BATCH_MAX in tools/mirrors/mirror_hw_proto.py (static check #94). */
 #define ENF_POLL_BATCH_MAX 2048
+
+/* A-FW-04 (R661): the largest elapsed time one poll of the PACED source
+ * may admit. A main loop that really went this long without polling has
+ * already lost the session; a "gap" larger than this is a clock fault,
+ * not production, and is counted as one rather than being turned into
+ * billions of dropped samples. One second is ~4300x the 232 us the
+ * busiest measured poll takes and ~1/4300th of the 32-bit microsecond
+ * wrap, so it separates the two without touching anything real. */
+#define ENF_P0_STEP_MAX_US 1000000u
 
 /* R243k - the datagram emit threshold (chunk payload bytes, per datagram):
  * a data datagram is only sent when it carries at least this much payload
@@ -1689,6 +1809,36 @@ typedef struct enf_device {
     uint64_t   t0_us, last_stats_us;
     uint8_t    overflow_evented;
     uint8_t    eos_pending;
+
+    /* ---- A-FW-04 (R661): THE EXACT PACED CURSOR ----------------------
+     * The P0 (pattern-source) path used to compute, on every poll,
+     *     produced = elapsed_since_t0 * rate / 1e6
+     * and ASSIGN it. That is an estimate re-derived from the clock, and
+     * assigning it has three consequences the row asked us to stop
+     * guessing about:
+     *
+     *   - WRAP. Ports widen a 32-bit microsecond timer. When the widening
+     *     slips, `elapsed` leaps by ~2^32 us and the estimate becomes a
+     *     cursor tens of billions of samples ahead. The old code happily
+     *     assigned it, charged the whole leap to `dropped`, and reported
+     *     a session that had produced more samples than the universe had
+     *     time for. Nothing distinguished that from real overrun.
+     *   - STOP. The cursor was a pure function of the clock, so what a
+     *     stopped-and-restarted session meant depended on t0 bookkeeping
+     *     elsewhere rather than on anything this counter owned.
+     *   - EXACTNESS. Re-deriving from t0 throws away the sub-sample
+     *     remainder on every poll; it is exact only because it never
+     *     accumulates. An accumulator must carry that remainder or it
+     *     drifts.
+     *
+     * So the cursor is now an ACCUMULATOR advanced by the per-poll
+     * elapsed delta, with the remainder carried exactly, a hard ceiling
+     * on a single step, and counters that make a clock fault visible
+     * instead of silently becoming data loss. */
+    uint64_t   p0_last_us;        /* the clock reading of the previous poll */
+    uint64_t   p0_carry_us;       /* sub-sample remainder, carried exactly */
+    uint32_t   p0_clock_jumps;    /* forward steps refused as impossible */
+    uint32_t   p0_clock_backsteps;/* backward steps, contributing zero */
 
     /* the sample source. Default: enf_p0_sample (bring-up pattern, P0).
      * P1 swaps in the ADC engine through this same hook. */

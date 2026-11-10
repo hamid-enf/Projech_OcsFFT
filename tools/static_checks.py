@@ -47092,6 +47092,34 @@ def check_r658_poll_bound():
     return fails
 
 
+def check_r661_vector_adjudication():
+    """R661 (B27): the CAN-FD CRC17 and the Manchester convention name
+    had each been carried as a 'dispute' for well over a hundred rounds,
+    and the probe that ran them said in its own source that it was not
+    adjudicating either. Both were decidable without hardware. The
+    CAN-FD one needed an independent CRC-17 that first reproduces an
+    anchor already in the tree; the Manchester one needed the published
+    definition of the two conventions. One went the product's way and
+    one went the archived vector's way, and the Manchester half was a
+    real user-facing defect: selecting IEEE 802.3 inverted every bit,
+    invisibly, because the self-test's own wire generator carried the
+    same swap as the decoder it was testing."""
+    return _run_mirror(os.path.join(
+        "tools", "mirrors", "mirror_r661_vector_adjudication.py"))
+
+
+def check_r661_contracts():
+    """R661 (B23, A-FW-02, A-FW-04, A-FW-09, B3): five rows that were
+    open because something had been DESCRIBED but never MEASURED -- a
+    seam census standing in for a resync bench, a time x rate estimate
+    standing in for a sample counter, one explained refusal out of
+    eleven, a ring with no written contract, and a link budget taken
+    from a paragraph rather than from the bytes the firmware actually
+    sends."""
+    return _run_mirror(os.path.join(
+        "tools", "mirrors", "mirror_r661_contracts.py"))
+
+
 def check_r660_census_timeout():
     """R660 (B-8, B25, B26): three properties that are invisible to the
     compiler and expensive to lose.
@@ -47385,6 +47413,27 @@ CHECKS.extend([
      "dominant-cell gate -- without which it confidently called random "
      "traffic NEC 40 times out of 40.",
      check_r660_census_timeout),
+    ("R661/B27 TWO 'DISPUTES' THAT WERE NEVER DISPUTES. The CAN-FD "
+     "CRC-17 and the Manchester convention name had each been carried "
+     "as an open disagreement for over a hundred rounds, and the probe "
+     "that ran them declared in its own source that it would not "
+     "adjudicate either. Both were decidable in an afternoon: an "
+     "independent CRC-17 validated against an anchor already in the "
+     "tree, and the published definition of the two Manchester "
+     "conventions. The product won one and the archived vector won the "
+     "other -- and the one it won was a real defect, because selecting "
+     "IEEE 802.3 inverted every bit while every round trip passed, the "
+     "self-test's own generator having carried the identical swap.",
+     check_r661_vector_adjudication),
+    ("R661/B23+A-FW-02+A-FW-04+A-FW-09+B3 FIVE ROWS THAT HAD A "
+     "DESCRIPTION WHERE A MEASUREMENT BELONGED: a seam census standing "
+     "in for a resync bench, a time x rate estimate standing in for a "
+     "sample counter, one self-explaining refusal out of eleven, a ring "
+     "with no written contract, and a link budget quoted from a "
+     "paragraph instead of counted off the wire. Each now has the "
+     "artefact its row actually asked for, and the aggregate bench "
+     "refuted the package's own ~5 MS/s number on its first run.",
+     check_r661_contracts),
     ("R656/B26 THE PROTOCOL THAT CARRIES ITS OWN CLOCK, AND WAS NEVER "
      "ASKED FOR IT. LIN sends 0x55 in every header for one reason: it is "
      "the byte that alternates on every bit, so a receiver can measure the "

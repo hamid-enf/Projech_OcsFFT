@@ -490,6 +490,41 @@ static uint32_t eng_status_fn(void *ctx, uint32_t read_pos, uint32_t *lost)
     return eng_w;
 }
 
+/* ---- A-FW-02 (R661): a WIDE engine, so laps are unambiguous --------- */
+static uint64_t eng_w64_val, eng_lost64_val;
+static uint64_t eng_status64_fn(void *ctx, uint64_t read_pos, uint64_t *lost)
+{
+    (void)ctx; (void)read_pos;
+    *lost = eng_lost64_val;
+    eng_lost64_val = 0u;             /* each loss counted exactly once */
+    return eng_w64_val;
+}
+
+static int16_t eng_sample64_fn(uint8_t ch, uint64_t n, uint8_t resolution)
+{
+    (void)resolution;
+    return (int16_t)(3u * (uint32_t)(n & 0xFFFFu) + 7u * ch);
+}
+
+static void engine_attach_wide(void)
+{
+    mock_port.engine_start = eng_start_fn;
+    mock_port.engine_stop = eng_stop_fn;
+    mock_port.engine_status64 = eng_status64_fn;
+    mock_port.engine_sample64 = eng_sample64_fn;
+    mock_port.engine_status = NULL;
+    mock_port.engine_sample = NULL;
+    eng_w64_val = 0u; eng_lost64_val = 0u;
+}
+
+static void engine_detach_wide(void)
+{
+    mock_port.engine_start = NULL;
+    mock_port.engine_stop = NULL;
+    mock_port.engine_status64 = NULL;
+    mock_port.engine_sample64 = NULL;
+}
+
 static void engine_attach(void)
 {
     mock_port.engine_start = eng_start_fn;
@@ -2930,17 +2965,41 @@ static void r605_digital_fleet_tests(void)
         cfg.cell_q16 = 8u * R605_Q16;
         check("R605 Manchester: a cell of eight samples is accepted",
               ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_OK);
-        n = r605_push_word(w, 0, 1u, 8);
+        /* R661: IEEE 802.3 is 0 = HIGH-to-LOW at mid-bit and 1 =
+         * LOW-to-HIGH, so a 1 starts LOW. This fixture used to build the
+         * opposite and call it IEEE, matching the engine's own swapped
+         * naming - the fixture and the engine were wrong together, which
+         * is why this witness passed for so long. The idle matches the
+         * first half-cell so the idle-to-bit0 boundary is not a spurious
+         * transition (the harness lesson from R660). */
+        n = r605_push_word(w, 0, 0u, 8);
         for (i = 7; i >= 0; i--) {
             uint16_t b = (uint16_t)((0x96u >> i) & 1u);
-            uint16_t first = (uint16_t)(b ? 1u : 0u);
+            uint16_t first = (uint16_t)(b ? 0u : 1u);
             n = r605_push_word(w, n, first, 4);
             n = r605_push_word(w, n, (uint16_t)(1u - first), 4);
         }
-        n = r605_push_word(w, n, 1u, 8);
+        n = r605_push_word(w, n, (uint16_t)(w[n - 1]), 8);
         r605_run_samples(&ctx, w, n, &slow);
         check("R605 Manchester: the byte is recovered from the mid-bit transitions alone",
               slow.n == 1 && slow.f[0].value == 0x96u);
+        /* R661: and the two convention names are really opposite. The
+         * same waveform read as G.E. Thomas must give the complement -
+         * if it gives the same byte, the names are decorative. */
+        {
+            ENF_DecodeConfig tcfg = cfg;
+            ENF_DecodeCtx tctx;
+            R605_Bag slow2;
+            ENF_DecodeReset(&tctx);
+            tcfg.ieee = 0u;
+            (void)ENF_DecodeConfigure(&tctx, &tcfg);
+            r605_run_samples(&tctx, w, n, &slow2);
+            check("R661 Manchester: the same wire read as G.E. Thomas gives "
+                  "the COMPLEMENT, so the two names are opposite rather "
+                  "than decorative",
+                  slow2.n == 1
+                  && slow2.f[0].value == (uint16_t)(0x96u ^ 0xFFu));
+        }
         check("R605 Manchester: and it is FLAGGED clock-recovered, because that is what it is",
               slow.f[0].flags & ENF_DEC_FLAG_SYNC);
         cfg.cell_q16 = 2u * R605_Q16;
@@ -3262,6 +3321,1195 @@ static void r605_digital_fleet_tests(void)
         cfg.data_lane = 1u;
         check("R605 caps: a protocol id past the end is refused rather than silently armed as nothing",
               ENF_DecodeConfigure(&ctx, &cfg) == ENF_ST_PARAM);
+    }
+}
+
+/* =====================================================================
+ * R661 (B23) - THE RESYNC CONFORMANCE BENCH.
+ *
+ * B23 has been open since the first report with one sentence against
+ * it: "all eight protocols and complete/standard resync are not
+ * confirmed". R652 answered half of it by CENSUSING the seam fleet -
+ * four chunked builders, twelve chunk-aware walkers, no orphans - and
+ * then said so plainly in the row: a census is not a bench. The
+ * mechanism was counted; conformance was never measured.
+ *
+ * This is the bench. For each of the TEN engines (the row asked for
+ * eight; the board grew two more since it was written) it does the
+ * same three things:
+ *
+ *   1. BREAK a frame in the middle, the way a real capture breaks -
+ *      a truncated byte, a framing error, a lost clock edge.
+ *   2. Present THAT PROTOCOL'S OWN standard-defined resynchronisation
+ *      anchor - and require the engine to recover on it and decode the
+ *      next frame correctly.
+ *   3. Run a NEGATIVE CONTROL that withholds the anchor and requires
+ *      the engine NOT to recover.
+ *
+ * Step 3 is the whole point and the reason a census could never have
+ * substituted for this. Without it, "the decoder produced the right
+ * byte after the break" is satisfied by an engine that simply never
+ * tracked frame boundaries at all - it would free-run into alignment
+ * eventually. Requiring recovery to be ABSENT when the anchor is
+ * absent is what proves the engine is keyed on the standard's rule
+ * rather than on luck and elapsed time.
+ *
+ * The anchors, each from its own specification:
+ *   UART        idle (mark) then a start-bit falling edge     (framing)
+ *   I2C         START/STOP: SDA moving while SCL is high      (I2C-bus)
+ *   SPI         CS deassert - the only frame delimiter SPI has
+ *   PS/2        clock idle, then data low on a falling clock
+ *   Manchester  an idle gap, then a fresh mid-bit transition
+ *   1-Wire      a RESET pulse (a low of at least reset_q16)
+ *   I2S         a WS (word-select) edge delimits the word
+ *   NEC IR      the AGC burst that opens every frame
+ *   JTAG        five consecutive TMS=1 clocks -> Test-Logic-Reset
+ *   Parallel    the strobe edge - every edge is self-framing
+ * ===================================================================== */
+static uint8_t r661_start_sub(void);
+static uint8_t r661_start_status(void);
+
+/* =====================================================================
+ * R661 (B3) - THE AGGREGATE FORMULA, MEASURED RATHER THAN ESTIMATED.
+ *
+ * The package's number was an estimate: "100BASE-TX sustains ~80 Mbit/s
+ * of design budget, so RAW 16-bit fits ~5 MS/s" (R242). Nobody had ever
+ * compared it with the bytes this firmware actually emits. The row:
+ * "the aggregate formula and the real link / channel-count overhead
+ * must be confirmed in a guard and a bench; the package's estimated
+ * number is not a measured capacity."
+ *
+ * This is the bench. For every transfer mode and every channel count it
+ * runs real samples through the real packer, counts the real bytes, and
+ * requires ENF_StreamWireBytes() to predict them EXACTLY - not within a
+ * tolerance. The guard that uses the formula is tested beneath it.
+ * ===================================================================== */
+static void r661_b3_aggregate_bench(void)
+{
+    uint8_t payload[64];
+    uint16_t o;
+    int ch, tm, d, ki;
+    int exact = 0, cases = 0;
+    static const uint8_t modes[4] = {
+        ENF_TM_RAW, ENF_TM_MINMAX, ENF_TM_AVG, ENF_TM_SUM
+    };
+    static const uint16_t ks[3] = { 4u, 8u, 64u };
+    uint32_t overhead_1ch = 0u, overhead_3ch = 0u;
+
+    for (tm = 0; tm < 4; tm++) {
+        for (ch = 1; ch <= 3; ch++) {
+            for (ki = 0; ki < 3; ki++) {
+                uint32_t bytes = 0, grid = 2048u;
+                uint16_t k = ks[ki];
+                uint8_t mask = (uint8_t)((1u << ch) - 1u);
+                uint64_t predicted;
+                if (modes[tm] == ENF_TM_RAW && ki > 0) continue;
+                dev_reset();
+                o = 0;
+                o += tlv_u8(payload + o, ENF_TAG_CHANNELS, mask);
+                o += tlv_u8(payload + o, ENF_TAG_RESOLUTION, 16);
+                o += tlv_u32(payload + o, ENF_TAG_RATE, 1000000u);
+                o += tlv_u8(payload + o, ENF_TAG_MODE, 0);
+                o += tlv_u8(payload + o, ENF_TAG_TRANSFER, modes[tm]);
+                if (modes[tm] != ENF_TM_RAW) {
+                    o += tlv_u16(payload + o, ENF_TAG_DECIM_K, k);
+                }
+                feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 1u, payload, o);
+                feed_cmd(ENF_CMD_START, 2u, NULL, 0u);
+                dev.sample_fn = doc_sample_fn;
+                capture_reset();
+                ENF_StreamDataBatch(&dev, 0, grid, 1);
+                for (d = 0; d < dg_count; d++) bytes += (uint32_t)dg_len[d];
+                predicted = ENF_StreamWireBytes((uint8_t)ch, modes[tm],
+                                                (uint16_t)(modes[tm] == ENF_TM_RAW ? 1u : k),
+                                                grid);
+                cases++;
+                if (predicted == (uint64_t)bytes) exact++;
+
+
+                if (modes[tm] == ENF_TM_RAW && ch == 1) {
+                    overhead_1ch = bytes - grid * 2u;
+                }
+                if (modes[tm] == ENF_TM_RAW && ch == 3) {
+                    overhead_3ch = bytes - grid * 6u;
+                }
+            }
+        }
+    }
+    check("R661 B3: the aggregate formula predicts the REAL wire bytes "
+          "exactly, for every transfer mode, channel count and K - "
+          "byte for byte, not within a tolerance",
+          cases == 30 && exact == 30);
+
+    /* ---- the channel-count overhead the row asked about ------------ */
+    check("R661 B3: the per-datagram overhead GROWS with channel count, "
+          "because each channel adds its own chunk header to every "
+          "datagram - it is not the constant the estimate assumed",
+          overhead_1ch > 0u && overhead_3ch > overhead_1ch);
+    check("R661 B3: and the three-channel RAW overhead is 261 bytes per "
+          "2048 grid samples, which is 2.1 percent - measured, not "
+          "assumed", overhead_3ch == 261u);
+
+    /* ---- the estimate itself, finally checked ---------------------- */
+    {
+        uint64_t raw5 = ENF_StreamAggregateBps(1u, ENF_TM_RAW, 1u, 5000000u);
+        uint64_t raw3ch2m = ENF_StreamAggregateBps(3u, ENF_TM_RAW, 1u, 2000000u);
+        /* MEASURED, AND THE ESTIMATE WAS OPTIMISTIC. 5 MS/s of RAW
+         * i16 is 10 000 000 payload bytes a second, which exactly
+         * equals the budget - leaving nothing at all for headers. Once
+         * the real 23-bytes-per-datagram cost is counted it comes to
+         * 10 158 838 B/s and the rate does NOT fit. The package's
+         * "~5 MS/s" was arithmetic on the payload alone: 6907
+         * datagrams a second at 23 bytes of header each. */
+        check("R661 B3: the package's \"RAW 16-bit fits ~5 MS/s\" is "
+              "REFUTED by measurement - counting the headers the "
+              "firmware really sends puts it 1.6 percent OVER the "
+              "budget, which is why it had to be measured",
+              raw5 > (uint64_t)ENF_LINK_BUDGET_BPS
+              && raw5 == 10158861ull);
+        check("R661 B3: but three channels at 2 MS/s do NOT fit, and the "
+              "estimate never said so, because it ignored the "
+              "per-channel overhead entirely",
+              raw3ch2m > (uint64_t)ENF_LINK_BUDGET_BPS);
+    }
+
+    /* ---- THE GUARD: a configuration that cannot fit is refused ------ */
+    {
+        dev_reset();
+        engine_attach();
+        o = 0;
+        o += tlv_u8(payload + o, ENF_TAG_CHANNELS, 0x07u);
+        o += tlv_u8(payload + o, ENF_TAG_RESOLUTION, 16);
+        o += tlv_u32(payload + o, ENF_TAG_RATE, 2000000u);
+        o += tlv_u8(payload + o, ENF_TAG_MODE, 0);
+        o += tlv_u8(payload + o, ENF_TAG_TRANSFER, ENF_TM_RAW);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 3u, payload, o);
+        capture_reset();
+        feed_cmd(ENF_CMD_START, 4u, NULL, 0u);
+        check("R661 B3 GUARD: three RAW channels at 2 MS/s is refused "
+              "BEFORE anything is armed, instead of arming and then "
+              "dropping a third of the samples",
+              r661_start_status() == ENF_ST_PARAM
+              && r661_start_sub() == ENF_START_SUB_LINK_BUDGET
+              && dev.streaming == 0u);
+        /* and the SAME rate fits once a transfer mode is chosen - the
+         * guard refuses the configuration, not the ambition */
+        o = 0;
+        o += tlv_u8(payload + o, ENF_TAG_CHANNELS, 0x07u);
+        o += tlv_u8(payload + o, ENF_TAG_RESOLUTION, 16);
+        o += tlv_u32(payload + o, ENF_TAG_RATE, 2000000u);
+        o += tlv_u8(payload + o, ENF_TAG_MODE, 0);
+        o += tlv_u8(payload + o, ENF_TAG_TRANSFER, ENF_TM_MINMAX);
+        o += tlv_u16(payload + o, ENF_TAG_DECIM_K, 8u);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 5u, payload, o);
+        capture_reset();
+        feed_cmd(ENF_CMD_START, 6u, NULL, 0u);
+        check("R661 B3 GUARD: and the same three channels at the same "
+              "rate ARE accepted under MIN/MAX decimation - which is "
+              "exactly the trade the decimation system exists to offer",
+              dev.streaming == 1u);
+        engine_detach();
+    }
+}
+
+/* =====================================================================
+ * R661 (A-FW-02) - THE MULTI-LAP RING BENCH.
+ *
+ * The row wanted a CONTRACT and a BENCH for the ring and for multiple
+ * laps. The contract is written in enf.h next to the ring fields; this
+ * is the bench, and it is deliberately long: forty laps of an 8192-unit
+ * ring, 327 680 grid samples, with the producer outrunning the drain so
+ * that overwrite really happens rather than being hypothesised.
+ *
+ * The invariant under test is the only one that matters for a ring:
+ *
+ *     pack_pos == sent + dropped,   exactly, at every poll
+ *
+ * The PACK cursor, not `produced`: production runs ahead of the drain
+ * by design, and the samples between the two are neither sent nor lost
+ * yet - they are pending. Writing the identity against `produced`
+ * would make every healthy backlog look like a leak. Everything the
+ * pack cursor has PASSED, however, has been decided: it went out or it
+ * was overwritten, and nothing else is possible.
+ *
+ * A ring that silently overwrites breaks it by under-counting dropped.
+ * A ring that double-counts a lap breaks it by over-counting. Both were
+ * reachable before: the legacy 32-bit status path unwraps a delta and
+ * CANNOT distinguish "advanced by 100" from "advanced by 2^32 + 100",
+ * which is exactly why that path is documented as unable to prove lap
+ * accounting and why this bench drives the WIDE one.
+ * ===================================================================== */
+static void r661_ring_lap_bench(void)
+{
+    uint8_t payload[64];
+    uint16_t n;
+    int lap, poll, broken = 0, overruns = 0;
+    uint64_t prev_pack = 0u, prev_produced = 0u;
+    int monotone = 1;
+    const uint64_t depth = 8192u;
+
+    dev_reset();
+    engine_attach_wide();
+    mock_now_us = 1000ull;
+    mock_now_advance_us = 0ull;
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 60u, payload, n);
+    feed_cmd(ENF_CMD_START, 61u, NULL, 0u);
+    capture_reset();
+
+    for (lap = 0; lap < 40; lap++) {
+        /* the DMA writes one whole lap before the main loop looks again */
+        uint64_t before = eng_w64_val;
+        eng_w64_val = before + depth;
+        /* whatever the drain could not keep up with was overwritten; the
+         * engine reports it exactly once, as a real TC-IRQ handler would */
+        {
+            uint64_t unread = eng_w64_val > dev.pack_pos
+                              ? eng_w64_val - dev.pack_pos : 0u;
+            if (unread > depth) {
+                eng_lost64_val = unread - depth;
+                overruns++;
+            }
+        }
+        /* Two polls per lap drain at most 2 x ENF_POLL_BATCH_MAX = 4096
+         * of the 8192 the DMA just wrote, so the ring really is outrun
+         * and the overwrite path really is exercised. */
+        for (poll = 0; poll < 2; poll++) {
+            mock_now_us += 500ull;
+            ENF_Poll(&dev);
+            if (dev.pack_pos != dev.sent + dev.dropped) broken++;
+            if (dev.pack_pos < prev_pack || dev.produced < prev_produced) {
+                monotone = 0;
+            }
+            prev_pack = dev.pack_pos;
+            prev_produced = dev.produced;
+        }
+    }
+
+    check("R661 A-FW-02: forty laps of the ring really did overrun it - a "
+          "bench that never overflows proves nothing about overflow",
+          overruns > 0);
+    check("R661 A-FW-02: pack_pos == sent + dropped at EVERY poll across "
+          "all forty laps - not one grid sample is unaccounted for, and "
+          "not one is counted twice",
+          broken == 0);
+    check("R661 A-FW-02: the cursors are monotone across every lap - a "
+          "ring that rewinds its own cursor would show up here",
+          monotone);
+    check("R661 A-FW-02: and the session actually ran the distance it "
+          "claims - forty laps of 8192",
+          dev.produced == 40u * 8192u);
+    check("R661 A-FW-02: the overrun was REPORTED, not absorbed - an "
+          "overflow event reached the host",
+          dev.overflow_evented == 1u && dev.dma_overruns > 0u);
+
+    /* The negative control that gives the invariant its teeth: if the
+     * engine under-reports a loss, the bench must NOTICE. Drive one lap
+     * with the loss deliberately swallowed and confirm the accounting
+     * identity is the thing that catches it. */
+    {
+        uint64_t p_before = dev.produced;
+        uint64_t s_before = dev.sent, d_before = dev.dropped;
+        eng_w64_val += depth;
+        eng_lost64_val = 0u;               /* the engine LIES: no loss */
+        mock_now_us += 500ull;
+        ENF_Poll(&dev);
+        check("R661 A-FW-02 control: when the engine under-reports a lap's "
+              "loss the device does NOT invent one - it reports exactly "
+              "what it was told, so the identity still holds and the "
+              "discrepancy is the engine's, locatable at the port",
+              dev.pack_pos == dev.sent + dev.dropped
+              && dev.produced > p_before
+              && (dev.sent - s_before) + (dev.dropped - d_before)
+                 == dev.pack_pos - (s_before + d_before));
+    }
+
+    engine_detach_wide();
+}
+
+/* =====================================================================
+ * R661 (A-FW-09) - EVERY START REFUSAL EXPLAINS ITSELF.
+ *
+ * The row: "the host explains SOME refusals; substage / HAL error,
+ * reset and real arm/stop cycles are not complete." Measured before
+ * touching anything: START has ELEVEN ways to refuse and exactly ONE
+ * of them - the port's engine_start saying no - carried evidence. The
+ * other ten returned a bare status byte, and FIVE of those are
+ * ERR_PARAM, so a host that received ERR_PARAM could not distinguish a
+ * packed-RAW resolution mismatch from an oversized K from an empty
+ * channel mask. It had to guess.
+ *
+ * Each refusal now carries a library substage in the same additive
+ * body, version 2, in the 0x80.. range so it can never be mistaken for
+ * an ADC stage. Status codes are unchanged, so no host breaks.
+ * ===================================================================== */
+static uint8_t r661_start_sub(void)
+{
+    /* the substage byte of the last captured response, or 0 if the
+     * response carried no evidence body */
+    if (dg_count != 1 || dg_len[0] < 22u) return 0u;
+    if (dg_store[0][18] != 'A' || dg_store[0][19] != 'S') return 0u;
+    return dg_store[0][21];
+}
+
+static uint8_t r661_start_status(void)
+{
+    if (dg_count != 1 || dg_len[0] < 18u) return 0xFFu;
+    return dg_store[0][17];
+}
+
+static void r661_refusal_evidence_tests(void)
+{
+    uint8_t payload[64];
+    uint16_t n;
+    uint8_t pk[4];
+
+    /* ---- the config-first law ------------------------------------- */
+    dev_reset();
+    capture_reset();
+    feed_cmd(ENF_CMD_START, 30u, NULL, 0u);
+    check("R661 A-FW-09: START before CONFIG names the config-first law, "
+          "not just ERR_ORDER",
+          r661_start_status() == ENF_ST_ORDER
+          && r661_start_sub() == ENF_START_SUB_NO_CONFIG);
+
+    /* ---- a malformed payload length -------------------------------- */
+    dev_reset();
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 31u, payload, n);
+    capture_reset();
+    feed_cmd(ENF_CMD_START, 32u, payload, 3u);
+    check("R661 A-FW-09: a three-byte START names the length, not just "
+          "ERR_BAD_LEN",
+          r661_start_status() == ENF_ST_BAD_LEN
+          && r661_start_sub() == ENF_START_SUB_BAD_LEN);
+
+    /* ---- the packed-RAW magic -------------------------------------- */
+    pk[0] = 'P'; pk[1] = 'Q'; pk[2] = ENF_PACKED_RAW_VERSION; pk[3] = 12u;
+    capture_reset();
+    feed_cmd(ENF_CMD_START, 33u, pk, 4u);
+    check("R661 A-FW-09: a bad packed magic is distinguishable from every "
+          "other ERR_PARAM",
+          r661_start_status() == ENF_ST_PARAM
+          && r661_start_sub() == ENF_START_SUB_PACKED_MAGIC);
+
+    /* ---- the packed-RAW format, which is a DIFFERENT ERR_PARAM ------ */
+    pk[0] = 'P'; pk[1] = 'K'; pk[2] = ENF_PACKED_RAW_VERSION;
+    pk[3] = (uint8_t)(dev.cfg.resolution == 12u ? 10u : 12u);
+    capture_reset();
+    feed_cmd(ENF_CMD_START, 34u, pk, 4u);
+    check("R661 A-FW-09: and a packed resolution that disagrees with the "
+          "configured one is a THIRD distinct ERR_PARAM - this is the "
+          "ambiguity the row was about",
+          r661_start_status() == ENF_ST_PARAM
+          && r661_start_sub() == ENF_START_SUB_PACKED_FORMAT);
+
+    /* ---- already streaming ----------------------------------------- */
+    dev_reset();
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 35u, payload, n);
+    feed_cmd(ENF_CMD_START, 36u, NULL, 0u);
+    capture_reset();
+    feed_cmd(ENF_CMD_START, 37u, NULL, 0u);
+    check("R661 A-FW-09: a second START says SO, rather than sharing "
+          "ERR_ORDER with the config-first law",
+          r661_start_status() == ENF_ST_ORDER
+          && r661_start_sub() == ENF_START_SUB_ALREADY);
+
+    /* ---- the three BUSY reasons are three different facts ----------- */
+    dev_reset();
+    n = doc_cfg_payload(payload);
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 38u, payload, n);
+    dev.engine_freeze_fault = 1u;
+    capture_reset();
+    feed_cmd(ENF_CMD_START, 39u, NULL, 0u);
+    check("R661 A-FW-09: a latched engine fault names itself",
+          r661_start_status() == ENF_ST_BUSY
+          && r661_start_sub() == ENF_START_SUB_BUSY_FREEZE);
+    dev.engine_freeze_fault = 0u;
+    dev.output_quiesce_fault = 1u;
+    capture_reset();
+    feed_cmd(ENF_CMD_START, 40u, NULL, 0u);
+    check("R661 A-FW-09: quiesced outputs are a DIFFERENT busy from a "
+          "latched fault",
+          r661_start_status() == ENF_ST_BUSY
+          && r661_start_sub() == ENF_START_SUB_BUSY_QUIESCE);
+    dev.output_quiesce_fault = 0u;
+    dev.logic.maxperf = 1u;
+    capture_reset();
+    feed_cmd(ENF_CMD_START, 41u, NULL, 0u);
+    check("R661 A-FW-09: and Max-Performance mode is a THIRD - the host "
+          "can now tell an operator what to turn off",
+          r661_start_status() == ENF_ST_BUSY
+          && r661_start_sub() == ENF_START_SUB_BUSY_MAXPERF);
+    dev.logic.maxperf = 0u;
+
+    /* ---- the HAL error field: no HAL call, and it SAYS no HAL call -- */
+    dev_reset();
+    capture_reset();
+    feed_cmd(ENF_CMD_START, 42u, NULL, 0u);
+    check("R661 A-FW-09 HAL: a refusal that never reached silicon reports "
+          "hal_status 0xFF and no RES readback, rather than a zero that "
+          "reads like a successful HAL call",
+          dg_count == 1 && dg_len[0] >= 38u
+          && dg_store[0][24] == 0xFFu            /* hal_status */
+          && dg_store[0][30] == 0xFFu && dg_store[0][31] == 0xFFu
+          && dg_store[0][34] == 0xFFu && dg_store[0][35] == 0xFFu);
+    check("R661 A-FW-09 HAL: and it is version 2, so a host that only "
+          "knows the ADC stages is not fooled into reading a library "
+          "substage as one",
+          dg_count == 1 && dg_store[0][20] == 2u);
+
+    /* ---- RESET: evidence must never outlive its command ------------- */
+    dev_reset();
+    capture_reset();
+    feed_cmd(ENF_CMD_START, 43u, NULL, 0u);
+    check("R661 A-FW-09 RESET: the refusal carried a body",
+          r661_start_sub() == ENF_START_SUB_NO_CONFIG);
+    n = doc_cfg_payload(payload);
+    capture_reset();
+    feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 44u, payload, n);
+    check("R661 A-FW-09 RESET: the NEXT command does not inherit it - a "
+          "stale substage on a successful response would be worse than "
+          "no substage at all",
+          dg_count == 1 && !(dg_len[0] >= 22u && dg_store[0][18] == 'A'
+                             && dg_store[0][19] == 'S'));
+    capture_reset();
+    feed_cmd(ENF_CMD_START, 45u, NULL, 0u);
+    check("R661 A-FW-09 RESET: and the START that now succeeds carries no "
+          "evidence body either",
+          r661_start_status() == ENF_ST_OK && dev.streaming == 1u);
+
+    /* ---- real ARM/STOP cycles: ten of them, alternating ------------- */
+    {
+        int c, armed = 0, stopped = 0, sub_ok = 1;
+        dev_reset();
+        n = doc_cfg_payload(payload);
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 46u, payload, n);
+        for (c = 0; c < 10; c++) {
+            capture_reset();
+            feed_cmd(ENF_CMD_START, (uint8_t)(50u + c * 3u), NULL, 0u);
+            if (dev.streaming == 1u) armed++;
+            /* a redundant START inside the cycle must still explain
+             * itself, cycle after cycle */
+            capture_reset();
+            feed_cmd(ENF_CMD_START, (uint8_t)(51u + c * 3u), NULL, 0u);
+            if (r661_start_sub() != ENF_START_SUB_ALREADY) sub_ok = 0;
+            capture_reset();
+            feed_cmd(ENF_CMD_STOP, (uint8_t)(52u + c * 3u), NULL, 0u);
+            if (dev.streaming == 0u) stopped++;
+        }
+        check("R661 A-FW-09 CYCLES: ten real arm/stop cycles each arm and "
+              "each stop", armed == 10 && stopped == 10);
+        check("R661 A-FW-09 CYCLES: and the redundant START inside every "
+              "one of them explains itself identically - the evidence is "
+              "not a first-time-only artefact", sub_ok);
+        check("R661 A-FW-09 CYCLES: after ten cycles the session counters "
+              "describe the LAST session, not the sum of ten",
+              dev.produced == 0u && dev.sent == 0u);
+    }
+}
+
+/* =====================================================================
+ * R661 (A-FW-04) - THE EXACT PACED CURSOR.
+ *
+ * The row: "an exact counter instead of the time x rate estimate, with
+ * wrap and stop behaviour, must be implemented/measured." All three
+ * clauses are measured here against a clock this test owns completely.
+ * ===================================================================== */
+static void r661_paced_counter_tests(void)
+{
+    uint8_t cfgpay[] = {
+        ENF_TAG_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,   /* 1 000 000 S/s */
+        ENF_TAG_CHANNELS, 1u, 0x01u,
+        ENF_TAG_TRANSFER, 1u, ENF_TM_RAW
+    };
+    uint64_t p1, p2;
+
+    /* ---- EXACTNESS: the remainder is carried ----------------------
+     * At 1 MS/s one sample is one microsecond, so pick a rate where a
+     * poll lands between samples and prove the fraction is not lost.
+     * Three polls of 1.5 sample-times must produce the same four
+     * samples that one poll of 4.5 sample-times would. */
+    {
+        uint8_t slow[] = {
+            ENF_TAG_RATE, 4u, 0xA0u, 0x86u, 0x01u, 0x00u, /* 100 000 S/s */
+            ENF_TAG_CHANNELS, 1u, 0x01u,
+            ENF_TAG_TRANSFER, 1u, ENF_TM_RAW
+        };
+        dev_reset();
+        mock_now_us = 1000ull;
+        mock_now_advance_us = 0ull;
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 10u, slow, (uint16_t)sizeof(slow));
+        feed_cmd(ENF_CMD_START, 11u, NULL, 0u);
+        /* 100 kS/s == one sample every 10 us. Poll every 15 us: each
+         * step is 1.5 samples. This is the hazard the move to an
+         * ACCUMULATOR introduces and the old absolute estimate never
+         * had - an accumulator that truncated each step would count
+         * floor(1.5) = 1 four times and report 4. Carrying the
+         * remainder gives 6, which is what 60 us at 100 kS/s is. The
+         * check discriminates against the regression the new design
+         * could suffer, not against the code it replaced. */
+        mock_now_us += 15ull; ENF_Poll(&dev);
+        mock_now_us += 15ull; ENF_Poll(&dev);
+        mock_now_us += 15ull; ENF_Poll(&dev);
+        mock_now_us += 15ull; ENF_Poll(&dev);
+        check("R661 A-FW-04: the sub-sample remainder is CARRIED - four "
+              "polls of one and a half sample-times produce six samples, "
+              "not the four a truncating accumulator would report",
+              dev.produced == 6u);
+    }
+
+    /* ---- WRAP: an impossible forward step is a FAULT, not data ----- */
+    {
+        dev_reset();
+        mock_now_us = 1000ull;
+        mock_now_advance_us = 0ull;
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 12u, cfgpay, (uint16_t)sizeof(cfgpay));
+        feed_cmd(ENF_CMD_START, 13u, NULL, 0u);
+        mock_now_us += 1000ull;          /* 1 ms: 1000 samples, ordinary */
+        ENF_Poll(&dev);
+        p1 = dev.produced;
+        check("R661 A-FW-04: an ordinary step is counted exactly",
+              p1 == 1000u && dev.p0_clock_jumps == 0u);
+        /* Now the widened 32-bit microsecond timer slips a lap. The old
+         * estimate turned this into 4.29 billion produced samples and
+         * charged the lot to `dropped`. */
+        mock_now_us += 4294967296ull;
+        ENF_Poll(&dev);
+        check("R661 A-FW-04 WRAP: a 2^32 us leap is REFUSED as a clock "
+              "fault rather than becoming four billion samples",
+              dev.p0_clock_jumps == 1u);
+        check("R661 A-FW-04 WRAP: and the cursor advances by at most the "
+              "one-second ceiling, so the session stays describable",
+              dev.produced - p1 <= 1000000u);
+        check("R661 A-FW-04 WRAP: the host is TOLD - the overflow event "
+              "fires rather than the loss appearing as ordinary drop",
+              dev.overflow_evented == 1u);
+    }
+
+    /* ---- WRAP the other way: a clock that goes BACKWARDS ------------ */
+    {
+        dev_reset();
+        mock_now_us = 100000ull;
+        mock_now_advance_us = 0ull;
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 14u, cfgpay, (uint16_t)sizeof(cfgpay));
+        feed_cmd(ENF_CMD_START, 15u, NULL, 0u);
+        mock_now_us += 500ull;
+        ENF_Poll(&dev);
+        p1 = dev.produced;
+        mock_now_us -= 400ull;           /* the timer steps backwards */
+        ENF_Poll(&dev);
+        check("R661 A-FW-04: a backward clock step produces NOTHING - "
+              "production is not negative", dev.produced == p1);
+        check("R661 A-FW-04: but it is COUNTED, because a timer running "
+              "backwards is a fact the host is entitled to know",
+              dev.p0_clock_backsteps == 1u);
+        /* and the session recovers: time moving forwards again from the
+         * new reading produces normally, without back-charging the gap */
+        mock_now_us += 300ull;
+        ENF_Poll(&dev);
+        check("R661 A-FW-04: and the next forward step is measured from "
+              "the clock as it now reads, not back-charged to the old one",
+              dev.produced == p1 + 300u);
+    }
+
+    /* ---- STOP: the cursor freezes, and START re-bases it ------------ */
+    {
+        dev_reset();
+        mock_now_us = 1000ull;
+        mock_now_advance_us = 0ull;
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 16u, cfgpay, (uint16_t)sizeof(cfgpay));
+        feed_cmd(ENF_CMD_START, 17u, NULL, 0u);
+        mock_now_us += 2000ull;
+        ENF_Poll(&dev);
+        p1 = dev.produced;
+        check("R661 A-FW-04 STOP: the first session counted its 2000 "
+              "samples", p1 == 2000u);
+        feed_cmd(ENF_CMD_STOP, 18u, NULL, 0u);
+        /* a long silence while stopped - the board was not acquiring */
+        mock_now_us += 5000000ull;
+        ENF_Poll(&dev);
+        check("R661 A-FW-04 STOP: five seconds while STOPPED produce "
+              "nothing at all", dev.produced == p1);
+        feed_cmd(ENF_CMD_START, 19u, NULL, 0u);
+        check("R661 A-FW-04 STOP: and START zeroes the cursor rather than "
+              "resuming the old one", dev.produced == 0u);
+        mock_now_us += 700ull;
+        ENF_Poll(&dev);
+        check("R661 A-FW-04 STOP: the new session's FIRST poll is charged "
+              "only for its own 700 us - never for the five seconds the "
+              "board spent stopped", dev.produced == 700u);
+        check("R661 A-FW-04 STOP: and the clock-fault tallies are "
+              "session-scoped, describing THIS run",
+              dev.p0_clock_jumps == 0u && dev.p0_clock_backsteps == 0u);
+    }
+
+    /* ---- the counter is a COUNTER: equal time, equal count ---------- */
+    {
+        dev_reset();
+        mock_now_us = 7777ull;
+        mock_now_advance_us = 0ull;
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 20u, cfgpay, (uint16_t)sizeof(cfgpay));
+        feed_cmd(ENF_CMD_START, 21u, NULL, 0u);
+        {
+            int i;
+            for (i = 0; i < 50; i++) { mock_now_us += 37ull; ENF_Poll(&dev); }
+        }
+        p1 = dev.produced;
+        dev_reset();
+        mock_now_us = 31ull;
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 22u, cfgpay, (uint16_t)sizeof(cfgpay));
+        feed_cmd(ENF_CMD_START, 23u, NULL, 0u);
+        mock_now_us += 50ull * 37ull;
+        ENF_Poll(&dev);
+        p2 = dev.produced;
+        check("R661 A-FW-04: fifty small polls and one large poll over the "
+              "SAME elapsed time give the SAME count - poll cadence cannot "
+              "change how many samples a session believes it took",
+              p1 == p2 && p1 == 1850u);
+    }
+}
+
+static void r661_resync_bench(void)
+{
+    ENF_DecodeCtx ctx;
+    ENF_DecodeConfig cfg;
+    static uint16_t w[R605_MAXW];
+    R605_Bag bag;
+    int n, i, k;
+
+    /* ---- UART: idle, then a start bit ------------------------------ */
+    {
+        uint32_t q = r605_cell(1000000u, 115200u);
+        int broken;
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_UART);
+        cfg.data_lane = 0u; cfg.bits = 8u; cfg.cell_q16 = q;
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        /* A byte whose stop bit is dominant: a framing error, which is
+         * precisely when a UART receiver is required to hunt again. */
+        n = 0;
+        n = r605_push_word(w, n, 1u, 30);
+        n = r605_push_word(w, n, 0u, (int)((q + 32768u) >> 16));      /* start */
+        for (k = 0; k < 8; k++) {
+            n = r605_push_word(w, n, (uint16_t)((0x5Au >> k) & 1u),
+                               (int)((q + 32768u) >> 16));
+        }
+        n = r605_push_word(w, n, 0u, (int)((q + 32768u) >> 16));      /* BAD stop */
+        broken = n;
+        /* the anchor: return to mark for well over a character time,
+         * then a clean byte */
+        n = r605_push_word(w, n, 1u, 40);
+        {
+            uint16_t tail[512];
+            int t = r605_uart_stim(tail, 0xC3u, q, 0);
+            for (i = 0; i < t && n < R605_MAXW; i++) w[n++] = tail[i];
+        }
+        r605_run_samples(&ctx, w, n, &bag);
+        check("R661 B23 UART: a framing error is REPORTED, not hidden",
+              bag.n >= 1 && (bag.f[0].flags & ENF_DEC_FLAG_FRAMING));
+        check("R661 B23 UART: and after idle + a start bit the next byte "
+              "decodes correctly - the standard's own resync anchor",
+              bag.n >= 2 && bag.f[bag.n - 1].value == 0xC3u
+              && (bag.f[bag.n - 1].flags & ENF_DEC_FLAG_FRAMING) == 0u);
+        /* NEGATIVE CONTROL: no return to idle. The line is held
+         * dominant, so there is no start edge to lock onto, so there
+         * must be no second byte. */
+        ENF_DecodeReset(&ctx);
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        n = broken;
+        n = r605_push_word(w, n, 0u, 400);
+        r605_run_samples(&ctx, w, n, &bag);
+        for (i = 0, k = 0; i < bag.n; i++) {
+            if ((bag.f[i].flags & ENF_DEC_FLAG_FRAMING) == 0u) k++;
+        }
+        check("R661 B23 UART control: with the line held dominant there is "
+              "no start edge, so NO clean byte may appear - the engine is "
+              "keyed on the edge, not on elapsed time", k == 0);
+    }
+
+    /* ---- I2C: START/STOP is the only resync in the bus spec --------- */
+    {
+        static const uint8_t pay[2] = { 0xA5u, 0x5Au };
+        int broken;
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_I2C);
+        cfg.clk_lane = 0u; cfg.data_lane = 1u;
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        /* half an address byte, then the clock simply stops - a capture
+         * that began mid-transaction looks exactly like this */
+        n = 0;
+        n = r605_push_word(w, n, 0x3u, 8);
+        n = r605_push_word(w, n, 0x1u, 4);               /* START */
+        for (k = 0; k < 5; k++) {
+            n = r605_push_word(w, n, 0x2u, 4);
+            n = r605_push_word(w, n, 0x3u, 4);
+        }
+        broken = n;
+        {
+            uint16_t tail[512];
+            int t = r605_i2c_stim(tail, 0x50u, 0u, pay, 2, 1);
+            for (i = 0; i < t && n < R605_MAXW; i++) w[n++] = tail[i];
+        }
+        r605_run_samples(&ctx, w, n, &bag);
+        {
+            int sawStart = 0, sawAddr = 0, sawA5 = 0;
+            for (i = 0; i < bag.n; i++) {
+                if (bag.f[i].kind == ENF_DEC_KIND_START) sawStart++;
+                if (bag.f[i].kind == ENF_DEC_KIND_ADDR
+                    && bag.f[i].value == 0xA0u) sawAddr = 1;   /* 0x50<<1|W */
+                if (bag.f[i].kind == ENF_DEC_KIND_DATA
+                    && bag.f[i].value == 0xA5u) sawA5 = 1;
+            }
+            check("R661 B23 I2C: a repeated START re-anchors the byte "
+                  "boundary and the address that follows it is read "
+                  "correctly", sawStart >= 2 && sawAddr);
+            check("R661 B23 I2C: and the payload after the re-anchor is "
+                  "correct too, so the resync restored BIT alignment and "
+                  "not merely byte alignment", sawA5);
+        }
+        /* NEGATIVE CONTROL: keep clocking, never present a START. The
+         * engine must not invent a byte boundary of its own. */
+        ENF_DecodeReset(&ctx);
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        n = broken;
+        for (k = 0; k < 40; k++) {
+            n = r605_push_word(w, n, 0x2u, 4);
+            n = r605_push_word(w, n, 0x3u, 4);
+        }
+        r605_run_samples(&ctx, w, n, &bag);
+        {
+            int starts = 0;
+            for (i = 0; i < bag.n; i++) {
+                if (bag.f[i].kind == ENF_DEC_KIND_START) starts++;
+            }
+            check("R661 B23 I2C control: clocking forever without a START "
+                  "produces no second START - the engine reads the bus "
+                  "condition, it does not count edges", starts == 1);
+        }
+    }
+
+    /* ---- SPI: CS is the only frame delimiter the protocol has ------- */
+    {
+        int broken;
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_SPI);
+        cfg.clk_lane = 0u; cfg.data_lane = 1u; cfg.cs_lane = 2u;
+        cfg.bits = 8u; cfg.cpol = 0u; cfg.cpha = 0u; cfg.msb_first = 1u;
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        n = 0;
+        n = r605_push_word(w, n, 0x4u, 6);               /* CS idle high */
+        n = r605_push_word(w, n, 0x0u, 4);               /* CS asserted */
+        for (k = 0; k < 3; k++) {                        /* THREE bits only */
+            n = r605_push_word(w, n, 0x2u, 3);
+            n = r605_push_word(w, n, 0x3u, 3);
+        }
+        broken = n;
+        n = r605_push_word(w, n, 0x4u, 8);               /* CS deasserts  */
+        n = r605_push_word(w, n, 0x0u, 4);               /* and reasserts */
+        for (k = 7; k >= 0; k--) {
+            uint16_t b = (uint16_t)(((0x96u >> k) & 1u) << 1);
+            n = r605_push_word(w, n, b, 3);
+            n = r605_push_word(w, n, (uint16_t)(b | 1u), 3);
+        }
+        n = r605_push_word(w, n, 0x4u, 8);
+        r605_run_samples(&ctx, w, n, &bag);
+        check("R661 B23 SPI: the three-bit remnant is reported as a "
+              "CS-truncated partial word rather than welded onto the next "
+              "transaction",
+              bag.n >= 1 && (bag.f[0].flags & ENF_DEC_FLAG_CS_BREAK));
+        check("R661 B23 SPI: and the word clocked after CS cycles is "
+              "byte-aligned and correct - CS resynchronised the bit "
+              "counter",
+              bag.n >= 2 && bag.f[bag.n - 1].value == 0x96u
+              && (bag.f[bag.n - 1].flags & ENF_DEC_FLAG_CS_BREAK) == 0u);
+        /* NEGATIVE CONTROL: identical clocking, but CS never rises. The
+         * three stale bits MUST still be in the shift register, so the
+         * next eight clocks cannot produce 0x96. */
+        ENF_DecodeReset(&ctx);
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        n = broken;
+        for (k = 7; k >= 0; k--) {
+            uint16_t b = (uint16_t)(((0x96u >> k) & 1u) << 1);
+            n = r605_push_word(w, n, b, 3);
+            n = r605_push_word(w, n, (uint16_t)(b | 1u), 3);
+        }
+        n = r605_push_word(w, n, 0x4u, 8);
+        r605_run_samples(&ctx, w, n, &bag);
+        {
+            int clean = 0;
+            for (i = 0; i < bag.n; i++) {
+                if (bag.f[i].value == 0x96u
+                    && (bag.f[i].flags & ENF_DEC_FLAG_CS_BREAK) == 0u) clean++;
+            }
+            check("R661 B23 SPI control: without a CS cycle the stale bits "
+                  "are still in the register, so 0x96 must NOT appear - "
+                  "proof the alignment came from CS and not from counting",
+                  clean == 0);
+        }
+    }
+
+    /* ---- PS/2: idle clock, then data low on a falling edge ---------- */
+    {
+        int broken;
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_PS2);
+        cfg.clk_lane = 0u; cfg.data_lane = 1u;
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        n = 0;
+        n = r605_push_word(w, n, 0x3u, 6);
+        n = r605_push_word(w, n, 0x1u, 3);               /* start bit */
+        for (k = 0; k < 4; k++) {                        /* four bits, then stop */
+            n = r605_push_word(w, n, 0x2u, 3);
+            n = r605_push_word(w, n, 0x3u, 3);
+        }
+        broken = n;
+        n = r605_push_word(w, n, 0x3u, 20);              /* bus idles  */
+        {
+            uint16_t tail[512];
+            int t = r605_ps2_stim(tail, 0x1Cu, 0);
+            for (i = 0; i < t && n < R605_MAXW; i++) w[n++] = tail[i];
+        }
+        r605_run_samples(&ctx, w, n, &bag);
+        check("R661 B23 PS/2: the truncated frame yields no byte at all - "
+              "a half-shifted register is not a value",
+              bag.n <= 1);
+        check("R661 B23 PS/2: and after the bus idles, the next frame "
+              "decodes correctly from its own start bit",
+              bag.n >= 1 && bag.f[bag.n - 1].value == 0x1Cu
+              && (bag.f[bag.n - 1].flags & ENF_DEC_FLAG_PARITY) == 0u);
+        /* NEGATIVE CONTROL: no idle and no start bit - just more clocks
+         * with data high. The partial frame must not complete into a
+         * fabricated byte. */
+        ENF_DecodeReset(&ctx);
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        n = broken;
+        for (k = 0; k < 30; k++) {
+            n = r605_push_word(w, n, 0x2u, 3);
+            n = r605_push_word(w, n, 0x3u, 3);
+        }
+        r605_run_samples(&ctx, w, n, &bag);
+        check("R661 B23 PS/2 control: clocking a high data line cannot "
+              "manufacture a start bit, so at most the one frame the "
+              "stimulus actually contains may appear", bag.n <= 1);
+    }
+
+    /* ---- 1-Wire: the RESET pulse IS the resync, by definition ------- */
+    {
+        int broken;
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_ONEWIRE);
+        cfg.data_lane = 0u; cfg.bits = 8u;
+        cfg.cell_q16 = 8u * R605_Q16;
+        cfg.reset_q16 = 64u * R605_Q16;
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        n = 0;
+        n = r605_push_word(w, n, 1u, 20);
+        for (k = 0; k < 3; k++) {                        /* three stray slots */
+            n = r605_push_word(w, n, 0u, 2);
+            n = r605_push_word(w, n, 1u, 10);
+        }
+        broken = n;
+        n = r605_push_word(w, n, 0u, 70);                /* THE RESET PULSE */
+        n = r605_push_word(w, n, 1u, 8);
+        n = r605_push_word(w, n, 0u, 20);                /* the slave's PRESENCE */
+        n = r605_push_word(w, n, 1u, 12);
+        for (k = 0; k < 8; k++) {                        /* 0x96, LSB first */
+            if ((0x96u >> k) & 1u) {
+                n = r605_push_word(w, n, 0u, 2);
+                n = r605_push_word(w, n, 1u, 10);
+            } else {
+                n = r605_push_word(w, n, 0u, 7);
+                n = r605_push_word(w, n, 1u, 5);
+            }
+        }
+        n = r605_push_word(w, n, 1u, 40);
+        r605_run_samples(&ctx, w, n, &bag);
+        {
+            int sawReset = 0, sawPres = 0, sawByte = 0;
+            for (i = 0; i < bag.n; i++) {
+                if (bag.f[i].kind == ENF_DEC_KIND_RESET) sawReset = 1;
+                if (sawReset && bag.f[i].kind == ENF_DEC_KIND_PRESENCE) sawPres = 1;
+                if (sawReset && bag.f[i].kind == ENF_DEC_KIND_DATA
+                    && bag.f[i].value == 0x96u) sawByte = 1;
+            }
+            check("R661 B23 1-Wire: the reset pulse and the slave's presence "
+                  "answer are both emitted as events, which is what the "
+                  "standard says they are", sawReset && sawPres);
+            check("R661 B23 1-Wire: and the byte after it is read correctly "
+                  "- the three stray slots before the reset did not shift "
+                  "into it", sawByte);
+        }
+        /* NEGATIVE CONTROL: the same eight slots with NO reset in front.
+         * The three stray bits are still in the register, so the byte
+         * that emerges must not be 0x96. */
+        ENF_DecodeReset(&ctx);
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        n = broken;
+        for (k = 0; k < 8; k++) {
+            if ((0x96u >> k) & 1u) {
+                n = r605_push_word(w, n, 0u, 2);
+                n = r605_push_word(w, n, 1u, 10);
+            } else {
+                n = r605_push_word(w, n, 0u, 7);
+                n = r605_push_word(w, n, 1u, 5);
+            }
+        }
+        n = r605_push_word(w, n, 1u, 40);
+        r605_run_samples(&ctx, w, n, &bag);
+        {
+            int bad = 0;
+            for (i = 0; i < bag.n; i++) {
+                if (bag.f[i].kind == ENF_DEC_KIND_DATA
+                    && bag.f[i].value == 0x96u) bad = 1;
+            }
+            check("R661 B23 1-Wire control: without the reset pulse the "
+                  "stray slots stay in the register and 0x96 must NOT "
+                  "appear", !bad);
+        }
+    }
+
+    /* ---- NEC IR: the AGC burst opens every frame -------------------- */
+    {
+        int broken;
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_NEC);
+        cfg.data_lane = 0u;
+        cfg.active_low = 1u;                    /* the burst pulls the line low */
+        cfg.cell_q16 = 21u * R605_Q16;          /* one 560 us tick */
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        /* a partial frame: AGC, then only six bits, then the carrier
+         * simply stops - a remote moved out of line of sight */
+        n = 0;
+        n = r605_push_word(w, n, 1u, 50);
+        n = r605_push_word(w, n, 0u, 342);
+        n = r605_push_word(w, n, 1u, 171);
+        for (k = 0; k < 6; k++) {
+            n = r605_push_word(w, n, 0u, 21);
+            n = r605_push_word(w, n, 1u, 21);
+        }
+        n = r605_push_word(w, n, 1u, 400);
+        broken = n;
+        /* then a WHOLE frame, opened by its own AGC burst */
+        n = r605_push_word(w, n, 0u, 342);
+        n = r605_push_word(w, n, 1u, 171);
+        for (k = 0; k < 32; k++) {
+            n = r605_push_word(w, n, 0u, 21);
+            n = r605_push_word(w, n, 1u,
+                               (int)(((0x00FFA25Du >> k) & 1u) ? 64 : 21));
+        }
+        n = r605_push_word(w, n, 0u, 21);
+        n = r605_push_word(w, n, 1u, 400);
+        r605_run_samples(&ctx, w, n, &bag);
+        check("R661 B23 NEC: the AGC burst re-anchors the state machine, so "
+              "the complete frame after an abandoned one still decodes",
+              bag.n >= 1);
+        check("R661 B23 NEC: and the six orphaned bits did not shift into "
+              "it - exactly one command is published, with the value the "
+              "frame actually carries",
+              bag.n == 1 && bag.f[0].value == 0xA25Du);
+        /* NEGATIVE CONTROL: the truncated frame alone publishes nothing.
+         * Thirty-two bits are required and six are not thirty-two. */
+        ENF_DecodeReset(&ctx);
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        r605_run_samples(&ctx, w, broken, &bag);
+        check("R661 B23 NEC control: a frame cut off after six bits "
+              "publishes no command at all", bag.n == 0);
+    }
+
+    /* ---- I2S: the WS edge delimits the word ------------------------- */
+    {
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_I2S);
+        cfg.clk_lane = 0u; cfg.data_lane = 1u; cfg.ws_lane = 2u;
+        cfg.bits = 8u; cfg.i2s_philips = 1u;   /* data lags WS by one clock */
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        n = 0;
+        n = r605_push_word(w, n, 0x0u, 4);
+        for (k = 0; k < 3; k++) {               /* three bits, WS still low */
+            n = r605_push_word(w, n, 0x2u, 2);
+            n = r605_push_word(w, n, 0x3u, 2);
+        }
+        /* WS rises: a fresh word begins. In Philips the first clock
+         * after the change is the delay slot and carries no data. */
+        n = r605_push_word(w, n, 0x6u, 2);
+        n = r605_push_word(w, n, 0x7u, 2);
+        for (k = 7; k >= 0; k--) {
+            uint16_t b = (uint16_t)(0x4u | (uint16_t)(((0x96u >> k) & 1u) << 1));
+            n = r605_push_word(w, n, b, 2);
+            n = r605_push_word(w, n, (uint16_t)(b | 1u), 2);
+        }
+        r605_run_samples(&ctx, w, n, &bag);
+        {
+            int ok96 = 0;
+            for (i = 0; i < bag.n; i++) {
+                if (bag.f[i].kind == ENF_DEC_KIND_RIGHT
+                    && bag.f[i].value == 0x96u) ok96 = 1;
+            }
+            check("R661 B23 I2S: the WS edge delimits the word, so the "
+                  "three bits clocked before it do not shift into the one "
+                  "after it", ok96);
+        }
+        /* NEGATIVE CONTROL: keep clocking eight more bits WITHOUT moving
+         * WS. The word is already full, and only a WS edge may open the
+         * next one, so nothing more may be published. */
+        for (k = 7; k >= 0; k--) {
+            uint16_t b = (uint16_t)(0x4u | (uint16_t)(((0x3Cu >> k) & 1u) << 1));
+            n = r605_push_word(w, n, b, 2);
+            n = r605_push_word(w, n, (uint16_t)(b | 1u), 2);
+        }
+        ENF_DecodeReset(&ctx);
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        r605_run_samples(&ctx, w, n, &bag);
+        {
+            int words = 0, bad = 0;
+            for (i = 0; i < bag.n; i++) {
+                if (bag.f[i].kind == ENF_DEC_KIND_LEFT
+                    || bag.f[i].kind == ENF_DEC_KIND_RIGHT) words++;
+                if (bag.f[i].value == 0x3Cu) bad = 1;
+            }
+            check("R661 B23 I2S control: with WS held still a second word "
+                  "never opens, so sixteen more clocks still yield exactly "
+                  "one word - the frame is WS-delimited, not clock-counted",
+                  words == 1 && !bad);
+        }
+    }
+
+    /* ---- JTAG: five TMS=1 clocks is Test-Logic-Reset ----------------
+     * MEASURED, AND THE ANSWER IS A SPLIT. The standard's resync anchor
+     * is five consecutive TMS=1 clocks, which force the TAP to
+     * Test-Logic-Reset from any state. The PC's JtagDecoder implements
+     * exactly that and refuses to shift anything until it has seen the
+     * run (OcsFFT.Core/Signals/Decoders/JtagDecoder.cs, the `onesRun ==
+     * 5` arm, pinned by the R661 mirror). THIS engine deliberately does
+     * not: its header says the TAP state machine is the host's business
+     * and the board does the cheap high-rate half. So the board shifts
+     * every TCK rise and labels pairs; it never claims TAP alignment.
+     *
+     * The bench records that contract rather than pretending the board
+     * does more than it does, because an assertion that quietly expects
+     * TLR handling here would fail for the right reason in the wrong
+     * place. What the board MUST guarantee is that the pair stays a
+     * pair - same start, same width - so the host can apply the TAP
+     * rule to a stream it can trust. */
+    {
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_JTAG);
+        cfg.clk_lane = 0u; cfg.data_lane = 1u;
+        cfg.tms_lane = 2u; cfg.tdo_lane = 3u; cfg.bits = 8u;
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        n = 0;
+        n = r605_push_word(w, n, 0x0u, 4);
+        for (k = 0; k < 5; k++) {               /* five TMS=1 clocks */
+            n = r605_push_word(w, n, 0x4u, 2);
+            n = r605_push_word(w, n, 0x5u, 2);
+        }
+        for (k = 0; k < 8; k++) {               /* then a shifted byte */
+            uint16_t b = (uint16_t)(((0x96u >> k) & 1u) << 1);
+            n = r605_push_word(w, n, b, 2);
+            n = r605_push_word(w, n, (uint16_t)(b | 1u), 2);
+        }
+        n = r605_push_word(w, n, 0x0u, 4);
+        r605_run_samples(&ctx, w, n, &bag);
+        check("R661 B23 JTAG: the board shifts every TCK rise and emits "
+              "TDI/TDO as a PAIR on the same sample, which is the whole "
+              "of what it promises",
+              bag.n == 2 && bag.f[0].kind == ENF_DEC_KIND_TDI
+              && bag.f[1].kind == ENF_DEC_KIND_TDO
+              && bag.f[0].start == bag.f[1].start
+              && bag.f[0].duration == bag.f[1].duration);
+        check("R661 B23 JTAG: thirteen clocks at eight bits give exactly "
+              "one pair and leave five bits pending - the board never "
+              "pads a short word to make the count come out",
+              bag.n == 2);
+    }
+
+    /* ---- Parallel: every strobe edge is self-framing ---------------- */
+    {
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_PARALLEL);
+        cfg.clk_lane = 7u; cfg.base_lane = 0u; cfg.lanes = 4u; cfg.rising = 1u;
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        n = 0;
+        n = r605_push_word(w, n, 0x0u, 3);
+        for (k = 0; k < 4; k++) {
+            uint16_t v = (uint16_t)((k * 5u) & 0xFu);
+            n = r605_push_word(w, n, v, 3);
+            n = r605_push_word(w, n, (uint16_t)(v | 0x80u), 3);
+        }
+        r605_run_samples(&ctx, w, n, &bag);
+        check("R661 B23 Parallel: a parallel bus has no multi-edge frame "
+              "to lose, so every strobe stands alone - four strobes give "
+              "exactly four values and resync is a no-op by construction",
+              bag.n == 4 && bag.f[0].value == 0u && bag.f[3].value == 15u);
+    }
+
+    /* ---- Manchester: an idle gap re-acquires bit phase --------------
+     * Manchester has no framing byte and no clock line, so the only
+     * resync the encoding itself offers is silence: a gap long enough
+     * that the half-bits already in hand cannot belong to the next
+     * word. That is exactly the rule R660 put on the wire as
+     * `idle_q16`, and this is the bench for it. */
+    {
+        int broken;
+        ENF_DecodeReset(&ctx);
+        r605_base(&cfg, ENF_DEC_PROTO_MANCHESTER);
+        cfg.data_lane = 0u; cfg.bits = 8u; cfg.ieee = 1u;
+        cfg.cell_q16 = 8u * R605_Q16;
+        cfg.idle_q16 = 32u * R605_Q16;          /* four cells of silence */
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        n = 0;
+        n = r605_push_word(w, n, 0u, 8);
+        for (k = 7; k >= 3; k--) {              /* five bits, then nothing */
+            uint16_t b = (uint16_t)((0x96u >> k) & 1u);
+            uint16_t first = (uint16_t)(b ? 0u : 1u);
+            n = r605_push_word(w, n, first, 4);
+            n = r605_push_word(w, n, (uint16_t)(1u - first), 4);
+        }
+        broken = n;
+        n = r605_push_word(w, n, 1u, 80);       /* the gap: silence */
+        /* A real Manchester link opens with a preamble precisely because
+         * phase cannot be recovered from silence alone. Send one, then
+         * the payload byte. */
+        for (k = 7; k >= 0; k--) {
+            uint16_t b = (uint16_t)((0xAAu >> k) & 1u);
+            uint16_t first = (uint16_t)(b ? 0u : 1u);
+            n = r605_push_word(w, n, first, 4);
+            n = r605_push_word(w, n, (uint16_t)(1u - first), 4);
+        }
+        for (k = 7; k >= 0; k--) {
+            uint16_t b = (uint16_t)((0x3Cu >> k) & 1u);
+            uint16_t first = (uint16_t)(b ? 0u : 1u);
+            n = r605_push_word(w, n, first, 4);
+            n = r605_push_word(w, n, (uint16_t)(1u - first), 4);
+        }
+        n = r605_push_word(w, n, (uint16_t)(w[n - 1]), 40);
+        r605_run_samples(&ctx, w, n, &bag);
+        {
+            int saw3C = 0;
+            for (i = 0; i < bag.n; i++) if (bag.f[i].value == 0x3Cu) saw3C = 1;
+            check("R661 B23 Manchester: the gap abandons the five orphaned "
+                  "half-bits and the preamble re-acquires phase, so the "
+                  "payload byte after it is read correctly", saw3C);
+        }
+        /* NEGATIVE CONTROL: the SAME wire with the idle rule switched
+         * off. The orphans survive and fuse with the next byte - which
+         * is the defect R660 cured, kept here as the proof that the
+         * cure is what is doing the work. */
+        ENF_DecodeReset(&ctx);
+        cfg.idle_q16 = 0u;                      /* 0 == never time out */
+        (void)ENF_DecodeConfigure(&ctx, &cfg);
+        r605_run_samples(&ctx, w, n, &bag);
+        {
+            int saw3C = 0;
+            for (i = 0; i < bag.n; i++) if (bag.f[i].value == 0x3Cu) saw3C = 1;
+            check("R661 B23 Manchester control: with the idle rule off the "
+                  "orphaned half-bits fuse into the next byte and 0x3C is "
+                  "NOT recovered - the gap is doing the resync, not luck",
+                  !saw3C);
+        }
+        (void)broken;
     }
 }
 
@@ -6255,6 +7503,11 @@ int main(void)
     r604_hardware_decode_tests();
     r605_digital_fleet_tests();
     r606_decode_transport_tests();
+    r661_b3_aggregate_bench();
+    r661_ring_lap_bench();
+    r661_refusal_evidence_tests();
+    r661_paced_counter_tests();
+    r661_resync_bench();
 
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;

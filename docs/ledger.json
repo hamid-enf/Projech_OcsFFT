@@ -1,14 +1,14 @@
 {
  "updated": "2026-11-04",
- "commit": "R282.660",
+ "commit": "R282.661",
  "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
  "streams": [
   {
    "id": 1,
    "name": "Scope",
-   "done": 10,
-   "open": 14,
+   "done": 11,
+   "open": 13,
    "queued": 3
   },
   {
@@ -21,8 +21,8 @@
   {
    "id": 3,
    "name": "LA / Digital Output / offload",
-   "done": 16,
-   "open": 40,
+   "done": 21,
+   "open": 35,
    "queued": 19
   }
  ],
@@ -141,6 +141,36 @@
    "row": "B26",
    "front": 3,
    "witness": "R660: built the idle timeout, and found the defect that justifies it. Every engine is edge-driven, so a master that stalls mid-word leaves its bits in the shift register forever and the engine later welds them to the NEXT transaction: measured on SPI, four stale bits plus four new ones were published as 0xF5, a byte that was never on the wire, unmarked. cfg.idle_q16 abandons and COUNTS the partial word, and the real byte that follows arrives clean. Two guards: an edge is activity, so a healthy slow bus is not chopped; and the FeedRun fast path reaches the same verdict as sample-at-a-time feeding. Three control sabotages scored 499/544, 542/544 and 543/544."
+  },
+  {
+   "row": "B27",
+   "front": 3,
+   "witness": "mirror_r661_vector_adjudication 21/21"
+  },
+  {
+   "row": "B23",
+   "front": 3,
+   "witness": "r661_resync_bench, host 616/616"
+  },
+  {
+   "row": "A-FW-04",
+   "front": 3,
+   "witness": "r661_paced_counter_tests"
+  },
+  {
+   "row": "A-FW-09",
+   "front": 3,
+   "witness": "r661_refusal_evidence_tests"
+  },
+  {
+   "row": "A-FW-02",
+   "front": 3,
+   "witness": "r661_ring_lap_bench (40 laps)"
+  },
+  {
+   "row": "B3",
+   "front": 1,
+   "witness": "r661_b3_aggregate_bench (30 cases)"
   }
  ],
  "disputed": [
@@ -548,6 +578,48 @@
    "front": 3,
    "closes": true,
    "work": "R660: built the idle timeout, and found the defect that justifies it. Every engine is edge-driven, so a master that stalls mid-word leaves its bits in the shift register forever and the engine later welds them to the NEXT transaction: measured on SPI, four stale bits plus four new ones were published as 0xF5, a byte that was never on the wire, unmarked. cfg.idle_q16 abandons and COUNTS the partial word, and the real byte that follows arrives clean. Two guards: an edge is activity, so a healthy slow bus is not chopped; and the FeedRun fast path reaches the same verdict as sample-at-a-time feeding. Three control sabotages scored 499/544, 542/544 and 543/544. The timeout went ON THE WIRE rather than being inferred: R630's own mirror caught idle_q16 as an uncarried field, so the record's last reserved byte (offset 17) became idle_shift on a log scale - 0 = never, n = 2^(n+3) samples - which kept the record at 22 bytes and the wire version unmoved. It is carried in SAMPLES, not bit cells, because the engines that need it most are clocked and may have no cell at all. The old 'reserved must be zero' refusal was not deleted but given meaning: a flash that cannot honour a timeout refuses the record, since decoding without one is what fabricates the byte. No byte of the record is a literal any more."
+  },
+  {
+   "round": "R661",
+   "row": "B27",
+   "front": 3,
+   "closes": true,
+   "work": "R661: two 'disputes' that were never disputes. The CAN-FD CRC-17 and the Manchester convention name had each been carried as an open disagreement for over a hundred rounds, and the probe that ran them stated in its own source that it would not adjudicate either. Both were decidable without hardware. For CAN-FD an independent CRC-17 was written and VALIDATED FIRST against the CANalyzer anchor already in the tree (98 stuff bits, count field 1100, 0x6BD MATCH); on the disputed frame it produced 0xC893 - the product's value. The vector's 0x18E21 is exactly what a generator produces if it omits the 4-bit stuff-count field from the CRC input, so the archived generator is wrong and the decoder is right. For Manchester one web search settled it: IEEE 802.3 defines 0 as a high-to-low mid-bit transition and Thomas is the reverse; the product had them swapped. THAT HALF WAS A REAL USER-FACING DEFECT - selecting IEEE 802.3 inverted every bit, silently, while 100% of round trips passed, because the self-test's own wire generator carried the identical swap. The fix reached five files, since inverting a convention inverts every waveform builder too."
+  },
+  {
+   "round": "R661",
+   "row": "B23",
+   "front": 3,
+   "closes": true,
+   "work": "R661: a census is not a bench, and R652 said so in its own row. All ten engines are now driven against their own standard's resync anchor - UART idle+start, I2C START/STOP, SPI CS edge, PS/2 clock idle, Manchester gap+preamble, 1-Wire RESET/PRESENCE, I2S WS edge, NEC AGC burst, JTAG TDI/TDO pair, Parallel self-framing - each breaking a frame mid-flight, offering the anchor, and then a NEGATIVE CONTROL that withholds it and forbids recovery. Seven negative controls, because without them 'the right byte came out' is satisfied by an engine that never tracked framing at all. Three findings: NEC measures LOW spans so a high-idling line needs active_low; Manchester cannot recover phase from silence and needs a preamble, which is precisely why the standard has one, so this was NOT 'fixed' in the engine; and JTAG is a deliberate split - the five-TMS-high Test-Logic-Reset anchor lives only in the PC decoder, and the bench records that contract instead of papering over it."
+  },
+  {
+   "round": "R661",
+   "row": "A-FW-04",
+   "front": 3,
+   "closes": true,
+   "work": "R661: an estimate replaced by a counter. The P0 path recomputed produced = elapsed_since_t0 * rate / 1e6 and ASSIGNED it every poll. Three defects: on 32-bit microsecond WRAP a slipped widening charged 4.29 billion phantom samples straight to `dropped`; under STOP production was a pure function of the clock, so a five-second pause still counted; and each poll's sub-sample remainder was discarded. p0_step() now accumulates with exact carry, bounds a single step (a larger jump is a clock fault: clamped, counted, and an overflow event raised), and returns zero for a backward clock. The ceiling is about 4300x the busiest measured poll."
+  },
+  {
+   "round": "R661",
+   "row": "A-FW-09",
+   "front": 3,
+   "closes": true,
+   "work": "R661: count the refusal paths before claiming the surface is instrumented. START has ELEVEN ways to refuse and exactly ONE explained itself; five more returned a bare ERR_PARAM, so the host could not tell an incompatible packed resolution from an oversized K from an empty channel mask. Thirteen substages now live at 0x80.. so they can never be confused with ADC stages 1-14, and a refusal that never reached silicon reports hal_status 0xFF rather than a zero that reads like a successful HAL call. No status code changed."
+  },
+  {
+   "round": "R661",
+   "row": "A-FW-02",
+   "front": 3,
+   "closes": true,
+   "work": "R661: the contract written, and a ring that actually overran. engine_status64's contract now sits beside the callback: W is the ABSOLUTE MONOTONE count of grid samples since START, never a ring offset and never reduced mod depth; *lost is reported exactly once and cleared by reporting; in return the library guarantees pack_pos == sent + dropped at every poll. That identity taught two lessons. The first version asserted it against `produced` and failed instantly - production is DESIGNED to run ahead of the drain and the gap is healthy pending backlog, not leak. The first bench then ran 6 polls per lap, draining 12288 against 8192 written, so the ring never overran at all: AN OVERFLOW BENCH THAT NEVER OVERFLOWS PROVES NOTHING. Now 2 polls per lap, forty laps, 327680 grid samples, and the bench confirms the overrun happened."
+  },
+  {
+   "round": "R661",
+   "row": "B3",
+   "front": 1,
+   "closes": true,
+   "work": "R661: the aggregate formula measured, and the package's own number refuted. R242 wrote '100BASE-TX sustains ~80 Mbit/s of design budget, so RAW 16-bit fits ~5 MS/s' - arithmetic on the payload alone. Measured, every datagram costs a 20-byte header PLUS three bytes per active channel. ENF_StreamWireBytes() computes that and the bench checks it BYTE FOR BYTE, not within a tolerance, across 30 cases. The bench caught a defect in the formula on its first run - ENF_TM_SUM is four bytes per window, not two - which is exactly what a bench is for. Two results: the overhead GROWS with channel count (2.1% at three RAW channels), so it is not the constant the estimate assumed; and 5 MS/s of RAW really costs 10158861 B/s, 1.6% OVER the budget, so the package's claim is refuted. A guard now refuses an unfittable configuration BEFORE anything is armed, and the same three channels are accepted under MIN/MAX."
   }
  ],
  "baseline_history": {

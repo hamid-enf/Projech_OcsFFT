@@ -839,7 +839,18 @@ static uint8_t manch_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
         }
         s->mid_at = ctx->index;
     }
-    b = (uint8_t)(c->ieee ? (rising ? 0u : 1u) : (rising ? 1u : 0u));
+    /* R661: THE TWO NAMES WERE SWAPPED. IEEE 802.3 (and IEEE 802.4)
+     * define a logic 0 as a HIGH-to-LOW mid-bit transition and a logic 1
+     * as LOW-to-HIGH; G.E. Thomas' 1949 original is the reverse. This
+     * engine, the PC's ManchesterDecoder and the PC's own test-vector
+     * generator all had it the other way round - consistently, which is
+     * exactly why no round trip ever caught it: generator and decoder
+     * agreed while both were mislabelled. An archived report vector had
+     * flagged the disagreement and it was recorded as "a naming dispute"
+     * rather than adjudicated. It is not a dispute: a user who picks
+     * IEEE 802.3 to read an Ethernet-style link was getting EVERY BIT
+     * INVERTED. */
+    b = (uint8_t)(c->ieee ? (rising ? 1u : 0u) : (rising ? 0u : 1u));
     if (s->bit_count == 0u) {
         s->word_start = ctx->index;
     }

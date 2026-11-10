@@ -12,10 +12,16 @@
 //     starts) carry NO data — they only return the line to the level
 //     the next bit's first half needs (they occur exactly when two
 //     consecutive bits are EQUAL);
-//   * IEEE 802.3 (the Ethernet convention, our default): 0 = a LOW-to-
-//     HIGH mid-bit transition, 1 = HIGH-to-LOW;
-//   * G.E. Thomas (the 1949 original): the INVERSE — 0 = HIGH-to-LOW,
-//     1 = LOW-to-HIGH. The two conventions differ only by polarity.
+//   * IEEE 802.3 (the Ethernet convention, our default): 0 = a HIGH-to-
+//     LOW mid-bit transition, 1 = LOW-to-HIGH.
+//   * G.E. Thomas (the 1949 original): the INVERSE - 0 = LOW-to-HIGH,
+//     1 = HIGH-to-LOW. The two conventions differ only by polarity.
+//
+//   R661: these two were stated backwards here, in the engine below, and
+//   in the self-test's own wire generator. Because the generator and the
+//   decoder shared the mistake, every round trip passed. An archived
+//   report vector disagreed and the disagreement was filed as a naming
+//   dispute; it was a defect - picking IEEE 802.3 inverted every bit.
 //
 // START PHASE: generic Manchester has no universal frame preamble, so a
 // raw capture may begin either at a mid-bit transition or at the boundary
@@ -71,7 +77,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             get
             {
                 return "Manchester line code: the mid-bit transition carries the data (IEEE "
-                    + "802.3: 0 = rising, 1 = falling; G.E. Thomas: the inverse). Boundary "
+                    + "802.3: 0 = falling, 1 = rising; G.E. Thomas: the inverse). Boundary "
                     + "transitions carry none. Select the first-edge phase when the capture has no preamble.";
             }
         }
@@ -192,13 +198,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 if (capture.Level(lane, i - 1) == capture.Level(lane, i)) continue;
                 int rising = capture.Level(lane, i) == 1 ? 1 : 0;
                 int bit;
+                // R661: IEEE 802.3 is 0 = high-to-low, 1 = low-to-high;
+                // G.E. Thomas is the reverse. These two were swapped here
+                // AND in the generator that tested them, so every round
+                // trip passed while every name was wrong.
                 if (convention == "ieee8023")
                 {
-                    bit = rising == 1 ? 0 : 1;
+                    bit = rising == 1 ? 1 : 0;
                 }
                 else
                 {
-                    bit = rising == 1 ? 1 : 0;
+                    bit = rising == 1 ? 0 : 1;
                 }
 
                 if (double.IsNaN(nextMid))

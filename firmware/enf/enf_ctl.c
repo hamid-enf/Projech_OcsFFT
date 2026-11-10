@@ -260,6 +260,31 @@ static uint16_t wr16b(uint8_t *p, uint16_t v)
     return 2;
 }
 
+/* ---- A-FW-09 (R661): the self-describing START refusal ---------------
+ * Fills the same additive 'A','S' body the ADC-stage path uses, with
+ * version 2 and a library substage, and returns the status unchanged.
+ * A host that does not know version 2 reads the status byte exactly as
+ * it always did; one that does, learns WHICH of the five ERR_PARAMs it
+ * just received. hal_status is 0xFF and the RES readbacks are
+ * 0xFFFFFFFF because none of these refusals touched silicon - the same
+ * "no reading happened" convention the header already defines. */
+static uint16_t wr32b(uint8_t *p, uint32_t v);
+static uint8_t start_refuse(ENF_Device *dev, uint8_t *b, uint8_t sub,
+                            uint8_t st)
+{
+    b[0] = 'A'; b[1] = 'S'; b[2] = 2u;
+    b[3] = sub;
+    b[4] = 0u;                     /* no engine was selected */
+    b[5] = dev->cfg.resolution;
+    b[6] = 0xFFu;                  /* no HAL call occurred */
+    b[7] = 0u;
+    (void)wr32b(b + 8, 0u);
+    (void)wr32b(b + 12, 0xFFFFFFFFu);
+    (void)wr32b(b + 16, 0xFFFFFFFFu);
+    dev->resp_body_len = 20u;
+    return st;
+}
+
 static uint16_t wr32b(uint8_t *p, uint32_t v)
 {
     p[0] = (uint8_t)(v & 0xFFu);
@@ -471,22 +496,31 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
     case ENF_CMD_START: {
         uint8_t wants_packed = 0u;
         if (len != 0u && len != 4u) {
-            return ENF_ST_BAD_LEN;
+            return start_refuse(dev, b, ENF_START_SUB_BAD_LEN, ENF_ST_BAD_LEN);
         }
         if (len == 4u) {
             if (payload == NULL || payload[0] != 'P' || payload[1] != 'K'
                 || payload[2] != ENF_PACKED_RAW_VERSION) {
-                return ENF_ST_PARAM;
+                return start_refuse(dev, b, ENF_START_SUB_PACKED_MAGIC,
+                                    ENF_ST_PARAM);
             }
             wants_packed = 1u;
         }
         if (!dev->has_config) {
-            return ENF_ST_ORDER;                 /* the config-first law */
+            /* the config-first law */
+            return start_refuse(dev, b, ENF_START_SUB_NO_CONFIG, ENF_ST_ORDER);
         }
-        if (dev->engine_freeze_fault || dev->output_quiesce_fault || dev->logic.maxperf != 0u)
-            return ENF_ST_BUSY;
+        if (dev->engine_freeze_fault) {
+            return start_refuse(dev, b, ENF_START_SUB_BUSY_FREEZE, ENF_ST_BUSY);
+        }
+        if (dev->output_quiesce_fault) {
+            return start_refuse(dev, b, ENF_START_SUB_BUSY_QUIESCE, ENF_ST_BUSY);
+        }
+        if (dev->logic.maxperf != 0u) {
+            return start_refuse(dev, b, ENF_START_SUB_BUSY_MAXPERF, ENF_ST_BUSY);
+        }
         if (dev->streaming) {
-            return ENF_ST_ORDER;
+            return start_refuse(dev, b, ENF_START_SUB_ALREADY, ENF_ST_ORDER);
         }
         /* A newly supplied but unpaired wide callback must not silently
          * fall back to the synthetic P0 source, including on legacy START.
@@ -494,21 +528,47 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if ((dev->port->engine_status64 != NULL || dev->port->engine_sample64 != NULL)
             && dev->port->engine_sample == NULL
             && (dev->port->engine_status64 == NULL || dev->port->engine_sample64 == NULL)) {
-            return ENF_ST_UNSUPPORTED;
+            return start_refuse(dev, b, ENF_START_SUB_PORT_PAIRING,
+                                ENF_ST_UNSUPPORTED);
         }
         if (wants_packed) {
             if (dev->cfg.transfer != ENF_TM_RAW || payload[3] != dev->cfg.resolution
                 || (payload[3] != 10u && payload[3] != 12u && payload[3] != 14u)) {
-                return ENF_ST_PARAM;
+                return start_refuse(dev, b, ENF_START_SUB_PACKED_FORMAT,
+                                    ENF_ST_PARAM);
             }
-            if (!packed_raw_available(dev)) return ENF_ST_UNSUPPORTED;
+            if (!packed_raw_available(dev)) {
+                return start_refuse(dev, b, ENF_START_SUB_PACKED_UNAVAIL,
+                                    ENF_ST_UNSUPPORTED);
+            }
         }
         /* One aggregate window must fit the bounded per-poll work budget.
          * Previously larger K values were accepted but the integer-aligned
          * batch was always zero. CONFIG remains forward-compatible; START
          * now refuses before any physical engine is armed. */
         if (dev->cfg.transfer != ENF_TM_RAW && dev->cfg.k > ENF_POLL_BATCH_MAX) {
-            return ENF_ST_PARAM;
+            return start_refuse(dev, b, ENF_START_SUB_K_TOO_BIG, ENF_ST_PARAM);
+        }
+        /* B3 (R661): THE AGGREGATE GUARD. The link budget is a measured
+         * number now (see ENF_StreamWireBytes), so a configuration that
+         * cannot physically fit down the wire is refused here, before
+         * any engine is armed - rather than armed happily and then
+         * discovered as a third of the samples quietly going missing.
+         * The per-channel chunk overhead is included, which is the part
+         * the original estimate left out. */
+        {
+            uint8_t nch = (uint8_t)(((dev->cfg.channels >> 0) & 1u)
+                                    + ((dev->cfg.channels >> 1) & 1u)
+                                    + ((dev->cfg.channels >> 2) & 1u));
+            if (nch != 0u
+                && ENF_StreamAggregateBps(nch, dev->cfg.transfer,
+                                          (uint16_t)(dev->cfg.transfer == ENF_TM_RAW
+                                                     ? 1u : dev->cfg.k),
+                                          dev->cfg.rate)
+                   > (uint64_t)ENF_LINK_BUDGET_BPS) {
+                return start_refuse(dev, b, ENF_START_SUB_LINK_BUDGET,
+                                    ENF_ST_PARAM);
+            }
         }
         if (dev->port->engine_start != NULL) {
             /* P1f (R250): THREE engines, one per channel — the mask may
@@ -517,7 +577,8 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
              * (mask == 0x01) is retired. The engine may still reject the
              * rate (its window is real silicon, not a wish). */
             if ((dev->cfg.channels & 0x07u) == 0u) {
-                return ENF_ST_PARAM;
+                return start_refuse(dev, b, ENF_START_SUB_EMPTY_MASK,
+                                    ENF_ST_PARAM);
             }
             if (dev->port->engine_set_pacing != NULL) {
                 dev->port->engine_set_pacing(
@@ -572,6 +633,17 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         dev->overflow_evented = 0;
         dev->t0_us = dev->port->now_us(dev->port->ctx);
         dev->last_stats_us = dev->t0_us;
+        /* A-FW-04 (R661): the paced cursor is SESSION-SCOPED, like every
+         * other counter above. STOP freezes it where it stood (nothing
+         * here runs while streaming is 0); START re-bases it on this
+         * epoch's t0 and clears the carry, so the first poll of a
+         * session can never be charged for the time the board spent
+         * stopped. The clock-fault tallies are session-scoped too - they
+         * describe THIS run, not the board's history. */
+        dev->p0_last_us = dev->t0_us;
+        dev->p0_carry_us = 0;
+        dev->p0_clock_jumps = 0;
+        dev->p0_clock_backsteps = 0;
         /* R244a: a session START clears the response cache — a new epoch.
          * (The dispatcher caches THIS response afterwards, so START retries
          * stay idempotent; everything older is gone.) */

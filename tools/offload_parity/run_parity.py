@@ -906,11 +906,15 @@ def fleet_cases(b):
         # level. Idling high regardless makes the idle->bit0 boundary a
         # spurious transition and loses half the bytes -- a harness bug
         # that cost 106 of 200 before it was found.
-        lvl = 1 if bits[0] else 0
+        # R661: IEEE 802.3 is 0 = HIGH-to-LOW at mid-bit, 1 = LOW-to-HIGH,
+        # so a 1 starts LOW. Until R661 this builder (and both engines,
+        # and the PC's own generator) had the two convention names
+        # swapped, so everything agreed while everything was mislabelled.
+        lvl = 0 if bits[0] else 1
         s = [lvl] * cell
         for bit in bits:
-            s.extend([1 if bit else 0] * (cell // 2))
             s.extend([0 if bit else 1] * (cell // 2))
+            s.extend([1 if bit else 0] * (cell // 2))
         s.extend([s[-1]] * cell)
         return [v << 3 for v in s]
 

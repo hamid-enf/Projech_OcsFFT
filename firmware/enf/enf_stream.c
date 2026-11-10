@@ -567,3 +567,64 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint64_t n_from, uint64_t n_count,
         dev->produced = n;
     }
 }
+
+/* ---- B3 (R661): the measured aggregate formula -----------------------
+ * How many bytes a session of `grid` grid samples really puts on the
+ * wire. Derived from the packer's own geometry and then CHECKED against
+ * the packer byte for byte in r661_b3_aggregate_bench(); if the packer
+ * ever changes shape, that bench fails rather than this quietly lying.
+ *
+ * window_bytes / window_grid is the transfer mode's compression: RAW
+ * spends 2 bytes on 1 grid sample, MIN/MAX spends 4 on K, and every
+ * single-value mode (AVG, RMS, SUM, SKIP) spends 2 on K. */
+static void enf_window_shape(uint8_t transfer, uint16_t k,
+                             uint32_t *wbytes, uint32_t *wgrid)
+{
+    if (transfer == ENF_TM_RAW || k == 0u) {
+        *wbytes = 2u; *wgrid = 1u;
+    } else if (transfer == ENF_TM_MINMAX || transfer == ENF_TM_SUM) {
+        /* MIN/MAX is two i16 extremes; SUM is one i32 accumulator. Both
+         * spend FOUR bytes per window. Measuring caught this: the first
+         * version of this formula assumed every non-MINMAX mode was a
+         * single i16 and under-predicted SUM by exactly half. An
+         * estimate would never have noticed - the bench did, on its
+         * first run. */
+        *wbytes = 4u; *wgrid = k;
+    } else {
+        *wbytes = 2u; *wgrid = k;      /* AVG, RMS, SKIP: one i16 */
+    }
+}
+
+uint32_t ENF_StreamGridPerDatagram(uint8_t nch, uint8_t transfer, uint16_t k)
+{
+    uint32_t usable, per_ch, wbytes, wgrid, windows;
+    if (nch == 0u) return 0u;
+    enf_window_shape(transfer, k, &wbytes, &wgrid);
+    /* the datagram header, then three bytes of chunk header per channel */
+    usable = (uint32_t)ENF_MTU_PAYLOAD - 20u - 3u * (uint32_t)nch;
+    per_ch = usable / (uint32_t)nch;
+    per_ch &= ~1u;                      /* whole 16-bit samples only */
+    windows = per_ch / wbytes;
+    if (windows == 0u) return 0u;
+    return windows * wgrid;
+}
+
+uint64_t ENF_StreamWireBytes(uint8_t nch, uint8_t transfer, uint16_t k,
+                             uint64_t grid)
+{
+    uint32_t gpd = ENF_StreamGridPerDatagram(nch, transfer, k);
+    uint32_t wbytes, wgrid;
+    uint64_t dgrams, payload;
+    if (gpd == 0u || nch == 0u || grid == 0u) return 0u;
+    enf_window_shape(transfer, k, &wbytes, &wgrid);
+    dgrams = (grid + gpd - 1u) / gpd;
+    payload = (grid / wgrid) * (uint64_t)wbytes * (uint64_t)nch;
+    return dgrams * (20u + 3u * (uint64_t)nch) + payload;
+}
+
+uint64_t ENF_StreamAggregateBps(uint8_t nch, uint8_t transfer, uint16_t k,
+                                uint32_t rate_hz)
+{
+    /* One second of grid samples is exactly `rate_hz` of them. */
+    return ENF_StreamWireBytes(nch, transfer, k, (uint64_t)rate_hz);
+}

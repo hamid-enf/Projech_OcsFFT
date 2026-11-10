@@ -28750,8 +28750,11 @@ VAL_ 300 Bbb 0 ""x"" ;
                 for (int k = 7; k >= 0; k--)
                 {
                     int bit = (data[b] >> k) & 1;
+                    // R661: IEEE 802.3 puts a 0 high-then-low; Thomas is
+                    // the reverse. This generator carried the same swap as
+                    // the decoder, which is why the pair agreed for so long.
                     int first = convention == "thomas"
-                        ? (bit == 0 ? 1 : 0) : (bit == 0 ? 0 : 1);
+                        ? (bit == 0 ? 0 : 1) : (bit == 0 ? 1 : 0);
                     int second = 1 - first;
                     for (int i = 0; i < spb / 2; i++) levels.Add(first);
                     for (int i = 0; i < spb / 2; i++) levels.Add(second);
@@ -28772,15 +28775,17 @@ VAL_ 300 Bbb 0 ""x"" ;
                     int bit = (data[b] >> k) & 1;
                     int lo;
                     int hi;
+                    // R661: see ManchesterBoundaryWire - the two
+                    // convention names were swapped here too.
                     if (convention == "thomas")
-                    {
-                        lo = bit == 0 ? 1 : 0;
-                        hi = bit == 0 ? 0 : 1;
-                    }
-                    else
                     {
                         lo = bit == 0 ? 0 : 1;
                         hi = bit == 0 ? 1 : 0;
+                    }
+                    else
+                    {
+                        lo = bit == 0 ? 1 : 0;
+                        hi = bit == 0 ? 0 : 1;
                     }
                     if (first)
                     {
