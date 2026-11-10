@@ -311,8 +311,10 @@ namespace LazyCaptureProbe
         }
         private void InvalidateSearchForNewWindow()
         {
+            _searchGeneration++;   // R665: an in-flight scan of the OLD window never lands
             if (!_searchHasDisplayedResult) return;
             _searchHasDisplayedResult = false;
+            _searchCriteria = null;
             if (ScopeChart != null) ScopeChart.ClearPointMarkers("scope.search");
             if (SearchStatusText != null) SearchStatusText.Text = "Search cleared: the shown window changed; mark again.";
         }
@@ -323,6 +325,7 @@ namespace LazyCaptureProbe
             {
                 _deepWindow[ch] = null;
                 _frozenRecord[ch] = null;
+                _frozenDrawnStart[ch] = 0;   // R665
             }
             _deepWindow[0] = view;
             _deepWindowFullRate = view != null && view.Length > 0;
@@ -1938,7 +1941,18 @@ namespace LazyCaptureProbe
                 ConfigHint.Text = "Go to sample: enter an index 0.." + (count - 1).ToString("N0", CultureInfo.InvariantCulture) + ".";
                 return;
             }
+            // R665 (audit row "Go-to-sample"): THE CLAMP SAYS SO NOW. An
+            // index past the end (or a negative one) was silently moved
+            // to the last window, and the only trace of it was that the
+            // resulting "Go: samples [a .. b)" line held different
+            // numbers from the ones just typed -- which reads as the
+            // scope having obeyed. A request outside the recording is an
+            // answer about a DIFFERENT part of the file, so it is named.
+            long requested = start;
             start = Math.Max(0, Math.Min(count - 2, start));
+            string clampNote = start == requested ? ""
+                : "  (requested " + requested.ToString("N0", CultureInfo.InvariantCulture)
+                  + ", clamped to the recording's 0.." + (count - 1).ToString("N0", CultureInfo.InvariantCulture) + ")";
             long window = Math.Min(WindowSamples(fs), count - start);
             if (window < 2) return;
             if (IsLazyFileCapture)
@@ -1986,6 +2000,7 @@ namespace LazyCaptureProbe
                 + " .. " + (start + view.Length).ToString("N0", CultureInfo.InvariantCulture)
                 + ") of " + count.ToString("N0", CultureInfo.InvariantCulture)
                 + (IsLazyFileCapture ? " (loaded from disk; payload checksum not verified)" : "")
+                + clampNote   // R665
                 + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
             _lastTriggerStatus = "FILE window @" + start.ToString("N0", CultureInfo.InvariantCulture);
             UpdateStatus();

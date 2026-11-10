@@ -61,7 +61,7 @@ def main():
     # =================================================================
     print("\n--- Row 'Trigger channel (CH1/CH2)': a window drawn but never published ---")
 
-    sweep = body(src, "private void AutoSweep()", 7000)
+    sweep = body(src, "private void AutoSweep()", 7600)   # R665: widened — the publish block grew by _frozenDrawnStart
     displayed = body(src, "private void DisplayTriggered(TriggeredCaptureResult", 4000)
 
     # G1. What DisplayTriggered publishes, and what AutoSweep did not.

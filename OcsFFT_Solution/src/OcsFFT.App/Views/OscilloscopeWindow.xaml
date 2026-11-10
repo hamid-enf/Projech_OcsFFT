@@ -376,7 +376,9 @@
                                         ToolTip="Open a session (.enfsession): restores the scope config, refills the capture history and shows the newest capture." />
                                 <TextBlock x:Name="GoSampleLabel" Text="Go to sample:" VerticalAlignment="Center"
                                            Margin="12,0,6,0" Visibility="Collapsed" />
-                                <TextBox x:Name="GoSampleBox" Width="96" Visibility="Collapsed" Text="0" />
+                                <TextBox x:Name="GoSampleBox" Width="96" Visibility="Collapsed" Text="0"
+                                         KeyDown="OnGoSampleKey"
+                                         ToolTip="The sample index to jump to. Enter commits (R665), exactly like the Go button. An index outside the recording is clamped to it and the hint line says so." />
                                 <Button x:Name="GoSampleButton" Content="Go" MinWidth="48" Margin="6,0,0,0"
                                         Visibility="Collapsed" Click="OnGoSample" />
                             </WrapPanel>
@@ -1372,6 +1374,7 @@
                               Checked="OnZoneQualifyChanged" Unchecked="OnZoneQualifyChanged"
                               ToolTip="Zone-qualification (the R154 engine, at last on a UI): only the fires whose zone qualifies are marked. The zone is judged on the samples AFTER each fire position, clipped to the shown window (a zone past the window's end is judged on its visible part, never a guess), and on the channel's VOLTS — R664 fixed a scaling fault that judged them against the trace in divisions, so the bounds meant something different at every V/div rung. Applies to Mark all - the live trigger path is not zone-qualified this round." />
                     <ComboBox x:Name="ZoneCondCombo" MinWidth="96" Margin="6,0,0,0" SelectedIndex="0"
+                              SelectionChanged="OnSearchCriteriaChanged"
                               ToolTip="Must enter: every zone must be intersected by at least one sample. Must stay out: no zone may be intersected.">
                         <ComboBoxItem Content="Must enter" />
                         <ComboBoxItem Content="Must stay out" />
@@ -1380,14 +1383,14 @@
                 <StackPanel x:Name="ZoneRow" Orientation="Horizontal" Margin="0,4,0,0" IsEnabled="False">
                     <TextBlock Text="Zone:" VerticalAlignment="Center" Margin="0,0,6,0"
                                ToolTip="One zone this round (the Core engine takes lists - the mask tab's segments are the natural future source). Times are seconds AFTER each fire position. The min/max bounds are VOLTS on the channel being searched — R664 corrected this: they used to be compared against the trace in DIVISIONS, so the shipped 0..10 zone selected 0..5.000 V at 500 mV/div (the error factor ran x0.0002..x1000 over the V/div ladder) and the Y-position knob moved the zone. Neither knob affects it now." />
-                    <TextBox x:Name="ZoneStartBox" Width="56" Text="0" />
+                    <TextBox x:Name="ZoneStartBox" Width="56" Text="0" TextChanged="OnSearchCriteriaChanged" />
                     <TextBlock Text=".." VerticalAlignment="Center" Margin="4,0,4,0" />
-                    <TextBox x:Name="ZoneEndBox" Width="56" Text="0.001" />
+                    <TextBox x:Name="ZoneEndBox" Width="56" Text="0.001" TextChanged="OnSearchCriteriaChanged" />
                     <TextBlock Text="s after the fire ·" VerticalAlignment="Center" Margin="8,0,8,0"
                                Foreground="{DynamicResource Brush.TextDim}" />
-                    <TextBox x:Name="ZoneMinBox" Width="48" Text="0" />
+                    <TextBox x:Name="ZoneMinBox" Width="48" Text="0" TextChanged="OnSearchCriteriaChanged" />
                     <TextBlock Text=".." VerticalAlignment="Center" Margin="4,0,4,0" />
-                    <TextBox x:Name="ZoneMaxBox" Width="48" Text="10" />
+                    <TextBox x:Name="ZoneMaxBox" Width="48" Text="10" TextChanged="OnSearchCriteriaChanged" />
                     <TextBlock Text="V" VerticalAlignment="Center" Margin="4,0,0,0"
                                ToolTip="VOLTS — the channel&#39;s own coupled/probe-corrected volts, the same number the cursors and the measurement panel read. R664: these two boxes were being compared against the trace in DIVISIONS, so a 0..10 zone at 500 mV/div really meant 0..5.000 V and the Y-position knob slid the zone up and down the signal. V/div and position no longer touch the zone."
                                Foreground="{DynamicResource Brush.TextDim}" />

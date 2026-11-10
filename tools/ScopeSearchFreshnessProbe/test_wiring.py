@@ -33,7 +33,22 @@ def check(source):
             if before < 0 or after < 0 or before >= after: problems.append('retirement ordering: ' + signature)
         for signature in ('private void RefuseTriggerSearch(', 'private void OnSearchClearMarks('):
             if '_searchHasDisplayedResult = false;' not in code(signature): problems.append('clear state: ' + signature)
-        if '_searchHasDisplayedResult = true;' not in code('private void OnSearchMarkAll('): problems.append('missing result state')
+        # R665: the mark state is set where the marks are actually DRAWN.
+        # OnSearchMarkAll now validates, builds the rule and hands the
+        # scan to a worker (Task.Run + the R282i generation guard,
+        # because the walk reaches 5 M samples); the delivery lands in
+        # ApplySearchResult, which draws the markers and owns this flag.
+        # Setting it in the click handler would have claimed a displayed
+        # result for a scan that had not run yet -- and a superseded scan
+        # would then have left the flag true with no marks on screen.
+        if '_searchHasDisplayedResult = true;' not in code('private void ApplySearchResult('): problems.append('missing result state')
+        # ...and the worker's own supersession guard is part of this law:
+        # a scan that lands after the window or the criteria moved must
+        # not set the flag at all.
+        if 'if (generation != _searchGeneration) return;' not in code('private void OnSearchMarkAll('):
+            problems.append('missing supersession guard')
+        for signature in ('private void InvalidateSearchForNewWindow()', 'private void InvalidateSearchForNewCriteria()'):
+            if '_searchGeneration++;' not in code(signature): problems.append('in-flight scan not retired: ' + signature)
     except ValueError as e:
         problems.append('method extraction: ' + str(e))
     return problems

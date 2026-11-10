@@ -256,6 +256,7 @@ internal sealed class ScopeStub
                 _deepWindow[ch] = published;
                 _frozenRecord[ch] = published;
                 _frozenPre[ch] = 0;          // a free-run sweep has no pre-trigger: t=0 IS its first sample
+                _frozenDrawnStart[ch] = 0;   // R665: the sweep draws its whole record
                 sweptAny = true;
 
                 double[] view = Transform(ch, chunk);

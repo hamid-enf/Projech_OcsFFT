@@ -634,6 +634,8 @@ namespace Enf.OcsFFT.App.Views
         private readonly HistoryStore _history = new HistoryStore(100);
         private readonly Dictionary<int, int> _historyTriggerOffsets = new Dictionary<int, int>();
         private readonly Dictionary<int, int[]> _historyChannelMap = new Dictionary<int, int[]>();
+        private string _historyListSignature;   // R665: the ring composition the list was built from
+        private bool _historyListRebuilding;    // R665: a rebuild's Clear() is not a user deselect
         private bool _segmented;
         private int _segmentCount = 8;
         private volatile bool _singleShot;   // R282at: volatile — the drain reads it
@@ -987,6 +989,12 @@ namespace Enf.OcsFFT.App.Views
         // the bench-scope law he asked for, no Overview dance.
         private readonly double[][] _frozenRecord = new double[ChannelCatalog.AnalogInputCount][];
         private readonly int[] _frozenPre = new int[ChannelCatalog.AnalogInputCount];
+        // R665 (B12 'full domain'): WHERE the drawn slice sits inside the
+        // record. _deepWindow is the slice the chart shows; R278's record
+        // can be strictly longer (RedrawFrozenRecord's window < record
+        // branch). The search reads the record and needs this offset to
+        // put a record-index fire back on the display's clock.
+        private readonly int[] _frozenDrawnStart = new int[ChannelCatalog.AnalogInputCount];
         private int _deepGeneration;   // guards async DeepMeasure results
 
         // R192 (batch 2, gaps A4+A5): the DMM face + the disk logger.
@@ -1994,6 +2002,12 @@ namespace Enf.OcsFFT.App.Views
             DrawMath();
             UpdateAnalysisOverlays();   // R663: the trend/histogram/zoom family rides the same redraw
             UpdateTriggerLevelMarker(); // R664: the level marker moves with the knobs that moved the trace
+            // R665: the mask BAND is drawn in divisions now (its judgement
+            // is volts), so it follows the two knobs that place it, just
+            // like the trace and the level marker above it. The verdict
+            // itself is deliberately NOT recomputed -- after this round it
+            // no longer depends on V/div or position at all.
+            if (MaskCheck != null && MaskCheck.IsChecked == true) DrawMaskOverlay();
             UpdateCursorReadout();
         }
 
@@ -4383,6 +4397,7 @@ namespace Enf.OcsFFT.App.Views
                 _deepWindow[ch] = published;
                 _frozenRecord[ch] = published;
                 _frozenPre[ch] = 0;          // a free-run sweep has no pre-trigger: t=0 IS its first sample
+                _frozenDrawnStart[ch] = 0;   // R665: the sweep draws its whole record
                 sweptAny = true;
 
                 double[] view = Transform(ch, chunk);
@@ -5941,6 +5956,7 @@ namespace Enf.OcsFFT.App.Views
                 _deepWindow[ch] = window;
                 _deepWindowFullRate = true;   // R173: the triggered window is full-rate
                 _frozenRecord[ch] = window;   // R278: the whole record outlives the drawn slice
+                _frozenDrawnStart[ch] = 0;    // R665: a fresh capture draws its whole record
                 _frozenPre[ch] = result.Triggered
                     ? Math.Max(0, Math.Min(result.TriggerIndexInWindow, window.Length - 1))
                     : 0;
@@ -6176,6 +6192,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                     InvalidateSearchForNewWindow();
                     _deepWindow[ch] = slice;   // the consumers ride the DRAWN window
+                    _frozenDrawnStart[ch] = start;   // R665: ...and the search can still reach the rest
                     _deepWindowFullRate = true;
                     if (!any)
                     {
@@ -6702,12 +6719,85 @@ namespace Enf.OcsFFT.App.Views
         {
             if (HistorySummaryText == null) return;   // during InitializeComponent
             HistorySummaryText.Text = _history.Summary();
+            PruneHistorySidecars();   // R665
             if (TabHistory == null || TabHistory.Visibility != Visibility.Visible) return;
-            HistoryList.Items.Clear();
-            foreach (HistoryEntry entry in _history.Entries())
+            List<HistoryEntry> entries = _history.Entries();
+            // R665 (audit row "Capture history ring + load"): A REBUILD
+            // THAT THROWS THE SELECTION AWAY, ONCE PER CAPTURE. This
+            // method runs after EVERY completed capture (the triggered
+            // path, the segmented collector's finish and the single's
+            // delivery all call it), and it cleared the list and rebuilt
+            // up to 100 rows each time. With the History tab open during
+            // a run that is a full teardown of the ListBox per capture —
+            // and the operator's SELECTION with it, so the entry they
+            // clicked was deselected again before they could press Load.
+            // The ring's own identity says when a rebuild is owed:
+            // TotalAdded/DroppedCount/Count move only when the ring's
+            // composition moves. Everything else is a no-op, and the
+            // selected id survives the rebuilds that do happen.
+            string signature = _history.TotalAdded.ToString(CultureInfo.InvariantCulture)
+                + "/" + _history.DroppedCount.ToString(CultureInfo.InvariantCulture)
+                + "/" + entries.Count.ToString(CultureInfo.InvariantCulture);
+            if (signature == _historyListSignature && HistoryList.Items.Count == entries.Count) return;
+            _historyListSignature = signature;
+            HistoryRow selected = HistoryList.SelectedItem as HistoryRow;
+            string keepId = selected == null ? null : selected.Id;
+            _historyListRebuilding = true;   // the Clear() below must not look like a user deselect
+            try
             {
-                HistoryList.Items.Add(new HistoryRow(entry));
+                HistoryList.Items.Clear();
+                int restore = -1;
+                foreach (HistoryEntry entry in entries)
+                {
+                    var row = new HistoryRow(entry);
+                    int index = HistoryList.Items.Add(row);
+                    if (keepId != null && row.Id == keepId) restore = index;
+                }
+                if (restore >= 0) HistoryList.SelectedIndex = restore;
             }
+            finally
+            {
+                _historyListRebuilding = false;
+            }
+        }
+
+        /// <summary>R665 (audit row "Capture history ring + load"): THE
+        /// RING IS BOUNDED; ITS TWO SIDECARS WERE NOT. HistoryStore caps
+        /// itself twice over (100 captures AND a 2 GiB payload budget,
+        /// evicting the oldest and counting the drops), but the App keeps
+        /// the channel map and the trigger offset of every entry in two
+        /// dictionaries keyed by entry id, and nothing ever removed the
+        /// key of an evicted entry. Ids are never reused, so no replay
+        /// ever read the wrong map — the cost was pure growth: on a long
+        /// segmented run the two dictionaries keep a dead row per capture
+        /// for the lifetime of the window, which is precisely the
+        /// unbounded axis the ring exists to close. They are pruned to
+        /// the ring's live ids here, where the ring is already being
+        /// read.</summary>
+        private void PruneHistorySidecars()
+        {
+            if (_historyChannelMap.Count == 0 && _historyTriggerOffsets.Count == 0) return;
+            var live = new HashSet<int>();
+            foreach (HistoryEntry entry in _history.Entries()) live.Add(entry.Id);
+            PruneByLiveIds(_historyChannelMap, live);
+            PruneByLiveIds(_historyTriggerOffsets, live);
+        }
+
+        private static void PruneByLiveIds<T>(Dictionary<int, T> map, HashSet<int> live)
+        {
+            if (map.Count == live.Count) return;
+            List<int> dead = null;
+            foreach (int id in map.Keys)
+            {
+                if (live.Contains(id))
+                {
+                    continue;
+                }
+                if (dead == null) dead = new List<int>();
+                dead.Add(id);
+            }
+            if (dead == null) return;
+            for (int i = 0; i < dead.Count; i++) map.Remove(dead[i]);
         }
 
         private void LoadHistoryEntry(HistoryEntry entry)
@@ -6717,6 +6807,24 @@ namespace Enf.OcsFFT.App.Views
                 ConfigHint.Text = "Stop the acquisition to load history entries.";
                 return;
             }
+            // R665 (audit row "Capture history ring + load"): THE REPLAY
+            // TAKES THE SCREEN, SO IT MUST TAKE THE OWNERSHIP TOO. A live
+            // start retires the file owner (BeginLiveView, from Run and
+            // from Single); a history replay did not, so with a .enfcap
+            // still open the screen showed the replayed capture while
+            // every owner-keyed consumer still answered about the FILE:
+            //   * Export data took CollectExportChannels' first branch
+            //     (!_running && _loadedCapture != null) and wrote the
+            //     whole file to disk, labelled "file (payload checksum
+            //     verified when loaded) <name>" — the operator exported
+            //     something that was not on the screen;
+            //   * Mark all took the file branch and computed its seams
+            //     from the FILE's gap table against the replayed window,
+            //     resetting the trigger at sample positions that mean
+            //     nothing in that window (or refusing outright);
+            //   * Deep measure and Go kept indexing the file.
+            // The replay is a new data owner exactly like a live start.
+            BeginLiveView();
             var windows = new double[_sources.Length][];
             int[] map;
             if (!_historyChannelMap.TryGetValue(entry.Id, out map)) map = new int[0];
@@ -6726,24 +6834,38 @@ namespace Enf.OcsFFT.App.Views
                 if (ch >= 0 && ch < windows.Length) windows[ch] = entry.Channels[i];
             }
             int offset;
-            if (!_historyTriggerOffsets.TryGetValue(entry.Id, out offset)) offset = 0;
+            if (!_historyTriggerOffsets.TryGetValue(entry.Id, out offset)) offset = -1;
             _activeSampleRate = entry.SampleRateHz;
             _runAcqCensusToken = "";   // R282am: a replay carries no live acquisition law
+            // R665: -1 IS THE CONTAINER'S "NO TRIGGER" SENTINEL, and the
+            // replay used to flatten it into a claim. The session writer
+            // stores TriggerIndex = -1 for a capture that carries no
+            // trigger (OnSaveSession's own fallback), the reader hands
+            // that -1 straight back, and this result then declared
+            // Triggered = true with TriggerIndexInWindow = -1, which
+            // DisplayTriggered clamps to 0. Everything downstream that
+            // says "t=0 is the trigger point" — the mask's R256 origin
+            // note, the cursors, the frozen record's pre-trigger — was
+            // then asserting a trigger the stored capture had explicitly
+            // denied having. A replay may not invent provenance.
+            bool replayTriggered = offset >= 0;
             var result = new TriggeredCaptureResult
             {
                 Windows = windows,
-                Triggered = true,
-                TriggerIndexInWindow = offset,
+                Triggered = replayTriggered,
+                TriggerIndexInWindow = replayTriggered ? offset : 0,
                 Examined = entry.Channels[0].Length
             };
             DisplayTriggered(result, false, null, null, -1L);
             _lastTriggerStatus = "HISTORY #" + entry.Id.ToString(CultureInfo.InvariantCulture)
-                + " · " + entry.Label + " · " + FormatFrequency(entry.SampleRateHz);
+                + " · " + entry.Label + " · " + FormatFrequency(entry.SampleRateHz)
+                + (replayTriggered ? "" : " · no trigger recorded (t=0 is the window start)");   // R665
             UpdateStatus();
         }
 
         private void OnHistorySelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (_historyListRebuilding) return;   // R665: the rebuild restores the selection; it is not a click
             HistoryRow row = HistoryList != null ? HistoryList.SelectedItem as HistoryRow : null;
             if (row == null) return;
             HistoryEntry entry = _history.ById(int.Parse(row.Id, CultureInfo.InvariantCulture));
@@ -6777,6 +6899,7 @@ namespace Enf.OcsFFT.App.Views
             _history.Clear();
             _historyTriggerOffsets.Clear();
             _historyChannelMap.Clear();
+            _historyListSignature = null;   // R665: the ring is empty; the next refresh must rebuild
             RefreshHistoryList();
             ConfigHint.Text = "History cleared.";
         }
@@ -6845,6 +6968,7 @@ namespace Enf.OcsFFT.App.Views
             _history.Clear();
             _historyTriggerOffsets.Clear();
             _historyChannelMap.Clear();
+            _historyListSignature = null;   // R665: a session refill is a new ring
             foreach (SessionCapture capture in document.Captures)
             {
                 int channels = capture.Channels.Length;
@@ -12127,6 +12251,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 _deepWindow[ch] = null;
                 _frozenRecord[ch] = null;
+                _frozenDrawnStart[ch] = 0;   // R665
             }
             _deepWindow[0] = view;
             _deepWindowFullRate = view != null && view.Length > 0;
@@ -12396,6 +12521,22 @@ namespace Enf.OcsFFT.App.Views
             {
                 stable = ParseInt(TrigRejectBox.Text, 2, 1, 1000000, ref parseError, "HF-reject width");
             }
+            // R665 (B12 'hysteresis'): THE SEARCH NEVER READ THE KNOB.
+            // BuildAdvancedTrigger wraps every non-edge rule in Hyst(), so
+            // the LIVE trigger has honoured the panel's hysteresis since
+            // R654 (F6). This builder -- the SAME panel, the same window,
+            // the button beside it -- left Hysteresis at its default 0, so
+            // one comparator debounced and the other marked every chatter
+            // crossing. The band is read from the box here, exactly like
+            // the level beside it, and it stays in DISPLAY volts: the file
+            // comparator is fed the R260 display-volts window, while
+            // RawHysteresis() divides by probe x scale for the live RAW
+            // pin. Reusing that conversion would have shrunk a 0.20 V band
+            // to 0.02 V on a 10X probe -- a band that silently does
+            // nothing, which is the exact failure R654's own summary warns
+            // about.
+            double hyst = Parse(TrigHystBox.Text, 0, ref parseError, "trigger hysteresis");
+            if (parseError == null && hyst < 0) parseError = "trigger hysteresis must be >= 0";
             double lower = Parse(TrigLowerBox.Text, 0.1, ref parseError, "trigger lower level");
             double upper = Parse(TrigUpperBox.Text, 0.7, ref parseError, "trigger upper level");
             double pmin = Parse(PulseMinBox.Text, 0.0001, ref parseError, "pulse width");
@@ -12415,13 +12556,14 @@ namespace Enf.OcsFFT.App.Views
                         parseError = "Setup & hold is a live two-channel trigger — not available on a single-channel file replay.";
                         return null;
                     case 1:
-                        return new WaveformRuleStream(PulseWidthRule(level, edge, cond, pmin, pmax), fs, holdoff);
+                        return new WaveformRuleStream(HystDisplay(PulseWidthRule(level, edge, cond, pmin, pmax), hyst), fs, holdoff);
                     case 2:
                         return new WindowTrigger(lower, upper,
-                            WindowEventCombo.SelectedIndex == 1 ? WindowEvent.Exit : WindowEvent.Enter);
+                            WindowEventCombo.SelectedIndex == 1 ? WindowEvent.Exit : WindowEvent.Enter,
+                            hyst > 0 ? hyst : 0);
                     case 3:
-                        return new WaveformRuleStream(RuntRule(lower, upper,
-                            RuntDirCombo.SelectedIndex == 1 ? RuntDirection.Negative : RuntDirection.Positive),
+                        return new WaveformRuleStream(HystDisplay(RuntRule(lower, upper,
+                            RuntDirCombo.SelectedIndex == 1 ? RuntDirection.Negative : RuntDirection.Positive), hyst),
                             fs, holdoff);
                     case 4:
                     {
@@ -12430,24 +12572,24 @@ namespace Enf.OcsFFT.App.Views
                             ? WaveformPolarity.Negative
                             : GlitchPolarityCombo.SelectedIndex == 2 ? WaveformPolarity.Either
                             : WaveformPolarity.Positive;
-                        return new WaveformRuleStream(GlitchRule(level, polarity, gmax), fs, holdoff);
+                        return new WaveformRuleStream(HystDisplay(GlitchRule(level, polarity, gmax), hyst), fs, holdoff);
                     }
                     case 5:
                     {
                         double timeout = Parse(TimeoutBox.Text, 0.001, ref parseError, "timeout");
-                        return new WaveformRuleStream(TimeoutRule(level, timeout), fs, holdoff);
+                        return new WaveformRuleStream(HystDisplay(TimeoutRule(level, timeout), hyst), fs, holdoff);
                     }
                     case 6:
                     {
                         int nth = ParseInt(NthCountBox.Text, 2, 1, 1000000, ref parseError, "nth edge count");
-                        return new WaveformRuleStream(NthEdgeRule(level, edge, nth), fs, holdoff);
+                        return new WaveformRuleStream(HystDisplay(NthEdgeRule(level, edge, nth), hyst), fs, holdoff);
                     }
                     case 7:
                     case 8:
                     {
                         double rmin = Parse(RfMinBox.Text, 0, ref parseError, "rise/fall lower bound");
                         double rmax = Parse(RfMaxBox.Text, 0.0001, ref parseError, "rise/fall upper bound");
-                        return new WaveformRuleStream(RiseFallTimeRule(type == 7, lower, upper, rmin, rmax), fs, holdoff);
+                        return new WaveformRuleStream(HystDisplay(RiseFallTimeRule(type == 7, lower, upper, rmin, rmax), hyst), fs, holdoff);
                     }
                     case 9:
                     case 10:
@@ -12456,8 +12598,8 @@ namespace Enf.OcsFFT.App.Views
                         double levelB = Parse(CmbLevelBBox.Text, 0.5, ref parseError, "B level");
                         bool risingA = CmbEdgeACombo.SelectedIndex != 1;
                         bool risingB = CmbEdgeBCombo.SelectedIndex != 1;
-                        IStreamTrigger arm = new WaveformRuleStream(EdgeRule(levelA, risingA), fs, 0);
-                        IStreamTrigger fire = new WaveformRuleStream(EdgeRule(levelB, risingB), fs, 0);
+                        IStreamTrigger arm = new WaveformRuleStream(HystDisplay(EdgeRule(levelA, risingA), hyst), fs, 0);
+                        IStreamTrigger fire = new WaveformRuleStream(HystDisplay(EdgeRule(levelB, risingB), hyst), fs, 0);
                         if (type == 9)
                         {
                             double window = double.PositiveInfinity;
@@ -12514,16 +12656,68 @@ namespace Enf.OcsFFT.App.Views
         // convention); the trigger itself always feeds RAW samples.
         // ==================================================================
         private bool _searchHasDisplayedResult;
+        private string _searchCriteria;   // R665 (B12): the question the marks on screen answer
+        private int _searchGeneration;    // R665 (B12): the worker's R282i supersession guard
 
         // Marks belong to the shown sample window, not merely the time axis.
         // A new capture/slice/file must retire them without touching other
         // annotation owners. This does not alter acquisition or measurements.
         private void InvalidateSearchForNewWindow()
         {
+            _searchGeneration++;   // R665: an in-flight scan of the OLD window never lands
             if (!_searchHasDisplayedResult) return;
             _searchHasDisplayedResult = false;
+            _searchCriteria = null;
             if (ScopeChart != null) ScopeChart.ClearPointMarkers("scope.search");
             if (SearchStatusText != null) SearchStatusText.Text = "Search cleared: the shown window changed; mark again.";
+        }
+
+        /// <summary>R665 (B12 'targeted clearing'): A MARK IS STALE WHEN
+        /// EITHER HALF OF ITS QUESTION CHANGES -- the window it was drawn
+        /// over, OR the criteria that produced it. Only the first half
+        /// existed: every invalidation site above is a new window, so the
+        /// family, the level, the edge, the band and the whole zone could
+        /// all be re-typed while the triangles from the PREVIOUS question
+        /// stayed on the trace, labelled by a status line describing a
+        /// search nobody could reproduce. (The zone boxes were wired to no
+        /// handler at all.) The clearing stays TARGETED in both senses:
+        /// one marker owner, and only when what the search READ actually
+        /// moved -- re-selecting the same family, or typing a character
+        /// and deleting it, leaves the marks alone.</summary>
+        private void InvalidateSearchForNewCriteria()
+        {
+            if (!_searchHasDisplayedResult || SearchStatusText == null) return;
+            string now = SearchCriteriaFingerprint();
+            if (now == null || now == _searchCriteria) return;
+            _searchGeneration++;   // R665: an in-flight scan of the OLD criteria never lands
+            _searchHasDisplayedResult = false;
+            _searchCriteria = null;
+            if (ScopeChart != null) ScopeChart.ClearPointMarkers("scope.search");
+            SearchStatusText.Text = "Search cleared: the trigger/zone settings changed; mark again.";
+        }
+
+        /// <summary>The search's OWN question, as one comparable string:
+        /// everything BuildFileTrigger reads (the R22 fingerprint, whose
+        /// coverage law is pinned against BuildFileTrigger itself) plus
+        /// the three things only the search adds -- the channel it reads,
+        /// and the zone's toggle, condition and four bounds.</summary>
+        private string SearchCriteriaFingerprint()
+        {
+            if (TrigTypeCombo == null || ZoneQualifyCheck == null || ZoneStartBox == null) return null;
+            return FileTriggerFingerprint()
+                + "|ch=" + (TrigChannelCombo == null ? 0 : Math.Max(0, TrigChannelCombo.SelectedIndex)).ToString(CultureInfo.InvariantCulture)
+                + "|zone=" + (ZoneQualifyCheck.IsChecked == true ? "1" : "0")
+                + "|" + (ZoneCondCombo == null ? 0 : Math.Max(0, ZoneCondCombo.SelectedIndex)).ToString(CultureInfo.InvariantCulture)
+                + "|" + ZoneStartBox.Text + "|" + ZoneEndBox.Text
+                + "|" + ZoneMinBox.Text + "|" + ZoneMaxBox.Text;
+        }
+
+        /// <summary>R665: the zone's four bounds had no handler of any
+        /// kind -- they were read only when Mark all ran. They now report
+        /// a criteria change like every other control the search reads.</summary>
+        private void OnSearchCriteriaChanged(object sender, RoutedEventArgs e)
+        {
+            InvalidateSearchForNewCriteria();
         }
 
         private void RefuseTriggerSearch(string reason)
@@ -12567,6 +12761,33 @@ namespace Enf.OcsFFT.App.Views
                 RefuseTriggerSearch("The decimated full view is not searchable - jump to a sample (Go) or use the trigger-aligned view first.");
                 return;
             }
+            // R665 (B12 'full domain'): SEARCH THE RECORD, NOT THE
+            // VIEWPORT. The search's domain was `view` — the DRAWN slice —
+            // while R278's frozen record is strictly longer whenever the
+            // s/div knob is turned in on a stopped scope
+            // (RedrawFrozenRecord's `window < record.Length` branch). So
+            // "Mark all" answered "all of what you can see", and zooming
+            // in to LOOK at a fire deleted the fires on either side of it:
+            // the operator searching a 5 M-sample single for a rare glitch
+            // was shown 0 fires by the very act of magnifying. The scan
+            // now rides the whole record, the marks are drawn where the
+            // chart can show them, and the ones outside the viewport are
+            // COUNTED AND REPORTED rather than silently dropped. Files
+            // keep the view domain exactly as before: SetFileMeasurementWindow
+            // nulls _frozenRecord, so the seam/retained-index arithmetic
+            // below is untouched.
+            double[] scan = view;
+            int scanOffset = 0;           // index in `scan` of the drawn window's first sample
+            double[] record = searchChannel < _frozenRecord.Length ? _frozenRecord[searchChannel] : null;
+            if (record != null && record.Length > view.Length)
+            {
+                int start = searchChannel < _frozenDrawnStart.Length ? _frozenDrawnStart[searchChannel] : 0;
+                if (start >= 0 && start + view.Length <= record.Length)
+                {
+                    scan = record;
+                    scanOffset = start;
+                }
+            }
             double fs = _activeSampleRate;
             string parseError = null;
             IStreamTrigger trigger = BuildFileTrigger(fs, ref parseError);
@@ -12587,7 +12808,7 @@ namespace Enf.OcsFFT.App.Views
                     seams = CaptureGapBoundaries.ForWindow(_loadedCapture, fileCount,
                         _deepWindowFileStart, view.Length);
                 }
-                trigger = new SegmentedTrigger(trigger, view.Length, seams);
+                trigger = new SegmentedTrigger(trigger, scan.Length, seams);
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is InvalidOperationException)
             {
@@ -12595,31 +12816,17 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             var segmented = (SegmentedTrigger)trigger;
-            var fires = new List<long>();
-            try
-            {
-                for (long i = 0; i < view.Length; i++)
-                {
-                    // R182: the REPORTED position, not the confirming sample.
-                    long hit = segmented.Feed(i, view[(int)i]);
-                    if (hit >= 0) fires.Add(hit);
-                }
-            }
-            catch (InvalidOperationException ex)
-            {
-                RefuseTriggerSearch(ex.Message);
-                return;
-            }
 
-            var times = new List<double>();
-            int vetoed = 0, incompleteZones = 0;
-            if (ZoneQualifyCheck.IsChecked == true)
+            bool zoneOn = ZoneQualifyCheck.IsChecked == true;
+            double zs = 0, ze = 0.001, zmin = 0, zmax = 10;
+            ZoneCondition condition = ZoneCondition.MustEnter;
+            if (zoneOn)
             {
                 string zoneError = null;
-                double zs = Parse(ZoneStartBox.Text, 0, ref zoneError, "zone start");
-                double ze = Parse(ZoneEndBox.Text, 0.001, ref zoneError, "zone end");
-                double zmin = Parse(ZoneMinBox.Text, 0, ref zoneError, "zone min");
-                double zmax = Parse(ZoneMaxBox.Text, 10, ref zoneError, "zone max");
+                zs = Parse(ZoneStartBox.Text, 0, ref zoneError, "zone start");
+                ze = Parse(ZoneEndBox.Text, 0.001, ref zoneError, "zone end");
+                zmin = Parse(ZoneMinBox.Text, 0, ref zoneError, "zone min");
+                zmax = Parse(ZoneMaxBox.Text, 10, ref zoneError, "zone max");
                 // Validate before iterating candidates: a missing hit or a
                 // seam-incomplete zone must not hide invalid input bounds.
                 if (zoneError == null && (double.IsNaN(zs) || double.IsInfinity(zs)
@@ -12634,89 +12841,165 @@ namespace Enf.OcsFFT.App.Views
                     RefuseTriggerSearch("Zone: " + zoneError);
                     return;
                 }
-                var zones = new List<MaskSegment>();
-                zones.Add(new MaskSegment
-                {
-                    StartSeconds = zs,
-                    EndSeconds = ze,
-                    MinValue = zmin,
-                    MaxValue = zmax
-                });
-                ZoneCondition condition = ZoneCondCombo.SelectedIndex == 1
+                condition = ZoneCondCombo.SelectedIndex == 1
                     ? ZoneCondition.MustNotEnter
                     : ZoneCondition.MustEnter;
-                // R664 (the option-audit round, row "Zone qualify"): THE
-                // ZONE IS JUDGED IN VOLTS, BECAUSE ITS BOXES ARE VOLTS.
-                // Transform() does NOT return volts despite the old
-                // comment — it returns (raw - position)/vdiv, i.e. the
-                // channel's DIVISIONS, which is exactly what the chart
-                // wants and exactly what a V box does not. So the
-                // shipped 0..10 zone really selected 0..5.000 V at
-                // 500 mV/div, a 0.5..1.0 V zone caught 0.250..0.500 V,
-                // and the error factor IS the rung itself: x0.001 at
-                // 1 mV/div to x5000 at 5 kV/div across the 21-rung
-                // ladder. The Y-POSITION knob — a
-                // display control that touches no sample — slid the
-                // zone up and down the signal. `view` is already the
-                // coupled display volts every other consumer judges
-                // (ApplyChannelFrontEnd ran in place at capture time,
-                // the R260 law), so the zone judges THAT, unscaled.
-                double[] displayView = view;
-                foreach (long fire in fires)
-                {
-                    bool qualifies;
-                    try
-                    {
-                        int first, last;
-                        segmented.BoundsAt((int)fire, out first, out last);
-                        if (!segmented.ZoneWithinSegment((int)fire, zs, ze, fs))
-                        {
-                            // Both zone modes are indeterminate when the
-                            // requested span crosses a declared gap.
-                            incompleteZones++;
-                            continue;
-                        }
-                        qualifies = ZoneTrigger.Qualifies(displayView, fs, zones, condition,
-                            (int)fire, first, last);
-                    }
-                    catch (ArgumentException ex)
-                    {
-                        RefuseTriggerSearch("Zone: " + ex.Message);
-                        return;
-                    }
-                    if (qualifies) times.Add(_lastWindowT0 + fire / fs);
-                    else vetoed++;
-                }
             }
-            else
+            // R665 (B12 'worker'): THE SCAN LEAVES THE UI THREAD. This
+            // loop walked up to the whole record sample-by-sample inside
+            // the Click handler, with the zone pass behind it. The memory
+            // ladder offers 100 k / 1 M / 5 M, so the button could freeze
+            // the window for seconds on the depth the scope ships with —
+            // the identical fault R282i cured for Deep measure
+            // (OnDeepMeasure moved to Task.Run after its 2 M gate never
+            // fired) and the one LazyTriggerScan already avoids for big
+            // files. The search was the last UI-thread walker. The
+            // generation guard is R282i's: a second click supersedes the
+            // first, and a window/criteria change that lands mid-scan
+            // retires the delivery instead of drawing marks for a trace
+            // that is no longer on screen.
+            int generation = ++_searchGeneration;
+            long scanned = scan.LongLength;
+            double t0 = _lastWindowT0;
+            int viewLength = view.Length;
+            // R664's zone-in-VOLTS law, unchanged, now evaluated on the
+            // worker: `scan` is the coupled display volts every other
+            // consumer judges (ApplyChannelFrontEnd ran in place at
+            // capture time, the R260 law), NOT Transform()'s divisions.
+            double[] displayView = scan;
+            SearchStatusText.Text = "Search: scanning "
+                + scanned.ToString("N0", CultureInfo.InvariantCulture) + " sample(s)\u2026";
+            Task.Run(() =>
             {
-                foreach (long fire in fires)
+                var result = new SearchScanResult();
+                try
                 {
-                    times.Add(_lastWindowT0 + fire / fs);
+                    var fires = new List<long>();
+                    for (long i = 0; i < scanned; i++)
+                    {
+                        // R182: the REPORTED position, not the confirming sample.
+                        long hit = segmented.Feed(i, displayView[(int)i]);
+                        if (hit >= 0) fires.Add(hit);
+                    }
+                    var times = new List<double>();
+                    if (zoneOn)
+                    {
+                        var zones = new List<MaskSegment>();
+                        zones.Add(new MaskSegment
+                        {
+                            StartSeconds = zs,
+                            EndSeconds = ze,
+                            MinValue = zmin,
+                            MaxValue = zmax
+                        });
+                        foreach (long fire in fires)
+                        {
+                            int first, last;
+                            segmented.BoundsAt((int)fire, out first, out last);
+                            if (!segmented.ZoneWithinSegment((int)fire, zs, ze, fs))
+                            {
+                                // Both zone modes are indeterminate when the
+                                // requested span crosses a declared gap.
+                                result.IncompleteZones++;
+                                continue;
+                            }
+                            if (ZoneTrigger.Qualifies(displayView, fs, zones, condition,
+                                    (int)fire, first, last))
+                                times.Add(t0 + (fire - scanOffset) / fs);
+                            else
+                                result.Vetoed++;
+                        }
+                    }
+                    else
+                    {
+                        foreach (long fire in fires)
+                        {
+                            times.Add(t0 + (fire - scanOffset) / fs);
+                        }
+                        result.Vetoed = 0;
+                    }
+                    // The viewport split: a record-domain scan finds fires
+                    // the chart has no X for. They are reported, never
+                    // dropped and never drawn at a wrong time.
+                    double tFirst = t0 - 0.5 / fs;
+                    double tLast = t0 + (viewLength - 0.5) / fs;
+                    var onScreen = new List<double>();
+                    foreach (double t in times)
+                    {
+                        if (t >= tFirst && t <= tLast) onScreen.Add(t);
+                        else result.OffScreen++;
+                    }
+                    result.Times = onScreen.ToArray();
+                    result.Total = times.Count;
                 }
-            }
+                catch (Exception ex) when (ex is InvalidOperationException || ex is ArgumentException)
+                {
+                    result.Error = ex.Message;
+                }
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (generation != _searchGeneration) return;   // superseded
+                    ApplySearchResult(result, fs, scan, searchChannel, seams.Length, scanned, viewLength);
+                }));
+            });
+        }
 
+        /// <summary>R665: the scan's answer, marshalled back to the UI
+        /// thread by OnSearchMarkAll's worker. One place draws the marks
+        /// and writes the status line.</summary>
+        private sealed class SearchScanResult
+        {
+            public double[] Times = new double[0];   // the ON-SCREEN fire times
+            public int Total;                        // every qualified fire, viewport or not
+            public int OffScreen;
+            public int Vetoed;
+            public int IncompleteZones;
+            public string Error;
+        }
+
+        private void ApplySearchResult(SearchScanResult result, double fs, double[] scan,
+            int searchChannel, int seamCount, long scanned, int viewLength)
+        {
+            if (result.Error != null)
+            {
+                RefuseTriggerSearch(result.Error);
+                return;
+            }
             ScopeChart.ClearPointMarkers("scope.search");
             _searchHasDisplayedResult = true;
-            if (times.Count > 0)
+            _searchCriteria = SearchCriteriaFingerprint();   // R665: the question these marks answer
+            if (result.Times.Length > 0)
             {
-                var labels = new string[times.Count];
+                var labels = new string[result.Times.Length];
                 for (int k = 0; k < labels.Length; k++)
                 {
                     labels[k] = "\u25B2";   // the fire mark
                 }
-                ScopeChart.SetPointMarkers("scope.search", times.ToArray(), labels);
+                ScopeChart.SetPointMarkers("scope.search", result.Times, labels);
             }
-            SearchStatusText.Text = "Search: " + times.Count.ToString(CultureInfo.InvariantCulture)
+            SearchStatusText.Text = "Search: " + result.Total.ToString(CultureInfo.InvariantCulture)
                 + " fire(s) of '" + TriggerFamilyName(Math.Max(0, TrigTypeCombo.SelectedIndex))
-                + "' marked on the shown window"
-                + (vetoed > 0
-                    ? " (" + vetoed.ToString(CultureInfo.InvariantCulture) + " vetoed by the zone)"
+                // R665 (B12 'full domain'): the domain is said out loud.
+                // "on the shown window" was the old half-truth — the scan
+                // reaches the whole retained record now, and a fire the
+                // chart cannot place is counted here rather than lost.
+                + (scanned > viewLength
+                    ? "' over the whole " + scanned.ToString("N0", CultureInfo.InvariantCulture)
+                      + "-sample record (" + result.Times.Length.ToString(CultureInfo.InvariantCulture)
+                      + " marked on the shown window"
+                      + (result.OffScreen > 0
+                          ? ", " + result.OffScreen.ToString(CultureInfo.InvariantCulture)
+                            + " outside it — widen s/div to see them"
+                          : "")
+                      + ")"
+                    : "' marked on the shown window")
+                + (result.Vetoed > 0
+                    ? " (" + result.Vetoed.ToString(CultureInfo.InvariantCulture) + " vetoed by the zone)"
                     : "")
-                + (incompleteZones > 0
-                    ? " (" + incompleteZones.ToString(CultureInfo.InvariantCulture) + " zone(s) incomplete across a declared gap)"
+                + (result.IncompleteZones > 0
+                    ? " (" + result.IncompleteZones.ToString(CultureInfo.InvariantCulture) + " zone(s) incomplete across a declared gap)"
                     : "")
-                + (seams.Length > 0
+                + (seamCount > 0
                     ? " (trigger reset at declared seams; retained-sample positions, missing time not reconstructed)"
                     : "")
                 // Marks are valid for this capture only; a new displayed
@@ -12734,15 +13017,21 @@ namespace Enf.OcsFFT.App.Views
                 // 50 Hz sine's 0.1→0.7 V span of 1.333 ms; A→N×B needs N
                 // B-crossings after the arm. The engine was never broken —
                 // the numbers just never reached the user.
-                + (times.Count == 0 && seams.Length == 0 ? SearchEmptyWhy(fs, view, searchChannel) : "")
+                + (result.Total == 0 && seamCount == 0 ? SearchEmptyWhy(fs, scan, searchChannel) : "")
                 + ".";
         }
 
         /// <summary>R282j: the zero-fire search's arithmetic, said out
         /// loud (the honest-numbers law — a bare "0 fire(s)" taught
         /// nothing while the families looked dead on the bench). Mirrors
-        /// the ENGINE's own machines (hysteresis 0 — the advanced
-        /// families' boxes carry no hysteresis knob).</summary>
+        /// the ENGINE's own machines. R665 retired the parenthetical that
+        /// stood here: it claimed the panel had no band at all, which
+        /// R654/F6 had already made false and which this round made
+        /// doubly so by giving the SEARCH that band. These crossing
+        /// counts stay UNBANDED on purpose -- they are the optimistic
+        /// ceiling ("even counting every chatter crossing, this window
+        /// holds fewer than N"), so an explanation can never claim more
+        /// edges than the banded rule could possibly have seen.</summary>
         private string SearchEmptyWhy(double fs, double[] view, int ch)
         {
             int type = Math.Max(0, TrigTypeCombo == null ? 0 : TrigTypeCombo.SelectedIndex);
@@ -12962,13 +13251,16 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnSearchClearMarks(object sender, RoutedEventArgs e)
         {
+            _searchGeneration++;   // R665: Clear also cancels a scan still running
             _searchHasDisplayedResult = false;
+            _searchCriteria = null;
             ScopeChart.ClearPointMarkers("scope.search");
             SearchStatusText.Text = "";
         }
 
         private void OnZoneQualifyChanged(object sender, RoutedEventArgs e)
         {
+            InvalidateSearchForNewCriteria();   // R665 (B12)
             if (ZoneRow == null) return;   // during InitializeComponent
             ZoneRow.IsEnabled = ZoneQualifyCheck.IsChecked == true;
         }
@@ -13324,7 +13616,15 @@ namespace Enf.OcsFFT.App.Views
                 GlitchMaxBox.Text, GlitchPolarityCombo.SelectedIndex, TimeoutBox.Text,
                 NthCountBox.Text, RfMinBox.Text, RfMaxBox.Text,
                 CmbLevelABox.Text, CmbLevelBBox.Text, CmbEdgeACombo.SelectedIndex,
-                CmbEdgeBCombo.SelectedIndex, CmbWindowBox.Text, CmbEventsBox.Text
+                CmbEdgeBCombo.SelectedIndex, CmbWindowBox.Text, CmbEventsBox.Text,
+                // R665 (B12 'hysteresis'): BuildFileTrigger reads the band
+                // now, so the cache key must carry it -- otherwise a
+                // changed band would be served the PREVIOUS scan's hit,
+                // which is the exact staleness this fingerprint exists to
+                // prevent. (The R22 coverage law extracts the controls
+                // from BuildFileTrigger itself and would have caught this
+                // omission; it did.)
+                TrigHystBox.Text
             });
         }
 
@@ -13624,6 +13924,20 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
+        /// <summary>R665 (audit row "Go-to-sample"): ENTER COMMITS. The
+        /// box carried no key handling at all, so typing an index and
+        /// pressing Enter did nothing whatsoever -- no jump, no refusal,
+        /// no hint -- and the operator had to find the Go button with the
+        /// mouse. Enter is the one gesture a type-a-number-and-go box
+        /// owes; it routes to the same handler the button uses, so there
+        /// is still exactly one Go path.</summary>
+        private void OnGoSampleKey(object sender, KeyEventArgs e)
+        {
+            if (e == null || e.Key != Key.Enter) return;
+            e.Handled = true;
+            OnGoSample(sender, new RoutedEventArgs());
+        }
+
         /// <summary>Stage 4.7: jump to a sample index — loads just that window.</summary>
         private void OnGoSample(object sender, RoutedEventArgs e)
         {
@@ -13638,7 +13952,18 @@ namespace Enf.OcsFFT.App.Views
                 ConfigHint.Text = "Go to sample: enter an index 0.." + (count - 1).ToString("N0", CultureInfo.InvariantCulture) + ".";
                 return;
             }
+            // R665 (audit row "Go-to-sample"): THE CLAMP SAYS SO NOW. An
+            // index past the end (or a negative one) was silently moved
+            // to the last window, and the only trace of it was that the
+            // resulting "Go: samples [a .. b)" line held different
+            // numbers from the ones just typed -- which reads as the
+            // scope having obeyed. A request outside the recording is an
+            // answer about a DIFFERENT part of the file, so it is named.
+            long requested = start;
             start = Math.Max(0, Math.Min(count - 2, start));
+            string clampNote = start == requested ? ""
+                : "  (requested " + requested.ToString("N0", CultureInfo.InvariantCulture)
+                  + ", clamped to the recording's 0.." + (count - 1).ToString("N0", CultureInfo.InvariantCulture) + ")";
             long window = Math.Min(WindowSamples(fs), count - start);
             if (window < 2) return;
             if (IsLazyFileCapture)
@@ -13686,6 +14011,7 @@ namespace Enf.OcsFFT.App.Views
                 + " .. " + (start + view.Length).ToString("N0", CultureInfo.InvariantCulture)
                 + ") of " + count.ToString("N0", CultureInfo.InvariantCulture)
                 + (IsLazyFileCapture ? " (loaded from disk; payload checksum not verified)" : "")
+                + clampNote   // R665
                 + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
             _lastTriggerStatus = "FILE window @" + start.ToString("N0", CultureInfo.InvariantCulture);
             UpdateStatus();
@@ -14850,6 +15176,7 @@ namespace Enf.OcsFFT.App.Views
             }
             for (int i = 0; i < _deepWindow.Length; i++) _deepWindow[i] = null;
             for (int i = 0; i < _frozenRecord.Length; i++) _frozenRecord[i] = null;   // R278
+            for (int i = 0; i < _frozenDrawnStart.Length; i++) _frozenDrawnStart[i] = 0;   // R665
             _deepWindowFullRate = false;   // R173
             _deepWindowFileStart = -1;
             _deepWindowFileSamples = null; _deepWindowFileRate = 0;
@@ -16929,9 +17256,27 @@ namespace Enf.OcsFFT.App.Views
             WaveformMaskResult verdict = null;   // R186: survives the try so the action policy can feed
             try
             {
-                double[] view = Transform(ch, window);   // the mask judges DISPLAY units
+                // R665 (audit row "Mask test"): THE MASK IS JUDGED IN
+                // VOLTS, BECAUSE ITS SEGMENT BOXES ARE VOLTS — the same
+                // fault R664 found one panel over, in the search's zone.
+                // Transform() does not return volts despite the comment
+                // that stood here: it returns (raw - position)/Vdiv, the
+                // channel's DIVISIONS. The mask editor's min/max are
+                // volts (the library builds them from an amplitude in
+                // volts, and the FAIL line prints the offending sample
+                // with a " V" suffix), so a +/-1 mask really tested
+                // +/-0.500 V at 500 mV/div and +/-2.00 V at 2 V/div --
+                // the error factor is the V/div rung itself -- while the
+                // Y-POSITION knob, which touches no sample, slid the
+                // whole mask up and down the signal. `window` is already
+                // the coupled display volts every other consumer judges
+                // (ApplyChannelFrontEnd ran in place at capture, R260),
+                // so the mask judges THAT. The drawn band is converted
+                // the other way instead, by DrawMaskOverlay, exactly
+                // like R664's trigger-level marker: one domain for the
+                // judgement, one for the glass.
                 var mask = new WaveformMask(_maskSegments);
-                WaveformMaskResult result = mask.Evaluate(view, _activeSampleRate, _lastWindowT0);
+                WaveformMaskResult result = mask.Evaluate(window, _activeSampleRate, _lastWindowT0);
                 verdict = result;
 
                 if (result.Passed)
@@ -17045,9 +17390,14 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        /// <summary>Auto-save the failing window's RAW samples — the
-        /// evidence the verdict judged (replay reproduces the verdict
-        /// through the same channel config). No dialog: an action must
+        /// <summary>Auto-save the failing window's samples — the evidence
+        /// the verdict judged. R665: these are the COUPLED DISPLAY VOLTS,
+        /// not raw pin samples; ApplyChannelFrontEnd ran in place at
+        /// capture time (R260), so probe, coupling, invert and the
+        /// bandwidth limiter are already in them. The old "RAW" wording
+        /// here was the same stale claim GPT-F14 cleared out of the tap
+        /// and the capture comments, and it is exactly what the verdict
+        /// judged — which is the property this file needs. No dialog: an action must
         /// never block the render path. Returns the full PATH (the stop
         /// reason and the hint carry it; the log row keeps just the
         /// name), or null on a refusal — the hint says why, the log row
@@ -17229,7 +17579,20 @@ namespace Enf.OcsFFT.App.Views
         {
             if (MaskCheck == null || MaskCheck.IsChecked != true) return;   // off
             if (!_maskValid || MaskSegmentsBox == null || ScopeChart == null) return;
-            string signature = MaskSegmentsBox.Text;
+            // R665: the band is drawn in the chart's own domain
+            // (divisions), so the signature has to carry the two knobs
+            // that place it there. Keying the overlay on the segment TEXT
+            // alone would have frozen the band in place the moment the
+            // cure made its position depend on V/div and Y-position --
+            // the trace would move and the mask would not. (R664's
+            // lesson: a cure may not leave its own inconsistency.)
+            int maskCh = MaskChannelCombo != null ? Math.Max(0, MaskChannelCombo.SelectedIndex) : 0;
+            double maskVdiv = VdivOf(maskCh), maskPos = PositionOf(maskCh);
+            if (!(maskVdiv > 0)) return;   // no sane division mapping yet
+            string signature = MaskSegmentsBox.Text
+                + "|" + maskCh.ToString(CultureInfo.InvariantCulture)
+                + "|" + maskVdiv.ToString("R", CultureInfo.InvariantCulture)
+                + "|" + maskPos.ToString("R", CultureInfo.InvariantCulture);
             if (signature == _maskOverlaySignature) return;   // unchanged — nothing to do
             _maskOverlaySignature = signature;
 
@@ -17238,11 +17601,14 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < _maskSegments.Count; i++)
             {
                 MaskSegment segment = _maskSegments[i];
-                xs.Add(segment.StartSeconds); ys.Add(segment.MaxValue);
-                xs.Add(segment.EndSeconds);   ys.Add(segment.MaxValue);
+                // volts -> divisions, the one mapping the traces use
+                double hi = (segment.MaxValue - maskPos) / maskVdiv;
+                double lo = (segment.MinValue - maskPos) / maskVdiv;
+                xs.Add(segment.StartSeconds); ys.Add(hi);
+                xs.Add(segment.EndSeconds);   ys.Add(hi);
                 xs.Add(double.NaN);           ys.Add(double.NaN);
-                xs.Add(segment.StartSeconds); ys.Add(segment.MinValue);
-                xs.Add(segment.EndSeconds);   ys.Add(segment.MinValue);
+                xs.Add(segment.StartSeconds); ys.Add(lo);
+                xs.Add(segment.EndSeconds);   ys.Add(lo);
                 xs.Add(double.NaN);           ys.Add(double.NaN);
             }
             ScopeChart.SetParametricData(6, xs.ToArray(), ys.ToArray());   // the DEDICATED mask line
@@ -18638,6 +19004,11 @@ namespace Enf.OcsFFT.App.Views
         private void OnAcquisitionConfigChanged(object sender, RoutedEventArgs e)
         {
             UpdateCouplingUnit();
+            // R665 (B12): this handler carries the WHOLE trigger panel --
+            // the same boxes BuildFileTrigger reads for the search. Marks
+            // drawn under the old criteria are now retired here (no-op
+            // unless the search's own fingerprint actually moved).
+            InvalidateSearchForNewCriteria();
             // R282u (the dead-code census — his «کدهایی که اعمال نمیشن»):
             // the pulse-condition row's OWN refresh law existed as a
             // handler (OnPulseCondChanged) but NO combo was wired to it —
@@ -18791,6 +19162,10 @@ namespace Enf.OcsFFT.App.Views
         {
             if (PulseTrigPanel == null) return; // during InitializeComponent
             UpdateTriggerControls();
+            // R665 (B12): the family IS the question — leaving pulse-width
+            // marks on screen under a runt panel was the worst of the
+            // stale-mark cases.
+            InvalidateSearchForNewCriteria();
             // R259: switching the trigger FAMILY also applies live (the
             // capture loop builds the advanced trigger per capture from the
             // fields — BuildAdvancedTrigger reads them every window).
@@ -19049,6 +19424,20 @@ namespace Enf.OcsFFT.App.Views
         private WaveformRule Hyst(WaveformRule rule)
         {
             if (rule != null) rule.Hysteresis = RawHysteresis();
+            return rule;
+        }
+
+        /// <summary>R665 (B12 'hysteresis'): the SEARCH's band, in the
+        /// domain the search actually judges. BuildFileTrigger feeds the
+        /// R260 display-volts window, so the knob's volts ride
+        /// UNCONVERTED -- the raw-pin conversion Hyst()/RawHysteresis()
+        /// perform for the live comparator would divide the band by
+        /// probe x scale and make a 0.200 V band 0.020 V on a 10X probe.
+        /// Two comparators, two domains, one knob: each converts for its
+        /// own.</summary>
+        private static WaveformRule HystDisplay(WaveformRule rule, double displayVoltsBand)
+        {
+            if (rule != null) rule.Hysteresis = displayVoltsBand > 0 ? displayVoltsBand : 0;
             return rule;
         }
 

@@ -185,7 +185,12 @@ def main():
     # =================================================================
     print("\n--- Row 'Zone qualify (search)': a zone in volts judged in divisions ---")
 
-    mark = body(src, "private void OnSearchMarkAll", 14000)
+    # R665 widened the extraction to the method's real end: the scan
+    # moved to a worker, so OnSearchMarkAll now ends at the result class
+    # that carries the worker's answer back.
+    mark = src[src.index("private void OnSearchMarkAll"):src.index("private sealed class SearchScanResult")]
+    _ap = src.index("private void ApplySearchResult(")
+    applied = src[_ap:src.index("private string SearchEmptyWhy(", _ap)]
 
     # J1. THE DEFECT: the array handed to the engine.
     check("J1 HEADLINE: OnSearchMarkAll used to hand "
@@ -193,8 +198,17 @@ def main():
           "Transform returns (raw - position)/vdiv, the channel's "
           "DIVISIONS, not volts, despite the comment that said so - while "
           "the boxes beside it were labelled 'V (display)'",
-          "double[] displayView = view;" in mark
-          and "double[] displayView = Transform(searchChannel, view);" not in mark,
+          # AMENDED (R665): the cure stands, on the same one line -- the
+          # scan's domain is now the frozen RECORD when it is longer than
+          # the drawn slice ("scan"), so the volts array the zone judges
+          # is named `scan` rather than `view`. The law is unchanged: NO
+          # Transform() between the window and ZoneTrigger.Qualifies.
+          "double[] displayView = scan;" in mark
+          and "double[] displayView = Transform(searchChannel, view);" not in mark
+          # no Transform CALL survives in the judgement path (the word
+          # still appears in the comment that explains why it must not)
+          and "Transform(searchChannel" not in mark
+          and "Transform(ch," not in mark,
           "the cure: judge the volts the boxes speak")
 
     # J2. The shipped default, in volts.
@@ -238,9 +252,14 @@ def main():
           "DISPLAY VOLTS every other consumer judges (ApplyChannelFrontEnd "
           "ran in place at capture time, the R260 law) - so V/div and "
           "position no longer touch it",
-          "ZONE IS JUDGED IN VOLTS, BECAUSE ITS BOXES ARE VOLTS." in mark
-          and "the error factor IS the rung itself: x0.001 at" in mark
-          and "the R260 law), so the zone judges THAT, unscaled." in mark,
+          # AMENDED (R665): R664's comment block moved with the code it
+          # explains -- the zone pass now runs on the search worker, so
+          # the law is restated there, against `scan`. The XAML tooltips
+          # (J7) still carry R664's full account for the operator.
+          ("ZONE IS JUDGED IN VOLTS, BECAUSE ITS BOXES ARE VOLTS." in mark
+               or "R664's zone-in-VOLTS law, unchanged, now evaluated on the" in mark)
+          and "the R260 law), NOT Transform()'s divisions." in mark
+          and "double[] displayView = scan;" in mark,
           "one unit, end to end")
 
     check("J7 CURE: the XAML label says V, not 'V (display)', and both "
@@ -261,11 +280,20 @@ def main():
           "declared gap INDETERMINATE (incompleteZones), rather than "
           "judging it on half the data",
           "if (!segmented.ZoneWithinSegment((int)fire, zs, ze, fs))" in mark
-          and "incompleteZones++;" in mark,
+          # AMENDED (R665): the counter is a field of the worker's result
+          # object now, because the zone pass crossed the thread boundary.
+          and "result.IncompleteZones++;" in mark
+          and "incomplete across a declared gap" in applied,
           "the seam law holds")
     check("J10 CONTROL: the mark times are still _lastWindowT0 + fire/fs - "
           "the window's own clock, never a reconstructed one",
-          "times.Add(_lastWindowT0 + fire / fs);" in mark,
+          # AMENDED (R665): still _lastWindowT0's clock -- `t0` is that
+          # field, captured for the worker -- but a fire index is now a
+          # RECORD index, so it is placed through the drawn slice's
+          # offset. On the old viewport-only domain scanOffset is 0 and
+          # the expression is byte-for-byte the previous law.
+          "double t0 = _lastWindowT0;" in mark
+          and "times.Add(t0 + (fire - scanOffset) / fs);" in mark,
           "R221's time law holds")
 
     print("=" * 70)

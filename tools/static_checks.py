@@ -8892,8 +8892,11 @@ def check_r282j_open_list_round():
                    # same channel THROUGH Transform() -- pinned a bug:
                    # Transform returns (raw - position)/vdiv, i.e. DIVISIONS,
                    # while the zone boxes are labelled volts. The zone now
-                   # judges the channel's own window directly.
-                   "double[] displayView = view;",
+                   # judges the channel's own window directly. R665: and
+                   # that window is now `scan` -- the frozen RECORD when
+                   # it is longer than the drawn slice, which is the same
+                   # display-volts domain, just more of it.
+                   "double[] displayView = scan;",
                    "private string SearchEmptyWhy",
                    "private static int CountDirectedCrossings(",
                    "private static int LongestBRunAfterArm(",
@@ -8910,12 +8913,27 @@ def check_r282j_open_list_round():
         spec = importlib.util.spec_from_file_location("r282j_scope_extract", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        search = module.extract_method(code, "private void OnSearchMarkAll(")
+        # R665: the status line is written by ApplySearchResult now --
+        # OnSearchMarkAll hands the scan to a worker (Task.Run + the
+        # R282i generation guard) because the walk reaches 5 M samples,
+        # and the delivery draws the marks. The LAW is unchanged and is
+        # still read out of executable code: no zero-fire diagnostic on
+        # a window with declared seams, where the counts mean something
+        # else. `result.Total` is the fire count and `seamCount` the
+        # seam count, both carried across the thread boundary.
+        search = module.extract_method(code, "private void ApplySearchResult(")
         executable = "".join(ch for _kind, ch in scan_csharp(search))
-        pattern = (r"times\.Count\s*==\s*0\s*&&\s*seams\.Length\s*==\s*0\s*"
-                   r"\?\s*SearchEmptyWhy\s*\(\s*fs\s*,\s*view\s*,\s*searchChannel\s*\)\s*:\s*\)")
+        pattern = (r"result\.Total\s*==\s*0\s*&&\s*seamCount\s*==\s*0\s*"
+                   r"\?\s*SearchEmptyWhy\s*\(\s*fs\s*,\s*scan\s*,\s*searchChannel\s*\)\s*:\s*\)")
         if not re.search(pattern, executable):
             problems.append("zero-fire diagnostics must be restricted to windows without declared seams")
+        # ...and the worker itself must not touch the UI: the marks and
+        # the status line belong to the dispatcher side.
+        walker = module.extract_method(code, "private void OnSearchMarkAll(")
+        worker = walker[walker.find("Task.Run(() =>"):walker.find("Dispatcher.BeginInvoke")]
+        for forbidden in ("SearchStatusText", "ScopeChart.", "TrigTypeCombo"):
+            if forbidden in worker:
+                problems.append("the search worker touches the UI object '%s'" % forbidden)
     except Exception as ex:
         problems.append("cannot check the honest-search seam gate: %r" % ex)
     return problems
@@ -46051,13 +46069,34 @@ def check_file_trigger_seam_wiring():
                        "segmented.Feed(", "ZoneWithinSegment(", "ZoneTrigger.Qualifies("):
             problems.append("file search and zone qualification must stay inside validated segments")
         search_raw = extract(scope, "private void OnSearchMarkAll(")
-        zone_branch = code(extract(search_raw, "if (ZoneQualifyCheck.IsChecked == true)"))
+        # R665 (B12 'worker'): the branch used to open with
+        # `if (ZoneQualifyCheck.IsChecked == true)` and the candidate pass sat
+        # directly inside it -- control read, bounds validated and every fire
+        # tested, all on the UI thread. The scan now runs on Task.Run, so the
+        # CONTROL is read and the bounds are validated and refused in the UI
+        # prologue, and only already-validated numbers cross the boundary. The
+        # law did not change; it got stricter, and both halves are pinned:
+        # (a) the refusal still precedes any candidate, and now precedes the
+        # worker's very existence, and (b) the checkbox must not be touched
+        # off the UI thread.
+        ui_prologue = search_raw[:search_raw.index("Task.Run(() =>")]
+        if "bool zoneOn = ZoneQualifyCheck.IsChecked == true;" not in ui_prologue:
+            problems.append("the zone control must be read on the UI thread, not inside the search worker")
+        zone_branch = code(extract(ui_prologue, "if (zoneOn)"))
         if not ordered(zone_branch, "double.IsNaN(zs)", "double.IsInfinity(zs)", "ze <= zs",
                        "double.IsNaN(zmin)", "double.IsInfinity(zmin)", "double.IsNaN(zmax)",
-                       "double.IsInfinity(zmax)", "zmax < zmin", "double.IsInfinity(fs)", "fs <= 0",
+                       "double.IsInfinity(zmax)", "zmax < zmin", "double.IsNaN(fs)",
+                       "double.IsInfinity(fs)", "fs <= 0",
                        "double.IsInfinity(zs * fs)", "double.IsInfinity(ze * fs)",
-                       "RefuseTriggerSearch(", "foreach (long fire in fires)"):
+                       "RefuseTriggerSearch("):
             problems.append("zone bounds must be validated and refused before testing candidates")
+        if not ordered(code(search_raw), "RefuseTriggerSearch(", "Task.Run(() =>",
+                       "foreach (long fire in fires)"):
+            problems.append("zone bounds must be validated and refused before testing candidates")
+        for off_thread in ("ZoneQualifyCheck.IsChecked", "ZoneStartBox.Text", "ZoneEndBox.Text",
+                           "ZoneMinBox.Text", "ZoneMaxBox.Text", "ZoneCondCombo.SelectedIndex"):
+            if off_thread in search_raw[search_raw.index("Task.Run(() =>"):]:
+                problems.append("the search worker reads the UI control '%s'" % off_thread)
         refuse = extract(scope, "private void RefuseTriggerSearch(")
         problems.extend(r441_search_refusal_problems(refuse))
         go = method(scope, "private void OnGoSample(")
@@ -47922,6 +47961,37 @@ def check_r664_segmented_and_zone():
                                     "mirror_r664_segmented_and_zone.py"))
 
 
+def check_r665_search_integrity():
+    """R665 (book row B12, front 1 -- the trigger SEARCH's four remaining
+    faults): BuildAdvancedTrigger wraps every live rule in Hyst(), so the
+    LIVE comparator has honoured the panel's hysteresis since R654/F6
+    while BuildFileTrigger -- the same panel, the same window, the button
+    beside it -- built its families raw and marked every chatter crossing;
+    the band also had to stay in DISPLAY volts, because the file path eats
+    the R260 front-ended window while RawHysteresis() divides by probe x
+    scale. The scan's domain was the DRAWN slice, so magnifying to look at
+    a fire deleted the fires beside it. The feed loop ran on the UI thread
+    over a ladder that reaches 5 M samples. And nothing retired the marks
+    when the CRITERIA changed -- only when the window did."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r665_search_integrity.py"))
+
+
+def check_r665_history_mask_go():
+    """R665 (audit rows "Capture history ring + load", "Mask test",
+    "Export data ...", "Go-to-sample"): a history replay never took
+    ownership of the screen, so Export wrote the open FILE while the
+    replay was on the glass; the ring's two App-side sidecars kept a row
+    per capture forever; the mask was judged in DIVISIONS against boxes,
+    a library and a FAIL line that all speak VOLTS (R664's zone bug, one
+    panel over); the history list was torn down once per capture,
+    selection included; Go-to-sample clamped in silence and ignored
+    Enter; and the replay asserted a trigger for captures whose stored
+    provenance said -1."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r665_history_mask_go.py"))
+
+
 CHECKS.extend([
     ("R664 THE AVERAGE MODE SOLD AN EMA AS N-CAPTURE AVERAGING, AND "
      "AUTO-SCALE Y QUIETLY RETIRED THE RULER. StreamAverager is an "
@@ -48017,6 +48087,58 @@ CHECKS.extend([
      "knob slid the zone. Cured: one clock or an honest stop, and the "
      "zone judges the volts its boxes speak.",
      check_r664_segmented_and_zone),
+    ("R665 THE TRIGGER SEARCH IGNORED THE HYSTERESIS KNOB THE LIVE "
+     "TRIGGER OBEYS, SEARCHED ONLY THE VIEWPORT, WALKED UP TO 5 M "
+     "SAMPLES ON THE UI THREAD, AND KEPT ITS MARKS AFTER THE "
+     "CRITERIA CHANGED. BuildAdvancedTrigger wraps every rule in "
+     "Hyst() and hands RawHysteresis() to WindowTrigger; "
+     "BuildFileTrigger built PulseWidth/Runt/Glitch/Timeout/NthEdge/"
+     "RiseFallTime/Edge raw, so Hysteresis stayed 0 and one bouncing "
+     "edge that Run debounced to a single fire was marked 5 times by "
+     "the button beside it. The band had to stay in DISPLAY volts: "
+     "the file path judges the R260 front-ended window, so reusing "
+     "RawHysteresis() would have made a 0.200 V band 0.020 V on a 10X "
+     "probe -- a band that debounces nothing. The scan's domain was "
+     "_deepWindow, the DRAWN slice, while R278's frozen record is "
+     "longer whenever s/div is turned in on a stopped scope: 15 fires "
+     "in a 1 M record, 1 reportable. The feed loop plus the zone pass "
+     "ran inside the Click handler over a 100 k/1 M/5 M ladder -- the "
+     "last UI-thread walker, the fault R282i cured for Deep measure. "
+     "And every invalidation site was a window change, so the family, "
+     "the level, the edge, the band and the whole zone (whose four "
+     "boxes had NO handler) could be re-typed under live marks. "
+     "Cured: the band is read and stamped in display volts and joins "
+     "the R22 cache key, the scan rides the record and reports what "
+     "falls outside the glass, the walk moved to Task.Run behind an "
+     "R282i generation guard, and a criteria fingerprint retires "
+     "stale marks without touching ones that still answer their own "
+     "question.",
+     check_r665_search_integrity),
+    ("R665 A HISTORY REPLAY LEFT THE FILE OWNING EVERY KEYED "
+     "CONSUMER, THE MASK WAS JUDGED IN DIVISIONS, THE RING'S SIDECARS "
+     "WERE UNBOUNDED, THE LIST WAS TORN DOWN PER CAPTURE, GO CLAMPED "
+     "IN SILENCE, AND THE REPLAY INVENTED A TRIGGER. A live start "
+     "calls BeginLiveView; LoadHistoryEntry did not, so with a "
+     ".enfcap open Export took CollectExportChannels' "
+     "_loadedCapture branch and wrote the WHOLE FILE -- labelled as "
+     "the file -- while the replay was on screen, and Mark all "
+     "computed seams from the file's gap table against the replayed "
+     "window. DrawMask handed Transform(ch, window), DIVISIONS, to "
+     "WaveformMask.Evaluate against segment boxes, a library "
+     "amplitude and a FAIL line that are all VOLTS: a +/-1 mask "
+     "really tested +/-0.500 V at 500 mV/div and the Y-position knob "
+     "slid it. HistoryStore bounds itself twice over, but the App's "
+     "channel-map and trigger-offset dictionaries kept a dead row per "
+     "evicted capture forever (99,900 of them after 100,000 "
+     "captures). RefreshHistoryList cleared and rebuilt up to 100 "
+     "rows after EVERY capture, discarding the operator's selection "
+     "36,000 times an hour at 10 captures/s. Go-to-sample clamped an "
+     "out-of-range index without a word and had no key handling at "
+     "all. And the replay declared Triggered = true even when the "
+     "stored TriggerIndex was the container's own -1 'no trigger' "
+     "sentinel, so 't=0 is the trigger point' was asserted over a "
+     "capture that denied having one.",
+     check_r665_history_mask_go),
 ])
 
 

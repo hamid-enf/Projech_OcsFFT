@@ -413,7 +413,11 @@ def law_c_channel():
           # AMENDED (R664): the search still rides searchChannel; the zone
           # no longer rides Transform(), because Transform returns DIVISIONS
           # and the zone boxes are volts (R664, row "Zone qualify").
-          and "double[] displayView = view;" in code
+          # AMENDED (R665): the search's domain is the frozen RECORD when
+          # it is longer than the drawn slice, so the volts array is
+          # `scan`; `view` remains the drawn window the marks land on.
+          and "double[] displayView = scan;" in code
+          and "double[] view = _deepWindow[searchChannel];" in code
           and "Transform(searchChannel, view)" not in code)
 
 

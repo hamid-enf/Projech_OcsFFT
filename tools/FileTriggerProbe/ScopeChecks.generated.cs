@@ -445,6 +445,7 @@ namespace FileTriggerProbe
             {
                 _deepWindow[ch] = null;
                 _frozenRecord[ch] = null;
+                _frozenDrawnStart[ch] = 0;   // R665
             }
             _deepWindow[0] = view;
             _deepWindowFullRate = view != null && view.Length > 0;
@@ -617,8 +618,10 @@ namespace FileTriggerProbe
         }
         private void InvalidateSearchForNewWindow()
         {
+            _searchGeneration++;   // R665: an in-flight scan of the OLD window never lands
             if (!_searchHasDisplayedResult) return;
             _searchHasDisplayedResult = false;
+            _searchCriteria = null;
             if (ScopeChart != null) ScopeChart.ClearPointMarkers("scope.search");
             if (SearchStatusText != null) SearchStatusText.Text = "Search cleared: the shown window changed; mark again.";
         }
@@ -662,6 +665,33 @@ namespace FileTriggerProbe
                 RefuseTriggerSearch("The decimated full view is not searchable - jump to a sample (Go) or use the trigger-aligned view first.");
                 return;
             }
+            // R665 (B12 'full domain'): SEARCH THE RECORD, NOT THE
+            // VIEWPORT. The search's domain was `view` — the DRAWN slice —
+            // while R278's frozen record is strictly longer whenever the
+            // s/div knob is turned in on a stopped scope
+            // (RedrawFrozenRecord's `window < record.Length` branch). So
+            // "Mark all" answered "all of what you can see", and zooming
+            // in to LOOK at a fire deleted the fires on either side of it:
+            // the operator searching a 5 M-sample single for a rare glitch
+            // was shown 0 fires by the very act of magnifying. The scan
+            // now rides the whole record, the marks are drawn where the
+            // chart can show them, and the ones outside the viewport are
+            // COUNTED AND REPORTED rather than silently dropped. Files
+            // keep the view domain exactly as before: SetFileMeasurementWindow
+            // nulls _frozenRecord, so the seam/retained-index arithmetic
+            // below is untouched.
+            double[] scan = view;
+            int scanOffset = 0;           // index in `scan` of the drawn window's first sample
+            double[] record = searchChannel < _frozenRecord.Length ? _frozenRecord[searchChannel] : null;
+            if (record != null && record.Length > view.Length)
+            {
+                int start = searchChannel < _frozenDrawnStart.Length ? _frozenDrawnStart[searchChannel] : 0;
+                if (start >= 0 && start + view.Length <= record.Length)
+                {
+                    scan = record;
+                    scanOffset = start;
+                }
+            }
             double fs = _activeSampleRate;
             string parseError = null;
             IStreamTrigger trigger = BuildFileTrigger(fs, ref parseError);
@@ -682,7 +712,7 @@ namespace FileTriggerProbe
                     seams = CaptureGapBoundaries.ForWindow(_loadedCapture, fileCount,
                         _deepWindowFileStart, view.Length);
                 }
-                trigger = new SegmentedTrigger(trigger, view.Length, seams);
+                trigger = new SegmentedTrigger(trigger, scan.Length, seams);
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is InvalidOperationException)
             {
@@ -690,31 +720,17 @@ namespace FileTriggerProbe
                 return;
             }
             var segmented = (SegmentedTrigger)trigger;
-            var fires = new List<long>();
-            try
-            {
-                for (long i = 0; i < view.Length; i++)
-                {
-                    // R182: the REPORTED position, not the confirming sample.
-                    long hit = segmented.Feed(i, view[(int)i]);
-                    if (hit >= 0) fires.Add(hit);
-                }
-            }
-            catch (InvalidOperationException ex)
-            {
-                RefuseTriggerSearch(ex.Message);
-                return;
-            }
 
-            var times = new List<double>();
-            int vetoed = 0, incompleteZones = 0;
-            if (ZoneQualifyCheck.IsChecked == true)
+            bool zoneOn = ZoneQualifyCheck.IsChecked == true;
+            double zs = 0, ze = 0.001, zmin = 0, zmax = 10;
+            ZoneCondition condition = ZoneCondition.MustEnter;
+            if (zoneOn)
             {
                 string zoneError = null;
-                double zs = Parse(ZoneStartBox.Text, 0, ref zoneError, "zone start");
-                double ze = Parse(ZoneEndBox.Text, 0.001, ref zoneError, "zone end");
-                double zmin = Parse(ZoneMinBox.Text, 0, ref zoneError, "zone min");
-                double zmax = Parse(ZoneMaxBox.Text, 10, ref zoneError, "zone max");
+                zs = Parse(ZoneStartBox.Text, 0, ref zoneError, "zone start");
+                ze = Parse(ZoneEndBox.Text, 0.001, ref zoneError, "zone end");
+                zmin = Parse(ZoneMinBox.Text, 0, ref zoneError, "zone min");
+                zmax = Parse(ZoneMaxBox.Text, 10, ref zoneError, "zone max");
                 // Validate before iterating candidates: a missing hit or a
                 // seam-incomplete zone must not hide invalid input bounds.
                 if (zoneError == null && (double.IsNaN(zs) || double.IsInfinity(zs)
@@ -729,112 +745,113 @@ namespace FileTriggerProbe
                     RefuseTriggerSearch("Zone: " + zoneError);
                     return;
                 }
-                var zones = new List<MaskSegment>();
-                zones.Add(new MaskSegment
-                {
-                    StartSeconds = zs,
-                    EndSeconds = ze,
-                    MinValue = zmin,
-                    MaxValue = zmax
-                });
-                ZoneCondition condition = ZoneCondCombo.SelectedIndex == 1
+                condition = ZoneCondCombo.SelectedIndex == 1
                     ? ZoneCondition.MustNotEnter
                     : ZoneCondition.MustEnter;
-                // R664 (the option-audit round, row "Zone qualify"): THE
-                // ZONE IS JUDGED IN VOLTS, BECAUSE ITS BOXES ARE VOLTS.
-                // Transform() does NOT return volts despite the old
-                // comment — it returns (raw - position)/vdiv, i.e. the
-                // channel's DIVISIONS, which is exactly what the chart
-                // wants and exactly what a V box does not. So the
-                // shipped 0..10 zone really selected 0..5.000 V at
-                // 500 mV/div, a 0.5..1.0 V zone caught 0.250..0.500 V,
-                // and the error factor IS the rung itself: x0.001 at
-                // 1 mV/div to x5000 at 5 kV/div across the 21-rung
-                // ladder. The Y-POSITION knob — a
-                // display control that touches no sample — slid the
-                // zone up and down the signal. `view` is already the
-                // coupled display volts every other consumer judges
-                // (ApplyChannelFrontEnd ran in place at capture time,
-                // the R260 law), so the zone judges THAT, unscaled.
-                double[] displayView = view;
-                foreach (long fire in fires)
+            }
+            // R665 (B12 'worker'): THE SCAN LEAVES THE UI THREAD. This
+            // loop walked up to the whole record sample-by-sample inside
+            // the Click handler, with the zone pass behind it. The memory
+            // ladder offers 100 k / 1 M / 5 M, so the button could freeze
+            // the window for seconds on the depth the scope ships with —
+            // the identical fault R282i cured for Deep measure
+            // (OnDeepMeasure moved to Task.Run after its 2 M gate never
+            // fired) and the one LazyTriggerScan already avoids for big
+            // files. The search was the last UI-thread walker. The
+            // generation guard is R282i's: a second click supersedes the
+            // first, and a window/criteria change that lands mid-scan
+            // retires the delivery instead of drawing marks for a trace
+            // that is no longer on screen.
+            int generation = ++_searchGeneration;
+            long scanned = scan.LongLength;
+            double t0 = _lastWindowT0;
+            int viewLength = view.Length;
+            // R664's zone-in-VOLTS law, unchanged, now evaluated on the
+            // worker: `scan` is the coupled display volts every other
+            // consumer judges (ApplyChannelFrontEnd ran in place at
+            // capture time, the R260 law), NOT Transform()'s divisions.
+            double[] displayView = scan;
+            SearchStatusText.Text = "Search: scanning "
+                + scanned.ToString("N0", CultureInfo.InvariantCulture) + " sample(s)\u2026";
+            Task.Run(() =>
+            {
+                var result = new SearchScanResult();
+                try
                 {
-                    bool qualifies;
-                    try
+                    var fires = new List<long>();
+                    for (long i = 0; i < scanned; i++)
                     {
-                        int first, last;
-                        segmented.BoundsAt((int)fire, out first, out last);
-                        if (!segmented.ZoneWithinSegment((int)fire, zs, ze, fs))
+                        // R182: the REPORTED position, not the confirming sample.
+                        long hit = segmented.Feed(i, displayView[(int)i]);
+                        if (hit >= 0) fires.Add(hit);
+                    }
+                    var times = new List<double>();
+                    if (zoneOn)
+                    {
+                        var zones = new List<MaskSegment>();
+                        zones.Add(new MaskSegment
                         {
-                            // Both zone modes are indeterminate when the
-                            // requested span crosses a declared gap.
-                            incompleteZones++;
-                            continue;
+                            StartSeconds = zs,
+                            EndSeconds = ze,
+                            MinValue = zmin,
+                            MaxValue = zmax
+                        });
+                        foreach (long fire in fires)
+                        {
+                            int first, last;
+                            segmented.BoundsAt((int)fire, out first, out last);
+                            if (!segmented.ZoneWithinSegment((int)fire, zs, ze, fs))
+                            {
+                                // Both zone modes are indeterminate when the
+                                // requested span crosses a declared gap.
+                                result.IncompleteZones++;
+                                continue;
+                            }
+                            if (ZoneTrigger.Qualifies(displayView, fs, zones, condition,
+                                    (int)fire, first, last))
+                                times.Add(t0 + (fire - scanOffset) / fs);
+                            else
+                                result.Vetoed++;
                         }
-                        qualifies = ZoneTrigger.Qualifies(displayView, fs, zones, condition,
-                            (int)fire, first, last);
                     }
-                    catch (ArgumentException ex)
+                    else
                     {
-                        RefuseTriggerSearch("Zone: " + ex.Message);
-                        return;
+                        foreach (long fire in fires)
+                        {
+                            times.Add(t0 + (fire - scanOffset) / fs);
+                        }
+                        result.Vetoed = 0;
                     }
-                    if (qualifies) times.Add(_lastWindowT0 + fire / fs);
-                    else vetoed++;
+                    // The viewport split: a record-domain scan finds fires
+                    // the chart has no X for. They are reported, never
+                    // dropped and never drawn at a wrong time.
+                    double tFirst = t0 - 0.5 / fs;
+                    double tLast = t0 + (viewLength - 0.5) / fs;
+                    var onScreen = new List<double>();
+                    foreach (double t in times)
+                    {
+                        if (t >= tFirst && t <= tLast) onScreen.Add(t);
+                        else result.OffScreen++;
+                    }
+                    result.Times = onScreen.ToArray();
+                    result.Total = times.Count;
                 }
-            }
-            else
-            {
-                foreach (long fire in fires)
+                catch (Exception ex) when (ex is InvalidOperationException || ex is ArgumentException)
                 {
-                    times.Add(_lastWindowT0 + fire / fs);
+                    result.Error = ex.Message;
                 }
-            }
-
-            ScopeChart.ClearPointMarkers("scope.search");
-            _searchHasDisplayedResult = true;
-            if (times.Count > 0)
-            {
-                var labels = new string[times.Count];
-                for (int k = 0; k < labels.Length; k++)
+                Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    labels[k] = "\u25B2";   // the fire mark
-                }
-                ScopeChart.SetPointMarkers("scope.search", times.ToArray(), labels);
-            }
-            SearchStatusText.Text = "Search: " + times.Count.ToString(CultureInfo.InvariantCulture)
-                + " fire(s) of '" + TriggerFamilyName(Math.Max(0, TrigTypeCombo.SelectedIndex))
-                + "' marked on the shown window"
-                + (vetoed > 0
-                    ? " (" + vetoed.ToString(CultureInfo.InvariantCulture) + " vetoed by the zone)"
-                    : "")
-                + (incompleteZones > 0
-                    ? " (" + incompleteZones.ToString(CultureInfo.InvariantCulture) + " zone(s) incomplete across a declared gap)"
-                    : "")
-                + (seams.Length > 0
-                    ? " (trigger reset at declared seams; retained-sample positions, missing time not reconstructed)"
-                    : "")
-                // Marks are valid for this capture only; a new displayed
-                // window clears them rather than presenting a stale result.
-                + (_running && _triggerMode
-                    ? " (capture #" + _captureCount.ToString(CultureInfo.InvariantCulture)
-                      + "; marks clear on the next window)"
-                    : "")
-                // R282j (his «NTH/RISETIME/FALLTIME/A&B مارک نمی‌کنن» —
-                // the honest empty): a zero-fire search now SAYS ITS
-                // ARITHMETIC instead of a bare 0. The measured walls on a
-                // one-cycle-per-window bench (python-twinned before this
-                // shipped): NthEdge N=2 needs TWO directed crossings in
-                // the window; rise/fall defaults 0..100 µs cannot match a
-                // 50 Hz sine's 0.1→0.7 V span of 1.333 ms; A→N×B needs N
-                // B-crossings after the arm. The engine was never broken —
-                // the numbers just never reached the user.
-                + (times.Count == 0 && seams.Length == 0 ? SearchEmptyWhy(fs, view, searchChannel) : "")
-                + ".";
+                    if (generation != _searchGeneration) return;   // superseded
+                    ApplySearchResult(result, fs, scan, searchChannel, seams.Length, scanned, viewLength);
+                }));
+            });
         }
         private void OnSearchClearMarks(object sender, RoutedEventArgs e)
         {
+            _searchGeneration++;   // R665: Clear also cancels a scan still running
             _searchHasDisplayedResult = false;
+            _searchCriteria = null;
             ScopeChart.ClearPointMarkers("scope.search");
             SearchStatusText.Text = "";
         }
@@ -1258,7 +1275,18 @@ namespace FileTriggerProbe
                 ConfigHint.Text = "Go to sample: enter an index 0.." + (count - 1).ToString("N0", CultureInfo.InvariantCulture) + ".";
                 return;
             }
+            // R665 (audit row "Go-to-sample"): THE CLAMP SAYS SO NOW. An
+            // index past the end (or a negative one) was silently moved
+            // to the last window, and the only trace of it was that the
+            // resulting "Go: samples [a .. b)" line held different
+            // numbers from the ones just typed -- which reads as the
+            // scope having obeyed. A request outside the recording is an
+            // answer about a DIFFERENT part of the file, so it is named.
+            long requested = start;
             start = Math.Max(0, Math.Min(count - 2, start));
+            string clampNote = start == requested ? ""
+                : "  (requested " + requested.ToString("N0", CultureInfo.InvariantCulture)
+                  + ", clamped to the recording's 0.." + (count - 1).ToString("N0", CultureInfo.InvariantCulture) + ")";
             long window = Math.Min(WindowSamples(fs), count - start);
             if (window < 2) return;
             if (IsLazyFileCapture)
@@ -1306,6 +1334,7 @@ namespace FileTriggerProbe
                 + " .. " + (start + view.Length).ToString("N0", CultureInfo.InvariantCulture)
                 + ") of " + count.ToString("N0", CultureInfo.InvariantCulture)
                 + (IsLazyFileCapture ? " (loaded from disk; payload checksum not verified)" : "")
+                + clampNote   // R665
                 + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
             _lastTriggerStatus = "FILE window @" + start.ToString("N0", CultureInfo.InvariantCulture);
             UpdateStatus();
