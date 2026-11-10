@@ -1,6 +1,6 @@
 {
  "updated": "2026-11-04",
- "commit": "R282.662",
+ "commit": "R282.663",
  "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
  "streams": [
@@ -692,6 +692,14 @@
    "front": 2,
    "closes": true,
    "work": "R662: FM bandwidth, FM deviation and the LPF contract - two components, each exact about the quantity it guards, and neither guarding the one that aliases. The deviation is proved against a textbook reference rather than another copy of itself: the first nine sidebands match J_k(beta) computed by quadrature to 7e-5, including the near-null J_2(5). But the generator's only test is on the INSTANTANEOUS FREQUENCY while aliasing is set by Carson bandwidth - measured at 99.356% of the power - and a carrier/deviation pair that passes the test was shown folding, with 3.99% of the record's energy piled against the top of the band. EresFilter's block mean documents its own limit honestly ('NOT a stopband attenuation guarantee') but the number had never been taken: at its own output Nyquist it passes 3.01 dB (K=2) to 3.92 dB (K=64), getting WORSE as the average gets longer, converging on 20log10(2/pi). A tone 2 kHz above the fold came back 5.4 dB down at exactly the |f - fs_out| image - relabelled, not rejected."
+  },
+  {
+   "round": "R663",
+   "row": "MM-09",
+   "front": 2,
+   "closes": false,
+   "work": "R663 (eight SCOPE_OPTION_AUDIT option rows; this row is NAMED, not closed). MM-09's own surface -- the Scope's optional period/frequency/duty from observed mid-crossings with the ~/* distinction -- is DeepMeasure's per-cycle table, and R663 worked on it: the panel's empty-result branch blamed the WAVEFORM ('no complete cycles (needs a repetitive waveform)') for a hole in the DATA, because a single non-finite sample makes SummarizeFiniteBlock false and both Analyze and AnalyzeWithThresholds then return an empty result -- measured, ONE NaN in 100,000 samples of a clean 1 kHz tone turns 999 cycles into 0 -- while NonFiniteSamples/ValidSamples, already counted by the engine, were never printed. The refusal now names the hole. The row stays OPEN: its remaining ask is the full state/level and rise/fall review plus practical validation, and this round did neither. Seven more audit rows closed beside it (cursors in divisions printed as volts at 500 mV/div, the trend that measured the frame rate at 1.4153 of a true 2.0 Vpp, the meters that never reset, the gate label that quoted 10.001000 s for a 0.001010 s reading, the DMM counter rate printed as if it were a frequency, and Ref A and Zoom A-B both dead in triggered mode). Witnesses: mirror_r663_trend_histogram.py (14), mirror_r663_cursors_and_gate.py (14), mirror_r663_dmm_deepmeasure.py (16), mirror_r663_refa_and_zoom.py (13), all four wired into the battery (611 checks). No C# was compiled: this sandbox has no .NET.",
+   "why_not_closed": "MM-09 asks for the full state/level and rise/fall review plus practical validation. R663 cured one honesty defect on that surface -- DeepMeasure's empty result blamed the waveform for a non-finite sample the engine had already counted -- and re-derived the ~/* distinction and the integer-stamp quantisation as CONTROLS that already hold. It measured neither state/level nor rise/fall, and nothing in this round touched a bench. A cure on one sentence of a panel is not the review the row asks for."
   }
  ],
  "baseline_history": {

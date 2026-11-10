@@ -23241,9 +23241,32 @@ def check_r261_bench_followup():
          "mathView[i] = (mathRaw[i] - mpos) / vdiv;",
          'config["math.vdiv"]',
          'config.ContainsKey("math.pos")',
-         "if (_zoomOn) DrawZoom();   // R261",
+         # AMENDED (R663): this used to pin the literal
+         # «if (_zoomOn) DrawZoom();   // R261» inside the TRIGGERED
+         # render path. R663 replaced that single call with
+         # UpdateAnalysisOverlays(), which draws the acquisition strip,
+         # the Vpp trend, Ref A *and* the zoom -- because DrawTrend and
+         # DrawRefA had exactly one call site, inside an overlay refresh
+         # that opened with «if (!_running || _triggerMode) return;», so
+         # line 6 was dead in triggered mode. R261's law is not weakened,
+         # it is now carried by the dispatcher the other three overlays
+         # use. THE CONTRACT CHANGED, so the pin follows the law and not
+         # the old line: the comment stays at the triggered site, the
+         # dispatcher is called there, and the dispatcher draws the zoom.
+         "// R261: the zoom panel follows triggered captures too (was",
+         "UpdateAnalysisOverlays();",
+         "if (_zoomOn) DrawZoom();",
          "_triggerMode && _deepWindow[ch] != null && _deepWindow[ch].Length > 32"],
         "the math trace's own volt sliders + the zoom's triggered-window law")
+    overlays = scope_code[scope_code.find("private void UpdateAnalysisOverlays()"):][:4000]
+    if "if (_zoomOn) DrawZoom();" not in overlays:
+        problems.append("UpdateAnalysisOverlays must draw the zoom (R261's law now "
+                        "rides the overlay dispatcher the trend/RefA/strip use -- "
+                        "R663)")
+    trig = scope_code[scope_code.find("// R261: the zoom panel follows triggered captures too (was"):][:600]
+    if "UpdateAnalysisOverlays();" not in trig:
+        problems.append("the triggered render path must refresh the overlays (R261 "
+                        "+ R663): the zoom/trend/RefA/strip all ride one call there")
     if scope_code.count("mathView[i] = (mathRaw[i] - mpos) / vdiv;") != 2:
         problems.append("the math transform must use its own scale+position at BOTH render sites (rolling + static) - found %d"
                         % scope_code.count("mathView[i] = (mathRaw[i] - mpos) / vdiv;"))
@@ -30932,16 +30955,34 @@ def check_r29_ref_grid_round():
             problems.append("the Ref A store lost %r (R29 — the volts without their grid)" % tok)
 
     # (2) the grid guard: BOTH arms, BEFORE the subtraction
-    guard_cond = "if (r29LiveRate != _refARateHz || _acquireMode != _refAAcqMode)"
+    # AMENDED (R663 — THE CONTRACT CHANGED, and the pin follows the law
+    # rather than the old line). Ref A stored AND diffed from the deep
+    # ring, a ROLLING-ONLY buffer that every run clears, so in triggered
+    # mode the control was dead and silent. Both ends now follow the
+    # same data ladder DeepMeasure and Zoom use, which means the live
+    # clock is a LADDER too: a triggered window rides the wire grid
+    # (_activeSampleRate), the ring rides MeasurementRateHz(). A third
+    # arm joins the guard for the same reason the mode arm exists — a
+    # rolling tail is anchored at "now" and a triggered window at its
+    # trigger, so one index does not name one instant across them.
+    # R29's two original arms are still both present, still ahead of
+    # the subtraction, still latched: strictly stronger, never weaker.
+    guard_head = "if (r29LiveRate != _refARateHz || _acquireMode != _refAAcqMode"
     sub = "_refADiffScratch[i] = _refALiveScratch[i] - _refA[i];"
-    if guard_cond not in draw:
+    if guard_head not in draw:
         problems.append("DrawRefA lost the grid guard's condition (R29)")
     if sub not in draw:
         problems.append("DrawRefA lost its subtraction (the guard must guard SOMETHING — R29)")
-    elif draw.find(guard_cond) > draw.find(sub):
+    elif draw.find(guard_head) > draw.find(sub):
         problems.append("the grid guard must run BEFORE the subtraction (R29)")
-    if "double r29LiveRate = MeasurementRateHz();" not in draw:
-        problems.append("the guard's clock must be the live MeasurementRateHz() (R29)")
+    if ("double r29LiveRate = liveFromWindow ? _activeSampleRate : MeasurementRateHz();"
+            not in draw):
+        problems.append("the guard's clock must be the live acquired grid — the wire "
+                        "rate on a triggered window, MeasurementRateHz() on the ring "
+                        "(R29 + R663)")
+    if "|| liveFromWindow != _refAFromWindow)" not in draw:
+        problems.append("the guard must also bar a ROLLING reference against a "
+                        "TRIGGERED window (R663: same clock, different anchor)")
 
     # (3) the mismatch behavior: clear + the honest hint + the latch
     for tok in ("if (!_refAExpired)",   # the latch: the hint fires ONCE per episode, never a per-tick rewrite
@@ -30954,7 +30995,7 @@ def check_r29_ref_grid_round():
     if draw.find("_refAExpired = true;") > draw.find("Ref A EXPIRED"):
         problems.append("the latch must fire BEFORE the hint is spoken (R29)")
     # the latch resets when the grid matches again (the re-match draws)
-    tail = draw[draw.find(guard_cond):]
+    tail = draw[draw.find(guard_head):]
     if "_refAExpired = false;" not in tail:
         problems.append("the guard must unlatch when the grid matches again (the re-match draws — R29)")
     return problems
@@ -47658,6 +47699,145 @@ CHECKS.extend([
      "'LIN sync byte is 0x66 (expected 0x55)', blaming the bus for the "
      "setting. One of six standard rates decoded; six of six now.",
      check_r656_lin_autobaud),
+])
+
+
+# =====================================================================
+# R663 -- EIGHT OPTION-AUDIT ROWS, CLOSED IN FOUR MIRRORS. The audit's
+# Measure section carried eight rows marked UNTESTED since R255-a. Each
+# mirror re-derives the shipped law in Python, measures what the panel
+# actually answered, and pins the cure on the shipped C# text. The
+# subtractive law applies: a row loses its mark only because the defect
+# is gone.
+# =====================================================================
+def check_r663_trend_histogram():
+    """R663 (audit rows "Vpp trend (line 6)" + "Histogram/acq stats"):
+    one trend point was one DRAIN TICK, so the frame rate moved the
+    measurement (a 50 Hz tone read 1.4153 of a true 2.0 Vpp at 125
+    ticks/s and 2.0000 at 48); the meters were built once in the
+    constructor and never reset, so n=, the latched [min..max] and the
+    512 points carried every earlier run; and both overlays returned
+    early in triggered mode. The meters reset per run, the trend takes
+    one point per CAPTURE, and the strip/histogram name their own
+    span."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r663_trend_histogram.py"))
+
+
+def check_r663_cursors_and_gate():
+    """R663 (audit rows "A/B time cursors, C/D voltage cursors" +
+    "Measurements gated by A/B"): the chart's Y space is DIVISIONS
+    ((raw - position)/vdiv) and the readout printed those numbers with
+    " V" -- at the shipped 500 mV/div default a 1.000 V sample read
+    "2.000 V", and across the 21-rung ladder the factor spans x0.0002
+    to x1000. One C/D pair cannot be volts for two channels, so C/D
+    print divisions with a per-channel volts tail, A/B convert with
+    drawn*Vdiv+position (round-trip 2.6e-16), and the statistics gate
+    label names the EFFECTIVE gate."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r663_cursors_and_gate.py"))
+
+
+def check_r663_dmm_deepmeasure():
+    """R663 (audit rows "DMM readout + logging" + "DeepMeasure"): the
+    DMM face printed a median-period frequency and an edge COUNTER rate
+    as two bare numbers of the same kind (they differ by a whole edge on
+    one 10 ms window of an unchanged 1 kHz tone, and swing 800..1200/s
+    on a 2.5-cycle triggered window), and DeepMeasure blamed the
+    WAVEFORM ("no complete cycles (needs a repetitive waveform)") for a
+    hole in the DATA -- one non-finite sample in 100,000 withholds all
+    999 cycles, a count the engine already had and never printed."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r663_dmm_deepmeasure.py"))
+
+
+def check_r663_refa_and_zoom():
+    """R663 (audit rows "Reference A (freeze/diff)" + "Zoom (A-B
+    window)"): Ref A stored AND diffed from the deep ring, which only
+    the rolling drain feeds, so in triggered mode the button did
+    nothing and said nothing; and Zoom A-B rode _cursorOffsetsValid,
+    which only SlideRollingCursors sets and that method returns at
+    once in triggered mode -- cursors asking for samples [200..300] of
+    a 1000-sample window got [438..562], ZERO samples in common. Both
+    now follow the triggered window, with a shape guard (tail-aligning
+    a 1000- against a 950-sample capture fabricates 2.000 V of drift)
+    and a named fallback."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r663_refa_and_zoom.py"))
+
+
+CHECKS.extend([
+    ("R663 THE TREND WAS A FRAME-RATE METER AND THE METERS NEVER "
+     "RESET. One trend point was the Vpp of one DRAIN TICK, not of one "
+     "acquisition: at 125 ticks/s a 50 Hz tone gives 0.400 cycle per "
+     "tick and the strip read 1.4153 of a true 2.0 Vpp (29.2% low), "
+     "while the SAME signal at 48 ticks/s read 2.0000 -- the display "
+     "rate was moving the measurement. _acqStats and _trendRing were "
+     "built in the constructor and never reset, so n=, the latched "
+     "[min..max] and the 512 points carried every earlier run in the "
+     "window (a probe moved 1X->10X latched both scales forever), and "
+     "the strip's text and its histogram described different spans "
+     "(mean 3.660 +/- 0.952 [1.0..4.0] n=4512 beside 512 readings all "
+     "at 1.0). Both overlays also returned early in TRIGGERED mode, "
+     "where 'one acquisition' is a physical event. Cured: meters reset "
+     "on both run paths, one point per capture, overlays live in "
+     "triggered, and both texts name their own span.",
+     check_r663_trend_histogram),
+    ("R663 THE CURSOR READOUT PRINTED DIVISIONS AND CALLED THEM VOLTS. "
+     "SimpleLineChart draws Transform(raw) = (raw - position)/vdiv and "
+     "the axis is +/-4, so the drawn value a cursor reads is a DIVISION "
+     "-- and FormatCursorVolts appended ' V' to it. At the shipped "
+     "500 mV/div default a 1.000 V sample read '2.000 V'; across the "
+     "21-rung ladder the factor spans x0.0002..x1000, and the Y "
+     "position knob moved the reading too (1.000 V at 2.0 div of "
+     "position read 0.000 'V'). The same tab answered twice: stats Max "
+     "1.000000 V beside cursor 2.000000 'V'. One C/D pair cannot be "
+     "volts for two channels at once (a 2.0 div drag is 1.000 V at "
+     "500 mV/div and 4.000 V at 2 V/div), so C/D now print divisions "
+     "with a per-channel volts tail and A/B convert with "
+     "drawn*Vdiv+position -- round-trip 2.612e-16 relative over 21 "
+     "rungs x 5 positions x 5 samples. The gate label lied the same "
+     "way: cursors at [-10 .. 0.001] s over a 10 ms window are "
+     "ACCEPTED, the label said 10.001000 s and the statistics covered "
+     "0.001010 s; it now names the effective gate.",
+     check_r663_cursors_and_gate),
+    ("R663 TWO NUMBERS OF DIFFERENT KINDS, PRINTED AS ONE PAIR -- AND "
+     "A REFUSAL THAT BLAMED THE SIGNAL. The DMM face shows a frequency "
+     "(the R5-1 median crossing interval) next to an edge COUNTER rate "
+     "(edges over the gate) with nothing to distinguish them: on one "
+     "10 ms window of ONE unchanged 1 kHz tone they differ by a whole "
+     "edge (900.0/s vs 1000.000 Hz, 10%) purely from where the gate "
+     "starts, and on a 2.5-cycle triggered window the counter swings "
+     "800..1200/s while the meter holds still. Neither is wrong; the "
+     "face now says which question each answers. DeepMeasure's empty "
+     "result printed 'no complete cycles (needs a repetitive "
+     "waveform)' -- but ONE non-finite sample in 100,000 turns 999 "
+     "cycles into 0 by the engine's deliberate no-sewing law, and "
+     "NonFiniteSamples/ValidSamples were never printed. The refusal "
+     "now names the hole. Controls that passed and were left alone: "
+     "the meter's exactness, the logger's six columns and skipped "
+     "rows, f(stamp) beside the refined ~f with its (n/N) coverage, "
+     "the R65 seam skip, the worker's generation guard.",
+     check_r663_dmm_deepmeasure),
+    ("R663 TWO CONTROLS THAT WERE DEAD IN TRIGGERED MODE. Reference A "
+     "stored AND diffed from the deep ring -- a ROLLING-ONLY buffer "
+     "(two feed sites: the rolling drain and the AUTO sweep) that "
+     "every run clears -- so in triggered mode the store took "
+     "n = 0 < 2, reset its own state and returned: the button did "
+     "nothing and said nothing, while _deepWindow held the very window "
+     "on screen. Zoom A-B rode _cursorOffsetA/B, which become valid in "
+     "exactly one place (SlideRollingCursors, which returns at once "
+     "when _triggerMode is set), so a triggered zoom silently drew the "
+     "centred eighth: cursors asking for samples [200..300] of a "
+     "1000-sample window got [438..562] -- ZERO samples in common, "
+     "with no notice. Both now follow the triggered window; the zoom "
+     "maps the cursors through the SAME GateWindow the statistics and "
+     "the DMM read (one gate law, three panels) and names the "
+     "no-overlap fallback; Ref A gains a shape guard, because "
+     "tail-aligning a 1000-sample reference against the next "
+     "950-sample capture of the same unchanged tone fabricates "
+     "2.000 V of drift.",
+     check_r663_refa_and_zoom),
 ])
 
 

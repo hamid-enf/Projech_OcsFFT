@@ -220,10 +220,26 @@ check("M5a the store pins: the reference freezes MeasurementRateHz() "
       "and the acquire mode with the volts, and the latch resets on "
       "every re-store", m5)
 
-guard_cond = "if (r29LiveRate != _refARateHz || _acquireMode != _refAAcqMode)"
+# AMENDED (R663): the guard's condition grew a THIRD arm and its clock
+# became a ladder. Ref A used to store and diff from the deep ring, a
+# ROLLING-ONLY buffer that every run clears, so in triggered mode the
+# button did nothing and said nothing; both ends now follow the same
+# data ladder DeepMeasure and Zoom use. A triggered window rides the
+# WIRE grid, so the live clock is _activeSampleRate there and
+# MeasurementRateHz() on the ring — and the SOURCE KIND itself expires
+# the reference, because a rolling tail is anchored at "now" while a
+# triggered window is anchored at its trigger, so the same index does
+# not name the same instant. R29's law is unchanged and strictly
+# stronger: both original arms still bar the subtraction, before it,
+# with one hint and one clear. The pins follow the law, not the old
+# line (a pin on an implementation fights the next cure).
+guard_head = "if (r29LiveRate != _refARateHz || _acquireMode != _refAAcqMode"
+guard_clock = "double r29LiveRate = liveFromWindow ? _activeSampleRate : MeasurementRateHz();"
 sub = "_refADiffScratch[i] = _refALiveScratch[i] - _refA[i];"
-m5b = (guard_cond in draw
-       and draw.find(guard_cond) < draw.find(sub)
+m5b = (guard_head in draw
+       and guard_clock in draw
+       and "|| liveFromWindow != _refAFromWindow)" in draw
+       and draw.find(guard_head) < draw.find(sub)
        and "ScopeChart.ClearLine(6);" in draw
        and "Ref A EXPIRED" in draw
        and draw.find("Ref A EXPIRED") < draw.find(sub)

@@ -570,16 +570,58 @@ namespace LazyCaptureProbe
                 ScopeZoomChart.ClearAll();
                 return;
             }
-            int span;
-            int fromEnd;
-            if (CursorsVerticalCheck != null && CursorsVerticalCheck.IsChecked == true && _cursorOffsetsValid)
+            int span = 0;
+            int fromEnd = 0;
+            bool zoomPicked = false;
+            bool zoomCursorsOn = CursorsVerticalCheck != null && CursorsVerticalCheck.IsChecked == true;
+            // R663 (the option-audit round): ZOOM A–B DID NOT USE A–B IN
+            // TRIGGERED MODE. The window below rides _cursorOffsetA/B,
+            // which only become valid inside SlideRollingCursors — and
+            // that ride returns immediately when _triggerMode is set. So
+            // a triggered zoom silently drew the centred eighth:
+            // measured, cursors asking for samples [200..300] of a
+            // 1000-sample window got [438..562] — ZERO samples in common
+            // — with nothing on the panel saying the cursors had been
+            // ignored. A triggered window has absolute times, so the
+            // cursors map onto it through the SAME gate the statistics
+            // and the DMM already read (one gate law, three panels).
+            if (zoomCursorsOn && !fromRing && !_cursorOffsetsValid)
+            {
+                double zoomWinT0 = _lastWindowT0;
+                double zoomWinSpan = _lastWindowSpanSeconds > 0
+                    ? _lastWindowSpanSeconds : count / fs;
+                double zoomA, zoomB;
+                if (TryGetGateSeconds(zoomWinT0, zoomWinSpan, out zoomA, out zoomB))
+                {
+                    try
+                    {
+                        int zoomI0, zoomI1;
+                        MeasurementMath.GateWindow(fs, count,
+                            zoomA - zoomWinT0, zoomB - zoomWinT0, out zoomI0, out zoomI1);
+                        span = zoomI1 - zoomI0 + 1;
+                        fromEnd = count - zoomI0;
+                        zoomPicked = true;
+                    }
+                    catch (ArgumentException)
+                    {
+                        // the gate falls between two samples — fall through
+                    }
+                }
+                if (!zoomPicked)
+                {
+                    _zoomTraceNote = "Zoom A–B: the cursors do not overlap this window — the centred window is shown instead.";
+                    UpdateTraceNotices();
+                }
+            }
+            if (!zoomPicked && zoomCursorsOn && _cursorOffsetsValid)
             {
                 double older = Math.Max(_cursorOffsetA, _cursorOffsetB);
                 double newer = Math.Min(_cursorOffsetA, _cursorOffsetB);
                 span = (int)Math.Round((older - newer) * fs);
                 fromEnd = (int)Math.Round(older * fs);
+                zoomPicked = true;
             }
-            else
+            if (!zoomPicked)
             {
                 span = Math.Max(32, count / 8);
                 fromEnd = count / 2 + span / 2;

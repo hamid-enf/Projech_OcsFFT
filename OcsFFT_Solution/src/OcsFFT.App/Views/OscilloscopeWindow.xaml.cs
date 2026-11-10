@@ -849,6 +849,7 @@ namespace Enf.OcsFFT.App.Views
         private double _refARateHz;
         private AcquireMode _refAAcqMode;
         private bool _refAExpired;
+        private bool _refAFromWindow;                  // R663: the reference came from a TRIGGERED window, not the rolling ring
         private bool _trendOn;
         private double[] _chanSkew;                     // per-channel deskew (seconds)
         private int _deepBufferCap = 1000000;           // the memory-depth option
@@ -2966,20 +2967,48 @@ namespace Enf.OcsFFT.App.Views
             _refAState = (_refAState + 1) % 3;
             if (_refAState == 1)
             {
-                int n = Math.Min(_deepBuffer[ch].Count, Math.Max(16, _displayWindowSamples));
-                if (n < 2)
+                // R663 (the option-audit round): the store read the deep
+                // RING — and the ring is a ROLLING-ONLY buffer (its two
+                // feed sites are the rolling drain and the AUTO sweep,
+                // and every run starts by clearing it). In TRIGGERED mode
+                // the ring is empty while _deepWindow holds the very
+                // window on screen, so this took n = 0 < 2, reset its own
+                // state to 0 and returned: the button did nothing AND
+                // said nothing. Ref A now follows the same data ladder
+                // DeepMeasure and Zoom already use.
+                double[] refWindow = _triggerMode && _deepWindow != null
+                    && ch < _deepWindow.Length && _deepWindow[ch] != null
+                    && _deepWindow[ch].Length >= 2 ? _deepWindow[ch] : null;
+                if (refWindow != null)
                 {
-                    _refAState = 0;
-                    return;
+                    _refA = (double[])refWindow.Clone();   // the drawn window, display volts (R260)
+                    _refAFromWindow = true;
+                    _refARateHz = _activeSampleRate;       // a triggered window rides the WIRE grid (R282as)
                 }
-                _refA = new double[n];
-                _deepBuffer[ch].CopyTail(_refA);
+                else
+                {
+                    int n = Math.Min(_deepBuffer[ch].Count, Math.Max(16, _displayWindowSamples));
+                    if (n < 2)
+                    {
+                        _refAState = 0;
+                        if (RefAButton != null) RefAButton.Content = "Ref A";
+                        if (DisplayHint != null)
+                        {
+                            DisplayHint.Text = "Ref A: there is nothing to freeze yet — run the scope (or capture a trigger) first.";
+                        }
+                        return;
+                    }
+                    _refA = new double[n];
+                    _deepBuffer[ch].CopyTail(_refA);
+                    _refAFromWindow = false;
+                    _refARateHz = MeasurementRateHz();
+                }
                 _refACh = ch;
                 // R29/V2 S4-02: freeze the reference's OWN grid with the
                 // volts — the ring rides the ACQUIRED stream (the R282as
                 // law), so the stream's own clock and mode ARE the grid
-                // the samples were taken on.
-                _refARateHz = MeasurementRateHz();
+                // the samples were taken on. (R663: the rate is set with
+                // the samples above — the two ladders carry two clocks.)
                 _refAAcqMode = _acquireMode;
                 _refAExpired = false;
                 if (_trendOn)
@@ -2999,7 +3028,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 DisplayHint.Text = _refAState == 0 ? "Ref A off."
                     : _refAState == 1
-                        ? "Ref A stored: the frozen window (CH" + (_refACh + 1) + ", the last display window in raw volts) is drawn on line 6."
+                        ? "Ref A stored: the frozen window (CH" + (_refACh + 1) + ", "
+                            + (_refAFromWindow ? "the triggered window" : "the rolling tail")
+                            + ", " + _refA.Length.ToString(CultureInfo.InvariantCulture)
+                            + " samples in display volts) is drawn on line 6."
                         : "Ref A − live: the sample-aligned difference (live tail − the reference) is drawn on line 6 — the DUT's drift against its own past.";
             }
         }
@@ -3398,11 +3430,42 @@ namespace Enf.OcsFFT.App.Views
             RefreshFileZoom();
         }
 
+        /// <summary>R663 (the option-audit round, rows "Vpp trend" and
+        /// "Histogram/acq stats"): the per-acquisition meters belong to a
+        /// RUN. _avgers, _chanCfg and _envelopes have lived under «a new
+        /// run is a new experiment» since R232/R235; these two were built
+        /// in the constructor and never reset again, so the strip's n=,
+        /// its latched [min..max] and the trend's 512 points carried
+        /// every earlier run in the same window — a probe moved from 1X
+        /// to 10X latched BOTH scales into one min/max forever, and the
+        /// trend drew a step the signal never made.</summary>
+        private void ResetAcquisitionMeters()
+        {
+            if (_acqStats != null)
+            {
+                for (int ch = 0; ch < _acqStats.Length; ch++)
+                {
+                    _acqStats[ch] = new AcquisitionStats();
+                }
+            }
+            if (_trendRing != null)
+            {
+                for (int ch = 0; ch < _trendRing.Length; ch++)
+                {
+                    if (_trendRing[ch] != null) _trendRing[ch].Clear();
+                }
+            }
+        }
+
         /// <summary>The always-on acquisition-statistics strip + the trend/
-        /// RefA/zoom overlays — riding the 66 ms readout throttle.</summary>
+        /// RefA/zoom overlays — riding the 66 ms readout throttle in
+        /// rolling, and one refresh per capture in triggered (R663: the
+        /// guard below used to return on _triggerMode, so line 6 and the
+        /// strip were dead in the mode where "one acquisition" is a
+        /// physical event rather than a render tick).</summary>
         private void UpdateAnalysisOverlays()
         {
-            if (!_running || _triggerMode) return;   // the live path only
+            if (!_running && !_triggerMode) return;   // a live run, or a triggered record that outlived it (Single)
             var sb = new StringBuilder(200);
             int histoCh = -1;
             for (int ch = 0; ch < _sources.Length; ch++)
@@ -3417,7 +3480,8 @@ namespace Enf.OcsFFT.App.Views
                   .Append("±").Append(st.Sigma().ToString("0.###", CultureInfo.InvariantCulture))
                   .Append(" [").Append(st.Min.ToString("0.###", CultureInfo.InvariantCulture))
                   .Append("..").Append(st.Max.ToString("0.###", CultureInfo.InvariantCulture))
-                  .Append("] n=").Append(st.Count.ToString(CultureInfo.InvariantCulture));
+                  .Append("] n=").Append(st.Count.ToString(CultureInfo.InvariantCulture))
+                  .Append(" since Run");
             }
             if (histoCh >= 0 && _trendRing[histoCh].Count >= 8)
             {
@@ -3425,8 +3489,33 @@ namespace Enf.OcsFFT.App.Views
                 int[] bins = Histogram1D.Build(vals, 32);
                 if (bins != null)
                 {
+                    // R663: BarsText is share-of-the-busiest-bin over
+                    // [min..max] OF THE DATA — scale-free on BOTH axes.
+                    // Measured: a 0.4 % wobble and a 100× swing draw the
+                    // same kind of picture, and with 500 readings in one
+                    // bin, 12 bins holding real acquisitions rendered as
+                    // the EMPTY glyph. The bars keep their shape (they are
+                    // a glance, not a measurement); the span they cover,
+                    // the channel they describe and how many readings are
+                    // behind them are printed beside them, so the glance
+                    // can be checked.
+                    double hlo = double.PositiveInfinity, hhi = double.NegativeInfinity;
+                    for (int i = 0; i < vals.Length; i++)
+                    {
+                        double v = vals[i];
+                        if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                        if (v < hlo) hlo = v;
+                        if (v > hhi) hhi = v;
+                    }
                     if (sb.Length > 0) sb.Append("   ");
-                    sb.Append("hist ").Append(Histogram1D.BarsText(bins));
+                    sb.Append("hist CH").Append(histoCh + 1).Append(" ")
+                      .Append(Histogram1D.BarsText(bins));
+                    if (hhi >= hlo)
+                    {
+                        sb.Append(" [").Append(hlo.ToString("0.###", CultureInfo.InvariantCulture))
+                          .Append("..").Append(hhi.ToString("0.###", CultureInfo.InvariantCulture))
+                          .Append("] last ").Append(vals.Length.ToString(CultureInfo.InvariantCulture));
+                    }
                 }
             }
             if (StatsReadoutText != null && sb.Length > 0) StatsReadoutText.Text = sb.ToString();
@@ -3475,8 +3564,16 @@ namespace Enf.OcsFFT.App.Views
             // drift: line 6 goes empty and the one-line hint names both
             // grids and the way back. The latch fires the hint ONCE per
             // episode, not every tick.
-            double r29LiveRate = MeasurementRateHz();
-            if (r29LiveRate != _refARateHz || _acquireMode != _refAAcqMode)
+            // R663: the live tail comes from the SAME ladder the store
+            // used — a triggered window when there is one, the rolling
+            // ring otherwise. The old diff read the ring unconditionally,
+            // so state 2 drew nothing at all in triggered mode.
+            bool liveFromWindow = _triggerMode && _deepWindow != null
+                && ch < _deepWindow.Length && _deepWindow[ch] != null
+                && _deepWindow[ch].Length >= 2;
+            double r29LiveRate = liveFromWindow ? _activeSampleRate : MeasurementRateHz();
+            if (r29LiveRate != _refARateHz || _acquireMode != _refAAcqMode
+                || liveFromWindow != _refAFromWindow)
             {
                 if (!_refAExpired)
                 {
@@ -3484,7 +3581,18 @@ namespace Enf.OcsFFT.App.Views
                     ScopeChart.ClearLine(6);
                     if (DisplayHint != null)
                     {
-                        DisplayHint.Text = "Ref A EXPIRED — the reference was frozen on "
+                        // R663: a rolling tail and a triggered window can
+                        // share a rate and still disagree about what an
+                        // INDEX is (one is anchored at "now", the other at
+                        // its trigger), so the source kind expires the
+                        // reference exactly like the clock does.
+                        DisplayHint.Text = "Ref A EXPIRED — "
+                            + (liveFromWindow != _refAFromWindow
+                                ? (_refAFromWindow
+                                    ? "the reference was frozen on a triggered window; the live view is the rolling stream. "
+                                    : "the reference was frozen on the rolling stream; the live view is a triggered window. ")
+                                : "")
+                            + "the reference was frozen on "
                             + FormatRate(_refARateHz) + "S/s " + _refAAcqMode
                             + "; the live grid is " + FormatRate(r29LiveRate) + "S/s " + _acquireMode
                             + ". The difference would subtract two different sample grids — cycle Ref A to re-store it on this grid.";
@@ -3492,15 +3600,39 @@ namespace Enf.OcsFFT.App.Views
                 }
                 return;
             }
+            // R663 (the shape guard): a triggered window is anchored at
+            // its TRIGGER, not at "now", and the next capture may be a
+            // different length. Tail-aligning two lengths fabricates
+            // drift — measured, a 1000-sample reference against the next
+            // 950-sample capture of the SAME unchanged 1 kHz tone reads
+            // 2.000 V of "drift" (the whole peak-to-peak: the shift is
+            // half a period). The difference is barred and named.
+            if (liveFromWindow && _deepWindow[ch].Length != _refA.Length)
+            {
+                if (!_refAExpired)
+                {
+                    _refAExpired = true;
+                    ScopeChart.ClearLine(6);
+                    if (DisplayHint != null)
+                    {
+                        DisplayHint.Text = "Ref A BARRED — the reference and the live window are different lengths ("
+                            + _refA.Length.ToString(CultureInfo.InvariantCulture) + " vs "
+                            + _deepWindow[ch].Length.ToString(CultureInfo.InvariantCulture)
+                            + " samples). Aligning them would subtract samples taken at different times — cycle Ref A to re-store it on this window.";
+                    }
+                }
+                return;
+            }
             _refAExpired = false;
-            if (_deepBuffer == null || _deepBuffer[ch].Count < _refA.Length) return;
+            if (!liveFromWindow && (_deepBuffer == null || _deepBuffer[ch].Count < _refA.Length)) return;
             // R25/V2 S5-05: live/diff became REUSED scratches — the
             // steady-state allocation is ZERO (the old shape allocated
             // both, plus xs2, every tick)
             int n = _refA.Length;
             if (_refALiveScratch == null || _refALiveScratch.Length != n) _refALiveScratch = new double[n];
             if (_refADiffScratch == null || _refADiffScratch.Length != n) _refADiffScratch = new double[n];
-            _deepBuffer[ch].CopyTail(_refALiveScratch);
+            if (liveFromWindow) Array.Copy(_deepWindow[ch], 0, _refALiveScratch, 0, n);
+            else _deepBuffer[ch].CopyTail(_refALiveScratch);
             for (int i = 0; i < n; i++)
             {
                 _refADiffScratch[i] = _refALiveScratch[i] - _refA[i];
@@ -3566,16 +3698,58 @@ namespace Enf.OcsFFT.App.Views
                 ScopeZoomChart.ClearAll();
                 return;
             }
-            int span;
-            int fromEnd;
-            if (CursorsVerticalCheck != null && CursorsVerticalCheck.IsChecked == true && _cursorOffsetsValid)
+            int span = 0;
+            int fromEnd = 0;
+            bool zoomPicked = false;
+            bool zoomCursorsOn = CursorsVerticalCheck != null && CursorsVerticalCheck.IsChecked == true;
+            // R663 (the option-audit round): ZOOM A–B DID NOT USE A–B IN
+            // TRIGGERED MODE. The window below rides _cursorOffsetA/B,
+            // which only become valid inside SlideRollingCursors — and
+            // that ride returns immediately when _triggerMode is set. So
+            // a triggered zoom silently drew the centred eighth:
+            // measured, cursors asking for samples [200..300] of a
+            // 1000-sample window got [438..562] — ZERO samples in common
+            // — with nothing on the panel saying the cursors had been
+            // ignored. A triggered window has absolute times, so the
+            // cursors map onto it through the SAME gate the statistics
+            // and the DMM already read (one gate law, three panels).
+            if (zoomCursorsOn && !fromRing && !_cursorOffsetsValid)
+            {
+                double zoomWinT0 = _lastWindowT0;
+                double zoomWinSpan = _lastWindowSpanSeconds > 0
+                    ? _lastWindowSpanSeconds : count / fs;
+                double zoomA, zoomB;
+                if (TryGetGateSeconds(zoomWinT0, zoomWinSpan, out zoomA, out zoomB))
+                {
+                    try
+                    {
+                        int zoomI0, zoomI1;
+                        MeasurementMath.GateWindow(fs, count,
+                            zoomA - zoomWinT0, zoomB - zoomWinT0, out zoomI0, out zoomI1);
+                        span = zoomI1 - zoomI0 + 1;
+                        fromEnd = count - zoomI0;
+                        zoomPicked = true;
+                    }
+                    catch (ArgumentException)
+                    {
+                        // the gate falls between two samples — fall through
+                    }
+                }
+                if (!zoomPicked)
+                {
+                    _zoomTraceNote = "Zoom A–B: the cursors do not overlap this window — the centred window is shown instead.";
+                    UpdateTraceNotices();
+                }
+            }
+            if (!zoomPicked && zoomCursorsOn && _cursorOffsetsValid)
             {
                 double older = Math.Max(_cursorOffsetA, _cursorOffsetB);
                 double newer = Math.Min(_cursorOffsetA, _cursorOffsetB);
                 span = (int)Math.Round((older - newer) * fs);
                 fromEnd = (int)Math.Round(older * fs);
+                zoomPicked = true;
             }
-            else
+            if (!zoomPicked)
             {
                 span = Math.Max(32, count / 8);
                 fromEnd = count / 2 + span / 2;
@@ -4260,6 +4434,7 @@ namespace Enf.OcsFFT.App.Views
             // edge — no survivor width/offset from the previous run.
             _liveViewWidthSeconds = double.NaN;
             ReleasePageAnchor();   // R655 (F7): a fresh run is an escape
+            ResetAcquisitionMeters();   // R663: a new run is a new experiment — the strip and the trend start clean
 
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
@@ -4783,7 +4958,10 @@ namespace Enf.OcsFFT.App.Views
             // A new run is a new experiment (the same law _avgers and
             // _chanCfg already live under): the meters start clean, and
             // the record keeps the since-reset law (window 0 — ResetRecord
-            // per capture, R256, bit-identical).
+            // per capture, R256, bit-identical). R663: the acquisition
+            // strip and the Vpp trend are the RUN's meters in this mode
+            // too — they were built once per WINDOW and never reset.
+            ResetAcquisitionMeters();
             for (int ch = 0; ch < _measurements.Length; ch++)
             {
                 _measurements[ch].Reset();
@@ -5524,6 +5702,19 @@ namespace Enf.OcsFFT.App.Views
                 {
                     _measurements[ch].Add(window);
                 }
+
+                // R663 (the option-audit round): ONE Vpp per ACQUISITION,
+                // in this mode too. The rolling drain has fed these two
+                // meters since R236 — one reading per UI TICK, which is a
+                // render artefact: measured, a 50 Hz sine at 125 ticks/s
+                // puts 0.4 of a cycle in a tick and the trend reads
+                // 1.4153 of a true 2.0 (29.2 % low), while the SAME
+                // signal at 48 ticks/s reads 2.0000. Here the unit is a
+                // real event — one triggered record — and the record's
+                // own Vpp (ResetRecord + this window, R256) is what the
+                // trend point means.
+                _acqStats[ch].Add(_measurements[ch].Vpp);
+                _trendRing[ch].Add(_measurements[ch].Vpp);
             }
 
             int preForRange = result.Triggered ? result.TriggerIndexInWindow : 0;
@@ -5576,7 +5767,13 @@ namespace Enf.OcsFFT.App.Views
             if (display == 0) DrawReference();   // stage 4.9: overlay on the triggered grid
             if (display == 0) DrawMath();        // R104: the math channel rides the same grid
             if (display == 0) DrawMask();        // R123 (E3.1 UI): the pass/fail mask rides the same grid
-            if (_zoomOn) DrawZoom();   // R261: the zoom panel follows triggered captures too (was rolling-only)
+            // R261: the zoom panel follows triggered captures too (was
+            // rolling-only). R663: so do the acquisition strip, the Vpp
+            // trend and Ref A — DrawTrend/DrawRefA had exactly ONE call
+            // site, inside an overlay refresh that opened with
+            // «if (!_running || _triggerMode) return;», so line 6 was
+            // dead in the mode where an acquisition is a physical event.
+            UpdateAnalysisOverlays();
         }
 
         /// <summary>R278 (his Single verdict: the s/div knob must move a
@@ -14617,9 +14814,22 @@ namespace Enf.OcsFFT.App.Views
         {
             if (result == null || result.CycleCount == 0)
             {
+                // R663 (the option-audit round): the refusal BLAMED THE
+                // WAVEFORM for a hole in the DATA. DeepMeasure withholds
+                // every cycle when the block carries a single non-finite
+                // sample (its deliberate no-sewing law) — measured, ONE
+                // NaN in 100 000 samples of a clean 1 kHz tone turns 999
+                // cycles into 0 — and the engine had already counted the
+                // holes in NonFiniteSamples/ValidSamples, which the panel
+                // never printed. Name the real cause.
                 DeepMeasureSummary.Text = "CH" + (ch + 1) + " · " + source
                     + " · " + sampleCount.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples — no complete cycles (needs a repetitive waveform)"
+                    + " samples — no complete cycles"
+                    + (result != null && result.NonFiniteSamples > 0
+                        ? " — " + result.NonFiniteSamples.ToString("N0", CultureInfo.InvariantCulture)
+                          + " non-finite sample(s) in the block (every cycle is withheld rather than sewn across a hole; "
+                          + result.ValidSamples.ToString("N0", CultureInfo.InvariantCulture) + " finite)"
+                        : " (needs a repetitive waveform)")
                     + (result != null && result.SeamCount > 0   // R65: a seamed answer never masquerades as a contiguous one
                         ? " · " + result.SeamCount.ToString(CultureInfo.InvariantCulture) + " seam(s) never crossed" : "");
                 DeepMeasureList.ItemsSource = null;
@@ -15463,10 +15673,29 @@ namespace Enf.OcsFFT.App.Views
             double[] meterWin = MeterWindowCached(meterCh, out meterT0, out meterSpan);   // R282at-B3: the memo (one copy per refresh)
             bool cursorGate = meterWin != null
                 && TryGetGateSeconds(meterT0, meterSpan, out gateA, out gateB);
+            // R663 (the option-audit round — the same cure the statistics
+            // gate got): the label named the RAW cursor span even when the
+            // reading had been computed over a clamped slice of it. A pair
+            // that merely OVERLAPS the window passes TryGetGateSeconds and
+            // GateWindow then clamps it inside — measured, cursors at
+            // [-10 .. 0.001] s over a 10 ms window printed a 10.001000 s
+            // gate beside a reading that covered 1.01 ms. The effective
+            // gate is the intersection with the meter window; when it
+            // differs from the cursors the label says so.
+            double dmmGateLo = Math.Min(_cursorTimeA, _cursorTimeB);
+            double dmmGateHi = Math.Max(_cursorTimeA, _cursorTimeB);
+            bool dmmGateClipped = false;
+            if (cursorGate && meterSpan > 0.0)
+            {
+                double dmmWinHi = meterT0 + meterSpan;
+                if (dmmGateLo < meterT0) { dmmGateLo = meterT0; dmmGateClipped = true; }
+                if (dmmGateHi > dmmWinHi) { dmmGateHi = dmmWinHi; dmmGateClipped = true; }
+            }
             DmmGateText.Text = "gate "
-                + Math.Min(_cursorTimeA, _cursorTimeB).ToString("0.######", CultureInfo.InvariantCulture)
-                + " .. " + Math.Max(_cursorTimeA, _cursorTimeB).ToString("0.######", CultureInfo.InvariantCulture)
-                + " s" + (cursorGate ? "" : "  (reading: full window)");
+                + dmmGateLo.ToString("0.######", CultureInfo.InvariantCulture)
+                + " .. " + dmmGateHi.ToString("0.######", CultureInfo.InvariantCulture)
+                + " s" + (cursorGate ? "" : "  (reading: full window)")
+                + (dmmGateClipped ? " (the effective gate — the cursors reach outside the window)" : "");
             string freqText = double.IsNaN(reading.FrequencyHz)
                 ? "—"
                 : reading.FrequencyHz.ToString("0.###", CultureInfo.InvariantCulture);
@@ -15477,9 +15706,20 @@ namespace Enf.OcsFFT.App.Views
                 "Vrms " + reading.Vrms.ToString("0.0000", CultureInfo.InvariantCulture) + " V"
                 + "   Vpp  " + reading.Vpp.ToString("0.0000", CultureInfo.InvariantCulture) + " V"
                 + "\n" +
-                "f    " + freqText + " Hz"
+                // R663: the face printed a METER frequency and a COUNTER
+                // rate as two bare numbers of the same kind, and they
+                // disagree by construction (R5-1 gave them different jobs:
+                // "the COUNTER counts, the METER measures"). Measured on
+                // ONE unchanged 1 kHz tone: over a 10 ms gate the counter
+                // reads 900/s or 1000/s purely from where the gate starts
+                // (a whole edge, 10%); over a 2.5-cycle triggered window
+                // it swings 800..1200/s while the meter holds 1000.000 Hz
+                // throughout. Neither is wrong — the face now names which
+                // question each one answers.
+                "f    " + freqText + " Hz (median period)"
                 + "   edges " + reading.CounterEdges.ToString(CultureInfo.InvariantCulture)
-                + " (" + reading.CounterHz.ToString("0.###", CultureInfo.InvariantCulture) + "/s)";
+                + " = " + reading.CounterHz.ToString("0.###", CultureInfo.InvariantCulture)
+                + "/s (edges over the gate — a count, not a period)";
         }
 
         /// <summary>R282g (the gate law): the measurement panels' gate —
@@ -15815,12 +16055,15 @@ namespace Enf.OcsFFT.App.Views
             // the rows read), never a stale _lastWindow from an older mode.
             double a = 0.0, b = 0.0;
             bool cursorGate = false, anyMeterWindow = false;
+            double gateWinT0 = 0.0, gateWinSpan = 0.0;
             for (int ch = 0; ch < _deepWindow.Length; ch++)
             {
                 double probeT0, probeSpan;
                 double[] probe = MeterWindowCached(ch, out probeT0, out probeSpan);   // R282at-B3: the memo (one copy per refresh)
                 if (probe == null || probe.Length == 0) continue;
                 cursorGate = TryGetGateSeconds(probeT0, probeSpan, out a, out b);
+                gateWinT0 = probeT0;
+                gateWinSpan = probeSpan;
                 anyMeterWindow = true;
                 break;
             }
@@ -15828,9 +16071,28 @@ namespace Enf.OcsFFT.App.Views
             {
                 TryGetGateSeconds(out a, out b);   // no window: the cursor span as-is
             }
+            // R663 (the option-audit round): THE LABEL MUST NAME THE GATE
+            // THE NUMBERS WERE COMPUTED OVER. A cursor pair that merely
+            // OVERLAPS the window passes TryGetGateSeconds (b > t0 &&
+            // a < t1) and is then silently clamped inside GateWindow —
+            // measured, cursors at [-10 .. 0.001] s over a 10 ms window
+            // printed «gate -10 .. 0.001 s» while the statistics beside
+            // it covered 1.01 ms of signal. The effective gate is the
+            // intersection with the window, and when it differs from the
+            // cursors the label says so instead of quoting a span no
+            // measurement used.
+            double gateLo = a, gateHi = b;
+            bool gateClipped = false;
+            if (anyMeterWindow && gateWinSpan > 0.0)
+            {
+                double winHi = gateWinT0 + gateWinSpan;
+                if (gateLo < gateWinT0) { gateLo = gateWinT0; gateClipped = true; }
+                if (gateHi > winHi) { gateHi = winHi; gateClipped = true; }
+            }
             StatsGateText.Text = (cursorGate ? "gate " : "gate window (full capture) ")
-                + a.ToString("0.######", CultureInfo.InvariantCulture)
-                + " .. " + b.ToString("0.######", CultureInfo.InvariantCulture) + " s";
+                + gateLo.ToString("0.######", CultureInfo.InvariantCulture)
+                + " .. " + gateHi.ToString("0.######", CultureInfo.InvariantCulture) + " s"
+                + (gateClipped ? " (the effective gate — the cursors reach outside the window)" : "");
             for (int ch = 0; ch < _deepWindow.Length; ch++)   // R253: the two-channel law
             {
                 // R282g: the row's window is the METER window — the static
@@ -17200,17 +17462,43 @@ namespace Enf.OcsFFT.App.Views
                     double atAValue, atBValue;
                     bool hasA = ScopeChart.TryGetDrawnValueAt(ch, _cursorTimeA, out atAValue);
                     bool hasB = ScopeChart.TryGetDrawnValueAt(ch, _cursorTimeB, out atBValue);
+                    // R663 (the option-audit round): THE CHART'S Y SPACE IS
+                    // DIVISIONS. Transform writes (raw − position) / Vdiv
+                    // into the mirror this reads, and the readout printed
+                    // that number with the letter V after it — measured, a
+                    // 1.000 V sample read «2.000 V» at the SHIPPED DEFAULT
+                    // of 500 mV/div, ×1000 at 1 mV/div, and the Y position
+                    // knob moved the reading as well. The stats row beside
+                    // it reads the RAW window and was right the whole time,
+                    // which is why one tab answered the same question two
+                    // ways. The drawn value is converted back exactly:
+                    // drawn × Vdiv + position.
+                    double chVdiv = VdivOf(ch);
+                    double chPos = PositionOf(ch);
                     builder.Append("  ·  CH").Append(ch + 1)
-                           .Append(" A ").Append(FormatCursorVolts(hasA ? (double?)atAValue : null))
-                           .Append(" B ").Append(FormatCursorVolts(hasB ? (double?)atBValue : null));
+                           .Append(" A ").Append(FormatCursorVolts(hasA ? (double?)(atAValue * chVdiv + chPos) : null))
+                           .Append(" B ").Append(FormatCursorVolts(hasB ? (double?)(atBValue * chVdiv + chPos) : null));
                 }
             }
             if (horizontal)
             {
                 if (builder.Length > 0) builder.Append("  ·  ");
-                builder.Append("ΔV ").Append(FormatCursorVolts(CursorMath.DeltaVolts(_cursorVoltC, _cursorVoltD)))
-                       .Append("  ·  C ").Append(FormatCursorVolts(_cursorVoltC))
-                       .Append("  ·  D ").Append(FormatCursorVolts(_cursorVoltD));
+                // R663: C and D are positions on ONE graticule axis, in
+                // DIVISIONS — a single «ΔV … V» cannot be true for two
+                // channels at different V/div (the same 2.0 div drag is
+                // 1.000 V on a 500 mV/div channel and 4.000 V on a
+                // 2 V/div one). The pair is named in the unit it is
+                // dragged in, and converted per channel.
+                double dDiv = CursorMath.DeltaVolts(_cursorVoltC, _cursorVoltD);
+                builder.Append("ΔV ").Append(FormatCursorDivisions(dDiv))
+                       .Append("  ·  C ").Append(FormatCursorDivisions(_cursorVoltC))
+                       .Append("  ·  D ").Append(FormatCursorDivisions(_cursorVoltD));
+                for (int ch = 0; ch < _enable.Length; ch++)
+                {
+                    if (_enable[ch].IsChecked != true) continue;
+                    builder.Append("  ·  ΔV CH").Append(ch + 1).Append(" ")
+                           .Append(FormatCursorVolts(dDiv * VdivOf(ch)));
+                }
             }
             CursorReadoutText.Text = builder.ToString();
         }
@@ -17368,6 +17656,14 @@ namespace Enf.OcsFFT.App.Views
             return volts.HasValue
                 ? volts.Value.ToString("F3", CultureInfo.InvariantCulture) + " V"
                 : "—";
+        }
+
+        /// <summary>R663: the graticule unit, named. The C/D pair and the
+        /// drawn trace live in DIVISIONS; only a per-channel V/div turns
+        /// one into volts.</summary>
+        private static string FormatCursorDivisions(double divisions)
+        {
+            return divisions.ToString("F3", CultureInfo.InvariantCulture) + " div";
         }
 
         private static string FormatCursorSeconds(double seconds)
