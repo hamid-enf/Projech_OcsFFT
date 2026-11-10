@@ -661,59 +661,95 @@ def i2c_cases(b):
             "%d transactions over 5 sample rates, %d disagreements, %d "
             "wrong answers" % (trials, clean_dis, clean_bad))
 
-    # --- 2. THE RACE. ---------------------------------------------------
-    # One sample of settling lag between the SDA change and the SCL rise.
-    # R105 gave the PC a margin for exactly this and R115 made it read the
-    # SETTLED level of the high phase rather than the level at the edge.
-    # Neither crossed to the board, which still treats any SDA move while
-    # SCL is high as a condition and samples the bit at the edge instant.
-    tight_board_wrong = tight_host_wrong = tight_lost = 0
-    tight_trials = 0
-    for q in (2, 3):
-        for _ in range(200):
+    # --- 2. THE RACE, CURED ON BOTH SIDES (R662, B-3). -----------------
+    # R659 measured one sample of settling lag between the SDA change and
+    # the SCL rise and reported "the PC's margin recovers, the board has
+    # none". That was true only at the 2..3 samples per SCL period it
+    # tried. Swept properly, the PC's forward half of the pause test --
+    # "SCL is still high two samples from now" -- is satisfied by the
+    # ORDINARY high phase of any clock sampled at 4+ samples per period,
+    # so from q=4 upward BOTH engines turned every settling data bit into
+    # a fake condition and returned NOT ONE BYTE. The old case #3 below
+    # then recorded that as the two engines "agreeing" -- R657's trap,
+    # written down as reassurance.
+    #
+    # Both now take the margin from the clock itself: a condition must sit
+    # at least half of the last completed high phase into the current high
+    # run. Causal on both sides, so the board runs the same law.
+    race_board = race_host = race_dis = 0
+    race_trials = 0
+    for q in (2, 3, 4, 6, 8, 12, 16):
+        for _ in range(60):
             ops, want = _i2c_rand_txn(rnd)
             w = i2c_wave(ops, q=q, settle=1)
             bd = _i2c_norm_board(board_i2c(w))
             hs = _i2c_norm_host(host_law.i2c_host(w))
-            tight_trials += 1
+            race_trials += 1
             if bd != want:
-                tight_board_wrong += 1
+                race_board += 1
             if hs != want:
-                tight_host_wrong += 1
-            if not [x for x in bd if x[0] == "byte"]:
-                tight_lost += 1
-    b.check(tight_host_wrong == 0,
-            "i2c: at a marginal sample rate the PC's race margin recovers "
-            "every transaction",
-            "%d transactions, %d wrong" % (tight_trials, tight_host_wrong))
-    b.check(tight_board_wrong >= tight_trials - 1,
-            "i2c: the SAME captures are destroyed on the board, which has "
-            "no race margin",
-            "%d of %d wrong, and %d lost EVERY byte"
-            % (tight_board_wrong, tight_trials, tight_lost))
-    b.check(tight_lost >= 380,
-            "i2c: the board does not merely misread a bit -- the fake "
-            "conditions wipe the whole transaction",
-            "%d of %d captures returned not one byte"
-            % (tight_lost, tight_trials))
-
-    # --- 3. The bound, so the finding is not overstated. ----------------
-    # With a long high phase an SDA move in the middle of it IS a START or
-    # a STOP by the bus's own definition, and both engines say so. The
-    # divergence is confined to the marginal-rate regime.
-    loose_dis = 0
-    for q in (6, 8):
-        for _ in range(100):
-            ops, _want = _i2c_rand_txn(rnd)
-            w = i2c_wave(ops, q=q, settle=1)
-            bd = _i2c_norm_board(board_i2c(w))
-            hs = _i2c_norm_host(host_law.i2c_host(w))
+                race_host += 1
             if bd != hs:
-                loose_dis += 1
-    b.check(loose_dis <= 10,
-            "i2c: at a generous sample rate a mid-phase SDA move IS a "
-            "condition and both engines agree it is",
-            "%d of 200 disagreements" % loose_dis)
+                race_dis += 1
+    b.check(race_board == 0 and race_host == 0 and race_dis == 0,
+            "i2c: with one sample of settling lag BOTH engines now read "
+            "every transaction correctly, across 7 sample rates - the "
+            "regime that used to return zero bytes on both sides",
+            "%d transactions, board wrong %d, PC wrong %d, disagreements %d"
+            % (race_trials, race_board, race_host, race_dis))
+
+    # The cure is not "accept everything": a condition must still be a
+    # condition. Scored against the PAYLOAD, never against the other
+    # engine (R657).
+    cond_ok = 0
+    for q in (4, 8):
+        for _ in range(40):
+            ops, want = _i2c_rand_txn(rnd)
+            w = i2c_wave(ops, q=q, settle=0)
+            if (_i2c_norm_board(board_i2c(w)) == want
+                    and _i2c_norm_host(host_law.i2c_host(w)) == want):
+                cond_ok += 1
+    b.check(cond_ok == 80,
+            "i2c: and a clean bus is still read exactly right - the margin "
+            "suppresses the settling race, not the START and STOP it "
+            "exists to find", "%d of 80" % cond_ok)
+
+    # --- 3. THE BOUND, MEASURED RATHER THAN HOPED. ---------------------
+    # The margin is half the observed high phase and never below two
+    # samples, so the lag it can absorb is bounded BY THE SAMPLE RATE.
+    # Two samples of lag at q=4 is a change halfway through the high
+    # phase, which is genuinely indistinguishable from a condition - and
+    # both engines say so, together. This is the honest edge of the cure,
+    # not a regime anyone should pretend is covered.
+    edge = {}
+    for q in (4, 8):
+        bad = 0
+        for _ in range(40):
+            ops, want = _i2c_rand_txn(rnd)
+            w = i2c_wave(ops, q=q, settle=2)
+            if _i2c_norm_board(board_i2c(w)) != want:
+                bad += 1
+        edge[q] = bad
+    b.check(edge[4] >= 35 and edge[8] == 0,
+            "i2c: the bound is the clock, and it MOVES with it - two "
+            "samples of lag is fatal at 4 samples per SCL period (half "
+            "the phase) and harmless at 8, where half the phase is 4",
+            "q=4: %d of 40 wrong, q=8: %d of 40 wrong" % (edge[4], edge[8]))
+
+    # A NEGATIVE CONTROL for the margin itself: if the margin is the
+    # thing doing the work, a waveform whose condition sits INSIDE the
+    # margin must be missed. Build a START whose SDA fall is one sample
+    # after the clock rises -- physically a malformed condition -- and
+    # require BOTH engines to decline it rather than invent a frame.
+    bad_start = [(1, 1)] * 6 + [(0, 1)] * 4 + [(1, 1)] * 1 + [(1, 0)] * 3 \
+        + [(0, 0)] * 4 + [(1, 1)] * 6
+    bw = [(scl << 0) | (sda << 1) for scl, sda in bad_start]
+    b.check(not [x for x in _i2c_norm_board(board_i2c(bw)) if x[0] == "cond"]
+            and not [x for x in _i2c_norm_host(host_law.i2c_host(bw))
+                     if x[0] == "cond"],
+            "i2c NEGATIVE CONTROL: an SDA fall one sample into a high "
+            "phase is NOT promoted to a START by either engine - which is "
+            "the only reason the settling bits above survive")
 
     # --- 4. The distinction the board does not carry. -------------------
     w = i2c_wave([("start",), ("byte", 0xA0, True), ("restart",),

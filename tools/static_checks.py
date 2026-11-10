@@ -38358,11 +38358,26 @@ def check_r105_i2c_uart_surface():
             return f.read()
     ib_c, idc_c, ub_c, ud_c, cases_c = (rd(x) for x in (ib, idc, ub, ud, cases))
 
-    # (1) the pause margin
+    # (1) the pause margin.  R662 REPLACED the three pins that used to sit
+    # here.  R105 asserted the pause with a FIXED +-2-sample window
+    # ("i >= segmentStart + 2 && Level(scl, i - 2) == 1", "i + 2 <
+    # segmentEnd", "Level(scl, i + 1) == 1"): two samples of SCL-high
+    # behind the SDA edge and two ahead of it.  Two halves of that are
+    # LOOKAHEAD, which the streaming engine on the board cannot have, and
+    # the constant is wrong whenever the clock is not sampled at the rate
+    # R105 happened to test -- measured in B-3, a 4-samples-per-bit bus
+    # loses the START outright while an 8-sample one is unharmed.  The
+    # R662 law is causal and scales with the observed clock: margin =
+    # max(2, lastHighLen / 2), where lastHighLen is the LAST COMPLETED
+    # SCL-high phase, so the only remaining non-causal term is the
+    # end-of-capture clockStops scan that an offline decoder may make and
+    # the board never needs.  Same law in three places (i2c_feed,
+    # host_law.i2c_host, I2cBytes.Extract) -- parity 89/89, 0 wrong and 0
+    # disagreements over 420 transactions at q in {2,3,4,6,8,12,16}.
     for pin in ("bool sclPaused = sclBothHigh",
-                "(i >= segmentStart + 2 && capture.Level(scl, i - 2) == 1)",
-                "i + 2 < segmentEnd",
-                "capture.Level(scl, i + 1) == 1",
+                "int margin = lastHighLen / 2;",
+                "if (margin < 2) margin = 2;",
+                "(highRun >= margin || clockStops)",
                 "if (sclPaused && sdaFalls)",
                 "if (sclPaused && sdaRises)"):
         if pin not in ib_c:
@@ -47120,6 +47135,162 @@ def check_r661_contracts():
         "tools", "mirrors", "mirror_r661_contracts.py"))
 
 
+def check_r662_mm14_spectral_reference():
+    """R662 (MM-14): the three things the row said needed a spectral
+    reference -- harmonic alias, the spur's scalloping, and the choice
+    of fundamental -- measured against one. The sizes are the result:
+    a pure tone reads SINAD 33 dB half a bin off centre, SFDR runs
+    from 1.42 dB optimistic to 9.12 dB pessimistic on ONE unchanged
+    spectrum, and MainLobeHalfWidthBins(Hann) = 2 turns out to be the
+    half-width of a BIN-CENTRED lobe -- guard 3 restores the true
+    40.00 dB exactly, while Rect cannot be repaired by any guard."""
+    return _run_mirror(os.path.join(
+        "tools", "mirrors", "mirror_r662_mm14_spectral_reference.py"))
+
+
+def check_r662_mm05_sinefit_reference():
+    """R662 (MM-05): the IEEE 1057 sine fit against a reference input
+    and a non-sinusoidal one, as the row asked. On a reference sine it
+    is the most accurate thing in the round (6e-9 relative). The
+    finding is the SEARCH: df = max(0.5*fs/span, 0.02*hint) discards
+    the one term that keeps the SSR bracket unimodal, so golden
+    section -- which is only entitled to a unimodal function -- lands
+    on the wrong lobe. Past 16384 samples a MATHEMATICALLY PURE tone
+    fits as the wrong frequency with SINAD -23 dB. And a perfect
+    square wave through a perfect converter reports ENOB 0.76 bits."""
+    return _run_mirror(os.path.join(
+        "tools", "mirrors", "mirror_r662_mm05_sinefit_reference.py"))
+
+
+def check_r662_ms06_fm_bandwidth_lpf():
+    """R662 (MS-06): FM bandwidth, FM deviation and the LPF contract.
+    Both components are exact about the quantity they guard and both
+    guard the wrong one. The FM generator's deviation matches the
+    Bessel sideband series to 7e-5, yet its only test is on the
+    INSTANTANEOUS FREQUENCY while aliasing is set by Carson bandwidth
+    -- a carrier/deviation pair that passes the test is measured
+    folding. EresFilter's block mean passes -3.01 dB (K=2) to
+    -3.92 dB (K=64) at its own output Nyquist, getting WORSE as the
+    average gets longer."""
+    return _run_mirror(os.path.join(
+        "tools", "mirrors", "mirror_r662_ms06_fm_bandwidth_lpf.py"))
+
+
+def check_r662_decode_goldens():
+    """R662 (B-3): the generated decode goldens, RE-DERIVED here.
+    enf_goldens.h has pinned CTL and STREAM frames since R48 and never
+    pinned a single DECODE answer -- the offload decoders were the one
+    part of the wire whose output nobody could see move in a diff.
+    enf_decode_goldens.h now pins six, and its generator refuses to
+    write a vector unless THREE independent sources agree: the payload
+    the stimulus was built from, the PC law in host_law.py, and the
+    board engine compiled from the real firmware. A generated file is
+    worth nothing if nothing re-derives it, so this check re-runs two
+    of those three arms in-process -- payload against PC law, and both
+    against the committed bytes -- while test_host.c's
+    r662_decode_golden_tests replays the same header through the board
+    engine. It deliberately does NOT shell out to the generator the way
+    the other mirrors are run: that script WRITES this header and
+    compiles the firmware, and a check that rewrites its own evidence
+    proves nothing. The refusal already earned itself once: it caught that I2S
+    never reports a capture's FIRST word (no WS edge in front of it),
+    which a golden captured from one implementation would have
+    enshrined as correct."""
+    problems = []
+    hdr = os.path.join(ROOT, "firmware", "enf", "tests", "enf_decode_goldens.h")
+    gen = os.path.join(ROOT, "tools", "mirrors", "mirror_decode_goldens.py")
+    tst = os.path.join(ROOT, "firmware", "enf", "tests", "test_host.c")
+    for path in (hdr, gen, tst):
+        if not os.path.exists(path):
+            return ["%s is gone" % os.path.relpath(path, ROOT)]
+    text = read_text(hdr).decode("utf-8", "replace")
+    tst_c = read_text(tst).decode("utf-8", "replace")
+
+    if "GENERATED by" not in text or "Do not edit by hand" not in text:
+        problems.append("enf_decode_goldens.h no longer declares itself "
+                        "generated (a hand-edited golden is not a golden)")
+    if "enf_decode_goldens.h" not in tst_c:
+        problems.append("test_host.c no longer includes the decode goldens")
+    if "r662_decode_golden_tests" not in tst_c:
+        problems.append("the board arm is gone: test_host.c no longer "
+                        "replays the goldens through the engine")
+
+    import importlib.util
+    parity = os.path.join(ROOT, "tools", "offload_parity")
+    added = parity not in sys.path
+    if added:
+        sys.path.insert(0, parity)
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "r662_decode_goldens_gen", gen)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        cases = module.cases()
+    except Exception as exc:                      # noqa: BLE001
+        return problems + ["the golden generator will not import: %s" % exc]
+    finally:
+        if added and parity in sys.path:
+            sys.path.remove(parity)
+
+    def array(name, kind):
+        hit = re.search(r"g_dec_%s_%s\[(\d+)\]\s*=\s*\{(.*?)\};"
+                        % (re.escape(name), kind), text, re.S)
+        if not hit:
+            return None, None
+        return int(hit.group(1)), [int(x) for x in
+                                   re.findall(r"-?\d+", hit.group(2))]
+
+    for case in cases:
+        name = case["name"]
+        want = [x for triple in case["want"] for x in triple]
+        pairs = [x for pair in module.rle(case["words"]) for x in pair]
+        # arm 1 vs arm 2: the payload the stimulus was built from
+        # against the PC law, run right here
+        try:
+            host = case["host"](case["words"])
+        except Exception as exc:                  # noqa: BLE001
+            problems.append("%s: the PC law raised %s" % (name, exc))
+            continue
+        if host != case["want"]:
+            problems.append("%s: the PC law and the payload disagree "
+                            "(%s vs %s)" % (name, host, case["want"]))
+        size, vals = array(name, "rle")
+        if vals is None:
+            problems.append("%s: g_dec_%s_rle is gone from the header"
+                            % (name, name))
+        else:
+            if size != len(vals):
+                problems.append("%s: the rle array declares %d words and "
+                                "holds %d" % (name, size, len(vals)))
+            if vals != pairs:
+                problems.append("%s: the committed stimulus is no longer "
+                                "what the generator derives (%d vs %d "
+                                "words)" % (name, len(vals), len(pairs)))
+        size, vals = array(name, "exp")
+        if vals is None:
+            problems.append("%s: g_dec_%s_exp is gone from the header"
+                            % (name, name))
+        else:
+            if size != len(vals):
+                problems.append("%s: the expectation array declares %d "
+                                "words and holds %d" % (name, size, len(vals)))
+            if vals != want:
+                problems.append("%s: the committed expectation no longer "
+                                "matches the payload (%s vs %s)"
+                                % (name, vals, want))
+
+    hit = re.search(r"ENF_DECODE_GOLDEN_COUNT\s+(\d+)", text)
+    if not hit:
+        problems.append("ENF_DECODE_GOLDEN_COUNT is gone from the header")
+    elif int(hit.group(1)) != len(cases):
+        problems.append("ENF_DECODE_GOLDEN_COUNT says %s, the generator "
+                        "builds %d" % (hit.group(1), len(cases)))
+    if len(cases) < 6:
+        problems.append("the generator is down to %d vectors (six "
+                        "protocols have an independent PC law)" % len(cases))
+    return problems
+
+
 def check_r660_census_timeout():
     """R660 (B-8, B25, B26): three properties that are invisible to the
     compiler and expensive to lose.
@@ -47434,6 +47605,47 @@ CHECKS.extend([
      "artefact its row actually asked for, and the aggregate bench "
      "refuted the package's own ~5 MS/s number on its first run.",
      check_r661_contracts),
+    ("R662/MM-14 THE SPECTRAL REFERENCE THE DISTORTION READINGS NEVER "
+     "HAD. Three items, three different kinds of thing: the choice of "
+     "fundamental is a DEFINITION (argmax renames a loud harmonic), the "
+     "spur's scalloping is a BIAS, and the harmonic alias is an "
+     "OMISSION. Measured: a pure tone reads SINAD 33 dB half a bin off "
+     "centre, and MainLobeHalfWidthBins(Hann) = 2 is the half-width of "
+     "a BIN-CENTRED lobe -- so the reported spur becomes the carrier's "
+     "own skirt and SFDR collapses from 40.00 to 30.88 dB. Guard 3 "
+     "restores it exactly; Rect cannot be repaired by any guard.",
+     check_r662_mm14_spectral_reference),
+    ("R662/MM-05 THE SINE FIT IS SUPERB AND ITS SEARCH IS NOT. Given a "
+     "bracket holding one lobe it recovers a reference tone to 6e-9. "
+     "But df = max(0.5*fs/span, 0.02*hint) throws away the only term "
+     "that keeps the residual surface unimodal, and golden section is "
+     "entitled to nothing else -- past 16384 samples a MATHEMATICALLY "
+     "PURE tone fits as the wrong frequency at SINAD -23 dB, and "
+     "IsValid stays true. A perfect square wave through a perfect "
+     "converter reports ENOB 0.76 bits.",
+     check_r662_mm05_sinefit_reference),
+    ("R662/MS-06 TWO COMPONENTS, EACH EXACT ABOUT THE WRONG QUANTITY. "
+     "The FM generator's deviation matches the Bessel sideband series "
+     "to 7e-5, and it guards the INSTANTANEOUS FREQUENCY while "
+     "aliasing is set by Carson bandwidth -- a carrier/deviation pair "
+     "that passes the only test there is was measured folding. "
+     "EresFilter's block mean passes -3.01 dB (K=2) to -3.92 dB "
+     "(K=64) at its own output Nyquist, getting WORSE as the average "
+     "gets longer: a tone 2 kHz above the fold came back only 5.4 dB "
+     "down, relabelled rather than rejected.",
+     check_r662_ms06_fm_bandwidth_lpf),
+    ("R662/B-3 THE DECODE ANSWERS, PINNED AND RE-DERIVED. enf_goldens.h "
+     "has pinned CTL and STREAM frames since R48 and never pinned one "
+     "DECODE answer: the offload decoders were the only part of the wire "
+     "whose output could not be seen moving in a diff. Six vectors now "
+     "exist, and the generator REFUSES to write one unless the payload, "
+     "the PC law and the board engine all three agree -- a golden taken "
+     "from one implementation encodes that implementation's bugs. This "
+     "check re-derives two of the three arms in-process against the "
+     "committed bytes; test_host.c replays the same header through the "
+     "engine for the third. The refusal has already paid: it caught that "
+     "I2S never reports a capture's first word.",
+     check_r662_decode_goldens),
     ("R656/B26 THE PROTOCOL THAT CARRIES ITS OWN CLOCK, AND WAS NEVER "
      "ASKED FOR IT. LIN sends 0x55 in every header for one reason: it is "
      "the byte that alternates on every bit, so a receiver can measure the "

@@ -346,8 +346,8 @@ static uint8_t spi_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
  * every bit is read at the CENTRE of its cell. A stop bit that is not
  * high raises the framing flag; the byte still travels, because the
  * user's whole reason for watching is to see the broken one. */
-static uint8_t uart_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
-                         ENF_DecodeFrame *out)
+static uint8_t uart_feed_step(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s,
+                              uint16_t word, ENF_DecodeFrame *out)
 {
     const ENF_DecodeConfig *c = &s->cfg;
     uint8_t rx = lane_of(word, c->data_lane);
@@ -573,11 +573,108 @@ static void frame_out(ENF_DecodeFrame *out, uint64_t start, uint64_t span,
     out->flags = flags;
 }
 
+
+/* R662 (B-3) - THE FAST PATH IS NOT FREE FOR AN ENGINE THAT WALKS TIME.
+ *
+ * ENF_DecodeFeedRun exists so a compacted capture can skip a thousand
+ * identical idle samples in one call, and the run contract is that the
+ * frames come out the same either way. Every edge-driven engine keeps
+ * that for nothing, because a run of identical samples contains no
+ * edge. UART is not edge-driven once it is armed: it WALKS, counting
+ * samples to each bit centre, and those centres fall INSIDE the run.
+ * Stepped once per run it advanced one sample instead of sixteen, so
+ * it never reached a single bit centre and the fast path produced
+ * NO BYTES AT ALL - silently, because an engine that emits nothing
+ * looks exactly like a quiet line.
+ *
+ * It had been that way since the fast path was added, and the test
+ * that was supposed to catch it declared it swept "every engine"
+ * while listing six of ten. UART was not among them.
+ *
+ * The fix keeps the saving where the saving actually is. An idle run
+ * with no edge at its head still costs one step, which is the long
+ * stretch the compaction was built for. A run that arms the engine or
+ * lands inside a frame is stepped out sample by sample, because that
+ * is what the samples mean. A run cannot produce two frames - a second
+ * frame would need a second start edge, and a run has no edges - and
+ * the host bench asserts exactly that. */
+static uint8_t uart_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
+                         ENF_DecodeFrame *out)
+{
+    uint32_t left = ctx->step_run;
+    uint8_t rx = lane_of(word, s->cfg.data_lane);
+    uint8_t emitted = 0u;
+    uint64_t base;
+
+    if (left <= 1u
+        || (s->rx_state == 0u && s->have_prev && s->prev_data == rx)) {
+        /* one sample, or a run that cannot arm the engine: the whole
+         * run is a single no-op and the compaction keeps its value */
+        return uart_feed_step(ctx, s, word, out);
+    }
+    /* THE CLOCK HAS TO MOVE WITH US. ENF_DecodeFeedRun adds `run` to
+     * ctx->index AFTER the slot has stepped, which is right for every
+     * engine that only reacts to the head of the run. This engine
+     * emits from inside the run and stamps the frame with ctx->index
+     * (rx_start, and the span measured against it), so a byte found at
+     * sample 40 of a 64-sample run would otherwise be labelled with
+     * the run's first index. The frames would carry the right values
+     * and the wrong times - and r605_same compares start and duration,
+     * which is how that showed up. We walk the clock ourselves and
+     * hand it back untouched, because the caller still owns the += run. */
+    base = ctx->index;
+    while (left-- > 0u) {
+        ENF_DecodeFrame spare;
+        uint8_t got = uart_feed_step(ctx, s, word,
+                                     emitted ? &spare : out);
+        if (got != 0u) {
+            emitted = 1u;
+        }
+        ctx->index++;
+    }
+    ctx->index = base;
+    return emitted;
+}
+
 /* ---- I2C --------------------------------------------------------------
  * START is SDA falling while SCL is high, STOP is SDA rising while SCL
- * is high, and bits ride SCL's rising edge. The ninth bit is the ACK:
+ * is high, and bits ride SCL's high phase. The ninth bit is the ACK:
  * a NACK is a FLAG on the byte it belongs to, so the address that was
- * never answered is still on screen. */
+ * never answered is still on screen.
+ *
+ * R662 (B-3) - WHAT "WHILE SCL IS HIGH" HAD TO BECOME.
+ *
+ * The bus says a condition is SDA moving while the clock is HELD. This
+ * engine used to test "SCL high in both samples", which is also true of
+ * every data bit whose level settles one sample after the clock rises.
+ * At a marginal sample rate that is not an edge case: at 4 samples per
+ * SCL period one sample is 25% of it, while I2C Fast mode only promises
+ * 100 ns of data setup inside a 2500 ns period, so the grid routinely
+ * lands the two edges on adjacent samples. Measured on this engine, ONE
+ * sample of settling lag turned 59 of 60 random transactions into a
+ * storm of fake START/STOPs and left 59 of 60 captures with NOT ONE
+ * BYTE in them.
+ *
+ * Two changes, both strictly causal - no lookahead, no buffer:
+ *
+ *   1. A CONDITION NEEDS A MARGIN, AND THE CLOCK SETS IT. A real
+ *      condition's SDA change sits a half-phase into a held-high clock;
+ *      a settling data bit sits at the very start of one. The engine
+ *      measures the last completed high phase and requires a condition
+ *      to be at least half of it into the current high run, never less
+ *      than two samples. The protocol carries its own scale - the same
+ *      argument as the LIN autobaud in R656.
+ *
+ *   2. THE BIT IS THE SETTLED LEVEL, NOT THE LEVEL AT THE EDGE. The bit
+ *      window OPENS on the rising edge and CLOSES when the clock falls;
+ *      whatever SDA last showed inside it is the bit. That is what a
+ *      receiver latches, and it costs one byte of state instead of the
+ *      two-sample lookahead the PC's version uses.
+ *
+ * The declared limit: the margin can never be smaller than two samples,
+ * so a capture with fewer than about three samples of SCL-high per
+ * phase cannot separate the two readings at all. That is stated rather
+ * than tuned away, and the host bench measures where it starts. */
 static uint8_t i2c_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
                         ENF_DecodeFrame *out)
 {
@@ -588,38 +685,75 @@ static uint8_t i2c_feed(ENF_DecodeCtx *ctx, ENF_DecodeSlot *s, uint16_t word,
 
     if (!s->have_prev) {
         s->p_a = scl; s->p_b = sda; s->have_prev = 1u;
+        /* the priming step stands for the WHOLE run, not one sample -
+         * feeding 0x3 eight times and feeding it once with run=8 have
+         * to leave the clock-pause counter in the same place */
+        s->scl_run = (uint16_t)(scl ? (ctx->step_run > 0xFFFFu
+                                       ? 0xFFFFu : ctx->step_run) : 0u);
         return 0u;
     }
-    if (s->p_a && scl) {
-        if (s->p_b && !sda) {
-            frame_out(out, ctx->index, 1u, c->slot, ENF_DEC_KIND_START, 0u, 0u);
-            emitted = 1u;
-            s->started = 1u; s->bit_count = 0u; s->shift_mosi = 0u;
-            s->first_byte = 1u; s->word_start = ctx->index;
-        } else if (!s->p_b && sda) {
-            frame_out(out, ctx->index, 1u, c->slot, ENF_DEC_KIND_STOP, 0u, 0u);
-            emitted = 1u;
-            s->started = 0u; s->bit_count = 0u;
+
+    if (scl && s->p_a) {
+        /* --- held high: a transition here MAY be a condition -------- */
+        uint16_t margin = (uint16_t)(s->scl_hi_len / 2u);
+        if (margin < 2u) {
+            margin = 2u;
         }
-    } else if (!s->p_a && scl) {
+        if (s->scl_run >= margin && s->p_b != sda) {
+            if (s->p_b && !sda) {
+                frame_out(out, ctx->index, 1u, c->slot,
+                          ENF_DEC_KIND_START, 0u, 0u);
+                emitted = 1u;
+                s->started = 1u; s->bit_count = 0u; s->shift_mosi = 0u;
+                s->first_byte = 1u; s->word_start = ctx->index;
+            } else {
+                frame_out(out, ctx->index, 1u, c->slot,
+                          ENF_DEC_KIND_STOP, 0u, 0u);
+                emitted = 1u;
+                s->started = 0u; s->bit_count = 0u;
+            }
+            s->bit_pend = 0u;          /* the pending bit was never one */
+        } else if (s->bit_pend) {
+            s->bit_val = sda;          /* still settling - take the last */
+        }
+    } else if (scl && !s->p_a) {
+        /* --- rising edge: OPEN the bit window ----------------------- */
         if (s->started) {
             if (s->bit_count == 0u) {
                 s->word_start = ctx->index;
             }
+            s->bit_pend = 1u;
+            s->bit_val = sda;
+        }
+    } else if (!scl && s->p_a) {
+        /* --- falling edge: CLOSE it; the settled level is the bit --- */
+        s->scl_hi_len = s->scl_run;
+        if (s->started && s->bit_pend) {
             if (s->bit_count < 8u) {
-                s->shift_mosi = (uint16_t)(((s->shift_mosi << 1) | sda) & 0xFFu);
+                s->shift_mosi = (uint16_t)(((s->shift_mosi << 1)
+                                            | s->bit_val) & 0xFFu);
                 s->bit_count = (uint8_t)(s->bit_count + 1u);
             } else {
-                uint16_t flags = (uint16_t)(sda ? ENF_DEC_FLAG_NACK : 0u);
+                uint16_t flags = (uint16_t)(s->bit_val ? ENF_DEC_FLAG_NACK
+                                                       : 0u);
                 uint8_t kind = (uint8_t)(s->first_byte ? ENF_DEC_KIND_ADDR
                                                        : ENF_DEC_KIND_DATA);
-                frame_out(out, s->word_start, ctx->index - s->word_start + 1u,
+                frame_out(out, s->word_start,
+                          ctx->index - s->word_start + 1u,
                           c->slot, kind, s->shift_mosi, flags);
                 emitted = 1u;
                 s->first_byte = 0u;
                 s->bit_count = 0u; s->shift_mosi = 0u;
             }
         }
+        s->bit_pend = 0u;
+    }
+
+    if (!scl) {
+        s->scl_run = 0u;
+    } else {
+        uint32_t grown = (uint32_t)s->scl_run + ctx->step_run;
+        s->scl_run = (uint16_t)(grown > 0xFFFFu ? 0xFFFFu : grown);
     }
     s->p_a = scl; s->p_b = sda;
     return emitted;
@@ -1126,6 +1260,7 @@ ENF_DECODE_HOT uint8_t ENF_DecodeFeed(ENF_DecodeCtx *ctx, uint16_t word,
     if (ctx == NULL) {
         return 0u;
     }
+    ctx->step_run = 1u;
     for (i = 0u; i < ENF_DEC_SLOTS; i++) {
         ENF_DecodeSlot *s = &ctx->slots[i];
         ENF_DecodeFrame scratch[2];
@@ -1181,6 +1316,7 @@ ENF_DECODE_HOT uint8_t ENF_DecodeFeedRun(ENF_DecodeCtx *ctx, uint16_t word, uint
     if (ctx == NULL || run == 0u) {
         return 0u;
     }
+    ctx->step_run = run;
     for (i = 0u; i < ENF_DEC_SLOTS; i++) {
         ENF_DecodeSlot *s = &ctx->slots[i];
         ENF_DecodeFrame scratch[2];

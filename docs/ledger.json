@@ -1,6 +1,6 @@
 {
  "updated": "2026-11-04",
- "commit": "R282.661",
+ "commit": "R282.662",
  "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
  "streams": [
@@ -14,15 +14,15 @@
   {
    "id": 2,
    "name": "Mixed / Measurement / Signal Lab",
-   "done": 34,
-   "open": 23,
+   "done": 37,
+   "open": 20,
    "queued": 3
   },
   {
    "id": 3,
    "name": "LA / Digital Output / offload",
-   "done": 21,
-   "open": 35,
+   "done": 24,
+   "open": 32,
    "queued": 19
   }
  ],
@@ -171,6 +171,36 @@
    "row": "B3",
    "front": 1,
    "witness": "r661_b3_aggregate_bench (30 cases)"
+  },
+  {
+   "row": "B-3",
+   "front": 3,
+   "witness": "mirror_decode_goldens.py (6 vectors, 3-way or refuse) + r662_decode_golden_tests + r662_i2c_race_tests + i2c_cases (420 txns, 0 wrong)"
+  },
+  {
+   "row": "A-FW-05",
+   "front": 3,
+   "witness": "r662_afw05_budget_tests (24 configs, 4 link-bound, two independent derivations)"
+  },
+  {
+   "row": "B12",
+   "front": 3,
+   "witness": "r662_b12_pool_tests + ENF_SDRAM_TENANTS_BYTES static asserts against the real objects"
+  },
+  {
+   "row": "MM-14",
+   "front": 2,
+   "witness": "mirror_r662_mm14_spectral_reference.py (14 laws)"
+  },
+  {
+   "row": "MM-05",
+   "front": 2,
+   "witness": "mirror_r662_mm05_sinefit_reference.py (14 laws)"
+  },
+  {
+   "row": "MS-06",
+   "front": 2,
+   "witness": "mirror_r662_ms06_fm_bandwidth_lpf.py (11 laws)"
   }
  ],
  "disputed": [
@@ -620,6 +650,48 @@
    "front": 1,
    "closes": true,
    "work": "R661: the aggregate formula measured, and the package's own number refuted. R242 wrote '100BASE-TX sustains ~80 Mbit/s of design budget, so RAW 16-bit fits ~5 MS/s' - arithmetic on the payload alone. Measured, every datagram costs a 20-byte header PLUS three bytes per active channel. ENF_StreamWireBytes() computes that and the bench checks it BYTE FOR BYTE, not within a tolerance, across 30 cases. The bench caught a defect in the formula on its first run - ENF_TM_SUM is four bytes per window, not two - which is exactly what a bench is for. Two results: the overhead GROWS with channel count (2.1% at three RAW channels), so it is not the constant the estimate assumed; and 5 MS/s of RAW really costs 10158861 B/s, 1.6% OVER the budget, so the package's claim is refuted. A guard now refuses an unfittable configuration BEFORE anything is armed, and the same three channels are accepted under MIN/MAX."
+  },
+  {
+   "round": "R662",
+   "row": "B-3",
+   "front": 3,
+   "closes": true,
+   "work": "R662: the last three parts of the decode-parity row. (1) The I2C divergence is CURED on both engines, not named: R659 had scored AGREEMENT and certified a joint failure as a bound - re-measured, at settle=1,q>=4 board AND PC each returned zero bytes on 59 of 60 random transactions. The new law takes its margin from the clock itself, margin = max(2, last_high_phase/2), strictly causal, +6 B/slot, and sits identically in i2c_feed, host_law.i2c_host and I2cBytes.Extract: 0 wrong and 0 disagreements over 420 transactions at q in {2,3,4,6,8,12,16}, plus 80/80 clean-bus. The surviving bound is DERIVED (absorbable lag < max(2,q/2), fatal at q=4, harmless at q=8) and pinned with a negative control. (2) The SPI row-count divergence closes as a documented two-sided decision: both sides now carry the same fact and run_parity proves it at all seven partial lengths; flags was deliberately NOT widened, to leave the R630 record contract alone. (3) enf_goldens.h finally has decode vectors - mirror_decode_goldens.py refuses to write unless the payload, the PC law and the board engine agree three ways, and that refusal caught a real misconception on its first run (I2S never reports the first word of a capture). AND THE REPLAY FOUND TWO NEW DEFECTS: the UART engine produced NO FRAMES AT ALL through the fast path the board uses after RLE compaction - it walks to bit centres that fall inside a run, so one step per run advanced 1 sample instead of 16 - and the test that should have caught it claimed to sweep 'every engine' while listing six of ten. Now ten of ten, 600 random streams, byte-identical."
+  },
+  {
+   "round": "R662",
+   "row": "A-FW-05",
+   "front": 3,
+   "closes": true,
+   "work": "R662: capacity found rather than asserted, and no zero-loss claim. The sustainable rate is bisected on the firmware's own cost function and then checked a SECOND, independent way - budget side aggregate/link, queue side poll-wire-time/poll-produce-time - which share no constants and agree to one partly-filled datagram. The first run refuted the bench's own premise: of 24 configs only the 4 RAW ones are link-bound at all; in the other 20 the converter's ceiling arrives first, so 'the link sustains X' would describe a limit that never comes. For the 4 the boundary is exact - it fits at the rate and overflows one sample per second above it - capacity falls strictly with channel count and strictly faster than the header-free 1/C model. The crossover was measured too: 4-channel AVG first fits the link at K=17 and not at K=16. Zero loss is not claimed and cannot be: above the rate the pressure exceeds 1 by a computable margin and the firmware's answer is ENF_START_SUB_LINK_BUDGET, a refusal."
+  },
+  {
+   "round": "R662",
+   "row": "B12",
+   "front": 3,
+   "closes": true,
+   "work": "R662: pool, descriptor, network budget and queue measured; the zero-copy assumption refuted. Five .sdram pools each had their own static assert proving the same small thing - that the buffer is the size its own macro says - and nothing anywhere added them up. The sum is now named once in enf.h and asserted in the port against the sizeof of the REAL OBJECTS, so adding a pool without returning to that line is a compile error: 816 KiB of a 32 MiB bank, 2.49%. THE FINDING IS THE HEADROOM: 31.2 MiB untouched, so SDRAM is not what limits this instrument. The queue is descriptor-bound, not time-bound - at 20 MS/s on incompressible logic a 2 ms slice produces 40000 pairs while the 64-block budget moves 21760, a shortfall of 18240 per slice or 9.12 M pairs/s that no pool size fixes. And zero-copy is refuted twice from a real stream: every datagram of a multi-datagram batch leaves from the SAME address, so dev->dg is one reused staging buffer and a PBUF_REF TX would alias what the next datagram overwrites; and the packer's only access to samples is a scalar per-sample hook - 2048 reads for the 2048 samples that reached the wire - so there is no buffer to hand onward at all."
+  },
+  {
+   "round": "R662",
+   "row": "MM-14",
+   "front": 2,
+   "closes": true,
+   "work": "R662: the spectral reference the distortion readings never had, and the measured sizes are much larger than the row's wording suggests. The three items are three different kinds of thing: the choice of fundamental is a DEFINITION (argmax renames a loud harmonic and the inversion is silent - SINAD and SFDR both print ordinary numbers), the scalloping is a BIAS, and the harmonic alias is an OMISSION (SfdrResult has three fields and none is an index; the file contains no fold of the sample rate). The big one was not scalloping: MainLobeHalfWidthBins(Hann)=2 is the half-width of a BIN-CENTRED lobe, so for a carrier half a bin off the loudest bin outside the guard is the carrier's own skirt three bins away and SFDR collapses from a true 40.00 dB to 30.88 dB (Hann) or 9.58 dB (Rect) on a spectrum whose spur never moved. Guard 3 restores 40.00 exactly; Rect cannot be repaired by any guard because a 1/f skirt has no finite half-width. The measurement's own floor was taken as well: a mathematically pure tone reads SINAD 271 dB on a bin centre and 33.0 dB half a bin away."
+  },
+  {
+   "round": "R662",
+   "row": "MM-05",
+   "front": 2,
+   "closes": true,
+   "work": "R662: the IEEE 1057 sine fit against a reference input and a non-sinusoidal one, as the row asked, and the two fail differently. On a reference sine the fit is the most accurate thing measured this round - 6e-9 relative, amplitude and DC to 1e-9, SINAD 119 dB - and saying so is half the row. The finding is the SEARCH: df = max(0.5*fs/span, 0.02*hint) discards the one term that keeps the SSR bracket unimodal, and golden section is entitled to nothing but a unimodal function. With a hint 1.9% high the true frequency IS inside the bracket and the fit still misses it, because there are 4 local minima in there; 5 of 41 hints inside the advertised +/-2% return the wrong frequency, and IsValid stays true. Past 16384 samples the stride makes it total: 159 local minima in the bracket, and a MATHEMATICALLY PURE 10 kHz tone fits as 9988.806 Hz with amplitude 0.0709 and SINAD -23.0 dB - a longer gate is strictly worse than a short one. min() instead of max() returns 10000.000 Hz exactly, recorded as a diagnosis rather than a patch. And a perfect square wave through a perfect converter reports ENOB 0.76 bits, which is exactly right as a fundamental-to-residual ratio and is not a property of any converter."
+  },
+  {
+   "round": "R662",
+   "row": "MS-06",
+   "front": 2,
+   "closes": true,
+   "work": "R662: FM bandwidth, FM deviation and the LPF contract - two components, each exact about the quantity it guards, and neither guarding the one that aliases. The deviation is proved against a textbook reference rather than another copy of itself: the first nine sidebands match J_k(beta) computed by quadrature to 7e-5, including the near-null J_2(5). But the generator's only test is on the INSTANTANEOUS FREQUENCY while aliasing is set by Carson bandwidth - measured at 99.356% of the power - and a carrier/deviation pair that passes the test was shown folding, with 3.99% of the record's energy piled against the top of the band. EresFilter's block mean documents its own limit honestly ('NOT a stopband attenuation guarantee') but the number had never been taken: at its own output Nyquist it passes 3.01 dB (K=2) to 3.92 dB (K=64), getting WORSE as the average gets longer, converging on 20log10(2/pi). A tone 2 kHz above the fold came back 5.4 dB down at exactly the |f - fs_out| image - relabelled, not rejected."
   }
  ],
  "baseline_history": {

@@ -102,6 +102,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int bitCount = 0;
             int value = 0;
             int firstRise = 0;
+            int lastHighLen = 0;      // R662: the last completed SCL high phase
 
             int i = 1;
             while (i < n)
@@ -117,8 +118,18 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     isFirstByte = false;
                     bitCount = 0;
                     value = 0;
+                    lastHighLen = 0;   // R662: a new segment, a new clock
                     i = segmentStart + 1;
                     continue;
+                }
+                if (capture.Level(scl, i) == 0 && capture.Level(scl, i - 1) == 1)
+                {
+                    int run = 0;
+                    for (int j = i - 1; j >= segmentStart && capture.Level(scl, j) == 1; j--)
+                    {
+                        run++;
+                    }
+                    lastHighLen = run;      // R662: the clock's own scale
                 }
                 bool sclBothHigh = capture.Level(scl, i - 1) == 1
                     && capture.Level(scl, i) == 1;
@@ -129,22 +140,49 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 bool sclRises = capture.Level(scl, i - 1) == 0
                     && capture.Level(scl, i) == 1;
 
-                // R105 (S17b-04, his V2 audit): THE RACE MARGIN — a
-                // condition fires only when the clock is PAUSED somewhere
-                // around the change: SCL high across the transition sample
-                // AND (two samples before OR two samples after). A data
-                // change that settles a sample after the SCL rise (the
-                // race, < 4 samples per SCL period) sits inside a high
-                // phase that ENDS within two samples — a paused clock does
-                // not; a real minimal STOP (1 sample per level: the ACK's
-                // single high sample plus the stop region) carries its
-                // pause AFTER the change. The old shape fired a fake
-                // condition on the settling transition and KILLED the
-                // whole transaction.
-                bool sclPaused = sclBothHigh
-                    && ((i >= segmentStart + 2 && capture.Level(scl, i - 2) == 1)
-                        || (i + 2 < segmentEnd && capture.Level(scl, i + 1) == 1
-                            && capture.Level(scl, i + 2) == 1));
+                // R105 (S17b-04) gave this a race margin; R662 (B-3)
+                // MEASURED it and found the margin only worked at the
+                // 2..3 samples per SCL period the bench happened to try.
+                //
+                // THE OLD TEST was "SCL high across the change AND (two
+                // samples of high before it OR two more high after it)".
+                // The second half is satisfied by the ORDINARY high
+                // phase of any clock sampled at 4 or more samples per
+                // period — right after a rising edge, SCL still being
+                // high two samples later is not a pause, it is just the
+                // clock. So every data bit that settled one sample
+                // after the rise was read as a START or a STOP. At 4..16
+                // samples per SCL period with one sample of settling
+                // lag, 59 of 60 random transactions produced NOT ONE
+                // BYTE — the same destruction the board was blamed for.
+                //
+                // THE NEW TEST takes its scale from the clock itself,
+                // which is the only thing on the bus that knows how long
+                // a phase is: a real condition's SDA change sits a
+                // HALF-PHASE into a held-high clock, a settling data bit
+                // sits at the very start of one. So a condition must be
+                // at least half the last completed high phase into the
+                // current high run (never less than two samples), or the
+                // clock must stop here outright — which is what a
+                // minimal STOP whose high phase runs to the end of the
+                // capture actually looks like.
+                //
+                // Both halves are CAUSAL, which is why the same law now
+                // runs on the board (i2c_feed) instead of a lookahead
+                // the streaming engine could never have.
+                int highRun = 0;
+                for (int j = i - 1; j >= segmentStart && capture.Level(scl, j) == 1; j--)
+                {
+                    highRun++;
+                }
+                int margin = lastHighLen / 2;
+                if (margin < 2) margin = 2;
+                bool clockStops = true;
+                for (int j = i; j < segmentEnd; j++)
+                {
+                    if (capture.Level(scl, j) == 0) { clockStops = false; break; }
+                }
+                bool sclPaused = sclBothHigh && (highRun >= margin || clockStops);
                 if (sclPaused && sdaFalls)          // START / RESTART
                 {
                     items.Add(new I2cItem(

@@ -2881,6 +2881,18 @@ static uint64_t la_stream_last_us;
 #define LA_RLE_Q_BYTES (LA_RLE_Q_CAP * 4u)
 static uint16_t la_rle_word[LA_RLE_Q_CAP] ENF_SECTION_SDRAM;
 static uint16_t la_rle_run[LA_RLE_Q_CAP]  ENF_SECTION_SDRAM;
+/* ---- B12 (R662): the bank's whole tenancy, bound to the real objects.
+ * Every .sdram resident in this file appears below. If a pool is added,
+ * grown or removed without updating ENF_SDRAM_TENANTS_BYTES in enf.h,
+ * this stops compiling - which is the point. */
+ENF_STATIC_ASSERT(sizeof(adc_stage) + sizeof(la_rle_word) + sizeof(la_rle_run)
+                  + sizeof(la_pool) + sizeof(pat_buf) + sizeof(awg_dma_buf)
+                  == ENF_SDRAM_TENANTS_BYTES, sdram_tenancy_matches_objects);
+ENF_STATIC_ASSERT(ENF_SDRAM_TENANTS_BYTES < ENF_SDRAM_BYTES,
+                  sdram_tenancy_fits_the_bank);
+ENF_STATIC_ASSERT(ENF_SDRAM_FREE_BYTES > 31u * 1024u * 1024u,
+                  sdram_headroom_is_the_finding);
+
 ENF_STATIC_ASSERT(sizeof(la_rle_word) + sizeof(la_rle_run) == LA_RLE_Q_BYTES,
                   la_rle_q_is_256k_in_sdram);
 #define LA_DIRECT_MAX_RATE 2000000u

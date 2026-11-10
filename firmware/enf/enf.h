@@ -426,6 +426,37 @@ extern "C" {
                                       * — R148/R151 */
 #define ENF_SDRAM_BASE       0xC0000000u  /* FMC SDRAM Bank 1 (SDNE0) */
 #define ENF_SDRAM_BYTES      (32u * 1024u * 1024u)
+
+/* ---- B12 (R662): THE WHOLE TENANCY, IN ONE PLACE ---------------------
+ *
+ * Every pool that asks for .sdram had its own ENF_STATIC_ASSERT, and
+ * each one proved the same small thing: that the buffer is the size
+ * its own macro says. Nothing anywhere added them up. A budget that is
+ * only ever checked a term at a time is not a budget - the fifth pool
+ * can be added without anyone noticing the bank is full, because no
+ * line of code ever names the bank's capacity next to the sum.
+ *
+ * So the sum is named here, once, and enf_stm32_port.c asserts it
+ * against the sizeof of the REAL OBJECTS - not against these numbers
+ * repeated. Adding or growing a pool without coming back here is a
+ * compile error, which is the only kind of budget that stays true.
+ *
+ *   adc_stage    3 x 65536 x u16   384 KiB   interleaved ADC staging ring
+ *   la_rle_q     2 x 65536 x u16   256 KiB   logic RLE queue (word + run)
+ *   la_pool          49152 x u16    96 KiB   logic record pool
+ *   pat_buf      4 x  4096 x u32    64 KiB   pattern generator tables
+ *   awg_dma_buf  2 x  4096 x u16    16 KiB   DAC/AWG DMA tables
+ *                                   ------
+ *                                  816 KiB   = 2.49% of the 32 MiB bank
+ *
+ * THE FINDING IS THE HEADROOM, NOT THE FIT. 31.2 MiB of this bank are
+ * untouched, so SDRAM is not what limits this instrument - R166 moved
+ * 160 KiB out of RAM_D1 and the bank has been 97.5% idle ever since.
+ * Any future "we are out of memory" belongs to RAM_D1 or to the wire
+ * (see A-FW-05), and a plan that proposes to buy headroom by trimming
+ * these pools is solving a problem this firmware does not have. */
+#define ENF_SDRAM_TENANTS_BYTES  (393216u + 262144u + 98304u + 65536u + 16384u)
+#define ENF_SDRAM_FREE_BYTES     (ENF_SDRAM_BYTES - ENF_SDRAM_TENANTS_BYTES)
 #define ENF_TIM_CLK          240000000u  /* APB1 timer clock (480/2 core) */
 
 /* ---- R166: SDRAM IS A SECTION, NEVER A POINTER -------------------------
@@ -1052,6 +1083,18 @@ typedef struct {
     uint8_t  seen_word;      /* R660: last_word is meaningful     */
     uint64_t idle_from;      /* R660: when this slot last moved   */
     uint64_t mid_at;         /* MANCHESTER: the last MID-BIT only */
+    /* R662 (B-3) - I2C: THE CLOCK TELLS YOU WHAT A CONDITION IS.
+     * START/STOP is "SDA moved while the clock was PAUSED". The engine
+     * used to read that as "SDA moved while SCL happened to be high",
+     * which is also true of every data bit that settles one sample
+     * after the clock rises - and at a marginal sample rate that is
+     * most of them. The clock's own high phase supplies the scale:
+     * a data change lands at the START of a high phase, a condition
+     * lands half a phase in. Measured, not assumed. */
+    uint16_t scl_run;        /* consecutive SCL-high samples so far   */
+    uint16_t scl_hi_len;     /* the last COMPLETED high phase length  */
+    uint8_t  bit_pend;       /* a bit is settling in this high phase  */
+    uint8_t  bit_val;        /* its level as last seen (the settled)  */
 } ENF_DecodeSlot;
 
 /* ---- R660 (B-8, B25): WHAT THE HARDWARE DECODER ACTUALLY DID -------
@@ -1072,6 +1115,13 @@ typedef struct {
     ENF_DecodeSlot slots[ENF_DEC_SLOTS];
     ENF_DecodeSlotStats stats[ENF_DEC_SLOTS];
     uint64_t index;          /* the absolute sample index fed so far */
+    /* R662 (B-3): how many samples the CURRENT step stands for. One for
+     * ENF_DecodeFeed, the run length for ENF_DecodeFeedRun. An engine
+     * that measures TIME (I2C's clock-pause margin) has to advance by
+     * the run, not by one, or the fast path and the slow path disagree
+     * - which is exactly what the R605 run-equivalence test caught the
+     * moment the I2C margin was added. */
+    uint32_t step_run;
     uint64_t last_emit;      /* the start of the previous frame */
     uint8_t  last_slot;
     uint8_t  last_kind;

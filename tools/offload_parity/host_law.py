@@ -299,17 +299,45 @@ def i2c_host(words, scl_lane=0, sda_lane=1):
     value = 0
     first_rise = 0
 
+    last_hi_len = 0
+
     i = 1
     while i < n:
+        if lvl(scl_lane, i) == 0 and lvl(scl_lane, i - 1) == 1:
+            run = 0
+            j = i - 1
+            while j >= seg_start and lvl(scl_lane, j) == 1:
+                run += 1
+                j -= 1
+            last_hi_len = run
         scl_both_high = lvl(scl_lane, i - 1) == 1 and lvl(scl_lane, i) == 1
         sda_falls = lvl(sda_lane, i - 1) == 1 and lvl(sda_lane, i) == 0
         sda_rises = lvl(sda_lane, i - 1) == 0 and lvl(sda_lane, i) == 1
         scl_rises = lvl(scl_lane, i - 1) == 0 and lvl(scl_lane, i) == 1
 
-        scl_paused = scl_both_high and (
-            (i >= seg_start + 2 and lvl(scl_lane, i - 2) == 1)
-            or (i + 2 < seg_end and lvl(scl_lane, i + 1) == 1
-                and lvl(scl_lane, i + 2) == 1))
+        # R662 (B-3): THE CLOCK SETS THE MARGIN.
+        # The old test was "SCL high across the change AND (two samples
+        # of high before it OR two more after it)". The second half is
+        # satisfied by the ORDINARY high phase of any clock sampled at
+        # 4+ samples per period, so a data bit settling one sample after
+        # the rise was read as a condition and the transaction died.
+        # Measured: at 4..16 samples per SCL period with one sample of
+        # settling lag, 59 of 60 random transactions produced NOT ONE
+        # BYTE on this side too -- the "PC recovers" claim held only at
+        # the 2..3 samples/period the old bench happened to try.
+        # The condition's own scale is the clock: a real START/STOP sits
+        # a half-phase into a HELD high clock, a settling bit sits at
+        # the very start of one.
+        run = 0
+        j = i - 1
+        while j >= seg_start and lvl(scl_lane, j) == 1:
+            run += 1
+            j -= 1
+        margin = max(2, last_hi_len // 2)
+        # the clock STOPPING is a pause too: a minimal STOP whose high
+        # phase runs to the end of the capture never falls again.
+        clock_stops = all(lvl(scl_lane, k) == 1 for k in range(i, seg_end))
+        scl_paused = scl_both_high and (run >= margin or clock_stops)
 
         if scl_paused and sda_falls:
             items.append({"kind": I2C_RESTART if in_transaction else I2C_START,

@@ -11,6 +11,7 @@
 #include "../enf.h"
 #include "../enf_internal.h"
 #include "enf_goldens.h"
+#include "enf_decode_goldens.h"
 
 /* ---- harness ------------------------------------------------------------ */
 
@@ -47,9 +48,15 @@ static uint16_t last_dest_port = 0;
 
 static int mock_send_fail_next = 0;
 
+static const uint8_t *r662_dg_ptr[8];
+static int r662_dg_ptr_n;
+
 static int mock_stream_send(void *ctx, const uint8_t *dgram, uint16_t len)
 {
     (void)ctx;
+    /* R662 (B12): remember WHERE the payload came from, not just what
+     * was in it - the address is the whole zero-copy question. */
+    if (r662_dg_ptr_n < 8) r662_dg_ptr[r662_dg_ptr_n++] = dgram;
     if (mock_send_fail_next > 0) {
         mock_send_fail_next--;
         return -1;
@@ -3168,12 +3175,21 @@ static void r605_digital_fleet_tests(void)
          * the protocol's own edges */
         r605_seed(0x5EED605u);
         {
-            static const uint8_t protos[6] = {
+            /* R662 (B-3): THIS LIST USED TO HAVE SIX ENTRIES AND THE
+             * CHECK BELOW CALLED IT "every engine". It was not: UART,
+             * SPI, JTAG and NEC were never swept, and the UART engine
+             * turned out to produce NO FRAMES AT ALL through the fast
+             * path - the path the board uses after RLE compaction. A
+             * claim of total coverage is worth auditing precisely
+             * because nothing else will. */
+            static const uint8_t protos[10] = {
                 ENF_DEC_PROTO_I2C, ENF_DEC_PROTO_PS2, ENF_DEC_PROTO_PARALLEL,
-                ENF_DEC_PROTO_I2S, ENF_DEC_PROTO_MANCHESTER, ENF_DEC_PROTO_ONEWIRE
+                ENF_DEC_PROTO_I2S, ENF_DEC_PROTO_MANCHESTER, ENF_DEC_PROTO_ONEWIRE,
+                ENF_DEC_PROTO_UART, ENF_DEC_PROTO_SPI, ENF_DEC_PROTO_JTAG,
+                ENF_DEC_PROTO_NEC
             };
             int p, trial;
-            for (p = 0; p < 6; p++) {
+            for (p = 0; p < 10; p++) {
                 for (trial = 0; trial < 60; trial++) {
                     int at = 0;
                     while (at < 240) {
@@ -3190,6 +3206,14 @@ static void r605_digital_fleet_tests(void)
                     if (protos[p] == ENF_DEC_PROTO_PARALLEL) cfg.clk_lane = 7u;
                     if (protos[p] == ENF_DEC_PROTO_MANCHESTER
                         || protos[p] == ENF_DEC_PROTO_ONEWIRE) cfg.data_lane = 0u;
+                    if (protos[p] == ENF_DEC_PROTO_UART
+                        || protos[p] == ENF_DEC_PROTO_NEC) cfg.data_lane = 0u;
+                    if (protos[p] == ENF_DEC_PROTO_SPI) {
+                        cfg.miso_lane = 2u; cfg.cs_lane = 3u;
+                    }
+                    if (protos[p] == ENF_DEC_PROTO_JTAG) {
+                        cfg.tms_lane = 2u; cfg.tdo_lane = 3u;
+                    }
                     ENF_DecodeReset(&ctx);
                     if (ENF_DecodeConfigure(&ctx, &cfg) != ENF_ST_OK) continue;
                     r605_run_samples(&ctx, w, n, &slow);
@@ -3211,9 +3235,11 @@ static void r605_digital_fleet_tests(void)
                 }
             }
         }
-        check("R605 fast path: the randomized sweep ran every engine",
-              streams == 360);
-        check("R605 fast path: over 360 random streams the two paths produced byte-identical frames",
+        check("R662 fast path: the randomized sweep really does run every "
+              "engine now - ten, not the six the old claim covered",
+              streams == 600);
+        check("R662 fast path: over 600 random streams across all ten "
+              "engines the two paths produce byte-identical frames",
               mismatches == 0);
         check("R605 fast path: and those streams really were compressible, so the comparison was not vacuous",
               pairs * 2 < samples);
@@ -3384,6 +3410,607 @@ static uint8_t r661_start_status(void);
  * requires ENF_StreamWireBytes() to predict them EXACTLY - not within a
  * tolerance. The guard that uses the formula is tested beneath it.
  * ===================================================================== */
+/* =====================================================================
+ * R662 (B-3) - THE DECODE GOLDENS.
+ *
+ * enf_goldens.h has pinned CTL and STREAM frames since R48; the decode
+ * answers were the one part of the wire nobody could see move in a
+ * diff, and B-3 said so in those words. enf_decode_goldens.h now pins
+ * them, and its generator refuses to emit a vector unless the payload,
+ * the PC's law and this engine all agree - so a golden here cannot
+ * encode a bug the way one captured from a single implementation can.
+ *
+ * What this test adds on top of the generator is the thing a generated
+ * file cannot do for itself: it replays the vectors through the engine
+ * AS BUILT RIGHT NOW. If someone changes an engine, this goes red and
+ * the header has to be regenerated deliberately.
+ * ===================================================================== */
+static int r662_replay_golden(const unsigned short *rle, int npair,
+                              const ENF_DecodeConfig *cfg,
+                              ENF_DecodeFrame *got, int cap)
+{
+    ENF_DecodeCtx ctx;
+    ENF_DecodeFrame out[4];
+    int n = 0, i, k;
+    ENF_DecodeReset(&ctx);
+    if (ENF_DecodeConfigure(&ctx, cfg) != ENF_ST_OK) {
+        return -1;
+    }
+    for (i = 0; i < npair; i++) {
+        uint8_t g = ENF_DecodeFeedRun(&ctx, rle[i * 2],
+                                      (uint32_t)rle[i * 2 + 1], out, 4u);
+        for (k = 0; k < (int)g && n < cap; k++) {
+            got[n++] = out[k];
+        }
+    }
+    return n;
+}
+
+static int r662_match(const ENF_DecodeFrame *got, int n,
+                      const unsigned short *exp, int nexp)
+{
+    int i;
+    if (n != nexp) {
+        return 0;
+    }
+    for (i = 0; i < n; i++) {
+        if (got[i].kind != exp[i * 3]
+            || got[i].value != exp[i * 3 + 1]
+            || got[i].flags != exp[i * 3 + 2]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* ---- R662 (A-FW-05): THE BUDGET, THE QUEUE AND THE PRESSURE ----------
+ *
+ * The row asks for three things and forbids a fourth: measure the send
+ * budget, the queue and the link pressure against REAL capacity, and do
+ * not claim zero loss.
+ *
+ * R661 measured the budget (B3: ENF_StreamWireBytes, byte-exact against
+ * the packer for every mode). What was still missing is the step from
+ * "this many bytes" to "this fast, and no faster" - a capacity is a
+ * RATE, and a rate has to be found, not asserted. So this bench derives
+ * the sustainable rate per configuration by bisection on the firmware's
+ * own cost function, and then checks that number a SECOND, independent
+ * way: through the queue.
+ *
+ * The two derivations must agree, and that is the real content here.
+ *   budget side: bytes-per-second of stream / bytes-per-second of link
+ *   queue  side: wire time of one poll batch / the time that batch took
+ *                to be produced
+ * Those are different quantities built from different constants (one
+ * knows nothing about ENF_POLL_BATCH_MAX, the other nothing about a
+ * second), and when they land on the same pressure the model is real.
+ *
+ * ON ZERO LOSS. This bench does not claim it and proves it cannot be
+ * claimed: above the sustainable rate the pressure exceeds 1 by a
+ * computable margin, and the firmware's answer is a REFUSAL carrying
+ * ENF_START_SUB_LINK_BUDGET, not a promise. Below it, the margin is
+ * stated as a number rather than a word. */
+/* The fastest rate any constant in this firmware admits (the Logic
+ * Analyzer's Max-Performance ceiling). A "capacity" measured past the
+ * hardware's own ceiling is a number about arithmetic, not about this
+ * instrument, so the search stops here and SAYS it stopped. */
+#define R662_RATE_CEILING  ENF_LOGIC_MAXPERF_RATE
+
+static uint32_t r662_sustainable_hz(uint8_t nch, uint8_t tm, uint16_t k)
+{
+    /* Bisection on a monotone cost: the largest rate whose aggregate
+     * still fits inside ENF_LINK_BUDGET_BPS. */
+    uint32_t lo = 0u, hi = R662_RATE_CEILING;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo + 1u) / 2u;
+        if (ENF_StreamAggregateBps(nch, tm, k, mid)
+            <= (uint64_t)ENF_LINK_BUDGET_BPS) {
+            lo = mid;
+        } else {
+            hi = mid - 1u;
+        }
+    }
+    return lo;
+}
+
+static void r662_afw05_budget_tests(void)
+{
+    static const uint8_t modes[6] = {
+        ENF_TM_RAW, ENF_TM_MINMAX, ENF_TM_AVG, ENF_TM_SKIP,
+        ENF_TM_RMS, ENF_TM_SUM
+    };
+    uint32_t raw_hz[5];
+    int nch, m;
+    int monotone_ok = 1, boundary_ok = 1, pressure_ok = 1, agree_ok = 1;
+    int cases = 0, link_bound = 0, queue_cases = 0;
+
+    /* ---- 1. WHERE DOES THE LINK ACTUALLY BIND? --------------------
+     * The first version of this bench assumed the answer was "always"
+     * and failed, which was the useful outcome: for 20 of the 24
+     * configurations the link is NOT the constraint - the converter
+     * is. Saying "the link sustains X" about those configs would be
+     * describing a limit that never arrives. So each config is
+     * classified, and only the link-bound ones get a boundary. */
+    for (nch = 1; nch <= 4; nch++) {
+        for (m = 0; m < 6; m++) {
+            uint16_t k = (modes[m] == ENF_TM_RAW) ? 1u : 64u;
+            uint32_t hz = r662_sustainable_hz((uint8_t)nch, modes[m], k);
+            uint64_t at = ENF_StreamAggregateBps((uint8_t)nch, modes[m], k, hz);
+            cases++;
+            if (hz < R662_RATE_CEILING) {
+                uint64_t over = ENF_StreamAggregateBps((uint8_t)nch, modes[m],
+                                                       k, hz + 1u);
+                link_bound++;
+                /* AT the boundary it fits; ONE SAMPLE PER SECOND past
+                 * it, it does not. That is what makes this a measured
+                 * capacity and not a round number someone liked. */
+                if (!(at <= (uint64_t)ENF_LINK_BUDGET_BPS
+                      && over > (uint64_t)ENF_LINK_BUDGET_BPS)) {
+                    boundary_ok = 0;
+                }
+                if (modes[m] != ENF_TM_RAW) boundary_ok = 0;
+            } else {
+                /* ceiling-bound: the whole hardware range fits */
+                if (at > (uint64_t)ENF_LINK_BUDGET_BPS) boundary_ok = 0;
+                if (modes[m] == ENF_TM_RAW) boundary_ok = 0;
+            }
+            if (modes[m] == ENF_TM_RAW) raw_hz[nch] = hz;
+        }
+    }
+    check("R662 A-FW-05: of the 24 (channels x transfer mode) configs exactly "
+          "the 4 RAW ones are link-bound, with an exact boundary - one sample "
+          "per second more overflows; in the other 20 the link is not the "
+          "constraint at all and the converter's ceiling arrives first",
+          cases == 24 && link_bound == 4 && boundary_ok);
+
+    /* ---- 1b. so WHERE is the crossover? ---------------------------
+     * An aggregate mode escapes the link by averaging K grid samples
+     * into one window. The escape is not free and not vague: there is
+     * a smallest K at which 4-channel AVG at the hardware ceiling
+     * fits, and below it the link binds again. Finding that K is what
+     * "measured against real capacity" means for this row. */
+    {
+        uint16_t k, cross = 0u;
+        for (k = 1u; k <= 256u; k++) {
+            if (ENF_StreamAggregateBps(4u, ENF_TM_AVG, k, R662_RATE_CEILING)
+                <= (uint64_t)ENF_LINK_BUDGET_BPS) {
+                cross = k;
+                break;
+            }
+        }
+        check("R662 A-FW-05: 4-channel AVG at the 20 MS/s ceiling first fits "
+              "the link at K=17 and not at K=16 - the aggregation depth that "
+              "buys the full hardware range is a measured number",
+              cross == 17u
+              && ENF_StreamAggregateBps(4u, ENF_TM_AVG, 16u,
+                                        R662_RATE_CEILING)
+                 > (uint64_t)ENF_LINK_BUDGET_BPS);
+    }
+
+    /* ---- 2. capacity falls as channels are added, and not by 1/C --- */
+    for (nch = 2; nch <= 4; nch++) {
+        if (raw_hz[nch] >= raw_hz[nch - 1]) monotone_ok = 0;
+        /* per-channel chunk headers mean C channels cost MORE than C
+         * times one channel, so the capacity is strictly worse than
+         * the naive 1/C scaling that a header-free model predicts. */
+        if (raw_hz[nch] * (uint32_t)nch >= raw_hz[1]) monotone_ok = 0;
+    }
+    check("R662 A-FW-05: RAW capacity falls strictly with channel count AND "
+          "stays strictly under the header-free 1/C model, because every "
+          "channel adds a chunk header to every datagram",
+          monotone_ok);
+
+    /* ---- 3. the queue derivation must land on the budget one ------- */
+    for (nch = 1; nch <= 4; nch++) {
+        for (m = 0; m < 6; m++) {
+            uint16_t k = (modes[m] == ENF_TM_RAW) ? 1u : 64u;
+            uint32_t hz = r662_sustainable_hz((uint8_t)nch, modes[m], k);
+            uint64_t batch = (uint64_t)ENF_POLL_BATCH_MAX;
+            /* Only the link-bound configs have a pressure of 1 to
+             * compare; the rest sit far under it by construction. */
+            if (hz >= R662_RATE_CEILING) continue;
+            queue_cases++;
+            uint64_t wire = ENF_StreamWireBytes((uint8_t)nch, modes[m], k,
+                                                batch);
+            /* Wire time of one poll, in nanoseconds, against the time
+             * the poll's own samples needed to exist. Scaled to keep
+             * the ratio in integers: pressure_ppm, two ways. */
+            uint64_t wire_ns = (wire * 1000000000ull)
+                               / (uint64_t)ENF_LINK_BUDGET_BPS;
+            uint64_t make_ns = (batch * 1000000000ull) / (uint64_t)hz;
+            uint64_t q_ppm = make_ns ? (wire_ns * 1000000ull) / make_ns : 0ull;
+            uint64_t b_ppm = (ENF_StreamAggregateBps((uint8_t)nch, modes[m],
+                                                     k, hz) * 1000000ull)
+                             / (uint64_t)ENF_LINK_BUDGET_BPS;
+            /* Both sit just under 1.0; they are built from different
+             * constants, so they are allowed to differ only by the
+             * quantisation of a single partly-filled datagram. */
+            uint64_t d = (q_ppm > b_ppm) ? q_ppm - b_ppm : b_ppm - q_ppm;
+            if (b_ppm > 1000000ull) pressure_ok = 0;
+            if (d > 20000ull) agree_ok = 0;
+        }
+    }
+    check("R662 A-FW-05: at the sustainable rate the link pressure is at or "
+          "under 1.0 for every config - measured, not assumed",
+          pressure_ok);
+    check("R662 A-FW-05: for every link-bound config the queue derivation "
+          "(poll wire time / poll produce time) and the budget derivation "
+          "(aggregate / link) agree to within one partly-filled datagram, "
+          "though they share no constants",
+          agree_ok && queue_cases == 4);
+
+    /* ---- 4. the 144x spread is a time constraint in sample clothes - */
+    {
+        uint64_t raw3 = ENF_StreamWireBytes(3u, ENF_TM_RAW, 1u,
+                                            (uint64_t)ENF_POLL_BATCH_MAX);
+        uint64_t avg1 = ENF_StreamWireBytes(1u, ENF_TM_AVG, 64u,
+                                            (uint64_t)ENF_POLL_BATCH_MAX);
+        check("R662 A-FW-05: one poll batch costs 12549 B of wire as 3-ch RAW "
+              "and 87 B as 1-ch AVG K=64 - the same 2048 grid samples spread "
+              "144x in wire time, so ENF_POLL_BATCH_MAX is a time budget "
+              "written as a sample count",
+              raw3 == 12549ull && avg1 == 87ull && raw3 / avg1 == 144ull);
+    }
+
+    /* ---- 5. NO ZERO-LOSS CLAIM ------------------------------------- */
+    {
+        uint32_t hz3 = raw_hz[3];
+        uint64_t demand = ENF_StreamAggregateBps(3u, ENF_TM_RAW, 1u, 2000000u);
+        /* The refusal path owns the over-budget case; see B3's guard
+         * (ENF_START_SUB_LINK_BUDGET). What this asserts is the
+         * ARITHMETIC that makes refusing right: at 2 MS/s the demand
+         * really is over the link, by a margin worth printing. */
+        check("R662 A-FW-05: 3-ch RAW at 2 MS/s demands more than the link "
+              "can carry, so the honest answer is a refusal and not a "
+              "zero-loss promise",
+              demand > (uint64_t)ENF_LINK_BUDGET_BPS
+              && hz3 < 2000000u && hz3 > 1600000u);
+    }
+}
+
+/* ---- R662 (B12, stream 3): POOLS, DESCRIPTORS, QUEUE, AND THE
+ *      ZERO-COPY ASSUMPTION ------------------------------------------
+ *
+ * The row lists four things and calls the last one unready. Three of
+ * them turn out to be comfortable and one of them is not true, and
+ * the useful result is knowing which is which.
+ *
+ *   pool       816 KiB of a 32 MiB bank. Proven at compile time
+ *              against the real objects (enf_stm32_port.c), not
+ *              against a repeated number. 97.5% of the bank is idle.
+ *   network    measured in A-FW-05: the link binds in RAW only.
+ *   queue      the logic path's service interval is NOT time-limited
+ *              in the worst case, it is block-limited - computed below
+ *              from published constants.
+ *   zero-copy  NOT READY, and the row is right. Measured below. */
+static uint32_t r662_sample_reads;
+
+static int16_t r662_counting_sample_fn(uint8_t ch, uint32_t n,
+                                       uint8_t resolution)
+{
+    r662_sample_reads++;
+    return eng_sample_fn(ch, n, resolution);
+}
+
+static void r662_b12_pool_tests(void)
+{
+    /* ---- 1. the pool total, and what it means --------------------- */
+    check("R662 B12: the five .sdram pools total 816 KiB of a 32 MiB bank - "
+          "a single sum, asserted at compile time against the real objects, "
+          "where before there were five separate asserts and no total",
+          ENF_SDRAM_TENANTS_BYTES == 835584u
+          && ENF_SDRAM_FREE_BYTES == 32718848u
+          && ENF_SDRAM_TENANTS_BYTES * 40u < ENF_SDRAM_BYTES);
+
+    /* ---- 2. the queue is block-limited, not time-limited ----------
+     * One logic poll slice is bounded two ways at once: by time
+     * (ENF_LOGIC_POLL_SLICE_US) and by descriptor count
+     * (ENF_LOGIC_POLL_MAX_BLOCKS datagrams of ENF_LOGIC_STREAM_MAX_PAIRS
+     * pairs each). Which bound arrives first depends on how
+     * compressible the capture is, and for incompressible data at the
+     * Max-Performance rate it is not close. */
+    {
+        uint64_t slice_pairs = ((uint64_t)ENF_LOGIC_MAXPERF_RATE
+                                * (uint64_t)ENF_LOGIC_POLL_SLICE_US)
+                               / 1000000ull;         /* worst case: 1 pair
+                                                      * per sample */
+        uint64_t drained = (uint64_t)ENF_LOGIC_POLL_MAX_BLOCKS
+                           * (uint64_t)ENF_LOGIC_STREAM_MAX_PAIRS;
+        check("R662 B12: at 20 MS/s on incompressible logic a 2 ms slice "
+              "produces 40000 pairs while the 64-block descriptor budget can "
+              "move only 21760 - the queue bound that bites first is the "
+              "DESCRIPTOR count, not the slice's time",
+              slice_pairs == 40000ull && drained == 21760ull
+              && drained < slice_pairs);
+        /* And the shortfall is a rate, not a one-off: state it. */
+        check("R662 B12: that shortfall is 18240 pairs per slice, so a fully "
+              "incompressible 20 MS/s capture backs up at ~9.1 M pairs/s and "
+              "no pool size fixes it - the descriptor budget is the wall",
+              slice_pairs - drained == 18240ull
+              && (slice_pairs - drained) * 500ull == 9120000ull);
+    }
+
+    /* ---- 3. ZERO-COPY: NOT READY, MEASURED ------------------------
+     * Two independent facts, both taken from a real stream rather
+     * than from reading the source. */
+    {
+        int i, all_same = 1;
+        uint32_t wire_samples;
+        dev_reset();
+        {
+            uint8_t cfgp[32];
+            uint16_t o = 0u;
+            mock_now_us = 0u;
+            eng_start_fail = 0;
+            o = (uint16_t)(o + tlv_u8(cfgp + o, ENF_TAG_CHANNELS, 0x01u));
+            o = (uint16_t)(o + tlv_u8(cfgp + o, ENF_TAG_RESOLUTION, 16u));
+            o = (uint16_t)(o + tlv_u32(cfgp + o, ENF_TAG_RATE, 1000000u));
+            o = (uint16_t)(o + tlv_u8(cfgp + o, ENF_TAG_TRANSFER, ENF_TM_RAW));
+            feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 230u, cfgp, o);
+            feed_cmd(ENF_CMD_START, 231u, NULL, 0u);
+        }
+        capture_reset();
+        r662_dg_ptr_n = 0;
+        r662_sample_reads = 0u;
+        dev.sample_fn = r662_counting_sample_fn;
+        wire_samples = 2048u;
+        dev.produced = wire_samples;
+        ENF_StreamDataBatch(&dev, 0u, (uint64_t)wire_samples, 1u);
+
+        for (i = 1; i < r662_dg_ptr_n; i++) {
+            if (r662_dg_ptr[i] != r662_dg_ptr[0]) all_same = 0;
+        }
+        check("R662 B12: every datagram of a multi-datagram batch is handed "
+              "to the port from the SAME address - dev->dg is one reused "
+              "staging buffer, so the send path is one-copy and a PBUF_REF "
+              "zero-copy TX would alias a buffer the next datagram overwrites",
+              r662_dg_ptr_n >= 3 && all_same
+              && r662_dg_ptr[0] == dev.dg);
+        check("R662 B12: the packer's only access to samples is a SCALAR "
+              "per-sample hook, called once per sample that reached the wire "
+              "- there is no buffer to hand onward, so zero-copy is not "
+              "merely absent from this path, it is unreachable through it",
+              r662_sample_reads == wire_samples);
+        dev.sample_fn = eng_sample_fn;
+    }
+}
+
+static void r662_decode_golden_tests(void)
+{
+    ENF_DecodeConfig cfg;
+    ENF_DecodeFrame got[8];
+    int n, ok = 0, total = 0;
+
+    /* 0xFF is the library's own "unused lane" marker; a zeroed struct
+     * would silently mean "lane 0", which is the clock. */
+#define R662_CFG0() do { memset(&cfg, 0, sizeof(cfg)); \
+                         cfg.miso_lane = 0xFFu; cfg.cs_lane = 0xFFu; } while (0)
+    /* ---- UART ------------------------------------------------------ */
+    R662_CFG0();
+    cfg.proto = ENF_DEC_PROTO_UART; cfg.data_lane = 3u; cfg.bits = 8u;
+    cfg.cell_q16 = 16u << 16;
+    n = r662_replay_golden(g_dec_uart_rle,
+                           (int)(sizeof(g_dec_uart_rle) / 4), &cfg, got, 8);
+    total++; ok += r662_match(got, n, g_dec_uart_exp,
+                              (int)(sizeof(g_dec_uart_exp) / 6));
+    /* ---- SPI ------------------------------------------------------- */
+    R662_CFG0();
+    cfg.proto = ENF_DEC_PROTO_SPI; cfg.clk_lane = 0u; cfg.data_lane = 1u;
+    cfg.cs_lane = 2u; cfg.bits = 8u; cfg.msb_first = 1u;
+    n = r662_replay_golden(g_dec_spi_rle,
+                           (int)(sizeof(g_dec_spi_rle) / 4), &cfg, got, 8);
+    total++; ok += r662_match(got, n, g_dec_spi_exp,
+                              (int)(sizeof(g_dec_spi_exp) / 6));
+    /* ---- I2C ------------------------------------------------------- */
+    R662_CFG0();
+    cfg.proto = ENF_DEC_PROTO_I2C; cfg.clk_lane = 0u; cfg.data_lane = 1u;
+    cfg.bits = 8u;
+    n = r662_replay_golden(g_dec_i2c_rle,
+                           (int)(sizeof(g_dec_i2c_rle) / 4), &cfg, got, 8);
+    total++; ok += r662_match(got, n, g_dec_i2c_exp,
+                              (int)(sizeof(g_dec_i2c_exp) / 6));
+    /* ---- PS/2 ------------------------------------------------------ */
+    R662_CFG0();
+    cfg.proto = ENF_DEC_PROTO_PS2; cfg.clk_lane = 0u; cfg.data_lane = 1u;
+    cfg.bits = 8u;
+    n = r662_replay_golden(g_dec_ps2_rle,
+                           (int)(sizeof(g_dec_ps2_rle) / 4), &cfg, got, 8);
+    total++; ok += r662_match(got, n, g_dec_ps2_exp,
+                              (int)(sizeof(g_dec_ps2_exp) / 6));
+    /* ---- Parallel -------------------------------------------------- */
+    R662_CFG0();
+    cfg.proto = ENF_DEC_PROTO_PARALLEL; cfg.clk_lane = 12u;
+    cfg.data_lane = 0u; cfg.base_lane = 0u; cfg.lanes = 8u;
+    cfg.rising = 1u; cfg.bits = 8u;
+    n = r662_replay_golden(g_dec_parallel_rle,
+                           (int)(sizeof(g_dec_parallel_rle) / 4), &cfg,
+                           got, 8);
+    total++; ok += r662_match(got, n, g_dec_parallel_exp,
+                              (int)(sizeof(g_dec_parallel_exp) / 6));
+    /* ---- I2S ------------------------------------------------------- */
+    R662_CFG0();
+    cfg.proto = ENF_DEC_PROTO_I2S; cfg.clk_lane = 0u; cfg.ws_lane = 1u;
+    cfg.data_lane = 2u; cfg.bits = 8u; cfg.i2s_philips = 1u;
+    n = r662_replay_golden(g_dec_i2s_rle,
+                           (int)(sizeof(g_dec_i2s_rle) / 4), &cfg, got, 8);
+    total++; ok += r662_match(got, n, g_dec_i2s_exp,
+                              (int)(sizeof(g_dec_i2s_exp) / 6));
+    check("R662 B-3: the six decode goldens replay through the engine as "
+          "built, frame for frame - the decode answers are finally "
+          "something a diff can show moving", ok == 6 && total == 6);
+
+    /* A GOLDEN THAT PASSES WHATEVER THE ENGINE DOES IS NOT A GOLDEN.
+     * Corrupt one expected value and require the comparison to notice;
+     * without this the check above would survive any engine at all. */
+    {
+        unsigned short bad[12];
+        int i;
+        for (i = 0; i < (int)(sizeof(g_dec_i2c_exp) / 2); i++) {
+            bad[i] = g_dec_i2c_exp[i];
+        }
+        bad[4] = (unsigned short)(bad[4] ^ 0x01u);     /* the address byte */
+        R662_CFG0();
+        cfg.proto = ENF_DEC_PROTO_I2C; cfg.clk_lane = 0u;
+        cfg.data_lane = 1u; cfg.bits = 8u;
+        n = r662_replay_golden(g_dec_i2c_rle,
+                               (int)(sizeof(g_dec_i2c_rle) / 4), &cfg,
+                               got, 8);
+        check("R662 B-3 CONTROL: flipping one bit of one expected value "
+              "makes the replay FAIL - the goldens are compared, not "
+              "merely carried",
+              !r662_match(got, n, bad,
+                          (int)(sizeof(g_dec_i2c_exp) / 6)));
+    }
+#undef R662_CFG0
+}
+
+/* =====================================================================
+ * R662 (B-3) - THE I2C SETTLING RACE, CURED.
+ * ===================================================================== */
+static int r662_i2c_wave(uint16_t *w, int q, int settle, const uint8_t *bytes,
+                         int nb)
+{
+    int at = 0, k, i, j;
+    uint8_t prev;
+    for (i = 0; i < 6; i++) w[at++] = 3u;                 /* idle */
+    for (i = 0; i < q; i++) w[at++] = 3u;                 /* SCL held high */
+    for (i = 0; i < q; i++) w[at++] = 1u;                 /* START: SDA falls */
+    prev = 0u;
+    for (k = 0; k < nb; k++) {
+        for (j = 7; j >= 0; j--) {
+            uint8_t bit = (uint8_t)((bytes[k] >> j) & 1);
+            for (i = 0; i < q; i++) w[at++] = (uint16_t)(prev << 1);
+            for (i = 0; i < settle; i++) w[at++] = (uint16_t)(1u | (prev << 1));
+            for (i = 0; i < q - settle; i++) w[at++] = (uint16_t)(1u | (bit << 1));
+            prev = bit;
+        }
+        for (i = 0; i < q; i++) w[at++] = (uint16_t)(prev << 1);   /* ACK low */
+        for (i = 0; i < settle; i++) w[at++] = (uint16_t)(1u | (prev << 1));
+        for (i = 0; i < q - settle; i++) w[at++] = 1u;
+        prev = 0u;
+    }
+    for (i = 0; i < q; i++) w[at++] = 0u;
+    for (i = 0; i < q; i++) w[at++] = 1u;
+    for (i = 0; i < q; i++) w[at++] = 3u;                 /* STOP */
+    for (i = 0; i < 6; i++) w[at++] = 3u;
+    return at;
+}
+
+static int r662_i2c_read(int q, int settle, const uint8_t *bytes, int nb,
+                         uint16_t *vals, int cap)
+{
+    static uint16_t w[4096];
+    ENF_DecodeCtx ctx;
+    ENF_DecodeConfig cfg;
+    ENF_DecodeFrame out[4];
+    int n = r662_i2c_wave(w, q, settle, bytes, nb);
+    int i, k, got = 0;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.proto = ENF_DEC_PROTO_I2C; cfg.clk_lane = 0u; cfg.data_lane = 1u;
+    cfg.bits = 8u;
+    ENF_DecodeReset(&ctx);
+    ENF_DecodeConfigure(&ctx, &cfg);
+    for (i = 0; i < n; i++) {
+        uint8_t g = ENF_DecodeFeed(&ctx, w[i], out, 4u);
+        for (k = 0; k < (int)g; k++) {
+            if ((out[k].kind == ENF_DEC_KIND_ADDR
+                 || out[k].kind == ENF_DEC_KIND_DATA) && got < cap) {
+                vals[got++] = out[k].value;
+            }
+        }
+    }
+    return got;
+}
+
+static void r662_i2c_race_tests(void)
+{
+    static const uint8_t payload[3] = { 0xA0u, 0x5Au, 0xC3u };
+    uint16_t vals[8];
+    int q, n, good = 0, rates = 0;
+
+    /* THE DEFECT. One sample of settling lag is not an exotic capture:
+     * at 4 samples per SCL period one sample is 25% of it, while I2C
+     * Fast mode promises only 100 ns of data setup inside 2500 ns. The
+     * old engine turned every such data bit into a fake START or STOP
+     * and the whole transaction vanished. */
+    for (q = 2; q <= 16; q++) {
+        rates++;
+        n = r662_i2c_read(q, 1, payload, 3, vals, 8);
+        if (n == 3 && vals[0] == 0xA0u && vals[1] == 0x5Au
+            && vals[2] == 0xC3u) {
+            good++;
+        }
+    }
+    check("R662 B-3: with one sample of settling lag the engine reads the "
+          "whole transaction at EVERY sample rate from 2 to 16 samples "
+          "per SCL half-phase - the regime that used to return no bytes "
+          "at all", good == rates && rates == 15);
+
+    /* A clean bus must still be read exactly right: the margin has to
+     * suppress the race WITHOUT suppressing the conditions it exists to
+     * find. */
+    good = 0;
+    for (q = 2; q <= 16; q++) {
+        n = r662_i2c_read(q, 0, payload, 3, vals, 8);
+        if (n == 3 && vals[0] == 0xA0u && vals[2] == 0xC3u) {
+            good++;
+        }
+    }
+    check("R662 B-3: and a clean bus is unchanged at all fifteen rates - "
+          "the cure removed a false positive, not the START and STOP "
+          "detection", good == 15);
+
+    /* THE BOUND, MEASURED. The margin is half the observed high phase,
+     * so what it can absorb SCALES with the sample rate instead of
+     * being a constant somebody picked. Two samples of lag is half of a
+     * 4-sample phase - genuinely ambiguous with a real condition - and
+     * the engine says so rather than guessing. */
+    n = r662_i2c_read(4, 2, payload, 3, vals, 8);
+    check("R662 B-3 BOUND: two samples of lag at q=4 is half the high "
+          "phase and IS refused - the limit is declared, not hidden",
+          !(n == 3 && vals[0] == 0xA0u));
+    n = r662_i2c_read(8, 2, payload, 3, vals, 8);
+    check("R662 B-3 BOUND: the same two samples at q=8 are absorbed, "
+          "because the margin is the CLOCK's half-phase and moves with "
+          "it", n == 3 && vals[0] == 0xA0u && vals[2] == 0xC3u);
+
+    /* NEGATIVE CONTROL: if the margin is doing the work, an SDA fall
+     * that sits INSIDE it must not become a START. Without this the
+     * tests above are satisfied by an engine that simply stopped
+     * looking for conditions. */
+    {
+        static uint16_t w[64];
+        ENF_DecodeCtx ctx;
+        ENF_DecodeConfig cfg;
+        ENF_DecodeFrame out[4];
+        int at = 0, i, conds = 0;
+        for (i = 0; i < 6; i++) w[at++] = 3u;
+        for (i = 0; i < 4; i++) w[at++] = 2u;      /* SCL low, SDA high */
+        w[at++] = 3u;                              /* SCL rises, SDA high */
+        for (i = 0; i < 3; i++) w[at++] = 1u;      /* SDA falls 1 in */
+        for (i = 0; i < 4; i++) w[at++] = 0u;
+        for (i = 0; i < 6; i++) w[at++] = 2u;
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.proto = ENF_DEC_PROTO_I2C; cfg.clk_lane = 0u;
+        cfg.data_lane = 1u; cfg.bits = 8u;
+        ENF_DecodeReset(&ctx);
+        ENF_DecodeConfigure(&ctx, &cfg);
+        for (i = 0; i < at; i++) {
+            uint8_t g = ENF_DecodeFeed(&ctx, w[i], out, 4u);
+            int k;
+            for (k = 0; k < (int)g; k++) {
+                if (out[k].kind == ENF_DEC_KIND_START
+                    || out[k].kind == ENF_DEC_KIND_STOP) {
+                    conds++;
+                }
+            }
+        }
+        check("R662 B-3 NEGATIVE CONTROL: an SDA fall one sample into a "
+              "high phase is NOT promoted to a START - which is the only "
+              "reason the settling bits above survive", conds == 0);
+    }
+}
+
 static void r661_b3_aggregate_bench(void)
 {
     uint8_t payload[64];
@@ -7504,6 +8131,10 @@ int main(void)
     r605_digital_fleet_tests();
     r606_decode_transport_tests();
     r661_b3_aggregate_bench();
+    r662_decode_golden_tests();
+    r662_i2c_race_tests();
+    r662_afw05_budget_tests();
+    r662_b12_pool_tests();
     r661_ring_lap_bench();
     r661_refusal_evidence_tests();
     r661_paced_counter_tests();
