@@ -8886,7 +8886,14 @@ def check_r282j_open_list_round():
     # (3) the search's channel law + the honest-empty law
     for needle in ("int searchChannel = TrigChannelCombo == null ? 0",
                    "double[] view = _deepWindow[searchChannel];",
-                   "Transform(searchChannel, view)",
+                   # AMENDED (R664, row "Zone qualify"): R282j's law is that
+                   # the SEARCH follows the trigger channel, and it still
+                   # does. What R282j also pinned -- that the zone rode the
+                   # same channel THROUGH Transform() -- pinned a bug:
+                   # Transform returns (raw - position)/vdiv, i.e. DIVISIONS,
+                   # while the zone boxes are labelled volts. The zone now
+                   # judges the channel's own window directly.
+                   "double[] displayView = view;",
                    "private string SearchEmptyWhy",
                    "private static int CountDirectedCrossings(",
                    "private static int LongestBRunAfterArm(",
@@ -20942,7 +20949,15 @@ def check_r268_pair_single_round():
          "0.5 * (min + max) / VdivValues[cur]",
          # R282aa v3: the visibility gate became the `visible` local (the
          # usefulness law reads it twice)
-         "bool visible = onHigh >= -4.5 && onLow <= 4.5;",
+         # AMENDED (R664): the gate's arithmetic was the defect -- it tested
+         # +/-4.5 divisions against a +/-GraticuleHalfDivisions screen, so a
+         # trace in the half-division past either edge was declared "already
+         # on screen". The law pinned here is unchanged (one `visible` local,
+         # read twice); only its numbers became the real graticule with an
+         # INWARD tolerance. The pin is in two parts because the expression
+         # is wrapped.
+         "bool visible = onHigh >= -GraticuleHalfDivisions + AutoSetEdgeToleranceDiv",
+         "&& onLow <= GraticuleHalfDivisions - AutoSetEdgeToleranceDiv;",
          'config["ch1.ypos"]',
          'config["math.xpos"]',
          'config["math.pos"] = MathPositionOf();'],
@@ -30591,7 +30606,12 @@ def check_r26_rolling_modes_round():
             problems.append("the scope lost the stream-engine wiring token %r (R26 S6-02)" % tok)
 
     # (3) the honest hint texts (the old claims were false in Rolling)
-    for tok in ("the exponential mean across the LIVE stream",
+    # AMENDED (R664, row "AvgCountBox"): R26's law is that the hint tells
+    # the truth about a STREAM EMA. R664 sharpened the same sentence
+    # ("across" -> "along") and added the clause that kills the remaining
+    # half-truth, so the pin now holds the stronger text.
+    for tok in ("the exponential mean along the LIVE stream",
+                "a causal low-pass in TIME, not a capture-to-capture average.",
                 "the minimum and maximum of the last N = ",
                 " a glitch stays visible for N samples"):
         if tok not in scope:
@@ -47838,6 +47858,165 @@ CHECKS.extend([
      "950-sample capture of the same unchanged tone fabricates "
      "2.000 V of drift.",
      check_r663_refa_and_zoom),
+])
+
+
+def check_r664_average_and_autoscale():
+    """R664 (audit rows "Average count" + "Auto-scale Y"): the Average
+    mode is an EMA along the stream, so its noise promise is exact
+    (variance 1/N) but its SIGNAL promise was false -- at N=64 and
+    100 kS/s a 1 kHz tone comes out at 0.4454 of its amplitude, 172 us
+    late, and the measurement panel reads that shrunken trace. And
+    Auto-scale Y writes no knob at all: it unpins the 8-division
+    graticule, so the same trace fills 0.893 of the screen at both
+    500 mV/div and 2 V/div."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r664_average_and_autoscale.py"))
+
+
+def check_r664_autoset_and_dock():
+    """R664 (audit rows "AUTOSET" + "Dock L/R/T/B + panels"): Auto-set
+    tested visibility against +/-4.5 divisions on a +/-4 division
+    screen (a DC at 4.50 div was "already on screen"), and its
+    readability branch counted a no-op as a rescue -- 10 mVpp on a
+    1.500 V rail re-picks the same rung and the same position and the
+    hint still said "1 rescaled into readability" at 0.0200 div. One
+    GridLength served the dock's width AND its height."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r664_autoset_and_dock.py"))
+
+
+def check_r664_position_and_filters():
+    """R664 (audit rows "Vertical position" + "Filter presets"): the
+    V/div and Pos Y knobs moved only the readout in triggered mode
+    (and on a stopped triggered window) while the math pair beside
+    them redrew; and the rolling path evaluated the whole formula once
+    per drain tick from zero filter state -- lp(CH1,16) at 500 kS/s
+    has a 9.948 ms pole against an 8 ms tick, so the trace was a
+    125 Hz sawtooth reaching 1.000 V where the law says 16.0 mV."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r664_position_and_filters.py"))
+
+
+def check_r664_autosweep_and_coupling():
+    """R664 (audit rows "Trigger channel" + "Trigger coupling"):
+    AutoSweep drew a window it never published, so in Triggered (auto)
+    free-run every window consumer described the last real trigger
+    instead; no trigger-level marker existed anywhere; and the
+    coupling knob is read by exactly one of twelve trigger families
+    while its reject box carried volts and a sample count in the same
+    TextBox (switching units refused the whole trigger update)."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r664_autosweep_and_coupling.py"))
+
+
+def check_r664_segmented_and_zone():
+    """R664 (audit rows "Segmented capture" + "Zone qualify"): the
+    non-paired segmented pull loop enqueued companions with
+    `if (i < chunks[ch].Length)`, so a short companion chunk silently
+    dropped indices and CH2 fell behind CH1 (392 samples = 784 us over
+    eight chunks) while QueueTail still produced the right LENGTH; and
+    the zone bounds, labelled "V (display)", were compared against the
+    trace in DIVISIONS."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r664_segmented_and_zone.py"))
+
+
+CHECKS.extend([
+    ("R664 THE AVERAGE MODE SOLD AN EMA AS N-CAPTURE AVERAGING, AND "
+     "AUTO-SCALE Y QUIETLY RETIRED THE RULER. StreamAverager is an "
+     "exponential mean ALONG THE STREAM (alpha = 2/(N+1)): its noise "
+     "half is exact to the last digit (steady-state variance 1/N), "
+     "but the tooltip's \"the signal reinforces\" half is false -- an "
+     "EMA is a one-pole low-pass, so at N=64 and 100 kS/s (corner "
+     "505.3 Hz) a 1 kHz tone comes out at 0.4454 of its amplitude, "
+     "69-225 us late across N, and the promised 8.00x SNR gain "
+     "delivers 3.56x on that tone while the measurement panel reads "
+     "the shrunken trace. The box is also read on every keystroke, so "
+     "typing 128 walked N through 2 -> 12 -> 128 and an empty box "
+     "silently became 16. Auto-scale Y writes NO V/div and NO "
+     "position: it hands the Y axis to the chart, so a 1.000 V tone "
+     "fills 0.893 of the plot height at BOTH 500 mV/div and 2 V/div "
+     "and a trace that looks 8 divisions tall is really 4.48 div = "
+     "2.24 V. Cured: the parse is named, the meters restart only when "
+     "N moves, the corner is printed as a number, and the suspended "
+     "graticule is announced beside the trace.",
+     check_r664_average_and_autoscale),
+    ("R664 AUTO-SET JUDGED A +/-4 SCREEN WITH A +/-4.5 TEST AND "
+     "COUNTED A NO-OP AS A RESCUE, AND ONE NUMBER SERVED THE DOCK'S "
+     "WIDTH AND ITS HEIGHT. A 2.100 / 2.200 / 2.250 V DC at the "
+     "shipped 500 mV/div draws at 4.20 / 4.40 / 4.50 divisions -- "
+     "entirely off the glass -- and Auto-set answered 'every trace is "
+     "already on screen and readable, nothing touched'. Its "
+     "readability branch is floored by |midline|/4 so the achieved "
+     "span can never exceed 4 x ripple/|offset|: 10 mVpp on a 1.500 V "
+     "rail re-picks the SAME 500 mV/div and the SAME 3.000 div "
+     "position, changes nothing, and still reports '1 rescaled into "
+     "readability' at a span of 0.0200 div. It also scanned only the "
+     "last 4096 samples (4.1% of a 100k window) while Full auto-set "
+     "beside it scanned all of it. The options dock stored one "
+     "GridLength for four docks, so a 330 px-wide side panel became a "
+     "330 px-tall top panel, and none of the layout rode the session. "
+     "Cured: the real graticule, an inward tolerance, counts only "
+     "what moved, the whole window, two clamped sizes and five "
+     "persisted keys.",
+     check_r664_autoset_and_dock),
+    ("R664 THE VERTICAL KNOBS WERE DEAD IN TRIGGERED MODE AND THE "
+     "ROLLING FILTERS RESTARTED 125 TIMES A SECOND. "
+     "RefreshVerticalIfIdle returned at `if (_running)` and otherwise "
+     "redrew only a loaded FILE, so in a triggered run -- and on a "
+     "stopped triggered window, and forever after a Single -- V/div "
+     "and Pos Y moved the readout ('2.00 div (1 V)') while the drawn "
+     "trace never moved, even though the math pair three declarations "
+     "below redrew in exactly that state. Every filter in the formula "
+     "language is stateless between calls, and the rolling path "
+     "evaluates the formula once per drain tick: lp(CH1,16) at "
+     "500 kS/s has a 9.948 ms pole against an 8.0 ms tick, so each "
+     "tick leapt to x[0] and decayed to 0.4475 -- a 125 Hz sawtooth "
+     "reaching 1.000 V where the steady-state law says 16.0 mV (63x), "
+     "while the SAME formula in triggered mode was always right. "
+     "Cured: the knobs redraw the triggered window at its own origin, "
+     "and each tick re-feeds MathEngine.FilterWarmupSamples of "
+     "settled history (five time constants, N-1 for the windowed "
+     "families) and discards its output.",
+     check_r664_position_and_filters),
+    ("R664 THE FREE-RUN SWEEP DREW A WINDOW IT NEVER PUBLISHED, NO "
+     "TRIGGER LEVEL WAS EVER DRAWN, AND THE COUPLING KNOB WAS INERT "
+     "FOR ELEVEN OF TWELVE FAMILIES. AutoSweep fed the meters, the "
+     "deep ring and the tap but set none of _deepWindow, "
+     "_frozenRecord, _frozenPre, _lastWindowT0 or _captureCount, so "
+     "in Triggered (auto) free-run DeepMeasure, Ref A, Zoom A-B, "
+     "Auto-set, Mark all and the cursor gate all described the LAST "
+     "REAL TRIGGER while another trace was on screen. A grep over the "
+     "App found no trigger-level marker of any kind: a 2.5 V level at "
+     "500 mV/div sits at 5 divisions, off a +/-4 screen, and the "
+     "scope simply never fired. All nine _trigCoupling reads are "
+     "gated on type == 0, and TrigRejectBox is volts under Noise "
+     "reject but an integer sample count under HF reject -- switching "
+     "units re-read '0.05' through ParseInt and refused the WHOLE "
+     "trigger update. Cured: the sweep publishes a CLONE of its "
+     "window, the level is drawn in divisions and labelled in volts "
+     "(or named off-screen), the knob is disabled off Edge, and each "
+     "unit keeps its own value with the HF width printed as a time.",
+     check_r664_autosweep_and_coupling),
+    ("R664 THE SEGMENTED COMPANIONS DRIFTED OFF THE TRIGGER'S CLOCK "
+     "AND THE ZONE WAS JUDGED IN DIVISIONS. RunSegmentedCapture's "
+     "paired setup&hold branch guards twice (a SamplesEmitted "
+     "equality check and TryFillPairedChunk, with a hard stop); the "
+     "ordinary multi-channel branch -- the one almost every segmented "
+     "run takes -- pulled each channel with its own "
+     "Generate(ChunkSize) and enqueued `if (i < chunks[ch].Length)`, "
+     "so a short companion chunk silently skipped indices: over eight "
+     "chunks CH2 fell 392 samples (784 us) behind CH1, and "
+     "PushSegmentHistory's QueueTail still produced the right LENGTH "
+     "from the wrong moment, labelled identically. OnSearchMarkAll "
+     "handed Transform(view) -- (raw-position)/vdiv, DIVISIONS -- to "
+     "ZoneTrigger.Qualifies against boxes labelled 'V (display)': the "
+     "shipped 0..10 zone really meant 0..5.000 V, the error factor IS "
+     "the rung (x0.001..x5000 over the ladder), and the Y-position "
+     "knob slid the zone. Cured: one clock or an honest stop, and the "
+     "zone judges the volts its boxes speak.",
+     check_r664_segmented_and_zone),
 ])
 
 

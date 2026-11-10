@@ -173,7 +173,12 @@ def main():
     i0 = scope.find("private void OnAutoSet(")
     i1 = scope.find("\n        }", i0)
     body = scope[i0:i1] if i0 >= 0 else ""
-    ok_c1 = ("bool visible = onHigh >= -4.5 && onLow <= 4.5;" in body
+    # AMENDED (R664): the v3 gate kept its shape and lost its wrong
+    # numbers -- a +/-4.5 div test on a +/-GraticuleHalfDivisions screen
+    # called the half-division past either edge "on screen". Same law,
+    # the real half-height, and the tolerance now works INWARD.
+    ok_c1 = ("bool visible = onHigh >= -GraticuleHalfDivisions + AutoSetEdgeToleranceDiv" in body
+             and "&& onLow <= GraticuleHalfDivisions - AutoSetEdgeToleranceDiv;" in body
              and "if (visible && (spanDiv >= 0.5 || spanDiv <= 0.0))" in body
              and "useful (or an honest DC) — HIS trace, HIS settings" in body)
     check("C1: the v3 gate — a USEFUL trace (visible AND >= 0.5 div of span, "
@@ -191,11 +196,15 @@ def main():
 
     # C3: the computed evidence — the v3 decision table
     V = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0]
+    # AMENDED (R664): the sim rides the shipped numbers -- the real
+    # graticule half-height and an INWARD edge tolerance, in the gate AND
+    # in the rescue's landing test (one law, both places).
+    HALF, TOL = 4.0, 0.1          # GraticuleHalfDivisions, AutoSetEdgeToleranceDiv
     def autoset(mn, mx, cur, pos):
         mnD, mxD = mn / V[cur], mx / V[cur]
         onLow, onHigh = mnD - pos, mxD - pos
         span = mxD - mnD
-        visible = onHigh >= -4.5 and onLow <= 4.5
+        visible = onHigh >= -HALF + TOL and onLow <= HALF - TOL
         if visible and (span >= 0.5 or span <= 0.0):
             return cur, pos, "untouched"
         want = max(max((mx - mn) / 6.0, max(abs(mn), abs(mx)) / 4.0), 1e-9)
@@ -210,7 +219,7 @@ def main():
         # the rescue: verified position first
         if span <= 8.0:
             np = max(-5.0, min(5.0, 0.5 * (mnD + mxD)))
-            if mxD - np >= -4.5 and mnD - np <= 4.5:
+            if mxD - np >= -HALF + TOL and mnD - np <= HALF - TOL:
                 return cur, np, "rescued-position"
         np = max(-5.0, min(5.0, 0.5 * (mn + mx) / V[best]))
         return best, np, "rescued-scale"
@@ -220,7 +229,17 @@ def main():
         ("a useful sine (4 div)", -1.0, 1.0, 8, 0.0, "untouched"),
         ("a THIN sine 50mVpp @5V/div (0.01 div)", -0.025, 0.025, 10, 0.0, "rescaled"),
         ("a thin sine 100mVpp @2V/div (0.05 div)", -0.05, 0.05, 9, 0.0, "rescaled"),
-        ("invisible, span fits (position rescue)", 4.6, 6.6, 8, 0.0, "rescued-position"),
+        # R664: a span that fits AND a midline the +/-5 div slider can
+        # reach -- the position alone brings it back
+        ("invisible, the position alone lands it (2.5..3.0 V @500 mV/div)",
+         2.5, 3.0, 8, 0.0, "rescued-position"),
+        # R664: the same span 5 V further out -- the midline clamps at
+        # +5 div and the trace would land at 4.2..8.2 div, still off a
+        # +/-4 glass. The old +/-4.5 landing test called that a rescue and
+        # stopped; the gate's own law sends it to the scale, which lands
+        # it at -0.5..+0.5 div.
+        ("invisible, the clamped midline leaves it off the glass (4.6..6.6 V)",
+         4.6, 6.6, 8, 0.0, "rescued-scale"),
         ("invisible far DC (scale rescue)", 9.9, 10.1, 8, 0.0, "rescued-scale"),
     ]
     bad = []

@@ -35,16 +35,16 @@
                        Foreground="{DynamicResource Brush.TextDim}" />
             <Button x:Name="DockLeftButton" MinWidth="38" MinHeight="34" Click="OnDockPanelLeft"
                     Content="&#9664;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
-                    ToolTip="Dock the options panel LEFT" />
+                    ToolTip="Dock the options panel LEFT. R664: the side docks remember their own WIDTH and the top/bottom docks their own HEIGHT (one shared number used to turn a 330 px column into a 330 px row), and the side, both sizes, the open flag and the tab now ride the saved session." />
             <Button x:Name="DockRightButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockPanelRight"
                     Content="&#9654;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
-                    ToolTip="Dock the options panel RIGHT" />
+                    ToolTip="Dock the options panel RIGHT. R664: the side docks remember their own WIDTH and the top/bottom docks their own HEIGHT (one shared number used to turn a 330 px column into a 330 px row), and the side, both sizes, the open flag and the tab now ride the saved session." />
             <Button x:Name="DockTopButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockPanelTop"
                     Content="&#9650;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
-                    ToolTip="Dock the options panel TOP" />
+                    ToolTip="Dock the options panel TOP. R664: the side docks remember their own WIDTH and the top/bottom docks their own HEIGHT (one shared number used to turn a 330 px column into a 330 px row), and the side, both sizes, the open flag and the tab now ride the saved session." />
             <Button x:Name="DockBottomButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockPanelBottom"
                     Content="&#9660;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
-                    ToolTip="Dock the options panel BOTTOM" />
+                    ToolTip="Dock the options panel BOTTOM. R664: the side docks remember their own WIDTH and the top/bottom docks their own HEIGHT (one shared number used to turn a 330 px column into a 330 px row), and the side, both sizes, the open flag and the tab now ride the saved session." />
             <Button x:Name="CalJumpButton" MinHeight="34" Padding="10,0" Margin="12,0,0,0" Click="OnJumpToCalibration"
                     Content="UNCAL · 3.300V NOM" FontFamily="Consolas" FontSize="11.5" FontWeight="SemiBold"
                     Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
@@ -91,7 +91,7 @@
                             <CheckBox x:Name="AutoScaleCheck" Content="Auto-scale Y" IsChecked="False"
                                       Margin="4,6,0,0" VerticalAlignment="Center"
                                       Checked="OnAutoScaleChanged" Unchecked="OnAutoScaleChanged"
-                                      ToolTip="DSO AutoScale — fit V/div + position to the live values." />
+                                      ToolTip="Hand the Y axis to the chart: it follows the data instead of the fixed 8-division graticule. R664 measured what that costs — this box writes NO V/div and NO position (the Auto-set button does that), and while it is on one screen division is no longer the channel's V/div: a 1 V tone fills the same fraction of the screen at 500 mV/div and at 2 V/div, so the knob looks dead and the graticule stops being a ruler. Every readout still converts correctly; the notice under the trace says so while it is on." />
                             <CheckBox x:Name="OverviewCheck" Content="Overview" IsChecked="True" Margin="0,6,0,0"
                                       VerticalAlignment="Center" Checked="OnOverviewToggled" Unchecked="OnOverviewToggled"
                                       ToolTip="The mini capture-overview strip under the chart. Uncheck to hide it and stop its 250 ms repaint — in ROLLING mode that repaint walks the whole deep buffer and costs real FPS (in Trigger mode it barely runs, which is why Trigger felt smoother)." />
@@ -134,7 +134,7 @@
                         <TextBlock Text="Detect:" VerticalAlignment="Center" Margin="10,0,6,0"
                                    Foreground="{DynamicResource Brush.TextDim}" />
                         <ComboBox x:Name="DetectCombo" MinWidth="100" SelectedIndex="0" SelectionChanged="OnDetectModeChanged"
-                              ToolTip="WHAT TO USE WHEN — Sample: the honest default, one stored point per interval; use it unless you are hunting something specific. Peak Detect: for HUNTING GLITCHES — it keeps the highest AND lowest of every pair, so a narrow spike between samples can never hide again; the effective rate halves (said honestly). Hi-Res: for a STEADIER TRACE of a slow signal — each pair is averaged, the noise drops (each halving of bandwidth buys about half a bit of vertical resolution); fast edges smear. Average: for a REPETITIVE signal buried in noise — N captures are averaged, the signal reinforces and the random noise falls by exactly sqrt(N); only for repetitive signals (a one-shot event is averaged away). Envelope: for seeing a RARE GLITCH AT LEAST ONCE — the min/max of the last N captures stays painted, so an event that appeared one single time stays on screen for the whole cycle. The number on the right is N (Average/Envelope depth, 2..512): bigger N = more noise reduction (Average) or a longer glitch memory (Envelope) — and a slower response.">
+                              ToolTip="WHAT TO USE WHEN — Sample: the honest default, one stored point per interval; use it unless you are hunting something specific. Peak Detect: for HUNTING GLITCHES — it keeps the highest AND lowest of every pair, so a narrow spike between samples can never hide again; the effective rate halves (said honestly). Hi-Res: for a STEADIER TRACE of a slow signal — each pair is averaged, the noise drops (each halving of bandwidth buys about half a bit of vertical resolution); fast edges smear. Average: for a steady signal buried in noise — R664 measured what this control really is: an exponential mean ALONG THE STREAM (alpha = 2/(N+1)), not a capture-to-capture average. The noise half of the old promise is exact (the steady-state noise variance is 1/N, so sigma falls by sqrt(N)); the signal half was not — an EMA is a one-pole LOW-PASS, so it shrinks and delays the signal too. At N = 64 and 100 kS/s the corner is 505 Hz and a 1 kHz tone comes out at 0.4454 of its amplitude, 172 us late. The hint line prints the corner for the N and rate you are actually running; keep the signal well below it, and remember the measurements read the FILTERED trace. Envelope: for seeing a RARE GLITCH AT LEAST ONCE — the min/max of the last N captures stays painted, so an event that appeared one single time stays on screen for the whole cycle. The number on the right is N (Average/Envelope depth, 2..512): bigger N = more noise reduction (Average) or a longer glitch memory (Envelope) — and a slower response, and for Average a LOWER corner, so a big N quietly shrinks the signal as well as the noise.">
                             <ComboBoxItem Content="Sample" />
                             <ComboBoxItem Content="Peak detect" />
                             <ComboBoxItem Content="Hi-Res" />
@@ -142,7 +142,7 @@
                             <ComboBoxItem Content="Envelope" />
                         </ComboBox>
                         <TextBox x:Name="AvgCountBox" Width="44" Margin="6,0,0,0" Text="16" TextChanged="OnDetectModeChanged"
-                             ToolTip="Average/Envelope N (2..512): the equivalent boxcar depth — the steady-state noise variance is exactly 1/N." />
+                             ToolTip="Average/Envelope N (2..512). Average: the EMA depth — the steady-state noise variance is exactly 1/N, and the low-pass corner is fs/(pi*(N-1)), printed as a real number on the hint line. Envelope: the number of SAMPLES the min/max window remembers. R664: the box is read on every keystroke, so a value is only adopted when it parses and lands inside 2..512 — anything else is said on the hint line instead of silently becoming 16, and N must actually MOVE before the meters restart." />
                         <TextBlock Text="Sinc:" VerticalAlignment="Center" Margin="10,0,6,0"
                                    Foreground="{DynamicResource Brush.TextDim}" />
                         <ComboBox x:Name="SincCombo" MinWidth="52" SelectedIndex="0" SelectionChanged="OnSincChanged"
@@ -582,7 +582,7 @@
                                  pair's Y). -->
                             <Slider x:Name="Ch1Position" Minimum="-5" Maximum="5" Value="0"
                                     IsSnapToTickEnabled="True" TickFrequency="0.1" TickPlacement="BottomRight" SmallChange="0.1" LargeChange="0.5"
-                                    Margin="0,4,0,0" />
+                                    ToolTip="This channel's vertical position, in DIVISIONS of its own V/div (the volts it means are printed beside it). The ground reference sits at -position, so changing V/div expands the trace about that line instead of moving it. R664: the knob is live in every regime now — rolling re-transforms on the next tick, and a TRIGGERED run (or a stopped triggered window, or a Single that will never capture again) re-draws the window already on screen; it used to move only the readout until the next capture landed." Margin="0,4,0,0" />
                             </DockPanel>
                         <!-- R267 (his two-selector order — the real scopes'
                              position pair: «دو تا سلکتور دارند که مثلاً
@@ -698,7 +698,7 @@
                                  pair's Y). -->
                             <Slider x:Name="Ch2Position" Minimum="-5" Maximum="5" Value="0"
                                     IsSnapToTickEnabled="True" TickFrequency="0.1" TickPlacement="BottomRight" SmallChange="0.1" LargeChange="0.5"
-                                    Margin="0,4,0,0" />
+                                    ToolTip="This channel's vertical position, in DIVISIONS of its own V/div (the volts it means are printed beside it). The ground reference sits at -position, so changing V/div expands the trace about that line instead of moving it. R664: the knob is live in every regime now — rolling re-transforms on the next tick, and a TRIGGERED run (or a stopped triggered window, or a Single that will never capture again) re-draws the window already on screen; it used to move only the readout until the next capture landed." Margin="0,4,0,0" />
                             </DockPanel>
                         <!-- R267: the channel's HORIZONTAL position (see CH1). -->
                         <DockPanel Margin="0,6,0,0">
@@ -977,7 +977,7 @@
                                        VerticalAlignment="Center"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <ComboBox x:Name="FilterPresetCombo" MinWidth="96" Margin="6,0,0,0" SelectedIndex="0"
-                                      ToolTip="Moving average uses partial edges; even windows lean half a sample left. Low/high-pass are causal one-pole filters with startup transient and phase shift. Band-pass cascades those one-pole stages (6 dB/octave per side); it is not zero-phase or Butterworth.">
+                                      ToolTip="Moving average uses partial edges; even windows lean half a sample left. Low/high-pass are causal one-pole filters with startup transient and phase shift. Band-pass cascades those one-pole stages (6 dB/octave per side); it is not zero-phase or Butterworth. R664: these kernels are STATELESS between calls, and rolling mode used to evaluate the formula once per drain tick — a restart 125 times a second. Measured: lp(CH1,16) at 500 kS/s has a 9.95 ms pole against an 8 ms tick, so the trace was a 125 Hz sawtooth reaching 1.000 V where the law says 16.0 mV. Each tick now re-feeds the settled history ahead of its samples (five time constants, N-1 for the windowed families) and discards that output, so the rolling trace matches the triggered one. A pole slower than about half a second is capped — the warm-up cannot be paid every tick.">
                                 <ComboBoxItem Content="None" />
                                 <ComboBoxItem Content="Moving avg" />
                                 <ComboBoxItem Content="Low-pass" />
@@ -994,7 +994,7 @@
                                 <ComboBoxItem Content="CH2" />
                                                             </ComboBox>
                             <TextBox x:Name="FilterParamBox" Width="96" Margin="6,0,0,0" Text="16"
-                                     ToolTip="The preset's parameter: N samples (moving avg / envelope), fc in Hz (low/high-pass), or 'lo, hi' in Hz (band-pass)." />
+                                     ToolTip="The preset's parameter, and ITS UNIT CHANGES WITH THE PRESET: N in SAMPLES for moving avg and envelope, fc in HERTZ for low/high-pass, 'lo, hi' in hertz for band-pass. The default 16 therefore means a 16-sample window under Moving avg but a 16 Hz corner under Low-pass — at 500 kS/s that is a 9.95 ms time constant, about 5 000 samples wide (and 25 000 samples before it is settled)." />
                             <Button Content="{DynamicResource Str.FilterPreset}"
                                     MinWidth="76" MinHeight="30" Margin="6,0,0,0" Click="OnFilterPreset"
                                     ToolTip="Compose the filter formula into the math box (the selected channel — edit the text for anything else) and apply it." />
@@ -1183,7 +1183,8 @@
                         <ComboBoxItem Content="A→N×B (events)" />
                         <ComboBoxItem Content="Setup &amp; hold" />
                     </ComboBox>
-                    <ComboBox x:Name="TrigChannelCombo" MinWidth="64" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged">
+                    <ComboBox x:Name="TrigChannelCombo" MinWidth="64" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged"
+                              ToolTip="The channel the trigger watches. R664: its LEVEL is now drawn on the glass as a dashed guide in that channel&#39;s own divisions (the same transform the trace rides), labelled in volts — and when the level falls outside the ±4 division graticule the notice under the trace says so, which is the case that used to be silent (a 2.5 V level at 500 mV/div sits at 5 div, off screen, and the scope simply never fires). In Triggered (auto), the free-run sweep now also PUBLISHES its window, so DeepMeasure, Ref A, Zoom A–B, Auto-set and Mark all describe the trace you can see instead of the last real trigger.">
                         <ComboBoxItem Content="CH1" />
                         <ComboBoxItem Content="CH2" />
                     </ComboBox>
@@ -1195,7 +1196,7 @@
                     <TextBlock x:Name="TrigLevelLabel" Text="Level:" VerticalAlignment="Center" Margin="10,0,6,0" />
                     <TextBox x:Name="TrigLevelBox" Width="72" Text="0" TextChanged="OnAcquisitionConfigChanged" />
                     <TextBlock x:Name="TrigLevelUnit" Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
-                    <TextBlock Text="Coupling:" VerticalAlignment="Center" Margin="10,0,6,0" />
+                    <TextBlock x:Name="TrigCouplingLabel" Text="Coupling:" VerticalAlignment="Center" Margin="10,0,6,0" />
                     <ComboBox x:Name="TrigCouplingCombo" MinWidth="88" SelectedIndex="0" SelectionChanged="OnAcquisitionConfigChanged"
                               ToolTip="R180 trigger coupling (the Edge family only): DC = the classic rule; AC = the level re-referenced by the whole capture's mean (file replay only — a live stream cannot know the mean); Noise reject = armed hysteresis — an excursion beyond the band arms the trigger, hair-crossing wiggles never fire; HF reject = the sustained crossing — both runs around the level must outlive the width, narrow glitches never fire.">
                         <ComboBoxItem Content="DC" />
@@ -1204,7 +1205,7 @@
                         <ComboBoxItem Content="HF rej" />
                     </ComboBox>
                     <TextBox x:Name="TrigRejectBox" Width="56" Margin="6,0,0,0" Text="0.05" TextChanged="OnAcquisitionConfigChanged"
-                             ToolTip="The coupling reject knob: the hysteresis band in V (Noise reject) or the sustained width in samples (HF reject). Ignored by DC and AC." />
+                             ToolTip="The coupling reject knob: the hysteresis band in V (Noise reject) or the sustained width in samples (HF reject). Ignored by DC and AC — and by every family except Edge. R664: the two units keep SEPARATE remembered values, because a Noise band of 0.05 V re-read as an HF width used to fail ParseInt and refuse the whole trigger update; and the HF width is a sample COUNT, so the time it rejects moves with the sample-rate dial (2 samples = 2 us at 1 MS/s, 200 us at 10 kS/s) — the tooltip prints that time for the rate in force." />
                     <TextBlock x:Name="TrigRejectUnit" Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
                     <!-- R654 (F6): the advanced families' HYSTERESIS. Core's
                          rule engine has honored a Schmitt band in every family
@@ -1369,7 +1370,7 @@
                             ToolTip="Removes the search marks (the A/B cursors, if on, are restored)." />
                     <CheckBox x:Name="ZoneQualifyCheck" Content="zone-qualify" Margin="14,0,0,0" VerticalAlignment="Center"
                               Checked="OnZoneQualifyChanged" Unchecked="OnZoneQualifyChanged"
-                              ToolTip="Zone-qualification (the R154 engine, at last on a UI): only the fires whose zone qualifies are marked. The zone is judged on the samples AFTER each fire position, clipped to the shown window (a zone past the window's end is judged on its visible part, never a guess). Applies to Mark all - the live trigger path is not zone-qualified this round." />
+                              ToolTip="Zone-qualification (the R154 engine, at last on a UI): only the fires whose zone qualifies are marked. The zone is judged on the samples AFTER each fire position, clipped to the shown window (a zone past the window's end is judged on its visible part, never a guess), and on the channel's VOLTS — R664 fixed a scaling fault that judged them against the trace in divisions, so the bounds meant something different at every V/div rung. Applies to Mark all - the live trigger path is not zone-qualified this round." />
                     <ComboBox x:Name="ZoneCondCombo" MinWidth="96" Margin="6,0,0,0" SelectedIndex="0"
                               ToolTip="Must enter: every zone must be intersected by at least one sample. Must stay out: no zone may be intersected.">
                         <ComboBoxItem Content="Must enter" />
@@ -1378,7 +1379,7 @@
                 </StackPanel>
                 <StackPanel x:Name="ZoneRow" Orientation="Horizontal" Margin="0,4,0,0" IsEnabled="False">
                     <TextBlock Text="Zone:" VerticalAlignment="Center" Margin="0,0,6,0"
-                               ToolTip="One zone this round (the Core engine takes lists - the mask tab's segments are the natural future source). Times are seconds AFTER each fire position; volts are DISPLAY units (after V/div and position - the mask convention)." />
+                               ToolTip="One zone this round (the Core engine takes lists - the mask tab's segments are the natural future source). Times are seconds AFTER each fire position. The min/max bounds are VOLTS on the channel being searched — R664 corrected this: they used to be compared against the trace in DIVISIONS, so the shipped 0..10 zone selected 0..5.000 V at 500 mV/div (the error factor ran x0.0002..x1000 over the V/div ladder) and the Y-position knob moved the zone. Neither knob affects it now." />
                     <TextBox x:Name="ZoneStartBox" Width="56" Text="0" />
                     <TextBlock Text=".." VerticalAlignment="Center" Margin="4,0,4,0" />
                     <TextBox x:Name="ZoneEndBox" Width="56" Text="0.001" />
@@ -1387,7 +1388,8 @@
                     <TextBox x:Name="ZoneMinBox" Width="48" Text="0" />
                     <TextBlock Text=".." VerticalAlignment="Center" Margin="4,0,4,0" />
                     <TextBox x:Name="ZoneMaxBox" Width="48" Text="10" />
-                    <TextBlock Text="V (display)" VerticalAlignment="Center" Margin="4,0,0,0"
+                    <TextBlock Text="V" VerticalAlignment="Center" Margin="4,0,0,0"
+                               ToolTip="VOLTS — the channel&#39;s own coupled/probe-corrected volts, the same number the cursors and the measurement panel read. R664: these two boxes were being compared against the trace in DIVISIONS, so a 0..10 zone at 500 mV/div really meant 0..5.000 V and the Y-position knob slid the zone up and down the signal. V/div and position no longer touch the zone."
                                Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
                 <TextBlock x:Name="SearchStatusText" TextWrapping="Wrap" FontSize="10.5" Margin="0,4,0,0"

@@ -373,7 +373,9 @@ def main():
           "position-first law: a VISIBLE trace is NEVER touched — his DC "
           "keeps its true place; the invisible come back with the position "
           "alone, the V/div only when the span cannot fit; no stream restart)",
-          "bool visible = onHigh >= -4.5 && onLow <= 4.5;" in scope   # R282aa v3
+          # AMENDED (R664): same gate, real graticule, inward tolerance
+          "bool visible = onHigh >= -GraticuleHalfDivisions + AutoSetEdgeToleranceDiv" in scope
+          and "&& onLow <= GraticuleHalfDivisions - AutoSetEdgeToleranceDiv;" in scope
           and "if (maxDiv - minDiv <= 8.0)" in scope
           and "scaleFallback = true" in scope
           and "rescued into view (useful traces untouched)" in scope_raw   # R282aa v3 hint

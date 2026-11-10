@@ -490,6 +490,10 @@ namespace FileTriggerProbe
                 text += (text.Length == 0 ? "" : "  ·  ") + _zoomTraceNote;
             if (_mathTraceNote != null)
                 text += (text.Length == 0 ? "" : "  ·  ") + _mathTraceNote;
+            if (_autoScaleTraceNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _autoScaleTraceNote;   // R664 row "Auto-scale Y"
+            if (_trigLevelTraceNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _trigLevelTraceNote;   // R664 row "Trigger channel"
             CaptureTraceHint.Text = text;
             CaptureTraceHint.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -736,7 +740,23 @@ namespace FileTriggerProbe
                 ZoneCondition condition = ZoneCondCombo.SelectedIndex == 1
                     ? ZoneCondition.MustNotEnter
                     : ZoneCondition.MustEnter;
-                double[] displayView = Transform(searchChannel, view);   // display volts (the mask convention)
+                // R664 (the option-audit round, row "Zone qualify"): THE
+                // ZONE IS JUDGED IN VOLTS, BECAUSE ITS BOXES ARE VOLTS.
+                // Transform() does NOT return volts despite the old
+                // comment — it returns (raw - position)/vdiv, i.e. the
+                // channel's DIVISIONS, which is exactly what the chart
+                // wants and exactly what a V box does not. So the
+                // shipped 0..10 zone really selected 0..5.000 V at
+                // 500 mV/div, a 0.5..1.0 V zone caught 0.250..0.500 V,
+                // and the error factor IS the rung itself: x0.001 at
+                // 1 mV/div to x5000 at 5 kV/div across the 21-rung
+                // ladder. The Y-POSITION knob — a
+                // display control that touches no sample — slid the
+                // zone up and down the signal. `view` is already the
+                // coupled display volts every other consumer judges
+                // (ApplyChannelFrontEnd ran in place at capture time,
+                // the R260 law), so the zone judges THAT, unscaled.
+                double[] displayView = view;
                 foreach (long fire in fires)
                 {
                     bool qualifies;

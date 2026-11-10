@@ -148,9 +148,16 @@ check("L7 the LOADED-capture paths do NOT - a stored file carries its own "
       and "TriggeredGroupCentreSeconds()" not in lazy,
       "")
 
-check("L8 exactly one definition and four readers - no fifth copy of the "
-      "arithmetic anywhere in the window",
-      SCOPE.count("TriggeredGroupCentreSeconds()") == 5,
+# AMENDED (R664): the fifth reader is RedrawTriggeredVertical(), the cure
+# for the vertical knobs being dead in triggered mode. It redraws the SAME
+# decimated capture, so it must sit at the SAME origin -- and it got there
+# by calling this owner, which is the behaviour the law demands. The count
+# is the law's instrument, not the law: one definition, every reader a call.
+check("L8 exactly one definition and five readers - no copy of the "
+      "arithmetic anywhere in the window (the fifth is R664's "
+      "RedrawTriggeredVertical, which calls the owner like its siblings)",
+      SCOPE.count("TriggeredGroupCentreSeconds()") == 6
+      and SCOPE.count("private double TriggeredGroupCentreSeconds()") == 1,
       "%d occurrences" % SCOPE.count("TriggeredGroupCentreSeconds()"))
 
 check("L9 R634's live application is untouched by this round",

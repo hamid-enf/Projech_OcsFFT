@@ -164,7 +164,11 @@ def main():
     # R282aa evolved the gate to v3: a USEFUL trace (visible AND >= 0.5 div
     # of span, or an honest DC) is the never-touched class; a visible but
     # thin trace now RESCALES into readability
-    ok_b1 = ("bool visible = onHigh >= -4.5 && onLow <= 4.5;" in body
+    # AMENDED (R664): the gate kept its shape and lost its wrong numbers --
+    # +/-4.5 against a +/-4 screen became the real half-height with an
+    # INWARD tolerance. The never-touch law this check defends is untouched.
+    ok_b1 = ("bool visible = onHigh >= -GraticuleHalfDivisions + AutoSetEdgeToleranceDiv" in body
+             and "&& onLow <= GraticuleHalfDivisions - AutoSetEdgeToleranceDiv;" in body
              and "if (visible && (spanDiv >= 0.5 || spanDiv <= 0.0))" in body
              and body.find("if (visible && (spanDiv >= 0.5 || spanDiv <= 0.0))") < body.find("_position[ch].Value =")
              and "useful (or an honest DC) — HIS trace, HIS settings" in body)
@@ -176,7 +180,10 @@ def main():
     ok_b2 = (body.count("_vdiv[ch].Value = best;") == 2
              and body.find("bool rescuedByPosition = false;")
                  < body.rfind("_vdiv[ch].Value = best;")   # the rescue's verified-position gate precedes its scale write
-             and "every trace is already on screen and readable — nothing touched" in body
+             # AMENDED (R664): "on screen" was the very claim the +/-4.5
+             # test could not make; the sentence now says inside the
+             # graticule, which is what the keener gate actually verified.
+             and "every trace is already inside the graticule and readable — nothing touched" in body
              and "rescaled into readability" in body
              and "rescued into view (useful traces untouched)" in body)
     check("B2: position-first rescue with the v3 thin-rescale — the V/div "

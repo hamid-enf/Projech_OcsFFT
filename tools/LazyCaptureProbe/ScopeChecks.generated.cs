@@ -368,6 +368,10 @@ namespace LazyCaptureProbe
                 text += (text.Length == 0 ? "" : "  ·  ") + _zoomTraceNote;
             if (_mathTraceNote != null)
                 text += (text.Length == 0 ? "" : "  ·  ") + _mathTraceNote;
+            if (_autoScaleTraceNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _autoScaleTraceNote;   // R664 row "Auto-scale Y"
+            if (_trigLevelTraceNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _trigLevelTraceNote;   // R664 row "Trigger channel"
             CaptureTraceHint.Text = text;
             CaptureTraceHint.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -959,6 +963,8 @@ namespace LazyCaptureProbe
             bool scaleFallback = false;
             int rescued = 0;
             int rescaled = 0;
+            int thinAfter = 0;          // R664: traces still under the 0.5 div readable bar
+            string thinNote = null;     // R664: and WHY the scale could not go finer
             for (int ch = 0; ch < _enable.Length; ch++)
             {
                 if (_enable[ch].IsChecked != true) continue;
@@ -976,8 +982,16 @@ namespace LazyCaptureProbe
                 double[] window = _deepWindow[ch];
                 if (window != null && window.Length > 0)
                 {
+                    // R664 (row "AUTOSET"): THE WHOLE WINDOW, like Full
+                    // auto-set beside it. The old `window.Length - 4096`
+                    // made the two buttons read different data from the
+                    // same capture — on a 100 000-sample window the
+                    // rescue judged the last 4.1 % of it, so a trace whose
+                    // extremes live anywhere earlier was scaled from a
+                    // span it never showed. TopBase is one O(n) pass and
+                    // this runs once per button press.
                     scan = window;
-                    scan0 = Math.Max(0, window.Length - 4096);
+                    scan0 = 0;
                     scan1 = window.Length - 1;
                 }
                 else if ((_running || _loadedCapture == null) && _deepBuffer[ch].Count > 0)
@@ -1026,7 +1040,19 @@ namespace LazyCaptureProbe
                 double onLow = minDiv - posDiv;
                 double onHigh = maxDiv - posDiv;
                 double spanDiv = maxDiv - minDiv;
-                bool visible = onHigh >= -4.5 && onLow <= 4.5;
+                // R664 (row "AUTOSET"): THE GRATICULE IS +/-4, NOT +/-4.5.
+                // The old test asked whether the trace's band intersects
+                // +/-4.5 divisions while the Y axis is pinned to
+                // +/-GraticuleHalfDivisions — so everything parked in the
+                // half-division just beyond either edge was declared
+                // "already on screen and readable" and left there. Measured:
+                // a 2.100 V DC at the shipped 500 mV/div draws at 4.20 div,
+                // which is OFF the glass, and Auto-set answered "every trace
+                // is already on screen — nothing touched". A tolerance on a
+                // RESCUE must make it keener, not blinder, so the test now
+                // uses the real half-height and the tolerance works inward.
+                bool visible = onHigh >= -GraticuleHalfDivisions + AutoSetEdgeToleranceDiv
+                    && onLow <= GraticuleHalfDivisions - AutoSetEdgeToleranceDiv;
                 // R282aa v3 (his bench: Auto-set «هیچ کاری انجام نمیده»
                 // after the never-touch law): a USEFUL trace is never
                 // touched — visible AND a readable span (>= 0.5 div), or
@@ -1055,12 +1081,46 @@ namespace LazyCaptureProbe
                     {
                         if (VdivValues[i] >= want) { best = i; break; }   // round UP: always fits
                     }
-                    _vdiv[ch].Value = best;
-                    _position[ch].Value = Math.Max(-5.0, Math.Min(5.0,
+                    double wantPos = Math.Max(-5.0, Math.Min(5.0,
                         0.5 * (min + max) / VdivValues[best]));
+                    // R664 (row "AUTOSET"): REPORT WHAT WAS ACHIEVED, AND
+                    // COUNT ONLY WHAT MOVED. Two separate lies lived here.
+                    // (1) `rescaled++` and `any = true` fired even when the
+                    // chosen rung and position were the ones already set, so
+                    // Auto-set announced "1 trace(s) adjusted — 1 rescaled
+                    // into readability" having written nothing at all.
+                    // (2) `want` is floored by |midline|/4 so the position
+                    // stays inside the +/-5 div slider, which means the
+                    // achieved span is at most 4 x ripple/|offset|: a 10 mV
+                    // ripple on a +1.500 V rail lands 0.0200 div tall — and
+                    // the branch called that readability. Below the 0.5 div
+                    // bar the DC offset is what won, and it is named.
+                    double achievedDiv = (max - min) / VdivValues[best];
+                    bool moved = best != cur || wantPos != _position[ch].Value;
+                    _vdiv[ch].Value = best;
+                    _position[ch].Value = wantPos;
                     sawData = true;
-                    any = true;
-                    rescaled++;
+                    if (moved)
+                    {
+                        any = true;
+                        rescaled++;
+                    }
+                    if (achievedDiv < 0.5)
+                    {
+                        thinAfter++;
+                        if (thinNote == null)
+                        {
+                            thinNote = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                                + " still spans " + achievedDiv.ToString("0.####", CultureInfo.InvariantCulture)
+                                + " div: its "
+                                + KnobFormat.Engineering(0.5 * (min + max), "V")
+                                + " offset holds the scale at "
+                                + KnobFormat.Engineering(VdivValues[best], "V")
+                                + "/div so the position stays reachable — AC-couple the channel "
+                                + "(or raise its external offset) to see the "
+                                + KnobFormat.Engineering(max - min, "V") + " on top of it";
+                        }
+                    }
                     continue;
                 }
                 // the POSITION rescue first — but it must be VERIFIED:
@@ -1075,7 +1135,17 @@ namespace LazyCaptureProbe
                         0.5 * (minDiv + maxDiv)));
                     double newLow = minDiv - newPos;
                     double newHigh = maxDiv - newPos;
-                    if (newHigh >= -4.5 && newLow <= 4.5)
+                    // R664 (row "AUTOSET"): THE LANDING TEST IS THE GATE'S
+                    // TEST. While the gate asked +/-4.5 this one agreed with
+                    // it; now that the gate reads the real +/-4 graticule
+                    // with an inward tolerance, a rescue verified at +/-4.5
+                    // could report success with the trace still half a
+                    // division off the glass -- and the next press, judging
+                    // by the keener gate, would "rescue" it again, forever.
+                    // One law in both places: a rescue lands where the gate
+                    // can see it, or it falls through to the scale.
+                    if (newHigh >= -GraticuleHalfDivisions + AutoSetEdgeToleranceDiv
+                        && newLow <= GraticuleHalfDivisions - AutoSetEdgeToleranceDiv)
                     {
                         _position[ch].Value = newPos;
                         rescuedByPosition = true;
@@ -1115,15 +1185,20 @@ namespace LazyCaptureProbe
             // handler. Auto-set no longer buys its tidiness with a view
             // reset — his «اتو ست زدم دوباره چنل یک افتاد عقب» linked the
             // restart to the very offset it was curing.
+            // R664: the sentence may not claim a readability the arithmetic
+            // did not reach, and "nothing touched" must mean the traces are
+            // inside the +/-4 graticule, not merely inside +/-4.5.
             ConfigHint.Text = !sawData
                 ? "Auto-set: no channel data yet — Run first."
                 : !any
-                    ? "Auto-set: every trace is already on screen and readable — nothing touched."
+                    ? "Auto-set: every trace is already inside the graticule and readable — nothing touched."
+                      + (thinAfter > 0 && thinNote != null ? "  ·  " + thinNote + "." : "")
                     : "Auto-set: " + (rescued + rescaled).ToString(CultureInfo.InvariantCulture)
                         + " trace(s) adjusted — " + rescaled.ToString(CultureInfo.InvariantCulture)
-                        + " rescaled into readability, " + rescued.ToString(CultureInfo.InvariantCulture)
+                        + " rescaled, " + rescued.ToString(CultureInfo.InvariantCulture)
                         + " rescued into view (useful traces untouched)"
-                      + (scaleFallback ? " — one span forced a V/div change" : "");
+                      + (scaleFallback ? " — one span forced a V/div change" : "")
+                      + (thinAfter > 0 && thinNote != null ? "  ·  " + thinNote + "." : "");
         }
         private void OnOpenCapture(object sender, RoutedEventArgs e)
         {

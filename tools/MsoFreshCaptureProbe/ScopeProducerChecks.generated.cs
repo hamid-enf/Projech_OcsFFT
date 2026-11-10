@@ -167,6 +167,7 @@ internal sealed class ScopeStub
             int n = Math.Max(64, _preSamples + _postSamples);
             int display = DisplayMode;
             bool tapAnnounced = false;
+            bool sweptAny = false;   // R664: did any channel publish a window this sweep?
             object tapWindowId = null;   // allocated only when a tap actually listens
             for (int ch = 0; ch < _sources.Length; ch++)
             {
@@ -232,13 +233,53 @@ internal sealed class ScopeStub
                 {
                     _deepFedTotalR65[ch] += chunk.Length;
                 }
+                // R664 (the option-audit round, row "Trigger channel"):
+                // PUBLISH THE WINDOW THAT IS ON THE SCREEN. AutoSweep drew
+                // its chunk, fed the meters, the deep ring and the tap, and
+                // then let it go: _deepWindow, _frozenRecord, _frozenPre,
+                // _lastWindowT0 and _captureCount all still held the LAST
+                // REAL TRIGGER (or nothing at all). Every consumer that
+                // asks "what is on the screen?" therefore answered about a
+                // window the operator could no longer see — DeepMeasure,
+                // Ref A, Zoom A-B, Auto-set, Full auto-set, Mark all and
+                // the cursor gate either described the stale trigger window
+                // or refused outright, while a perfectly good free-run
+                // trace was in front of them. The sweep now owns the window
+                // like DisplayTriggered does.
+                //
+                // The clone matters: Process/PeakDetect/Average hand back a
+                // REUSED internal buffer, so storing the reference would
+                // leave _deepWindow aliasing a buffer the next sweep
+                // overwrites underneath every one of those consumers.
+                double[] published = new double[chunk.Length];
+                Array.Copy(chunk, published, chunk.Length);
+                _deepWindow[ch] = published;
+                _frozenRecord[ch] = published;
+                _frozenPre[ch] = 0;          // a free-run sweep has no pre-trigger: t=0 IS its first sample
+                sweptAny = true;
+
                 double[] view = Transform(ch, chunk);
                 if (display == 0)
                 {
                     ScopeChart.SetLineData(ch, view, acqRate, XPosSeconds(ch), _profile.ScopeMaxPointsPerRender);
                 }
             }
+            if (sweptAny)
+            {
+                // R664: the window-level facts, in the same shape
+                // DisplayTriggered writes them.
+                // R173's flag is a BOOLEAN ("these samples sit on the true
+                // grid"), and a free-run sweep's do: AutoSweep never
+                // decimates — it draws exactly what Generate produced.
+                _deepWindowFullRate = true;
+                double sweepRate = _acqRateHz > 0 ? _acqRateHz : _activeSampleRate;
+                _lastWindowT0 = 0;
+                _lastWindowSpanSeconds = sweepRate > 0 ? n / sweepRate : 0;
+                _captureCount++;
+                InvalidateSearchForNewWindow();   // R221: a new window invalidates the search marks over the old one
+            }
             _lastTriggerStatus = "AUTO (free-run)";
+            UpdateTriggerLevelMarker();   // R664: AUTO is still waiting for that level — show it
             UpdateStatus();
         }
     private ChannelFrontEndState[] ApplyChannelFrontEnd(TriggeredCaptureResult result, out long subscriptionEpoch)

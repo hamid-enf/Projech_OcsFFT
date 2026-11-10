@@ -410,7 +410,11 @@ def law_c_channel():
     check("C2 the search window follows TrigChannelCombo (searchChannel) and the zone transform rides it too",
           "int searchChannel = TrigChannelCombo == null ? 0" in code
           and "double[] view = _deepWindow[searchChannel];" in code
-          and "Transform(searchChannel, view)" in code)
+          # AMENDED (R664): the search still rides searchChannel; the zone
+          # no longer rides Transform(), because Transform returns DIVISIONS
+          # and the zone boxes are volts (R664, row "Zone qualify").
+          and "double[] displayView = view;" in code
+          and "Transform(searchChannel, view)" not in code)
 
 
 def law_d_xfer_announce():

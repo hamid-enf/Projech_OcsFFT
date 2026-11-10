@@ -746,7 +746,25 @@ namespace Enf.OcsFFT.Core.Signals
         {
             unstated = false;
             double total = 0.0;
-            if (string.IsNullOrEmpty(formula)) return 0.0;
+            var names = new List<string>();
+            var argLists = new List<List<string>>();
+            ParseFilterCalls(formula, names, argLists);
+            for (int k = 0; k < names.Count; k++)
+            {
+                total += CallDelaySamples(names[k], argLists[k], sampleRateHz, ref unstated);
+            }
+            return total;
+        }
+
+        /// <summary>R664 (the option-audit round, row "Filter presets"):
+        /// the ONE walk over a formula's filter calls. R632's delay
+        /// scanner and R664's warm-up scanner answer different questions
+        /// about the same calls, and a second copy of this loop would be
+        /// a second truth about what a call even IS.</summary>
+        private static void ParseFilterCalls(string formula,
+            List<string> names, List<List<string>> argLists)
+        {
+            if (string.IsNullOrEmpty(formula)) return;
             string alternation = string.Join("|", FilterCallNames);
             var pattern = new System.Text.RegularExpressions.Regex(
                 "\\b(" + alternation + ")\\s*\\(");
@@ -779,10 +797,112 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                     args.Add(current.ToString().Trim());
                 }
-                total += CallDelaySamples(name, args, sampleRateHz, ref unstated);
+                names.Add(name);
+                argLists.Add(args);
                 match = match.NextMatch();
             }
-            return total;
+        }
+
+        /// <summary>R664 (row "Filter presets"): HOW MANY SAMPLES OF
+        /// HISTORY a formula's filters must already have seen before
+        /// their output is the output the law describes.
+        ///
+        /// <para>Every filter in the language is STATELESS between calls:
+        /// LowPass starts each call at <c>result[0] = samples[0]</c>, the
+        /// moving-average and envelope windows start with partial edges,
+        /// and RationalFilter starts with a zero delay line. Evaluated
+        /// once over a whole capture that is exactly right — the startup
+        /// transient is the filter's honest beginning. Evaluated ONCE PER
+        /// DRAIN TICK, which is what the rolling path does, it is a
+        /// restart 125 times a second: measured, lp(CH1, 16) at 500 kS/s
+        /// has a 9.95 ms pole and a tick is 8 ms, so each tick's output
+        /// jumps to the input's instantaneous value and decays to 0.4475
+        /// of it before the next restart — a 125 Hz sawtooth reaching
+        /// 1.000 V where the steady-state law says 16.0 mV, 63x too big,
+        /// and not a component of the signal at all.</para>
+        ///
+        /// <para>The cure is history, not a different filter: the caller
+        /// re-feeds this many settled samples ahead of each tick and
+        /// discards their output. One-pole stages ask for five time
+        /// constants (99.3 % settled); the windowed families ask for
+        /// N-1; a FIR asks for taps-1, which is exact. A call this build
+        /// cannot size asks for nothing and says so by sizing 0 — the
+        /// caller's cap is what keeps an absurd cutoff from asking for a
+        /// million samples of history per tick.</para></summary>
+        public static int FilterWarmupSamples(string formula, double sampleRateHz)
+        {
+            var names = new List<string>();
+            var argLists = new List<List<string>>();
+            ParseFilterCalls(formula, names, argLists);
+            double worst = 0.0;
+            for (int k = 0; k < names.Count; k++)
+            {
+                double need = CallWarmupSamples(names[k], argLists[k], sampleRateHz);
+                if (need > worst) worst = need;
+            }
+            if (!(worst > 0.0)) return 0;
+            if (worst > MaxFilterWarmupSamples) worst = MaxFilterWarmupSamples;
+            return (int)Math.Ceiling(worst);
+        }
+
+        /// <summary>R664: the ceiling on the history one tick may re-feed.
+        /// lp(CH1, 0.001) at 1 MS/s would otherwise ask for 8 x 10^8
+        /// samples of warm-up; past this cap the filter is simply slower
+        /// than the tick and the caller re-feeds what it can.</summary>
+        public const int MaxFilterWarmupSamples = 1 << 20;
+
+        private static double CallWarmupSamples(string name, List<string> args,
+            double sampleRateHz)
+        {
+            double first = ArgOrNaN(args, 1);
+            double second = ArgOrNaN(args, 2);
+            double third = ArgOrNaN(args, 3);
+            switch (name)
+            {
+                case "lp":
+                case "hp":
+                    // x - lp(x) carries the same pole, so hp warms up for
+                    // exactly as long as the lp inside it.
+                    return OnePoleWarmupSamples(first, sampleRateHz);
+                case "bandpass":
+                {
+                    // the cascade: whichever of the two poles is slower
+                    double lo = OnePoleWarmupSamples(first, sampleRateHz);
+                    double hi = OnePoleWarmupSamples(second, sampleRateHz);
+                    return lo > hi ? lo : hi;
+                }
+                case "movavg":
+                case "envmax":
+                case "envmin":
+                    return double.IsNaN(first) || first < 1 ? 0.0 : first - 1.0;
+                case "fir":
+                case "firhp":
+                    // fir(CH, cutoff, taps, window): exact, a FIR forgets
+                    return double.IsNaN(second) || second < 1 ? 0.0 : second - 1.0;
+                case "bq":
+                    // bq(CH, kind, fc, q): a biquad's settling depends on Q
+                    // as well as fc; five time constants of the fc pole is
+                    // the honest floor, and Q > 0.5 rings longer than that.
+                    return OnePoleWarmupSamples(third, sampleRateHz);
+                default:
+                    return 0.0;
+            }
+        }
+
+        /// <summary>R664: five time constants of a one-pole RC at this
+        /// cutoff, in samples — 99.33 % of the step settled. The pole is
+        /// the SAME one LowPass builds (a = 1 - e^(-2*pi*fc/fs), tau =
+        /// 1/a samples), re-derived here rather than guessed.</summary>
+        public static double OnePoleWarmupSamples(double cutoffHz, double sampleRateHz)
+        {
+            if (double.IsNaN(cutoffHz) || double.IsNaN(sampleRateHz)
+                || cutoffHz <= 0 || sampleRateHz <= 0)
+            {
+                return 0.0;
+            }
+            double a = 1.0 - Math.Exp(-2.0 * Math.PI * cutoffHz / sampleRateHz);
+            if (!(a > 0.0)) return 0.0;
+            return 5.0 / a;
         }
 
         private static double CallDelaySamples(string name, List<string> args,

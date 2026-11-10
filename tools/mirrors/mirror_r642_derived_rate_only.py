@@ -148,8 +148,15 @@ check("L5 and they now exercise the arithmetic the product actually uses, "
 # ---------------------------------------------------------------- L6
 owner = re.search(r"private double TriggeredGroupCentreSeconds\(\)", SCOPE)
 readers = len(re.findall(r"TriggeredGroupCentreSeconds\(\)", SCOPE)) - 1
-check("L6 R637's single owner is untouched and still has its four readers",
-      owner is not None and readers == 4,
+# AMENDED (R664): a FIFTH reader joined -- RedrawTriggeredVertical(), the
+# cure for "the vertical knobs were dead in triggered mode". It is the law
+# working: a new triggered origin was needed and it CALLED the owner rather
+# than re-deriving the arithmetic, which is exactly what this check exists
+# to force.
+check("L6 R637's single owner is untouched and every triggered origin still "
+      "goes through it (four readers at R637, five since R664's "
+      "RedrawTriggeredVertical)",
+      owner is not None and readers == 5,
       "TriggeredGroupCentreSeconds() declared once, read %d times" % readers)
 
 # ---------------------------------------------------------------- L7

@@ -73,6 +73,14 @@ namespace Enf.OcsFFT.App.Views
         // honest display at sub-sample-per-division (no invented shape).
         private const long MinWindowSamples = 2;
         private const int GraticuleHalfDivisions = 4; // 8-division grid
+        /// <summary>R664 (row "AUTOSET"): how far INSIDE the graticule's
+        /// edge a trace must reach before the rescue leaves it alone. The
+        /// old test used a hardcoded 4.5 against a +/-4 axis, i.e. half a
+        /// division OUTSIDE the glass, so a 2.100 V DC at 500 mV/div sat
+        /// at 4.20 div, entirely off screen, and Auto-set reported "every
+        /// trace is already on screen". A rescue's tolerance has to point
+        /// inward.</summary>
+        private const double AutoSetEdgeToleranceDiv = 0.1;
 
         private static readonly string[] MetricNames =
         {
@@ -813,6 +821,10 @@ namespace Enf.OcsFFT.App.Views
         // scratch (no per-tick allocation: the transform buffers, the math
         // dictionary, the raw-tick jagged, the stats tail)
         private AcquireMode _acquireMode = AcquireMode.Sample;
+        // R664 (row "Average count"): what the panel REFUSED about N, so
+        // the hint can say it where the operator is already looking
+        // (the box keeps the text it typed; the meters never adopt it).
+        private string _avgCountRefused;
         private int _avgCount = 16;
         private ScopeAcquisition.StreamAverager[] _avgers;   // R26/V2 S6-02: the STREAM engines — the time-domain law for a continuous run
         // R282as: the lossless low-rate decimator (per-channel carry) and
@@ -903,6 +915,22 @@ namespace Enf.OcsFFT.App.Views
         private double[][] _mathPendBuf;        // per channel: the pending (unpaired) samples
         private int[] _mathPendLen;             // the filled length per channel
         private long[] _mathPendStart;          // absolute index of [0] (valid while len > 0)
+        // R664 (row "Filter presets"): the settled history re-fed ahead of
+        // every tick so a stateful filter is not restarted 125 times a
+        // second. _mathWarmWant is MathEngine.FilterWarmupSamples for the
+        // formula and the rate in force; 0 means the formula has no
+        // stateful filter and nothing is prepended.
+        private double[][] _mathWarmBuf;        // per channel: the last _mathWarmWant evaluated samples
+        private int[] _mathWarmLen;             // how much of it is real history yet
+        private int _mathWarmWant;              // what the formula's filters ask for
+        private string _mathWarmFormula;        // the formula _mathWarmWant was sized for
+        private double _mathWarmRate;           // and the rate it was sized at
+        /// <summary>R664: the scope's own ceiling on the history one tick
+        /// may re-feed, under MathEngine's. 262 144 doubles is 2 MB per
+        /// channel and about half a second at 500 kS/s; a filter slower
+        /// than that is slower than the whole visible window, and the
+        /// trace says so rather than paying for it every tick.</summary>
+        private const int MathWarmupCapSamples = 262144;
         private long[] _mathFedTotal;           // absolute fed count — the anchor source
         // R272b (his thrice-reported math gap — now a NUMBER, not an
         // eyeball): the absolute end index of the last math append; the
@@ -1083,6 +1111,15 @@ namespace Enf.OcsFFT.App.Views
         private string _fileTraceNote; // current file trace's display limits/refusal
         private string _zoomTraceNote; // current file Zoom selection and display limits/refusal
         private string _mathTraceNote; // current file Math guard, independent of transient status
+        private string _autoScaleTraceNote; // R664: the graticule is suspended while Auto-scale Y is on
+        private string _trigLevelTraceNote; // R664: the trigger level is off the graticule
+        // R664 (row "Trigger coupling"): one remembered text per UNIT of
+        // the shared reject box, so a unit switch never re-reads volts as
+        // a sample count (which refused the whole trigger update).
+        private string _rejectBandText = "0.05";
+        private string _rejectWidthText = "2";
+        private int _rejectUnitIndex = -1;   // -1 = not seeded yet
+        private bool _trigMarkerOn;         // R664: a level guide is currently drawn
         private string _refDisplayNote; // current reference trace's display limits/refusal
         private string _refTriggerNote;  // current reference alignment refusal, if any
         // R104 (E1.3/E1.4 UI): the math channel + the gated statistics panel.
@@ -1904,17 +1941,96 @@ namespace Enf.OcsFFT.App.Views
         /// </summary>
         private void RefreshVerticalIfIdle()
         {
-            if (_running) return;
+            // R664 (the option-audit round, row "Vertical position"): THE
+            // KNOBS WERE DEAD IN TRIGGERED MODE. The old body returned at
+            // `if (_running)` and otherwise redrew only a LOADED FILE, so
+            // in a triggered run — and on a stopped triggered window, the
+            // state an operator sits in to study a capture — a V/div or
+            // Pos Y change moved the readout ("2.00 div  (1 V)") and left
+            // the trace exactly where it was until the NEXT capture
+            // landed. After a Single, no next capture ever lands. The
+            // math pair three declarations below has always redrawn there
+            // (`if (!_running || _triggerMode) DrawMath();`), so the two
+            // traces on one screen disagreed about the scale they were
+            // drawn at. Same law for both now.
+            if (_running && !_triggerMode) return;   // rolling: the next tick re-transforms (the R68 law)
             if (_loadedCapture != null || _loadedBigCount > 0)
             {
                 DisplayLoadedCapture();
+                return;
             }
+            RedrawTriggeredVertical();
+        }
+
+        /// <summary>R664 (row "Vertical position"): re-draw the window
+        /// that is already on screen at the CURRENT V/div and position.
+        ///
+        /// <para>Nothing is re-acquired and nothing is re-measured — this
+        /// is the vertical transform applied again to the same samples,
+        /// at the same origin DisplayTriggered used
+        /// (-pre/fs + XPos + the decimation group's centre). The record
+        /// statistics still describe the capture, exactly as
+        /// RedrawFrozenRecord leaves them: a knob is not a new
+        /// acquisition.</para></summary>
+        private void RedrawTriggeredVertical()
+        {
+            if (!_triggerMode || DisplayMode != 0 || _activeSampleRate <= 0) return;
+            if (_deepWindow == null || _displayHold) return;
+            bool any = false;
+            for (int ch = 0; ch < _deepWindow.Length && ch < _sources.Length; ch++)
+            {
+                double[] window = _deepWindow[ch];
+                if (window == null || window.Length < 2) continue;
+                if (_chanVisible != null && ch < _chanVisible.Length && !_chanVisible[ch]) continue;
+                int pre = ch < _frozenPre.Length ? _frozenPre[ch] : 0;
+                double t0 = -pre / _activeSampleRate + XPosSeconds(ch)
+                    + TriggeredGroupCentreSeconds();   // R637 (C05): the same corrected origin the capture drew at
+                ScopeChart.SetLineData(ch, Transform(ch, window), _activeSampleRate, t0,
+                    _profile.ScopeMaxPointsPerRender);
+                any = true;
+            }
+            if (!any) return;
+            DrawReference();
+            DrawMath();
+            UpdateAnalysisOverlays();   // R663: the trend/histogram/zoom family rides the same redraw
+            UpdateTriggerLevelMarker(); // R664: the level marker moves with the knobs that moved the trace
+            UpdateCursorReadout();
         }
 
         /// <summary>Raw volts -> graticule divisions: (raw - position) / Vdiv.</summary>
         private double[] Transform(int ch, double[] raw)
         {
             return Transform(ch, raw, _transformScratch, VdivOf(ch), PositionOf(ch));
+        }
+
+        /// <summary>R664 (the option-audit round, row "Average count"):
+        /// THE ONE SENTENCE THE AVERAGE CONTROL OWED THE OPERATOR.
+        ///
+        /// <para>ScopeAcquisition.StreamAverager is an EMA along the
+        /// sample stream with alpha = 2/(N+1), so its steady-state noise
+        /// variance really is exactly 1/N — that half of the old claim is
+        /// true and is re-derived in the mirror. The half that was NOT
+        /// true is "the signal reinforces": an EMA is a one-pole
+        /// low-pass, so it attenuates and DELAYS the signal as well. At
+        /// N = 64 and 100 kS/s the corner sits at 505 Hz and a 1 kHz tone
+        /// comes out at 0.4454 of its amplitude, 172 us late — the
+        /// measurement panel then reads that shrunken trace. The corner
+        /// is a number this build knows (fs and N are both in hand), so
+        /// it is printed as a number instead of as a formula.</para></summary>
+        private string DescribeAverageCorner()
+        {
+            double fs = _activeSampleRate > 0 ? _activeSampleRate : SelectedSampleRate();
+            string sigma = (1.0 / Math.Sqrt(_avgCount)).ToString("0.###", CultureInfo.InvariantCulture);
+            if (!(fs > 0) || _avgCount < 2)
+            {
+                return "Random noise falls to " + sigma + " of its sigma (exactly 1/sqrt(N)) — "
+                    + "and so does every component above the filter's corner.";
+            }
+            double corner = fs / (Math.PI * (_avgCount - 1));
+            return "Noise sigma falls to " + sigma + " (exactly 1/sqrt(N)); the corner sits at "
+                + KnobFormat.Engineering(corner, "Hz")
+                + ", and ANY component above it is attenuated and delayed too — measurements taken "
+                + "in Average mode read the filtered trace, not the signal.";
         }
 
         /// <summary>R282at part B (law 2): freeze every control the drain
@@ -2092,6 +2208,26 @@ namespace Enf.OcsFFT.App.Views
             {
                 ScopeChart.SetYRange(-GraticuleHalfDivisions, GraticuleHalfDivisions);
             }
+            // R664 (the option-audit round, row "Auto-scale Y"): WHAT THIS
+            // CHECKBOX ACTUALLY SUSPENDS. It writes no V/div and no
+            // position — it hands the Y axis to the chart's own
+            // auto-range, which unpins the 8-division graticule. From
+            // that moment one screen division is no longer the channel's
+            // V/div: a 1 V tone at 500 mV/div draws +/-2.0 div and the
+            // axis closes to about +/-2.24, so the SAME trace fills the
+            // same fraction of the screen at 500 mV/div and at 2 V/div —
+            // the knob is visually inert and its label describes a
+            // division that is not on the glass. The scale is still
+            // honest in the DATA (every readout converts through V/div),
+            // so this is not cured by force; it is NAMED, next to the
+            // trace, for as long as it is on.
+            UpdateTriggerLevelMarker();   // R664: no graticule, no division-coordinate level marker
+            _autoScaleTraceNote = AutoScaleY
+                ? "Auto-scale Y is ON: the Y axis follows the data, so the 8-division graticule and the "
+                  + "V/div labels no longer describe the screen (the readouts still convert correctly). "
+                  + "Use Auto-set or Full auto-set to fit V/div and position instead — those write the knobs."
+                : null;
+            UpdateTraceNotices();
         }
 
         // ------------------------------------------------------------------
@@ -2397,7 +2533,19 @@ namespace Enf.OcsFFT.App.Views
         private enum OptionsDockSide { Left, Right, Top, Bottom }
 
         private OptionsDockSide _optionsDock = OptionsDockSide.Right;
-        private GridLength _optionsPanelSize = new GridLength(330);
+        // R664 (the option-audit round, row "Dock L/R/T/B + panels"): TWO
+        // SIZES, BECAUSE A WIDTH IS NOT A HEIGHT. One GridLength served
+        // all four docks, so the right dock's 330 px WIDTH became the top
+        // dock's 330 px HEIGHT — nearly half the chart on a 1080p window —
+        // and dragging the bottom dock down to a comfortable 180 px then
+        // handed the side dock a 180 px column, too narrow for the
+        // controls it has to hold. Each axis remembers its own size now,
+        // with its own default and its own clamp.
+        private int _optionsTab = 2;    // R664: the open tab, remembered with the dock
+        private double _optionsPanelWidth = 330;
+        private double _optionsPanelHeight = 190;
+        private const double OptionsPanelMinPx = 120;   // below this the panel cannot show its controls
+        private const double OptionsPanelMaxPx = 1200;  // above this a restored session could hide the chart
 
         /// <summary>Open/close the options panel at its current dock.</summary>
         private void SetOptionsPanelOpen(bool open)
@@ -2418,21 +2566,36 @@ namespace Enf.OcsFFT.App.Views
         private void CaptureOptionsPanelSize()
         {
             if (OptionsPanel == null || OptionsPanel.Visibility != Visibility.Visible) return;
+            // R664: a horizontal dock's drag is remembered as a WIDTH and a
+            // vertical dock's as a HEIGHT — never as one shared number.
             switch (_optionsDock)
             {
                 case OptionsDockSide.Left:
-                    if (DockLeftCol.ActualWidth > 10) _optionsPanelSize = new GridLength(DockLeftCol.ActualWidth);
+                    if (DockLeftCol.ActualWidth > 10) _optionsPanelWidth = ClampOptionsPanelPx(DockLeftCol.ActualWidth);
                     break;
                 case OptionsDockSide.Right:
-                    if (DockRightCol.ActualWidth > 10) _optionsPanelSize = new GridLength(DockRightCol.ActualWidth);
+                    if (DockRightCol.ActualWidth > 10) _optionsPanelWidth = ClampOptionsPanelPx(DockRightCol.ActualWidth);
                     break;
                 case OptionsDockSide.Top:
-                    if (DockTopRow.ActualHeight > 10) _optionsPanelSize = new GridLength(DockTopRow.ActualHeight);
+                    if (DockTopRow.ActualHeight > 10) _optionsPanelHeight = ClampOptionsPanelPx(DockTopRow.ActualHeight);
                     break;
                 case OptionsDockSide.Bottom:
-                    if (DockBottomRow.ActualHeight > 10) _optionsPanelSize = new GridLength(DockBottomRow.ActualHeight);
+                    if (DockBottomRow.ActualHeight > 10) _optionsPanelHeight = ClampOptionsPanelPx(DockBottomRow.ActualHeight);
                     break;
             }
+        }
+
+        /// <summary>R664: a dock size the panel can actually use. A drag
+        /// (or a restored session written by an older build, or a corrupt
+        /// one) may name anything; the panel's controls need at least
+        /// OptionsPanelMinPx, and a value past OptionsPanelMaxPx would
+        /// restore a layout with no chart left in it.</summary>
+        private static double ClampOptionsPanelPx(double px)
+        {
+            if (double.IsNaN(px) || double.IsInfinity(px)) return 330;
+            if (px < OptionsPanelMinPx) return OptionsPanelMinPx;
+            if (px > OptionsPanelMaxPx) return OptionsPanelMaxPx;
+            return px;
         }
 
         private void SetOptionsDock(OptionsDockSide side)
@@ -2454,7 +2617,10 @@ namespace Enf.OcsFFT.App.Views
             bool open = OptionsPanel.Visibility == Visibility.Visible;
             var zero = new GridLength(0);
             var auto = new GridLength(1, GridUnitType.Auto);
-            var size = _optionsPanelSize;
+            // R664: the side docks take the remembered WIDTH, the top and
+            // bottom docks the remembered HEIGHT.
+            var width = new GridLength(ClampOptionsPanelPx(_optionsPanelWidth));
+            var height = new GridLength(ClampOptionsPanelPx(_optionsPanelHeight));
 
             // collapse every dock slot first
             DockLeftCol.Width = zero; DockLeftSplitCol.Width = zero;
@@ -2475,25 +2641,25 @@ namespace Enf.OcsFFT.App.Views
                 case OptionsDockSide.Left:
                     Grid.SetRow(OptionsPanel, 2); Grid.SetColumn(OptionsPanel, 0);
                     Grid.SetRow(OptionsSplitter, 2); Grid.SetColumn(OptionsSplitter, 1);
-                    if (open) { DockLeftCol.Width = size; DockLeftSplitCol.Width = auto; }
+                    if (open) { DockLeftCol.Width = width; DockLeftSplitCol.Width = auto; }
                     OptionsPanel.Margin = new Thickness(0, 10, 0, 0);
                     break;
                 case OptionsDockSide.Right:
                     Grid.SetRow(OptionsPanel, 2); Grid.SetColumn(OptionsPanel, 4);
                     Grid.SetRow(OptionsSplitter, 2); Grid.SetColumn(OptionsSplitter, 3);
-                    if (open) { DockRightCol.Width = size; DockRightSplitCol.Width = auto; }
+                    if (open) { DockRightCol.Width = width; DockRightSplitCol.Width = auto; }
                     OptionsPanel.Margin = new Thickness(0, 10, 0, 0);
                     break;
                 case OptionsDockSide.Top:
                     Grid.SetRow(OptionsPanel, 0); Grid.SetColumn(OptionsPanel, 2);
                     Grid.SetRow(OptionsSplitter, 1); Grid.SetColumn(OptionsSplitter, 2);
-                    if (open) { DockTopRow.Height = size; DockTopSplitRow.Height = auto; }
+                    if (open) { DockTopRow.Height = height; DockTopSplitRow.Height = auto; }
                     OptionsPanel.Margin = new Thickness(0, 0, 0, 0);
                     break;
                 case OptionsDockSide.Bottom:
                     Grid.SetRow(OptionsPanel, 4); Grid.SetColumn(OptionsPanel, 2);
                     Grid.SetRow(OptionsSplitter, 3); Grid.SetColumn(OptionsSplitter, 2);
-                    if (open) { DockBottomRow.Height = size; DockBottomSplitRow.Height = auto; }
+                    if (open) { DockBottomRow.Height = height; DockBottomSplitRow.Height = auto; }
                     OptionsPanel.Margin = new Thickness(0, 10, 0, 0);
                     break;
             }
@@ -2530,6 +2696,7 @@ namespace Enf.OcsFFT.App.Views
         private void SelectOptionsTab(int index)
         {
             if (ChannelsTab == null || TabHistory == null) return;   // during InitializeComponent
+            _optionsTab = index;   // R664: the session remembers the tab with the dock
             ChannelsTab.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
             TriggerTab.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
             MeasureTab.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
@@ -2681,16 +2848,42 @@ namespace Enf.OcsFFT.App.Views
         {
             if (DetectCombo == null || AvgCountBox == null) return;   // during InitializeComponent
             int mode = DetectCombo.SelectedIndex;
-            _acquireMode = mode == 1 ? AcquireMode.PeakDetect
+            AcquireMode wantMode = mode == 1 ? AcquireMode.PeakDetect
                 : mode == 2 ? AcquireMode.HighRes
                 : mode == 3 ? AcquireMode.Average
                 : mode == 4 ? AcquireMode.Envelope
                 : AcquireMode.Sample;
+            // R664: R232's law stands — a new acquisition GEOMETRY is a new
+            // experiment and restarts the meters. What is new is that a
+            // keystroke which changes neither the geometry nor N is no
+            // longer a geometry change.
+            bool acquireModeMoved = wantMode != _acquireMode;
+            _acquireMode = wantMode;
+            // R664 (the option-audit round, row "Average count"): THE BOX
+            // IS READ ON EVERY KEYSTROKE (TextChanged), so typing "128"
+            // into an empty box used to walk N through 2 (clamped from
+            // "1"), 12 and finally 128 — three averager restarts, two of
+            // them at a depth the operator never asked for — and an empty
+            // or unparsable box silently became 16 while still showing the
+            // text the panel had refused. The parse is NAMED now, and the
+            // meters are rebuilt only when N actually MOVES: a keystroke
+            // that leaves N where it was (a leading zero, a retyped same
+            // value, a Detect change) no longer throws away a converged
+            // average.
             int n;
-            if (!int.TryParse((AvgCountBox.Text ?? "").Trim(), NumberStyles.Integer,
-                    CultureInfo.InvariantCulture, out n)) n = 16;
-            _avgCount = Math.Max(2, Math.Min(512, n));
-            if (_avgers != null && _envelopes != null)
+            bool parsed = int.TryParse((AvgCountBox.Text ?? "").Trim(), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out n);
+            if (!parsed) n = 16;
+            int wantAvg = Math.Max(2, Math.Min(512, n));
+            _avgCountRefused = !parsed
+                ? "N is not a whole number — using " + wantAvg.ToString(CultureInfo.InvariantCulture)
+                : wantAvg != n
+                    ? "N " + n.ToString(CultureInfo.InvariantCulture) + " is outside 2..512 — using "
+                        + wantAvg.ToString(CultureInfo.InvariantCulture)
+                    : null;
+            bool avgCountMoved = wantAvg != _avgCount;
+            _avgCount = wantAvg;
+            if (_avgers != null && _envelopes != null && (avgCountMoved || acquireModeMoved))
             {
                 // R282at A6: the fresh-object law survives, the race does
                 // not — the mid-run swap becomes a PUBLISHED request the
@@ -2723,10 +2916,17 @@ namespace Enf.OcsFFT.App.Views
                     : _acquireMode == AcquireMode.HighRes
                         ? "Hi-Res: the pairwise average — more vertical resolution, less bandwidth (the boxcar rolls off like a one-pole filter; the interval rate halves)."
                         : _acquireMode == AcquireMode.Average
-                            ? "Average: the exponential mean across the LIVE stream, N = " + _avgCount
-                                + " — a causal low-pass in TIME (sigma falls exactly 1/sqrt(N); the corner sits at fs/(pi*(N-1)))."
+                            ? "Average: the exponential mean along the LIVE stream, N = " + _avgCount
+                                + " — a causal low-pass in TIME, not a capture-to-capture average. "
+                                + DescribeAverageCorner()
                             : "Envelope: the minimum and maximum of the last N = " + _avgCount
                                 + " SAMPLES, pair by pair — a glitch stays visible for N samples; the pair count is preserved (the full rate holds).";
+            // R664: what the panel REFUSED, said where the operator is
+            // already looking (the box keeps the text; the meters do not).
+            if (_avgCountRefused != null)
+            {
+                DisplayHint.Text = "Average/Envelope N: " + _avgCountRefused + ".  " + DisplayHint.Text;
+            }
         }
 
         /// <summary>R235: the CHANNEL menu — a real scope's channel button:
@@ -4095,6 +4295,7 @@ namespace Enf.OcsFFT.App.Views
             int n = Math.Max(64, _preSamples + _postSamples);
             int display = DisplayMode;
             bool tapAnnounced = false;
+            bool sweptAny = false;   // R664: did any channel publish a window this sweep?
             object tapWindowId = null;   // allocated only when a tap actually listens
             for (int ch = 0; ch < _sources.Length; ch++)
             {
@@ -4159,13 +4360,53 @@ namespace Enf.OcsFFT.App.Views
                 {
                     _deepFedTotalR65[ch] += chunk.Length;
                 }
+                // R664 (the option-audit round, row "Trigger channel"):
+                // PUBLISH THE WINDOW THAT IS ON THE SCREEN. AutoSweep drew
+                // its chunk, fed the meters, the deep ring and the tap, and
+                // then let it go: _deepWindow, _frozenRecord, _frozenPre,
+                // _lastWindowT0 and _captureCount all still held the LAST
+                // REAL TRIGGER (or nothing at all). Every consumer that
+                // asks "what is on the screen?" therefore answered about a
+                // window the operator could no longer see — DeepMeasure,
+                // Ref A, Zoom A-B, Auto-set, Full auto-set, Mark all and
+                // the cursor gate either described the stale trigger window
+                // or refused outright, while a perfectly good free-run
+                // trace was in front of them. The sweep now owns the window
+                // like DisplayTriggered does.
+                //
+                // The clone matters: Process/PeakDetect/Average hand back a
+                // REUSED internal buffer, so storing the reference would
+                // leave _deepWindow aliasing a buffer the next sweep
+                // overwrites underneath every one of those consumers.
+                double[] published = new double[chunk.Length];
+                Array.Copy(chunk, published, chunk.Length);
+                _deepWindow[ch] = published;
+                _frozenRecord[ch] = published;
+                _frozenPre[ch] = 0;          // a free-run sweep has no pre-trigger: t=0 IS its first sample
+                sweptAny = true;
+
                 double[] view = Transform(ch, chunk);
                 if (display == 0)
                 {
                     ScopeChart.SetLineData(ch, view, acqRate, XPosSeconds(ch), _profile.ScopeMaxPointsPerRender);
                 }
             }
+            if (sweptAny)
+            {
+                // R664: the window-level facts, in the same shape
+                // DisplayTriggered writes them.
+                // R173's flag is a BOOLEAN ("these samples sit on the true
+                // grid"), and a free-run sweep's do: AutoSweep never
+                // decimates — it draws exactly what Generate produced.
+                _deepWindowFullRate = true;
+                double sweepRate = _acqRateHz > 0 ? _acqRateHz : _activeSampleRate;
+                _lastWindowT0 = 0;
+                _lastWindowSpanSeconds = sweepRate > 0 ? n / sweepRate : 0;
+                _captureCount++;
+                InvalidateSearchForNewWindow();   // R221: a new window invalidates the search marks over the old one
+            }
             _lastTriggerStatus = "AUTO (free-run)";
+            UpdateTriggerLevelMarker();   // R664: AUTO is still waiting for that level — show it
             UpdateStatus();
         }
 
@@ -5292,6 +5533,87 @@ namespace Enf.OcsFFT.App.Views
             return RawLevel(_trigLevel);   // R282a: one law, every level rides it
         }
 
+        /// <summary>R664 (the option-audit round, row "Trigger channel"):
+        /// DRAW THE LEVEL THE SCOPE IS WAITING FOR.
+        ///
+        /// <para>Every real scope marks its trigger level on the glass.
+        /// This one never did — a grep over the whole App found no level
+        /// marker of any kind — so the single most important number in a
+        /// triggered acquisition was a text box on the other side of the
+        /// window, in volts, while the trace was drawn in divisions. A
+        /// 2.5 V level on a channel at 500 mV/div sits at 5 divisions,
+        /// off a +/-4 division screen, and nothing said so: the scope
+        /// simply never triggered and the operator had no way to see
+        /// why.</para>
+        ///
+        /// <para>The guide is drawn in the trace's own coordinate
+        /// (divisions, through the SAME transform the samples ride, so it
+        /// lands where an edge at that voltage would land), labelled in
+        /// volts, and named as the trigger channel's. When the level is
+        /// off the graticule the marker cannot be drawn, so the OFF-SCREEN
+        /// FACT is written next to the trace instead — that is the case
+        /// that used to be silent. Edge-family only: the advanced families
+        /// have their own bounds and R664 does not claim to draw
+        /// them.</para></summary>
+        private void UpdateTriggerLevelMarker()
+        {
+            if (ScopeChart == null || _vdiv == null || _position == null) return;   // during InitializeComponent
+            bool wanted = _triggerMode && DisplayMode == 0 && _trigType == 0 && !AutoScaleY;
+            if (!wanted)
+            {
+                if (_trigMarkerOn)
+                {
+                    ScopeChart.SetHorizontalGuides(NoGuideValues, NoGuideLabels, NoGuideAbove);
+                    _trigMarkerOn = false;
+                }
+                if (_trigLevelTraceNote != null)
+                {
+                    _trigLevelTraceNote = null;
+                    UpdateTraceNotices();
+                }
+                return;
+            }
+            int ch = Math.Max(0, Math.Min(_vdiv.Length - 1, _trigChannel));
+            double vdiv = VdivOf(ch);
+            if (!(vdiv > 0)) return;
+            double levelDiv = (_trigLevel - PositionOf(ch)) / vdiv;
+            string label = "TRIG CH" + (ch + 1).ToString(CultureInfo.InvariantCulture) + " "
+                + KnobFormat.Engineering(_trigLevel, "V");
+            if (Math.Abs(levelDiv) <= GraticuleHalfDivisions)
+            {
+                ScopeChart.SetHorizontalGuides(new double[] { levelDiv },
+                    new string[] { label }, new bool[] { levelDiv <= 0 });
+                _trigMarkerOn = true;
+                if (_trigLevelTraceNote != null)
+                {
+                    _trigLevelTraceNote = null;
+                    UpdateTraceNotices();
+                }
+                return;
+            }
+            // off the glass: the marker cannot be drawn, so SAY it
+            if (_trigMarkerOn)
+            {
+                ScopeChart.SetHorizontalGuides(NoGuideValues, NoGuideLabels, NoGuideAbove);
+                _trigMarkerOn = false;
+            }
+            string note = "Trigger level " + KnobFormat.Engineering(_trigLevel, "V")
+                + " sits at " + levelDiv.ToString("0.0", CultureInfo.InvariantCulture)
+                + " div on CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                + " — OFF the ±" + GraticuleHalfDivisions.ToString(CultureInfo.InvariantCulture)
+                + " div screen at " + KnobFormat.Engineering(vdiv, "V")
+                + "/div, so no edge there can be seen (and an edge that never reaches it never fires).";
+            if (note != _trigLevelTraceNote)
+            {
+                _trigLevelTraceNote = note;
+                UpdateTraceNotices();
+            }
+        }
+
+        private static readonly double[] NoGuideValues = new double[0];
+        private static readonly string[] NoGuideLabels = new string[0];
+        private static readonly bool[] NoGuideAbove = new bool[0];
+
         private double OrientedLevel(double displayedVolts)
         {
             int ch = Math.Max(0, Math.Min(_chanCfg.Length - 1, _trigChannel));
@@ -5774,6 +6096,7 @@ namespace Enf.OcsFFT.App.Views
             // «if (!_running || _triggerMode) return;», so line 6 was
             // dead in the mode where an acquisition is a physical event.
             UpdateAnalysisOverlays();
+            UpdateTriggerLevelMarker();   // R664 row "Trigger channel": mark the level this window was caught at
         }
 
         /// <summary>R278 (his Single verdict: the s/div knob must move a
@@ -5866,6 +6189,7 @@ namespace Enf.OcsFFT.App.Views
                 // the 10-division axis: a record shorter than the window
                 // draws on a partial axis (the right side honestly empty)
                 ScopeChart.SetXRange(t0, t0 + window / _activeSampleRate);
+                UpdateTriggerLevelMarker();   // R664: the frozen record keeps its level marker
                 _lastWindowT0 = t0;   // stage 4.9: export/DeepMeasure origin follows
                 _lastWindowSpanSeconds = drawn / Math.Max(1e-9, _activeSampleRate);
                 DrawReference();
@@ -5976,6 +6300,7 @@ namespace Enf.OcsFFT.App.Views
             long index = 0;
             int pushed = 0;
             string pairFault = null;
+            bool companionFault = false;   // R664: a companion channel could not match the trigger's count
             const int ChunkSize = 4096;
             // R24: the segmented pull loop carries the same generation law
             while (!collector.Finished && !_stopTriggered && generation == _triggerGeneration)
@@ -6020,10 +6345,67 @@ namespace Enf.OcsFFT.App.Views
                 }
                 else
                 {
-                    for (int ch = 0; ch < channels; ch++)
+                    // R664 (the option-audit round, row "Segmented"): THE
+                    // COMPANION CHANNELS MUST STAY ON THE TRIGGER'S CLOCK.
+                    // The old loop pulled every channel with its OWN
+                    // Generate(ChunkSize) and then enqueued
+                    // `if (i < chunks[ch].Length)` — so a companion that
+                    // returned fewer samples than the trigger channel had
+                    // its missing indices SILENTLY SKIPPED. Nothing was
+                    // substituted and nothing was reported: CH2's queue
+                    // simply fell behind CH1's by the accumulated
+                    // shortfall, and because PushSegmentHistory then takes
+                    // QueueTail(queues[ch], segment.Samples.Length) it
+                    // still produced an array of exactly the right LENGTH
+                    // — the right number of samples from the wrong moment
+                    // in time — and labelled it with the trigger's own
+                    // "seg 3/8 · edge CH1 · T+500 · 1000 smp". The paired
+                    // setup&hold branch above has guarded this since
+                    // R282at-B24 (an index check AND TryFillPairedChunk,
+                    // with a hard stop); the ordinary multi-channel path,
+                    // which is the one almost every segmented run takes,
+                    // had no guard at all.
+                    //
+                    // The trigger channel sets the count; every companion
+                    // is filled to exactly that count through the SAME
+                    // paired-fill helper, and a companion that cannot
+                    // reach it stops the run and says so, rather than
+                    // handing the operator a cross-channel measurement
+                    // that is quietly out of time.
+                    chunks[segmentTriggerChannel] = _sources[segmentTriggerChannel].Generate(ChunkSize);
+                    int clockCount = chunks[segmentTriggerChannel].Length;
+                    exhausted = clockCount == 0;
+                    if (!exhausted)
                     {
-                        chunks[ch] = _sources[ch] != null ? _sources[ch].Generate(ChunkSize) : new double[0];
-                        if (ch == segmentTriggerChannel && chunks[ch].Length == 0) exhausted = true;
+                        for (int ch = 0; ch < channels; ch++)
+                        {
+                            if (ch == segmentTriggerChannel) continue;
+                            if (_sources[ch] == null) { chunks[ch] = new double[0]; continue; }
+                            double[] companion;
+                            bool complete = TriggeredAcquisition.TryFillPairedChunk(_sources[ch],
+                                clockCount, delegate { return _stopTriggered || generation != _triggerGeneration; },
+                                out companion);
+                            chunks[ch] = companion;
+                            if (!complete)
+                            {
+                                if (!_stopTriggered && generation == _triggerGeneration)
+                                {
+                                    pairFault = "Segmented stopped: CH"
+                                        + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                                        + " could not supply the "
+                                        + clockCount.ToString(CultureInfo.InvariantCulture)
+                                        + " samples CH"
+                                        + (segmentTriggerChannel + 1).ToString(CultureInfo.InvariantCulture)
+                                        + " produced (it delivered "
+                                        + (companion == null ? 0 : companion.Length).ToString(CultureInfo.InvariantCulture)
+                                        + ") — no samples were substituted, so the segments stay on one clock.";
+                                    collector.Stop(pairFault);
+                                }
+                                companionFault = true;
+                                break;
+                            }
+                        }
+                        if (companionFault) break;
                     }
                 }
                 if (exhausted)
@@ -6113,11 +6495,23 @@ namespace Enf.OcsFFT.App.Views
             int channels = _sources.Length;
             var windows = new double[channels][];
             windows[triggerChannel] = segment.Samples;   // exact, straight from the collector
+            // R664 (row "Segmented"): a companion window is published ONLY
+            // when it is the SAME LENGTH as the trigger's. QueueTail
+            // happily returns a short array when the queue is short, and
+            // the old code took anything non-empty — so a companion that
+            // had fallen behind contributed a window whose samples came
+            // from a different moment than the segment it was filed
+            // under, with no mark on it anywhere. The pull loop now keeps
+            // the queues on one clock; this is the belt that makes a
+            // residual mismatch VISIBLE (an absent window) instead of
+            // silently wrong.
+            int shortCompanions = 0;
             for (int ch = 0; ch < channels; ch++)
             {
                 if (ch == triggerChannel || _sources[ch] == null) continue;
                 double[] tail = QueueTail(queues[ch], segment.Samples.Length);
-                if (tail.Length > 0) windows[ch] = tail;
+                if (tail.Length == segment.Samples.Length) windows[ch] = tail;
+                else if (tail.Length > 0) shortCompanions++;
             }
             long capturedSubscriptionEpoch;
             ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(new TriggeredCaptureResult { Windows = windows }, out capturedSubscriptionEpoch);   // couple before history shares the arrays
@@ -6139,7 +6533,11 @@ namespace Enf.OcsFFT.App.Views
                 TriggerFamilyName(triggerType) + " CH" + (triggerChannel + 1).ToString(CultureInfo.InvariantCulture)
                     + " · T+" + offset.ToString(CultureInfo.InvariantCulture)
                     + " · " + segment.Samples.Length.ToString(CultureInfo.InvariantCulture) + " smp"
-                    + (segment.Complete ? "" : " · partial"));
+                    + (segment.Complete ? "" : " · partial")
+                    + (shortCompanions > 0                       // R664: say it on the segment itself
+                        ? " · " + shortCompanions.ToString(CultureInfo.InvariantCulture)
+                          + " companion channel(s) dropped (short of this segment)"
+                        : ""));
             _historyChannelMap[entry.Id] = map.ToArray();
             _historyTriggerOffsets[entry.Id] = offset;
 
@@ -6583,6 +6981,18 @@ namespace Enf.OcsFFT.App.Views
             config["ch2.xpos"] = Ch2XPos.Value;
             config["ch2.ypos"] = Ch2Position.Value;   // R268: the pair's Y half (divisions)
             config["chart.overview"] = OverviewCheck != null && OverviewCheck.IsChecked == true;   // R262: the overview strip's toggle persists
+            // R664 (row "Dock L/R/T/B + panels"): THE LAYOUT PERSISTS TOO.
+            // Every other panel control rode the session already; the dock
+            // side, the two panel sizes and the open flag did not, so a
+            // restored session silently snapped the workbench back to
+            // Right / 330 px / open and the saved file said nothing about
+            // the layout the operator had actually left.
+            CaptureOptionsPanelSize();   // the live splitter drag, before it is written
+            config["panel.dock"] = (int)_optionsDock;
+            config["panel.width"] = ClampOptionsPanelPx(_optionsPanelWidth);
+            config["panel.height"] = ClampOptionsPanelPx(_optionsPanelHeight);
+            config["panel.open"] = OptionsPanel != null && OptionsPanel.Visibility == Visibility.Visible;
+            config["panel.tab"] = _optionsTab;
             config["math.vdiv"] = (int)Math.Round(MathVdiv.Value);   // R261: the math trace's own scale persists
             config["math.pos.div"] = MathPosition.Value;   // R74 (C19): the schema's own version — the slider's DIVISIONS, unit-free across app versions (the restore prefers this key; a direct clamp, never a conversion)
             config["math.pos"] = MathPositionOf();   // R268: still VOLTS (compat, byte-unchanged for old readers) — R74: legacy now, SECOND in the restore's preference
@@ -6696,6 +7106,30 @@ namespace Enf.OcsFFT.App.Views
                 if (rateValue > 0) SetRateDial(rateValue);
             }
             if (config.ContainsKey("autoscale")) AutoScaleCheck.IsChecked = CfgBool(config, "autoscale", false);
+            // R664: and the layout is restored — side, both sizes, the open
+            // flag and the tab, each clamped so an old or corrupt session
+            // cannot restore a workbench with no chart in it.
+            if (config.ContainsKey("panel.width"))
+                _optionsPanelWidth = ClampOptionsPanelPx(CfgDouble(config, "panel.width", 330));
+            if (config.ContainsKey("panel.height"))
+                _optionsPanelHeight = ClampOptionsPanelPx(CfgDouble(config, "panel.height", 190));
+            if (config.ContainsKey("panel.open"))
+                SetOptionsPanelOpen(CfgBool(config, "panel.open", true));
+            if (config.ContainsKey("panel.dock"))
+            {
+                int dockIndex = (int)CfgDouble(config, "panel.dock", (double)(int)OptionsDockSide.Right);
+                if (dockIndex < 0 || dockIndex > (int)OptionsDockSide.Bottom) dockIndex = (int)OptionsDockSide.Right;
+                SetOptionsDock((OptionsDockSide)dockIndex);
+            }
+            else
+            {
+                ApplyOptionsDock();   // the sizes alone still have to reach the grid
+            }
+            if (config.ContainsKey("panel.tab"))
+            {
+                int tabIndex = (int)CfgDouble(config, "panel.tab", 2);
+                if (tabIndex >= 0 && tabIndex <= 3) SelectOptionsTab(tabIndex);
+            }
             // R28/V2 S5-06: the acquisition front end comes back with the
             // session. Every read is ContainsKey-guarded (a schema-1 file
             // keeps its defaults for all of these); the ORDER is the law:
@@ -11779,6 +12213,10 @@ namespace Enf.OcsFFT.App.Views
                 text += (text.Length == 0 ? "" : "  ·  ") + _zoomTraceNote;
             if (_mathTraceNote != null)
                 text += (text.Length == 0 ? "" : "  ·  ") + _mathTraceNote;
+            if (_autoScaleTraceNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _autoScaleTraceNote;   // R664 row "Auto-scale Y"
+            if (_trigLevelTraceNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _trigLevelTraceNote;   // R664 row "Trigger channel"
             CaptureTraceHint.Text = text;
             CaptureTraceHint.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -12207,7 +12645,23 @@ namespace Enf.OcsFFT.App.Views
                 ZoneCondition condition = ZoneCondCombo.SelectedIndex == 1
                     ? ZoneCondition.MustNotEnter
                     : ZoneCondition.MustEnter;
-                double[] displayView = Transform(searchChannel, view);   // display volts (the mask convention)
+                // R664 (the option-audit round, row "Zone qualify"): THE
+                // ZONE IS JUDGED IN VOLTS, BECAUSE ITS BOXES ARE VOLTS.
+                // Transform() does NOT return volts despite the old
+                // comment — it returns (raw - position)/vdiv, i.e. the
+                // channel's DIVISIONS, which is exactly what the chart
+                // wants and exactly what a V box does not. So the
+                // shipped 0..10 zone really selected 0..5.000 V at
+                // 500 mV/div, a 0.5..1.0 V zone caught 0.250..0.500 V,
+                // and the error factor IS the rung itself: x0.001 at
+                // 1 mV/div to x5000 at 5 kV/div across the 21-rung
+                // ladder. The Y-POSITION knob — a
+                // display control that touches no sample — slid the
+                // zone up and down the signal. `view` is already the
+                // coupled display volts every other consumer judges
+                // (ApplyChannelFrontEnd ran in place at capture time,
+                // the R260 law), so the zone judges THAT, unscaled.
+                double[] displayView = view;
                 foreach (long fire in fires)
                 {
                     bool qualifies;
@@ -17196,6 +17650,8 @@ namespace Enf.OcsFFT.App.Views
             bool scaleFallback = false;
             int rescued = 0;
             int rescaled = 0;
+            int thinAfter = 0;          // R664: traces still under the 0.5 div readable bar
+            string thinNote = null;     // R664: and WHY the scale could not go finer
             for (int ch = 0; ch < _enable.Length; ch++)
             {
                 if (_enable[ch].IsChecked != true) continue;
@@ -17213,8 +17669,16 @@ namespace Enf.OcsFFT.App.Views
                 double[] window = _deepWindow[ch];
                 if (window != null && window.Length > 0)
                 {
+                    // R664 (row "AUTOSET"): THE WHOLE WINDOW, like Full
+                    // auto-set beside it. The old `window.Length - 4096`
+                    // made the two buttons read different data from the
+                    // same capture — on a 100 000-sample window the
+                    // rescue judged the last 4.1 % of it, so a trace whose
+                    // extremes live anywhere earlier was scaled from a
+                    // span it never showed. TopBase is one O(n) pass and
+                    // this runs once per button press.
                     scan = window;
-                    scan0 = Math.Max(0, window.Length - 4096);
+                    scan0 = 0;
                     scan1 = window.Length - 1;
                 }
                 else if ((_running || _loadedCapture == null) && _deepBuffer[ch].Count > 0)
@@ -17263,7 +17727,19 @@ namespace Enf.OcsFFT.App.Views
                 double onLow = minDiv - posDiv;
                 double onHigh = maxDiv - posDiv;
                 double spanDiv = maxDiv - minDiv;
-                bool visible = onHigh >= -4.5 && onLow <= 4.5;
+                // R664 (row "AUTOSET"): THE GRATICULE IS +/-4, NOT +/-4.5.
+                // The old test asked whether the trace's band intersects
+                // +/-4.5 divisions while the Y axis is pinned to
+                // +/-GraticuleHalfDivisions — so everything parked in the
+                // half-division just beyond either edge was declared
+                // "already on screen and readable" and left there. Measured:
+                // a 2.100 V DC at the shipped 500 mV/div draws at 4.20 div,
+                // which is OFF the glass, and Auto-set answered "every trace
+                // is already on screen — nothing touched". A tolerance on a
+                // RESCUE must make it keener, not blinder, so the test now
+                // uses the real half-height and the tolerance works inward.
+                bool visible = onHigh >= -GraticuleHalfDivisions + AutoSetEdgeToleranceDiv
+                    && onLow <= GraticuleHalfDivisions - AutoSetEdgeToleranceDiv;
                 // R282aa v3 (his bench: Auto-set «هیچ کاری انجام نمیده»
                 // after the never-touch law): a USEFUL trace is never
                 // touched — visible AND a readable span (>= 0.5 div), or
@@ -17292,12 +17768,46 @@ namespace Enf.OcsFFT.App.Views
                     {
                         if (VdivValues[i] >= want) { best = i; break; }   // round UP: always fits
                     }
-                    _vdiv[ch].Value = best;
-                    _position[ch].Value = Math.Max(-5.0, Math.Min(5.0,
+                    double wantPos = Math.Max(-5.0, Math.Min(5.0,
                         0.5 * (min + max) / VdivValues[best]));
+                    // R664 (row "AUTOSET"): REPORT WHAT WAS ACHIEVED, AND
+                    // COUNT ONLY WHAT MOVED. Two separate lies lived here.
+                    // (1) `rescaled++` and `any = true` fired even when the
+                    // chosen rung and position were the ones already set, so
+                    // Auto-set announced "1 trace(s) adjusted — 1 rescaled
+                    // into readability" having written nothing at all.
+                    // (2) `want` is floored by |midline|/4 so the position
+                    // stays inside the +/-5 div slider, which means the
+                    // achieved span is at most 4 x ripple/|offset|: a 10 mV
+                    // ripple on a +1.500 V rail lands 0.0200 div tall — and
+                    // the branch called that readability. Below the 0.5 div
+                    // bar the DC offset is what won, and it is named.
+                    double achievedDiv = (max - min) / VdivValues[best];
+                    bool moved = best != cur || wantPos != _position[ch].Value;
+                    _vdiv[ch].Value = best;
+                    _position[ch].Value = wantPos;
                     sawData = true;
-                    any = true;
-                    rescaled++;
+                    if (moved)
+                    {
+                        any = true;
+                        rescaled++;
+                    }
+                    if (achievedDiv < 0.5)
+                    {
+                        thinAfter++;
+                        if (thinNote == null)
+                        {
+                            thinNote = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                                + " still spans " + achievedDiv.ToString("0.####", CultureInfo.InvariantCulture)
+                                + " div: its "
+                                + KnobFormat.Engineering(0.5 * (min + max), "V")
+                                + " offset holds the scale at "
+                                + KnobFormat.Engineering(VdivValues[best], "V")
+                                + "/div so the position stays reachable — AC-couple the channel "
+                                + "(or raise its external offset) to see the "
+                                + KnobFormat.Engineering(max - min, "V") + " on top of it";
+                        }
+                    }
                     continue;
                 }
                 // the POSITION rescue first — but it must be VERIFIED:
@@ -17312,7 +17822,17 @@ namespace Enf.OcsFFT.App.Views
                         0.5 * (minDiv + maxDiv)));
                     double newLow = minDiv - newPos;
                     double newHigh = maxDiv - newPos;
-                    if (newHigh >= -4.5 && newLow <= 4.5)
+                    // R664 (row "AUTOSET"): THE LANDING TEST IS THE GATE'S
+                    // TEST. While the gate asked +/-4.5 this one agreed with
+                    // it; now that the gate reads the real +/-4 graticule
+                    // with an inward tolerance, a rescue verified at +/-4.5
+                    // could report success with the trace still half a
+                    // division off the glass -- and the next press, judging
+                    // by the keener gate, would "rescue" it again, forever.
+                    // One law in both places: a rescue lands where the gate
+                    // can see it, or it falls through to the scale.
+                    if (newHigh >= -GraticuleHalfDivisions + AutoSetEdgeToleranceDiv
+                        && newLow <= GraticuleHalfDivisions - AutoSetEdgeToleranceDiv)
                     {
                         _position[ch].Value = newPos;
                         rescuedByPosition = true;
@@ -17352,15 +17872,20 @@ namespace Enf.OcsFFT.App.Views
             // handler. Auto-set no longer buys its tidiness with a view
             // reset — his «اتو ست زدم دوباره چنل یک افتاد عقب» linked the
             // restart to the very offset it was curing.
+            // R664: the sentence may not claim a readability the arithmetic
+            // did not reach, and "nothing touched" must mean the traces are
+            // inside the +/-4 graticule, not merely inside +/-4.5.
             ConfigHint.Text = !sawData
                 ? "Auto-set: no channel data yet — Run first."
                 : !any
-                    ? "Auto-set: every trace is already on screen and readable — nothing touched."
+                    ? "Auto-set: every trace is already inside the graticule and readable — nothing touched."
+                      + (thinAfter > 0 && thinNote != null ? "  ·  " + thinNote + "." : "")
                     : "Auto-set: " + (rescued + rescaled).ToString(CultureInfo.InvariantCulture)
                         + " trace(s) adjusted — " + rescaled.ToString(CultureInfo.InvariantCulture)
-                        + " rescaled into readability, " + rescued.ToString(CultureInfo.InvariantCulture)
+                        + " rescaled, " + rescued.ToString(CultureInfo.InvariantCulture)
                         + " rescued into view (useful traces untouched)"
-                      + (scaleFallback ? " — one span forced a V/div change" : "");
+                      + (scaleFallback ? " — one span forced a V/div change" : "")
+                      + (thinAfter > 0 && thinNote != null ? "  ·  " + thinNote + "." : "");
         }
 
         // ==================================================================
@@ -17749,6 +18274,14 @@ namespace Enf.OcsFFT.App.Views
             _mathPendLen = new int[n];
             _mathPendStart = new long[n];
             _mathFedTotal = new long[n];
+            // R664 (row "Filter presets"): the per-channel WARM-UP TAIL —
+            // the settled history a stateful filter must see again before
+            // this tick's samples, so a formula evaluated once per tick
+            // produces the same trace as the same formula evaluated once
+            // over the whole record.
+            _mathWarmBuf = new double[n][];
+            _mathWarmLen = new int[n];
+            _mathWarmWant = 0;
             _mathLastEndIndex = 0;   // R282c: the lag instrument resets with its generation — a reborn fed counter must never be judged against a dead generation's end
         }
 
@@ -17772,6 +18305,9 @@ namespace Enf.OcsFFT.App.Views
             _mathPendLen = null;
             _mathPendStart = null;
             _mathFedTotal = null;
+            _mathWarmBuf = null;     // R664: the warm-up history dies with the queues
+            _mathWarmLen = null;
+            _mathWarmWant = 0;
             _mathLastEndIndex = 0;   // R272b: the lag instrument resets with the queues
         }
 
@@ -17917,6 +18453,36 @@ namespace Enf.OcsFFT.App.Views
             int[] pendLen = _mathPendLen;
             if (pendLen == null || _mathFormula == null) return NoMathSamples;
 
+            // R664 (row "Filter presets"): size the warm-up ONCE per
+            // (formula, rate) pair, not once per tick — the answer only
+            // moves when one of those two moves, and a regex walk 125
+            // times a second for a constant is exactly the kind of cost
+            // the drain path refuses.
+            if (!ReferenceEquals(_mathWarmFormula, _mathFormula) || mathRate != _mathWarmRate)
+            {
+                _mathWarmFormula = _mathFormula;
+                _mathWarmRate = mathRate;
+                int want = MathEngine.FilterWarmupSamples(_mathFormula, mathRate);
+                if (want > MathWarmupCapSamples) want = MathWarmupCapSamples;
+                if (want != _mathWarmWant)
+                {
+                    // A NEW warm-up length is a new experiment: the old
+                    // history is the wrong length and its tail belongs to
+                    // the old filter. Drop it and let the next ticks earn
+                    // the new one back (the prefix is only as long as
+                    // every operand can actually supply).
+                    _mathWarmWant = want;
+                    if (_mathWarmLen != null)
+                    {
+                        for (int ch = 0; ch < _mathWarmLen.Length; ch++)
+                        {
+                            _mathWarmLen[ch] = 0;
+                            if (_mathWarmBuf != null) _mathWarmBuf[ch] = null;
+                        }
+                    }
+                }
+            }
+
             long start = long.MinValue;
             for (int ch = 0; ch < pendLen.Length; ch++)
             {
@@ -17950,6 +18516,37 @@ namespace Enf.OcsFFT.App.Views
                 return NoMathSamples;
             }
 
+            // R664 (the option-audit round, row "Filter presets"): THE
+            // WARM-UP PREFIX. Every filter in the formula language is
+            // stateless between calls — lp() opens each call at
+            // result[0] = samples[0], movavg/envmax/envmin open with
+            // partial edge windows, fir() opens with a zero delay line.
+            // Over a whole capture that is the filter's honest beginning;
+            // over ONE DRAIN TICK it is a restart 125 times a second.
+            // Measured: lp(CH1, 16) at 500 kS/s has a 9.948 ms pole and a
+            // tick is 8 ms, so every tick's output leaps to the input's
+            // instantaneous value and decays to 0.4475 of it before the
+            // next restart — a 125 Hz sawtooth reaching 1.000 V where the
+            // steady-state law says 16.0 mV (63x), on a trace the operator
+            // reads as the filtered signal. The same formula in TRIGGERED
+            // mode was always right, because DrawMath evaluates the whole
+            // window at once; this is what made "math works in trigger
+            // mode" true and rolling math wrong.
+            //
+            // The cure is history, not a different kernel: the settled
+            // tail of what was already evaluated is re-fed ahead of this
+            // tick's samples and its output is discarded. The filters are
+            // untouched.
+            int warmWant = _mathWarmWant;
+            int warm = warmWant;
+            for (int ch = 0; ch < _mathTickBuf.Length && warm > 0; ch++)
+            {
+                if (pendLen[ch] <= 0) continue;
+                int have = _mathWarmLen == null ? 0 : _mathWarmLen[ch];
+                if (have < warm) warm = have;   // every operand must carry the SAME prefix
+            }
+            if (warm < 0) warm = 0;
+
             // the aligned windows into the scratch buffers (reused storage)
             for (int ch = 0; ch < _mathTickBuf.Length; ch++)
             {
@@ -17957,19 +18554,64 @@ namespace Enf.OcsFFT.App.Views
                 long skip = start - _mathPendStart[ch];
                 if (skip >= pendLen[ch]) { _mathTickLen[ch] = 0; pendLen[ch] = 0; continue; }
                 double[] scratch = _mathTickBuf[ch];
-                if (scratch == null || scratch.Length < common)
+                int need = common + warm;
+                if (scratch == null || scratch.Length < need)
                 {
                     int cap = scratch == null ? 4096 : scratch.Length;
-                    while (cap < common) cap *= 2;
+                    while (cap < need) cap *= 2;
                     scratch = new double[cap];
                     _mathTickBuf[ch] = scratch;
                 }
-                Array.Copy(_mathPendBuf[ch], (int)skip, scratch, 0, common);
-                _mathTickLen[ch] = common;
+                if (warm > 0)
+                {
+                    double[] history = _mathWarmBuf[ch];
+                    Array.Copy(history, _mathWarmLen[ch] - warm, scratch, 0, warm);
+                }
+                Array.Copy(_mathPendBuf[ch], (int)skip, scratch, warm, common);
+                _mathTickLen[ch] = common + warm;
             }
 
-            double[] result = MathEngine.EvaluateCommonPrefix(_mathFormula,
+            double[] warmed = MathEngine.EvaluateCommonPrefix(_mathFormula,
                 _mathTickNames, _mathTickBuf, _mathTickLen, mathRate);
+            // R664: the warm-up's own output is NOT the user's trace — it
+            // is the price of a settled filter, and it is dropped here.
+            double[] result = warmed;
+            if (warm > 0 && warmed != null && warmed.Length >= warm)
+            {
+                result = new double[warmed.Length - warm];
+                Array.Copy(warmed, warm, result, 0, result.Length);
+            }
+            // R664: remember this tick's INPUT tail as the next tick's
+            // history (the input, never the output — a filter warms up on
+            // what it was fed).
+            if (warmWant > 0 && _mathWarmBuf != null)
+            {
+                for (int ch = 0; ch < _mathTickBuf.Length; ch++)
+                {
+                    if (_mathTickLen[ch] <= 0) continue;
+                    double[] history = _mathWarmBuf[ch];
+                    if (history == null || history.Length != warmWant)
+                    {
+                        history = new double[warmWant];
+                        _mathWarmBuf[ch] = history;
+                        _mathWarmLen[ch] = 0;
+                    }
+                    int fed = _mathTickLen[ch];
+                    double[] scratch = _mathTickBuf[ch];
+                    if (fed >= warmWant)
+                    {
+                        Array.Copy(scratch, fed - warmWant, history, 0, warmWant);
+                        _mathWarmLen[ch] = warmWant;
+                    }
+                    else
+                    {
+                        int keep = Math.Min(_mathWarmLen[ch], warmWant - fed);
+                        if (keep > 0) Array.Copy(history, _mathWarmLen[ch] - keep, history, 0, keep);
+                        Array.Copy(scratch, 0, history, keep, fed);
+                        _mathWarmLen[ch] = keep + fed;
+                    }
+                }
+            }
 
             // consume the evaluated windows (+ the stale skips); tails stay
             for (int ch = 0; ch < pendLen.Length; ch++)
@@ -18068,8 +18710,78 @@ namespace Enf.OcsFFT.App.Views
         {
             if (TrigCouplingCombo == null || TrigRejectUnit == null) return;
             int couplingIndex = Math.Max(0, TrigCouplingCombo.SelectedIndex);
+            // R664 (the option-audit round, row "Trigger coupling"): ONE
+            // BOX, TWO UNITS — AND THE VALUE MUST NOT CROSS BETWEEN THEM.
+            // TrigRejectBox is a hysteresis band in VOLTS under Noise
+            // reject and an integer SAMPLE COUNT under HF reject, and
+            // UpdateCouplingUnit used to flip the label beside it and
+            // nothing else. So Noise reject's perfectly good "0.05" was
+            // re-read by ParseInt(..., 2, 1, 1000000, ...) the moment the
+            // operator picked HF reject: "HF-reject width must be a whole
+            // number", and because TryReadTriggerOptions fails as ONE
+            // unit, that refusal rejected the WHOLE trigger update —
+            // level, edge, holdoff and all. Each unit keeps its own
+            // remembered text now, and switching units re-seeds the box
+            // from the right memory.
+            if (_rejectUnitIndex != couplingIndex)
+            {
+                if (TrigRejectBox != null)
+                {
+                    // remember what the OUTGOING unit was showing
+                    if (_rejectUnitIndex == 2) _rejectBandText = TrigRejectBox.Text;
+                    else if (_rejectUnitIndex == 3) _rejectWidthText = TrigRejectBox.Text;
+                    if (couplingIndex == 2) TrigRejectBox.Text = _rejectBandText;
+                    else if (couplingIndex == 3) TrigRejectBox.Text = _rejectWidthText;
+                }
+                _rejectUnitIndex = couplingIndex;
+            }
+            bool used = couplingIndex == 2 || couplingIndex == 3;
             TrigRejectUnit.Text = couplingIndex == 3 ? "samples"
                 : couplingIndex == 2 ? "V" : "";
+            if (TrigRejectBox != null)
+            {
+                // R664: DC and AC read nothing from this box — a live,
+                // editable control that changes nothing is the defect the
+                // audit named. It is disabled, and it says why.
+                TrigRejectBox.IsEnabled = used;
+                TrigRejectBox.ToolTip = couplingIndex == 2
+                    ? "Noise reject: the hysteresis BAND in volts — an excursion beyond it arms the trigger, "
+                      + "so hair-crossing wiggles never fire."
+                    : couplingIndex == 3
+                        ? "HF reject: the sustained width in SAMPLES — both runs around the level must outlive it. "
+                          + DescribeRejectWidthTime()
+                        : "Unused by " + (couplingIndex == 1 ? "AC" : "DC")
+                          + " coupling — pick Noise reject (a band in volts) or HF reject (a width in samples) to set it.";
+            }
+            // R664: the HF width is a SAMPLE COUNT, so the time it means
+            // moves with the sample-rate dial — 2 samples is 2 us at
+            // 1 MS/s and 200 us at 10 kS/s. Say the time next to the unit.
+            if (TrigRejectUnit != null)
+            {
+                TrigRejectUnit.ToolTip = couplingIndex == 3 ? DescribeRejectWidthTime() : null;
+            }
+        }
+
+        /// <summary>R664 (row "Trigger coupling"): what the HF-reject
+        /// width is in TIME at the rate now selected. The engine counts
+        /// samples (CoupledEdgeDetector's sustained run), which is the
+        /// right unit for the comparator and the wrong one for the
+        /// operator: the same "2" rejects glitches under 2 us at 1 MS/s
+        /// and under 200 us at 10 kS/s, and the panel never said
+        /// so.</summary>
+        private string DescribeRejectWidthTime()
+        {
+            double fs = _activeSampleRate > 0 ? _activeSampleRate : SelectedSampleRate();
+            int width;
+            if (!int.TryParse((TrigRejectBox == null ? "" : TrigRejectBox.Text ?? "").Trim(),
+                    NumberStyles.Integer, CultureInfo.InvariantCulture, out width) || width < 1 || !(fs > 0))
+            {
+                return "At the current sample rate each sample is one rejection step, so this width is a TIME "
+                    + "that moves with the rate dial.";
+            }
+            return "At " + KnobFormat.Engineering(fs, "S/s") + " that is "
+                + KnobFormat.Engineering(width / fs, "s")
+                + " — the width is in SAMPLES, so changing the sample rate changes the glitch it rejects.";
         }
 
         // ------------------------------------------------------------------
@@ -18149,7 +18861,51 @@ namespace Enf.OcsFFT.App.Views
             ComboEventsPanel.Visibility = type == 10 ? Visibility.Visible : Visibility.Collapsed;
             SetupHoldTrigPanel.Visibility = type == 11 ? Visibility.Visible : Visibility.Collapsed;
             HoldoffTrigPanel.Visibility = (type != 0 && type != 2) ? Visibility.Visible : Visibility.Collapsed;
+            // R664 (the option-audit round, row "Trigger coupling"): THE
+            // COUPLING KNOB BELONGS TO THE EDGE FAMILY AND TO NOTHING
+            // ELSE. All nine _trigCoupling read sites are gated on
+            // `type == 0`, BuildAdvancedTrigger (cases 1..11) never looks
+            // at it, and next_trigBand/next_trigStable are parsed only
+            // under type == 0 — so for eleven of the twelve families this
+            // combo was fully visible, fully enabled, and inert. An
+            // operator on Pulse or Runt who set "Noise rej" to clean up a
+            // dirty edge got exactly nothing, with no refusal to read.
+            // The twelfth family keeps it; the other eleven see it
+            // disabled, with the reason in its tooltip and the
+            // hysteresis box beside it (R654's knob) as the control that
+            // DOES work there.
+            if (TrigCouplingCombo != null)
+            {
+                bool couplingUsed = type == 0;
+                TrigCouplingCombo.IsEnabled = couplingUsed;
+                if (!couplingUsed)
+                {
+                    TrigCouplingCombo.ToolTip = "Trigger coupling applies to the EDGE family only — this "
+                        + "family builds its own comparator and never reads it. Use the Hysteresis box "
+                        + "on this row for a Schmitt band here.";
+                }
+                else
+                {
+                    TrigCouplingCombo.ToolTip = EdgeCouplingTooltip;
+                }
+                if (TrigCouplingLabel != null) TrigCouplingLabel.Opacity = couplingUsed ? 1.0 : 0.5;
+                if (TrigRejectBox != null && !couplingUsed) TrigRejectBox.IsEnabled = false;
+                if (couplingUsed) UpdateCouplingUnit();
+            }
+            UpdateTriggerLevelMarker();   // R664 row "Trigger channel": the level guide follows the family
         }
+
+        /// <summary>R664: the Edge family's coupling tooltip, held in one
+        /// place because UpdateTriggerControls swaps it out for the
+        /// "this family ignores it" text and has to be able to put the
+        /// real one back.</summary>
+        private const string EdgeCouplingTooltip =
+            "R180 trigger coupling (the Edge family only): DC = the classic rule; AC = the level "
+            + "re-referenced by the whole capture's mean (file replay only — a live stream cannot know "
+            + "the mean); Noise reject = armed hysteresis, an excursion beyond the band arms the trigger; "
+            + "HF reject = the sustained crossing, both runs around the level must outlive the width. "
+            + "The box beside it is the band in VOLTS (Noise) or the width in SAMPLES (HF) — two units, "
+            + "one box, each with its own remembered value since R664.";
 
         // ------------------------------------------------------------------
         // R171: the shared family factories — ONE mapping from the trigger
@@ -18387,11 +19143,13 @@ namespace Enf.OcsFFT.App.Views
         private void OnAutoScaleChanged(object sender, RoutedEventArgs e)
         {
             if (ScopeChart == null) return;
-            if (_running)
-            {
-                ApplyGraticule();
-            }
-            else if (_loadedCapture != null)
+            // R664: the axis follows the checkbox IMMEDIATELY. The old
+            // shape applied it only while running or with a file open, so
+            // ticking the box over a stopped live trace left the axis
+            // pinned at +/-4 until the next Run — the control looked dead
+            // in exactly the state an operator uses to study a capture.
+            ApplyGraticule();
+            if (!_running && _loadedCapture != null)
             {
                 DisplayLoadedCapture();
             }
