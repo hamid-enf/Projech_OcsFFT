@@ -38,6 +38,7 @@ If the toolchain cannot do it, this fails LOUDLY rather than skipping,
 because a skipped sanitizer that nobody notices is how the audit's
 overwrite survived.
 """
+import glob
 import os
 import re
 import shutil
@@ -61,6 +62,9 @@ RUN_SH = os.path.join(TESTS, "run.sh")
 # running it). The floors are the counts measured in R670; they are a
 # RATCHET, so raise them when a round adds assertions and never lower them
 # to make a red run green.
+# R672 (X1): the glue suite's own ratchet.
+GLUE_FLOOR = 47
+
 EXPECTED = (
     ("firmware/enf host tests", 2, 655),        # plain -O2, then ASan/UBSan
     ("firmware/enf FFTA parity tests", 2, 34),  # portable fallback, then CMSIS
@@ -119,6 +123,62 @@ def main():
         if hits:
             print("  OK  %-34s %s" % (label, " and ".join(
                 "%s/%s" % h for h in hits)))
+
+    # ---- R672 (X1/B6): the P/Invoke glue ------------------------------
+    #
+    # libs/FFT_lib/glue/ffta_csharp_glue.c is the C that runs INSIDE the
+    # application's process. Until this round it was the only C in the
+    # tree that nothing compiled: its only build is a Windows .bat run by
+    # hand. It is also the only C that can kill the app outright, with no
+    # managed frame to show for it -- which is what X1 records
+    # (0xc0000005 in CoreCLR, cause unknown). The untested file and the
+    # unexplained exception code were the same file.
+    glue_dir = os.path.join(ROOT, "libs", "FFT_lib")
+    glue_test = os.path.join(glue_dir, "tests", "test_glue_host.c")
+    if not os.path.exists(glue_test):
+        problems.append("the FFTA glue test is missing: " + glue_test)
+    else:
+        srcs = sorted(glob.glob(os.path.join(glue_dir, "src", "*.c")))
+        base = [cc, "-std=gnu99", "-Wall", "-Wextra", "-Werror",
+                "-I" + os.path.join(glue_dir, "include"),
+                "-I" + os.path.join(glue_dir, "glue"),
+                glue_test, os.path.join(glue_dir, "glue",
+                                        "ffta_csharp_glue.c")] + srcs
+        # plain, then ASan/UBSan -- the sanitized run is not decoration
+        # here: the first form of this fix was a magic cookie read out of
+        # the freed handle, which passed plain and which ASan correctly
+        # called a heap-use-after-free. The guard would have become the
+        # crash it was added to prevent.
+        for tag, extra in (("plain", ["-O2"]),
+                           ("sanitized", ["-O1", "-g",
+                                          "-fsanitize=address,undefined"])):
+            exe = os.path.join(tempfile.gettempdir(), "enf_glue_" + tag)
+            cp = subprocess.run(base + extra + ["-o", exe, "-lm"],
+                                capture_output=True, text=True)
+            if cp.returncode != 0:
+                problems.append("the FFTA glue (%s) does not compile: %s"
+                                % (tag, (cp.stderr or "").strip()[:300]))
+                continue
+            rp = subprocess.run([exe], capture_output=True, text=True,
+                                timeout=300)
+            gout = (rp.stdout or "") + (rp.stderr or "")
+            m = re.search(r"glue host tests: (\d+) passed, (\d+) failed",
+                          gout)
+            if rp.returncode != 0 or not m or m.group(2) != "0":
+                problems.append("FFTA glue tests (%s) failed: %s"
+                                % (tag, gout.strip()[-400:]))
+            elif int(m.group(1)) < GLUE_FLOOR:
+                problems.append("FFTA glue tests (%s) ran only %s assertions, "
+                                "below the %d this suite is known to contain"
+                                % (tag, m.group(1), GLUE_FLOOR))
+            else:
+                print("  OK  %-34s %s/%s (%s)"
+                      % ("FFTA C# glue tests", m.group(1),
+                         int(m.group(1)) + int(m.group(2)), tag))
+            try:
+                os.unlink(exe)
+            except OSError:
+                pass
 
     # ---- R671 (B29): can this CI actually FAIL? -----------------------
     #

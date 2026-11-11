@@ -356,12 +356,43 @@ namespace Enf.OcsFFT.Core.Fft
         private IntPtr _handle;
         private readonly int _fftSize;
 
+        /// <summary>
+        /// R672 (X1): every native call goes through here.
+        ///
+        /// Dispose() zeroes _handle, and the glue answers -1 for a NULL
+        /// handle, so a use-after-dispose used to travel a long way before
+        /// it meant anything: Bins returned -1, GetMagnitude did
+        /// `new float[-1]`, and the caller saw an OverflowException from
+        /// an array constructor with no hint that a disposed session was
+        /// the cause. Worse, the value is only -1 when the pointer is
+        /// NULL; a reader that captured _handle BEFORE the Dispose holds
+        /// a live-looking pointer into freed memory, and the glue
+        /// (measured, R672) answered 513 bins from the dead block and
+        /// 757,935,406 once the allocator reused it -- a bin count the
+        /// line below would turn into a 3 GB allocation.
+        ///
+        /// The native side now refuses a stale handle, and this is the
+        /// managed half of the same fence: a disposed session says so, in
+        /// the language of the platform, at the first call.
+        /// </summary>
+        private IntPtr Live()
+        {
+            IntPtr h = _handle;
+            if (h == IntPtr.Zero)
+            {
+                throw new ObjectDisposedException("FftaSession",
+                    "The FFTA session was disposed; a Stop that races a reader " +
+                    "must not reach the native DLL (R672/X1).");
+            }
+            return h;
+        }
+
         /// <summary>FFT size N (power of two).</summary>
         public int FftSize { get { return _fftSize; } }
         /// <summary>One-sided bin count (N/2 + 1).</summary>
-        public int Bins { get { return FftaNative.Bins(_handle); } }
+        public int Bins { get { return FftaNative.Bins(Live()); } }
         /// <summary>Measured coherent gain of the configured window.</summary>
-        public double CoherentGain { get { return FftaNative.CoherentGain(_handle); } }
+        public double CoherentGain { get { return FftaNative.CoherentGain(Live()); } }
 
         /// <summary>Create a session; throws when the DLL is missing or the config is invalid.</summary>
         public FftaSession(int fftSize, double sampleRateHz, WindowKind window)
@@ -387,7 +418,7 @@ namespace Enf.OcsFFT.Core.Fft
         {
             if (input == null) throw new ArgumentNullException("input");
             if (input.Length != _fftSize) throw new ArgumentException("Input length must equal the FFT size.");
-            int rc = FftaNative.Process(_handle, input, (uint)_fftSize);
+            int rc = FftaNative.Process(Live(), input, (uint)_fftSize);
             if (rc != 0) throw new InvalidOperationException("FFTA_ProcessF32 failed: " + rc);
         }
 
@@ -396,7 +427,7 @@ namespace Enf.OcsFFT.Core.Fft
         {
             var re = new float[Bins];
             var im = new float[Bins];
-            int n = FftaNative.GetSpectrum(_handle, re, im, re.Length);
+            int n = FftaNative.GetSpectrum(Live(), re, im, re.Length);
             if (n < 0) throw new InvalidOperationException("GetSpectrum failed: " + n);
             return re;
         }
@@ -406,7 +437,7 @@ namespace Enf.OcsFFT.Core.Fft
         {
             var re = new float[Bins];
             var im = new float[Bins];
-            int n = FftaNative.GetSpectrum(_handle, re, im, re.Length);
+            int n = FftaNative.GetSpectrum(Live(), re, im, re.Length);
             if (n < 0) throw new InvalidOperationException("GetSpectrum failed: " + n);
             return im;
         }
@@ -421,7 +452,7 @@ namespace Enf.OcsFFT.Core.Fft
         {
             re = new float[Bins];
             im = new float[Bins];
-            int n = FftaNative.GetSpectrum(_handle, re, im, re.Length);
+            int n = FftaNative.GetSpectrum(Live(), re, im, re.Length);
             if (n < 0) throw new InvalidOperationException("GetSpectrum failed: " + n);
         }
 
@@ -429,19 +460,19 @@ namespace Enf.OcsFFT.Core.Fft
         public float[] GetMagnitude()
         {
             var mag = new float[Bins];
-            int n = FftaNative.GetMagnitude(_handle, mag, mag.Length);
+            int n = FftaNative.GetMagnitude(Live(), mag, mag.Length);
             if (n < 0) throw new InvalidOperationException("GetMagnitude failed: " + n);
             return mag;
         }
 
         /// <summary>Fundamental frequency in Hz (max-bin peak detection, like the C# engine).</summary>
-        public double FundamentalHz { get { return FftaNative.FundamentalHz(_handle); } }
+        public double FundamentalHz { get { return FftaNative.FundamentalHz(Live()); } }
 
         /// <summary>Fundamental PEAK amplitude (CG-compensated).</summary>
-        public double FundamentalAmplitude { get { return FftaNative.FundamentalAmplitude(_handle); } }
+        public double FundamentalAmplitude { get { return FftaNative.FundamentalAmplitude(Live()); } }
 
         /// <summary>THD in percent (harmonics 2..8, exact bins — like the C# engine).</summary>
-        public double ThdPercent { get { return FftaNative.ThdPercent(_handle); } }
+        public double ThdPercent { get { return FftaNative.ThdPercent(Live()); } }
 
         /// <summary>
         /// Switch the FFT backend of this session. Returns false (and keeps the
@@ -451,7 +482,7 @@ namespace Enf.OcsFFT.Core.Fft
         /// </summary>
         public bool SetBackend(FftaBackendKind backend)
         {
-            int rc = FftaNative.SetBackend(_handle, (int)backend);
+            int rc = FftaNative.SetBackend(Live(), (int)backend);
             return rc == 0;
         }
 
@@ -465,7 +496,7 @@ namespace Enf.OcsFFT.Core.Fft
         public double[] GetStageProfileMicros()
         {
             var slots = new ulong[14];
-            int n = FftaNative.GetStageProfile(_handle, slots, slots.Length);
+            int n = FftaNative.GetStageProfile(Live(), slots, slots.Length);
             if (n == 0) return null;
             if (n < 0) throw new InvalidOperationException("GetStageProfile failed: " + n);
             var micros = new double[14];
@@ -485,7 +516,7 @@ namespace Enf.OcsFFT.Core.Fft
                 throw new ArgumentException("re/im must hold N/2+1 bins.");
             }
             var output = new float[_fftSize];
-            int rc = FftaNative.Inverse(_handle, re, im, re.Length, output, output.Length);
+            int rc = FftaNative.Inverse(Live(), re, im, re.Length, output, output.Length);
             if (rc != 0) throw new InvalidOperationException("FFTA_InverseF32 failed: " + rc);
             return output;
         }

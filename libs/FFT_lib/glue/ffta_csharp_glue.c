@@ -33,7 +33,37 @@
   #define FFTA_GLUE_API
 #endif
 
+/* R672 (X1): a liveness cookie, and why a flat C API needs one.
+ *
+ * Every entry point below used to validate its handle with `if (!h)`.
+ * That catches the NULL a disposed C# wrapper passes, and nothing else.
+ * It cannot catch the case that actually crashes: a handle the caller
+ * still holds after Destroy -- a Stop racing a reader, which is the one
+ * sequence the FftaSession doc comment warns about ("Not thread-safe")
+ * and nothing enforces.
+ *
+ * MEASURED on this glue, host build, before this fix:
+ *   - Destroy, then read:              FftaCs_Bins -> 513, the RIGHT
+ *     answer out of freed memory, so the bug is invisible;
+ *   - Destroy, heap reuses the block:  FftaCs_Bins -> 757,935,406.
+ *     The C# wrapper does `new float[Bins]`, so that is a 3 GB
+ *     allocation driven by a freed byte pattern; a value that merely
+ *     LOOKS sane instead memcpy's freed memory into the managed heap.
+ *     An intermittent 0xc0000005 inside CoreCLR with no managed frame
+ *     is exactly what that produces, and exactly what X1 records.
+ *
+ * A cookie cannot make use-after-free safe -- nothing in C can. It
+ * makes it LOUD: the magic is cleared before the free, so a stale
+ * handle is refused with -1 instead of answering from a dead object,
+ * and the remaining hole (a reused block that happens to hold the magic
+ * at the same offset) is a vanishing fraction of the window that is
+ * open today. */
+#define FFTA_CS_MAGIC_LIVE  0x46465441u  /* "AFFF" */
+#define FFTA_CS_MAGIC_DEAD  0xDEAD5A5Au
+
 typedef struct {
+    uint32_t magic;         /* R672 (X1): FIRST member, so a freed block
+                             * that is partially reused still trips it */
     FFTA_Context ctx;
     FFTA_Result result;
     FFTA_WorkBuffersF32 work;
@@ -43,6 +73,67 @@ typedef struct {
     void* backendState;     /* stage 5.6: FFTA_CmsisRfftF32State */
     uint32_t fftSize;
 } FftaCsHandle;
+
+/* R672 (X1): the registry, and why it is a registry and not a cookie.
+ *
+ * The obvious guard is a magic field in the handle, cleared before the
+ * free. It works, and AddressSanitizer is right to reject it: reading
+ * h->magic to discover that h was freed IS a use-after-free, and this
+ * repository runs its suites under ASan/UBSan precisely so that "works
+ * in practice" does not get to be the standard. Under a hardened
+ * allocator that unmaps the page, the check itself faults -- the guard
+ * becomes the crash it was added to prevent. (Measured: ASan reported
+ * heap-use-after-free INSIDE the cookie check, R672.)
+ *
+ * So liveness is decided WITHOUT touching the caller's pointer: every
+ * live handle is listed here, and the gate is a pointer-identity scan.
+ * A stale pointer is simply absent, and nothing reads through it.
+ *
+ * Honest limits, stated rather than papered over:
+ *   - ABA: if a later Create lands on the same address, a stale caller
+ *     reaches that NEW session instead of being refused. It gets valid
+ *     data from the wrong object -- still no access violation, which is
+ *     what this round is about.
+ *   - the scan is not atomic. Slot writes are pointer-sized and aligned,
+ *     so a racing reader sees either the old or the new value, never a
+ *     torn one; that closes the crash, not the race.
+ *   - the table is fixed: Create refuses beyond FFTA_CS_MAX_LIVE rather
+ *     than grow a structure the caller cannot see. */
+#define FFTA_CS_MAX_LIVE 64
+static void* g_ffta_cs_live[FFTA_CS_MAX_LIVE];
+
+static int ffta_cs_register(void* h)
+{
+    int i;
+    for (i = 0; i < FFTA_CS_MAX_LIVE; ++i) {
+        if (g_ffta_cs_live[i] == NULL) { g_ffta_cs_live[i] = h; return 1; }
+    }
+    return 0;
+}
+
+static void ffta_cs_unregister(void* h)
+{
+    int i;
+    for (i = 0; i < FFTA_CS_MAX_LIVE; ++i) {
+        if (g_ffta_cs_live[i] == h) { g_ffta_cs_live[i] = NULL; return; }
+    }
+}
+
+static FftaCsHandle* ffta_cs_live(void* handle)
+{
+    int i;
+    if (!handle) return NULL;
+    for (i = 0; i < FFTA_CS_MAX_LIVE; ++i) {
+        if (g_ffta_cs_live[i] == handle) {
+            /* membership proves the object is alive, so the cookie can
+             * now be read safely -- it catches a pointer that never came
+             * from FftaCs_Create at all. */
+            FftaCsHandle* h = (FftaCsHandle*)handle;
+            return (h->magic == FFTA_CS_MAGIC_LIVE) ? h : NULL;
+        }
+    }
+    return NULL;
+}
 
 FFTA_GLUE_API int FftaCs_Probe(void)
 {
@@ -112,13 +203,27 @@ FFTA_GLUE_API void* FftaCs_Create(uint32_t fftSize, float samplingFrequency, int
     }
     h->cfg = cfg;
     h->fftSize = fftSize;
+    h->magic = FFTA_CS_MAGIC_LIVE;   /* R672 (X1): last, so a half-built
+                                      * handle never passes the gate */
+    if (!ffta_cs_register(h)) {      /* R672: table full -> refuse cleanly */
+        h->magic = FFTA_CS_MAGIC_DEAD;
+        free(h->work.time); free(h->work.window); free(h->work.spectrum);
+        free(h->work.magnitude); free(h->work.phase);
+        free(h->backendScratch); free(h->backendState); free(h);
+        return NULL;
+    }
     return h;
 }
 
 FFTA_GLUE_API void FftaCs_Destroy(void* handle)
 {
-    FftaCsHandle* h = (FftaCsHandle*)handle;
-    if (!h) return;
+    FftaCsHandle* h = ffta_cs_live(handle);
+    if (!h) return;                 /* R672: NULL, stale, or a second
+                                     * Destroy -- all no-ops now */
+    ffta_cs_unregister(h);          /* R672: delist BEFORE the free, so no
+                                     * reader is ever sent down a pointer
+                                     * that is already dead */
+    h->magic = FFTA_CS_MAGIC_DEAD;
     free(h->work.time); free(h->work.window); free(h->work.spectrum);
     free(h->work.magnitude); free(h->work.phase);
     free(h->backendScratch); free(h->backendState);
@@ -127,7 +232,7 @@ FFTA_GLUE_API void FftaCs_Destroy(void* handle)
 
 FFTA_GLUE_API int FftaCs_Process(void* handle, const float* input, uint32_t length)
 {
-    FftaCsHandle* h = (FftaCsHandle*)handle;
+    FftaCsHandle* h = ffta_cs_live(handle);
     if (!h || !input) return -1;
     if (length != h->fftSize) return -2;
     int rc = (int)FFTA_ProcessF32(&h->ctx, input, length, &h->result);
@@ -140,18 +245,25 @@ FFTA_GLUE_API int FftaCs_Process(void* handle, const float* input, uint32_t leng
 
 FFTA_GLUE_API int FftaCs_Bins(void* handle)
 {
-    FftaCsHandle* h = (FftaCsHandle*)handle;
+    FftaCsHandle* h = ffta_cs_live(handle);
     if (!h) return -1;
     return (int)(h->fftSize / 2u + 1u);
 }
 
 FFTA_GLUE_API int FftaCs_GetSpectrum(void* handle, float* re, float* im, int capacity)
 {
-    FftaCsHandle* h = (FftaCsHandle*)handle;
+    FftaCsHandle* h = ffta_cs_live(handle);
     if (!h || !re || !im) return -1;
     const uint32_t bins = h->fftSize / 2u + 1u;
     if ((uint32_t)capacity < bins) return -2;
     const FFTA_Complex32* s = FFTA_GetSpectrumF32(&h->ctx);
+    /* R672 (X1): this getter is documented NULLABLE -- it answers NULL
+     * for a context whose init failed, and FFTA_InitF32 memsets the
+     * context BEFORE several of its own failure returns, so "live
+     * handle, dead context" is a state the library can really be in.
+     * Dereferencing it is an access violation in a DLL with no stack to
+     * show for it. */
+    if (!s) return -5;
     for (uint32_t k = 0; k < bins; ++k) {
         re[k] = s[k].re;
         im[k] = s[k].im;
@@ -161,43 +273,44 @@ FFTA_GLUE_API int FftaCs_GetSpectrum(void* handle, float* re, float* im, int cap
 
 FFTA_GLUE_API int FftaCs_GetMagnitude(void* handle, float* magnitude, int capacity)
 {
-    FftaCsHandle* h = (FftaCsHandle*)handle;
+    FftaCsHandle* h = ffta_cs_live(handle);
     if (!h || !magnitude) return -1;
     const uint32_t bins = h->fftSize / 2u + 1u;
     if ((uint32_t)capacity < bins) return -2;
     const float* m = FFTA_GetMagnitudeF32(&h->ctx);
+    if (!m) return -5;   /* R672 (X1): nullable, see FftaCs_GetSpectrum */
     memcpy(magnitude, m, bins * sizeof(float));
     return (int)bins;
 }
 
 FFTA_GLUE_API float FftaCs_FundamentalHz(void* handle)
 {
-    FftaCsHandle* h = (FftaCsHandle*)handle;
+    FftaCsHandle* h = ffta_cs_live(handle);   /* R672 (X1) */
     return h ? h->result.FundamentalFrequency : 0.0f;
 }
 
 FFTA_GLUE_API float FftaCs_FundamentalAmplitude(void* handle)
 {
-    FftaCsHandle* h = (FftaCsHandle*)handle;
+    FftaCsHandle* h = ffta_cs_live(handle);   /* R672 (X1) */
     return h ? h->result.FundamentalAmplitude : 0.0f;
 }
 
 FFTA_GLUE_API float FftaCs_ThdPercent(void* handle)
 {
-    FftaCsHandle* h = (FftaCsHandle*)handle;
+    FftaCsHandle* h = ffta_cs_live(handle);   /* R672 (X1) */
     return h ? h->result.THDPercent : 0.0f;
 }
 
 FFTA_GLUE_API float FftaCs_CoherentGain(void* handle)
 {
-    FftaCsHandle* h = (FftaCsHandle*)handle;
+    FftaCsHandle* h = ffta_cs_live(handle);   /* R672 (X1) */
     return h ? h->ctx.coherentGain : 0.0f;
 }
 
 FFTA_GLUE_API int FftaCs_Inverse(void* handle, const float* re, const float* im, int bins,
                    float* timeOutput, int outputLength)
 {
-    FftaCsHandle* h = (FftaCsHandle*)handle;
+    FftaCsHandle* h = ffta_cs_live(handle);
     if (!h || !re || !im || !timeOutput) return -1;
     const uint32_t need = h->fftSize / 2u + 1u;
     if ((uint32_t)bins < need || (uint32_t)outputLength < h->fftSize) return -2;
@@ -287,7 +400,7 @@ FFTA_GLUE_API int FftaCs_BuildInfo(char* buffer, int capacity)
  * -4 when fftSize < 32 (arm_rfft_fast minimum); -5 re-init failed. */
 FFTA_GLUE_API int FftaCs_SetBackend(void* handle, int backend)
 {
-    FftaCsHandle* h = (FftaCsHandle*)handle;
+    FftaCsHandle* h = ffta_cs_live(handle);
     if (!h) return -1;
     if (backend != 0 && backend != 1) return -2;
 #ifdef FFTA_USE_CMSIS_DSP
@@ -322,7 +435,14 @@ FFTA_GLUE_API int FftaCs_Q15Spectrum(const float* input, uint32_t length,
     if ((uint32_t)capacity < bins) return -2;
 
     int16_t* qin = (int16_t*)malloc(length * sizeof(int16_t));
-    int16_t* ws = (int16_t*)malloc(3u * length * sizeof(int16_t));
+    /* R672: ask the library how much workspace it needs. This read
+     * `3u * length`, which is what FFTA_FixedFftQ15WorkspaceU16()
+     * returns TODAY -- a duplicated constant, not a mechanism. The
+     * day the kernel needs more, the library grows and this buffer
+     * does not, and a fixed-point FFT writes past the end of a heap
+     * block inside a DLL. */
+    const uint32_t wslen = FFTA_FixedFftQ15WorkspaceU16(length);
+    int16_t* ws = (int16_t*)malloc(wslen * sizeof(int16_t));
     int16_t* qre = (int16_t*)malloc(bins * sizeof(int16_t));
     int16_t* qim = (int16_t*)malloc(bins * sizeof(int16_t));
     if (!qin || !ws || !qre || !qim) {
@@ -330,7 +450,7 @@ FFTA_GLUE_API int FftaCs_Q15Spectrum(const float* input, uint32_t length,
         return -4;
     }
     FFTA_F32ArrayToQ15(input, qin, length);
-    FFTA_Status st = FFTA_FixedFftQ15(qin, length, qre, qim, ws, 3u * length);
+    FFTA_Status st = FFTA_FixedFftQ15(qin, length, qre, qim, ws, wslen);
     if (st == FFTA_OK) {
         for (uint32_t k = 0; k < bins; ++k) {
             outRe[k] = FFTA_Q15ToF32(qre[k]) * (float)length;
@@ -351,7 +471,14 @@ FFTA_GLUE_API int FftaCs_Q31Spectrum(const float* input, uint32_t length,
     if ((uint32_t)capacity < bins) return -2;
 
     int32_t* qin = (int32_t*)malloc(length * sizeof(int32_t));
-    int32_t* ws = (int32_t*)malloc(3u * length * sizeof(int32_t));
+    /* R672: ask the library how much workspace it needs. This read
+     * `3u * length`, which is what FFTA_FixedFftQ31WorkspaceU32()
+     * returns TODAY -- a duplicated constant, not a mechanism. The
+     * day the kernel needs more, the library grows and this buffer
+     * does not, and a fixed-point FFT writes past the end of a heap
+     * block inside a DLL. */
+    const uint32_t wslen = FFTA_FixedFftQ31WorkspaceU32(length);
+    int32_t* ws = (int32_t*)malloc(wslen * sizeof(int32_t));
     int32_t* qre = (int32_t*)malloc(bins * sizeof(int32_t));
     int32_t* qim = (int32_t*)malloc(bins * sizeof(int32_t));
     if (!qin || !ws || !qre || !qim) {
@@ -359,7 +486,7 @@ FFTA_GLUE_API int FftaCs_Q31Spectrum(const float* input, uint32_t length,
         return -4;
     }
     FFTA_F32ArrayToQ31(input, qin, length);
-    FFTA_Status st = FFTA_FixedFftQ31(qin, length, qre, qim, ws, 3u * length);
+    FFTA_Status st = FFTA_FixedFftQ31(qin, length, qre, qim, ws, wslen);
     if (st == FFTA_OK) {
         for (uint32_t k = 0; k < bins; ++k) {
             outRe[k] = FFTA_Q31ToF32(qre[k]) * (float)length;
@@ -375,7 +502,7 @@ FFTA_GLUE_API int FftaCs_Q31Spectrum(const float* input, uint32_t length,
  * the caller shows "profiling off"), negative on argument errors. */
 FFTA_GLUE_API int FftaCs_GetStageProfile(void* handle, uint64_t* slots, int capacity)
 {
-    FftaCsHandle* h = (FftaCsHandle*)handle;
+    FftaCsHandle* h = ffta_cs_live(handle);
     if (!h || !slots) return -1;
 #if FFTA_ENABLE_STAGE_PROFILING
     if (capacity < 14) return -2;

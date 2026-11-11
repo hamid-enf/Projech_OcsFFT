@@ -1,15 +1,15 @@
 {
   "updated": "2026-11-04",
-  "commit": "R282.671",
+  "commit": "R282.672",
   "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
   "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
   "streams": [
     {
       "id": 1,
       "name": "Scope",
-      "done": 20,
+      "done": 21,
       "open": 4,
-      "queued": 3
+      "queued": 2
     },
     {
       "id": 2,
@@ -451,6 +451,11 @@
       "row": "B29",
       "front": 3,
       "witness": "tools/firmware_host_battery.py"
+    },
+    {
+      "row": "B6",
+      "front": 1,
+      "witness": "libs/FFT_lib/tests/test_glue_host.c"
     }
   ],
   "disputed": [
@@ -1367,6 +1372,21 @@
       "front": 3,
       "closes": true,
       "work": "R671 CLOSES B29 by giving the CI teeth. The battery compiles and runs the firmware, but -Werror is only a guarantee while the toolchain actually rejects the defect class this row names, so before trusting a green build it tests its own teeth on a fragment that MUST fail -- a signed/unsigned compare -- and fails loudly if the compiler ever accepts it. Assertion floors (655/34/252) were added too: passed == total reads a deleted suite as green."
+    },
+    {
+      "round": "R672",
+      "row": "B6",
+      "front": 1,
+      "closes": true,
+      "work": "R672 CLOSES B6 by MEASURING the bitness instead of declaring the question settled. PlatformTarget was absent from every .csproj, so the exe was AnyCPU and its real bitness was whatever the OS and Prefer32Bit produced; it is now x64 with Prefer32Bit=false, explicitly. Every binary in the tree was read (PE header + CorFlags): 29 SciChart managed assemblies are ILONLY/AnyCPU and impose nothing, and the only native payload ships in BOTH x86 and x64 and is chosen at runtime -- so nothing in the dependency set forced a choice, which is exactly why the choice was never written down. The one component whose bitness is fixed at build time, Enf.Ffta.dll, was decided by which Native Tools prompt was opened ('where cl' succeeds in both); both build scripts now assert VSCMD_ARG_TGT_ARCH and refuse otherwise. A mismatch never failed the build -- the P/Invoke threw BadImageFormatException, FftaNative filed it under 'not available', and the app silently fell back to the managed engine."
+    },
+    {
+      "round": "R672",
+      "row": "X1",
+      "front": 1,
+      "closes": false,
+      "why_not_closed": "R672 found, measured and removed a mechanism that produces exactly this exception code, but a mechanism is not an attribution. The glue was the only C in the tree that nothing compiled and the only C that runs inside the application's process: a Stop racing a reader handed it a destroyed handle, and it answered 513 bins out of freed memory, or 757,935,406 once the allocator reused the block -- which the C# wrapper turns into new float[757935406]. That is an intermittent 0xc0000005 inside CoreCLR with no managed frame. Proving it is the cause of event 0.1.486.0 needs the dump, which this row itself records as not received. Before: no known mechanism. Now: one, measured and closed.",
+      "work": "Liveness registry in the glue (not a cookie -- ASan proved a cookie read out of the freed handle is itself the use-after-free), a Live() disposed guard on FftaSession, NULL checks on the library's documented-nullable getters, the fixed-point scratch sized by the library's own workspace function instead of a copied constant, and a 47-assertion host suite wired into the battery, plain and sanitized."
     }
   ],
   "baseline_history": {

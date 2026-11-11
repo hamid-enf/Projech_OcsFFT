@@ -34,6 +34,17 @@ if errorlevel 1 (
     exit /b 1
 )
 
+REM ---- R672 (B6): the same architecture assertion as build-ffta-dll.bat.
+REM This script produces the SAME Enf.Ffta.dll from the same prompt, so
+REM a guard on only one of the two is not a guard.
+if /i not "%VSCMD_ARG_TGT_ARCH%"=="x64" (
+    echo [ERROR] wrong toolchain architecture: VSCMD_ARG_TGT_ARCH="%VSCMD_ARG_TGT_ARCH%"
+    echo         OcsFFT.App declares ^<PlatformTarget^>x64^</PlatformTarget^>.
+    echo         Use the "x64 Native Tools Command Prompt for VS 2022".
+    exit /b 1
+)
+echo Target architecture: %VSCMD_ARG_TGT_ARCH% ^(matches PlatformTarget x64^)
+
 echo Compiling FFTA + CMSIS-DSP backend + profiler + C# glue ...
 cl /nologo /O2 /W3 /std:c11 /LD ^
    /DFFTA_USE_CMSIS_DSP /DFFTA_ENABLE_STAGE_PROFILING=1 ^

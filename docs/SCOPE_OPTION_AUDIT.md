@@ -495,6 +495,77 @@ the row it would belong to (`R-01`) is closed on the accounting property that
 was actually proven — conservation on the shipped reader — and a stalled debug
 core is not a condition the accounting claims to cover.
 
+## 9-k. R672 — the backlog is now hardware-bound, and one file explains why that matters
+
+This round closed one row, not ten, and the reason is structural rather
+than a matter of pace. Four rows are open and twenty-four are queued, and
+almost every one of them needs something this sandbox does not have:
+a .NET toolchain, Windows, the board, or a crash dump. The work that
+software alone can close has very nearly run out.
+
+That makes what R672 *did* find worth stating plainly, because it is the
+counter-example to the comfortable version of that sentence.
+
+**The gap was not in the hard-to-reach code. It was in the code nothing
+looked at.** `libs/FFT_lib/glue/ffta_csharp_glue.c` is the P/Invoke
+bridge. Its only build is a Windows `.bat` run by hand, so no battery in
+618 rounds ever compiled it. It is also the only C in the repository that
+executes inside the application's own process, where a fault has no
+managed frame to surface through and arrives as a bare `0xc0000005`. The
+file nothing tested and the exception code nobody could explain were the
+same file. The firmware — which cannot be run here at all — has 941
+assertions against it; the glue had none.
+
+What the glue did, measured on the shipped code:
+
+| call | before | after |
+|---|---|---|
+| `FftaCs_Bins` on a destroyed handle | **513** — the *correct* answer, read out of freed memory | `-1` |
+| the same once the allocator reused the block | **757,935,406** | `-1` |
+| `FftaCs_GetMagnitude` on a destroyed handle | 513 bins `memcpy`'d from a dead object | `-1` |
+| the four float accessors | read freed memory (missed by the first fix; the new suite caught it) | `-1` |
+
+The managed side turns the second row into `new float[757935406]` — a
+3 GB allocation driven by a freed byte pattern. A value that merely
+looked plausible would instead `memcpy` freed memory into the managed
+heap. Both are intermittent access violations with no managed stack,
+which is precisely the report X1 carries.
+
+**Three method notes this round earned:**
+
+1. **AddressSanitizer rejected the first fix, correctly.** The obvious
+   guard is a magic cookie in the handle, cleared before the free.
+   Reading that cookie to discover the handle is dead **is** the
+   use-after-free; under an allocator that unmaps the page, the guard
+   becomes the crash it was added to prevent. A registry decides
+   liveness by pointer identity and never dereferences an unproven
+   pointer. The sanitized run was not decoration — it changed the design.
+2. **A fix applied to nine of thirteen entry points is not a fix.** Four
+   accessors used `return h ? ... : ...` instead of `if (!h)`, so the
+   bulk edit skipped them and they kept reading freed memory. The new
+   suite failed on exactly one line and named it.
+3. **Seven of twenty laws failed their first revert**, every one in a
+   documented class: a needle that appears twice (deleting one copy
+   leaves the law satisfied), a phrase an error message reintroduces,
+   a renamed symbol that still contains the old substring. The fix for
+   the behavioural ones is not a cleverer string — it is to let the
+   *suite* judge behaviour and the *law* judge the suite's existence.
+
+| # | Step | Row | What makes it a pass |
+|---|------|-----|----------------------|
+| 1 | Obtain the WER dump for event `0.1.486.0` and read the faulting frame | X1 | the frame is inside `Enf.Ffta.dll` / the glue, or it is not — this is the only step that can ATTRIBUTE the crash rather than describe a mechanism |
+| 2 | Run Stop/Start in a tight loop against a live capture with the native engine selected, 30 minutes | X1 | no access violation, and any stale call returns `-1` rather than data |
+| 3 | Same loop with the Application Verifier's heap page-protection on | X1 | a stale read faults immediately instead of returning plausible numbers — the condition this sandbox could only simulate |
+| 4 | Build `Enf.Ffta.dll` from the **x86** prompt and launch the app | B6 | the build is REFUSED by the script; if it is forced, the app must say the DLL is the wrong bitness, not fall back silently |
+| 5 | Build the installer and read the PE header of every shipped binary | B6 | the exe is x64 and no native payload disagrees — the half of B6 that needs a real Windows build |
+| 6 | Run the app with the native engine on a machine with no VC++ runtime | B6 | the failure names the missing runtime instead of reporting "FFTA not available" |
+
+Reopen triggers: step 1 (X1, if the dump's faulting frame is not the
+glue, the mechanism found here is real but not the cause and the row
+needs a different search), step 3 (X1, if a stale call still returns
+data under page protection), and step 4 (B6, if a wrong-bitness DLL can
+still reach a release).
+
 ## 10. Roadmap (post-panel-debug)
 
 Math's own V/div+position · trigger-panel continuity (no stop while rolling) · Single's repro round · BUG-009 (spike-poisoned Schmitt floor) · the maxrev fix deserves its own board-proven round · SuspendUpdates after §14 · SetXRange throttle · IGCC driver fix (the FPS front) · envelope mip.

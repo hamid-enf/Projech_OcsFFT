@@ -25,6 +25,26 @@ if errorlevel 1 (
     exit /b 1
 )
 
+REM ---- R672 (B6): ASSERT the target architecture.
+REM "where cl" succeeds in the x86 prompt exactly as it does in the x64
+REM one, so the only thing that decided this DLL's bitness was which
+REM Start-menu entry was clicked. Nothing recorded the choice and
+REM nothing checked it: a DLL built from the x86 prompt is copied next
+REM to an x64 exe, every P/Invoke throws BadImageFormatException,
+REM FftaNative reports "not available", and the app quietly runs the
+REM managed engine instead. The app now declares PlatformTarget x64, so
+REM this script must refuse to build anything else.
+if /i not "%VSCMD_ARG_TGT_ARCH%"=="x64" (
+    echo [ERROR] wrong toolchain architecture: VSCMD_ARG_TGT_ARCH="%VSCMD_ARG_TGT_ARCH%"
+    echo         OcsFFT.App declares ^<PlatformTarget^>x64^</PlatformTarget^>, so
+    echo         Enf.Ffta.dll MUST be x64 or every P/Invoke fails with
+    echo         BadImageFormatException and the app silently falls back
+    echo         to the managed engine.
+    echo         Use the "x64 Native Tools Command Prompt for VS 2022".
+    exit /b 1
+)
+echo Target architecture: %VSCMD_ARG_TGT_ARCH% ^(matches PlatformTarget x64^)
+
 echo Compiling FFTA portable reference + C# glue ...
 cl /nologo /O2 /W3 /std:c11 /LD /Iinclude src\*.c glue\ffta_csharp_glue.c /Fe:Enf.Ffta.dll
 if errorlevel 1 (

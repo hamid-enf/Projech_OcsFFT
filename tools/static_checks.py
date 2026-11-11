@@ -18412,6 +18412,211 @@ def check_r152_pattern_room_and_session():
         problems.append("the fader must stretch on its own line (the old fixed 170px is gone)")
     return problems
 
+
+def check_r672_glue_liveness():
+    """X1: the P/Invoke glue must refuse a handle it no longer owns."""
+    problems = []
+    glue = read_text(FFTA_GLUE).decode("utf-8")
+    body = glue
+
+    if ("#define FFTA_CS_MAX_LIVE" not in body
+            or "g_ffta_cs_live[FFTA_CS_MAX_LIVE]" not in body):
+        return ["ffta_csharp_glue.c: the liveness registry is gone. A flat "
+                "handle API that cannot tell a live pointer from a freed "
+                "one answers from dead memory: measured before R672, "
+                "FftaCs_Bins returned 513 on a destroyed handle and "
+                "757,935,406 once the allocator reused the block -- a bin "
+                "count the C# wrapper turns into new float[757935406]."]
+
+    # the gate must not DEREFERENCE before membership is proven: that is
+    # the use-after-free ASan caught in the first version of this fix.
+    gate_start = body.find("static FftaCsHandle* ffta_cs_live(void* handle)")
+    gate_end = body.find(CHR_BRACE_NL, gate_start)
+    gate = body[gate_start:gate_end if gate_end > 0 else gate_start + 1200]
+    # pin the STATEMENT, not the phrase: `== handle || 1` still contains
+    # the phrase and still lets every stale pointer through. The
+    # behavioural fence is test_glue_host.c, which the battery runs; this
+    # is the fence on the condition's shape.
+    if ("if (g_ffta_cs_live[i] == handle) {" not in gate
+            or "||" in gate or "|| 1" in body[gate_start:gate_end]):
+        problems.append(
+            "ffta_csharp_glue.c: the gate no longer decides liveness by "
+            "pointer identity against the registry. Reading a cookie out "
+            "of the caller's pointer to discover that the pointer is dead "
+            "IS the use-after-free -- ASan rejected exactly that shape.")
+
+    # every entry point goes through the gate
+    raw = body.count("FftaCsHandle* h = (FftaCsHandle*)handle;")
+    gated = body.count("FftaCsHandle* h = ffta_cs_live(handle)")
+    if raw > 1:
+        problems.append(
+            "ffta_csharp_glue.c: %d entry point(s) still cast the caller's "
+            "pointer straight to FftaCsHandle* instead of passing it "
+            "through ffta_cs_live(). A guard on some entry points and not "
+            "their siblings is not a guard -- the four float accessors "
+            "(FundamentalHz/FundamentalAmplitude/ThdPercent/CoherentGain) "
+            "were missed exactly this way in R672 and the glue test caught "
+            "them." % (raw - 1))
+    if gated < 12:
+        problems.append(
+            "ffta_csharp_glue.c: only %d entry points are gated; the "
+            "surface the C# side calls is larger than that." % gated)
+
+    # Destroy must DELIST before it frees
+    d0 = body.find("void FftaCs_Destroy(void* handle)")
+    dbody = body[d0:d0 + 900]
+    if "ffta_cs_unregister" not in dbody:
+        problems.append("ffta_csharp_glue.c: Destroy no longer delists the "
+                        "handle, so the registry hands readers a pointer "
+                        "that is about to be freed.")
+    elif dbody.find("ffta_cs_unregister") > dbody.find("free(h->work.time)"):
+        problems.append("ffta_csharp_glue.c: Destroy frees before it "
+                        "delists -- the window this fix exists to close.")
+
+    # the documented-nullable getters are checked, never dereferenced
+    for fn, getter in (("FftaCs_GetSpectrum", "FFTA_GetSpectrumF32"),
+                       ("FftaCs_GetMagnitude", "FFTA_GetMagnitudeF32")):
+        i = body.find("int " + fn + "(")
+        seg = body[i:i + 1100]
+        if getter not in seg:
+            continue
+        after = seg[seg.find(getter):]
+        if "return -5" not in after[:900]:
+            problems.append(
+                "ffta_csharp_glue.c: %s dereferences %s without checking "
+                "it. That getter is documented NULLABLE and FFTA_InitF32 "
+                "memsets the context before several of its own failure "
+                "returns, so 'live handle, dead context' is reachable "
+                "inside the library." % (fn, getter))
+
+    # the managed half
+    cs = read_text(FFTA_CS).decode("utf-8-sig")
+    if "private IntPtr Live()" not in cs:
+        problems.append("FftaNative.cs: FftaSession.Live() is gone -- a "
+                        "disposed session must say so at the first call, "
+                        "not turn Bins == -1 into new float[-1].")
+    if "ObjectDisposedException" not in cs:
+        problems.append("FftaNative.cs: the disposed session no longer "
+                        "raises ObjectDisposedException.")
+    # the PROPERTY, not a count: no native call may take the raw field.
+    # Destroy is the single exception -- it is the call that retires it.
+    import re as _re
+    raw_calls = [m.group(0) for m in
+                 _re.finditer(r"FftaNative\.(\w+)\(_handle", cs)
+                 if m.group(1) != "Destroy"]
+    if raw_calls:
+        problems.append(
+            "FftaNative.cs: %s still pass(es) the raw _handle to native "
+            "code instead of Live(). Dispose zeroes the field, so a "
+            "use-after-dispose reaches the DLL as NULL and comes back as "
+            "Bins == -1 -- which the next line turns into new float[-1], "
+            "an OverflowException that names nothing. Only Destroy may "
+            "read the field." % ", ".join(sorted(set(raw_calls))))
+    return problems
+
+
+def check_r672_glue_is_tested():
+    """X1: the one C file that can kill the app must be compiled and run."""
+    problems = []
+    t = read_text(GLUE_TEST).decode("utf-8")
+    bat = read_text(FW_BATTERY).decode("utf-8")
+
+    for needle, why in (
+            (None, None),
+            ('FftaCs_GetMagnitude(stale, mag, (int)BINS) == -1',
+             "a stale read must be refused, not answered from freed memory"),
+            (None, None),
+            ('FftaCs_Destroy(stale), 1',
+             "a second Destroy must be a no-op"),
+            ('FFTA_GetMagnitudeF32(&ctx) == NULL',
+             "the library's getters are nullable and the test must say so")):
+        if needle is None:
+            continue
+        if needle not in t:
+            problems.append("test_glue_host.c: " + why)
+    # Both stale cases must stand -- the intact block (which answered 513,
+    # the RIGHT number out of freed memory) and the reused block (which
+    # answered 757,935,406). A bare needle is satisfied by whichever one
+    # survives, so count them.
+    if t.count("FftaCs_Bins(stale) == -1") < 2:
+        problems.append(
+            "test_glue_host.c: both stale-handle cases must be asserted -- "
+            "the freed-but-intact block AND the block the allocator has "
+            "handed out again. They fail differently: one returns a "
+            "plausible 513, the other 757,935,406.")
+    if t.count("stale after heap reuse") < 2:
+        problems.append("test_glue_host.c: the reused-block case lost an "
+                        "assertion.")
+
+    if "test_glue_host.c" not in bat:
+        problems.append(
+            "firmware_host_battery.py: the glue suite is not run. Before "
+            "R672 this file was the only C in the tree that nothing "
+            "compiled -- and the only C that can take the process down "
+            "with no managed frame, which is what X1 records.")
+    if "< GLUE_FLOOR" not in bat:
+        problems.append("firmware_host_battery.py: the glue suite has no "
+                        "assertion floor, so a suite shrunk to one check "
+                        "would read as green.")
+    if "fsanitize=address,undefined" not in bat.split("glue_dir")[-1][:2600]:
+        problems.append(
+            "firmware_host_battery.py: the glue suite no longer runs "
+            "sanitized. That run is not decoration here: the first form "
+            "of this fix read a cookie out of the freed handle, passed "
+            "plain, and was a heap-use-after-free under ASan.")
+    return problems
+
+
+def check_r672_platform_target():
+    """B6: the process bitness is declared and the DLL cannot disagree."""
+    problems = []
+    proj = read_text(APP_CSPROJ).decode("utf-8-sig")
+    if "<PlatformTarget>" not in proj:
+        problems.append(
+            "OcsFFT.App.csproj: PlatformTarget is absent again, so the "
+            "exe is AnyCPU and its real bitness is whatever the host and "
+            "Prefer32Bit produce -- while Enf.Ffta.dll's bitness is fixed "
+            "by whichever Native Tools prompt the developer opened. The "
+            "mismatch does not fail the build: the P/Invoke throws "
+            "BadImageFormatException, FftaNative files it under 'not "
+            "available', and the app silently runs the managed engine.")
+    if "<Prefer32Bit>" not in proj:
+        problems.append("OcsFFT.App.csproj: Prefer32Bit is undeclared, so "
+                        "the AnyCPU fallback is still a guess.")
+
+    for bat in (FFTA_BAT, FFTA_BAT_CMSIS):
+        text = read_text(bat).decode("utf-8", "replace")
+        # the variable name also appears in the echo lines, so a law
+        # pinned to the name survives deleting the test itself.
+        if 'if /i not "%VSCMD_ARG_TGT_ARCH%"=="x64"' not in text:
+            problems.append(
+                "%s: nothing asserts the toolchain architecture. 'where "
+                "cl' succeeds in the x86 prompt exactly as in the x64 "
+                "one, so the only thing deciding this DLL's bitness was "
+                "which Start-menu entry was clicked."
+                % bat.split("/")[-1])
+    return problems
+
+
+def check_r672_workspace_asked_not_assumed():
+    """X1/B6: the fixed-point scratch is the library's number."""
+    glue = read_text(FFTA_GLUE).decode("utf-8")
+    problems = []
+    for fn in ("FFTA_FixedFftQ15WorkspaceU16", "FFTA_FixedFftQ31WorkspaceU32"):
+        if fn + "(length)" not in glue:
+            problems.append(
+                "ffta_csharp_glue.c: the scratch for the fixed-point FFT "
+                "is not sized by %s(). It used a copy of that function's "
+                "current answer (3*length) -- a duplicated constant, not "
+                "a mechanism. The day the kernel needs more, the library "
+                "grows and this buffer does not, and a fixed-point FFT "
+                "writes past a heap block inside a DLL." % fn)
+    if "3u * length * sizeof(" in glue:
+        problems.append("ffta_csharp_glue.c: a hardcoded 3*length scratch "
+                        "allocation is back.")
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -49204,6 +49409,22 @@ def check_r671_independent_conformance():
     return problems
 
 
+# ---- R672 (X1/B6): the native surface the application actually runs ----
+FFTA_GLUE = os.path.join(ROOT, "libs", "FFT_lib", "glue",
+                         "ffta_csharp_glue.c")
+GLUE_TEST = os.path.join(ROOT, "libs", "FFT_lib", "tests",
+                         "test_glue_host.c")
+FFTA_BAT = os.path.join(ROOT, "libs", "FFT_lib", "build-ffta-dll.bat")
+FFTA_BAT_CMSIS = os.path.join(ROOT, "libs", "FFT_lib",
+                              "build-ffta-dll-cmsis.bat")
+FFTA_CS = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                       "Fft", "FftaNative.cs")
+APP_CSPROJ = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App",
+                          "OcsFFT.App.csproj")
+FW_BATTERY = os.path.join(ROOT, "tools", "firmware_host_battery.py")
+CHR_BRACE_NL = chr(10) + "}" + chr(10)
+
+
 def check_r670_linker_sdram_region():
     """R670 (A-FW-08): the region the linter skipped.
 
@@ -49339,7 +49560,45 @@ CHECKS.extend([
      "ENF_Decode*, and useful only while the agreement is actually "
      "asserted. 1200 randomized streams, 3640 frames, all four clock modes.",
      check_r671_independent_conformance),
+    ("R672 the native crash surface: a flat handle API that answered from "
+     "freed memory (X1). FftaSession is documented 'Not thread-safe' and "
+     "had no disposed guard, and the glue validated handles with `if (!h)` "
+     "-- which catches the NULL a disposed wrapper passes and nothing "
+     "else. A Stop racing a reader hands the DLL a pointer it no longer "
+     "owns. MEASURED on the shipped glue: FftaCs_Bins returned 513, the "
+     "RIGHT answer out of a freed block, and 757,935,406 once the "
+     "allocator reused it -- which the C# wrapper turns into "
+     "new float[757935406]. An intermittent 0xc0000005 inside CoreCLR "
+     "with no managed frame is what that produces, and what X1 records. "
+     "The fix is a registry, not a cookie: ASan proved a cookie read out "
+     "of the freed handle is itself the use-after-free.",
+     check_r672_glue_liveness),
+    ("R672 the glue is compiled and run by the battery (X1). Before this "
+     "round libs/FFT_lib/glue/ffta_csharp_glue.c was the only C in the "
+     "tree that nothing built -- its only build is a Windows .bat run by "
+     "hand -- and simultaneously the only C that executes inside the "
+     "application's process, where a fault has no managed frame to "
+     "surface through. The untested file and the unexplained exception "
+     "code were the same file. 47 assertions, plain and sanitized.",
+     check_r672_glue_is_tested),
+    ("R672 the process bitness is declared, not defaulted (B6). "
+     "PlatformTarget was absent from OcsFFT.App, and the FFTA DLL's "
+     "bitness was decided by which Native Tools Command Prompt was "
+     "opened -- 'where cl' succeeds in both. MEASURED over every binary "
+     "in the tree: 29 SciChart managed assemblies are ILONLY/AnyCPU and "
+     "impose nothing, and the only native payloads ship in BOTH x86 and "
+     "x64, so nothing in the dependency set forced a choice -- which is "
+     "exactly why the choice was never written down.",
+     check_r672_platform_target),
+    ("R672 the fixed-point scratch is the size the LIBRARY asks for. The "
+     "glue allocated 3*length, which is what "
+     "FFTA_FixedFftQ15WorkspaceU16() returns today: a duplicated "
+     "constant, not a mechanism. The day the kernel needs more, the "
+     "library grows and the caller's buffer does not, and a fixed-point "
+     "FFT writes past a heap block inside a DLL.",
+     check_r672_workspace_asked_not_assumed),
 ])
+
 
 
 def main():

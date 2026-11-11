@@ -8,6 +8,26 @@
     <TargetFrameworks Condition="'$(EnableNet10)' == 'true'">net472;net10.0-windows</TargetFrameworks>
     <TargetFrameworks Condition="'$(EnableNet10)' != 'true'">net472</TargetFrameworks>
     <UseWPF>true</UseWPF>
+    <!-- R672 (B6): the process bitness is now DECLARED, not defaulted.
+         It was absent, so the exe was AnyCPU and its real bitness was
+         whatever the host OS and Prefer32Bit happened to produce - while
+         Enf.Ffta.dll, the one dependency whose bitness is fixed at build
+         time, is compiled by hand from whichever "Native Tools Command
+         Prompt" the developer opened. A mismatch does not fail the
+         build: the P/Invoke throws BadImageFormatException, FftaNative
+         files it under "not available", and the app silently falls back
+         to the managed engine. Silent loss of the native engine is the
+         symptom B6 says must be checked instead of guessed.
+
+         MEASURED over every binary in the tree (R672): 29 SciChart
+         managed assemblies are ILONLY/AnyCPU and impose nothing; the
+         only native payloads, sharpdx_direct3d11_1_effects, ship in
+         BOTH x86 and x64 and are selected at runtime. So nothing in the
+         dependency set forced a choice - which is exactly why the
+         choice was never written down. x64 matches the build script's
+         documented prompt and the 64-bit SharpDX payload. -->
+    <PlatformTarget>x64</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
     <RootNamespace>Enf.OcsFFT.App</RootNamespace>
     <AssemblyName>Enf.OcsFFT.App</AssemblyName>
     <LangVersion Condition="'$(TargetFramework)' == 'net472'">7.3</LangVersion>   <!-- R282at-B40: net472 keeps the 7.3 cap; net10's XAML codegen wants the modern default -->
