@@ -329,11 +329,14 @@ orphans = []
 for i, line in enumerate(lines):
     if "_rawSegmentStarts = " not in line:
         continue
-    # 12 lines, not 4: the pairing is allowed to carry an explanatory
-    # comment between the two assignments (the live site does). The
-    # nearest two seam sites in this file are hundreds of lines apart,
-    # so a window this size still cannot borrow another site's reset.
-    window = "\n".join(lines[i:i + 12])
+    # 20 lines, not 4: the pairing is allowed to carry explanatory
+    # comments between the two assignments, and R667 (B05) added a
+    # second paired assignment -- the per-segment GAP LENGTHS -- between
+    # them at the live site, with its own paragraph. The nearest two
+    # seam sites in this file are hundreds of lines apart, so a window
+    # this size still cannot borrow another site's reset, which is the
+    # only thing the size is protecting.
+    window = "\n".join(lines[i:i + 20])
     if "_rawStartSample" not in window:
         orphans.append(i + 1)
 check("L16b no seam reset forgets the start index",

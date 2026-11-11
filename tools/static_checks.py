@@ -17027,7 +17027,11 @@ def check_gpt_f04_live_session_cursor():
                             % (i_snap, i_recheck))
         # the pair commit is the pull's LAST line — after BOTH commit paths
         i_swap = pull.find("double[] swap = _liveBlock;")
-        i_alloc = pull.find("_liveBlock = new double[got];")
+        # R667 (B10): the short-read branch stages into a REUSED buffer
+        # instead of allocating 512 KB on every tick. The law this pin
+        # protects is the ORDER -- the pair commit closes the pull after
+        # both branches -- not which of the two branches allocates.
+        i_alloc = pull.find("_liveBlock = _liveShort;")
         i_pair = pull.find("_liveBlockFs = header.SampleRateHz;")
         if not (0 <= i_swap < i_pair and 0 <= i_alloc < i_pair):
             problems.append("the pair commit must close the pull, after both the swap and the alloc path (swap@%d alloc@%d pair@%d)"
@@ -23575,7 +23579,12 @@ def check_r264_realtime_round():
         ["editor.ApplyMaskWithoutUndo(liveMask);",
          "maskedOriginalFrame = editor.OriginalWaveform();",
          "_originalFrame = maskedOriginalFrame;",
-         "var ride = new double[rideN];",
+         # R667 (B10): the ride buffer comes from the two-slot pool now.
+         # The law is that the worker never reads the array the next tick
+         # writes; LiveFrameBuffer advances its slot at the hand-off, so
+         # that guarantee is intact and the per-frame LOH allocation is
+         # gone.
+         "var ride = LiveFrameBuffer(rideN);",
          "WaveformChart.IsOverviewVisible = false;",
          "SpectrumChart.IsOverviewVisible = false;",
          "private void OnSpectrumOverviewToggled(object sender, RoutedEventArgs e)",
@@ -24479,7 +24488,7 @@ def check_r282aq_round():
 
     # (6) the untouched laws -- the cadence, the fresh-samples law, the editor contract
     for token in ("private static int LiveIntervalMs(int blockSamples)",
-                  "var ride = new double[rideN];",
+                  "var ride = LiveFrameBuffer(rideN);",   # R667 (B10): pooled, still never aliased
                   "public void ApplyMaskWithoutUndo(double[] gain)",
                   "if (_analyzing) return;   // R71: one analysis at a time"):
         if token not in app and token not in ed:
@@ -48255,6 +48264,146 @@ CHECKS.extend([
      "alternating slice buffers (the chart RETAINS the array it was "
      "handed, so one buffer would have torn a zoom re-derivation).",
      check_r666_la_pass_and_pool),
+])
+
+
+def check_r667_discard_ledger():
+    """R667 (book rows B05, A-PC-01): FOUR INDEPENDENT PLACES THREW
+    SAMPLES AWAY AND ONLY ONE COULD SAY HOW MANY, and every sequence law
+    in the protocol lived inside `if (sid >= 1)`. A seam with no size is
+    a bookmark, not a measurement -- the consumer cannot tell a
+    3-sample glitch from a 3-second outage and both render as the same
+    thin line (the model misplaces the tail of a 12-segment record by
+    3.0 s). MarkNextAppendDiscontinuous(long), the one API that takes a
+    MEASURED hole, had no product caller at all. On the protocol side a
+    sid-0 datagram received no replay check, no hole count and no
+    arbitration; the cure COUNTS rather than arbitrates, because a
+    shared ledger keyed on a session-less sid would reject two of every
+    three producers (1,000 of 1,500 good datagrams in the model).
+    Mirror: mirror_r667_discard_ledger.py (20 laws), control-verified on
+    two reverts."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r667_discard_ledger.py"))
+
+
+def check_r667_measure_honesty():
+    """R667 (book rows MS-03, MM-02, MM-11, MM-09): four measurements
+    that could not say what they did not know. Prominence-over-median
+    answers "is anything here?" and scores 75 dB on a two-tone record
+    where the competitor margin is 0.1 dB; the 3-bin lobe exclusion is a
+    law, not a knob (without it a clean tone reads ambiguous at 2.6 dB).
+    The IEEE-181 dwell gate was priced in vpp, which contains the noise
+    it defends against -- 2.88x wider at 6 dB SNR, and 11.2% instead of
+    8.0% on a clean pulse with a 20%/20% overshoot pair. Rainflow
+    counted before discarding, against ASTM E1049 5.4.1: half an LSB rms
+    of dither multiplies the reversal count by 1,190 on an ordinary
+    1 kHz triangle at 10 MS/s. And rise/fall was never measured live at
+    all; built as a separate machine over the existing rails, sub-sample
+    (a 180 ns edge at 10 MS/s is 1.8 samples), median-of-64 (the mean is
+    3.1 samples out with four glitches in the ring). Mirror:
+    mirror_r667_measure_honesty.py (40 laws), control-verified on four
+    reverts."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r667_measure_honesty.py"))
+
+
+def check_r667_write_pump():
+    """R667 (book rows B5, B10): the recorder wrote ON THE ACQUISITION
+    THREAD and the live FFT path allocated three large objects per
+    frame, forever. DeepRecorder.Append hashes and writes inside the
+    recorder lock on the caller's thread, so a 40 ms disk stall at
+    2 MS/s costs 80,000 unrecoverable samples -- the 300-recording
+    byte-identical bench result is not in doubt, it measures the wrong
+    thing, because a perfect copy of an incomplete stream is still
+    incomplete. RecorderWritePump moves the write to its own thread
+    behind a queue bounded IN BYTES (an item bound of 1,000 spans a
+    factor of a million in memory), refusing WHOLE appends counted in
+    samples and turning every refusal into a gap in the same queue. The
+    analyzer's 65536-point frames are 512 KB each, 6x the LOH line:
+    15.7 MB/s of uncompacted garbage from a window that looks idle,
+    cured with a two-slot pool whose slot advances only at the hand-off
+    (0 collisions in 20,000 modelled ticks) plus the generation guard
+    the async commit never had. Mirror: mirror_r667_write_pump.py (44
+    laws), control-verified on three reverts."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r667_write_pump.py"))
+
+
+def check_r667_fallback_paths():
+    """R667 (book rows A-PC-10, B20): one file with two policies, and a
+    command plane with three silent deadlocks. SpiDecoder caps its chart
+    guides at 8,192 per lane and declares the omission, while the
+    DECODED WORDS were unbounded -- a 12 M-sample capture at fs/8 builds
+    187,500 rows per lane (750,000 objects with MOSI and MISO mapped),
+    each with its own formatted string, synchronously inside the decode;
+    and the one number that says whether a long transfer survived, the
+    CS-framed word count, was never computed. On the transport side
+    CommandBatch.Dispose was not idempotent, so an ordinary extra
+    Dispose advanced the ticket head past a waiter that then waited
+    forever; the wait itself was unbounded, so a leaked lease parked the
+    UI thread for the life of the process; and Exit trusted its caller
+    to be the holder. All three are refused or bounded, none silently:
+    the model reproduces each deadlock under the old rules and shows the
+    new ones surviving it. Mirror: mirror_r667_fallback_paths.py (36
+    laws), control-verified on five reverts."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r667_fallback_paths.py"))
+
+
+CHECKS.extend([
+    ("R667 A SEAM WITH NO SIZE, AND EVERY SEQUENCE LAW INSIDE "
+     "`if (sid >= 1)`. Four independent paths discarded samples and only "
+     "one could say how many; MarkNextAppendDiscontinuous(long) -- the "
+     "only API in the codebase that takes a MEASURED hole -- had no "
+     "product caller. A consumer reconstructing a timeline from "
+     "seam-only marks misplaces the tail of a 12-segment record by "
+     "3.0 s, and a 3-sample glitch renders identically to a 3-second "
+     "outage. In the protocol a sid-0 datagram got no replay check and "
+     "no hole count at all; the cure COUNTS rather than arbitrates, "
+     "because a ledger keyed on a session-less sid would reject 1,000 "
+     "of 1,500 good datagrams from three honest producers.",
+     check_r667_discard_ledger),
+    ("R667 FOUR MEASUREMENTS THAT COULD NOT SAY WHAT THEY DID NOT KNOW. "
+     "Prominence over the band median scores 75 dB on a two-tone record "
+     "whose competitor margin is 0.1 dB, and RefineTonePeakHz returns "
+     "the clamped edge of the user's own search band wearing peak-grade "
+     "confidence. The IEEE-181 dwell gate was priced in vpp -- the "
+     "quantity that CONTAINS the noise it defends against -- so it "
+     "widened 2.88x at 6 dB SNR and read 11.2% instead of 8.0% on a "
+     "clean pulse with overshoot. Rainflow counted before discarding, "
+     "against ASTM E1049 5.4.1: half an LSB rms of dither multiplies "
+     "the reversal count by 1,190. Rise/fall was never measured live; "
+     "it is now a separate machine with sub-sample crossings (a 180 ns "
+     "edge at 10 MS/s is 1.8 samples) reading the median of a 64-deep "
+     "ring, and it DECLARES that its rails are not IEEE-181 states.",
+     check_r667_measure_honesty),
+    ("R667 THE RECORDER WROTE ON THE ACQUISITION THREAD AND THE LIVE FFT "
+     "PATH FED THE LARGE OBJECT HEAP THREE ARRAYS A FRAME. "
+     "DeepRecorder.Append hashes and writes inside the recorder lock on "
+     "the CALLER's thread, and that caller is the capture path: a 40 ms "
+     "stall at 2 MS/s loses 80,000 samples that no checksum will ever "
+     "miss, because a perfect copy of an incomplete stream is still "
+     "incomplete. The new pump writes on its own thread behind a queue "
+     "bounded in BYTES (an item bound of 1,000 spans a factor of a "
+     "million), refuses whole appends, counts them in samples and turns "
+     "each refusal into a gap in the SAME queue. The analyzer's 512 KB "
+     "frames -- 6x the LOH line, 15.7 MB/s from an idle-looking window "
+     "-- now come from a two-slot pool that advances at the hand-off, "
+     "and the async commit finally checks that its window is alive.",
+     check_r667_write_pump),
+    ("R667 ONE FILE WITH TWO POLICIES, AND A COMMAND PLANE WITH THREE "
+     "SILENT DEADLOCKS. SpiDecoder caps its 8,192 chart guides per lane "
+     "and says so, while the decoded WORDS were unbounded: a 12 M-sample "
+     "capture at fs/8 builds 187,500 rows per lane -- 750,000 objects "
+     "with both lanes mapped -- synchronously inside the decode, and "
+     "the CS-framed word count that says whether a long transfer "
+     "survived was never computed. On the wire, CommandBatch.Dispose "
+     "was not idempotent and a second call advanced the ticket head "
+     "past a waiter who then waited forever; nothing bounded that wait, "
+     "so one leaked lease froze the UI thread for the life of the "
+     "process; and the release path trusted its caller to be the "
+     "holder. Refused, bounded, and every one of them counted.",
+     check_r667_fallback_paths),
 ])
 
 

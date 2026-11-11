@@ -55,6 +55,44 @@ namespace Enf.OcsFFT.App.Views
         private bool _liveRunning;
         private int _liveChannel;
         private double[] _liveBlock;      // the newest snapshot (cloned — the worker reads it async)
+        // ---- R667 (B10): THE LIVE PATH'S PER-FRAME ALLOCATIONS -------
+        //
+        // The row asks for an allocation audit of the FFT tail, and the
+        // audit's finding is that the live path allocated up to THREE
+        // arrays per frame, every frame, forever:
+        //
+        //   1. PullLiveSnapshot's short-read branch - `new double[got]`
+        //      whenever the tap held less than a full block. That is the
+        //      whole warm-up of every run and the whole recovery after
+        //      every wire hole, at the tick rate.
+        //   2. The mask ride - `new double[rideN]` per frame, by R264's
+        //      explicit decision.
+        //   3. The no-mask path - `new double[liveSel.Length]` per frame,
+        //      by R282as's explicit decision.
+        //
+        // R264 and R282as were RIGHT about the hazard: the worker reads
+        // the array asynchronously while the next tick refills the
+        // double buffer's back, so handing it the live buffer tears the
+        // spectrum. A fresh array per frame is a correct fix. It is not
+        // the only correct fix, and at this size it is an expensive one:
+        // a 65536-point block is 512 KB, which is SIX TIMES the 85 KB
+        // large-object threshold, so every one of these goes straight to
+        // the LOH - a heap that is collected with gen-2 and is not
+        // compacted. At ten frames a second that is five megabytes per
+        // second of LOH traffic produced by a window that is, as far as
+        // the user is concerned, idling.
+        //
+        // THE REPAIR is R620's allocation template with A-PC-04's
+        // corollary, which this codebase has already proved twice: when
+        // the consumer RETAINS the array, you need two buffers, not one
+        // - and two is enough, because _analyzing admits exactly one
+        // analysis at a time. The slot only advances at the hand-off, so
+        // the buffer being filled is never the buffer in flight. The
+        // tearing hazard is closed by the same argument as before; what
+        // goes away is the per-frame allocation.
+        private readonly double[][] _livePool = new double[2][];
+        private int _livePoolSlot;
+        private double[] _liveShort;      // the short-read staging buffer
         private long _liveFrameCount;
         private long _liveSkippedTicks;
         // R280 (the hardware-FFT parity): the board's own FFTA engine runs
@@ -162,6 +200,33 @@ namespace Enf.OcsFFT.App.Views
         private double[] _editedFrame;
         private double _analysisFs;
         private bool _analyzing;   // R71: background-analysis guard
+        // ---- R667 (B10): THE ANALYSIS LIFECYCLE ----------------------
+        //
+        // The row asks for a lifecycle audit beside the allocation one,
+        // and this is what it finds. RunAnalysis computes on a worker and
+        // commits through Dispatcher.BeginInvoke. The commit reads and
+        // writes two dozen fields of this window. NOTHING checks that the
+        // window is still alive when it runs.
+        //
+        // Closing the window calls StopLive and HwParityStop, which stop
+        // the TIMERS - but an analysis already in flight is not a timer.
+        // Its continuation is queued on the application dispatcher, which
+        // outlives the window, so it runs: it writes _editor, _rawBlock,
+        // _originalDb and the rest into a window nobody can see, re-enables
+        // a button on it, and in doing so keeps the whole graph - the
+        // editor, the spectra, the frame buffers - reachable until the
+        // delegate is collected. On a 262144-point block that is several
+        // megabytes held by a window the user closed.
+        //
+        // The cure is the generation guard this codebase has used seven
+        // times (R282i and every round since): the worker carries the
+        // generation it started under, the commit refuses if the
+        // generation moved, and what was refused is COUNTED rather than
+        // dropped in silence. Closing bumps the generation, so a close is
+        // simply the strongest supersede there is.
+        private int _analysisGeneration;
+        private long _analysisSuperseded;
+        private bool _analyzerClosed;
         private bool _waveformXIsFreq;   // R266: the waveform chart's X unit (false = Time, true = Frequency)
         // R72: the last applied mask (chart overlay + state summary) so the
         // effect is VISIBLE: shaded stop bands on the spectrum + numbers.
@@ -401,7 +466,16 @@ namespace Enf.OcsFFT.App.Views
                     CultureInfo.InvariantCulture));
             }
             LiveChannelCombo.SelectedIndex = 0;
-            Closed += delegate { StopLive(); HwParityStop(); };   // the tap AND the parity feed die with the window
+            Closed += delegate
+            {
+                // R667 (B10): the lifecycle half. Bump FIRST, so an
+                // analysis that completes during the teardown finds a
+                // generation it does not own and declines to commit.
+                _analyzerClosed = true;
+                _analysisGeneration++;
+                StopLive();
+                HwParityStop();
+            };   // the tap AND the parity feed die with the window
             HintText.Text = "build " + BuildInfo.Id
                 + " — pick a source: Live scope (start a run on the oscilloscope first) or Open .enfcap…, then Analyze.";
 
@@ -1140,11 +1214,35 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                _liveBlock = new double[got];
-                Array.Copy(_liveRead, _liveBlock, got);
+                // R667 (B10): finding 1. _liveBlock is never handed to the
+                // worker (every consumer below copies out of it, which is
+                // exactly what R264 and R282as established), so ONE reused
+                // staging buffer is sound here. It is re-allocated only
+                // when the short length actually changes - a warm-up grows
+                // for a few ticks and then stops.
+                if (_liveShort == null || _liveShort.Length != got) _liveShort = new double[got];
+                Array.Copy(_liveRead, _liveShort, got);
+                _liveBlock = _liveShort;
             }
             _liveBlockFs = header.SampleRateHz;   // GPT-F04: the PAIR LAW — the block and its rate commit together
             _liveProvenance = header.Provenance;  // GPT-F05: the TRIPLE commits — samples + rate + what the samples ARE (the eligibility verdict rides the block's own provenance, never a fresh hub read)
+        }
+
+        /// <summary>R667 (B10): the live path's frame buffer - slot
+        /// <c>_livePoolSlot</c> of a two-slot pool, grown on demand and
+        /// never shrunk. The slot advances at the analysis hand-off, so
+        /// the buffer this returns is never the one an in-flight worker
+        /// is reading; <c>_analyzing</c> admits one analysis at a time,
+        /// which is what makes two slots enough rather than a guess.</summary>
+        private double[] LiveFrameBuffer(int n)
+        {
+            double[] buf = _livePool[_livePoolSlot];
+            if (buf == null || buf.Length != n)
+            {
+                buf = new double[n];
+                _livePool[_livePoolSlot] = buf;
+            }
+            return buf;
         }
 
         private void StopLive()
@@ -1157,6 +1255,10 @@ namespace Enf.OcsFFT.App.Views
                 // actually ran vs the ticks the busy worker coalesced)
                 Log.Info("FFT live stop frames=" + _liveFrameCount.ToString(CultureInfo.InvariantCulture)
                     + " skipped=" + _liveSkippedTicks.ToString(CultureInfo.InvariantCulture)
+                    // R667 (B10): analyses that finished after the window
+                    // moved on. Zero is the expected reading; a non-zero
+                    // one is evidence the guard earned its place.
+                    + " superseded=" + _analysisSuperseded.ToString(CultureInfo.InvariantCulture)
                     + " tickmax=" + ScopeTapHub.LiveTickMaxMs.ToString("F0", CultureInfo.InvariantCulture) + "ms");   // R282at-B9: the session's own worst tick
                 // GPT-F15 (stage 1 — measurement first): the session's own
                 // lock evidence — the reads/snapshots THIS analyzer drove,
@@ -1315,9 +1417,14 @@ namespace Enf.OcsFFT.App.Views
                     // R264: a FRESH array per frame. The reused buffer was
                     // aliased into the async worker (and _rawBlock for the
                     // display) while the next tick overwrote it — torn
-                    // spectra and a tearing cyan waveform. One allocation
-                    // per frame, exactly like SelectBlock's own path.
-                    var ride = new double[rideN];
+                    // spectra and a tearing cyan waveform.
+                    // R667 (B10): the hazard R264 named is real and is
+                    // still closed - the array the worker holds is never
+                    // the array the next tick writes. What changed is
+                    // WHERE the array comes from: a two-slot pool whose
+                    // slot advances only at the hand-off, instead of a
+                    // 512 KB large-object allocation on every frame.
+                    var ride = LiveFrameBuffer(rideN);
                     Array.Copy(_liveBlock, _liveBlock.Length - rideN, ride, 0, rideN);
                     samples = ride;   // the newest maskN samples
                     _liveMaskWaitAnnounced = false;
@@ -1334,7 +1441,12 @@ namespace Enf.OcsFFT.App.Views
                     double[] liveSel = SelectBlock(_liveBlock);
                     if (liveSel == _liveBlock)
                     {
-                        var fresh = new double[liveSel.Length];
+                        // R667 (B10): the same copy, out of the same
+                        // two-slot pool. SelectBlock's OTHER branches
+                        // already return an array of their own, so they
+                        // are left exactly as they are - this is the one
+                        // branch that aliased the live buffer.
+                        var fresh = LiveFrameBuffer(liveSel.Length);
                         Array.Copy(liveSel, fresh, liveSel.Length);
                         liveSel = fresh;
                     }
@@ -1396,6 +1508,15 @@ namespace Enf.OcsFFT.App.Views
                       ? " · " + eligibility.RepresentationName
                       : "");
             _analyzing = true;
+            // R667 (B10): the generation THIS analysis owns.
+            int analysisGen = ++_analysisGeneration;
+            // R667 (B10): THE HAND-OFF. From here the worker owns whatever
+            // array `samples` names, so the pool must stop writing into
+            // it. Advancing the slot HERE - and only here - is what makes
+            // two buffers provably sufficient: a tick that returned early
+            // (no analysis started) refills the same slot, and a tick that
+            // started one moves to the other.
+            _livePoolSlot ^= 1;
             AnalyzeButton.IsEnabled = false;
             HintText.Text = "Analyzing…";
             // R260: the live mask snapshot, taken on the UI thread (the
@@ -1417,6 +1538,12 @@ namespace Enf.OcsFFT.App.Views
                     string message = "Analysis failed: " + ex.Message;
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
+                        // R667 (B10): a failure report is still a commit.
+                        if (_analyzerClosed || analysisGen != _analysisGeneration)
+                        {
+                            _analysisSuperseded++;
+                            return;
+                        }
                         HintText.Text = message;
                         _analyzing = false;
                         AnalyzeButton.IsEnabled = true;
@@ -1584,6 +1711,17 @@ namespace Enf.OcsFFT.App.Views
 
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
+                    // R667 (B10): THE GENERATION GUARD. A window that is
+                    // closed, or an analysis a newer one has overtaken,
+                    // commits NOTHING - and the fact that it happened is
+                    // counted rather than lost, because "it never
+                    // committed" and "it was never asked to" are
+                    // different things and only one of them is a bug.
+                    if (_analyzerClosed || analysisGen != _analysisGeneration)
+                    {
+                        _analysisSuperseded++;
+                        return;
+                    }
                     _analysisFs = fs;
                     _lastEligibility = eligibility;   // GPT-F05: the on-screen spectrum's own verdict — the presets and the report read THIS, never the live header
                     _analysisWindow = window;

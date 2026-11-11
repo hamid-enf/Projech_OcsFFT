@@ -1,28 +1,28 @@
 {
  "updated": "2026-11-04",
- "commit": "R282.666",
+ "commit": "R282.667",
  "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
  "streams": [
   {
    "id": 1,
    "name": "Scope",
-   "done": 12,
-   "open": 12,
+   "done": 14,
+   "open": 10,
    "queued": 3
   },
   {
    "id": 2,
    "name": "Mixed / Measurement / Signal Lab",
-   "done": 45,
-   "open": 12,
+   "done": 49,
+   "open": 8,
    "queued": 3
   },
   {
    "id": 3,
    "name": "LA / Digital Output / offload",
-   "done": 26,
-   "open": 30,
+   "done": 30,
+   "open": 26,
    "queued": 19
   }
  ],
@@ -201,6 +201,56 @@
    "row": "MS-06",
    "front": 2,
    "witness": "mirror_r662_ms06_fm_bandwidth_lpf.py (11 laws)"
+  },
+  {
+   "row": "B5",
+   "front": 1,
+   "witness": "mirror_r667_write_pump.py (44 laws) + Core/Capture/RecorderWritePump.cs"
+  },
+  {
+   "row": "B10",
+   "front": 1,
+   "witness": "mirror_r667_write_pump.py (44 laws)"
+  },
+  {
+   "row": "MS-03",
+   "front": 2,
+   "witness": "mirror_r667_measure_honesty.py (40 laws) + SelfTest/CostasQualityTests.cs, FmQualityTests.cs"
+  },
+  {
+   "row": "MM-02",
+   "front": 2,
+   "witness": "mirror_r667_measure_honesty.py (40 laws)"
+  },
+  {
+   "row": "MM-11",
+   "front": 2,
+   "witness": "mirror_r667_measure_honesty.py (40 laws)"
+  },
+  {
+   "row": "MM-09",
+   "front": 2,
+   "witness": "mirror_r667_measure_honesty.py (40 laws)"
+  },
+  {
+   "row": "B05",
+   "front": 3,
+   "witness": "mirror_r667_discard_ledger.py (20 laws) + SelfTest/LiveIngestBufferTests.cs"
+  },
+  {
+   "row": "A-PC-01",
+   "front": 3,
+   "witness": "mirror_r667_discard_ledger.py (20 laws)"
+  },
+  {
+   "row": "A-PC-10",
+   "front": 3,
+   "witness": "mirror_r667_fallback_paths.py (36 laws)"
+  },
+  {
+   "row": "B20",
+   "front": 3,
+   "witness": "mirror_r667_fallback_paths.py (36 laws)"
   }
  ],
  "disputed": [
@@ -767,6 +817,76 @@
    "front": 3,
    "closes": true,
    "work": "R666 CLOSES A-PC-04. Every live repaint asked for LatestContiguous(32768), whose first act was new uint[want]: 131,072 bytes, 1.54x the 85,000-byte Large Object Heap threshold, so EVERY FRAME was a large object. At 60 fps that is 7.5 MB/s of LOH garbage and 0.44 GB a minute, on a heap that is never compacted and is freed only by the gen-2 collection -- the one that suspends the capture thread too. POOLING WITH THE DATA RETAINED: in Core, PlanLatestContiguous states the slice size WITHOUT allocating and CopyLatestContiguous fills a buffer the caller owns (a short destination is REFUSED, never quietly truncated), and both the allocating and the pooled path now go through ONE copy law, CopyNewestInto, so they cannot drift apart by a sample. In the window, TWO buffers are used alternately, because the chart RETAINS the array it was handed (_retainedWords, for remap and zoom re-derivation): with a single buffer a zoom re-derivation would have run over samples that had just been overwritten. A buffer is re-allocated only when the slice LENGTH changes. Because the row asked for pooling to be TESTED, the saving is COUNTED, not claimed: SliceAllocations, SliceAllocatedBytes, SliceCopiesIntoCallerBuffer and DescribeAllocation() on the record, DescribeLiveTailPool() in the window, both on the status line. The raw data is untouched: this pools the VIEW's copy, not the storage -- nothing is compressed, overwritten or evicted. Mirror: mirror_r666_la_pass_and_pool.py."
+  },
+  {
+   "round": "R667",
+   "row": "B5",
+   "front": 1,
+   "closes": true,
+   "work": "R667 CLOSES B5. DeepRecorder.Append hashes and writes ON THE CALLER'S THREAD, inside the recorder lock, and that caller is the acquisition path: a 40 ms disk stall at 2 MS/s costs 80,000 samples that are gone for good. The bench result everyone quoted -- 300 recordings, 9,934,799 samples, byte-identical -- is not in doubt; it measures the wrong thing, because a perfect copy of an incomplete stream is still incomplete. RecorderWritePump answers all three clauses of the row: the write moves to a dedicated thread; the queue is bounded IN BYTES rather than items (the same 1,000-item bound spans a factor of a million in memory, since one item can be one sample or a million) and refuses the WHOLE append, counted in samples, because a prefix would be a hole with no ledger entry -- the exact silent splice this codebase keeps finding; and Drain(timeout) returns a real answer, so stop can neither truncate silently nor hang. INVARIANTS: not one byte of the format, hash, header, checkpoint or gap ledger changes (pumped is byte-identical to direct, and that is the mirror's law); samples and gaps share ONE queue so a gap can never race past its samples; a gap costs no budget and is never refused; a writer fault is kept once and re-raised to the producer. WIRING: _recorder stays the IDENTITY the R282at-A6 disarm compares by reference and only the pump CALLS it; a mid-roll segment the pump does not own still writes directly, so there are never two threads inside one DeepRecorder; the pump belongs to the SEGMENT, so a roll drains and retires it before Close(); and the queue, the backlog and the fault surface LIVE in the state line, because the only moment that information is useful is while it is happening."
+  },
+  {
+   "round": "R667",
+   "row": "B10",
+   "front": 1,
+   "closes": true,
+   "work": "R667 CLOSES B10, both halves the row asks for. ALLOCATION: the live FFT path allocated up to three arrays per frame, forever -- new double[got] on every short read (all of warm-up and all of post-hole recovery), new double[rideN] per frame (R264) and new double[liveSel.Length] per frame (R282as). R264 and R282as were RIGHT about the hazard (the worker reads asynchronously while the next tick refills the double buffer's back half), but a 65536-point block is 512 KB, six times the 85 KB LOH threshold: 15.7 MB/s of uncompacted large-object traffic from a window that looks idle. The repair is the R620 template with the A-PC-04 corollary -- a two-slot pool (LiveFrameBuffer(int), grown on demand, never shrunk) whose slot advances ONLY at the hand-off (_livePoolSlot ^= 1 beside _analyzing = true), which is what makes two slots PROVABLY enough rather than a guess: _analyzing admits exactly one analysis at a time and a tick that returns early refills the same slot (0 collisions in 20,000 modelled ticks). _liveBlock is never handed to the worker, so the short-read staging buffer can be a single reused array. LIFECYCLE: the worker's Dispatcher.BeginInvoke commit never checked that the window was still alive. Closing stops the TIMERS, but an analysis in flight is not a timer -- its continuation runs on the application dispatcher, writes two dozen fields into a window nobody can see and keeps the whole editor/spectrum/buffer graph reachable. Now the generation travels with the worker, BOTH commit paths (success and failure) decline when it has moved, closing bumps it first, and what was refused is counted and printed at stop."
+  },
+  {
+   "round": "R667",
+   "row": "MS-03",
+   "front": 2,
+   "closes": true,
+   "work": "R667 CLOSES MS-03. Prominence over the band median answers 'is anything here?', not 'was there a SECOND thing just as big?' -- on a two-tone record it scores 75 dB while the competitor margin is 0.1 dB -- and RefineTonePeakHz clamps inside [a,b], so a wrong-lobe argmax hands back the edge of the user's own search band wearing peak-grade confidence. Repair: CompetitorDb with 3-bin-each-side main-lobe exclusion (a Hann main lobe is 4 bins; without the exclusion a perfectly clean tone reads AMBIGUOUS at 2.57 dB, which is why the exclusion is a law and not a knob), AmbiguityMarginDb = 6.0 so the loser must be under a quarter of the winner's power, PinnedToSpanEdge only when the answer sits on a/b and that bound is not fLo/fHi, and one verdict, Trustworthy = AboveFloor && !Ambiguous && !PinnedToSpanEdge. CompetitorDb is NaN where unmeasured, never 0: 0 dB of margin would mean 'measured, and it was a tie'."
+  },
+  {
+   "round": "R667",
+   "row": "MM-02",
+   "front": 2,
+   "closes": true,
+   "work": "R667 CLOSES MM-02. The dwell gate is the noise defence of the IEEE-181 state test, and it was priced at 8 % of vpp -- a quantity that CONTAINS the noise, the overshoot and the undershoot. So the gate widened as noise rose: 2.88x at 6 dB SNR, and 11.2 % instead of 8.0 % on a perfectly clean pulse with a 20 %/20 % overshoot pair, with no noise in the record at all. Repriced to 8 % of (candTop - candBase): identical on a clean pulse to within 3.8 % in the model, and floored at 1.6 % of vpp by the acceptance clause that already requires 20 % separation, so it can neither inflate nor collapse. The refusal was silent; StateDwellFraction is now published on PASS AND FAIL and StateRefusal names the failing gate, in gate order, in one phrase."
+  },
+  {
+   "round": "R667",
+   "row": "MM-11",
+   "front": 2,
+   "closes": true,
+   "work": "R667 CLOSES MM-11. ASTM E1049 5.4.1 discards sub-threshold excursions BEFORE counting; this implementation counted first, so one LSB of dither manufactured a reversal per sample -- on an ordinary 1 kHz triangle at 10 MS/s, half an LSB rms of a 12-bit converter multiplies the reversal count by 1,190. The counter was measuring the converter, not the part. Repair: a racetrack hysteresis pass (HysteresisReversals), SampleJitterScale = median |consecutive diff| offered as a BARE SCALE rather than a hidden default, and gate == 0 reproducing the original path bit for bit (48,800 vs 48,799 in the model). The App retries at 2 x jitter only AFTER the ceiling fires, re-throws at jitter 0, and declares both the gate it used and the number of turns it absorbed."
+  },
+  {
+   "round": "R667",
+   "row": "MM-09",
+   "front": 2,
+   "closes": true,
+   "work": "R667 CLOSES MM-09. Transition time was never measured on the live path at all. Built deliberately as a SEPARATE MACHINE -- it reads _refMin/_refMax and InterpolatedCrossing and writes only its own fields -- so the R282x arm/stamp state was not reopened. Rails at refMin + 10 %/90 %; a three-zone tracker with sub-sample crossing stamps, because a 180 ns edge at 10 MS/s spans 1.8 samples and the sample grid would be most of the error; an incomplete excursion mints nothing; a sample that jumps the whole span is DISCARDED, never reported as a one-sample edge; and the reading is the MEDIAN of a 64-deep ring (with four ordinary bench glitches in the ring the mean is 3.1 samples out and the median 0.05). The limit is declared in the API itself: TransitionReferenceIsStateBased => false -- IeeePulseMetrics remains the certified state-based path."
+  },
+  {
+   "round": "R667",
+   "row": "B05",
+   "front": 3,
+   "closes": true,
+   "work": "R667 CLOSES B05. Four independent discards, only one of which could say how many samples it threw: the firmware's dropped lost its identity inside an Interlocked.Add; the window counted a refused push as dropped + span.Length without recording where the hole was; LiveIngestBuffer could say 'a seam happened' but not 'it was N samples wide'; and MarkNextAppendDiscontinuous(long), the one API in the codebase that takes a MEASURED hole, had no product caller. A seam with no size is a bookmark, not a measurement: in the model a consumer reconstructing a timeline from seam-only marks misplaces the tail of a 12-segment record by 3.0 s, and a 3-sample glitch renders identically to a 3-second outage. DEFENCES: the 3-arg overloads delegate with LogicGap.Unknown; a value below Unknown is refused with ArgumentOutOfRangeException; a measured gap on a non-seam write is ArgumentException; and an armed reset that discarded nothing stays Unknown, because the START of a record is not a hole IN it."
+  },
+  {
+   "round": "R667",
+   "row": "A-PC-01",
+   "front": 3,
+   "closes": true,
+   "work": "R667 CLOSES A-PC-01, two blind spots. (1) EVERY sequence law in EnfProtocol sits inside if (sid >= 1), so a sid-0 datagram gets none of them: replays commit twice and holes are never counted. The fix COUNTS rather than arbitrates -- sid 0 is session-less, and a ledger keyed on it would reject one producer because of another's sequence (in the model, three honest producers lose 1,000 of 1,500 datagrams) -- so UntrackedSequenceDatagrams is committed beside DataDatagrams, where both figures cover the same population, and it declares its own saturation. (2) The logic push adopts its ledger origin from the first sequence it sees, so a mid-stream attach has no origin to check against. That is legitimate, so it is DECLARED: LogicPushOriginVerified is false and LogicPushOriginSequence is published as an explicit lower bound. The principle both halves share: the absence of a measurement is not a measurement of zero."
+  },
+  {
+   "round": "R667",
+   "row": "A-PC-10",
+   "front": 3,
+   "closes": true,
+   "work": "R667 CLOSES A-PC-10. One file, two policies: SpiDecoder caps its bit-cell chart guides at 8,192 per lane and declares the omission in a counted warning (correct, and there since R104), while the DECODED WORDS had no cap at all -- every completed word appends a DecoderRow and a DecoderAnnotation, each with its own formatted hex string, synchronously, for as long as the capture lasts. A 12 M-sample deep capture at SCLK = fs/8 is 187,500 words per lane; with MOSI and MISO mapped that is 750,000 objects built inside the decode, with nothing refusing and nothing warning. The cure is the policy already in the file: MaxDecodedWordsPerLane = 65536 (eight times the guide budget), keep the FIRST words in order, count every one omitted and say so -- never decimate, because a sampled byte stream is not a byte stream. And the measurement that never existed: the CS-framed transaction length (longestTransactionWords, transactionsSeen), the only number that separates a long transfer that decoded whole from one that fell apart halfway, stating its own population."
+  },
+  {
+   "round": "R667",
+   "row": "B20",
+   "front": 3,
+   "closes": true,
+   "work": "R667 CLOSES B20. The R153 strict FIFO is the path every other path runs through, and it had three ways to stop the instrument dead, none reported. (1) DOUBLE RELEASE: CommandBatch.Dispose called Exit unconditionally, but IDisposable is contractually idempotent -- a using plus an explicit Dispose is ordinary code -- and the second Exit advanced _queueNextTicket PAST a ticket nobody had finished with, so the waiter holding it compared forever. The whole device, deadlocked, permanently and silently, from one extra Dispose. (2) AN UNBOUNDED WAIT: a leaked lease parked every later caller, the UI thread included, for the life of the process -- an application that stops responding with no error anywhere. (3) A FOREIGN RELEASE: Exit trusted its caller to be the holder, corrupting the sequence exactly as (1) did. Now the lease is one-shot under Interlocked; the wait has a 120 s ceiling (the longest legitimate unit of work, a 512-chunk table upload, is 10.2 s) and throws a TimeoutException naming the holding thread and the probable cause; an abandoned ticket is SKIPPED when the head reaches it so it leaves no hole for the queue behind it to inherit; and a release from a non-holder is refused. All three are counted (RefusedDoubleReleases, AbandonedHoldWaits, RefusedForeignReleases), because a command plane that recovers silently teaches nobody anything."
   }
  ],
  "baseline_history": {

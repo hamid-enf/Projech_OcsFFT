@@ -497,6 +497,74 @@ namespace Enf.OcsFFT.Transport
         private int _queueDepth;            // waiters + holder (the honest gauge)
         private int _batchDepth;            // >0 = the current holder owns the wire across frames
         private System.Threading.Thread _batchOwner;
+        // ---- R667 (B20): THE COMMAND PLANE'S FAILURE PATHS -----------
+        //
+        // The row asks for the fallback and failure audit of ALL paths,
+        // after earlier rounds covered "some". The command plane's strict
+        // FIFO (R153) is the path every other path runs through, and it
+        // had three ways to stop the whole instrument dead, none of them
+        // reported:
+        //
+        //   1. DOUBLE RELEASE. CommandBatch.Dispose called ExitCommandQueue
+        //      unconditionally. IDisposable is contractually idempotent -
+        //      a `using` plus an explicit Dispose, or a finally that
+        //      disposes what a using already did, is ordinary code - and a
+        //      second Exit advanced _queueNextTicket PAST a ticket nobody
+        //      had finished with. The waiter holding that ticket then
+        //      compared `ticket != _queueNextTicket` forever: the whole
+        //      device, permanently and silently deadlocked, from one extra
+        //      Dispose.
+        //
+        //   2. AN ABANDONED HOLD. Nothing bounded the wait. A holder that
+        //      never released - a leaked BeginCommandBatch, a thread that
+        //      died inside the lease - parked every later caller for the
+        //      lifetime of the process, on the UI thread included. The
+        //      symptom is an application that stops responding with no
+        //      error anywhere, which is the worst failure mode this
+        //      codebase has a name for.
+        //
+        //   3. A FOREIGN RELEASE. ExitCommandQueue trusted its caller to
+        //      be the holder. A release from a thread that never entered
+        //      corrupted the ticket sequence exactly as (1) did.
+        //
+        // All three are now refused or bounded, and every one of them is
+        // COUNTED, because a command plane that recovers silently teaches
+        // nobody anything.
+        private readonly System.Collections.Generic.HashSet<long> _abandonedTickets =
+            new System.Collections.Generic.HashSet<long>();
+        private long _abandonedHoldWaits;    // waits that gave up on a stuck holder
+        private long _refusedDoubleReleases; // Dispose calls after the first
+        private long _refusedForeignReleases;
+
+        /// <summary>R667 (B20): the ceiling on waiting for the wire. No
+        /// legitimate operation on this device holds the command plane
+        /// for two minutes - the longest real unit is a table upload of a
+        /// few hundred chunks, each with its own millisecond-scale
+        /// timeout. A wait that reaches this bound is not slow, it is
+        /// stuck, and the honest answer is an exception that names the
+        /// holder rather than a thread that never comes back.</summary>
+        public const int CommandQueueWaitCeilingMs = 120000;
+
+        /// <summary>R667 (B20): waits abandoned because a holder never
+        /// released the wire. Non-zero means a lease was leaked.</summary>
+        public long AbandonedHoldWaits
+        {
+            get { lock (_queueGate) { return _abandonedHoldWaits; } }
+        }
+
+        /// <summary>R667 (B20): CommandBatch.Dispose calls after the
+        /// first, refused instead of corrupting the ticket sequence.</summary>
+        public long RefusedDoubleReleases
+        {
+            get { lock (_queueGate) { return _refusedDoubleReleases; } }
+        }
+
+        /// <summary>R667 (B20): releases attempted by a thread that does
+        /// not hold the wire.</summary>
+        public long RefusedForeignReleases
+        {
+            get { lock (_queueGate) { return _refusedForeignReleases; } }
+        }
         private readonly object _respGate = new object();
         private readonly List<EnfCtlResponse> _pending = new List<EnfCtlResponse>();
         // R62 (S1-17 + S1-16's host half — the straggler laws): the
@@ -3040,8 +3108,27 @@ namespace Enf.OcsFFT.Transport
         private sealed class CommandBatch : IDisposable
         {
             private readonly EnfDevice _device;
+            private int _released;   // R667 (B20): 0 = holding, 1 = released
             public CommandBatch(EnfDevice device) { _device = device; }
-            public void Dispose() { _device.ExitCommandQueue(); }
+            public void Dispose()
+            {
+                // R667 (B20), failure path 1. IDisposable is idempotent by
+                // contract and a second release here used to skip a
+                // ticket and deadlock the device for good. Interlocked,
+                // not a bool: a lease can legitimately be disposed from a
+                // finally on one thread while another unwinds.
+                if (System.Threading.Interlocked.Exchange(ref _released, 1) != 0)
+                {
+                    _device.NoteDoubleRelease();
+                    return;
+                }
+                _device.ExitCommandQueue();
+            }
+        }
+
+        private void NoteDoubleRelease()
+        {
+            lock (_queueGate) { _refusedDoubleReleases++; }
         }
 
         // The strict FIFO: a ticket per caller, the wire serves 0,1,2,…
@@ -3064,7 +3151,40 @@ namespace Enf.OcsFFT.Transport
                 // advances when a holder exits), so no second condition.
                 long ticket = _queueLastIssued++;
                 _queueDepth++;
-                while (ticket != _queueNextTicket) System.Threading.Monitor.Wait(_queueGate);
+                // R667 (B20), failure path 2. The wait is BOUNDED. The
+                // ticket order is unchanged and the fast path is
+                // unchanged - a free door still admits immediately - but
+                // a holder that never releases can no longer park this
+                // thread forever.
+                int waitedMs = 0;
+                const int Slice = 250;
+                while (ticket != _queueNextTicket)
+                {
+                    System.Threading.Monitor.Wait(_queueGate, Slice);
+                    if (ticket == _queueNextTicket) break;
+                    waitedMs += Slice;
+                    if (waitedMs < CommandQueueWaitCeilingMs) continue;
+
+                    // Give up - and LEAVE NO HOLE. This ticket will never
+                    // be served, so the sequence must be told, or every
+                    // caller behind it would inherit the deadlock this
+                    // very code is escaping.
+                    _abandonedTickets.Add(ticket);
+                    _queueDepth--;
+                    _abandonedHoldWaits++;
+                    SkipAbandonedTicketsLocked();
+                    System.Threading.Monitor.PulseAll(_queueGate);
+                    string holder = _batchOwner != null
+                        ? ("thread " + _batchOwner.ManagedThreadId.ToString(
+                            System.Globalization.CultureInfo.InvariantCulture))
+                        : "an unidentified caller";
+                    throw new TimeoutException(
+                        "The device command plane was held by " + holder + " for longer than "
+                        + (CommandQueueWaitCeilingMs / 1000).ToString(
+                            System.Globalization.CultureInfo.InvariantCulture)
+                        + " s; this command was abandoned rather than waiting indefinitely. "
+                        + "A command batch was most likely never released.");
+                }
                 _batchDepth = 1;
                 _batchOwner = System.Threading.Thread.CurrentThread;
             }
@@ -3074,11 +3194,34 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        /// <summary>R667 (B20): advance the served ticket past any that
+        /// were abandoned by a timed-out waiter. Called with the gate
+        /// held, from every place that moves the head.</summary>
+        private void SkipAbandonedTicketsLocked()
+        {
+            while (_abandonedTickets.Count > 0 && _abandonedTickets.Contains(_queueNextTicket))
+            {
+                _abandonedTickets.Remove(_queueNextTicket);
+                _queueNextTicket++;
+            }
+        }
+
         private void ExitCommandQueue()
         {
             System.Threading.Monitor.Enter(_queueGate);
             try
             {
+                // R667 (B20), failure path 3. A release from a thread that
+                // does not hold the wire corrupts the ticket sequence in
+                // exactly the way a double release does. Refuse it, count
+                // it, and say so - a release that was never an acquire is
+                // a caller bug and must not become a device-wide hang.
+                if (_batchDepth <= 0
+                    || (_batchOwner != null && _batchOwner != System.Threading.Thread.CurrentThread))
+                {
+                    _refusedForeignReleases++;
+                    return;
+                }
                 if (_batchDepth > 1)
                 {
                     _batchDepth--;
@@ -3087,6 +3230,7 @@ namespace Enf.OcsFFT.Transport
                 _batchDepth = 0;
                 _batchOwner = null;
                 _queueNextTicket++;
+                SkipAbandonedTicketsLocked();   // R667 (B20): never serve a ticket nobody holds
                 _queueDepth--;
                 System.Threading.Monitor.PulseAll(_queueGate);
             }

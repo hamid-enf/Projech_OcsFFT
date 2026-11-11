@@ -25,6 +25,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Enf.OcsFFT.Core.Fft;
 
 namespace Enf.OcsFFT.Core.Signals
@@ -170,6 +171,20 @@ namespace Enf.OcsFFT.Core.Signals
         public double ResolvedLowVolts;
         public double ResolvedMidVolts;
         public double ResolvedHighVolts;
+        /// <summary>R667 (MM-02): the fraction of valid samples that sat
+        /// in one of the two dwell bands - the evidence the state test
+        /// actually turns on. NaN when no histogram was built. A reader
+        /// who sees IsBimodal=false can now tell "this is not a pulse"
+        /// (a third of the record dwells, as noise does) from "this is a
+        /// pulse with long ramps" (half to two thirds).</summary>
+        public double StateDwellFraction;
+        /// <summary>R667 (MM-02): why the IEEE 181 top/base reading was
+        /// refused, in one phrase, or null when it was accepted. The
+        /// refusal used to be silent: the report simply fell back to
+        /// vmin/vmax - the min/max reference that top/base exists to
+        /// replace - and nothing distinguished that fallback from a
+        /// genuine two-state reading.</summary>
+        public string StateRefusal;
 
         // Multi-Cycle Sub-Sample Means
         public int CycleCount;
@@ -328,6 +343,9 @@ namespace Enf.OcsFFT.Core.Signals
             bool isBimodal = false;
             double osPosPct = 0.0;
             double osNegPct = 0.0;
+            // R667 (MM-02): the evidence and the verdict travel together.
+            double dwellFraction = double.NaN;
+            string stateRefusal = "the record is too short or too flat to hold two states";
 
             if (vpp > 1e-12 && validCount >= 8)
             {
@@ -417,7 +435,30 @@ namespace Enf.OcsFFT.Core.Signals
                 // conservative waveform heuristic, not certification of
                 // IEEE conformance or a guarantee for undersampled signals.
                 long loPopulation = 0, hiPopulation = 0, loNear = 0, hiNear = 0;
-                double dwellBand = 0.08 * vpp;
+                // R667 (MM-02): the band is 8% of the STATE SEPARATION,
+                // not 8% of vpp.
+                //
+                // THE DEFECT. vpp is vmax - vmin, so it contains the
+                // overshoot, the undershoot and both noise tails. The
+                // dwell gate is the NOISE DEFENCE of this test (R652 put
+                // it there for exactly that), and pricing its width in
+                // vpp made it widen as noise rose: at 6 dB SNR the tails
+                // alone can add tens of percent to vpp, and the gate that
+                // is supposed to reject noise relaxed in proportion. A
+                // 20%/20% overshoot pair does the same thing for a
+                // perfectly good pulse - vpp is then 1.4x the separation
+                // and the "8%" band is really 11.2% of the quantity IEEE
+                // 181 defines the states against.
+                //
+                // THE REPAIR costs nothing a clean pulse has: with no
+                // overshoot and no tails vpp EQUALS candTop - candBase
+                // and the band is bit-identical to the shipped one. It
+                // only stops growing where growth was never earned. The
+                // separation cannot collapse either - the acceptance
+                // clause below already requires it to be at least 20% of
+                // vpp, so the band is never narrower than 1.6% of vpp.
+                double stateSeparation = candTop - candBase;
+                double dwellBand = 0.08 * (stateSeparation > 0.0 ? stateSeparation : vpp);
                 for (int k = 0; k < StateHistogramBins; k++)
                 {
                     double center = vmin + (k + 0.5) * binW;
@@ -459,6 +500,37 @@ namespace Enf.OcsFFT.Core.Signals
                 // transition) no longer qualifies. That is a trapezoid on
                 // its way to being a triangle, and IEEE 181 top/base is
                 // already a doubtful reading there.
+                // R667 (MM-02): the dwell evidence is recorded whether or
+                // not the gate passes. A refusal with no number behind it
+                // cannot be audited across a duty x noise grid, which is
+                // exactly what this row asks for.
+                dwellFraction = validCount > 0
+                    ? (double)(loNear + hiNear) / validCount : double.NaN;
+
+                // R667 (MM-02): one clause, one phrase. Evaluated in the
+                // same order as the gate so the FIRST failing clause is
+                // the one reported.
+                if ((candTop - candBase) < 0.20 * vpp)
+                    stateRefusal = "the two candidate levels are less than 20% of vpp apart";
+                else if (smallerMode < minModeSupport)
+                    stateRefusal = "the shorter state holds fewer than "
+                        + minModeSupport.ToString(CultureInfo.InvariantCulture) + " samples";
+                else if (valleyCnt > 0.45 * smallerMode)
+                    stateRefusal = "the valley between the levels is not empty enough "
+                        + "relative to the shorter state";
+                else if (loPopulation <= 0 || hiPopulation <= 0)
+                    stateRefusal = "one half of the amplitude range is empty";
+                else if ((loNear + hiNear) < 0.70 * validCount)
+                    stateRefusal = "only "
+                        + (100.0 * dwellFraction).ToString("0.0", CultureInfo.InvariantCulture)
+                        + "% of the record dwells at a level, under the 70% a two-state "
+                        + "waveform must show (long ramps and noise both land here)";
+                else if (loNear < 0.55 * loPopulation || hiNear < 0.55 * hiPopulation)
+                    stateRefusal = "the samples in one half are spread rather than "
+                        + "gathered at that half's level";
+                else
+                    stateRefusal = null;
+
                 if ((candTop - candBase) >= 0.20 * vpp
                     && smallerMode >= minModeSupport
                     && valleyCnt <= 0.45 * smallerMode
@@ -486,6 +558,13 @@ namespace Enf.OcsFFT.Core.Signals
                         sHi += counts[k] * (vmin + (k + 0.5) * binW);
                     }
 
+                    if (wLo <= 0 || wHi <= 0 || (sHi / wHi) <= (sLo / wLo))
+                    {
+                        // R667 (MM-02): the gate passed and the refinement
+                        // still failed to order the two means. Rare, and it
+                        // used to leave StateRefusal reading "accepted".
+                        stateRefusal = "the refined level means did not come out in order";
+                    }
                     if (wLo > 0 && wHi > 0 && (sHi / wHi) > (sLo / wLo))
                     {
                         isBimodal = true;
@@ -502,6 +581,8 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             report.IsBimodal = isBimodal;
+            report.StateDwellFraction = dwellFraction;
+            report.StateRefusal = isBimodal ? null : stateRefusal;
             report.Vbase = vbase;
             report.Vtop = vtop;
             report.Vamp = vtop - vbase;

@@ -37,6 +37,123 @@ namespace Enf.OcsFFT.Core
             RefusalDeclaresItsHole();                 // R611
             RefusalDeclaresItsHoleAtAnotherShape();   // R611
             PressureFuzz();                           // R645
+            GapLengthSurvivesTheBuffer();             // R667 (B05)
+            RefusalMeasuresItsOwnHole();              // R667 (B05)
+        }
+
+        // --- R667 (B05): the seam carries its LENGTH ---------------------
+        // The board counts the samples it dropped. R647 gave LiveRecord a
+        // 64-bit MarkNextAppendDiscontinuous for exactly that number. The
+        // buffer in between described a seam with one bool, so the count
+        // died here and every seam reached the record as "unknown length".
+        private static void GapLengthSurvivesTheBuffer()
+        {
+            var b = new LiveIngestBuffer(1 << 20, 64, 3);
+
+            b.Write(Ramp(0, 40), 40, true, LogicGap.Unknown);   // start of record
+            b.Write(Ramp(40, 40), 40, false);                   // continuous
+            b.Write(Ramp(900, 40), 40, true, 820);              // a MEASURED hole
+            b.Flush();
+
+            var seams = new List<bool>();
+            var gaps = new List<long>();
+            b.DrainTo(delegate(uint[] w, int c, bool seam, long missing)
+            {
+                seams.Add(seam);
+                gaps.Add(missing);
+            });
+
+            SelfTest.Check(seams.Count >= 2 && gaps.Count == seams.Count,
+                "R667 (B05): every drained block reports a seam flag and a gap length",
+                "blocks=" + seams.Count.ToString(CultureInfo.InvariantCulture)
+                + " gaps=" + gaps.Count.ToString(CultureInfo.InvariantCulture));
+
+            long measured = LogicGap.Unknown;
+            int measuredSeams = 0;
+            for (int i = 0; i < seams.Count; i++)
+            {
+                if (!seams[i])
+                {
+                    SelfTest.Check(gaps[i] == LogicGap.Unknown,
+                        "R667 (B05): a continuous block never claims a gap length",
+                        "block " + i.ToString(CultureInfo.InvariantCulture)
+                        + " reported " + gaps[i].ToString(CultureInfo.InvariantCulture));
+                }
+                else if (LogicGap.IsKnown(gaps[i]))
+                {
+                    measured = gaps[i];
+                    measuredSeams++;
+                }
+            }
+
+            SelfTest.Check(measuredSeams == 1 && measured == 820,
+                "R667 (B05): the 820-sample hole the producer measured arrives intact",
+                "measuredSeams=" + measuredSeams.ToString(CultureInfo.InvariantCulture)
+                + " value=" + measured.ToString(CultureInfo.InvariantCulture));
+
+            // The three-argument drain is still legal and still blind, so a
+            // consumer that does not care is not forced to change.
+            var b2 = new LiveIngestBuffer(1 << 20, 64, 3);
+            b2.Write(Ramp(0, 8), 8, true, 99);
+            b2.Flush();
+            long delivered = b2.DrainTo(delegate(uint[] w, int c, bool seam) { });
+            SelfTest.Check(delivered == 8,
+                "R667 (B05): the gap-blind drain overload still delivers every sample",
+                "delivered=" + delivered.ToString(CultureInfo.InvariantCulture));
+
+            bool rejected = false;
+            try { b2.Write(Ramp(0, 4), 4, false, 50); }
+            catch (ArgumentException) { rejected = true; }
+            SelfTest.Check(rejected,
+                "R667 (B05): a measured gap handed to a CONTINUOUS write is refused, "
+                + "because a block with no seam has no hole to describe", "");
+
+            bool negative = false;
+            try { b2.Write(Ramp(0, 4), 4, true, -7); }
+            catch (ArgumentOutOfRangeException) { negative = true; }
+            SelfTest.Check(negative,
+                "R667 (B05): a gap length below LogicGap.Unknown is refused rather than stored", "");
+        }
+
+        // The buffer's OWN refusals are holes it measured exactly: it knows
+        // how many samples it turned away. Those seams were Unknown too.
+        private static void RefusalMeasuresItsOwnHole()
+        {
+            // Budget deliberately small: 2 blocks of 16 samples in flight.
+            var b = new LiveIngestBuffer(16 * 4 * 2, 16, 2);
+
+            long refused = 0;
+            for (int i = 0; i < 40; i++) refused += b.Write(Ramp((uint)(i * 16), 16), 16, false);
+            b.Flush();
+
+            SelfTest.Check(refused > 0,
+                "R667 (B05): the pressure fixture really did force refusals",
+                "refused=" + refused.ToString(CultureInfo.InvariantCulture));
+
+            long reported = 0;
+            bool anySeam = false;
+            b.DrainTo(delegate(uint[] w, int c, bool seam, long missing)
+            {
+                if (seam && LogicGap.IsKnown(missing)) { reported += missing; anySeam = true; }
+            });
+
+            // Drain, then keep writing: the seam that opens after the refusal
+            // is the one that carries the count.
+            if (!anySeam)
+            {
+                for (int i = 0; i < 4; i++) b.Write(Ramp((uint)(i * 16), 16), 16, false);
+                b.Flush();
+                b.DrainTo(delegate(uint[] w, int c, bool seam, long missing)
+                {
+                    if (seam && LogicGap.IsKnown(missing)) { reported += missing; anySeam = true; }
+                });
+            }
+
+            SelfTest.Check(anySeam && reported > 0 && reported <= refused,
+                "R667 (B05): a refusal declares the SIZE of the hole it made, "
+                + "never more than it actually turned away",
+                "reported=" + reported.ToString(CultureInfo.InvariantCulture)
+                + " refused=" + refused.ToString(CultureInfo.InvariantCulture));
         }
 
         // --- 1. declared shape -----------------------------------------

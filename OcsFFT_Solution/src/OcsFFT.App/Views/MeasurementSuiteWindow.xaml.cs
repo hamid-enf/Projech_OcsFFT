@@ -1732,7 +1732,36 @@ namespace Enf.OcsFFT.App.Views
                 // Scan the complete gated waveform and retain its actual turning
                 // points. Refuse excess reversals; never invent a stride-based
                 // fatigue count or silently drop an isolated spike/NaN.
-                RainflowReport r = RainflowAnalysis.AnalyzeBounded(_samples, gateStart, len, MaxRainflowSamples);
+                // R667 (MM-11): the ungated count first - it is the exact
+                // ASTM four-point extraction and nothing may change it.
+                //
+                // WHAT CHANGED IS THE REFUSAL. "Too many reversals;
+                // narrow the gate" is sound advice when the record really
+                // holds that many cycles and useless advice when the
+                // reversals are ADC dither on a slow ramp: narrowing the
+                // gate removes real cycles and leaves the noise, so the
+                // user narrows and narrows and never gets an answer. A
+                // record can hold a hundred thousand "reversals" and a
+                // dozen cycles. When the ceiling fires we therefore
+                // MEASURE the record's own sample-to-sample jitter and
+                // retry with an amplitude gate of twice that scale -- and
+                // we say so on the face of the result, with the gate in
+                // volts and the number of turns it absorbed, because a
+                // filtered count that does not declare its filter is a
+                // different defect, not a fix.
+                RainflowReport r;
+                try
+                {
+                    r = RainflowAnalysis.AnalyzeBounded(_samples, gateStart, len, MaxRainflowSamples);
+                }
+                catch (ArgumentException)
+                {
+                    double jitter = RainflowAnalysis.SampleJitterScale(_samples, gateStart, len);
+                    if (!(jitter > 0.0))
+                        throw;      // no measurable floor: the reversals are real
+                    r = RainflowAnalysis.AnalyzeBounded(
+                        _samples, gateStart, len, MaxRainflowSamples, 2.0 * jitter);
+                }
                 int full = r.FullCycles;
                 int half = r.HalfCycles;
                 double eq = r.EquivalentCycles;
@@ -1748,6 +1777,16 @@ namespace Enf.OcsFFT.App.Views
                   .Append(eq.ToString("0.##", CultureInfo.InvariantCulture)).Append(" eq\n");
                 sb.Append("max range: ").Append(EngineeringFormat.Format(maxRange, "V"))
                   .Append(" · ").Append(r.ReversalCount.ToString(CultureInfo.InvariantCulture)).Append(" reversals");
+                // R667 (MM-11): a gated count never passes itself off as
+                // an ungated one.
+                if (r.NoiseGate > 0.0)
+                {
+                    sb.Append("\nASTM E1049 amplitude gate ")
+                      .Append(EngineeringFormat.Format(r.NoiseGate, "V"))
+                      .Append(" (2× the measured sample-to-sample jitter) absorbed ")
+                      .Append(r.ReversalsRejectedByGate.ToString(CultureInfo.InvariantCulture))
+                      .Append(" turns; the ungated count exceeded the reversal ceiling");
+                }
                 int shown = Math.Min(4, top.Count);
                 if (shown > 0)
                 {

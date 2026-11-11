@@ -109,9 +109,6 @@ RETIRED = {
     "mirror_r282am.py":
         "era-superseded: 1 of 7 laws pins an R282am wire-budget census "
         "line. Not individually adjudicated.",
-    "mirror_r282aq.py":
-        "era-superseded: M6 wants an evolved r258 pin that the static "
-        "battery has since moved. Not individually adjudicated.",
     "mirror_r282h.py":
         "era-superseded: C1 pins the overview dirty signature folding the "
         "data version. Not individually adjudicated.",

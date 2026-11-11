@@ -237,6 +237,44 @@ every row below is "right in the code, unconfirmed on hardware" until these step
 | 19 | Decode a 5 MS/s live stream and interact with the window during the pass | A-PC-03 | the UI stays responsive; superseded passes are counted in the summary |
 | 20 | Run live view for a minute and watch the status line's pool ledger (and a GC profiler if available) | A-PC-04 | reuse approaches 100 %, allocations stay flat, and gen-2 collections during live view drop sharply |
 
+## 9-f. R667's bench card — ten more BOOK rows, and stream 1 finally moved
+
+R667 closed no row of this audit either; its ten come from the owner's book — `B5`, `B10`,
+`MS-03`, `MM-02`, `MM-09`, `MM-11`, `B05`, `A-PC-01`, `A-PC-10`, `B20`. **The R666 card above
+claimed all twelve open stream-1 rows need a bench. That was wrong about two of them**: `B5` and
+`B10` asked for a code audit, and both are now closed by static law and controlled mirrors
+(stream 1: 12/12 → **14/10**). Evidence is executable only: `mirror_r667_discard_ledger.py` (20
+laws), `mirror_r667_measure_honesty.py` (40), `mirror_r667_write_pump.py` (44) and
+`mirror_r667_fallback_paths.py` (37) — **141 laws**, all registered in the battery (**625
+checks**), each with an independent numpy or model reference, and **14/14 revert controls caught**.
+**No C# was compiled — this sandbox still has no .NET**, so every step below is the difference
+between "right in the code" and "confirmed on the instrument".
+
+| # | Step | Row | Pass condition |
+|---|------|-----|----------------|
+| 1 | Record 60 s at the highest rate the box sustains, onto the SLOWEST disk available (a USB stick is ideal) | B5 | the status line shows `rec queue` rising and falling; **zero** samples refused, and the acquisition thread never stalls the UI |
+| 2 | Repeat step 1 while copying a large file onto the same disk | B5 | `DISK BEHIND` appears with a sample count, and every refused sample is in the capture's gap ledger — totals must agree exactly |
+| 3 | Record to a disk that fills mid-recording | B5 | `WRITER FAULTED` on the status line, the exception reaches the producer, the file finalizes as an interrupted prefix |
+| 4 | Record the same synthetic stream twice, once with the pump and once with it bypassed, and compare the payloads | B5 | byte-identical past the reserved header; `RecorderWritePumpTests` proves this in the Core suite, the bench proves it on the real path |
+| 5 | Segment-roll a long recording (S7-03 path) while the queue is non-empty | B5 | the old segment closes only after its pump drains; no sample crosses from one segment file into the next |
+| 6 | Stop a recording while `rec queue` is large | B5 | the finalize sentence carries the drain note; the stop takes at most 5 s and the file is complete, not truncated |
+| 7 | Leave the FFT analyzer live for 10 minutes on a 65536-point block, with a GC profiler attached | B10 | gen-2 collections flat; the two pooled frame buffers allocate once and never again |
+| 8 | Start an analysis on a 262144-point block and close the window before it finishes | B10 | no exception, nothing drawn, and `FFT live stop … superseded=1` in the log |
+| 9 | Click Analyze repeatedly during live capture | B10 | one analysis at a time; superseded count stays 0 (the guard is for the window, not for clicking) |
+| 10 | Two equal-amplitude tones inside one MSO peel search band | MS-03 | the lock prints **AMBIGUOUS** with the competitor margin in dB, and nothing downstream treats the frequency as certain |
+| 11 | A tone just outside the coarse stage's chosen span | MS-03 | **PINNED TO SPAN EDGE**, never a confident clamp |
+| 12 | A pulse with 20 % overshoot and 20 % undershoot, then the same pulse at 6 dB SNR | MM-02 | the dwell fraction is reported in both cases; the gate does not widen with the noise, and the refusal names its gate |
+| 13 | A 12-bit record of a slow triangle with converter dither | MM-11 | the default (gate 0) reproduces the old count exactly; the App's retry at 2 × jitter reports the gate it used and how many turns it absorbed |
+| 14 | A square wave at 10 MS/s with a 100–200 ns edge | MM-09 | `tr`/`tf` appear beside the duty cell with an `n` count and the `ref` marker, and agree with the Measurement suite's IEEE-181 figure to within the stated difference |
+| 15 | A DC level on the same channel | MM-09 | **nothing** is printed — no `0 s`, no dash with a number behind it |
+| 16 | Live logic capture with the board deliberately overrunning | B05 | every seam in the export carries a measured sample count, and the sum matches `board reported N dropped` |
+| 17 | Attach the host to a logic push stream that is already running | A-PC-01 | `PUSH ORIGIN UNVERIFIED` on the status line, with the adopted sequence named as a lower bound |
+| 18 | A sid-0 datagram source (legacy firmware path) | A-PC-01 | `UntrackedSequenceDatagrams` climbs beside `DataDatagrams`; neither replay nor hole is silently absorbed |
+| 19 | Decode a 12 M-sample SPI capture with MOSI and MISO both mapped | A-PC-10 | the first 65,536 words per lane are listed, the omission is declared with its count, and the UI stays responsive |
+| 20 | A CS-framed transfer longer than one decode window | A-PC-10 | the transaction count ADDS across windows while the longest-chunk figure is the MAXIMUM, not a sum |
+| 21 | Dispose a command batch twice (a test build, deliberately) | B20 | the wire keeps serving; `RefusedDoubleReleases` is 1; nothing deadlocks |
+| 22 | Leak a command batch and then issue any command | B20 | the caller gets a `TimeoutException` naming the holding thread after 120 s, and the queue behind it recovers |
+
 ## 10. Roadmap (post-panel-debug)
 
 Math's own V/div+position · trigger-panel continuity (no stop while rolling) · Single's repro round · BUG-009 (spike-poisoned Schmitt floor) · the maxrev fix deserves its own board-proven round · SuspendUpdates after §14 · SetXRange throttle · IGCC driver fix (the FPS front) · envelope mip.

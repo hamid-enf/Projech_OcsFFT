@@ -714,6 +714,31 @@ namespace Enf.OcsFFT.Transport
         /// counted when the head passed them, and committing them now
         /// would scramble the sample order (no reorder buffer in v1).</summary>
         public int OutOfOrderDatagrams;
+        /// <summary>R667 (A-PC-01): datagrams that arrived on SID 0, whose
+        /// sequence number NO LEDGER TRACKS.
+        ///
+        /// THE BLIND SPOT. Every sequence law in this parser - duplicate
+        /// rejection, out-of-order rejection, the half-range ambiguity
+        /// refusal, and the missing-datagram count that feeds
+        /// HoleBeforeData - is inside `if (sid >= 1)`. A datagram with
+        /// sid 0 carries a dseq in bytes 8..11 exactly like any other and
+        /// gets none of it: a replay is committed twice, a reordered pair
+        /// is committed out of order, and a hole in the sequence is never
+        /// counted, so the continuity tracker downstream is told the
+        /// stream was whole. Nothing anywhere said this was happening.
+        ///
+        /// WHAT THIS ROUND DOES AND DOES NOT DO. It does not start
+        /// arbitrating sid 0 - sid 0 is the session-less sid, several
+        /// producers may legitimately share it, and a ledger keyed on it
+        /// would reject one producer's traffic because of another's. It
+        /// COUNTS instead, so the figure exists and can be reported: a
+        /// run with a non-zero count here has datagrams whose duplicates
+        /// and reordering were, by construction, undetectable. That is a
+        /// statement about coverage, which is what was missing; an
+        /// un-counted blind spot reads exactly like a clean stream.</summary>
+        public int UntrackedSequenceDatagrams;
+        public bool UntrackedSequenceCountSaturated;
+
         /// <summary>Exactly half a uint32 sequence space apart has no
         /// unambiguous forward/backward ordering. Those datagrams are
         /// rejected whole without advancing the ledger; the count saturates.</summary>
@@ -785,6 +810,8 @@ namespace Enf.OcsFFT.Transport
             OverflowEvents = 0;
             MalformedDatagrams = 0;   // GPT-F02: the malformed class resets with the run
             DuplicateDatagrams = 0;   // GPT-F01: the sequence ledger resets with the run
+            UntrackedSequenceDatagrams = 0;   // R667 (A-PC-01)
+            UntrackedSequenceCountSaturated = false;
             OutOfOrderDatagrams = 0;
             AmbiguousSequenceDatagrams = 0;
             AmbiguousSequenceCountSaturated = false;
@@ -1245,6 +1272,16 @@ namespace Enf.OcsFFT.Transport
                 ledger.HasLast = true;
             }
             if (sid >= 1 && hasData) DataDatagrams++;
+            // R667 (A-PC-01): the sid-0 blind spot, now on the record.
+            // Counted at the COMMIT, next to DataDatagrams, so the two
+            // figures are over the same population and a reader can say
+            // what fraction of the accepted traffic was never sequence
+            // checked.
+            if (sid == 0)
+            {
+                if (UntrackedSequenceDatagrams < int.MaxValue) UntrackedSequenceDatagrams++;
+                else UntrackedSequenceCountSaturated = true;
+            }
 
             // GPT-F01: the accepted datagram's metadata — the continuity
             // tracker's input. A data datagram CONVERTS the hole

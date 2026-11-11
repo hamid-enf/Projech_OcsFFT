@@ -1003,6 +1003,15 @@ namespace Enf.OcsFFT.App.Views
 
         // Stage 4.7: deep memory — streaming disk recording + big-file lazy open.
         private DeepRecorder _recorder;
+        // R667 (B5): the recorder's writes leave this thread. _recorder
+        // stays the identity of the recording (the R282at A6 disarm law
+        // compares against it by reference and must not change); the pump
+        // is the only thing that CALLS it once a recording is armed.
+        private Enf.OcsFFT.Core.Capture.RecorderWritePump _recorderPump;
+        // R667 (B5): samples the disk could not take. Never zero by
+        // assumption -- a recording that lost data under pressure says so
+        // on the status line and in the file's own gap ledger.
+        private long _recPumpRefusedSamples;
         private int _recChannel;
         // R30/V2 S7-03: the segmented recording — a .enfcap carries ONE
         // sample grid, so a mid-run rate change ROLLS to a fresh file.
@@ -11193,6 +11202,9 @@ namespace Enf.OcsFFT.App.Views
                     // grid, never drop the chunk from the tap/chart.
                     if (ReferenceEquals(_recorder, recRoll)) _recorder = null;
                     DeepRecorder r30Failed = recRoll;
+                    // R667 (B5): FinalizeRecordingCore drains and disposes
+                    // the pump; it must still be there when the marshal
+                    // runs, so nothing is cleared here.
                     string r30Why = r30Ex.Message;
                     string r30SegName = System.IO.Path.GetFileName(r30SegPath);
                     Dispatcher.BeginInvoke(new Action(delegate
@@ -11211,6 +11223,31 @@ namespace Enf.OcsFFT.App.Views
                     // unopened rather than reviving a stopped recording.
                     if (ReferenceEquals(_recorder, recRoll))
                     {
+                        // R667 (B5): the pump belongs to the SEGMENT, not
+                        // to the run. Drain and retire the old one before
+                        // the old recorder closes -- closing a file with a
+                        // writer thread still holding queued samples for it
+                        // would lose exactly the tail the roll was supposed
+                        // to preserve. The drain is bounded; whatever it
+                        // cannot place is counted, never assumed written.
+                        var rollPump = _recorderPump;
+                        if (rollPump != null)
+                        {
+                            _recorderPump = null;
+                            try
+                            {
+                                // Refusals were already counted into
+                                // _recPumpRefusedSamples at the moment they
+                                // happened; the roll only has to place the
+                                // backlog before the file closes.
+                                rollPump.Complete(5000);
+                            }
+                            catch (Exception rollEx)
+                            {
+                                Core.Log.Error("Recorder write pump failed while rolling a segment: "
+                                    + rollEx.Message);
+                            }
+                        }
                         _recSamplesAll += recRoll.SamplesWritten;
                         recRoll.Close();   // the old segment finalizes CLEAN — its own grid, its own truth
                         _recSegment = r30Next;
@@ -11218,6 +11255,7 @@ namespace Enf.OcsFFT.App.Views
                         _recDecim = geo.DecimFactor;
                         _recDepth = geo.AvgCount;
                         _recorder = r30Fresh;
+                        _recorderPump = new Enf.OcsFFT.Core.Capture.RecorderWritePump(r30Fresh);
                         recRoll = r30Fresh;
                         double r30From = r30OldRate;
                         int r30SegIndex = r30Next;
@@ -11251,8 +11289,35 @@ namespace Enf.OcsFFT.App.Views
                     // produced count. A rebased ledger (rate/ratio change)
                     // and a ledger-less source note NOTHING — the S7-03
                     // class, never a fabricated hole.
-                    if (recGap > 0) recCapture.NoteGap(recGap);
-                    recCapture.Append(chunk);   // stage 4.7: the ACQUIRED volts, pre-transform
+                    // R667 (B5): through the pump when this is the run's
+                    // own recorder -- the hole and the samples share ONE
+                    // queue, so the ledger entry still lands between the
+                    // appends it belongs between. A rolled segment that
+                    // the pump does not own (recRoll, mid-roll) is still
+                    // written directly: it is a fresh file with no
+                    // backlog, and inventing a second pump for it would
+                    // put two threads inside one DeepRecorder.
+                    var recPump = _recorderPump;
+                    if (recPump != null && ReferenceEquals(recCapture, _recorder))
+                    {
+                        if (recGap > 0) recPump.NoteGap(recGap);
+                        long recRefused = recPump.TryAppend(chunk, chunk.Length);
+                        if (recRefused > 0)
+                        {
+                            // The disk could not keep up and the backlog
+                            // budget is full. This is REAL LOSS and it is
+                            // named: the hole goes into the recorder's own
+                            // ledger so the file says where it is, and the
+                            // run counter says how much.
+                            recPump.NoteGap(recRefused);
+                            System.Threading.Interlocked.Add(ref _recPumpRefusedSamples, recRefused);
+                        }
+                    }
+                    else
+                    {
+                        if (recGap > 0) recCapture.NoteGap(recGap);
+                        recCapture.Append(chunk);   // stage 4.7: the ACQUIRED volts, pre-transform
+                    }
                 }
                 catch (Exception recEx)
                 {
@@ -14080,6 +14145,14 @@ namespace Enf.OcsFFT.App.Views
                     BuildTapProvenance(MeasurementRateHz(), _acquireMode, _decimFactor));
                 // R30/V2 S7-03: the segment state — the arm-time name is
                 // the base every roll hangs off; the run's own counters.
+                // R667 (B5): the acquisition drain no longer waits for the
+                // disk. It hands samples to a bounded queue; one writer
+                // thread owns every DeepRecorder call, in stream order, so
+                // the file is byte-identical and the producer's worst case
+                // is a queue copy instead of a syscall against a device
+                // whose latency nothing here can bound.
+                _recorderPump = new Enf.OcsFFT.Core.Capture.RecorderWritePump(_recorder);
+                System.Threading.Interlocked.Exchange(ref _recPumpRefusedSamples, 0L);
                 _recBasePath = dialog.FileName;
                 _recSegment = 1;
                 _recSamplesAll = 0;
@@ -14113,6 +14186,43 @@ namespace Enf.OcsFFT.App.Views
         private void FinalizeRecordingCore(DeepRecorder rec)
         {
             if (rec == null) return;   // E-1 (F-03): the marshal path can no longer hand null — the guard stays, the class dies here
+            // R667 (B5): DRAIN UNDER PRESSURE, the third thing the row
+            // names. Stopping a recording whose writer is still behind
+            // must not truncate it silently, and must not hang the UI
+            // either. Five seconds is the budget; whatever is still owed
+            // after that is REPORTED, and the recording closes as an
+            // honest prefix whose header describes what actually reached
+            // the file.
+            var finPump = _recorderPump;
+            string drainNote = null;
+            if (finPump != null)
+            {
+                _recorderPump = null;
+                try
+                {
+                    long owed = finPump.QueuedSamples;
+                    bool drained = finPump.Complete(5000);
+                    if (!drained)
+                    {
+                        drainNote = "the disk did not keep up: "
+                            + finPump.QueuedSamples.ToString("N0", CultureInfo.InvariantCulture)
+                            + " of " + owed.ToString("N0", CultureInfo.InvariantCulture)
+                            + " queued sample(s) were not written";
+                    }
+                    else if (finPump.RefusedSamples > 0)
+                    {
+                        drainNote = finPump.RefusedSamples.ToString("N0", CultureInfo.InvariantCulture)
+                            + " sample(s) were refused while the write queue was full "
+                            + "(peak backlog "
+                            + finPump.PeakQueuedSamples.ToString("N0", CultureInfo.InvariantCulture)
+                            + "); the holes are in the file\u0027s gap ledger";
+                    }
+                }
+                catch (Exception pumpEx)
+                {
+                    drainNote = "the recorder\u0027s writer failed: " + pumpEx.Message;
+                }
+            }
             long samples = rec.SamplesWritten;
             string fileName = Path.GetFileName(rec.Path);
             // R30/V2 S7-03: the run's own totals — the last segment's
@@ -14138,6 +14248,9 @@ namespace Enf.OcsFFT.App.Views
                     ? " (" + r30Segs.ToString(CultureInfo.InvariantCulture) + " segments — a mid-run rate change rolled the file; every segment is single-rate)"
                     : "")
                 + " — reopen with Open .enfcap…";
+            // R667 (B5): the pressure verdict is part of the sentence, not
+            // a log line nobody reads.
+            if (drainNote != null) note = note + "  ·  " + drainNote;
             ConfigHint.Text = ConfigHint.Text != null && ConfigHint.Text.Length > 0
                 ? ConfigHint.Text + "  ·  " + note
                 : note;
@@ -14820,6 +14933,44 @@ namespace Enf.OcsFFT.App.Views
             {
                 suffix += "  |  HOLD (display frozen, acquisition running)";
             }
+            // R667 (B5): the recorder's write backlog, on the same line as
+            // the live tap's. A recording whose queue is climbing is a
+            // recording about to lose data, and the only moment that
+            // information is useful is WHILE it is happening -- a note in
+            // the finalize sentence arrives after the samples are gone.
+            var recPumpStat = _recorderPump;
+            if (recPumpStat != null)
+            {
+                long refusedSoFar = System.Threading.Interlocked.Read(ref _recPumpRefusedSamples);
+                suffix += "  |  rec queue "
+                    + recPumpStat.QueuedSamples.ToString("N0", CultureInfo.InvariantCulture)
+                    + " (peak " + recPumpStat.PeakQueuedSamples.ToString("N0", CultureInfo.InvariantCulture) + ")";
+                if (refusedSoFar > 0)
+                {
+                    suffix += " \u00b7 DISK BEHIND: "
+                        + refusedSoFar.ToString("N0", CultureInfo.InvariantCulture)
+                        + " sample(s) refused and recorded as holes";
+                }
+                // R667 (B5): the NEAR-MISSES, which are the only warning
+                // that arrives before data is lost. A stall is an append
+                // that found the queue full and had to wait for the
+                // writer: nothing was dropped, but the acquisition thread
+                // was held up by the disk, which is the very thing the
+                // pump exists to prevent. Stalls climbing while refusals
+                // sit at zero means the budget is about to run out, and a
+                // status line that waits for the first lost sample to say
+                // so is a status line that reports history.
+                long recStalls = recPumpStat.StallEvents;
+                if (recStalls > 0)
+                {
+                    suffix += " \u00b7 " + recStalls.ToString("N0", CultureInfo.InvariantCulture)
+                        + " writer stall(s)";
+                }
+                if (recPumpStat.Faulted)
+                {
+                    suffix += " \u00b7 WRITER FAULTED";
+                }
+            }
             if (_rateEpochs != null && _rateEpochs.MarkCount > 1)
             {
                 suffix += "  |  rate epoch "
@@ -14969,13 +15120,68 @@ namespace Enf.OcsFFT.App.Views
                     + (fftHz > 0
                         ? " \u00b7 FFT " + FormatFrequency(fftHz)
                         : "");
-                _cells[7, ch].Text = (m.Duty * 100).ToString("F3", CultureInfo.InvariantCulture) + " %";
+                _cells[7, ch].Text = (m.Duty * 100).ToString("F3", CultureInfo.InvariantCulture) + " %"
+                    // R667 (MM-09): the edge, beside the duty that depends
+                    // on it. The row has asked for rise/fall for ten
+                    // rounds; the instrument had period and duty and no
+                    // transition time at all. The tilde marks it the same
+                    // way the rest of this panel marks an observed rather
+                    // than a declared number, and the reading is omitted
+                    // entirely - not shown as zero - until a COMPLETE
+                    // 10%-90% transition has been timed.
+                    + TransitionSuffix(m);
             }
         }
 
         private static string FormatValue(double value)
         {
             return value.ToString("F4", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>R667 (MM-09): the running 10%-90% rise/fall, or
+        /// nothing. "Nothing" is the honest output for a channel on which
+        /// no complete transition has been observed - a DC level has no
+        /// edge, and printing "0 s" for one would be a measurement the
+        /// instrument never made.</summary>
+        private string TransitionSuffix(Enf.OcsFFT.Core.Signals.RunningMeasurements m)
+        {
+            double fs = MeasurementRateHz();
+            if (!(fs > 0.0)) return "";
+            double rise = m.RiseSeconds(fs);
+            double fall = m.FallSeconds(fs);
+            if (!(rise > 0.0) && !(fall > 0.0)) return "";
+            var sb = new StringBuilder();
+            sb.Append("  \u00b7  tr ");
+            sb.Append(rise > 0.0 ? "~" + FormatSecondsShort(rise) : "\u2014");
+            sb.Append(" / tf ");
+            sb.Append(fall > 0.0 ? "~" + FormatSecondsShort(fall) : "\u2014");
+            // R667 (MM-09): the reading's own SUPPORT. A median of two
+            // excursions and a median of sixty-four print the same
+            // number, and only one of them is worth trusting, so the
+            // count rides the figure it qualifies.
+            int rn = m.RiseCount, fn = m.FallCount;
+            if (rn + fn > 0)
+            {
+                sb.Append(" (n ");
+                sb.Append(rn.ToString(CultureInfo.InvariantCulture));
+                sb.Append("/");
+                sb.Append(fn.ToString(CultureInfo.InvariantCulture));
+                sb.Append(")");
+            }
+            // R667 (MM-09): and the LIMIT, stated once where the number
+            // is read rather than buried in a doc comment: these are
+            // reference-rail crossings, not IEEE-181 state levels. The
+            // certified path is the Measurement suite's IeeePulseMetrics,
+            // and a user comparing the two must know why they differ.
+            if (!m.TransitionReferenceIsStateBased) sb.Append(" ref");
+            return sb.ToString();
+        }
+
+        private static string FormatSecondsShort(double s)
+        {
+            if (s >= 1e-3) return (s * 1e3).ToString("F3", CultureInfo.InvariantCulture) + " ms";
+            if (s >= 1e-6) return (s * 1e6).ToString("F3", CultureInfo.InvariantCulture) + " us";
+            return (s * 1e9).ToString("F1", CultureInfo.InvariantCulture) + " ns";
         }
 
         private static string FormatFrequency(double hz)

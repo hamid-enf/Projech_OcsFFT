@@ -170,9 +170,64 @@ namespace Enf.OcsFFT.Core.Signals
         /// against - the three statistics do not share one.</summary>
         public double AppliedFloorDb;
 
+        /// <summary>R667 (MS-03): the strongest OTHER peak in the search
+        /// band, in dB below the chosen one, measured outside the chosen
+        /// peak's own main lobe. NaN when it was not measured.
+        ///
+        /// Prominence over a band median answers "is anything here?".
+        /// It does not answer "was there a second thing just as big?",
+        /// and with two tones in the band the median stays down in the
+        /// noise, so a 50 dB prominence is reported for a lock that is
+        /// a coin toss. The two statistics are not interchangeable and
+        /// this round stops pretending the first one covers the
+        /// second.</summary>
+        public double CompetitorDb;
+
+        /// <summary>R667 (MS-03): how far clear of the runner-up the
+        /// chosen peak must be before the answer is called unambiguous.
+        ///
+        /// This is a RESOLUTION statement, not a noise one. Two tones
+        /// inside one main lobe are not two peaks - the transform
+        /// cannot separate them - so the competitor search excludes the
+        /// lobe and what is left is genuinely resolvable. A 6 dB margin
+        /// means the loser carries at most a quarter of the winner's
+        /// power; below that the ordering of two independent noisy
+        /// estimates is not reliable, and the honest report is
+        /// "ambiguous", not a frequency with no warning attached.</summary>
+        public const double AmbiguityMarginDb = 6.0;
+
+        /// <summary>R667 (MS-03): true when a second, resolvable peak
+        /// sits within AmbiguityMarginDb of the one that was picked.
+        /// False when nothing competed, and false when there was no
+        /// competitor measurement at all - absence of evidence is not
+        /// reported as evidence of ambiguity.</summary>
+        public bool Ambiguous
+        {
+            get
+            {
+                return Measured && !double.IsNaN(CompetitorDb)
+                    && CompetitorDb < AmbiguityMarginDb;
+            }
+        }
+
+        /// <summary>R667 (MS-03): true when the fine stage stopped on an
+        /// edge of the span it was given rather than on a peak inside
+        /// it - which means the real maximum is OUTSIDE the span and the
+        /// coarse stage pointed the wrong way. The number returned is
+        /// then a boundary, not a measurement.</summary>
+        public bool PinnedToSpanEdge;
+
         public bool AboveFloor
         {
             get { return Measured && ProminenceDb >= AppliedFloorDb; }
+        }
+
+        /// <summary>R667 (MS-03): every reason to distrust the number,
+        /// in one place. A caller that only ever asked AboveFloor was
+        /// told nothing about competing peaks or a pinned refinement.</summary>
+        public bool Trustworthy
+        {
+            get { return AboveFloor && !Ambiguous && !PinnedToSpanEdge; }
         }
 
         public static LockQuality NotMeasured(string reason)
@@ -182,6 +237,13 @@ namespace Enf.OcsFFT.Core.Signals
                 Measured = false,
                 ProminenceDb = double.NaN,
                 AppliedFloorDb = double.NaN,
+                // R667 (MS-03): NaN, never 0. A default-constructed
+                // double here would read as "a competitor of exactly
+                // equal power" and mark every lock in the product
+                // ambiguous - the opposite of the honesty this field
+                // exists for.
+                CompetitorDb = double.NaN,
+                PinnedToSpanEdge = false,
                 Reason = reason
             };
         }
@@ -202,6 +264,13 @@ namespace Enf.OcsFFT.Core.Signals
                 Measured = true,
                 ProminenceDb = prominenceDb,
                 AppliedFloorDb = floorDb,
+                // R667 (MS-03): not measured here. The caller that CAN
+                // measure it (the Welch band lock) fills it in; the
+                // squaring-loop and envelope statistics do not have a
+                // comparable grid to search, and NaN says exactly that
+                // rather than inventing a margin.
+                CompetitorDb = double.NaN,
+                PinnedToSpanEdge = false,
                 Reason = null
             };
         }
@@ -214,11 +283,32 @@ namespace Enf.OcsFFT.Core.Signals
             if (!Measured)
                 return "lock NOT MEASURED (" + (Reason ?? "unknown") + ")";
             string q = ProminenceDb.ToString("0.0", CultureInfo.InvariantCulture);
-            return AboveFloor
-                ? ("lock " + q + " dB")
-                : ("lock " + q + " dB - BELOW the " +
-                   AppliedFloorDb.ToString("0", CultureInfo.InvariantCulture) +
-                   " dB floor; treat as NOT FOUND");
+            // R667 (MS-03): a lock that cleared the floor can still be
+            // the wrong one of two peaks, or a span boundary rather than
+            // a maximum. Saying only "lock OK" in those cases is the
+            // defect, not the formatting.
+            if (Ambiguous)
+            {
+                return "lock AMBIGUOUS (" + q + " dB prominence, but a second peak is only "
+                    + CompetitorDb.ToString("0.0", CultureInfo.InvariantCulture)
+                    + " dB down - under the "
+                    + AmbiguityMarginDb.ToString("0", CultureInfo.InvariantCulture)
+                    + " dB resolvable margin)";
+            }
+            if (PinnedToSpanEdge)
+            {
+                return "lock PINNED TO SPAN EDGE (" + q
+                    + " dB prominence; the refinement stopped on a boundary, "
+                    + "so the true peak lies outside the span the coarse stage chose)";
+            }
+            // R667 (MS-03): the ONE verdict, read here rather than
+            // re-derived. Trustworthy is the AND of the three clauses
+            // above, so this branch and the two before it cannot drift
+            // apart from what the rest of the product is told.
+            if (Trustworthy) return "lock " + q + " dB";
+            return "lock " + q + " dB - BELOW the "
+                + AppliedFloorDb.ToString("0", CultureInfo.InvariantCulture)
+                + " dB floor; treat as NOT FOUND";
         }
     }
 
@@ -2020,6 +2110,12 @@ namespace Enf.OcsFFT.Core.Signals
             // upwards and flatters itself, while the median of a band
             // that is mostly noise stays where the noise is.
             quality = LockQuality.From(ProminenceDb(spectrum, first, last));
+            // R667 (MS-03): the runner-up, from the SAME spectrum, at no
+            // extra transform cost. Leakage is why this needs a lobe
+            // exclusion: a Hann-windowed tone puts real energy in the
+            // bins either side of its own peak, and calling that energy
+            // a "competing peak" would make every clean tone ambiguous.
+            quality.CompetitorDb = CompetitorMarginDb(spectrum, first, last, bestBin);
 
             // Refine with a full-record Hann projection. A narrow search band
             // is entirely covered; a wider band gets at least two FFT bins on
@@ -2035,7 +2131,22 @@ namespace Enf.OcsFFT.Core.Signals
             double a = Math.Max(fLo, bestF - span);
             double b = Math.Min(fHi, bestF + span);
             if (b <= a + 1e-9) return bestF;
-            return RefineTonePeakHz(xFullWin, fs, a, b);
+            double refined = RefineTonePeakHz(xFullWin, fs, a, b);
+
+            // R667 (MS-03): the fine stage is CONFINED to [a, b]. When it
+            // comes back sitting on a boundary that is not also a band
+            // edge, the maximum it was looking for is on the other side of
+            // that boundary - the coarse argmax chose the wrong lobe and
+            // the "refinement" is a clamp. R647 measured the span to be a
+            // four-fold margin on the coarse stage and left the span
+            // alone; this round does not widen it either. It reports when
+            // the margin was not enough, instead of returning a boundary
+            // with the same confidence as a peak.
+            double edgeTol = 1e-6 * Math.Max(1.0, Math.Abs(bestF));
+            bool atLow = refined <= a + edgeTol && a > fLo + edgeTol;
+            bool atHigh = refined >= b - edgeTol && b < fHi - edgeTol;
+            quality.PinnedToSpanEdge = atLow || atHigh;
+            return refined;
         }
 
         /// <summary>R650 (MS-07): how constant the envelope of a
@@ -2093,6 +2204,59 @@ namespace Enf.OcsFFT.Core.Signals
                 : 0.5 * (band[(count >> 1) - 1] + band[count >> 1]);
             if (!(peak > 0.0) || !(median > 0.0)) return double.NaN;
             return 10.0 * Math.Log10(peak / median);
+        }
+
+        /// <summary>R667 (MS-03): how far the chosen peak stands above
+        /// the strongest peak that is NOT part of its own main lobe,
+        /// in dB. Positive-infinity when the band holds nothing else;
+        /// NaN when there was not enough band left to look at.
+        ///
+        /// THE HOLE THIS FILLS. The lock reported prominence over the
+        /// band MEDIAN, which answers whether the band contains a
+        /// signal. Put two tones in the band and the median is still
+        /// noise, so the report stays enthusiastic while the argmax is
+        /// deciding between two nearly equal peaks on the strength of
+        /// whichever one noise happened to favour. The frequency can
+        /// then jump between two values from record to record with no
+        /// change in the reported quality at all.
+        ///
+        /// LEAKAGE IS THE REASON FOR THE EXCLUSION. A Hann window's
+        /// main lobe is four bins wide, so the two bins either side of
+        /// a peak carry that peak's OWN energy - about 6 dB down on the
+        /// nearest neighbour. Counting them as competitors would mark
+        /// every clean tone ambiguous. Welch's overlapped segments
+        /// smear slightly wider, so three bins each side are excluded:
+        /// still narrower than the gap at which two tones are
+        /// separately resolvable, and it is the resolvable ones this
+        /// statistic is about.</summary>
+        private const int CompetitorLobeHalfBins = 3;
+
+        private static double CompetitorMarginDb(double[] spectrum, int first, int last, int bestBin)
+        {
+            if (spectrum == null) return double.NaN;
+            int count = last - first + 1;
+            if (count < 3) return double.NaN;
+            double peak = spectrum[bestBin];
+            if (!IsFinite(peak) || !(peak > 0.0)) return double.NaN;
+
+            int lo = bestBin - CompetitorLobeHalfBins;
+            int hi = bestBin + CompetitorLobeHalfBins;
+            double runnerUp = 0.0;
+            int considered = 0;
+            for (int bin = first; bin <= last; bin++)
+            {
+                if (bin >= lo && bin <= hi) continue;       // the peak's own lobe
+                double v = spectrum[bin];
+                if (!IsFinite(v) || v < 0.0) return double.NaN;
+                considered++;
+                if (v > runnerUp) runnerUp = v;
+            }
+            // Too narrow a band to hold a second peak at all: there is no
+            // competitor measurement to report, and reporting "clear by
+            // infinity" would be a claim the data cannot support.
+            if (considered < 3) return double.NaN;
+            if (!(runnerUp > 0.0)) return double.PositiveInfinity;
+            return 10.0 * Math.Log10(peak / runnerUp);
         }
 
         /// <summary>The largest number of probes the lobe scan will

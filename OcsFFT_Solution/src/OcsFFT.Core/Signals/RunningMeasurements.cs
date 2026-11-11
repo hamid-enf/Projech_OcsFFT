@@ -179,6 +179,55 @@ namespace Enf.OcsFFT.Core.Signals
         // The epoch-min witness at the stamp site owns the call; the
         // born-low first rise this comment defends is untouched by
         // construction (its low phase is the witness).
+        // ---- R667 (MM-09): the running TRANSITION instrument ----------
+        //
+        // THE HOLE. The run instrument has period, frequency and duty, and
+        // it has had them since R254. It has never had RISE or FALL, and
+        // the row has said so for ten rounds: "full state/level and
+        // rise/fall review remains". A scope that reports a pulse's
+        // frequency and duty and cannot report its edge is not reporting
+        // the pulse - the edge is where the instrument's own bandwidth,
+        // the probe's compensation and the board's front end all show up.
+        //
+        // WHY IT IS A SEPARATE MACHINE. The R282x arm/stamp state above is
+        // the result of eight rounds of bench corrections (f/2 lock-ups,
+        // armed-at-rest false rises, the poisoned mid+band). Nothing below
+        // touches it: these rails, rings and counters are read by nothing
+        // the period path reads and written by nothing it writes. If the
+        // transition instrument is wrong, frequency and duty are still
+        // exactly what they were.
+        //
+        // THE LAW. On the run's own reference span, lowRail = refMin +
+        // 10% of Vpp and highRail = refMin + 90%. A RISE is the elapsed
+        // samples from the last upward crossing of lowRail to the next
+        // upward crossing of highRail, with no intervening fall below
+        // lowRail; a FALL is its mirror. Both stamps are the same
+        // sub-sample interpolation the period path uses, so an edge that
+        // takes a tenth of a sample is not reported as zero. A transition
+        // that never completes is never stamped - a signal that rises to
+        // 50% and stops contributes nothing rather than a fabricated
+        // number - and the reported value is the MEDIAN of the ring, for
+        // the same reason the period is: one glitch must not move it.
+        //
+        // DECLARED LIMIT, because the row asks about STATE/LEVEL too: the
+        // 10%/90% rails here are built on the run's MIN/MAX span, not on
+        // IEEE 181 top/base. On a pulse with overshoot those differ, and
+        // min/max rails read the edge FASTER than IEEE 181 does (the span
+        // they cross is inflated by the overshoot while the edge is not).
+        // TransitionReferenceIsStateBased reports false so no caller can
+        // mistake this for a certified IEEE 181 reading; the gated
+        // IeeePulseMetrics path is where top/base lives, and R667 (MM-02)
+        // made that one declare its refusals.
+        private const int TransitionRing = 64;
+        private readonly double[] _riseSamples = new double[TransitionRing];
+        private readonly double[] _fallSamples = new double[TransitionRing];
+        private int _riseHead, _riseCount, _fallHead, _fallCount;
+        // -1 = below the low rail, 0 = between the rails, +1 = above high.
+        private int _transZone;
+        private bool _transHas;
+        private double _lowRailEntry = double.NaN;    // stamp of the last upward low-rail crossing
+        private double _highRailEntry = double.NaN;   // stamp of the last downward high-rail crossing
+
         private bool _upArmed = true;     // R282x: the asymmetric edge state (arm at mid, stamp at the band); R282z: rests ARMED
         private double _epochMin = double.PositiveInfinity;   // R127 (A-14): the lowest sample since the edge epoch began — the witness that a low phase was observed
         private bool _downArmed;          // never armed at rest — a down stamps only after an up stamp armed it (the old laws' own asymmetry)
@@ -457,6 +506,7 @@ namespace Enf.OcsFFT.Core.Signals
             _crossingHead = 0;
             _downCount = 0;
             _downHead = 0;
+            ResetTransitionsLocked();   // R667 (MM-09)
             _absIndex = 0;      // R256: the whole instrument starts over
             _refMin = 0;
             _refMax = 0;
@@ -867,6 +917,27 @@ namespace Enf.OcsFFT.Core.Signals
             _crossingHead = 0;
             _downCount = 0;
             _downHead = 0;
+            // R667 (MM-09): the reference the transition rails are built
+            // on just moved, so the edges timed against the OLD span are
+            // not comparable to the ones that follow. Dropping them is
+            // the same decision R276 already makes for the crossing
+            // rings, for the same reason.
+            ResetTransitionsLocked();
+        }
+
+        /// <summary>R667 (MM-09): the transition instrument's own clear.
+        /// Called from every place that clears the crossing rings, and
+        /// from nowhere else.</summary>
+        private void ResetTransitionsLocked()
+        {
+            _riseCount = 0;
+            _riseHead = 0;
+            _fallCount = 0;
+            _fallHead = 0;
+            _transZone = 0;
+            _transHas = false;
+            _lowRailEntry = double.NaN;
+            _highRailEntry = double.NaN;
         }
 
         /// <summary>Measure a chunk of the stream (in stream order).</summary>
@@ -981,6 +1052,64 @@ namespace Enf.OcsFFT.Core.Signals
                 ? (double)all[total / 2]
                 : 0.5 * (all[total / 2 - 1] + all[total / 2]);
         }
+
+        private static void AddTransition(double[] ring, ref int head, ref int count, double value)
+        {
+            ring[head] = value;
+            head = (head + 1) % TransitionRing;
+            if (count < TransitionRing) count++;
+        }
+
+        private static double MedianOf(double[] ring, int count)
+        {
+            if (count < 1) return 0.0;
+            var copy = new double[count];
+            Array.Copy(ring, copy, count);
+            Array.Sort(copy);
+            return (count & 1) == 1
+                ? copy[count >> 1]
+                : 0.5 * (copy[(count >> 1) - 1] + copy[count >> 1]);
+        }
+
+        /// <summary>R667 (MM-09): the median 10%-90% RISE time of the run,
+        /// in seconds. Zero when no complete rising transition has been
+        /// observed - never a guess, and never the sample interval
+        /// standing in for an edge too fast to time.</summary>
+        public double RiseSeconds(double sampleRateHz)
+        {
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
+            lock (_gate)
+            {
+                double m = MedianOf(_riseSamples, _riseCount);
+                return m > 0.0 ? m / sampleRateHz : 0.0;
+            }
+        }
+
+        /// <summary>R667 (MM-09): the median 90%-10% FALL time of the run,
+        /// in seconds, on the same terms as RiseSeconds.</summary>
+        public double FallSeconds(double sampleRateHz)
+        {
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
+            lock (_gate)
+            {
+                double m = MedianOf(_fallSamples, _fallCount);
+                return m > 0.0 ? m / sampleRateHz : 0.0;
+            }
+        }
+
+        /// <summary>R667 (MM-09): how many complete rising and falling
+        /// transitions the medians above were taken over. A reading backed
+        /// by one edge and a reading backed by sixty-four are not the same
+        /// reading, and a caller may now tell them apart.</summary>
+        public int RiseCount { get { lock (_gate) { return _riseCount; } } }
+        public int FallCount { get { lock (_gate) { return _fallCount; } } }
+
+        /// <summary>R667 (MM-09): FALSE, stated in the API rather than in
+        /// a comment. The 10%/90% rails are built on the run's min/max
+        /// span, not on IEEE 181 top/base, so on a waveform with overshoot
+        /// this reading is OPTIMISTIC - it crosses an inflated span in the
+        /// same time. IeeePulseMetrics is the certified-reference path.</summary>
+        public bool TransitionReferenceIsStateBased { get { return false; } }
 
         /// <summary>S11-03: the sub-sample crossing position between the
         /// previous sample (index-1) and the stamping sample (index) —
@@ -1126,6 +1255,69 @@ namespace Enf.OcsFFT.Core.Signals
                     if (_downCount < CrossingRing) _downCount++;
                 }
             }
+            // ---- R667 (MM-09): the transition instrument ---------------
+            // Reads _refMin/_refMax and the same bracket the period path
+            // uses; writes only its own fields.
+            if (_refMax > _refMin)
+            {
+                double span = _refMax - _refMin;
+                double lowRail = _refMin + 0.10 * span;
+                double highRail = _refMin + 0.90 * span;
+                int zone = sample <= lowRail ? -1 : (sample >= highRail ? 1 : 0);
+                double prevForEdge = _hasLastSample ? _lastSample : sample;
+                if (!_transHas)
+                {
+                    _transZone = zone;
+                    _transHas = true;
+                }
+                else if (zone != _transZone)
+                {
+                    if (zone == 0 && _transZone < 0)
+                    {
+                        // leaving the low state upward: the rise starts here
+                        _lowRailEntry = InterpolatedCrossing(_absIndex, lowRail, prevForEdge, sample);
+                    }
+                    else if (zone > 0 && _transZone == 0 && !double.IsNaN(_lowRailEntry))
+                    {
+                        double t = InterpolatedCrossing(_absIndex, highRail, prevForEdge, sample)
+                                 - _lowRailEntry;
+                        if (t > 0.0) AddTransition(_riseSamples, ref _riseHead, ref _riseCount, t);
+                        _lowRailEntry = double.NaN;
+                    }
+                    else if (zone == 0 && _transZone > 0)
+                    {
+                        // leaving the high state downward: the fall starts here
+                        _highRailEntry = InterpolatedCrossing(_absIndex, highRail, prevForEdge, sample);
+                    }
+                    else if (zone < 0 && _transZone == 0 && !double.IsNaN(_highRailEntry))
+                    {
+                        double t = InterpolatedCrossing(_absIndex, lowRail, prevForEdge, sample)
+                                 - _highRailEntry;
+                        if (t > 0.0) AddTransition(_fallSamples, ref _fallHead, ref _fallCount, t);
+                        _highRailEntry = double.NaN;
+                    }
+                    else if (zone > 0 && _transZone < 0)
+                    {
+                        // a single sample jumped the whole span: the edge is
+                        // faster than the sample interval and this instrument
+                        // cannot time it. It is DISCARDED, not reported as
+                        // one sample - an unmeasurable edge is not a fast one.
+                        _lowRailEntry = double.NaN;
+                        _highRailEntry = double.NaN;
+                    }
+                    else if (zone < 0 && _transZone > 0)
+                    {
+                        _lowRailEntry = double.NaN;
+                        _highRailEntry = double.NaN;
+                    }
+                    // A partial excursion that turns back inside the band
+                    // abandons its start stamp: no transition is minted.
+                    if (zone < 0) _highRailEntry = double.NaN;
+                    if (zone > 0) _lowRailEntry = double.NaN;
+                    _transZone = zone;
+                }
+            }
+
             _lastSample = sample;   // S11-03: the interpolation's left bracket
             _hasLastSample = true;
             _absIndex++;   // the sample clock never runs backwards within a run

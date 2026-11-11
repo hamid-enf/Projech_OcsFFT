@@ -278,6 +278,13 @@ namespace Enf.OcsFFT.Transport
         private uint _logicPushExpectedSample;
         private bool _logicPushHasSequence;
         private ushort _logicPushLastSequence;
+        // R667 (A-PC-01): true once this run has adopted a push sequence
+        // ORIGIN it could not verify. The stream's own u16 sequence starts
+        // at zero on arm, so a first event numbered zero proves we are at
+        // the beginning; a first event numbered anything else proves we
+        // are NOT, and says nothing about how much came before it.
+        private bool _logicPushOriginUnverified;
+        private ushort _logicPushOriginSequence;
         private bool _logicPushQueueOverflowed;
         private long _logicPushQueueRejectedEvents;
         private const int LogicPushQueueCap = 16384;
@@ -353,6 +360,8 @@ namespace Enf.OcsFFT.Transport
             {
                 _logicPushQueue.Clear();
                 _logicPushHasSample = false;
+                _logicPushOriginUnverified = false;   // R667 (A-PC-01): a fresh arm has a known origin
+                _logicPushOriginSequence = 0;
                 _logicPushExpectedSample = 0;
                 _logicPushHasSequence = false;
                 _logicPushLastSequence = 0;
@@ -512,6 +521,28 @@ namespace Enf.OcsFFT.Transport
             {
                 if (_logicPushActive && ev.PushSeq != 0)
                     throw new InvalidOperationException("Logic push sequence did not start at zero; earlier events may be missing.");
+                // R667 (A-PC-01), the UNKNOWN SEQUENCE the row names. When
+                // this host armed the stream, a first event numbered zero
+                // is proof we are at the origin and the throw above covers
+                // the rest. When it did NOT arm it - attaching to a board
+                // already pushing, or a host restart over a live stream -
+                // there is no origin to check against, and the code simply
+                // adopted whatever number arrived as the start of its
+                // ledger. Every continuity statement afterwards is then
+                // measured from a point whose predecessors are unknown,
+                // and nothing anywhere recorded that.
+                //
+                // It is NOT an error: attaching mid-stream is a legitimate
+                // thing to do and refusing it would be worse than the
+                // silence. It is a DECLARATION, so the capture can mark
+                // its opening seam as a hole of unknown size (which is
+                // what LogicGap.Unknown means) instead of as a clean
+                // start of record.
+                if (!_logicPushActive && ev.PushSeq != 0)
+                {
+                    _logicPushOriginUnverified = true;
+                    _logicPushOriginSequence = ev.PushSeq;
+                }
             }
             else
             {
@@ -925,6 +956,29 @@ namespace Enf.OcsFFT.Transport
                 Groups = groups,
                 ActualRateHz = actualRate
             };
+        }
+
+        /// <summary>R667 (A-PC-01): false once this run adopted a push
+        /// sequence origin it could not verify - the host attached to a
+        /// stream that was already running, so an unknown number of
+        /// events precede everything it has seen. True for a stream this
+        /// host armed, whose first event is proven to be the first.
+        ///
+        /// A consumer that treats this as "no loss" is making the same
+        /// mistake the seam-without-a-length made: the absence of a
+        /// measurement is not a measurement of zero.</summary>
+        public bool LogicPushOriginVerified
+        {
+            get { return !_logicPushOriginUnverified; }
+        }
+
+        /// <summary>R667 (A-PC-01): the sequence number the unverified
+        /// origin was adopted at, which is a LOWER BOUND on the events
+        /// that preceded it in this board-side run. Zero when the origin
+        /// is verified.</summary>
+        public int LogicPushOriginSequence
+        {
+            get { return _logicPushOriginUnverified ? (int)_logicPushOriginSequence : 0; }
         }
 
         /// <summary>R179: pull one unbroken DMA frame using an already-configured

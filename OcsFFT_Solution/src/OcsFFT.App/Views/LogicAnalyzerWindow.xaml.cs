@@ -177,6 +177,12 @@ namespace Enf.OcsFFT.App.Views
         // metadata is reset, so a frozen live start can never leak into
         // a loaded file or a board capture.
         private long _rawStartSample;
+        // R667 (B05): the MEASURED hole in front of each published burst,
+        // lined up with _rawSegmentStarts entry for entry. Null means
+        // nobody measured; LogicGap.Unknown in a slot means that one seam
+        // was not measured. LiveRecord has produced this array since R647
+        // and nothing ever asked it for one.
+        private long[] _rawSegmentGaps;
         private int _dockWorkspaceMode;        // R182: 0 = Protocol Decode, 1 = host Glitch & Pins, 2 = Timing & Stats
         private int[] _lastLaneEdgeCounts;     // R180: 1-pass cached edge counts for O(1) idle-lane stats
         private bool _deferAutoDecodeOnce;     // R180: avoid blocking UI on 5M-sample StopLive freeze
@@ -3183,6 +3189,7 @@ namespace Enf.OcsFFT.App.Views
                         _rawSegmentLength = 0;
                         _rawSegmentOffset = 0;
                         _rawSegmentStarts = null;
+            _rawSegmentGaps = null;
                         _rawStartSample = 0;
                         PublishCapture(words, depth, sourceName, recordLanes: lanes);
                         return;
@@ -3522,6 +3529,7 @@ namespace Enf.OcsFFT.App.Views
             _rawSegmentLength = 0;
             _rawSegmentOffset = 0;
             _rawSegmentStarts = null;
+            _rawSegmentGaps = null;
             _rawStartSample = 0;
             PublishCapture(words, depth, sourceName, recordLanes: recordLanes);
         }
@@ -3564,6 +3572,7 @@ namespace Enf.OcsFFT.App.Views
                 SegmentLength = _rawSegmentLength,
                 SegmentOffset = _rawSegmentOffset,
                 SegmentStarts = _rawSegmentStarts,
+                SegmentGapSamples = _rawSegmentGaps,
                 StartSampleIndex = _rawStartSample
             };
             _laneEdgeCache.Clear();   // R106: the edge cache dies with its capture
@@ -3995,6 +4004,7 @@ namespace Enf.OcsFFT.App.Views
             _rawSegmentLength = 0;
             _rawSegmentOffset = 0;
             _rawSegmentStarts = null;
+            _rawSegmentGaps = null;
             _rawStartSample = 0;
             ReadLaneSetup();
             if (SourceCombo.SelectedIndex != BoardSourceIndex)
@@ -4054,6 +4064,13 @@ namespace Enf.OcsFFT.App.Views
                 {
                     _liveStreamGapless = true;
                     bool firstSlice = true;
+                    // R667 (B05): the size of the hole the NEXT seam carries.
+                    // Every producer in this loop already counts the samples
+                    // it loses -- the board's `dropped`, the payload this
+                    // code refuses on purpose -- and every one of those
+                    // counts used to be added into a total and then
+                    // forgotten. It travels with the seam now.
+                    long pendingGapSamples = LogicGap.Unknown;
                     try
                     {
                         if (pushActive)
@@ -4126,6 +4143,13 @@ namespace Enf.OcsFFT.App.Views
                                             System.Threading.Interlocked.Add(
                                                 ref _liveRefusedPayloadSamples, (long)span.Length);
                                         firstSlice = true;   // the NEXT accepted slice opens a new burst
+                                        // R667 (B05): the hole is BOTH halves and both are
+                                        // counted -- the board's dropped samples plus the
+                                        // payload this code just refused on purpose.
+                                        long holeNow = (long)dropped
+                                            + (span != null ? (long)span.Length : 0L);
+                                        pendingGapSamples = pendingGapSamples == LogicGap.Unknown
+                                            ? holeNow : pendingGapSamples + holeNow;
                                         continue;            // this payload is still refused
                                     }
                                     if (span == null || span.Length == 0) break;
@@ -4153,7 +4177,9 @@ namespace Enf.OcsFFT.App.Views
                                     // (R619 made StopLive wait for that).
                                     if (_liveIngest != null)
                                     {
-                                        long refusedNow = _liveIngest.Write(words, words.Length, isSeam);
+                                        long refusedNow = _liveIngest.Write(words, words.Length,
+                                            isSeam, isSeam ? pendingGapSamples : LogicGap.Unknown);
+                                        if (isSeam) pendingGapSamples = LogicGap.Unknown;
                                         if (refusedNow > 0)
                                             System.Threading.Interlocked.Add(ref _liveIngestRefused, refusedNow);
                                     }
@@ -4194,6 +4220,12 @@ namespace Enf.OcsFFT.App.Views
                                             // now rides the ingest buffer in stream order
                                             // instead of racing ahead of queued samples.
                                             firstSlice = true;
+                                            // R667 (B05): and `dropped` is the firmware's OWN
+                                            // measurement of this hole. Adding it to a running
+                                            // total and forgetting which seam it belonged to
+                                            // was the reason no gap length was ever known.
+                                            pendingGapSamples = pendingGapSamples == LogicGap.Unknown
+                                                ? (long)dropped : pendingGapSamples + dropped;
                                         }
                                         break;
                                     }
@@ -4205,6 +4237,12 @@ namespace Enf.OcsFFT.App.Views
                                     if (dropped > 0)
                                     {
                                         System.Threading.Interlocked.Add(ref _liveStreamOverruns, (long)dropped);
+                                        // R667 (B05): this slice opens a seam BECAUSE of
+                                        // `dropped`, and `dropped` is its length. The two
+                                        // facts were written one line apart and only the
+                                        // first of them travelled.
+                                        pendingGapSamples = pendingGapSamples == LogicGap.Unknown
+                                            ? (long)dropped : pendingGapSamples + dropped;
                                     }
                                     // R588: same lock-free hand-off as the push leg.
                                     if (actualRate > 0)
@@ -4224,7 +4262,9 @@ namespace Enf.OcsFFT.App.Views
                                     // (R619 made StopLive wait for that).
                                     if (_liveIngest != null)
                                     {
-                                        long refusedNow = _liveIngest.Write(words, words.Length, isSeam);
+                                        long refusedNow = _liveIngest.Write(words, words.Length,
+                                            isSeam, isSeam ? pendingGapSamples : LogicGap.Unknown);
+                                        if (isSeam) pendingGapSamples = LogicGap.Unknown;
                                         if (refusedNow > 0)
                                             System.Threading.Interlocked.Add(ref _liveIngestRefused, refusedNow);
                                     }
@@ -4686,8 +4726,16 @@ namespace Enf.OcsFFT.App.Views
 
                 LiveRecord record = _liveRecord;
                 if (record == null) return;
-                ingest.DrainTo(delegate(uint[] words, int count, bool isSeam)
+                ingest.DrainTo(delegate(uint[] words, int count, bool isSeam, long missing)
                 {
+                    // R667 (B05): the hole's SIZE finally reaches the record.
+                    // R647 built MarkNextAppendDiscontinuous(long) for this
+                    // number and no product code ever called it, so every
+                    // seam was Unknown and the elapsed axis could never be
+                    // real -- not because nobody measured the hole, but
+                    // because the measurement died in the ingest buffer.
+                    if (isSeam && LogicGap.IsKnown(missing))
+                        record.MarkNextAppendDiscontinuous(missing);
                     record.Append(words, count, isSeam);
                 });
             }
@@ -4765,6 +4813,55 @@ namespace Enf.OcsFFT.App.Views
                         + (seqDev == null ? 0L : seqDev.LogicPollBlockGapEvents)
                             .ToString("N0", CultureInfo.InvariantCulture)
                         + " breaks, by block sequence)";
+                }
+            }
+            catch (Exception) { }   // a diagnostic may never break the status line
+            // R667 (A-PC-01): THE ORIGIN THAT WAS NEVER VERIFIED. A host
+            // that attached to a stream already in flight adopted the
+            // first sequence it saw as its origin, so everything before
+            // that is uncounted and uncountable. Printing a loss figure
+            // beside it without saying so would be the same mistake the
+            // seam-without-a-length made: the absence of a measurement
+            // is not a measurement of zero.
+            try
+            {
+                Enf.OcsFFT.Transport.EnfDevice originDev =
+                    Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+                if (originDev != null && !originDev.LogicPushOriginVerified)
+                {
+                    loss += "  \u00b7  PUSH ORIGIN UNVERIFIED: this host attached "
+                        + "mid-stream and adopted sequence "
+                        + originDev.LogicPushOriginSequence.ToString("N0", CultureInfo.InvariantCulture)
+                        + " as its first; the loss figures above are a LOWER BOUND, "
+                        + "because nothing here can count what arrived before it was listening.";
+                }
+            }
+            catch (Exception) { }   // a diagnostic may never break the status line
+            // R667 (B20): the command plane's own failure counters. Every
+            // one of these means a caller bug that used to deadlock the
+            // instrument in silence; zero is the expected reading, so the
+            // line stays quiet until one of them fires.
+            try
+            {
+                Enf.OcsFFT.Transport.EnfDevice planeDev =
+                    Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+                if (planeDev != null)
+                {
+                    long dbl = planeDev.RefusedDoubleReleases;
+                    long foreign = planeDev.RefusedForeignReleases;
+                    long abandoned = planeDev.AbandonedHoldWaits;
+                    if (dbl + foreign + abandoned > 0L)
+                    {
+                        loss += "  \u00b7  COMMAND PLANE: "
+                            + dbl.ToString("N0", CultureInfo.InvariantCulture)
+                            + " double release(s), "
+                            + foreign.ToString("N0", CultureInfo.InvariantCulture)
+                            + " foreign release(s), "
+                            + abandoned.ToString("N0", CultureInfo.InvariantCulture)
+                            + " abandoned wait(s) \u2014 each one would have frozen the "
+                            + "wire before R667; they are refused now, but the caller "
+                            + "that caused them is still wrong.";
+                    }
                 }
             }
             catch (Exception) { }   // a diagnostic may never break the status line
@@ -4951,6 +5048,13 @@ namespace Enf.OcsFFT.App.Views
             _rawSegmentLength = _liveStreamGapless ? 0 : _liveChunk;
             _rawSegmentOffset = (!_liveStreamGapless && _liveChunk > 1) ? (int)(droppedPlusSkipped % _liveChunk) : 0;
             _rawSegmentStarts = burstStarts;
+            // R667 (B05): and the gap lengths that line up with them. The
+            // record has been able to answer this since R647; the window
+            // never asked, so every CSV and VCD export of a live capture
+            // fell back to "seam of unknown length" even when the board
+            // had told us the number.
+            _rawSegmentGaps = _liveRecord != null
+                ? _liveRecord.SegmentGapsFor(words.Length) : null;
             // R647 (B05): words[0] is not acquisition sample 0 — the ring
             // dropped `wrapped` older samples and this tail skipped
             // (held - words.Length) more. That sum is exactly how far in
@@ -4996,6 +5100,7 @@ namespace Enf.OcsFFT.App.Views
             _rawSegmentLength = 0;
             _rawSegmentOffset = 0;
             _rawSegmentStarts = null;
+            _rawSegmentGaps = null;
             _rawStartSample = 0;
             _pendingTriggerMarkerSec = null;
             _pendingTriggerMarkerLabel = null;
@@ -8578,6 +8683,7 @@ namespace Enf.OcsFFT.App.Views
                 _rawSegmentStarts = document.SegmentStarts == null
                     ? new int[0] : (int[])document.SegmentStarts.Clone();
                 _rawStartSample = 0;   // R647 (B05): a replayed file does not know where it sat in an acquisition
+                _rawSegmentGaps = null;   // R667 (B05): nor how long its seams were
                 _pendingTriggerMarkerSec = null;
                 _pendingTriggerMarkerLabel = null;
                 _deferAutoDecodeOnce = true;

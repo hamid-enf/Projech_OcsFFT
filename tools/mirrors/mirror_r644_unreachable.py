@@ -103,11 +103,19 @@ check("L3 the one exemption is real C#, not an allowlist: a local function "
       "I2sDecoder declares SampleWord after its return and is not flagged")
 
 # ---------------------------------------------------------------- L4
+# R667 (B05): Reset's ResetFor now carries the hole it just measured, so
+# the probe is written against the statement ORDER this law is about --
+# the seam flag before the return -- rather than against the argument
+# list of a call that has since grown one. The defect this reconstructs
+# is identical: move the assignment past the terminator.
+_RESET_TAIL = BUFSRC[BUFSRC.index("public long Reset()"):]
+_RESET_TAIL = _RESET_TAIL[:_RESET_TAIL.index("\n        }") + 10]
+_SEAM_LINE = "            _nextIsSeam = true;\n"
 probe = BUFSRC.replace(
-    "            _nextIsSeam = true;\n            _fill.ResetFor(true);\n"
-    "            return discarded;",
-    "            _fill.ResetFor(true);\n            return discarded;\n"
-    "            _nextIsSeam = true;", 1)
+    _RESET_TAIL,
+    _RESET_TAIL.replace(_SEAM_LINE, "", 1).replace(
+        "            return discarded;",
+        "            return discarded;\n" + _SEAM_LINE.rstrip("\n"), 1), 1)
 check("L4 the fence bites: putting the defect back is caught by the walk, "
       "not by anyone remembering this round",
       len(UC.scan_text(probe)) == 1 and probe != BUFSRC,
@@ -125,8 +133,11 @@ check("L5 Reset declares the seam the way every other discarding path "
 # ---------------------------------------------------------------- L6
 check("L6 the block marking is kept as well, so the fix adds a guarantee "
       "instead of trading one for another",
-      "_fill.ResetFor(true);" in body,
-      "ResetFor(true) still marks the fill block inside Reset()")
+      "_fill.ResetFor(true" in body,
+      "ResetFor(true, ...) still marks the fill block inside Reset() "
+      "(R667/B05 widened the call to carry the measured hole; the "
+      "guarantee this law is about -- that the block is marked -- is "
+      "unchanged)")
 
 # ---------------------------------------------------------------- L7
 check("L7 the witness that proves this was state hygiene and not a live "

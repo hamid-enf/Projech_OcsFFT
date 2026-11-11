@@ -514,10 +514,20 @@ check("L11 the cure is in the product, not only in this mirror",
       and "if (points > MaxLobeScanPoints) points = MaxLobeScanPoints;" in peeler_cs,
       "MsoSignalPeeler.RefineTonePeakHz - scan at one record bin, then "
       "golden inside the lobe")
+# R667 (MS-03) split the single-expression return so the result can be
+# examined before it is handed back (a refinement that came back sitting
+# on its own search boundary is a CLAMP, and the quality object now says
+# so). The law this check defends is unchanged and is stated directly
+# rather than through one line's shape: the lock refines through the
+# bracketing scan, and never calls the golden section itself.
+_lock_body = peeler_cs[peeler_cs.index("double LockToneFrequencyHz("):]
+_lock_body = _lock_body[:_lock_body.index("\n        private static double EnvelopeConstancyDb")]
 check("L12 and the lock calls it instead of calling the golden section "
       "straight",
-      "return RefineTonePeakHz(xFullWin, fs, a, b);" in peeler_cs,
-      "LockToneFrequencyHz hands the refine to the bracketing scan")
+      "RefineTonePeakHz(xFullWin, fs, a, b)" in peeler_cs
+      and "GoldenSectionMax(" not in _lock_body,
+      "LockToneFrequencyHz hands the refine to the bracketing scan and "
+      "calls no golden section of its own")
 
 tests_cs = code_only(read("OcsFFT.Core/SelfTest/PeelerLockTests.cs"))
 for needle, label in (("RefineTonePeakHz", "the cure is exercised"),

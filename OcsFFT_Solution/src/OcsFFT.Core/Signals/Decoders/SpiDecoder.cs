@@ -399,6 +399,36 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
         private const int MaxBitCellAnnotationsPerLane = 8192;
 
+        /// <summary>R667 (A-PC-10): the per-lane WORD budget, the cap this
+        /// decoder did not have.
+        ///
+        /// THE DEFECT, and it is an inconsistency inside one file. The
+        /// bit-cell chart guides are capped at MaxBitCellAnnotationsPerLane
+        /// and the omission is declared in a counted warning - that policy
+        /// is correct and has been here since R104. The DECODED WORDS have
+        /// no cap at all. Every completed word appends one DecoderRow and
+        /// one DecoderAnnotation, each carrying its own formatted string,
+        /// for as long as the capture lasts.
+        ///
+        /// The row asks about a "long SPI chunk", and this is what a long
+        /// chunk costs. A 12M-sample deep capture clocked at one eighth of
+        /// the sample rate carries about 1.5 million 8-bit words per data
+        /// lane; with MOSI and MISO both mapped that is three million row
+        /// objects and three million annotation objects, each with a
+        /// freshly formatted hex string, built synchronously inside the
+        /// decode. Nothing refuses it, nothing warns, and nothing tells
+        /// the user why the application stopped responding.
+        ///
+        /// THE POLICY IS THE ONE ALREADY IN THIS FILE: keep the FIRST
+        /// budget-many words, count every one omitted, and say so in a
+        /// counted warning. The words that are shown are exactly the words
+        /// that would have been shown before - no re-framing, no sampling,
+        /// no "every Nth word", because a decimated byte stream is not a
+        /// byte stream. 65536 words is eight times the guide budget: large
+        /// enough that no ordinary transaction reaches it, small enough
+        /// that the worst case is bounded.</summary>
+        private const int MaxDecodedWordsPerLane = 65536;
+
         private struct BitCell
         {
             public int Start, End, Index, Value;
@@ -521,6 +551,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             // fact, but the word phase is not. Words stop; the walk does not.
             bool wordsUnframed = false;
             int unframedWordsSuppressed = 0;
+            // ---- R667 (A-PC-10): the long-chunk accounting -------------
+            int wordsEmitted = 0;             // words actually published on this lane
+            long wordsOverBudget = 0;         // words the per-lane budget refused
+            long transactionWords = 0;        // words in the CS frame being walked
+            long longestTransactionWords = 0; // the longest CS-framed chunk seen
+            long transactionsSeen = 0;        // CS assertions that framed at least one word
             double? transactionStart = null;
 
             for (int i = 1; i < n; i++)
@@ -657,6 +693,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     wordAlignmentUncertain = false;
                     alignmentUncertain = false; // a later assertion can establish a new frame
                     transactionStart = null;
+                    // R667 (A-PC-10): the chunk ends HERE, at the
+                    // deselection, which is the only place SPI says a
+                    // transfer is over. Bank its length and start the
+                    // next one empty.
+                    if (transactionWords > 0) transactionsSeen++;
+                    transactionWords = 0;
                     continue;
                 }
                 if (waitForCsIdle) continue;
@@ -727,12 +769,30 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     // is not a hedged answer, it is a wrong one. Count it and
                     // say so; never show it as a byte.
                     if (wordsUnframed) unframedWordsSuppressed++;
+                    else if (wordsEmitted >= MaxDecodedWordsPerLane)
+                    {
+                        // R667 (A-PC-10): the budget is spent. Counted, not
+                        // silently dropped and not sampled.
+                        wordsOverBudget++;
+                    }
                     else
                     {
+                        wordsEmitted++;
                         result.Rows.Add(new DecoderRow(start / fs, i / fs, kind, text,
                             lane, null, transactionStart));
                         result.Annotations.Add(new DecoderAnnotation(start / fs, i / fs, lane,
                             hex + widthTag + ((wordUncertain || wordAlignmentUncertain) ? " ?" : "")));
+                    }
+                    // R667 (A-PC-10): the TRANSACTION length, which nothing
+                    // measured. A CS-framed chunk's word count is the one
+                    // number that says whether a long transfer decoded
+                    // whole, and it is free to keep: the walk already knows
+                    // where every assertion and deselection is.
+                    if (transactionStart.HasValue)
+                    {
+                        transactionWords++;
+                        if (transactionWords > longestTransactionWords)
+                            longestTransactionWords = transactionWords;
                     }
                     bitCount = 0;
                     value = 0;
@@ -741,6 +801,69 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
             }
             if (pendingBit) omittedBitAnnotations++;
+            // R667 (A-PC-10): the last chunk has no deselection after it
+            // when the capture simply ends mid-transfer. It still happened
+            // and it still has a length.
+            if (transactionWords > 0) transactionsSeen++;
+
+            // ---- R667 (A-PC-10): the long-chunk verdict ---------------
+            if (wordsOverBudget > 0)
+            {
+                result.AddCountedWarning(
+                    "SPI D" + lane.ToString(CultureInfo.InvariantCulture)
+                    + ": decoded words are capped at the first "
+                    + MaxDecodedWordsPerLane.ToString(CultureInfo.InvariantCulture)
+                    + " on this lane; ",
+                    wordsOverBudget,
+                    " later observed word(s) were decoded but NOT listed. Nothing was "
+                    + "sampled or re-framed -- the listed words are the capture's own "
+                    + "first words, in order. Narrow the gate to list a later part of "
+                    + "the transfer.");
+            }
+            if (longestTransactionWords > 0)
+            {
+                // Not a warning: a MEASUREMENT, which this decoder has
+                // never reported. "The CS frame held N words" is the only
+                // thing that distinguishes a long transfer that decoded
+                // whole from one that fell apart halfway, and until now
+                // the result carried no number at all for it.
+                //
+                // R627's law decides HOW it merges, and the two numbers
+                // here merge differently, which is the whole reason that
+                // law exists. The transaction COUNT adds across decode
+                // windows -- each window sees its own transactions and
+                // the capture held all of them. The LONGEST does not add:
+                // a 200-word transfer sliced across two windows is still
+                // one 200-word transfer, and summing the two halves would
+                // invent a chunk nobody sent, while reporting whichever
+                // slice spoke last would hide the long one. So the count
+                // rides a counted warning and the extreme rides a
+                // measured one with Max, each in the sentence it belongs
+                // to. The word width is a constant and stays INSIDE the
+                // invariant text.
+                result.AddCountedWarning(
+                    "SPI D" + lane.ToString(CultureInfo.InvariantCulture) + ": ",
+                    transactionsSeen,
+                    " CS-framed transaction(s) observed. This counts words FRAMED BY "
+                    + "AN OBSERVED CS ASSERTION only; words decoded outside an "
+                    + "identified frame are not in it.");
+                result.AddMeasuredWarning(
+                    new string[]
+                    {
+                        "SPI D" + lane.ToString(CultureInfo.InvariantCulture)
+                            + ": the longest CS-framed transaction carried ",
+                        " word(s) of "
+                            + wordBits.ToString(CultureInfo.InvariantCulture)
+                            + " bits. A transaction split across decode windows is "
+                            + "still ONE transaction, so this is the largest seen, "
+                            + "never a total -- and a window that ends mid-transfer "
+                            + "reports what it saw, which is a lower bound for that "
+                            + "one."
+                    },
+                    new double[] { longestTransactionWords },
+                    new MeasurementMerge[] { MeasurementMerge.Max },
+                    new string[] { "0" });
+            }
             if (gapResumesWithoutCs > 0)
             {
                 result.AddCountedWarning(

@@ -64,6 +64,14 @@ namespace Enf.OcsFFT.Core.Signals
         public double MaxRange;
         /// <summary>The reversal count the count ran over.</summary>
         public int ReversalCount;
+        /// <summary>R667 (MM-11): the amplitude gate this count was run
+        /// with, in series units. Zero means no gate was applied and
+        /// every direction change in the record was treated as a
+        /// reversal.</summary>
+        public double NoiseGate;
+        /// <summary>R667 (MM-11): how many direction changes the gate
+        /// absorbed. Zero when NoiseGate is zero.</summary>
+        public int ReversalsRejectedByGate;
     }
 
     /// <summary>The four-point rainflow cycle count.</summary>
@@ -99,6 +107,25 @@ namespace Enf.OcsFFT.Core.Signals
         /// the synchronous scan within its own latency budget.</summary>
         public static RainflowReport AnalyzeBounded(double[] series, int start, int count, int maxReversals)
         {
+            return AnalyzeBounded(series, start, count, maxReversals, 0.0);
+        }
+
+        /// <summary>R667 (MM-11): the same bounded count with an ASTM
+        /// E1049 amplitude gate. A reversal must turn back by at least
+        /// <paramref name="noiseGate"/> before it is counted as one.
+        ///
+        /// A gate of zero runs the original extractor untouched, so this
+        /// overload cannot change an existing answer; a positive gate
+        /// runs the hysteresis pass described on HysteresisReversals and
+        /// the report says which gate it used and how many turns it
+        /// absorbed. Use SampleJitterScale to measure a record's own
+        /// floor rather than guessing one.</summary>
+        public static RainflowReport AnalyzeBounded(double[] series, int start, int count,
+            int maxReversals, double noiseGate)
+        {
+            if (double.IsNaN(noiseGate) || double.IsInfinity(noiseGate) || noiseGate < 0.0)
+                throw new ArgumentOutOfRangeException("noiseGate",
+                    "The rainflow noise gate must be a finite, non-negative amplitude.");
             if (series == null || series.Length == 0)
                 throw new ArgumentException("Rainflow needs a series.");
             if (start < 0 || count < 0 || start > series.Length - count)
@@ -107,6 +134,27 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException("Rainflow needs at least 3 points.");
             if (maxReversals < 2)
                 throw new ArgumentOutOfRangeException("maxReversals");
+
+            if (noiseGate > 0.0)
+            {
+                // R667 (MM-11): gated extraction. Validate finiteness
+                // first - the ungated path below does it inline, and a
+                // gate must not become a way to smuggle a NaN past it.
+                for (int i = start; i < start + count; i++)
+                {
+                    if (double.IsNaN(series[i]) || double.IsInfinity(series[i]))
+                        throw new ArgumentException("The series values must be finite.");
+                }
+                int rejectedTurns;
+                List<double> gated = HysteresisReversals(series, start, count, noiseGate, out rejectedTurns);
+                if (gated.Count > maxReversals)
+                    throw new ArgumentException(
+                        "Too many reversals for the Rainflow limit; narrow the gate.");
+                RainflowReport gatedReport = CountReversals(gated);
+                gatedReport.NoiseGate = noiseGate;
+                gatedReport.ReversalsRejectedByGate = rejectedTurns;
+                return gatedReport;
+            }
 
             // The same distinct-neighbor predicate as ReversalsOf, evaluated in
             // one pass. Every input point is checked, including plateau samples.
@@ -140,6 +188,121 @@ namespace Enf.OcsFFT.Core.Signals
             // does the original ReversalsOf implementation.
             AddBoundedReversal(reversals, b, maxReversals);
             return CountReversals(reversals);
+        }
+
+        /// <summary>R667 (MM-11): the ASTM E1049 amplitude discrimination
+        /// (noise) gate, the piece this implementation never had.
+        ///
+        /// THE DEFECT. The extractor keeps EVERY direction change. ASTM
+        /// E1049-85 is explicit that a cycle count is taken on a
+        /// sequence of reversals, and §5.4.1 of the practice has you
+        /// discard excursions too small to matter before counting them -
+        /// exactly because a measured record is not a reversal sequence,
+        /// it is a reversal sequence plus noise. One LSB of ADC dither
+        /// on a slow ramp manufactures a reversal per sample. The
+        /// consequences are not cosmetic:
+        ///   * the cycle table fills with microcycles that no fatigue
+        ///     model will use, burying the handful of real ones;
+        ///   * EquivalentCycles is inflated by an amount set by the
+        ///     noise floor rather than by the signal;
+        ///   * AnalyzeBounded REFUSES - a clean refusal, but on a record
+        ///     whose real reversal count is a few dozen. The ceiling
+        ///     fires because of noise and the engineer is told to
+        ///     "narrow the gate", which does not help.
+        ///
+        /// THE FILTER is the standard hysteresis (racetrack) pass: a new
+        /// extreme is only committed once the series has turned back by
+        /// at least `gate` from it. It is a single forward pass with no
+        /// allocation beyond the output, it never invents a point - every
+        /// value it emits is a sample of the input - and it keeps the
+        /// first and last points, exactly as the ungated extractor does.
+        ///
+        /// A gate of zero is NOT a special case to be approximated: it
+        /// returns the ungated behaviour bit for bit, because no turn can
+        /// fail a zero threshold.</summary>
+        internal static List<double> HysteresisReversals(
+            double[] series, int start, int count, double gate, out int rejected)
+        {
+            var kept = new List<double>(Math.Min(count, 1024));
+            rejected = 0;
+            int end = start + count;
+
+            double first = series[start];
+            kept.Add(first);
+            // `ext` is the most extreme point since the last committed
+            // reversal; `dir` is 0 until the series has moved past the
+            // gate at all, then +1 rising or -1 falling.
+            double ext = first;
+            int dir = 0;
+            for (int i = start + 1; i < end; i++)
+            {
+                double v = series[i];
+                if (dir == 0)
+                {
+                    if (v > ext + gate) { dir = 1; ext = v; }
+                    else if (v < ext - gate) { dir = -1; ext = v; }
+                    else if (v > ext && gate <= 0.0) { dir = 1; ext = v; }
+                    else if (v < ext && gate <= 0.0) { dir = -1; ext = v; }
+                    else if (v != ext) rejected++;
+                    continue;
+                }
+                if (dir > 0)
+                {
+                    if (v > ext) { ext = v; continue; }
+                    if (v < ext - gate)
+                    {
+                        kept.Add(ext);          // the peak is now confirmed
+                        dir = -1;
+                        ext = v;
+                    }
+                    else if (v != ext) rejected++;
+                }
+                else
+                {
+                    if (v < ext) { ext = v; continue; }
+                    if (v > ext + gate)
+                    {
+                        kept.Add(ext);          // the valley is now confirmed
+                        dir = 1;
+                        ext = v;
+                    }
+                    else if (v != ext) rejected++;
+                }
+            }
+            // The last extreme is a reversal by definition - the record
+            // ends there - and the ungated extractor keeps it too.
+            if (kept.Count == 0 || kept[kept.Count - 1] != ext) kept.Add(ext);
+            else if (kept.Count == 1) kept.Add(ext);
+            return kept;
+        }
+
+        /// <summary>R667 (MM-11): a MEASURED gate for a record whose noise
+        /// floor nobody declared - the median absolute difference between
+        /// consecutive samples, which is a robust scale estimate of the
+        /// sample-to-sample jitter and is NOT dragged upward by the real
+        /// excursions (they are a minority of the differences on any
+        /// oversampled record). Returned as a bare scale: the caller
+        /// decides how many of them to gate at, because that is a
+        /// judgement about the material and the instrument, not something
+        /// this file may make on their behalf. Zero when the record has
+        /// no measurable jitter at all.</summary>
+        public static double SampleJitterScale(double[] series, int start, int count)
+        {
+            if (series == null) throw new ArgumentException("Rainflow needs a series.");
+            if (start < 0 || count < 0 || start > series.Length - count)
+                throw new ArgumentException("Rainflow gate is outside the series.");
+            if (count < 2) return 0.0;
+            var diffs = new double[count - 1];
+            for (int i = 0; i < count - 1; i++)
+            {
+                double d = series[start + i + 1] - series[start + i];
+                if (double.IsNaN(d) || double.IsInfinity(d))
+                    throw new ArgumentException("The series values must be finite.");
+                diffs[i] = d < 0.0 ? -d : d;
+            }
+            Array.Sort(diffs);
+            int m = diffs.Length;
+            return (m & 1) == 1 ? diffs[m >> 1] : 0.5 * (diffs[(m >> 1) - 1] + diffs[m >> 1]);
         }
 
         private static void AddBoundedReversal(List<double> reversals, double point, int maxReversals)

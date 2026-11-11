@@ -95,11 +95,29 @@ namespace Enf.OcsFFT.Core.Capture
         /// the isDiscontinuity argument of <see cref="LiveRecord.Append(uint[], int, bool)"/>.</summary>
         public bool IsSeam;
 
+        /// <summary>R667 (B05): HOW BIG the hole in front of this block was,
+        /// in samples, or <see cref="LogicGap.Unknown"/> when nobody counted.
+        ///
+        /// <para>This field is the whole row. The firmware MEASURES the hole
+        /// (enf_logic.c hands back a <c>dropped</c> count beside every RLE
+        /// peek), the wire carries it, EnfProtocol parses it into
+        /// DroppedSamples and EnfDevice reads it — and then this buffer threw
+        /// it away, because a seam was one bool. The count was added into a
+        /// running total and the question "how long was THIS hole" became
+        /// unanswerable one call short of
+        /// <see cref="LiveRecord.MarkNextAppendDiscontinuous(long)"/>, which
+        /// R647 built for exactly this number and which no product code
+        /// called.</para>
+        ///
+        /// <para>Meaningful only when <see cref="IsSeam"/> is true.</para></summary>
+        public long MissingSamples;
+
         internal LiveIngestBlock(int capacity)
         {
             Words = new uint[capacity];
             Count = 0;
             IsSeam = false;
+            MissingSamples = LogicGap.Unknown;
         }
 
         internal int Capacity { get { return Words.Length; } }
@@ -108,8 +126,18 @@ namespace Enf.OcsFFT.Core.Capture
 
         internal void ResetFor(bool seam)
         {
+            ResetFor(seam, LogicGap.Unknown);
+        }
+
+        /// <summary>R667 (B05): the same reset, with the measured hole.
+        /// A non-seam block can carry no hole at all, so the count is
+        /// forced back to Unknown rather than lingering from the block
+        /// this one is recycled from.</summary>
+        internal void ResetFor(bool seam, long missingSamples)
+        {
             Count = 0;
             IsSeam = seam;
+            MissingSamples = seam ? missingSamples : LogicGap.Unknown;
         }
     }
 
@@ -148,6 +176,12 @@ namespace Enf.OcsFFT.Core.Capture
         // Producer-owned. Never touched by the consumer.
         private LiveIngestBlock _fill;
         private bool _nextIsSeam = true;   // the first block after a reset begins a segment
+
+        /// <summary>R667 (B05): the size of the hole the NEXT seam carries,
+        /// in samples, or LogicGap.Unknown. Producer thread only, like
+        /// _nextIsSeam beside it — the two always travel together, because a
+        /// seam without its size is the defect this row is about.</summary>
+        private long _pendingMissing = LogicGap.Unknown;
 
         // Shared counters (Interlocked; readable from any thread).
         private long _totalWritten;
@@ -274,12 +308,38 @@ namespace Enf.OcsFFT.Core.Capture
         /// continue the previous ones (a reported gap, or the first block).</param>
         public long Write(uint[] words, int count, bool isDiscontinuity)
         {
-            return Write(words, 0, count, isDiscontinuity);
+            return Write(words, 0, count, isDiscontinuity, LogicGap.Unknown);
         }
 
         /// <summary>Offset overload; see <see cref="Write(uint[], int, bool)"/>.</summary>
         public long Write(uint[] words, int offset, int count, bool isDiscontinuity)
         {
+            return Write(words, offset, count, isDiscontinuity, LogicGap.Unknown);
+        }
+
+        /// <summary>R667 (B05): the write that CARRIES THE MEASUREMENT.
+        ///
+        /// <para><paramref name="missingSamples"/> is how many samples the
+        /// hole in front of this block swallowed, when somebody counted —
+        /// the firmware does, on every RLE peek — or
+        /// <see cref="LogicGap.Unknown"/> when nobody did. It is recorded
+        /// only when the block actually opens a seam; handing a count to a
+        /// continuous write is a caller error and is refused rather than
+        /// silently attached to the wrong boundary.</para>
+        ///
+        /// <para>The three-argument overloads keep the old meaning exactly:
+        /// a seam of unknown size. Nothing downstream changes until a caller
+        /// has a real number to pass.</para></summary>
+        public long Write(uint[] words, int offset, int count, bool isDiscontinuity,
+            long missingSamples)
+        {
+            if (missingSamples < LogicGap.Unknown)
+                throw new ArgumentOutOfRangeException("missingSamples",
+                    "A gap is either a non-negative sample count or LogicGap.Unknown.");
+            if (!isDiscontinuity && LogicGap.IsKnown(missingSamples) && !_nextIsSeam)
+                throw new ArgumentException(
+                    "A measured gap belongs to a seam; this write continues the previous samples.",
+                    "missingSamples");
             if (words == null || count <= 0) return 0;
             if (offset < 0) offset = 0;
             if (offset >= words.Length) return 0;
@@ -290,15 +350,23 @@ namespace Enf.OcsFFT.Core.Capture
             // continuous data: publish what is there and open a marked block.
             if (isDiscontinuity || _nextIsSeam)
             {
+                // R667 (B05): a seam the buffer itself opened (the budget
+                // refusal below) already knows its own size; one handed in
+                // from the device knows the firmware's. Whichever opened
+                // THIS seam owns the number, and _pendingMissing holds it.
+                long holeHere = LogicGap.IsKnown(missingSamples)
+                    ? missingSamples : _pendingMissing;
                 if (_fill.Count > 0)
                 {
-                    if (!PublishFill(true)) return RefuseAll(count);
+                    if (!PublishFill(true, holeHere)) return RefuseAll(count);
                 }
                 else
                 {
                     _fill.IsSeam = true;
+                    _fill.MissingSamples = holeHere;
                 }
                 _nextIsSeam = false;
+                _pendingMissing = LogicGap.Unknown;
             }
 
             long refused = 0;
@@ -330,6 +398,12 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 Interlocked.Add(ref _dropped, refused);
                 Interlocked.Increment(ref _budgetRefusals);
+                // R667 (B05): THIS buffer just made a hole, so this buffer
+                // KNOWS how big it is -- it is the count it just refused.
+                // Marking that seam Unknown threw away a measurement taken
+                // three lines earlier.
+                _pendingMissing = LogicGap.IsKnown(_pendingMissing)
+                    ? _pendingMissing + refused : refused;
                 // R611: the same law as RefuseAll. This path is the common
                 // one -- a write that is PARTLY accepted and then hits the
                 // budget -- and it was the quietest, because the caller sees
@@ -376,12 +450,23 @@ namespace Enf.OcsFFT.Core.Capture
             Interlocked.Add(ref _dropped, count);
             Interlocked.Increment(ref _budgetRefusals);
             _nextIsSeam = true;   // R611: the hole must be visible downstream
+            // R667 (B05): and the hole's SIZE is known here too -- this call
+            // refused exactly `count` samples.
+            _pendingMissing = LogicGap.IsKnown(_pendingMissing)
+                ? _pendingMissing + count : count;
             return count;
         }
 
         /// <summary>Move the fill block into the ready queue and pick up a
         /// fresh one. Returns false only when the hard budget is full.</summary>
         private bool PublishFill(bool nextIsSeam)
+        {
+            return PublishFill(nextIsSeam, LogicGap.Unknown);
+        }
+
+        /// <summary>R667 (B05): the same publish, carrying the size of the
+        /// hole the REPLACEMENT block opens with.</summary>
+        private bool PublishFill(bool nextIsSeam, long missingSamples)
         {
             LiveIngestBlock outgoing = _fill;
             LiveIngestBlock replacement;
@@ -410,7 +495,7 @@ namespace Enf.OcsFFT.Core.Capture
                 _ready.Enqueue(outgoing);
             }
 
-            replacement.ResetFor(nextIsSeam);
+            replacement.ResetFor(nextIsSeam, missingSamples);
             _fill = replacement;
             return true;
         }
@@ -467,6 +552,26 @@ namespace Enf.OcsFFT.Core.Capture
         /// delivered. Consumer thread only.</summary>
         public long DrainTo(Action<uint[], int, bool> sink)
         {
+            // R667 (B05): the three-argument sink cannot be told a hole's
+            // size, so it is not told one. Kept for consumers that genuinely
+            // do not care (the buffer's own tests); the live record uses the
+            // four-argument form, because throwing the number away here is
+            // the whole defect this row names.
+            if (sink == null) throw new ArgumentNullException("sink");
+            return DrainTo(delegate(uint[] words, int count, bool isSeam, long missing)
+            {
+                sink(words, count, isSeam);
+            });
+        }
+
+        /// <summary>R667 (B05): drain, delivering each block's seam flag AND
+        /// the measured size of the hole in front of it (LogicGap.Unknown
+        /// when nobody counted). A consumer that forwards the number to
+        /// <see cref="LiveRecord.MarkNextAppendDiscontinuous(long)"/> gets a
+        /// real elapsed axis; one that ignores it gets exactly the behaviour
+        /// it had before.</summary>
+        public long DrainTo(Action<uint[], int, bool, long> sink)
+        {
             if (sink == null) throw new ArgumentNullException("sink");
             long delivered = 0;
             while (true)
@@ -477,7 +582,8 @@ namespace Enf.OcsFFT.Core.Capture
                 {
                     if (block.Count > 0)
                     {
-                        sink(block.Words, block.Count, block.IsSeam);
+                        sink(block.Words, block.Count, block.IsSeam,
+                            block.IsSeam ? block.MissingSamples : LogicGap.Unknown);
                         delivered += block.Count;
                     }
                 }
@@ -514,6 +620,7 @@ namespace Enf.OcsFFT.Core.Capture
                     discarded += b.Count;
                     b.Count = 0;
                     b.IsSeam = false;
+                    b.MissingSamples = LogicGap.Unknown;
                     _free.Push(b);
                 }
                 if (_fill != null) discarded += _fill.Count;
@@ -535,7 +642,13 @@ namespace Enf.OcsFFT.Core.Capture
             // change that swaps the fill block between Reset and the first
             // Write can no longer drop the segment boundary in silence.
             _nextIsSeam = true;
-            _fill.ResetFor(true);
+            // R667 (B05): Reset's own hole is the backlog it just threw
+            // away, and it already counted it. The first block after a
+            // reset therefore carries a MEASURED gap, not Unknown -- except
+            // on the armed path, where `discarded` is 0 and the seam is the
+            // start of the record rather than a hole in it.
+            _pendingMissing = discarded > 0 ? discarded : LogicGap.Unknown;
+            _fill.ResetFor(true, _pendingMissing);
             return discarded;
         }
 

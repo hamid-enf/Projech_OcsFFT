@@ -66,7 +66,10 @@ def m1_duplicate_died():
         problems.append("the m ternary must exist exactly once")
     if app.count(": result;") != 1:
         problems.append("the unmasked branch must alias result")
-    if "editor.CopySpectrumRe(), editor.CopySpectrumIm(), maskedFrame," not in app:
+    # R146/B-01 renamed the measured frame (maskedMetroFrame = the
+    # raw-domain filtered frame the measurement reads; maskedFrame stays
+    # the windowed display reconstruction). The law is the same one.
+    if "editor.CopySpectrumRe(), editor.CopySpectrumIm(), maskedMetroFrame," not in app:
         problems.append("the masked path must still measure the EDITED spectrum")
     # the R258 promise, still in the comment it was made in — now true
     if "so the worker measures once and the UI thread" not in app:
@@ -223,7 +226,7 @@ def m6_untouched_and_battery():
     wf = read(os.path.join(CORE_FFT, "WindowFunctions.cs"))
     # the cadence law, the fresh-samples law (R264), the one-analysis law
     for token in ("private static int LiveIntervalMs(int blockSamples)",
-                  "var ride = new double[rideN];",
+                  "var ride = LiveFrameBuffer(rideN);",   # R667 (B10)
                   "if (_analyzing) return;   // R71: one analysis at a time"):
         if token not in app:
             problems.append("an untouched App law lost its pin (missing %r)" % token)
@@ -243,7 +246,7 @@ def m6_untouched_and_battery():
         problems.append("static #195 (check_r282aq_round) is missing")
     if static.count('("R282aq the analyzer GC-diet round') != 1:
         problems.append("the #195 registration is missing")
-    if "editor.CopySpectrumRe(), editor.CopySpectrumIm(), maskedFrame," not in static:
+    if "editor.CopySpectrumRe(), editor.CopySpectrumIm(), maskedMetroFrame," not in static:
         problems.append("the evolved r258 pin is missing")
     if "R282aq killed the UNMASKED duplicate" not in static:
         problems.append("the r258 pin evolution must name its round")
