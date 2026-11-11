@@ -5230,6 +5230,177 @@ static void r661_resync_bench(void)
     }
 }
 
+/* ===================== R671 (R-08): INDEPENDENT CONFORMANCE =============
+ *
+ * R-08's open half is "independent conformance": the 26 archived vectors
+ * all reach a test, but every one of them was produced by, or checked
+ * against, this same engine. A vector that agrees with the implementation
+ * that generated it proves only that the implementation is consistent.
+ *
+ * The model below is written from the SPI definition, not from
+ * enf_logic_decode.c: CPOL is the idle level of the clock, CPHA=0 samples
+ * on the leading edge of each clock (the one that departs from idle),
+ * CPHA=1 on the trailing edge. It shares no code, no tables and no
+ * control flow with the engine it is checking -- two implementations of
+ * one spec, compared on streams neither of them chose.
+ */
+typedef struct {
+    unsigned char cpol, cpha, bits, msb_first;
+    unsigned char clk_lane, data_lane, cs_lane, cs_active_high;
+} R671SpiSpec;
+
+static int r671_ref_spi(const R671SpiSpec *s, const unsigned short *w, int n,
+                        unsigned short *out, int cap)
+{
+    int i, got = 0, nbits = 0, prev_clk = -1, active = 0;
+    unsigned int acc = 0u;
+    for (i = 0; i < n; i++) {
+        int clk = (w[i] >> s->clk_lane) & 1;
+        int dat = (w[i] >> s->data_lane) & 1;
+        int cs  = (s->cs_lane == 0xFFu) ? 1
+                : (((w[i] >> s->cs_lane) & 1) == (s->cs_active_high ? 1 : 0));
+        if (!cs) { active = 0; nbits = 0; acc = 0u; prev_clk = clk; continue; }
+        if (!active) { active = 1; nbits = 0; acc = 0u; prev_clk = clk; continue; }
+        if (prev_clk >= 0 && clk != prev_clk) {
+            int leading = (clk != (int)s->cpol);
+            int sample = s->cpha ? !leading : leading;
+            if (sample) {
+                if (s->msb_first) { acc = (acc << 1) | (unsigned int)dat; }
+                else { acc |= ((unsigned int)dat) << nbits; }
+                if (++nbits == (int)s->bits) {
+                    if (got < cap) {
+                        out[got] = (unsigned short)(acc &
+                            ((1u << s->bits) - 1u));
+                    }
+                    got++; nbits = 0; acc = 0u;
+                }
+            }
+        }
+        prev_clk = clk;
+    }
+    return got;
+}
+
+static int r671_build_spi(const R671SpiSpec *s, const unsigned short *words,
+                          int nw, unsigned short *wire, int cap)
+{
+    int i, b, n = 0;
+    unsigned short lvl = 0u;
+    if (s->cpol) { lvl |= (unsigned short)(1u << s->clk_lane); }
+    if (s->cs_lane != 0xFFu && !s->cs_active_high) {
+        lvl |= (unsigned short)(1u << s->cs_lane);
+    }
+    for (i = 0; i < 6 && n < cap; i++) { wire[n++] = lvl; }
+    if (s->cs_lane != 0xFFu) {
+        if (s->cs_active_high) { lvl |= (unsigned short)(1u << s->cs_lane); }
+        else { lvl &= (unsigned short)~(1u << s->cs_lane); }
+    }
+    for (i = 0; i < 4 && n < cap; i++) { wire[n++] = lvl; }
+    for (i = 0; i < nw; i++) {
+        for (b = 0; b < (int)s->bits; b++) {
+            int bit = s->msb_first ? ((words[i] >> (s->bits - 1 - b)) & 1)
+                                   : ((words[i] >> b) & 1);
+            unsigned short d = (unsigned short)(bit ? (1u << s->data_lane) : 0u);
+            unsigned short base = (unsigned short)(lvl &
+                                    ~(unsigned short)(1u << s->data_lane));
+            unsigned short idle_clk = (unsigned short)(s->cpol
+                                    ? (1u << s->clk_lane) : 0u);
+            unsigned short act_clk = (unsigned short)(s->cpol
+                                    ? 0u : (1u << s->clk_lane));
+            unsigned short noclk = (unsigned short)((base &
+                        ~(unsigned short)(1u << s->clk_lane)) | idle_clk);
+            unsigned short wclk = (unsigned short)((base &
+                        ~(unsigned short)(1u << s->clk_lane)) | act_clk);
+            if (n + 4 > cap) { break; }
+            wire[n++] = (unsigned short)(noclk | d);
+            wire[n++] = (unsigned short)(wclk | d);
+            wire[n++] = (unsigned short)(wclk | d);
+            wire[n++] = (unsigned short)(noclk | d);
+        }
+    }
+    if (s->cs_lane != 0xFFu && n < cap) {
+        if (s->cs_active_high) { lvl &= (unsigned short)~(1u << s->cs_lane); }
+        else { lvl |= (unsigned short)(1u << s->cs_lane); }
+        for (i = 0; i < 6 && n < cap; i++) { wire[n++] = lvl; }
+    }
+    return n;
+}
+
+static unsigned int r671_rng = 12345u;
+static unsigned int r671_rnd(void)
+{
+    r671_rng = r671_rng * 1103515245u + 12345u;
+    return (r671_rng >> 16);
+}
+
+static void r671_spi_conformance_tests(void)
+{
+    int cpol, cpha, msb, t, total = 0, agree = 0, frames = 0;
+    int by_mode[4];
+    int model_vs_wire_ok = 1;
+    by_mode[0] = by_mode[1] = by_mode[2] = by_mode[3] = 0;
+    r671_rng = 12345u;
+    for (cpol = 0; cpol < 2; cpol++)
+    for (cpha = 0; cpha < 2; cpha++)
+    for (msb = 0; msb < 2; msb++)
+    for (t = 0; t < 150; t++) {
+        R671SpiSpec sp;
+        unsigned short words[6], wire[900], ref[32], got[32];
+        ENF_DecodeCtx ctx;
+        ENF_DecodeConfig cfg;
+        int nw = 1 + (int)(r671_rnd() % 5u), nwire, i, nref, ngot = 0;
+        sp.cpol = (unsigned char)cpol; sp.cpha = (unsigned char)cpha;
+        sp.bits = 8u; sp.msb_first = (unsigned char)msb;
+        sp.clk_lane = 0u; sp.data_lane = 1u; sp.cs_lane = 2u;
+        sp.cs_active_high = 0u;
+        for (i = 0; i < nw; i++) {
+            words[i] = (unsigned short)(r671_rnd() & 0xFFu);
+        }
+        nwire = r671_build_spi(&sp, words, nw, wire, 900);
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.proto = ENF_DEC_PROTO_SPI;
+        cfg.clk_lane = sp.clk_lane; cfg.data_lane = sp.data_lane;
+        cfg.miso_lane = 0xFFu; cfg.cs_lane = sp.cs_lane;
+        cfg.cpol = sp.cpol; cfg.cpha = sp.cpha; cfg.bits = sp.bits;
+        cfg.msb_first = sp.msb_first;
+        ENF_DecodeReset(&ctx);
+        if (ENF_DecodeConfigure(&ctx, &cfg) != 0u) { continue; }
+        for (i = 0; i < nwire; i++) {
+            ENF_DecodeFrame fr[4];
+            unsigned char k, m = ENF_DecodeFeed(&ctx, wire[i], fr, 4u);
+            for (k = 0; k < m && ngot < 32; k++) {
+                got[ngot++] = (unsigned short)fr[k].value;
+            }
+        }
+        nref = r671_ref_spi(&sp, wire, nwire, ref, 32);
+        total++;
+        if (nref == ngot
+            && (nref == 0 || memcmp(ref, got, (size_t)nref * 2u) == 0)) {
+            agree++;
+        } else {
+            by_mode[cpol * 2 + cpha]++;
+        }
+        frames += nref;
+        /* the model must also recover the words the generator sent, or
+         * the two could be agreeing on the same mistake */
+        if (nref != nw || memcmp(ref, words, (size_t)nw * 2u) != 0) {
+            model_vs_wire_ok = 0;
+        }
+    }
+    check("r671 r-08: the independent SPI model recovers the words the "
+          "generator put on the wire (so agreement cannot be two engines "
+          "sharing one mistake)", model_vs_wire_ok == 1);
+    check("r671 r-08: 1200 randomized streams over all four SPI modes x "
+          "MSB/LSB decode identically in the firmware engine and in a model "
+          "written from the spec alone",
+          total == 1200 && agree == 1200);
+    check("r671 r-08: and the comparison was not vacuous -- thousands of "
+          "frames were actually produced", frames > 3000);
+    check("r671 r-08: no single clock mode hides a disagreement",
+          by_mode[0] == 0 && by_mode[1] == 0
+          && by_mode[2] == 0 && by_mode[3] == 0);
+}
+
 int main(void)
 {
     uint8_t buf[1200], payload[64];
@@ -8350,6 +8521,8 @@ int main(void)
     r661_refusal_evidence_tests();
     r661_paced_counter_tests();
     r661_resync_bench();
+
+    r671_spi_conformance_tests();
 
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;

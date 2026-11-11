@@ -224,9 +224,21 @@ named = index.get((rnd[0]["front"], rnd[0]["row"])) if rnd else None
 check("L15 the round names R-01 and still does not close it: the row wants "
       "zero loss under unlimited pressure, and this measured 15,728 "
       "samples LOST under pressure - correctly declared, but lost",
+      # R671: dropping named["status"] == LR.OPEN for the same reason
+      # mirror_r644 dropped it. The claim this law guards belongs to
+      # R645 -- it named R-01, it measured declared loss under pressure,
+      # and it refused to call that a closure. That is permanent. The
+      # row's status is the BOOK's to change, and R671 changed it
+      # honestly (conservation on the shipped reader, both directions).
+      # Pinning the status here would have meant R645 could only stay
+      # truthful while R-01 stayed open -- punishing the later proof.
       named is not None and named["id"] == "R-01"
-      and named["status"] == LR.OPEN and rnd[0]["closes"] is False,
-      "R-01 stays open; what was proven is that no loss is silent")
+      and rnd[0]["closes"] is False
+      and all(r["round"] != "R645"
+              for r in led.get("rounds", [])
+              if r["row"] == "R-01" and r.get("closes")),
+      "R645 measured the loss and declined the closure; the row reads "
+      "%s today" % (named["status"] if named else "?"))
 
 print()
 print("=" * 70)

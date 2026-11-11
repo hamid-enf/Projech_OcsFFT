@@ -341,6 +341,9 @@ HAL_StatusTypeDef HAL_DMA_Abort(DMA_HandleTypeDef *hdma)
     return HAL_OK;
 }
 
+extern int stub_la_tim_start_fail;
+extern int stub_la_tim_init_fail;
+
 static int adc_timer_index(TIM_TypeDef *tim)
 {
     if (tim == TIM6) return 0;
@@ -352,6 +355,7 @@ static int adc_timer_index(TIM_TypeDef *tim)
 HAL_StatusTypeDef HAL_TIM_Base_Init(TIM_HandleTypeDef *htim)
 {
     stub_tim_init_calls++;
+    if (stub_la_tim_init_fail && htim->Instance == TIM4) return HAL_ERROR;
     if (stub_adc_fail_stage == ENF_ADC_START_TIMER_INIT &&
         stub_adc_fail_engine == adc_timer_index(htim->Instance)) return HAL_BUSY;
     stub_tim_period = htim->Init.Period;
@@ -363,9 +367,18 @@ HAL_StatusTypeDef HAL_TIM_Base_Init(TIM_HandleTypeDef *htim)
     return HAL_OK;
 }
 
+/* R671 (B08): the LA pacing timer's own failure knob. adc_timer_index()
+ * answers -1 for TIM4, so the ADC stages above can never model a TIM4
+ * failure -- and the one arm path that starts DMA BEFORE the timer was
+ * therefore untestable. A mock with no failure knob cannot prove a
+ * failure path. */
+int stub_la_tim_start_fail;
+int stub_la_tim_init_fail;
+
 HAL_StatusTypeDef HAL_TIM_Base_Start(TIM_HandleTypeDef *htim)
 {
     stub_tim_start_calls++;
+    if (stub_la_tim_start_fail && htim->Instance == TIM4) return HAL_ERROR;
     if ((stub_adc_fail_stage == ENF_ADC_START_TIMER_START ||
          stub_adc_fail_stage == ENF_ADC_START_SHARED_START) &&
         stub_adc_fail_engine == adc_timer_index(htim->Instance)) return HAL_BUSY;

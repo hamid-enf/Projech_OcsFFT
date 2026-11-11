@@ -424,6 +424,77 @@ if any boundary disagreement survives), step 13 (A-FW-03, if a frozen cursor
 still yields samples), step 16 (A-FW-07, if the session stays disabled), and
 step 17 (R-09, if a holed stream is still delivered).
 
+## 9-j. R671 — the bench steps the revert control cannot replace
+
+R671 closed ten rows and, for the first time, every claim was tested by
+putting the defect **back**: twenty reverts, twenty caught. That is a strong
+statement about the *laws*, and a much weaker one about the *hardware*. The
+revert control proves a law notices a change in the source. It cannot prove
+the source describes an STM32H743. These are the steps that need the board.
+
+Four of the ten rows were real firmware defects, and three of those four were
+invisible to every test that existed before this round — not because the tests
+were careless, but because each defect lived in a place a passing test does
+not look:
+
+- **B08** lived on the failure branch of an operation that normally succeeds.
+  `la_arm` starts both DMA streams and *then* TIM4, so the
+  `HAL_TIM_Base_Start` failure is the only branch reached with transfers
+  already live — and it aborted nothing. Worse, `la_disarm`'s DIER cleanup sat
+  inside `if (la_running)`, which a failed arm had already cleared. **The only
+  state that needed the cleanup was the state that skipped it.** No mock had a
+  knob to fail that call, so the branch had never once executed.
+- **R-07** was a guard that could not fire. `la_timer_busy()` asked whether a
+  PWM output maps to TIM4, scanning a table that holds TIM1/12/16/17/5 and
+  never TIM4. Every input returned "free". **A refusal unreachable by any
+  input is not a protection, and a test that sees it return 0 cannot tell the
+  difference.**
+- **B2** was a quantity that could not represent its own answer. The ADC ring
+  cursor is a value mod `ENF_ADC_RING`; the difference of two reads expresses
+  at most one lap, and reads exactly **zero** after N whole laps. Every test
+  polled faster than the ring period, so the lap-blind sum was always right.
+- **B29** was a CI that could not fail. The battery compiled the firmware
+  under `-Werror`, which is a guarantee only while the toolchain really
+  rejects the defect class. Nothing checked that it did.
+
+The shared shape: **each was correct under every condition anyone had
+arranged.** The bench arranges conditions nobody writes down.
+
+| # | Step | Row | What makes it a pass |
+|---|------|-----|----------------------|
+| 1 | Arm the LA with TIM4 already counting for a foreign owner (start it from the debugger, then arm) | R-07 | the arm is REFUSED with `ERR_TIMER_OWNED` (−2) — on silicon, not against a stub register |
+| 2 | Release TIM4 and arm again | R-07 | accepted; the refusal was about the timer, not about the attempt |
+| 3 | Arm, and while the capture runs, re-arm | R-07 | accepted — the guard must not refuse our own capture, which is exactly the bug the `la_running == 0u` term prevents |
+| 4 | Free-run a stream, stop the DWT (halt the core in the debugger for 2 s), resume, and read the declared loss | R-01 | **a measured warning, not a closure:** with the clock frozen the host-side loss estimate under-reports — 50 declared against 32150 actually missing in the stub. On the board, confirm the cursor-derived count still rules and the clock only supplies laps |
+| 5 | Poll an engine slower than one ring period (500 kS/s, poll every 50 ms ⇒ 1.5 laps) for 60 s | B2 | W advances monotonically at the true sample rate; the lap-blind answer would stall at well under one ring per poll |
+| 6 | Same, but stop the ADC mid-run and keep polling | B2 | **no samples are invented** — only whole laps are restored, so a dead converter adds nothing |
+| 7 | Run step 5 at every supported rate, including 20 MS/s in Max-Perf | B2 / R-02 | the restored lap count matches a counted reference on the wire; this is the case where `dt × rate` is largest and rounding bites hardest |
+| 8 | Force a TIM4 start failure on real hardware (deny the clock in RCC), then arm | B08 | the call returns −8, **both** DMA streams are idle, and TIM4's `DIER` reads 0 |
+| 9 | Repeat step 8 fifty times, then arm normally | B08 | the good arm returns 0 and captures a correct record — the leak was cumulative, so one iteration cannot see it |
+| 10 | After step 9, probe TIM4's `DIER` with the LA stopped | B08 | still 0 — nothing requests DMA into a record nobody owns |
+| 11 | Arm the LA, then start a PWM pattern on a shared-block output, and inspect the record | B08 / R-07 | either the pattern is refused or the record is intact; **a corrupted record is the failure** |
+| 12 | Stream at 3 MS/s for 10 minutes and compare `ENF_PortStreamClockUs()` against a counted reference | B13 | drift stays zero across 1.8 G samples — the rational remainder must survive a long run, not a 300 k-consume test |
+| 13 | Feed a real SPI bus (external master, 4 modes, MSB and LSB) and compare on-board decode against a logic-analyzer capture | R-08 | frame-for-frame agreement — the host model and the firmware agree with each other, but both are software |
+| 14 | Drive the SPI bus at the decoder's rate ceiling with marginal signal integrity | R-08 | either frames match or the read is refused; a plausible wrong frame is the failure |
+| 15 | Fill the ring from a real converter at 20 MS/s with a deliberately slow host, for 10 minutes | R-01 / B22 / B-1 | `delivered + in-ring + declared == offered` holds on hardware; declared loss is non-zero and never silent |
+| 16 | Pull the host link mid-datagram (unplug Ethernet) during step 15 | B-1 | the refused datagram commits nothing; after reconnect the stream resumes from the same sample |
+| 17 | Build the firmware with the vendor toolchain (not host gcc) and confirm the `-Werror` self-test still rejects its fragment | B29 | the teeth are a property of the toolchain actually shipping the binary |
+
+Reopen triggers: step 1 (R-07, if silicon still arms over a foreign TIM4),
+step 4 (R-01, if a stalled clock under-reports loss on the board as it does in
+the stub), step 6 (B2, if a dead converter ever advances W), step 9 (B08, if
+the leak is still cumulative), step 12 (B13, if drift appears over a long
+run), step 14 (R-08, if a wrong frame is ever returned instead of a refusal),
+and step 17 (B29, if the vendor toolchain accepts the fragment host gcc
+rejects).
+
+**One residue this round names and does not fix.** Step 4 is a *measured*
+caveat, not a guess: the declared-loss path consults the clock, so a frozen
+DWT under-reports. It is recorded here rather than in a closed row, because
+the row it would belong to (`R-01`) is closed on the accounting property that
+was actually proven — conservation on the shipped reader — and a stalled debug
+core is not a condition the accounting claims to cover.
+
 ## 10. Roadmap (post-panel-debug)
 
 Math's own V/div+position · trigger-panel continuity (no stop while rolling) · Single's repro round · BUG-009 (spike-poisoned Schmitt floor) · the maxrev fix deserves its own board-proven round · SuspendUpdates after §14 · SetXRange throttle · IGCC driver fix (the FPS front) · envelope mip.

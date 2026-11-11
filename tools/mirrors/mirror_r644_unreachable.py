@@ -165,14 +165,39 @@ check("L9 the round names a row of the owner's book - the rule that was "
       % (named["id"], named["front"], named["line"]) if named else "none")
 
 # ---------------------------------------------------------------- L10
+# R671: this law used to also assert named["status"] == LR.OPEN. That
+# froze the ROW, not the property. R644's claim is about R644 -- it
+# touched R-01 and did NOT close it, and said why -- and that stays true
+# forever. Whether R-01 is open is a fact about the BOOK, and a later
+# round closing it honestly (R671 did, with a conservation measurement on
+# the shipped reader) must not turn this round's honesty into a failure.
+# The property is pinned instead: R644 disclaims the closure, records a
+# real reason, and -- if the row is closed today -- some OTHER round is
+# the one that closed it.
+closers = [r for r in led.get("rounds", [])
+           if r["row"] == "R-01" and r["front"] == rnd[0]["front"]
+           and r.get("closes")]
 check("L10 and it does NOT close it: R-01 wants zero loss PROVEN under "
       "unlimited pressure, and this proved nothing about pressure",
-      named is not None and named["status"] == LR.OPEN
-      and rnd[0]["closes"] is False and len(rnd[0]["why_not_closed"]) >= 40,
-      "R-01 stays open, with the reason recorded beside the claim")
+      named is not None
+      and rnd[0]["closes"] is False and len(rnd[0]["why_not_closed"]) >= 40
+      and all(c["round"] != "R644" for c in closers),
+      "R644 disclaims the closure and records why; the row is %s%s"
+      % (named["status"] if named else "?",
+         (", closed later by " + ", ".join(c["round"] for c in closers))
+         if closers else ", still open"))
 
 # ---------------------------------------------------------------- L11
-bad = dict(rnd[0]); bad["closes"] = True
+# R671: the probe used to forge closes:true on R644's own entry, which
+# only tested "promotion" while R-01 happened to be open -- once the row
+# closed honestly the forgery became legal and the law went quiet. Aim it
+# at a row the book ACTUALLY still shows open, so the law keeps testing
+# the rule (a round may not promote a row the book has not marked done)
+# instead of testing one row's vintage.
+still_open = [r for r in rows if r["status"] == LR.OPEN]
+assert still_open, "the book records no open row; this probe needs one"
+bad = dict(rnd[0], row=still_open[0]["id"], front=still_open[0]["front"])
+bad["closes"] = True
 probe_led = json.loads(json.dumps(led)); probe_led["rounds"] = [bad]
 caught = any("may not promote" in p for p in _problems(rows, probe_led)) \
     if (_problems := lambda rws, l: [

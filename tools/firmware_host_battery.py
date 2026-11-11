@@ -41,6 +41,7 @@ overwrite survived.
 import os
 import re
 import shutil
+import tempfile
 import subprocess
 import sys
 
@@ -61,9 +62,9 @@ RUN_SH = os.path.join(TESTS, "run.sh")
 # RATCHET, so raise them when a round adds assertions and never lower them
 # to make a red run green.
 EXPECTED = (
-    ("firmware/enf host tests", 2, 651),        # plain -O2, then ASan/UBSan
+    ("firmware/enf host tests", 2, 655),        # plain -O2, then ASan/UBSan
     ("firmware/enf FFTA parity tests", 2, 34),  # portable fallback, then CMSIS
-    ("firmware/enf port stub tests", 2, 228),   # plain -O2, then ASan/UBSan
+    ("firmware/enf port stub tests", 2, 252),   # plain -O2, then ASan/UBSan
 )
 
 
@@ -118,6 +119,36 @@ def main():
         if hits:
             print("  OK  %-34s %s" % (label, " and ".join(
                 "%s/%s" % h for h in hits)))
+
+    # ---- R671 (B29): can this CI actually FAIL? -----------------------
+    #
+    # B29's open half was "a real CI". The battery below is one -- it
+    # compiles every firmware source under -Werror. But -Werror is only
+    # a guarantee if the toolchain really rejects the defect class the
+    # row names (two sign-compares in the archived ZIP). A CI that
+    # cannot fail is not a CI, so the tool proves its own teeth on a
+    # snippet that MUST be rejected before it trusts a green build.
+    probe = os.path.join(tempfile.gettempdir(), "enf_ci_selftest.c")
+    with open(probe, "w") as fh:
+        fh.write("int f(int n, unsigned u) { return (n < u) ? 1 : 0; }\n")
+    sc = subprocess.run([cc, "-std=c99", "-Wall", "-Wextra", "-Werror", "-O2",
+                         "-c", probe, "-o", os.devnull],
+                        capture_output=True, text=True)
+    try:
+        os.unlink(probe)
+    except OSError:
+        pass
+    if sc.returncode == 0:
+        problems.append("this toolchain ACCEPTS a sign-compare under "
+                        "-Wall -Wextra -Werror: the battery's -Werror is "
+                        "not enforcing anything, so a green build proves "
+                        "nothing (B29)")
+    elif "sign-compare" not in (sc.stderr or ""):
+        problems.append("the -Werror self-test failed for the wrong reason: "
+                        + (sc.stderr or "").strip()[:200])
+    else:
+        print("  OK  %-34s rejected (so -Werror has teeth)"
+              % "-Werror sign-compare self-test")
 
     # the compiler's own opinion: -Werror means any warning is already a
     # build failure, but a warning printed by a SUCCESSFUL sub-build

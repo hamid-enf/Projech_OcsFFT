@@ -552,6 +552,15 @@ typedef struct {
     uint64_t w;                            /* absolute grid samples since START; poll-owned */
     uint32_t prev_pos;                     /* ring position at last status */
     uint8_t  running;
+    /* R671 (B2): the lap unwrap. A ring cursor is a value mod RING, so
+     * the difference between two readings can only ever express ONE
+     * lap -- poll slower than a ring period and whole laps vanish with
+     * no trace at all (worst case: the cursor lands on the same slot
+     * and the delta reads exactly 0 after N full rings). The cursor
+     * cannot witness what it cannot represent, so the clock has to
+     * supply the lap count. */
+    uint32_t rate_hz;                      /* the solved pace, 0 = unknown */
+    uint64_t last_us;                      /* when prev_pos was sampled */
 } enf_engine_t;
 
 static enf_engine_t enf_eng[3];
@@ -957,6 +966,9 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
     /* arm in index order — the arming lag this leaves between the rings
      * is the LAG the twin models; W = min(W_i) absorbs it honestly */
     for (i = 0; i < 3; i++) {
+        /* R671 (B2): the lap unwrap needs the pace and a time origin. */
+        enf_eng[i].rate_hz = ENF_TIM_CLK / (arr + 1u);
+        enf_eng[i].last_us = port_now_us(NULL);
         if (engine_arm(i, arr, resolution, sample_time_x10) != 0) {
             while (--i >= 0) {
                 engine_disarm(i);           /* a partial front end never runs */
@@ -1048,17 +1060,35 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
             if (pos >= ENF_ADC_RING) {
                 pos = 0u;                   /* the reload boundary */
             }
-            if (pos != e->prev_pos) {
-                uint32_t delta = (pos >= e->prev_pos)
-                                    ? (pos - e->prev_pos)
-                                    : (ENF_ADC_RING - e->prev_pos + pos);
+            uint32_t delta = (pos >= e->prev_pos)
+                                ? (pos - e->prev_pos)
+                                : (ENF_ADC_RING - e->prev_pos + pos);
+            uint64_t laps = 0u;
+            /* R671 (B2): ask the clock how many WHOLE rings went by that
+             * the cursor could not show. Only whole laps are added back,
+             * so this can never invent a partial sample; the visible
+             * remainder is still the cursor's own answer. With a frozen
+             * clock dt is 0 and this is exactly the old arithmetic. */
+            if (e->rate_hz != 0u) {
+                uint64_t now = port_now_us(NULL);
+                uint64_t dt = (now >= e->last_us) ? (now - e->last_us) : 0ull;
+                uint64_t expect = (dt * (uint64_t)e->rate_hz) / 1000000ull;
+                if (expect > (uint64_t)delta) {
+                    laps = (expect - (uint64_t)delta) / (uint64_t)ENF_ADC_RING;
+                }
+                e->last_us = now;
+            }
+            if (delta != 0u || laps != 0u) {
                 adc_invalidate_span(enf_hw[i].ring, e->prev_pos,
                                     pos);   /* before ANY read (R243h) */
                 if (adc_stage_on != 0u) {
-                    /* Both rings have power-of-two sizes dividing 2^32. */
+                    /* Both rings have power-of-two sizes dividing 2^32.
+                     * Only the span the cursor can still show is copied:
+                     * a lapped sample is already overwritten, and the
+                     * loss accounting below is what reports it. */
                     adc_stage_copy_span(i, (uint32_t)e->w, delta);
                 }
-                e->w += delta;
+                e->w += (uint64_t)delta + laps * (uint64_t)ENF_ADC_RING;
                 e->prev_pos = pos;
             }
             any_running = 1;
@@ -2861,6 +2891,20 @@ static void la_pool_probe(void)
            (unsigned long)((LA_POOL_BYTES + ENF_PAT_POOL_BYTES) / 1024u));
 }
 
+/* R671 (R-07): this refusal used to be UNREACHABLE and therefore was not
+ * protection, only the appearance of it. The loop asks whether any PWM
+ * output is mapped to TIM4 -- but pwm_hw[] maps TIM1/TIM12/TIM16/TIM17/
+ * TIM5 and nothing else, so on this board the answer is always "no" and
+ * ENF_LOGIC_ERR_TIMER_OWNED could never be returned. (Measured: with all
+ * eight PWM outputs running, an LA arm still succeeded.)
+ *
+ * The table scan is kept, because it is the right answer for a future
+ * board whose map does put an output on TIM4. What is added is the LIVE
+ * question: is TIM4 counting right now for somebody who is not us? That
+ * is the condition the refusal was always meant to describe, and unlike
+ * the table it can actually be true. `la_running` is the ownership test:
+ * while a capture is up the timer is ours and a re-arm is legitimate
+ * (la_disarm stops it a few lines below). */
 static int la_timer_busy(void)
 {
     uint8_t o;
@@ -2868,6 +2912,9 @@ static int la_timer_busy(void)
         if (pwm_hw[o].tim == TIM4) {
             return 1;
         }
+    }
+    if (la_running == 0u && (TIM4->CR1 & TIM_CR1_CEN) != 0u) {
+        return 1;
     }
     return 0;
 }
@@ -3267,6 +3314,23 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     la_q_rem_num = 0ull;
     la_running = 1u;
     if (HAL_TIM_Base_Start(&la_tim) != HAL_OK) {
+        /* R671 (B08): this is the ONE failure path that is reached with the
+         * DMA already RUNNING -- the streams were started several branches
+         * above, and TIM4's DIER was armed for their requests just before
+         * this call. The HAL_TIM_Base_Init path a few lines up aborts both
+         * streams; this one used to abort nothing, so a board whose timer
+         * refused to start was left with two enabled DMA2 streams and a
+         * TIM4 still advertising UDE/CC1DE. TIM4 is shared with the PWM
+         * block (see la_timer_busy), so the next owner to start that timer
+         * would have driven DMA into this record. Tear the whole arm down,
+         * in the order that cannot race: requests off at the source first,
+         * then the transfers. */
+        la_tim.Instance->DIER &= ~(TIM_DIER_UDE | TIM_DIER_CC1DE);
+        (void)HAL_DMA_Abort(&la_dma_h);
+        if (la_dma_d_on != 0u) {
+            (void)HAL_DMA_Abort(&la_dma_d);
+        }
+        la_dma_d_on = 0u;
         la_running = 0u;
         la_captured_d = 0u;
         la_byte_mode_h = 0u;
@@ -3284,11 +3348,21 @@ static void la_disarm(void)
      * HAL_DMA_Init answer HAL_ERROR, i.e. "bad parameter" for the rest of
      * the session. The disarm is unconditional now: the timer stops, both
      * streams abort, and the state is whatever the registers say. */
-    if (la_running) {
+    /* R671 (B08): the timer stop and the DIER clear are UNCONDITIONAL, for
+     * the same reason R170 made the aborts unconditional one paragraph
+     * down. An arm that failed at HAL_TIM_Base_Start leaves la_running at
+     * 0 with DIER still advertising UDE/CC1DE -- so a clear that lives
+     * inside `if (la_running)` is skipped by exactly the case that needs
+     * it, and the stale request bits survive every later stop. The handle
+     * is NULL until the first arm, so the write is guarded by the
+     * register's existence, never by our own idea of the state. */
+    if (la_tim.Instance != NULL) {
         /* stop the pace FIRST, then the transfer: the byte that was in
          * flight is the honest end of the record */
         (void)HAL_TIM_Base_Stop(&la_tim);
         la_tim.Instance->DIER &= ~(TIM_DIER_UDE | TIM_DIER_CC1DE);
+    }
+    if (la_running) {
         /* the record ends where the FURTHEST stream got to: a lane pair must
          * describe the same span, never one port's extra sample */
         {
@@ -3623,6 +3697,22 @@ static uint16_t port_logic_stream_read(void *ctx, uint16_t *out,
         la_copy_contig_span(0u, (uint16_t)(take - first_part), out + first_part);
     }
     return take;
+}
+
+/* R671 (B13): the streaming clock, readable from outside.
+ *
+ * la_stream_last_us is the sample-counted wall clock the overrun
+ * decision divides by. At a rate that does not divide 1 us (3 MS/s is
+ * one third of a microsecond per sample) a clock that rounded each step
+ * would shed up to a microsecond per consume and the estimate would
+ * drift away from the write cursor within a second of streaming --
+ * which is precisely the quantity B13 says is "modelled but not
+ * measured". The rational remainder (la_stream_rem_num) exists to stop
+ * that, so the remainder has to be observable or the claim is a
+ * comment. Read-only; no caller may set it. */
+uint64_t ENF_PortStreamClockUs(void)
+{
+    return la_stream_last_us;
 }
 
 static void port_logic_stream_consume(void *ctx, uint16_t count)

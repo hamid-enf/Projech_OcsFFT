@@ -42,6 +42,9 @@ extern struct netif  stub_netif;
 extern int        stub_netif_set_addr_calls;
 extern ip4_addr_t stub_netif_ip, stub_netif_nm, stub_netif_gw;
 extern int        stub_alloc_fail, stub_send_result;
+extern int        stub_la_tim_start_fail, stub_la_tim_init_fail;
+extern int        stub_dma_aborts;
+extern uint64_t   ENF_PortStreamClockUs(void);
 extern uint32_t   stub_hal_revision;
 extern int        stub_adc_fail_stage, stub_adc_fail_engine;
 extern uint16_t   stub_bind_port;
@@ -1857,6 +1860,319 @@ int main(void)
                   && run_after_done == 0u);
         }
     }
+
+    /* ================= R671: the ten-row firmware round ================= */
+
+    /* ---- B08: the arm that fails AFTER the DMA is already running ------
+     * la_arm starts both DMA streams and only then starts TIM4. The
+     * HAL_TIM_Base_Init failure path aborts the streams; the
+     * HAL_TIM_Base_Start path -- one branch later, with the transfers
+     * live and TIM4's DIER already advertising UDE/CC1DE -- used to abort
+     * nothing, and la_disarm's own DIER clear sat inside `if (la_running)`
+     * which a failed arm had just zeroed. TIM4 is shared with the PWM
+     * block, so the stale request bits outlived every later stop. */
+    {
+        int rc, aborts_after_start;
+        port->logic_stop(NULL);
+        stub_tim4.DIER = 0u;
+        stub_dma_aborts = 0;
+        stub_la_tim_start_fail = 1;
+        rc = port->logic_start(NULL, 1000000u, 1024u, 0u, 0u, 0u,
+                               ENF_LOGIC_GROUP_H);
+        stub_la_tim_start_fail = 0;
+        aborts_after_start = stub_dma_aborts - 2;  /* 2 = the entry disarm */
+        check("r671 b08: a TIMER_START failure is refused by name",
+              rc == ENF_LOGIC_ERR_TIMER_START);
+        check("r671 b08: it aborts the DMA it had already started",
+              aborts_after_start >= 1);
+        check("r671 b08: and it leaves TIM4 advertising no DMA request",
+              (stub_tim4.DIER & (TIM_DIER_UDE | TIM_DIER_CC1DE)) == 0u);
+        /* the disarm must clear DIER even though la_running is 0 */
+        stub_tim4.DIER = TIM_DIER_UDE | TIM_DIER_CC1DE;
+        port->logic_stop(NULL);
+        check("r671 b08: logic_stop clears DIER unconditionally, not only "
+              "while a capture is up",
+              (stub_tim4.DIER & (TIM_DIER_UDE | TIM_DIER_CC1DE)) == 0u);
+        /* 50 arm/stop cycles must leave nothing behind */
+        {
+            int i, refusals = 0;
+            uint32_t dirty = 0u;
+            for (i = 0; i < 50; i++) {
+                if (port->logic_start(NULL, 1000000u, 1024u, 0u, 0u, 0u,
+                                      ENF_LOGIC_GROUP_H) != 0) { refusals++; }
+                port->logic_stop(NULL);
+                dirty |= (stub_tim4.DIER & (TIM_DIER_UDE | TIM_DIER_CC1DE));
+            }
+            check("r671 b08: 50 arm/stop cycles refuse nothing and leak nothing",
+                  refusals == 0 && dirty == 0u);
+        }
+        /* 50 FAILED arms must not poison the 51st good one */
+        {
+            int i, good;
+            stub_la_tim_start_fail = 1;
+            for (i = 0; i < 50; i++) {
+                (void)port->logic_start(NULL, 1000000u, 1024u, 0u, 0u, 0u,
+                                        ENF_LOGIC_GROUP_H);
+                port->logic_stop(NULL);
+            }
+            stub_la_tim_start_fail = 0;
+            good = port->logic_start(NULL, 1000000u, 1024u, 0u, 0u, 0u,
+                                     ENF_LOGIC_GROUP_H);
+            port->logic_stop(NULL);
+            check("r671 b08: a good arm still succeeds after 50 failed ones",
+                  good == 0);
+        }
+    }
+
+    /* ---- R-07: the Digital-Output / LA overlap refusal is REACHABLE ----
+     * la_timer_busy() asks whether any PWM output is mapped to TIM4. The
+     * board's pwm_hw[] maps TIM1/TIM12/TIM16/TIM17/TIM5 and nothing else,
+     * so that question is permanently "no" and ENF_LOGIC_ERR_TIMER_OWNED
+     * could never be returned: a refusal that cannot fire is not
+     * protection, it is the appearance of it. The live question -- is
+     * TIM4 counting for somebody who is not us -- can actually be true. */
+    {
+        int busy_rc, free_rc, rearm_rc;
+        port->logic_stop(NULL);
+        stub_tim4.CR1 |= TIM_CR1_CEN;            /* another owner is pacing it */
+        busy_rc = port->logic_start(NULL, 1000000u, 1024u, 0u, 0u, 0u,
+                                    ENF_LOGIC_GROUP_H);
+        stub_tim4.CR1 &= ~TIM_CR1_CEN;
+        free_rc = port->logic_start(NULL, 1000000u, 1024u, 0u, 0u, 0u,
+                                    ENF_LOGIC_GROUP_H);
+        rearm_rc = port->logic_start(NULL, 2000000u, 512u, 0u, 0u, 0u,
+                                     ENF_LOGIC_GROUP_H);
+        port->logic_stop(NULL);
+        check("r671 r-07: TIM4 owned by somebody else refuses the arm by name",
+              busy_rc == ENF_LOGIC_ERR_TIMER_OWNED);
+        check("r671 r-07: the same arm succeeds once the timer is released",
+              free_rc == 0);
+        check("r671 r-07: our own running capture never refuses its own re-arm",
+              rearm_rc == 0);
+    }
+
+    /* ---- R-02: the rate ladder is exact, and 20 MS/s is gated ----------
+     * TIM4 divides 240 MHz by an integer, so 2/5/10/20 MS/s are either
+     * exact or they are marketing. */
+    {
+        uint32_t psc = 0u, arr = 0u;
+        check("r671 r-02: 2 MS/s is an exact TIM4 divisor (240/120)",
+              ENF_LogicSolveTimerRate(ENF_TIM_CLK, 2000000u, &psc, &arr)
+                  == 2000000u && psc == 0u && arr == 119u);
+        check("r671 r-02: 5 MS/s is exact (240/48)",
+              ENF_LogicSolveTimerRate(ENF_TIM_CLK, 5000000u, &psc, &arr)
+                  == 5000000u && arr == 47u);
+        check("r671 r-02: 10 MS/s is exact (240/24)",
+              ENF_LogicSolveTimerRate(ENF_TIM_CLK, 10000000u, &psc, &arr)
+                  == 10000000u && arr == 23u);
+        check("r671 r-02: 20 MS/s is exact (240/12)",
+              ENF_LogicSolveTimerRate(ENF_TIM_CLK, 20000000u, &psc, &arr)
+                  == 20000000u && arr == 11u);
+        {
+            int normal, maxp;
+            port->logic_stop(NULL);
+            (void)port->logic_maxperf(NULL, 0u);
+            normal = port->logic_start(NULL, 20000000u, 1024u, 0u, 0u, 0u,
+                                       ENF_LOGIC_GROUP_H);
+            port->logic_stop(NULL);
+            (void)port->logic_maxperf(NULL, 1u);
+            maxp = port->logic_start(NULL, 20000000u, 65504u, 0u, 0u, 0u,
+                                     ENF_LOGIC_GROUP_H);
+            port->logic_stop(NULL);
+            (void)port->logic_maxperf(NULL, 0u);
+            check("r671 r-02: 20 MS/s is refused outside Max-Perf and armed "
+                  "inside it, at the full 65504-deep record",
+                  normal == ENF_LOGIC_ERR_CONFIG && maxp == 0);
+        }
+        /* the advertised capacity must not contradict the arm ceiling */
+        check("r671 r-02: the capacity hook answers the record the port will "
+              "really arm for the board's one group, and 'no engine' for the "
+              "two retired ones",
+              port->logic_capacity(NULL, ENF_LOGIC_GROUP_H) == 65504u
+              && port->logic_capacity(NULL, ENF_LOGIC_GROUP_D) == 0u
+              && port->logic_capacity(NULL, ENF_LOGIC_GROUP_BOTH) == 0u);
+    }
+
+    /* ---- R-01 / B-1 / B22: conservation, measured on the REAL ring -----
+     * R659 proved the tiling law on a host model of this reader. This
+     * drives enf_stm32_port.c's own circular/DBM reader with every second
+     * send rejected and asks the only question that makes "zero loss"
+     * mean anything: offered == delivered + dropped + still-in-ring. */
+    {
+        const uint32_t DEPTH_R = 1024u, BANK_R = 512u, STEP_R = 37u;
+        uint8_t *ring;
+        uint16_t sout[512];
+        uint32_t dropped = 0u, offered = 0u, delivered = 0u, lost_decl = 0u;
+        uint32_t w = 0u, left = 0u;
+        int p, firstbyte = -1, retention_breaks = 0;
+
+        port->logic_stop(NULL);
+        stub_invalidate_calls = 0;
+        check("r671 r-01: the live stream arms for the accounting run",
+              port->logic_stream_start(NULL, 1000000u, DEPTH_R,
+                                       ENF_LOGIC_GROUP_H) == 0);
+        ring = (uint8_t *)stub_invalidate_hist[0];
+        if (ring != NULL) {
+            for (p = 0; p < 400; p++) {
+                uint16_t take;
+                uint32_t i;
+                for (i = 0u; i < STEP_R; i++) {
+                    ring[(w + i) % DEPTH_R] = (uint8_t)((offered + i) & 0xFFu);
+                }
+                w = (w + STEP_R) % DEPTH_R;
+                offered += STEP_R;
+                if (w < BANK_R) {
+                    stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+                    stub_dma2_stream4.NDTR = BANK_R - w;
+                } else {
+                    stub_dma2_stream4.CR |= DMA_SxCR_CT;
+                    stub_dma2_stream4.NDTR = BANK_R - (w - BANK_R);
+                }
+                stub_dwt.CYCCNT += STEP_R * 480u;   /* 1 sample @1MS/s = 1 us */
+                dropped = 0u;
+                take = port->logic_stream_read(NULL, sout, 256u, &dropped);
+                lost_decl += dropped;
+                if ((p & 1) == 0) {
+                    if (take > 0u) { firstbyte = (int)(sout[0] & 0xFFu); }
+                } else {
+                    if (take > 0u && firstbyte >= 0
+                        && (int)(sout[0] & 0xFFu) != firstbyte) {
+                        retention_breaks++;
+                    }
+                    firstbyte = -1;
+                    port->logic_stream_consume(NULL, take);
+                    delivered += take;
+                }
+            }
+            for (p = 0; p < 64; p++) {
+                uint16_t t2;
+                dropped = 0u;
+                t2 = port->logic_stream_read(NULL, sout, 256u, &dropped);
+                lost_decl += dropped;
+                if (t2 == 0u) { break; }
+                port->logic_stream_consume(NULL, t2);
+                left += t2;
+            }
+        }
+        check("r671 r-01: across a drain whose every second send is rejected, "
+              "every offered sample is delivered, still queued, or declared "
+              "lost -- nothing evaporates",
+              ring != NULL && offered == 14800u
+              && delivered + left + lost_decl == offered);
+        check("r671 b-1: a rejected datagram commits NOTHING -- the retry "
+              "resumes at the very same sample",
+              retention_breaks == 0);
+        check("r671 r-01: an unpressured drain declares no loss at all",
+              lost_decl == 0u);
+        port->logic_stop(NULL);
+    }
+    /* B22: the same question with the ring deliberately overrun. A gap is
+     * only honest if the count it declares is the count that went missing. */
+    {
+        const uint32_t DEPTH_R = 1024u, BANK_R = 512u, BIG = 900u;
+        uint8_t *ring;
+        uint16_t sout[512];
+        uint32_t dropped = 0u, offered = 0u, delivered = 0u, lost_decl = 0u;
+        uint32_t w = 0u, left = 0u;
+        int p;
+        port->logic_stop(NULL);
+        stub_invalidate_calls = 0;
+        (void)port->logic_stream_start(NULL, 1000000u, DEPTH_R,
+                                       ENF_LOGIC_GROUP_H);
+        ring = (uint8_t *)stub_invalidate_hist[0];
+        if (ring != NULL) {
+            for (p = 0; p < 50; p++) {
+                uint16_t t;
+                uint32_t i;
+                for (i = 0u; i < BIG; i++) {
+                    ring[(w + i) % DEPTH_R] = (uint8_t)((offered + i) & 0xFFu);
+                }
+                w = (w + BIG) % DEPTH_R;
+                offered += BIG;
+                if (w < BANK_R) {
+                    stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+                    stub_dma2_stream4.NDTR = BANK_R - w;
+                } else {
+                    stub_dma2_stream4.CR |= DMA_SxCR_CT;
+                    stub_dma2_stream4.NDTR = BANK_R - (w - BANK_R);
+                }
+                stub_dwt.CYCCNT += BIG * 480u;
+                dropped = 0u;
+                t = port->logic_stream_read(NULL, sout, 256u, &dropped);
+                lost_decl += dropped;
+                port->logic_stream_consume(NULL, t);
+                delivered += t;
+            }
+            for (p = 0; p < 64; p++) {
+                uint16_t t2;
+                dropped = 0u;
+                t2 = port->logic_stream_read(NULL, sout, 256u, &dropped);
+                lost_decl += dropped;
+                if (t2 == 0u) { break; }
+                port->logic_stream_consume(NULL, t2);
+                left += t2;
+            }
+        }
+        check("r671 b22: under sustained overrun the books still balance -- "
+              "45000 offered = delivered + drained + DECLARED loss",
+              ring != NULL && offered == 45000u
+              && delivered + left + lost_decl == offered);
+        check("r671 b22: and the loss is announced, never silent",
+              lost_decl > 0u);
+        port->logic_stop(NULL);
+    }
+
+    /* ---- B2: the lap unwrap -------------------------------------------
+     * A ring cursor is a value mod RING: the difference between two
+     * readings can express at most ONE lap, and when the reader lands on
+     * the same slot after N whole rings the delta reads exactly 0. The
+     * cursor cannot witness what it cannot represent, so the clock
+     * supplies the lap count. */
+    {
+        uint64_t w64, lost = 0u;
+        const uint32_t rate = 500000u;
+        const uint32_t total = 5u * ENF_ADC_RING + 1000u;
+        uint32_t pos = total % ENF_ADC_RING;
+        (void)port->engine_start(NULL, rate, 16u, 85u);
+        (void)port->engine_status64(NULL, 0u, &lost);       /* origin */
+        stub_dma1_stream1.NDTR = ENF_ADC_RING - pos;
+        stub_dma1_stream4.NDTR = ENF_ADC_RING - pos;
+        stub_dma1_stream5.NDTR = ENF_ADC_RING - pos;
+        stub_dwt.CYCCNT += (uint32_t)((uint64_t)total * 1000000ull / rate) * 480u;
+        w64 = port->engine_status64(NULL, 0u, &lost);
+        check("r671 b2: five whole unobserved laps plus 1000 samples are "
+              "counted in full, not as the 1000 the cursor can show",
+              w64 == (uint64_t)total);
+        check("r671 b2: and the loss is the part the ring could not hold",
+              lost == (uint64_t)total - (uint64_t)ENF_ADC_RING);
+        port->engine_stop(NULL);
+    }
+
+    /* ---- B13: the quantized clock must not drift ----------------------
+     * 3 MS/s is one third of a microsecond per sample. A clock that
+     * rounded every step would shed up to a microsecond per consume. */
+    {
+        uint64_t t0, t1;
+        uint32_t i;
+        port->logic_stop(NULL);
+        if (port->logic_stream_start(NULL, 3000000u, 1024u,
+                                     ENF_LOGIC_GROUP_H) == 0) {
+            t0 = ENF_PortStreamClockUs();
+            for (i = 0u; i < 300000u; i++) {
+                stub_dwt.CYCCNT += 480u * 4u;
+                port->logic_stream_consume(NULL, 3u);
+            }
+            t1 = ENF_PortStreamClockUs();
+            check("r671 b13: 900,000 samples at a rate that does not divide a "
+                  "microsecond advance the stream clock by exactly 300,000 us "
+                  "-- the rational remainder sheds nothing",
+                  (t1 - t0) == 300000ull);
+        } else {
+            check("r671 b13: the 3 MS/s stream arms", 0);
+        }
+        port->logic_stop(NULL);
+    }
+
 
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;

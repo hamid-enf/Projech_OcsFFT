@@ -48973,6 +48973,237 @@ def check_r670_firmware_output_laws():
     return problems
 
 
+
+def check_r671_arm_teardown():
+    """R671 (B08): the arm that fails after the DMA is already running.
+
+    la_arm starts both DMA streams and only then starts TIM4. The
+    HAL_TIM_Base_Init failure path aborts the streams; the
+    HAL_TIM_Base_Start path -- one branch later, with the transfers live
+    and DIER already advertising UDE/CC1DE -- aborted nothing, and
+    la_disarm's own DIER clear sat inside `if (la_running)`, which a
+    failed arm had just zeroed. TIM4 is shared with the PWM block, so
+    the stale request bits outlived every later stop."""
+    problems = []
+    port = read_text(os.path.join(FIRMWARE, "enf_stm32_port.c")).decode("utf-8")
+
+    # the TIMER_START failure path must tear the whole arm down
+    idx = port.find("if (HAL_TIM_Base_Start(&la_tim) != HAL_OK) {")
+    if idx < 0:
+        problems.append("enf_stm32_port.c: the TIM4 start failure path is gone")
+    else:
+        body = port[idx:idx + 1400]
+        end = body.find("return ENF_LOGIC_ERR_TIMER_START;")
+        if end < 0:
+            problems.append("the TIMER_START path no longer returns its own code")
+        else:
+            body = body[:end]
+            if "DIER &= ~(TIM_DIER_UDE | TIM_DIER_CC1DE)" not in body:
+                problems.append(
+                    "the TIMER_START failure path leaves TIM4 advertising a "
+                    "DMA request: the streams it started are still wired to a "
+                    "timer the next owner may start")
+            if body.count("HAL_DMA_Abort(") < 2:
+                problems.append(
+                    "the TIMER_START failure path must abort BOTH streams it "
+                    "may have started, not just one")
+
+    # la_disarm's timer stop + DIER clear must NOT be gated on la_running
+    # the DEFINITION, not the forward declaration a few lines above it
+    d = port.find("static void la_disarm(void)\n{")
+    if d < 0:
+        problems.append("la_disarm is gone")
+    else:
+        body = port[d:d + 3000]
+        stop = body.find("HAL_TIM_Base_Stop(&la_tim)")
+        run_guard = body.find("if (la_running) {")
+        if stop < 0:
+            problems.append("la_disarm no longer stops the pacing timer")
+        elif 0 <= run_guard < stop:
+            problems.append(
+                "la_disarm's timer stop is back inside `if (la_running)` -- "
+                "the one case that needs it (an arm that failed at "
+                "HAL_TIM_Base_Start) has la_running == 0")
+        if "if (la_tim.Instance != NULL)" not in body:
+            problems.append(
+                "la_disarm must guard the unconditional DIER write by the "
+                "register's existence, not by our own idea of the state")
+    return problems
+
+
+def check_r671_overlap_guard_is_reachable():
+    """R671 (R-07): a refusal that cannot fire is not protection.
+
+    la_timer_busy() asked whether any PWM output is mapped to TIM4. The
+    board's pwm_hw[] maps TIM1/TIM12/TIM16/TIM17/TIM5 and nothing else,
+    so the answer was permanently "no" and ENF_LOGIC_ERR_TIMER_OWNED
+    could never be returned -- measured: with all eight PWM outputs
+    running, an LA arm still succeeded. The live question (is TIM4
+    counting for somebody who is not us) can actually be true."""
+    problems = []
+    port = read_text(os.path.join(FIRMWARE, "enf_stm32_port.c")).decode("utf-8")
+    idx = port.find("static int la_timer_busy(void)")
+    if idx < 0:
+        return ["enf_stm32_port.c: la_timer_busy is gone"]
+    body = port[idx:idx + 900]
+    if "TIM4->CR1 & TIM_CR1_CEN" not in body:
+        problems.append(
+            "la_timer_busy consults only the pwm_hw[] table, which on this "
+            "board can never name TIM4 -- the refusal is unreachable and the "
+            "overlap is unguarded in fact while looking guarded in source")
+    if "la_running == 0u" not in body:
+        problems.append(
+            "the live timer check must exempt our own running capture, or "
+            "every legitimate re-arm refuses itself")
+    # and the table scan must survive for the board that does map TIM4
+    if "pwm_hw[o].tim == TIM4" not in body:
+        problems.append(
+            "the pwm_hw[] scan was deleted: it is the right answer for a "
+            "future board whose map does put an output on TIM4")
+    return problems
+
+
+def check_r671_lap_unwrap():
+    """R671 (B2): a ring cursor cannot count its own laps.
+
+    The ADC write cursor is a value mod ENF_ADC_RING, so the difference
+    between two readings can express at most ONE lap -- and when the
+    reader lands on the same slot after N whole rings the delta reads
+    exactly 0. port_engine_status64 added that delta straight into the
+    absolute counter, so a poll slower than a ring period silently
+    under-counted W and under-reported the loss."""
+    problems = []
+    port = read_text(os.path.join(FIRMWARE, "enf_stm32_port.c")).decode("utf-8")
+    idx = port.find("static uint64_t port_engine_status64(")
+    if idx < 0:
+        return ["enf_stm32_port.c: port_engine_status64 is gone"]
+    body = port[idx:idx + 3500]
+    if "laps" not in body or "ENF_ADC_RING" not in body:
+        problems.append(
+            "port_engine_status64 adds the raw cursor delta with no lap "
+            "recovery: whole unobserved laps vanish from W and from the loss")
+    if "e->rate_hz" not in body:
+        problems.append(
+            "the lap count has to come from the clock -- the cursor cannot "
+            "witness what it cannot represent")
+    if "(expect - (uint64_t)delta) / (uint64_t)ENF_ADC_RING" not in body:
+        problems.append(
+            "only WHOLE rings may be added back; a partial estimate would "
+            "invent samples the hardware never produced")
+    # the engine must carry the pace and the time origin
+    if "uint32_t rate_hz;" not in port or "uint64_t last_us;" not in port:
+        problems.append(
+            "enf_engine_t must carry the solved pace and the instant its "
+            "cursor was last sampled")
+    return problems
+
+
+def check_r671_firmware_executes():
+    """R671: the battery still RUNS the firmware, and its CI has teeth.
+
+    R670 made the battery compile and run the firmware instead of reading
+    run.sh as text. R671 adds the assertion floors and the -Werror
+    self-test: `passed == total` alone would read a suite silently shrunk
+    to ten assertions as green forever, and -Werror only means something
+    if the toolchain really rejects the defect class B29 names."""
+    problems = _run_mirror("tools/firmware_host_battery.py")
+    tool = read_text(os.path.join(ROOT, "tools",
+                                  "firmware_host_battery.py")).decode("utf-8")
+    # the live comparison, not the sentence that reports it: `elif False:`
+    # leaves every word of the message intact
+    if "elif int(total) < floor:" not in tool:
+        problems.append(
+            "the firmware battery lost its assertion floor: a suite that "
+            "quietly shrank would still report N/N and stay green")
+    for want in ('("firmware/enf host tests", 2, ',
+                 '("firmware/enf port stub tests", 2, '):
+        if want not in tool:
+            problems.append("the floor for %s is gone" % want)
+    if 'fh.write("int f(int n, unsigned u) { return (n < u) ? 1 : 0; }' not in tool \
+            or "sc.returncode == 0" not in tool:
+        problems.append(
+            "the -Werror self-test is gone: a CI that cannot fail is not a "
+            "CI, and B29's whole complaint is a sign-compare that shipped")
+    # the live test, not the comment that explains it
+    if 'if "== SKIP:" in out:' not in tool:
+        problems.append("a skipped sanitizer stage must still be a failure")
+
+    # --- the port-stub assertions must stay load-bearing ---------------
+    # A test whose condition is replaced by `1` still runs, still prints
+    # its name and still passes, so running the battery can never see it.
+    # The conditions themselves are the law.
+    stub = read_text(os.path.join(FIRMWARE, "tests", "stubs",
+                                  "test_port_stub.c")).decode("utf-8")
+    for needle, why in (
+            ("refusals == 0 && dirty == 0u",
+             "the 50 arm/stop cycle assertion no longer tests anything"),
+            # TWO blocks assert conservation -- the unpressured drain
+            # (R-01/B-1) and the forced overrun (B22). A bare needle is
+            # satisfied by whichever one survives, so count them.
+            (None, None),
+            ("(t1 - t0) == 300000ull",
+             "the B13 drift assertion no longer pins the exact microsecond"),
+            ("w64 == (uint64_t)total",
+             "the B2 lap assertion no longer pins the exact sample count"),
+            ("busy_rc == ENF_LOGIC_ERR_TIMER_OWNED",
+             "the R-07 refusal assertion no longer names the refusal")):
+        if needle is None:
+            continue
+        if needle not in stub:
+            problems.append("test_port_stub.c: " + why)
+    if stub.count("delivered + left + lost_decl == offered") < 2:
+        problems.append(
+            "test_port_stub.c: both conservation assertions must stand -- "
+            "the unpressured drain (R-01/B-1) and the forced overrun (B22). "
+            "One surviving copy satisfies a bare needle while the other "
+            "block quietly stops comparing anything.")
+    return problems
+
+
+def check_r671_independent_conformance():
+    """R671 (R-08): the conformance model must actually be independent.
+
+    R-08's open half is "independent conformance". The 26 archived
+    vectors all reach a test, but each was produced by or checked
+    against this same engine, and a vector that agrees with the
+    implementation that generated it proves only self-consistency. The
+    model in test_host.c is written from the SPI definition and shares
+    no code with enf_logic_decode.c -- which is only true for as long
+    as nobody lets it call the engine, and only useful for as long as
+    the comparison is actually asserted."""
+    problems = []
+    host = read_text(os.path.join(FIRMWARE, "tests",
+                                  "test_host.c")).decode("utf-8")
+    start = host.find("static int r671_ref_spi(")
+    if start < 0:
+        return ["test_host.c: the independent SPI model is gone"]
+    end = host.find("static int r671_build_spi(", start)
+    body = host[start:end if end > 0 else start + 4000]
+    # the whole point: the reference may not consult the engine
+    for banned in ("ENF_Decode", "enf_logic_decode"):
+        if banned in body:
+            problems.append(
+                "the 'independent' SPI model calls %s: a model that asks the "
+                "engine cannot disagree with it, and the conformance claim "
+                "becomes circular" % banned)
+    # and the comparison must be asserted, not merely computed
+    if "total == 1200 && agree == 1200" not in host:
+        problems.append(
+            "the conformance assertion no longer requires the two "
+            "implementations to AGREE -- counting the streams is not "
+            "comparing them")
+    if "model_vs_wire_ok == 1" not in host:
+        problems.append(
+            "nothing checks that the model recovers the words the generator "
+            "sent, so the engine and the model could be agreeing on the "
+            "same mistake")
+    if "by_mode[0] == 0 && by_mode[1] == 0" not in host:
+        problems.append(
+            "the per-mode breakdown is no longer asserted: one broken clock "
+            "mode out of four would vanish into an aggregate")
+    return problems
+
+
 def check_r670_linker_sdram_region():
     """R670 (A-FW-08): the region the linter skipped.
 
@@ -49065,6 +49296,49 @@ CHECKS.extend([
      "megabyte past the end of the part. Latent only because just "
      "816 KB of 32 MB is tenanted.",
      check_r670_linker_sdram_region),
+    ("R671 the firmware round's second pass (the arm that fails with the DMA "
+     "already running; the overlap refusal that could never fire; the ring "
+     "cursor that cannot count its own laps; the CI that had never been "
+     "asked to fail) -- B08, R-07, B2, B29: "
+     "the TIMER_START teardown and the unconditional DIER clear: la_arm "
+     "starts both DMA streams and only then starts TIM4, so the "
+     "HAL_TIM_Base_Start failure path is the one place reached with the "
+     "transfers live. It aborted nothing, and la_disarm's DIER clear sat "
+     "inside `if (la_running)` -- which a failed arm had just zeroed -- so "
+     "TIM4 kept advertising UDE/CC1DE to a PWM block that shares it.",
+     check_r671_arm_teardown),
+    ("R671 the Digital-Output / LA overlap refusal is REACHABLE (R-07): "
+     "la_timer_busy() scanned pwm_hw[] for TIM4. That table maps TIM1, "
+     "TIM12, TIM16, TIM17 and TIM5 and nothing else, so the answer was "
+     "permanently no and ENF_LOGIC_ERR_TIMER_OWNED could never be returned: "
+     "measured, with all eight PWM outputs running an LA arm still "
+     "succeeded. A refusal that cannot fire is the appearance of protection.",
+     check_r671_overlap_guard_is_reachable),
+    ("R671 the lap unwrap -- a ring cursor cannot count its own laps (B2): "
+     "the ADC write cursor is a value mod ENF_ADC_RING, so a difference of "
+     "two readings holds at most ONE lap, and after N whole rings it reads "
+     "exactly 0. The clock supplies the lap count; only whole rings are "
+     "added back, so nothing partial is ever invented. Measured: five whole "
+     "laps plus 1000 samples now report 82,920, not 1000.",
+     check_r671_lap_unwrap),
+    ("R671 the firmware battery keeps its teeth (the assertion floors + the "
+     "-Werror self-test) -- B29: "
+     "the tool asserted only `passed == total`, which a suite silently "
+     "shrunk from 655 assertions to ten would satisfy forever; and -Werror "
+     "is a guarantee only if the toolchain really rejects the defect class "
+     "B29 names, so the tool now proves its own teeth on a sign-compare "
+     "that MUST be refused before it trusts a green build.",
+     check_r671_firmware_executes),
+    ("R671 the conformance model is INDEPENDENT, and the comparison is "
+     "asserted (R-08): "
+     "R-08's open half is independent conformance. Every one of the 26 "
+     "archived vectors was produced by or checked against this same engine, "
+     "and a vector that agrees with the implementation that generated it "
+     "proves only self-consistency. The model in test_host.c is written "
+     "from the SPI definition alone -- true only while nobody lets it call "
+     "ENF_Decode*, and useful only while the agreement is actually "
+     "asserted. 1200 randomized streams, 3640 frames, all four clock modes.",
+     check_r671_independent_conformance),
 ])
 
 
