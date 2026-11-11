@@ -384,6 +384,46 @@ the model says.
 | 32 | Zoom to 10,000 visible cells and pan continuously for 30 s | B16 | the guide truncates WITH its message, the frame time stays flat, and the allocation rate does not scale with cell count |
 
 
+### 9-i. R670's bench: the firmware round, and what still needs silicon
+
+R670 is the first round whose evidence is **executed rather than read**. The
+sandbox compiles and runs the shipping C: 913 assertions, twice each
+(`-Werror -O2`, then ASan/UBSan), across host, FFTA-parity on both backends,
+and the port against a fake HAL/lwIP. Four of the ten rows were proved
+entirely there, and two defects were found BY the compiler and BY existing
+tests going red.
+
+What a fake HAL still cannot do is drive a real FMC bus, a real DMA, or a real
+UART at 115200 baud. These steps are the remainder.
+
+| # | step | row | pass condition |
+|---|------|-----|----------------|
+| 1 | Flash a build made with the corrected `LinkerScript_H743_owner.ld` and read the boot map line | A-FW-08 | `DBG mem:` reports the pool inside SDRAM, and `ENF_IN_SDRAM` agrees with the linker's placement |
+| 2 | `arm-none-eabi-nm` the ELF and confirm no symbol lands above `0xC2000000` | A-FW-08 | nothing is placed in the phantom megabyte past the 32 MB part |
+| 3 | Grow a pool past 32 MB deliberately and relink | A-FW-08 | the link FAILS; the region no longer promises memory the chip does not have |
+| 4 | Capture at 10 MS/s, then issue `ENF_DAC_TestTones` from the host mid-capture | A-FW-10 / B07 | the capture reports no new dropped samples attributable to the command |
+| 5 | Repeat step 4 at 2, 5 and 10 MS/s, ten times each | A-FW-10 | zero diagnostic-induced overruns at every rate |
+| 6 | Stop the capture and read the next diagnostic line | A-FW-10 | `DBG diag: N diagnostic line(s) held back` appears with a non-zero N and the ring budget in µs |
+| 7 | Watch the UART during a 60 s capture with a tone command every second | B07 | silence during, then one tally line after — never a partial line interleaved with a capture |
+| 8 | Read a logic record back in 50-sample chunks from offset 5 with the D-cache ON | A-FW-01 / B01 | every chunk matches the chunk boundary before it; no sample disagrees with itself across a boundary |
+| 9 | Repeat step 8 under cache pressure (run the FFT engine concurrently) | A-FW-01 | still no boundary disagreement — this is the case the raw unaligned invalidate could corrupt |
+| 10 | Compare a full record read in one shot against the same record read in 37-sample chunks | B01 | byte-for-byte identical |
+| 11 | Free-run the LA at 20 MS/s with a slow host poll, then peek the RLE queue | A-FW-03 / B03 | an overrun reports a gap AND returns a salvaged suffix — not an empty answer |
+| 12 | Sum `kept + dropped` across a 60 s lossy run against the elapsed-time estimate | B04 | the two agree within one poll interval; no sample is counted twice or lost from the accounting |
+| 13 | Unplug the LA clock mid-capture (freeze the DMA cursor) and poll for 5 s | A-FW-03 | nothing is salvaged, and the loss is reported — the cursor, not the clock, decides existence |
+| 14 | Force a DAC stop failure on real hardware (hold the peripheral busy), then send a DAC STOP frame | A-FW-07 | the latch stays up, and START still refuses with `BUSY_QUIESCE` |
+| 15 | Release the peripheral and send the DAC STOP frame again | A-FW-07 | every output really stops on a scope probe, and the latch clears |
+| 16 | Immediately START an ADC capture | A-FW-07 | it is accepted — the session is no longer disabled until a power cycle |
+| 17 | Configure four SPI decode slots at 1 MS/s, then raise the rate to 10 MS/s and read | R-09 | the read is REFUSED; no holed frame stream reaches the host |
+| 18 | Drop back to 1 MS/s and read again | R-09 | the admission is re-granted and frames flow |
+| 19 | Enter and leave MAXPERF with decode armed | R-09 | the MAXPERF-exit rate reset is caught by the same re-test |
+| 20 | Run the on-board decoder against the PC decoder on the same bus for 10 minutes | R-09 | frame-for-frame agreement, or an explicit refusal — never a silent partial stream |
+
+Reopen triggers: step 6 (A-FW-10, if the tally never prints), step 9 (A-FW-01,
+if any boundary disagreement survives), step 13 (A-FW-03, if a frozen cursor
+still yields samples), step 16 (A-FW-07, if the session stays disabled), and
+step 17 (R-09, if a holed stream is still delivered).
+
 ## 10. Roadmap (post-panel-debug)
 
 Math's own V/div+position · trigger-panel continuity (no stop while rolling) · Single's repro round · BUG-009 (spike-poisoned Schmitt floor) · the maxrev fix deserves its own board-proven round · SuspendUpdates after §14 · SetXRange throttle · IGCC driver fix (the FPS front) · envelope mip.

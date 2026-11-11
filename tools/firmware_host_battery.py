@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""firmware_host_battery.py — COMPILE the firmware and RUN it.
+
+R670. For 669 rounds this repository has treated `firmware/enf` exactly
+the way it treats the C# tree: as TEXT. Checks read the sources, grep
+for tokens, and assert that `run.sh` still mentions `enf_dac.c` four
+times. Not one of them has ever invoked a compiler.
+
+For the C# tree that is forced — the sandbox has no .NET, and every
+check written against it has to be a reader. For the C it was never
+forced. `cc` is installed, `firmware/enf/tests/run.sh` builds five
+binaries out of the shipping sources, and it finishes in about half a
+minute. The battery has had a real compiler available the whole time
+and has been checking the *description* of a build instead of the
+build.
+
+`run.sh` says so in its own words:
+
+    the firmware is the one part of this repo that really compiles,
+    and it must not ship unsanitized. The audit's 8-byte stack
+    overwrite lived here for months because -O2 alone never looked.
+    If this toolchain lacks sanitizer support the step SKIPs LOUDLY
+    (never silently) so a limited bench knows what it missed.
+
+A script that states a law and is never executed states nothing. This
+tool executes it, and the battery runs this tool.
+
+What it proves that a reader cannot:
+  * the sources COMPILE, under -std=c99 -Wall -Wextra -Werror;
+  * every assertion inside them PASSES;
+  * they pass again under AddressSanitizer and UBSan, which is the
+    only step that can see a stack overwrite or a signed overflow;
+  * the FFTA parity battery agrees on BOTH backends — the portable
+    fallback and the real CMSIS-DSP fast path the board runs.
+
+If the toolchain cannot do it, this fails LOUDLY rather than skipping,
+because a skipped sanitizer that nobody notices is how the audit's
+overwrite survived.
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TESTS = os.path.join(ROOT, "firmware", "enf", "tests")
+RUN_SH = os.path.join(TESTS, "run.sh")
+
+# Every battery run.sh builds, and the assertion total each must report.
+# These are COUNTS, pinned: a battery that silently stops running half
+# its cases still exits 0, and "it passed" would be true and useless.
+# (label, how many times it must run, the FLOOR on its assertion count)
+#
+# The floor matters as much as the pass/fail. Without it this tool asserts
+# only `passed == total`, which a suite that had silently shrunk from 651
+# assertions to 10 would satisfy forever -- the same shape of blindness
+# R670 exists to end (a battery that reads a build script instead of
+# running it). The floors are the counts measured in R670; they are a
+# RATCHET, so raise them when a round adds assertions and never lower them
+# to make a red run green.
+EXPECTED = (
+    ("firmware/enf host tests", 2, 651),        # plain -O2, then ASan/UBSan
+    ("firmware/enf FFTA parity tests", 2, 34),  # portable fallback, then CMSIS
+    ("firmware/enf port stub tests", 2, 228),   # plain -O2, then ASan/UBSan
+)
+
+
+def main():
+    problems = []
+    cc = os.environ.get("CC", "cc")
+    if shutil.which(cc) is None:
+        # LOUD, never silent: see the module docstring.
+        print("FAIL: no C compiler (%s). The firmware is the one part of "
+              "this repo that really compiles; a battery that cannot "
+              "compile it must say so, not pass." % cc)
+        return 1
+    if not os.path.exists(RUN_SH):
+        print("FAIL: %s is missing" % RUN_SH)
+        return 1
+
+    print("== firmware host battery: compiling and running %s ==" % RUN_SH)
+    try:
+        run = subprocess.run(["sh", RUN_SH], capture_output=True, text=True,
+                             cwd=TESTS, timeout=1800)
+    except subprocess.TimeoutExpired:
+        print("FAIL: the firmware battery did not finish in 30 minutes")
+        return 1
+    out = (run.stdout or "") + (run.stderr or "")
+
+    if run.returncode != 0:
+        problems.append("run.sh exited %d" % run.returncode)
+
+    # A SKIP is a failure here. run.sh degrades to a skip so a limited
+    # bench machine still gets the unsanitized battery; this sandbox is
+    # not a limited bench machine, and letting the skip pass silently is
+    # the exact failure mode the sanitizer step was added to prevent.
+    if "== SKIP:" in out:
+        for line in out.splitlines():
+            if line.startswith("== SKIP:"):
+                problems.append("a battery was SKIPPED: " + line.strip())
+
+    for label, want_runs, floor in EXPECTED:
+        hits = re.findall(re.escape(label) + r": (\d+)/(\d+)", out)
+        if len(hits) != want_runs:
+            problems.append("%s ran %d time(s), expected %d (the second run "
+                            "is the sanitized/alternate-backend one)"
+                            % (label, len(hits), want_runs))
+        for passed, total in hits:
+            if passed != total or total == "0":
+                problems.append("%s reported %s/%s" % (label, passed, total))
+            elif int(total) < floor:
+                problems.append("%s ran only %s assertions, below the %d "
+                                "this suite is known to contain -- tests "
+                                "were removed, not fixed"
+                                % (label, total, floor))
+        if hits:
+            print("  OK  %-34s %s" % (label, " and ".join(
+                "%s/%s" % h for h in hits)))
+
+    # the compiler's own opinion: -Werror means any warning is already a
+    # build failure, but a warning printed by a SUCCESSFUL sub-build
+    # (the sanitizer link, say) would otherwise go unread.
+    for line in out.splitlines():
+        if " warning:" in line or " error:" in line:
+            problems.append("compiler diagnostic: " + line.strip())
+
+    print()
+    for p in problems:
+        print("[FAIL] " + p)
+    if problems:
+        print("RESULT: %d problem(s)" % len(problems))
+        print("---- build log ----")
+        print(out[-4000:])
+        return 1
+    print("RESULT: the firmware compiles, runs, and passes — "
+          "unsanitized and under ASan/UBSan, on both FFT backends")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

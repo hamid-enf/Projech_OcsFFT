@@ -69,6 +69,75 @@ uint16_t ENF_DacEcho(const ENF_DacState *dac, uint8_t channel,
 
 /* ---- the command -------------------------------------------------------- */
 
+/* R670 (A-FW-07): the proof-based exit from the output-quiesce latch.
+ *
+ * The latch is set when a stop or apply FAILED, or when a required stop
+ * was missing -- i.e. when the firmware stopped being able to say what
+ * the pins are doing. Nine sites raise it. Before this round nothing
+ * lowered it, anywhere, so a single failed stop disabled ADC START, LA
+ * arm, MAXPERF entry and every PWM enable for the remaining life of the
+ * session. The header said "until a complete device AND port reset",
+ * which described the implementation rather than any physical necessity:
+ * the hardware is not broken, the firmware merely lost track of it.
+ *
+ * Recovery is therefore not "clear the flag". It is: command a stop on
+ * every output this port exposes, and lower the latch only if every one
+ * of those commands reports success. Then ownership is known again --
+ * known to be stopped -- which is precisely the state the latch was
+ * waiting for. A port missing a stop entry point proves nothing and
+ * keeps the latch.
+ *
+ * Returns 1 if the latch is now clear, 0 if it stands. */
+uint8_t ENF_OutputQuiesceRecover(ENF_Device *dev)
+{
+    uint8_t ch;
+    uint8_t out;
+    if (dev == NULL) {
+        return 0u;
+    }
+    if (dev->output_quiesce_fault == 0u) {
+        return 1u;
+    }
+    if (dev->port == NULL) {
+        return 0u;
+    }
+
+    /* Every DAC channel: a channel that is not running still gets the
+     * stop commanded, because `running` is exactly the bookkeeping the
+     * fault says may be wrong. */
+    if (dev->port->dac_stop == NULL) {
+        return 0u;
+    }
+    for (ch = 0u; ch < (uint8_t)ENF_DAC_CHANNELS; ch++) {
+        if (dev->port->dac_stop(dev->port->ctx, ch) != 0) {
+            return 0u;
+        }
+        dev->dac.ch[ch].running = 0u;
+    }
+
+    /* Every PWM output, pattern engine included. */
+    if (dev->port->pwm_stop == NULL) {
+        return 0u;
+    }
+    for (out = 0u; out < (uint8_t)ENF_PWM_OUTPUT_COUNT; out++) {
+        if (dev->port->pwm_stop(dev->port->ctx, out) != 0) {
+            return 0u;
+        }
+        dev->pwm.out[out].running = 0u;
+        if (dev->port->pwm_pattern_stop != NULL) {
+            if (dev->port->pwm_pattern_stop(dev->port->ctx, out) != 0) {
+                return 0u;
+            }
+        }
+        dev->pwm.pat[out].running = 0u;
+    }
+
+    /* Every output this port can reach reported a clean stop. The
+     * firmware knows what the pins are doing again. */
+    dev->output_quiesce_fault = 0u;
+    return 1u;
+}
+
 uint8_t ENF_DacCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
 {
     ENF_TlvEntry e[8];
@@ -172,6 +241,9 @@ uint8_t ENF_DacCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
     c = &dev->dac.ch[channel];
 
     /* ---- the STOP frame ------------------------------------------------ */
+    /* R670 (A-FW-07): a successful stop of every output is what turns
+     * "ownership unknown" back into "ownership known". See
+     * ENF_OutputQuiesceRecover below; it runs at the end of this frame. */
     if (have_enable && enable == 0u && !have_points) {
         if (c->running || dev->output_quiesce_fault != 0u) {
             /* On an output fault a failed apply may have partially armed the
@@ -182,6 +254,13 @@ uint8_t ENF_DacCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
                 return ENF_ST_PARAM;
             }
             c->running = 0;
+        }
+        /* R670 (A-FW-07): an explicit STOP that succeeds is the host
+         * asking for quiescence and getting it. If every other output
+         * is stoppable too, the unknown is over -- so try. A failure
+         * here changes nothing; the latch simply stands. */
+        if (dev->output_quiesce_fault != 0u) {
+            (void)ENF_OutputQuiesceRecover(dev);
         }
         return ENF_ST_OK;
     }

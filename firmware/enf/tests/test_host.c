@@ -118,12 +118,16 @@ static int mock_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
     return 0;
 }
 
+/* R670 (A-FW-07): a stop that can be made to fail. Recovery from the
+ * output-quiesce latch is only meaningful if it can also REFUSE. */
+static int mock_dac_stop_fail;
+
 static int mock_dac_stop(void *ctx, uint8_t channel)
 {
     (void)ctx;
     (void)channel;
     mock_dac_stop_calls++;
-    return 0;
+    return mock_dac_stop_fail ? -1 : 0;
 }
 
 /* R118: the fake SYNC hook — a programmable restart mask (or refusal) */
@@ -4371,6 +4375,92 @@ static void r661_refusal_evidence_tests(void)
           && r661_start_sub() == ENF_START_SUB_BUSY_MAXPERF);
     dev.logic.maxperf = 0u;
 
+    /* ==================================================================
+     * R670 (A-FW-07): THE LATCH THAT COULD ONLY BE CLEARED BY A POWER
+     * CYCLE.
+     *
+     * output_quiesce_fault means "this firmware no longer knows what
+     * the output pins are doing". Nine sites raise it. Until this round
+     * NOTHING in the firmware lowered it -- the only code that ever set
+     * it back to zero was this test file, poking the struct directly
+     * two lines above. So one failed stop disabled ADC START, LA arm,
+     * MAXPERF entry and every PWM enable for the rest of the session,
+     * and the operator's only remedy was the power switch.
+     *
+     * The latch is epistemic, not physical: the board is not broken,
+     * the firmware lost track of it. Knowledge can be re-established,
+     * and the honest way is to COMMAND a stop on every output and lower
+     * the latch only if every one of them reports success.
+     * ================================================================== */
+    {
+        uint8_t q_stop[6];
+        int dac_before, pwm_before;
+
+        /* A STOP frame is the one shape this command accepts while the
+         * latch is up (enf_dac.c's guard): it must name its channel AND
+         * carry enable=0 with no points. */
+        q_stop[0] = 0x2Au;      /* ENF_TAG_DAC_CHANNEL */
+        q_stop[1] = 0x01u;
+        q_stop[2] = 0x00u;      /* channel 0 */
+        q_stop[3] = 0x29u;      /* ENF_TAG_DAC_ENABLE  */
+        q_stop[4] = 0x01u;
+        q_stop[5] = 0x00u;      /* 0 = stop this channel */
+
+        /* --- the refusal half: a stop that fails proves nothing ------ */
+        dev.output_quiesce_fault = 1u;
+        mock_dac_stop_fail = 1;
+        capture_reset();
+        feed_cmd(ENF_CMD_SET_DAC, 42u, q_stop, 6u);
+        check("R670 A-FW-07: a stop that fails leaves the latch exactly where "
+              "it was",
+              dev.output_quiesce_fault == 1u);
+        check("R670 A-FW-07: and recovery called directly still refuses",
+              ENF_OutputQuiesceRecover(&dev) == 0u
+              && dev.output_quiesce_fault == 1u);
+
+        /* --- the proof half: every output stops, so ownership is known */
+        mock_dac_stop_fail = 0;
+        dac_before = mock_dac_stop_calls;
+        pwm_before = mock_pwm_stop_calls;
+        capture_reset();
+        feed_cmd(ENF_CMD_SET_DAC, 43u, q_stop, 6u);
+        check("R670 A-FW-07: an explicit STOP that succeeds everywhere clears "
+              "the latch",
+              dev.output_quiesce_fault == 0u);
+        check("R670 A-FW-07: and it cleared it by COMMANDING the hardware, not "
+              "by assignment",
+              mock_dac_stop_calls >= dac_before + ENF_DAC_CHANNELS
+              && mock_pwm_stop_calls >= pwm_before + ENF_PWM_OUTPUT_COUNT);
+
+        /* --- the latch really did block things, and now does not ----- */
+        dev.output_quiesce_fault = 1u;
+        capture_reset();
+        feed_cmd(ENF_CMD_START, 44u, NULL, 0u);
+        check("R670 A-FW-07: while latched, START still refuses with its own "
+              "sub-code",
+              r661_start_status() == ENF_ST_BUSY
+              && r661_start_sub() == ENF_START_SUB_BUSY_QUIESCE);
+        check("R670 A-FW-07: recovery re-opens the path a stale latch had "
+              "closed for the session",
+              ENF_OutputQuiesceRecover(&dev) == 1u
+              && dev.output_quiesce_fault == 0u);
+
+        /* --- a port with no way to stop an output proves nothing ----- */
+        {
+            ENF_Port no_stop = mock_port;
+            const ENF_Port *saved = dev.port;
+            no_stop.dac_stop = NULL;
+            dev.port = &no_stop;
+            dev.output_quiesce_fault = 1u;
+            check("R670 A-FW-07: a port that cannot stop an output can never "
+                  "prove quiescence",
+                  ENF_OutputQuiesceRecover(&dev) == 0u
+                  && dev.output_quiesce_fault == 1u);
+            dev.port = saved;
+            dev.output_quiesce_fault = 0u;
+        }
+    }
+
     /* ---- the HAL error field: no HAL call, and it SAYS no HAL call -- */
     dev_reset();
     capture_reset();
@@ -7740,6 +7830,127 @@ int main(void)
             check("r628: reading with nothing armed is an order error, not an empty success",
                   dg_store[dg_count - 1][17] == ENF_ST_ORDER);
             feed_cmd(ENF_CMD_LOGIC_STOP, 221, NULL, 0u);
+
+            /* ======================================================
+             * R670 (R-09): AN ADMISSION IS ONLY VALID AT A RATE.
+             *
+             * D8/R605 refuses a slot set the core cannot keep up with
+             * BEFORE the capture, rather than handing the host a
+             * stream with holes. It ran that test exactly once --
+             * inside 0x25 DECODE_CONFIG, against whatever
+             * dev.logic.rate_hz held at that instant -- and the rate
+             * is sticky host state that 0x21 SET_LOGIC rewrites
+             * freely afterwards.
+             *
+             * So the refusal covered the ordering 0x25-then-0x21, and
+             * left the ordinary one uncovered: choose the protocols,
+             * then turn the sample rate up. Four SPI slots need
+             * 1048576 q16 of core either way; the budget is 5242880
+             * at 1 MS/s and 524288 at 10 MS/s. Same slots, same
+             * engine, opposite verdicts -- and decode_armed stayed 1
+             * across the change, so 0x26 proceeded at twice its own
+             * limit and delivered exactly the holed stream D8 exists
+             * to prevent.
+             * ====================================================== */
+            {
+                uint8_t  r9_cfg[ENF_DEC_CFG_RECORD * 4u];
+                uint32_t r9_slow, r9_fast;
+                uint32_t j9;
+
+                dev_reset();
+                dev.port = &d_port;
+
+                for (j9 = 0u; j9 < sizeof(r9_cfg); j9++) { r9_cfg[j9] = 0u; }
+                for (j9 = 0u; j9 < 4u; j9++) {
+                    uint8_t *r = &r9_cfg[j9 * ENF_DEC_CFG_RECORD];
+                    r[0] = (uint8_t)j9;                    /* slot        */
+                    r[1] = (uint8_t)ENF_DEC_PROTO_SPI;
+                    r[2] = 0u;                             /* clk  = D0   */
+                    r[3] = 1u;                             /* mosi = D1   */
+                    r[4] = 0xFFu;                          /* no miso     */
+                    r[5] = 2u;                             /* cs   = D2   */
+                    r[6] = 8u;                             /* 8-bit words */
+                    r[7] = 0x04u;                          /* MSB first   */
+                }
+
+                /* 1 MS/s: the slot set fits, and is admitted. */
+                d_lcfg[2] = 0x40u; d_lcfg[3] = 0x42u;
+                d_lcfg[4] = 0x0Fu; d_lcfg[5] = 0x00u;
+                feed_cmd(ENF_CMD_SET_LOGIC, 240, d_lcfg, sizeof(d_lcfg));
+                r9_slow = dev.logic.rate_hz;
+                feed_cmd(ENF_CMD_DECODE_CONFIG, 241, r9_cfg,
+                         (uint16_t)(ENF_DEC_CFG_RECORD * 4u));
+                check("r670 R-09: four SPI slots are admitted at the low rate",
+                      dg_store[dg_count - 1][17] == ENF_ST_OK
+                      && dev.decode_armed == 1u);
+                check("r670 R-09: the admission records the rate it was granted at",
+                      dev.decode_armed_rate_hz == r9_slow
+                      && r9_slow != 0u);
+
+                /* 0x21 raises the rate tenfold. Nothing about the
+                 * decode configuration changed, so nothing disarms --
+                 * and that is correct; the question is what 0x26 does
+                 * next. */
+                d_lcfg[2] = 0x80u; d_lcfg[3] = 0x96u;
+                d_lcfg[4] = 0x98u; d_lcfg[5] = 0x00u;
+                feed_cmd(ENF_CMD_SET_LOGIC, 242, d_lcfg, sizeof(d_lcfg));
+                r9_fast = dev.logic.rate_hz;
+                check("r670 R-09: SET_LOGIC really moved the rate out from under it",
+                      r9_fast > r9_slow * 4u
+                      && dev.decode_armed == 1u
+                      && dev.decode_armed_rate_hz == r9_slow);
+                check("r670 R-09: the engine itself gives opposite verdicts at the two rates",
+                      ENF_DecodeCheckBudget(&dev.decode, r9_slow, 1u, NULL)
+                          == ENF_ST_OK
+                      && ENF_DecodeCheckBudget(&dev.decode, r9_fast, 1u, NULL)
+                          != ENF_ST_OK);
+
+                for (j9 = 0u; j9 < 500u; j9++) {
+                    mock_logic_words[j9] = (uint16_t)((j9 < 250u) ? 1u : 0u);
+                }
+                mock_logic_count = 500u;
+                mock_stream_rpos = 0u;
+                mock_stream_dropped_next = 0u;
+                feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 243, NULL, 0u);
+                feed_cmd(ENF_CMD_DECODE_READ, 244, NULL, 0u);
+                check("r670 R-09: the read is refused at a rate the admission never covered",
+                      dg_store[dg_count - 1][17] == ENF_ST_ORDER);
+                check("r670 R-09: and it disarms, so the host must re-ask rather than retry blind",
+                      dev.decode_armed == 0u
+                      && dev.decode_armed_rate_hz == 0u);
+                check("r670 R-09: the refusal happened BEFORE the stream was drained",
+                      mock_stream_rpos == 0u);
+
+                /* The other half of the law: a rate change that still
+                 * FITS is not an error. Re-admit at the fast rate with
+                 * a single slot and the read must succeed -- otherwise
+                 * this would be a check that merely forbids changing
+                 * the rate. */
+                feed_cmd(ENF_CMD_DECODE_CONFIG, 245, r9_cfg,
+                         ENF_DEC_CFG_RECORD);
+                check("r670 R-09: one slot is admitted at the high rate",
+                      dg_store[dg_count - 1][17] == ENF_ST_OK
+                      && dev.decode_armed == 1u
+                      && dev.decode_armed_rate_hz == r9_fast);
+                d_lcfg[2] = 0x40u; d_lcfg[3] = 0x42u;
+                d_lcfg[4] = 0x0Fu; d_lcfg[5] = 0x00u;
+                feed_cmd(ENF_CMD_SET_LOGIC, 246, d_lcfg, sizeof(d_lcfg));
+                mock_stream_rpos = 0u;
+                feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 247, NULL, 0u);
+                feed_cmd(ENF_CMD_DECODE_READ, 248, NULL, 0u);
+                check("r670 R-09: dropping to a rate that still fits re-grants the admission",
+                      dg_store[dg_count - 1][17] == ENF_ST_OK
+                      && dev.decode_armed == 1u
+                      && dev.decode_armed_rate_hz == dev.logic.rate_hz);
+                feed_cmd(ENF_CMD_LOGIC_STOP, 249, NULL, 0u);
+
+                /* restore the rate bytes for whatever runs next */
+                d_lcfg[2] = 0x40u; d_lcfg[3] = 0x42u;
+                d_lcfg[4] = 0x0Fu; d_lcfg[5] = 0x00u;
+                dev_reset();
+                dev.port = &d_port;
+                feed_cmd(ENF_CMD_SET_LOGIC, 250, d_lcfg, sizeof(d_lcfg));
+            }
 
             /* ======================================================
              * R630: the record grew from 12 bytes to 22, because six

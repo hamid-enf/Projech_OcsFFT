@@ -1824,6 +1824,13 @@ typedef struct enf_device {
      * it lost some rather than silently receiving fewer. */
     ENF_DecodeCtx decode;
     uint8_t    decode_armed;
+    /* R670 (R-09): the rate the budget was ADMITTED at. The admission is
+     * a statement about a rate -- `need <= budget(rate_hz)` -- and the
+     * rate is sticky, host-settable state that 0x21 SET_LOGIC may change
+     * at any time after 0x25 said yes. Storing the rate the yes was
+     * granted at is what lets 0x26 notice that it is holding an answer
+     * to a question nobody asked any more. 0 means "never admitted". */
+    uint32_t   decode_armed_rate_hz;
     uint32_t   decode_dropped;
     int8_t     logic_refusal;      /* R171.2: the port's raw code of the last refusal */
     uint8_t    logic_triggered;
@@ -1843,8 +1850,26 @@ typedef struct enf_device {
     uint8_t    engine_freeze_fault;
     /* A DAC or PWM-pattern stop/apply failed or a required stop was missing.
      * Physical ownership is unknown, including outside MAXPERF entry. This
-     * latch blocks competing starts and mode transitions until a complete
-     * device AND port reset; clearing only ENF_Device does not stop hardware. */
+     * latch blocks competing starts and mode transitions; clearing only
+     * ENF_Device does not stop hardware, so it is never cleared by
+     * assignment.
+     *
+     * R670 (A-FW-07): it IS cleared by PROOF. The latch means "this
+     * firmware does not know what the outputs are doing" -- an epistemic
+     * state, not a damaged one. Nine sites set it; until now not one
+     * site in the firmware cleared it, so the only exit was a power
+     * cycle, and the only code that ever lowered it was a test poking
+     * the struct. That made an unknown permanent, which is a strictly
+     * worse answer than re-establishing the knowledge: every escape
+     * path (ADC START, LA arm, MAXPERF entry, a PWM enable) stayed
+     * blocked for the rest of the session even after every output had
+     * been successfully stopped.
+     *
+     * ENF_OutputQuiesceRecover() re-establishes it the only way that is
+     * honest: it COMMANDS a stop on every output it can reach, and
+     * lowers the latch only if every one of those stops reports
+     * success. A port that cannot stop an output, or has no stop entry
+     * point at all, leaves the latch exactly where it was. */
     uint8_t    output_quiesce_fault;
     /* Set only by an explicitly negotiated START, cleared after STOP. */
     uint8_t    packed_raw;

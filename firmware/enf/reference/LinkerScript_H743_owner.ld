@@ -12,7 +12,16 @@ MEMORY
   RAM_D2 (xrw)   : ORIGIN = 0x30000000, LENGTH = 288K
   RAM_D3 (xrw)   : ORIGIN = 0x38000000, LENGTH = 64K
   ITCMRAM (xrw)  : ORIGIN = 0x00000000, LENGTH = 64K
-  SDRAM (xrw) 	 : ORIGIN = 0xC0100000, LENGTH = 32768K
+  /* R670 (A-FW-08): FMC SDRAM bank 1 begins at 0xC0000000, which is what
+     enf.h's ENF_SDRAM_BASE says and what ENF_IN_SDRAM tests against at
+     boot. The template shipped 0xC0100000 -- one megabyte in -- so the
+     declared region also ran 1 MB past the end of the 32 MB part. Only
+     816 KB is tenanted today, so nothing had yet been placed in that
+     phantom tail; the error was latent, not quiet. docs/HW_TEMPLATE_
+     REVIEW.md section 6 and enf_sdram.ld's header both recorded it, and
+     tools/lint_linker_script.py ran on this very file without looking
+     at SDRAM. It looks now. */
+  SDRAM (xrw) 	 : ORIGIN = 0xC0000000, LENGTH = 32768K
 }
 SECTIONS
 {

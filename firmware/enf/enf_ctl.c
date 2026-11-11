@@ -1209,6 +1209,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         }
         ENF_DecodeReset(&dev->decode);
         dev->decode_armed = 0u;
+        dev->decode_armed_rate_hz = 0u;
         dev->decode_dropped = 0u;
         for (i = 0u; i < records; i++) {
             const uint8_t *r = payload + ((uint32_t)i * ENF_DEC_CFG_RECORD);
@@ -1300,6 +1301,8 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                 return status;
             }
             dev->decode_armed = 1u;
+            /* R670 (R-09): an admission is only valid AT a rate. */
+            dev->decode_armed_rate_hz = dev->logic.rate_hz;
         }
         break;
     }
@@ -1325,6 +1328,49 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         }
         if (!dev->decode_armed) {
             return ENF_ST_ORDER;
+        }
+        /* R670 (R-09): THE ADMISSION IS RE-TESTED AT THE RATE IN FORCE.
+         *
+         * D8/R605 reasoned correctly that a slot set the core cannot
+         * keep up with must be refused BEFORE the capture rather than
+         * handed back as a stream with holes. It then performed that
+         * test exactly once, inside 0x25 DECODE_CONFIG, against
+         * whatever dev->logic.rate_hz happened to hold at that instant
+         * -- and the rate is sticky host state that 0x21 SET_LOGIC
+         * rewrites freely afterwards. logic_maxperf_transition() also
+         * rewrites it, to 1000000, on leaving MAXPERF.
+         *
+         * So the refusal protected the ordering 0x25-then-0x21 and not
+         * the ordering 0x21-after-0x25, which is the ordinary one: pick
+         * the protocols, then turn the sample rate up. Measured here
+         * with four SPI slots (build/r670/probe_r09.c, run against the
+         * real engine): need = 1048576 q16 either way, budget = 5242880
+         * at 1 MS/s (ADMITTED) and 262144 at 20 MS/s (REFUSED). Twenty
+         * times over its own limit, and decode_armed still reads 1, so
+         * 0x26 proceeded and delivered the holed stream D8 exists to
+         * prevent.
+         *
+         * A budget is not a property of a configuration; it is a
+         * property of a configuration AT A RATE. Re-testing costs a
+         * handful of multiplies on a path that is about to walk
+         * thousands of samples, and a rate that still fits is not an
+         * error -- it simply re-grants the admission. */
+        if (dev->logic.rate_hz != dev->decode_armed_rate_hz) {
+            uint32_t re_need = 0u;
+            uint8_t re_st = ENF_DecodeCheckBudget(&dev->decode,
+                                                  dev->logic.rate_hz,
+                                                  1u, &re_need);
+            if (re_st != ENF_ST_OK) {
+                /* Disarm: the host must re-configure, exactly as if its
+                 * 0x25 had arrived at this rate in the first place. The
+                 * status is the one 0x25 would have returned, so the
+                 * host reads the same refusal for the same reason. */
+                ENF_DecodeReset(&dev->decode);
+                dev->decode_armed = 0u;
+                dev->decode_armed_rate_hz = 0u;
+                return re_st;
+            }
+            dev->decode_armed_rate_hz = dev->logic.rate_hz;
         }
         if (dev->port == NULL || dev->port->logic_stream_read == NULL) {
             return ENF_ST_UNSUPPORTED;

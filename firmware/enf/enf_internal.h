@@ -116,6 +116,11 @@ uint8_t ENF_FmtCode(const ENF_Config *cfg);
 uint8_t ENF_LogicPrepare(ENF_Device *dev, const uint8_t *payload, uint16_t len,
                          ENF_LogicConfig *prepared);
 void ENF_LogicCommit(ENF_Device *dev, const ENF_LogicConfig *prepared);
+/* R670 (A-FW-07): proof-based exit from the output-quiesce latch. */
+uint8_t ENF_OutputQuiesceRecover(ENF_Device *dev);
+/* R670 (A-FW-10, B07): how many blocking diagnostics a live capture has
+ * held back. Counted so that silence can be read as "busy", not "dead". */
+uint32_t ENF_PortDiagSuppressed(void);
 
 /* ---- enf_ctl.c --------------------------------------------------------- */
 

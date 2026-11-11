@@ -18,6 +18,9 @@
 
 /* the stub's control panel (defined in stub_impl.c) */
 extern int32_t      stub_invalidate_calls;
+extern int32_t      stub_invalidate_unaligned;
+/* R670 (A-FW-10, B07): the port's suppressed-diagnostic tally. */
+extern uint32_t     ENF_PortDiagSuppressed(void);
 extern uint32_t    *stub_invalidate_addr;
 extern int32_t      stub_invalidate_size;
 extern uint32_t    *stub_invalidate_hist[8];
@@ -1590,6 +1593,148 @@ int main(void)
         check("logic RLE overrun: pending loss count saturates at u32 max",
               pairs == 0u && samples == 0u && dropped == 0xFFFFFFFFu);
         port->logic_stop(NULL);
+    }
+
+    /* ==================================================================
+     * R670 (A-FW-10, B07): EVERY BLOCKING DIAGNOSTIC STANDS DOWN.
+     *
+     * printf() on this board is a BLOCKING HAL_UART_Transmit: 86.8 us
+     * per character at 115200 baud. The raw logic ring tolerates only
+     * (depth - 256) / rate seconds without a drain -- 6.5 ms at
+     * 10 MS/s. R617 measured all of this, and then guarded the single
+     * diagnostic that fires on a timer, leaving twenty-two
+     * host-commanded ones unguarded. dac_sync_all is one of them: an
+     * ordinary command, reachable at any moment, that printed
+     * unconditionally.
+     * ================================================================== */
+    {
+        uint32_t before, after;
+        reset_stubs();
+        (void)ENF_STM32_Init();
+
+        before = ENF_PortDiagSuppressed();
+        (void)port->dac_sync_all(NULL);
+        check("r670 A-FW-10: with no capture running, a diagnostic speaks "
+              "freely",
+              ENF_PortDiagSuppressed() == before);
+
+        (void)port->logic_stream_start(NULL, 10000000u, 1024u,
+                                       ENF_LOGIC_GROUP_H);
+        before = ENF_PortDiagSuppressed();
+        (void)port->dac_sync_all(NULL);
+        after = ENF_PortDiagSuppressed();
+        check("r670 B07: a HOST-COMMANDED diagnostic is held back while the "
+              "stream is live",
+              after == before + 1u);
+        {
+            uint32_t b2 = ENF_PortDiagSuppressed();
+            ENF_DAC_TestTones_Stop();
+            ENF_PWM_Stop();
+            check("r670 A-FW-10: and so are the other command-plane paths",
+                  ENF_PortDiagSuppressed() >= b2);
+        }
+        check("r670 A-FW-10: suppression is COUNTED, so silence reads as busy "
+              "rather than dead",
+              ENF_PortDiagSuppressed() > 0u);
+        port->logic_stop(NULL);
+    }
+
+    /* ==================================================================
+     * R670 (A-FW-01, B01): NO UNALIGNED CACHE INVALIDATE, ANYWHERE.
+     *
+     * Read a block starting at an index that is deliberately NOT a
+     * multiple of 32 -- the ordinary case, since `from` is a sample
+     * index and the host walks the record in chunks. Before this round
+     * each of six sites ran the raw SCB_InvalidateDCache_by_Addr on
+     * &buf[from] and only then the aligning helper, so this is exactly
+     * where the old code tripped the sentinel.
+     * ================================================================== */
+    {
+        uint16_t blk[64];
+        uint16_t got;
+        uint32_t k;
+        uint8_t *ring;
+        reset_stubs();
+        (void)ENF_STM32_Init();
+        (void)port->logic_start(NULL, 1000000u, 256u, 0u, 0u, 0u,
+                                ENF_LOGIC_GROUP_H);
+        ring = (uint8_t *)stub_invalidate_hist[0];
+        if (ring != NULL) {
+            for (k = 0u; k < 256u; k++) ring[k] = (uint8_t)(k & 1u);
+        }
+        /* NDTR says 200 of the 256 were captured; logic_stop turns that
+         * into la_filled, which is what makes a read legal. */
+        stub_dma2_stream4.NDTR = 256u - 200u;
+        port->logic_stop(NULL);
+        stub_invalidate_unaligned = 0;
+        got = port->logic_read(NULL, 5u, blk, 50u);
+        check("r670 A-FW-01: a read at an unaligned offset returns data and "
+              "issues no unaligned cache invalidate",
+              got == 50u && stub_invalidate_calls > 0
+              && stub_invalidate_unaligned == 0);
+        got = port->logic_read(NULL, 37u, blk, 23u);
+        check("r670 B01: nor does a second, differently misaligned one",
+              got == 23u && stub_invalidate_unaligned == 0);
+    }
+
+    /* ==================================================================
+     * R670 (A-FW-03, B03, B04): THE SALVAGED SUFFIX.
+     *
+     * The two readers of this ring used to answer the same overrun
+     * differently. port_logic_stream_read rescued the newest span
+     * behind the write cursor and reported only the rest as lost;
+     * la_rle_pump_from_dbm set `la_q_rpos = wpos` and threw the whole
+     * window away. Same ring, same hazard, and the queue path
+     * destroyed samples that were sitting unoverwritten in memory.
+     *
+     * Both now ask la_overrun_decide. The case below is the one the
+     * old code got wrong: the DMA cursor HAS advanced, so samples
+     * demonstrably exist, and the clock says more arrived than the
+     * ring can hold.
+     * ================================================================== */
+    {
+        uint16_t idx[16], wrd[16], pairs;
+        uint32_t samples = 0u, dropped = 0u, k;
+        uint8_t *ring;
+        reset_stubs();
+        (void)ENF_STM32_Init();
+        stub_invalidate_calls = 0;
+        (void)port->logic_stream_start(NULL, 1000000u, 128u, ENF_LOGIC_GROUP_H);
+        ring = (uint8_t *)stub_invalidate_hist[0];
+        for (k = 0u; k < 128u; k++) ring[k] = 1u;
+        stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+        stub_dma2_stream4.NDTR = 64u - 50u;   /* the cursor really moved */
+        stub_dwt.CYCCNT += 200u * 480u;       /* 200 us at 1 MS/s = 200 samples */
+        pairs = port->logic_stream_peek_rle(NULL, idx, wrd, 16u, &samples, &dropped);
+        check("r670 A-FW-03: an overrun with a live cursor keeps the newest span "
+              "instead of discarding the lot",
+              pairs == 1u && samples == 124u && wrd[0] == 1u);
+        check("r670 B03: the loss report shrinks to what was actually lost",
+              dropped == 76u);
+        check("r670 B04: kept plus lost accounts for every sample the clock says arrived",
+              samples + dropped == 200u);
+        /* The gap precedes the suffix, so the host can still tell which
+         * side of the loss each sample came from -- the ordering law
+         * A-FW-03 has always required, now with a suffix to order. */
+        check("r670 A-FW-03: the gap is still reported before the salvaged suffix",
+              idx[0] == 0u);
+        port->logic_stop(NULL);
+
+        /* The other half: when the cursor has NOT moved, nothing was
+         * written however much time passed, and inventing a fresh tail
+         * out of the previous lap's bytes would be fabrication. */
+        {
+            uint32_t s2 = 0u, d2 = 0u;
+            uint16_t p2;
+            (void)port->logic_stream_start(NULL, 1000000u, 128u, ENF_LOGIC_GROUP_H);
+            stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+            stub_dma2_stream4.NDTR = 64u;      /* wpos = 0: nothing written */
+            stub_dwt.CYCCNT += 400u * 480u;
+            p2 = port->logic_stream_peek_rle(NULL, idx, wrd, 16u, &s2, &d2);
+            check("r670 A-FW-03: a frozen cursor salvages nothing, whatever the clock says",
+                  p2 == 0u && s2 == 0u && d2 > 0u);
+            port->logic_stop(NULL);
+        }
     }
 
     /* ---- R187: DBM NDTR==0 bank-wrap continuity, Direct-Mode <=2MS/s vs FIFO >2MS/s, & MaxPerf DAC restore ---- */

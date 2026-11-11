@@ -507,6 +507,26 @@ int32_t   stub_invalidate_calls;
 uint32_t *stub_invalidate_addr;
 int32_t   stub_invalidate_size;
 uint32_t *stub_invalidate_hist[8];
+/* R670 (A-FW-01, B01): the alignment sentinel.
+ *
+ * The Cortex-M7 invalidates whole 32-byte cache lines. Handed an
+ * unaligned address, the hardware discards the ENTIRE line containing
+ * it -- including the bytes BEFORE it, which belong to the previous
+ * chunk the CPU has already read and may still hold dirty. That is why
+ * la_dcache_invalidate_span() exists: it masks the address down to a
+ * line boundary and extends the span to cover both partial ends.
+ *
+ * Six call sites performed the raw unaligned invalidate FIRST and then
+ * called the aligning helper, so the hazard happened and was then
+ * papered over by a correct second call. Every test passed, because the
+ * DATA ends up right; what is lost is a neighbouring line, visible only
+ * under cache pressure on real silicon.
+ *
+ * A fake HAL can see what a data check cannot: this counts any
+ * invalidate that is not line-aligned in both address and length. It is
+ * zero for the whole suite, so a reintroduced raw call fails loudly
+ * wherever it appears. */
+int32_t   stub_invalidate_unaligned;
 
 void SCB_InvalidateDCache_by_Addr(uint32_t *addr, int32_t dsize)
 {
@@ -514,6 +534,9 @@ void SCB_InvalidateDCache_by_Addr(uint32_t *addr, int32_t dsize)
     stub_invalidate_calls++;
     stub_invalidate_addr = addr;
     stub_invalidate_size = dsize;
+    if ((((uintptr_t)addr) & 31u) != 0u || (dsize & 31) != 0) {
+        stub_invalidate_unaligned++;
+    }
 }
 
 /* R282m: the AWG table's clean (memory -> peripheral DMA: the CPU wrote

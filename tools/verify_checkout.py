@@ -475,8 +475,12 @@ MARKERS = [
      "d == null ? 0 : d.ReceiveBufferBytes", None),
     ("R616", "members read off an EnfDevice local are checked to exist",
      "tools/cs_type_exists.py", "has no member", None),
+    # R670 (A-FW-10) moved this condition out of the one call site that
+    # spelled it out and into diag_stream_live(), so ENF_DIAG enforces it on
+    # all 27 runtime paths instead of 1.  Pin the CONDITION -- the law R617
+    # added -- not the shape of the statement that first carried it.
     ("R617", "the once-per-second diag line stands down during a logic stream",
-     "firmware/enf/enf_stm32_port.c", "if (!(la_running != 0u && la_circular_mode != 0u))", None),
+     "firmware/enf/enf_stm32_port.c", "la_running != 0u && la_circular_mode != 0u", None),
     ("R617", "the worst gap between logic polls is measured and reported",
      "firmware/enf/enf_logic.c", "ENF_LogicPollGapMaxUs", None),
     ("R618", "the diag line derives the ring budget instead of quoting a constant",

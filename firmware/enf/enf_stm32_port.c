@@ -159,6 +159,65 @@ static uint8_t la_circular_mode;
 static uint32_t la_depth;
 static uint32_t la_actual_rate;
 
+/* ---- R670 (A-FW-10, B07): EVERY blocking diagnostic, not just the timed one.
+ *
+ * R617 proved the cost and fixed one site. Its arithmetic is above:
+ * printf() is Cube's _write(), a BLOCKING HAL_UART_Transmit, 86.8 us a
+ * character at 115200 baud, and the raw ring tolerates only
+ * (depth - 256) / rate seconds without a drain -- 32.6 ms at 2 MS/s,
+ * 13.1 ms at 5 MS/s, 6.5 ms at 10 MS/s. Past that the port cannot prove
+ * how many laps the DMA made and discards the whole ambiguous span.
+ *
+ * R617 then applied that conclusion to the ONE diagnostic that fires on
+ * a timer and left every HOST-COMMANDED one untouched -- twenty-odd of
+ * them, reached from the command plane: ENF_DAC_TestTones, its Stop,
+ * port_dac_stop, port_dac_sync_all, ENF_PWM_Setup. Starting a test tone
+ * while a capture runs is not an exotic sequence; it is the ordinary way
+ * an operator drives this instrument. ENF_DAC_TestTones alone spends
+ * HAL_Delay(3) plus ~115 characters -- about 13 ms -- which overruns the
+ * 10 MS/s budget by itself and most of the 5 MS/s one.
+ *
+ * A guard installed at one of twenty-three sites is not a guard; it is
+ * an example. The predicate is named ONCE here and every runtime
+ * diagnostic goes through it. Boot-time reports (enf_crc_hw_init,
+ * la_pool_probe) still say printf: they run from ENF_Init, before any
+ * capture can exist, and their output is the only evidence the FMC bus
+ * came up at all.
+ *
+ * SUPPRESSION IS COUNTED, NEVER SILENT. A diagnostic that vanishes
+ * without trace is a worse instrument than a slow one: the operator asks
+ * a question, receives nothing, and reads it as "no answer" rather than
+ * "not now". dac_diag_line() reports the tally the moment the stream
+ * stops -- which is also when the answers become worth reading. */
+static uint32_t diag_suppressed;
+
+static int diag_stream_live(void)
+{
+    return (la_running != 0u && la_circular_mode != 0u) ? 1 : 0;
+}
+
+static int diag_may_block(void)
+{
+    if (diag_stream_live()) {
+        if (diag_suppressed != 0xFFFFFFFFu) {
+            diag_suppressed++;
+        }
+        return 0;
+    }
+    return 1;
+}
+
+/* The tally is readable, because a suppression nobody can count is
+ * indistinguishable from a diagnostic nobody wrote. */
+uint32_t ENF_PortDiagSuppressed(void)
+{
+    return diag_suppressed;
+}
+
+/* The one spelling. A runtime diagnostic says ENF_DIAG. */
+#define ENF_DIAG(...) \
+    do { if (diag_may_block()) { printf(__VA_ARGS__); } } while (0)
+
 static uint16_t port_uart_rx(void *ctx, uint8_t *out, uint16_t cap)
 {
     uint16_t wr, ndtr, n = 0;
@@ -170,10 +229,14 @@ static uint16_t port_uart_rx(void *ctx, uint8_t *out, uint16_t cap)
         dac_diag_last_us = now;
         /* R617: never while the stream is live -- see the note above. The
          * timestamp still advances, so the first line after a run lands
-         * within a second and carries that run's worst poll gap. */
-        if (!(la_running != 0u && la_circular_mode != 0u)) {
-            dac_diag_line();
-        }
+         * within a second and carries that run's worst poll gap.
+         * R670 (A-FW-10): this used to spell the condition out HERE, at
+         * the call site, which is exactly how twenty-two other
+         * diagnostics came to be written without it. The condition now
+         * lives inside the diagnostic itself, so it cannot be forgotten
+         * by the next caller, and dac_diag_line reports what the quiet
+         * period cost. */
+        dac_diag_line();
     }
     if (!uart_started) {
         if (HAL_UART_Receive_DMA(&huart1, uart_rx_buf, UART_RX_BUF) != HAL_OK) {
@@ -1731,7 +1794,7 @@ int ENF_PWM_Setup(uint32_t freq_hz, uint16_t duty)
     /* the boot/retune self-report (debug TEXT, R244g — the bench reads the
      * frequency/duty straight off the registers; the once-per-second diag
      * repeats them live). */
-    printf("DBG pwm: TIM5.CR1=%08lx PSC=%lu ARR=%lu CCR1=%lu"
+    ENF_DIAG("DBG pwm: TIM5.CR1=%08lx PSC=%lu ARR=%lu CCR1=%lu"
            " (freq = 240 MHz/(PSC+1)/(ARR+1), duty = CCR1/(ARR+1))\n",
            (unsigned long)TIM5->CR1, (unsigned long)TIM5->PSC,
            (unsigned long)TIM5->ARR, (unsigned long)TIM5->CCR1);
@@ -1984,7 +2047,7 @@ static void tones_repace(uint8_t ch, uint8_t to_tim)
     (void)HAL_TIMEx_MasterConfigSynchronization(ht, &mc);
     (void)HAL_TIM_Base_Start(ht);
     tones_tim[ch] = to_tim;
-    printf("DBG dac: ch%u tone RE-PACED to TIM%u (the AWG took its timer; the tone plays on)\n",
+    ENF_DIAG("DBG dac: ch%u tone RE-PACED to TIM%u (the AWG took its timer; the tone plays on)\n",
            (unsigned)ch, (to_tim == 0u) ? 7u : 2u);
 }
 
@@ -2025,7 +2088,7 @@ int ENF_DAC_TestTones(void)
      * streams under it (the mirror image of his first-send bug) */
     if (awg_on[0] || awg_on[1]) {
         dac_refused = ENF_DAC_REFUSED_DAC;
-        printf("DBG dac: REFUSED - the AWG owns a channel (stop it first)\n");
+        ENF_DIAG("DBG dac: REFUSED - the AWG owns a channel (stop it first)\n");
         return -1;
     }
     /* a partial survivor (one tone retired by an AWG that has since
@@ -2043,7 +2106,7 @@ int ENF_DAC_TestTones(void)
         sizeof(dac_sine_50) / sizeof(dac_sine_50[0]) != 400u ||
         sizeof(dac_sine_100) / sizeof(dac_sine_100[0]) != 200u) {
         dac_refused = ENF_DAC_REFUSED_TABLES;
-        printf("DBG dac: REFUSED - the table anchors are wrong\n");
+        ENF_DIAG("DBG dac: REFUSED - the table anchors are wrong\n");
         return -1;                            /* the tables are wrong — refuse */
     }
     /* THE BUS CLOCKS FIRST, the guards after (the -p1b board lesson):
@@ -2062,14 +2125,14 @@ int ENF_DAC_TestTones(void)
     if ((DMA1_Stream2->CR & DMA_SxCR_EN) != 0u ||
         (DMA1_Stream3->CR & DMA_SxCR_EN) != 0u) {
         dac_refused = ENF_DAC_REFUSED_DMA;
-        printf("DBG dac: REFUSED - a DMA1 stream is owned (S2=%08lx S3=%08lx)\n",
+        ENF_DIAG("DBG dac: REFUSED - a DMA1 stream is owned (S2=%08lx S3=%08lx)\n",
                (unsigned long)DMA1_Stream2->CR,
                (unsigned long)DMA1_Stream3->CR);
         return -1;
     }
     if ((DAC1->CR & (DAC_CR_EN1 | (DAC_CR_EN1 << 16))) != 0u) {
         dac_refused = ENF_DAC_REFUSED_DAC;
-        printf("DBG dac: REFUSED - the DAC is owned (CR=%08lx)\n",
+        ENF_DIAG("DBG dac: REFUSED - the DAC is owned (CR=%08lx)\n",
                (unsigned long)DAC1->CR);
         return -1;                            /* a DAC channel is in use */
     }
@@ -2167,7 +2230,7 @@ int ENF_DAC_TestTones(void)
      *   S2/S3: the table cursors — must have stepped off 400/200
      *   TIM7 : CR1 bit0 = CEN, CNT counting (20 kHz) */
     HAL_Delay(3);                             /* ~60 tone updates at 20 kHz */
-    printf("DBG dac: CR=%08lx SR=%08lx DOR1=%lu DOR2=%lu S2=%lu S3=%lu"
+    ENF_DIAG("DBG dac: CR=%08lx SR=%08lx DOR1=%lu DOR2=%lu S2=%lu S3=%lu"
            " TIM7.CR1=%08lx TIM7.CNT=%lu\n",
            (unsigned long)DAC1->CR, (unsigned long)DAC1->SR,
            (unsigned long)DAC1->DOR1, (unsigned long)DAC1->DOR2,
@@ -2265,27 +2328,27 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
     /* guards: a stream/DAC-channel/timer owned by someone else (not us,
      * not just-stopped TestTones) is an honest refusal, never a stomp */
     if ((awg_stream[channel]->CR & DMA_SxCR_EN) != 0u) {
-        printf("DBG awg: REFUSED ch%u - the stream is owned\n", (unsigned)channel);
+        ENF_DIAG("DBG awg: REFUSED ch%u - the stream is owned\n", (unsigned)channel);
         return -1;
     }
     if (channel == 0u) {
         if ((DAC1->CR & (DAC_CR_TEN1 | DAC_CR_DMAEN1)) != 0u) {
-            printf("DBG awg: REFUSED ch0 - the DAC channel is owned (CR=%08lx)\n",
+            ENF_DIAG("DBG awg: REFUSED ch0 - the DAC channel is owned (CR=%08lx)\n",
                    (unsigned long)DAC1->CR);
             return -1;
         }
         if ((TIM7->CR1 & TIM_CR1_CEN) != 0u) {
-            printf("DBG awg: REFUSED ch0 - TIM7 is owned\n");
+            ENF_DIAG("DBG awg: REFUSED ch0 - TIM7 is owned\n");
             return -1;
         }
     } else {
         if ((DAC1->CR & ((DAC_CR_TEN1 | DAC_CR_DMAEN1) << 16)) != 0u) {
-            printf("DBG awg: REFUSED ch1 - the DAC channel is owned (CR=%08lx)\n",
+            ENF_DIAG("DBG awg: REFUSED ch1 - the DAC channel is owned (CR=%08lx)\n",
                    (unsigned long)DAC1->CR);
             return -1;
         }
         if ((TIM2->CR1 & TIM_CR1_CEN) != 0u) {
-            printf("DBG awg: REFUSED ch1 - TIM2 is owned\n");
+            ENF_DIAG("DBG awg: REFUSED ch1 - TIM2 is owned\n");
             return -1;
         }
     }
@@ -2381,7 +2444,7 @@ static int port_dac_apply(void *ctx, uint8_t channel, const uint16_t *codes,
     awg_on[channel] = 1;
     awg_points[channel] = points;   /* R118: the SYNC restart re-arms with this N */
     /* the self-report (his حساب‌ها — every number the engine runs on) */
-    printf("DBG awg: ch%u START N=%u PSC=%u ARR=%u fs=%lu Hz Fout=%lu Hz"
+    ENF_DIAG("DBG awg: ch%u START N=%u PSC=%u ARR=%u fs=%lu Hz Fout=%lu Hz"
            " (Fs/N) NDTR=%u DOR=%lu TIMx_CNT=%lu%s\n",
            (unsigned)channel, (unsigned)points, (unsigned)psc, (unsigned)arr,
            (unsigned long)fs_hz,
@@ -2412,7 +2475,7 @@ int port_dac_stop(void *ctx, uint8_t channel)
     }
     awg_on[channel] = 0;
     awg_points[channel] = 0;
-    printf("DBG awg: ch%u STOP (CR=%08lx)\n",
+    ENF_DIAG("DBG awg: ch%u STOP (CR=%08lx)\n",
            (unsigned)channel, (unsigned long)DAC1->CR);
     return 0;
 }
@@ -2446,7 +2509,7 @@ int port_dac_sync_all(void *ctx)
         }
     }
     if (mask == 0) {
-        printf("DBG awg: SYNC - nothing running (mask 0)\n");
+        ENF_DIAG("DBG awg: SYNC - nothing running (mask 0)\n");
         return 0;
     }
     for (ch = 0; ch < 2; ch++) {
@@ -2457,7 +2520,7 @@ int port_dac_sync_all(void *ctx)
                               awg_points[ch]) != HAL_OK) {
                 awg_on[ch] = 0;
                 awg_points[ch] = 0;
-                printf("DBG awg: SYNC ch%d re-arm REFUSED (channel stopped)\n", ch);
+                ENF_DIAG("DBG awg: SYNC ch%d re-arm REFUSED (channel stopped)\n", ch);
                 return -1;
             }
             awg_tim[ch]->EGR = TIM_EGR_UG;          /* CNT = 0 — the phase origin */
@@ -2468,7 +2531,7 @@ int port_dac_sync_all(void *ctx)
             (void)HAL_TIM_Base_Start(awg_htim[ch]); /* back-to-back: one call of skew */
         }
     }
-    printf("DBG awg: SYNC mask=%d (restarted from sample 0 at one instant)\n", mask);
+    ENF_DIAG("DBG awg: SYNC mask=%d (restarted from sample 0 at one instant)\n", mask);
     return mask;
 }
 
@@ -2488,8 +2551,28 @@ static uint64_t dac_diag_last_us;
 
 static void dac_diag_line(void)
 {
+    /* R670 (A-FW-10): say what the silence cost before saying anything
+     * else. Every diagnostic suppressed during a stream is counted, and
+     * the count is read out the moment the stream stops -- so an
+     * operator who saw nothing for ten seconds learns that the
+     * instrument was busy, not broken, and exactly how many answers it
+     * withheld. An uncounted suppression is indistinguishable from a
+     * dead UART. */
+    if (!diag_stream_live() && diag_suppressed != 0u) {
+        uint32_t held = diag_suppressed;
+        diag_suppressed = 0u;
+        printf("DBG diag: %lu diagnostic line(s) held back while the capture "
+               "ran (printf blocks ~87 us/char at 115200; the raw ring "
+               "tolerated %lu us at %lu Hz)\r\n",
+               (unsigned long)held,
+               (unsigned long)((la_depth > 256u && la_actual_rate > 0u)
+                               ? ((uint64_t)(la_depth - 256u) * 1000000u
+                                  / la_actual_rate)
+                               : 0u),
+               (unsigned long)la_actual_rate);
+    }
     if (tones_on[0] || tones_on[1]) {
-        printf("DBG dac: fw=%s tones=%u%u pacers=TIM%u/TIM%u CR=%08lx SR=%08lx DOR1=%lu DOR2=%lu"
+        ENF_DIAG("DBG dac: fw=%s tones=%u%u pacers=TIM%u/TIM%u CR=%08lx SR=%08lx DOR1=%lu DOR2=%lu"
                " S2=%lu S3=%lu TIM7.CR1=%08lx TIM7.CNT=%lu\n",
                ENF_DeviceInstance.fw_version,
                (unsigned)tones_on[0], (unsigned)tones_on[1],
@@ -2500,14 +2583,14 @@ static void dac_diag_line(void)
                (unsigned long)__HAL_DMA_GET_COUNTER(&hdma_dac1c2),
                (unsigned long)TIM7->CR1, (unsigned long)TIM7->CNT);
     } else if (dac_refused == ENF_DAC_REFUSED_TABLES) {
-        printf("DBG dac: fw=%s START REFUSED - the table anchors are wrong\n",
+        ENF_DIAG("DBG dac: fw=%s START REFUSED - the table anchors are wrong\n",
                ENF_DeviceInstance.fw_version);
     } else if (dac_refused == ENF_DAC_REFUSED_DMA) {
-        printf("DBG dac: fw=%s START REFUSED - a DMA1 stream was owned at"
+        ENF_DIAG("DBG dac: fw=%s START REFUSED - a DMA1 stream was owned at"
                " start time (check the Cube project's DMA1 Stream2/3)\n",
                ENF_DeviceInstance.fw_version);
     } else if (dac_refused == ENF_DAC_REFUSED_DAC) {
-        printf("DBG dac: fw=%s START REFUSED - the DAC was owned at start"
+        ENF_DIAG("DBG dac: fw=%s START REFUSED - the DAC was owned at start"
                " time (check the Cube project's DAC usage)\n",
                ENF_DeviceInstance.fw_version);
     } else if (awg_on[0] || awg_on[1]) {
@@ -2515,7 +2598,7 @@ static void dac_diag_line(void)
          * were off — printing "never called" while the AWG was audibly
          * running (the diag lied on exactly the benches that read it).
          * The AWG state is the truth here. */
-        printf("DBG dac: fw=%s AWG on=%u%u N=%u/%u CR=%08lx DOR1=%lu DOR2=%lu"
+        ENF_DIAG("DBG dac: fw=%s AWG on=%u%u N=%u/%u CR=%08lx DOR1=%lu DOR2=%lu"
                " NDTR=%lu/%lu CNT7=%lu CNT2=%lu\n",
                ENF_DeviceInstance.fw_version,
                (unsigned)awg_on[0], (unsigned)awg_on[1],
@@ -2526,7 +2609,7 @@ static void dac_diag_line(void)
                (unsigned long)__HAL_DMA_GET_COUNTER(&hdma_dac1c2),
                (unsigned long)TIM7->CNT, (unsigned long)TIM2->CNT);
     } else {
-        printf("DBG dac: fw=%s NOT STARTED - ENF_DAC_TestTones() was never"
+        ENF_DIAG("DBG dac: fw=%s NOT STARTED - ENF_DAC_TestTones() was never"
                " called (main.c USER CODE 2, right after ENF_Init)\n",
                ENF_DeviceInstance.fw_version);
     }
@@ -2534,12 +2617,12 @@ static void dac_diag_line(void)
      * bench reads PH10's frequency/duty straight off the registers (the
      * capture tool echoes these DBG lines into its report). */
     if (pwm_on) {
-        printf("DBG pwm: TIM5.CR1=%08lx PSC=%lu ARR=%lu CCR1=%lu"
+        ENF_DIAG("DBG pwm: TIM5.CR1=%08lx PSC=%lu ARR=%lu CCR1=%lu"
                " (freq = 240 MHz/(PSC+1)/(ARR+1), duty = CCR1/(ARR+1))\n",
                (unsigned long)TIM5->CR1, (unsigned long)TIM5->PSC,
                (unsigned long)TIM5->ARR, (unsigned long)TIM5->CCR1);
     } else {
-        printf("DBG pwm: OFF (ENF_PWM_Setup(freq_hz, duty_pct) starts it)\n");
+        ENF_DIAG("DBG pwm: OFF (ENF_PWM_Setup(freq_hz, duty_pct) starts it)\n");
     }
     /* R617/R618: the worst gap between two ENF_LogicStreamPoll calls in
      * the last stream, against the budget THIS BOARD actually had.
@@ -2559,9 +2642,9 @@ static void dac_diag_line(void)
             ? (uint32_t)(((uint64_t)safe * 1000000ull) / (uint64_t)la_actual_rate)
             : 0u;
         if (la_depth == 0u || la_actual_rate == 0u) {
-            printf("DBG la: no logic stream has run yet\n");
+            ENF_DIAG("DBG la: no logic stream has run yet\n");
         } else {
-            printf("DBG la: worst poll gap %lu us vs ring budget %lu us"
+            ENF_DIAG("DBG la: worst poll gap %lu us vs ring budget %lu us"
                    " (depth %lu, rate %lu Hz) - %s\n",
                    (unsigned long)gap_us, (unsigned long)budget,
                    (unsigned long)la_depth, (unsigned long)la_actual_rate,
@@ -3278,8 +3361,6 @@ static uint16_t port_logic_read(void *ctx, uint32_t from,
         count = (uint16_t)(la_filled - from);     /* the honest cut */
     }
     if (la_byte_mode_h != 0u) {
-        SCB_InvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&la_buf_h_u8[from],
-                                     (int32_t)count);
         la_dcache_invalidate_span(&la_buf_h_u8[from], (uint32_t)count);
         for (i = 0u; i < count; i++) {
             uint16_t raw_h = (uint16_t)(((uint16_t)la_buf_h_u8[from + i]) << 8);
@@ -3289,13 +3370,22 @@ static uint16_t port_logic_read(void *ctx, uint32_t from,
     }
     /* the DMA wrote memory: drop the CPU's stale view before reading it
      * (R174.12: 32-byte cache-line aligned, and gated on la_captured_d so
-     * StopLogic() -> ReadLogicBlock() never zeroes Port D!) */
-    SCB_InvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&la_buf_h[from],
-                                 (int32_t)(2u * (uint32_t)count));
+     * StopLogic() -> ReadLogicBlock() never zeroes Port D!)
+     *
+     * R670 (A-FW-01, B01): ONE call, the aligning one. Until now each of
+     * these six sites ran the raw SCB_InvalidateDCache_by_Addr on
+     * &buf[from] FIRST and the aligning helper second. `from` is a
+     * sample index, so the raw address is unaligned whenever the host
+     * reads anything but the first chunk -- and an unaligned invalidate
+     * discards the whole 32-byte line containing it, i.e. the tail of
+     * the PREVIOUS chunk, which the CPU may still hold dirty. Rounding
+     * down and extending the span is the entire reason
+     * la_dcache_invalidate_span exists; leaving the old line in front of
+     * it meant the hazard was performed and then papered over. Every
+     * test still passed, because the second call does leave the right
+     * data visible. */
     la_dcache_invalidate_span(&la_buf_h[from], 2u * (uint32_t)count);
     if (la_captured_d != 0u) {
-        SCB_InvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&la_buf_d[from],
-                                     (int32_t)(2u * (uint32_t)count));
         la_dcache_invalidate_span(&la_buf_d[from], 2u * (uint32_t)count);
     }
     /* the ONE packing law lives in enf_logic.c — the port only supplies the
@@ -3315,8 +3405,6 @@ static void la_copy_contig_span(uint32_t from, uint16_t count, uint16_t *out)
         return;
     }
     if (la_byte_mode_h != 0u) {
-        SCB_InvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&la_buf_h_u8[from],
-                                     (int32_t)count);
         la_dcache_invalidate_span(&la_buf_h_u8[from], (uint32_t)count);
         for (k = 0u; k < count; k++) {
             uint16_t raw_h = (uint16_t)(((uint16_t)la_buf_h_u8[from + k]) << 8);
@@ -3324,12 +3412,8 @@ static void la_copy_contig_span(uint32_t from, uint16_t count, uint16_t *out)
         }
         return;
     }
-    SCB_InvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&la_buf_h[from],
-                                 (int32_t)(2u * (uint32_t)count));
     la_dcache_invalidate_span(&la_buf_h[from], 2u * (uint32_t)count);
     if (la_captured_d != 0u) {
-        SCB_InvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&la_buf_d[from],
-                                     (int32_t)(2u * (uint32_t)count));
         la_dcache_invalidate_span(&la_buf_d[from], 2u * (uint32_t)count);
     }
     for (k = 0u; k < count; k++) {
@@ -3391,6 +3475,81 @@ static uint32_t la_dbm_wpos(const DMA_HandleTypeDef *h)
     return (bank_off + in_bank) % la_depth;
 }
 
+/* ---- R670 (A-FW-03, B03, B04): ONE overrun decision ---------------------
+ *
+ * Two readers walk the same circular DMA ring: port_logic_stream_read,
+ * which hands raw words to the control plane, and la_rle_pump_from_dbm,
+ * which run-length-encodes them into the streaming queue. Both face the
+ * identical hazard -- NDTR and elapsed time cannot prove how many laps
+ * the DMA made, so once the unread span passes safe_cap the reader no
+ * longer knows WHICH samples it is holding.
+ *
+ * Both computed safe_cap and est_samples with the same arithmetic,
+ * character for character, and then disagreed about what to do:
+ *
+ *   stream_read  rescued the newest clean_tail samples (cap + the FIFO
+ *                hold, bounded by safe_cap), reported the rest as
+ *                dropped, and returned real data.
+ *   pump         threw the whole ambiguous span away -- `la_q_rpos =
+ *                wpos` -- and returned nothing but a gap marker.
+ *
+ * So the same overrun on the same ring cost nothing in one window and
+ * everything in the other, and the queue path lost samples it was
+ * perfectly able to prove it held: the newest ones, the ones nothing
+ * has overwritten yet, sitting immediately behind the write cursor.
+ * That is the "preserve without loss on board" item A-FW-03 and B03
+ * have carried open, and the undefined suffix B04 names.
+ *
+ * The decision is made here, once, and both callers obey it. The policy
+ * is the one stream_read already had, because it is the correct one:
+ * the tail immediately behind the write cursor is the span the DMA has
+ * most recently written and is least likely to overwrite next, so it is
+ * both the freshest data and the safest to keep.
+ *
+ * Ordering is unchanged and remains the law of this file: the gap is
+ * reported BEFORE the salvaged suffix, so a host that reads a gap
+ * marker knows every sample after it is newer than every sample before
+ * it. */
+typedef struct {
+    uint32_t keep;      /* newest samples that may still be trusted */
+    uint32_t dropped;   /* samples the ring can no longer prove it holds */
+} la_overrun_plan;
+
+static la_overrun_plan la_overrun_decide(uint32_t raw_avail,
+                                         uint64_t est_samples,
+                                         uint32_t safe_cap,
+                                         uint32_t want,
+                                         uint32_t hold)
+{
+    la_overrun_plan plan;
+    uint32_t clean_tail = (safe_cap > want + hold) ? (want + hold) : safe_cap;
+    uint32_t clean_win;
+    /* THE WRITE CURSOR IS THE ONLY WITNESS THAT SAMPLES EXIST.
+     *
+     * est_samples comes from the clock: rate x elapsed. It is the right
+     * instrument for HOW MANY samples were produced, and the wrong one
+     * for WHETHER any were. When the DMA cursor has not moved at all,
+     * nothing was written into this ring however much time has passed --
+     * a stalled stream, a stopped engine, a bench that froze the
+     * peripheral. Salvaging a "fresh tail" there would re-read bytes
+     * from the previous lap and present them as new samples, which is
+     * fabrication, not recovery.
+     *
+     * So: the clock decides the size of the loss, the cursor decides
+     * whether there is anything to keep. */
+    if (raw_avail == 0u) {
+        clean_tail = 0u;
+    }
+    clean_win = (clean_tail > hold) ? (clean_tail - hold) : 0u;
+    plan.keep = clean_tail;
+    /* At least one sample is always reported lost: reaching this branch
+     * IS the loss, even when the estimate cannot put a number on it. */
+    plan.dropped = (est_samples > (uint64_t)clean_win)
+                 ? (uint32_t)(est_samples - (uint64_t)clean_win)
+                 : 1u;
+    return plan;
+}
+
 static uint16_t port_logic_stream_read(void *ctx, uint16_t *out,
                                        uint16_t cap, uint32_t *dropped_out)
 {
@@ -3430,22 +3589,17 @@ static uint16_t port_logic_stream_read(void *ctx, uint16_t *out,
                 : 0ull;
 
     if (est_samples >= (uint64_t)safe_cap || raw_avail > safe_cap) {
-        uint32_t clean_tail = (safe_cap > (uint32_t)cap + la_fifo_hold)
-                            ? ((uint32_t)cap + la_fifo_hold)
-                            : safe_cap;
-        uint32_t clean_win = (clean_tail > la_fifo_hold)
-                           ? (clean_tail - la_fifo_hold)
-                           : 0u;
-        uint32_t dropped = (est_samples > (uint64_t)clean_win)
-                         ? (uint32_t)(est_samples - (uint64_t)clean_win)
-                         : 1u;
-        la_stream_rpos = (wpos + la_depth - clean_tail) % la_depth;
-        raw_avail = clean_tail;
+        /* R670: the shared decision -- see la_overrun_decide. */
+        la_overrun_plan plan = la_overrun_decide(raw_avail, est_samples,
+                                                 safe_cap, (uint32_t)cap,
+                                                 la_fifo_hold);
+        la_stream_rpos = (wpos + la_depth - plan.keep) % la_depth;
+        raw_avail = plan.keep;
         if (dropped_out != NULL) {
-            *dropped_out = dropped;
+            *dropped_out = plan.dropped;
         }
         la_stream_last_us = now_us - ((la_actual_rate > 0u)
-            ? (((uint64_t)clean_tail * 1000000ull) / (uint64_t)la_actual_rate)
+            ? (((uint64_t)plan.keep * 1000000ull) / (uint64_t)la_actual_rate)
             : 0ull);
         la_stream_rem_num = 0ull;
     }
@@ -3617,18 +3771,46 @@ static void la_rle_pump_from_dbm(void)
                 : 0ull;
 
     if (est_samples >= (uint64_t)safe_cap || raw_avail > safe_cap) {
-        /* NDTR/time cannot prove the number of laps. Preserve already queued
-         * runs, discard the ambiguous raw span, and mark its estimated loss
-         * AFTER the prefix. Later samples cannot merge across that marker. */
-        uint64_t pending = est_samples > (uint64_t)raw_avail
-                         ? est_samples : (uint64_t)raw_avail;
-        uint32_t dropped = pending > 0xFFFFFFFFull ? 0xFFFFFFFFu : (uint32_t)pending;
-        la_rle_note_drop(dropped == 0u ? 1u : dropped);
+        /* NDTR/time cannot prove the number of laps. Preserve already
+         * queued runs, mark the estimated loss AFTER that prefix, and
+         * then -- R670 (A-FW-03, B03, B04) -- keep the newest span the
+         * ring CAN still prove it holds, instead of discarding the lot.
+         *
+         * This used to read `la_q_rpos = wpos`, which threw away the
+         * samples sitting immediately behind the write cursor: the
+         * freshest data in the ring, and the least likely to be
+         * overwritten next. The other reader of this same ring never
+         * did that. Both now ask la_overrun_decide.
+         *
+         * The ceiling is what the queue can actually absorb -- its free
+         * entries, less the two the gap marker needs. Promising to keep
+         * more than there is room for would only convert a raw-ring
+         * loss into a queue loss one line later. */
+        uint32_t q_used = la_q_head - la_q_tail;
+        uint32_t q_free = (LA_RLE_Q_CAP > q_used) ? (LA_RLE_Q_CAP - q_used) : 0u;
+        /* Two bounds, both real: what the queue can hold (less the two
+         * entries the gap marker itself needs), and what this pass can
+         * move without turning a recovery into a latency spike -- the
+         * scratch chunk below is 512 words, and a 65280-sample memcpy
+         * inside one poll would simply relocate the overrun. */
+        uint32_t want = (q_free > 2u) ? (q_free - 2u) : 0u;
+        la_overrun_plan plan;
+        if (want > (uint32_t)(sizeof scratch / sizeof scratch[0])) {
+            want = (uint32_t)(sizeof scratch / sizeof scratch[0]);
+        }
+        plan = la_overrun_decide(raw_avail, est_samples, safe_cap,
+                                 want, la_fifo_hold);
+        la_rle_note_drop(plan.dropped);
+        /* the gap goes in BEFORE the salvaged suffix, so a host that
+         * reads it knows everything after it is newer */
         la_rle_flush_gap();
-        la_q_rpos = wpos;
-        la_q_last_us = now_us;
+        la_q_rpos = (wpos + la_depth - plan.keep) % la_depth;
+        la_q_last_us = now_us - ((la_actual_rate > 0u)
+            ? (((uint64_t)plan.keep * 1000000ull) / (uint64_t)la_actual_rate)
+            : 0ull);
         la_q_rem_num = 0ull;
-        return;
+        raw_avail = plan.keep;
+        /* fall through: the copy loop below now has a suffix to push */
     }
 
     if (raw_avail == 0u) {

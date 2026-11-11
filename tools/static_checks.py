@@ -48747,6 +48747,327 @@ CHECKS.extend([
 ])
 
 
+def check_r670_firmware_executes():
+    """R670: the battery had a compiler the whole time and never used it.
+
+    For 669 rounds firmware/enf was audited the way the C# tree has to
+    be audited -- by reading it. That is forced for C#: there is no
+    .NET here. It was never forced for the C. The compiler is
+    installed, firmware/enf/tests/run.sh builds five binaries out of
+    the shipping sources, and the whole thing finishes in about half a
+    minute.
+
+    So the battery has been asserting things ABOUT a build script --
+    that run.sh still names enf_dac.c four times -- instead of running
+    it. run.sh states its own law in its header: the firmware "is the
+    one part of this repo that really compiles, and it must not ship
+    unsanitized ... the audit's 8-byte stack overwrite lived here for
+    months because -O2 alone never looked." A law that is never
+    executed is a comment.
+
+    tools/firmware_host_battery.py executes it, and this check runs
+    that tool. It is the difference between reading the firmware and
+    knowing it works.
+    """
+    problems = _run_mirror("tools/firmware_host_battery.py")
+    tool = read_text(os.path.join(ROOT, "tools",
+                                  "firmware_host_battery.py")).decode("utf-8")
+    # The skip is the failure mode this exists to prevent: a sanitizer
+    # that quietly stands down teaches nothing, which is how the
+    # overwrite survived. It must be loud HERE, not only in run.sh.
+    if 'if "== SKIP:" in out:' not in tool:
+        problems.append("firmware_host_battery.py must treat a SKIPped "
+                        "battery as a failure -- a sanitizer nobody notices "
+                        "is how the stack overwrite survived")
+    for label in ("firmware/enf host tests",
+                  "firmware/enf FFTA parity tests",
+                  "firmware/enf port stub tests"):
+        if label not in tool:
+            problems.append("firmware_host_battery.py stopped checking %r"
+                            % label)
+    return problems
+
+
+def check_r670_decode_admission_rate():
+    """R670 (R-09): an admission is only valid AT a rate.
+
+    D8/R605 refuses a decode slot set the core cannot keep up with
+    BEFORE the capture, rather than handing back a stream with holes.
+    It ran that test once, inside 0x25 DECODE_CONFIG, against whatever
+    dev->logic.rate_hz happened to hold -- and the rate is sticky host
+    state that 0x21 SET_LOGIC rewrites freely afterwards, as does the
+    MAXPERF-exit reset to 1000000.
+
+    Measured against the real engine: four SPI slots need 1048576 q16
+    either way, while the budget is 5242880 at 1 MS/s and 262144 at
+    20 MS/s. Same slots, opposite verdicts, and decode_armed stayed 1
+    across the change.
+
+    The law is a PROPERTY, not a line shape: the read path must consult
+    the rate the admission was granted at, and the firmware's own
+    executed tests must prove both halves -- a rate that no longer fits
+    refuses, a rate that still fits is re-granted.
+    """
+    problems = []
+    ctl = read_text(os.path.join(FIRMWARE, "enf_ctl.c")).decode("utf-8")
+    hdr = read_text(os.path.join(FIRMWARE, "enf.h")).decode("utf-8")
+    if "decode_armed_rate_hz" not in hdr:
+        problems.append("enf.h lost decode_armed_rate_hz -- the rate an "
+                        "admission was granted at is what makes it "
+                        "re-testable")
+    read_at = ctl.find("case ENF_CMD_DECODE_READ:")
+    if read_at < 0:
+        problems.append("enf_ctl.c lost the DECODE_READ handler")
+    else:
+        body = ctl[read_at:read_at + 4000]
+        # The COMPARISON, not the mere mention: `if (0)` in front of a
+        # live block leaves every token intact and the law dead.
+        if "dev->logic.rate_hz != dev->decode_armed_rate_hz" not in body:
+            problems.append("DECODE_READ no longer compares the rate in "
+                            "force against the rate the admission covered")
+        if "ENF_DecodeCheckBudget" not in body:
+            problems.append("DECODE_READ no longer re-tests the budget; a "
+                            "stale admission would pass again")
+    host = read_text(os.path.join(FIRMWARE, "tests",
+                                  "test_host.c")).decode("utf-8")
+    for law in ("r670 R-09: the read is refused at a rate the admission "
+                "never covered",
+                "r670 R-09: dropping to a rate that still fits re-grants "
+                "the admission"):
+        if law not in host:
+            problems.append("test_host.c lost an executed R-09 law: " + law)
+    return problems
+
+
+def check_r670_firmware_output_laws():
+    """R670: four port-level defects, each proved by execution.
+
+    A-FW-01/B01 -- six sites ran a raw SCB_InvalidateDCache_by_Addr on
+    an UNALIGNED &buf[from] and only then the aligning helper, so the
+    hazard the helper exists to remove was performed and then papered
+    over. Every test passed, because the data ends up right; what is
+    lost is a neighbouring cache line. The fake HAL now counts any
+    invalidate that is not line aligned, and the count is zero.
+
+    A-FW-10/B07 -- R617 measured printf's cost (86.8 us/char, blocking,
+    against a 6.5 ms ring budget at 10 MS/s) and guarded the ONE
+    diagnostic that fires on a timer. Twenty-two host-commanded ones
+    stayed unguarded. One predicate now, and suppression is COUNTED, so
+    silence reads as "busy" rather than "dead".
+
+    A-FW-03/B03/B04 -- two readers of the same ring answered the same
+    overrun differently: one rescued the newest span behind the write
+    cursor, the other discarded everything. One decision now -- and the
+    cursor, not the clock, decides whether anything exists to keep.
+
+    A-FW-07 -- output_quiesce_fault had nine setters and no clearer
+    anywhere in the firmware, so one failed stop disabled START, LA arm
+    and MAXPERF until a power cycle. It now clears by PROOF: command a
+    stop on every output, lower the latch only if all of them succeed.
+    """
+    problems = []
+    port = read_text(os.path.join(FIRMWARE,
+                                  "enf_stm32_port.c")).decode("utf-8")
+    stub = read_text(os.path.join(FIRMWARE, "tests", "stubs",
+                                  "test_port_stub.c")).decode("utf-8")
+    simpl = read_text(os.path.join(FIRMWARE, "tests", "stubs",
+                                   "stub_impl.c")).decode("utf-8")
+
+    # --- A-FW-01 / B01 ------------------------------------------------
+    if "SCB_InvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&la_buf" in port:
+        problems.append("a raw unaligned invalidate is back in front of "
+                        "la_dcache_invalidate_span -- the helper masks to a "
+                        "line boundary precisely so this call cannot happen")
+    # A declared counter nobody increments is not a sentinel. Pin the
+    # ARITHMETIC: the line-mask test and the increment itself.
+    if "stub_invalidate_unaligned++" not in simpl:
+        problems.append("the fake HAL declares the alignment sentinel but "
+                        "never increments it -- a counter nobody raises "
+                        "reads as 'no violations' forever")
+    if "& 31u" not in simpl or "(dsize & 31)" not in simpl:
+        problems.append("the fake HAL no longer tests BOTH the address and "
+                        "the length against the 32-byte line")
+    # Two reads at two different misalignments; one assertion left behind
+    # would leave the other misalignment unguarded.
+    if stub.count("stub_invalidate_unaligned == 0") < 2:
+        problems.append("the port stub must assert alignment for BOTH "
+                        "misaligned reads (found %d)"
+                        % stub.count("stub_invalidate_unaligned == 0"))
+
+    # --- A-FW-10 / B07 ------------------------------------------------
+    # The macro existing proves nothing; it must CONSULT the predicate.
+    # A macro that expands straight to printf is the defect wearing the
+    # repair's name.
+    mac = re.search(r"#define ENF_DIAG\(\.\.\.\)(.*?)\n\n", port, re.S)
+    if mac is None:
+        problems.append("the port lost the single diagnostic predicate")
+    elif "diag_may_block()" not in mac.group(1):
+        problems.append("ENF_DIAG no longer asks diag_may_block() -- the "
+                        "macro is back to an unconditional blocking printf")
+    if "diag_suppressed++" not in port:
+        problems.append("suppression is no longer counted; a diagnostic that "
+                        "vanishes without trace reads as a dead UART")
+    # exact signature, not a prefix: a renamed accessor still contains the
+    # old name as a substring
+    if "ENF_PortDiagSuppressed(void)" not in port:
+        problems.append("the suppressed-diagnostic tally is no longer "
+                        "readable, so silence cannot be told from a dead "
+                        "UART")
+    poll_at = port.find("static uint16_t port_uart_rx")
+    if poll_at >= 0:
+        poll = port[poll_at:poll_at + 1200]
+        if "la_running != 0u && la_circular_mode != 0u" in poll:
+            problems.append("port_uart_rx restates the stream condition at "
+                            "the call site again -- that duplication is how "
+                            "twenty-two diagnostics were written without it")
+
+    # --- A-FW-03 / B03 / B04 ------------------------------------------
+    if "la_overrun_decide" not in port:
+        problems.append("the two ring readers no longer share one overrun "
+                        "decision")
+    else:
+        if port.count("la_overrun_decide(") < 3:
+            problems.append("la_overrun_decide must be CALLED by both "
+                            "readers, not merely defined")
+        if "la_q_rpos = wpos;" in port:
+            problems.append("the RLE pump discards the whole ambiguous span "
+                            "again, destroying samples that sit "
+                            "unoverwritten behind the write cursor")
+    for law in ("r670 A-FW-03: an overrun with a live cursor keeps the newest ",
+                "r670 A-FW-03: a frozen cursor salvages nothing",
+                "r670 B04: kept plus lost accounts for every sample"):
+        if law not in stub:
+            problems.append("the port stub lost an executed overrun law: "
+                            + law)
+
+    # --- A-FW-07 ------------------------------------------------------
+    dac = read_text(os.path.join(FIRMWARE, "enf_dac.c")).decode("utf-8")
+    if "ENF_OutputQuiesceRecover" not in dac:
+        problems.append("the output-quiesce latch has no proof-based exit "
+                        "again; nine setters and no clearer means a power "
+                        "cycle is the only remedy")
+    else:
+        head = dac.find("uint8_t ENF_OutputQuiesceRecover")
+        rec = dac[head:dac.find("uint8_t ENF_DacCommand", head)]
+        if "dev->port->dac_stop(" not in rec or "dev->port->pwm_stop(" not in rec:
+            problems.append("recovery must COMMAND a stop on every output; "
+                            "clearing ENF_Device does not stop hardware")
+        if ("dev->port->dac_stop == NULL" not in rec
+                or "dev->port->pwm_stop == NULL" not in rec):
+            problems.append("recovery must refuse a port that offers no way "
+                            "to stop an output -- absence of a stop entry "
+                            "point proves nothing about the pins")
+        if "dev->output_quiesce_fault = 0u;" not in rec:
+            problems.append("recovery never actually lowers the latch")
+    host = read_text(os.path.join(FIRMWARE, "tests",
+                                  "test_host.c")).decode("utf-8")
+    # NB: these are C string literals wrapped across source lines, so the
+    # law is pinned by its first line only -- the part that names the
+    # CONDITION. Pinning the concatenated text would pin the wrapping.
+    for law in ("R670 A-FW-07: a stop that fails leaves the latch exactly ",
+                "R670 A-FW-07: an explicit STOP that succeeds everywhere ",
+                "R670 A-FW-07: a port that cannot stop an output can never "):
+        if law not in host:
+            problems.append("test_host.c lost an executed A-FW-07 law: "
+                            + law)
+    return problems
+
+
+def check_r670_linker_sdram_region():
+    """R670 (A-FW-08): the region the linter skipped.
+
+    tools/lint_linker_script.py validated DTCMRAM, ITCMRAM and RAM_D1
+    origins and never looked at SDRAM -- the one region with a known
+    wrong value. It ran on this exact file and returned 0 errors for
+    rounds, while docs/HW_TEMPLATE_REVIEW.md section 6 and enf_sdram.ld's
+    own header both recorded that the template said 0xC0100000 where FMC
+    bank 1 begins at 0xC0000000. A green linter is not evidence unless
+    you read what it iterates.
+
+    The script is corrected, and the linter now reads the bank from
+    enf.h rather than restating the number, so the two cannot drift.
+    """
+    problems = []
+    lint = read_text(os.path.join(ROOT, "tools",
+                                  "lint_linker_script.py")).decode("utf-8")
+    if "ENF_SDRAM_BASE" not in lint:
+        problems.append("lint_linker_script.py must read the bank base from "
+                        "enf.h, not hard-code it -- the header is the "
+                        "authority ENF_IN_SDRAM answers from")
+    if "SDRAM" not in lint:
+        problems.append("lint_linker_script.py skips the SDRAM region again")
+    ld = os.path.join(FIRMWARE, "reference", "LinkerScript_H743_owner.ld")
+    if os.path.exists(ld):
+        text = read_text(ld).decode("utf-8")
+        # Read the ASSIGNMENT, never the prose: the corrected script
+        # explains the old value in a comment, and a naive substring
+        # search would read that explanation as the defect.
+        sdram = re.search(r"SDRAM[^:\n]*:\s*ORIGIN\s*=\s*(0x[0-9A-Fa-f]+)",
+                          text)
+        if sdram is None:
+            problems.append("the owner linker script no longer declares an "
+                            "SDRAM region")
+        elif int(sdram.group(1), 16) != 0xC0000000:
+            problems.append("the owner linker script places SDRAM at %s; FMC "
+                            "bank 1 begins at 0xC0000000, so every placement "
+                            "is offset and the region runs past the end of "
+                            "the part" % sdram.group(1))
+        run = subprocess.run([sys.executable,
+                              os.path.join(ROOT, "tools",
+                                           "lint_linker_script.py"), ld],
+                             capture_output=True, text=True)
+        if run.returncode != 0:
+            problems.append("lint_linker_script.py reports errors on the "
+                            "owner script:\n" + (run.stdout or ""))
+    return problems
+
+
+CHECKS.extend([
+    ("R670 THE BATTERY HAD A COMPILER ALL ALONG. For 669 rounds "
+     "firmware/enf was checked by reading it -- the discipline the C# "
+     "tree forces, because there is no .NET here. Nothing forced it on "
+     "the C: the compiler is installed and run.sh takes thirty seconds. "
+     "So 633 checks asserted that run.sh still NAMES enf_dac.c four "
+     "times, while run.sh's own header warned that the audit's 8-byte "
+     "stack overwrite 'lived here for months because -O2 alone never "
+     "looked'. This builds and runs it instead: every assertion in the "
+     "shipping sources, under -Werror, again under ASan/UBSan, and on "
+     "both FFT backends.",
+     check_r670_firmware_executes),
+    ("R670 R-09 AN ADMISSION IS ONLY VALID AT A RATE. The decode budget "
+     "test refuses a slot set the core cannot sustain BEFORE the "
+     "capture -- and ran exactly once, inside DECODE_CONFIG, against "
+     "whatever sample rate happened to be set at that moment. SET_LOGIC "
+     "rewrites the rate freely afterwards and nothing re-checked, so "
+     "the refusal covered the ordering nobody uses and left the "
+     "ordinary one open. Four SPI slots: need 1048576 either way, "
+     "budget 5242880 at 1 MS/s and 262144 at 20 MS/s. Twenty times over "
+     "its own limit with decode_armed still 1.",
+     check_r670_decode_admission_rate),
+    ("R670 FOUR PORT DEFECTS A READER COULD NOT HAVE CAUGHT. A raw "
+     "UNALIGNED cache invalidate left standing in front of the aligning "
+     "helper that exists to prevent it -- correct data, discarded "
+     "neighbour line, invisible to any value check. A printf guard "
+     "installed at 1 of 23 blocking sites, when 13 ms of diagnostic "
+     "overruns a 6.5 ms ring budget. Two readers of ONE ring answering "
+     "ONE overrun two different ways, the queue path destroying samples "
+     "sitting unoverwritten behind the write cursor. And a latch with "
+     "nine setters and no clearer anywhere in the firmware, so one "
+     "failed stop disabled START, LA arm and MAXPERF until the power "
+     "was cycled.",
+     check_r670_firmware_output_laws),
+    ("R670 A-FW-08 A GREEN LINTER THAT SKIPPED THE BROKEN REGION. "
+     "lint_linker_script.py checked DTCMRAM, ITCMRAM and RAM_D1 origins "
+     "and never looked at SDRAM -- the only one that was wrong. It ran "
+     "on this exact script and reported 0 errors for rounds, while two "
+     "documents recorded that 0xC0100000 is a megabyte inside a bank "
+     "that starts at 0xC0000000, which also ran the declared region a "
+     "megabyte past the end of the part. Latent only because just "
+     "816 KB of 32 MB is tenanted.",
+     check_r670_linker_sdram_region),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

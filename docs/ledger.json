@@ -1,6 +1,6 @@
 {
  "updated": "2026-11-04",
- "commit": "R282.669",
+ "commit": "R282.670",
  "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
  "streams": [
@@ -21,8 +21,8 @@
   {
    "id": 3,
    "name": "LA / Digital Output / offload",
-   "done": 38,
-   "open": 18,
+   "done": 48,
+   "open": 8,
    "queued": 19
   }
  ],
@@ -351,6 +351,56 @@
    "row": "B16",
    "front": 3,
    "witness": "mirror_r669_cross_window.py"
+  },
+  {
+   "row": "R-09",
+   "front": 3,
+   "witness": "tools/firmware_host_battery.py"
+  },
+  {
+   "row": "A-FW-01",
+   "front": 3,
+   "witness": "tools/firmware_host_battery.py"
+  },
+  {
+   "row": "A-FW-03",
+   "front": 3,
+   "witness": "tools/firmware_host_battery.py"
+  },
+  {
+   "row": "A-FW-07",
+   "front": 3,
+   "witness": "tools/firmware_host_battery.py"
+  },
+  {
+   "row": "A-FW-08",
+   "front": 3,
+   "witness": "tools/firmware_host_battery.py"
+  },
+  {
+   "row": "A-FW-10",
+   "front": 3,
+   "witness": "tools/firmware_host_battery.py"
+  },
+  {
+   "row": "B01",
+   "front": 3,
+   "witness": "tools/firmware_host_battery.py"
+  },
+  {
+   "row": "B03",
+   "front": 3,
+   "witness": "tools/firmware_host_battery.py"
+  },
+  {
+   "row": "B04",
+   "front": 3,
+   "witness": "tools/firmware_host_battery.py"
+  },
+  {
+   "row": "B07",
+   "front": 3,
+   "witness": "tools/firmware_host_battery.py"
   }
  ],
  "disputed": [
@@ -1127,6 +1177,76 @@
    "front": 3,
    "closes": true,
    "work": "R669 CLOSES B16. Two defects in the bit-grid guide. First, `new DoubleCollection { 3.0, 3.0 }` was constructed inside the per-cell loop -- twice per bit cell, on every repaint, pan and zoom -- and DoubleCollection is a Freezable, so an unfrozen instance costs an allocation AND change-notification wiring for two constants that never change. One frozen static now serves them all, plus two more for the decoder guide one screen over, which had the same defect. Second, the cap `if (drawnBits >= 180) break;` was a silent abandonment. A cell is only drawn at 7.5 px or wider, so the legitimate maximum is the plot width divided by 7.5: a 1350 px plot gives exactly 180, which is what the literal was -- a measurement of one screen, frozen into a constant. A 1920 px plot can show 256 and lost 76 of them, 29 %, and a 2560 px plot lost 47 %, always from the right-hand side, so the operator read `no bit boundaries here` instead of `this drawing gave up`. A magic cap that is neither derived nor announced silently truncates on larger hardware. The budget is now derived from the plot width and the same minimum-cell constant the draw test uses, so the two cannot drift apart; it has a floor of 32 and a hard ceiling of 4096 so a degenerate layout cannot allocate without bound; and if anything is still skipped the guide SAYS so -- `bit grid truncated -- N more visible cell(s) not drawn (zoom in)`. A 10,000-cell benchmark on real hardware is listed in section 9-h."
+  },
+  {
+   "round": "R670",
+   "row": "R-09",
+   "front": 3,
+   "closes": true,
+   "work": "R670 CLOSES R-09, AND PROVES IT BY EXECUTION. The decode admission test is rate-dependent -- need <= budget(rate_hz) -- and it ran exactly ONCE, inside 0x25 DECODE_CONFIG, against whatever dev->logic.rate_hz happened to hold at that instant. 0x21 SET_LOGIC rewrites the rate freely afterwards, and logic_maxperf_transition rewrites it to 1000000 on leaving MAXPERF; neither re-checks, and decode_armed stays 1. So D8/R605's refusal protected the ordering 0x25-then-0x21 and left the ORDINARY one uncovered: choose the protocols, then turn the sample rate up. Measured against the real engine (build/r670/probe_r09.c, compiled and run): four SPI slots need 1048576 q16 either way, while the budget is 5242880 at 1 MS/s and 262144 at 20 MS/s -- accepted and refused, same slots, twenty times over its own limit, with 0x26 DECODE_READ proceeding to deliver the holed stream D8 exists to prevent. The admission now records the rate it was granted at (decode_armed_rate_hz) and 0x26 re-tests it: a rate that no longer fits is refused with the status 0x25 would have returned and the engine is disarmed, so the host must re-ask rather than retry blind; a rate that still fits simply re-grants the admission, because forbidding rate changes was never the law. Nine executed assertions in test_host.c cover both halves plus the refusal happening BEFORE the stream is drained; deleting the re-check turns four of them red."
+  },
+  {
+   "round": "R670",
+   "row": "A-FW-01",
+   "front": 3,
+   "closes": true,
+   "work": "R670 CLOSES A-FW-01. la_dcache_invalidate_span() is the correct helper: it masks the address down to a 32-byte line, extends the span to cover both partial ends, and exists because the Cortex-M7 invalidates whole lines -- handed an unaligned address it discards the ENTIRE line containing it, including the bytes BEFORE it, which belong to the previous chunk the CPU has already read and may still hold dirty. At six call sites the legacy raw SCB_InvalidateDCache_by_Addr(&la_buf_x[from], count) was still standing IN FRONT of that helper. `from` is a sample index, so the raw address is unaligned whenever the host reads anything but the first chunk: the exact hazard was performed, and then papered over by the correct second call. Every test passed, because the DATA ends up right; what is lost is a neighbouring cache line, visible only under cache pressure on real silicon. This is the defect class a reader cannot catch and a value check cannot catch -- only an observer of the HAL can. All six raw calls are deleted, and stub_impl.c now counts any invalidate whose address or length is not a multiple of 32. The count is zero across the whole suite; restoring the legacy line turns two executed assertions red."
+  },
+  {
+   "round": "R670",
+   "row": "A-FW-03",
+   "front": 3,
+   "closes": true,
+   "work": "R670 CLOSES A-FW-03. Two readers walk the same circular DMA ring -- port_logic_stream_read for the control plane and la_rle_pump_from_dbm for the streaming queue -- and both faced the identical hazard: NDTR and elapsed time cannot prove how many laps the DMA made, so past safe_cap the reader no longer knows WHICH samples it holds. Both computed safe_cap and est_samples with character-for-character identical arithmetic, and then disagreed about the conclusion: stream_read rescued the newest clean tail behind the write cursor and reported only the remainder as dropped, while the pump executed `la_q_rpos = wpos` and threw the entire window away -- destroying samples that were sitting unoverwritten in memory, the freshest in the ring and the least likely to be overwritten next. Same ring, same hazard, two answers. They now share la_overrun_decide. Writing it also produced the round's second compiler-found correction: the first version salvaged whenever the clock said samples had elapsed, and three EXISTING port-stub tests went red, because a frozen DMA cursor with 500 ms of elapsed time means nothing was written at all. The law that survives is sharper than the one I set out to write -- THE CLOCK SIZES THE LOSS, THE CURSOR WITNESSES THAT ANYTHING EXISTS -- and inventing a fresh tail out of the previous lap's bytes is fabrication, not recovery. Measured: 200 samples elapsed with a live cursor now yields 124 preserved and 76 reported lost, where it used to yield 0 and 200. The gap is still written BEFORE the salvaged suffix, so the host can still tell which side of the loss each sample came from."
+  },
+  {
+   "round": "R670",
+   "row": "A-FW-07",
+   "front": 3,
+   "closes": true,
+   "work": "R670 CLOSES A-FW-07. output_quiesce_fault means `this firmware no longer knows what the output pins are doing`. Nine sites raise it. Until this round NOT ONE site in the entire firmware lowered it -- the only code anywhere that set it back to zero was test_host.c, poking the struct directly. The header described this as `until a complete device AND port reset`, which documented the implementation rather than any physical necessity. The consequence was total and permanent: one failed stop disabled ADC START, LA arm, MAXPERF entry and every PWM enable for the remaining life of the session, and the operator's only remedy was the power switch. The latch is EPISTEMIC, not physical -- the hardware is not broken, the firmware lost track of it -- and knowledge can be re-established. ENF_OutputQuiesceRecover() does it the only honest way: it COMMANDS a stop on every DAC channel and every PWM output and pattern engine the port exposes, and lowers the latch only if every one of those commands reports success; a port missing a stop entry point proves nothing and keeps the latch. It is wired into the one frame whose entire purpose is to stop -- the DAC STOP frame, which enf_dac.c already allows through while the latch is up as a best-effort safety action. Six executed assertions cover the proof half, the refusal half (an injected stop failure) and the no-entry-point case."
+  },
+  {
+   "round": "R670",
+   "row": "A-FW-08",
+   "front": 3,
+   "closes": true,
+   "work": "R670 CLOSES A-FW-08. The owner linker script declared SDRAM at ORIGIN 0xC0100000 -- one megabyte inside a bank that begins at 0xC0000000 -- so every address the linker handed out was 1 MB from where the firmware believes the bank is, and the declared 32768K region ran 1 MB past the end of the 32 MB part. ENF_IN_SDRAM, the port's boot probe, answers from enf.h's ENF_SDRAM_BASE, so the two could disagree about whether a buffer had `reached SDRAM` at all. Two documents already recorded the error: docs/HW_TEMPLATE_REVIEW.md section 6 and the header of enf_sdram.ld. And tools/lint_linker_script.py -- which runs on this exact file -- reported `0 error(s)` for rounds, because its origin loop validated DTCMRAM 0x20000000, ITCMRAM 0x00000000 and RAM_D1 0x24000000 and never looked at SDRAM: it checked three regions and skipped the only one that was wrong. A GREEN LINTER IS NOT EVIDENCE UNLESS YOU READ WHAT IT ITERATES. The script is corrected, and the linter now READS the bank base and length from enf.h instead of restating them, so the script and the header cannot drift; it also reports a region that overruns the part. It was latent rather than live only because 816 KB of the 32 MB is tenanted today, which is precisely why nothing had caught it."
+  },
+  {
+   "round": "R670",
+   "row": "A-FW-10",
+   "front": 3,
+   "closes": true,
+   "work": "R670 CLOSES A-FW-10. R617 did the arithmetic correctly and then applied it to one place. printf() here is Cube's _write(), a BLOCKING HAL_UART_Transmit at 86.8 us per character at 115200 baud, and the raw logic ring tolerates only (depth - 256) / rate seconds without a drain: 32.6 ms at 2 MS/s, 13.1 ms at 5 MS/s, 6.5 ms at 10 MS/s. R617 guarded the ONE diagnostic that fires on a timer and left twenty-two HOST-COMMANDED ones untouched -- ENF_DAC_TestTones and its Stop, port_dac_stop, port_dac_sync_all, ENF_PWM_Setup, tones_repace. Starting a test tone while a capture runs is not an exotic sequence; it is the ordinary way an operator drives this instrument, and ENF_DAC_TestTones alone spends HAL_Delay(3) plus ~115 characters, about 13 ms, which overruns the 10 MS/s budget by itself. A guard installed at one of twenty-three sites is not a guard, it is an example. The predicate is named once (ENF_DIAG / diag_may_block) and all 27 runtime diagnostics go through it; only the boot-time reports in enf_crc_hw_init and la_pool_probe still say printf, because they run from ENF_Init before any capture can exist and their output is the only evidence the FMC bus came up. R617's own call site no longer restates the condition -- that duplication is exactly how the other twenty-two came to be written without it. AND SUPPRESSION IS COUNTED: a diagnostic that vanishes without trace is worse than a slow one, because the operator reads it as `no answer` rather than `not now`, so dac_diag_line reports the tally the moment the stream stops -- which is also when the answers become worth reading."
+  },
+  {
+   "round": "R670",
+   "row": "B01",
+   "front": 3,
+   "closes": true,
+   "work": "R670 CLOSES B01 with A-FW-01: the six raw unaligned invalidates are gone and the fake HAL now counts line-alignment violations, zero across the suite."
+  },
+  {
+   "round": "R670",
+   "row": "B03",
+   "front": 3,
+   "closes": true,
+   "work": "R670 CLOSES B03 with A-FW-03. The open item was `preservation without loss on board`, and that is now measured rather than argued: the RLE pump keeps the newest span the ring can still prove it holds instead of discarding everything -- 124 preserved and 76 lost where it used to be 0 and 200."
+  },
+  {
+   "round": "R670",
+   "row": "B04",
+   "front": 3,
+   "closes": true,
+   "work": "R670 CLOSES B04 with A-FW-03. The suffix and the gap are no longer undefined: one shared decision defines both, the gap is written before the suffix so ordering is readable, and an executed assertion checks conservation -- kept plus lost accounts for every sample the clock says arrived."
+  },
+  {
+   "round": "R670",
+   "row": "B07",
+   "front": 3,
+   "closes": true,
+   "work": "R670 CLOSES B07 with A-FW-10: one predicate for every runtime diagnostic, and a counted suppression so silence reads as busy rather than dead."
   }
  ],
  "baseline_history": {

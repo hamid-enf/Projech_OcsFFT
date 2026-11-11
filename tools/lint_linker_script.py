@@ -57,6 +57,12 @@ def emitted_sections(hdr):
     return out
 
 
+def secs_preview(ld):
+    """Output-section names, cheaply, before the full parse below."""
+    return [(m.group(1),) for m in
+            re.finditer(r"(?m)^[ \t]*(\.[\w.]+)[ \t]*(?:\([^)]*\))?[ \t]*:", ld)]
+
+
 def glob_matches(glob, name):
     """GNU ld input-section globbing: * and ? only."""
     rx = "^" + re.escape(glob).replace(r"\*", ".*").replace(r"\?", ".") + "$"
@@ -96,6 +102,68 @@ def main():
                 "without it nothing can be placed there" % want)
         elif mem[want][0] != addr:
             err("%s ORIGIN is 0x%08X, expected 0x%08X" % (want, mem[want][0], addr))
+
+    # ---- R670 (A-FW-08): the region this tool used to skip -------------
+    #
+    # The loop above checked three of the four regions this firmware
+    # places into. The fourth is SDRAM, and SDRAM is the ONLY one with a
+    # known-wrong origin: docs/HW_TEMPLATE_REVIEW.md section 6 and the
+    # header of enf_sdram.ld have both recorded, for many rounds, that
+    # the template says 0xC0100000 while FMC bank 1 begins at
+    # 0xC0000000. Two documents describing an error, a linter that runs
+    # on exactly this file, and the linter looked at every region except
+    # that one.
+    #
+    # The numbers are not repeated here. enf.h already names the bank
+    # (ENF_SDRAM_BASE / ENF_SDRAM_BYTES) and the port's ENF_IN_SDRAM
+    # probe decides at runtime whether a buffer really landed in it from
+    # those same two constants. If the script and the header disagree,
+    # the board's own boot report is answering a different question from
+    # the one the linker was asked - so the header is the authority and
+    # this reads it rather than restating it.
+    base = re.search(r"define\s+ENF_SDRAM_BASE\s+(0x[0-9A-Fa-f]+)", hdr)
+    size = re.search(r"define\s+ENF_SDRAM_BYTES\s+\(([^)]*)\)", hdr)
+    bank_base = int(base.group(1), 16) if base else None
+    bank_len = None
+    if size:
+        try:
+            bank_len = int(eval(size.group(1).replace("u", "")))  # noqa: S307
+        except Exception:
+            bank_len = None
+    if bank_base is None or bank_len is None:
+        err("enf.h no longer names ENF_SDRAM_BASE/ENF_SDRAM_BYTES - this "
+            "check reads the bank from the header on purpose; without them "
+            "it would have to hard-code the number the header owns.")
+    elif "SDRAM" not in mem:
+        if any(v[0] == ".sdram" or ".sdram" in v[0] for v in secs_preview(ld)):
+            err("a .sdram output section exists but MEMORY declares no SDRAM "
+                "region")
+        else:
+            note("MEMORY declares no SDRAM region (nothing is placed there "
+                 "in this script)")
+    else:
+        o, n = mem["SDRAM"]
+        if o != bank_base:
+            err("SDRAM ORIGIN is 0x%08X but enf.h says the bank starts at "
+                "0x%08X (ENF_SDRAM_BASE). Every address the linker hands out "
+                "is %+d bytes from where the firmware believes the bank is, "
+                "and ENF_IN_SDRAM - the port's boot probe - answers from the "
+                "HEADER, so the two can disagree about whether a buffer "
+                "'reached SDRAM' at all."
+                % (o, bank_base, o - bank_base))
+        if o + n > bank_base + bank_len:
+            over = (o + n) - (bank_base + bank_len)
+            err("SDRAM region ends at 0x%08X, which is %u KB past the end of "
+                "the %u MB bank (0x%08X). The linker will place into that "
+                "tail without complaint; the chip has nothing there. Today "
+                "only the first %u KB of the region is occupied, so this is "
+                "latent, not live - which is precisely why nothing has ever "
+                "caught it."
+                % (o + n, over // 1024, bank_len // (1024 * 1024),
+                   bank_base + bank_len, 816))
+        if o == bank_base and o + n <= bank_base + bank_len:
+            print("  OK  SDRAM 0x%08X +%u MB agrees with enf.h's bank"
+                  % (o, n // (1024 * 1024)))
 
     # ---- output sections and their globs --------------------------------
     # name -> (globs, region, is_noload, has_AT, body)

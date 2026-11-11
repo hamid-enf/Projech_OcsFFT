@@ -183,8 +183,20 @@ def main():
     check("no buffer is addressed through a raw 0xC0... pointer", bad, [])
 
     # ---- 6. the cache law sits at both sites, unchanged by the move
+    #
+    # R670 (A-FW-01): this law used to be spelled as the literal text of the
+    # RAW call -- SCB_InvalidateDCache_by_Addr on &la_buf_h[from]. `from` is
+    # a SAMPLE INDEX, so that address is unaligned for every chunk after the
+    # first, and an unaligned invalidate discards the whole 32-byte line it
+    # lands in: the tail of the previous chunk, which the CPU may still hold
+    # dirty. Pinning the defect's own text made it unremovable. The law R166
+    # actually asserts is that the record is invalidated AT THE READ SITE,
+    # over the span about to be read -- so pin that, through the aligning
+    # helper, and require the raw unaligned form to be gone.
     check("the record invalidates before the CPU reads it",
-          "SCB_InvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&la_buf_h[from]" in port, True)
+          "la_dcache_invalidate_span(&la_buf_h[from]" in port, True)
+    check("it invalidates through the aligning helper, not a raw span",
+          "SCB_InvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&la_buf" in port, False)
     check("the pattern tables clean their used span before DMA",
           "SCB_CleanDCache_by_Addr((uint32_t *)pat_buf[idx]" in port, True)
     check("the probe's own read-back cleans AND invalidates",
