@@ -150,5 +150,98 @@ namespace Enf.OcsFFT.Core.Signals
             LogicRateOffer offer = Current;
             return offer == null ? null : offer.VerdictFor(captureRateHz);
         }
+
+        // -------------------------------------------------------------
+        // R669 (B19): THE RETURN CHANNEL.
+        //
+        // R668 made the plan's number readable in the capture window.
+        // That closed half of the row and left the louder half open: the
+        // window that PLANS the output still knows nothing about the
+        // instrument that will have to watch it. An operator sets up a
+        // 250 kHz SPI burst in Digital Output while the Logic Analyzer
+        // sits at 1 MS/s; the LA says so, in the LA — in a status line
+        // the operator is not looking at, because they are looking at
+        // the window they are typing in. The warning exists and arrives
+        // in the wrong room.
+        //
+        // So the capture window publishes the rate it is ACTUALLY
+        // running, and the planning window can ask whether what it is
+        // about to emit can be resolved. Same slot discipline: one
+        // volatile value, null means "unknown", and nothing here
+        // commands anything.
+        // -------------------------------------------------------------
+
+        private static double _captureRateHz;
+        private static bool _captureRateKnown;
+
+        /// <summary>R669 (B19): the capture window reports the rate it is
+        /// really using. Passing a non-positive rate withdraws it — a
+        /// window that has stopped capturing must stop claiming a rate,
+        /// for the same reason a closed generator withdraws its offer.</summary>
+        public static void PublishCaptureRate(double captureRateHz)
+        {
+            if (!(captureRateHz > 0) || double.IsInfinity(captureRateHz))
+            {
+                Volatile.Write(ref _captureRateKnown, false);
+                Volatile.Write(ref _captureRateHz, 0.0);
+                return;
+            }
+            Volatile.Write(ref _captureRateHz, captureRateHz);
+            Volatile.Write(ref _captureRateKnown, true);
+        }
+
+        /// <summary>The last reported capture rate, or 0 when no capture
+        /// window has reported one.</summary>
+        public static double CaptureRateHz
+        {
+            get { return Volatile.Read(ref _captureRateKnown) ? Volatile.Read(ref _captureRateHz) : 0.0; }
+        }
+
+        /// <summary>R669 (B19): the PLANNING window's one call — the
+        /// mirror image of VerdictFor. Given the requirement this plan
+        /// is about to impose, can the instrument that is listening
+        /// actually resolve it? Returns null when there is nothing to
+        /// say: no capture rate has been reported, or the reported rate
+        /// already clears the target. The sentence names both numbers,
+        /// because a warning that does not say what to change is a
+        /// warning the operator has to go and investigate.</summary>
+        public static string CaptureVerdictFor(LogicRateOffer offer)
+        {
+            if (offer == null) return null;
+            if (!Volatile.Read(ref _captureRateKnown)) return null;
+            double rate = Volatile.Read(ref _captureRateHz);
+            if (!(rate > 0)) return null;
+            if (rate >= offer.PreferredRateHz) return null;
+            string head = rate < offer.MinimumRateHz
+                ? "THE LOGIC ANALYZER CANNOT RESOLVE THIS PLAN"
+                : "the logic analyzer is below the preferred rate for this plan";
+            return head + ": it is capturing at " + FormatHz(rate)
+                + " and this plan needs " + FormatHz(offer.MinimumRateHz)
+                + " at minimum, " + FormatHz(offer.PreferredRateHz)
+                + " to be comfortable. " + offer.Evidence;
+        }
+
+        /// <summary>R669 (B19): the rate the capture window should adopt
+        /// to satisfy the standing offer, or 0 when there is no offer.
+        /// This is the value behind "use the planned rate" — the link
+        /// the row asked for between the two windows' SETTINGS. It is
+        /// returned, never applied: the operator performs the change,
+        /// so an instrument's rate is never altered by another window
+        /// while a capture is running.</summary>
+        public static double SuggestedCaptureRateHz
+        {
+            get
+            {
+                LogicRateOffer offer = Current;
+                return offer == null ? 0.0 : offer.PreferredRateHz;
+            }
+        }
+
+        private static string FormatHz(double hz)
+        {
+            if (hz >= 1e6) return (hz / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " MS/s";
+            if (hz >= 1e3) return (hz / 1e3).ToString("0.###", CultureInfo.InvariantCulture) + " kS/s";
+            return hz.ToString("0.###", CultureInfo.InvariantCulture) + " S/s";
+        }
     }
 }

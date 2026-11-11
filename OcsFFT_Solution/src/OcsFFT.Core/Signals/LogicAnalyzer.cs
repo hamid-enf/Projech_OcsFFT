@@ -391,5 +391,45 @@ namespace Enf.OcsFFT.Core.Signals
             if (capture == null) throw new ArgumentNullException("capture");
             return Math.Abs(b - a) / capture.SampleRateHz;
         }
+
+        /// <summary>R669 (A-PC-02): the elapsed time between two retained
+        /// samples ACROSS the record's measured seams.
+        ///
+        /// SecondsBetween above answers a different question than the one
+        /// the marker readout was asking. It returns the time that was
+        /// RECORDED between a and b. Across a seam the two differ by the
+        /// whole hole: a burst record that dropped 3 s between two
+        /// captures still holds those two captures back to back, so the
+        /// subtraction says the edges are microseconds apart while they
+        /// happened seconds apart. The exporters have known this since
+        /// R667 — LogicGap.ElapsedIndex walks the seams and both CSV and
+        /// VCD stamp with it — and the screen did not, so the same pair
+        /// of edges had two different answers in the same product, and
+        /// the one the operator saw first was the wrong one.
+        ///
+        /// Returns NaN when a seam between the two samples was NEVER
+        /// MEASURED. That is the honest answer and the reason this is a
+        /// separate method: an unmeasured hole makes the true interval
+        /// unknowable, and the recorded interval is a LOWER BOUND, not a
+        /// measurement. A caller that wants the bound can still ask
+        /// SecondsBetween for it, by name.</summary>
+        public static double ElapsedSecondsBetween(LogicCapture capture, long a, long b,
+            int[] seams, long[] gaps)
+        {
+            if (capture == null) throw new ArgumentNullException("capture");
+            if (b < a) { long t = a; a = b; b = t; }
+            long span = b - a;
+            if (seams != null && seams.Length > 0)
+            {
+                if (!Enf.OcsFFT.Core.Capture.LogicGap.Aligned(seams, gaps)) return double.NaN;
+                for (int i = 0; i < seams.Length; i++)
+                {
+                    if (seams[i] <= a || seams[i] > b) continue;   // the hole is outside (a, b]
+                    if (!Enf.OcsFFT.Core.Capture.LogicGap.IsKnown(gaps[i])) return double.NaN;
+                    span += gaps[i];
+                }
+            }
+            return span / capture.SampleRateHz;
+        }
     }
 }

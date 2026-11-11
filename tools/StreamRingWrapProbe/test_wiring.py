@@ -14,7 +14,13 @@ def check(stage, ui):
         and 'AddIndexAccounting(pumpMoved, stage.PumpedSamples, ref accountingSaturated)' in stop
         and 'AddIndexAccounting(dropped, tap.OverflowDroppedSamples, ref accountingSaturated)' in stop
         and 'AddIndexAccounting(dropped, stagingDropped, ref accountingSaturated)' in stop
-        and '!accountingSaturated) return "";' in stop
+        # R669 (F9): this used to pin '!accountingSaturated) return "";'.
+        # The trailing 'return "";' was the F9 defect -- a clean run
+        # returning the empty string the caller refuses to log -- so the
+        # law required the silence it was never about. Its subject is
+        # that SATURATION disqualifies the clean verdict, which is the
+        # clause itself.
+        and '&& !accountingSaturated)' in stop
         and stop.count('One or more accounting totals are lower bounds (counter saturation).')==2)
 def main():
     stage=STAGE.read_text(encoding='utf-8-sig');ui=UI.read_text(encoding='utf-8-sig')
@@ -28,7 +34,7 @@ def main():
         (stage,ui.replace('AddIndexAccounting(pumpMoved, stage.PumpedSamples, ref accountingSaturated)','pumpMoved + stage.PumpedSamples',1)),
         (stage,ui.replace('AddIndexAccounting(dropped, tap.OverflowDroppedSamples, ref accountingSaturated)','dropped + tap.OverflowDroppedSamples',1)),
         (stage,ui.replace('AddIndexAccounting(dropped, stagingDropped, ref accountingSaturated)','dropped + stagingDropped',1)),
-        (stage,ui.replace('!accountingSaturated) return "";','true) return "";',1)),
+        (stage,ui.replace('&& !accountingSaturated)','&& true)',1)),
         (stage,ui.replace('One or more accounting totals are lower bounds (counter saturation).','All totals are exact.',1)),
     ]
     for i,(a,b) in enumerate(mutations,1):

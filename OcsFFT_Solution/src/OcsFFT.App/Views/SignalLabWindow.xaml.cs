@@ -94,6 +94,23 @@ namespace Enf.OcsFFT.App.Views
         // engine owns every drop of math (mirror-pinned); WaveOutSpeaker
         // is the thin winmm pump. Null = chart-only play.
         private SpeakerEngine _speakerEngine;
+
+        /// <summary>R669 (SL-21): the audition's imaging budget, in the
+        /// status line that already admits to resampling. Empty when the
+        /// engine is not interpolating (passthrough, or the decimating
+        /// FIR path, which is genuinely band-limited).</summary>
+        private string SpeakerImagingNote()
+        {
+            SpeakerEngine engine = _speakerEngine;
+            if (engine == null) return "";
+            double suppression = engine.ImageSuppressionDb;
+            if (!(suppression > 0)) return "";
+            return " · upsample imaging: first image "
+                + suppression.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+                + " dB under the tone, passband droop "
+                + engine.PassbandDroopDb.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+                + " dB";
+        }
         private WaveOutSpeaker _speaker;
 
         // R215 (ENF: "play for a duration"): the TIMED run state. The
@@ -1422,7 +1439,16 @@ namespace Enf.OcsFFT.App.Views
                                 recipe.SampleRateHz)) + " S/s" +
                             (recipe.SampleRateHz != SpeakerEngine.DeviceRateHz
                                 ? " (resampled to " + Format.Points(SpeakerEngine.DeviceRateHz) + " S/s)"
-                                : "") + " → " + _speaker.DeviceName + ".";
+                                : "")
+                            // R669 (SL-21): name the cost of that resample.
+                            // The word "resampled" was the whole disclosure,
+                            // and upsampling was documented as incapable of
+                            // aliasing — it is not. Below the device rate the
+                            // linear interpolator leaves the source's images
+                            // in the audio band; at 8 kS/s the first one sits
+                            // about 4.3 dB under the tone it accompanies.
+                            + SpeakerImagingNote()
+                            + " → " + _speaker.DeviceName + ".";
                     }
                 }
 

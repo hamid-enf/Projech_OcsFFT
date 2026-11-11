@@ -1494,7 +1494,26 @@ namespace Enf.OcsFFT.App.Views
                 // advice that outlives its subject is worse than none.
                 try
                 {
-                    LogicRateExchange.Publish(SpiLoopbackAdvice.Offer(plan));
+                    LogicRateOffer spiOffer = SpiLoopbackAdvice.Offer(plan);
+                    LogicRateExchange.Publish(spiOffer);
+                    // R669 (B19): and ask the return question here, in
+                    // the window the operator is actually typing in. The
+                    // LA has been able to see this plan since R668; the
+                    // plan could not see the LA, so the one warning that
+                    // mattered was printed in the room nobody was
+                    // looking at.
+                    string laVerdict = LogicRateExchange.CaptureVerdictFor(spiOffer);
+                    if (!string.IsNullOrEmpty(laVerdict) && _encVerdictText != null)
+                    {
+                        _encVerdictText.Text += "\n" + laVerdict
+                            + " Set the Logic Analyzer to "
+                            + LogicRateExchange.SuggestedCaptureRateHz.ToString(
+                                "0", CultureInfo.InvariantCulture)
+                            + " Hz (it reports "
+                            + LogicRateExchange.CaptureRateHz.ToString(
+                                "0", CultureInfo.InvariantCulture)
+                            + " Hz now).";
+                    }
                 }
                 catch (Exception)
                 {

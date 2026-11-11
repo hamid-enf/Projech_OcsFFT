@@ -1,4 +1,4 @@
-# SCOPE OPTION AUDIT — the complete oscilloscope-panel option inventory (R255-a, 2026-10-01)
+﻿# SCOPE OPTION AUDIT — the complete oscilloscope-panel option inventory (R255-a, 2026-10-01)
 
 > **ENF's ruling (2026-10-01):** «یک لیست کاملی از اپشن‌های بخش اوسیلوسکوپ رو برای خودت
 > بچینی، هر اپشنی که موجوده، و اونو کامل بررسی و دیباگش بکنی» — build the complete option
@@ -321,6 +321,67 @@ whoever wrote the call site.
 | 26 | Configure an SPI plan in Digital Output, then open the Logic Analyzer at 4× the bit clock | A-PC-11 | the LA status line carries `CAPTURE RATE BELOW THE OUTPUT PLAN` with `4.0×` in it |
 | 27 | Raise the LA capture rate to 10× | A-PC-11 | the line disappears entirely — a diagnostic that persists when nothing is wrong is the failure mode this row was closed to avoid |
 | 28 | Close the Digital Output window, or switch its plan to non-SPI | A-PC-11 | the offer is WITHDRAWN and the LA stops reporting against it; a stale offer outliving its producer would be worse than no offer |
+
+
+### 9-h. R669's bench: eight disagreements and two silences
+
+R669 closed ten rows against 146 laws and 35 controlled reverts. Eight
+of the ten share one shape — a quantity that was right in one window
+and wrong in another — and for that shape a mirror is unusually
+strong, because it can run BOTH paths over the same input and print
+the difference as a number. What it cannot do is decide which path
+the hardware agrees with. The other two rows, `B9` and `F9`, are the
+opposite case: they are about what the product says when nothing goes
+wrong, and nothing going wrong is exactly the condition this sandbox
+cannot arrange.
+
+A note on what R669 is NOT claiming. For `B8` the mirror proves that
+one raw band cannot be correct for two channels at different probe
+attenuations, and that the detector now receives a band per channel.
+It does not prove that 0.200 V is the right band for any real probe,
+or that the front end's own noise sits under it. For `SL-21` the DFT
+is computed on the engine's arithmetic, not on the engine's output
+through a sound card. For `B16` the pixel thresholds are the ones the
+drawing code already used; whether 7.5 px is legible on a 4K panel is
+a question for eyes. For `B11` the forward model is the planner's own
+model run in the other direction — it proves internal consistency,
+which is precisely what was missing, and not that the DAC lands where
+the model says.
+
+| # | Step | Row | Expected |
+|---|------|-----|----------|
+| 1 | Setup & Hold trigger, clock on a 1X probe and data on a 10X probe, Hysteresis set to 0.200 V | B8 | the band applied to the data line is ~655 raw counts and to the clock ~6554 — the box now has an effect on this family at all, which it did not before |
+| 2 | The same, with a deliberately chattering data edge (slow slew, light load) | B8 | one violation is reported per real edge; with Hysteresis at 0 the same edge reports three |
+| 3 | The same, with both probes at 1X | B8 | the two bands coincide — the per-channel conversion must not introduce a difference where the hardware has none |
+| 4 | Swap the probes between the clock and data inputs mid-session | B8 | the bands swap with them; a band that follows the CHANNEL rather than the probe would survive this test unnoticed |
+| 5 | Signal Lab DAC sweep 0 → 3.2 V with the calibration GainTrim at 0.90, measuring the pin with a DMM | B11 | the pin tops out near 2.97 V and the summary says so; the old build printed `pin 0.00..3.20 V` for the same physical output |
+| 6 | The same sweep with an identity trim | B11 | no clip, and the summary's achieved range matches the DMM to within an LSB |
+| 7 | The same sweep with a trim ABOVE unity (e.g. 1.05) on a request near zero | B11 | clipping at the BOTTOM rail is attributed the same way; the mirror only exercises the top |
+| 8 | Play an 8 kS/s 3.5 kHz tone through the speaker path at 48 kS/s, with a spectrum analyser on the output | SL-21 | a tone at 3.5 kHz about 5.7 dB down and an image at 4.5 kHz about 4.3 dB below it. **If the bench shows no image at 4.5 kHz, the imaging model is wrong and SL-21 must reopen** |
+| 9 | The same material through the decimating FIR path (96 → 48 kS/s) | SL-21 | no image, and the status line reports 0.0 dB for both figures |
+| 10 | Listen to step 8 on a monitor speaker | SL-21 | the image is audible as roughness; this row began as a listening complaint and should end as one |
+| 11 | Feed the Logic Analyzer's Manchester demo into the hardware decoder with the convention set to IEEE 802.3 | B24 | `ENF` decodes as `ENF`; the shipped build returned `0xBA 0xB1 0xB9` |
+| 12 | The same stream with the convention switched to G.E. Thomas | B24 | the complement comes back — the switch must still be able to be WRONG, or it is not reading the stream |
+| 13 | Replay all 26 recorded vectors against the board's decoder | B24 / R-08 | 26/26, with the CAN-FD frame yielding 0xC893 as the product computes it |
+| 14 | Start a capture, STOP it, then let a stale unstamped feed arrive from a slow producer | B9 | the chunk is refused, the lock report counts 1 feed and its sample total, and the NEXT run's trace is clean |
+| 15 | The same, with a stamped feed from the retired run | B9 | also refused, also counted — the two paths must agree, which is the half that was already silent |
+| 16 | A live run with both feed paths active | B9 | zero refusals and no late-feed line in the report at all; a counter that prints `0` on every clean run is how operators learn to stop reading it |
+| 17 | Tear down the window while a feed is mid-flight, 50 times | B9 | no stale samples and no UI lock; the teardown race is the part no host-side model can reach |
+| 18 | A complete clean acquisition, then read the log | F9 | one line stating zero loss WITH the sample count that earns it, and the words identifying it as a host-side account taken before the device STOP |
+| 19 | An acquisition with a deliberately induced overrun | F9 | the loss is stated with its numerator in the same format — the clean and the lossy verdict must be the same KIND of sentence |
+| 20 | An acquisition where the device reports a tail loss AFTER the host STOP | F9 | the host-side line and the device's own report disagree, visibly. **This is the step that decides whether F9's scope note is honest or merely cautious** |
+| 21 | Set an SPI plan in Digital Output, then open the Logic Analyzer at 1 MS/s | B19 | BOTH windows warn, and the Digital Output window names the rate to set (10 MS/s) and the rate in force (1 MS/s) |
+| 22 | Raise the LA to 10 MS/s | B19 | both fall silent in the same repaint; a lagging window is a stale verdict |
+| 23 | Close the Logic Analyzer | B19 | the capture rate is withdrawn and the planning window stops asserting one |
+| 24 | Capture across a real 3 s acquisition gap, place markers either side, compare the readout with the exported CSV | A-PC-02 | the two agree; before this round they differed by a factor of about 3750 |
+| 25 | The same with a gap the firmware could not measure | A-PC-02 | the readout shows `≥` and the words `unknown — the interval is a lower bound`, and the CSV agrees that it is unmeasured |
+| 26 | Load an OLD capture file saved before seam lengths were recorded | A-PC-02 | the readout degrades to the lower bound rather than inventing a number — this path is residue and is the most likely place for the row to reopen |
+| 27 | On a free licence, request 150 kS/s live | B-10 | denied naming `DeviceStreaming`, as before |
+| 28 | On a free licence, request 2 MS/s live | B-10 | denied naming `HighSpeedCapture`, and the message says the rate ALSO needs it — the old build promised the full device here |
+| 29 | Buy device streaming only, then request 2 MS/s | B-10 | still denied, for the second feature, with no surprise — the row exists because this sequence used to be a surprise |
+| 30 | Open a decoded capture on a 1920 px wide window and count the bit-grid cells | B16 | the grid reaches the right-hand edge; the shipped build stopped after 180 of 256 |
+| 31 | The same on a 2560 px window | B16 | the grid still reaches the edge, or says how many cells it did not draw |
+| 32 | Zoom to 10,000 visible cells and pan continuously for 30 s | B16 | the guide truncates WITH its message, the frame time stays flat, and the allocation rate does not scale with cell count |
 
 
 ## 10. Roadmap (post-panel-debug)

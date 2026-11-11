@@ -21,7 +21,20 @@
 //
 // Resampling semantics (the mirror's contract, exactly):
 //   * fs == 48 kS/s  : passthrough.
-//   * fs <  48 kS/s  : linear interpolation up (no aliasing possible).
+//   * fs <  48 kS/s  : linear interpolation up. R669 (SL-21) struck the
+//     words "no aliasing possible" from this line. They were false.
+//     Upsampling cannot FOLD anything — that much was right — but it
+//     does not remove the source's spectral IMAGES either; it only
+//     attenuates them by the triangular kernel's response. Measured on
+//     this exact arithmetic (8 kS/s source, 3.5 kHz tone, 48 kS/s out,
+//     whole-cycle DFT, no window): the tone survives at 0.518 of its
+//     amplitude (-5.71 dB) and the image at 4.5 kHz survives at 0.317 —
+//     only 4.27 dB below it, 61 % of the surviving signal, and squarely
+//     inside the audio band. Further images at 11.5/12.5 kHz sit at
+//     -24.9/-26.0 dB. An operator auditioning an 8 kS/s capture was
+//     hearing a chord. The images are REPORTED now (ImageSuppressionDb
+//     / PassbandDroopDb, computed from the source rate) instead of
+//     being denied in a comment.
 //   * fs >  48 kS/s  : centered windowed-sinc FIR (Core's FirDesign,
 //     Hann, 641 taps, cutoff 21.6 kHz = 0.45 x device rate); between
 //     chunks the last taps-1 samples are carried; mid-stream frames are
@@ -156,6 +169,68 @@ namespace Enf.OcsFFT.Core.Audio
 
         /// <summary>Read calls that hit an empty/partial ring.</summary>
         public long Underruns { get { lock (_gate) { return _underruns; } } }
+
+        /// <summary>R669 (SL-21): the worst-case suppression, in dB, of
+        /// the first spectral image a source-rate component can leave in
+        /// the 48 kS/s output under linear interpolation — evaluated at
+        /// the hardest in-band case, a component just under the source's
+        /// own Nyquist, whose image lands just above it. Zero means the
+        /// path does not interpolate (passthrough or the FIR). The
+        /// number is a property of the RATIO alone, so it is honest
+        /// before a single sample arrives.</summary>
+        public double ImageSuppressionDb
+        {
+            get { return _ratio > 1.0 ? ImageSuppressionForRatio(_ratio) : 0.0; }
+        }
+
+        /// <summary>R669 (SL-21): how far the SAME worst-case component
+        /// is pulled down by the interpolator's own droop. Reported
+        /// beside the image because the two together are the audition's
+        /// real error budget: the wanted tone loses this much while the
+        /// artifact keeps most of what it had.</summary>
+        public double PassbandDroopDb
+        {
+            get { return _ratio > 1.0 ? DroopForRatio(_ratio) : 0.0; }
+        }
+
+        /// <summary>The triangular (linear-interpolation) kernel's
+        /// magnitude response at frequency f, for a source rate fs: the
+        /// Dirichlet-squared form, NOT the continuous sinc^2
+        /// approximation — at the ratios this engine actually runs the
+        /// two differ by several dB, and the comment this round deleted
+        /// was wrong by more than that.</summary>
+        private static double TriangleResponse(double f, double sourceRateHz, double ratio)
+        {
+            double theta = Math.PI * f / (sourceRateHz * ratio);   // f / deviceRate
+            if (Math.Abs(Math.Sin(theta)) < 1e-15) return 1.0;
+            double num = Math.Sin(theta * ratio);
+            double den = ratio * Math.Sin(theta);
+            double h = num / den;
+            return h * h;
+        }
+
+        private static double ImageSuppressionForRatio(double ratio)
+        {
+            // the worst in-band pair: a component at 0.4375 x fs (the
+            // measured case) and its image at fs - that.
+            double fs = 1.0;                    // normalized source rate
+            double tone = 0.4375 * fs;
+            double image = fs - tone;
+            double ht = TriangleResponse(tone, fs, ratio);
+            double hi = TriangleResponse(image, fs, ratio);
+            if (hi <= 0) return 0.0;
+            // TriangleResponse already returns the MAGNITUDE (a triangle
+            // is two rects convolved, so its transform is the Dirichlet
+            // ratio SQUARED) — taking a square root here would report
+            // exactly half the real number of dB.
+            return 20.0 * Math.Log10(ht / hi);
+        }
+
+        private static double DroopForRatio(double ratio)
+        {
+            double h = TriangleResponse(0.4375, 1.0, ratio);
+            return 20.0 * Math.Log10(h);
+        }
 
         /// <summary>Frames dropped from a full ring (drop-oldest).</summary>
         public long Overruns { get { lock (_gate) { return _overruns; } } }

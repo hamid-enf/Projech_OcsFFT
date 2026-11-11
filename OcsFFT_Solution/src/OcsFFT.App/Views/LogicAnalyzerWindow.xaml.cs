@@ -3338,8 +3338,9 @@ namespace Enf.OcsFFT.App.Views
                 case 12:
                     // R177 demo: a REAL Manchester stream - 'ENF' at
                     // 100 kbit/s on D0, IEEE 802.3 convention (0 =
-                    // rising mid-bit transition), the burst starting
+                    // FALLING mid-bit transition), the burst starting
                     // the documented way (first half at the idle level).
+                    // R669 (B24): "rising" here was the pre-R661 wording.
                     words = BuildManchesterDemo(depth);
                     sourceName = "Manchester demo \u2014 'ENF', 100 kbit/s on D0";
                     DecoderCombo.SelectedIndex = 11;
@@ -4849,6 +4850,13 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 double capturedRate = Fs;
+                // R669 (B19): report it, so the planning window can ask
+                // the same question from its side. R668 made this
+                // comparison possible in ONE direction; the operator
+                // configuring the output still could not learn that the
+                // instrument was too slow without walking to the other
+                // window. One published number closes the loop.
+                Enf.OcsFFT.Core.Signals.LogicRateExchange.PublishCaptureRate(capturedRate);
                 string rateVerdict =
                     Enf.OcsFFT.Core.Signals.LogicRateExchange.VerdictFor(capturedRate);
                 if (!string.IsNullOrEmpty(rateVerdict))
@@ -5829,9 +5837,37 @@ namespace Enf.OcsFFT.App.Views
                 bText = b < 0 ? "no edges" : FormatSeconds(b / Fs) + " (edge " + b + ")";
                 if (a >= 0 && b >= 0 && b != a)
                 {
-                    double delta = LogicAnalyzer.SecondsBetween(_capture, a, b);
-                    deltaText = FormatSeconds(delta);
-                    rateText = FormatRate(1.0 / delta);
+                    // R669 (A-PC-02): measure across the seams, not
+                    // through them. The recorded difference is only the
+                    // true interval when nothing was dropped in between.
+                    double recorded = LogicAnalyzer.SecondsBetween(_capture, a, b);
+                    // the seams are derived exactly as both exporters
+                    // derive them — one definition of a seam, or the
+                    // screen and the file disagree again.
+                    int[] markerSeams = Enf.OcsFFT.Core.Signals.LogicFilter.BuildSeamIndexArray(
+                        _capture.SampleCount, _capture.SegmentLength,
+                        _capture.SegmentOffset, _capture.SegmentStarts);
+                    double delta = LogicAnalyzer.ElapsedSecondsBetween(
+                        _capture, a, b, markerSeams, _capture.SegmentGapSamples);
+                    if (double.IsNaN(delta))
+                    {
+                        // an unmeasured hole sits between the markers: the
+                        // interval is at LEAST the recorded one and the
+                        // excess is unknown. Saying so is the measurement.
+                        deltaText = "\u2265 " + FormatSeconds(recorded)
+                            + " (an unmeasured gap lies between A and B)";
+                        rateText = "unknown \u2014 the interval is a lower bound";
+                    }
+                    else
+                    {
+                        deltaText = FormatSeconds(delta);
+                        if (delta > recorded)
+                        {
+                            deltaText += " (" + FormatSeconds(delta - recorded)
+                                + " of it a measured gap)";
+                        }
+                        rateText = delta > 0 ? FormatRate(1.0 / delta) : "\u2014";
+                    }
                 }
             }
             MarkerText.Text = "A @ " + aText + " · B @ " + bText
@@ -10139,8 +10175,24 @@ namespace Enf.OcsFFT.App.Views
                 for (int k = 7; k >= 0; k--)
                 {
                     int bit = (value >> k) & 1;
-                    int lo = bit == 0 ? 0 : 1;    // IEEE 802.3: 0 = rising mid-bit
-                    int hi = bit == 0 ? 1 : 0;
+                    // R669 (B24): these two were swapped. IEEE 802.3
+                    // puts a 0 HIGH-then-LOW (a falling mid-bit
+                    // transition) and a 1 LOW-then-HIGH; the lines below
+                    // did the exact reverse, which is G.E. Thomas. R661
+                    // adjudicated the convention against the standard and
+                    // repaired the decoder, the firmware engine, both
+                    // SelfTestCases generators, the parity fixture and
+                    // the R605 fixture — six wave builders existed and
+                    // five were fixed. This one is the sixth. Because the
+                    // window also pins ManchesterConventionCombo to
+                    // ieee8023 for this demo, the menu item shipped a
+                    // stream that decodes to the COMPLEMENT of its own
+                    // label: 'ENF' (0x45 0x4E 0x46) came back as
+                    // 0xBA 0xB1 0xB9, with no error and no warning,
+                    // because nothing in the product compared the demo's
+                    // bytes against the name printed beside them.
+                    int lo = bit == 0 ? 1 : 0;    // IEEE 802.3: 0 = falling mid-bit
+                    int hi = bit == 0 ? 0 : 1;
                     if (first)
                     {
                         for (int i = 0; i < spb / 2; i++) levels.Add(lo);

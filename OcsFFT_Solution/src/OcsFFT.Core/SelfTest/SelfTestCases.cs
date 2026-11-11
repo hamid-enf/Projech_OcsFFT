@@ -28299,7 +28299,9 @@ VAL_ 300 Bbb 0 ""x"" ;
     // rising edge, WS=0 is LEFT in the Philips format (one-clock MSB
     // delay) and the LEFT-JUSTIFIED format inverts the polarity
     // (WS=1 is left, no delay); Manchester's mid-bit transition carries
-    // the data (IEEE 802.3: 0 = rising; G.E. Thomas: the inverse);
+    // the data (IEEE 802.3: 0 = FALLING; G.E. Thomas: the inverse —
+    // R669 (B24) corrected this comment, which still carried the
+    // pre-R661 wording the engine below had already stopped obeying);
     // SMBus PEC is CRC-8 poly 0x07 init 0 over ALL message bytes
     // including the address bytes, words are little-endian, and the
     // reserved addresses are the Table 4 set.
@@ -28415,7 +28417,7 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(enf.Error == null && enf.Rows.Count == 3
                 && enf.Rows[0].Kind == "byte" && enf.Rows[0].Text == "0x45 'E'"
                 && enf.Rows[1].Text == "0x4E 'N'" && enf.Rows[2].Text == "0x46 'F'",
-                "manchester round-trip: 'ENF' MSB-first, IEEE 802.3 (0 = rising mid-bit), UART-shaped rows",
+                "manchester round-trip: 'ENF' MSB-first, IEEE 802.3 (0 = falling mid-bit), UART-shaped rows",
                 enf.Error ?? ("rows " + enf.Rows.Count));
             SelfTest.Check(Math.Abs(enf.Rows[0].StartSeconds - 5e-6) < 1e-12
                 && Math.Abs(enf.Rows[0].EndSeconds - 85e-6) < 1e-12

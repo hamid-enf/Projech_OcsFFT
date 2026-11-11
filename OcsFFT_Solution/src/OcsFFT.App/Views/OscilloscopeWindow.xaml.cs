@@ -8484,10 +8484,42 @@ namespace Enf.OcsFFT.App.Views
                 rateChanges = AddIndexAccounting(rateChanges, tap.ObservedRateChanges, ref accountingSaturated);
             }
             dropped = AddIndexAccounting(dropped, stagingDropped, ref accountingSaturated);   // R251m: staging losses are the run's losses (the account names one number)
+            // R669 (F9): a clean run used to return "" here, and the
+            // caller only logs a non-empty string. So the run that lost
+            // nothing produced NO RECORD AT ALL — while the run whose
+            // summary THREW produced the sentence "accounting is
+            // unavailable". Success was silent and failure spoke, which
+            // means silence could not be read: "no loss" and "nobody
+            // looked" were the same observation. The row's open item is
+            // literally zero-loss, and zero-loss was the one verdict
+            // this function could not express.
+            //
+            // A clean run now states the claim WITH its numerator: how
+            // many samples were moved to earn it. A zero beside a zero
+            // is not evidence; a zero beside 48 million samples is.
             if (gaps == 0 && gapSamples == 0 && dropped == 0 && duplicates == 0 && invalidRateFrames == 0 && rateChanges == 0
                 && invalidIndexFrames == 0 && invalidIndexSamples == 0 && estimatedIndexFrames == 0
                 && !gapsAtLeast && !gapSamplesAtLeast && !invalidIndexAtLeast && !estimatedIndexAtLeast
-                && !accountingSaturated) return "";
+                && !accountingSaturated)
+            {
+                if (stages.Length == 0 && taps.Length == 0)
+                {
+                    // nothing was carrying samples: there is no claim to
+                    // make, and pretending otherwise would be the same
+                    // defect pointing the other way.
+                    return "";
+                }
+                return "Device stream accounting — no gaps, no overflow drops, no duplicate frames, "
+                    + "no invalid-rate or invalid-index frames and no estimated indices, over "
+                    + pumpMoved.ToString("#,0", CultureInfo.InvariantCulture)
+                    + " sample(s) moved through " + stages.Length.ToString(CultureInfo.InvariantCulture)
+                    + " stage(s) and " + taps.Length.ToString(CultureInfo.InvariantCulture)
+                    + " tap(s), with " + pumpStaged.ToString("#,0", CultureInfo.InvariantCulture)
+                    + " staged undrained at retirement. "
+                    + "This is a HOST-SIDE account taken before the device STOP: it certifies that "
+                    + "nothing was lost between the wire and this window, NOT that the board sent "
+                    + "everything it digitized. The physical tail remains uncertified.";
+            }
             return "Device stream accounting — " + (gapsAtLeast ? "at least " : "") + gaps + " gap(s) / "
                 + (gapSamplesAtLeast ? "at least " : "") + gapSamples
                 + " gap sample(s), " + dropped + " overflow-dropped, " + duplicates
@@ -19649,8 +19681,21 @@ namespace Enf.OcsFFT.App.Views
 
         private double RawHysteresis()
         {
+            return RawHysteresisFor(_trigChannel);
+        }
+
+        /// <summary>R669 (B8): the panel's band in the raw scale of ONE
+        /// NAMED channel. The knob is a single number in display volts;
+        /// what that number means in raw counts depends on the channel it
+        /// is applied to, so a family that judges two channels must ask
+        /// twice. Returning the trigger channel's answer for the data
+        /// channel would scale the band by the ratio of the two probe
+        /// factors — silently, and in whichever direction happens to be
+        /// wrong.</summary>
+        private double RawHysteresisFor(int channel)
+        {
             if (_trigHyst <= 0 || _chanCfg == null || _chanCfg.Length == 0) return 0;
-            int ch = Math.Max(0, Math.Min(_chanCfg.Length - 1, _trigChannel));
+            int ch = Math.Max(0, Math.Min(_chanCfg.Length - 1, channel));
             double raw = _chanCfg[ch].RawDeltaFromVolts(_trigHyst);
             return raw > 0 ? raw : 0;
         }
@@ -19717,9 +19762,19 @@ namespace Enf.OcsFFT.App.Views
                     if (_sources[dataChannel].SampleRateHz != sampleRateHz)
                         throw new InvalidOperationException("Setup & hold needs matching channel sample rates.");
                     _setupHoldDataChannel = dataChannel;
+                    // R669 (B8): the Hysteresis knob used to stop at this
+                    // literal zero. Setup & hold is the family that needs
+                    // it MOST — it judges two lines and a violation is
+                    // declared from an edge on either, so one chattering
+                    // edge manufactures a violation that never happened.
+                    // The band is converted TWICE, once per channel,
+                    // because the clock and the data have independent
+                    // volts-to-raw scales (R654's conversion, applied to
+                    // the data channel's own config).
                     _setupHoldFeed = new SetupHoldFeed(new SetupHoldTrigger(
                         sampleRateHz, _shSetup, _shHold, rawLevel,
-                        _chanCfg[dataChannel].TriggerLevelFromVolts(_shDataLevel), 0, _trigEdge));
+                        _chanCfg[dataChannel].TriggerLevelFromVolts(_shDataLevel),
+                        RawHysteresis(), RawHysteresisFor(dataChannel), _trigEdge));
                     return _setupHoldFeed;
                 }
                 default:

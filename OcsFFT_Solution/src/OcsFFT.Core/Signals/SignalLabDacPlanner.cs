@@ -61,8 +61,29 @@ namespace Enf.OcsFFT.Core.Signals
         public int EffectivePoints;
         public double VrefVolts;
         public double AppliedDcBiasVolts;
+        /// <summary>The range the recipe ASKED the pin for, before the
+        /// calibration trim and before quantization.</summary>
         public double MinPinVolts;
         public double MaxPinVolts;
+        /// <summary>R669 (B11): the range the pin will ACTUALLY produce —
+        /// the quantized, clamped DAC command run FORWARD through the
+        /// same physical model the pre-compensation inverted
+        /// (V_pin = V_cmd x GainTrim + OffsetVolts). With an identity
+        /// trim these equal the request to within one LSB; with a real
+        /// trim they are the only honest answer, because a command the
+        /// register cannot hold is a request the pin never sees.</summary>
+        public double MinAchievedPinVolts;
+        public double MaxAchievedPinVolts;
+        /// <summary>R669 (B11): the worst |achieved - requested| over the
+        /// table. Quantization alone keeps this near half an LSB; a
+        /// clipped command makes it arbitrarily large.</summary>
+        public double WorstPinErrorVolts;
+        /// <summary>R669 (B11): true when the clipping exists only
+        /// because the trim moved the command out of the register's
+        /// range — the request itself fitted. This is the case the old
+        /// summary could not express: an in-range "pin 0.00..3.30 V"
+        /// printed beside a clip count.</summary>
+        public bool TrimCausedClipping;
         public int ClippedCount;
         public double PreSeamRatio;
         public double PostSeamRatio;
@@ -538,6 +559,45 @@ namespace Enf.OcsFFT.Core.Signals
             int clipped;
             ushort[] codes = DacClock.EncodeCodes(cmdVolts, vrefVolts, 12, out clipped);
 
+            // R669 (B11): close the loop. Up to here minV/maxV describe
+            // the TARGET and the codes describe the pre-compensated
+            // COMMAND — two different domains, and the summary printed
+            // the first while the clip counter counted the second. An
+            // operator with a GainTrim of 0.90 asking for a full 0..3.3 V
+            // swing gets commands up to 3.667 V, which the 12-bit
+            // register cannot hold: the plan clipped, and still reported
+            // "pin 0.00..3.30 V" because that is what was asked for.
+            // Run the quantized codes FORWARD through the pin's own
+            // model and report what the pin does.
+            double achievedMin = double.PositiveInfinity;
+            double achievedMax = double.NegativeInfinity;
+            double worstErr = 0.0;
+            for (int i = 0; i < codes.Length; i++)
+            {
+                double cmdQuant = codes[i] / 4096.0 * vrefVolts;
+                double pin = applyDacTrim
+                    ? cmdQuant * dacCal.GainTrim + dacCal.OffsetVolts
+                    : cmdQuant;
+                if (pin < achievedMin) achievedMin = pin;
+                if (pin > achievedMax) achievedMax = pin;
+                double err = Math.Abs(pin - pinVolts[i]);
+                if (err > worstErr) worstErr = err;
+            }
+            // did the REQUEST fit the register on its own?
+            int clippedWithoutTrim = 0;
+            if (applyDacTrim && clipped > 0)
+            {
+                for (int i = 0; i < effectivePoints; i++)
+                {
+                    double code = Math.Round(pinVolts[i] / vrefVolts * 4096.0);
+                    if (code < 0 || code > 4095) clippedWithoutTrim++;
+                }
+            }
+            result.TrimCausedClipping = applyDacTrim && clipped > 0 && clippedWithoutTrim == 0;
+            result.MinAchievedPinVolts = achievedMin;
+            result.MaxAchievedPinVolts = achievedMax;
+            result.WorstPinErrorVolts = worstErr;
+
             result.Ok = true;
             result.TargetLoopHz = loopHz;
             result.EffectivePoints = effectivePoints;
@@ -591,15 +651,27 @@ namespace Enf.OcsFFT.Core.Signals
             string routeName = plan.Route == SignalLabDacRoute.SumAB
                 ? ("Math " + MathOpLabel(plan.MathOp))
                 : RouteLabel(plan.Route);
-            double vMinClamped = Math.Max(0.0, Math.Min(plan.VrefVolts, plan.MinPinVolts));
-            double vMaxClamped = Math.Max(0.0, Math.Min(plan.VrefVolts, plan.MaxPinVolts));
+            // R669 (B11): print the ACHIEVED range. The old line clamped
+            // the REQUESTED range into [0, Vref] for display, which is
+            // exactly the operation that hid the clip: a request outside
+            // the register was silently pulled back inside and shown as
+            // if the pin had obeyed. The achieved range needs no clamp —
+            // it was computed from codes that are already in range.
+            double vMinClamped = plan.MinAchievedPinVolts;
+            double vMaxClamped = plan.MaxAchievedPinVolts;
             string calTag = plan.DacCalibrated ? " · CAL-TRIM" : "";
+            string trimClip = plan.TrimCausedClipping
+                ? (" · TRIM EXCEEDS THE REGISTER (the request fitted; the trimmed command does not — asked "
+                    + plan.MinPinVolts.ToString("0.00", CultureInfo.InvariantCulture) + ".."
+                    + plan.MaxPinVolts.ToString("0.00", CultureInfo.InvariantCulture) + " V, worst error "
+                    + (plan.WorstPinErrorVolts * 1000.0).ToString("0", CultureInfo.InvariantCulture) + " mV)")
+                : "";
             return routeName + " · f_out " + freq + " (" + err + ") · "
                 + plan.EffectivePoints.ToString(CultureInfo.InvariantCulture) + " pts @ " + fs
                 + " (PSC=" + c.Psc + ", ARR=" + c.Arr + ") · pin "
                 + vMinClamped.ToString("0.00", CultureInfo.InvariantCulture) + ".."
                 + vMaxClamped.ToString("0.00", CultureInfo.InvariantCulture) + " V"
-                + seam + calTag + clip + spec;
+                + seam + calTag + clip + trimClip + spec;
         }
 
         private static string FormatHz(double hz)

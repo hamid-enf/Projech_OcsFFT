@@ -58,9 +58,32 @@ namespace Enf.OcsFFT.Licensing
 
     public static class AcquisitionPolicy
     {
-        /// <summary>The free-tier live-rate ceiling (mirrors FreeLimits —
-        /// kept as a private copy so the reasons stay in sync).</summary>
-        private const double HighSpeedThresholdHz = 1000000.0;
+        /// <summary>R669 (B-10): the HIGH-SPEED feature threshold — the
+        /// rate above which DeviceStreaming alone is not enough and
+        /// HighSpeedCapture is additionally required.
+        ///
+        /// Its old summary read "the free-tier live-rate ceiling
+        /// (mirrors FreeLimits — kept as a private copy so the reasons
+        /// stay in sync)". Every clause of that was false. It is not the
+        /// free ceiling (FreeLimits.LiveSampleRateHz is 100 kS/s, a
+        /// TENTH of this). It mirrors nothing — it is an independent
+        /// literal. And nothing kept the two in sync, because there was
+        /// no mechanism that could: a comment is not a constraint. Two
+        /// ceilings sat ten times apart while the code claimed they were
+        /// the same number.</summary>
+        public const double HighSpeedThresholdHz = 1000000.0;
+
+        /// <summary>R669 (B-10): the relationship the old comment
+        /// asserted and could not enforce, as something answerable.
+        /// The free ceiling must sit at or below the high-speed
+        /// threshold, or the rate ladder is incoherent: a free user
+        /// would be allowed past a rate that a PAID streaming edition
+        /// is refused. Exposed so the self-test can ask, rather than
+        /// left as prose for a reader to believe.</summary>
+        public static bool RateLadderIsCoherent()
+        {
+            return FreeLimits.LiveSampleRateHz <= HighSpeedThresholdHz;
+        }
 
         public static PolicyDecision Check(Edition edition, DeviceCapabilities caps, AcquisitionRequest request)
         {
@@ -132,12 +155,27 @@ namespace Enf.OcsFFT.Licensing
             }
             if (request.SampleRateHz > FreeLimits.LiveSampleRateHz)
             {
+                // R669 (B-10): name the WHOLE ladder when the request
+                // clears more than one rung. The old sentence always
+                // ended "device streaming unlocks the full device",
+                // which is true at 150 kS/s and false at 2 MS/s —
+                // above the high-speed threshold, DeviceStreaming
+                // unlocks the device only as far as this constant, and
+                // the operator discovers the second paywall after
+                // paying for the first. A denial that understates what
+                // is required is an upsell, not an explanation.
+                bool alsoNeedsHighSpeed = request.SampleRateHz > HighSpeedThresholdHz
+                    && !EditionFeatures.Contains(edition, FeatureId.HighSpeedCapture);
                 return PolicyDecision.Deny("The free edition streams up to "
                     + FreeLimits.LiveSampleRateHz.ToString("0.#", CultureInfo.InvariantCulture)
                     + " Hz live (requested "
                     + request.SampleRateHz.ToString("0.#", CultureInfo.InvariantCulture)
-                    + " Hz) — device streaming unlocks the full device.",
-                    FeatureId.DeviceStreaming);
+                    + " Hz) — device streaming unlocks the full device"
+                    + (alsoNeedsHighSpeed
+                        ? (" up to " + HighSpeedThresholdHz.ToString("0.#", CultureInfo.InvariantCulture)
+                            + " Hz; this rate ALSO needs the high-speed-capture feature.")
+                        : ".")
+                    , alsoNeedsHighSpeed ? FeatureId.HighSpeedCapture : FeatureId.DeviceStreaming);
             }
             return PolicyDecision.Allow("free live streaming within the free limits");
         }

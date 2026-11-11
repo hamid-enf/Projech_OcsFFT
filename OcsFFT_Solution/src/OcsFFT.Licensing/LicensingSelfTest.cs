@@ -53,6 +53,27 @@ namespace Enf.OcsFFT.Licensing
                 "Free: 1 MS/s live is denied by the free rate limit (the channel rule fires first — documented order)",
                 freeFast.Reason);
 
+            // ---- R669 (B-10): the rate LADDER, not one rung ----------------
+            SelfTest.Check(AcquisitionPolicy.RateLadderIsCoherent(),
+                "R669 (B-10): the free ceiling sits at or below the high-speed threshold "
+                + "— the relationship the old comment asserted and nothing enforced");
+            // exactly at the threshold: DeviceStreaming alone is still enough
+            PolicyDecision freeAtThreshold = AcquisitionPolicy.Check(Edition.Free, sim,
+                Request(AcquisitionPolicy.HighSpeedThresholdHz, "CH1"));
+            SelfTest.Check(!freeAtThreshold.Allowed
+                && freeAtThreshold.FeatureNeeded == FeatureId.DeviceStreaming,
+                "R669 (B-10): at the threshold the free denial still names device streaming only",
+                freeAtThreshold.Reason);
+            // above it: TWO features are missing and the denial says so
+            PolicyDecision freeAboveThreshold = AcquisitionPolicy.Check(Edition.Free, sim,
+                Request(2000000.0, "CH1"));
+            SelfTest.Check(!freeAboveThreshold.Allowed
+                && freeAboveThreshold.FeatureNeeded == FeatureId.HighSpeedCapture
+                && freeAboveThreshold.Reason.Contains("high-speed-capture"),
+                "R669 (B-10): above the threshold the free denial names the SECOND paywall too "
+                + "— it used to promise that device streaming 'unlocks the full device' at any rate",
+                freeAboveThreshold.Reason);
+
             // ---- feature gates ----------------------------------------------
             PolicyDecision freeDigital = AcquisitionPolicy.Check(Edition.Free, simDigital,
                 Request(100000.0, "SPI"));

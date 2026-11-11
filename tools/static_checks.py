@@ -30370,8 +30370,19 @@ def check_r23_setup_hold_surface_round():
 
     # (3) the wiring: the VISIBLE row and combo feed case 11's ctor (the
     # clock level IS the level row's rawLevel; the clock edge IS _trigEdge)
+    #
+    # R669 (B8): this law used to pin the ctor tail as one literal string,
+    # "...TriggerLevelFromVolts(_shDataLevel), 0, _trigEdge)". The "0" in
+    # the middle of it was the hysteresis argument -- i.e. the B8 defect,
+    # frozen inside a law about something else entirely, where it read as
+    # part of the wiring this check exists to protect. A law that pins a
+    # line's exact SHAPE holds every byte of that line still, including
+    # the bytes it was never about. R23's subject is which INPUTS reach
+    # case 11, so it now names those inputs one at a time and says
+    # nothing about the arguments between them.
     for tok in ("sampleRateHz, _shSetup, _shHold, rawLevel,",
-                "_chanCfg[dataChannel].TriggerLevelFromVolts(_shDataLevel), 0, _trigEdge)"):
+                "_chanCfg[dataChannel].TriggerLevelFromVolts(_shDataLevel)",
+                "_trigEdge));"):
         if tok not in scope:
             problems.append("the case-11 ctor wiring lost %r (R23 -- the visible inputs must be the wired inputs)" % tok)
 
@@ -44836,8 +44847,12 @@ def check_mso_fresh_capture_contract():
         "returned planner": (plan, ('if (returnedWords < 1)', '!IsPositiveFinite(digitalRateHz)',
             '!IsPositiveFinite(analogRateHz)', 'grid.CoveringSourceSamples(returnedWords',
             'grid.CoveringGridTicks(returnedWords', 'samples = Math.Max(MinSamples, projected);')),
-        "feed stamp": (feed, ('if (header != null && (header.RunId != _msoRingRunId',
-            '|| !ScopeTapHub.IsFeedStillActive(header))) return false;',
+        # R669 (B9): the first two pins were the verbatim pre-R669 guard,
+        # whose leading 'header != null &&' exempted the unstamped feed
+        # from the run check. Both refusal branches are named instead.
+        "feed stamp": (feed, ('if (header == null)',
+            'else if (header.RunId != _msoRingRunId',
+            '|| !ScopeTapHub.IsFeedStillActive(header))',
             'if (_msoLastSubscriptionEpoch != subscriptionEpoch',
             '|| !SameMsoIdentity(_msoLastFeedHeader, header)',
             '|| !SameObservedFrontEnd(_frontEnd, frontEnd))', '_msoEpochStart = _written;',
@@ -44888,8 +44903,20 @@ def check_mso_fresh_capture_contract():
         for pin in pins:
             if pin not in text:
                 problems.append("fresh MSO %s guard lost: %s" % (label, pin))
-    feed_order = ('if (header != null && (header.RunId != _msoRingRunId',
-                  '|| !ScopeTapHub.IsFeedStillActive(header))) return false;',
+    # This is an ORDER law: every refusal must be decided BEFORE the feed
+    # is stamped, and the stamp must land before the samples are appended.
+    #
+    # R669 (B9): the first two entries used to be the single expression
+    # 'if (header != null && (header.RunId != _msoRingRunId' and
+    # '|| !ScopeTapHub.IsFeedStillActive(header))) return false;'. That
+    # leading 'header != null &&' WAS the B9 defect -- it exempted the
+    # unstamped feed from the run check instead of rejecting it -- and
+    # pinning the expression verbatim meant this law required the defect
+    # to stay. The law's subject is the ORDER, not the shape, so it now
+    # names both refusal branches and leaves their internals alone.
+    feed_order = ('if (header == null)',
+                  'else if (header.RunId != _msoRingRunId',
+                  '|| !ScopeTapHub.IsFeedStillActive(header))',
                   '_msoEpochStart = _written;', '_msoLastFeedHeader = header;',
                   '_ring.AddRange(chunk);', '_frontEnd = frontEnd;')
     positions = [feed.find(pin) for pin in feed_order]
@@ -45186,7 +45213,13 @@ def check_mso_coherent_snapshot_contract():
         rules = (
             ("clear", "internal void Clear(long runId)", ("lock (_gate)", advance, "_ring.RemoveHead(")),
             ("gap", "internal bool NoteGapStamped(", ("lock (_gate)", "|| !ScopeTapHub.IsFeedStillActive(expected))) return false;", advance, "_wireGapSeq++;")),
-            ("feed", "internal bool CopyInStamped(", ("lock (_gate)", "|| !ScopeTapHub.IsFeedStillActive(header))) return false;", advance, "_msoEpochStart = _written;", "_ring.AddRange(chunk);")),
+            # R669 (B9): the feed rule's refusal token was the verbatim
+            # tail "...IsFeedStillActive(header))) return false;" of a
+            # guard that began "header != null &&" -- the B9 defect. This
+            # rule is about ORDER (refuse, then version, then mutate), so
+            # it pins the active-feed test itself and not the shape of
+            # the statement that was wrapped around it.
+            ("feed", "internal bool CopyInStamped(", ("lock (_gate)", "|| !ScopeTapHub.IsFeedStillActive(header))", advance, "_msoEpochStart = _written;", "_ring.AddRange(chunk);")),
             ("marker", "internal bool MarkFrontEndUnverifiedStamped(", ("lock (_gate)", "observedSubscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch) return false;", advance, "_msoEpochStart = _written;", "_frontEnd = null;")),
         )
         for label, signature, tokens in rules:
@@ -48444,6 +48477,102 @@ def check_r668_queue_bounds():
                                     "mirror_r668_queue_bounds.py"))
 
 
+def check_r669_trigger_bands():
+    """R669 (book row B8): the Hysteresis knob reached eleven of the
+    twelve trigger families. Setup & Hold -- the family that judges TWO
+    lines and declares a violation from an edge on EITHER of them, so
+    the family most exposed to a chattering edge -- was constructed
+    with a literal 0, and the box sitting on the panel did nothing at
+    all. The second half is the one a single field could not express:
+    a band is a number of RAW counts, and raw counts mean different
+    volts on different channels, so one band is correct for at most one
+    of the two lines. On a 1X clock and a 10X data probe the same raw
+    number is a 10x different band in volts: the mirror measures the
+    dirty data edge counting 3 transitions at zero band, 1 under its
+    own converted band, and 0 under the clock's. The trigger now holds
+    a band per channel, the detector takes it as a parameter and is
+    static so it cannot reach a shared field, and the window converts
+    twice. Mirror: mirror_r669_trigger_bands.py (26 laws),
+    control-verified on five reverts."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r669_trigger_bands.py"))
+
+
+def check_r669_domain_truth():
+    """R669 (book rows B11, SL-21, B24): three claims made in the wrong
+    domain. The DAC planner pre-compensates for the calibration trim
+    and encodes the COMMAND, but reported the TARGET range -- clamped
+    into [0, Vref] for display, which is precisely the operation that
+    hid the overshoot. GainTrim 0.90 with a 3.2 V request drives a
+    3.556 V command the register cannot hold; the pin lands at
+    2.9693 V, 231 mV low, under a printed "pin 0.00..3.20 V" beside an
+    unexplained clip count. The speaker contract claimed upsampling had
+    "no aliasing possible": folding no, images yes. Measured by
+    whole-cycle DFT on the engine's own arithmetic, an 8 kS/s 3.5 kHz
+    tone played at 48 kS/s keeps 0.518 of its amplitude while its image
+    at 4.5 kHz keeps 0.317 -- 4.27 dB under the surviving tone, 61 % of
+    it, in the audio band. And R661 adjudicated the Manchester
+    convention and repaired five wave builders; a sixth existed, the
+    Logic Analyzer's own demo source, which emitted Thomas polarity
+    under an IEEE 802.3 label and pinned the convention combo to match,
+    so the menu item shipped a stream decoding to the complement of its
+    own name: 'ENF' came back as 0xBA 0xB1 0xB9. Mirror:
+    mirror_r669_domain_truth.py (35 laws), control-verified on eight
+    reverts."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r669_domain_truth.py"))
+
+
+def check_r669_late_and_loss():
+    """R669 (book rows B9, F9): the two halves of an unverifiable STOP.
+    The tap hub's late-feed guard opened with `header != null`, so the
+    one path that cannot prove which run it belongs to -- the unstamped
+    compatibility feed -- was the one path never checked, and a chunk
+    arriving after STOP was appended to whatever run came next. Both
+    paths also refused SILENTLY, so a teardown that leaked produced a
+    stale trace and no evidence of its origin. The other half is the
+    opposite shape: the stream accounting returned "" when every
+    counter was zero and the caller only logs a non-empty string, so a
+    clean run produced NO RECORD while a summary that threw produced
+    the sentence "accounting is unavailable". Success was silent and
+    failure spoke, which made silence unreadable -- "no loss" and
+    "nobody looked" were the same observation, and zero-loss was the
+    one verdict the function could not express. It is stated now, with
+    the sample count that earns it and the host-side limit that bounds
+    it. Mirror: mirror_r669_late_and_loss.py (25 laws),
+    control-verified on six reverts."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r669_late_and_loss.py"))
+
+
+def check_r669_cross_window():
+    """R669 (book rows B19, A-PC-02, B-10, B16): four numbers that
+    existed in one place and were needed in another. R668 let the Logic
+    Analyzer read the Digital Output window's planned rate; the
+    planning window still knew nothing about the instrument that would
+    watch it, so the warning that mattered printed in the room the
+    operator was not in -- the exchange answers both ways now, and the
+    rate to adopt is a value rather than a sentence to retype.
+    LogicGap.ElapsedIndex has walked the measured seams since R667 and
+    both exporters stamp with it; the SCREEN divided a sample
+    difference by the rate, so across a 3 s hole the same two edges
+    read 800 us on screen and 3.0008 s in the exported file -- a factor
+    of 3751 between two answers in one product. AcquisitionPolicy's
+    high-speed threshold was documented as "the free-tier live-rate
+    ceiling (mirrors FreeLimits -- kept in sync)" while being neither:
+    100 kS/s against 1 MS/s, mirroring nothing, with the consequence
+    that a free user at 2 MS/s was told device streaming "unlocks the
+    full device" and met a second paywall after paying for the first.
+    And the bit-grid guide allocated a dash pattern per line and capped
+    itself at a literal 180 cells -- exactly right for a 1350 px plot,
+    so a 1920 px plot silently dropped 29 % of its visible cells and a
+    2560 px plot 47 %. Mirror: mirror_r669_cross_window.py (60 laws),
+    control-verified on sixteen reverts. All four R669 mirrors: 146
+    laws, 35/35 reverts caught."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r669_cross_window.py"))
+
+
 CHECKS.extend([
     ("R667 A SEAM WITH NO SIZE, AND EVERY SEQUENCE LAW INSIDE "
      "`if (sid >= 1)`. Four independent paths discarded samples and only "
@@ -48557,6 +48686,64 @@ CHECKS.extend([
      "stream. And the 8x/10x SPI sampling advice, correct since R499, "
      "reached the Logic Analyzer only through the operator's memory.",
      check_r668_queue_bounds),
+    ("R669 ELEVEN OF TWELVE TRIGGER FAMILIES HEARD THE HYSTERESIS "
+     "KNOB. The twelfth was Setup & Hold -- the family that judges TWO "
+     "lines and declares a violation from an edge on EITHER, so the "
+     "one most exposed to a chattering edge -- and it was built with a "
+     "literal 0. The deeper half: a band is RAW COUNTS, and raw counts "
+     "mean different volts per channel, so a single field cannot be "
+     "right for both lines. On a 1X clock and a 10X data probe the "
+     "same 0.200 V band is 6553.6 counts and 655.4 counts; the same "
+     "dirty data edge counts 3 transitions at zero band, 1 under its "
+     "own band, and 0 under the clock's -- the opposite failure, "
+     "equally silent. Two bands now, one per channel, with the "
+     "detector static so it cannot reach a shared field.",
+     check_r669_trigger_bands),
+    ("R669 THREE CLAIMS MADE IN THE WRONG DOMAIN. The DAC planner "
+     "encodes the pre-compensated COMMAND and reported the TARGET "
+     "range, clamped into [0, Vref] for display -- the one operation "
+     "that could hide the failure applied to the one number that "
+     "could reveal it: GainTrim 0.90 turns a 3.2 V request into a "
+     "3.556 V command the register cannot hold, the pin lands at "
+     "2.9693 V (231 mV low), and the summary printed an in-range "
+     "sweep beside an unexplained clip count. The speaker contract "
+     "said upsampling had 'no aliasing possible' -- folding no, "
+     "images yes: an 8 kS/s 3.5 kHz tone at 48 kS/s keeps 0.518 of "
+     "its amplitude while its 4.5 kHz image keeps 0.317, only 4.27 dB "
+     "under it and 61 % of it, in band. And R661 fixed five Manchester "
+     "wave builders; the sixth, the LA's own demo, shipped 'ENF' "
+     "decoding as 0xBA 0xB1 0xB9 under a label that said IEEE 802.3.",
+     check_r669_domain_truth),
+    ("R669 A GUARD THAT SKIPPED THE ONE PATH IT COULD NOT IDENTIFY, "
+     "AND A CLEAN RUN THAT SAID NOTHING. The late-feed guard opened "
+     "with `header != null`, so the unstamped compatibility feed -- "
+     "precisely the path that cannot name its run -- was never "
+     "checked, and a chunk arriving after STOP landed in the next "
+     "run's ring; both paths refused silently, leaving a stale trace "
+     "with no evidence of its origin. The mirror image: the stream "
+     "accounting returned '' when every counter was zero, while a "
+     "summary that THREW returned a sentence. Success was silent and "
+     "failure spoke, so silence could not be read -- 'no loss' and "
+     "'nobody looked' were the same observation, and zero-loss was "
+     "the single verdict the function could not express. It is stated "
+     "now, with the sample count that earns it and the host-side "
+     "limit that bounds it.",
+     check_r669_late_and_loss),
+    ("R669 FOUR NUMBERS THAT EXISTED IN ONE PLACE AND WERE NEEDED IN "
+     "ANOTHER. R668 let the capture window read the plan; the "
+     "PLANNING window still could not see the instrument, so the "
+     "warning printed in the room the operator was not in -- the "
+     "exchange answers both ways now. The exporters have walked the "
+     "measured seams since R667 and the SCREEN had not: across a 3 s "
+     "hole the same two edges read 800 us on screen and 3.0008 s in "
+     "the file, a factor of 3751 between two answers in one product. "
+     "The high-speed threshold was documented as the free ceiling it "
+     "is ten times larger than, 'kept in sync' by nothing, so a free "
+     "user at 2 MS/s was promised the full device and met a second "
+     "paywall after paying for the first. And the bit-grid guide "
+     "capped at a literal 180 cells -- exactly a 1350 px plot -- so a "
+     "1920 px plot dropped 29 % of its visible cells in silence.",
+     check_r669_cross_window),
 ])
 
 

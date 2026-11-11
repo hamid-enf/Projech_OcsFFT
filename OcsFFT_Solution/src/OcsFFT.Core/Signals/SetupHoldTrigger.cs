@@ -47,7 +47,14 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly long _holdSamples;
         private readonly double _clockLevel;
         private readonly double _dataLevel;
-        private readonly double _hysteresis;
+        // R669 (B8): ONE band cannot serve two channels. The clock
+        // rides the trigger channel and the data rides a second channel,
+        // and each channel has its own volts-to-raw scale (probe x,
+        // range, offset). A single raw band is therefore the correct
+        // band for at most one of them: on a 1X clock and a 10X data
+        // probe the same raw number is a 10x different band in volts.
+        private readonly double _clockHysteresis;
+        private readonly double _dataHysteresis;
         private readonly TriggerEdge _clockEdge;
 
         private int _clockState;      // -1 below, 0 unknown, +1 above
@@ -58,23 +65,39 @@ namespace Enf.OcsFFT.Core.Signals
         private bool _haveLastIndex;
         private long _lastIndex;
 
+        /// <summary>The historical shape: one band for both lines. Kept
+        /// so existing callers compile; it is correct only when the two
+        /// channels share a scale.</summary>
         public SetupHoldTrigger(double sampleRateHz, double setupSeconds,
             double holdSeconds, double clockLevel, double dataLevel,
             double hysteresis, TriggerEdge clockEdge)
+            : this(sampleRateHz, setupSeconds, holdSeconds, clockLevel,
+                dataLevel, hysteresis, hysteresis, clockEdge)
+        {
+        }
+
+        /// <summary>R669 (B8): a band per channel, each already converted
+        /// into ITS OWN channel's raw scale by the caller.</summary>
+        public SetupHoldTrigger(double sampleRateHz, double setupSeconds,
+            double holdSeconds, double clockLevel, double dataLevel,
+            double clockHysteresis, double dataHysteresis, TriggerEdge clockEdge)
         {
             NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (double.IsNaN(clockLevel) || double.IsInfinity(clockLevel))
                 throw new ArgumentOutOfRangeException("clockLevel");
             if (double.IsNaN(dataLevel) || double.IsInfinity(dataLevel))
                 throw new ArgumentOutOfRangeException("dataLevel");
-            if (double.IsNaN(hysteresis) || double.IsInfinity(hysteresis) || hysteresis < 0)
-                throw new ArgumentOutOfRangeException("hysteresis");
+            if (double.IsNaN(clockHysteresis) || double.IsInfinity(clockHysteresis) || clockHysteresis < 0)
+                throw new ArgumentOutOfRangeException("clockHysteresis");
+            if (double.IsNaN(dataHysteresis) || double.IsInfinity(dataHysteresis) || dataHysteresis < 0)
+                throw new ArgumentOutOfRangeException("dataHysteresis");
             _sampleRateHz = sampleRateHz;
             _setupSamples = DurationSamples(setupSeconds, sampleRateHz, "setupSeconds");
             _holdSamples = DurationSamples(holdSeconds, sampleRateHz, "holdSeconds");
             _clockLevel = clockLevel;
             _dataLevel = dataLevel;
-            _hysteresis = hysteresis;
+            _clockHysteresis = clockHysteresis;
+            _dataHysteresis = dataHysteresis;
             _clockEdge = clockEdge;
             Reset();
         }
@@ -107,10 +130,10 @@ namespace Enf.OcsFFT.Core.Signals
             // the data edge detector runs first: a transition on THIS
             // sample must be visible to the setup window of a clock edge
             // on the SAME sample (the closed-right rule above)
-            bool dataEdgeNow = DetectEdge(ref _dataState, data, _dataLevel, EdgeDir.Either);
+            bool dataEdgeNow = DetectEdge(ref _dataState, data, _dataLevel, _dataHysteresis, EdgeDir.Either);
             if (dataEdgeNow) _lastDataEdge = index;
 
-            bool clockEdgeNow = DetectEdge(ref _clockState, clock, _clockLevel,
+            bool clockEdgeNow = DetectEdge(ref _clockState, clock, _clockLevel, _clockHysteresis,
                 _clockEdge == TriggerEdge.Falling ? EdgeDir.Falling
                     : _clockEdge == TriggerEdge.Both ? EdgeDir.Either
                     : EdgeDir.Rising);
@@ -167,10 +190,11 @@ namespace Enf.OcsFFT.Core.Signals
         /// constant 3.3 V on both lines fired at 0). The seed law: no
         /// edge without a KNOWN start side — the law the other engines
         /// (Pulse, Window, Runt, Rule, Coupled) already carry.</summary>
-        private bool DetectEdge(ref int state, double sample, double level, EdgeDir dir)
+        private static bool DetectEdge(ref int state, double sample, double level,
+            double hysteresis, EdgeDir dir)
         {
-            bool above = sample > level + _hysteresis;
-            bool below = sample < level - _hysteresis;
+            bool above = sample > level + hysteresis;
+            bool below = sample < level - hysteresis;
             if (above)
             {
                 if (state == 0)

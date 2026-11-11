@@ -2582,9 +2582,7 @@ namespace Enf.OcsFFT.Charting.Views
                     error ? BandErrorColor.G : color.G,
                     error ? BandErrorColor.B : color.B)),
                 StrokeThickness = error ? 1.6 : (bitCell ? 0.9 : 1.2),
-                StrokeDashArray = bitCell
-                    ? new DoubleCollection { 3.0, 3.0 }
-                    : new DoubleCollection { 3.0, 2.0 },
+                StrokeDashArray = bitCell ? DecoderBitCellDash : DecoderBoundaryDash,
                 IsHitTestVisible = false
             };
             _decoderGuideCanvas.Children.Add(line);
@@ -3429,6 +3427,42 @@ namespace Enf.OcsFFT.Charting.Views
         private static readonly SolidColorBrush GuideCycleFrameBgBrush = MakeFrozenBrush(0xDF, 0x24, 0x19, 0x34);
         private static readonly SolidColorBrush GuideCycleTextBrush = MakeFrozenBrush(0xFF, 0xD5, 0xE8, 0xFF);
         private static readonly SolidColorBrush GuideBitGridBrush = MakeFrozenBrush(0x5A, 0x4E, 0xC9, 0xFF);
+
+        /// <summary>R669 (B16): THE SHARED STYLE. The dash pattern used to
+        /// be written "new DoubleCollection { 3.0, 3.0 }" inside the
+        /// per-cell loop — twice per bit cell, on every repaint, every
+        /// pan and every zoom frame. A DoubleCollection is a Freezable:
+        /// an unfrozen one arrives with change notification wired up, so
+        /// each of those objects cost an allocation AND a subscription,
+        /// for a value that is the same two numbers forever. One frozen
+        /// instance, created once, shared by every line.</summary>
+        private static readonly DoubleCollection GuideBitGridDash = MakeFrozenDash(3.0, 3.0);
+
+        /// <summary>R669 (B16): the decoder guide's two dash patterns, the
+        /// same defect one screen over — a per-line allocation in a
+        /// method called once per boundary.</summary>
+        private static readonly DoubleCollection DecoderBitCellDash = MakeFrozenDash(3.0, 3.0);
+        private static readonly DoubleCollection DecoderBoundaryDash = MakeFrozenDash(3.0, 2.0);
+
+        private static DoubleCollection MakeFrozenDash(double on, double off)
+        {
+            var dash = new DoubleCollection { on, off };
+            dash.Freeze();
+            return dash;
+        }
+
+        /// <summary>R669 (B16): the smallest pixel width at which a bit
+        /// cell is drawn at all, and the smallest gap between two grid
+        /// lines. Named because the cap below is DERIVED from them
+        /// instead of guessed.</summary>
+        private const double GuideMinCellPx = 7.5;
+        private const double GuideMinGridGapPx = 3.0;
+
+        /// <summary>R669 (B16): a ceiling on guide elements per repaint
+        /// that no plot can legitimately need — the real limit is the
+        /// plot's own width, and this only stops a degenerate layout
+        /// from allocating without bound.</summary>
+        private const int GuideHardCeiling = 4096;
         private static readonly SolidColorBrush GuideBitZeroBgBrush = MakeFrozenBrush(0xD8, 0x0D, 0x25, 0x38);
         private static readonly SolidColorBrush GuideBitZeroBorderBrush = MakeFrozenBrush(0x98, 0x38, 0x8B, 0xFD);
         private static readonly SolidColorBrush GuideBitZeroTextBrush = MakeFrozenBrush(0xFF, 0x6C, 0xC6, 0xFF);
@@ -3634,8 +3668,24 @@ namespace Enf.OcsFFT.Charting.Views
             // 2. Dashed Reference-Clock Bit Grid + 0 / 1 / Framing Pills
             if ((_guideShowGrid || _guideShowBits) && _guidePlan.BitCells.Count > 0)
             {
+                // R669 (B16): the cap used to be the literal 180, and it
+                // was neither derived nor announced. A cell is only drawn
+                // when it is at least GuideMinCellPx wide, so the most a
+                // plot can legitimately show is its own width divided by
+                // that — 256 cells on a 1920 px plot, 180 on a 1350 px
+                // one. Every plot WIDER than 1350 px therefore lost the
+                // grid on its right-hand cells: at 1920 px the guide
+                // stopped after 70 % of the visible cells and said
+                // nothing, so a 10 000-cell preview looked like a grid
+                // that had simply decided to end. The budget now follows
+                // the plot, and if anything is still dropped the guide
+                // SAYS SO rather than fading out mid-record.
+                int guideBudget = (int)((plotRight - plotLeft) / GuideMinCellPx) + 8;
+                if (guideBudget < 32) guideBudget = 32;
+                if (guideBudget > GuideHardCeiling) guideBudget = GuideHardCeiling;
                 int bIdx = LowerBoundBitCell(_guidePlan.BitCells, minVisTick);
                 int drawnBits = 0;
+                int skippedForBudget = 0;
                 double lastGridX = -9999.0;
                 for (int i = bIdx; i < _guidePlan.BitCells.Count; i++)
                 {
@@ -3644,13 +3694,13 @@ namespace Enf.OcsFFT.Charting.Views
                     double x0 = XToPixel(bc.StartTick / fout, xMin, xMax);
                     double x1 = XToPixel(bc.EndTick / fout, xMin, xMax);
                     double cellW = x1 - x0;
-                    if (cellW < 7.5) continue;
-                    if (drawnBits >= 180) break;
+                    if (cellW < GuideMinCellPx) continue;
+                    if (drawnBits >= guideBudget) { skippedForBudget++; continue; }
                     drawnBits++;
 
                     if (_guideShowGrid)
                     {
-                        if (x0 >= plotLeft && x0 <= plotRight && Math.Abs(x0 - lastGridX) >= 3.0)
+                        if (x0 >= plotLeft && x0 <= plotRight && Math.Abs(x0 - lastGridX) >= GuideMinGridGapPx)
                         {
                             var dl = new Line
                             {
@@ -3659,7 +3709,7 @@ namespace Enf.OcsFFT.Charting.Views
                                 Y2 = yBotPx,
                                 Stroke = GuideBitGridBrush,
                                 StrokeThickness = 0.9,
-                                StrokeDashArray = new DoubleCollection { 3.0, 3.0 },
+                                StrokeDashArray = GuideBitGridDash,
                                 IsHitTestVisible = false
                             };
                             _protocolGuideCanvas.Children.Add(dl);
@@ -3676,7 +3726,7 @@ namespace Enf.OcsFFT.Charting.Views
                                 Y2 = yBotPx,
                                 Stroke = GuideBitGridBrush,
                                 StrokeThickness = 0.9,
-                                StrokeDashArray = new DoubleCollection { 3.0, 3.0 },
+                                StrokeDashArray = GuideBitGridDash,
                                 IsHitTestVisible = false
                             };
                             _protocolGuideCanvas.Children.Add(dlEnd);
@@ -3735,6 +3785,28 @@ namespace Enf.OcsFFT.Charting.Views
                             _protocolGuideCanvas.Children.Add(pill);
                         }
                     }
+                }
+
+                // R669 (B16): if the budget still could not cover every
+                // visible cell, SAY SO. A guide that quietly stops is
+                // worse than no guide: the operator reads the empty
+                // right-hand side as "no bit boundaries here" instead of
+                // "this drawing gave up". One label, at the edge where
+                // the grid ends.
+                if (skippedForBudget > 0)
+                {
+                    var truncated = new TextBlock
+                    {
+                        Text = "\u2192 bit grid truncated \u2014 "
+                            + skippedForBudget.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + " more visible cell(s) not drawn (zoom in)",
+                        Foreground = GuideBitGridBrush,
+                        FontSize = 10.0,
+                        IsHitTestVisible = false
+                    };
+                    Canvas.SetLeft(truncated, Math.Max(plotLeft, plotRight - 260.0));
+                    Canvas.SetTop(truncated, plotTop + 24.0);
+                    _protocolGuideCanvas.Children.Add(truncated);
                 }
             }
 

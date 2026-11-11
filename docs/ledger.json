@@ -1,28 +1,28 @@
 {
  "updated": "2026-11-04",
- "commit": "R282.668",
+ "commit": "R282.669",
  "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
  "streams": [
   {
    "id": 1,
    "name": "Scope",
-   "done": 14,
-   "open": 10,
+   "done": 18,
+   "open": 6,
    "queued": 3
   },
   {
    "id": 2,
    "name": "Mixed / Measurement / Signal Lab",
-   "done": 56,
-   "open": 1,
+   "done": 57,
+   "open": 0,
    "queued": 3
   },
   {
    "id": 3,
    "name": "LA / Digital Output / offload",
-   "done": 33,
-   "open": 23,
+   "done": 38,
+   "open": 18,
    "queued": 19
   }
  ],
@@ -301,6 +301,56 @@
    "row": "A-PC-11",
    "front": 3,
    "witness": "mirror_r668_queue_bounds.py"
+  },
+  {
+   "row": "B8",
+   "front": 1,
+   "witness": "mirror_r669_trigger_bands.py"
+  },
+  {
+   "row": "B9",
+   "front": 1,
+   "witness": "mirror_r669_late_and_loss.py"
+  },
+  {
+   "row": "B11",
+   "front": 1,
+   "witness": "mirror_r669_domain_truth.py"
+  },
+  {
+   "row": "F9",
+   "front": 1,
+   "witness": "mirror_r669_late_and_loss.py"
+  },
+  {
+   "row": "SL-21",
+   "front": 2,
+   "witness": "mirror_r669_domain_truth.py"
+  },
+  {
+   "row": "B19",
+   "front": 3,
+   "witness": "mirror_r669_cross_window.py"
+  },
+  {
+   "row": "B24",
+   "front": 3,
+   "witness": "mirror_r669_domain_truth.py"
+  },
+  {
+   "row": "A-PC-02",
+   "front": 3,
+   "witness": "mirror_r669_cross_window.py"
+  },
+  {
+   "row": "B-10",
+   "front": 3,
+   "witness": "mirror_r669_cross_window.py"
+  },
+  {
+   "row": "B16",
+   "front": 3,
+   "witness": "mirror_r669_cross_window.py"
   }
  ],
  "disputed": [
@@ -1007,6 +1057,76 @@
    "front": 3,
    "closes": true,
    "work": "R668 CLOSES A-PC-11. Advice that cannot cross a window boundary is not advice, it is decoration. The 8x/10x SPI sampling guidance has been correct since R499 and existed only as a STRING in the Digital Output window; the window that owns the capture rate is the Logic Analyzer, and the transfer medium between them was the operator's memory. A value crosses now. LogicRateOffer is immutable and carries the protocol, the signal rate, the minimum and preferred rates, the evidence and a publication timestamp; LogicRateExchange holds one offer in a Volatile slot, because the producer and the consumer are two windows on two dispatchers. VerdictFor(captureRateHz) returns null at or above the preferred rate -- a diagnostic that fires when nothing is wrong trains the operator to ignore it -- a note between 8x and 10x, and CAPTURE RATE BELOW THE OUTPUT PLAN under 8x, printing the ACTUAL ratio so the reader gets a number rather than a verdict they must trust. The offer compares against the rates it CARRIES rather than constants of its own, and the 8x/10x policy stays in the producer, the one place that owns it, so it cannot drift from the sentence printed beside it. Publishing null WITHDRAWS a stale offer. The Logic Analyzer reads the offer and compares it against Fs, the rate this capture is actually running at -- the one number the publishing window cannot know. Without that consumer the whole exchange would be an unread API and the fault unchanged, which is why the mirror pins the read and the control reverts it."
+  },
+  {
+   "round": "R669",
+   "row": "B8",
+   "front": 1,
+   "closes": true,
+   "work": "R669 CLOSES B8. A knob that reaches eleven of twelve families is not a knob, it is a coincidence. The Hysteresis box fed every trigger construction in OscilloscopeWindow except case 11, Setup & Hold, which passed a literal 0 -- and Setup & Hold is the family most exposed to a dirty edge, because it judges TWO lines and declares a violation from an edge on EITHER of them. The tooltip at the same screen told exactly those users to use the Hysteresis box on that row. The second half could not be fixed by passing the existing value, because the existing value was a single field: a band is a number of RAW COUNTS, and raw counts mean different volts on different channels. A 0.200 V band is 6553.6 counts on a 1X clock and 655.36 on a 10X data probe -- so one band is correct for at most one of the two lines, and no choice of a single number is correct for both. The mirror measures all three outcomes on the same chattering data edge: band 0 counts 3 transitions where 1 occurred, the data channel's own converted band counts 1, and the clock's band wrongly applied counts 0 -- the real edge disappears too, which is the opposite failure and equally silent. SetupHoldTrigger now holds _clockHysteresis and _dataHysteresis, the 6-argument constructor delegates to a 7-argument one so existing callers keep compiling, and DetectEdge is STATIC with the band as a parameter so it cannot reach a shared field by accident. The window converts twice: RawHysteresisFor(channel) clamps the NAMED channel's probe attenuation and range, and RawHysteresis() is now defined as its trigger-channel case rather than as a separate computation. What remains for the bench -- real probe compensation, slew-dependent chatter on a physical line, and the noise floor of the analog front end -- is listed in SCOPE_OPTION_AUDIT section 9-h."
+  },
+  {
+   "round": "R669",
+   "row": "B9",
+   "front": 1,
+   "closes": true,
+   "work": "R669 CLOSES B9. A guard written as `if (header != null && ...)` exempts the null case instead of rejecting it, and the null case here is the one that matters: CopyIn(double[]) is the unstamped compatibility feed, the single path that CANNOT name the run it belongs to, and it was the single path the run-identity check never saw. A chunk that arrived after STOP was appended to whatever run came next, so a teardown that leaked produced a stale trace with no evidence of its origin. The mirror runs both guards over the same race: the old one admits a 4096-sample post-STOP chunk and counts nothing; the new one refuses it and records 1 feed, 4096 samples. The second defect is that BOTH paths refused silently -- the stamped feed was already rejected, by `return false`, with no counter and no line of text, so an operator who suspected a leak had no way to confirm one. LateFeedsRefused and LateFeedSamplesRefused now travel in ScopeTapLockReport and Describe() prints `late feeds refused N (M smp arrived after their run was retired)` ONLY when non-zero, because a zero on every line is how a counter becomes invisible. The refusal is tied to RETIREMENT, not to the absence of a header: AnyFeedActive() answers the only question an unstamped feed can be asked, and a live run still accepts both paths untouched -- 128 samples, 0 refusals, in the mirror's control case. STOP is not a moment, it is a race. UI lock behaviour during teardown and the board's own stop sequence need a bench and are listed in section 9-h."
+  },
+  {
+   "round": "R669",
+   "row": "B11",
+   "front": 1,
+   "closes": true,
+   "work": "R669 CLOSES B11. SignalLabDacPlanner pre-compensates for the calibration trim and encodes the resulting COMMAND, but MinPinVolts and MaxPinVolts accumulated the TARGET, and FormatSummary then clamped those into [0, Vref] for display. Clamping is the one operation that can hide an overshoot, and it was applied to the one number that could have revealed it -- so the summary printed an in-range sweep beside a clip count it could not explain. With GainTrim 0.90 and Vref 3.3 V, a request of 0 / 1.6 / 3.2 V drives a command of 3.2/0.90 = 3.556 V that a 12-bit register cannot hold: the pin reaches 2.9693 V, 231 mV below target, while the old summary said `pin 0.00..3.20 V`. The planner now runs the QUANTIZED CODE forward through the same physical model that produced it -- code/4096*Vref, then the trim, then the clamp -- and reports MinAchievedPinVolts, MaxAchievedPinVolts and WorstPinErrorVolts, all three read by FormatSummary. TrimCausedClipping is EARNED rather than asserted: it requires that the same request clip WITHOUT the trim, and the mirror proves the distinction by running the identity-trim case, which clips nothing and lands within 0.098 mV -- under one LSB. The display clamp is gone. Physical DAC settling, the real board's trim table and the analog output stage remain bench work, in section 9-h."
+  },
+  {
+   "round": "R669",
+   "row": "F9",
+   "front": 1,
+   "closes": true,
+   "work": "R669 CLOSES F9. R530's own report admits its snapshot is taken before the board's STOP, and the row stayed open on that admission. The residue was the opposite of what the row's title suggests: SummarizeStreamAccounting returned \"\" when every counter was zero, and the caller only logs a non-empty string -- so a CLEAN run produced no record at all, while a summary that THREW produced the sentence `accounting is unavailable`. Success was silent and failure spoke, which makes silence unreadable: `no loss` and `nobody looked` were the same observation in the log, and zero-loss, the entire subject of the row, was the one verdict the function could not express. The clean run now states its verdict WITH its numerator -- the sample count the pump actually moved, plus the stage and tap counts -- because a zero is only evidence beside the quantity it is a zero of. The function still returns \"\" when nothing carried samples at all (stages.Length == 0 and taps.Length == 0): inventing a claim there would be the same defect pointing the other way. And the claim is scoped in the sentence that makes it: this is a HOST-SIDE account taken before the device STOP, and the physical tail remains uncertified. Certifying that tail needs the board and is listed in section 9-h."
+  },
+  {
+   "round": "R669",
+   "row": "SL-21",
+   "front": 2,
+   "closes": true,
+   "work": "R669 CLOSES SL-21, and with it the last open row of front 2. The SpeakerEngine contract claimed that resampling upward had `no aliasing possible`. Upsampling cannot FOLD, but it does not remove the source's spectral IMAGES either; it only attenuates them by the interpolation kernel's response, and linear interpolation is a weak kernel. Measured by exact whole-cycle DFT on the engine's own arithmetic, with no window, a 3.5 kHz tone from an 8 kS/s source played at 48 kS/s keeps amplitude 0.518 -- 5.71 dB of droop -- while its image at 4.5 kHz keeps 0.317. That image is only 4.27 dB below the surviving tone, 61 % of its amplitude, and it sits squarely inside the audio band; the next pair at 11.5 and 12.5 kHz sit at -24.9 and -26.0 dB. The claim was not an overstatement, it was false. ImageSuppressionDb and PassbandDroopDb now compute from the ratio in closed form and agree with the DFT to better than 0.15 dB, and SpeakerImagingNote() prints them in the Signal Lab status line, appended to the clause that previously said only `resampled to 48 kHz`. The derivation had to be checked numerically rather than reasoned: the triangular kernel's magnitude IS the Dirichlet ratio SQUARED, and an intuitive Math.Sqrt would have reported about 2.1 dB -- half the truth, in the reassuring direction. Both figures are 0.0 on the decimating FIR path, which really is band-limited. Underrun and overrun benchmarking on real audio hardware is listed in section 9-h."
+  },
+  {
+   "round": "R669",
+   "row": "B19",
+   "front": 3,
+   "closes": true,
+   "work": "R669 CLOSES B19. R668 made the Digital Output window's planned rate readable in the Logic Analyzer, which closed half the row. The louder half remained: the window that PLANS the output still knew nothing about the instrument that would have to watch it, so the warning that mattered was printed in the room the operator was not looking at. A diagnostic published in the wrong window is not a diagnostic -- direction matters, not just existence. LogicRateExchange is now two-way: PublishCaptureRate(captureRateHz) lets the Logic Analyzer report the rate it is actually running at, CaptureVerdictFor(offer) asks the mirror-image question from the planning side, and the encoder verdict text names both the rate to set and the rate currently in force. On the row's own numbers -- a 250 kHz SPI clock giving a 1 MS/s word rate against a 1 MS/s capture -- BOTH windows now warn and both call it the hard case; at 9 MS/s it is a note; at 10 MS/s both fall silent, because a diagnostic that fires when nothing is wrong teaches the operator to ignore it. A stopped capture WITHDRAWS its claimed rate rather than leaving a stale number behind, the same discipline the offer already had. SuggestedCaptureRateHz is the settings link the row asked for, expressed as a VALUE the operator adopts rather than a command one window issues to another: it returns the offer's own PreferredRateHz and is never applied. The 8x minimum and 10x preferred thresholds are reused, not redefined. Real-phase verification against a board is listed in section 9-h."
+  },
+  {
+   "round": "R669",
+   "row": "B24",
+   "front": 3,
+   "closes": true,
+   "work": "R669 CLOSES B24 (and its R-08 twin for the code half). R520 left this row open on `two recorded divergences`, and R661 had already ADJUDICATED both -- CAN-FD CRC-17 for the product, Manchester for the vector. The CRC adjudication was re-verified here: truncated polynomial 0x1685B with init 0x10000 over the disputed frame yields 0xC893, the product's value, and the vector's 0x18E21 omits the 4-bit stuff-count field the standard includes -- so no code change was warranted and none was made. What remained was a real defect R661 missed: it corrected five Manchester wave builders and a SIXTH existed, the Logic Analyzer's own BuildManchesterDemo, which emitted G.E. Thomas polarity while pinning ManchesterConventionCombo to ieee8023. The shipped demo therefore decoded to the COMPLEMENT of its own label, silently, because nothing compared the demo's bytes against the name beside it: 'ENF' -- 0x45 0x4E 0x46 -- came back as 0xBA 0xB1 0xB9. The generator now round-trips all three bytes under the decoder's own rule, and two stale `0 = rising` comments in SelfTestCases.cs were corrected to match the adjudication. A convention fix in a decoder does not land in every wave generator; every builder AND every comment stating the convention has to be read. Metadata, standards-conformance review and board acceptance are listed in section 9-h."
+  },
+  {
+   "round": "R669",
+   "row": "A-PC-02",
+   "front": 3,
+   "closes": true,
+   "work": "R669 CLOSES A-PC-02. LogicGap.ElapsedIndex has walked the measured seams since R667 and both exporters stamp with it; the SCREEN did not. The A/B marker readout computed |b-a| / SampleRateHz, so a record that dropped 3 s between captures showed the two edges microseconds apart on screen and seconds apart in the exported CSV -- the mirror measures 800 us against 3.0008 s, a factor of 3751 between two answers to one question in one product, and the wrong one was the one the operator saw first. The same quantity cannot have two answers because only the file path was fixed. LogicAnalyzer.ElapsedSecondsBetween walks the seams in the half-open interval (a, b], so a seam outside the marker pair contributes nothing; it returns NaN when a gap between the markers is UNMEASURED, and the readout then prints `>= <recorded>` with the words `unknown -- the interval is a lower bound`, rather than a number that is quietly too small. A gap array that does not align with the seams is refused rather than partially trusted. The marker derives its seams from LogicFilter.BuildSeamIndexArray, exactly as both exporters do, so there is ONE definition of a seam -- otherwise the screen and the file drift apart again on the next change. SecondsBetween survives under its own name for callers that want the recorded interval. Absolute-index display, old-file loads and the timeline remain, and are listed in section 9-h."
+  },
+  {
+   "round": "R669",
+   "row": "B-10",
+   "front": 3,
+   "closes": true,
+   "work": "R669 CLOSES B-10. HighSpeedThresholdHz carried the summary `the free-tier live-rate ceiling (mirrors FreeLimits -- kept as a private copy so the reasons stay in sync)`. Every clause was false: FreeLimits.LiveSampleRateHz is 100 kS/s and the threshold is 1 MS/s, a factor of ten; it mirrors nothing; and nothing kept them in sync, because a comment claiming two constants are kept in sync is not a mechanism, it is an apology issued in advance. The visible consequence was a licensing message that lied in the expensive direction: the free-rate denial always ended `device streaming unlocks the full device`, which is true at 150 kS/s and FALSE at 2 MS/s, where HighSpeedCapture is a second paywall the customer discovers only after paying for the first. The denial now asks whether the request ALSO exceeds the high-speed threshold, names FeatureId.HighSpeedCapture when it does, and says so in the sentence. RateLadderIsCoherent() turns the relationship the comment asserted into a question that can be ANSWERED -- 100000.0 <= 1000000.0 -> True -- and LicensingSelfTest exercises it alongside the at-threshold case, which still names DeviceStreaming, and the above-threshold case, which names HighSpeedCapture, with the defect recorded in the case's own name. Digital attachment and high-speed behaviour on the real board are listed in section 9-h."
+  },
+  {
+   "round": "R669",
+   "row": "B16",
+   "front": 3,
+   "closes": true,
+   "work": "R669 CLOSES B16. Two defects in the bit-grid guide. First, `new DoubleCollection { 3.0, 3.0 }` was constructed inside the per-cell loop -- twice per bit cell, on every repaint, pan and zoom -- and DoubleCollection is a Freezable, so an unfrozen instance costs an allocation AND change-notification wiring for two constants that never change. One frozen static now serves them all, plus two more for the decoder guide one screen over, which had the same defect. Second, the cap `if (drawnBits >= 180) break;` was a silent abandonment. A cell is only drawn at 7.5 px or wider, so the legitimate maximum is the plot width divided by 7.5: a 1350 px plot gives exactly 180, which is what the literal was -- a measurement of one screen, frozen into a constant. A 1920 px plot can show 256 and lost 76 of them, 29 %, and a 2560 px plot lost 47 %, always from the right-hand side, so the operator read `no bit boundaries here` instead of `this drawing gave up`. A magic cap that is neither derived nor announced silently truncates on larger hardware. The budget is now derived from the plot width and the same minimum-cell constant the draw test uses, so the two cannot drift apart; it has a floor of 32 and a hard ceiling of 4096 so a degenerate layout cannot allocate without bound; and if anything is still skipped the guide SAYS so -- `bit grid truncated -- N more visible cell(s) not drawn (zoom in)`. A 10,000-cell benchmark on real hardware is listed in section 9-h."
   }
  ],
  "baseline_history": {

@@ -265,6 +265,29 @@ namespace Enf.OcsFFT.App.Services
             CopyInStamped(chunk, null, null, null);
         }
 
+        /// <summary>R669 (B9): feeds refused because the run that owned
+        /// them had already been retired — the late packet. STOP is not
+        /// a moment, it is a race: the device thread can be inside a
+        /// read when the UI thread retires the run, and the chunk it is
+        /// holding belongs to a run that no longer exists. Dropping it
+        /// is correct. Dropping it SILENTLY is what this counter ends:
+        /// a teardown that leaks shows up here as a number instead of as
+        /// a stale trace nobody can explain.</summary>
+        public long LateFeedsRefused
+        {
+            get { lock (_gate) { return _lateFeedsRefused; } }
+        }
+
+        /// <summary>R669 (B9): samples carried by those refused feeds —
+        /// the size of the tail that STOP cut off.</summary>
+        public long LateFeedSamplesRefused
+        {
+            get { lock (_gate) { return _lateFeedSamplesRefused; } }
+        }
+
+        private long _lateFeedsRefused;
+        private long _lateFeedSamplesRefused;
+
         private static bool SameMsoIdentity(ScopeTapRunHeader left, ScopeTapRunHeader right)
         {
             return left != null && right != null
@@ -305,8 +328,30 @@ namespace Enf.OcsFFT.App.Services
                 // RunStarted stamps each cleared ring before publishing its
                 // new header. A feed carrying the old header must not land
                 // in that freshly cleared ring during the transition.
-                if (header != null && (header.RunId != _msoRingRunId
-                    || !ScopeTapHub.IsFeedStillActive(header))) return false;
+                // R669 (B9): the guard used to begin "header != null",
+                // so the one path that cannot prove which run it belongs
+                // to — CopyIn(double[]), the unstamped compatibility
+                // feed — was the one path that was never checked. A late
+                // chunk arriving through it after STOP was appended to
+                // the ring of whatever run came next. An unidentified
+                // feed is not a trusted feed; it is refused once the hub
+                // has a run identity to compare against at all.
+                if (header == null)
+                {
+                    if (_msoRingRunId != 0 && !ScopeTapHub.AnyFeedActive())
+                    {
+                        _lateFeedsRefused++;
+                        _lateFeedSamplesRefused += chunk.Length;
+                        return false;
+                    }
+                }
+                else if (header.RunId != _msoRingRunId
+                    || !ScopeTapHub.IsFeedStillActive(header))
+                {
+                    _lateFeedsRefused++;
+                    _lateFeedSamplesRefused += chunk.Length;
+                    return false;
+                }
                 // A 0->1 subscriber transition can follow an arbitrarily
                 // long period without tap feeds. The new subscriber needs
                 // its own MSO epoch; legacy readers still retain the ring.
@@ -656,7 +701,8 @@ namespace Enf.OcsFFT.App.Services
             return new ScopeTapLockReport(
                 _copyInHold.Snapshot(), _copyInWait.Snapshot(),
                 _readNewHold.Snapshot(), _snapshotHold.Snapshot(),
-                _lagSamplesTotal, _wireGapSeq);
+                _lagSamplesTotal, _wireGapSeq,
+                _lateFeedsRefused, _lateFeedSamplesRefused);
         }
 
         // Stop must not wait for an FFT/STFT reader holding this gate.
@@ -697,11 +743,20 @@ namespace Enf.OcsFFT.App.Services
         public readonly long LagSamplesTotal;
         /// <summary>The wire holes ever noted on this channel (GapSeq).</summary>
         public readonly long GapsNoted;
+        /// <summary>R669 (B9): feeds refused because their run had already
+        /// been retired — the late packet, now a number instead of a
+        /// silent return false.</summary>
+        public readonly long LateFeedsRefused;
+        /// <summary>R669 (B9): the samples those refused feeds carried.</summary>
+        public readonly long LateFeedSamplesRefused;
 
         internal ScopeTapLockReport(LockMeterReport copyInHold, LockMeterReport copyInWait,
             LockMeterReport readNewHold, LockMeterReport snapshotHold,
-            long lagSamplesTotal, long gapsNoted)
+            long lagSamplesTotal, long gapsNoted,
+            long lateFeedsRefused, long lateFeedSamplesRefused)
         {
+            LateFeedsRefused = lateFeedsRefused;
+            LateFeedSamplesRefused = lateFeedSamplesRefused;
             CopyInHold = copyInHold;
             CopyInWait = copyInWait;
             ReadNewHold = readNewHold;
@@ -719,7 +774,15 @@ namespace Enf.OcsFFT.App.Services
                 + " · reads " + ReadNewHold.DescribeUs()
                 + " · snapshots " + SnapshotHold.DescribeUs()
                 + " · lag " + LagSamplesTotal.ToString(CultureInfo.InvariantCulture)
-                + " smp · gaps " + GapsNoted.ToString(CultureInfo.InvariantCulture);
+                + " smp · gaps " + GapsNoted.ToString(CultureInfo.InvariantCulture)
+                // R669 (B9): the late tail, printed only when it exists —
+                // a zero here is the normal case and adding it to every
+                // line would bury the one that is not zero.
+                + (LateFeedsRefused > 0
+                    ? (" · late feeds refused " + LateFeedsRefused.ToString(CultureInfo.InvariantCulture)
+                        + " (" + LateFeedSamplesRefused.ToString(CultureInfo.InvariantCulture)
+                        + " smp arrived after their run was retired)")
+                    : "");
         }
     }
 
@@ -1007,6 +1070,17 @@ namespace Enf.OcsFFT.App.Services
             ScopeTapRunHeader now = Current;
             return expected != null && now.Running && now.RunId == expected.RunId
                 && object.ReferenceEquals(now.Producer, expected.Producer);
+        }
+
+        /// <summary>R669 (B9): is ANY run currently accepting feeds? The
+        /// unstamped compatibility path cannot name the run it belongs
+        /// to, so it cannot be matched by RunId; the one thing it can
+        /// still be asked is whether a run is live at all. After STOP
+        /// the answer is no, and that is enough to refuse the tail.</summary>
+        internal static bool AnyFeedActive()
+        {
+            ScopeTapRunHeader now = Current;
+            return now != null && now.Running;
         }
 
         private static bool CanMutate(ScopeTapRunHeader now, ScopeTapProducer producer, bool guarded)
