@@ -566,6 +566,95 @@ needs a different search), step 3 (X1, if a stale call still returns
 data under page protection), and step 4 (B6, if a wrong-bitness DLL can
 still reach a release).
 
+### 9-l. R673 — the compiler is an oracle this sandbox does not have
+
+R672 shipped and the owner pulled it. Then he did the one thing no
+round here can do: he ran `dotnet build -c Debug -p:EnableNet10=true`
+on Windows. **22 errors, 11 per target framework, all in
+`OcsFFT.Core`** — and byte-identical before and after the pull, so
+none of them were R672's. They had been there since **R667**. Six
+rounds shipped on top of a solution that did not compile, every one of
+them reporting a green battery of 646 static checks.
+
+That sentence is the finding. The errors themselves are small; what
+they measure is the boundary of this workspace.
+
+**The first defect is a shape worth naming.** R667 closed `B05` by
+threading a measured sample gap through `LiveIngestBuffer.Write`. It
+added `long missingSamples` to the **offset-based** overload
+`Write(uint[], int offset, int count, bool, long)` — and left the
+**count-based** sibling `Write(uint[], int count, bool)` at three
+arguments. Callers written against the short form then did
+`Write(words, 40, true, 820)`, which C# cheerfully resolved against
+`Write(uint[], int, int, bool)`: a `bool` where an `int` belongs and a
+`long` where a `bool` belongs. CS1503, ten times.
+
+Five of those call sites are in `LiveIngestBufferTests.cs`. **Two are
+in the product** — `LogicAnalyzerWindow.xaml.cs:4181` and `:4266`.
+That detail decided the repair. The tempting fix is to edit the call
+sites, because the errors point at them; it is also wrong. The callers
+were written correctly against an API that was later grown on one
+branch only. **The missing overload was added and not one call site
+was touched.** An overload family that grows on one side is a trap
+laid for every future caller who reads the shorter form as a template.
+
+**The second defect survived review because it reads correct.**
+`RecorderWritePumpTests.cs:171` caught `InvalidOperationException`
+before `ObjectDisposedException`. The derived type is unreachable
+behind its base, which C# treats as a hard error (CS0160), not a
+warning. Both clauses ran the same single statement, so the test's
+behaviour is identical after the fix — nothing about the code's intent
+was wrong, only its order.
+
+**Both classes are decidable from the text alone, so both are now
+laws** (646 ⇒ 648), and the revert control restores exactly the code
+the compiler rejected and confirms each law fails: **2/2**.
+
+**The first law was wrong on its first attempt, and the control is
+what said so.** Its original form pooled every method of a given name
+across the solution and asked whether *some* overload somewhere
+accepted the arguments. `Write` is declared in ten classes. A
+stranger's signature satisfied it, and the law passed over the very
+defect it was written for. Rewritten to resolve the receiver's
+declared type first, it fails correctly. *A law written the same hour
+as the fix is most likely satisfied by something other than the fix —
+only a revert proves otherwise.*
+
+**What this round changes about method.** Six rounds of static
+analysis could not see a type error, and no amount of additional
+static analysis would have. The battery's green is now understood to
+be a statement about text, not about compilability. Two laws recover
+the two classes that happen to be textually decidable; the general
+case stays out of reach until a build runs.
+
+**A third defect surfaced while shipping the second.** Adding row
+`SL-33` to the book turned the battery red — not in anything about C#,
+but in `mirror_r643_ledger_register`, whose L1 asserted the book holds
+`162` rows and whose L2 compared the three section sizes to a frozen
+`{1: 27, 2: 60, 3: 75}` under a title that read *their sizes are
+counted, not declared*. The count was written in two files, so the
+round that added a row honestly broke a mirror that was right about
+nothing except its own stale copy.
+
+This is R671's lesson in a new costume. There, two mirrors pinned
+another row's **status** and punished the round that closed it; here a
+mirror pinned the register's **size** and punished the round that grew
+it. The repair is the same shape: the floor now lives once, as
+`ledger_rows.TRACKED_ROWS`, and the mirror reads it instead of keeping
+a second copy; L2 now compares the book's section sizes to the
+*ledger's* per-stream totals, so both sides are still counted and
+neither can go stale. **A law may pin an invariant. It may not pin a
+snapshot that another round is allowed to move.**
+
+| Step | Who | Closes | What it would settle |
+|---|---|---|---|
+| 1 | owner | — | re-run `dotnet build -c Debug -p:EnableNet10=true`; the 22 errors should be 0 |
+| 2 | owner | — | run the Self-Test suite once Core compiles — it has not run since R667 |
+| 3 | owner | X1 | the WER dump for `0.1.486.0` (unchanged from 9-k) |
+
+Reopen trigger: step 1. If the build is not clean, the repair is
+incomplete and the remaining errors are the round's real subject.
+
 ## 10. Roadmap (post-panel-debug)
 
 Math's own V/div+position · trigger-panel continuity (no stop while rolling) · Single's repro round · BUG-009 (spike-poisoned Schmitt floor) · the maxrev fix deserves its own board-proven round · SuspendUpdates after §14 · SetXRange throttle · IGCC driver fix (the FPS front) · envelope mip.

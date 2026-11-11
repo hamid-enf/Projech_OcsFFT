@@ -1,6 +1,6 @@
 {
   "updated": "2026-11-04",
-  "commit": "R282.672",
+  "commit": "R282.673",
   "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
   "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
   "streams": [
@@ -14,7 +14,7 @@
     {
       "id": 2,
       "name": "Mixed / Measurement / Signal Lab",
-      "done": 57,
+      "done": 58,
       "open": 0,
       "queued": 3
     },
@@ -456,6 +456,11 @@
       "row": "B6",
       "front": 1,
       "witness": "libs/FFT_lib/tests/test_glue_host.c"
+    },
+    {
+      "row": "SL-33",
+      "front": 2,
+      "witness": "check_r673_catch_clause_order"
     }
   ],
   "disputed": [
@@ -1387,6 +1392,23 @@
       "closes": false,
       "why_not_closed": "R672 found, measured and removed a mechanism that produces exactly this exception code, but a mechanism is not an attribution. The glue was the only C in the tree that nothing compiled and the only C that runs inside the application's process: a Stop racing a reader handed it a destroyed handle, and it answered 513 bins out of freed memory, or 757,935,406 once the allocator reused the block -- which the C# wrapper turns into new float[757935406]. That is an intermittent 0xc0000005 inside CoreCLR with no managed frame. Proving it is the cause of event 0.1.486.0 needs the dump, which this row itself records as not received. Before: no known mechanism. Now: one, measured and closed.",
       "work": "Liveness registry in the glue (not a cookie -- ASan proved a cookie read out of the freed handle is itself the use-after-free), a Live() disposed guard on FftaSession, NULL checks on the library's documented-nullable getters, the fixed-point scratch sized by the library's own workspace function instead of a copied constant, and a 47-assertion host suite wired into the battery, plain and sanitized."
+    },
+    {
+      "round": "R673",
+      "row": "B05",
+      "front": 3,
+      "closes": false,
+      "why_not_closed": "B05 is already closed (R667). This round is a REGRESSION REPAIR of that closure, recorded against the same row so the history reads honestly. R667 added the measured-gap argument `long missingSamples` to LiveIngestBuffer.Write -- but only to the OFFSET-based overload `Write(uint[], int offset, int count, bool, long)`. Its COUNT-based sibling `Write(uint[], int count, bool)` was left three-argument. Every caller that had been written against the shorter form then bound `Write(words, 40, true, 820)` to `Write(uint[], int, int, bool)`, putting a bool where an int goes and a long where a bool goes: CS1503, ten times. Five call sites in SelfTest/LiveIngestBufferTests.cs and -- the part that matters -- TWO IN THE PRODUCT, LogicAnalyzerWindow.xaml.cs:4181 and :4266. OcsFFT.Core did not compile on either target framework from R667 until now, and no round between the two noticed, because this sandbox has no .NET and 646 static checks cannot see a type error. The owner's `dotnet build -c Debug -p:EnableNet10=true` found it. Fixed by adding the missing overload, NOT by editing the call sites: the callers were right and the API was incomplete.",
+      "evidence": "Owner build log: 22 errors, 11 per TFM (net472, net10.0), all in OcsFFT.Core, byte-identical before and after pulling 18aa7d3 -- therefore pre-existing and unrelated to R672. CS1503 x10 at LiveIngestBufferTests.cs:53,55,97,105,112 ('Argument 3: cannot convert from bool to int', 'Argument 4: cannot convert from long to bool'). CS0160 x1 at RecorderWritePumpTests.cs:171. After the repair LiveIngestBuffer declares four Write overloads at :309 (count,bool), :315 (offset,count,bool), :332 (count,bool,long, NEW, delegates with offset=0) and :351 (offset,count,bool,long, the implementation). No ambiguity is introduced: bool and int have no implicit conversion in either direction, so every existing three- and four-argument call still binds exactly one way.",
+      "checks": "check_r673_csharp_overload_binding"
+    },
+    {
+      "round": "R673",
+      "row": "SL-33",
+      "front": 2,
+      "closes": true,
+      "witness": "check_r673_catch_clause_order",
+      "evidence": "CS0160 at SelfTest/RecorderWritePumpTests.cs:171: `catch (InvalidOperationException)` stood in front of `catch (ObjectDisposedException)`. ObjectDisposedException DERIVES from InvalidOperationException, so the derived clause was unreachable and the C# compiler rejects it as an error, not a warning. Both clauses ran the same single statement, so the test's behaviour is unchanged by the repair -- which is precisely why it survived review for so long: it reads correct. Fixed by ordering most-derived first. The new law walks every try/catch chain in the solution and flags any clause already covered by an earlier one, using a hard-coded hierarchy of sixteen everyday exception pairs. | Shipping this row also exposed a third defect, in the battery itself: mirror_r643_ledger_register's L1 pinned the book at 162 rows and its L2 compared the three section sizes to a frozen {1:27, 2:60, 3:75} -- under a title reading 'their sizes are counted, not declared'. Adding SL-33 honestly turned the battery red 464 checks in. Same family as R671, where two mirrors pinned another row's STATUS and punished the round that closed it. Repaired by giving the floor ONE home (ledger_rows.TRACKED_ROWS, read by both the register and the mirror) and by recomparing L2 against the ledger's per-stream totals, so both sides stay counted and neither can go stale. A law may pin an invariant; it may not pin a snapshot another round is allowed to move."
     }
   ],
   "baseline_history": {

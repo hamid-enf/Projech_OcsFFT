@@ -133,14 +133,27 @@ def reconcile(rows, led):
     return agreed, disputed, missing
 
 
+# R673: the tracked-row floor lives HERE and nowhere else.
+#
+# It used to be written twice -- once in this function and once inside
+# mirror_r643_ledger_register's L1/L2 -- so the round that legitimately
+# ADDED a row (SL-33, the build break) turned the battery red in a
+# mirror that was not wrong about anything except its own copy of a
+# number. Same family as R671, where two mirrors pinned another row's
+# STATUS and punished the round that closed it honestly: a law may pin
+# an invariant, never a snapshot someone else is allowed to move.
+# Bumping this is a deliberate act and should appear in a round's diff.
+TRACKED_ROWS = 163
+
+
 def problems():
     """Every way the ledger and the book can disagree. Empty == aligned."""
     out = []
     rows = parse_rows()
     led = ledger()
-    if len(rows) != 162:
-        out.append("the book must carry 162 tracked rows, parsed %d"
-                   % len(rows))
+    if len(rows) != TRACKED_ROWS:
+        out.append("the book must carry %d tracked rows, parsed %d"
+                   % (TRACKED_ROWS, len(rows)))
     # Ids are unique WITHIN a front, not globally: sessions 1 and 3 each
     # run their own B-numbered family. Keying globally was this tool's
     # own first bug.

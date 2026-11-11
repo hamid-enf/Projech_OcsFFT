@@ -167,8 +167,12 @@ namespace Enf.OcsFFT.Core
             bool refusedAfterComplete = false;
             pump.Complete(30000);
             try { pump.TryAppend(new double[] { 1 }, 1); }
-            catch (InvalidOperationException) { refusedAfterComplete = true; }
+            // R673: ObjectDisposedException DERIVES from
+            // InvalidOperationException, so the base clause first made the
+            // derived one unreachable (CS0160). Most-derived first; both
+            // arms mean the same thing here — the pump refused the write.
             catch (ObjectDisposedException) { refusedAfterComplete = true; }
+            catch (InvalidOperationException) { refusedAfterComplete = true; }
             SelfTest.Check(refusedAfterComplete || pump.QueuedSamples == 0,
                 "RecorderWritePump: a completed pump does not quietly accept more "
                 + "samples it will never write");

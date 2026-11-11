@@ -18617,6 +18617,305 @@ def check_r672_workspace_asked_not_assumed():
     return problems
 
 
+
+# ---------------------------------------------------------------------
+# R673: the owner's compiler found 22 errors this battery could not see.
+#
+# Both classes below are decidable from the text alone. Neither needs a
+# type checker: one compares LITERAL arguments against the overloads
+# actually declared, the other knows that a catch clause cannot follow
+# its own base class. They are deliberately conservative -- only literal
+# arguments, only method names declared exactly once in the solution --
+# because a law that cries wolf gets switched off.
+# ---------------------------------------------------------------------
+
+_CS_DECL = re.compile(
+    r"^\s*(?:public|internal|protected|private)\s+"
+    r"(?:static\s+|virtual\s+|override\s+|sealed\s+|async\s+|new\s+|"
+    r"unsafe\s+|extern\s+)*"
+    r"(?:[\w<>\[\],\.\?]+)\s+(\w+)\s*\(([^;{]*)\)\s*$",
+    re.MULTILINE)
+
+_NUMERIC = ("int", "long", "uint", "ulong", "short", "ushort", "byte",
+            "sbyte", "float", "double", "decimal")
+
+_R673_NL = chr(10)
+
+
+def _cs_sources():
+    out = []
+    sol = os.path.join(ROOT, "OcsFFT_Solution", "src")
+    for base, _dirs, files in os.walk(sol):
+        if os.sep + "obj" in base or os.sep + "bin" in base:
+            continue
+        for fn in files:
+            if fn.endswith(".cs"):
+                out.append(os.path.join(base, fn))
+    return sorted(out)
+
+
+def _strip_cs(text):
+    """Blank out strings, chars and comments so they cannot be parsed."""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == chr(92) else 1
+            out.append('""')
+            i = j + 1
+        elif c == "'":
+            j = i + 1
+            while j < n and text[j] != "'":
+                j += 2 if text[j] == chr(92) else 1
+            out.append("' '")
+            i = j + 1
+        elif text.startswith("//", i):
+            j = text.find(_R673_NL, i)
+            j = n if j < 0 else j
+            out.append(" " * (j - i))
+            i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i)
+            j = n if j < 0 else j + 2
+            out.append(" " * (j - i))
+            i = j
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def _split_args(arglist):
+    """Top-level comma split (parens, brackets and generics respected)."""
+    parts, depth, cur = [], 0, []
+    for ch in arglist:
+        if ch in "([{<":
+            depth += 1
+        elif ch in ")]}>":
+            depth -= 1
+        if ch == "," and depth == 0:
+            parts.append("".join(cur).strip())
+            cur = []
+        else:
+            cur.append(ch)
+    if "".join(cur).strip():
+        parts.append("".join(cur).strip())
+    return parts
+
+
+def _param_types(sig):
+    types = []
+    for p in _split_args(sig):
+        p = p.strip()
+        for kw in ("out ", "ref ", "params ", "this ", "in "):
+            if p.startswith(kw):
+                p = p[len(kw):].strip()
+        p = p.split("=")[0].strip()
+        bits = p.split()
+        types.append(bits[0] if len(bits) >= 2 else "?")
+    return types
+
+
+def _literal_kind(arg):
+    """bool / num / None(unknown). Only unmistakable literals count."""
+    a = arg.strip()
+    if a in ("true", "false"):
+        return "bool"
+    body = a[1:] if a[:1] in "+-" else a
+    if body and (body.replace(".", "", 1).isdigit()
+                 or (body.endswith(("L", "l", "f", "d", "u", "U"))
+                     and body[:-1].replace(".", "", 1).isdigit())):
+        return "num"
+    return None
+
+
+def _r673_class_methods():
+    """class name -> {method name -> set(param type tuples)}."""
+    out = {}
+    for path in _cs_sources():
+        txt = _strip_cs(read_text(path).decode("utf-8-sig", "replace"))
+        for cm in re.finditer(
+                r"\b(?:class|struct)\s+(\w+)", txt):
+            cname = cm.group(1)
+            seg = txt[cm.end():]
+            nxt = re.search(r"\n\s*(?:public|internal)\s+"
+                            r"(?:sealed\s+|static\s+|abstract\s+|partial\s+)*"
+                            r"(?:class|struct)\s+\w+", seg)
+            if nxt:
+                seg = seg[:nxt.start()]
+            for m in _CS_DECL.finditer(seg):
+                name, sig = m.group(1), m.group(2)
+                if name in ("if", "while", "for", "foreach", "switch",
+                            "catch", "lock", "using", "return", cname):
+                    continue
+                out.setdefault(cname, {}).setdefault(name, set()).add(
+                    tuple(_param_types(sig)))
+    return out
+
+
+def _r673_receiver_types(txt):
+    """receiver identifier -> declared type, from this file alone."""
+    types = {}
+    for m in re.finditer(r"\bvar\s+(\w+)\s*=\s*new\s+(\w+)\s*[\(<]", txt):
+        types[m.group(1)] = m.group(2)
+    for m in re.finditer(r"\b([A-Z]\w+)\s+(\w+)\s*=\s*new\s+\1\s*[\(<]", txt):
+        types[m.group(2)] = m.group(1)
+    for m in re.finditer(r"(?:private|internal|public|protected)\s+"
+                         r"(?:readonly\s+|static\s+)*([A-Z]\w+)\s+(_\w+)\s*[;=]",
+                         txt):
+        types[m.group(2)] = m.group(1)
+    return types
+
+
+def check_r673_csharp_overload_binding():
+    """The call must bind to an overload that is actually declared.
+
+    Receiver-typed on purpose. An earlier form pooled every method of a
+    given NAME across the solution and asked only whether some overload
+    somewhere fit; `Write` is declared in ten classes, so that form was
+    satisfied by a stranger's signature and missed the very defect it
+    was written for (verified by the revert control, R673)."""
+    problems = []
+    classes = _r673_class_methods()
+    for path in _cs_sources():
+        txt = _strip_cs(read_text(path).decode("utf-8-sig", "replace"))
+        recv = _r673_receiver_types(txt)
+        if not recv:
+            continue
+        for m in re.finditer(r"\b(\w+)\.(\w+)\s*\(", txt):
+            who, name = m.group(1), m.group(2)
+            cname = recv.get(who)
+            if not cname or cname not in classes:
+                continue
+            decls = classes[cname].get(name)
+            if not decls:
+                continue
+            start = m.end()
+            depth, j = 1, start
+            while j < len(txt) and depth:
+                if txt[j] == "(":
+                    depth += 1
+                elif txt[j] == ")":
+                    depth -= 1
+                j += 1
+            if depth:
+                continue
+            args = _split_args(txt[start:j - 1])
+            kinds = [_literal_kind(a) for a in args]
+            if not any(kinds):
+                continue
+            cands = [t for t in decls if len(t) == len(args)]
+            if not cands:
+                continue
+            ok = False
+            for ptypes in cands:
+                good = True
+                for kind, ptype in zip(kinds, ptypes):
+                    base = ptype.rstrip("?")
+                    if kind == "bool" and base in _NUMERIC:
+                        good = False
+                    elif kind == "num" and base == "bool":
+                        good = False
+                if good:
+                    ok = True
+                    break
+            if not ok:
+                line = txt[:m.start()].count(_R673_NL) + 1
+                problems.append(
+                    "%s:%d: %s.%s(...) binds to no declared overload of "
+                    "%s -- a bool literal sits where a numeric parameter "
+                    "is, or the reverse. Declared with this arity: %s. "
+                    "That is CS1503, and R673 found it the hard way: "
+                    "R667 (B05) added a measured-gap argument to "
+                    "LiveIngestBuffer's OFFSET-based Write and never to "
+                    "its COUNT-based sibling, so ten call sites -- two of "
+                    "them in the product, not the tests -- were refused "
+                    "by the compiler while this battery read the tree as "
+                    "green."
+                    % (os.path.relpath(path, ROOT).replace(os.sep, "/"),
+                       line, who, name, cname,
+                       "; ".join("(" + ", ".join(t) + ")"
+                                 for t in sorted(cands))))
+    return problems
+
+
+# ObjectDisposedException : InvalidOperationException is the pair that
+# actually bit. The rest are the other everyday C# hierarchies.
+_CATCH_BASES = {
+    "ObjectDisposedException": ["InvalidOperationException",
+                                "SystemException", "Exception"],
+    "ArgumentNullException": ["ArgumentException", "SystemException",
+                              "Exception"],
+    "ArgumentOutOfRangeException": ["ArgumentException", "SystemException",
+                                    "Exception"],
+    "DirectoryNotFoundException": ["IOException", "SystemException",
+                                   "Exception"],
+    "FileNotFoundException": ["IOException", "SystemException", "Exception"],
+    "EndOfStreamException": ["IOException", "SystemException", "Exception"],
+    "PathTooLongException": ["IOException", "SystemException", "Exception"],
+    "OverflowException": ["ArithmeticException", "SystemException",
+                          "Exception"],
+    "DivideByZeroException": ["ArithmeticException", "SystemException",
+                              "Exception"],
+    "StackOverflowException": ["SystemException", "Exception"],
+    "TaskCanceledException": ["OperationCanceledException",
+                              "SystemException", "Exception"],
+    "InvalidOperationException": ["SystemException", "Exception"],
+    "ArgumentException": ["SystemException", "Exception"],
+    "IOException": ["SystemException", "Exception"],
+    "FormatException": ["SystemException", "Exception"],
+    "NotSupportedException": ["SystemException", "Exception"],
+}
+
+
+def check_r673_catch_clause_order():
+    """A catch clause may not follow one that already catches it."""
+    problems = []
+    for path in _cs_sources():
+        txt = _strip_cs(read_text(path).decode("utf-8-sig", "replace"))
+        for mt in re.finditer(r"\btry\b", txt):
+            seen = []
+            pos = mt.end()
+            while True:
+                mc = re.compile(r"\s*\{").match(txt, pos)
+                if mc:
+                    depth, j = 1, mc.end()
+                    while j < len(txt) and depth:
+                        if txt[j] == "{":
+                            depth += 1
+                        elif txt[j] == "}":
+                            depth -= 1
+                        j += 1
+                    pos = j
+                    continue
+                mcatch = re.compile(
+                    r"\s*catch\s*\(\s*([\w\.]+)").match(txt, pos)
+                if not mcatch:
+                    break
+                ex = mcatch.group(1).split(".")[-1]
+                for earlier in seen:
+                    if earlier == ex or earlier in _CATCH_BASES.get(ex, []):
+                        line = txt[:mcatch.start(1)].count(_R673_NL) + 1
+                        problems.append(
+                            "%s:%d: catch (%s) can never run -- catch (%s) "
+                            "above it already catches that type. This is "
+                            "CS0160, a hard compile error, and the "
+                            "repository shipped one: "
+                            "ObjectDisposedException DERIVES from "
+                            "InvalidOperationException."
+                            % (os.path.relpath(path, ROOT).replace(
+                                os.sep, "/"), line, ex, earlier))
+                        break
+                seen.append(ex)
+                pos = mcatch.end()
+                mo = re.compile(r"[^{]*").match(txt, pos)
+                pos = mo.end() if mo else pos
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -49597,6 +49896,25 @@ CHECKS.extend([
      "library grows and the caller's buffer does not, and a fixed-point "
      "FFT writes past a heap block inside a DLL.",
      check_r672_workspace_asked_not_assumed),
+    ("R673 a C# call must bind to an overload that EXISTS (CS1503). The "
+     "owner's compiler reported 22 errors this battery could not see, "
+     "because nothing here compiles C#. Ten of them were one defect: "
+     "R667 (B05) added a measured-gap argument to LiveIngestBuffer's "
+     "OFFSET-based Write and never to its COUNT-based sibling, so "
+     "`Write(words, count, true, 820)` bound to "
+     "Write(uint[], int, int, bool) -- bool against int, long against "
+     "bool. Two of the ten were in the product, not the tests. A family "
+     "that grows on one branch and not the other is the same shape this "
+     "project keeps finding in C; this law reads the declared overloads "
+     "and the literal arguments, which needs no compiler.",
+     check_r673_csharp_overload_binding),
+    ("R673 a catch clause may not follow one that already catches it "
+     "(CS0160). The repository shipped `catch (InvalidOperationException)` "
+     "ahead of `catch (ObjectDisposedException)` -- and the derived type "
+     "is unreachable, which is a hard compile error rather than a "
+     "warning. Decidable from the text: it needs the exception "
+     "hierarchy, not a type checker.",
+     check_r673_catch_clause_order),
 ])
 
 

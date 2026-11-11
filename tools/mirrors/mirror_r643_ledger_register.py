@@ -78,17 +78,30 @@ print("mirror_r643_ledger_register")
 print("=" * 70)
 
 # ---------------------------------------------------------------- L1
-check("L1 the register reads the book: 162 tracked rows, each with an id "
-      "and one of the three statuses",
-      len(ROWS) == 162 and all(r["status"] in LR.STATUSES for r in ROWS),
-      "%d rows parsed from %s" % (len(ROWS), LR.BOOK))
+check("L1 the register reads the book: every tracked row has an id and "
+      "one of the three statuses, and there are as many as the register "
+      "declares (R673: that figure is LR.TRACKED_ROWS, read -- not a "
+      "second copy kept here, which is what went red when SL-33 was "
+      "added honestly)",
+      len(ROWS) == LR.TRACKED_ROWS
+      and all(r["status"] in LR.STATUSES for r in ROWS),
+      "%d rows parsed from %s, register declares %d"
+      % (len(ROWS), LR.BOOK, LR.TRACKED_ROWS))
 
 # ---------------------------------------------------------------- L2
 sizes = {f: sum(c.values()) for f, c in COUNTS.items()}
+# R673: this compared the sizes to a frozen dict, so it was "declared"
+# in exactly the sense its own title denies. The sizes are now checked
+# against the OTHER independent count of the same thing -- the ledger's
+# per-stream done+open+queued -- so both sides still have to be right
+# and neither can go stale.
+ledger_sizes = {s["id"]: s["done"] + s["open"] + s["queued"]
+                for s in LED["streams"]}
 check("L2 the three streams are the book's own three session sections - "
-      "their sizes are counted, not declared",
-      sizes == {1: 27, 2: 60, 3: 75},
-      "sizes derived from the section boundaries: %s" % sizes)
+      "their sizes are counted on BOTH sides and compared, not declared",
+      sizes == ledger_sizes and sum(sizes.values()) == len(ROWS)
+      and all(v > 0 for v in sizes.values()),
+      "book sections %s vs ledger streams %s" % (sizes, ledger_sizes))
 
 # ---------------------------------------------------------------- L3
 pairs = [(r["front"], r["id"]) for r in ROWS]

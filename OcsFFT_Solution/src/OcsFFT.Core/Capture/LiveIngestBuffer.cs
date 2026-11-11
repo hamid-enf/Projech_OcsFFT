@@ -317,6 +317,24 @@ namespace Enf.OcsFFT.Core.Capture
             return Write(words, offset, count, isDiscontinuity, LogicGap.Unknown);
         }
 
+        /// <summary>R673: the COUNT-based write that carries the measurement.
+        ///
+        /// <para>R667 (B05) added <paramref name="missingSamples"/> to the
+        /// offset-based overload and stopped there, so the count-based
+        /// family had a three-argument form and no four-argument sibling.
+        /// `Write(words, count, true, 820)` then bound to
+        /// `Write(uint[], int offset, int count, bool)` and the compiler
+        /// refused it — argument 3 bool against int, argument 4 long
+        /// against bool. The caller is reading `count` in the second slot
+        /// because the three-argument overload taught it to; a family that
+        /// grows on one branch and not its sibling is the same defect
+        /// shape this project keeps finding in C.</para></summary>
+        public long Write(uint[] words, int count, bool isDiscontinuity,
+            long missingSamples)
+        {
+            return Write(words, 0, count, isDiscontinuity, missingSamples);
+        }
+
         /// <summary>R667 (B05): the write that CARRIES THE MEASUREMENT.
         ///
         /// <para><paramref name="missingSamples"/> is how many samples the
