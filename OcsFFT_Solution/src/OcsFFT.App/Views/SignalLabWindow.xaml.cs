@@ -4172,12 +4172,35 @@ namespace Enf.OcsFFT.App.Views
                 else if (loadOhms <= 0.0) powerText += " · dBm needs a declared load";
             }
             else powerText = "RMS/dBm unknown";
+            // R668 (SL-06): the sideband fold. R537 taught FM/PM to
+            // refuse an instantaneous frequency that reaches Nyquist;
+            // AM/DSB-SC/Sum were never asked, and they are the family
+            // where the HIGHEST component is not the one on screen. The
+            // carrier can sit comfortably below Nyquist while
+            // carrier+modulator is above it, and the fold is silent:
+            // the level text above stays correct to twelve digits
+            // because folding relocates power without losing any.
+            string foldText = "";
+            try
+            {
+                double highestHz, foldedHz;
+                string foldNote;
+                if (SignalLevelBound.TrySidebandFold(recipe, recipe.SampleRateHz,
+                        out highestHz, out foldedHz, out foldNote))
+                {
+                    foldText = "  \u2014 " + foldNote;
+                }
+            }
+            catch (Exception)
+            {
+            }
             string vpp = bound <= double.MaxValue / 2.0
                 ? EngineeringFormat.Format(2.0 * bound, "Vpp") : "unrepresentable";
             OutputLevelText.Text = "Level (edited panel bound, rounded, not measured): |signal| ≈ at most "
                 + EngineeringFormat.Format(bound, "V") + " · Vpp bound ≈ " + vpp
                 + " · " + loadText + ": " + powerText + " · excludes layers, channel B, routing and calibration"
-                + (bound > 10.0 ? " · bound exceeds ±10 V: output may exceed this reference; actual clipping depends on samples and DAC rail." : "");
+                + (bound > 10.0 ? " · bound exceeds ±10 V: output may exceed this reference; actual clipping depends on samples and DAC rail." : "")
+                + foldText;
         }
 
         /// <summary>R219 / R176: the per-DAC output assignment — maps AO1 (PA4)

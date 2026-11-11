@@ -371,6 +371,25 @@ namespace Enf.OcsFFT.App.Views
                     + "      TIE rms  " + FormatTime(tie.RmsSeconds)
                     + " (" + (tie.RmsSeconds / ui * 100.0).ToString("0.00", CultureInfo.InvariantCulture) + " %UI)"
                     + "      TIE p-p  " + FormatTime(tie.PeakToPeakSeconds)
+                    // R668 (MM-03): the floor, printed BESIDE the reading
+                    // it governs and in the same unit, because the whole
+                    // failure mode is reading one without the other. An
+                    // edge is located to sigma_v/slew, so 1 mV of noise
+                    // on an edge slewing 10 mV/ns IS 100 ps of apparent
+                    // jitter on a perfectly clean clock — the number
+                    // above is the sum of the signal and the instrument
+                    // until this line separates them.
+                    + "\r\nedge floor  " + FormatTime(tie.FloorSeconds)
+                    + " = " + (double.IsNaN(tie.EdgeNoiseVoltsRms) ? "?"
+                        : (tie.EdgeNoiseVoltsRms * 1e3).ToString("0.###", CultureInfo.InvariantCulture)) + " mV rms"
+                    + " / " + (double.IsNaN(tie.SlewVoltsPerSecond) ? "?"
+                        : (tie.SlewVoltsPerSecond * 1e-9).ToString("0.###", CultureInfo.InvariantCulture)) + " V/ns"
+                    + (tie.ExceedsFloor
+                        ? ("      signal jitter " + FormatTime(tie.TrueRmsSeconds)
+                            + " (reading with the floor removed in quadrature)")
+                        : "      READING IS AT OR BELOW ITS OWN FLOOR \u2014 this is the instrument, not the clock")
+                    + "      [grid T/\u221a12 = " + FormatTime(tie.QuantizationFloorSeconds)
+                    + ", not a floor here: the crossings are interpolated]"
                     + "\r\nDual-Dirac  RJ rms  " + FormatTime(dd.RjRmsSeconds)
                     + " (" + dd.RjPercentUi.ToString("0.00", CultureInfo.InvariantCulture) + " %UI)"
                     + "      DJ(\u03b4\u03b4)  " + FormatTime(dd.DjPeakToPeakSeconds)
@@ -379,6 +398,49 @@ namespace Enf.OcsFFT.App.Views
                     + " (" + dd.TjBer12PercentUi.ToString("0.0", CultureInfo.InvariantCulture) + " %UI)"
                     + "\r\nplaced " + eye.Placed.ToString("N0", CultureInfo.InvariantCulture)
                     + " samples (" + _sourceLabel + "), dropped " + eye.Dropped.ToString("N0", CultureInfo.InvariantCulture);
+
+                // R668 (MM-03): the TIE HISTOGRAM the row asks for,
+                // rendered as a one-line shape rather than a second
+                // chart. A single sigma cannot tell random jitter from
+                // deterministic: 20 ps rms is one Gaussian hump or two
+                // humps 40 ps apart, and those are different faults with
+                // different cures. The peak census says which — a
+                // bimodal distribution has a trough between two modes
+                // and a Gaussian does not.
+                if (tie.HistogramCounts != null && tie.HistogramCounts.Length >= 8
+                    && tie.EdgeCount >= 32)
+                {
+                    long[] h = tie.HistogramCounts;
+                    long peak = 0;
+                    for (int i = 0; i < h.Length; i++) if (h[i] > peak) peak = h[i];
+                    // A mode is a bin above a quarter of the peak that
+                    // is a local maximum of the 3-bin smoothed shape;
+                    // the smoothing is what stops counting noise.
+                    int modes = 0;
+                    long floorCount = peak / 4;
+                    for (int i = 1; i + 1 < h.Length; i++)
+                    {
+                        long left = h[i - 1] + (i >= 2 ? h[i - 2] : 0);
+                        long here = h[i] + h[i - 1] + h[i + 1];
+                        long right = h[i + 1] + (i + 2 < h.Length ? h[i + 2] : 0);
+                        if (h[i] > floorCount && here >= left && here > right) modes++;
+                    }
+                    var bar = new System.Text.StringBuilder();
+                    const string Ramp = " .:-=+*#%@";
+                    for (int i = 0; i < h.Length; i++)
+                    {
+                        int level = peak > 0 ? (int)((h[i] * (Ramp.Length - 1)) / peak) : 0;
+                        bar.Append(Ramp[level]);
+                    }
+                    StatsText.Text += "\r\nTIE hist    [" + bar.ToString() + "] "
+                        + FormatTime(tie.HistogramStartSeconds) + " .. "
+                        + FormatTime(tie.HistogramStartSeconds
+                            + tie.HistogramBinSeconds * h.Length)
+                        + "  " + modes.ToString(CultureInfo.InvariantCulture) + " mode(s)"
+                        + (modes >= 2
+                            ? " \u2014 MULTIMODAL: a single rms figure cannot describe this"
+                            : "");
+                }
 
                 if (tie.TieSeconds != null && tie.TieSeconds.Length >= 16)
                 {

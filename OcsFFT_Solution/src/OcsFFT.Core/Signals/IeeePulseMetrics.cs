@@ -77,6 +77,43 @@ namespace Enf.OcsFFT.Core.Signals
         public double GainDb;
         public double AmplitudeRatio;
         public double CorrelationR;
+
+        /// <summary>R668 (MM-07/MM-12): what the caller could PROVE about
+        /// the two channels' time origins. Never null; Unknown by
+        /// default, which is what every caller that says nothing
+        /// deserves.</summary>
+        public TimeAlignment Alignment = TimeAlignment.Unknown("no alignment was supplied");
+
+        /// <summary>R668 (MM-07): true only when SkewSeconds is an
+        /// interval between two physical events. False means it is the
+        /// phase difference of two index grids expressed in seconds —
+        /// a real number, computed correctly, about something other
+        /// than the instrument.</summary>
+        public bool SkewIsAbsolute;
+
+        /// <summary>R668 (MM-07): the 1-sigma floor on the skew, from the
+        /// alignment. A skew smaller than this is not distinguishable
+        /// from zero no matter how many digits the lock-in produced.</summary>
+        public double SkewFloorSeconds = double.NaN;
+
+        /// <summary>R668 (MM-07): that same floor converted to degrees at
+        /// the reference frequency (360 * f0 * floor). The suite renders
+        /// phase, so the suite needs the floor in the unit it
+        /// renders.</summary>
+        public double PhaseFloorDeg = double.NaN;
+
+        /// <summary>R668 (MM-07): THE AMBIGUITY NOBODY DECLARED. The skew
+        /// is derived from a phase wrapped into (-180, +180], so it is
+        /// only ever known MODULO one reference period — a pair skewed
+        /// by 1.25 periods reads as 0.25 of one, with no hint that the
+        /// whole cycles were lost. Equals 1/f0 when a frequency was
+        /// found.</summary>
+        public double SkewAmbiguityPeriodSeconds = double.NaN;
+
+        /// <summary>R668 (MM-07): true when |skew| exceeds its own floor
+        /// AND the alignment licenses an absolute number. The one
+        /// question a UI should ask before printing a skew.</summary>
+        public bool SkewIsResolvable;
     }
 
     /// <summary>Sub-sample precision metrics of one complete active-edge cycle.</summary>
@@ -1821,6 +1858,17 @@ namespace Enf.OcsFFT.Core.Signals
         /// propagation delay Δt, AC RMS gain in dB, and Pearson correlation coefficient r).</summary>
         public static IeeeDualChannelReport AnalyzeDualChannel(double[] primary, double[] reference, double sampleRateHz, int i0, int i1, double freqHintHz)
         {
+            return AnalyzeDualChannel(primary, reference, sampleRateHz, i0, i1, freqHintHz, null);
+        }
+
+        /// <summary>R668 (MM-07/MM-12): the same analysis, told what the
+        /// caller could prove about the two channels' time origins. The
+        /// arithmetic below is unchanged — the lock-in was never the
+        /// problem. What changes is that the skew now leaves here with
+        /// the licence that permits it, its floor, and the period it is
+        /// only known modulo.</summary>
+        public static IeeeDualChannelReport AnalyzeDualChannel(double[] primary, double[] reference, double sampleRateHz, int i0, int i1, double freqHintHz, TimeAlignment alignment)
+        {
             var empty = new IeeeDualChannelReport
             {
                 IsValid = false,
@@ -1913,6 +1961,11 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
 
+            TimeAlignment claim = alignment != null ? alignment
+                : TimeAlignment.Unknown("the caller stated no relation between the two channels' origins");
+            double floor = claim.AbsoluteDelayIsMeasurable
+                ? claim.UncertaintySeconds : double.NaN;
+            bool resolvable = claim.IsResolvable(skewSec);
             return new IeeeDualChannelReport
             {
                 IsValid = true,
@@ -1921,7 +1974,18 @@ namespace Enf.OcsFFT.Core.Signals
                 SkewSeconds = skewSec,
                 GainDb = gainDb,
                 AmplitudeRatio = ratio,
-                CorrelationR = corrR
+                CorrelationR = corrR,
+                Alignment = claim,
+                SkewIsAbsolute = claim.AbsoluteDelayIsMeasurable,
+                SkewFloorSeconds = floor,
+                // The lock-in renders phase, so the floor must exist in
+                // degrees too, or the comparison the operator needs is
+                // one he has to do in his head at the bench.
+                PhaseFloorDeg = (!double.IsNaN(floor) && !double.IsNaN(f0) && f0 > 0.0)
+                    ? 360.0 * f0 * floor : double.NaN,
+                SkewAmbiguityPeriodSeconds = (!double.IsNaN(f0) && f0 > 0.0)
+                    ? 1.0 / f0 : double.NaN,
+                SkewIsResolvable = resolvable
             };
         }
     }

@@ -289,6 +289,86 @@ namespace Enf.OcsFFT.Transport
         private long _logicPushQueueRejectedEvents;
         private const int LogicPushQueueCap = 16384;
 
+        // =================================================================
+        // R668 (A-PC-05): AN ITEM CAP IS NOT A MEMORY BOUND.
+        //
+        // LogicPushQueueCap bounds the number of BOXES. Nothing bounded
+        // what is in them. Each queued EnfLogicStreamEvent owns its
+        // BlockBytes array, and a logic block is whatever the board
+        // chose to send: the small RLE blocks of a quiet bus are a few
+        // hundred bytes, and a busy bus at a high rate fills the
+        // transport's whole datagram. 16384 events is therefore
+        // somewhere between about 5 MB and, at a 64 KiB block, ONE
+        // GIGABYTE — and the number the code checked was the same 16384
+        // in both cases.
+        //
+        // This is the identical defect B5 found in the recorder queue
+        // one round ago ("an item bound of 1000 spans 10^6 samples"),
+        // in a different queue, and the cure is the same one: count the
+        // bytes as well, and refuse on whichever bound is reached
+        // first. 64 MiB is chosen to be larger than any legitimate
+        // backlog (at 2 MS/s with 16 lanes the push stream is about
+        // 4 MB/s, so this is a 16-second cushion) and small enough that
+        // a wedged consumer cannot take the application down with it.
+        // =================================================================
+        private const long LogicPushQueueByteBudget = 64L << 20;
+        private long _logicPushQueuedBytes;
+        private long _logicPushPeakQueuedBytes;
+        private long _logicPushByteBudgetRefusals;
+
+        /// <summary>R668 (A-PC-05): bytes of block payload currently
+        /// waiting in the host queue. The quantity the old cap could not
+        /// see.</summary>
+        public long LogicPushQueuedBytes
+        {
+            get { lock (_logicPushGate) { return _logicPushQueuedBytes; } }
+        }
+
+        /// <summary>R668 (A-PC-05): the high-water mark since arm — what
+        /// the run actually needed, so the budget can be judged against
+        /// evidence instead of opinion.</summary>
+        public long LogicPushPeakQueuedBytes
+        {
+            get { lock (_logicPushGate) { return _logicPushPeakQueuedBytes; } }
+        }
+
+        /// <summary>R668 (A-PC-05): events refused because the BYTE
+        /// budget was reached while the item cap still had room. A
+        /// non-zero value here is the proof that counting items was
+        /// never enough.</summary>
+        public long LogicPushByteBudgetRefusals
+        {
+            get { return Interlocked.Read(ref _logicPushByteBudgetRefusals); }
+        }
+
+        /// <summary>R668 (A-PC-08): discontinuities the push leg has
+        /// declared and RESUMED across, rather than ending the run. Each
+        /// one is a seam in the capture with a known event count and an
+        /// unknown sample count.</summary>
+        public long LogicPushResumedGaps
+        {
+            get { return Interlocked.Read(ref _logicPushResumedGaps); }
+        }
+        private long _logicPushResumedGaps;
+
+        /// <summary>R668 (A-PC-08): events rejected by the CURRENT, not
+        /// yet drained, overflow episode. Published so the seam the
+        /// consumer inserts can carry the number instead of "unknown".</summary>
+        public long LogicPushPendingGapEvents
+        {
+            get { lock (_logicPushGate) { return _logicPushPendingGapEvents; } }
+        }
+        private long _logicPushPendingGapEvents;
+
+        private static int BlockByteCost(EnfLogicStreamEvent ev)
+        {
+            // The queue holds the event object and its payload. The
+            // object header and the three fields are tiny next to the
+            // array, but a stream of EMPTY loss-only events must not be
+            // free either, or a flood of them would still be unbounded.
+            return 64 + (ev != null && ev.BlockBytes != null ? ev.BlockBytes.Length : 0);
+        }
+
         /// <summary>Number of push events rejected by the bounded host queue
         /// since the last arm/reset; not a count of samples lost. A saturated
         /// value is a lower bound. An overflow makes the suffix unknowable.</summary>
@@ -305,17 +385,32 @@ namespace Enf.OcsFFT.Transport
             {
                 for (int i = 0; i < src.Count; i++)
                 {
-                    if (_logicPushQueueOverflowed || _logicPushQueue.Count >= LogicPushQueueCap)
+                    int cost = BlockByteCost(src[i]);
+                    bool itemFull = _logicPushQueue.Count >= LogicPushQueueCap;
+                    // R668 (A-PC-05): the second bound. An event is
+                    // admitted only if BOTH the box count and the byte
+                    // budget have room for it.
+                    bool byteFull = _logicPushQueuedBytes + cost > LogicPushQueueByteBudget;
+                    if (_logicPushQueueOverflowed || itemFull || byteFull)
                     {
                         // Preserve the entire queued prefix. Once any event is
                         // rejected its contents are unknown, so reject every
-                        // following event until the next arm; do not splice a
-                        // later suffix into the now-discontinuous queue.
+                        // following event until the queue has been drained and
+                        // the consumer has been handed a DECLARED seam; do not
+                        // splice a later suffix into the now-discontinuous
+                        // queue (R668/A-PC-08 resumes after that seam, which is
+                        // a different thing from splicing over it).
                         _logicPushQueueOverflowed = true;
                         EnfFaultCounters.Increment(ref _logicPushQueueRejectedEvents);
+                        if (byteFull && !itemFull)
+                            EnfFaultCounters.Increment(ref _logicPushByteBudgetRefusals);
+                        if (_logicPushPendingGapEvents < long.MaxValue) _logicPushPendingGapEvents++;
                         continue;
                     }
                     _logicPushQueue.Enqueue(src[i]);
+                    _logicPushQueuedBytes += cost;
+                    if (_logicPushQueuedBytes > _logicPushPeakQueuedBytes)
+                        _logicPushPeakQueuedBytes = _logicPushQueuedBytes;
                 }
                 Monitor.PulseAll(_logicPushGate);
             }
@@ -366,10 +461,17 @@ namespace Enf.OcsFFT.Transport
                 _logicPushHasSequence = false;
                 _logicPushLastSequence = 0;
                 _logicPushQueueOverflowed = false;
+                // R668 (A-PC-05/A-PC-08): the byte ledger and the episode
+                // counter belong to the run, and a new arm is a new run.
+                _logicPushQueuedBytes = 0;
+                _logicPushPeakQueuedBytes = 0;
+                _logicPushPendingGapEvents = 0;
                 _logicPollLastBlockSeq = -1;                 // R620: per-stream, like the push witness
                 Interlocked.Exchange(ref _logicPollBlockGaps, 0);
                 Interlocked.Exchange(ref _logicPollBlockGapEvents, 0);
                 Interlocked.Exchange(ref _logicPushQueueRejectedEvents, 0);
+                Interlocked.Exchange(ref _logicPushByteBudgetRefusals, 0);
+                Interlocked.Exchange(ref _logicPushResumedGaps, 0);
             }
         }
 
@@ -499,13 +601,63 @@ namespace Enf.OcsFFT.Transport
                 if (_logicPushQueue.Count > 0)
                 {
                     ev = _logicPushQueue.Dequeue();
+                    _logicPushQueuedBytes -= BlockByteCost(ev);
+                    if (_logicPushQueuedBytes < 0) _logicPushQueuedBytes = 0;
                 }
                 else if (_logicPushQueueOverflowed)
                 {
+                    // =========================================================
+                    // R668 (A-PC-08): THE RUN NO LONGER DIES HERE.
+                    //
+                    // The old code latched _logicPushQueueOverflowed until
+                    // the next ARM and threw on every call after the prefix
+                    // drained. One slow repaint therefore ended the capture:
+                    // the operator's only route back was to stop and re-arm,
+                    // losing everything after the stall as well as the burst
+                    // that caused it. The refusal was honest about the hole
+                    // and silent about the hours of good data it then threw
+                    // away.
+                    //
+                    // Honest continuation is available and was not taken.
+                    // The queue is empty now, which means the prefix has
+                    // been fully delivered; the events rejected during the
+                    // episode are COUNTED; and every event carries its own
+                    // u16 PushSeq, so the first event after the gap
+                    // re-establishes the ledger by itself — R613's serial
+                    // arithmetic does not care that something was missed, it
+                    // only cares what the next number is.
+                    //
+                    // So: declare the seam, clear the episode, and keep
+                    // going. The caller still gets the exception — it is the
+                    // only way to make a seam impossible to miss, and the
+                    // existing consumer already treats it as a
+                    // discontinuity — but the NEXT call works instead of
+                    // throwing the same sentence forever. The sequence
+                    // ledger is reset so the first event after the gap is
+                    // adopted as a new origin and declared unverified
+                    // (R667/A-PC-01's machinery, reused exactly).
+                    // =========================================================
                     long rejected = Interlocked.Read(ref _logicPushQueueRejectedEvents);
+                    long episode = _logicPushPendingGapEvents;
+                    long bytePressure = Interlocked.Read(ref _logicPushByteBudgetRefusals);
+                    _logicPushQueueOverflowed = false;
+                    _logicPushPendingGapEvents = 0;
+                    _logicPushHasSequence = false;
+                    _logicPushHasSample = false;
+                    _logicPushOriginUnverified = true;
+                    if (_logicPushResumedGaps < long.MaxValue) _logicPushResumedGaps++;
                     throw new InvalidOperationException("Logic push queue overflowed on the host; retained events were drained, "
                         + (rejected == long.MaxValue ? ">=" : "") + rejected.ToString(CultureInfo.InvariantCulture)
-                        + " event(s) rejected; missing sample count and continuity are unknown.");
+                        + " event(s) rejected; missing sample count and continuity are unknown."
+                        + " This episode rejected " + episode.ToString(CultureInfo.InvariantCulture)
+                        + " event(s)"
+                        + (bytePressure > 0
+                            ? (" (" + bytePressure.ToString(CultureInfo.InvariantCulture)
+                                + " of them for the " + (LogicPushQueueByteBudget >> 20).ToString(CultureInfo.InvariantCulture)
+                                + " MiB byte budget, not the event cap)")
+                            : "")
+                        + "; the stream RESUMES after this seam and the next event's"
+                        + " sequence origin is unverified.");
                 }
             }
             if (ev == null)

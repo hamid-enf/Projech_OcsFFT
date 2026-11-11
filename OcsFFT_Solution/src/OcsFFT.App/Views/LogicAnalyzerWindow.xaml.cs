@@ -4837,6 +4837,78 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             catch (Exception) { }   // a diagnostic may never break the status line
+            // R668 (A-PC-11 / B19): THE OTHER WINDOW'S PLAN, finally
+            // readable from this one. The Digital Output window computes
+            // the sampling rate its SPI plan needs and has shown it as
+            // text since R499; this window owns the rate that has to
+            // satisfy it and never saw the number. Now the offer is a
+            // value, so the comparison is arithmetic instead of
+            // eyesight — and it is made against the rate this capture is
+            // ACTUALLY running at, which is the only rate that matters
+            // and the one the other window cannot know.
+            try
+            {
+                double capturedRate = Fs;
+                string rateVerdict =
+                    Enf.OcsFFT.Core.Signals.LogicRateExchange.VerdictFor(capturedRate);
+                if (!string.IsNullOrEmpty(rateVerdict))
+                {
+                    loss += "  \u00b7  " + rateVerdict;
+                }
+            }
+            catch (Exception) { }   // a diagnostic may never break the status line
+            // R668 (A-PC-05/A-PC-08): the host push queue's own pressure
+            // and its resumed seams. The event cap was never the only
+            // bound that mattered and the overflow was never the end of
+            // the run; both of those are now true in the code, so both
+            // have to be visible here or they are true in private.
+            try
+            {
+                Enf.OcsFFT.Transport.EnfDevice qDev =
+                    Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+                if (qDev != null)
+                {
+                    long peak = qDev.LogicPushPeakQueuedBytes;
+                    long byteRefusals = qDev.LogicPushByteBudgetRefusals;
+                    long resumed = qDev.LogicPushResumedGaps;
+                    long live = qDev.LogicPushQueuedBytes;
+                    if (peak > 0L)
+                    {
+                        loss += "  \u00b7  push queue "
+                            + (live / (1024.0 * 1024.0)).ToString("0.##", CultureInfo.InvariantCulture)
+                            + " MiB now, peak "
+                            + (peak / (1024.0 * 1024.0)).ToString("0.##", CultureInfo.InvariantCulture)
+                            + " MiB";
+                    }
+                    // The episode counter is the only one of these that
+                    // is a LIVE condition rather than a history: non-zero
+                    // means events are being refused at this moment and
+                    // the seam has not been declared yet.
+                    long pending = qDev.LogicPushPendingGapEvents;
+                    if (pending > 0L)
+                    {
+                        loss += "  \u00b7  OVERFLOWING NOW: "
+                            + pending.ToString("N0", CultureInfo.InvariantCulture)
+                            + " event(s) refused in the current episode, seam not yet declared";
+                    }
+                    if (byteRefusals > 0L)
+                    {
+                        loss += "  \u00b7  QUEUE BYTE BUDGET REACHED: "
+                            + byteRefusals.ToString("N0", CultureInfo.InvariantCulture)
+                            + " event(s) refused with the 16,384-event cap still "
+                            + "unfilled \u2014 the bound that bit was the memory one";
+                    }
+                    if (resumed > 0L)
+                    {
+                        loss += "  \u00b7  RESUMED ACROSS "
+                            + resumed.ToString("N0", CultureInfo.InvariantCulture)
+                            + " declared seam(s): the run continued after the "
+                            + "overflow instead of ending, and each seam's sample "
+                            + "count is UNKNOWN";
+                    }
+                }
+            }
+            catch (Exception) { }   // a diagnostic may never break the status line
             // R667 (B20): the command plane's own failure counters. Every
             // one of these means a caller bug that used to deadlock the
             // instrument in silence; zero is the expected reading, so the

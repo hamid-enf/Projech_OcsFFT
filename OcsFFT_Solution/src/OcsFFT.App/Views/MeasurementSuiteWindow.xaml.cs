@@ -295,8 +295,34 @@ namespace Enf.OcsFFT.App.Views
             RenderFullCapture(fitWaveform: false);
         }
 
+        /// <summary>R668 (MM-12): the alignment the LAST ResolveReferenceWave
+        /// call earned. Read on the UI thread beside _refSamples, which is
+        /// where it is written.</summary>
+        private TimeAlignment _refAlignment =
+            TimeAlignment.Unknown("no reference has been resolved");
+
         private double[] ResolveReferenceWave()
         {
+            // R668 (MM-12): THE EVIDENCE WAS BEING THROWN AWAY HERE.
+            //
+            // Everything below this line is a chain of software checks —
+            // one run header, one subscription epoch, one end position,
+            // the same producer window object in triggered mode, equal
+            // rates and lengths — and the old method answered all of it
+            // with a double[] and nothing else. Downstream, the window
+            // then RE-DERIVED the strength of that evidence from the
+            // combo box index:
+            //
+            //     string evidence = refSel <= 4 ? "software-aligned only"
+            //                     : refSel == 5 ? "file-index aligned only"
+            //                     : "approximate circular synthetic";
+            //
+            // A sentence picked by which row of a dropdown is selected is
+            // not a report of what was verified. Add a clause to the match
+            // test and that sentence does not change; delete one and it
+            // still does not change. So the resolver now returns the claim
+            // it actually earned, and the UI prints THAT.
+            _refAlignment = TimeAlignment.Unknown("no reference is selected");
             int idx = RefChannelCombo != null ? RefChannelCombo.SelectedIndex : 0;
             if (idx <= 0 || _samples == null || _samples.Length < 16) return null;
 
@@ -328,6 +354,23 @@ namespace Enf.OcsFFT.App.Views
                     || !reference.IsMsoSnapshotCurrent(referenceVersion)
                     || !ReferenceEquals(header, ScopeTapHub.Current)
                     || _measurementTapSubscription != ScopeTapHub.MsoSubscriptionEpoch) return null;
+                // R668 (MM-12): every clause above passed, and that is
+                // worth exactly what it is worth. Both rows came out of
+                // ONE run header at ONE end position under ONE
+                // subscription epoch, so they were digitised against the
+                // same clock and no sample of one can have come from a
+                // different run of the other. That buys comparable
+                // INTERVALS. It does not buy an absolute skew: the host
+                // never receives a per-channel trigger timestamp, so the
+                // constant offset between the two front ends — probe
+                // cables, input filters, the ADC's own channel-to-channel
+                // delay — was never measured by anything. Constant and
+                // unknown is still unknown.
+                _refAlignment = TimeAlignment.SharedClockOnly(
+                    "one tap run header, one subscription epoch, one end position"
+                    + (string.Equals(header.Mode, "triggered", StringComparison.Ordinal)
+                        ? ", one producer window" : "")
+                    + "; no per-channel trigger timestamp exists");
                 return IeeePulseMetrics.ConditionWave(buf, header.SampleRateHz, SelectedDspMode());
             }
 
@@ -348,6 +391,14 @@ namespace Enf.OcsFFT.App.Views
                 double scale = aCh.ProbeScale == 0.0 ? 1.0 : aCh.ProbeScale;
                 var scaled = new double[aCh.Samples.Length];
                 for (int i = 0; i < scaled.Length; i++) scaled[i] = aCh.Samples[i] * scale;
+                // R668 (MM-12): two rows of one unified file with equal
+                // length and equal rate. The format permits a file to be
+                // assembled from channels captured minutes apart, and
+                // nothing in it records whether this one was, so the two
+                // index grids may be compared and nothing more.
+                _refAlignment = TimeAlignment.Unknown(
+                    "two rows of one unified file with equal length and rate; "
+                    + "the format records no common trigger or timestamp");
                 return IeeePulseMetrics.ConditionWave(scaled, _sampleRateHz, SelectedDspMode());
             }
 
@@ -367,6 +418,22 @@ namespace Enf.OcsFFT.App.Views
                     if (src < 0) src += _samples.Length;
                     delayed[i] = _samples[src] * 0.7071067811865476; // -3.01 dB reference
                 }
+                // R668 (MM-12): the one reference in this window whose
+                // offset is not merely provable but CONSTRUCTED — this
+                // code chose shiftSamples itself. Declaring it turns the
+                // demo row from a shape that merely looks like a pair
+                // into the suite's own end-to-end check: the lock-in's
+                // reported skew must come back equal to the shift that
+                // was applied, to within the floor, or the lock-in is
+                // wrong. The uncertainty is the interpolated-pair floor
+                // at this rate, never zero — the shift is exact in
+                // SAMPLES, and a sample is not a point.
+                _refAlignment = TimeAlignment.MeasuredOffset(
+                    shiftSamples / _sampleRateHz,
+                    TimeAlignment.PairFloorSamples / _sampleRateHz,
+                    "synthetic reference: this window circularly shifted the "
+                    + "primary by " + shiftSamples.ToString(CultureInfo.InvariantCulture)
+                    + " sample(s) — an authored offset, not a second probe");
                 return delayed;
             }
             return null;
@@ -1257,6 +1324,12 @@ namespace Enf.OcsFFT.App.Views
             int generation = ++_measureGeneration;
             double[] samples = _samples;
             double[] reference = _refSamples;
+            // R668 (MM-12): flattened with the samples it describes. The
+            // worker must not reach back for _refAlignment — by the time
+            // it runs, the operator may have picked another reference,
+            // and a claim about channel 2 pinned onto channel 3's numbers
+            // is worse than no claim at all.
+            TimeAlignment refAlignment = _refAlignment;
             double rate = _sampleRateHz;
             ThresholdSet thresholds = _thresholds;
             bool whole = gateStart == 0 && gateEnd == samples.Length - 1;
@@ -1282,7 +1355,7 @@ namespace Enf.OcsFFT.App.Views
                     : ((spectral != null && spectral.IsValid) ? spectral.FundamentalHz : double.NaN);
                 IeeeSineFitReport sine = IeeePulseMetrics.AnalyzeSineFit(samples, rate, gateStart, gateEnd, hint);
                 IeeeDualChannelReport dual = (reference != null && reference.Length >= 16)
-                    ? IeeePulseMetrics.AnalyzeDualChannel(samples, reference, rate, gateStart, gateEnd, hint)
+                    ? IeeePulseMetrics.AnalyzeDualChannel(samples, reference, rate, gateStart, gateEnd, hint, refAlignment)
                     : null;
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -1673,19 +1746,69 @@ namespace Enf.OcsFFT.App.Views
                     string phiStr = double.IsNaN(_dualChannel.PhaseDiffDeg)
                         ? "\u0394\u03c6 —"
                         : ("\u0394\u03c6 " + _dualChannel.PhaseDiffDeg.ToString("+0.##;-0.##;0", CultureInfo.InvariantCulture) + "\u00b0");
-                    string dtStr = double.IsNaN(_dualChannel.SkewSeconds)
-                        ? ""
-                        : (" (" + (_dualChannel.SkewSeconds >= 0 ? "+" : "\u2212") + FormatSeconds(Math.Abs(_dualChannel.SkewSeconds)) + ")");
+                    // R668 (MM-07): the skew is printed only when the
+                    // alignment licenses an absolute interval AND the
+                    // number clears its own floor. Otherwise the reason
+                    // is printed in its place — the phase difference
+                    // above is still a true statement about the two
+                    // index grids, and stays.
+                    string dtStr;
+                    if (double.IsNaN(_dualChannel.SkewSeconds)) dtStr = "";
+                    else if (!_dualChannel.SkewIsAbsolute)
+                        dtStr = " (\u0394t WITHHELD: skew not measurable from this pair)";
+                    else if (!_dualChannel.SkewIsResolvable)
+                        dtStr = " (\u0394t BELOW FLOOR \u00b1"
+                            + FormatSeconds(_dualChannel.SkewFloorSeconds) + ")";
+                    else
+                        dtStr = " (" + (_dualChannel.SkewSeconds >= 0 ? "+" : "\u2212")
+                            + FormatSeconds(Math.Abs(_dualChannel.SkewSeconds))
+                            + " \u00b1" + FormatSeconds(_dualChannel.SkewFloorSeconds) + ")";
                     string gainStr = double.IsNaN(_dualChannel.GainDb)
                         ? ""
                         : (" \u00b7 " + _dualChannel.GainDb.ToString("+0.##;-0.##;0.00", CultureInfo.InvariantCulture) + " dB");
                     string corrStr = double.IsNaN(_dualChannel.CorrelationR)
                         ? ""
                         : (" \u00b7 r=" + _dualChannel.CorrelationR.ToString("0.###", CultureInfo.InvariantCulture));
-                    string evidence = refSel <= 4 ? " · software-aligned only; physical skew unverified"
-                        : refSel == 5 ? " · file-index aligned only; physical skew unverified"
-                        : " · approximate circular synthetic reference";
-                    DualChannelText.Text = phiStr + dtStr + gainStr + corrStr + evidence;
+                    // R668 (MS-10): the withheld case is not one case.
+                    // A shared clock buys INTERVALS -- period, jitter,
+                    // the correlation coefficient printed two lines up,
+                    // every figure that compares one span against
+                    // another -- and buys nothing about which channel
+                    // came first. No common axis at all buys neither.
+                    // Collapsing the two into one blank skew teaches the
+                    // operator that a missing number always means the
+                    // same thing, and here it does not: in the first
+                    // case r= is a measurement and in the second it is
+                    // an artefact of two unrelated records being the
+                    // same length.
+                    string reach = "";
+                    if (!_dualChannel.SkewIsAbsolute)
+                    {
+                        reach = _dualChannel.Alignment.RelativeTimingIsMeasurable
+                            ? " \u00b7 intervals comparable, origin not"
+                            : " \u00b7 NO COMMON TIME AXIS \u2014 r= and \u0394\u03c6 are not measurements of this pair";
+                    }
+                    // R668 (MM-12): the evidence sentence comes from the
+                    // match test that ran, not from which row of a combo
+                    // box is selected.
+                    string evidence = " · " + _dualChannel.Alignment.Describe();
+                    // R668 (MM-07): and the ambiguity nobody ever
+                    // declared. The skew is recovered from a phase
+                    // wrapped into (-180, +180], so whole reference
+                    // periods are invisible to it: a pair skewed by 1.25
+                    // periods reads as 0.25 of one. Printed only when a
+                    // skew was printed, because only then can it mislead.
+                    string ambiguity = (_dualChannel.SkewIsResolvable
+                        && !double.IsNaN(_dualChannel.SkewAmbiguityPeriodSeconds))
+                        ? (" · modulo " + FormatSeconds(_dualChannel.SkewAmbiguityPeriodSeconds)
+                            + " (whole cycles are not observable in a wrapped phase)")
+                        : "";
+                    string floorNote = (!double.IsNaN(_dualChannel.PhaseFloorDeg))
+                        ? (" · phase floor ±"
+                            + _dualChannel.PhaseFloorDeg.ToString("0.##", CultureInfo.InvariantCulture) + "°")
+                        : "";
+                    DualChannelText.Text = phiStr + dtStr + gainStr + corrStr
+                        + floorNote + ambiguity + reach + evidence;
                 }
             }
         }

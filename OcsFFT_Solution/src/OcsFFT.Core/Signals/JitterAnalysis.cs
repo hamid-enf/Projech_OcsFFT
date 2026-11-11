@@ -308,6 +308,68 @@ namespace Enf.OcsFFT.Core.Signals
         public double MaxSeconds;
         /// <summary>Edges the report is built from.</summary>
         public int EdgeCount;
+
+        // -----------------------------------------------------------------
+        // R668 (MM-03): THE FLOOR UNDER THE JITTER.
+        //
+        // A threshold crossing is located by linear interpolation between
+        // two samples. That location inherits the VERTICAL noise of those
+        // samples, divided by how fast the waveform was moving through the
+        // threshold:
+        //
+        //       sigma_t  =  sigma_v / (dv/dt)
+        //
+        // which is the oldest identity in jitter measurement and the one
+        // this report did not carry. Without it, RmsSeconds is reported
+        // the same way whether the edges really move or the volts merely
+        // wobble: 1 mV rms of noise on an edge slewing 1 V/us IS 1 ns of
+        // apparent jitter, every time, on a perfectly clean clock.
+        //
+        // Two floors are reported because there are two of them:
+        //   * NoiseFloorSeconds  — sigma_v / slew, MEASURED here from the
+        //     residual off-edge noise and the observed slew at the
+        //     crossings. THIS is the floor;
+        //   * QuantizationFloorSeconds — 1/(fs*sqrt(12)), reported for
+        //     scale only. It is what the floor WOULD be if crossings
+        //     were rounded to the grid; this analyser interpolates, and
+        //     the mirror measures the interpolated result at 4000x
+        //     under it, so adding it in would withhold real readings.
+        // TrueRmsSeconds is what is left of the reading after the floor
+        // is removed:
+        //     sqrt(max(0, rms^2 - floor^2))
+        // — never negative, and exactly zero when the reading is at or
+        // below its own floor, which is the honest answer there.
+        // -----------------------------------------------------------------
+
+        /// <summary>Measured vertical noise at the crossings, volts rms.
+        /// NaN when it could not be measured.</summary>
+        public double EdgeNoiseVoltsRms = double.NaN;
+        /// <summary>Median observed slew through the threshold, V/s.</summary>
+        public double SlewVoltsPerSecond = double.NaN;
+        /// <summary>sigma_v / slew — the part of the reading that is
+        /// vertical noise wearing a time unit.</summary>
+        public double NoiseFloorSeconds = double.NaN;
+        /// <summary>1/(fs*sqrt(12)) — the sample grid's own contribution,
+        /// present on a noiseless signal.</summary>
+        public double QuantizationFloorSeconds = double.NaN;
+        /// <summary>The two floors in quadrature.</summary>
+        public double FloorSeconds = double.NaN;
+        /// <summary>RmsSeconds with the floor removed in quadrature;
+        /// zero when the reading does not clear its floor.</summary>
+        public double TrueRmsSeconds = double.NaN;
+        /// <summary>False when RmsSeconds does not exceed FloorSeconds —
+        /// the reading is the instrument, not the signal.</summary>
+        public bool ExceedsFloor;
+
+        /// <summary>R668 (MM-03): the TIE histogram the row asks for.
+        /// Counts per bin over [Min, Max]; empty when there are no
+        /// edges. A bimodal shape here is deterministic jitter and a
+        /// single-sigma number cannot show it.</summary>
+        public long[] HistogramCounts = new long[0];
+        /// <summary>Left edge of histogram bin 0, seconds.</summary>
+        public double HistogramStartSeconds = double.NaN;
+        /// <summary>Width of one histogram bin, seconds.</summary>
+        public double HistogramBinSeconds = double.NaN;
     }
 
     /// <summary>TIE jitter analysis against a nominal bit rate.</summary>
@@ -342,6 +404,10 @@ namespace Enf.OcsFFT.Core.Signals
 
             var report = new TieReport();
             var edges = new System.Collections.Generic.List<double>();
+            // R668 (MM-03): the slew through each crossing, kept so the
+            // floor can be computed from what this record actually did
+            // rather than from a datasheet number nobody entered.
+            var slews = new System.Collections.Generic.List<double>();
             for (int i = 1; i < samples.Length; i++)
             {
                 double a = samples[i - 1], b = samples[i];
@@ -349,6 +415,7 @@ namespace Enf.OcsFFT.Core.Signals
                     || (a >= thresholdV && b < thresholdV))
                 {
                     edges.Add((i - 1) + (thresholdV - a) / (b - a));  // samples
+                    slews.Add(Math.Abs(b - a) * fs);                   // V/s
                 }
             }
             report.EdgeCount = edges.Count;
@@ -380,6 +447,122 @@ namespace Enf.OcsFFT.Core.Signals
             report.MaxSeconds = max;
             report.PeakToPeakSeconds = max - min;
             report.RmsSeconds = Math.Sqrt(sumSq / tie.Length);
+
+            // ---- R668 (MM-03): the floor, and the histogram ----------
+            // THE GRID TERM, AND WHY IT IS NOT THE FLOOR. The obvious
+            // candidate for a sampling floor is T/sqrt(12) = the rms of
+            // a uniform error over one sample period — 289 ps at
+            // 1 GS/s. It is reported here for scale and it is NOT part
+            // of the floor, because this analyser does not round to the
+            // grid: it interpolates linearly between the two samples
+            // that straddle the threshold, and linear interpolation on
+            // a straight edge is EXACT. The mirror measures it: a
+            // noiseless trapezoid at 1 GS/s reads a TIE rms of
+            // 1e-15 s, four thousand times under T/sqrt(12). A floor
+            // that the instrument beats by 4000x is not a floor, and
+            // quoting it would withhold every real measurement under
+            // it.
+            report.QuantizationFloorSeconds = 1.0 / (fs * Math.Sqrt(12.0));
+
+            // The slew: the MEDIAN of the per-crossing slews, not the
+            // mean. One glitch through the threshold contributes a wild
+            // slew and would drag a mean down (a small slew inflates the
+            // floor), hiding real jitter behind a floor that no edge
+            // actually had. R667 learned the same lesson on MM-09's edge
+            // ring and the reason is identical.
+            if (slews.Count > 0)
+            {
+                var sorted = slews.ToArray();
+                Array.Sort(sorted);
+                double med = (sorted.Length % 2 == 1)
+                    ? sorted[sorted.Length / 2]
+                    : 0.5 * (sorted[sorted.Length / 2 - 1] + sorted[sorted.Length / 2]);
+                if (med > 0.0 && !double.IsInfinity(med)) report.SlewVoltsPerSecond = med;
+            }
+
+            // The vertical noise: measured where the waveform is NOT
+            // crossing, so the signal's own shape does not count as
+            // noise. The local second difference p - 2c + q removes any
+            // straight line exactly, so on the flat and the ramped parts
+            // of a trapezoid it is pure noise; only the CORNERS carry
+            // real curvature.
+            //
+            // Which is why the estimator is the MEDIAN of |d2| and not
+            // its rms: a record has two corners per edge and thousands
+            // of flat samples, so the median never sees them, while an
+            // rms would let the kinks set the noise level and inflate
+            // the floor until it swallowed the measurement. (The first
+            // draft of this code used the rms and read 117 mV of "noise"
+            // on a 1 mV record — the corners, nothing else.)
+            //
+            // The scale factors: for independent Gaussian samples of
+            // sigma, d2 has variance 6*sigma^2, and the median of a
+            // half-normal is 0.6745 of its sigma. So
+            //     sigma_v = median(|d2|) / (0.6745 * sqrt(6)).
+            var flat = new System.Collections.Generic.List<double>();
+            for (int i = 1; i + 1 < samples.Length; i++)
+            {
+                double p = samples[i - 1], c = samples[i], q = samples[i + 1];
+                bool below = p < thresholdV && c < thresholdV && q < thresholdV;
+                bool above = p >= thresholdV && c >= thresholdV && q >= thresholdV;
+                if (!below && !above) continue;      // a crossing lives here
+                double d2 = p - 2.0 * c + q;
+                if (double.IsNaN(d2) || double.IsInfinity(d2)) continue;
+                flat.Add(Math.Abs(d2));
+            }
+            if (flat.Count > 0)
+            {
+                var fs2 = flat.ToArray();
+                Array.Sort(fs2);
+                double medAbs = (fs2.Length % 2 == 1)
+                    ? fs2[fs2.Length / 2]
+                    : 0.5 * (fs2[fs2.Length / 2 - 1] + fs2[fs2.Length / 2]);
+                report.EdgeNoiseVoltsRms = medAbs / (0.6744897501960817 * Math.Sqrt(6.0));
+            }
+
+            if (!double.IsNaN(report.EdgeNoiseVoltsRms)
+                && !double.IsNaN(report.SlewVoltsPerSecond)
+                && report.SlewVoltsPerSecond > 0.0)
+            {
+                report.NoiseFloorSeconds = report.EdgeNoiseVoltsRms / report.SlewVoltsPerSecond;
+            }
+
+            // The floor is the noise term alone. See the paragraph above
+            // for why the grid term is reported beside it rather than
+            // added into it.
+            report.FloorSeconds = double.IsNaN(report.NoiseFloorSeconds)
+                ? 0.0 : report.NoiseFloorSeconds;
+            report.ExceedsFloor = report.RmsSeconds > report.FloorSeconds;
+            double excess = report.RmsSeconds * report.RmsSeconds
+                - report.FloorSeconds * report.FloorSeconds;
+            report.TrueRmsSeconds = excess > 0.0 ? Math.Sqrt(excess) : 0.0;
+
+            // The histogram. 64 bins over the observed span, or one bin
+            // when every edge landed on the same TIE (a synthetic record
+            // does that, and a degenerate span must not divide by zero).
+            int bins = 64;
+            double span = report.PeakToPeakSeconds;
+            if (!(span > 0.0) || double.IsInfinity(span))
+            {
+                report.HistogramCounts = new long[] { tie.Length };
+                report.HistogramStartSeconds = min;
+                report.HistogramBinSeconds = 0.0;
+            }
+            else
+            {
+                var counts = new long[bins];
+                double width = span / bins;
+                for (int i = 0; i < tie.Length; i++)
+                {
+                    int bin = (int)((tie[i] - min) / width);
+                    if (bin < 0) bin = 0;
+                    if (bin >= bins) bin = bins - 1;   // the maximum lands in the last bin
+                    counts[bin]++;
+                }
+                report.HistogramCounts = counts;
+                report.HistogramStartSeconds = min;
+                report.HistogramBinSeconds = width;
+            }
             return report;
         }
     }

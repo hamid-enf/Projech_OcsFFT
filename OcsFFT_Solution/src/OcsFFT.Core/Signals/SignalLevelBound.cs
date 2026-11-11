@@ -1,6 +1,7 @@
 ﻿// Conservative bounds for one edited Signal Lab recipe panel. This is not a
 // DAC rail, physical measurement, sampled peak, RMS or power calculation.
 using System;
+using System.Globalization;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -160,6 +161,155 @@ namespace Enf.OcsFFT.Core.Signals
         /// closed-form families, or false where the recipe's statistics are not
         /// known. Computed from the recipe — never a measurement, never a load
         /// or a DAC rail.</summary>
+        // =================================================================
+        // R668 (SL-06): THE SIDEBAND THAT FOLDS ONTO ITS OWN CARRIER.
+        //
+        // R537 made the FM/PM instantaneous frequency refuse Nyquist.
+        // AM, DSB-SC and Sum were never checked, and they are the ones
+        // that fail quietly, because their highest component is NOT the
+        // carrier — it is carrier + modulator, and the UI only ever shows
+        // the carrier.
+        //
+        // The measured case, and it is not a corner: fs = 1 MS/s,
+        // carrier 490 kHz, modulator 20 kHz, depth 0.80. The carrier is
+        // 10 kHz under Nyquist, so every existing check passes. The
+        // upper sideband sits at 510 kHz, 10 kHz OVER, and folds to
+        // |1000 - 510| = 490 kHz — exactly onto the carrier. The lower
+        // sideband survives alone.
+        //
+        // What leaves the DAC is no longer AM. An envelope detector
+        // recovers a depth of 0.3705 against the 0.80 that was asked
+        // for, and the closed-form RMS above still agrees with the
+        // samples to twelve digits, because folding moves power without
+        // destroying it. Every number the app could check was right and
+        // the signal was wrong.
+        //
+        // The alias map: a component at f lands at |f - fs*round(f/fs)|.
+        // Reported, never silently corrected — the operator may know
+        // exactly what he is doing, and this is a generator.
+        // =================================================================
+
+        /// <summary>R668 (SL-06): where a component at f actually lands
+        /// once sampled at fs. Equal to f below Nyquist.</summary>
+        public static double AliasOf(double hz, double sampleRateHz)
+        {
+            if (!Finite(hz) || !Finite(sampleRateHz) || sampleRateHz <= 0.0) return double.NaN;
+            double folded = Math.Abs(hz - sampleRateHz * Math.Round(hz / sampleRateHz));
+            return folded;
+        }
+
+        /// <summary>R668 (SL-06): the spectral lines this recipe asks
+        /// for, in Hz — the carrier and its sidebands for AM/DSB-SC/Sum,
+        /// the tones themselves for Tones. Returns false for the kinds
+        /// whose spectrum is not a short line list (FM/PM/sweep/arb/
+        /// noise), which keep R537's instantaneous-frequency rule
+        /// instead of acquiring a wrong one here.</summary>
+        public static bool TryComponentLines(SignalRecipe recipe, out double[] linesHz)
+        {
+            linesHz = null;
+            if (!Plain(recipe)) return false;
+            var list = new System.Collections.Generic.List<double>();
+            if (recipe.Kind == SignalRecipeKind.Tones)
+            {
+                if (recipe.Tones == null || recipe.Tones.Count == 0) return false;
+                for (int i = 0; i < recipe.Tones.Count; i++)
+                {
+                    ToneRecipe t = recipe.Tones[i];
+                    if (t == null || !Finite(t.FrequencyHz) || t.FrequencyHz < 0.0) return false;
+                    // Only a SINE is one line. A square or a ramp is an
+                    // infinite harmonic series and its aliasing is a
+                    // different question this method will not pretend to
+                    // answer.
+                    if (t.Shape != WaveShape.Sine) return false;
+                    list.Add(t.FrequencyHz);
+                }
+                linesHz = list.ToArray();
+                return true;
+            }
+            if (recipe.Kind != SignalRecipeKind.Am && recipe.Kind != SignalRecipeKind.DsbSc
+                && recipe.Kind != SignalRecipeKind.Sum) return false;
+            if (!Finite(recipe.CarrierHz) || recipe.CarrierHz <= 0.0) return false;
+            SignalRecipe m = recipe.Modulator;
+            if (m == null || m.Kind != SignalRecipeKind.Tones
+                || m.Tones == null || m.Tones.Count == 0) return false;
+            // AM and DSB-SC multiply: each modulator tone produces a PAIR
+            // at carrier +- fm. Sum only adds, so the modulator's tones
+            // stand where they are.
+            bool multiplies = recipe.Kind != SignalRecipeKind.Sum;
+            if (recipe.Kind != SignalRecipeKind.DsbSc) list.Add(recipe.CarrierHz);
+            else list.Add(recipe.CarrierHz);   // the suppressed carrier is still the centre
+            for (int i = 0; i < m.Tones.Count; i++)
+            {
+                ToneRecipe t = m.Tones[i];
+                if (t == null || !Finite(t.FrequencyHz) || t.FrequencyHz <= 0.0) return false;
+                if (t.Shape != WaveShape.Sine) return false;
+                if (multiplies)
+                {
+                    list.Add(recipe.CarrierHz + t.FrequencyHz);
+                    double lower = recipe.CarrierHz - t.FrequencyHz;
+                    list.Add(lower < 0.0 ? -lower : lower);
+                }
+                else list.Add(t.FrequencyHz);
+            }
+            linesHz = list.ToArray();
+            return true;
+        }
+
+        /// <summary>R668 (SL-06): the sideband-fold verdict. Returns true
+        /// when at least one component of the recipe sits above Nyquist
+        /// for the given rate; `note` then names the component, where it
+        /// lands, and whether it lands ON another component — the worst
+        /// case, because two lines at one frequency are one line and the
+        /// modulation is gone rather than merely displaced.</summary>
+        public static bool TrySidebandFold(SignalRecipe recipe, double sampleRateHz,
+            out double highestHz, out double foldedToHz, out string note)
+        {
+            highestHz = double.NaN;
+            foldedToHz = double.NaN;
+            note = null;
+            double[] lines;
+            if (!Finite(sampleRateHz) || sampleRateHz <= 0.0) return false;
+            if (!TryComponentLines(recipe, out lines) || lines == null || lines.Length == 0) return false;
+            double nyquist = 0.5 * sampleRateHz;
+            double worst = double.NaN;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i] <= nyquist) continue;
+                if (double.IsNaN(worst) || lines[i] > worst) worst = lines[i];
+            }
+            if (double.IsNaN(worst)) return false;
+            highestHz = worst;
+            foldedToHz = AliasOf(worst, sampleRateHz);
+            // Does it land on a line that is already there? Within a tenth
+            // of a percent of the rate, which is far tighter than any
+            // generator's own frequency resolution and far looser than
+            // double-precision equality.
+            double tol = 0.001 * sampleRateHz;
+            string collision = null;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i] > nyquist) continue;
+                if (Math.Abs(lines[i] - foldedToHz) <= tol)
+                {
+                    collision = lines[i].ToString("0.###", CultureInfo.InvariantCulture);
+                    break;
+                }
+            }
+            note = "SIDEBAND ALIASED: a component at "
+                + worst.ToString("0.###", CultureInfo.InvariantCulture)
+                + " Hz is above Nyquist (" + nyquist.ToString("0.###", CultureInfo.InvariantCulture)
+                + " Hz) and folds to " + foldedToHz.ToString("0.###", CultureInfo.InvariantCulture)
+                + " Hz"
+                + (collision != null
+                    ? (" \u2014 ONTO the existing component at " + collision
+                        + " Hz, so the two become one line and the modulation this "
+                        + "recipe describes is not what the DAC will emit")
+                    : " \u2014 the emitted spectrum is not the one described above")
+                + ". The RMS figure stays correct: folding moves power, it does not "
+                + "destroy it, so no level check can detect this.";
+            return true;
+        }
+
         public static bool TryEffectiveRms(SignalRecipe recipe, out double rms)
         {
             rms = 0.0;

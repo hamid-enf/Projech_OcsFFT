@@ -34,6 +34,151 @@ namespace Enf.OcsFFT.Core.Signals
         IntegralSeconds = 12
     }
 
+    /// <summary>R668 (MS-08): THE UNIT OF A CHAIN.
+    ///
+    /// The old engine labelled every result from the OPERATOR ALONE:
+    /// Multiply printed "[A]*[B]", dA/dt printed "[A]/s", and Add printed
+    /// nothing at all. "[A]" meant "whatever A was", which is exactly the
+    /// quantity nobody was tracking, so a two-card chain
+    ///
+    ///     M1 = dCH1/dt          really V/s
+    ///     M2 = M1 + CH2         really (V/s) + V  — not a quantity
+    ///
+    /// rendered as a clean "[A]" with the apology "input units/provenance
+    /// unverified" underneath it. The apology was true and useless: the
+    /// engine had all the information needed to know M2 is nonsense and
+    /// chose to print a span, an RMS and a mean for it instead.
+    ///
+    /// This is the smallest algebra that fixes it: exponents of VOLTS and
+    /// SECONDS, plus one contamination flag for quantities the legacy
+    /// display-scaled operators produce (those are scaled by the plot, not
+    /// by the clock, so they have no dimension at all and may not be
+    /// combined with anything that does). Multiplying adds exponents,
+    /// dividing subtracts them, and the identity that proves it works is
+    /// the one the owner can check by eye:
+    ///
+    ///     integral of (dA/dt) dt  ==  V/s * s  ==  V
+    ///
+    /// — the unit comes home. Adding requires both sides to be the SAME
+    /// quantity, which is the clause that catches the chain above.</summary>
+    public sealed class MsoMathUnit
+    {
+        /// <summary>Exponent of volts.</summary>
+        public readonly int VoltExponent;
+        /// <summary>Exponent of seconds.</summary>
+        public readonly int SecondExponent;
+        /// <summary>True for the legacy display-scaled operators, whose
+        /// output is scaled by the plot. Such a value has no dimension
+        /// and must not be added to one that has.</summary>
+        public readonly bool DisplayScaled;
+        /// <summary>False once an operation combined two quantities that
+        /// are not the same kind. It never becomes true again — a chain
+        /// does not recover from adding volts to volts-per-second.</summary>
+        public readonly bool Coherent;
+
+        public static readonly MsoMathUnit Volts = new MsoMathUnit(1, 0, false, true);
+        public static readonly MsoMathUnit Dimensionless = new MsoMathUnit(0, 0, false, true);
+        public static readonly MsoMathUnit Display = new MsoMathUnit(0, 0, true, true);
+        public static readonly MsoMathUnit Incoherent = new MsoMathUnit(0, 0, false, false);
+
+        public MsoMathUnit(int voltExponent, int secondExponent, bool displayScaled, bool coherent)
+        {
+            VoltExponent = voltExponent;
+            SecondExponent = secondExponent;
+            DisplayScaled = displayScaled;
+            Coherent = coherent;
+        }
+
+        public bool SameKindAs(MsoMathUnit other)
+        {
+            if (other == null) return false;
+            return VoltExponent == other.VoltExponent
+                && SecondExponent == other.SecondExponent
+                && DisplayScaled == other.DisplayScaled;
+        }
+
+        public MsoMathUnit Times(MsoMathUnit other)
+        {
+            if (other == null) return Incoherent;
+            return new MsoMathUnit(VoltExponent + other.VoltExponent,
+                SecondExponent + other.SecondExponent,
+                DisplayScaled || other.DisplayScaled,
+                Coherent && other.Coherent);
+        }
+
+        public MsoMathUnit DividedBy(MsoMathUnit other)
+        {
+            if (other == null) return Incoherent;
+            return new MsoMathUnit(VoltExponent - other.VoltExponent,
+                SecondExponent - other.SecondExponent,
+                DisplayScaled || other.DisplayScaled,
+                Coherent && other.Coherent);
+        }
+
+        /// <summary>The rendered unit: "V", "V/s", "V*s", "V^2", "1" for a
+        /// cancelled ratio, and the honest refusal when the chain stopped
+        /// being a quantity.</summary>
+        public string Symbol()
+        {
+            if (!Coherent) return "MIXED UNITS (not a quantity)";
+            if (DisplayScaled) return "display-scaled (no unit)";
+            if (VoltExponent == 0 && SecondExponent == 0) return "1";
+            string num = Part("V", VoltExponent > 0 ? VoltExponent : 0)
+                + Part("s", SecondExponent > 0 ? SecondExponent : 0);
+            string den = Part("V", VoltExponent < 0 ? -VoltExponent : 0)
+                + Part("s", SecondExponent < 0 ? -SecondExponent : 0);
+            if (num.Length == 0) num = "1";
+            return den.Length == 0 ? num : (num + "/" + den);
+        }
+
+        private static string Part(string name, int exponent)
+        {
+            if (exponent <= 0) return string.Empty;
+            return exponent == 1 ? name
+                : (name + "^" + exponent.ToString(CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>The unit of one operation's RESULT, given its operands.
+        /// The single place in the tree that knows these rules.</summary>
+        public static MsoMathUnit Result(MsoMathOp op, MsoMathUnit a, MsoMathUnit b)
+        {
+            if (a == null) a = Incoherent;
+            if (b == null) b = Incoherent;
+            switch (op)
+            {
+                case MsoMathOp.Add:
+                case MsoMathOp.Subtract:
+                    // The clause that catches the chain in the summary
+                    // above: a sum is only a quantity when both sides are
+                    // the same quantity.
+                    return a.SameKindAs(b) && a.Coherent && b.Coherent ? a : Incoherent;
+                case MsoMathOp.Multiply:
+                    return a.Times(b);
+                case MsoMathOp.Divide:
+                    return a.DividedBy(b);
+                case MsoMathOp.GateHigh:
+                case MsoMathOp.SampleHoldRise:
+                    // B only decides WHEN; the samples that survive are A's.
+                    return a.Coherent ? a : Incoherent;
+                case MsoMathOp.DigitalAnd:
+                case MsoMathOp.DigitalOr:
+                case MsoMathOp.DigitalXor:
+                    // The output is the logic-high rail: volts again, but
+                    // a rail chosen by the window rather than measured.
+                    return Volts;
+                case MsoMathOp.DerivativePerSecond:
+                    return a.DividedBy(new MsoMathUnit(0, 1, false, true));
+                case MsoMathOp.IntegralSeconds:
+                    return a.Times(new MsoMathUnit(0, 1, false, true));
+                case MsoMathOp.Derivative:
+                case MsoMathOp.IntegralAc:
+                    return Display;
+                default:
+                    return Incoherent;
+            }
+        }
+    }
+
     /// <summary>Legacy numeric impact fields. The historical *Volts names and
     /// delta fields are retained for compatibility; inputs can be cascaded
     /// math, so dimensional compatibility or calibration is NOT guaranteed.
@@ -65,6 +210,11 @@ namespace Enf.OcsFFT.Core.Signals
     {
         public double[] Samples;
         public MsoMathImpact Impact;
+
+        /// <summary>R668 (MS-08): the unit of these samples, tracked
+        /// through the whole chain rather than guessed from the last
+        /// operator. Never null.</summary>
+        public MsoMathUnit Unit = MsoMathUnit.Incoherent;
     }
 
     /// <summary>Pure cross-domain MSO math &amp; delta-analytics engine.</summary>
@@ -238,6 +388,28 @@ namespace Enf.OcsFFT.Core.Signals
             double sampleRateHz,
             double logicHighVolts = DefaultLogicHighVolts,
             double thresholdVolts = DefaultLogicThresholdVolts)
+        {
+            // R668 (MS-08): a caller that does not track units gets the
+            // old behaviour with the old label — both operands assumed to
+            // be volts, which is true for every raw channel and false for
+            // every cascaded math channel. The overload below is how a
+            // chain says what it actually holds.
+            return Evaluate(a, b, op, sampleRateHz, logicHighVolts, thresholdVolts,
+                MsoMathUnit.Volts, MsoMathUnit.Volts);
+        }
+
+        /// <summary>R668 (MS-08): the same evaluation, told the units of
+        /// its two operands so the result can carry the unit of the CHAIN
+        /// instead of the unit of the last operator.</summary>
+        public static MsoMathResult Evaluate(
+            double[] a,
+            double[] b,
+            MsoMathOp op,
+            double sampleRateHz,
+            double logicHighVolts,
+            double thresholdVolts,
+            MsoMathUnit unitA,
+            MsoMathUnit unitB)
         {
             // These operations and their impact statistics use one sample
             // grid. Missing/non-finite operands and mismatched lengths do not
@@ -454,7 +626,8 @@ namespace Enf.OcsFFT.Core.Signals
             for (int i = 0; i < n; i++)
                 if (!IsFinite(y[i]))
                     return Unavailable("The math result is non-finite at sample " + i.ToString(CultureInfo.InvariantCulture) + ".");
-            MsoMathImpact impact = BuildImpact(y, a, fs, op);
+            MsoMathUnit unit = MsoMathUnit.Result(op, unitA, unitB);
+            MsoMathImpact impact = BuildImpact(y, a, fs, op, unit);
             if (!IsFinite(impact.MinVolts) || !IsFinite(impact.MaxVolts) || !IsFinite(impact.VppVolts)
                 || !IsFinite(impact.VrmsVolts) || !IsFinite(impact.MeanVolts)
                 || !IsFinite(impact.SourceAVppVolts) || !IsFinite(impact.SourceAVrmsVolts)
@@ -466,7 +639,8 @@ namespace Enf.OcsFFT.Core.Signals
             return new MsoMathResult
             {
                 Samples = y,
-                Impact = impact
+                Impact = impact,
+                Unit = unit
             };
         }
 
@@ -519,7 +693,7 @@ namespace Enf.OcsFFT.Core.Signals
             return hi >= lo ? (hi - lo) : 0.0;
         }
 
-        private static MsoMathImpact BuildImpact(double[] y, double[] a, double fs, MsoMathOp op)
+        private static MsoMathImpact BuildImpact(double[] y, double[] a, double fs, MsoMathOp op, MsoMathUnit unit)
         {
             int n = y.Length;
             double minY = double.PositiveInfinity, maxY = double.NegativeInfinity;
@@ -603,20 +777,12 @@ namespace Enf.OcsFFT.Core.Signals
             double dMean = meanY - meanA;
             double activePct = 100.0 * activeCount / n;
 
-            // The operands may themselves be math channels. Their units and
-            // synchronization are not tracked here, so comparing volts/dB
-            // against A would assert dimensional facts we do not know.
-            string units;
-            switch (op)
-            {
-                case MsoMathOp.Multiply: units = "[A]*[B]"; break;
-                case MsoMathOp.Divide: units = "[A]/[B]"; break;
-                case MsoMathOp.DerivativePerSecond: units = "[A]/s"; break;
-                case MsoMathOp.IntegralSeconds: units = "[A]*s"; break;
-                case MsoMathOp.Derivative:
-                case MsoMathOp.IntegralAc: units = "display-scaled [A]"; break;
-                default: units = "unverified units"; break;
-            }
+            // R668 (MS-08): the unit now comes from the CHAIN, not from
+            // this operator. "[A]" is gone: the caller told the engine
+            // what A was, the algebra carried it through, and what prints
+            // is the real quantity — V, V/s, V*s, V^2, 1 — or the refusal
+            // when the chain stopped being a quantity at all.
+            string units = unit != null ? unit.Symbol() : MsoMathUnit.Incoherent.Symbol();
             string summary = "Span " + vppY.ToString("G6", CultureInfo.InvariantCulture) + " " + units
                 + " \u00b7 RMS " + rmsY.ToString("G6", CultureInfo.InvariantCulture) + " " + units
                 + " \u00b7 Mean " + meanY.ToString("G6", CultureInfo.InvariantCulture) + " " + units
@@ -625,7 +791,12 @@ namespace Enf.OcsFFT.Core.Signals
                     ? (" \u00b7 estimated f=" + FormatFreq(estFreq))
                     : (" \u00b7 edges=" + edges.ToString(CultureInfo.InvariantCulture)))
                 + " \u00b7 numeric r=" + (correlationAvailable ? corr.ToString("0.00", CultureInfo.InvariantCulture) : "n/a")
-                + "; input units/provenance unverified.";
+                + (unit != null && !unit.Coherent
+                    ? ("; THE OPERANDS ARE NOT THE SAME KIND OF QUANTITY \u2014 "
+                        + "this sum/difference has no unit, and the span, RMS and "
+                        + "mean above are arithmetic on mismatched dimensions.")
+                    : "; units tracked through the chain; calibration and "
+                        + "probe scaling are still the operator's to assert.");
 
             return new MsoMathImpact
             {

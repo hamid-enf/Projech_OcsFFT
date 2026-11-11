@@ -141,6 +141,11 @@ namespace Enf.OcsFFT.App.Views
             public string Summary;
             public MsoMathImpact Impact;
             public string Refusal;
+            /// <summary>R668 (MS-08): the unit of this stage's OUTPUT,
+            /// computed by the engine from the units of its operands.
+            /// The next stage in the cascade reads it as an input
+            /// unit — that chain is the whole point of the row.</summary>
+            public MsoMathUnit OutputUnit;
         }
 
         /// <summary>R282i's law, applied to the MSO math chain: a second
@@ -1342,8 +1347,18 @@ namespace Enf.OcsFFT.App.Views
                 if (((int)(2.0 * i / spb) & 1) == 0) words[i] |= 2u; // D1 = 1 kHz symbol clock
             }
 
+            // R668 (MS-10): words[] was built from the SAME bit array and
+            // the same index as composite[] and pureBpsk[], a few lines
+            // above. Nothing was acquired, so the two domains share an
+            // origin by construction and the cross-domain delay is a
+            // measurement rather than an assumption. Every capture that
+            // arrives from the instrument instead of from this loop
+            // leaves Alignment at Unknown, and should.
             _capture = new MixedCapture(new double[][] { composite, pureBpsk }, words, fs,
-                LogicLaws.DetectedBoardLanes(CurrentBoardCapabilities()));
+                LogicLaws.DetectedBoardLanes(CurrentBoardCapabilities()),
+                TimeAlignment.SameAcquisition(fs,
+                    "synthetic BPSK demo: the lane words and the analog "
+                    + "samples are generated together from one bit array"));
             _captureSegmentLen = 0;
             // R654 (MS-05): this demo is the one capture in the product
             // that KNOWS what was transmitted, so it is the one capture
@@ -2145,6 +2160,20 @@ namespace Enf.OcsFFT.App.Views
             return -1;
         }
 
+        /// <summary>R668 (MS-08): the unit an upstream math stage
+        /// produced. A stage that refused (no entry, or a null unit)
+        /// poisons everything downstream of it — which is correct: a
+        /// chain built on a stage that could not run has no unit, and
+        /// saying "volts" there would be the guess this row exists to
+        /// remove.</summary>
+        private static MsoMathUnit UnitOfStage(
+            Dictionary<int, MsoMathUnit> ledger, int stageIndex)
+        {
+            MsoMathUnit u;
+            if (ledger != null && ledger.TryGetValue(stageIndex, out u) && u != null) return u;
+            return MsoMathUnit.Incoherent;
+        }
+
         /// <summary>R666 (MS-02): the sentence this operand must carry, or
         /// null when it was already on the record's own grid.</summary>
         private string SlotGridNote(int slot, int targetLength, string what)
@@ -2368,6 +2397,10 @@ namespace Enf.OcsFFT.App.Views
         private static void EvaluateMathJobs(MathEvalJob[] jobs, double fs, int n)
         {
             var produced = new Dictionary<int, double[]>();
+            // R668 (MS-08): the unit ledger of the cascade, keyed exactly
+            // like `produced` and filled in the same order, so stage k
+            // can only ever read units that stage k-1 already wrote.
+            var producedUnits = new Dictionary<int, MsoMathUnit>();
             for (int i = 0; i < jobs.Length; i++)
             {
                 MathEvalJob job = jobs[i];
@@ -2407,15 +2440,45 @@ namespace Enf.OcsFFT.App.Views
                     MsoPeelerResult pres = MsoSignalPeeler.Process(vecA, vecB, preq);
                     job.Output = pres.OutputSamples;
                     job.Summary = pres.TelemetrySummary;
+                    // R668 (MS-08): a peel extracts a LAYER of its input.
+                    // It scales nothing and differentiates nothing, so
+                    // the unit passes through unchanged — which still has
+                    // to be stated, or the stage after it inherits a null
+                    // and the chain loses the thread.
+                    job.OutputUnit = job.AMathIndex >= 0
+                        ? UnitOfStage(producedUnits, job.AMathIndex) : MsoMathUnit.Volts;
                 }
                 else
                 {
-                    MsoMathResult res = MsoMathEngine.Evaluate(vecA, vecB, job.Op, fs);
+                    // R668 (MS-08): THE CHAIN'S UNIT, carried instead of
+                    // guessed. An operand that is a raw analog or digital
+                    // slot is volts (the digital rows are projected onto
+                    // the logic rail before they get here). An operand
+                    // that is an UPSTREAM MATH STAGE carries whatever
+                    // that stage produced — V/s out of dA/dt, V*s out of
+                    // the integral, and "not a quantity" out of a stage
+                    // that added two different kinds. That is how
+                    //     M1 = dCH1/dt ;  M2 = M1 + CH2
+                    // stops printing a tidy "[A]" for a sum of volts and
+                    // volts-per-second, and how
+                    //     M1 = dCH1/dt ;  M2 = integral of M1
+                    // comes back to V.
+                    MsoMathUnit unitA = job.AMathIndex >= 0
+                        ? UnitOfStage(producedUnits, job.AMathIndex) : MsoMathUnit.Volts;
+                    MsoMathUnit unitB = job.NeedsB
+                        ? (job.BMathIndex >= 0
+                            ? UnitOfStage(producedUnits, job.BMathIndex) : MsoMathUnit.Volts)
+                        : MsoMathUnit.Volts;
+                    MsoMathResult res = MsoMathEngine.Evaluate(vecA, vecB, job.Op, fs,
+                        MsoMathEngine.DefaultLogicHighVolts,
+                        MsoMathEngine.DefaultLogicThresholdVolts, unitA, unitB);
                     job.Output = res.Samples;
                     job.Impact = res.Impact;
+                    job.OutputUnit = res.Unit;
                     job.Summary = res.Impact != null ? res.Impact.SummaryText : null;
                 }
                 produced[job.MathIndex] = job.Output;
+                producedUnits[job.MathIndex] = job.OutputUnit;
             }
         }
 

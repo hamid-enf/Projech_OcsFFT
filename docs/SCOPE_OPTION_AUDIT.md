@@ -1,4 +1,4 @@
-﻿# SCOPE OPTION AUDIT — the complete oscilloscope-panel option inventory (R255-a, 2026-10-01)
+# SCOPE OPTION AUDIT — the complete oscilloscope-panel option inventory (R255-a, 2026-10-01)
 
 > **ENF's ruling (2026-10-01):** «یک لیست کاملی از اپشن‌های بخش اوسیلوسکوپ رو برای خودت
 > بچینی، هر اپشنی که موجوده، و اونو کامل بررسی و دیباگش بکنی» — build the complete option
@@ -274,6 +274,54 @@ between "right in the code" and "confirmed on the instrument".
 | 20 | A CS-framed transfer longer than one decode window | A-PC-10 | the transaction count ADDS across windows while the longest-chunk figure is the MAXIMUM, not a sum |
 | 21 | Dispose a command batch twice (a test build, deliberately) | B20 | the wire keeps serving; `RefusedDoubleReleases` is 1; nothing deadlocks |
 | 22 | Leak a command batch and then issue any command | B20 | the caller gets a `TimeoutException` naming the holding thread after 120 s, and the queue behind it recovers |
+
+### 9-g. R668's bench, and the one thing a mirror cannot do
+
+R668 closed ten rows against independent models and 33 controlled
+reverts. Every one of those laws is about the SHAPE of a claim, and a
+shape can be proved without hardware. What cannot be proved here is
+that the instrument, on a bench, behaves the way the shape says. These
+are the steps that would settle it. Nothing below has been run.
+
+A note on what R668 is NOT claiming, because the distinction is the
+whole point of the round: the mirrors show that the product now
+WITHHOLDS a skew it cannot license, and that the floor it prints is
+arithmetically right for the alignment it was handed. They do not show
+that the alignment handed in is TRUE. Only steps 1-4 can do that, and
+until they run, `SameAcquisition` on a real capture is an assertion by
+whoever wrote the call site.
+
+| # | Setup | Row | What must be observed |
+|---|-------|-----|------------------------|
+| 1 | One generator feeding CH1 and a logic lane through a matched-length pair, 10 MS/s | MS-10 | the suite prints `Δt WITHHELD` or a value with `±100 ns` beside it — never a bare nanosecond figure, and never a phase to 0.01° |
+| 2 | The same pair, with a deliberate 500 ns cable delay on the lane | MS-10 | the reported delay moves by 500 ns ± the stated floor, and the floor does not move |
+| 3 | The same pair, delay reduced to 50 ns (half the floor) | MS-10 | the reading is withheld as `BELOW FLOOR`, not printed as 50 ns |
+| 4 | A multiplexed front end sampling CH1 and CH2 in turn | MS-10 | the inter-channel offset is at most one sample period — the number the floor was derived from. If it is larger, the floor is too small and this round was wrong |
+| 5 | A strobe lane LEADING its analog response by 1 µs at 1 kHz | MS-12 | the mean delay reads −1.00 µs. Under the old rule it read +999 µs; this is the single most visible before/after on the bench |
+| 6 | The same, with the lead swept from −0.4 T to +0.4 T | MS-12 | the reported delay is continuous and monotone through zero, with no jump of one period anywhere |
+| 7 | A digital edge before the first analog rise in the record | MS-12 | `UnpairedDigitalEdges` is 1 and the matched count excludes it — the old code dropped it from its own denominator |
+| 8 | Two channels from one trigger, phase swept past 180° | MM-07 | the skew keeps its sign through the wrap, and `SkewAmbiguityPeriodSeconds` is printed whenever the phase came from a wrapped estimate |
+| 9 | The same, with the true skew set to 1.25 reference periods | MM-07 | the window reads 0.25 periods AND declares the modulo. A reading of 1.25 would mean the ambiguity is being resolved by something — find out what, because nothing in the data can do it |
+| 10 | Measurement Suite, reference = live tap, long match test passing | MM-12 | the evidence line says shared clock, names the missing per-channel trigger timestamp, and does NOT change when the reference combo box order is changed |
+| 11 | The same, reference = file | MM-12 | the claim degrades to Unknown and the skew is withheld |
+| 12 | The same, reference = synthetic with a known offset | MM-12 | the suite recovers the offset the window itself authored — the one end-to-end check of this mechanism that needs no external reference |
+| 13 | A clean 100 MHz clock into the eye/jitter window at 1 GS/s | MM-03 | the TIE rms is at or below its own floor and the window says so; the corrected figure is 0.000 ps, not a small positive number |
+| 14 | The same clock with 5 ps of injected jitter | MM-03 | the corrected figure lands within a quarter of 5 ps, and the floor does not move |
+| 15 | The same clock with the vertical range widened 4× (coarser LSB, lower slew in code units) | MM-03 | the FLOOR rises and the corrected jitter does not — this is the test that separates the instrument from the signal |
+| 16 | A clock with 40 ps of deterministic (bimodal) jitter | MM-03 | the histogram shows two humps and the window names it; the rms alone will not distinguish this from a single Gaussian of the same width |
+| 17 | MSO math: `M1 = dCH1/dt`, then `M2 = M1 + CH2` | MS-08 | `M2` renders as a refusal, not as `[A]` with a span, an RMS and a mean |
+| 18 | MSO math: `M1 = dCH1/dt`, then `M2 = ∫M1 dt` | MS-08 | `M2` renders in volts — the algebra composes back, which a per-operator label lookup cannot do |
+| 19 | AM, fc = 490 kHz, fm = 20 kHz, depth 0.8, DAC at 1 MS/s | SL-06 | the Signal Lab refuses or warns by name that the 510 kHz sideband folds onto the 490 kHz carrier, and a scope on the output measures an envelope depth near 0.29, not 0.80 |
+| 20 | The same recipe, DAC at 10 MS/s | SL-06 | no warning, and the measured depth is 0.80 |
+| 21 | The same recipe at 1 MS/s, measuring true output rms | SL-06 | the meter reads ≈1.03, not the 0.81 the recipe-only guard computes. **If the bench disagrees with this number, the fold model is wrong and SL-06 must reopen** |
+| 22 | Logic push at 2 MS/s × 16 lanes with a 64 KiB block size | A-PC-05 | the queue stops at the 64 MiB byte budget, `LogicPushByteBudgetRefusals` climbs, and the process RSS does not approach a gigabyte |
+| 23 | The same at a few hundred bytes per block | A-PC-05 | the item cap fires first and the byte-budget counter stays at zero — the two bounds must be seen to bind in different regimes |
+| 24 | Stall the consumer 40 ms mid-capture, then let it catch up | A-PC-08 | one seam is declared, the capture CONTINUES, `LogicPushResumedGaps` is 1, and the first event after the seam is marked an unverified origin |
+| 25 | Stall it forty times in one run | A-PC-08 | forty seams, forty resumptions, and the episode counts in the messages differ from the run total |
+| 26 | Configure an SPI plan in Digital Output, then open the Logic Analyzer at 4× the bit clock | A-PC-11 | the LA status line carries `CAPTURE RATE BELOW THE OUTPUT PLAN` with `4.0×` in it |
+| 27 | Raise the LA capture rate to 10× | A-PC-11 | the line disappears entirely — a diagnostic that persists when nothing is wrong is the failure mode this row was closed to avoid |
+| 28 | Close the Digital Output window, or switch its plan to non-SPI | A-PC-11 | the offer is WITHDRAWN and the LA stops reporting against it; a stale offer outliving its producer would be worse than no offer |
+
 
 ## 10. Roadmap (post-panel-debug)
 

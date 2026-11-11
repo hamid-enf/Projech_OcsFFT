@@ -63,13 +63,33 @@ namespace Enf.OcsFFT.Core.Signals
         /// the source was physical or synchronized.</summary>
         public readonly bool DigitalComparatorIsDerived;
 
+        /// <summary>R668 (MS-10): how the two domains' TIME ORIGINS relate.
+        /// Never null. Equal lengths and one SampleRateHz field make the
+        /// two rows the same SHAPE; they do not make sample i of the
+        /// analog row and sample i of the digital row the same INSTANT.
+        /// Only this object answers that, and its default answer is
+        /// Unknown — which is the truth for every caller that has not
+        /// been taught to state the relation.</summary>
+        public readonly TimeAlignment Alignment;
+
         public MixedCapture(double[][] analog, uint[] words, double sampleRateHz, int laneCount)
-            : this(analog, words, sampleRateHz, laneCount, false, false)
+            : this(analog, words, sampleRateHz, laneCount, false, false, null)
+        {
+        }
+
+        /// <summary>R668 (MS-10): the same capture, with the caller's
+        /// alignment claim attached. A caller that knows one trigger
+        /// armed both domains says so here, and the cross-domain delay
+        /// becomes a measurement; a caller that does not, does not.</summary>
+        public MixedCapture(double[][] analog, uint[] words, double sampleRateHz, int laneCount,
+            TimeAlignment alignment)
+            : this(analog, words, sampleRateHz, laneCount, false, false, alignment)
         {
         }
 
         private MixedCapture(double[][] analog, uint[] words, double sampleRateHz, int laneCount,
-            bool analogMonitorIsDerived, bool digitalComparatorIsDerived)
+            bool analogMonitorIsDerived, bool digitalComparatorIsDerived,
+            TimeAlignment alignment)
         {
             if (analog == null || analog.Length == 0)
                 throw new ArgumentException("A mixed capture needs at least one analog channel.");
@@ -95,6 +115,17 @@ namespace Enf.OcsFFT.Core.Signals
             LaneCount = laneCount;
             AnalogMonitorIsDerived = analogMonitorIsDerived;
             DigitalComparatorIsDerived = digitalComparatorIsDerived;
+            // R668 (MS-10): a capture whose caller said nothing about the
+            // two origins gets the honest claim, not a flattering one. A
+            // DERIVED row is a special case worth naming: AlignStreams
+            // manufactured it from the other domain, so the two rows are
+            // the same observation twice and share an origin trivially —
+            // but that origin is shared with ITSELF and proves nothing
+            // about any physical second probe.
+            Alignment = alignment != null ? alignment
+                : TimeAlignment.Unknown(analogMonitorIsDerived || digitalComparatorIsDerived
+                    ? "one domain was derived from the other; no second physical observation exists"
+                    : "the caller supplied two rows and one rate, and stated no relation between their origins");
         }
 
         public int SampleCount { get { return Words.Length; } }
@@ -215,7 +246,19 @@ namespace Enf.OcsFFT.Core.Signals
 
                 int lanes = Math.Max(1, Math.Min(MaxLanes, laneCount));
                 note = "aligned MSO (" + aCount + " analog + " + lanes + " digital)";
-                return new MixedCapture(alignedAnalog, alignedWords, commonFs, lanes);
+                // R668 (MS-10): THIS is where the lie used to be born.
+                // Resampling an analog stream acquired at one rate and a
+                // digital stream acquired at another onto a common index
+                // grid makes them the same LENGTH. It does not make
+                // index i of one the same instant as index i of the
+                // other: that would require the two acquisitions to have
+                // been armed by one trigger off one clock, which this
+                // method is never told and cannot discover. The grid is
+                // an interpolation, and an interpolation inherits the
+                // provenance of its inputs — it does not improve it.
+                return new MixedCapture(alignedAnalog, alignedWords, commonFs, lanes,
+                    TimeAlignment.Unknown("two streams resampled onto one grid: "
+                        + "a common grid is not a common trigger"));
             }
 
             if (hasAnalog)
@@ -257,7 +300,13 @@ namespace Enf.OcsFFT.Core.Signals
                     compWords[i] = w;
                 }
                 note = "analog capture (digital LA idle; auto-threshold comparator derived, not displayed as LA)";
-                return new MixedCapture(trimmedAnalog, compWords, analogSampleRateHz, aCount, false, true);
+                // The words were THRESHOLDED from these very samples, a
+                // few lines above: same record, same index, no second
+                // acquisition to go wrong.
+                return new MixedCapture(trimmedAnalog, compWords, analogSampleRateHz, aCount, false, true,
+                    TimeAlignment.SameAcquisition(analogSampleRateHz,
+                        "derived comparator: the lane words were thresholded from "
+                        + "these analog samples at the same index"));
             }
 
             // Digital-only capture: synthesize 3.3 V logic monitor traces for D0/D1.
@@ -278,7 +327,12 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
             note = "digital LA capture (analog scope tap idle; 3.3 V D0/D1 monitor derived, not displayed as CH)";
-            return new MixedCapture(monAnalog, dSlice, digitalSampleRateHz, dLanes, true, false);
+            // Mirror image of the comparator case: the analog monitor
+            // traces were synthesized FROM these lane words.
+            return new MixedCapture(monAnalog, dSlice, digitalSampleRateHz, dLanes, true, false,
+                TimeAlignment.SameAcquisition(digitalSampleRateHz,
+                    "derived monitor: the 3.3 V analog traces were synthesized "
+                    + "from these lane words at the same index"));
         }
 
         private static void ProjectSlowAnalogMany(double[][] source, double[][] destination,
@@ -499,7 +553,17 @@ namespace Enf.OcsFFT.Core.Signals
                 previousD0 = d0;
                 words[i] = (uint)(d0 | (d1 << 1) | ((cycle & 1) << 2) | (((cycle >> 1) & 1) << 3));
             }
-            return new MixedCapture(new double[][] { ch1, ch2 }, words, sampleRateHz, 4);
+            // R668 (MS-10): this is the one capture in the product whose
+            // alignment is not a claim but a construction. words[i] was
+            // computed FROM ch1[i] and ch2[i], at the same index, inside
+            // the loop above. There is no acquisition, no front end and
+            // no trigger to go wrong, so the relation is exact to the
+            // grid — which is why the self-test may assert a near-zero
+            // cross-domain delay here and nowhere else.
+            return new MixedCapture(new double[][] { ch1, ch2 }, words, sampleRateHz, 4,
+                TimeAlignment.SameAcquisition(sampleRateHz,
+                    "synthetic demo: the digital words are computed from the "
+                    + "analog samples at the same index, in one loop"));
         }
     }
 
@@ -539,6 +603,37 @@ namespace Enf.OcsFFT.Core.Signals
         public double MeanAnalogAtEdgeV;
         public double MinAnalogAtEdgeV;
         public double MaxAnalogAtEdgeV;
+
+        /// <summary>R668 (MS-10): the capture's own alignment claim,
+        /// copied here so a report can be read without the capture.
+        /// Never null.</summary>
+        public TimeAlignment CaptureAlignment = TimeAlignment.Unknown("no capture was analysed");
+
+        /// <summary>R668 (MS-10): true only when the three delay fields
+        /// above are measurements of a physical interval. False means
+        /// they are the SOFTWARE distance between two index grids —
+        /// still arithmetic, no longer metrology — and no window may
+        /// render them as a skew.</summary>
+        public bool DelayIsMeasured;
+
+        /// <summary>R668 (MS-10/MM-07): the 1-sigma floor under those
+        /// delays. A delay that does not exceed it is not
+        /// distinguishable from zero. NaN when no delay may be reported
+        /// at all.</summary>
+        public double DelayFloorSeconds = double.NaN;
+
+        /// <summary>R668 (MS-12): digital edges that found NO analog
+        /// edge within half a period. The denominator of the delay
+        /// statistics: "mean delay over 12 pairs" means nothing until
+        /// you know whether 12 of 12 or 12 of 400 edges paired.</summary>
+        public int UnpairedDigitalEdges;
+
+        /// <summary>R668 (MS-12): paired digital edges that LEAD their
+        /// analog edge (a negative delay). Before this round the pairing
+        /// could not express one, so this count was structurally always
+        /// zero — and every one of these edges was being reported as a
+        /// delay of nearly a full period instead.</summary>
+        public int LeadingDigitalEdges;
     }
 
     /// <summary>R179: MSO depth-duration conversion + cross-domain analog/digital
@@ -687,26 +782,69 @@ namespace Enf.OcsFFT.Core.Signals
                 }
                 if (analogRisings != null && analogRisings.Count > 0 && digEdgeTimes.Count > 0)
                 {
-                    double maxPairWindow = r.AnalogFreqHz > 0 ? (1.0 / r.AnalogFreqHz) : double.PositiveInfinity;
+                    // R668 (MS-12): THE PAIRING COULD NOT EXPRESS A
+                    // NEGATIVE DELAY.
+                    //
+                    // The old loop walked to the last analog rise AT OR
+                    // BEFORE the digital edge and reported td - analog,
+                    // which is non-negative by construction. Two things
+                    // followed, both wrong, and both silent:
+                    //
+                    //  * a digital edge that LEADS its analog edge — the
+                    //    ordinary case when the lane is the strobe and
+                    //    the analog is the response — was paired with
+                    //    the PREVIOUS period's rise. A 1 us lead on a
+                    //    1 kHz pair was reported as +999 us: three
+                    //    orders of magnitude, and the wrong sign;
+                    //  * a digital edge before the FIRST analog rise
+                    //    matched nothing and vanished from the
+                    //    denominator without being counted anywhere.
+                    //
+                    // The cure is to pair with the NEAREST analog rise
+                    // on either side and keep the sign. The acceptance
+                    // window becomes HALF a period, which is not a
+                    // tightening: beyond +-T/2 the other edge is nearer
+                    // by definition, so every pair the old window took
+                    // at more than T/2 is a pair this one takes with the
+                    // opposite sign and a smaller magnitude.
+                    double period = r.AnalogFreqHz > 0 ? (1.0 / r.AnalogFreqHz) : double.PositiveInfinity;
+                    double maxPairWindow = double.IsPositiveInfinity(period)
+                        ? double.PositiveInfinity : 0.5 * period;
                     int ai = 0;
                     double dMin = double.PositiveInfinity, dMax = double.NegativeInfinity, dSum = 0.0;
-                    int dCount = 0;
+                    int dCount = 0, unpaired = 0, leading = 0;
                     for (int di = 0; di < digEdgeTimes.Count; di++)
                     {
                         double td = digEdgeTimes[di];
                         while (ai + 1 < analogRisings.Count && analogRisings[ai + 1] <= td) ai++;
-                        if (analogRisings[ai] <= td)
+                        // Two candidates: the rise at or before td (when
+                        // there is one) and the next rise after it. The
+                        // nearest in ABSOLUTE time wins; ties keep the
+                        // earlier analog edge, so a digital edge exactly
+                        // between two rises reports the positive delay
+                        // and the convention stays stable.
+                        double dt = double.NaN;
+                        bool haveBefore = analogRisings[ai] <= td;
+                        double dBefore = haveBefore ? td - analogRisings[ai] : double.NaN;
+                        int nextIdx = haveBefore ? ai + 1 : ai;
+                        bool haveAfter = nextIdx < analogRisings.Count;
+                        double dAfter = haveAfter ? td - analogRisings[nextIdx] : double.NaN;   // negative
+                        if (haveBefore && haveAfter)
+                            dt = (dBefore <= -dAfter) ? dBefore : dAfter;
+                        else if (haveBefore) dt = dBefore;
+                        else if (haveAfter) dt = dAfter;
+                        if (!double.IsNaN(dt) && Math.Abs(dt) <= maxPairWindow)
                         {
-                            double dt = td - analogRisings[ai];
-                            if (dt <= maxPairWindow)
-                            {
-                                if (dt < dMin) dMin = dt;
-                                if (dt > dMax) dMax = dt;
-                                dSum += dt;
-                                dCount++;
-                            }
+                            if (dt < dMin) dMin = dt;
+                            if (dt > dMax) dMax = dt;
+                            dSum += dt;
+                            dCount++;
+                            if (dt < 0.0) leading++;
                         }
+                        else unpaired++;
                     }
+                    r.UnpairedDigitalEdges = unpaired;
+                    r.LeadingDigitalEdges = leading;
                     if (dCount > 0)
                     {
                         r.MatchedDelayCount = dCount;
@@ -716,6 +854,15 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                 }
             }
+            // R668 (MS-10): the delay fields leave here WITH the claim
+            // that licenses them. Nothing below this line may read
+            // MeanDelaySec without also reading DelayIsMeasured — the
+            // census and mirror_r668_alignment.py both enforce it.
+            r.CaptureAlignment = capture.Alignment;
+            r.DelayIsMeasured = capture.Alignment.AbsoluteDelayIsMeasurable
+                && r.MatchedDelayCount > 0;
+            r.DelayFloorSeconds = capture.Alignment.AbsoluteDelayIsMeasurable
+                ? capture.Alignment.UncertaintySeconds : double.NaN;
             return r;
         }
     }

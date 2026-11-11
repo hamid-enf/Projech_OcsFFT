@@ -48350,6 +48350,100 @@ def check_r667_fallback_paths():
                                     "mirror_r667_fallback_paths.py"))
 
 
+def check_r668_alignment():
+    """R668 (book rows MS-10, MM-12, MM-07): the tree already said, in
+    three separate comments, that equal sample positions prove nothing
+    about physical time -- and then printed a cross-domain skew in
+    nanoseconds to two decimals anyway. A comment cannot refuse. The
+    claim is now a value: TimeAlignment travels with the capture, names
+    its own evidence, and carries the floor under anything derived from
+    it. The floor is derived rather than chosen: "index i of A is index
+    i of B" is an INTEGER relation, and a multiplexed front end can
+    visit two channels a full period apart, so the uncertainty is one
+    sample period -- 100 ns at 10 MS/s, which is 36 degrees at 1 MHz
+    against a reading printed to 0.01 degrees. MM-07 adds the ambiguity
+    nobody declared: a skew recovered from a phase wrapped into
+    (-180,+180] is known only modulo one reference period, so 1.25
+    periods reads as 0.25. MM-12's evidence sentence was selected by
+    COMBO BOX INDEX; it is now produced by the match test that earned
+    it. Mirror: mirror_r668_alignment.py (46 laws),
+    control-verified on nine reverts."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r668_alignment.py"))
+
+
+def check_r668_signed_delay():
+    """R668 (book rows MS-12, MM-03): MixedCorrelationMath paired every
+    digital edge with the last analog rise AT OR BEFORE it, so the
+    reported delay was non-negative by construction. A 1 us LEAD on a
+    1 kHz pair -- the ordinary case when the lane is the strobe -- was
+    reported as +999 us: 999x in magnitude and inverted in sign, over
+    17 of 18 edges, with the 18th silently dropped from its own
+    denominator. The cure pairs with the NEAREST rise on either side and
+    counts both the unpaired and the leading edges. MM-03: TieReport
+    carried an RMS with nothing beside it, though a threshold crossing
+    is located to sigma_v/slew -- 1 mV on an edge slewing 10 mV/ns IS
+    100 ps of apparent jitter on a perfectly clean clock. The floor uses
+    the MEDIAN of |second differences| (an rms estimator read 117 mV on
+    a 1 mV record by counting the trapezoid's corners), and the grid
+    term is reported BESIDE it, never added in: linear interpolation on
+    a straight edge is exact, and a noiseless record reads a thousandfold
+    under T/sqrt(12). Mirror: mirror_r668_signed_delay.py (35
+    laws), control-verified on seven reverts."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r668_signed_delay.py"))
+
+
+def check_r668_unit_algebra():
+    """R668 (book rows MS-08, SL-06): the MSO math engine inferred a
+    unit from the LAST operator in a chain, printed "[A]" when it could
+    not, attached "input units/provenance unverified" -- and then
+    printed span, RMS and mean in that unit regardless. M2 = M1 + CH2,
+    where M1 = dCH1/dt, adds V/s to V; the old engine produced three
+    numbers for a quantity that does not exist. Units now compose
+    through the operators as exponents, an incoherent sum is named
+    where it happens, and Symbol() refuses to label a non-quantity.
+    SL-06: the generator checked the CARRIER against Nyquist and let
+    the SIDEBANDS through. An AM carrier at 490 kHz on a 1 MS/s DAC
+    clears Nyquist by 10 kHz; its upper sideband at 510 kHz folds to
+    490 kHz, landing exactly ON its own carrier and IN PHASE, so the
+    amplitudes add before the power is taken. Recovered depth collapses
+    from 0.80 to 0.29, and the emitted RMS rises to 1.0296 against the
+    0.8124 the level guard reports -- the guard understates the real
+    output by 2.06 dB, which is the one direction that lets an
+    overdrive through. Mirror: mirror_r668_unit_algebra.py (47 laws),
+    control-verified on eight reverts."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r668_unit_algebra.py"))
+
+
+def check_r668_queue_bounds():
+    """R668 (book rows A-PC-05, A-PC-08, A-PC-11): LogicPushQueueCap =
+    16384 bounded BOXES and was treated as a memory bound. At 256 B per
+    block that is about 5 MiB; at a 64 KiB block the same constant
+    permits over a gigabyte -- a 256x spread in what one number allows,
+    decided by firmware this process does not control. A 64 MiB byte
+    budget now stands beside the item cap, admission requires room
+    under both, and a byte-only refusal is counted separately because
+    the operator's fix differs. A-PC-08: the overflow flag latched
+    until the next arm, so one slow repaint ended the capture and every
+    later dequeue threw the same sentence; the throw was correct about
+    the past and wrong about the future. The drain now declares the
+    seam ONCE with its own episode count and attribution, resets the
+    sequence ledger, adopts the next event as an unverified origin
+    (R667/A-PC-01's machinery) and continues -- delivering over four
+    times as many events from the same stream. A-PC-11: the 8x/10x SPI
+    sampling advice has been correct since R499 and existed only as a
+    STRING in the Digital Output window; the transfer medium to the
+    Logic Analyzer was the operator's memory. A value crosses now, and
+    the Logic Analyzer compares it against the rate the capture is
+    actually running at. Mirror: mirror_r668_queue_bounds.py (45 laws),
+    control-verified on eleven reverts. All four R668 mirrors: 173
+    laws, 35/35 reverts caught."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r668_queue_bounds.py"))
+
+
 CHECKS.extend([
     ("R667 A SEAM WITH NO SIZE, AND EVERY SEQUENCE LAW INSIDE "
      "`if (sid >= 1)`. Four independent paths discarded samples and only "
@@ -48404,6 +48498,65 @@ CHECKS.extend([
      "process; and the release path trusted its caller to be the "
      "holder. Refused, bounded, and every one of them counted.",
      check_r667_fallback_paths),
+    ("R668 A LAW THAT LIVES ONLY IN A COMMENT IS NOT A LAW. Three "
+     "files said in prose that equal sample positions prove nothing "
+     "about physical time, and the suite printed a cross-domain skew "
+     "to 0.01 ns beneath them. TimeAlignment makes the claim a VALUE "
+     "that travels with the capture and carries its own floor: the "
+     "relation \"index i of A is index i of B\" is an INTEGER one, and "
+     "a multiplexed front end can visit two channels a full period "
+     "apart, so the uncertainty is one sample period -- 100 ns at "
+     "10 MS/s, 36 degrees at 1 MHz, against a reading shown to 0.01 "
+     "degrees. A skew from a wrapped phase is known only modulo one "
+     "reference period, so 1.25 periods reads as 0.25. And MM-12's "
+     "evidence sentence was chosen by COMBO BOX INDEX rather than by "
+     "the match test that was supposed to earn it.",
+     check_r668_alignment),
+    ("R668 A DELAY THAT COULD NOT BE NEGATIVE, AND A JITTER FIGURE "
+     "THAT WAS MOSTLY THE INSTRUMENT. Pairing each digital edge with "
+     "the last analog rise AT OR BEFORE it makes the answer "
+     "non-negative by construction: a 1 us LEAD at 1 kHz -- the "
+     "ordinary case when the lane is the strobe -- was reported as "
+     "+999 us over 17 of 18 edges, 999x in magnitude and inverted in "
+     "sign, with the 18th dropped from its own denominator. Pairing is "
+     "now to the NEAREST rise on either side, signed. A threshold "
+     "crossing is located to sigma_v/slew, so 1 mV on an edge slewing "
+     "10 mV/ns IS 100 ps of apparent jitter on a clean clock; the "
+     "floor uses the MEDIAN of |second differences|, because an rms "
+     "estimator counted the trapezoid's corners and read 117 mV on a "
+     "1 mV record. T/sqrt(12) is reported beside the floor and never "
+     "added into it: interpolation on a straight edge is exact.",
+     check_r668_signed_delay),
+    ("R668 THE UNIT OF A CHAIN IS NOT THE UNIT OF ITS LAST OPERATOR, "
+     "AND CLEARING NYQUIST WITH THE CARRIER IS NOT CLEARING IT WITH "
+     "THE SIGNAL. M2 = M1 + CH2 with M1 = dCH1/dt adds V/s to V; the "
+     "old engine rendered [A], warned that units were unverified, and "
+     "printed span, RMS and mean anyway -- three numbers in a unit "
+     "that does not exist. Units now compose as exponents and a "
+     "non-quantity cannot be labelled. On the generator side an AM "
+     "carrier at 490 kHz on a 1 MS/s DAC clears Nyquist by 10 kHz "
+     "while its 510 kHz sideband folds to 490 kHz, landing exactly on "
+     "its own carrier and in phase: recovered depth falls from 0.80 "
+     "to 0.29, and the emitted RMS RISES to 1.0296 against the 0.8124 "
+     "the level guard computes from the recipe alone -- understating "
+     "the real output by 2.06 dB, in the one direction that lets an "
+     "overdrive through.",
+     check_r668_unit_algebra),
+    ("R668 AN ITEM CAP IS NOT A MEMORY BOUND, A DECLARED SEAM IS NOT A "
+     "REASON TO END THE RUN, AND ADVICE THAT CANNOT CROSS A WINDOW IS "
+     "DECORATION. A 16,384-event cap is about 5 MiB at 256 B per block "
+     "and over a gigabyte at 64 KiB -- a 256x spread decided by "
+     "firmware, checked against the same constant either way; a 64 MiB "
+     "byte budget now stands beside it and byte-only refusals are "
+     "counted apart. The overflow flag latched until re-arm, so one "
+     "slow repaint discarded every sample that arrived afterwards: the "
+     "throw was right about the past and wrong about the future. The "
+     "seam is now declared ONCE, with its episode count and the bound "
+     "that caused it, and the stream resumes under an unverified "
+     "origin -- over four times the events delivered from the same "
+     "stream. And the 8x/10x SPI sampling advice, correct since R499, "
+     "reached the Logic Analyzer only through the operator's memory.",
+     check_r668_queue_bounds),
 ])
 
 

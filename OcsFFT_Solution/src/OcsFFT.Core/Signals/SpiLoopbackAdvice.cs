@@ -7,6 +7,27 @@ namespace Enf.OcsFFT.Core.Signals
     /// with a Logic Analyzer capture. Does not configure the LA.</summary>
     public static class SpiLoopbackAdvice
     {
+        /// <summary>R668 (A-PC-11): the same advice as a VALUE instead of
+        /// a sentence, so the Logic Analyzer can compare it with the rate
+        /// it is actually using. Describe() below is unchanged and still
+        /// renders the sentence for the Digital Output window; this is
+        /// the half that can cross a window boundary. Null when the plan
+        /// has no usable word rate — the refusal text stays the
+        /// string's job.</summary>
+        public static LogicRateOffer Offer(CompiledProtocolPlan plan)
+        {
+            if (plan == null || plan.Protocol != EncoderProtocolKind.Spi
+                || plan.Clock == null || plan.Clock.Refused) return null;
+            double words = plan.Clock.Fout;
+            if (double.IsNaN(words) || double.IsInfinity(words) || words <= 0.0) return null;
+            if (words > double.MaxValue / 10.0) return null;
+            return new LogicRateOffer("SPI", words,
+                Math.Ceiling(words * 8.0), Math.Ceiling(words * 10.0),
+                "From the compiled DMA word rate of this SPI plan (PSC/ARR), "
+                + "not from a measured pin: coherent clocks can hide transitions, "
+                + "and the target may exceed what the board will give.");
+        }
+
         public static string Describe(CompiledProtocolPlan plan)
         {
             if (plan == null || plan.Protocol != EncoderProtocolKind.Spi || plan.Clock == null || plan.Clock.Refused)

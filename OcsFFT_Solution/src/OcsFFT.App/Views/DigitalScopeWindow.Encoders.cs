@@ -1484,6 +1484,21 @@ namespace Enf.OcsFFT.App.Views
                         : "FAIL (" + decFailure + ")") + " · pin waveform not measured";
                 string spiSamplingAdvice = SpiLoopbackAdvice.Describe(plan);
                 if (!string.IsNullOrEmpty(spiSamplingAdvice)) _encVerdictText.Text += "\n" + spiSamplingAdvice;
+                // R668 (A-PC-11): and the same advice as a value, so the
+                // Logic Analyzer can compare it with the rate it is
+                // actually capturing at. Until this line the number
+                // existed only as text in this window and the transfer
+                // medium was the operator's memory. Publishing is
+                // unconditional, including the null that WITHDRAWS a
+                // stale offer when this plan stops being an SPI plan —
+                // advice that outlives its subject is worse than none.
+                try
+                {
+                    LogicRateExchange.Publish(SpiLoopbackAdvice.Offer(plan));
+                }
+                catch (Exception)
+                {
+                }
                 if (HintText != null)
                 {
                     HintText.Text = "Encoder preview live \u2014 Left-drag to pan, Right-drag/wheel to zoom across bits & bytes ("
