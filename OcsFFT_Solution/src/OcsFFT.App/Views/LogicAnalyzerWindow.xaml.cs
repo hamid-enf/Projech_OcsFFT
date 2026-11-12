@@ -7259,7 +7259,18 @@ namespace Enf.OcsFFT.App.Views
                     {
                         // A newer pass is already running: this one is
                         // counted, not drawn, and never silently dropped.
+                        //
+                        // R677: and it must not leave the in-flight flag
+                        // behind it. This branch returned without clearing
+                        // _decodeInFlight, which was harmless only because
+                        // the newer pass had already set it true -- the
+                        // kind of correctness that holds by coincidence and
+                        // stops holding the moment the last pass is the one
+                        // superseded. The flag is now cleared on every exit
+                        // from the completion, which is the only way a
+                        // status line reading it can be believed.
                         _decodeDroppedPasses++;
+                        _decodeInFlight = false;
                         return;
                     }
                     _decodeInFlight = false;
@@ -7591,6 +7602,13 @@ namespace Enf.OcsFFT.App.Views
                 text += " \u00b7 " + _decodeDroppedPasses.ToString(CultureInfo.InvariantCulture)
                     + " superseded pass(es) discarded";
             }
+            // R677: CS0414 -- this flag was written on both edges and read
+            // by nobody for the whole life of the feature, so the compiler
+            // was right to call it dead. The answer is not to delete the
+            // state but to USE it: a reader looking at a sweep line wants
+            // to know whether the numbers in front of them are final or
+            // still moving, and that is exactly what the flag knows.
+            if (_decodeInFlight) text += " \u00b7 decode in flight";
             return text;
         }
 

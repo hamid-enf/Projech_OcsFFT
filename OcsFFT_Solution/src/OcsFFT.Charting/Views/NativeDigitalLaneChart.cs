@@ -64,7 +64,7 @@ namespace Enf.OcsFFT.Charting.Views
     /// <summary>The Digital Output lane chart, rendered by the native
     /// engine. API-compatible with DigitalLaneChart over the 24 members
     /// the rack and encoder previews use.</summary>
-    public class NativeDigitalLaneChart : Grid
+    public class NativeDigitalLaneChart : Grid, IZoomableChart, IVerticalPanChart
     {
         /// <summary>Lane geometry, kept identical to the vendor control
         /// so a saved view restores to the same picture: sixteen lanes,
@@ -313,10 +313,101 @@ namespace Enf.OcsFFT.Charting.Views
             _surface.ZoomToTimeRange(clamped, clamped + span);
         }
 
-        /// <summary>Fit the whole capture.</summary>
+        // ---- IZoomableChart / IVerticalPanChart ----
+        //
+        // R677: THE COMPILER CAUGHT WHAT THE CENSUS COULD NOT, and the
+        // lesson is worth more than the fix. My census counted the
+        // members the window CALLS on the chart and found all 24. It
+        // could not see that the window also ASSIGNS the chart to
+        // ZoomToolbar.Target, whose type is IZoomableChart -- a
+        // requirement expressed by an assignment, not by a call. A type
+        // census answers "what is used on it"; it cannot answer "what is
+        // it required to BE".
+        //
+        // IVerticalPanChart is the more dangerous half, because the
+        // compiler would NOT have caught it. ZoomToolbar shows its
+        // vertical-pan buttons only when "Target is IVerticalPanChart"
+        // (ZoomToolbar.xaml.cs:146). Implementing only IZoomableChart
+        // would have built cleanly and silently deleted two buttons
+        // from the owner's toolbar -- exactly the kind of quiet
+        // capability loss "every option it has must exist in ours"
+        // exists to forbid.
+
+        /// <summary>Zoom one step in around the viewport centre.</summary>
+        public void ZoomIn()
+        {
+            _surface.ZoomIn();
+            ReprojectForView();
+        }
+
+        /// <summary>Zoom one step out around the viewport centre.</summary>
+        public void ZoomOut()
+        {
+            _surface.ZoomOut();
+            ReprojectForView();
+        }
+
+        /// <summary>Fit all data again.</summary>
         public void ZoomExtents()
         {
             _surface.Fit();
+            ReprojectForView();
+        }
+
+        /// <summary>Pan by a fraction of the window width (+ = right).</summary>
+        public void PanX(double fractionOfWidth)
+        {
+            if (double.IsNaN(fractionOfWidth) || double.IsInfinity(fractionOfWidth)) return;
+            NativeViewport view = _surface.Viewport;
+            if (view.XSpan <= 0.0) return;
+            double shift = fractionOfWidth * view.XSpan;
+            ZoomToTimeRange(view.XMin + shift, view.XMax + shift);
+        }
+
+        /// <summary>Move the window to the start of the data, keeping
+        /// the current zoom. Not the same as fitting: the vendor
+        /// offered both and a user who has zoomed in wants to keep the
+        /// zoom while walking to the beginning.</summary>
+        public void JumpStart()
+        {
+            NativeViewport view = _surface.Viewport;
+            NativeViewport data = _surface.DataExtent;
+            if (view.XSpan <= 0.0) return;
+            ZoomToTimeRange(data.XMin, data.XMin + view.XSpan);
+        }
+
+        /// <summary>Move the window to the end of the data, keeping the
+        /// current zoom.</summary>
+        public void JumpEnd()
+        {
+            NativeViewport view = _surface.Viewport;
+            NativeViewport data = _surface.DataExtent;
+            if (view.XSpan <= 0.0) return;
+            ZoomToTimeRange(data.XMax - view.XSpan, data.XMax);
+        }
+
+        /// <summary>Pan the lane field vertically by a fraction of the
+        /// window height (+ = up). This is what keeps the toolbar's
+        /// vertical buttons on screen.</summary>
+        public void PanY(double fractionOfHeight)
+        {
+            if (double.IsNaN(fractionOfHeight) || double.IsInfinity(fractionOfHeight)) return;
+            NativeLaneWindow window = _surface.LaneWindow;
+            double rows = fractionOfHeight * (window.Span > 0.0 ? window.Span : 1.0);
+            _surface.PanLanes(rows);
+        }
+
+        /// <summary>Re-slice after the engine moved the view on its own.
+        /// ZoomToTimeRange re-projects as part of the request; the
+        /// factor-and-step gestures do not, so they say so here rather
+        /// than leaving the previous decimation stretched across a new
+        /// window.</summary>
+        private void ReprojectForView()
+        {
+            if (_words == null) return;
+            NativeViewport view = _surface.Viewport;
+            if (view.XSpan <= 0.0) return;
+            _surface.SetDocument(BuildDocument(view.XMin, view.XMax));
         }
 
         /// <summary>Title the time axis.</summary>

@@ -19300,6 +19300,46 @@ def check_r677_digital_output_runs_on_our_engine():
                         "the Digital Output contract is 24 -- a shrunken "
                         "census would hide a dropped capability" % len(called))
 
+    # R677 (learned from his build log): A MEMBER CENSUS CANNOT SEE WHAT
+    # A TYPE IS REQUIRED TO BE.
+    #
+    # The 24-member census above passed while the build failed twice with
+    # CS0266: the window also ASSIGNS the chart to ZoomToolbar.Target,
+    # whose type is IZoomableChart. That requirement is expressed by an
+    # assignment, not by a call, so counting called members could never
+    # have found it.
+    #
+    # Worse, the compiler only catches HALF of it. ZoomToolbar reveals
+    # its vertical-pan buttons with "Target is IVerticalPanChart" -- a
+    # runtime test. Dropping that interface builds clean and silently
+    # removes two buttons from the toolbar, which is precisely the quiet
+    # capability loss the replacement is forbidden to cause. So both
+    # interfaces are pinned here, by name, against the vendor control's
+    # own declaration.
+    vendor = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting",
+                          "Views", "DigitalLaneChart.xaml.cs")
+    if os.path.exists(vendor):
+        vendor_decl = re.search(r"class\s+DigitalLaneChart\s*:\s*([^\n{]+)",
+                                read_text(vendor).decode("utf-8-sig"))
+        adapter_decl = re.search(r"class\s+NativeDigitalLaneChart\s*:\s*([^\n{]+)",
+                                 adapter_src)
+        if vendor_decl and adapter_decl:
+            for face in ("IZoomableChart", "IVerticalPanChart"):
+                in_vendor = face in vendor_decl.group(1)
+                in_ours = face in adapter_decl.group(1)
+                if in_vendor and not in_ours:
+                    problems.append("the vendor chart implements %s and the "
+                                    "native adapter does not -- the toolbar "
+                                    "either fails to compile or quietly loses "
+                                    "the buttons that interface gates" % face)
+    # And the interface members must be real, not inherited stubs.
+    for member in ("ZoomIn", "ZoomOut", "ZoomExtents", "PanX", "JumpStart",
+                   "JumpEnd", "PanY"):
+        if not re.search(r"public\s+void\s+%s\s*\(" % re.escape(member), adapter_src):
+            problems.append("the native adapter does not declare %s, which "
+                            "the navigation toolbar calls through its "
+                            "interface" % member)
+
     # 3. the named options are DRAWN, not merely stored.
     surface_src = _strip_comments_strings(read_text(surface).decode("utf-8-sig"))
     if not re.search(r"private\s+void\s+DrawLaneMarks\s*\(", surface_src):

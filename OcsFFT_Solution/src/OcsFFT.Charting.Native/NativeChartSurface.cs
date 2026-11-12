@@ -519,6 +519,17 @@ namespace Enf.OcsFFT.Charting.Native
             }
         }
         public NativeChartLayout Layout { get { return _document == null ? NativeChartLayout.AnalogOverlay : _document.Layout; } }
+        /// <summary>R677: the full extent of the data, as a viewport.
+        ///
+        /// <para>The engine knew where the data began and ended -- it
+        /// has to, to implement Fit -- but kept it private, so a host
+        /// could Fit the whole capture or nothing. JumpStart and
+        /// JumpEnd need the extent WITHOUT changing the zoom, which is
+        /// a different thing from fitting, and the vendor control
+        /// offered both. Publishing the extent is what lets a toolbar
+        /// walk a window to either end of a capture.</para></summary>
+        public NativeViewport DataExtent { get { return _fit; } }
+
         public bool HasLaneWindow { get { return IsDigital && _geometry != null && _geometry.Count > 0; } }
         public NativeLaneWindow LaneWindow { get { return _laneWindow; } }
         public bool TimeCursorsVisible { get { return _timeCursorsVisible; } }
@@ -1470,6 +1481,29 @@ namespace Enf.OcsFFT.Charting.Native
         }
 
         // Explicit buttons do not depend on wheel, pointer hit-testing or capture.
+        /// <summary>R677: scroll the LANE field by whole rows.
+        ///
+        /// <para>NativeLaneWindow.TryPan has existed since the gesture
+        /// maths went in, and the surface already honours _laneWindow
+        /// when it draws -- but nothing public could move it, so the
+        /// vertical half of the navigation toolbar had no engine to
+        /// drive. The vendor chart pans its lanes, so this is parity,
+        /// not a new idea.</para>
+        ///
+        /// <para>Positive rows scroll towards D0 (up the stack), which
+        /// matches the toolbar's "+ = up".</para></summary>
+        public bool PanLanes(double rows)
+        {
+            if (!HasLaneWindow) return false;
+            if (double.IsNaN(rows) || double.IsInfinity(rows) || rows == 0.0) return false;
+            NativeLaneWindow next;
+            if (!_laneWindow.TryPan(_geometry.Count, -rows, out next))
+                return RefuseNavigation("Invalid lane pan; view unchanged.");
+            if (next.Start == _laneWindow.Start && next.Span == _laneWindow.Span)
+                return RefuseNavigation("At the top or bottom lane; view unchanged.");
+            return TryApplyView(_view, "Lane view moved.", next);
+        }
+
         public bool ZoomIn() { if (EditorDrawEnabled) CancelGesture(); return ZoomAt(0.5, 0.5); }
         public bool ZoomOut() { if (EditorDrawEnabled) CancelGesture(); return ZoomAt(0.5, 2.0); }
         public bool PanLeft() { if (EditorDrawEnabled) CancelGesture(); return HasData && PanBy(-_view.XSpan * 0.25); }
