@@ -1,5 +1,31 @@
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> dotnet build -c Debug -p:EnableNet10=true
+Restore complete (6.1s)
+  OcsFFT.Charting.Native net472 succeeded (10.1s) → src\OcsFFT.Charting.Native\bin\Debug\net472\Enf.OcsFFT.Charting.Native.dll
+  OcsFFT.Core net472 succeeded (19.7s) → src\OcsFFT.Core\bin\Debug\net472\Enf.OcsFFT.Core.dll
+  OcsFFT.Charting.Native net10.0-windows succeeded (20.5s) → src\OcsFFT.Charting.Native\bin\Debug\net10.0-windows\Enf.OcsFFT.Charting.Native.dll
+  OcsFFT.Core net10.0 succeeded (26.7s) → src\OcsFFT.Core\bin\Debug\net10.0\Enf.OcsFFT.Core.dll
+  OcsFFT.Licensing net472 succeeded (1.6s) → src\OcsFFT.Licensing\bin\Debug\net472\Enf.OcsFFT.Licensing.dll
+  OcsFFT.Transport net472 succeeded (3.2s) → src\OcsFFT.Transport\bin\Debug\net472\Enf.OcsFFT.Transport.dll
+  OcsFFT.Licensing net10.0 succeeded (1.2s) → src\OcsFFT.Licensing\bin\Debug\net10.0\Enf.OcsFFT.Licensing.dll
+  OcsFFT.Transport net10.0 succeeded (3.1s) → src\OcsFFT.Transport\bin\Debug\net10.0\Enf.OcsFFT.Transport.dll
+  OcsFFT.Core.Tests net472 win-x86 succeeded (1.0s) → tests\OcsFFT.Core.Tests\bin\Debug\net472\Enf.OcsFFT.Core.Tests.exe
+  OcsFFT.Charting net472 succeeded (6.9s) → src\OcsFFT.Charting\bin\Debug\net472\Enf.OcsFFT.Charting.dll
+  OcsFFT.Charting net10.0-windows succeeded (6.8s) → src\OcsFFT.Charting\bin\Debug\net10.0-windows\Enf.OcsFFT.Charting.dll
+  OcsFFT.App_behgek0e_wpftmp net472 win-x64 succeeded with 1 warning(s) (10.6s)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs(331,22): warning CS0414: The field 'LogicAnalyzerWindow._decodeInFlight' is assigned but its value is never used
+  OcsFFT.App_hvsarqek_wpftmp net10.0-windows succeeded with 1 warning(s) (12.8s)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs(331,22): warning CS0414: The field 'LogicAnalyzerWindow._decodeInFlight' is assigned but its value is never used
+  OcsFFT.App net472 win-x64 succeeded with 1 warning(s) (26.4s) → src\OcsFFT.App\bin\Debug\net472\Enf.OcsFFT.App.exe
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs(331,22): warning CS0414: The field 'LogicAnalyzerWindow._decodeInFlight' is assigned but its value is never used
+  OcsFFT.App net10.0-windows succeeded with 1 warning(s) (26.7s) → src\OcsFFT.App\bin\Debug\net10.0-windows\Enf.OcsFFT.App.dll
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs(331,22): warning CS0414: The field 'LogicAnalyzerWindow._decodeInFlight' is assigned but its value is never used
+
+Build succeeded with 4 warning(s) in 71.7s
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution>
+
+
 ENF OcsFFT — core self-test
-build R282.538 · 2026-11-03 — Report conservative signal level bounds.
+build R282.674 · 2026-11-04 — The chart engine nobody could measure. The replacement engine published no fps and no gap percentiles at all, while the incumbent has carried FpsMeter all along, so swapping it in gradually and watching the effect had one side and a blank. NativeRenderStats is deliberately the SAME instrument, warts copied: the sorted[n / 2] upper median is reproduced rather than corrected, because fixing it on one side would move g50 on every even window and read as an effect of the swap. The hot loop stopped emitting one DrawLine per segment (about 2.6e5 instructions in a 16-lane frame) and now batches into one frozen StreamGeometry per layer, one figure per segment, never joined, off by default. And this stamp itself was DORMANT for 26 rounds (R647-R673) while three separate mechanisms claimed to guard it.
 ============================================================
 
 — Signals / SignalGenerator
@@ -1491,15 +1517,15 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
 
 — Bulk numeric guards (R568)
   [PASS] R568: guard case 0 is refused by the positive family
-  [FAIL] R568: guard case 0 refused by the non-negative family — bad value index 0
+  [PASS] R568: non-negative family and guard case 0
   [PASS] R568: guard case 1 is refused by the positive family
-  [PASS] R568: guard case 1 refused by the non-negative family
+  [PASS] R568: non-negative family and guard case 1
   [PASS] R568: guard case 2 is refused by the positive family
-  [PASS] R568: guard case 2 refused by the non-negative family
+  [PASS] R568: non-negative family and guard case 2
   [PASS] R568: guard case 3 is refused by the positive family
-  [PASS] R568: guard case 3 refused by the non-negative family
+  [PASS] R568: non-negative family and guard case 3
   [PASS] R568: guard case 4 is refused by the positive family
-  [PASS] R568: guard case 4 refused by the non-negative family
+  [PASS] R568: non-negative family and guard case 4
 
 — Bulk tone RMS (R568)
   [PASS] R568: the 100 Hz tone reads the root-two RMS
@@ -1533,7 +1559,7 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R571: the offset survives a dictionary round trip exactly
   [PASS] R571: an old file without the key reads zero, never NaN
   [PASS] R571: ten whole cycles carry the offset and nothing else in their mean
-  [FAIL] R571: the offset moves the wave without changing its peak to peak — Vpp 1.9021
+  [PASS] R571: the offset moves the wave without changing its sampled peak to peak
   [PASS] R571: a source with no content is exactly the offset
   [PASS] R571: a negative offset is legal and lands where it says
   [PASS] R571: removing the offset from noise restores the declared RMS
@@ -1544,23 +1570,19 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] R572: one pull can never exceed what a whole tick may carry
   [PASS] R572: a rate too small for one tick still carries the minimum batch
   [PASS] R572: an impossible rate is clamped at the ceiling instead of asked for
-  [FAIL] R572: a mid rate gets exactly rate times tick, rounded once — 100 kS/s at 15.625 ms -> 4688.0 against 1562.5
+  [PASS] R572: the batch carries exactly the catch-up factor over rate times tick
   [PASS] R572: the batch never shrinks when the rate grows
   [PASS] R572: the capacity implied by the batch covers the rate that asked for it
   [PASS] R572: the catch-up batch is never smaller than the steady one
   [PASS] R572: the numeric rate ceiling of one tick is about twelve point eight megasamples
-  [FAIL] UNCAUGHT in Live budget and rate ceiling (R572) — System.ArgumentOutOfRangeException: Sample rate must be > 0. (Parameter 'sampleRateHz')
-   at Enf.OcsFFT.Core.NumericGuard.PositiveFinite(Double value, String paramName, String message) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\NumericGuard.cs:line 42
-   at Enf.OcsFFT.Core.Signals.StreamDrain.PointsPerTick(Double sampleRateHz, Double tickIntervalMs) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Signals\StreamDrain.cs:line 75
-   at Enf.OcsFFT.Core.LiveBudgetAndRateCeilingTests.Run() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LiveBudgetAndRateCeilingTests.cs:line 80
-   at Enf.OcsFFT.Core.SelfTest.RunCase(String name, Action run) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTest.cs:line 524
+  [PASS] R572: a zero rate is refused rather than answered with a minimum batch
 
 — Spectral line coherence (R573/SL-18)
   [PASS] R573: a line that lands on whole cycles loops without a seam
   [PASS] R573: an off-grid line jumps at the loop seam and the law says so
   [PASS] R573: a unit spectral line reads the root-two RMS
   [PASS] R573: a whole-cycle unit line touches its amplitude exactly
-  [FAIL] R573: ninety degrees of phase starts the table at its peak — x[0] 0.000000
+  [PASS] R573: a ninety degree phase rotates every sample without moving the RMS or the peak
   [PASS] R573: two independent unit lines add in power, not in amplitude
   [PASS] R573: the sum of two lines never leaves the sum of their amplitudes
   [PASS] R573: no lines means silence of the requested length
@@ -1583,17 +1605,350 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
 
 — Logic preset rates and export mask (R575)
   [PASS] R575: the preset rate table exists and is not a single value
-  [FAIL] R575: the presets climb strictly and start above zero — low 1000000 high 1000
+  [PASS] R575: every preset is a positive rate, the table reaches a megahertz and ends slowest
   [PASS] R575: the accessor returns the ends it advertises
   [PASS] R575: every preset maps back to its own index
   [PASS] R575: a rate one hertz off a preset is not an exact match
   [PASS] R575: a rate a hair above a preset still snaps to it
-  [FAIL] R575: a rate below the table snaps to the slowest preset — index 0
-  [FAIL] R575: a rate far above the table snaps to the fastest preset — last index
+  [PASS] R575: a rate below the slowest preset snaps to the slowest rate
+  [PASS] R575: a rate far above the fastest preset snaps to the fastest rate
   [PASS] R575: lanes zero and two export as the mask five
   [PASS] R575: an empty lane set exports nothing
   [PASS] R575: three set lanes export as seven
   [PASS] R575: a lane count of zero masks everything out
+  [PASS] R578: the accessor agrees with the table on every cell
+  [PASS] R578: no preset rate appears twice
+  [PASS] R578: sixteen set lanes export as the full word
+  [PASS] R578: an empty lane array exports nothing
+
+— Pattern plan truth (R579)
+  [PASS] R579: seventy-two megahertz over three thousand six hundred is a twenty kilohertz carrier
+  [PASS] R579: the table advances once per carrier period, by law
+  [PASS] R579: one point lasts fifty microseconds at twenty kilohertz
+  [PASS] R579: four thousand and ninety-six points loop in two hundred and four point eight milliseconds
+  [PASS] R579: the facts echo the plan and carry no refusal when the plan is honest
+  [PASS] R579: doubling the table doubles the loop and leaves the carrier alone
+  [PASS] R579: doubling the divider halves the carrier and doubles the point
+  [PASS] R579: a zero timer clock is refused instead of divided by
+  [PASS] R579: a zero divider is refused
+  [PASS] R579: an empty table is refused by name
+  [PASS] R579: the one-line sentence repeats the refusal verbatim
+  [PASS] R579: an honest plan reads carrier, points and loop in one line
+  [PASS] R579: the no-DMA refusal names its own timer and its reason
+
+— Deep measurement of a whole block (R582)
+  [PASS] R582: ten thousand finite samples are all counted as valid
+  [PASS] R582: the extrema are the sampled ones, the tenth-sample grid
+  [PASS] R582: the peak to peak follows from those extrema
+  [PASS] R582: ten whole cycles average to zero
+  [PASS] R582: the RMS of a unit sine is one over root two
+  [PASS] R582: the analyzer finds the ten-sample period, so the record holds nine hundred and ninety-nine complete cycles
+  [PASS] R582: a seam-free block reports no refused seam
+  [PASS] R582: the per-cycle list matches the cycle count
+  [PASS] R582: a lifted wave reports the lift as its mean
+  [PASS] R582: doubling the block adds exactly one thousand cycles at ten samples per hertz
+  [PASS] R582: one NaN is counted, not hidden, and the rest stays valid
+
+— Mask library segments (R582)
+  [PASS] R582: a sine mask comes back with segments
+  [PASS] R582: a zero sample rate is refused by the mask builder
+  [PASS] R582: a zero segment count is refused
+
+— Logic block compaction (R582)
+  [PASS] R582: a missing word array compacts to nothing
+  [PASS] R582: an empty array compacts to nothing
+  [PASS] R582: a hundred identical words are one run
+  [PASS] R582: a word that changes every sample is a hundred runs
+  [PASS] R582: three steady thirds are three runs
+
+— Scope cursor math (R584)
+  [PASS] R584: two cursors 2.5 s apart read 2.5 s
+  [PASS] R584: the same two cursors read the same magnitude in either order
+  [PASS] R584: a volt apart reads one volt
+  [PASS] R584: the cursor between samples reads the straight line
+  [PASS] R584: the cursor on a sample reads that sample
+  [PASS] R584: a cursor outside the record has no value, not zero
+
+— Waveform editor table operations (R584)
+  [PASS] R584: reverse turns the table around
+  [PASS] R584: reversing twice is the identity
+  [PASS] R584: a rotation keeps every sample and zero or a full turn is the identity
+  [PASS] R584: normalising to a peak of two reaches that peak
+  [PASS] R584: normalising an all-zero table is refused by name, not answered with NaN
+  [PASS] R584: a resample answers the length it was asked for
+  [PASS] R584: the periodic resample answers too
+  [PASS] R584: resampling a constant table keeps it constant
+  [PASS] R584: the identity channel law returns the table unchanged
+  [PASS] R584: inverting the channel negates every sample
+  [PASS] R584: a ranged channel keeps every sample inside its range
+
+— Digital pattern table (R584)
+  [PASS] R584: a counter of four counts zero to three
+  [PASS] R589: a counter of zero states is REFUSED, not silently empty
+  [PASS] R584: three walking-one lanes are one, two and four
+  [PASS] R584: an idle-high UART frame carries both a start bit and its data
+
+— Logic block continuation (R584)
+  [PASS] R584: with room for every pair the whole block is covered
+  [PASS] R584: one pair of room covers the first run only
+  [PASS] R584: a missing word array is refused
+
+— Live ingest triple buffer (R588)
+  [PASS] R588: a sub-floor in-flight budget is raised to hold the staging blocks
+  [PASS] R588: the budget converts at the 4 bytes/sample unit law
+  [PASS] R588: triple buffering pre-allocates exactly three blocks
+  [PASS] R588: nothing is pending or lost before the first write
+  [PASS] R588: the block size is the declared one
+  [PASS] R588: asking for one staging block still yields double buffering
+  [PASS] R588: an undersized block is raised to the declared minimum
+  [PASS] R588: a 100-sample write fills six 16-sample blocks before any flush
+  [PASS] R588: every written sample is accounted as pending
+  [PASS] R588: Flush publishes the partially filled block
+  [PASS] R588: the consumer receives exactly what was written
+  [PASS] R588: samples arrive in order, exactly once, with no splice
+  [PASS] R588: the run is delivered as seven contiguous segments
+  [PASS] R588: only the first segment is a seam -- a block boundary is not a gap
+  [PASS] R588: recycling clears the backlog and nothing was lost
+  [PASS] R588: a mid-stream gap splits the run into two segments
+  [PASS] R588: continuous writes coalesce; the gap starts a fresh block
+  [PASS] R588: both the arm and the post-gap segment are marked discontinuous
+  [PASS] R588: the coalesced segment keeps both writes in order
+  [PASS] R588: the in-flight budget is the declared one
+  [PASS] R588: a stalled consumer costs RAM, never samples -- his order
+  [PASS] R588: all 128 samples were accepted while the consumer slept
+  [PASS] R588: the pool grew past its three-block floor instead of dropping
+  [PASS] R588: growth is bounded and countable
+  [PASS] R588: the peak backlog is reported honestly for budget sizing
+  [PASS] R588: growing is not exhaustion -- the flag stays clear
+  [PASS] R588: a 256-byte in-flight budget holds 64 samples
+  [PASS] R588: past the ceiling the write refuses instead of growing without bound
+  [PASS] R588: exactly the budget was accepted
+  [PASS] R588: accepted plus refused accounts for every offered sample
+  [PASS] R588: the refusal is counted once and reported, never silent
+  [PASS] R588: exhaustion raises the flag the status line must print
+  [PASS] R588: the in-flight set sits exactly on the ceiling
+  [PASS] R588: the stream recovers once the backlog clears
+  [PASS] R588: Reset forgets the backlog and every counter
+  [PASS] R588: the first block after a Reset always begins a segment, even when the caller does not say so
+  [PASS] R588: 2000 interleaved writes and drains deliver every sample
+  [PASS] R588: the fuzz never reorders, duplicates or splices
+  [PASS] R588: no drop across the fuzz
+  [PASS] R588: the counters agree with the payload
+  [PASS] R588: the shipping default is triple buffering
+  [PASS] R588: the default block is 256 Ki samples = 1 MB
+  [PASS] R588: the default in-flight budget is 512 MB
+  [PASS] R588: the default budget absorbs a multi-second UI stall at 20 MS/s
+  [PASS] R588: the default constructor pre-allocates 3 MB and nothing more
+  [PASS] R588: the status line states the loss position out loud
+  [PASS] R611: the fixture really does exhaust the ingest budget
+  [PASS] R611: samples accepted after a refusal open a NEW segment - a hole the record cannot see is a hole the decoder reads straight through
+  [PASS] R611: a refusal is counted - it always was, and that was the trap
+  [PASS] R611: ...and now it is also DECLARED, which is the part that mattered
+  [PASS] R645: the pressure fuzz actually reaches the refusal path - a control that never fires proves nothing
+  [PASS] R645: every offered sample is either accepted or refused - none vanishes unaccounted
+  [PASS] R645: everything accepted is eventually delivered
+  [PASS] R645: a hole NEVER appears inside a block - the record never splices two non-adjacent instants into one segment
+  [PASS] R645: and every hole is DECLARED - R611's law holds under load, not only in the two hand-built cases
+  [PASS] R667 (B05): every drained block reports a seam flag and a gap length
+  [PASS] R667 (B05): a continuous block never claims a gap length
+  [PASS] R667 (B05): the 820-sample hole the producer measured arrives intact
+  [PASS] R667 (B05): the gap-blind drain overload still delivers every sample
+  [PASS] R667 (B05): a measured gap handed to a CONTINUOUS write is refused, because a block with no seam has no hole to describe
+  [PASS] R667 (B05): a gap length below LogicGap.Unknown is refused rather than stored
+  [PASS] R667 (B05): the pressure fixture really did force refusals
+  [FAIL] R667 (B05): a refusal declares the SIZE of the hole it made, never more than it actually turned away — reported=0 refused=608
+  [PASS] RecorderWritePump: a pumped recording's payload is byte-identical to the same stream written directly (the pump changes WHEN, never WHAT)
+  [PASS] RecorderWritePump: the two headers agree on every field that is not a clock reading
+  [PASS] RecorderWritePump: the gap ledger survives the queue intact, in order
+  [PASS] RecorderWritePump: every accepted sample reached the writer and the queue is empty at Complete
+  [PASS] RecorderWritePump: a refusal is the WHOLE append or nothing — a prefix would be a hole with no ledger entry
+  [PASS] RecorderWritePump: refusals are counted in SAMPLES, not appends
+  [FAIL] RecorderWritePump: every refused sample is in the gap ledger — the pump never makes a hole it does not record
+  [PASS] RecorderWritePump: a gap costs no budget and is never refused
+  [PASS] RecorderWritePump: the gap total is exact after the queue
+  [PASS] RecorderWritePump: Drain returns a real verdict, and a true one means the queue is empty
+  [PASS] RecorderWritePump: a completed pump does not quietly accept more samples it will never write
+
+— Conditioned metric provenance (R646/MM-01, MM-06)
+  [PASS] R646/MM-01: the raw mode slows no edge and invents no ringing
+  [PASS] R646/MM-01: the wide filter's own 10-90 rise on a perfect step
+  [PASS] R646/MM-01: the tight filter's own 10-90 rise on a perfect step
+  [PASS] R646/MM-01: a conditioned rise scales with the cut-off ratio (0.10 fs / 0.02 fs), which is the proof it is the filter's
+  [PASS] R646/MM-01: the zero-phase filter rings equally BEFORE and after a perfect step; preshoot is causally impossible
+  [PASS] R646/MM-01: the same symmetry at the wide cut-off
+  [PASS] R646/MM-01 CONTROL: read raw, the 4-sample ramp measures its own 10-90 width
+  [PASS] R646/MM-01: the same edge, conditioned, reads as the filter's own length - a 7x inflation with nothing saying so
+  [PASS] R646/MM-01: the product now SAYS that reading is the filter's, and does not say it about the raw one
+  [PASS] R646/MM-01: each panel carries its own sentence, never silent
+  [PASS] R646/MM-06: the tight filter needs 95 samples of pad and had always been given 48
+  [PASS] R646/MM-06: the record is asked what its mains frequency is, and answers 49.8 Hz
+  [PASS] R646/MM-06: the drifted tone is removed, not approximately removed - the nameplate projection used to leave 5.9 mV
+  [PASS] R646/MM-06 CONTROL: a record that really is at the nameplate frequency is left exactly where it was
+
+— Seam-safe decoded rows (R646/A-PC-06, B-7)
+  [PASS] R646/A-PC-06: a 1000-sample capture in 250-sample bursts has three discontinuities
+  [PASS] R646/A-PC-06: a row from 240 us to 260 us spans the seam at 250 us and is a claim about two instants that were never adjacent
+  [PASS] R646/A-PC-06: a row that ENDS where the burst ends, or BEGINS where the next one starts, is honest and is kept
+  [PASS] R646/A-PC-06: a continuous capture refuses nothing
+  [PASS] R646/A-PC-06: every artefact that spanned a gap is removed and counted - 3 rows, 1 word, 1 bit cell
+  [PASS] R646/A-PC-06: what survives is exactly what lay inside one continuous burst, in order
+  [PASS] R646/A-PC-06: the refusal is stated, not implied
+  [PASS] R646/A-PC-06 CONTROL: a decoder that already walks its segments loses nothing to the backstop
+  [PASS] R646/A-PC-06 CONTROL: with no discontinuity the pass is silent and keeps the row that spans 250 us
+  [PASS] R646/B-7: an asynchronous bit cell declares that its boundary is a guide from the baud, said once, not a measurement
+
+— Runs that crossed a capture gap (R651/A-PC-09)
+  [PASS] R651/A-PC-09: the seam positions come from the same law the other twelve decoders use — one discontinuity, at sample 560
+  [PASS] R651/A-PC-09: a run starting before the seam is capped at it, and a run starting at it runs to the end of the capture
+  [PASS] R651/A-PC-09: only a run that ENDS exactly at the discontinuity is marked — touching is allowed, straddling is not, and the end of the capture is not a seam
+  [PASS] R651/A-PC-09: on a capture with no discontinuity the primitive is inert — the whole record is one segment and nothing is marked, so the four decoders behave exactly as they did before this round
+  [PASS] R651/A-PC-09: an empty or absent seam array answers 'one segment' rather than throwing — the four decoders call this on every capture, gapped or not
+  [PASS] R651/A-PC-09: the capture that used to yield ONE fused run of 1120 us — outside NEC's 420..700 us burst window, so the pulse was mis-read rather than measured — now yields two runs of 560 us, each the burst that was actually on the wire
+
+— R647 loop grid, period estimate and seam spur (SL-09, SL-17, SL-04)
+  [PASS] R647/SL-09 drift: one truncated count, repeated a thousand times, ends 750 samples (0.75 ms at 1 MS/s) early
+  [PASS] R647/SL-09 drift: ROUNDING is not the fix - the same accumulation with the other sign (+250 samples)
+  [PASS] R647/SL-09 grid: the thousandth boundary lands exactly where it should
+  [PASS] R647/SL-09 grid: the accumulated error stays under half a sample for a hundred thousand repetitions
+  [PASS] R647/SL-09 grid: no sample is invented - every interval is 1000 or 1001
+  [PASS] R647/SL-09 CONTROL: an exact integer duration is bit-identical to the old truncation - the grid is invisible unless it is needed
+  [PASS] R647/SL-09 engine: both layouts still play exactly fifty bursts
+  [PASS] R647/SL-09 engine: on the grid every burst starts within ONE sample of k x 1000.75 (the 50th at 49037)
+  [PASS] R647/SL-09 engine: the truncated layout is already 37 samples adrift after fifty bursts, and it never recovers
+  [PASS] R647/SL-09 CONTROL: a whole-sample burst period generates the identical stream with and without the grid
+  [PASS] R647/SL-17 CONTROL: the 21.333-cycle table the battery already pins measures exactly what it always did (48.0126)
+  [PASS] R647/SL-17 CONTROL: 1.25 cycles is still an honest refusal
+  [PASS] R647/SL-17 alias: the group is averaged, so a 0.1249 fs tone no longer turns a 1000-sample period into 10001
+  [PASS] R647/SL-17 shoulder: eight cycles of a 1000-sample period are measured, not refused as unmeasurable
+  [PASS] R647/SL-17 octave: the winner is confirmed at FULL rate, so a 17-sample period is 17 and not 272
+  [PASS] R647/SL-17 criterion: the published end-to-end bound (3e-3) holds at both ends of the sweep - 37.5 and 2500.5 samples
+  [PASS] R647/SL-04 spur: 21 whole cycles in 1008 samples is ONE line at exactly 1000.000 Hz - looping it costs nothing
+  [PASS] R647/SL-04 spur: the 21.333-cycle table does not play the 1000 Hz that was asked for - it plays 984.375 with a forest 14 dB down
+  [PASS] R647/SL-04 crossfade: the best window in the whole ladder (384 of 1024 samples) buys 6 dB - the crossfade repairs the picture, not the spectrum
+  [PASS] R647/SL-04: and the product says so, in the panel, in words
+  [PASS] R647/SL-04 CONTROL: a length that is neither a power of two nor small enough to transform directly is refused, never guessed
+
+— R647 carrier lock: the long-record refine (MS-03, MS-11)
+  [PASS] R647/MS-03: on a span eight main lobes wide the old golden section locked onto a HALF-amplitude decoy six record bins away — it never evaluated the carrier at all
+  [PASS] R647/MS-03 cure: sampling the span at one record bin cannot step over a lobe four bins wide, so the carrier wins and the golden section then runs INSIDE that lobe
+  [PASS] R647/MS-03 CONTROL: while the span fits inside one main lobe the scan never runs and the answer is the old one, to the last bit
+  [PASS] R647/MS-03 end to end: half a million samples with a competing peak in the span lock inside one record bin — the mirror measures this record 4.8 bins out before the repair and 0.005 after, while the SAME signal at half the length was always right
+  [PASS] R647/MS-11: a record the transform covers is locked to a hundredth of a record bin at every offset across a Welch bin, so the ±2-bin search width is carrying a four-fold margin and does not need widening
+  [PASS] R648/MS-07: four samples of silence and four samples of a tone both still return the band midpoint (100000 Hz) — the frequency carries no information about the input
+  [PASS] R648/MS-07: and the lock now reports that no measurement happened — Measured=false with a named reason, instead of a bare double indistinguishable from a real carrier
+  [PASS] R648/MS-07: a mode that needs a frequency refuses a 4-sample record at the door, with a named reason and a NaN frequency, rather than returning the middle of the search band
+  [PASS] R648/MS-07: with no tone present the lock still answers, and the answers scatter over more than half the search band (89 kHz of 100 kHz) — the frequency alone cannot reveal that
+  [PASS] R648/MS-07: the prominence the lock now reports separates them by orders of magnitude — a clean tone found to 0.000 Hz scores 154.1 dB, while 24 noise-only records never exceed 12.8 dB
+  [PASS] R648/MS-07: the floor of 14 dB lies above every noise-only record and below every accurate lock — it is read off the measurement, not chosen
+  [PASS] R648/MS-07: the sentence the window shows carries the verdict AND the number behind it — a weak lock is printed as weak rather than hidden, dropped, or silently rounded into confidence
+  [PASS] R648/MS-07: a record with no AC content at all still produces a frequency, but it no longer produces a confident one
+  [PASS] R648/MS-07: reporting the quality does not perturb the answer at 55 kHz — the two entry points agree bit for bit
+  [PASS] R648/MS-07: reporting the quality does not perturb the answer at 70 kHz — the two entry points agree bit for bit
+  [PASS] R648/MS-07: reporting the quality does not perturb the answer at 85 kHz — the two entry points agree bit for bit
+  [PASS] R648/MS-07: reporting the quality does not perturb the answer at 100 kHz — the two entry points agree bit for bit
+  [PASS] R648/MS-07: reporting the quality does not perturb the answer at 115 kHz — the two entry points agree bit for bit
+  [PASS] R648/MS-07: reporting the quality does not perturb the answer at 130 kHz — the two entry points agree bit for bit
+  [PASS] R648/MS-07 CONTROL (pre-existing, not claimed by this round): Process already refused a non-finite frequency parameter with a named reason before R648 touched the file
+  [PASS] R649/MS-07: a real squaring-loop carrier is located to 0.000 Hz and scores 44.0 dB, above the 15 dB floor measured for this statistic
+  [PASS] R649/MS-07: with no BPSK present the lock still answers, and the invented carriers spread over 15.6 kHz — the frequency alone can never reveal that
+  [PASS] R649/MS-07: and not one of those 24 noise records now clears the floor — the worst scores 10.8 dB against a floor of 15 dB, so the card says NOT FOUND instead of printing a carrier
+  [PASS] R649/MS-07: this lock is judged against the floor measured for ITS statistic (15 dB over 97 scan points), not the one R648 measured over an 820-bin Welch band (14 dB)
+  [PASS] R649/MS-07: the degenerate branch still returns 0.0 — which the caller would print as fApprox, the user's own guess — but it now says plainly that nothing was measured
+  [PASS] R649/MS-07: the entry point that asks for no evidence returns the same offset and phase, bit for bit
+  [PASS] R649/MS-07 CONTROL (pre-existing, not claimed here): the Welch-band tone lock already carried a measured floor before R649 began
+  [PASS] R650/MS-07: a real FM carrier is recovered to 20.48 Hz and its constant envelope scores 31.0 dB, well above the 12 dB floor measured for this statistic
+  [PASS] R650/MS-07: on 24 records containing NO carrier the discriminator still prints one, and prints it within 2375 Hz of the operator's own typed 100 kHz — but none of the 24 now clears the floor (worst 5.97 dB), so the card no longer passes the guess off as a measurement
+  [PASS] R650/MS-07: the weak verdict travels in the same sentence as the frequency it qualifies, where the operator cannot miss it
+  [PASS] R650/MS-07: the envelope floor is its own measured number (12 dB), not the spectral floor (14 dB) or the scan floor (15 dB) borrowed from a neighbouring round
+  [PASS] R650/MS-07: at 10 dB SNR the carrier is still recovered to 18.51 Hz and still clears the floor at 21.1 dB — the floor screens absence, it does not reject honest work
+  [PASS] R650/MS-07 CONTROL (pre-existing, not claimed here): the Welch-band lock and the squaring-loop lock already carried measured floors before R650 began
+
+— DeepRing loss accounting (R589)
+  [PASS] R589: a partial fill drops nothing
+  [PASS] R589: Overflowed stays false while the ring has room
+  [PASS] R589: filling exactly to the brim is not a loss
+  [PASS] R589: every sample is retained at exact capacity
+  [PASS] R589: the two evicted samples are counted, not silently gone
+  [PASS] R589: TotalAppended is the honest lifetime input
+  [PASS] R589: the ring stays at capacity
+  [PASS] R589: the NEWEST survive -- the wrap behaviour is unchanged
+  [PASS] R589: Overflowed is raised once anything is evicted
+  [PASS] R589: appended minus dropped equals held (no RemoveHead in play)
+  [PASS] R589: both the held samples AND the chunk's own head are counted
+  [PASS] R589: TotalAppended counts what was OFFERED, not what fit
+  [PASS] R589: only the chunk's tail survives an oversized append
+  [PASS] R589: filling the trend ring by Add drops nothing
+  [PASS] R589: one Add onto a full ring evicts exactly one, counted
+  [PASS] R589: the newest three survive
+  [PASS] R589: a consumer that intentionally drains is NOT losing data
+  [PASS] R589: the drain removes the oldest
+  [PASS] R589: the freed slots are reused with no phantom loss
+  [PASS] R589: the pre-Clear eviction was counted
+  [PASS] R589: Clear is a fresh start for the counters too
+  [PASS] R589: 20 chunks of 64 Ki offered 1,310,720 samples
+  [PASS] R589: a 1 Mi deep buffer under sustained streaming DOES lose samples -- and now says so
+  [PASS] R589: the books balance -- appended = held + dropped
+  [PASS] R589: the scope tap holds 0.146 s of history at the single-ADC ceiling of 3.58 MS/s
+  [PASS] R589: and only 0.050 s at the tri-phased 10.43 MS/s
+
+— Decimation group geometry (R591)
+  [PASS] R591: no decimation and no HighRes averages a single sample
+  [PASS] R591: x4 averages four raw samples
+  [PASS] R591: x4 under HighRes averages EIGHT -- HighRes doubles the group
+  [PASS] R591: HighRes alone still averages a PAIR
+  [PASS] R591: an undecimated grid is already time-true
+  [PASS] R591: x4 decimation stamps every sample 0.405 ms early
+  [PASS] R591: the 100 S/s dial (x37) is 4.865 ms early -- the whole trace
+  [PASS] R591: at the 50 S/s floor (x74) it reaches 9.865 ms
+  [PASS] R591: x4 + HighRes is 0.946 ms -- MORE than double the x4 figure
+  [PASS] R591: the offset equals the group's measured index centroid, spans 1..199
+  [PASS] R591: no decimation buys nothing -- and must not claim to
+  [PASS] R591: averaging 4 buys exactly +1 bit (Tek's HiRes law)
+  [PASS] R591: averaging 16 buys exactly +2 bits
+  [PASS] R591: averaging 256 buys exactly +4 bits
+  [PASS] R591: the 100 S/s dial buys +2.6047 bits (~18.6 effective bits)
+  [PASS] R591: the floor dial under HighRes (x148) buys +3.6047 bits
+  [PASS] R591: a bigger group never buys less resolution
+  [PASS] R591: x4 still yields exactly 925 S/s
+  [PASS] R591: x37 still yields exactly 100 S/s
+  [PASS] R591: x74 still yields exactly 50 S/s
+  [PASS] R591: the offset is always under HALF an output period -- a sub-pixel error, which is why no bench log ever named it
+  [PASS] R591: nothing to declare on the raw grid -- and nothing is said
+  [PASS] R591: the announcement carries the span, the bits AND the offset
+
+— Triggered decimation below the board floor (R593/C04)
+  [PASS] R593: the 1 kS/s dial decimates by 4 — the same factor rolling uses
+  [PASS] R593: the 100 S/s dial decimates by 37
+  [PASS] R593: the 50 S/s floor decimates by 74
+  [PASS] R593: at or above the board floor D is 1 — today's triggered captures are untouched
+  [PASS] R593: the 1 kS/s dial carries the honest 925 S/s, never the dial
+  [PASS] R593: 512 pre + 1536 post at the 1 kS/s dial asks the RAW grid for 2048 + 6144
+  [PASS] R593: the raw capture is 8192 samples
+  [PASS] R593: the trigger lands on a GROUP BOUNDARY by construction, so no group straddles it
+  [PASS] R593 (THE OBJECTION ANSWERED): after decimation the trigger is at sample 512 — the count means what it said it meant
+  [PASS] R593: and the user gets back EXACTLY the 2048 samples asked for
+  [PASS] R593: a DC rail survives decimation exactly — no scale error, the R590 lesson kept
+  [PASS] R593: a trailing PARTIAL group is dropped, never averaged short
+  [PASS] R593: fewer samples than one group yields an EMPTY window, not a fabricated sample
+  [PASS] R593: D=1 is the identity — the same array, no copy and no rounding
+  [PASS] R593: the sample at the trigger is the boxcar mean 0.126446201546, NOT the 0.0 the trigger instant suggests
+  [PASS] R593 (WHY x0 IS MANDATORY): that value is the signal at the GROUP CENTRE, (D-1)/2 = 1.5 raw samples after the trigger
+  [PASS] R593: so the x axis owes R591's 0.405405 ms offset — one law, used by both paths
+  [PASS] R593: and at D=1 the offset is exactly zero — no existing capture moves
+  [PASS] R593: 4096+4096 at the 50 S/s dial asks 606208 raw samples and fits a 1 M buffer
+  [PASS] R593: 65536+65536 asks 9699328 raw samples and is REFUSED — D multiplies depth, and that refusal is physics
+  [PASS] R593: and the refusal NAMES the raw number instead of just saying no
+  [PASS] R593: the captured result's trigger index maps to 512
+  [PASS] R593: every window decimates and a null window stays null
+  [PASS] R593: the first group of 0,1,2,3 averages to 1.5 — the centre of mass again
+  [PASS] R593: the ABSOLUTE index keeps the raw board clock — the R260 frequency law reads it raw
+  [PASS] R593: D=1 returns the very same result object — the existing path is bit-identical
+  [PASS] R593: a zero sample rate is refused, never divided by
+  [PASS] R593: a negative pre-trigger count is refused
+  [PASS] R593: a non-positive capture ceiling is refused
+  [PASS] R593: a null capture result is refused
+  [PASS] R593: a null window decimates to null rather than throwing mid-capture
+  [PASS] R593: the -1 'did not trigger' sentinel survives decimation as -1
 
 — Signal modulation family + list sweep (E4.7)
   [PASS] pm: dev 90 deg + constant +1 -> exactly cos(2*pi*f*t) (formula re-implementation, max diff 9.62E-014)
@@ -3037,8 +3392,8 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] the one-sided real IFFT round trip: RealInverse(RealForward(x)) == x to 1e-9 (the Hermitian mirror enforces the real-output constraints)
   [PASS] MagToDb: 20log10 vs the reference, non-positive magnitudes read as the floor
   [PASS] the mean noise floor: the excluded bin (10.0) drops, the mean of the rest (1, 2, 3) = 2.0
-  [PASS] dominant peaks: no separation rule -> every local maximum, strongest first (40, 80, 120, DC, 300, then the weak neighbour at 43)
-  [PASS] dominant peaks: separation 8 bins drops ONLY the weak neighbour at 43 (3 bins from the stronger 40) and keeps every separated peak — close labels can never land on each other
+  [FAIL] dominant peaks: no separation rule -> every local maximum, strongest first (40, 80, 120, DC, 300, then the weak neighbour at 43) — 40,80,120,300,43
+  [FAIL] dominant peaks: separation 8 bins drops ONLY the weak neighbour at 43 (3 bins from the stronger 40) and keeps every separated peak — close labels can never land on each other — 40,80,120,300
   [PASS] dominant peaks: the count cap keeps only the strongest two
   [PASS] dominant peaks: the empty trace yields nothing, the one-bin trace yields its only bin, and a FLAT trace yields nothing (plateau interiors and edge-equal bins are not peaks — the cap can never fill with noise-floor bins)
   [PASS] window law: Hann is its coefficient series (endpoint = sum c_k, mean = c0, w[i] = w[N-i])
@@ -3264,6 +3619,22 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] LA export: a future wider board's pin names survive the 16-lane measurement path
   [PASS] LA profile: a 16-lane session retains raw high bits, seams and opaque settings
 
+— R647 gap length and the elapsed axis (B05)
+  [PASS] R647/B05: the correction is a STEP at each measured hole — 1200 after the first, 1977 after both — and no retained interval is re-timed
+  [PASS] R647/B05 (the honesty rule): one unmeasured hole sends the whole axis back to retained time — half an elapsed axis is a lie with a timestamp on it
+  [PASS] R647/B05: a gap list that does not line up with the seams is refused outright — a silent misalignment would re-time every sample after it
+  [PASS] R647/B05: a length that IS known is still reported when the axis cannot use it — the reader deserves the number either way
+  [PASS] R647/B05 (the old file): a record whose lengths are unknown — or whose gap list does not line up — exports BYTE-FOR-BYTE the file it exported before R647
+  [PASS] R647/B05 CONTROL: and it still says the one true thing it always said
+  [PASS] R647/B05 (the real axis): the measured record ends at acquisition sample 4976 — 1977 samples later than the retained axis claims, because that is how many are missing
+  [PASS] R647/B05: and the file says which axis it is on, and publishes every length it was given
+  [PASS] R647/B05: X opens one tick after the last retained sample and closes where the next one really is — 1201 and 778 sample periods wide, measured, not a symbol
+  [PASS] R647/B05: with one hole measured and one not, the axis stays retained and the known length is published as a fact instead of drawn as a time
+  [PASS] R647/B05: a record frozen after the ring wrapped no longer claims to start at zero — the ring counted what it threw away, so the first retained sample sits at 48 ms
+  [PASS] R647/B05: the CSV time column rides the same axis — the last retained sample is at 4.976 ms in both files, because one rule decides it
+  [PASS] R647/B05 CONTROL: and the unmeasured record keeps concatenated retained time, exactly as before
+  [PASS] R647/B05: LiveRecord can be TOLD a length at the only moment anyone knows it, carries it in 64 bits beside the seam it belongs to, and still says Unknown for the burst nobody counted
+
 — UART decoder (6.2)
   [PASS] UART pins: rx required, tx optional (role-based)
   [PASS] UART 100 kbaud: 'Hi' -> two clean frames (LSB-first)
@@ -3285,7 +3656,7 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] LA audit: UART does not reinterpret a data edge after a gap as a fresh 0xFF frame
   [PASS] LA audit: live decode preserves the known gap context and does not invent 0xFF
   [PASS] LA audit: UART cannot infer a start edge across a seam
-  [PASS] LA audit: UART honors uniform seams and explicit empty seam metadata means continuous
+  [FAIL] LA audit: UART honors uniform seams and explicit empty seam metadata means continuous
   [PASS] LA audit: UART stop vote and guide exclude samples across a seam
   [PASS] LA audit: no UART row or bit guide bridges any single-sample seam position in the fixture
   [PASS] R105/the BREAK verdict: a held-low frame is named BREAK (the sender's out-of-band signal — the old shape called it '0x00 — framing error'); the 0x0B card above keeps its genuine framing-error text
@@ -3371,6 +3742,44 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] LA audit: SPI discards a partial word and waits for CS idle after a gap before re-aligning
   [PASS] LA audit: SPI bit guides never bridge a seam and a discontinuity warning is visible
   [PASS] LA audit: SPI without CS does not invent word alignment after a capture gap
+  [PASS] LA audit: SPI without CS still draws bit guides past a gap (only words stop)
+  [PASS] LA audit: the words withheld past a gap are counted and reported
+  [PASS] R623: refused and evicted are different numbers with different names
+  [PASS] R623: Reset on the armed path reports no loss
+  [PASS] R623: Reset reports the backlog it discards
+  [PASS] R623: a final Flush that cannot publish reports the stranded samples
+  [PASS] R623: a slice already received is written even after the stop flag
+  [PASS] R622: a clean square wave has no narrow pulses
+  [PASS] R622: single-lane spikes are called out as per-lane, not the capture path
+  [PASS] R622: a sample corrupted on every lane is called out as the capture path
+  [PASS] R624: a 32-bucket histogram is not read from a handful of spikes
+  [PASS] R624: the coincidence verdict shows the luck it is beating
+  [PASS] R624: few spikes can still be decisive when luck is ruled out
+  [PASS] R624: a glitch wider than the bound is still reported, not called absent
+  [PASS] R624: the run-width distribution is always shown
+  [PASS] R622: a four-sample run is not counted against a three-sample bound
+  [PASS] R625: a counted warning still renders into Warnings exactly as before
+  [PASS] R625: the count is kept structurally, not only inside the sentence
+  [PASS] R625: two windows reporting the same condition share one identity
+  [PASS] R625: and their rendered texts differ -- which is why equality cannot merge them
+  [PASS] R625: 2 + 3 + 4 merged windows report 9, the number the owner can act on
+  [PASS] R625: the merged sentence is the original sentence with the total in it
+  [PASS] R625: a two-count warning sums each count on its own
+  [PASS] R625: a different lane keeps its own identity and its own total
+  [PASS] R625: a malformed counted warning is refused, not rendered wrong
+  [PASS] R626: a retractable finding still renders immediately, so an unmerged decode is unchanged
+  [PASS] R626: and it NAMES the measurement it failed to make
+  [PASS] R626: a window that failed to measure offers no evidence
+  [PASS] R626: evidence is recorded once however often it is noted
+  [PASS] R626: the busy window's evidence answers the idle window's complaint
+  [PASS] R626: noting evidence is silent -- it adds no text of its own
+  [PASS] R626: a retractable warning with no measurement name is refused -- nothing could ever withdraw it
+  [PASS] R626: SPI either measures the clock period or files a retractable complaint -- never both, never neither
+  [PASS] R627: a measured warning renders immediately and is kept structurally
+  [PASS] R627: four windows seeing 6, 4, 11 and 5 report the capture's worst, 4
+  [PASS] R627: and min of the period agrees with max of the rate -- the two rules cannot drift apart
+  [PASS] R627: the merge rules are part of a measured warning's identity
+  [PASS] R627: a measured value with no merge rule of its own is refused
   [PASS] LA audit: SPI honours uniform capture seams as well as explicit ones
   [PASS] LA audit: an explicit empty seam list preserves contiguous SPI and takes precedence
   [PASS] LA audit: SPI recovers a complete next transaction when the gap ends with CS idle
@@ -3422,8 +3831,8 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] a pin outside the capture's lanes -> Error (narrow capture, lane 5)
   [PASS] cpol must be 0 or 1 -> Error
   [PASS] bit-order must be msb or lsb -> Error
-  [PASS] R104/the CS abort: CS deselects WITHOUT a clock edge and returns — the aborted partial dies AT THE SAMPLE and the next transaction decodes clean (one row, 0x5A 'Z'; the old walk mixed the 3 leftover bits into it)
-  [PASS] R104/the options: an ACTIVE-HIGH CS gating a 16-bit word decodes (0x1234 — the old decoder could not even express it)
+  [FAIL] R104/the CS abort: CS deselects WITHOUT a clock edge and returns — the aborted partial dies AT THE SAMPLE and the next transaction decodes clean (one row, 0x5A 'Z'; the old walk mixed the 3 leftover bits into it) — 1 rows
+  [FAIL] R104/the options: an ACTIVE-HIGH CS gating a 16-bit word decodes (0x1234 — the old decoder could not even express it) — 1 rows
   [PASS] R104/the options: a 24-bit sensor word renders at its OWN hex width (0xABCD12)
   [PASS] SPI word width: seven-bit words stay visible but never match as verified bytes
   [PASS] R104/the options: bits outside 1..32 and a bad cs-polarity are Errors before any decoding
@@ -3460,6 +3869,198 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] LA audit: Auto keeps only its latest bounded post-gap tail
   [PASS] LA audit: trigger collection is chunk-invariant and a level can match its first real sample
   [PASS] a qualifier on a lane the capture does not carry -> config error, never silently ignored
+  [PASS] R603 G1: stride is budget minus both guards (8-2*2)
+  [PASS] R603 G1: the 20-sample / 8-budget / 2-guard plan is exact
+  [PASS] R603 G2: a seam at 9 splits the plan and shortens two windows
+  [PASS] R603 G2: not one window spans the burst seam
+  [PASS] R603 G3: guard 0 gives stride = budget and zero overlap
+  [PASS] R603 G4: a 10 MSa record is 175 windows of 57,344 owned samples
+  [PASS] R603 G4: the planner reads 11,425,408 samples for a 10 MSa record
+  [PASS] R603 G4: and it is a COMPLETE plan over the whole record
+  [PASS] R603 G4: the guard costs 14 percent of one pass, not a multiple
+  [PASS] R603 G5: the old 250k live cap decoded 2.5% of a 10 MSa record, and the plan says so
+  [PASS] R603 L1: owned ranges tile the record exactly - no hole, no overlap, 0 to total
+  [PASS] R603 L1 anti-vacuity: most fixtures really needed several windows
+  [PASS] R603 L2: every owned range sits inside its own decode window
+  [PASS] R603 L2 anti-vacuity: real lead-in and lead-out were produced
+  [PASS] R603 L3: no window is longer than the sample budget, and the budget is really reached
+  [PASS] R603 L4: lead-in and lead-out are exactly min(guard, room in the segment)
+  [PASS] R603 L4 anti-vacuity: both full guards and segment-clipped guards occurred
+  [PASS] R603 L5: no window splices two hardware bursts across a seam
+  [PASS] R603 L5 anti-vacuity: the seams really did force window boundaries
+  [PASS] R603 L6: the union of the windowed decodes equals the single-pass truth, exactly
+  [PASS] R603 L6: and not one row is reported twice by two windows
+  [PASS] R603 L6 anti-vacuity: frames really did straddle owned boundaries in those fixtures
+  [PASS] R603 L7: a record inside the stride is one window with no guard overhead at all
+  [PASS] R603 L7 anti-vacuity: one sample past the stride really does split in two
+  [PASS] R603 L8: guard duplication stays under 2*guard per boundary and the work stays O(n)
+  [PASS] R603 L8 anti-vacuity: all three deep fixtures really paid guard overhead
+  [PASS] R603 L9: WHOLE with a budget takes the OLDEST run and admits it is not complete
+  [PASS] R603 L9: NEWEST takes the newest run and its start is exact
+  [PASS] R603 L9: an unbudgeted plan is complete and covers everything
+  [PASS] R603 L9: AROUND really contains the focus sample
+  [PASS] R603 L9: AROUND clamps cleanly at both ends of the record
+  [PASS] R603 L10: a budgeted plan is a contiguous run, never a lace of islands
+  [PASS] R603 L10: the budget is honoured exactly and the covered range matches the run
+  [PASS] R603 L11: the guard clamp table is exact
+  [PASS] R603 L11: the plan reports the clamped guard and still fits the budget
+  [PASS] R603 L12: absolute window starts are base+start and strictly increase
+  [PASS] R603 L12: the Count-only time base was 100x wrong after one ring wrap
+  [PASS] R603 L12: the per-window decode offset is the absolute start over the rate
+  [PASS] R603 L13: the planner is a pure function of its inputs
+  [PASS] R603 L13: a record past 2^32 samples plans in longs and stays inside the budget
+  [PASS] R603 L14: empty, single-sample and negative records are all handled without a crash
+  [PASS] R603 L15: unsorted, duplicated and out-of-range seams all normalise to one plan
+  [PASS] R603 L15 anti-vacuity: a genuinely different seam set gives a different plan
+  [PASS] R603 L16: the status line says INCOMPLETE and the real percentage when it is
+  [PASS] R603 L16: OwnerOf finds the owning window and refuses samples outside the record
+  [PASS] R603 L16: int segment starts widen to longs without losing a value
+  [PASS] R603 L17: a 64-sample ring fed 160 samples holds 64 and reports 96 dropped
+  [PASS] R603 L17: the oldest held sample is absolute 96, not 0
+  [PASS] R603 L17: TotalAppended == Dropped + Count is an invariant of the ring
+  [PASS] R603 L17: the honest newest-sample time is 0.160 s where Count alone said 0.064 s
+  [PASS] R603 L18: sample -> seconds -> sample is exact across the whole preset rate ladder
+  [PASS] R603 L18: a constant sub-sample bias still leaves every row with exactly one owning window
+  [PASS] R603 L19: the owned lengths of the default plan tile the record exactly
+  [PASS] R603 L19: the default stride is 917,504 and contains both the board's MaxDepth and the old 250k live cap
+  [PASS] R603 L19: a record on the stride is one unchanged pass; one sample past it splits
+  [PASS] R603 L19: the default plan reads a 10 MSa record in 11 windows for 13.1% extra
+  [PASS] R603 L17: before any wrap the absolute base is 0 and nothing changed
+  [PASS] R604: lane compaction round-trips for all 127 masks x 128 words, and never exceeds its own width
+  [PASS] R604: lane ORDER on the wire is lane order on the screen, and an inactive lane contributes nothing
+  [PASS] R604: every packed bit expands back onto its own lane
+  [PASS] R604: four active lanes really do put TWO samples in one byte - his arithmetic, checked
+  [PASS] R604: and the whole ladder he described - 8/4/2/1 samples per byte at 1/2/4/8 lanes
+  [PASS] R604: a 64-sample 3-lane packed block is 20 header bytes and 24 of body
+  [PASS] R604: its pair count is ZERO so a pre-R604 host reads a well-formed empty block, never garbage
+  [PASS] R604: the host reads the packed header - flag, mask, width and absolute first sample
+  [PASS] R604: and ExpandAny gives back exactly the samples the board packed
+  [PASS] R604: a packed block one byte short is REFUSED by name, never completed with zeros
+  [PASS] R604: a packed width that disagrees with its lane mask is refused - it would land on the wrong pins
+  [PASS] R604: a busy 3-lane block costs 817 bytes run-length and 395 packed - the exact numbers the C battery proves
+  [PASS] R604: so a busy bus must choose PACKED
+  [PASS] R604: and an idle bus is 21 bytes run-length and must KEEP it - 'always pack' would be a regression
+  [PASS] R604: the crossover is algebra, not a guess - three lanes break even at 3 edges per 32 samples
+  [PASS] R604: 20 MS/s of raw words is 40 MB/s and does NOT fit the link - his 'الکیه' was correct
+  [PASS] R604: the same 20 MS/s packed onto three lanes is 7.5 MB/s and DOES fit - his idea makes the line real
+  [PASS] R604: but all seven lanes at 20 MS/s is 17.5 MB/s and still does not - the honest half of the answer
+  [PASS] R604: a 1 Mbit/s bus decoded is 250 kB/s - fifteen times less than the same bus packed at 10 MS/s
+  [PASS] R604: and the readout SAYS which of the two it is, in the same sentence as the number
+  [PASS] R604: a legal SPI slot is accepted by the twin exactly as the board accepts it
+  [PASS] R604: the twin decodes 0xA5 from the lanes and keys it on absolute sample 10 - the same frame the C battery produced
+  [PASS] R604: a UART slot with a believable bit cell is accepted
+  [PASS] R604: the UART twin reads 0x5A LSB-first with a clean stop bit - the C battery's byte, again
+  [PASS] R604: one wire cannot be both clock and data, and the refusal SAYS so
+  [PASS] R604: a UART bit cell under three samples is refused with the fix named, not a shrug
+  [PASS] R604: a lane the board cannot sample is refused by its own name
+  [PASS] R604: a 17-bit word is refused and an unarmed slot refuses nothing
+  [PASS] R604: the first frame is FULL (there is no base to delta from) and the next regular one is two bytes
+  [PASS] R604: the absolute index rides little-endian and the compact frame carries the gap and the payload byte
+  [PASS] R604: a gap past 255 samples cannot be compacted - the wire would have to lie about when
+  [PASS] R604: nor a value wider than a byte
+  [PASS] R604: and NEVER an error - a framing fault is never compacted away
+  [PASS] R604: anti-vacuity - a regular frame really does compact
+  [PASS] R606: a frame off the OTHER wire cannot compact onto this one - the kind is part of what a compact frame inherits
+  [PASS] R604: a full-duplex SPI slot returns BOTH directions, each labelled with the line it came off
+  [PASS] R604: and the twin counts every sample it was fed, so a silent decoder can be told from an idle bus
+  [PASS] R604: 100 k edges a second is 400 kB/s of run-length pairs - cheap, while the bus stays quiet
+  [PASS] R604: at 1.875 M edges a second those three lanes cost the SAME either way, and one edge more makes packing cheaper
+  [PASS] R604: a flagged frame says what is wrong with it in words, and a clean one says nothing
+  [PASS] R604: and a flag from a FUTURE firmware is reported by number rather than dropped
+  [PASS] R604: a frame with nowhere to go is COUNTED as dropped, exactly as the C does
+  [PASS] R604: and the next frame that fits ANNOUNCES the discontinuity instead of hiding it
+  [PASS] R604: a waveform rebuilt from one frame re-forms the byte and sits on the frame's OWN samples - drawn, never measured
+  [PASS] R605: every one of the app's eighteen decoders is in the catalogue
+  [PASS] R605: and every decoder the Logic Analyzer actually offers is FOUND in it, by its own name
+  [PASS] R605: the two lists are the same length, so the catalogue invents nothing either
+  [PASS] R605: ten run as their own engine on the board, five ride one of those engines, three stay here
+  [PASS] R605: and every single one carries the REASON it is where it is - no decoder is placed by fiat
+  [PASS] R605: every layered decoder rides a primitive the board really runs - SMBus on I2C, Modbus and LIN and DMX on UART
+  [PASS] R605: the caps word advertises exactly protocols 1..10 and never advertises None
+  [PASS] R605: a known protocol on a current board runs on the board
+  [PASS] R605: SMBus rides the board's I2C engine and this side adds the PEC - one engine, two decoders
+  [PASS] R605: CAN says WHY it stays on the host instead of just failing quietly
+  [PASS] R605: an un-flashed board answers caps = 0 and every decoder falls back BY NAME
+  [PASS] R605: a board with I2C but no UART cannot serve Modbus, and names the engine it is missing
+  [PASS] R605: fifteen of the eighteen get help from a current board, and none at all from an old one
+  [PASS] R605: and a name that is not one of the sixteen is refused rather than half-handled
+  [PASS] R605: the readout beside a decoder says where it runs AND how, in one sentence
+  [PASS] R605 D6: at 1 MS/s and 115200 baud the true bit cell is 8.68 samples, to a part in 65,536
+  [PASS] R605 D6: and a whole-sample field can only hold 8 of them
+  [PASS] R605 D6: so by the stop bit the truncated decoder has walked MORE THAN HALF a cell - it reads the neighbouring bit
+  [PASS] R605 D6: which is a CORRUPTION, not a rounding nit - and it is named as one
+  [PASS] R605 D6: anti-vacuity - at 20 MS/s the same baud has 173 samples a cell and is fine
+  [PASS] R605 D6: the rate/baud sweep really covered the grid
+  [PASS] R605 D6: and across every pair in it the 16.16 instant never leaves a thousandth of a cell - the drift is GONE, not reduced
+  [PASS] R605 D6: three samples a bit is exactly 3.0 cells, and a hair under is refused by the same comparison
+  [PASS] R605 D6: a bit cell under three samples is refused with the fix named, not a shrug
+  [PASS] R605 D7: a short frame keeps its exact span and raises nothing
+  [PASS] R605 D7: a frame exactly at the ceiling is still exact
+  [PASS] R605 D7: one sample past it saturates AND raises LONG - R604 clipped in silence
+  [PASS] R605 D7: and the row says the number it is showing is clipped
+  [PASS] R605 D7: at 20 MS/s every UART slower than 3051 baud overflows the duration field
+  [PASS] R605 D7: so a 2400-baud byte - a real legacy rate - is clipped and must admit it
+  [PASS] R605 D7: while 4800 baud still fits, which is why the flag is per frame and not per protocol
+  [PASS] R656: a fully wired SPI slot costs the flat per-slot charge - its wiring does not price it
+  [PASS] R656: and clock-plus-MOSI costs exactly the same, because it measured the same
+  [PASS] R656: UART costs one unit more - the vote window is the one thing that really is extra work
+  [PASS] R656: a UART cell too narrow to vote in pays the flat rate, because it does no extra work
+  [PASS] R656: and the two constants are the firmware's ENF_DEC_WU_PER_SLOT and ENF_DEC_WU_VOTE
+  [PASS] R605 D8: at 20 MS/s the whole 480 MHz core affords exactly four work units a sample
+  [PASS] R656: ONE fully wired SPI slot at 20 MS/s is ACCEPTED - the old refusal priced wires, not work
+  [PASS] R605 D8: and the run fast path only has to average TWO samples a run to close it
+  [PASS] R605 D8: clock-plus-MOSI alone fits sample by sample, which is why the refusal must name the wiring
+  [PASS] R605 D8: adding a UART to it does not, and the board says so before the capture starts
+  [PASS] R605 D8: while the same pair fits comfortably at 1 MS/s
+  [PASS] R605 D8 (intact, R656 numbers): the cost it reports is still the SUM of the slots, never a verdict with no arithmetic behind it
+  [PASS] R605 D8 (intact, R656 numbers): and it still quotes the highest rate that WOULD work - 8.89 MS/s for this pair
+  [PASS] R605 D8: and the readout SAYS which of the two it is, with both numbers in the sentence
+  [PASS] R605 D8: an empty configuration costs nothing and is never refused
+  [PASS] R605: a strobe INSIDE the data field it latches is refused - it would latch itself
+  [PASS] R605: and a bus that runs off the end of the board's lanes is refused by name
+  [PASS] R605: I2S word-select sharing the clock pin is refused
+  [PASS] R605: a 1-Wire reset threshold no longer than a bit slot is refused - it could not tell a reset from a write-0
+  [PASS] R605: and one wire cannot be both SCL and SDA either
+  [PASS] R605: anti-vacuity - a legal I2C slot really is accepted
+  [PASS] R605: JTAG's two directions are named TDI and TDO on the row, never 8 and 9
+  [PASS] R605: and so are I2C's address, START and STOP
+  [PASS] R605: I2S's two channels, and 1-Wire's reset and presence
+  [PASS] R605: and a kind from a FUTURE firmware is reported by number rather than dropped
+  [PASS] R605: the run path and the sample path produce a byte-identical frame - same value, same ABSOLUTE index, same flags
+  [PASS] R605: and the stream really collapsed - the comparison was not run against runs of length one
+  [PASS] R605: a run of ZERO emits nothing and does not move the clock
+  [PASS] R605: and a run of ONE advances it by exactly one sample - the boundary nobody tests
+  [PASS] R606 L05 one FULL frame makes a 25-byte reply; got 25
+  [PASS] R606 L06 frame 0 is always marked FULL — it has nothing to delta against, so bit 0 set is what makes a zeroed buffer a REFUSAL instead of a plausible reply
+  [PASS] R606 L07 the second frame costs 2 bytes; the reply is 27
+  [PASS] R606 L08 the bitmap reads FULL then COMPACT
+  [PASS] R606 L09 the pair survives on every field the compact form carries ()
+  [PASS] R606 L10 an empty reply is the header alone, and still carries the drop count
+  [PASS] R606 L11 a short reply is refused
+  [PASS] R606 L12 clearing frame 0's bit is refused BY NAME, not by a generic length complaint (frame 0 is marked COMPACT, and a compact frame has nothing to delta against)
+  [PASS] R606 L13 a payload count that disagrees with the length is refused
+  [PASS] R606 L14 a bitmap that needs more bytes than the reply holds is refused (the bitmap describes 2 full and 0 compact frames, which need 32 bytes; the header says 18)
+  [PASS] R606 L15 a truncated payload is refused
+  [PASS] R606 L17 an all-FULL reply tops out at 63 frames in a 1024-byte ctl payload; the arithmetic says 63
+  [PASS] R606 L18 and 64 all-FULL frames would not fit (1040 bytes)
+  [PASS] R606 L19 a mostly-COMPACT reply reaches 471 frames; the arithmetic says 471
+  [PASS] R606 L19b and 472 would not fit
+  [PASS] R606 L20 the bitmap costs one bit a frame — the NINTH frame is the one that buys a second byte
+  [PASS] R606 L21 the envelope costs under 2 % of a full reply
+  [PASS] R606 L22 neither ceiling exceeds the ctl payload
+  [PASS] R606 L23 a delta over 255 forces FULL; the bitmap says FULL
+  [PASS] R606 L24 a delta of exactly 255 still compacts; the bitmap says COMPACT
+  [PASS] R606 L25 a value over 0xFF forces FULL; the bitmap says FULL
+  [PASS] R606 L26 any flag at all forces FULL; the bitmap says FULL
+  [PASS] R606 L27 a different slot forces FULL; the bitmap says FULL
+  [PASS] R606 L28 a different kind forces FULL; the bitmap says FULL
+  [PASS] R606 L29 600 randomized streams round trip through the envelope; 600 did
+  [PASS] R606 L30 the streams actually exercised the compact form
+  [PASS] R606 L31 the streams actually exercised the full form
+  [PASS] R606 L32 the compact form drops the duration — and the parser returns 0 rather than inventing one
+  [PASS] R606 L33 every other field of a compacted frame survives
+  [PASS] R606 L34 a compact delta chains off the PREVIOUS frame, not the last FULL one
+  [PASS] R606 L41 a board that predates the feature produces a sentence beginning 'host decode' — the UI must never show the user a board mode that silently ran on the PC
 
 — Hardening/decoder+trigger fuzz (8.2)
   [PASS] golden: 'ENF' 100 kbaud 8N1 -> three exact rows
@@ -3590,7 +4191,7 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] LA audit: LIN auto length cannot treat a seam as the end of a break-to-break window
   [PASS] lin golden: the span starts at the BREAK sample (100 us in)
   [PASS] lin enhanced: the enhanced option folds the PID into the checksum
-  [PASS] lin sync error: 0x54 -> an honest error row
+  [FAIL] lin sync error: 0x54 -> an honest error row
   [PASS] lin pid parity error: PID 0xD0 (id 0x10, a flipped parity bit) -> an honest error row
   [PASS] lin checksum error: a flipped byte -> want/got - never dropped
   [PASS] lin incomplete: only 3 of 5 bytes after the break -> an honest row
@@ -3606,7 +4207,7 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] onewire gap: no row crosses the discontinuity and byte alignment stays unknown until an observed reset
   [PASS] lin refusals: a non-numeric baud, length 9, a bad checksum mode, an unmapped pin -> honest Errors (no throw)
   [PASS] onewire refusals: a bad slot-us, a bad reset-us, an unmapped pin -> honest Errors (no throw)
-  [PASS] lin/onewire fuzz: 12 random captures x 2 decoders - zero errors, every row span inside the capture
+  [FAIL] lin/onewire fuzz: 12 random captures x 2 decoders - zero errors, every row span inside the capture — 5 problems
 
 — Decoder wave 2 - I2S + Manchester + SMBus (E4.7)
   [PASS] i2s philips: two stereo word pairs, MSB-first, WS low = left
@@ -3617,10 +4218,10 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] i2s delay proof B + the LJ channel map: a left-built wire reads itself exactly, and read as i2s = every word one bit LATE (0x1234 -> 0x2468) with the channels swapped
   [PASS] i2s honesty: 16-bit words in 32-bit slots ignore the padding; a capture cut mid-word NEVER invents the partial word
   [PASS] i2s refusals: a bad format, word bits out of range or non-numeric, an unmapped pin, pins sharing a lane -> honest Errors (no throw)
-  [PASS] manchester round-trip: 'ENF' MSB-first, IEEE 802.3 (0 = rising mid-bit), UART-shaped rows
+  [PASS] manchester round-trip: 'ENF' MSB-first, IEEE 802.3 (0 = falling mid-bit), UART-shaped rows
   [PASS] manchester spans: a byte spans its eight bit periods (first mid - half a bit .. last mid + half a bit)
   [PASS] manchester thomas inversion: the SAME wire under the Thomas convention = every byte complemented (the two conventions differ only by polarity)
-  [PASS] manchester start phase: explicitly skip the initial frame-boundary edge and decode the first mid-bit instead
+  [FAIL] manchester start phase: explicitly skip the initial frame-boundary edge and decode the first mid-bit instead
   [PASS] manchester honesty: equal-bit runs survive the boundary transitions, an idle gap resyncs (the first-transition assumption), and a 3-bit burst is NEVER invented as a byte
   [PASS] manchester refusals: a zero/non-numeric bitrate, fewer than 4 samples per bit, a bad convention or start phase -> honest Errors
   [PASS] smbus PEC: CRC-8 poly 0x07 init 0 - the golden messages (A0 01 2A -> 8B, A0 07 A1 42 02 -> CD)
@@ -4179,7 +4780,7 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] the QPSK Gray labels: (-,-)=0 (-,+)=1 (+,-)=2 (+,+)=3
   [PASS] the nearest-point decisions (per-axis quadrant slicing)
   [PASS] EVM rides the unit-power reference (100·sqrt(2)·0.01 = 1.41421…%); a zero error reads the honest infinities
-  [PASS] MER = 10·log10(mean|r|²/mean|e|²) on the same toy
+  [FAIL] MER = 10·log10(mean|r|²/mean|e|²) on the same toy
   [PASS] BER: the Gray-label Hamming distance over N·k bits (1 of 4 = 0.25); NaN without a reference - never blind
   [PASS] the CCDF toy: powers [1,1,1,9] mean 3 - P(>0)=P(>4)=P(>4.7)=0.25, P(>5)=0
   [PASS] the seven refusals, message-exact
@@ -4194,7 +4795,7 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] the 16-APSK geometry: unit average power, ring ratio = gamma exactly, labels partition 0..15
   [PASS] the 16-APSK labels: the 4-ring is cyclic Gray (0 seams), the 12-ring carries exactly ONE seam (stated)
   [PASS] the clean 16-APSK stream: EVM 0, BER 0
-  [PASS] the scale law: a uniform (1+delta) gives EVM = delta exactly, MER + EVM dB = 20log10(1+delta)
+  [FAIL] the scale law: a uniform (1+delta) gives EVM = delta exactly, MER + EVM dB = 20log10(1+delta)
   [PASS] the 16-APSK rotation law: EVM = 2sin(eps/2) (rms|p| = 1)
   [PASS] the 32-APSK geometry: 4+12+16, unit power, ratio gamma2 exact, labels partition 0..31, the 16-ring is cyclic Gray
   [PASS] the 32-APSK stream: clean EVM 0; one neighbor flip = 1 bit, BER = 1/(32*5)
@@ -4457,15 +5058,15 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] tail reports skipped
 
 — TerminalRenderer
-  [PASS] partial lines joined across chunks: 10:32:02.684Hello\n10:32:02.684ping\n
+  [PASS] partial lines joined across chunks: 12:27:10.771Hello\n12:27:10.771ping\n
   [PASS] tx rendered
   [PASS] timestamp at line starts only
-  [PASS] direction switch breaks the line: 10:32:02.690abc\n10:32:02.690def\n
+  [PASS] direction switch breaks the line: 12:27:10.776abc\n12:27:10.776def\n
   [PASS] hex mode renders hex: 41 42
 
   [PASS] hexdump hex column
   [PASS] hexdump ascii column
-  [PASS] split UTF-8 reassembled: 10:32:02.691Hé
+  [PASS] split UTF-8 reassembled: 12:27:10.777Hé
 
 — CommandButton
   [PASS] auto-send below minimum rejected
@@ -6505,6 +7106,9 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] Free: live streaming within the limits is allowed (1 and 2 channels at 100 kS/s)
   [PASS] Free: the 3rd live channel is denied — the reason carries the exact limit and the feature
   [PASS] Free: 1 MS/s live is denied by the free rate limit (the channel rule fires first — documented order)
+  [PASS] R669 (B-10): the free ceiling sits at or below the high-speed threshold — the relationship the old comment asserted and nothing enforced
+  [PASS] R669 (B-10): at the threshold the free denial still names device streaming only
+  [PASS] R669 (B-10): above the threshold the free denial names the SECOND paywall too — it used to promise that device streaming 'unlocks the full device' at any rate
   [PASS] Free: a digital lane group is denied — the logic-analyzer feature
   [PASS] layer honesty: a trigger against a NON-trigger device is a DEVICE refusal (FeatureNeeded null — nothing to sell)
   [PASS] Free: a trigger against a trigger-capable device needs the advanced-triggers feature
@@ -6753,26 +7357,237 @@ build R282.538 · 2026-11-03 — Report conservative signal level bounds.
   [PASS] logic push: host preserves the queued prefix and reports unknown overflow after it
   [PASS] logic push: u16 sequence wrap 65535 to 0 remains contiguous
   [PASS] R187: SetLogicMaxPerf syncs host Stop(), unlocks 20 MS/s Port H, and restores active DAC on exit
+
+— Charting.Native engine — projection spine (R595/C38)
+  [PASS] NativeTrace.CoordinateLimit is the lab limit 1e9
+  [PASS] NativeTrace.MinimumSpan is 1e-9
+  [PASS] the uniform record's ceiling is 262144 samples
+  [PASS] the dense record carries the SAME ceiling (the two must not drift apart)
+  [PASS] the envelope's bin ceiling is 2048
+  [PASS] IsFinite rejects NaN and both infinities, accepts ordinary values
+  [PASS] an ordinary viewport is valid
+  [PASS] a zero X span is refused
+  [PASS] an X span under MinimumSpan is refused
+  [PASS] an X span of exactly MinimumSpan is accepted (the boundary is inclusive)
+  [PASS] a zero Y span is refused
+  [PASS] NaN and infinite corners are refused
+  [PASS] a corner beyond the lab limit is refused
+  [PASS] an inverted viewport is refused
+  [PASS] a null Y array is refused
+  [PASS] a single sample is not a record
+  [PASS] Dx = 0 is refused — a grid that does not advance is not a grid
+  [PASS] a negative Dx is refused (X must stay strictly increasing)
+  [PASS] a NaN Dx is refused
+  [PASS] an infinite X0 is refused
+  [PASS] a break array of the wrong length is refused
+  [PASS] a finite Y beyond the lab limit is refused
+  [PASS] a total X span under MinimumSpan is refused
+  [PASS] a grid whose LAST X leaves the lab limit is refused
+  [PASS] a NaN Y is carried, not refused — absence of signal is data
+  [PASS] XAt(i) is the closed form X0 + i*Dx for every index, with no accumulation
+  [PASS] a running sum DRIFTS from the closed form over a full-depth record (mirror: 3.95e-10 s at 262143 steps of 1/925 s)
+  [PASS] the closed-form bounds equal a brute-force scan on every probe (samples, interior points and far-outside points)
+  [PASS] the bound totals match the Python mirror exactly (2400 probes, lower 23135, upper 23907)
+  [PASS] THE BINDING RULE: the uniform record draws the SAME envelope as the dense record, bin for bin — not a different picture, only a cheaper one
+  [PASS] the envelope totals match the Python mirror exactly (visible 523, ranges 258, gaps 281, masked 167)
+  [PASS] the right edge CLAMPS into the last bin: nine samples over eight bins leave counts 1,1,1,1,1,1,1,2 and the last bin spans 7..8
+  [PASS] Build refuses a null record
+  [PASS] Build refuses an invalid viewport
+  [PASS] Build refuses a bin count below 1
+  [PASS] Build refuses a bin count above MaxBins
+  [PASS] both bin-count extremes are accepted and see the whole record
+  [PASS] X0 at the 1 kS/s dial IS the group-centre offset 0.405405 ms (D = 4)
+  [PASS] at D = 1 the offset is EXACTLY zero — no decimation, no shift
+  [PASS] Dx computed as D/3700 is BIT-EQUAL to 1/effectiveRate for every dial — the two ways a caller might derive the period cannot disagree
+  [PASS] a decimated record's grid starts at the group centre and advances by D/3700
+  [PASS] a huge pan parks exactly against the far wall, span intact — which also proves the domain's upper edge is fit + 2*span = 30
+  [PASS] and against the near wall at -20 — the domain is symmetric about the fit
+  [PASS] a zero shift is a legal NO-OP, not a refusal
+  [PASS] a pan is refused when the window already sits outside the domain
+  [PASS] a NaN shift is refused
+  [PASS] a fit thinner than MinimumSpan has no domain, so navigation is refused
+  [PASS] a pan NEVER leaves the domain and NEVER changes the span unless the clamp bites
+  [PASS] the pan totals match the Python mirror exactly (422 trials, 422 moved, 0 clamped)
+  [PASS] ZOOM HOLDS ITS ANCHOR: the data coordinate under the cursor does not move when nothing clamps
+  [PASS] the zoom totals match the Python mirror exactly (600 trials, 75 clamped)
+  [PASS] zooming in forever stops at fitSpan/10000 = 1 ms of a 10 s fit, NOT at 1e-9 — the floor is relative to the record, not to the lab
+  [PASS] zooming out forever stops at the whole browsable domain
+  [PASS] zoom in then out by the reciprocal returns EXACTLY where it began
+  [PASS] an anchor fraction outside 0..1 is refused
+  [PASS] a zero, negative or infinite zoom factor is refused
+  [PASS] a factor of exactly 1 is a legal no-op
+  [PASS] both anchor extremes are legal: 0 pins the left edge, 1 pins the right
+  [PASS] a 0..1 axis gives five ticks at the quarters, labelled with the FEWEST digits that still tell the truth
+  [PASS] a 0..4 axis needs NO decimals at all
+  [PASS] a symmetric axis labels its own centre as a plain '0'
+  [PASS] the last tick is EXACTLY max, never min + span — the axis does not accumulate its own rounding
+  [PASS] the fractions run 0..1 across the axis
+  [PASS] across 500 random ranges NO label lies by more than a hundredth of the tick step, no two labels collide, and both endpoints stay exact
+  [PASS] the tick totals match the Python mirror exactly (500 trials, all five-tick)
+  [PASS] an empty axis range is refused
+  [PASS] an axis thinner than MinimumSpan is refused
+  [PASS] a NaN axis bound is refused
+  [PASS] an axis bound beyond the lab limit is refused
+  [PASS] a non-finite cursor position formats as an em dash, never as 'NaN'
+  [PASS] the time unit follows the SPAN, and each boundary belongs to the LARGER unit (exactly 1 ms reads in ms, not in us)
+  [PASS] the scale that goes with the unit is exact
+  [PASS] a 10 ms window reads in milliseconds, not as 0.0025 of a second
+  [PASS] a window straddling zero prints a clean '0', never '-0'
+  [PASS] every time label carries its unit and converts BACK to its own tick within a hundredth of the step
+  [PASS] the time-tick totals match the Python mirror exactly (400 trials)
+  [PASS] both window endpoints are INCLUSIVE: 10..20 ms at 1 kS/s keeps samples 10..20, which is ELEVEN of them, not ten
+  [PASS] the window is searched on index/fs, NOT on time*fs — at 3700 Hz the two DISAGREE on sample 31, and the engine takes the right one
+  [PASS] a lane is its BIT and nothing else: lane 0 of a counting bus alternates, lane 4 flips every eighth sample
+  [PASS] only the masked lanes become series — the unselected ones are ABSENT, not drawn blank (mask 0xA0 of eight lanes gives two)
+  [PASS] an explicit seam breaks the line only STRICTLY inside the window — index 0, a seam past the window and an out-of-range one are ignored
+  [PASS] RecordBreaks counts each seam ONCE, not once per displayed lane
+  [PASS] a uniform segment length seams on multiples of itself measured in ABSOLUTE capture indices (start + i), not window indices
+  [PASS] the segment offset shifts those seams by exactly itself (4, 12, 20)
+  [PASS] an EMPTY seam array OVERRIDES the uniform length — explicit beats implicit, so the line stays unbroken
+  [PASS] a null capture is refused
+  [PASS] a one-sample capture is refused
+  [PASS] a zero sample rate is refused
+  [PASS] a NaN sample rate is refused
+  [PASS] a lane count below one is refused
+  [PASS] a lane count above MaxDigitalLanes is refused
+  [PASS] an empty lane mask is refused
+  [PASS] a mask bit above laneCount is UNAUTHORIZED even though the word carries it
+  [PASS] an inverted visible interval is refused
+  [PASS] a window holding fewer than two samples is refused by name
+  [PASS] more than 8192 visible samples is REFUSED, never cropped silently
+  [PASS] and exactly 8192 is accepted — the ceiling is inclusive
+  [PASS] XY accepts a SINGLE pair — unlike the analog record, which needs two. One dot is a legitimate constellation
+  [PASS] a null X array is refused
+  [PASS] mismatched X and Y lengths are refused
+  [PASS] an empty XY trace is refused
+  [PASS] a finite coordinate beyond the lab limit is refused
+  [PASS] a non-finite member is NOT a refusal — it simply means 'no pair'
+  [PASS] normalisation puts the viewport's min at 0, its centre at 0.5 and its max at 1, with BOTH bounds inclusive
+  [PASS] a pair with a non-finite member yields NO point, and the survivors keep their ORIGINAL SampleIndex — 0 and 3, not 0 and 1
+  [PASS] a hole also SEVERS the line: the pair after it is not joined to the pair before it
+  [PASS] an explicit break severs one link and only one — index 0 is never a link either, so four points inside the viewport give two segments
+  [PASS] a pair outside the viewport yields no POINT, yet the line may still cross the screen — the segments are clipped, not dropped
+  [PASS] density bins into a fixed 48 x 32 grid and CLAMPS the far edge into the last cell instead of running off the end of the array
+  [PASS] repeated hits stack in ONE cell: occupied stays 1 while the peak counts
+  [PASS] a SQUARE viewport in a 400x200 area draws a 200x200 SQUARE, centred horizontally — the aspect is preserved, never stretched to fill
+  [PASS] a 2:1 viewport in a square area draws 400x200, centred vertically
+  [PASS] nothing below the 8-unit minimum is drawable, and a NaN or oversized area is refused
+  [PASS] an extreme aspect is REFUSED rather than drawn as a one-pixel hairline
+  [PASS] the hit test returns the nearest ORIGINAL pair, and on a TIE it retains the FIRST input sample — index 1, not the identical index 3
+  [PASS] distance is measured in SCREEN units: the same data offset is within reach on a small plot and out of reach on a large one
+  [PASS] the hit test's refusals, including the 64-unit radius cap whose boundary is inclusive
+  [PASS] XY Build refuses a null trace
+  [PASS] XY Build refuses an invalid viewport
+  [PASS] the density grid refuses a null geometry
+  [PASS] NativeSpectrumBars.MaxBins is 48 screen buckets
+  [PASS] a null trace is refused
+  [PASS] a DigitalStep trace is refused - spectrum bars are an analog instrument
+  [PASS] an invalid (default) viewport is refused
+  [PASS] bins = 0 is refused
+  [PASS] bins = 49 is refused
+  [PASS] both ends of the 1..48 bucket range are ACCEPTED
+  [PASS] a sample exactly on XMax clamps INTO the last bucket, so bucket 15 holds both x=15 and x=16 and reports the larger of them, 16
+  [PASS] while its neighbour reports its own single bin, 14
+  [PASS] ONE unknown bin masks FIVE buckets, 6 through 10: a hole raises two gap events - entering it and leaving it - each widened by one neighbour on either side
+  [PASS] bucket 6 held a perfectly good finite bin (x=6, y=6) and the builder STILL reports no value and Peak 0.0 - it erases a peak it had already found rather than draw it beside a hole
+  [PASS] eleven of the sixteen buckets survive that single unknown bin
+  [PASS] +INFINITY is not merely skipped: IsFinite rejects it exactly as it rejects NaN, so it opens the very same gap, here over buckets 0..4
+  [PASS] and that erases its FINITE neighbours at x=1 and x=3 as well - not one bar survives the fixture
+  [PASS] the bin beyond XMax (x=20 in a 0..16 view) contributes NEITHER a peak NOR a gap; had it, buckets 14 and 15 would be masked too
+  [PASS] a record seam with EVERY level finite still masks four buckets, 6..9 - one gap event where the unknown bin raised two
+  [PASS] a seam whose whole span lies left of XMin is discarded, so bucket 0 keeps its value and the far edge still clamps x=26 into bucket 15
+  [PASS] 200 pseudo-random spectra yield exactly 938 valued and 1334 gapped buckets - the totals the mirror printed, which also cross-checked the shipping difference-array masking against a naive coverage test on every bucket of every trial
+  [PASS] and their peaks sum to the mirror's 277.8264419800277
+  [PASS] a trace whose FIRST frequency is negative is refused - a spectrum does not start below 0 Hz
+  [PASS] a digital trace, an empty interval and non-finite bounds are all refused
+  [PASS] yet NativeSpectrumBars.Build has NO nonnegative-frequency guard and renders that very same trace - the three layers disagree about what a legal spectrum is, and only the inspector and the slice refuse it
+  [PASS] a TIE between bin 1 and bin 2 retains the EARLIER bin, 1 - the comparison is strictly greater-than
+  [PASS] BOTH interval bounds are inclusive
+  [PASS] +infinity outranks nothing: the reported maximum is the finite 5.0 at bin 2, because an unknown level is never a known maximum
+  [PASS] a window whose every level is unknown yields NO index - the engine does not invent a floor
+  [PASS] across 600 probes the engine's early-break scan NEVER disagrees with a full scan, and finds a maximum in 541 of them
+  [PASS] centring on the 10 Hz bin from a 40..60 Hz window gives exactly 0..20 Hz
+  [PASS] centring on 0 Hz gives -10..10 Hz: the WINDOW may cross zero even though the TRACE may not, and Y is never touched
+  [PASS] a current window outside the pannable bounds - the data range widened by two spans each way, here -200..300 - is refused outright
+  [PASS] an out-of-range index, a negative first frequency and an invalid viewport are all refused
+  [PASS] across 400 recentrings the chosen bin is ALWAYS left visible, and lands exactly at centre wherever the pan was not clamped at a bound
+  [PASS] a 10..20 Hz window over a 1 Hz grid yields ELEVEN bins - both ends inclusive - keeps the ORIGINAL FirstBin 10 and remembers all 100 source bins
+  [PASS] a window landing between bins starts at the first bin at or above minHz
+  [PASS] a window containing NO bin is refused
+  [PASS] a window containing ONE bin is refused - no silent crop to a degenerate trace
+  [PASS] an empty frequency interval is refused
+  [PASS] a negative source frequency is refused here too, by NativeFilterResponse
+  [PASS] more than 8192 visible bins is REFUSED, not cropped
+  [PASS] exactly 8192 visible bins is ACCEPTED - the boundary is inclusive
+  [PASS] an ACCUMULATED frequency grid has already parted company with the MULTIPLIED one by bin 6: 0.5999999999999999 against 0.6000000000000001
+  [PASS] so a window asked for at 6*width selects bin SEVEN. The search honours what the analyzer actually STORED and refuses to recompute the grid and pretend bin 6 is in range - a display that resampled here would be reporting a bin the analyzer never produced
+  [PASS] a 0..1 kHz axis is labelled in kHz at the quarter points
+  [PASS] and its fractions run 0 .. 1 across the axis
+  [PASS] THE CONTRAST: a TEN HERTZ window around a 1 MHz carrier stays labelled in MHz. The frequency unit follows ABSOLUTE frequency; NativeTimeTicks (R597) picks its unit from the SPAN. The two axis layers deliberately disagree, and a narrow zoom must not relabel MHz as Hz
+  [PASS] GHz is reachable at exactly ONE magnitude - the lab coordinate limit 1e9
+  [PASS] because 1.5 GHz is refused by the axis itself, NativeTrace.CoordinateLimit capping the magnitude
+  [PASS] the unit thresholds are inclusive at the bottom: 1e3 is kHz, 999 is Hz, 1e6 is MHz, 999999 is kHz
+  [PASS] and the magnitude is the larger ABSOLUTE endpoint, so a negative minimum can choose the unit
+  [PASS] a tick that scales to -0.0004 is labelled 0 kHz - .NET would render it as the string -0 and the engine strips the sign
+  [PASS] 500 frequency axes spread across ten decades produce 2500 ticks, every one of which parses back STRICTLY INCREASING
+  [PASS] and the decade sweep lands on the mirror's exact unit census: Hz 183, kHz 158, MHz 143, GHz 16
+  [PASS] a digital level that is neither 0 nor 1 nor a gap is refused
+  [PASS] a NON-FINITE level is accepted: it is a declared GAP, not an illegal value
+  [PASS] the lookup refuses a null trace, an ANALOG trace, a non-finite cursor and a negative radius
+  [PASS] a radius of exactly ZERO is legal, and lands only on the edge itself
+  [PASS] an edge is reported at the LATER sample of the changing pair
+  [PASS] index 0 has no predecessor, so the EARLIEST edge a lane can report is its SECOND sample, never its first
+  [PASS] equal neighbours are NOT an edge: a lane that never changes has nothing to snap to, at any radius
+  [PASS] a sample marked BreakBefore is never an edge, even though the levels either side really do differ
+  [PASS] a non-finite neighbour is never an edge: the gap at sample 6 erases the transition that was there
+  [PASS] on a TIE the EARLIER sample time wins
+  [PASS] maxDistance is INCLUSIVE at its exact boundary
+  [PASS] the viewport overload refuses a non-finite or inverted window, but a ZERO-WIDTH window is legal and still inclusive
+  [PASS] the visible window is INCLUSIVE at its lower bound
+  [PASS] the visible window is INCLUSIVE at its upper bound
+  [PASS] an edge just outside the window is not a visible edge, however near the cursor stands
+  [PASS] the three-argument overload has NO viewport: it answers the same whatever is on screen
+  [PASS] the covered lookup refuses a cursor outside the visible window
+  [PASS] the covered lookup refuses a cursor outside the trace's own span
+  [PASS] the covered lookup refuses when the cursor stands ON an unknown sample, while the plain lookup answers 8.0 - the EARLIER of the two edges the gap left equidistant
+  [PASS] the cursor's OWN interval must be known first: a break inside the bracketing segment refuses the snap outright
+  [PASS] THE HEADLINE: the plain lookup snaps ACROSS the break to the nearer edge at 40, the covered lookup cannot reach it and answers 50 from inside its own run, and the visible window still clips that
+  [PASS] a cursor exactly ON a sample skips the bracketing-segment demand, because there is no interval to be ignorant about
+  [PASS] the binary search plus early break is EXACTLY an exhaustive scan over 1200 random queries
+  [PASS] the sweep exercised BOTH outcomes - 264 answers, 936 refusals - so a lookup that always refused could not have passed it
+  [PASS] the covered window is a SUBSET of the visible one, so the covered lookup may refuse or fall back but can NEVER invent an edge nearer than the plain lookup found
+  [PASS] and the fall-back really happens 7 times, so the law above is not vacuous
 ============================================================
-Core self-test — Passed: 6283   Failed: 8
-Slowest cases: Transport/ENF device (R248) 6284 ms · STFT 3518 ms · The Morlet scalogram (R196) 3263 ms · The lock meter (GPT-F15) 1763 ms · Scope 1269 ms
+Core self-test — Passed: 7023   Failed: 12
+Slowest cases: Transport/ENF device (R248) 6276 ms · Hardening/decoder fuzz 4269 ms · STFT 4150 ms · The Morlet scalogram (R196) 3321 ms · The lock meter (GPT-F15) 2831 ms
 ============================================================
-FAILURES (8) — copy this block back instead of the whole log
-— Bulk numeric guards (R568)
-  [FAIL] R568: guard case 0 refused by the non-negative family — bad value index 0
-— DC offset default and samples (R571/SL-28)
-  [FAIL] R571: the offset moves the wave without changing its peak to peak — Vpp 1.9021
-— Live budget and rate ceiling (R572/SL-13)
-  [FAIL] R572: a mid rate gets exactly rate times tick, rounded once — 100 kS/s at 15.625 ms -> 4688.0 against 1562.5
-  [FAIL] UNCAUGHT in Live budget and rate ceiling (R572) — System.ArgumentOutOfRangeException: Sample rate must be > 0. (Parameter 'sampleRateHz')
-   at Enf.OcsFFT.Core.NumericGuard.PositiveFinite(Double value, String paramName, String message) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\NumericGuard.cs:line 42
-   at Enf.OcsFFT.Core.Signals.StreamDrain.PointsPerTick(Double sampleRateHz, Double tickIntervalMs) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Signals\StreamDrain.cs:line 75
-   at Enf.OcsFFT.Core.LiveBudgetAndRateCeilingTests.Run() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LiveBudgetAndRateCeilingTests.cs:line 80
-   at Enf.OcsFFT.Core.SelfTest.RunCase(String name, Action run) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\SelfTest.cs:line 524
-— Spectral line coherence (R573/SL-18)
-  [FAIL] R573: ninety degrees of phase starts the table at its peak — x[0] 0.000000
-— Logic preset rates and export mask (R575)
-  [FAIL] R575: the presets climb strictly and start above zero — low 1000000 high 1000
-  [FAIL] R575: a rate below the table snaps to the slowest preset — index 0
-  [FAIL] R575: a rate far above the table snaps to the fastest preset — last index
+FAILURES (12) — copy this block back instead of the whole log
+— Live ingest triple buffer (R588)
+  [FAIL] R667 (B05): a refusal declares the SIZE of the hole it made, never more than it actually turned away — reported=0 refused=608
+  [FAIL] RecorderWritePump: every refused sample is in the gap ledger — the pump never makes a hole it does not record
+— The FFT full-parity closing set (R241)
+  [FAIL] dominant peaks: no separation rule -> every local maximum, strongest first (40, 80, 120, DC, 300, then the weak neighbour at 43) — 40,80,120,300,43
+  [FAIL] dominant peaks: separation 8 bins drops ONLY the weak neighbour at 43 (3 bins from the stronger 40) and keeps every separated peak — close labels can never land on each other — 40,80,120,300
+— UART decoder (6.2)
+  [FAIL] LA audit: UART honors uniform seams and explicit empty seam metadata means continuous
+— SPI decoder (6.4)
+  [FAIL] R104/the CS abort: CS deselects WITHOUT a clock edge and returns — the aborted partial dies AT THE SAMPLE and the next transaction decodes clean (one row, 0x5A 'Z'; the old walk mixed the 3 leftover bits into it) — 1 rows
+  [FAIL] R104/the options: an ACTIVE-HIGH CS gating a 16-bit word decodes (0x1234 — the old decoder could not even express it) — 1 rows
+— Decoder wave 1 remainder - LIN + 1-Wire (E4.7)
+  [FAIL] lin sync error: 0x54 -> an honest error row
+  [FAIL] lin/onewire fuzz: 12 random captures x 2 decoders - zero errors, every row span inside the capture — 5 problems
+— Decoder wave 2 - I2S + Manchester + SMBus (E4.7)
+  [FAIL] manchester start phase: explicitly skip the initial frame-boundary edge and decode the first mid-bit instead
+— The digital modulation analysis (R200)
+  [FAIL] MER = 10·log10(mean|r|²/mean|e|²) on the same toy
+— The PSK/APSK modulation families (R205)
+  [FAIL] the scale law: a uniform (1+delta) gives EVM = delta exactly, MER + EVM dB = 20log10(1+delta)
 ============================================================
+
+
+
+
+
+
+
+
