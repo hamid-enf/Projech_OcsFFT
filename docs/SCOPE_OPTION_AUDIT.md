@@ -815,6 +815,117 @@ least as good as the legacy path's on the same scene, the batching is
 not an upgrade and the sink should be reverted to immediate mode —
 the instrument now exists to say so.
 
+### 9-m. R675 — the mirror that checked itself, and the frame that was never drawn
+
+**The visual verdict was exact, and worth restating as a measurement.**
+The owner scored the native engine 2 out of 10 against the Encoder chart
+in Digital Output. The reference, `OcsFFT.Charting/Views/DigitalLaneChart`,
+is 4344 lines of code-behind over a 109-line XAML, and the thing that
+makes it look like an instrument is structural rather than decorative:
+`LaneRail` is a `Border` in **its own grid column**, 96 px wide,
+`#E5141418` against a `#FF3A3A42` right edge, so it is physically
+incapable of overlaying the plot. Each lane row carries a colour chip, a
+name, a live level badge and decoder badges, and the rows track the Y
+view so only visible channels take space.
+
+The native engine's entire layout was `PlotRectBase`:
+
+```
+double left = 50.0, right = 12.0;              // DigitalLanes: left = max(left, 12 + 10 * name.Length)
+double width = ActualWidth - left - right, height = ActualHeight - 42.0;
+return new Rect(left, 10, width, height);
+```
+
+A ten-pixel top margin and a thirty-two-pixel strip for time labels.
+No header, no sub-header, no rail, no row separators, no dashed-guide
+vocabulary. **2 out of 10 was not harsh; it was arithmetic.**
+
+`NativeChartChrome.cs` is that frame, written as **pure arithmetic in
+its own file** — no `DrawingContext`, no `ActualWidth`, no clock. The
+reason is not tidiness. The decidable part of a frame is whether two
+bands overlap, whether a row sits inside its plot, and how the whole
+thing degrades in a 120-pixel-tall window; none of that needs a screen,
+and this sandbox has neither a screen nor a C# compiler. Keeping the
+rectangles where a model can reach them is what made the rest of this
+section possible.
+
+The degradation order is a **decision**, recorded in the source: the
+sub-header is surrendered first because it is an elaboration, then the
+header because the data outranks its own title, then the axis band, and
+the plot is never surrendered. Below its minimum the layout reports
+`IsEmpty` instead of returning a sliver, because a one-pixel plot is not
+a small chart — it is a wrong one. The frame **ships OFF**: enabling it
+moves the plot rectangle, and 207 existing assertions are written
+against the old geometry. R674 shipped `BatchedStrokesEnabled` false for
+the same reason.
+
+**THE FINDING OF THIS ROUND IS NOT THE FRAME. IT IS THE MIRROR.**
+
+`mirror_r675_chart_chrome.py` passed **16 of 16 on its first run**, and
+it was worthless. Every geometry law was evaluated against the Python
+model — an independent re-derivation of the contract, which is exactly
+the right thing to write, and which **never reads the C#**. So the laws
+were checking the model against itself. A model that only checks itself
+is a tautology with good manners, and it will pass forever no matter
+what the shipped code does.
+
+The revert control did not argue this; it demonstrated it. Twelve
+deliberate defects were patched into the **shipped implementation** — a
+header band that overlays the plot, an inverted surrender order, lane
+bands with no inset, a pitch rounded so the rows stop tiling — and
+**seven walked straight through. 5 of 12.**
+
+The repair was not to add laws. It was to change what the laws read.
+`tools/mirrors/cs_pure_eval.py` transliterates the deliberately small
+subset of C# the frame is written in — `double`/`bool`/`int` locals,
+`if`/`for`/`return`/`break`/`continue`, ternaries, `Math.*`,
+`double.NaN`/`IsNaN`/`IsInfinity`, `Rect`, a flat struct — and
+**executes it**. Anything outside the subset **raises**, including a
+name it cannot resolve, because a transliterator that silently skips
+what it does not understand hands back a confident wrong answer, which
+is the precise failure it exists to prevent. The geometry laws now run
+on the real code; the hand-written model is demoted to a **differential
+cross-check** that must agree on all 320 size-by-option combinations,
+which is what catches a transliterator that misreads its source.
+
+Four escapes survived that change, and each was a different species of
+weak law:
+
+| escape | why it escaped | the lesson |
+|---|---|---|
+| orphaned sub-header | the sweep only ever passed `header=true`, so the forbidden input was never presented | **a law that never presents the input it forbids is a law about nothing** |
+| lane bands not inset | the law said bands must not **overlap**; bands sharing an edge satisfy that | **"does not overlap" is satisfied by touching — and two touching bands are drawn as one tall band, which IS the defect** |
+| blank title reserves its band | the defect is in the surface's **call site**, not the frame's arithmetic; the geometry law cannot see another file | **name the law that owns the defect, not the law nearest to it** |
+| frame reads `DateTime` | the mirror **crashed** instead of failing | **a checker that dies reports nothing, and reporting nothing is indistinguishable from passing** |
+
+Final: **12 of 12 caught by a NAMED law.** The last fix is worth keeping
+in view — `cs_pure_eval` now refuses unresolvable names at load time and
+the mirror reports a dead transliteration as a failed law, so the
+crash-equals-pass hole is closed structurally rather than by hoping.
+
+**Static I/O was deleted root and branch** on the owner's instruction:
+`StaticIoWindow.xaml`, its 550-line code-behind, the 325-line
+`StaticIoBoard`, the menu entry, the factory case, the tier case, the
+self-test group case and the 182-line `StaticIoTests` class. The
+justification is that Digital Output already owns every line the panel
+pretended to drive. The catalogue pin moved **28 ⇒ 27**. Removing it
+broke `mirror_r175_honest_workbench.py`'s hard-coded partition counts,
+and **the first fix was wrong**: the id was guessed into the HW tier
+from where it appeared in the file when it actually lived in **SIM**.
+Measured by executing the module: `ALL 26 · HW 7 · LIVE 5 · FILE 9 ·
+SIM 5`. **Measure a data structure before editing a literal that
+describes it** — and a count pinned in N places fails N times, once per
+run.
+
+**The owner's `selftest.txt` was not debugged, deliberately.** It
+reports 8 failures; line 2 reads `build R282.538 · 2026-11-03`, roughly
+136 rounds stale. All 8 assertion strings are **absent from the current
+tree**, and one family now asserts the *inverse* of its stale failure
+(`LogicPresetLawTests.cs:29` asserts the table "ends slowest"; the log
+complains it does not). **A self-test log carries its own build stamp,
+and it must be read before anything in it is believed.** What is needed
+is a fresh run from the R282.675 binary.
+
 ## 10. Roadmap (post-panel-debug)
 
 Math's own V/div+position · trigger-panel continuity (no stop while rolling) · Single's repro round · BUG-009 (spike-poisoned Schmitt floor) · the maxrev fix deserves its own board-proven round · SuspendUpdates after §14 · SetXRange throttle · IGCC driver fix (the FPS front) · envelope mip.

@@ -416,6 +416,7 @@ internal static partial class Program
         EditorUiTests();
         EditorDrawUiTests();
         RenderBatchUiTests();
+        ChromeUiTests();
         EditorHistoryUiTests();
         EditorTransformUiTests();
         EditorBaselineUiTests();

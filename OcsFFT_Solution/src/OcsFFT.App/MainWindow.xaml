@@ -80,7 +80,6 @@
                 <MenuItem Header="Lab _Player — course mode · graded labs…" Click="OnLabPlayer" />
                 <MenuItem Header="Au_dio Analyzer — octave bands · A/C/Z…" Click="OnAudioAnalyzer" />
                 <MenuItem Header="ENF Chart Lab — experimental synthetic data…" Click="OnNativeChartLab" />
-                <MenuItem Header="_Static I/O — virtual GPIO · buttons · LEDs…" Click="OnStaticIo" />
             </MenuItem>
             <MenuItem Header="_Tools">
                 <MenuItem Header="_Stop all auto-repeats" Click="OnStopAllAutoSend" InputGestureText="Ctrl+Shift+S" />

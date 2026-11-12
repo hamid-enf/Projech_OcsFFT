@@ -77,7 +77,6 @@ namespace Enf.OcsFFT.Core
         public const string Impedance = "impedance";
         /// <summary>R196 (B4): the Morlet scalogram window.</summary>
         public const string Scalogram = "scalogram";
-        public const string StaticIo = "static-io";
 
         /// <summary>One rail entry.</summary>
         public sealed class Instrument
@@ -134,7 +133,6 @@ namespace Enf.OcsFFT.Core
             new Instrument(LabPlayer, "Lab Player"),
             new Instrument(AudioAnalyzer, "Audio Analyzer"),
             new Instrument(NativeChartLab, "ENF Chart Lab"),
-            new Instrument(StaticIo, "Static I/O"),
         };
 
         public static bool IsKnown(string id)
@@ -197,7 +195,6 @@ namespace Enf.OcsFFT.Core
                 case Correlation:
                 case Modulation:
                 case Impedance:
-                case StaticIo:
                 default:
                     return WorkbenchInstrumentTier.SimulationDemo;
             }

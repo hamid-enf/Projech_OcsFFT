@@ -27,6 +27,20 @@ namespace System.Windows
         public double Top { get { return Y; } }
         public double Bottom { get { return Y + Height; } }
         public bool Contains(Point p) { return !_empty && p.X >= Left && p.X <= Right && p.Y >= Top && p.Y <= Bottom; }
+        // R675: real WPF's Rect defines value equality. Without it, comparing
+        // two rectangles in a test is a compile error -- and this sandbox has
+        // no compiler to tell anyone.
+        public bool Equals(Rect other)
+        {
+            if (_empty || other._empty) return _empty && other._empty;
+            return X == other.X && Y == other.Y
+                && Width == other.Width && Height == other.Height;
+        }
+        public override bool Equals(object obj) { return obj is Rect && Equals((Rect)obj); }
+        public override int GetHashCode()
+        { return _empty ? 0 : X.GetHashCode() ^ Y.GetHashCode() ^ Width.GetHashCode() ^ Height.GetHashCode(); }
+        public static bool operator ==(Rect a, Rect b) { return a.Equals(b); }
+        public static bool operator !=(Rect a, Rect b) { return !a.Equals(b); }
     }
     public struct Thickness
     {
@@ -229,12 +243,29 @@ namespace System.Windows.Media
         public Color Color { get; private set; }
         public SolidColorBrush(Color color) { Color = color; }
     }
-    public class DashStyle { }
+    public class DashStyle
+    {
+        // R675: real WPF's DashStyle takes a dash array and an offset and can
+        // be frozen. The frame's separator pen builds one, so the fake has to
+        // offer the same shape or the probe stops compiling for a reason that
+        // has nothing to do with the code under test.
+        public readonly List<double> Dashes = new List<double>();
+        public double Offset;
+        public DashStyle() { }
+        public DashStyle(IEnumerable<double> dashes, double offset)
+        {
+            if (dashes != null) Dashes.AddRange(dashes);
+            Offset = offset;
+        }
+        public void Freeze() { }
+    }
     public static class DashStyles { public static readonly DashStyle Dash = new DashStyle(); }
+    public enum PenLineCap { Flat, Square, Round, Triangle }
     public class Pen
     {
         public Brush Brush { get; private set; }
         public DashStyle DashStyle { get; set; }
+        public PenLineCap DashCap { get; set; }
         public double Thickness { get; private set; }
         public Pen(Brush brush, double thickness) { Brush = brush; Thickness = thickness; }
         public void Freeze() { }
@@ -279,14 +310,32 @@ namespace System.Windows.Media
         public void Freeze() { Frozen = true; }
     }
     public class Typeface { public Typeface(string name) { } }
+    public enum TextTrimming { None, CharacterEllipsis, WordEllipsis }
     public class FormattedText
     {
         public string Text { get; private set; }
-        // A deterministic approximation only; real WPF measures actual glyphs.
-        public double Width { get { return Text.Length * 5.6; } }
-        public double Height { get { return 12.0; } }
+        private double _size = 10.0;
+        // R675: the chrome constrains its header text so a long title is
+        // ellipsised inside its band instead of running across the plot.
+        // The fake honours MaxTextWidth in Width so a test can actually
+        // observe the clamp; it is still a deterministic approximation,
+        // not a glyph measurement.
+        public double MaxTextWidth { get; set; }
+        public int MaxLineCount { get; set; }
+        public TextTrimming Trimming { get; set; }
+        public void SetFontSize(double size) { _size = size; }
+        public double Width
+        {
+            get
+            {
+                double natural = Text.Length * 0.56 * _size;
+                return MaxTextWidth > 0.0 && natural > MaxTextWidth ? MaxTextWidth : natural;
+            }
+        }
+        public double Height { get { return _size * 1.2; } }
         public FormattedText(string text, CultureInfo culture, FlowDirection direction,
-            Typeface typeface, double size, Brush brush, double pixelsPerDip) { Text = text; }
+            Typeface typeface, double size, Brush brush, double pixelsPerDip)
+        { Text = text; _size = size; }
     }
     public sealed class LineRecord
     {

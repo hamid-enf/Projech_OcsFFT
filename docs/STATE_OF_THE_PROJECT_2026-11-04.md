@@ -1,4 +1,4 @@
-# گزارش وضعیت پروژه OcsFFT — ۴ نوامبر ۲۰۲۶
+﻿# گزارش وضعیت پروژه OcsFFT — ۴ نوامبر ۲۰۲۶
 
 > **نویسنده:** ایجنت جدید، راند صفر (بدون تغییر کد محصول).
 > **هدف این سند:** یک تصویر واحد و صادقانه از «چی هست / کجاییم / کجا می‌رویم»، تا جایگزین خواندن ۳۳۶ سند بشود.
@@ -42,7 +42,7 @@
 | **HW** — روی سیلیکون واقعی | ۷ | Oscilloscope · Logic Analyzer · Digital Output (PWM) · FFT Analyzer · Arb Wave Editor · Signal Lab · Mixed Signal MSO |
 | **LIVE** — استریم زنده (سریال/tap/صوت) | ۵ | Serial Console · Dashboard · STFT Spectrogram · Test Sequences · Measurement Suite |
 | **FILE** — تحلیل فایل واقعی | ۹ | Eye & Jitter · Scalogram · Power Profiler · AC Power · 3-Phase · Motor · CAN · Lab Player · Audio Analyzer |
-| **SIM** — هنوز فقط مصنوعی | ۶ | FRA/Bode · Filter Designer · Correlation · Modulation · Impedance/LCR · Static I/O |
+| **SIM** — هنوز فقط مصنوعی | ۵ | FRA/Bode · Filter Designer · Correlation · Modulation · Impedance/LCR |
 | **LAB** — آزمایشگاه توسعه | ۱ | ENF Chart Lab (موتور چارت بومی) |
 
 ---

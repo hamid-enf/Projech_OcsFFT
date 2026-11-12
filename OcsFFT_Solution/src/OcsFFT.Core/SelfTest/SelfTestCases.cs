@@ -22,7 +22,6 @@ using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Audio;
 using Enf.OcsFFT.Core.Units;
-using Enf.OcsFFT.Core.StaticIo;
 using Enf.OcsFFT.Core.Can;
 using Enf.OcsFFT.Core.Education;
 using Enf.OcsFFT.Core.Motor;
@@ -8049,7 +8048,7 @@ namespace Enf.OcsFFT.Core
             // the catalogue grew 9 -> 10 (Power Profiler) -> 11 (AC Power
             // Analyzer) -> 12 (3-Phase & Efficiency) -> 13 (Motor Analyzer)
             // -> 14 (CAN Analyzer) -> 15 (Lab Player) -> 16 (Audio Analyzer)
-            // -> 17 (Static I/O) -> 18 (Serial Dashboard, C2) -> 19 (Mixed
+            // -> 17 (Static I/O, RETIRED R675) -> 18 (Serial Dashboard, C2) -> 19 (Mixed
             // Signal MSO, L6) -> 20 (Measurement Suite, S4+S5+S6) -> 21
             // (Pattern Out 16-lane, G12) -> 22 (Eye & Jitter, S8/R183)
             // -> 23 (FRA / Bode, A1/R191) — the rail, the menu and the soak
@@ -8062,7 +8061,16 @@ namespace Enf.OcsFFT.Core
             // first time — Pattern Out is retired into Digital Output, so
             // 28 -> 27. The pin is the same law in reverse: a registry that
             // loses an item must update it too (static check #56 syncs it).
-            SelfTest.CheckEqual(28, WorkbenchInstruments.All.Length, "instrument catalogue has 28 entries including the experimental chart lab");
+            // R675 (his order: «بخش استاتیک آی او رو کلا بردار ... کلا با
+            // زیر ساختش»): the rail shrinks a SECOND time, 28 -> 27. Static
+            // I/O was a virtual GPIO panel — buttons, LEDs and jumpers with
+            // no instrument behind them. Digital Output already owns every
+            // line it pretended to drive, so the panel was a second place to
+            // read a pin state that only one of them could be right about.
+            // The window, its board model and its self-test case are gone,
+            // not hidden: a retired feature left in the tree is a feature
+            // someone will wire back up by accident.
+            SelfTest.CheckEqual(27, WorkbenchInstruments.All.Length, "instrument catalogue has 27 entries after Static I/O is retired");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -10868,9 +10876,31 @@ namespace Enf.OcsFFT.Core
                 result.Rows[0].Text);
 
             var focused = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            SelfTest.Check(focused.PinCount == 0, "a fresh DecoderConfig maps no pins");
             focused.MapPin("focus", 0);
             SelfTest.Check(activity.Decode(capture, focused).Rows.Count == 1,
                 "focus pin mapped -> a single lane decoded");
+            // R675: DecoderConfig.PinCount had NO reader anywhere in the tree
+            // and the census never said so, because StaticIoBoard (RETIRED
+            // R675) declared an unrelated const of the same name, and the
+            // census matches by NAME.
+            // Deleting Static I/O removed the homonym and the property stood
+            // revealed. A name-based census is satisfied by a stranger in
+            // another class -- so the reader is written here rather than the
+            // property whitelisted. Re-mapping a role must REPLACE, not add:
+            // _pinLane is a dictionary keyed by role, and a count that grew on
+            // re-map would mean a role could be mapped to two lanes at once.
+            SelfTest.Check(focused.PinCount == 1,
+                "PinCount counts the mapped roles", focused.PinCount.ToString());
+            focused.MapPin("focus", 3);
+            SelfTest.Check(focused.PinCount == 1,
+                "re-mapping a role replaces it -- PinCount does not grow",
+                focused.PinCount.ToString());
+            focused.MapPin("second", 4);
+            SelfTest.Check(focused.PinCount == 2,
+                "a distinct role adds a pin", focused.PinCount.ToString());
+            focused = new Enf.OcsFFT.Core.Signals.Decoders.DecoderConfig();
+            focused.MapPin("focus", 0);
 
             // The config accepts any CATALOGUE lane (0..9) — but a capture can
             // be NARROWER. Lane 9 on this 2-lane capture is outside it. (R60b:
@@ -22158,188 +22188,6 @@ VAL_ 300 Bbb 0 ""x"" ;
         }
     }
 
-
-    // ====================================================================
-    // D13 (R150): the Static I/O pack — the VIRTUAL GPIO bench (the
-    // WaveForms pattern, our honest edition). Goldens are the Python
-    // mirror's output, computed BEFORE the code (31 mirror sub-checks
-    // green): 16 pins D0..D15; LED/Button/Toggle modes; virtual jumpers
-    // (ONE source per input); the 2 Hz generator square (high at t=0,
-    // low at 0.25, high at 0.5, low at 0.75 — high the first half
-    // period); a mode change resets the pin and unplugs everything on
-    // it; the mixed word 0x8109 (D0 = LSB); plain-language refusals.
-    // ====================================================================
-
-    internal static class StaticIoTests
-    {
-        public static void Run()
-        {
-            SelfTest.Section("Static I/O — the virtual GPIO bench (D13)");
-
-            // ---- the fresh board ------------------------------------------
-            var board = new StaticIoBoard();
-            StaticIoSnapshot blank = board.Snapshot(0.0);
-            SelfTest.Check(StaticIoBoard.PinCount == 16
-                && blank.WordAll == 0
-                && board.ModeOf(0) == StaticIoMode.Led
-                && !board.IsOutput(0) && !board.IsOutput(15),
-                "sio: a fresh board is 16 LED pins (the safe default — it reads, it does not drive); the blank word is 0x0000");
-
-            // ---- modes ------------------------------------------------------
-            board.SetMode(5, StaticIoMode.Toggle);
-            SelfTest.Check(board.ModeOf(5) == StaticIoMode.Toggle && board.IsOutput(5),
-                "sio: SetMode/ModeOf roundtrip; a Toggle pin is an output");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
-                delegate { board.SetMode(-1, StaticIoMode.Led); },
-                "sio: a pin index below 0 is refused");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
-                delegate { board.SetMode(16, StaticIoMode.Led); },
-                "sio: a pin index past D15 is refused");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
-                delegate { board.SetMode(0, (StaticIoMode)99); },
-                "sio: an unknown mode value is refused");
-
-            // ---- the button (momentary) ----------------------------------------
-            board.SetMode(0, StaticIoMode.Button);
-            board.Press(0);
-            SelfTest.Check(board.Snapshot(0.0).WordAll == 0x0001,
-                "sio: a Button pin drives 1 while pressed (word 0x0001)");
-            board.Release(0);
-            SelfTest.Check(board.Snapshot(0.0).WordAll == 0x0000,
-                "sio: released, the button drives 0");
-
-            // ---- the toggle (flip-flop) -----------------------------------------
-            board.SetMode(5, StaticIoMode.Toggle);
-            board.Flip(5);
-            bool wentOn = board.Snapshot(0.0).WordAll == 0x0020;
-            board.Flip(5);
-            bool wentOff = board.Snapshot(0.0).WordAll == 0x0000;
-            board.SetToggle(5, true);
-            SelfTest.Check(wentOn && wentOff && board.Snapshot(0.0).WordAll == 0x0020,
-                "sio: a Toggle pin flips 0 -> 1 -> 0 and latches via SetToggle");
-
-            // ---- driving the wrong pin is a plain-language refusal ---------------
-            SelfTest.CheckThrows<InvalidOperationException>(
-                delegate { board.Press(9); },
-                "sio: pressing an LED (input) pin is refused");
-            SelfTest.CheckThrows<InvalidOperationException>(
-                delegate { board.Flip(0); },
-                "sio: flipping a Button pin is refused");
-            SelfTest.CheckThrows<InvalidOperationException>(
-                delegate { board.SetToggle(0, true); },
-                "sio: latching a Button pin is refused (a button is momentary)");
-
-            // ---- a mode change resets the pin --------------------------------------
-            board.SetMode(5, StaticIoMode.Led);
-            SelfTest.Check(board.Snapshot(0.0).WordAll == 0x0000,
-                "sio: changing a pin's mode resets its driven state (a fresh pin)");
-
-            // ---- the virtual jumpers -------------------------------------------------
-            var wired = new StaticIoBoard();
-            wired.SetMode(1, StaticIoMode.Toggle);
-            wired.AddWire(1, 9);
-            wired.Flip(1);
-            StaticIoSnapshot jump = wired.Snapshot(0.0);
-            SelfTest.Check(jump.Level[1] && jump.Level[9] && jump.WordAll == 0x0202,
-                "sio: a jumper makes the LED follow its driver (word 0x0202 — bits 1 and 9)");
-            SelfTest.CheckThrows<ArgumentException>(
-                delegate { wired.AddWire(9, 10); },
-                "sio: a wire cannot START at an LED pin");
-            SelfTest.CheckThrows<ArgumentException>(
-                delegate { wired.AddWire(1, 1); },
-                "sio: a wire cannot END at an output pin");
-            wired.SetMode(2, StaticIoMode.Button);
-            SelfTest.CheckThrows<ArgumentException>(
-                delegate { wired.AddWire(2, 9); },
-                "sio: a second wire onto one input is refused — one source per input");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
-                delegate { wired.AddWire(-1, 9); },
-                "sio: a wire with an out-of-range pin is refused");
-            SelfTest.Check(wired.RemoveWire(9) && !wired.RemoveWire(9)
-                && !wired.Snapshot(0.0).Level[9],
-                "sio: RemoveWire is true once, then false; the freed LED reads 0");
-
-            // ---- the generator --------------------------------------------------------
-            var gen = new StaticIoBoard();
-            gen.SetMode(10, StaticIoMode.Led);
-            gen.AttachGenerator(10, 2.0);
-            SelfTest.Check(gen.Snapshot(0.0).Level[10]
-                && !gen.Snapshot(0.25).Level[10]
-                && gen.Snapshot(0.5).Level[10]
-                && !gen.Snapshot(0.75).Level[10],
-                "sio: the 2 Hz generator square — high at t=0, low at 0.25, high at 0.5, low at 0.75");
-            SelfTest.CheckThrows<ArgumentException>(
-                delegate { gen.AttachGenerator(11, 0.0); },
-                "sio: a zero frequency is refused");
-            SelfTest.CheckThrows<ArgumentException>(
-                delegate { gen.AttachGenerator(11, double.NaN); },
-                "sio: a NaN frequency is refused");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
-                delegate { gen.AttachGenerator(16, 1.0); },
-                "sio: an out-of-range generator pin is refused");
-            gen.SetMode(3, StaticIoMode.Toggle);
-            SelfTest.CheckThrows<ArgumentException>(
-                delegate { gen.AttachGenerator(3, 1.0); },
-                "sio: the generator feeds LEDs, not output pins");
-
-            // ---- one source per input ----------------------------------------------------
-            var one = new StaticIoBoard();
-            one.SetMode(1, StaticIoMode.Button);
-            one.AddWire(1, 9);
-            SelfTest.CheckThrows<ArgumentException>(
-                delegate { one.AttachGenerator(9, 1.0); },
-                "sio: a generator onto a WIRED input is refused (no bus contention)");
-            var two = new StaticIoBoard();
-            two.SetMode(10, StaticIoMode.Led);
-            two.AttachGenerator(10, 1.0);
-            two.SetMode(1, StaticIoMode.Button);
-            SelfTest.CheckThrows<ArgumentException>(
-                delegate { two.AddWire(1, 10); },
-                "sio: a wire onto a GENERATOR-fed input is refused");
-
-            // ---- re-tune and detach -------------------------------------------------------
-            gen.AttachGenerator(10, 5.0);
-            SelfTest.Check(!gen.Snapshot(0.1).Level[10],
-                "sio: re-attaching re-tunes (5 Hz reads low at t=0.1 where 2 Hz read high)");
-            SelfTest.Check(gen.DetachGenerator(10) && !gen.DetachGenerator(10)
-                && !gen.Snapshot(0.0).Level[10],
-                "sio: DetachGenerator is true once, then false; the freed pin reads 0");
-
-            // ---- a mode change unplugs everything on the pin -------------------------------
-            var rewire = new StaticIoBoard();
-            rewire.SetMode(1, StaticIoMode.Toggle);
-            rewire.AddWire(1, 9);
-            rewire.Flip(1);
-            rewire.SetMode(10, StaticIoMode.Led);
-            rewire.AttachGenerator(10, 2.0);
-            rewire.SetMode(1, StaticIoMode.Led);
-            rewire.SetMode(10, StaticIoMode.Button);
-            StaticIoSnapshot unplugged = rewire.Snapshot(0.0);
-            SelfTest.Check(!unplugged.Level[9] && !unplugged.Level[10]
-                && unplugged.WordAll == 0x0000,
-                "sio: changing a pin's mode unplugs its wire AND its generator (pull the wire before rewiring)");
-
-            // ---- the word --------------------------------------------------------------------
-            var bits = new StaticIoBoard();
-            bits.SetMode(0, StaticIoMode.Toggle);
-            bits.SetMode(3, StaticIoMode.Toggle);
-            bits.SetMode(15, StaticIoMode.Toggle);
-            bits.SetMode(8, StaticIoMode.Led);
-            bits.AddWire(0, 8);
-            bits.Flip(0);
-            bits.Flip(3);
-            bits.Flip(15);
-            StaticIoSnapshot mixed = bits.Snapshot(0.7);
-            SelfTest.Check(mixed.WordAll == 0x8109 && mixed.Level[8],
-                "sio: the word packs all 16 levels, D0 = LSB — toggles at 0/3/15 with the jumper 0 -> 8 read 0x8109");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
-                delegate { bits.Snapshot(-0.1); },
-                "sio: a negative snapshot time is refused");
-            SelfTest.CheckThrows<ArgumentOutOfRangeException>(
-                delegate { bits.Snapshot(double.NaN); },
-                "sio: a NaN snapshot time is refused");
-        }
-    }
 
 
     // ====================================================================

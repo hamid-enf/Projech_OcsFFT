@@ -49,6 +49,14 @@ CHART_TEST_WITNESSES = {
     # and which compares the batched and legacy renders segment for segment.
     # Product use is not implied -- BatchedStrokesEnabled ships FALSE and no
     # product view has adopted this engine yet.
+    # R675: the chart frame. ChromeLayout publishes the bands the surface
+    # computed, and ChromeUiTests is what reads them -- it renders twice
+    # and asserts the rail ends before the plot begins, that the plot
+    # actually MOVED, and that the rectangle drawn is the rectangle
+    # published. A mirror can check the arithmetic; only a render can
+    # check that the surface uses it.
+    ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs", "ChromeLayout"):
+        ("tools/NativeChartWpfStubProbe/ChromeUiTests.cs", "ChromeUiTests"),
     ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs", "RenderStats"):
         ("tools/NativeChartWpfStubProbe/RenderBatchUiTests.cs", "RenderBatchUiTests"),
     ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs", "BatchedStrokesEnabled"):

@@ -1,4 +1,4 @@
-# ENF OcsFFT — Complete Repository Map (Files, Code & Data)
+﻿# ENF OcsFFT — Complete Repository Map (Files, Code & Data)
 
 > **Authoritative codebase, firmware, library, tooling, and data-format index**
 > **Current stamp:** `R174.11` (assembly version `0.1.288` == `BuildInfo.Id = "R282.288"`, 2026-10-24) on branch `arena/ffea5d39-projech-ocsfft`
@@ -154,7 +154,6 @@ Path: `OcsFFT_Solution/src/OcsFFT.Core/`
 - **`Power/` (`5` files):** `PowerAnalysis.cs` (true/reactive/apparent power `P/Q/S`, PF, crest, harmonics), `PolyPhaseAnalysis.cs` (3-phase Wye/Delta symmetrical components & unbalance), `EfficiencyAnalysis.cs` (`η = Pout / Pin`), `PowerCompliance.cs`, `PowerProfiler.cs` (IoT sleep/wake current charge `mAh`/`J` profiler).
 - **`Motion/` & `Motor/` (`5` files):** `Motion/MotorMath.cs` (RC servo pulse laws, bipolar/unipolar full/half/microstep tables), `Motion/MotorPlanner.cs` (pin-conflict-free STM32 timer slot allocator), `Motion/MotorWire.cs` (translates servo/stepper/H-bridge motion into `SET_PWM` / `SET_PWM_PATTERN` frames), `Motor/MotorAnalysis.cs` (tachometer RPM extraction & order tracking), `Motor/OrderWaterfall.cs` (RPM-order spectrogram).
 - **`Can/` (`3` files):** `CanDatabase.cs` (Vector `.dbc` parser), `CanDecoder.cs` (Motorola/Intel bitfield physical-unit scaler), `CanEventBridge.cs` (CAN log & wire-decoder bridge).
-- **`StaticIo/` (`1` file):** `StaticIoBoard.cs` (16-line digital switch/LED & threshold evaluator).
 - **`Education/` (`2` files):** `LabTemplate.cs` (`.enflab` guided lab steps & tolerance auto-grader), `LabReport.cs` (student HTML submission sheet).
 - **`Streams/`, `Channels/`, `Diagnostics/`, `Ui/`, `Units/` (`14` files):** `Streams/AppendPointCap.cs` (SciChart heap-safety point budget), `Streams/FrameCodec.cs`, `Streams/StreamSimulator.cs`, `Streams/TeardownChain.cs` (deterministic worker-before-device shutdown), `Channels/ChannelCatalog.cs`, `Diagnostics/CrashWatch.cs` (unhandled exception breadcrumbing), `Diagnostics/ScopeDiag.cs`, `Ui/DetachModel.cs`, `Ui/DockLayoutStore.cs`, `Ui/KnobModel.cs` (`1-2-5` decade rotary ladder), `Ui/NavigationModel.cs`, `Ui/ScreenMath.cs`, `Ui/ZoomMath.cs`, `Units/EngineeringFormat.cs` (SI prefix formatter/parser).
 - **`SelfTest/` (`7` files):** `SelfTest.cs` (runner + section map), `SelfTestCases.cs` (`41,227` lines — 3,200+ deterministic unit & golden assertions), and `GoldenCaptures/` (`corpus.txt`, `sine_1khz.enfcap`, `square_edges.enfcap`, `noisy_ramp.enfcap`, `mixed_2ch.enfcap`, `session_min.enfsession`).
@@ -219,7 +218,6 @@ Path: `OcsFFT_Solution/src/OcsFFT.App/`
   7. `SpectrogramWindow.xaml(.cs)` (`2,387` lines) — Live sliding STFT waterfall & slice inspector.
   8. `AudioAnalyzerWindow.xaml(.cs)` (`1,095` lines) — Octave RTA, A/C weighting, stepped THD, rub & buzz, `RT60` & `STI`.
   9. `MeasurementSuiteWindow.xaml(.cs)` (`825` lines) — Dedicated IEEE statistic/histogram/trend table & CSV logger.
-  10. `StaticIoWindow.xaml(.cs)` (`651` lines) — Virtual/hardware digital switch & LED I/O panel.
   11. `MotorAnalyzerWindow.xaml(.cs)` (`639` lines) — RPM profile & order-tracking waterfall analyzer.
   12. `PowerAnalyzerWindow.xaml(.cs)` (`611` lines) — AC single-phase power (`P/Q/S/PF`) & IEC 61000-3-2 harmonics.
   13. `PatternOutWindow.xaml(.cs)` (`548` lines) — Legacy standalone pattern generator (superseded on rail in `R170` by `DigitalScopeWindow`, retained for workspace compatibility).

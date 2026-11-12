@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.674 \u00b7 2026-11-04 \u2014 The chart engine nobody could measure. The replacement engine published no fps and no gap percentiles at all, while the incumbent has carried FpsMeter all along, so swapping it in gradually and watching the effect had one side and a blank. NativeRenderStats is deliberately the SAME instrument, warts copied: the sorted[n / 2] upper median is reproduced rather than corrected, because fixing it on one side would move g50 on every even window and read as an effect of the swap. The hot loop stopped emitting one DrawLine per segment (about 2.6e5 instructions in a 16-lane frame) and now batches into one frozen StreamGeometry per layer, one figure per segment, never joined, off by default. And this stamp itself was DORMANT for 26 rounds (R647-R673) while three separate mechanisms claimed to guard it.";
+        public const string Tag = "R282.675 \u00b7 2026-11-04 \u2014 The chart that drew no frame, and the mirror that checked itself. The native engine scored 2 of 10 against the Encoder chart because its whole layout was one inline rectangle: a ten-pixel top margin, a strip for time labels, ink to every edge. No header, no sub-header, no lane rail, no row separators. NativeChartChrome is that frame as PURE arithmetic in its own file, so a model can execute it without a screen, with a documented surrender order under pressure: sub-header first, then header, then the axis band, and the plot never. It ships OFF, because turning it on moves the plot rectangle 207 existing assertions are written against. Its mirror passed 16 of 16 on the first run and was worthless - every law tested the Python model, which never reads the C#, so a revert control broke the shipped code twelve ways and SEVEN walked through. The laws now execute the C# through a transliterator that refuses what it cannot model: 12 of 12 caught. Static I/O also deleted root and branch, pin 28 to 27.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -75,6 +75,6 @@ namespace Enf.OcsFFT.Core
         /// The real mechanism is now check_r674_build_stamp_freshness:
         /// this id must equal the newest round in docs/ledger.json, so a
         /// round that ships without bumping fails the battery.</summary>
-        public const string Id = "R282.674";
+        public const string Id = "R282.675";
     }
 }

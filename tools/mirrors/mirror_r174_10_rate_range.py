@@ -117,7 +117,7 @@ INSTRUMENT_IDS = [
     "logic-analyzer", "test-sequences", "power-profiler", "ac-power",
     "poly-phase", "motor", "can", "lab-player", "audio-analyzer",
     "filter-designer", "correlation", "modulation", "impedance",
-    "scalogram", "static-io",
+    "scalogram",
 ]
 
 

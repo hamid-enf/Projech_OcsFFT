@@ -60,6 +60,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBlock _markerState;
         private readonly Button _palette;
         private readonly Button _grid;
+        private readonly Button _chrome;   // R675: the frame toggle
         private readonly Button _border;
         private readonly Button _annotations;
         private readonly WrapPanel _displayOptions;
@@ -447,6 +448,25 @@ namespace Enf.OcsFFT.App.Views
             _palette = Button("Palette: COOL");
             _palette.ToolTip = "COOL, WARM, or PHOSPHOR-inspired colour; a palette alone does not provide persistence or measured glow.";
             _palette.Click += delegate { _chart.CyclePalette(); };
+            // R675: the owner scored this engine 2/10 against the Encoder
+            // chart and named what was missing -- a header, a sub-header,
+            // separated rows, obvious dashed guides, padding. The frame is
+            // off by default because switching it on MOVES the plot; this
+            // button is how the difference gets looked at side by side.
+            _chrome = Button("Frame: OFF");
+            _chrome.ToolTip = "Header, sub-header, lane rail with colour chips and names, "
+                + "dashed row separators and real padding. Off by default: enabling it "
+                + "changes the plot rectangle.";
+            _chrome.Click += delegate
+            {
+                _chart.ChromeEnabled = !_chart.ChromeEnabled;
+                if (_chart.ChromeEnabled && _chart.HeaderTitle.Length == 0)
+                {
+                    _chart.HeaderTitle = "ENF Chart Lab";
+                    _chart.HeaderSubtitle = "native engine \u00b7 synthetic data \u00b7 not a measurement";
+                }
+                UpdateDisplayControls();
+            };
             _grid = Button("Grid: ON"); _grid.Click += delegate { _chart.ToggleGrid(); };
             _border = Button("Border: ON"); _border.Click += delegate { _chart.ToggleBorder(); };
             _annotations = Button("TEST marks: OFF");
@@ -455,7 +475,8 @@ namespace Enf.OcsFFT.App.Views
             _displayOptions.Children.Add(_axisSide);
             _displayOptions.Children.Add(gutterLess); _displayOptions.Children.Add(gutterMore); _displayOptions.Children.Add(_gutterLabel);
             _displayOptions.Children.Add(_analogMode); _displayOptions.Children.Add(_palette);
-            _displayOptions.Children.Add(_grid); _displayOptions.Children.Add(_border); _displayOptions.Children.Add(_annotations);
+            _displayOptions.Children.Add(_grid); _displayOptions.Children.Add(_border);
+            _displayOptions.Children.Add(_chrome); _displayOptions.Children.Add(_annotations);
             Grid.SetRow(_displayOptions, 3);
             root.Children.Add(_displayOptions);
 
@@ -1543,6 +1564,7 @@ namespace Enf.OcsFFT.App.Views
                 : (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? "POINTS" : "LINE + POINTS"));
             _palette.Content = "Palette: " + _chart.PaletteName;
             _grid.Content = "Grid: " + (_chart.ShowGrid ? "ON" : "OFF");
+            _chrome.Content = "Frame: " + (_chart.ChromeEnabled ? "ON" : "OFF");
             _border.Content = "Border: " + (_chart.ShowBorder ? "ON" : "OFF");
             _annotations.Content = "TEST marks: " + (_chart.AnnotationCount == 0 ? "OFF" : "ON");
             _annotations.IsEnabled = !_chart.IsXy;

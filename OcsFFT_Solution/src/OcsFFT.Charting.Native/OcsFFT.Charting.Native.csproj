@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <!-- Parallel experimental library. It has no SciChart project/reference. -->
     <TargetFrameworks Condition="'$(EnableNet10)' == 'true'">net472;net10.0-windows</TargetFrameworks>
@@ -16,7 +16,7 @@
          chart assembly pointed at a version that never existed. The two carriers ride the
          round together now; check_r674_build_stamp_freshness fails the battery when they
          fall behind docs/ledger.json. -->
-    <Version>0.1.674</Version>
+    <Version>0.1.675</Version>
     <AssemblyTitle>ENF OcsFFT — Native Chart Engine</AssemblyTitle>
     <!-- R674: the old Description ("not a production chart replacement") was written when
          this was a sketch. It is now instrumented on the incumbent's own scale

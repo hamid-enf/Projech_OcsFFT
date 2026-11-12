@@ -382,7 +382,6 @@ namespace Enf.OcsFFT.Core
             RunCase("CommandButton", CommandButtonTests.Run);
             RunCase("Profiles", ProfileTests.Run);
             RunCase("Serial tap", SerialTapTests.Run);
-            RunCase("Static I/O — virtual GPIO (D13)", StaticIoTests.Run);
             RunCase("The frame dashboard - name=value channels (E4.7)", FrameDashboardTests.Run);
             RunCase("The XMODEM file transfer over the console (C4/E4.7)", XmodemTests.Run);
             Area("Capture & session");

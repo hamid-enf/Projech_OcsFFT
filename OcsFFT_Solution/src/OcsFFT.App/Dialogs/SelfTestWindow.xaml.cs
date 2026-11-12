@@ -137,7 +137,6 @@ namespace Enf.OcsFFT.App.Dialogs
                 case "ScriptLabWindow":
                     return "Automation";
                 case "DashboardWindow":
-                case "StaticIoWindow":
                     return "Console & serial";
                 case "LabPlayerWindow":
                 case "KeyboardMapWindow":

@@ -122,6 +122,21 @@ namespace Enf.OcsFFT.Charting.Native
         private int _frameDrawCalls;
         private int _strokeSegmentsThisFrame;
 
+        // R675: the frame. The owner scored this engine 2/10 against the
+        // Encoder chart in Digital Output -- that one has a titled header,
+        // a sub-header under it, visibly separated rows and unmistakable
+        // dashed guides; this one drew ink from edge to edge with a ten
+        // pixel top margin. ChromeEnabled is FALSE by default for the same
+        // reason BatchedStrokesEnabled is: turning it on MOVES THE PLOT,
+        // and every existing assertion that reads a pixel position would
+        // be answering a different question than the one it was written
+        // for. The lab window turns it on so the difference can be seen
+        // side by side, which is what "watch the effect" needs.
+        private bool _chromeEnabled;
+        private string _headerTitle = "";
+        private string _headerSubtitle = "";
+        private NativeChromeLayout _chrome;
+
         private const double DragThreshold = 4.0; // device-independent pixels
         private static readonly Brush Back = BrushOf(0x15, 0x1B, 0x25);
         private static readonly Brush PlotBack = BrushOf(0x0D, 0x12, 0x1A);
@@ -141,6 +156,34 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Pen AnalogPen = PenOf(0x57, 0xD5, 0xEC, 1.5);
         private static readonly Pen DigitalPen = PenOf(0xEC, 0xB0, 0x5D, 1.5);
         private static readonly Pen ZeroPen = PenOf(0x4A, 0x63, 0x7A, 1.0);
+        // R675: the frame's own palette. Deliberately quieter than the
+        // data -- chrome that competes with the signal is a regression
+        // dressed as a feature.
+        private static readonly Brush HeaderBack = BrushOf(0x1B, 0x23, 0x30);
+        private static readonly Brush SubHeaderBack = BrushOf(0x17, 0x1E, 0x2A);
+        private static readonly Brush RailBack = BrushOf(0x14, 0x19, 0x22);
+        private static readonly Brush HeaderText = BrushOf(0xDE, 0xE7, 0xF2);
+        private static readonly Brush SubHeaderText = BrushOf(0x8A, 0x9A, 0xAE);
+        private static readonly Pen ChromeRule = PenOf(0x3A, 0x48, 0x5C, 1.0);
+        private static readonly Pen RowSeparator = MakeDashed(0x33, 0x42, 0x56, 1.0, 3.0, 3.0);
+        private static readonly Pen RailEdge = PenOf(0x46, 0x57, 0x6E, 1.0);
+
+        private static Pen MakeDashed(byte r, byte g, byte b, double thickness,
+            double dash, double gap)
+        {
+            // R675: a dashed guide must be frozen like every other static
+            // pen here, and its DashStyle frozen too -- an unfrozen
+            // DashStyle on a shared Pen is a cross-thread mutation waiting
+            // for the first background render.
+            Pen pen = new Pen(BrushOf(r, g, b), thickness);
+            DashStyle style = new DashStyle(new double[] { dash, gap }, 0.0);
+            style.Freeze();
+            pen.DashStyle = style;
+            pen.DashCap = PenLineCap.Flat;
+            pen.Freeze();
+            return pen;
+        }
+
         private static readonly Pen[] AnalogPalette = { AnalogPen, PenOf(0xB7, 0xE8, 0x7B, 1.5),
             PenOf(0xF2, 0xB4, 0x67, 1.5), PenOf(0xE0, 0x9B, 0xD6, 1.5) };
         private static readonly Pen[] DigitalPalette = { DigitalPen, PenOf(0x7C, 0xC9, 0xED, 1.5),
@@ -192,6 +235,55 @@ namespace Enf.OcsFFT.Charting.Native
         /// SciChart path's FpsMeter, so the two engines can be read on
         /// one scale while the replacement proceeds.</summary>
         public NativeRenderStats RenderStats { get { return _renderStats; } }
+
+        /// <summary>R675: draw the full frame -- header, sub-header, lane
+        /// rail, row separators and padding -- instead of edge-to-edge ink.
+        /// <para>Default FALSE: enabling it changes the plot rectangle, so
+        /// it is a deliberate switch rather than a silent reflow.</para></summary>
+        public bool ChromeEnabled
+        {
+            get { return _chromeEnabled; }
+            set
+            {
+                if (_chromeEnabled == value) return;
+                _chromeEnabled = value;
+                _cachedYGutterDpi = double.NaN;
+                InvalidateVisual();
+            }
+        }
+
+        /// <summary>R675: the title drawn in the header band. Blank means no
+        /// header, and no header means the band is not reserved -- an empty
+        /// title must not cost the plot twenty-six pixels.</summary>
+        public string HeaderTitle
+        {
+            get { return _headerTitle; }
+            set
+            {
+                string next = value == null ? "" : value;
+                if (_headerTitle == next) return;
+                _headerTitle = next;
+                InvalidateVisual();
+            }
+        }
+
+        /// <summary>R675: the sub-header line. It is never drawn without a
+        /// title above it -- a subtitle alone is a caption with nothing to
+        /// caption.</summary>
+        public string HeaderSubtitle
+        {
+            get { return _headerSubtitle; }
+            set
+            {
+                string next = value == null ? "" : value;
+                if (_headerSubtitle == next) return;
+                _headerSubtitle = next;
+                InvalidateVisual();
+            }
+        }
+
+        /// <summary>R675: the frame computed for the most recent render.</summary>
+        public NativeChromeLayout ChromeLayout { get { return _chrome; } }
 
         /// <summary>R674: submit each layer's segments as ONE frozen
         /// StreamGeometry instead of one DrawLine apiece.
@@ -1598,6 +1690,7 @@ namespace Enf.OcsFFT.Charting.Native
             dc.DrawRectangle(Back, null, new Rect(0, 0, ActualWidth, ActualHeight));
             Rect plot = PlotRect();
             if (plot.IsEmpty || !HasData) return;
+            if (_chromeEnabled) DrawChrome(dc, plot);
             dc.DrawRectangle(PlotBack, _showBorder ? BorderPen : null, plot);
             bool lanes = _document != null && _document.Layout == NativeChartLayout.DigitalLanes;
             int rows = lanes ? _geometry.Count : 1;
@@ -2381,6 +2474,110 @@ namespace Enf.OcsFFT.Charting.Native
             return left;
         }
 
+        /// <summary>R675: the frame around the data -- header, sub-header,
+        /// lane rail and the rules that separate them.
+        ///
+        /// <para>It draws BEFORE the plot background so the plot always
+        /// wins any overlap: chrome that can cover a sample is worse than
+        /// no chrome at all.</para></summary>
+        private void DrawChrome(DrawingContext dc, Rect plot)
+        {
+            NativeChromeLayout frame = NativeChartChrome.Compute(
+                ActualWidth, ActualHeight,
+                _headerTitle.Length > 0,
+                _headerSubtitle.Length > 0,
+                Math.Max(0.0, plot.Left - NativeChartChrome.PadLeft - NativeChartChrome.RailGap));
+            _chrome = frame;
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+
+            if (frame.HasHeader)
+            {
+                dc.DrawRectangle(HeaderBack, null, frame.Header);
+                FormattedText title = Label(_headerTitle, dpi, HeaderText);
+                title.SetFontSize(13.0);
+                // The title is clipped to its own band rather than allowed
+                // to run under the rail: a header that overflows is how a
+                // long instrument name ends up written across a trace.
+                title.MaxTextWidth = Math.Max(1.0, frame.Header.Width - 2.0 * NativeChartChrome.PadLeft);
+                title.MaxLineCount = 1;
+                title.Trimming = TextTrimming.CharacterEllipsis;
+                dc.DrawText(title, new Point(frame.Header.Left + NativeChartChrome.PadLeft,
+                    frame.Header.Top + Math.Max(0.0, (frame.Header.Height - title.Height) / 2.0)));
+                double rule = NativeChartChrome.SnapHairline(frame.Header.Bottom, dpi);
+                dc.DrawLine(ChromeRule, new Point(frame.Header.Left, rule),
+                    new Point(frame.Header.Right, rule));
+            }
+
+            if (frame.HasSubHeader)
+            {
+                dc.DrawRectangle(SubHeaderBack, null, frame.SubHeader);
+                FormattedText sub = Label(_headerSubtitle, dpi, SubHeaderText);
+                sub.MaxTextWidth = Math.Max(1.0, frame.SubHeader.Width - 2.0 * NativeChartChrome.PadLeft);
+                sub.MaxLineCount = 1;
+                sub.Trimming = TextTrimming.CharacterEllipsis;
+                dc.DrawText(sub, new Point(frame.SubHeader.Left + NativeChartChrome.PadLeft,
+                    frame.SubHeader.Top + Math.Max(0.0, (frame.SubHeader.Height - sub.Height) / 2.0)));
+                double rule = NativeChartChrome.SnapHairline(frame.SubHeader.Bottom, dpi);
+                dc.DrawLine(ChromeRule, new Point(frame.SubHeader.Left, rule),
+                    new Point(frame.SubHeader.Right, rule));
+            }
+
+            if (frame.HasRail)
+            {
+                dc.DrawRectangle(RailBack, null, frame.Rail);
+                double edge = NativeChartChrome.SnapHairline(frame.Rail.Right, dpi);
+                dc.DrawLine(RailEdge, new Point(edge, frame.Rail.Top),
+                    new Point(edge, frame.Rail.Bottom));
+                DrawRailRows(dc, frame.Rail, dpi);
+            }
+        }
+
+        /// <summary>R675: one row per series in the rail -- a colour chip
+        /// that matches the pen the data is drawn with, and the name.
+        ///
+        /// <para>The chip is the point: a name beside a colour the trace
+        /// does not use is a legend that lies, and this engine had no
+        /// legend at all.</para></summary>
+        private void DrawRailRows(DrawingContext dc, Rect rail, double dpi)
+        {
+            if (_document == null || _document.Count <= 0) return;
+            int count = _document.Count;
+            if (!NativeChartChrome.RowFitsLabel(rail, count, 11.0)) return;
+            // R675: the chip must come from the SAME selector the data
+            // uses (SeriesPen honours the palette index and the digital
+            // flag), not from a copy of the palette arrays -- a legend
+            // built from its own copy drifts the first time a palette is
+            // added, and then it is a legend that lies.
+            bool digital = _document.Layout == NativeChartLayout.DigitalLanes;
+            dc.PushClip(new RectangleGeometry(rail));
+            for (int i = 0; i < count; i++)
+            {
+                Rect band = NativeChartChrome.LaneBand(rail, i, count);
+                if (band.IsEmpty) continue;
+                Pen pen = SeriesPen(i, digital);
+                double chip = Math.Min(8.0, band.Height - 2.0);
+                if (chip > 0.0)
+                {
+                    dc.DrawRectangle(pen.Brush, null, new Rect(band.Left + 4.0,
+                        band.Top + (band.Height - chip) / 2.0, 4.0, chip));
+                }
+                FormattedText name = Label(_document.SeriesAt(i).Name, dpi, TextBrush);
+                name.MaxTextWidth = Math.Max(1.0, band.Width - 14.0);
+                name.MaxLineCount = 1;
+                name.Trimming = TextTrimming.CharacterEllipsis;
+                dc.DrawText(name, new Point(band.Left + 12.0,
+                    band.Top + Math.Max(0.0, (band.Height - name.Height) / 2.0)));
+                double sep = NativeChartChrome.LaneSeparatorY(rail, i, count);
+                if (!double.IsNaN(sep))
+                {
+                    sep = NativeChartChrome.SnapHairline(sep, dpi);
+                    dc.DrawLine(RowSeparator, new Point(rail.Left + 2.0, sep),
+                        new Point(rail.Right - 2.0, sep));
+                }
+            }
+            dc.Pop();
+        }
+
         private Rect PlotRect() { return PlotRect(_view, _document); }
 
         private Rect PlotRect(NativeViewport view, NativeChartDocument document)
@@ -2412,6 +2609,20 @@ namespace Enf.OcsFFT.Charting.Native
             }
             // Use all lane names, not only visible rows, so changing banks
             // cannot silently move the plot under an existing pointer.
+            if (_chromeEnabled)
+            {
+                // R675: the frame owns the rectangle now. The gutter the
+                // branches above measured becomes the RAIL's width, so the
+                // space that already existed for lane names is reused
+                // rather than added to -- turning the frame on must not
+                // charge the plot twice for the same column.
+                NativeChromeLayout frame = NativeChartChrome.Compute(
+                    ActualWidth, ActualHeight,
+                    _headerTitle.Length > 0,
+                    _headerSubtitle.Length > 0,
+                    Math.Max(0.0, left - NativeChartChrome.PadLeft - NativeChartChrome.RailGap));
+                return frame.Plot;
+            }
             double width = ActualWidth - left - right, height = ActualHeight - 42.0;
             return width <= 0.0 || height <= 0.0 ? Rect.Empty : new Rect(left, 10, width, height);
         }

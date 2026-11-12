@@ -9468,8 +9468,13 @@ def check_r282o_app_icons():
         if ('Icon="/Resources/app.ico"' not in head
                 and 'Icon="/OcsFFT.App;component/Resources/app.ico"' not in head):
             missing.append(os.path.relpath(f, ROOT))
-    if windows != 41:   # ERES adds one icon-bearing App window to the 40-window Welch PSD tree.
-        problems.append("the tree's Window count changed (41 expected after the ERES window, %d found) - "
+    # R675: 41 -> 40. Static I/O was deleted root and branch (the owner's
+    # instruction: Digital Output already owns every line it pretended to
+    # drive), taking StaticIoWindow.xaml with it. The pin follows the tree
+    # DOWN as well as up -- a count that only ever grows is a count that
+    # stops describing anything the day something is removed.
+    if windows != 40:
+        problems.append("the tree's Window count changed (40 expected after Static I/O was retired, %d found) - "
                         "the icon law must follow every new window" % windows)
     if missing:
         problems.append("windows still on the default icon: %s" % missing)
@@ -19036,6 +19041,143 @@ def check_r674_stroke_sink_single_projection():
                         "polylines: one figure per segment keeps every "
                         "butt cap and adds no miter join, so the batched "
                         "picture is the legacy picture.")
+    return problems
+
+
+def check_r675_chrome_mirror():
+    """R675: the frame mirror and its revert control must both be green.
+
+    The first version of this mirror passed 16/16 on its first run and
+    was worthless: every geometry law was evaluated against the Python
+    model, which never reads the C#. The control broke the shipped
+    implementation twelve ways and SEVEN walked through untouched. A
+    model that only checks itself is a tautology with good manners.
+
+    The laws now execute the C# -- transliterated by
+    tools/mirrors/cs_pure_eval.py, which refuses any construct outside
+    pure arithmetic rather than guessing -- and the hand-written model
+    survives only as a differential cross-check. All twelve defects are
+    now caught by a NAMED law.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r675_chart_chrome.py")
+    evaluator = os.path.join(ROOT, "tools", "mirrors", "cs_pure_eval.py")
+    for path in (mirror, evaluator):
+        if not os.path.exists(path):
+            return ["%s is missing" % os.path.relpath(path, ROOT)]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "import cs_pure_eval" not in body:
+        problems.append("the R675 mirror no longer executes the C#; it is "
+                        "back to checking its own model against itself")
+    if "impl_compute(" not in body:
+        problems.append("the geometry laws no longer call the transliterated "
+                        "implementation")
+    # Every geometry law must read the implementation, not the model.
+    for law in ("L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L11"):
+        chunk = re.search(r'check\("%s [^"]*"' % law, body)
+        if chunk is None:
+            problems.append("law %s is gone from the R675 mirror" % law)
+    evaluator_body = read_text(evaluator).decode("utf-8-sig")
+    if "outside the pure subset" not in evaluator_body:
+        problems.append("cs_pure_eval no longer refuses names it cannot "
+                        "resolve -- an unresolvable name explodes at call "
+                        "time, and a caller that crashes looks exactly like "
+                        "a caller that passed")
+    return problems
+
+
+def check_r675_chrome_is_opt_in():
+    """R675: the new frame must not reflow a chart nobody asked to reflow.
+
+    ChromeEnabled moves the plot rectangle. R674 shipped
+    BatchedStrokesEnabled false for the same reason and the discipline
+    is the same one: a visual change that arrives without being asked
+    for silently re-points every assertion written against the old
+    geometry, and 207 of those exist.
+    """
+    problems = []
+    path = os.path.join(SOLUTION, "src", "OcsFFT.Charting.Native",
+                        "NativeChartSurface.cs")
+    if not os.path.exists(path):
+        return ["NativeChartSurface.cs is gone"]
+    body = _strip_comments_strings(read_text(path).decode("utf-8-sig"))
+    if "private bool _chromeEnabled;" not in body:
+        problems.append("_chromeEnabled is no longer declared without an "
+                        "initialiser -- the frame may now be on by default")
+    if re.search(r"_chromeEnabled\s*=\s*true", body):
+        problems.append("_chromeEnabled is assigned true outside its setter")
+    if "if (_chromeEnabled) DrawChrome(dc, plot);" not in body:
+        problems.append("the frame is no longer drawn behind its own flag")
+    return problems
+
+
+def check_r675_chrome_single_layout():
+    """R675: one frame, one arithmetic, one answer.
+
+    The engine's old layout was an inline `new Rect(left, 10, width,
+    ActualHeight - 42)` -- a rectangle computed where it was used. The
+    frame replaces it with NativeChartChrome, and the value of that is
+    lost the moment a second place starts computing bands of its own.
+    R643's lesson, unchanged: a number written in two places will
+    disagree with itself.
+    """
+    problems = []
+    native = os.path.join(SOLUTION, "src", "OcsFFT.Charting.Native")
+    chrome = os.path.join(native, "NativeChartChrome.cs")
+    if not os.path.exists(chrome):
+        return ["NativeChartChrome.cs is missing"]
+    body = _strip_comments_strings(read_text(chrome).decode("utf-8-sig"))
+    for banned in ("ActualWidth", "ActualHeight", "VisualTreeHelper",
+                   "InvalidateVisual", "DrawingContext", "Stopwatch",
+                   "DateTime"):
+        if banned in body:
+            problems.append("NativeChartChrome reads %s -- the frame is pure "
+                            "arithmetic precisely so a model can execute it "
+                            "without a screen" % banned)
+    for name in ("HeaderHeight", "SubHeaderHeight", "AxisBandHeight",
+                 "PadLeft", "PadTop", "PadRight", "PadBottom", "RailGap",
+                 "MinPlotWidth", "MinPlotHeight"):
+        if not re.search(r"const double %s\s*=" % name, body):
+            problems.append("the frame no longer declares %s" % name)
+    surface = os.path.join(native, "NativeChartSurface.cs")
+    sbody = _strip_comments_strings(read_text(surface).decode("utf-8-sig"))
+    calls = sbody.count("NativeChartChrome.Compute(")
+    if calls != 2:
+        problems.append("expected exactly 2 NativeChartChrome.Compute call "
+                        "sites (PlotRectBase and DrawChrome), found %d" % calls)
+    return problems
+
+
+def check_r675_static_io_retired():
+    """R675: Static I/O is gone, and must stay gone.
+
+    The owner's instruction was to delete it root and branch, because
+    Digital Output already owns every line the panel pretended to drive.
+    A retired feature left in the tree is one somebody wires back up by
+    accident, so this law watches the hole rather than trusting the
+    commit that made it.
+    """
+    problems = []
+    for gone in (("src", "OcsFFT.App", "Views", "StaticIoWindow.xaml"),
+                 ("src", "OcsFFT.App", "Views", "StaticIoWindow.xaml.cs"),
+                 ("src", "OcsFFT.Core", "StaticIo", "StaticIoBoard.cs")):
+        path = os.path.join(SOLUTION, *gone)
+        if os.path.exists(path):
+            problems.append("%s is back" % os.path.join(*gone))
+    for folder, dirs, files in os.walk(SOLUTION):
+        dirs[:] = [d for d in dirs if d not in ("bin", "obj")]
+        for name in files:
+            if not name.endswith((".cs", ".xaml", ".csproj")):
+                continue
+            full = os.path.join(folder, name)
+            try:
+                body = read_text(full).decode("utf-8-sig")
+            except Exception:
+                continue
+            for line_no, line in enumerate(body.splitlines(), 1):
+                if ("StaticIo" in line or "static-io" in line) and "RETIRED" not in line:
+                    problems.append("%s:%d still references Static I/O"
+                                    % (os.path.relpath(full, ROOT), line_no))
     return problems
 
 
@@ -50157,6 +50299,31 @@ CHECKS.extend([
      "record for X1; a crash in that binary would have named a build "
      "twenty-six rounds old.",
      check_r674_build_stamp_freshness),
+    (     "R675: the chart-frame mirror must keep EXECUTING the C# rather than "
+     "its own model of it. Its first version passed 16/16 on the first run "
+     "and proved nothing: every geometry law was evaluated against the "
+     "Python model, which never reads the implementation, so the revert "
+     "control broke the shipped code twelve ways and seven walked through "
+     "untouched. The laws now run on the transliterated C# and the model "
+     "is demoted to a differential cross-check.",
+     check_r675_chrome_mirror),
+    (     "R675: the new chart frame must ship OFF. Enabling it moves the plot "
+     "rectangle, and 207 existing assertions are written against the old "
+     "geometry -- a visual change nobody asked for silently re-points all "
+     "of them. Same discipline as R674's BatchedStrokesEnabled.",
+     check_r675_chrome_is_opt_in),
+    (     "R675: one frame, one arithmetic, one answer. The engine's old layout "
+     "was an inline 'new Rect(left, 10, width, ActualHeight - 42)' computed "
+     "where it was used. The frame is worth having only while exactly one "
+     "place computes it, and only while it stays pure enough for a model "
+     "to execute without a screen.",
+     check_r675_chrome_single_layout),
+    (     "R675: Static I/O was deleted root and branch on the owner's "
+     "instruction -- Digital Output already owns every line it pretended "
+     "to drive. This law watches the hole rather than trusting the commit "
+     "that made it, because a retired feature left in the tree is one "
+     "somebody wires back up by accident.",
+     check_r675_static_io_retired),
 ])
 
 
