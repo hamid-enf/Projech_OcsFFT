@@ -217,7 +217,26 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             // Measured over eight non-standard rates (2000..17000 baud at
             // 2 MS/s): six of eight decoded without this, eight of eight
             // with it. Standard rates are unaffected - they snap first.
-            m.SamplesPerBit = samplesPerBit - QuantisationGuardSamples;
+            // R677: THE GUARD MUST NOT CARRY THE ESTIMATE BACK OUT THROUGH
+            // THE FLOOR IT ALREADY PASSED.
+            //
+            // The two-samples-per-bit gate above is checked on the RAW
+            // measurement and then this line shades the estimate down by a
+            // sixteenth of a sample. A measurement sitting just on the
+            // floor -- exactly 2.0 -- therefore leaves here at 1.9375, and
+            // every caller that re-checks the floor rejects it. At 1 MS/s
+            // that is reported as "baud 516129 needs at least 2 samples per
+            // bit (got 1.94)", which was the LIN half of the fuzz failure:
+            // a refusal manufactured by the safety margin itself, naming a
+            // rate the wire never carried.
+            //
+            // The shading stays -- it is measured, and it buys eight of
+            // eight non-standard rates against six of eight without it --
+            // but it is now CLAMPED at the floor. A guard is allowed to
+            // make an estimate more conservative; it is not allowed to make
+            // it invalid.
+            double shaded = samplesPerBit - QuantisationGuardSamples;
+            m.SamplesPerBit = shaded >= 2.0 ? shaded : 2.0;
             m.BaudHz = capture.SampleRateHz / m.SamplesPerBit;
             return m;
         }

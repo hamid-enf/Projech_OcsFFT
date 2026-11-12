@@ -1356,11 +1356,26 @@ namespace Enf.OcsFFT.App.Views
             _focusedCycleIndex = Math.Max(0, Math.Min(_focusedCycleIndex, plan.CycleSpans.Count - 1));
             if (_encCycleNavText != null)
             {
-                _encCycleNavText.Text = plan.CycleSpans.Count == 0
+                // R677: SAY SO WHEN THE OVERLAY IS NOT THERE.
+                //
+                // The native chart accepts the plan but does not yet turn
+                // it into guides -- translating a CompiledProtocolPlan into
+                // guide tuples is decode semantics, and guessing it would
+                // draw confident wrong edges. The chart reports that state
+                // through PendingGuidePlan, and this is where the user
+                // learns it. A capability that is silently absent is
+                // indistinguishable from one that is broken, and the user
+                // is the person least able to tell the difference.
+                string guideNote = EncoderChart.PendingGuidePlan != null
+                    ? "  · guides pending (flags "
+                        + EncoderChart.PendingGuideFlags.ToString(CultureInfo.InvariantCulture)
+                        + ")"
+                    : string.Empty;
+                _encCycleNavText.Text = (plan.CycleSpans.Count == 0
                     ? "Cycle —"
                     : (_focusedCycleIndex + 1).ToString("N0", CultureInfo.InvariantCulture)
                         + " / " + plan.CycleSpans.Count.ToString("N0", CultureInfo.InvariantCulture)
-                        + "  " + plan.CycleSpans[_focusedCycleIndex].Label;
+                        + "  " + plan.CycleSpans[_focusedCycleIndex].Label) + guideNote;
             }
         }
 

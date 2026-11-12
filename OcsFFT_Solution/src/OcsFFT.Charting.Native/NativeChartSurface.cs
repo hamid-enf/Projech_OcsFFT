@@ -1145,6 +1145,29 @@ namespace Enf.OcsFFT.Charting.Native
             _protocolMarkerGuideIndex = -1;
             InvalidateVisual(); NotifyViewportChanged();
         }
+        /// <summary>R677: take the guides away again.
+        ///
+        /// <para>SetProtocolGuides REFUSES null -- rightly, because a
+        /// null argument there is nearly always a caller that lost its
+        /// guides by accident. But the Digital Output window has a
+        /// legitimate "show the signal with no overlay" state
+        /// (ClearProtocolGuide), and without this it could only reach
+        /// that state by rebuilding the whole document. Refusing null
+        /// and offering no way to clear is a gap, not a safeguard: it
+        /// pushes callers into the destructive workaround.</para></summary>
+        public void ClearProtocolGuides()
+        {
+            if (_protocolGuides == null) return;
+            CancelGesture();
+            _protocolGuides = null;
+            _protocolMask = 3;
+            _protocolDetails = NativeProtocolDetails.None;
+            _protocolFrameGuideIndex = -1; _protocolFrameInspect = false; _protocolFrameMessage = "";
+            _protocolBitGuideIndex = -1; _protocolBitMessage = "";
+            _protocolMarkerGuideIndex = -1;
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
         public void CycleProtocolGuides()
         {
             if (_protocolGuides == null) return;
@@ -1581,6 +1604,45 @@ namespace Enf.OcsFFT.Charting.Native
             return TryApplyView(next, "View moved.", null);
         }
 
+        /// <summary>R677: show exactly this time range.
+        ///
+        /// <para>The engine could zoom by a factor and pan by a shift,
+        /// but it had no way to be TOLD a window -- and the Digital
+        /// Output window asks for one six times over (SetViewWindow,
+        /// ZoomToTimeRange, and the restore path that reinstates a saved
+        /// view). A chart that can only move relative to where it
+        /// already is cannot restore a session, so this is not sugar
+        /// over ZoomIn: it is a capability the vendor control had and
+        /// this one did not.</para>
+        ///
+        /// <para>Refuses rather than clamps when the request is not a
+        /// range (NaN, inverted, empty): a silent clamp would show a
+        /// window nobody asked for and report success.</para></summary>
+        public bool ZoomToTimeRange(double startSeconds, double endSeconds)
+        {
+            if (!HasData) return false;
+            if (double.IsNaN(startSeconds) || double.IsNaN(endSeconds)) return false;
+            if (double.IsInfinity(startSeconds) || double.IsInfinity(endSeconds)) return false;
+            if (endSeconds <= startSeconds) return false;
+            if (EditorDrawEnabled) CancelGesture();
+            NativeViewport next;
+            // R677: a declared data end BINDS the engine, not just the
+            // adapter. The clamp lived only in NativeDigitalLaneChart,
+            // which meant any other host -- the chart lab, a future
+            // window, a test -- could park the view past the END marker
+            // and see empty space the chart had promised was
+            // unreachable. A rule enforced by one caller is not a rule.
+            double span = endSeconds - startSeconds;
+            double clampedStart = NativeLaneMarks.ClampViewStart(startSeconds, span,
+                _dataEndSeconds);
+            if (!NativeViewport.TryCreate(clampedStart, clampedStart + span,
+                _view.YMin, _view.YMax, out next))
+                return RefuseNavigation("Invalid time range; view unchanged.");
+            if (next.XMin == _view.XMin && next.XMax == _view.XMax)
+                return RefuseNavigation("Already showing that range; view unchanged.");
+            return TryApplyView(next, "View set to the requested range.", null);
+        }
+
         private bool TryApplyView(NativeViewport view, string message, NativeLaneWindow? lanes)
         {
             // Build before publishing: refusal must not leave the visible state,
@@ -1830,6 +1892,11 @@ namespace Enf.OcsFFT.Charting.Native
             if (_editorDraftGeometry != null) DrawEditorPreview(dc, plot);
             if (lanes) DrawProtocolGuides(dc, plot, true);
             if (lanes) DrawDecodeRibbon(dc, plot);
+            // R677: the vendor's loop marks and END-OF-DATA zone. Drawn
+            // for every surface, not only lane views -- the rack, servo,
+            // DC and stepper previews all declare a design length, and
+            // the marker is how the user sees where the pattern stops.
+            DrawLaneMarks(dc, plot);
             if (lanes) DrawSelectedProtocolFrame(dc, plot);
             if (lanes) DrawSelectedProtocolBit(dc, plot);
             if (lanes) DrawSelectedProtocolMarker(dc, plot);
@@ -1902,8 +1969,23 @@ namespace Enf.OcsFFT.Charting.Native
                     double mx = plot.Left + (item.Start - _view.XMin) / _view.XSpan * plot.Width;
                     dc.DrawLine(ProtocolMarkerPen, new Point(mx, top), new Point(mx, top + rowHeight));
                     FormattedText label = Label(item.Label, VisualTreeHelper.GetDpi(this).PixelsPerDip, ProtocolMarkerPen.Brush);
-                    if (rowHeight >= 35 && label.Width + 4 <= plot.Right - mx)
-                        dc.DrawText(label, new Point(mx + 3, top + rowHeight * 0.7));
+                    // R677: MARKER TEXT SITS ABOVE THE TRACE, NOT ACROSS IT.
+                    //
+                    // 0.7 of the row put "start" and "stop" straight through
+                    // the waveform: on an I2C capture the words land on the
+                    // line itself and the user reads glyphs and edges
+                    // overlapping. A marker names an INSTANT, so its text
+                    // belongs in the annotation band above the signal where
+                    // the ribbon's frame headers go -- the same vocabulary,
+                    // so the two never fight for the same pixels.
+                    //
+                    // The gate rises with it: the label needs the band's
+                    // height, not an arbitrary 35-pixel row.
+                    double markerTextY = top + NativeDecodeRibbon.TopInset;
+                    bool markerRoom = rowHeight >= NativeDecodeRibbon.MinRowHeight
+                        && label.Height + NativeDecodeRibbon.TopInset <= rowHeight * 0.5;
+                    if (markerRoom && label.Width + 4 <= plot.Right - mx)
+                        dc.DrawText(label, new Point(mx + 3, markerTextY));
                     continue;
                 }
                 if (item.End <= _view.XMin || item.Start >= _view.XMax) continue;
@@ -1964,7 +2046,27 @@ namespace Enf.OcsFFT.Charting.Native
                         text.MaxTextWidth = room;
                         text.MaxLineCount = 1;
                         text.Trimming = TextTrimming.CharacterEllipsis;
-                        dc.DrawText(text, new Point(x0 + (x1 - x0 - text.Width) * 0.5,
+                        // R677: THE LABEL IS ANCHORED TO THE DATA, NOT TO THE
+                        // VISIBLE REMNANT OF IT.
+                        //
+                        // x0 and x1 are CLIPPED to the viewport, so centring
+                        // between them centred the text in whatever part of
+                        // the band happened to be on screen. Zoom or pan so
+                        // that a band runs off an edge and its label slid
+                        // along the trace -- the levels stayed put and the
+                        // hex crept away from the pulse it belongs to. The
+                        // owner's report was exact: the code was not locked
+                        // to its place.
+                        //
+                        // The true, unclipped centre is a function of the
+                        // band's own start and end, so it tracks the pulse
+                        // under every view. A band half off screen now lets
+                        // its label go half off screen with it, which is the
+                        // honest outcome: better a label leaving with its
+                        // data than one that stays and lies about where the
+                        // data is.
+                        double trueCentre = ProjectX(plot, (item.Start + item.End) * 0.5);
+                        dc.DrawText(text, new Point(trueCentre - text.Width * 0.5,
                             y + (bandHeight - text.Height) * 0.5));
                     }
                 }
@@ -1988,6 +2090,66 @@ namespace Enf.OcsFFT.Charting.Native
         /// not infer membership from overlapping time, because two
         /// decoders on one lane may legitimately overlap and guessing
         /// would attach a byte to the wrong frame.</para></summary>
+        /// <summary>R677: the end-of-data marker and the loop marks --
+        /// the two options the owner named when he put the Digital Output
+        /// chart's replacement at the head of the new phase.
+        ///
+        /// <para>The vendor builds these out of retained annotation
+        /// objects. Here they are geometry recomputed per frame from
+        /// NativeLaneMarks, so the chart holds three doubles and an int
+        /// instead of a tree of Freezables, and the marks cannot fall
+        /// out of step with the view because they are a function of
+        /// it.</para></summary>
+        private void DrawLaneMarks(DrawingContext dc, Rect plot)
+        {
+            if (plot.Width <= 0.0 || plot.Height <= 0.0) return;
+            double viewStart = _view.XMin;
+            double viewSpan = _view.XSpan;
+            if (viewSpan <= 0.0) return;
+
+            if (NativeLaneMarks.LoopMarksEnabled(_loopSeconds, _loopCount))
+            {
+                int stride = NativeLaneMarks.LoopStride(_loopSeconds, viewSpan,
+                    plot.Width, _loopCount);
+                for (int i = stride; i < _loopCount; i += stride)
+                {
+                    double t = NativeLaneMarks.LoopMarkTime(_loopSeconds, i);
+                    if (!NativeLaneMarks.TimeInView(t, viewStart, viewSpan)) continue;
+                    double x = NativeDecodeRibbon.SnapHairline(
+                        NativeLaneMarks.ProjectX(t, viewStart, viewSpan,
+                            plot.Left, plot.Width), LoopMarkPen.Thickness);
+                    dc.DrawLine(LoopMarkPen, new Point(x, plot.Top),
+                        new Point(x, plot.Bottom));
+                }
+            }
+
+            if (_dataEndSeconds <= 0.0) return;
+            double bandLeft, bandWidth;
+            if (NativeLaneMarks.TryNoDataBand(_dataEndSeconds, viewStart, viewSpan,
+                plot.Left, plot.Width, out bandLeft, out bandWidth))
+            {
+                dc.DrawRectangle(NoDataBrush, null,
+                    new Rect(bandLeft, plot.Top, bandWidth, plot.Height));
+            }
+            if (NativeLaneMarks.TimeInView(_dataEndSeconds, viewStart, viewSpan))
+            {
+                double ex = NativeDecodeRibbon.SnapHairline(
+                    NativeLaneMarks.ProjectX(_dataEndSeconds, viewStart, viewSpan,
+                        plot.Left, plot.Width), DataEndPen.Thickness);
+                dc.DrawLine(DataEndPen, new Point(ex, plot.Top),
+                    new Point(ex, plot.Bottom));
+            }
+            string caption = string.IsNullOrEmpty(_dataEndLabel)
+                ? "END OF DATA" : _dataEndLabel;
+            FormattedText endText = Label(caption,
+                VisualTreeHelper.GetDpi(this).PixelsPerDip, DataEndTextBrush);
+            double right = NativeLaneMarks.EndLabelRight(_dataEndSeconds, viewStart,
+                viewSpan, plot.Left, plot.Width);
+            double tx = right - endText.Width - NativeDecodeRibbon.TextPadX;
+            if (tx >= plot.Left && endText.Height + 4.0 <= plot.Height)
+                dc.DrawText(endText, new Point(tx, plot.Top + 2.0));
+        }
+
         private void DrawDecodeRibbon(DrawingContext dc, Rect plot)
         {
             if (!_decodeRibbon || _protocolGuides == null || _protocolMask == 0) return;
@@ -2044,7 +2206,13 @@ namespace Enf.OcsFFT.Charting.Native
                         text.MaxTextWidth = room;
                         text.MaxLineCount = 1;
                         text.Trimming = TextTrimming.CharacterEllipsis;
-                        dc.DrawText(text, new Point(layout.Header.Left + NativeDecodeRibbon.TextPadX,
+                        // R677: anchored to the frame's OWN start, not to the
+                        // clipped box. Header.Left is the visible edge, so a
+                        // frame running off the left of the view would have
+                        // dragged its title inward as the user zoomed -- the
+                        // same drift the band labels had.
+                        dc.DrawText(text, new Point(
+                            ProjectX(plot, frame.Start) + NativeDecodeRibbon.TextPadX,
                             layout.Header.Top + (layout.Header.Height - text.Height) * 0.5));
                     }
                 }
@@ -2069,7 +2237,11 @@ namespace Enf.OcsFFT.Charting.Native
                             text.MaxTextWidth = room;
                             text.MaxLineCount = 1;
                             text.Trimming = TextTrimming.CharacterEllipsis;
-                            dc.DrawText(text, new Point(box.Left + NativeDecodeRibbon.TextPadX,
+                            // R677: the byte's own start, for the same reason.
+                            // A cell label that re-seats itself when the cell
+                            // is clipped is a label pointing at the wrong byte.
+                            dc.DrawText(text, new Point(
+                                ProjectX(plot, cell.Start) + NativeDecodeRibbon.TextPadX,
                                 box.Top + (box.Height - text.Height) * 0.5));
                         }
 
@@ -3317,6 +3489,131 @@ namespace Enf.OcsFFT.Charting.Native
             bool canceled = DiscardEditorPreview();
             base.OnLostMouseCapture(e);
             if (canceled) RefuseNavigation("Draw canceled: mouse capture lost.");
+        }
+
+        // ---- R677: lane marks (the vendor's centre dashes + END marker) ----
+
+        private double _dataEndSeconds;
+        private string _dataEndLabel;
+        private double _loopSeconds;
+        private int _loopCount;
+
+        private static readonly Pen LoopMarkPen = MakeLoopMarkPen();
+        private static readonly Pen DataEndPen = MakeDataEndPen();
+        private static readonly Brush NoDataBrush = FrozenBrush(0x2A, 0xF0, 0x4A, 0x4A);
+        private static readonly Brush DataEndTextBrush = FrozenBrush(0xFF, 0xF0, 0x8A, 0x8A);
+
+        private static Pen MakeLoopMarkPen()
+        {
+            // #66C8C8C8, 1.0, dash {2,4} -- the vendor's own numbers.
+            var pen = new Pen(FrozenBrush(0x66, 0xC8, 0xC8, 0xC8), 1.0);
+            pen.DashStyle = new DashStyle(new double[] { 2.0, 4.0 }, 0.0);
+            pen.Freeze();
+            return pen;
+        }
+
+        private static Pen MakeDataEndPen()
+        {
+            // #F04A4A, 1.5, dash {4,3} -- likewise.
+            var pen = new Pen(FrozenBrush(0xFF, 0xF0, 0x4A, 0x4A), 1.5);
+            pen.DashStyle = new DashStyle(new double[] { 4.0, 3.0 }, 0.0);
+            pen.Freeze();
+            return pen;
+        }
+
+        private static Brush FrozenBrush(byte a, byte r, byte g, byte b)
+        {
+            var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        /// <summary>Declare where the capture's data ends: the dashed
+        /// boundary, the NO-DATA zone beyond it and its label. A
+        /// non-positive time clears the marker. Mirrors the vendor's
+        /// SetDataEnd(double, string) exactly, including the default
+        /// caption, so a caller can be moved across without edits.</summary>
+        public void SetDataEnd(double seconds, string label)
+        {
+            if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds <= 0.0)
+            {
+                _dataEndSeconds = 0.0;
+                _dataEndLabel = null;
+                InvalidateVisual();
+                return;
+            }
+            _dataEndSeconds = seconds;
+            _dataEndLabel = label;
+            InvalidateVisual();
+        }
+
+        /// <summary>The far edge of the no-data pad: no view may extend
+        /// past it. Zero when no data end is declared.</summary>
+        public double MaxViewSeconds
+        {
+            get { return NativeLaneMarks.MaxViewSeconds(_dataEndSeconds); }
+        }
+
+        /// <summary>Where the data ends, or zero. Readable so a host can
+        /// clamp its own navigation to the same bound the chart draws.</summary>
+        public double DataEndSeconds { get { return _dataEndSeconds; } }
+
+        /// <summary>Mark every loop boundary: `loopSeconds` is one
+        /// repetition of the design, `count` how many it repeats. A
+        /// non-positive loop, or a single repetition, clears the marks --
+        /// a line on the data's own end is the END marker's job.</summary>
+        public void SetLoopMarks(double loopSeconds, int count)
+        {
+            if (double.IsNaN(loopSeconds) || double.IsInfinity(loopSeconds)
+                || loopSeconds <= 0.0 || count < 2)
+            {
+                _loopSeconds = 0.0;
+                _loopCount = 0;
+                InvalidateVisual();
+                return;
+            }
+            _loopSeconds = loopSeconds;
+            _loopCount = count;
+            InvalidateVisual();
+        }
+
+        /// <summary>How many loop marks the current view actually draws
+        /// after culling and thinning -- the honest number, which is not
+        /// the number of repetitions. A host that wants to say "every
+        /// 10th loop" reads LoopMarkStride for the rest of the truth.</summary>
+        public int LoopMarkCount
+        {
+            get
+            {
+                Rect plot = PlotRect();
+                return NativeLaneMarks.LoopMarkCount(_loopSeconds, _loopCount,
+                    _view.XMin, _view.XSpan, plot.Width);
+            }
+        }
+
+        /// <summary>1 when every loop boundary is drawn, n when only
+        /// every n'th fits. Lets the host label the marks truthfully
+        /// instead of implying a density the screen cannot carry.</summary>
+        public int LoopMarkStride
+        {
+            get
+            {
+                Rect plot = PlotRect();
+                return NativeLaneMarks.LoopStride(_loopSeconds, _view.XSpan,
+                    plot.Width, _loopCount);
+            }
+        }
+
+        /// <summary>R677: where a time lands in the plot, UNCLIPPED.
+        ///
+        /// <para>Every annotation that carries text must place that text
+        /// from the datum's own time, never from the clipped extent of
+        /// what is currently visible. Clipping is a drawing concern; an
+        /// annotation's position is a fact about the capture.</para></summary>
+        private double ProjectX(Rect plot, double time)
+        {
+            if (_view.XSpan <= 0.0 || plot.Width <= 0.0) return plot.Left;
+            return plot.Left + (time - _view.XMin) / _view.XSpan * plot.Width;
         }
 
         private static Brush BrushOf(byte r, byte g, byte b)

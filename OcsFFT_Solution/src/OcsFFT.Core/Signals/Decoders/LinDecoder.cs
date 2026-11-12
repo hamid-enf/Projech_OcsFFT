@@ -176,7 +176,35 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             // the one the protocol describes: find the dominant runs, read
             // the rate off the sync field that follows one, and only then
             // decide which of those runs were really breaks.
-            List<long> dominant = FindDominantRuns(capture, rx.Value, seams);
+            // R677: ONLY A RUN THAT COULD BE A BREAK MAY BE MEASURED FROM.
+            //
+            // This used to hand every dominant run to the sync measurement,
+            // which is how a corrupt sync byte produced total silence. With
+            // sync 0x54 the real break IS rejected -- correctly, its five
+            // falls are 60% off even spacing -- and the loop then walked on
+            // into the DATA BYTES and accepted a reading taken at sample
+            // 440, four bytes into the payload: 12.5 samples per bit where
+            // the wire carried 10. FindBreaks is handed that rate, raises
+            // its 11-bit-time threshold to 136.8 samples, and no longer
+            // recognises the 130-sample break it had just measured from.
+            // Zero breaks, zero rows, no error -- the decoder talked itself
+            // out of a frame that was plainly there.
+            //
+            // THE DECODER MUST NOT USE A RATE MEASURED OFF THE PAYLOAD TO
+            // DECIDE WHAT COUNTS AS A BREAK. A sync field follows a break
+            // and nothing else, so only a run long enough to BE a break is
+            // a legal place to measure from, and "long enough" has to be
+            // judged at the rate we already have -- the configured one, or
+            // the default under auto.
+            //
+            // The floor is 10 bit times, not 11. A break is at least 11 and
+            // the longest dominant run the payload can produce is 9 (a
+            // start bit followed by eight zero bits; the stop bit is
+            // recessive), so 10 separates them with the widest margin
+            // available and tolerates a configured rate up to ~10% off.
+            double assumedSamplesPerBit = fs / baud;
+            List<long> dominant = FindDominantRuns(capture, rx.Value, seams,
+                10.0 * assumedSamplesPerBit);
             LinSyncBaud.Measurement measured = null;
             string baudNote = string.Empty;
             foreach (long runEnd in dominant)
@@ -186,7 +214,46 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     out segStart, out segEnd);
                 LinSyncBaud.Measurement m = LinSyncBaud.Measure(capture, rx.Value,
                     runEnd, segEnd);
-                if (m.Ok) { measured = m; break; }
+                if (!m.Ok) continue;
+                // R677: A MEASUREMENT THAT CANNOT BE DECODED IS NOT A
+                // MEASUREMENT, IT IS A MISREAD.
+                //
+                // "The wire wins" is the right policy for a sync field that
+                // says something usable. It is the wrong policy when the
+                // field says something physically undecodable at this
+                // capture rate: the decoder would adopt the misread, fail
+                // its own two-samples-per-bit gate, and return an Error --
+                // having thrown away a configured rate that WOULD have
+                // worked. On noise that is a guaranteed false failure, and
+                // on a real bus with a glitched break it is worse, because
+                // the operator typed a correct rate and got nothing back.
+                //
+                // Sub-two-samples-per-bit is not a borderline reading. It
+                // is below the Nyquist floor for the bit cell, so no sync
+                // field at a real LIN rate can produce it at a capture rate
+                // able to hold that rate. Rejecting the measurement and
+                // keeping the configured rate loses nothing real.
+                if (m.SamplesPerBit < 2.0)
+                {
+                    // R677: the NUMBER stays out of the text on purpose.
+                    // Under R603 window merging every window renders its
+                    // own figure and nothing folds them, so a counted
+                    // warning would read "1.94 samples per bit" beside
+                    // "1.91 samples per bit" for one capture and invite
+                    // the reader to believe the bus changed. What matters
+                    // here is the FACT -- a sync measurement below the
+                    // bit-cell floor was refused -- and that fact is the
+                    // same in every window. AddCountedWarning folds the
+                    // OCCURRENCES, which is the quantity that survives a
+                    // merge.
+                    result.AddCountedWarning("LIN: ", 1,
+                        " sync measurement(s) read below two samples per bit at this "
+                        + "capture rate -- under the floor needed to resolve a bit "
+                        + "cell, so they are treated as misreads rather than "
+                        + "adopted. The configured rate is used instead.");
+                    continue;
+                }
+                measured = m; break;
             }
 
             double samplesPerBit;
@@ -384,8 +451,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// time, and not having one is the whole reason this exists. The
         /// length test happens in FindBreaks, once the wire has supplied
         /// the number to test against.</para></summary>
+        /// <summary>R677: the dominant runs that could be a BREAK, longest
+        /// first. <paramref name="minRunSamples"/> is the floor; pass 0 for
+        /// every run.
+        ///
+        /// <para>The floor exists because a LIN sync field follows a BREAK
+        /// and nothing else. Without it the rate can be measured off a run
+        /// in the middle of the payload -- see the caller.</para></summary>
         private static List<long> FindDominantRuns(LogicCapture capture, int lane,
-            int[] seams)
+            int[] seams, double minRunSamples)
         {
             var runs = new List<KeyValuePair<long, long>>();   // length, end
             uint[] words = capture.Words;
@@ -408,7 +482,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 {
                     int j = i;
                     while (j < segmentEnd && (words[j] & mask) == 0u) j++;
-                    runs.Add(new KeyValuePair<long, long>(j - i, j));
+                    if (j - i >= minRunSamples)
+                        runs.Add(new KeyValuePair<long, long>(j - i, j));
                     i = j;
                 }
                 else

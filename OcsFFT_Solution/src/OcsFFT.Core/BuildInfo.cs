@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.676 \u00b7 2026-11-04 \u2014 The refusal that counted a hole and never declared it, and the ribbon that was modelled but never drawn. The owner's first fresh self-test log in 136 rounds: 6995 passed, 13 failed. RecorderWritePump refused a whole append, incremented its counter and returned - leaving the ledger describing a recording with no gap and the appends either side spliced as though adjacent. That is R611's disease one layer above the buffer R611 cured; a refused append now enqueues its own gap, in stream order. B05 was the mirror image: the buffer was right and the FIXTURE could not reach the answer, because Flush cannot publish while the ready queue still holds the budget. NativeDecodeRibbon had 246 lines of geometry, 16 green laws and TWO of its eight entry points called - a law evaluated on the model cannot fail when the implementation is absent. The surface now draws it, and a new law demands a caller for every entry point: 7 problems against the old tree, none against this one. The chart census: one class, FOUR instances, 24 members to swap Digital Output and 46 to delete the class.";
+        public const string Tag = "R282.677 \u00b7 2026-11-04 \u2014 The guard that pushed an estimate out through the floor it had just passed, and the rate measured off a payload that redefined what a frame is. Six self-test failures closed: two stale SPI clauses, a LIN sync-baud clamp, a dominant-run floor, a Manchester fixture that idled on the level its first half-bit needed, and a UART seam clause that asserted silence. Then the first window of the new phase: the Digital Output chart (rack, servo, DC, stepper) now runs on our own engine, with the centre dashed loop marks and the END-OF-DATA marker as per-frame geometry instead of retained vendor annotations \u2014 same dashes, same colours, same 6 percent pad, plus thinning that reports its own stride. And the decode labels are anchored to their data at last: they were centred in the CLIPPED span, so every zoom slid them off their pulse.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -75,6 +75,6 @@ namespace Enf.OcsFFT.Core
         /// The real mechanism is now check_r674_build_stamp_freshness:
         /// this id must equal the newest round in docs/ledger.json, so a
         /// round that ships without bumping fails the battery.</summary>
-        public const string Id = "R282.676";
+        public const string Id = "R282.677";
     }
 }

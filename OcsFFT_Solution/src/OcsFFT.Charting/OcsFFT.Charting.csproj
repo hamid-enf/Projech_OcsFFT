@@ -66,6 +66,13 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OcsFFT.Core\OcsFFT.Core.csproj" />
+    <!-- R677: the native engine. NativeDigitalLaneChart lives in this
+         assembly beside the vendor control it replaces, so the two
+         coexist while the remaining windows (LogicAnalyzer, PatternOut)
+         are still on SciChart. Without this reference the adapter does
+         not compile at all, and there is no compiler in the agent
+         sandbox to say so, which is exactly why it is written down. -->
+    <ProjectReference Include="..\OcsFFT.Charting.Native\OcsFFT.Charting.Native.csproj" />
   </ItemGroup>
 
 </Project>

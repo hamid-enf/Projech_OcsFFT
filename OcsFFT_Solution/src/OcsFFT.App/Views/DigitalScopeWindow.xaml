@@ -188,7 +188,17 @@
             <!-- ======================= Preview chart (always the centre cell) ======================= -->
             <Grid Grid.Row="2" Grid.Column="2">
                 <!-- Rack/motor preview keeps its own retained capture and view. -->
-                <charting:DigitalLaneChart x:Name="LaneChart" />
+                <!-- R677: OUR ENGINE, NOT THE VENDOR'S. The rack, servo,
+                     DC and stepper previews all land on this one chart,
+                     and it is not a real-time surface, which is why the
+                     owner named it as the first window of the new phase.
+                     NativeDigitalLaneChart is API-compatible over the 24
+                     members this window calls, so the code-behind below
+                     is untouched; the centre dashed loop marks and the
+                     END-OF-DATA marker he named by hand are engine
+                     geometry now (NativeLaneMarks) rather than retained
+                     SciChart annotations. -->
+                <charting:NativeDigitalLaneChart x:Name="LaneChart" />
                 <!-- R66/R238: Rack chart navigation (the Y view scrolls). -->
                 <charting:ZoomToolbar x:Name="LaneZoomBar" HorizontalAlignment="Right"
                                       VerticalAlignment="Top" Margin="0,8,8,0"
@@ -196,7 +206,7 @@
 
                 <!-- Encoder preview owns a separate chart: protocol guides,
                      compact lanes and its zoom can never overwrite Rack data. -->
-                <charting:DigitalLaneChart x:Name="EncoderChart" Visibility="Collapsed" />
+                <charting:NativeDigitalLaneChart x:Name="EncoderChart" Visibility="Collapsed" />
                 <charting:ZoomToolbar x:Name="EncoderZoomBar" HorizontalAlignment="Right"
                                       VerticalAlignment="Top" Margin="0,8,8,0"
                                       VerticalPanEnabled="True" Visibility="Collapsed" />

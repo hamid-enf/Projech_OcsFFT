@@ -11196,12 +11196,33 @@ namespace Enf.OcsFFT.Core
                     { SegmentLength = 1000, SegmentOffset = 925, SegmentStarts = new int[0] };
                 DecoderResult uniformUart = uart.Decode(uniformGap, config);
                 DecoderResult contiguousUart = uart.Decode(explicitNoGap, config);
+                // R677: "Warnings.Count == 0" WAS A CLAIM ABOUT SILENCE, AND
+                // THE DECODER STOPPED BEING SILENT ON PURPOSE.
+                //
+                // AddBitAnnotations now always calls DeclareInferredBitCells,
+                // which states that UART's bit cells are DERIVED from the
+                // configured baud and the observed start edge rather than
+                // measured from a clock line. That declaration is the whole
+                // point of B-7 and it is present on every healthy UART
+                // decode -- so the conjunct was failing on the honesty it
+                // was supposed to be indifferent to.
+                //
+                // What this case actually asserts is that explicit EMPTY
+                // seam metadata means continuous, so what must be absent is
+                // a DISCONTINUITY warning, not every warning. Asserted that
+                // way the clause survives the next honest diagnostic, and
+                // it says out loud which absence it depends on.
+                bool contiguousClean = !contiguousUart.Warnings.Exists(
+                    delegate(string warning) { return warning.Contains("discontinuit"); });
                 SelfTest.Check(uniformUart.Error == null
                     && !uniformUart.Rows.Exists(delegate(DecoderRow row)
                         { return row.StartSeconds < 75 / Fs && row.EndSeconds > 75 / Fs; })
                     && contiguousUart.Error == null && contiguousUart.Rows.Count == 2
-                    && contiguousUart.Warnings.Count == 0,
-                    "LA audit: UART honors uniform seams and explicit empty seam metadata means continuous");
+                    && contiguousClean,
+                    "LA audit: UART honors uniform seams and explicit empty seam metadata means continuous",
+                    "uniform rows=" + uniformUart.Rows.Count
+                        + "; contiguous rows=" + contiguousUart.Rows.Count
+                        + "; contiguous warnings=" + string.Join(" | ", contiguousUart.Warnings.ToArray()));
 
                 uint[] votedStop = BuildStream(StreamBits(new[] { 0x48 }, 8, "none", 1, 3, 2), 100000.0, Fs);
                 votedStop[125] = 0u;
@@ -12958,9 +12979,29 @@ namespace Enf.OcsFFT.Core
                 abortConfig.MapPin("mosi", 1);
                 abortConfig.MapPin("cs", 3);
                 r = spi.Decode(new LogicCapture(abortWords, Fs, 10), abortConfig);
+                // R677: THE WARNING CLAUSE WAS STALE, NOT THE DECODER.
+                // It demanded that EVERY warning mention "bit-cell",
+                // which was true when it was written and stopped being
+                // true in R667, when SPI grew its D1 diagnostics -- the
+                // CS-framed transaction count, the longest transaction,
+                // and the mid-word abort report. The rows were right all
+                // along; the test was failing on diagnostics that did not
+                // exist when the clause was authored.
+                //
+                // A blanket "no other warnings" clause is the weakest
+                // possible thing to say here anyway, because it passes by
+                // the decoder staying SILENT. Replaced with the positive
+                // statement this case actually exists to make: the abort
+                // is REPORTED, with the exact count of bits thrown away.
+                // The three leftover bits are the whole point of the test
+                // and nothing used to check that the user is told about
+                // them.
                 SelfTest.Check(r.Error == null && r.Rows.Count == 1
                     && r.Rows[0].Text == "0x5A 'Z'"
-                    && r.Warnings.TrueForAll(delegate(string warning) { return warning.Contains("bit-cell"); }),
+                    && r.Warnings.Exists(delegate(string warning) {
+                        return warning.Contains("ended mid-word")
+                            && warning.Contains("3 sampled bit(s) were discarded"); })
+                    && r.Warnings.TrueForAll(delegate(string warning) { return warning.StartsWith("SPI D1:"); }),
                     "R104/the CS abort: CS deselects WITHOUT a clock edge and returns — the aborted partial dies AT THE SAMPLE and the next transaction decodes clean (one row, 0x5A 'Z'; the old walk mixed the 3 leftover bits into it)",
                     // R676: print what actually differs. This used to report
                     // only the row COUNT, and the count is the one conjunct
@@ -13005,7 +13046,15 @@ namespace Enf.OcsFFT.Core
                 SelfTest.Check(r.Error == null && r.Rows.Count == 1
                     && r.Rows[0].Text == "0x1234 [non-byte: 16-bit SPI word]" && r.Annotations.Count == 1
                     && r.Annotations[0].Label == "0x1234 [non-byte: 16-bit SPI word]"
-                    && r.Warnings.TrueForAll(delegate(string warning) { return warning.Contains("bit-cell"); }),
+                    // R677: same stale clause as the CS-abort case above.
+                    // Every warning must be an informational D1 diagnostic
+                    // -- that is the real claim, that nothing here reports
+                    // a fault -- and the 16-bit framing must be stated,
+                    // because a 16-bit word silently decoded as two bytes
+                    // is exactly the confusion this option exists to end.
+                    && r.Warnings.Exists(delegate(string warning) {
+                        return warning.Contains("word(s) of 16 bits"); })
+                    && r.Warnings.TrueForAll(delegate(string warning) { return warning.StartsWith("SPI D1:"); }),
                     "R104/the options: an ACTIVE-HIGH CS gating a 16-bit word decodes (0x1234 — the old decoder could not even express it)",
                     // R676: same repair as the abort case above -- the count
                     // matched and the text did not, and the old detail only
@@ -28320,9 +28369,27 @@ VAL_ 300 Bbb 0 ""x"" ;
 
             // A real capture may begin with a long idle at the opposite level,
             // making its first edge the frame boundary rather than a data mid-bit.
+            // R677: THE FIXTURE NEVER CONTAINED THE EDGE THE TEST IS ABOUT.
+            //
+            // The idle level was 1 and the first bit of 0x45 is a zero,
+            // which under IEEE 802.3 puts its FIRST half-bit high as well.
+            // Idle and first half-bit are then the same level, so there is
+            // no transition at the frame boundary at all -- the capture's
+            // first edge, at sample 45, is already the mid-bit. The
+            // "boundary" start mode dutifully discarded it as a boundary
+            // edge, lost the real phase, and every following edge arrived
+            // half a cell from where it was expected: ten resyncs, zero
+            // bits, no rows.
+            //
+            // The decoder was right. A LAW THAT NEVER PRESENTS THE INPUT IT
+            // IS ABOUT IS A LAW ABOUT NOTHING, and this one asked a
+            // boundary-skipping decoder to skip a boundary that was not
+            // there. Idling LOW makes the frame boundary a real edge at
+            // sample 40 and the first mid-bit a real edge at 45, which is
+            // the waveform the option exists for: 16 bits, no resyncs.
             DecoderResult boundaryStart = man.Decode(
                 new LogicCapture(ManchesterBoundaryWire(new[] { 0x45, 0x4E },
-                    "ieee8023", 10, 1), fs, lanes),
+                    "ieee8023", 10, 0), fs, lanes),
                 ManConfigStart("ieee8023", 100000, "boundary"));
             SelfTest.Check(boundaryStart.Error == null && boundaryStart.Rows.Count == 2
                 && boundaryStart.Rows[0].Text == "0x45 'E'"

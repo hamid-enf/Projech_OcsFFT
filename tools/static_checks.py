@@ -19129,6 +19129,251 @@ def check_r676_ribbon_is_pure():
     return problems
 
 
+def check_r677_lane_marks_have_callers_and_a_reader():
+    """R677: every lane-mark entry point is CALLED, and the UI test that
+    proves it draws is actually compiled and run.
+
+    Two halves, both learned the expensive way.
+
+    The census (R676's lesson): NativeLaneMarks could be 200 lines of
+    correct, fully mirrored geometry with the renderer quietly computing
+    its own x positions beside it, and every law would pass. So each
+    public entry point must appear as a call in the surface. Only
+    LoopMarkCount is exempt -- the surface publishes that one as a
+    PROPERTY backed by the same function, which the mirror checks.
+
+    The reader (R675's lesson): LaneMarkUiTests.cs is new public test
+    surface, and a test file nothing compiles is a file that passes
+    forever. It must be in the probe's source list, invoked from Main,
+    and its body must actually touch the members under test -- a
+    registered test whose body is empty is worse than no test, because
+    it reports success.
+    """
+    problems = []
+    marks = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting.Native",
+                         "NativeLaneMarks.cs")
+    surface = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting.Native",
+                           "NativeChartSurface.cs")
+    tests = os.path.join(ROOT, "tools", "NativeChartWpfStubProbe", "LaneMarkUiTests.cs")
+    program = os.path.join(ROOT, "tools", "NativeChartWpfStubProbe", "Program.cs")
+    runner = os.path.join(ROOT, "tools", "NativeChartProbe", "run_linux.py")
+    for path in (marks, surface, tests, program, runner):
+        if not os.path.exists(path):
+            return ["%s is missing" % os.path.basename(path)]
+
+    marks_src = _strip_comments_strings(read_text(marks).decode("utf-8-sig"))
+    body = _strip_comments_strings(read_text(surface).decode("utf-8-sig"))
+    declared = set(re.findall(
+        r"public\s+static\s+[A-Za-z0-9_<>\[\]\?\. ]+?\s+([A-Za-z_]\w*)\s*\(", marks_src))
+    exempt = set(["LoopMarkCount"])
+    for name in sorted(declared - exempt):
+        if not re.search(r"NativeLaneMarks\s*\.\s*%s\s*\(" % re.escape(name), body):
+            problems.append("NativeLaneMarks.%s has no caller in the surface "
+                            "-- modelled, mirrored and never drawn" % name)
+
+    # The reader must be COMPILED...
+    runner_src = read_text(runner).decode("utf-8")
+    if "LaneMarkUiTests.cs" not in runner_src:
+        problems.append("LaneMarkUiTests.cs is not in the probe's source list, "
+                        "so it is never compiled and can never fail")
+    if "NativeLaneMarks.cs" not in runner_src:
+        problems.append("NativeLaneMarks.cs is not in the probe's source list")
+    # ...INVOKED...
+    program_src = _strip_comments_strings(read_text(program).decode("utf-8-sig"))
+    if not re.search(r"\bLaneMarkUiTests\s*\(\s*\)\s*;", program_src):
+        problems.append("LaneMarkUiTests() is never called from the probe's Main")
+    # ...and NOT NEUTERED.
+    tests_src = _strip_comments_strings(read_text(tests).decode("utf-8-sig"))
+    for member in ("SetLoopMarks", "SetDataEnd", "MaxViewSeconds", "LoopMarkStride",
+                   "ZoomToTimeRange"):
+        if not re.search(r"\.%s\b" % re.escape(member), tests_src):
+            problems.append("LaneMarkUiTests never exercises .%s" % member)
+    if tests_src.count("Check(") < 20:
+        problems.append("LaneMarkUiTests has fewer than 20 assertions (%d); a "
+                        "hollowed-out test reports success"
+                        % tests_src.count("Check("))
+    return problems
+
+
+def check_r677_lane_marks_mirror():
+    """R677: the lane-marks mirror is green and still EXECUTES the C#.
+
+    Same guard R676 carries, for the same reason: a mirror that checks
+    its own Python model is a tautology with good manners. This one
+    loads NativeLaneMarks.cs through cs_pure_eval and runs it, and its
+    revert control is on the record -- pad 6%%->5%% costs 5 laws,
+    dropping the thinning costs 4, moving the first mark to 0 costs 1.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r677_lane_marks.py")
+    marks = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting.Native",
+                         "NativeLaneMarks.cs")
+    for path in (mirror, marks):
+        if not os.path.exists(path):
+            return ["%s is missing" % os.path.relpath(path, ROOT)]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "import cs_pure_eval" not in body:
+        problems.append("the R677 mirror no longer executes the C#")
+    if "IMPL = E.load(" not in body:
+        problems.append("the R677 mirror no longer loads the implementation")
+    for name in ("MaxViewSeconds", "LoopStride", "LoopMarkCount", "TryNoDataBand",
+                 "ClampViewStart", "EndLabelRight"):
+        if 'IMPL["%s"]' % name not in body:
+            problems.append("no law executes %s" % name)
+    # The parity direction must be read from the VENDOR, not restated.
+    if "DigitalLaneChart.xaml.cs" not in body and "VENDOR" not in body:
+        problems.append("the mirror no longer compares against the vendor "
+                        "control it is replacing")
+    return problems
+
+
+def check_r677_digital_output_runs_on_our_engine():
+    """R677: the Digital Output window hosts OUR chart, completely.
+
+    The owner's first task of the new phase: the rack / servo / DC /
+    stepper previews share one chart, it is not real-time, so it goes
+    first. "Every option the vendor chart has must exist in ours, or
+    better" -- he named the centre dashed lines and the end/stop
+    markers.
+
+    A swap is only done when THREE things hold together, and each is
+    checked here because any one of them alone passes while the window
+    is broken:
+
+      1. the window instantiates NativeDigitalLaneChart and no longer
+         instantiates the vendor DigitalLaneChart;
+      2. every member the window's code-behind calls on those two
+         instances is declared on the adapter (or inherited from
+         FrameworkElement) -- a swap that compiles is the minimum, and
+         without a compiler in this tree this is the only thing
+         standing in for one;
+      3. the two options he named by hand are real: the loop marks and
+         the data-end marker reach a DRAW call, not merely a setter.
+
+    Point 3 is the one that keeps this honest. SetLoopMarks could store
+    a field forever and every name-based check would pass while the
+    chart drew nothing.
+    """
+    problems = []
+    xaml = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App", "Views",
+                        "DigitalScopeWindow.xaml")
+    adapter = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting",
+                           "Views", "NativeDigitalLaneChart.cs")
+    surface = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting.Native",
+                           "NativeChartSurface.cs")
+    marks = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting.Native",
+                         "NativeLaneMarks.cs")
+    for path in (xaml, adapter, surface, marks):
+        if not os.path.exists(path):
+            return ["%s is missing" % os.path.basename(path)]
+
+    markup = read_text(xaml).decode("utf-8-sig")
+    native_instances = len(re.findall(r"<charting:NativeDigitalLaneChart\b", markup))
+    vendor_instances = len(re.findall(r"<charting:DigitalLaneChart\b", markup))
+    if native_instances != 2:
+        problems.append("DigitalScopeWindow should host 2 native charts "
+                        "(rack + encoder), found %d" % native_instances)
+    if vendor_instances != 0:
+        problems.append("the vendor DigitalLaneChart is still instantiated in "
+                        "DigitalScopeWindow %d time(s)" % vendor_instances)
+
+    # 2. every called member exists on the adapter.
+    inherited = set(["Visibility", "Opacity", "IsEnabled", "Margin", "Width",
+                     "Height", "Focus", "Name"])
+    called = set()
+    views = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App", "Views")
+    for entry in sorted(os.listdir(views)):
+        if not entry.startswith("DigitalScopeWindow") or not entry.endswith(".cs"):
+            continue
+        body = read_text(os.path.join(views, entry)).decode("utf-8-sig")
+        called |= set(re.findall(
+            r"\b(?:LaneChart|EncoderChart)\.([A-Za-z_][A-Za-z0-9_]*)", body))
+    adapter_src = read_text(adapter).decode("utf-8-sig")
+    declared = set(re.findall(
+        r"public\s+(?:event\s+)?[A-Za-z0-9_<>,\.\[\]\?\s]+?\b([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(|\{|=>|;)",
+        adapter_src))
+    for member in sorted(called - declared - inherited):
+        problems.append("the window calls %s on the chart and the native "
+                        "adapter does not declare it" % member)
+    if len(called) < 24:
+        problems.append("only %d chart members are reached from the window; "
+                        "the Digital Output contract is 24 -- a shrunken "
+                        "census would hide a dropped capability" % len(called))
+
+    # 3. the named options are DRAWN, not merely stored.
+    surface_src = _strip_comments_strings(read_text(surface).decode("utf-8-sig"))
+    if not re.search(r"private\s+void\s+DrawLaneMarks\s*\(", surface_src):
+        problems.append("DrawLaneMarks is gone: the loop marks and the "
+                        "end-of-data marker have no renderer")
+    if not re.search(r"DrawLaneMarks\s*\(\s*dc\s*,", surface_src):
+        problems.append("DrawLaneMarks is never called from the render pass, "
+                        "so neither named option reaches the screen")
+    for needed in ("LoopMarksEnabled", "TryNoDataBand", "LoopStride"):
+        if needed not in surface_src:
+            problems.append("the renderer no longer consults "
+                            "NativeLaneMarks.%s" % needed)
+    marks_src = _strip_comments_strings(read_text(marks).decode("utf-8-sig"))
+    if "0.06" not in marks_src:
+        problems.append("the vendor's 6%% no-data pad is gone from "
+                        "NativeLaneMarks; a restored view would land "
+                        "somewhere else than it did on the vendor chart")
+    return problems
+
+
+def check_r677_labels_anchor_to_data_not_viewport():
+    """R677: annotation TEXT is placed from the datum's own time.
+
+    The owner reported it before any test did: zoom in and the hex code
+    walks away from the pulse it names, while the levels stay put. The
+    cause was one expression. x0 and x1 in the guide renderer are
+    CLIPPED to the viewport, and the label was centred between them, so
+    the text was centred in whatever remnant of the band was on screen
+    rather than on the band.
+
+    That is a whole class of defect, not one line: any annotation that
+    positions text from a clipped extent drifts. The law therefore
+    forbids the SHAPE -- text placed from a clipped x -- and requires
+    the projection helper that cannot be clipped by construction.
+
+    It cannot be stated as "ProjectX is called somewhere", because the
+    old expression could sit right beside a correct one. It is stated
+    as: no DrawText argument is computed from the clipped x0/x1 pair,
+    and no DrawText argument is computed from a Rect's Left that came
+    out of the ribbon's clipped layout.
+    """
+    problems = []
+    path = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting.Native",
+                        "NativeChartSurface.cs")
+    if not os.path.exists(path):
+        return ["NativeChartSurface.cs is missing"]
+    body = _strip_comments_strings(read_text(path).decode("utf-8-sig"))
+
+    # The exact drift expression, and the family it belongs to.
+    if re.search(r"x0\s*\+\s*\(\s*x1\s*-\s*x0\s*-\s*text\.Width\s*\)", body):
+        problems.append("a guide label is centred between the CLIPPED x0/x1 "
+                        "again -- it will slide along the trace as the user "
+                        "zooms, which is the defect the owner reported")
+    for clipped in ("layout.Header.Left", "box.Left"):
+        if re.search(r"DrawText\s*\([^;]*%s" % re.escape(clipped), body):
+            problems.append("ribbon text is placed from %s, which is the "
+                            "viewport-clipped box, not the datum's time"
+                            % clipped)
+    if not re.search(r"private\s+double\s+ProjectX\s*\(", body):
+        problems.append("ProjectX is gone; there is no unclipped projection "
+                        "for annotation text to anchor to")
+    # And it must actually be used by the three annotation texts.
+    if len(re.findall(r"ProjectX\s*\(\s*plot\s*,", body)) < 3:
+        problems.append("fewer than three annotation texts anchor through "
+                        "ProjectX -- band label, ribbon header and byte cell "
+                        "all need it")
+
+    # The marker label must not be written across the trace.
+    if re.search(r"DrawText\s*\(\s*label\s*,[^;]*rowHeight\s*\*\s*0\.7", body):
+        problems.append("marker text is back at 0.7 of the lane row, drawn "
+                        "straight through the waveform")
+    return problems
+
+
 def check_r676_ribbon_has_a_caller():
     """R676: EVERY geometry entry point of the ribbon has a real caller.
 
@@ -50481,6 +50726,26 @@ CHECKS.extend([
      "with no caller, and every law about it passed -- a law evaluated on "
      "the model cannot fail when the implementation is absent.",
      check_r676_ribbon_has_a_caller),
+    ("R677: annotation text is positioned from the datum's own time, never "
+     "from the viewport-clipped extent. Centring a label between the clipped "
+     "x0/x1 made the hex code slide along the trace under zoom while the "
+     "levels stayed put -- reported from the bench before any test saw it.",
+     check_r677_labels_anchor_to_data_not_viewport),
+    ("R677: the Digital Output window (rack, servo, DC, stepper) runs on our "
+     "own engine -- both chart instances are native, every one of the 24 "
+     "members its code-behind calls is declared on the adapter, and the two "
+     "options the owner named by hand (the centre dashed loop marks and the "
+     "END-OF-DATA marker) reach a draw call rather than resting in a field.",
+     check_r677_digital_output_runs_on_our_engine),
+    ("R677: the lane-marks mirror holds 47/47 and executes the shipped "
+     "NativeLaneMarks.cs through cs_pure_eval, comparing against the vendor "
+     "control's own constants rather than a restatement of them.",
+     check_r677_lane_marks_mirror),
+    ("R677: every NativeLaneMarks entry point has a caller in the renderer, "
+     "and LaneMarkUiTests.cs -- the differential proof that the marks reach "
+     "the drawing context -- is compiled by the probe, invoked from Main and "
+     "still exercises the members it names.",
+     check_r677_lane_marks_have_callers_and_a_reader),
 ])
 
 

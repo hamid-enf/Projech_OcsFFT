@@ -3,6 +3,58 @@
 **R676.** Every number below is measured from the call sites, not estimated
 from reading the vendor control.
 
+> ## R677 — THE DIGITAL OUTPUT WINDOW IS DONE
+>
+> The survey below is unchanged and still describes the vendor control.
+> What changed is that **the first window named by it has been taken.**
+>
+> `DigitalScopeWindow` — the rack, servo, DC and stepper previews, plus
+> the encoder — now instantiates **`NativeDigitalLaneChart`**, an adapter
+> over `NativeChartSurface` that declares the exact **24 members** this
+> document measured. The window's code-behind was not touched: only the
+> type in the XAML changed.
+>
+> The two options the owner named by hand are engine geometry now, in
+> `NativeLaneMarks.cs`, and they keep the vendor's own numbers so a view
+> saved against the old chart restores to the same picture:
+>
+> | option | vendor | ours |
+> |---|---|---|
+> | centre dashed lines (loop marks) | `VerticalLineAnnotation` each, dash `{2,4}`, `#66C8C8C8`, 1.0 | same dash/colour/width, **plus thinning**: marks closer than 6 px decimate by a whole stride, capped at 256 per frame, and the stride is published |
+> | end / stop marker | line dash `{4,3}` `#F04A4A` 1.5 + `BoxAnnotation` `#2AF04A4A` + `TextAnnotation` | identical, computed per frame; no retained annotation objects |
+> | no-data pad | `NoDataPadFraction = 0.06` | `NativeLaneMarks.NoDataPadFraction = 0.06` |
+> | view clamp | `ClampViewToData` | `NativeLaneMarks.ClampViewStart` |
+>
+> **Why thinning counts as "or better".** The vendor emits one annotation
+> per loop boundary regardless of zoom, so a long design at a wide view
+> stacks hundreds of lines in one pixel column and the plot goes grey.
+> Ours draws a regular subset and **reports the stride** (`LoopMarkStride`,
+> `LoopMarkCount`), so the chart can say *every 10th loop* rather than
+> imply a density the screen cannot carry. An improvement that lied about
+> what it drew would be worse than the vendor's honest wash.
+>
+> **Capabilities added to the engine to make the swap possible** — each
+> was a real hole, found by writing the adapter against the engine rather
+> than by reading it:
+>
+> * `NativeChartSurface.ZoomToTimeRange(start, end)` — the engine could
+>   zoom by a factor and pan by a shift but could not be **told** a
+>   window, so no saved view could be restored.
+> * `NativeChartSurface.ClearProtocolGuides()` — `SetProtocolGuides`
+>   throws on null, so "show the signal with no overlay" was reachable
+>   only by rebuilding the document.
+> * `FakeWpf.Color` gained an alpha channel and `FromArgb`, without which
+>   a translucent fill could not even be expressed in the test harness.
+>
+> **What is NOT done, stated plainly.** `SetProtocolGuide` accepts a
+> `CompiledProtocolPlan` and currently shows **no guides**: translating a
+> plan into `NativeProtocolGuides` tuples is decode semantics, not chart
+> geometry, and inventing that mapping would put confident wrong edges on
+> screen. The adapter exposes `PendingGuidePlan` so the gap is observable
+> instead of silent. `LogicAnalyzerWindow` (34 members) and
+> `PatternOutWindow` (2) still use the vendor control — they are separate
+> windows and separate rounds.
+
 ## 1. There is one chart class, and FOUR instances of it
 
 The brief named two things to port: "the Encoder chart" and "the rack /

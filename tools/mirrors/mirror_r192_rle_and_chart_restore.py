@@ -43,8 +43,17 @@ def main():
     enc = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.Encoders.cs").read_text(encoding="utf-8-sig")
     xaml = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.xaml").read_text(encoding="utf-8-sig")
     assert 'SelectionChanged="OnLaneDockSelectionChanged"' in xaml
-    assert '<charting:DigitalLaneChart x:Name="LaneChart" />' in xaml
-    assert '<charting:DigitalLaneChart x:Name="EncoderChart" Visibility="Collapsed" />' in xaml
+    # R677: the TYPE changed, the CONTRACT did not. This mirror exists to
+    # pin the independent Rack/Encoder chart lifecycle -- two separate
+    # instances so an encoder zoom can never overwrite rack data, the
+    # encoder collapsed until selected. The Digital Output window now
+    # instantiates our own engine instead of the vendor control, which is
+    # the whole point of the new phase; retiring this mirror over a
+    # renamed element would have thrown away a live law to avoid editing
+    # one line of it.
+    assert '<charting:NativeDigitalLaneChart x:Name="LaneChart" />' in xaml
+    assert '<charting:NativeDigitalLaneChart x:Name="EncoderChart" Visibility="Collapsed" />' in xaml
+    assert '<charting:DigitalLaneChart ' not in xaml, "the vendor chart is back in the Digital Output window"
     assert "ProcessLaneDockSelection(LaneDock.SelectedIndex);" in enc
     assert "LaneChart.Visibility = Visibility.Collapsed;" in enc
     assert "EncoderChart.Visibility = Visibility.Visible;" in enc
@@ -56,7 +65,7 @@ def main():
     assert set(lane_chart_calls) == {"Visibility"}, lane_chart_calls
     assert "LaneChart.ClearAll" not in enc and "LaneChart.ShowCapture" not in enc
     assert "_previewSpanSeconds = spanSec;" not in enc
-    print("R192 mirror: RLE tuple semantics + 7 diagnostic assertions + independent Rack/Encoder chart lifecycle PASS")
+    print("R192 mirror: RLE tuple semantics + 7 diagnostic assertions + independent Rack/Encoder chart lifecycle (now on the native engine) PASS")
 
 
 if __name__ == "__main__":

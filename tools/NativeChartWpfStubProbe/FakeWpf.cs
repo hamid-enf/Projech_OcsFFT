@@ -234,8 +234,18 @@ namespace System.Windows.Media
 {
     public struct Color
     {
-        public byte R, G, B;
-        public static Color FromRgb(byte r, byte g, byte b) { return new Color { R = r, G = g, B = b }; }
+        // R677: ALPHA. Real WPF's Color has an A channel and a
+        // FromArgb(a,r,g,b); the stub had neither, so a translucent fill
+        // -- the END-OF-DATA zone is one -- could not even be expressed,
+        // let alone asserted. The fake is an API CONTRACT: when it is
+        // narrower than WPF, product code gets written to the fake and
+        // breaks on the real thing. FromRgb keeps WPF's own behaviour of
+        // producing a fully opaque colour.
+        public byte A, R, G, B;
+        public static Color FromRgb(byte r, byte g, byte b)
+        { return new Color { A = 0xFF, R = r, G = g, B = b }; }
+        public static Color FromArgb(byte a, byte r, byte g, byte b)
+        { return new Color { A = a, R = r, G = g, B = b }; }
     }
     public class Brush { public void Freeze() { } }
     public class SolidColorBrush : Brush

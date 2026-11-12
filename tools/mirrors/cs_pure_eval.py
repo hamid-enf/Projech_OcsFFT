@@ -263,6 +263,55 @@ def convert_ternary(expr):
     return expr
 
 
+def convert_cast(expr):
+    """R677: C# numeric casts.
+
+    '(int)x' TRUNCATES TOWARD ZERO -- it is not floor() and it is not
+    round(). Python's int() truncates toward zero too, so the mapping
+    is exact for the range a chart uses; int(-2.5) is -2 in both. That
+    equivalence is the only reason this is allowed to be a textual
+    substitution rather than a refusal.
+
+    '(double)x' and '(float)x' exist in C# to force a division to be
+    real rather than integral. Python's '/' is already real, so they
+    are dropped -- but see _idiv: INTEGER division is the dangerous
+    direction, and it is refused rather than guessed.
+    """
+    expr = re.sub(r"\((?:int|long)\)\s*", "_trunc", expr, count=0)
+    # '_truncMath.ceil(a)' -> '_trunc(Math.ceil(a))': re-parenthesise so
+    # the cast binds to the whole primary expression that follows it.
+    out, i = [], 0
+    while True:
+        j = expr.find("_trunc", i)
+        if j < 0:
+            out.append(expr[i:])
+            break
+        out.append(expr[i:j])
+        k = j + len("_trunc")
+        if k < len(expr) and expr[k] == "(":
+            # already a parenthesised operand: '(int)(a / b)'
+            out.append("_trunc")
+            i = k
+            continue
+        depth, m = 0, k
+        while m < len(expr):
+            ch = expr[m]
+            if ch in "([":
+                depth += 1
+            elif ch in ")]":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif depth == 0 and ch in "+-*/%,<>=&|?:":
+                break
+            m += 1
+        out.append("_trunc(%s)" % expr[k:m])
+        i = m
+    expr = "".join(out)
+    expr = re.sub(r"\((?:double|float)\)\s*", "", expr)
+    return expr
+
+
 def convert_expr(expr):
     expr = expr.strip()
     for src, dst in CALLS:
@@ -272,6 +321,7 @@ def convert_expr(expr):
     expr = re.sub(r"\bnew\s+Rect\s*\(", "Rect(", expr)
     expr = re.sub(r"\bnew\s+Point\s*\(", "Point(", expr)
     expr = re.sub(r"\bnew\s+(\w+)\s*\(\s*\)", "Struct()", expr)
+    expr = convert_cast(expr)
     expr = convert_ternary(expr)
     expr = expr.replace("&&", " and ").replace("||", " or ")
     expr = re.sub(r"!(?!=)", " not ", expr)
@@ -366,11 +416,19 @@ def convert_statement(stmt):
 
 
 def convert_for(header):
-    """Only the canonical counted loop: 'int i = A; i < B; i++'.
+    """The counted loop: 'int i = A; i < B; i++' or 'i += S'.
 
     A while-loop translation would be wrong the moment the body uses
     'continue' -- C# still runs the increment, Python would not. Rather
-    than translate that incorrectly, refuse it.
+    than translate that incorrectly, refuse anything that is not a
+    counted loop.
+
+    R677: a STRIDE is admitted ('i += stride'), because thinning a
+    decimated series is exactly a counted loop and writing it as
+    'i++' with an inner modulo would have been a worse program for
+    the sake of this translator. The stride is evaluated ONCE, as
+    range() does and as C# does not -- so a body that reassigns the
+    stride variable would diverge, and that is refused below.
     """
     parts = [p.strip() for p in header.split(";")]
     if len(parts) != 3:
@@ -378,15 +436,21 @@ def convert_for(header):
     init = re.match(r"^(?:int|long)\s+(\w+)\s*=\s*(.+)$", parts[0])
     cond = re.match(r"^(\w+)\s*(<|<=)\s*(.+)$", parts[1])
     step = re.match(r"^(\w+)\+\+$", parts[2])
-    if not (init and cond and step):
+    stride = re.match(r"^(\w+)\s*\+=\s*(.+)$", parts[2])
+    if not (init and cond and (step or stride)):
         raise ValueError("non-canonical for-header: %s" % header)
-    if not (init.group(1) == cond.group(1) == step.group(1)):
+    name = step.group(1) if step else stride.group(1)
+    if not (init.group(1) == cond.group(1) == name):
         raise ValueError("for-header variables disagree: %s" % header)
     bound = convert_expr(cond.group(3))
     if cond.group(2) == "<=":
         bound = "(%s) + 1" % bound
-    return "for %s in range(int(%s), int(%s)):" % (
-        init.group(1), convert_expr(init.group(2)), bound)
+    if step:
+        return "for %s in range(int(%s), int(%s)):" % (
+            name, convert_expr(init.group(2)), bound)
+    return "for %s in range(int(%s), int(%s), int(%s)):" % (
+        name, convert_expr(init.group(2)), bound,
+        convert_expr(stride.group(2)))
 
 
 def translate_body(body, indent="    "):
@@ -483,6 +547,7 @@ def load(path, required=()):
 
     lines = ["import math", "from cs_pure_eval import Rect, Point, Struct, NAN",
              "_EMPTY = Rect.Empty",
+             "def _trunc(v): return int(v)",
              "def _isnan(v): return v != v",
              "def _isinf(v): return v in (float('inf'), float('-inf'))",
              ""]
