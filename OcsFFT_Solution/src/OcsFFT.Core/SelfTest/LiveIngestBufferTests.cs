@@ -137,11 +137,31 @@ namespace Enf.OcsFFT.Core
                 if (seam && LogicGap.IsKnown(missing)) { reported += missing; anySeam = true; }
             });
 
-            // Drain, then keep writing: the seam that opens after the refusal
-            // is the one that carries the count.
-            if (!anySeam)
+            // R675: THE DRAIN SCHEDULE IS PART OF THE FIXTURE, and the old one
+            // could not surface the answer it was asking for.
+            //
+            // The budget here is two blocks. Flush() publishes by handing the
+            // fill block over and taking a replacement, so it FAILS whenever
+            // the ready queue is still holding the budget -- that is designed
+            // behaviour, documented on PublishFill. The old fixture wrote four
+            // more blocks (re-filling the budget), flushed ONCE and drained
+            // ONCE, so the block carrying the measured hole never reached the
+            // ready queue and the test read reported=0 against refused=608.
+            //
+            // The buffer was right the whole time: _pendingMissing accumulates
+            // across every refusal and is handed to the next seam block, and
+            // the early return on a failed publish deliberately does NOT clear
+            // it. What was missing was a drain between the write and the
+            // flush, so the budget has room to accept the hand-over.
+            //
+            // Bounded, because a pump that loops until it is happy cannot fail.
+            for (int attempt = 0; attempt < 8 && !anySeam; attempt++)
             {
-                for (int i = 0; i < 4; i++) b.Write(Ramp((uint)(i * 16), 16), 16, false);
+                b.Write(Ramp((uint)(attempt * 16), 16), 16, false);
+                b.DrainTo(delegate(uint[] w, int c, bool seam, long missing)
+                {
+                    if (seam && LogicGap.IsKnown(missing)) { reported += missing; anySeam = true; }
+                });
                 b.Flush();
                 b.DrainTo(delegate(uint[] w, int c, bool seam, long missing)
                 {
@@ -149,9 +169,14 @@ namespace Enf.OcsFFT.Core
                 });
             }
 
-            SelfTest.Check(anySeam && reported > 0 && reported <= refused,
+            // EXACTLY the hole, not merely no more than it. The buffer counts
+            // every refused sample into one running total and hands the whole
+            // of it to the first seam that gets published, so "<= refused"
+            // was leaving the real guarantee untested -- a buffer that
+            // reported a single sample would have satisfied it.
+            SelfTest.Check(anySeam && reported == refused,
                 "R667 (B05): a refusal declares the SIZE of the hole it made, "
-                + "never more than it actually turned away",
+                + "exactly -- every refused sample is accounted for in the seam",
                 "reported=" + reported.ToString(CultureInfo.InvariantCulture)
                 + " refused=" + refused.ToString(CultureInfo.InvariantCulture));
         }

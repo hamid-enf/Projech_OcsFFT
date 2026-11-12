@@ -21,7 +21,11 @@
 //   * EVM rides the unit-power reference: rms(error) / 1.0, in percent
 //     (100x) and dB (20*log10) — the reference is the constellation's
 //     own average power, the standard convention;
-//   * MER = 10*log10(mean|r|^2 / mean|e|^2);
+//   * MER = 10*log10(mean|ref|^2 / mean|e|^2) -- the MEASURED reference
+//     power of the decided points, NOT the received power (R666/SL-15:
+//     received = reference + error, so a received-power ratio is
+//     optimistic by 10log10(1+EVM^2)). EVM and MER are two readings of
+//     one ratio, so MER(dB) == -20log10(EVM) exactly;
 //   * BER is REFERENCE-AIDED ONLY: the caller supplies the known
 //     pattern's labels and the engine counts Gray-label Hamming
 //     distance over N*k bits. Without a reference BER is NaN — never

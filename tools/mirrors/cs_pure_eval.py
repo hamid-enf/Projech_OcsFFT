@@ -84,6 +84,24 @@ class Rect(object):
 Rect.Empty = Rect(_empty=True)
 
 
+class Point(object):
+    """WPF's Point. Value equality, because a law that compares two
+    endpoints must be able to say they are the same endpoint."""
+    __slots__ = ("X", "Y")
+
+    def __init__(self, x=0.0, y=0.0):
+        self.X, self.Y = x, y
+
+    def __eq__(self, other):
+        return isinstance(other, Point) and self.X == other.X and self.Y == other.Y
+
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
+    def __repr__(self):
+        return "Point(%g, %g)" % (self.X, self.Y)
+
+
 class Struct(object):
     """A flat C# struct: fields appear as they are assigned."""
 
@@ -252,6 +270,7 @@ def convert_expr(expr):
     expr = expr.replace("double.NaN", "NAN")
     expr = expr.replace("Rect.Empty", "_EMPTY")
     expr = re.sub(r"\bnew\s+Rect\s*\(", "Rect(", expr)
+    expr = re.sub(r"\bnew\s+Point\s*\(", "Point(", expr)
     expr = re.sub(r"\bnew\s+(\w+)\s*\(\s*\)", "Struct()", expr)
     expr = convert_ternary(expr)
     expr = expr.replace("&&", " and ").replace("||", " or ")
@@ -262,6 +281,32 @@ def convert_expr(expr):
     if "new " in expr:
         raise ValueError("unsupported 'new' in expression: %s" % expr)
     return re.sub(r"\s+", " ", expr).strip()
+
+
+def _splits(text):
+    """Split 'a = x, b = y' at TOP-LEVEL commas only; [] when there is
+    just one declarator. Commas inside a call's argument list or inside
+    brackets belong to that call, not to the declaration."""
+    depth, parts, start = 0, [], 0
+    for i, ch in enumerate(text):
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(text[start:i])
+            start = i + 1
+    if not parts:
+        return []
+    parts.append(text[start:])
+    return [p.strip() for p in parts if p.strip()]
+
+
+def convert_statement_declarator(piece):
+    bits = re.match(r"^(\w+)\s*=\s*(.*)$", piece, re.S)
+    if not bits:
+        raise ValueError("unsupported declarator: %s" % piece)
+    return "%s = %s" % (bits.group(1), convert_expr(bits.group(2)))
 
 
 def convert_statement(stmt):
@@ -294,6 +339,16 @@ def convert_statement(stmt):
         rest = stmt[close + 1:].strip()
         return ("CTRL", head.group(1), stmt[stmt.index("(") + 1:close],
                 rest if rest else None)
+    # A MULTI-DECLARATOR IS NOT A TUPLE. "double lo = a, hi = b;" used to
+    # fall through to the single-declarator rule, which kept "lo" and
+    # handed the rest to convert_expr -- producing "lo = a, hi = b", a
+    # perfectly valid Python TUPLE assignment that binds lo to a 2-tuple
+    # and never creates hi at all. It did not crash at translation time;
+    # it crashed, or worse quietly computed nonsense, only when the
+    # method was called. Split them, or refuse.
+    decl = re.match(r"^(?:%s)\s+(\w+\s*=.*)$" % "|".join(TYPES), stmt, re.S)
+    if decl and _splits(decl.group(1)):
+        return [convert_statement_declarator(d) for d in _splits(decl.group(1))]
     decl = re.match(r"^(?:%s)\s+(\w+)\s*=\s*(.*)$" % "|".join(TYPES), stmt, re.S)
     if decl:
         return "%s = %s" % (decl.group(1), convert_expr(decl.group(2)))
@@ -370,6 +425,10 @@ def translate_body(body, indent="    "):
                 nxt = convert_statement(inline)
                 if isinstance(nxt, tuple):
                     raise ValueError("nested inline control flow: %s" % piece)
+                if isinstance(nxt, list):
+                    raise ValueError(
+                        "brace-less multi-declarator: %s -- it would need "
+                        "two indented lines where the grammar allows one" % piece)
                 out.append(stack[-1] + "    " + nxt)
                 i += 1
                 continue
@@ -378,13 +437,21 @@ def translate_body(body, indent="    "):
                 nxt = convert_statement(pieces[i + 1])
                 if isinstance(nxt, tuple):
                     raise ValueError("brace-less nested control flow: %s" % piece)
+                if isinstance(nxt, list):
+                    raise ValueError(
+                        "brace-less multi-declarator: %s -- it would need "
+                        "two indented lines where the grammar allows one" % piece)
                 out.append(stack[-1] + "    " + nxt)
                 i += 2
                 continue
             pending.append(keyword)
             i += 1
             continue
-        emit(converted)
+        if isinstance(converted, list):
+            for one in converted:
+                emit(one)
+        else:
+            emit(converted)
         i += 1
     return "\n".join(out)
 
@@ -414,7 +481,7 @@ def load(path, required=()):
     with open(path, encoding="utf-8-sig") as handle:
         source = strip_comments(handle.read())
 
-    lines = ["import math", "from cs_pure_eval import Rect, Struct, NAN",
+    lines = ["import math", "from cs_pure_eval import Rect, Point, Struct, NAN",
              "_EMPTY = Rect.Empty",
              "def _isnan(v): return v != v",
              "def _isinf(v): return v in (float('inf'), float('-inf'))",
@@ -426,13 +493,40 @@ def load(path, required=()):
     found = []
     for match in SIGNATURE.finditer(source):
         name, params = match.group(1), match.group(2)
-        names = []
+        names, outs = [], []
         for param in [p.strip() for p in params.split(",") if p.strip()]:
-            names.append(param.split()[-1])
+            # An `out` parameter is not an input. C# hands the caller a
+            # value through it, so the transliteration must hand one back
+            # too -- a model that silently dropped them would evaluate
+            # every TryX method on its bool alone and never once look at
+            # the geometry the method exists to produce.
+            if param.split()[0] in ("out", "ref"):
+                outs.append(param.split()[-1])
+                if param.split()[0] == "ref":
+                    names.append(param.split()[-1])
+            else:
+                names.append(param.split()[-1])
         body_open = source.index("{", match.end() - 1)
         body = source[body_open + 1:match_brace(source, body_open)]
         lines.append("def %s(%s):" % (name, ", ".join(names)))
         translated = translate_body(body)
+        if outs:
+            # Seed them, so a path that returns before assigning one is a
+            # NameError here rather than a silent None downstream.
+            seed = "".join("    %s = None\n" % o for o in outs)
+            tail = ", ".join(outs)
+            rebuilt = []
+            for line in translated.split("\n"):
+                stripped = line.strip()
+                if stripped == "return":
+                    rebuilt.append("%sreturn (None, %s)"
+                                   % (line[:len(line) - len(line.lstrip())], tail))
+                elif stripped.startswith("return "):
+                    pad = line[:len(line) - len(line.lstrip())]
+                    rebuilt.append("%sreturn (%s, %s)" % (pad, stripped[7:], tail))
+                else:
+                    rebuilt.append(line)
+            translated = seed + "\n".join(rebuilt)
         lines.append(translated if translated.strip() else "    pass")
         lines.append("")
         found.append(name)

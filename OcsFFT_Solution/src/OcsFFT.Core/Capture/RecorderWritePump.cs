@@ -202,6 +202,25 @@ namespace Enf.OcsFFT.Core.Capture
                     _refusedSamples += count;
                     _refusedAppends++;
                     _stallEvents++;
+                    // R675 (B05's disease, one layer up): AND DECLARE THE
+                    // HOLE. This branch used to count the refusal and
+                    // return, which left the ledger describing a recording
+                    // that never had a gap -- the samples simply vanished
+                    // and the two appends on either side were spliced
+                    // together as though adjacent. That is the exact fault
+                    // R611 fixed inside LiveIngestBuffer and R667 then
+                    // taught to report its SIZE; the pump sitting above it
+                    // still had the original bug. Counting a loss is not
+                    // the same as declaring one.
+                    //
+                    // The gap is enqueued IN STREAM ORDER, between the
+                    // append before it and the append after it, which is
+                    // the only placement that means anything. It costs no
+                    // backlog bytes and so can never itself be refused --
+                    // turning a known hole into an unknown one would be
+                    // strictly worse than the hole.
+                    _queue.Enqueue(new Item { Samples = null, Count = 0, Missing = count });
+                    Monitor.PulseAll(_gate);
                     return count;
                 }
 

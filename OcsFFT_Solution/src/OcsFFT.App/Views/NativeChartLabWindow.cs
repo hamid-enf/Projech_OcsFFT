@@ -61,6 +61,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _palette;
         private readonly Button _grid;
         private readonly Button _chrome;   // R675: the frame toggle
+        private readonly Button _ribbon;   // R676: the decode-ribbon toggle
         private readonly Button _border;
         private readonly Button _annotations;
         private readonly WrapPanel _displayOptions;
@@ -467,6 +468,16 @@ namespace Enf.OcsFFT.App.Views
                 }
                 UpdateDisplayControls();
             };
+            // R676: the decode ribbon. The vendor chart draws a frame
+            // header and a row of byte cells above every decoded frame;
+            // this engine had the geometry for it and no caller. Off by
+            // default for the same reason as the frame: it draws inside
+            // the plot and moves what is already pinned there.
+            _ribbon = Button("Ribbon: OFF");
+            _ribbon.ToolTip = "Per-frame decode ribbon: a header naming the frame and a cell "
+                + "for each byte, with green frame boundaries and blue byte boundaries. "
+                + "Needs protocol guides loaded.";
+            _ribbon.Click += delegate { _chart.ToggleDecodeRibbon(); UpdateDisplayControls(); };
             _grid = Button("Grid: ON"); _grid.Click += delegate { _chart.ToggleGrid(); };
             _border = Button("Border: ON"); _border.Click += delegate { _chart.ToggleBorder(); };
             _annotations = Button("TEST marks: OFF");
@@ -476,7 +487,8 @@ namespace Enf.OcsFFT.App.Views
             _displayOptions.Children.Add(gutterLess); _displayOptions.Children.Add(gutterMore); _displayOptions.Children.Add(_gutterLabel);
             _displayOptions.Children.Add(_analogMode); _displayOptions.Children.Add(_palette);
             _displayOptions.Children.Add(_grid); _displayOptions.Children.Add(_border);
-            _displayOptions.Children.Add(_chrome); _displayOptions.Children.Add(_annotations);
+            _displayOptions.Children.Add(_chrome); _displayOptions.Children.Add(_ribbon);
+            _displayOptions.Children.Add(_annotations);
             Grid.SetRow(_displayOptions, 3);
             root.Children.Add(_displayOptions);
 
@@ -1565,6 +1577,7 @@ namespace Enf.OcsFFT.App.Views
             _palette.Content = "Palette: " + _chart.PaletteName;
             _grid.Content = "Grid: " + (_chart.ShowGrid ? "ON" : "OFF");
             _chrome.Content = "Frame: " + (_chart.ChromeEnabled ? "ON" : "OFF");
+            _ribbon.Content = "Ribbon: " + (_chart.DecodeRibbonVisible ? "ON" : "OFF");
             _border.Content = "Border: " + (_chart.ShowBorder ? "ON" : "OFF");
             _annotations.Content = "TEST marks: " + (_chart.AnnotationCount == 0 ? "OFF" : "ON");
             _annotations.IsEnabled = !_chart.IsXy;

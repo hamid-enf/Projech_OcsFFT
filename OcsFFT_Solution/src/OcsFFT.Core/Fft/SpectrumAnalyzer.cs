@@ -300,8 +300,22 @@ namespace Enf.OcsFFT.Core.Fft
                     bool rightOk = k == db.Length - 1 || db[k] >= db[k + 1];
                     bool strict = (k > 0 && db[k] > db[k - 1])
                         || (k < db.Length - 1 && db[k] > db[k + 1]);
-                    if (leftOk && rightOk && strict
-                        && k > dcGuardBins) maxima.Add(k);   // R653 (A08): the DC pocket is not a candidate
+                    // R676: A ZERO GUARD MUST GUARD NOTHING. R653 wrote
+                    // "k > dcGuardBins", which excludes bin 0 even when the
+                    // guard is zero -- so DC stopped being a candidate on
+                    // the three-argument overload too, whose own comment
+                    // promises "a zero guard IS the old behaviour, bin for
+                    // bin". It was not. The single-element branch twelve
+                    // lines above already reads the zero case correctly
+                    // ("if (dcGuardBins <= 0) maxima.Add(0)"), so the two
+                    // halves of one method disagreed about what a zero
+                    // guard means, and the longer half was wrong.
+                    //
+                    // The guard's purpose is DC's LEAKAGE SKIRT, bins
+                    // 1..ceil(ENBW). Asking for no skirt guard cannot
+                    // sensibly also discard the DC bin itself.
+                    bool guarded = dcGuardBins > 0 && k <= dcGuardBins;
+                    if (leftOk && rightOk && strict && !guarded) maxima.Add(k);
                 }
             }
             maxima.Sort(delegate(int x, int y) { return db[y].CompareTo(db[x]); });

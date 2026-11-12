@@ -19044,6 +19044,134 @@ def check_r674_stroke_sink_single_projection():
     return problems
 
 
+def check_r676_ribbon_mirror():
+    """R676: the decode ribbon's mirror must be green, and must still be
+    executing the shipped C# rather than its own model.
+
+    Same failure mode R675 paid for: a mirror whose laws are evaluated
+    against a Python re-derivation passes while the implementation
+    rots. This one loads NativeDecodeRibbon.cs through cs_pure_eval and
+    runs it; the hand-written model survives only as the differential.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r676_decode_ribbon.py")
+    ribbon = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting.Native",
+                          "NativeDecodeRibbon.cs")
+    for path in (mirror, ribbon):
+        if not os.path.exists(path):
+            return ["%s is missing" % os.path.relpath(path, ROOT)]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "import cs_pure_eval" not in body:
+        problems.append("the R676 mirror no longer executes the C#")
+    if 'IMPL = E.load(' not in body:
+        problems.append("the R676 mirror no longer loads the implementation")
+    # The differential law must drive the real thing, not the model.
+    if 'IMPL["Compute"]' not in body:
+        problems.append("L1 no longer calls the transliterated Compute")
+    for name in ("TrySpan", "TryCell", "LabelWidth", "TryFrameEdge", "TryByteEdge"):
+        if 'IMPL["%s"]' % name not in body:
+            problems.append("no law executes %s" % name)
+    return problems
+
+
+def check_r676_label_is_elided_never_dropped():
+    """R676: a guide label that does not fit is ELIDED, never skipped.
+
+    The surface used to guard the draw with the text's own width, so a
+    band too narrow for its whole label rendered as an empty box. The
+    user could see that something had been decoded and could not see
+    what. The vendor chart being replaced elides instead, which keeps
+    the protocol, the preset and the leading bytes visible.
+
+    This law watches for the return of the width-guarded draw, because
+    it is a two-line change that looks like a tidy-up.
+    """
+    problems = []
+    path = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting.Native",
+                        "NativeChartSurface.cs")
+    if not os.path.exists(path):
+        return ["NativeChartSurface.cs is missing"]
+    body = _strip_comments_strings(read_text(path).decode("utf-8-sig"))
+    if re.search(r"x1\s*-\s*x0\s*>=\s*text\.Width", body):
+        problems.append("the guide label draw is width-guarded again -- a "
+                        "label that does not fit is being DROPPED, which "
+                        "renders an empty band and tells the user nothing")
+    if "NativeDecodeRibbon.LabelWidth" not in body:
+        problems.append("the guide label no longer asks the ribbon how much "
+                        "room it has")
+    if "TextTrimming.CharacterEllipsis" not in body:
+        problems.append("the guide label is no longer elided")
+    return problems
+
+
+def check_r676_ribbon_is_pure():
+    """R676: the ribbon stays executable without a screen.
+
+    Its whole value as a checked component is that an independent model
+    can run it. One VisualTreeHelper call would end that, and the law
+    that depends on it would quietly become a law about nothing.
+    """
+    problems = []
+    path = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting.Native",
+                        "NativeDecodeRibbon.cs")
+    if not os.path.exists(path):
+        return ["NativeDecodeRibbon.cs is missing"]
+    body = _strip_comments_strings(read_text(path).decode("utf-8-sig"))
+    for name in ("DateTime", "Stopwatch", "VisualTreeHelper", "DrawingContext",
+                 "ActualWidth", "ActualHeight", "Dispatcher", "Random"):
+        if re.search(r"\b%s\b" % re.escape(name), body):
+            problems.append("the ribbon reads %s; it is no longer pure" % name)
+    if "NativeDecodeRibbon.cs" not in read_text(
+            os.path.join(ROOT, "tools", "NativeChartProbe", "run_linux.py")
+    ).decode("utf-8"):
+        problems.append("the ribbon is not in the Linux probe build, so no "
+                        "probe can ever exercise it")
+    return problems
+
+
+def check_r676_ribbon_has_a_caller():
+    """R676: EVERY geometry entry point of the ribbon has a real caller.
+
+    This is the law whose absence let the whole feature sit unbuilt.
+    NativeDecodeRibbon shipped as 246 lines of carefully reasoned,
+    fully mirrored geometry -- Compute, TrySpan, TryCell, TryFrameEdge,
+    TryByteEdge -- and the surface called exactly two of its helpers.
+    Every law about it passed. The mirror was green. The feature did
+    not exist, because A LAW EVALUATED ON THE MODEL CANNOT FAIL WHEN
+    THE IMPLEMENTATION IS ABSENT, and an unused model is indistinguishable
+    from a working one if nothing ever asks who calls it.
+
+    The existing purity law made this worse, not better: it proved the
+    geometry could run without a screen, which is exactly the property
+    a dead file has in abundance.
+
+    So the census is on the IMPLEMENTATION side. For each entry point,
+    the surface must contain a call to it. Checking that the method
+    merely EXISTS would be satisfied by the very state this law exists
+    to forbid.
+    """
+    problems = []
+    ribbon = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting.Native",
+                          "NativeDecodeRibbon.cs")
+    surface = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting.Native",
+                           "NativeChartSurface.cs")
+    for path in (ribbon, surface):
+        if not os.path.exists(path):
+            return [os.path.basename(path) + " is missing"]
+    declared = set(re.findall(r"public\s+static\s+[A-Za-z0-9_<>\[\]\?\. ]+?\s+([A-Za-z_]\w*)\s*\(",
+                              _strip_comments_strings(read_text(ribbon).decode("utf-8-sig"))))
+    body = _strip_comments_strings(read_text(surface).decode("utf-8-sig"))
+    for name in sorted(declared):
+        if not re.search(r"NativeDecodeRibbon\s*\.\s*%s\s*\(" % re.escape(name), body):
+            problems.append("NativeDecodeRibbon.%s has no caller in the surface "
+                            "-- it is modelled, mirrored and never drawn" % name)
+    # And the ribbon must be reachable at all: a private draw method that
+    # nothing invokes is the same defect one level up.
+    if not re.search(r"\bDrawDecodeRibbon\s*\(\s*dc\s*,", body):
+        problems.append("DrawDecodeRibbon is never invoked from the render pass")
+    return problems
+
+
 def check_r675_chrome_mirror():
     """R675: the frame mirror and its revert control must both be green.
 
@@ -29787,7 +29915,16 @@ def check_r175_honest_workbench():
             problems.append("R175: MainWindow.xaml.cs missing %r" % token)
 
     cards = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
-    if "R175: Honest Workbench classifies all 27 rail instruments" not in cards:
+    # R676: 27 -> 26. THE FIFTH PIN OF ONE COUNT, and the fourth to be
+    # found after the deletion that moved it. R675 retired a SIM
+    # instrument and swept the tree for its NAME; this needle contains no
+    # instrument name at all, only the total. The card's own parenthetical
+    # (7 HW + 5 LIVE + 9 FILE + 5 SIM) sums to 26, and the assertion it
+    # describes checks exactly those four ground-truth tiers -- the 27th
+    # rail is the DevelopmentLab instrument, which that assertion has
+    # never covered. So 26 is not a smaller 27, it is the right number for
+    # this sentence.
+    if "R175: Honest Workbench classifies all 26 rail instruments" not in cards:
         problems.append("R175: SelfTestCases.cs missing R175 Honest Workbench card")
 
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
@@ -44274,7 +44411,7 @@ CHECKS.extend([
     ("R174.10 the rate-range and max-performance round (the board window named on screen + a custom-rate box + the held-down state that is not busy)", check_r174_10_rate_range),
     ("R174.11 Logic Analyzer startup crash fix (error.txt NRE in OnRateChanged during InitializeComponent) + pure non-reentrant rate preset/custom sync + Max-performance hold release on window close + solution-wide XAML init-order guard + BuildInfo/App.csproj carrier parity (0.1.288 == R282.288). Mirror: mirror_r174_11_rate_and_init.py (8)", check_r174_11_crash_and_carrier_parity),
     ("R174.12 Real-Silicon STM32H743 Logic Analyzer bench fix (13 real pins excluding PH10=TIM5_CH1 + dead Port D fix across la_disarm latch, DMAMUX1 TIM4_UP/TIM4_CH1 separation, 0x0000FFF0 2-bit GPIO mask, and D-Cache/FIFO bursts + 240 MHz TIM4 exact integer-divisor quantization + Oscilloscope-style dual-selector & dual-slider rate control 10 kS/s..10/20 MS/s + left-rail 7 Port H vs 6 Port D badges + ENF_CMD_LOGIC_MAXPERF 0x20 hardware+software quiesce). Mirror: mirror_r174_12_silicon_bench.py (12)", check_r174_12_silicon_bench),
-    ("R175 Honest Workbench Shell & Simulation Mode Quarantine (4 ground-truth provenance tiers HW/LIVE/FILE/SIM across all 27 rail instruments + default rail quarantine of synthetic demo windows behind ShowSimInstrumentsCheck/MenuShowSimInstruments + retired PatternOut redirection to DigitalScope). Mirror: mirror_r175_honest_workbench.py (8)", check_r175_honest_workbench),
+    ("R175 Honest Workbench Shell & Simulation Mode Quarantine (4 ground-truth provenance tiers HW/LIVE/FILE/SIM across all 26 rail instruments + default rail quarantine of synthetic demo windows behind ShowSimInstrumentsCheck/MenuShowSimInstruments + retired PatternOut redirection to DigitalScope). Mirror: mirror_r175_honest_workbench.py (8)", check_r175_honest_workbench),
     ("R176 + R177 Signal Lab real STM32H743 PA4/PA5 DAC output + SetDacSync, Mixed Signal MSO board-profile LA + ScopeTapHub + .enfcap alignment, Measurement Suite live ScopeTapHub + .enfcap true-rate analysis (21 real rail instruments), and R174.11 PresetRatesHz 12-entry SelfTest alignment. Mirror: mirror_r176_r177_real_streams.py (10)", check_r176_r177_real_streams),
     ("R177a + R178 MixedSignalWindow SetLanePortGroup 5-arg CS7036 fix + whole-solution Charting facade call-arity static check + zero-warning net10.0 SYSLIB0051/CA1416 pragmas + Python SDK .enfcap v2 UnifiedCapture parity (sdk/python/test_reader.py, 20 tests)", check_r177a_r178_charting_arity_and_sdk_v2),
     ("R179 Four-Instrument Bench Overhaul: Logic Analyzer contiguous live pipeline + 8192-word firmware scan, Signal Lab 4-mode view + math engine + cycle continuity + retired Digital Timing, Mixed Signal duration/sample depth + 2D pan/zoom + MSO correlation, and Measurement Suite 3-column workbench + thresholded DeepMeasure + SI Trend axes. Mirror: mirror_r179_bench_overhaul.py (14)", check_r179_bench_overhaul),
@@ -50324,6 +50461,26 @@ CHECKS.extend([
      "that made it, because a retired feature left in the tree is one "
      "somebody wires back up by accident.",
      check_r675_static_io_retired),
+    (     "R676: the decode ribbon's mirror must execute the shipped C#, not a "
+     "Python re-derivation of it. R675 paid for this lesson once: a model "
+     "that only consults itself passed 16/16 while seven deliberate "
+     "defects sat untouched in the implementation.",
+     check_r676_ribbon_mirror),
+    (     "R676: a guide label that does not fit is ELIDED, never dropped. The "
+     "old draw was guarded by the text's own width, so a narrow band "
+     "rendered empty -- the user could see that something had decoded and "
+     "could not see what. An ellipsis still carries the protocol, the "
+     "preset and the leading bytes.",
+     check_r676_label_is_elided_never_dropped),
+    (     "R676: the ribbon's geometry stays pure. It is checkable only while "
+     "an independent model can execute it without a screen, and this "
+     "sandbox has no compiler to notice when that stops being true.",
+     check_r676_ribbon_is_pure),
+    ("R676: every entry point of the ribbon's geometry is actually CALLED "
+     "by the surface. The file shipped fully modelled and fully mirrored "
+     "with no caller, and every law about it passed -- a law evaluated on "
+     "the model cannot fail when the implementation is absent.",
+     check_r676_ribbon_has_a_caller),
 ])
 
 

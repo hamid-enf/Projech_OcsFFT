@@ -12962,7 +12962,16 @@ namespace Enf.OcsFFT.Core
                     && r.Rows[0].Text == "0x5A 'Z'"
                     && r.Warnings.TrueForAll(delegate(string warning) { return warning.Contains("bit-cell"); }),
                     "R104/the CS abort: CS deselects WITHOUT a clock edge and returns — the aborted partial dies AT THE SAMPLE and the next transaction decodes clean (one row, 0x5A 'Z'; the old walk mixed the 3 leftover bits into it)",
-                    r.Error ?? (r.Rows.Count + " rows"));
+                    // R676: print what actually differs. This used to report
+                    // only the row COUNT, and the count is the one conjunct
+                    // that was already correct -- so a failing run said
+                    // "1 rows", which is exactly what the assertion asked
+                    // for, and the reader learned nothing. A detail that
+                    // cannot discriminate between the conditions it ANDs
+                    // together costs a whole round to re-diagnose.
+                    r.Error ?? (r.Rows.Count + " rows; [0]="
+                        + (r.Rows.Count > 0 ? r.Rows[0].Text : "<none>")
+                        + "; warnings=" + string.Join(" | ", r.Warnings.ToArray())));
             }
 
             // ---- R104 (S17b-03): cs-polarity + the word size ------------
@@ -12998,7 +13007,13 @@ namespace Enf.OcsFFT.Core
                     && r.Annotations[0].Label == "0x1234 [non-byte: 16-bit SPI word]"
                     && r.Warnings.TrueForAll(delegate(string warning) { return warning.Contains("bit-cell"); }),
                     "R104/the options: an ACTIVE-HIGH CS gating a 16-bit word decodes (0x1234 — the old decoder could not even express it)",
-                    r.Error ?? (r.Rows.Count + " rows"));
+                    // R676: same repair as the abort case above -- the count
+                    // matched and the text did not, and the old detail only
+                    // printed the count.
+                    r.Error ?? (r.Rows.Count + " rows; [0]="
+                        + (r.Rows.Count > 0 ? r.Rows[0].Text : "<none>")
+                        + "; annotations=" + r.Annotations.Count
+                        + "; warnings=" + string.Join(" | ", r.Warnings.ToArray())));
 
                 int w24 = 15 + 24 * 10 + 15;
                 var words24 = new uint[w24];
@@ -23802,7 +23817,15 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(syncErr.Error == null && syncErr.Rows.Count == 1
                 && syncErr.Rows[0].Kind == "error"
                 && syncErr.Rows[0].Text == "LIN sync byte is 0x54 (expected 0x55)",
-                "lin sync error: 0x54 -> an honest error row");
+                "lin sync error: 0x54 -> an honest error row",
+                // R676: this assertion shipped with NO detail at all, so a
+                // failing run printed its title and nothing else. Three
+                // separate conditions, one line of output, no way to tell
+                // which gave way.
+                syncErr.Error ?? (syncErr.Rows.Count + " rows; [0]="
+                    + (syncErr.Rows.Count > 0
+                        ? syncErr.Rows[0].Kind + " '" + syncErr.Rows[0].Text + "'"
+                        : "<none>")));
             int[] badPid = { 0x55, 0xD0, 0x2A, 0x01, ckClassic };
             DecoderResult pidErr = lin.Decode(
                 new LogicCapture(LinWire(new[] { badPid }), fs, lanes), LinConfig(baud));
@@ -23970,7 +23993,7 @@ VAL_ 300 Bbb 0 ""x"" ;
                     new DecoderConfig()).Error != null,
                 "onewire refusals: a bad slot-us, a bad reset-us, an unmapped pin -> honest Errors (no throw)");
             var fuzzRandom = new Random(20260923);
-            int fuzzProblems = 0;
+            int fuzzProblems = 0; string fuzzFirst = null;
             for (int round = 0; round < 12; round++)
             {
                 var words = new uint[4096];
@@ -23978,21 +24001,36 @@ VAL_ 300 Bbb 0 ""x"" ;
                 var capture = new LogicCapture(words, fs, lanes);
                 DecoderResult a = lin.Decode(capture, LinConfig(baud));
                 DecoderResult b = wire.Decode(capture, WireConfig());
+                // R676: SAY WHICH PROBLEM. A bare count cannot distinguish a
+                // decoder that threw from one that produced a row reaching
+                // past the end of the capture, and those are different bugs
+                // with different fixes. The owner's log read "5 problems" and
+                // that was the whole diagnosis.
                 foreach (DecoderResult run in new[] { a, b })
                 {
-                    if (run.Error != null) { fuzzProblems++; continue; }
+                    if (run.Error != null)
+                    {
+                        fuzzProblems++;
+                        if (fuzzFirst == null) fuzzFirst = "error: " + run.Error;
+                        continue;
+                    }
                     foreach (DecoderRow row in run.Rows)
                     {
                         if (row.StartSeconds < 0 || row.EndSeconds > words.Length / fs + 1e-9)
                         {
                             fuzzProblems++;
+                            if (fuzzFirst == null)
+                                fuzzFirst = "span " + row.StartSeconds.ToString("G6", CultureInfo.InvariantCulture)
+                                    + ".." + row.EndSeconds.ToString("G6", CultureInfo.InvariantCulture)
+                                    + " outside 0.." + (words.Length / fs).ToString("G6", CultureInfo.InvariantCulture)
+                                    + " (" + row.Kind + " '" + row.Text + "')";
                         }
                     }
                 }
             }
             SelfTest.Check(fuzzProblems == 0,
                 "lin/onewire fuzz: 12 random captures x 2 decoders - zero errors, every row span inside the capture",
-                fuzzProblems + " problems");
+                fuzzProblems + " problems; first = " + (fuzzFirst ?? "<none>"));
         }
 
         // ---- fixtures (the mirror's builders, transcribed 1:1) -----------------
@@ -37123,10 +37161,32 @@ steps:
                 && perfect.MerDb == double.PositiveInfinity,
                 "EVM rides the unit-power reference (100·sqrt(2)·0.01 = 1.41421…%); a zero error reads the honest infinities");
 
-            double pr = (r5 + 0.01) * (r5 + 0.01) * 2;
+            // R676: THIS ASSERTION WAS LEFT BEHIND BY R666 (SL-15).
+            //
+            // R666 deliberately moved MER off the RECEIVED power and onto
+            // the measured REFERENCE power, because received = reference +
+            // error and the old ratio therefore carried a built-in optimism
+            // of 10log10(1 + EVM^2). On this toy that is +0.1220 dB --
+            // small, consistently flattering, and exactly the kind of error
+            // that never looks wrong on a screen.
+            //
+            // The implementation changed; this test and the file header did
+            // not, so the suite went on asserting the law R666 had just
+            // repealed. SAME ESCAPE AS THE R675 TIER COUNT: a change sweeps
+            // the code it touches and misses the places that restate the
+            // old rule in their own words.
+            //
+            // The real invariant R666 established is stronger than either
+            // formula, so it is what gets pinned: EVM and MER are two
+            // readings of ONE ratio, hence MER(dB) == -20log10(EVM)
+            // EXACTLY. Pinning the identity instead of a hand-computed
+            // constant means the next person to move the reference cannot
+            // change one without the other.
             SelfTest.Check(
-                Math.Abs(evm.MerDb - 10 * Math.Log10(pr / 2e-4)) < 1e-12,
-                "MER = 10·log10(mean|r|²/mean|e|²) on the same toy");
+                Math.Abs(evm.MerDb - 10 * Math.Log10(1.0 / 2e-4)) < 1e-12
+                && Math.Abs(evm.MerDb - (-20.0 * Math.Log10(evm.EvmRms))) < 1e-12,
+                "MER = 10·log10(mean|ref|²/mean|e|²) on the same toy, "
+                + "and it is exactly -20log10(EVM) — one ratio, two readings");
 
             ModulationResult ber = ModulationMath.Analyze(
                 new[] { -r5, r5 + 1e-3 }, new[] { -r5, r5 + 1e-3 }, 4,
@@ -37996,12 +38056,30 @@ steps:
             }
             ModulationResult sc = PskApskMath.AnalyzeApsk(
                 sci, scq, 16, new double[1] { g }, al);
+            // R676: the SECOND assertion R666 (SL-15) left behind, and it
+            // is the clearer of the two about what actually changed.
+            //
+            // "MER + EVM dB = 20log10(1+delta)" is a direct fingerprint
+            // of the RECEIVED-power denominator: scaling every point by
+            // (1+delta) multiplies the received power by (1+delta)^2 and
+            // the old MER carried that straight into its numerator. The
+            // sum was therefore not zero, and the residue it measured was
+            // precisely the optimism R666 removed.
+            //
+            // Under the reference-power law the two readings are one
+            // ratio, so the sum is EXACTLY ZERO for any delta -- a
+            // stronger and much simpler statement, and one that no longer
+            // silently depends on the scale factor chosen above.
+            //
+            // EVM = delta is untouched: the error is delta*|ideal| and
+            // the reference is |ideal|, so the ratio was always delta,
+            // under either law. That conjunct passing is exactly why the
+            // failure read as a mystery rather than as a repealed law.
             SelfTest.Check(
                 Math.Abs(sc.EvmRms - delta) < 1e-15 && sc.Ber == 0.0
-                && Math.Abs(sc.MerDb + sc.EvmDb
-                    - 20.0 * Math.Log10(1.0 + delta)) < 1e-12,
+                && Math.Abs(sc.MerDb + sc.EvmDb) < 1e-12,
                 "the scale law: a uniform (1+delta) gives EVM = delta "
-                + "exactly, MER + EVM dB = 20log10(1+delta)");
+                + "exactly, and MER + EVM dB = 0 — one ratio, two readings");
 
             const double epsA = 0.05;
             var rotAi = new double[16];
@@ -43347,14 +43425,20 @@ steps:
                 SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 7
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.LiveTapOrSerial) == 5
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.FileAnalysis) == 9
-                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo) == 6
+                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo) == 5
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.LogicAnalyzer) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.SignalLab) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.MixedSignal) == "HW"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.MeasurementSuite) == "LIVE"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.FraBode) == "SIM"
                     && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.PatternOut) == WorkbenchInstruments.DigitalScope,
-                    "R175: Honest Workbench classifies all 27 rail instruments (7 HW + 5 LIVE + 9 FILE + 6 SIM) and redirects retired PatternOut");
+                    "R175: Honest Workbench classifies all 26 rail instruments (7 HW + 5 LIVE + 9 FILE + 5 SIM) and redirects retired PatternOut");
+                // R675 retired one SIM instrument (6 -> 5). This assertion
+                // was the THIRD place that count was pinned and the only one
+                // the R675 sweep missed: it names no instrument at all, it
+                // pins the SIZE of the set. Grepping for a deleted member's
+                // NAME cannot find the pins that will break -- grep for the
+                // COUNT, and for the tier names, as well.
                 SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.DevelopmentLab) == 1
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.NativeChartLab) == "LAB"
                     && !WorkbenchInstruments.IsSimulationOnly(WorkbenchInstruments.NativeChartLab)

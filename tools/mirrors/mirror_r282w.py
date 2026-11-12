@@ -57,6 +57,15 @@ CHART_TEST_WITNESSES = {
     # check that the surface uses it.
     ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs", "ChromeLayout"):
         ("tools/NativeChartWpfStubProbe/ChromeUiTests.cs", "ChromeUiTests"),
+    # R676: the decode ribbon. NativeDecodeRibbon had a complete geometry
+    # model and NOT ONE CALLER -- Compute, TrySpan, TryCell, TryFrameEdge
+    # and TryByteEdge were all dead, and every law about them passed,
+    # because a law evaluated on the model cannot fail when the
+    # implementation is absent. RibbonUiTests renders the scene twice and
+    # asserts the boxes, the two colours, that a frame rule outruns a byte
+    # rule, and that switching it off restores the render exactly.
+    ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs", "DecodeRibbonVisible"):
+        ("tools/NativeChartWpfStubProbe/RibbonUiTests.cs", "RibbonUiTests"),
     ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs", "RenderStats"):
         ("tools/NativeChartWpfStubProbe/RenderBatchUiTests.cs", "RenderBatchUiTests"),
     ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs", "BatchedStrokesEnabled"):

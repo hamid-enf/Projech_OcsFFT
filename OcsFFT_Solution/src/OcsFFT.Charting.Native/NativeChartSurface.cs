@@ -57,6 +57,11 @@ namespace Enf.OcsFFT.Charting.Native
         private int _protocolMask = 3;
         private NativeProtocolDetails _protocolDetails = NativeProtocolDetails.All;
         private bool _protocolBitGrid = true, _protocolBitBadges = true;
+        // R676: the ribbon ships OFF. 207 existing assertions pin the
+        // current plot rectangle and the glyphs inside it; turning a new
+        // annotation on by default would move them all at once and the
+        // failures would describe the assertions, not the feature.
+        private bool _decodeRibbon = false;
         private int _protocolCycleGuideIndex = -1;
         private int _protocolMarkerGuideIndex = -1;
         private int _protocolFrameGuideIndex = -1;
@@ -214,6 +219,19 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Pen ProtocolFrameFocusPen = PenOf(0x9A, 0xE5, 0xFF, 2.0);
         private static readonly Pen SpectrumBinPen = PenOf(0xFF, 0xCE, 0x69, 2.0);
         private static readonly Pen FilterSamplePen = DashedPen(0xA9, 0xE9, 0xFF);
+        // R676 DECODE RIBBON. The vendor chart draws, above each decoded
+        // frame, a green-bordered header naming the frame and a row of
+        // blue-bordered cells naming each byte, with green verticals at
+        // frame boundaries and blue ones between bytes. Those colours are
+        // the vendor's and they are load-bearing: green reads "frame",
+        // blue reads "byte", and a user moving between the two charts must
+        // not have to relearn which is which.
+        private static readonly Pen RibbonFramePen = PenOf(0x4C, 0xD1, 0x76, 1.0);
+        private static readonly Pen RibbonBytePen = PenOf(0x5A, 0x9B, 0xE8, 1.0);
+        private static readonly Brush RibbonBack = BrushOf(0x10, 0x14, 0x18);
+        private static readonly Brush RibbonFrameText = BrushOf(0x7F, 0xE3, 0xA0);
+        private static readonly Brush RibbonByteText = BrushOf(0x9C, 0xC4, 0xF5);
+
         private static readonly Brush ProtocolEncoderFill = BrushOf(0x1B, 0x43, 0x4C);
         private static readonly Brush ProtocolDecoderFill = BrushOf(0x42, 0x2D, 0x50);
         private static readonly Pen PointerPen = PenOf(0x99, 0xA9, 0xBB, 1.0);
@@ -752,7 +770,7 @@ namespace Enf.OcsFFT.Charting.Native
             _spectrumBinIndex = -1; _spectrumBinMessage = "";
             _selectedFilterSample = -1;
             _protocolFrameGuideIndex = -1; _protocolFrameInspect = false; _protocolFrameMessage = "";
-            _protocolGuides = null; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false;
+            _protocolGuides = null; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _decodeRibbon = false; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false;
             _protocolBitGuideIndex = -1; _protocolBitMessage = "";
             _protocolMarkerGuideIndex = -1;
             bool hadPointer = _hasPointer;
@@ -1122,7 +1140,7 @@ namespace Enf.OcsFFT.Charting.Native
             if (!IsDigital || !ReferenceEquals(guides.Document, _document))
                 throw new ArgumentException("Guides must belong to the current digital document.", "guides");
             _protocolFrameGuideIndex = -1; _protocolFrameInspect = false; _protocolFrameMessage = "";
-            CancelGesture(); _protocolGuides = guides; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false; _snapInfo = "";
+            CancelGesture(); _protocolGuides = guides; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _decodeRibbon = false; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false; _snapInfo = "";
             _protocolBitGuideIndex = -1; _protocolBitMessage = "";
             _protocolMarkerGuideIndex = -1;
             InvalidateVisual(); NotifyViewportChanged();
@@ -1283,6 +1301,21 @@ namespace Enf.OcsFFT.Charting.Native
         {
             if (!CanInspectProtocolBits) return;
             _protocolBitHighlight = !_protocolBitHighlight;
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
+        /// <summary>R676: is the two-row decode ribbon showing? Display
+        /// only — it reads metadata that is already loaded and changes no
+        /// samples, no gaps and no viewport.</summary>
+        public bool DecodeRibbonVisible { get { return _protocolGuides != null && _decodeRibbon; } }
+
+        /// <summary>R676: show or hide the decode ribbon. Guarded on having
+        /// guides at all, so the toggle cannot advertise a ribbon that has
+        /// no metadata to draw.</summary>
+        public void ToggleDecodeRibbon()
+        {
+            if (_protocolGuides == null) return;
+            _decodeRibbon = !_decodeRibbon;
             InvalidateVisual(); NotifyViewportChanged();
         }
 
@@ -1796,6 +1829,7 @@ namespace Enf.OcsFFT.Charting.Native
             }
             if (_editorDraftGeometry != null) DrawEditorPreview(dc, plot);
             if (lanes) DrawProtocolGuides(dc, plot, true);
+            if (lanes) DrawDecodeRibbon(dc, plot);
             if (lanes) DrawSelectedProtocolFrame(dc, plot);
             if (lanes) DrawSelectedProtocolBit(dc, plot);
             if (lanes) DrawSelectedProtocolMarker(dc, plot);
@@ -1903,11 +1937,163 @@ namespace Enf.OcsFFT.Charting.Native
                     dc.DrawLine(pen, new Point(x1, edgeTop), new Point(x1, edgeBottom));
                 if (showBand)
                 {
+                    // R676: ELIDE, NEVER DROP. This used to read
+                    //
+                    //     if (bandHeight >= text.Height && x1 - x0 >= text.Width + 6)
+                    //
+                    // so a band too narrow for its whole label rendered as
+                    // an empty box: the user could see that something had
+                    // been decoded and could not see what. The vendor chart
+                    // this engine replaces shows
+                    //
+                    //     #1 UART [text:ENF] +100 us | 0x45 'E' . 0x4E 'N' . 0x4...
+                    //
+                    // — the protocol, the preset and as many bytes as fit.
+                    // An elided identity carries nearly everything; a blank
+                    // band carries nothing, and it is the band the old code
+                    // chose.
+                    //
+                    // Height stays a hard gate. There is no eliding in the
+                    // vertical direction, so a band shorter than the glyphs
+                    // would clip them mid-stroke rather than abbreviate.
+                    Rect band = new Rect(x0, y, x1 - x0, bandHeight);
+                    double room = NativeDecodeRibbon.LabelWidth(band);
                     FormattedText text = Label(item.Label, VisualTreeHelper.GetDpi(this).PixelsPerDip, pen.Brush);
-                    if (bandHeight >= text.Height && x1 - x0 >= text.Width + 6)
+                    if (room > 0.0 && NativeDecodeRibbon.BandFitsText(band, text.Height))
+                    {
+                        text.MaxTextWidth = room;
+                        text.MaxLineCount = 1;
+                        text.Trimming = TextTrimming.CharacterEllipsis;
                         dc.DrawText(text, new Point(x0 + (x1 - x0 - text.Width) * 0.5,
                             y + (bandHeight - text.Height) * 0.5));
+                    }
                 }
+            }
+        }
+
+        /// <summary>R676: the two-row decode ribbon the vendor chart shows
+        /// above every decoded frame — a header naming the frame and a
+        /// strip of cells naming each byte inside it.
+        ///
+        /// <para>The geometry for this has existed in NativeDecodeRibbon
+        /// since it was written, and nothing called it. Compute, TrySpan,
+        /// TryCell, TryFrameEdge and TryByteEdge were all dead: the file
+        /// was a complete, carefully reasoned model of a feature the
+        /// engine did not have. That is the failure mode this codebase
+        /// keeps rediscovering — AN INSTRUMENT NOBODY READS IS THE DEFECT —
+        /// and the fix is a caller, not another model.</para>
+        ///
+        /// <para>Bytes are the Bit-shaped guides sharing the frame's
+        /// GroupId. The grouping is the metadata's own; this method does
+        /// not infer membership from overlapping time, because two
+        /// decoders on one lane may legitimately overlap and guessing
+        /// would attach a byte to the wrong frame.</para></summary>
+        private void DrawDecodeRibbon(DrawingContext dc, Rect plot)
+        {
+            if (!_decodeRibbon || _protocolGuides == null || _protocolMask == 0) return;
+            if (_geometry == null || _geometry.Count == 0) return;
+            if ((_protocolDetails & NativeProtocolDetails.Bands) == 0) return;
+            double rowHeight = plot.Height / _laneWindow.Span;
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+
+            for (int i = 0; i < _protocolGuides.Count; i++)
+            {
+                NativeProtocolGuide frame = _protocolGuides.At(i);
+                if (frame.Shape != NativeProtocolShape.Frame) continue;
+                if (!_protocolGuides.KnownAt(i) || (_protocolMask & (int)frame.Source) == 0) continue;
+
+                int row = -1;
+                for (int r = 0; r < _geometry.Count; r++)
+                    if (_geometry.LayerAt(r).SeriesIndex == frame.Lane) { row = r; break; }
+                if (row < 0) continue;
+                double top = plot.Top + (row - _laneWindow.Start) * rowHeight;
+                if (top >= plot.Bottom || top + rowHeight <= plot.Top) continue;
+
+                double x0, x1; bool clippedStart, clippedEnd;
+                if (!NativeDecodeRibbon.TrySpan(plot, _view.XMin, _view.XMax,
+                        frame.Start, frame.End, out x0, out x1, out clippedStart, out clippedEnd))
+                    continue;
+
+                // Ask for cells only when this frame actually has bytes, so a
+                // frame with none keeps the taller header rather than
+                // reserving a strip it will not fill.
+                bool wantCells = false;
+                if ((_protocolDetails & NativeProtocolDetails.Bits) != 0)
+                {
+                    for (int b = 0; b < _protocolGuides.Count; b++)
+                    {
+                        NativeProtocolGuide cand = _protocolGuides.At(b);
+                        if (cand.Shape == NativeProtocolShape.Bit && cand.GroupId == frame.GroupId
+                            && _protocolGuides.KnownAt(b)) { wantCells = true; break; }
+                    }
+                }
+
+                NativeRibbonLayout layout = NativeDecodeRibbon.Compute(top, rowHeight, x0, x1, wantCells);
+                if (layout.IsEmpty) continue;
+
+                if (layout.HasHeader)
+                {
+                    dc.DrawRectangle(RibbonBack, RibbonFramePen, layout.Header);
+                    double room = NativeDecodeRibbon.LabelWidth(layout.Header);
+                    FormattedText text = Label(frame.Label, dpi, RibbonFrameText);
+                    if (room > 0.0 && NativeDecodeRibbon.BandFitsText(layout.Header, text.Height))
+                    {
+                        // ELIDE, NEVER DROP: the same law the band labels
+                        // follow. An abbreviated identity carries nearly
+                        // everything; an empty box carries nothing.
+                        text.MaxTextWidth = room;
+                        text.MaxLineCount = 1;
+                        text.Trimming = TextTrimming.CharacterEllipsis;
+                        dc.DrawText(text, new Point(layout.Header.Left + NativeDecodeRibbon.TextPadX,
+                            layout.Header.Top + (layout.Header.Height - text.Height) * 0.5));
+                    }
+                }
+
+                if (layout.HasCells)
+                {
+                    for (int b = 0; b < _protocolGuides.Count; b++)
+                    {
+                        NativeProtocolGuide cell = _protocolGuides.At(b);
+                        if (cell.Shape != NativeProtocolShape.Bit || cell.GroupId != frame.GroupId) continue;
+                        if (!_protocolGuides.KnownAt(b)) continue;
+                        double cx0, cx1; bool cs, ce;
+                        if (!NativeDecodeRibbon.TrySpan(plot, _view.XMin, _view.XMax,
+                                cell.Start, cell.End, out cx0, out cx1, out cs, out ce)) continue;
+                        Rect box;
+                        if (!NativeDecodeRibbon.TryCell(layout.CellRow, cx0, cx1, out box)) continue;
+                        dc.DrawRectangle(RibbonBack, RibbonBytePen, box);
+                        double room = NativeDecodeRibbon.LabelWidth(box);
+                        FormattedText text = Label(cell.Label, dpi, RibbonByteText);
+                        if (room > 0.0 && NativeDecodeRibbon.BandFitsText(box, text.Height))
+                        {
+                            text.MaxTextWidth = room;
+                            text.MaxLineCount = 1;
+                            text.Trimming = TextTrimming.CharacterEllipsis;
+                            dc.DrawText(text, new Point(box.Left + NativeDecodeRibbon.TextPadX,
+                                box.Top + (box.Height - text.Height) * 0.5));
+                        }
+
+                        // A byte edge belongs to ONE lane, so it is drawn on
+                        // the lane row only. Claiming the full plot height
+                        // would assert the boundary applies to every lane.
+                        Point bt, bb;
+                        if (!cs && NativeDecodeRibbon.TryByteEdge(plot,
+                                NativeDecodeRibbon.SnapHairline(cx0, dpi), top, rowHeight, out bt, out bb))
+                            dc.DrawLine(RibbonBytePen, bt, bb);
+                    }
+                }
+
+                // Frame boundaries run the WHOLE plot, so the eye can carry
+                // one frame edge across every lane. Only the ends the DATA
+                // had: an end the viewport merely cut off is not a boundary
+                // and drawing a rule there would invent one.
+                Point ft, fb;
+                if (!clippedStart && NativeDecodeRibbon.TryFrameEdge(plot,
+                        NativeDecodeRibbon.SnapHairline(x0, dpi), out ft, out fb))
+                    dc.DrawLine(RibbonFramePen, ft, fb);
+                if (!clippedEnd && NativeDecodeRibbon.TryFrameEdge(plot,
+                        NativeDecodeRibbon.SnapHairline(x1, dpi), out ft, out fb))
+                    dc.DrawLine(RibbonFramePen, ft, fb);
             }
         }
 
