@@ -76,7 +76,9 @@ namespace Enf.OcsFFT.Charting.Views
 
         private readonly NativeChartSurface _surface = new NativeChartSurface();
         private readonly Border _rail = new Border();
-        private readonly Grid _railGrid = new Grid();
+        private readonly Canvas _railCanvas = new Canvas();
+        private readonly Border[] _railRows = new Border[LaneCount];
+        private int[] _rowToLane = new int[0];
         private readonly string[] _laneNames = new string[LaneCount];
         private readonly string[] _laneBadges = new string[LaneCount];
         private readonly bool[] _laneVisible = new bool[LaneCount];
@@ -94,6 +96,10 @@ namespace Enf.OcsFFT.Charting.Views
         private double _sampleRateHz;
         private double _t0Seconds;
         private uint _railWord;
+        private bool _compactHiddenLanes;
+        private NativeEncoderGuideReport _guideReport;
+        private NativeChartDocument _document;
+        private bool _inGuideRefresh;
 
         public NativeDigitalLaneChart()
         {
@@ -109,13 +115,31 @@ namespace Enf.OcsFFT.Charting.Views
             _rail.Background = new SolidColorBrush(Color.FromArgb(0xE5, 0x14, 0x14, 0x18));
             _rail.BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x42));
             _rail.BorderThickness = new Thickness(0, 0, 1, 0);
-            _rail.Child = _railGrid;
+            _rail.Child = _railCanvas;
+            _rail.ClipToBounds = true;
             Grid.SetColumn(_rail, 0);
             Children.Add(_rail);
 
             Grid.SetColumn(_surface, 1);
             Children.Add(_surface);
             BuildRail();
+
+            // R678: the rail is placed FROM the engine, so it has to be
+            // replaced whenever the engine's rows move -- a new document, a
+            // zoom, a lane pan, or simply a resize. Listening to the engine
+            // is what makes the alignment hold without anyone remembering
+            // to call LayoutRail by hand.
+            // R678: the engine drew a lane-name column of its own, in its
+            // own left gutter, saying "D0".."D15" -- next to this rail
+            // saying "PA8 TIM1_CH1". Two name columns that disagree, and
+            // the plot paying for both. The rail is the one with the
+            // operator's pin names, levels and badges, so it wins and the
+            // engine's gutter is turned off.
+            _surface.LaneNameGutterEnabled = false;
+
+            _surface.ViewportChanged += delegate { OnEngineViewChanged(); };
+            _surface.SizeChanged += delegate { LayoutRail(); };
+            SizeChanged += delegate { LayoutRail(); };
         }
 
         /// <summary>The engine behind the control. Exposed so the window
@@ -154,7 +178,7 @@ namespace Enf.OcsFFT.Charting.Views
             _sampleRateHz = sampleRateHz;
             _t0Seconds = t0Seconds;
             double span = (words.Length - 1) / sampleRateHz;
-            _surface.SetDocument(BuildDocument(t0Seconds, t0Seconds + span));
+            ApplyDocument(BuildDocument(t0Seconds, t0Seconds + span));
             UpdateRail();
         }
 
@@ -165,7 +189,7 @@ namespace Enf.OcsFFT.Charting.Views
             _sampleRateHz = 0.0;
             _t0Seconds = 0.0;
             _timeMarkers.Clear();
-            _surface.SetDocument(null);
+            ApplyDocument(null);
             // SetAnnotations REFUSES null (it throws); the empty set is
             // how the engine spells "no annotations". Checked, not
             // assumed -- there is no compiler in this tree to catch it.
@@ -249,20 +273,46 @@ namespace Enf.OcsFFT.Charting.Views
         /// <summary>Which lanes are drawn. A null or short map shows all.</summary>
         public void SetVisibleLanes(bool[] map)
         {
-            int mask = 0;
+            // R678: this used to hand SetVisibleMask a LANE bitmap, but
+            // the engine's mask indexes DOCUMENT SERIES, and the document
+            // already holds only the shown lanes. Hiding D5 and D6 asked
+            // the engine for series 5 and 6 of a two-series document, which
+            // it correctly refused -- so the call did nothing at all and
+            // said nothing about it. Changing which lanes are shown changes
+            // the ROW SET, so the document is what has to be rebuilt.
             for (int i = 0; i < LaneCount; i++)
-            {
-                bool on = map == null || i >= map.Length || map[i];
-                _laneVisible[i] = on;
-                if (on) mask |= 1 << i;
-            }
-            _surface.SetVisibleMask(mask);
-            UpdateRail();
+                _laneVisible[i] = map == null || i >= map.Length || map[i];
+            RebuildRows();
         }
 
         /// <summary>When true a hidden lane yields its row rather than
         /// leaving a gap. Matches the vendor property it replaces.</summary>
-        public bool CompactHiddenLanes { get; set; }
+        public bool CompactHiddenLanes
+        {
+            get { return _compactHiddenLanes; }
+            set
+            {
+                if (_compactHiddenLanes == value) return;
+                _compactHiddenLanes = value;
+                RebuildRows();
+            }
+        }
+
+        /// <summary>Re-slice because the ROW SET changed, then re-place the
+        /// rail against the new rows.</summary>
+        private void RebuildRows()
+        {
+            if (_words != null)
+            {
+                NativeViewport view = _surface.Viewport;
+                if (view.XSpan > 0.0)
+                {
+                    ApplyDocument(BuildDocument(view.XMin, view.XMax));
+                    RefreshProtocolGuides();
+                }
+            }
+            LayoutRail();
+        }
 
         // ---------------- view ----------------
 
@@ -308,7 +358,7 @@ namespace Enf.OcsFFT.Charting.Views
                 // Re-slice for the new window: the engine draws what it
                 // was given, so a zoom that does not re-project would
                 // show the old decimation stretched.
-                _surface.SetDocument(BuildDocument(clamped, clamped + span));
+                ApplyDocument(BuildDocument(clamped, clamped + span));
             }
             _surface.ZoomToTimeRange(clamped, clamped + span);
         }
@@ -397,6 +447,14 @@ namespace Enf.OcsFFT.Charting.Views
             _surface.PanLanes(rows);
         }
 
+        /// <summary>The engine moved: re-place the rail, and re-translate
+        /// the guide overlay for the interval now on screen.</summary>
+        private void OnEngineViewChanged()
+        {
+            LayoutRail();
+            RefreshProtocolGuides();
+        }
+
         /// <summary>Re-slice after the engine moved the view on its own.
         /// ZoomToTimeRange re-projects as part of the request; the
         /// factor-and-step gestures do not, so they say so here rather
@@ -407,7 +465,7 @@ namespace Enf.OcsFFT.Charting.Views
             if (_words == null) return;
             NativeViewport view = _surface.Viewport;
             if (view.XSpan <= 0.0) return;
-            _surface.SetDocument(BuildDocument(view.XMin, view.XMax));
+            ApplyDocument(BuildDocument(view.XMin, view.XMax));
         }
 
         /// <summary>Title the time axis.</summary>
@@ -563,7 +621,9 @@ namespace Enf.OcsFFT.Charting.Views
 
         // ---------------- protocol guides ----------------
 
-        /// <summary>Show a compiled protocol plan's guides.</summary>
+        /// <summary>Show a compiled protocol plan's guides: the cycle and
+        /// command bands, and the bit cells that say where the clock
+        /// actually was.</summary>
         public void SetProtocolGuide(CompiledProtocolPlan plan, bool hasRefClockLane,
             bool showDashedGrid, bool showBitValues, bool showCycleBoundaries)
         {
@@ -572,20 +632,115 @@ namespace Enf.OcsFFT.Charting.Views
                 ClearProtocolGuide();
                 return;
             }
-            // R677: the plan -> guides translation is the LAST piece of
-            // this adapter and it is NOT written here on a guess.
-            // NativeProtocolGuides takes explicit (source, shape, lane,
-            // start, end, label, group) tuples; turning a
-            // CompiledProtocolPlan into those is a decode-semantics job,
-            // not a chart job, and doing it wrong would put wrong edges
-            // on screen with full confidence. Until that translator is
-            // written and tested against the plan's own cases, the
-            // honest behaviour is to show no guides rather than invented
-            // ones -- the chart draws the signal correctly either way.
             _pendingGuidePlan = plan;
             _pendingGuideFlags = (hasRefClockLane ? 1 : 0) | (showDashedGrid ? 2 : 0)
                 | (showBitValues ? 4 : 0) | (showCycleBoundaries ? 8 : 0);
-            _surface.ClearProtocolGuides();
+            RefreshProtocolGuides();
+        }
+
+        /// <summary>How many guides the last translation could not show,
+        /// and why. Empty when the overlay is complete.</summary>
+        public string GuideStatus { get { return _guideReport.Caption; } }
+
+        /// <summary>What the last translation emitted. The encoder window
+        /// reports this, so "no guides" can never again be a silence.</summary>
+        public int GuideCount { get { return _guideReport.Emitted; } }
+
+        /// <summary>Re-translate the parked plan for the window now shown.
+        ///
+        /// <para>The guide budget is 128 and it is spent on the VISIBLE
+        /// interval, so this has to run again whenever the view moves --
+        /// which is also what makes a 10 000-cell record legible: zoom in
+        /// and the cells that were dropped come back.</para></summary>
+        private void RefreshProtocolGuides()
+        {
+            // R678: STOP THE LOOP BEFORE IT STARTS.
+            //
+            // This runs from ViewportChanged, and it ends by calling
+            // SetProtocolGuides / SetProtocolDetails / SetProtocolBitGrid --
+            // every one of which raises ViewportChanged again. Without this
+            // guard the first encoder plan drawn would recurse until the
+            // stack ran out, which is not a subtle failure but is exactly
+            // the kind a sandbox with no compiler never gets to see.
+            if (_inGuideRefresh) return;
+            _inGuideRefresh = true;
+            try { RefreshProtocolGuidesCore(); }
+            finally { _inGuideRefresh = false; }
+        }
+
+        private void RefreshProtocolGuidesCore()
+        {
+            _guideReport = new NativeEncoderGuideReport();
+            if (_pendingGuidePlan == null || _words == null)
+            {
+                _surface.ClearProtocolGuides();
+                return;
+            }
+            NativeViewport view = _surface.Viewport;
+            if (!(view.XSpan > 0.0))
+            {
+                _surface.ClearProtocolGuides();
+                return;
+            }
+
+            bool hasRefClk = (_pendingGuideFlags & 1) != 0;
+            bool showGrid = (_pendingGuideFlags & 2) != 0;
+            bool showBits = (_pendingGuideFlags & 4) != 0;
+            bool showCycles = (_pendingGuideFlags & 8) != 0;
+
+            // The engine indexes a guide by DOCUMENT ROW, and the document
+            // holds only the lanes on screen. Role r of the plan was drawn
+            // onto a physical lane by the window; this turns that physical
+            // lane back into the row the engine knows it by, and yields -1
+            // for a lane that is not currently a row at all.
+            int refRow = hasRefClk ? RowForLane(0) : -1;
+            var roleRow = new int[LaneCount];
+            for (int role = 0; role < LaneCount; role++) roleRow[role] = -1;
+            int firstData = hasRefClk ? 1 : 0;
+            for (int role = 0; role + firstData < LaneCount; role++)
+                roleRow[role] = RowForLane(role + firstData);
+
+            NativeProtocolGuide[] guides = NativeEncoderGuides.FromPlan(
+                _pendingGuidePlan, roleRow, refRow, view.XMin, view.XMax,
+                Math.Max(1.0, ActualWidth - LaneRailWidth),
+                showGrid, showBits, showCycles, out _guideReport);
+
+            if (guides.Length == 0)
+            {
+                _surface.ClearProtocolGuides();
+                return;
+            }
+            NativeChartDocument document = _document;
+            if (document == null)
+            {
+                _surface.ClearProtocolGuides();
+                return;
+            }
+            // The engine requires the guides to be built against the exact
+            // document instance it is holding, and refuses a lane that is
+            // not in it. Both are real invariants, so a translation that
+            // raced a re-slice is dropped rather than forced through.
+            try
+            {
+                _surface.SetProtocolGuides(new NativeProtocolGuides(document, guides));
+            }
+            catch (ArgumentException)
+            {
+                _surface.ClearProtocolGuides();
+                return;
+            }
+            _surface.SetProtocolDetails(
+                NativeEncoderGuides.DetailsFor(showGrid, showBits, showCycles));
+            _surface.SetProtocolBitGrid(showGrid);
+            _surface.SetProtocolBitBadges(showBits);
+        }
+
+        /// <summary>The engine row a physical lane is drawn in, or -1.</summary>
+        private int RowForLane(int lane)
+        {
+            for (int row = 0; row < _rowToLane.Length; row++)
+                if (_rowToLane[row] == lane) return row;
+            return -1;
         }
 
         /// <summary>Drop the guides.</summary>
@@ -595,14 +750,6 @@ namespace Enf.OcsFFT.Charting.Views
             _pendingGuideFlags = 0;
             _surface.ClearProtocolGuides();
         }
-
-        /// <summary>The plan whose guides are not yet translated, or
-        /// null. Readable so the gap is VISIBLE to a test and to the
-        /// window rather than being a silent omission -- a missing
-        /// capability that nothing can observe is a missing capability
-        /// nobody will finish.</summary>
-        public CompiledProtocolPlan PendingGuidePlan { get { return _pendingGuidePlan; } }
-        public int PendingGuideFlags { get { return _pendingGuideFlags; } }
 
         // ---------------- internals ----------------
 
@@ -617,36 +764,104 @@ namespace Enf.OcsFFT.Charting.Views
         /// conversion written beside it.</para></summary>
         private NativeChartDocument BuildDocument(double minSec, double maxSec)
         {
+            // R678: CompactHiddenLanes decides whether a hidden lane GIVES
+            // UP ITS ROW or merely stops drawing. It was an auto-property
+            // that nothing read -- both windows set it to true and the
+            // chart compacted regardless, so it happened to look right and
+            // meant nothing. The two behaviours are now actually different.
             uint mask = 0;
             for (int lane = 0; lane < LaneCount; lane++)
-                if (_laneVisible[lane]) mask |= 1u << lane;
+                if (CompactHiddenLanes ? _laneVisible[lane] : true) mask |= 1u << lane;
+            if (mask == 0) mask = 1u;   // the slice refuses an empty bank
+
+            var map = new int[LaneCount];
+            int rows = 0;
+            for (int lane = 0; lane < LaneCount; lane++)
+                if ((mask & (1u << lane)) != 0) map[rows++] = lane;
+            var trimmed = new int[rows];
+            Array.Copy(map, trimmed, rows);
+            _rowToLane = trimmed;
+
             NativeDigitalSnapshot snapshot = NativeLogicSlice.FromVisibleWords(_words,
                 _sampleRateHz, LaneCount, mask, 0, 0, null, minSec, maxSec);
             return snapshot.Document;
         }
 
+        /// <summary>Mute the rows whose lane the operator has hidden. Only
+        /// reachable in non-compact mode: when lanes are compacted a hidden
+        /// lane has no row to mute.</summary>
+        /// <summary>Install a document and remember it.
+        ///
+        /// <para>The engine validates that a guide set was built against
+        /// the EXACT document instance it is holding, which is a real
+        /// invariant and not a formality -- guides carry row indices, and
+        /// rows mean nothing without the document that defines them. The
+        /// adapter builds the document, so the adapter is what should hold
+        /// the reference; asking the engine to hand it back would be a
+        /// second copy of the same fact.</para></summary>
+        private void ApplyDocument(NativeChartDocument document)
+        {
+            _document = document;
+            _surface.SetDocument(document);
+            if (document == null) _rowToLane = new int[0];
+            ApplyLaneMuting();
+            LayoutRail();
+        }
+
+        private void ApplyLaneMuting()
+        {
+            int mute = 0;
+            for (int row = 0; row < _rowToLane.Length; row++)
+                if (!_laneVisible[_rowToLane[row]]) mute |= 1 << row;
+            _surface.SetLaneMuteMask(mute);
+        }
+
+        // ==================================================================
+        // R678: THE NAME RAIL IS PLACED FROM THE ENGINE, NOT FROM A GRID.
+        //
+        // It used to be a Grid of sixteen equal star rows over the whole
+        // control. That is wrong three ways at once, and all three were
+        // visible at the same time:
+        //
+        //   * the plot does not start at y = 0. The engine insets it by
+        //     10 px and keeps 32 px at the bottom for the time axis, so
+        //     every name sat high, and progressively higher down the stack.
+        //   * sixteen rows is not the row count. The document carries only
+        //     the lanes that are shown, so with eight lanes visible the
+        //     traces were twice as tall as the rail entries -- sixteen
+        //     cramped names beside eight fat signals. That is the "all
+        //     bunched together" part.
+        //   * the lane window can be panned and zoomed, and a fixed grid
+        //     cannot follow it at all.
+        //
+        // Now each entry is positioned at the band the ENGINE reports for
+        // that row, through the same NativeLaneMarks.TryRowBand the
+        // renderer uses to draw the trace. A name cannot drift from its
+        // signal because there is only one formula, not two that were
+        // written to agree.
+        // ==================================================================
+
         private void BuildRail()
         {
-            _railGrid.Children.Clear();
-            _railGrid.RowDefinitions.Clear();
+            _railCanvas.Children.Clear();
             for (int i = 0; i < LaneCount; i++)
             {
-                _railGrid.RowDefinitions.Add(new RowDefinition
-                { Height = new GridLength(1, GridUnitType.Star) });
-
                 var row = new Grid();
                 row.ColumnDefinitions.Add(new ColumnDefinition
                 { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+                row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
                 var name = new TextBlock
                 {
                     FontSize = 10,
                     Margin = new Thickness(6, 0, 2, 0),
                     VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
                     Foreground = new SolidColorBrush(Color.FromRgb(0xD8, 0xD8, 0xDC))
                 };
-                Grid.SetColumn(name, 0);
+                Grid.SetColumn(name, 0); Grid.SetRow(name, 0);
                 row.Children.Add(name);
                 _railNames[i] = name;
 
@@ -657,23 +872,64 @@ namespace Enf.OcsFFT.Charting.Views
                     VerticalAlignment = VerticalAlignment.Center,
                     Foreground = new SolidColorBrush(Color.FromRgb(0x7F, 0xE3, 0xA0))
                 };
-                Grid.SetColumn(level, 1);
+                Grid.SetColumn(level, 1); Grid.SetRow(level, 0);
                 row.Children.Add(level);
                 _railLevels[i] = level;
 
                 var badge = new TextBlock
                 {
                     FontSize = 9,
-                    Margin = new Thickness(6, 0, 2, 0),
+                    Margin = new Thickness(6, 0, 2, 1),
                     VerticalAlignment = VerticalAlignment.Bottom,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
                     Foreground = new SolidColorBrush(Color.FromRgb(0x9C, 0xC4, 0xF5))
                 };
-                Grid.SetColumn(badge, 0);
+                Grid.SetColumn(badge, 0); Grid.SetRow(badge, 1);
                 row.Children.Add(badge);
                 _railBadges[i] = badge;
 
-                Grid.SetRow(row, i);
-                _railGrid.Children.Add(row);
+                var holder = new Border
+                {
+                    Width = LaneRailWidth,
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0x3A, 0x3A, 0x42)),
+                    BorderThickness = new Thickness(0, 0, 0, 1),
+                    Visibility = Visibility.Collapsed,
+                    Child = row
+                };
+                _railRows[i] = holder;
+                _railCanvas.Children.Add(holder);
+            }
+            UpdateRail();
+        }
+
+        /// <summary>Put every rail entry opposite the row the engine draws
+        /// that lane in. A lane with no row -- hidden and compacted away,
+        /// or panned off the top -- gets NO entry, because an entry with
+        /// nowhere to point is the drift this replaced.</summary>
+        private void LayoutRail()
+        {
+            for (int i = 0; i < LaneCount; i++)
+                if (_railRows[i] != null) _railRows[i].Visibility = Visibility.Collapsed;
+
+            int rows = _surface.LaneRowCount;
+            for (int row = 0; row < rows; row++)
+            {
+                // Row order and document order are the same only while
+                // nothing masks a series out. Asking the engine which
+                // series it drew in this row costs one call and removes an
+                // assumption the rail was silently relying on -- the same
+                // class of assumption that made it misaligned to begin with.
+                int series = _surface.LaneRowSeriesIndex(row);
+                if (series < 0 || series >= _rowToLane.Length) continue;
+                int lane = _rowToLane[series];
+                if (lane < 0 || lane >= LaneCount || _railRows[lane] == null) continue;
+                double top, height;
+                if (!_surface.TryLaneRowBand(row, out top, out height)) continue;
+                Border holder = _railRows[lane];
+                holder.Height = Math.Max(1.0, height);
+                Canvas.SetLeft(holder, 0.0);
+                Canvas.SetTop(holder, top);
+                holder.Visibility = Visibility.Visible;
             }
             UpdateRail();
         }
@@ -686,10 +942,9 @@ namespace Enf.OcsFFT.Charting.Views
                 _railNames[i].Text = _laneNames[i];
                 _railBadges[i].Text = _laneBadges[i] == null ? string.Empty : _laneBadges[i];
                 _railLevels[i].Text = ((_railWord >> i) & 1u) != 0u ? "1" : "0";
-                double dim = _laneVisible[i] ? 1.0 : 0.35;
-                _railNames[i].Opacity = dim;
-                _railBadges[i].Opacity = dim;
-                _railLevels[i].Opacity = dim;
+                // A muted lane keeps its slot and is dimmed, exactly as the
+                // vendor dims a hidden lane it has not compacted away.
+                _railRows[i].Opacity = _laneVisible[i] ? 1.0 : 0.35;
             }
         }
     }

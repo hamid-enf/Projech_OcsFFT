@@ -210,6 +210,45 @@ namespace Enf.OcsFFT.Charting.Native
             return viewStart;
         }
 
+        /// <summary>R678: where lane row r lives inside the plot.
+        ///
+        /// <para>This is the ONE place the lane stack is turned into
+        /// pixels. The renderer draws the trace there, and the host's
+        /// name rail places the channel label there, so a name cannot
+        /// drift from the signal it names -- not because two pieces of
+        /// code were written to agree, but because there is only one
+        /// piece of code.</para>
+        ///
+        /// <para>False means "nothing to place": no plot, no rows, or
+        /// the row is scrolled out of the lane window. A caller that
+        /// gets false must draw NOTHING rather than fall back to a
+        /// guess, which is how the rail came to be a uniform grid over
+        /// the whole control in the first place.</para></summary>
+        public static bool TryRowBand(double plotTop, double plotHeight,
+            double windowStart, double windowSpan, int row,
+            out double top, out double height)
+        {
+            top = 0.0; height = 0.0;
+            if (!IsUsable(plotTop) || !IsUsable(plotHeight) || plotHeight <= 0.0) return false;
+            if (!IsUsable(windowStart) || !IsUsable(windowSpan) || windowSpan <= 0.0) return false;
+            if (row < 0) return false;
+            double h = plotHeight / windowSpan;
+            double t = plotTop + (row - windowStart) * h;
+            // Half-open: a row ending exactly at the plot top, or starting
+            // exactly at its bottom, has no visible area and is not placed.
+            if (t >= plotTop + plotHeight || t + h <= plotTop) return false;
+            top = t; height = h;
+            return true;
+        }
+
+        /// <summary>The vertical centre of a placed row -- where a label
+        /// belongs. Separate from TryRowBand so the caller cannot invent
+        /// its own idea of "middle".</summary>
+        public static double RowCenter(double top, double height)
+        {
+            return top + height * 0.5;
+        }
+
         private static bool IsUsable(double v)
         {
             return !double.IsNaN(v) && !double.IsInfinity(v);

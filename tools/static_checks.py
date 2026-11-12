@@ -19129,6 +19129,200 @@ def check_r676_ribbon_is_pure():
     return problems
 
 
+def check_r678_rail_is_placed_by_the_engine():
+    """The channel-name rail must be positioned from the engine's own row
+    geometry, never from a grid of its own.
+
+    THE DEFECT THIS EXISTS TO PREVENT WAS SHIPPED AND THE OPERATOR SAW IT.
+    The rail was sixteen uniform star rows over the whole control while
+    the engine drew N rows inside a plot inset 10 px at the top and 32 px
+    at the bottom. The names were bunched, and each sat further from its
+    own signal the further down the stack it was.
+
+    A member census cannot catch this -- the rail "worked", it just
+    pointed at the wrong place. What makes it impossible now is that
+    there is exactly ONE formula: NativeLaneMarks.TryRowBand. The
+    renderer calls it, the public band API calls it, and the rail asks
+    the engine. This law pins that arrangement, because the arithmetic
+    being correct (mirror_r677b) is worthless if a second copy appears.
+    """
+    problems = []
+    marks = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src",
+                                   "OcsFFT.Charting.Native",
+                                   "NativeLaneMarks.cs")).decode("utf-8-sig")
+    surface = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src",
+                                     "OcsFFT.Charting.Native",
+                                     "NativeChartSurface.cs")).decode("utf-8-sig")
+    adapter = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src",
+                                     "OcsFFT.Charting", "Views",
+                                     "NativeDigitalLaneChart.cs")).decode("utf-8-sig")
+
+    if "public static bool TryRowBand(" not in marks:
+        problems.append("NativeLaneMarks.TryRowBand is gone; the row band "
+                        "arithmetic has no single home")
+    if "NativeLaneMarks.TryRowBand(" not in surface:
+        problems.append("the engine no longer routes its row band through "
+                        "NativeLaneMarks -- a second copy of the formula is "
+                        "exactly how the rail drifted from the traces")
+
+    # Not one inline survivor. The formula appeared NINE times before this
+    # round; every one of them is a place the rail could be wrong again.
+    stray = len(re.findall(r"plot\.Top\s*\+\s*\(\s*row\s*-\s*(?:start|_laneWindow\.Start)\s*\)",
+                           surface))
+    if stray:
+        problems.append("%d inline copies of the row-band formula remain in "
+                        "the engine; they must all call TryRowBand" % stray)
+
+    # The rail must ask the engine, and must not invent rows of its own.
+    if "_surface.TryLaneRowBand(" not in adapter:
+        problems.append("the rail does not ask the engine where its rows "
+                        "are; it is placing names by guesswork again")
+    if "public bool TryLaneRowBand(" not in surface:
+        problems.append("the engine publishes no lane band, so a host "
+                        "cannot place anything beside a lane")
+    if re.search(r"_railGrid\.RowDefinitions\.Add", adapter):
+        problems.append("the rail is building uniform grid rows again -- "
+                        "that is the original defect, verbatim")
+    if "Canvas.SetTop(" not in adapter:
+        problems.append("the rail no longer positions its entries "
+                        "absolutely, so it cannot follow the engine")
+
+    # A lane the engine is not drawing must get no rail entry at all.
+    if "Visibility.Collapsed" not in adapter:
+        problems.append("the rail never hides an entry, so a lane that is "
+                        "scrolled out or compacted away still shows a name "
+                        "pointing at another lane's signal")
+
+    # And the duplicate name column must be off.
+    if "LaneNameGutterEnabled = false" not in adapter:
+        problems.append("the engine's own lane-name gutter is still on "
+                        "beside the rail: every lane is labelled twice, "
+                        "and the two labels disagree")
+    return problems
+
+
+def check_r678_compact_hidden_lanes_is_not_a_lie():
+    """CompactHiddenLanes must change behaviour, and SetVisibleLanes must
+    not hand the engine a mask in the wrong units.
+
+    Two defects of mine, both silent. CompactHiddenLanes was an auto
+    property that nothing read -- the chart always compacted, so the
+    property agreed with reality by luck. And SetVisibleLanes passed a
+    LANE bitmap to SetVisibleMask, which indexes DOCUMENT SERIES; hiding
+    D5 and D6 asked a two-series document for series 5 and 6, which the
+    engine refused. The call did nothing, and nothing said so.
+    """
+    problems = []
+    adapter = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src",
+                                     "OcsFFT.Charting", "Views",
+                                     "NativeDigitalLaneChart.cs")).decode("utf-8-sig")
+    if re.search(r"public bool CompactHiddenLanes\s*{\s*get;\s*set;\s*}", adapter):
+        problems.append("CompactHiddenLanes is an auto-property again: it "
+                        "is set by both windows and read by nobody, so the "
+                        "two behaviours it names are the same behaviour")
+    if "CompactHiddenLanes ? _laneVisible[lane]" not in adapter:
+        problems.append("the document no longer consults CompactHiddenLanes "
+                        "when choosing which lanes get a row")
+    if "_surface.SetVisibleMask(" in adapter:
+        problems.append("SetVisibleMask is being called from the adapter "
+                        "again -- its bits are document series indices, not "
+                        "lane numbers, and the document holds only the "
+                        "lanes on screen")
+    if "SetLaneMuteMask(" not in adapter:
+        problems.append("nothing mutes a hidden lane's row, so non-compact "
+                        "mode draws the lane it was told to hide")
+    return problems
+
+
+def check_r678_encoder_guides_are_translated_not_parked():
+    """The encoder overlay must actually be produced, bounded, and honest
+    about what it could not show.
+
+    R677 shipped SetProtocolGuide as a property assignment and a status
+    line that said "guides pending". That was better than drawing invented
+    edges, but it is not the feature. The encoder chart's whole value is
+    showing where the clock and the bit cells were.
+    """
+    problems = []
+    base = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting", "Views")
+    guides_path = os.path.join(base, "NativeEncoderGuides.cs")
+    if not os.path.exists(guides_path):
+        return ["NativeEncoderGuides.cs is missing; the compiled plan has "
+                "no translator and the encoder chart draws no overlay"]
+    guides = read_text(guides_path).decode("utf-8-sig")
+    adapter = read_text(os.path.join(base, "NativeDigitalLaneChart.cs")).decode("utf-8-sig")
+
+    for shape in ("NativeProtocolShape.Cycle", "NativeProtocolShape.Bit",
+                  "NativeProtocolShape.Frame"):
+        if shape not in guides:
+            problems.append("the translator emits no %s, so one of the "
+                            "vendor's guide layers is missing" % shape)
+    # Ticks become seconds through the PLAN's clock. A rate taken from the
+    # capture would redefine what a bit is -- the R677 LIN lesson.
+    if "/ fout" not in guides:
+        problems.append("the translator does not convert ticks through the "
+                        "plan's own output clock")
+    # Bounded, and it SAYS how much it dropped.
+    if "MaxGuides" not in guides or "Dropped" not in guides:
+        problems.append("the translation is unbounded or silent about what "
+                        "it left out; an overlay that stops halfway through "
+                        "a record looks like a record that stopped")
+    if "report.Dropped = dropped" not in guides:
+        problems.append("the drop count is never published")
+    # The adapter must re-translate when the view moves, or the per-window
+    # budget becomes a permanent truncation.
+    if "RefreshProtocolGuides()" not in adapter:
+        problems.append("the adapter never re-translates the plan")
+    if "ViewportChanged" not in adapter:
+        problems.append("the overlay is not rebuilt when the view moves, so "
+                        "the guide budget truncates the record for good")
+    if "_surface.SetProtocolGuides(" not in adapter:
+        problems.append("the translated guides are never handed to the engine")
+    for flag in ("SetProtocolBitGrid(", "SetProtocolBitBadges(",
+                 "SetProtocolDetails("):
+        if flag not in adapter:
+            problems.append("the adapter never applies %s, so one of the "
+                            "encoder's four option flags does nothing" % flag)
+    # And the window must stop apologising.
+    enc = read_text(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App",
+                                 "Views", "DigitalScopeWindow.Encoders.cs")).decode("utf-8-sig")
+    if "guides pending" in enc:
+        problems.append("the encoder status line still reports the overlay "
+                        "as pending after it has been implemented")
+    if "GuideCount" not in enc:
+        problems.append("the encoder status line does not report how many "
+                        "guides are on screen")
+    return problems
+
+
+def check_r678_rail_mirror():
+    """RUN the rail-alignment mirror, do not merely admire its source.
+
+    A mirror nobody executes is documentation. This one loads the
+    shipped NativeLaneMarks.cs through cs_pure_eval and checks the
+    numbers the renderer and the rail both receive; its revert control
+    is on the record -- dropping the plot inset, hard-coding sixteen
+    rows, ignoring the lane pan, or placing a zero-area row each fail
+    it.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r678_rail_alignment.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r678_rail_alignment.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "import cs_pure_eval" not in body or "E.load(" not in body:
+        problems.append("the R678 mirror no longer executes the shipped C#")
+    for name in ("TryRowBand", "RowCenter"):
+        if 'IMPL["%s"]' % name not in body:
+            problems.append("no law executes %s" % name)
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=120)
+    if run.returncode != 0:
+        problems.append("mirror_r678_rail_alignment must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r677_lane_marks_have_callers_and_a_reader():
     """R677: every lane-mark entry point is CALLED, and the UI test that
     proves it draws is actually compiled and run.
@@ -50786,6 +50980,14 @@ CHECKS.extend([
      "the drawing context -- is compiled by the probe, invoked from Main and "
      "still exercises the members it names.",
      check_r677_lane_marks_have_callers_and_a_reader),
+    ("R678: the name rail is placed by the engine, not by a grid of its own",
+     check_r678_rail_is_placed_by_the_engine),
+    ("R678: CompactHiddenLanes changes behaviour and lane masks use the right units",
+     check_r678_compact_hidden_lanes_is_not_a_lie),
+    ("R678: the encoder overlay is translated, bounded and honest",
+     check_r678_encoder_guides_are_translated_not_parked),
+    ("R678: rail-alignment mirror executes the shipped C#",
+     check_r678_rail_mirror),
 ])
 
 

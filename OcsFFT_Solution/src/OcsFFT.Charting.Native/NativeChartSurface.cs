@@ -45,6 +45,8 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeDenseView _denseGeometry;
         private NativeViewport _view;
         private NativeViewport _fit;
+        private int _laneMuteMask;
+        private bool _laneNameGutter = true;
         private NativeProjectionSet _geometry;
         private NativeTimeTicks _cachedTimeTicks;
         private NativeFrequencyTicks _cachedFrequencyTicks;
@@ -529,6 +531,93 @@ namespace Enf.OcsFFT.Charting.Native
         /// offered both. Publishing the extent is what lets a toolbar
         /// walk a window to either end of a capture.</para></summary>
         public NativeViewport DataExtent { get { return _fit; } }
+
+        // ==================================================================
+        // R678: ONE FORMULA FOR "WHERE DOES LANE ROW r LIVE".
+        //
+        // The arithmetic plot.Top + (row - laneWindow.Start) * rowHeight was
+        // written out NINE times in this file, and a host that wanted to put
+        // a name beside each lane had no way to ask for it -- so the adapter
+        // did the only thing it could and guessed with a uniform grid over
+        // the whole control. It was wrong three ways at once: the plot does
+        // not start at y=0 (there is a 10 px inset and a 32 px time axis), a
+        // hidden lane is not a row at all, and the lane window can be panned.
+        // The names drifted further from their traces the further down the
+        // stack you looked.
+        //
+        // A tenth private copy in the adapter would have been the same bug
+        // with a longer commute. The formula is now written once, every
+        // draw site calls it, and the rail asks the engine the same question
+        // the renderer answers. They cannot disagree because there is only
+        // one of them.
+        // ==================================================================
+
+        /// <summary>Rows the engine is drawing (0 when not digital).</summary>
+        public int LaneRowCount { get { return IsDigital && _geometry != null ? _geometry.Count : 0; } }
+
+        /// <summary>Which document series row r draws.</summary>
+        public int LaneRowSeriesIndex(int row)
+        {
+            if (!IsDigital || _geometry == null || row < 0 || row >= _geometry.Count) return -1;
+            return _geometry.LayerAt(row).SeriesIndex;
+        }
+
+        /// <summary>The band row r occupies, in this control's coordinates.
+        /// False when there is no plot or the row is scrolled out of the
+        /// lane window -- a caller that places chrome beside a lane must
+        /// place NOTHING for a lane that is not on screen.</summary>
+        public bool TryLaneRowBand(int row, out double top, out double height)
+        {
+            return TryRowBand(PlotRect(), row, out top, out height);
+        }
+
+        private bool TryRowBand(Rect plot, int row, out double top, out double height)
+        {
+            top = plot.Top; height = plot.Height;
+            if (plot.IsEmpty || _geometry == null || row < 0 || row >= _geometry.Count) return false;
+            if (_document == null || _document.Layout != NativeChartLayout.DigitalLanes) return row == 0;
+            return NativeLaneMarks.TryRowBand(plot.Top, plot.Height,
+                _laneWindow.Start, _laneWindow.Span, row, out top, out height);
+        }
+
+        /// <summary>R678: lanes whose slot is kept but whose trace is not
+        /// drawn (bits are DOCUMENT series indices).
+        ///
+        /// <para>The projection drops a masked-out series entirely, so
+        /// hiding a lane through SetVisibleMask COMPACTS the stack -- the
+        /// lanes below move up. That is one of the two behaviours the vendor
+        /// control offers, and CompactHiddenLanes picks between them. There
+        /// was no way to express the other one: keep the slot, draw
+        /// nothing. Now there is, and it costs one test in the draw
+        /// loop.</para></summary>
+        public bool SetLaneMuteMask(int mask)
+        {
+            if (_document == null) return false;
+            if (mask < 0 || (mask & ~_document.FullMask) != 0)
+                return RefuseNavigation("Invalid lane mute selection; view unchanged.");
+            if (mask == _laneMuteMask) return true;
+            _laneMuteMask = mask;
+            InvalidateVisual();
+            NotifyViewportChanged();
+            return true;
+        }
+
+        /// <summary>R678: whether the engine writes lane names down its own
+        /// left gutter. A host that supplies its own name rail turns this
+        /// OFF -- otherwise every lane is labelled twice, once by the rail
+        /// with the operator's pin name and once by the engine with "D5",
+        /// and the plot pays for a column it does not use.</summary>
+        public bool LaneNameGutterEnabled
+        {
+            get { return _laneNameGutter; }
+            set
+            {
+                if (_laneNameGutter == value) return;
+                _laneNameGutter = value;
+                InvalidateVisual();
+                NotifyViewportChanged();
+            }
+        }
 
         public bool HasLaneWindow { get { return IsDigital && _geometry != null && _geometry.Count > 0; } }
         public NativeLaneWindow LaneWindow { get { return _laneWindow; } }
@@ -1355,15 +1444,46 @@ namespace Enf.OcsFFT.Charting.Native
 
         /// <summary>Bit grid and badges are display-only options under the
         /// master Bits filter. They do not change metadata, samples or gaps.</summary>
+        /// <summary>R678: set the guide sub-layers outright.
+        ///
+        /// <para>Only toggles existed, so a host that knows the state it
+        /// wants ("the operator ticked Show bit grid") had to read the
+        /// current value and flip -- which is a race against every other
+        /// caller and silently wrong the first time. The toggles below now
+        /// delegate here, so there is one implementation and the explicit
+        /// path is the primary one.</para></summary>
+        public void SetProtocolBitGrid(bool on)
+        {
+            if (_protocolBitGrid == on) return;
+            CancelGesture(); _protocolBitGrid = on; ReconcileProtocolSnapFilter();
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
+        public void SetProtocolBitBadges(bool on)
+        {
+            if (_protocolBitBadges == on) return;
+            _protocolBitBadges = on; InvalidateVisual(); NotifyViewportChanged();
+        }
+
+        /// <summary>Show exactly these guide layers (Bands / Bits / Markers).</summary>
+        public void SetProtocolDetails(NativeProtocolDetails details)
+        {
+            if ((details & ~NativeProtocolDetails.All) != 0)
+                throw new ArgumentOutOfRangeException("details");
+            if (_protocolDetails == details) return;
+            CancelGesture(); _protocolDetails = details; ReconcileProtocolSnapFilter();
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
         public void ToggleProtocolBitGrid()
         {
             if (_protocolGuides == null) return;
-            CancelGesture(); _protocolBitGrid = !_protocolBitGrid; ReconcileProtocolSnapFilter(); InvalidateVisual(); NotifyViewportChanged();
+            SetProtocolBitGrid(!_protocolBitGrid);
         }
         public void ToggleProtocolBitBadges()
         {
             if (_protocolGuides == null) return;
-            _protocolBitBadges = !_protocolBitBadges; InvalidateVisual(); NotifyViewportChanged();
+            SetProtocolBitBadges(!_protocolBitBadges);
         }
 
         /// <summary>Show/hide one explicit kind of guide, independent of
@@ -1374,7 +1494,7 @@ namespace Enf.OcsFFT.Charting.Native
             if (detail != NativeProtocolDetails.Bands && detail != NativeProtocolDetails.Bits && detail != NativeProtocolDetails.Markers)
                 throw new ArgumentOutOfRangeException("detail");
             if (_protocolGuides == null) return;
-            CancelGesture(); _protocolDetails ^= detail; ReconcileProtocolSnapFilter(); InvalidateVisual(); NotifyViewportChanged();
+            SetProtocolDetails(_protocolDetails ^ detail);
         }
 
         /// <summary>Show/hide unmasked original points from the latest
@@ -1825,14 +1945,11 @@ namespace Enf.OcsFFT.Charting.Native
             int rows = lanes ? _geometry.Count : 1;
             if (lanes && rows > 0)
             {
-                double start = IsDigital ? _laneWindow.Start : 0.0;
-                double span = IsDigital ? _laneWindow.Span : rows;
-                double rowHeight = plot.Height / span;
                 dc.PushClip(new RectangleGeometry(plot));
                 for (int row = 0; row < rows; row++)
                 {
-                    double top = plot.Top + (row - start) * rowHeight;
-                    if (top >= plot.Bottom || top + rowHeight <= plot.Top) continue;
+                    double top, rowHeight;
+                    if (!TryRowBand(plot, row, out top, out rowHeight)) continue;
                     if ((row & 1) != 0) dc.DrawRectangle(LaneAlternate, null, new Rect(plot.Left, top, plot.Width, rowHeight));
                     if (_showGrid && row > 0) dc.DrawLine(GridPen, new Point(plot.Left, top), new Point(plot.Right, top));
                 }
@@ -1888,11 +2005,10 @@ namespace Enf.OcsFFT.Charting.Native
                 {
                     NativeProjectedSeries layer = _geometry.LayerAt(row);
                     Pen pen = SeriesPen(layer.SeriesIndex, lanes);
-                    double start = IsDigital ? _laneWindow.Start : 0.0;
-                    double span = IsDigital ? _laneWindow.Span : rows;
-                    double top = lanes ? plot.Top + (row - start) * plot.Height / span : plot.Top;
-                    double height = lanes ? plot.Height / span : plot.Height;
-                    if (lanes && (top >= plot.Bottom || top + height <= plot.Top)) continue;
+                    double top, height;
+                    if (!TryRowBand(plot, row, out top, out height) && lanes) continue;
+                    // R678: a muted lane keeps its slot and draws nothing.
+                    if (lanes && (_laneMuteMask & (1 << layer.SeriesIndex)) != 0) continue;
                     if (lanes || _analogMode != NativeAnalogRenderMode.Points)
                     {
                         // R674: the projection arithmetic below is written
@@ -1958,13 +2074,14 @@ namespace Enf.OcsFFT.Charting.Native
             if (!lanes) DrawYLabels(dc, YTicksFor(_view), plot, dpi, _valueAxisRight, ValueAxisTitle());
             if (lanes && rows > 0)
             {
-                double start = IsDigital ? _laneWindow.Start : 0.0;
-                double span = IsDigital ? _laneWindow.Span : rows;
-                double rowHeight = plot.Height / span;
+                if (!_laneNameGutter) return;
+                double rowHeight = plot.Height / (IsDigital ? _laneWindow.Span : rows);
                 int stride = Math.Max(1, (int)Math.Ceiling(13.0 / rowHeight));
                 for (int row = 0; row < rows; row += stride)
                 {
-                    double center = plot.Top + (row + 0.5 - start) * rowHeight;
+                    double bandTop, bandHeight;
+                    if (!TryRowBand(plot, row, out bandTop, out bandHeight)) continue;
+                    double center = NativeLaneMarks.RowCenter(bandTop, bandHeight);
                     if (center - 6 < plot.Top || center + 6 > plot.Bottom) continue;
                     int index = _geometry.LayerAt(row).SeriesIndex;
                     DrawLabel(dc, _document.SeriesAt(index).Name,
@@ -1994,8 +2111,8 @@ namespace Enf.OcsFFT.Charting.Native
                 for (int r = 0; r < _geometry.Count; r++)
                     if (_geometry.LayerAt(r).SeriesIndex == item.Lane) { row = r; break; }
                 if (row < 0) continue;
-                double top = plot.Top + (row - _laneWindow.Start) * rowHeight;
-                if (top >= plot.Bottom || top + rowHeight <= plot.Top) continue;
+                double top, rowBand;
+                if (!TryRowBand(plot, row, out top, out rowBand)) continue;
                 Pen pen = item.Source == NativeProtocolSource.Encoder ? ProtocolEncoderPen : ProtocolDecoderPen;
                 if (item.Shape == NativeProtocolShape.Marker)
                 {
@@ -2202,8 +2319,8 @@ namespace Enf.OcsFFT.Charting.Native
                 for (int r = 0; r < _geometry.Count; r++)
                     if (_geometry.LayerAt(r).SeriesIndex == frame.Lane) { row = r; break; }
                 if (row < 0) continue;
-                double top = plot.Top + (row - _laneWindow.Start) * rowHeight;
-                if (top >= plot.Bottom || top + rowHeight <= plot.Top) continue;
+                double top, rowBand;
+                if (!TryRowBand(plot, row, out top, out rowBand)) continue;
 
                 double x0, x1; bool clippedStart, clippedEnd;
                 if (!NativeDecodeRibbon.TrySpan(plot, _view.XMin, _view.XMax,
@@ -2311,9 +2428,8 @@ namespace Enf.OcsFFT.Charting.Native
             for (int r = 0; r < _geometry.Count; r++)
                 if (_geometry.LayerAt(r).SeriesIndex == frame.Lane) { row = r; break; }
             if (row < 0) return;
-            double height = plot.Height / _laneWindow.Span;
-            double top = plot.Top + (row - _laneWindow.Start) * height;
-            if (top >= plot.Bottom || top + height <= plot.Top) return;
+            double top, height;
+            if (!TryRowBand(plot, row, out top, out height)) return;
             double bandHeight = Math.Min(18.0, height * 0.12), y = top + height * 0.14;
             double frameX0 = plot.Left + p.StartFraction * plot.Width, frameX1 = plot.Left + p.EndFraction * plot.Width;
             dc.DrawLine(ProtocolFrameFocusPen, new Point(frameX0, y), new Point(frameX1, y));
@@ -2330,9 +2446,8 @@ namespace Enf.OcsFFT.Charting.Native
             for (int r = 0; r < _geometry.Count; r++)
                 if (_geometry.LayerAt(r).SeriesIndex == bit.Lane) { row = r; break; }
             if (row < 0) return;
-            double rowHeight = plot.Height / _laneWindow.Span;
-            double top = plot.Top + (row - _laneWindow.Start) * rowHeight;
-            if (top >= plot.Bottom || top + rowHeight <= plot.Top) return;
+            double top, rowHeight;
+            if (!TryRowBand(plot, row, out top, out rowHeight)) return;
             double bandHeight = Math.Min(18.0, rowHeight * 0.12), y = top + rowHeight * 0.39;
             double x0 = plot.Left + p.StartFraction * plot.Width, x1 = plot.Left + p.EndFraction * plot.Width;
             dc.DrawLine(ProtocolBitFocusPen, new Point(x0, y), new Point(x1, y));
@@ -2351,9 +2466,8 @@ namespace Enf.OcsFFT.Charting.Native
             for (int r = 0; r < _geometry.Count; r++)
                 if (_geometry.LayerAt(r).SeriesIndex == marker.Lane) { row = r; break; }
             if (row < 0) return;
-            double height = plot.Height / _laneWindow.Span;
-            double top = plot.Top + (row - _laneWindow.Start) * height;
-            if (top >= plot.Bottom || top + height <= plot.Top) return;
+            double top, height;
+            if (!TryRowBand(plot, row, out top, out height)) return;
             double x = plot.Left + fraction * plot.Width;
             dc.DrawLine(ProtocolMarkerFocusPen, new Point(x, top), new Point(x, top + height));
             dc.DrawEllipse(null, ProtocolMarkerFocusPen, new Point(x, top + height * 0.5), 5, 5);
@@ -2989,8 +3103,17 @@ namespace Enf.OcsFFT.Charting.Native
             double left = 50.0, right = 12.0;
             if (document != null && document.Layout == NativeChartLayout.DigitalLanes)
             {
-                for (int i = 0; i < document.Count; i++)
-                    left = Math.Max(left, 12.0 + 10.0 * document.SeriesAt(i).Name.Length);
+                // R678: a gutter nobody writes into is just a margin. When
+                // the host supplies its own name rail the engine must not
+                // keep charging the plot for a column it has stopped
+                // drawing in -- that was ~100 px of empty space between the
+                // rail and the first edge.
+                if (_laneNameGutter)
+                {
+                    for (int i = 0; i < document.Count; i++)
+                        left = Math.Max(left, 12.0 + 10.0 * document.SeriesAt(i).Name.Length);
+                }
+                else left = 12.0;
                 left += _axisGutterExtra;
             }
             else if (view.IsValid)
