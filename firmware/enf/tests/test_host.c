@@ -7380,6 +7380,113 @@ int main(void)
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM
                   && dev.pwm.pat[5].running == 0u);
         }
+
+        /* == R681: ENCODER_CAPS (0x27) and the 0x1B continuation flag ==
+         *
+         * The point of 0x27 is that the board stops being GUESSED at, so
+         * these tests check the reply against the parser's own limits
+         * rather than against repeated literals: a caps reply that
+         * promises what 0x1B would refuse is the exact failure the
+         * command was added to prevent. */
+        {
+            uint16_t ec_ver, ec_pts, ec_cw, ec_ft;
+            static const uint8_t ec_body[2] = { 0u, 0u };
+
+            feed_cmd(ENF_CMD_ENCODER_CAPS, 97, NULL, 0u);
+            ec_ver = dev.resp_body[0];
+            ec_pts = (uint16_t)((uint16_t)dev.resp_body[1]
+                   | ((uint16_t)dev.resp_body[2] << 8));
+            ec_cw  = (uint16_t)((uint16_t)dev.resp_body[3]
+                   | ((uint16_t)dev.resp_body[4] << 8));
+            ec_ft  = (uint16_t)((uint16_t)dev.resp_body[5]
+                   | ((uint16_t)dev.resp_body[6] << 8));
+            check("r681: ENCODER_CAPS answers exactly ENF_ENC_CAPS_REPLY bytes",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body_len == ENF_ENC_CAPS_REPLY);
+            check("r681: caps report the wire version and the REAL table limit",
+                  ec_ver == ENF_ENC_WIRE_VERSION
+                  && ec_pts == (uint16_t)ENF_PAT_MAX_POINTS);
+            /* The chunk limit must be what the frame can actually carry,
+             * not a number someone liked: 4-byte header + 4 bytes a word. */
+            check("r681: the advertised chunk limit is the frame's own arithmetic",
+                  ec_cw == (uint16_t)ENF_ENC_MAX_CHUNK_WORDS
+                  && (uint32_t)4u + (uint32_t)ec_cw * 4u
+                     == (uint32_t)ENF_MAX_PAYLOAD);
+            /* Each advertised bit must name a feature this flash HAS. */
+            check("r681: the feature mask claims only implemented features",
+                  (ec_ft & ENF_ENC_FEAT_CONTINUATION) != 0u
+                  && (ec_ft & ENF_ENC_FEAT_HELD_START) != 0u
+                  && (ec_ft & ENF_ENC_FEAT_FINITE_REPEAT) != 0u
+                  && (ec_ft & (uint16_t)~(ENF_ENC_FEAT_CONTINUATION
+                                        | ENF_ENC_FEAT_HELD_START
+                                        | ENF_ENC_FEAT_FINITE_REPEAT)) == 0u);
+
+            feed_cmd(ENF_CMD_ENCODER_CAPS, 98, ec_body, 2u);
+            check("r681: a caps question with arguments is refused",
+                  dg_store[dg_count - 1][17] == ENF_ST_BAD_LEN);
+        }
+
+        /* The continuation flag. A plan of 4 points on output 2, fed
+         * three different ways, proves the flag is READ and not merely
+         * tolerated -- and that LEGACY still behaves exactly as it did. */
+        {
+            uint8_t ch[20];
+            uint16_t k2;
+            int applies_r681 = mock_pat_apply_calls;
+            static const uint8_t two_words[8] = {
+                0x50, 0x46, 0x00, 0x00, 0x30, 0x75, 0x00, 0x00
+            };
+
+            /* FINAL that does not fill the plan = a TRUNCATED upload,
+             * and the board can now SAY so instead of waiting forever. */
+            n2 = 0;
+            f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x02;      /* output 2 */
+            f[n2++] = 0x39; f[n2++] = 0x01; f[n2++] = 0x01;
+            f[n2++] = 0x3A; f[n2++] = 0x02; f[n2++] = 0x03; f[n2++] = 0x00;
+            f[n2++] = 0x3B; f[n2++] = 0x04; f[n2++] = 0x5F; f[n2++] = 0xEA;
+            f[n2++] = 0x00; f[n2++] = 0x00;
+            f[n2++] = 0x3F; f[n2++] = 0x02; f[n2++] = 0x04; f[n2++] = 0x00;
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN, 120, f, n2);
+            ch[0] = 2u; ch[1] = ENF_PAT_CHUNK_FINAL; ch[2] = 2u; ch[3] = 0u;
+            for (k2 = 0; k2 < 8u; k2++) { ch[4 + k2] = two_words[k2]; }
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 121, ch, 12u);
+            check("r681: FINAL that does not fill the plan is a truncated upload",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+
+            /* MORE that fills it is the same disagreement, mirrored. */
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN, 122, f, n2);
+            ch[1] = ENF_PAT_CHUNK_MORE; ch[2] = 2u;
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 123, ch, 12u);
+            check("r681: MORE is accepted while words remain",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.pwm.pat[2].received == 2u);
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 124, ch, 12u);
+            check("r681: MORE that completes the table contradicts itself",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+
+            /* An unknown flag is a host we do not understand -- refused,
+             * never ignored as a pad. */
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN, 125, f, n2);
+            ch[1] = 0x03u;
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 126, ch, 12u);
+            check("r681: an unknown continuation flag is refused, not ignored",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+
+            /* And the pre-R681 writer is byte-for-byte unchanged. */
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN, 127, f, n2);
+            ch[1] = ENF_PAT_CHUNK_LEGACY;
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 128, ch, 12u);
+            check("r681: LEGACY 0x00 still means what it always meant",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.pwm.pat[2].received == 2u);
+            ch[1] = ENF_PAT_CHUNK_FINAL;
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 129, ch, 12u);
+            check("r681: a FINAL chunk that DOES fill the plan completes it",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.pwm.pat[2].received == 4u
+                  && mock_pat_apply_calls == applies_r681 + 1);
+        }
+
     }
 
 

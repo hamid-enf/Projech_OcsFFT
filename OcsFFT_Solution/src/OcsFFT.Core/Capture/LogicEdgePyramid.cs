@@ -1,0 +1,318 @@
+﻿// ENF OcsFFT — R681 (B18): the edge PYRAMID and the single-pass renderer.
+// ---------------------------------------------------------------------------
+// THE PROBLEM THIS SOLVES. Drawing a 10-second, 10 MS/s logic capture into a
+// 1200-pixel strip means asking "what did lane 3 do between sample 814,221
+// and sample 897,554?" twelve hundred times. Answered from the edge store
+// that is twelve hundred walks over the same edges, and the cost of a frame
+// grows with the CAPTURE instead of with the WINDOW — which is the shape of
+// every "it gets slower the longer you leave it running" complaint.
+//
+// THE PYRAMID. Level 0 buckets the edges by a fixed sample span; each higher
+// level merges pairs of buckets below it. A bucket stores three things:
+//
+//   changed   lanes that moved anywhere inside it     (OR of the masks)
+//   high      lanes that were EVER high inside it     (OR of the words)
+//   low       lanes that were EVER low inside it      (OR of ~words)
+//
+// `high` and `low` together are what a renderer actually needs: both set
+// means that lane is BUSY across this pixel and must be drawn as a band,
+// exactly one set means it held a level and must be drawn as a line. That
+// is the whole of the digital-lane drawing decision, so the pyramid answers
+// it in one lookup rather than by replaying the signal.
+//
+// THE MERGE IS EXACT. OR is associative and idempotent, so a level-N bucket
+// built by merging equals the same bucket built from the raw edges. This is
+// not an approximation with an error budget; it is the same answer computed
+// in fewer steps, and mirror_r681_edge_pyramid.py proves it level by level
+// against a direct computation (the DATA oracle).
+//
+// SINGLE PASS. Render picks the coarsest level whose buckets are no wider
+// than one pixel, then walks that level's buckets ONCE, advancing the pixel
+// cursor as it goes. No bucket is read twice and no pixel is revisited, so
+// the cost is O(pixels + bucketsInWindow) — the PERFORMANCE oracle counts
+// the reads and the mirror fails if that bound is ever exceeded.
+using System;
+
+namespace Enf.OcsFFT.Core.Capture
+{
+    /// <summary>R681 (B18) — what one pixel column of one lane looks like.</summary>
+    public enum LaneColumn : byte
+    {
+        /// <summary>No samples cover this column.</summary>
+        Empty = 0,
+        /// <summary>Held low for the whole column.</summary>
+        Low = 1,
+        /// <summary>Held high for the whole column.</summary>
+        High = 2,
+        /// <summary>Changed inside the column — draw a band, not a line.</summary>
+        Busy = 3
+    }
+
+    /// <summary>R681 (B18) — a multi-resolution index over a
+    /// <see cref="LogicEdgeStore"/>, and the single-pass renderer that
+    /// reads it.</summary>
+    public sealed class LogicEdgePyramid
+    {
+        /// <summary>Samples in one level-0 bucket. A power of two so every
+        /// higher level is an exact pairwise merge and no bucket boundary
+        /// ever lands mid-bucket on the level below.</summary>
+        public const int BaseBucketSamples = 256;
+
+        /// <summary>Levels are built until a level has this few buckets —
+        /// below it the merge saves nothing a linear walk would not.</summary>
+        public const int MinBucketsPerLevel = 2;
+
+        private uint[][] _changed;   // [level][bucket]
+        private uint[][] _high;
+        private uint[][] _low;
+        private long _samples;
+        private long _reads;         // the performance oracle's counter
+
+        /// <summary>Levels built. Always at least 1 once
+        /// <see cref="Build"/> has run over a non-empty store.</summary>
+        public int Levels { get { return _changed == null ? 0 : _changed.Length; } }
+
+        /// <summary>Samples the pyramid covers.</summary>
+        public long Samples { get { return _samples; } }
+
+        /// <summary>Buckets at one level.</summary>
+        public int BucketCount(int level)
+        {
+            RequireLevel(level);
+            return _changed[level].Length;
+        }
+
+        /// <summary>Samples spanned by one bucket at this level.</summary>
+        public long BucketSamples(int level)
+        {
+            RequireLevel(level);
+            return (long)BaseBucketSamples << level;
+        }
+
+        /// <summary>Bucket reads since the last <see cref="ResetReadCount"/>.
+        /// The PERFORMANCE oracle: a renderer that is not single-pass shows
+        /// up here as a number that grows with the capture instead of with
+        /// the window.</summary>
+        public long BucketReads { get { return _reads; } }
+
+        public void ResetReadCount() { _reads = 0; }
+
+        private void RequireLevel(int level)
+        {
+            if (_changed == null)
+            {
+                throw new InvalidOperationException("The pyramid has not been built.");
+            }
+            if (level < 0 || level >= _changed.Length)
+            {
+                throw new ArgumentOutOfRangeException("level",
+                    "Level must be 0.." + (_changed.Length - 1) + ", got " + level + ".");
+            }
+        }
+
+        /// <summary>Lanes that changed inside a bucket.</summary>
+        public uint Changed(int level, int bucket)
+        {
+            RequireLevel(level);
+            _reads++;
+            return _changed[level][bucket];
+        }
+
+        /// <summary>Lanes that were high at any point inside a bucket.</summary>
+        public uint High(int level, int bucket)
+        {
+            RequireLevel(level);
+            _reads++;
+            return _high[level][bucket];
+        }
+
+        /// <summary>Lanes that were low at any point inside a bucket.</summary>
+        public uint Low(int level, int bucket)
+        {
+            RequireLevel(level);
+            _reads++;
+            return _low[level][bucket];
+        }
+
+        // ---- build ---------------------------------------------------------
+
+        /// <summary>Build every level from the store. One pass over the
+        /// edges for level 0, then one pass per level over the level
+        /// below — so the whole build is linear in the edge count, not in
+        /// the sample count.</summary>
+        public void Build(LogicEdgeStore store)
+        {
+            if (store == null) throw new ArgumentNullException("store");
+            _samples = store.Samples;
+            _reads = 0;
+            if (_samples <= 0)
+            {
+                _changed = null;
+                _high = null;
+                _low = null;
+                return;
+            }
+
+            int baseBuckets = (int)((_samples + BaseBucketSamples - 1) / BaseBucketSamples);
+            if (baseBuckets < 1) baseBuckets = 1;
+
+            int levels = 1;
+            for (int n = baseBuckets; n > MinBucketsPerLevel; n = (n + 1) / 2) levels++;
+
+            _changed = new uint[levels][];
+            _high = new uint[levels][];
+            _low = new uint[levels][];
+            _changed[0] = new uint[baseBuckets];
+            _high[0] = new uint[baseBuckets];
+            _low[0] = new uint[baseBuckets];
+
+            // Level 0: walk the edges once. Between two edges the word is
+            // CONSTANT, so a run paints the same high/low bits into every
+            // bucket it covers without being visited sample by sample.
+            uint word = store.FirstWord;
+            long cursor = 0;
+            foreach (LogicEdge edge in store.ReadEdges())
+            {
+                PaintRun(cursor, edge.Sample, word, baseBuckets);
+                int b = (int)(edge.Sample / BaseBucketSamples);
+                if (b >= baseBuckets) b = baseBuckets - 1;
+                _changed[0][b] |= edge.ChangedMask;
+                word = edge.Word;
+                cursor = edge.Sample;
+            }
+            PaintRun(cursor, _samples, word, baseBuckets);
+
+            // Higher levels: pairwise OR. Exact, because OR is associative
+            // and idempotent — a merged bucket is the same set of bits the
+            // raw edges would have produced, never a sample of them.
+            for (int level = 1; level < levels; level++)
+            {
+                int below = _changed[level - 1].Length;
+                int here = (below + 1) / 2;
+                _changed[level] = new uint[here];
+                _high[level] = new uint[here];
+                _low[level] = new uint[here];
+                for (int i = 0; i < here; i++)
+                {
+                    int a = i * 2;
+                    int b = a + 1;
+                    uint c = _changed[level - 1][a];
+                    uint h = _high[level - 1][a];
+                    uint l = _low[level - 1][a];
+                    if (b < below)
+                    {
+                        c |= _changed[level - 1][b];
+                        h |= _high[level - 1][b];
+                        l |= _low[level - 1][b];
+                    }
+                    _changed[level][i] = c;
+                    _high[level][i] = h;
+                    _low[level][i] = l;
+                }
+            }
+        }
+
+        private void PaintRun(long from, long to, uint word, int baseBuckets)
+        {
+            if (to <= from) return;
+            int first = (int)(from / BaseBucketSamples);
+            int last = (int)((to - 1) / BaseBucketSamples);
+            if (last >= baseBuckets) last = baseBuckets - 1;
+            uint inverted = ~word;
+            for (int b = first; b <= last; b++)
+            {
+                _high[0][b] |= word;
+                _low[0][b] |= inverted;
+            }
+        }
+
+        // ---- render --------------------------------------------------------
+
+        /// <summary>The coarsest level whose buckets still fit inside one
+        /// pixel. Choosing a finer level is correct but slow; choosing a
+        /// coarser one would smear two pixels together, so this picks the
+        /// largest bucket that is no wider than a pixel and never more.</summary>
+        public int LevelForWindow(long fromSample, long toSample, int pixels)
+        {
+            if (pixels < 1) throw new ArgumentOutOfRangeException("pixels");
+            if (toSample <= fromSample) return 0;
+            if (_changed == null) return 0;
+            double samplesPerPixel = (toSample - fromSample) / (double)pixels;
+            int best = 0;
+            for (int level = 0; level < _changed.Length; level++)
+            {
+                if (BucketSamples(level) <= samplesPerPixel) best = level;
+                else break;
+            }
+            return best;
+        }
+
+        /// <summary>Render one lane across <paramref name="pixels"/>
+        /// columns in a SINGLE pass over the chosen level.
+        ///
+        /// <para>Each bucket is read exactly once and each column is
+        /// written in order, so <see cref="BucketReads"/> after this call
+        /// is bounded by the buckets the window covers plus the columns —
+        /// never by the size of the capture. The mirror asserts that
+        /// bound, which is what makes "single-pass" a checked claim rather
+        /// than a comment.</para></summary>
+        public LaneColumn[] RenderLane(int lane, long fromSample, long toSample, int pixels)
+        {
+            if (lane < 0 || lane > 31) throw new ArgumentOutOfRangeException("lane");
+            if (pixels < 1) throw new ArgumentOutOfRangeException("pixels");
+            var columns = new LaneColumn[pixels];
+            if (_changed == null || toSample <= fromSample) return columns;
+
+            int level = LevelForWindow(fromSample, toSample, pixels);
+            long span = BucketSamples(level);
+            int buckets = _changed[level].Length;
+            uint bit = 1u << lane;
+            double pxPerSample = pixels / (double)(toSample - fromSample);
+
+            int firstBucket = (int)(fromSample / span);
+            if (firstBucket < 0) firstBucket = 0;
+            long lastSample = toSample - 1;
+            int lastBucket = (int)(lastSample / span);
+            if (lastBucket >= buckets) lastBucket = buckets - 1;
+
+            // ONE walk. The pixel cursor only ever moves forward, and a
+            // bucket is touched once, so neither loop can revisit.
+            for (int b = firstBucket; b <= lastBucket; b++)
+            {
+                _reads++;
+                uint c = _changed[level][b];
+                uint h = _high[level][b];
+                uint l = _low[level][b];
+
+                LaneColumn value;
+                if ((c & bit) != 0) value = LaneColumn.Busy;
+                else if ((h & bit) != 0 && (l & bit) != 0) value = LaneColumn.Busy;
+                else if ((h & bit) != 0) value = LaneColumn.High;
+                else if ((l & bit) != 0) value = LaneColumn.Low;
+                else value = LaneColumn.Empty;
+
+                long bucketFrom = (long)b * span;
+                long bucketTo = bucketFrom + span;
+                if (bucketFrom < fromSample) bucketFrom = fromSample;
+                if (bucketTo > toSample) bucketTo = toSample;
+
+                int px0 = (int)((bucketFrom - fromSample) * pxPerSample);
+                int px1 = (int)Math.Ceiling((bucketTo - fromSample) * pxPerSample);
+                if (px0 < 0) px0 = 0;
+                if (px1 > pixels) px1 = pixels;
+
+                for (int x = px0; x < px1; x++)
+                {
+                    // A column covered by two buckets takes the stronger
+                    // verdict: Busy beats a held level, and a held level
+                    // beats Empty. Promoting (rather than overwriting) is
+                    // what keeps a one-sample glitch from being erased by
+                    // the quiet bucket next to it.
+                    if (columns[x] == LaneColumn.Empty) columns[x] = value;
+                    else if (columns[x] != value) columns[x] = LaneColumn.Busy;
+                }
+            }
+            return columns;
+        }
+    }
+}

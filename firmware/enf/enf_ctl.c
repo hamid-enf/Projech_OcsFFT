@@ -1188,6 +1188,30 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         break;
     }
 
+    case ENF_CMD_ENCODER_CAPS: {
+        /* R681. No body: a caps question with arguments is a host that
+         * thinks it is configuring something. The numbers are READ from
+         * the same constants the 0x1A/0x1B parsers enforce, never
+         * restated here -- two copies of a limit is how a board starts
+         * promising what its own parser will reject. */
+        uint16_t feats;
+        if (len != 0u) {
+            return ENF_ST_BAD_LEN;
+        }
+        feats = (uint16_t)(ENF_ENC_FEAT_CONTINUATION
+                         | ENF_ENC_FEAT_HELD_START
+                         | ENF_ENC_FEAT_FINITE_REPEAT);
+        b[o + 0] = (uint8_t)ENF_ENC_WIRE_VERSION;
+        b[o + 1] = (uint8_t)(ENF_PAT_MAX_POINTS & 0xFFu);
+        b[o + 2] = (uint8_t)((ENF_PAT_MAX_POINTS >> 8) & 0xFFu);
+        b[o + 3] = (uint8_t)(ENF_ENC_MAX_CHUNK_WORDS & 0xFFu);
+        b[o + 4] = (uint8_t)((ENF_ENC_MAX_CHUNK_WORDS >> 8) & 0xFFu);
+        b[o + 5] = (uint8_t)(feats & 0xFFu);
+        b[o + 6] = (uint8_t)((feats >> 8) & 0xFFu);
+        o = (uint16_t)(o + ENF_ENC_CAPS_REPLY);
+        break;
+    }
+
     case ENF_CMD_DECODE_CONFIG: {
         /* N whole 12-byte records, at most one per slot. An empty body
          * is the documented way to DISARM: it resets the context and

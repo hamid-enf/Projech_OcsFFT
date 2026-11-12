@@ -13,6 +13,53 @@ namespace Enf.OcsFFT.Transport
 {
     public sealed partial class EnfDevice
     {
+        // R681 (B-4 / B14): one negotiation per connection. Null = not
+        // asked yet; never re-asked, because a board does not grow new
+        // silicon mid-session and a second round trip before every upload
+        // is latency for nothing.
+        private EnfEncoderCaps _encoderCaps;
+
+        /// <summary>R681 (B-4 / B14) — ask the board what its encoder
+        /// (pattern) wire can do, once per connection.
+        ///
+        /// <para>A board older than R681 answers ST_BAD_CMD or
+        /// ST_UNSUPPORTED. That is not a failure: the host falls back to
+        /// <see cref="EnfEncoderCaps.Legacy"/>, which is exactly what it
+        /// used to assume, and the result carries
+        /// <see cref="EnfEncoderCaps.Negotiated"/> = false so a caller can
+        /// tell an assumption from an answer. A board that replies with
+        /// the wrong length or a different wire version is REFUSED — a
+        /// table layout the two ends read differently does not fail
+        /// loudly, it drives the wrong waveform.</para></summary>
+        public EnfEncoderCaps GetEncoderCaps()
+        {
+            if (_encoderCaps != null) return _encoderCaps;
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdEncoderCaps,
+                new byte[0], _options.CommandTimeoutMs, 2);
+            if (response == null
+                || response.Status == EnfProtocol.StBadCmd
+                || response.Status == EnfProtocol.StUnsupported)
+            {
+                _encoderCaps = EnfEncoderCaps.Legacy();
+                return _encoderCaps;
+            }
+            RequireOk(response, "ENCODER_CAPS");
+            EnfEncoderCaps caps;
+            string error;
+            if (!EnfEncoderCaps.TryParse(response.Body, out caps, out error))
+            {
+                throw new InvalidOperationException("ENCODER_CAPS: " + error);
+            }
+            _encoderCaps = caps;
+            return _encoderCaps;
+        }
+
+        /// <summary>R681: the negotiated encoder caps, or null when 0x27
+        /// has not been asked yet on this connection. A getter, not a
+        /// negotiation — tests and the UI read it without emitting a
+        /// command.</summary>
+        public EnfEncoderCaps NegotiatedEncoderCaps { get { return _encoderCaps; } }
+
         /// <summary>R189: upload a hardware timer + DMA pattern supporting
         /// RepeatCount (0 = infinite circular, 1..65535 = hardware DMA_NORMAL
         /// finite burst) and HoldStart (arm timer+DMA halted at CNT=0 awaiting
@@ -39,6 +86,18 @@ namespace Enf.OcsFFT.Transport
                 }
             }
             GuardPwmOutput(request.Output);
+            // R681 (B-4 / B14): ask BEFORE the plan goes out. A table the
+            // board cannot hold must be refused while nothing is armed —
+            // discovering it from a failed echo means the output has
+            // already been reconfigured for a plan that cannot complete.
+            EnfEncoderCaps caps = GetEncoderCaps();
+            if (request.Points > caps.MaxPoints)
+            {
+                throw new ArgumentOutOfRangeException("request",
+                    "The table has " + request.Points + " points but the board "
+                    + (caps.Negotiated ? "reports a maximum of " : "is assumed to hold at most ")
+                    + caps.MaxPoints + ".");
+            }
             using (BeginCommandBatch())
             {
                 EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetPwmPattern,
@@ -59,13 +118,30 @@ namespace Enf.OcsFFT.Transport
                         + " received=" + echo.Received + ".");
                 }
                 RequirePatternExecutionEcho(request, echo);
-                const int ChunkWords = 255;
+                // R681: the chunk size is the BOARD's number now, clamped
+                // to the pre-R681 value a legacy board was built around.
+                int chunkWords = caps.MaxChunkWords;
+                if (chunkWords > EnfProtocol.EncoderLegacyMaxChunkWords)
+                {
+                    chunkWords = EnfProtocol.EncoderLegacyMaxChunkWords;
+                }
                 int sent = 0;
                 while (sent < table.Length)
                 {
-                    int n = Math.Min(ChunkWords, table.Length - sent);
+                    int n = Math.Min(chunkWords, table.Length - sent);
+                    // R681 continuation: only to a board that said it reads
+                    // this byte. To every other board it stays the 0x00 pad
+                    // it has always been.
+                    byte continuation = EnfProtocol.PatChunkLegacy;
+                    if (caps.SupportsContinuation)
+                    {
+                        continuation = (sent + n >= table.Length)
+                            ? EnfProtocol.PatChunkFinal
+                            : EnfProtocol.PatChunkMore;
+                    }
                     response = SendCommand(EnfProtocol.CmdSetPwmPatternData,
-                        EnfPwmPatternRequest.BuildChunkPayload(request.Output, table, sent, n),
+                        EnfPwmPatternRequest.BuildChunkPayload(request.Output, table,
+                            sent, n, continuation),
                         _options.CommandTimeoutMs, 2);
                     RequireOk(response, "SET_PWM_PATTERN_DATA");
                     sent += n;

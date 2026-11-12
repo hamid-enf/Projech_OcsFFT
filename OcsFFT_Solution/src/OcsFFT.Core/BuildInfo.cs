@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.680 \u00b7 2026-11-04 \u2014 The detail he mentioned in passing was the diagnosis: dragging with a mouse moved 'a tiny bit each time' but a TRACKPAD felt fine. A trackpad's two-finger scroll is the WHEEL path -- one event, no gesture to destroy -- while a mouse pans and zooms by DRAGGING. SetProtocolGuides called CancelGesture(), and the host re-translates the overlay on every view change, so one mouse-move ran MouseMove then TryApplyView then ViewportChanged then SetProtocolGuides then CancelGesture and the drag abandoned itself on its next line. Every drag panned once and died with the button still down. ClearProtocolGuides, SetProtocolDetails and SetProtocolBitGrid did it too; only a cursor drag reads the snap filter, so only that is still cancelled. The pill anchor no longer clamps into its row -- that clamp is why the labels slid down when the chart was shortened -- and the vendor's command banner is drawn: padded 5, bordered 1.1, pinned at plotTop + 2, with both labels centred.";
+        public const string Tag = "R282.681 \u00b7 2026-11-04 \u2014 Ten review rows, none closed, each with its own written reason. SL-31 proved its bug: a RELATIVE-only tolerance has ZERO WIDTH at zero, so 'offset should read 0 V, plus or minus 5 percent' accepted exactly 0.0 and failed a student at 0.4 mV by arithmetic rather than physics. The band is now the WIDER of relative and absolute -- a floor, never a narrowing -- and Validate REFUSES a zero-expected step with no absolute, so the author hears about it instead of the student. The encoder pattern wire got the versioning the decode wire already had, on BOTH sides: CmdEncoderCaps 0x27, a mismatched version refused rather than guessed at, an exact reply length, and a chunk flag that makes a truncated upload detectable. Asking the board for caps uncovered a real bug -- the cache survived disconnect, so the next board inherited the previous one's capabilities. Four edge engines landed with oracles, but none of their rows closed: an engine with no production caller is not a finished row.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -75,6 +75,6 @@ namespace Enf.OcsFFT.Core
         /// The real mechanism is now check_r674_build_stamp_freshness:
         /// this id must equal the newest round in docs/ledger.json, so a
         /// round that ships without bumping fails the battery.</summary>
-        public const string Id = "R282.680";
+        public const string Id = "R282.681";
     }
 }

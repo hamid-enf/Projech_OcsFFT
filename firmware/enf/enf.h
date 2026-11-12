@@ -102,6 +102,56 @@ extern "C" {
  * the caps mask is for). */
 #define ENF_DEC_WIRE_VERSION  2u
 
+/* ---- R681: ENCODER_CAPS (0x27) ----------------------------------------
+ * The pattern-upload wire (0x1A plan, 0x1B table) shipped in R151 with
+ * NO version and NO capability exchange, so the host had to ASSUME the
+ * table limit, the chunk limit and the feature set. That is the same
+ * flaw 0x24 fixed for the decode wire, and it fails the same way: not
+ * with an error, but with a confident WRONG upload. A disagreeing board
+ * could only object by failing an echo -- half way through a transfer
+ * that has already reconfigured the output.
+ *
+ * 0x27 takes no body and answers EXACTLY ENF_ENC_CAPS_REPLY bytes:
+ *   [ver u8][maxPoints u16 LE][maxChunkWords u16 LE][features u16 LE]
+ * A pre-R681 flash answers ST_BAD_CMD, which is a LEGAL answer -- the
+ * host then uses its pre-R681 constants and records that it never
+ * negotiated. The reply must describe what this flash ACTUALLY does:
+ * advertising a bit the code does not implement is precisely the lie
+ * this command exists to end. */
+#define ENF_CMD_ENCODER_CAPS  0x27   /* -> [ver u8][maxPoints u16][maxChunkWords u16][features u16] */
+
+/* Bump with the LAYOUT of the 0x1A/0x1B payloads, never for a new
+ * capability -- that is what the feature mask is for. Mirrors
+ * EnfProtocol.EncoderWireVersion. */
+#define ENF_ENC_WIRE_VERSION  1u
+
+/* Fixed width, checked exactly on both sides, so a host and a board
+ * that disagree are refused by LENGTH instead of half-parsed. */
+#define ENF_ENC_CAPS_REPLY    7u
+
+/* Words per 0x1B chunk. DERIVED, not chosen: the frame is a 4-byte
+ * header plus 4 bytes per word and the payload buffer is the limit, so
+ * this number cannot drift away from what the parser will accept. */
+#define ENF_ENC_MAX_CHUNK_WORDS ((ENF_MAX_PAYLOAD - 4u) / 4u)   /* 255 */
+
+/* Feature bits of the 0x27 reply. Mirrors EnfProtocol.EncoderFeature*. */
+#define ENF_ENC_FEAT_CONTINUATION 0x0001u  /* honours the 0x1B flags byte */
+#define ENF_ENC_FEAT_HELD_START   0x0002u  /* R189 hold_start + 0x23 release */
+#define ENF_ENC_FEAT_FINITE_REPEAT 0x0004u /* R189 DMA_NORMAL burst count */
+
+/* R681: byte 1 of a 0x1B payload was a hard-zero "reserved" pad that
+ * the parser REJECTED when non-zero, so the host may only send these
+ * once the board has advertised ENF_ENC_FEAT_CONTINUATION. LEGACY is
+ * still 0x00 and still means exactly what it meant -- a chunk whose
+ * position is implied by the running count -- so a pre-R681 host is
+ * byte-for-byte unchanged. FINAL is what makes a TRUNCATED upload
+ * detectable: the board can now compare the host's "that was the last
+ * one" against its own received/points and refuse the disagreement,
+ * instead of waiting forever for words that are never coming. */
+#define ENF_PAT_CHUNK_LEGACY  0x00u
+#define ENF_PAT_CHUNK_MORE    0x01u
+#define ENF_PAT_CHUNK_FINAL   0x02u
+
 /* One slot record on the 0x25 wire, in bytes. The host builds exactly
  * this in EnfDevice.Decode.cs; the two numbers must agree or the board
  * silently misreads lane assignments.

@@ -19593,6 +19593,792 @@ def check_r679_encoder_chrome_mirror():
     return problems
 
 
+def check_r681_edge_store_never_consumes_acquisition():
+    """R681 (B17): the compressed edge store is DERIVED, never destructive.
+
+    B17 asks for a compressed store, pooling and edge statistics
+    "without deleting acquisition". That last clause is the whole law,
+    and it is the one a future optimisation will quietly break: the
+    obvious way to make a derived index cheap is to let it eat the
+    buffer it was built from, and the obvious way to make a pool cheap
+    is to hand out the acquisition blocks themselves.
+
+    So the store may READ the caller's uint[] and may not write to it,
+    resize it, clear it, or keep a reference to it. Its pages are its
+    own, taken from its own free list.
+
+    Revert controls on the record: a single `words[offset + i] = 0;`
+    inside Append, and a Reset that stops returning pages to the pool,
+    both fail this and the mirror.
+    """
+    problems = []
+    path = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                        "Capture", "LogicEdgeStore.cs")
+    if not os.path.exists(path):
+        return ["OcsFFT.Core/Capture/LogicEdgeStore.cs is missing"]
+    raw = read_text(path).decode("utf-8-sig")
+    body = _strip_comments_strings(raw)
+
+    append_at = body.find("public long Append(uint[] words")
+    if append_at < 0:
+        problems.append("LogicEdgeStore.Append(uint[], int, int) is gone")
+    else:
+        append_end = body.find("return added;", append_at)
+        span = body[append_at:append_end if append_end > 0 else len(body)]
+        if "words[offset + i]" not in span:
+            problems.append("LogicEdgeStore.Append no longer reads the "
+                            "caller's array in place")
+        for bad in ("words[offset + i] =", "words[i] =", "Array.Clear(words",
+                    "Array.Resize(ref words", "words = "):
+            if bad in span:
+                problems.append("LogicEdgeStore.Append writes to the "
+                                "acquisition array (%s) -- B17 requires the "
+                                "compressed store not to delete acquisition"
+                                % bad)
+        if "_words" in body or "this.words" in body:
+            problems.append("LogicEdgeStore keeps a reference to the "
+                            "acquisition array")
+
+    # The pool must actually recycle, and must be the store's own pages.
+    reset_at = body.find("public void Reset()")
+    if reset_at < 0:
+        problems.append("LogicEdgeStore.Reset is gone")
+    else:
+        reset_span = body[reset_at:reset_at + 1600]
+        # TWO recycling sites, and both are load-bearing: the retired
+        # pages in the loop AND the page still being filled. Checking for
+        # one occurrence passed while the loop had been deleted.
+        if reset_span.count("_free.Push") < 2:
+            problems.append("LogicEdgeStore.Reset returns only %d of its two "
+                            "page sets to the free list (the retired pages and "
+                            "the page in hand), so the pool leaks"
+                            % reset_span.count("_free.Push"))
+        if "_free.Push(_pages[i]);" not in reset_span:
+            problems.append("LogicEdgeStore.Reset no longer recycles the "
+                            "retired pages")
+        if "_free.Push(_page);" not in reset_span:
+            problems.append("LogicEdgeStore.Reset no longer recycles the page "
+                            "it was still filling")
+        if "_pagesRecycled++" not in reset_span:
+            problems.append("LogicEdgeStore.Reset no longer counts recycled "
+                            "pages -- a pool whose hit rate nobody measures "
+                            "is an allocation with extra steps")
+    if "_pagesAllocated++" not in body or "_pagesTaken++" not in body:
+        problems.append("LogicEdgeStore no longer counts page requests "
+                        "against allocations")
+
+    # An edge must never straddle a page: the reader walks pages with no
+    # carried state, so a split edge would silently decode as garbage.
+    if "_at + MaxEdgeBytes > PageBytes" not in body:
+        problems.append("LogicEdgeStore no longer retires a page before an "
+                        "edge could straddle it")
+
+    # The opening word is a STATE. Counting it as an edge invents a
+    # transition on every lane that happens to start high.
+    if "FirstWord = w;" not in body:
+        problems.append("LogicEdgeStore no longer captures the opening word "
+                        "as the base state")
+    return problems
+
+
+def check_r681_pyramid_render_is_single_pass():
+    """R681 (B18): one walk over the chosen level, and a read count to
+    prove it.
+
+    "Single-pass" is the kind of claim that stays in a comment while the
+    code grows a second loop underneath it, so this law checks the shape
+    rather than the adjective: RenderLane may contain exactly ONE loop
+    over buckets, it must count every bucket it reads, and the level
+    chooser must never pick a level whose buckets are wider than a pixel
+    (which would smear two columns into one).
+
+    The merge must also stay EXACT. OR is associative and idempotent, so
+    a level-N bucket equals the bucket a direct scan produces; the
+    moment someone replaces it with an average or a sample, the pyramid
+    stops being a faster way to compute the same answer and starts being
+    an approximation nobody declared.
+
+    Revert controls on the record: a second bucket loop, and deleting
+    the read counter, both fail this and the mirror.
+    """
+    problems = []
+    path = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                        "Capture", "LogicEdgePyramid.cs")
+    if not os.path.exists(path):
+        return ["OcsFFT.Core/Capture/LogicEdgePyramid.cs is missing"]
+    raw = read_text(path).decode("utf-8-sig")
+    body = _strip_comments_strings(raw)
+
+    start = body.find("public LaneColumn[] RenderLane")
+    if start < 0:
+        problems.append("LogicEdgePyramid.RenderLane is gone")
+    else:
+        # NOT the first "return columns;" -- that is the early guard for an
+        # empty pyramid, and scoping to it would measure three lines and
+        # declare them single-pass. Take the LAST one in the method.
+        end = body.rfind("return columns;")
+        span = body[start:end if end > start else len(body)]
+        loops = span.count("for (int b =")
+        if loops != 1:
+            problems.append("RenderLane has %d bucket loops -- single-pass "
+                            "means exactly one" % loops)
+        if "_reads++" not in span:
+            problems.append("RenderLane no longer counts its bucket reads, so "
+                            "the performance oracle has nothing to read")
+        if "while (" in span:
+            problems.append("RenderLane grew a while loop over buckets")
+
+    # The merge is OR, three ways, and nothing else.
+    build_at = body.find("for (int level = 1; level < levels; level++)")
+    if build_at < 0:
+        problems.append("the pyramid no longer merges levels pairwise")
+    else:
+        merge = body[build_at:build_at + 1200]
+        for field in ("c |=", "h |=", "l |="):
+            if field not in merge:
+                problems.append("the pairwise merge no longer ORs %s -- an "
+                                "average or a sample would make the pyramid "
+                                "an undeclared approximation" % field.strip(" |="))
+        for bad in ("/ 2.0", "* 0.5", "Math.Round", "(a + b)"):
+            if bad in merge:
+                problems.append("the pairwise merge contains %s, which is not "
+                                "an exact set union" % bad)
+
+    # A level whose buckets are wider than a pixel smears two columns.
+    chooser = body.find("public int LevelForWindow")
+    if chooser < 0:
+        problems.append("LogicEdgePyramid.LevelForWindow is gone")
+    else:
+        span = body[chooser:chooser + 900]
+        if "BucketSamples(level) <= samplesPerPixel" not in span:
+            problems.append("LevelForWindow no longer requires a bucket to fit "
+                            "inside one pixel")
+        if "else break;" not in span.replace("\n", " ").replace("  ", " ")                 and "break;" not in span:
+            problems.append("LevelForWindow no longer stops at the first level "
+                            "that is too coarse")
+
+    # A power-of-two base keeps every higher level an exact pairwise merge.
+    m = re.search(r"BaseBucketSamples\s*=\s*(\d+)", body)
+    if m is None:
+        problems.append("LogicEdgePyramid.BaseBucketSamples is gone")
+    else:
+        base = int(m.group(1))
+        if base & (base - 1):
+            problems.append("BaseBucketSamples (%d) is not a power of two, so "
+                            "a higher level is no longer an exact pairwise "
+                            "merge of the level below" % base)
+    return problems
+
+
+def check_r681_decode_snapshot_is_lock_free_for_readers():
+    """R681 (B06): a reader takes no lock, and never sees a half-built view.
+
+    The whole value of this row is that the render thread's latency stops
+    being a function of the decoder's. That survives exactly as long as
+    three properties hold, so all three are laws:
+
+      * the Snapshot getter contains no lock -- one volatile read of a
+        reference and nothing else;
+      * the published object is immutable (readonly fields), so holding
+        it is safe without copying;
+      * there is exactly ONE place that publishes, and it publishes a
+        FINISHED object -- two publication points, or a snapshot that is
+        mutated after being handed out, both reintroduce the tear this
+        design exists to remove.
+
+    Coverage is the fourth: DecodedThrough must advance by what a step
+    actually CONSUMED. A cursor that advances by what was OFFERED
+    overstates coverage, and an overstated coverage is worse than none
+    because it is what a UI uses to decide the stream is fully analysed.
+
+    Revert controls on the record: putting a lock in the getter, and
+    removing the backwards-cursor refusal, both fail this and the mirror.
+    """
+    problems = []
+    path = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                        "Capture", "IncrementalDecodeSession.cs")
+    if not os.path.exists(path):
+        return ["OcsFFT.Core/Capture/IncrementalDecodeSession.cs is missing"]
+    raw = read_text(path).decode("utf-8-sig")
+    body = _strip_comments_strings(raw)
+
+    m = re.search(r"public DecodeSnapshot Snapshot\s*\{\s*get\s*\{(.*?)\}",
+                  body, re.S)
+    if m is None:
+        problems.append("IncrementalDecodeSession.Snapshot is gone")
+    else:
+        getter = m.group(1)
+        if "lock" in getter:
+            problems.append("IncrementalDecodeSession.Snapshot takes a lock -- "
+                            "the low-lock read is this row's deliverable")
+        if "Volatile.Read(ref _published)" not in getter:
+            problems.append("Snapshot no longer reads the published reference "
+                            "through Volatile.Read")
+
+    if body.count("Volatile.Write(ref _published") != 1:
+        problems.append("the snapshot is published from %d places; a reader "
+                        "can observe a half-built view unless there is exactly "
+                        "one" % body.count("Volatile.Write(ref _published"))
+    if "private DecodeSnapshot Publish()" not in body:
+        problems.append("the single publication point is gone")
+
+    for field in ("Generation", "DecodedThrough", "StreamSamples"):
+        if ("public readonly long " + field) not in body:
+            problems.append("DecodeSnapshot.%s is not readonly, so a published "
+                            "snapshot is not immutable" % field)
+
+    # Coverage follows consumption, not offering.
+    if "_decodedThrough = step.ConsumedThrough;" not in body:
+        problems.append("the cursor no longer advances by what the step "
+                        "actually consumed")
+    if "step.ConsumedThrough < resumeAt" not in body:
+        problems.append("the session no longer refuses a step that rewinds "
+                        "the cursor")
+    if "GapSamples" not in body or "covered = DecodedThrough - GapSamples" not in body:
+        problems.append("Coverage no longer subtracts the gaps, so a stream "
+                        "with holes reports as fully analysed")
+    return problems
+
+
+def check_r681_scheduler_mirrors_the_firmware_budget():
+    """R681 (B-2): the product's scheduler obeys the board's numbers.
+
+    B-2 lists three firmware ideas as un-ported. The budget arrived in
+    R656 and lives in DecodeBudget, so this law's FIRST job is to make
+    sure the new scheduler CALLS it rather than re-deriving it -- two
+    copies of an admission rule is how a host starts accepting what the
+    board refuses.
+
+    The other two are new, and each carries a number that belongs to the
+    firmware and must not drift:
+
+      MaxSlots              == ENF_DEC_SLOTS            (4)
+      PollSliceMicroseconds == ENF_LOGIC_POLL_SLICE_US  (2000)
+
+    Both are read out of firmware/enf/enf.h here rather than typed in,
+    so the law cannot pass by agreeing with a stale copy of itself.
+
+    The pump is bounded by TIME, not by a count -- enf.h's R614 note
+    explains why a per-poll count produced a saturation cliff rather
+    than a slope. And a FIFO drop must survive Clear(): a loss that
+    disappears when you clear the view did not happen as far as the user
+    is concerned.
+    """
+    problems = []
+    path = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                        "Capture", "LogicDecodeScheduler.cs")
+    if not os.path.exists(path):
+        return ["OcsFFT.Core/Capture/LogicDecodeScheduler.cs is missing"]
+    raw = read_text(path).decode("utf-8-sig")
+    body = _strip_comments_strings(raw)
+
+    enf_h = os.path.join(ROOT, "firmware", "enf", "enf.h")
+    if not os.path.exists(enf_h):
+        return ["firmware/enf/enf.h is missing"]
+    fw = read_text(enf_h).decode("utf-8-sig")
+
+    pairs = (
+        ("MaxSlots", r"#define\s+ENF_DEC_SLOTS\s+(\d+)u", "ENF_DEC_SLOTS"),
+        ("PollSliceMicroseconds",
+         r"#define\s+ENF_LOGIC_POLL_SLICE_US\s+(\d+)u", "ENF_LOGIC_POLL_SLICE_US"),
+    )
+    for name, pattern, fw_name in pairs:
+        m_cs = re.search(r"public const int " + name + r"\s*=\s*(\d+)", body)
+        m_fw = re.search(pattern, fw)
+        if m_cs is None:
+            problems.append("LogicDecodeScheduler.%s is gone" % name)
+            continue
+        if m_fw is None:
+            problems.append("%s is gone from firmware/enf/enf.h" % fw_name)
+            continue
+        if int(m_cs.group(1)) != int(m_fw.group(1)):
+            problems.append("LogicDecodeScheduler.%s is %s but %s is %s -- the "
+                            "product must not offer what the board cannot run"
+                            % (name, m_cs.group(1), fw_name, m_fw.group(1)))
+
+    # The admission is DecodeBudget's, not a second copy.
+    #
+    # R681 POSTSCRIPT: this law first pinned "DecoderFleet.Fits(" and went
+    # GREEN on a call that cannot compile -- Fits/MaxRate/Describe(IList)
+    # live on DecodeBudget, further down the same file, while DecoderFleet
+    # closes at line 243. A law that pins a NAME it never resolves is a law
+    # that certifies a build error; cs_member_model caught it.
+    if "DecodeBudget.Fits(" not in body:
+        problems.append("TryAdmit no longer asks DecodeBudget whether the set "
+                        "fits -- a second copy of the admission rule is how "
+                        "the host starts accepting what the board refuses")
+    for reinvented in ("CoreHz", "CyclesPerWorkUnit", "WorkUnitsPerSlot"):
+        if re.search(r"const\s+\w+\s+" + reinvented, body):
+            problems.append("LogicDecodeScheduler re-declares %s instead of "
+                            "reading DecodeBudget's" % reinvented)
+
+    # The pump is bounded by time.
+    pump = body[body.find("public int Pump(Func<int, LogicDecodeSlot, LogicEdge, bool> deliver,"):]
+    pump = pump[:pump.find("return dispatched;")] if "return dispatched;" in pump else pump
+    # The start stamp alone is not a bound -- the COMPARISON is. A revert
+    # that deleted only the test left GetTimestamp() in place and this
+    # check passed on an unbounded pump.
+    if "Stopwatch.GetTimestamp()" not in pump:
+        problems.append("the pump no longer reads the clock at all")
+    if re.search(r"Stopwatch\.GetTimestamp\(\)\s*-\s*start\s*>=\s*ticksBudget",
+                 pump) is None:
+        problems.append("the pump never compares elapsed time against its "
+                        "slice, so it is bounded only by PollMaxEdges -- "
+                        "enf.h's R614 note is about exactly this: a count "
+                        "cannot express 'do not hold the loop so long that "
+                        "the rest of the app starves'")
+    if "ticksBudget" not in pump:
+        problems.append("the pump no longer computes a tick budget")
+    if "_sliceExpiries++" not in pump:
+        problems.append("the pump no longer records that a slice expired, so "
+                        "a session that is permanently behind looks healthy")
+    if "_next" not in pump:
+        problems.append("the round-robin cursor is not used in the pump, so "
+                        "the scheduler restarts instead of resuming")
+
+    # A drop survives Clear().
+    m = re.search(r"public void Clear\(\)\s*\{(.*?)\}", body, re.S)
+    if m is None:
+        problems.append("LogicEdgeFifo.Clear is gone")
+    elif "_dropped" in m.group(1):
+        problems.append("LogicEdgeFifo.Clear touches the drop count -- a loss "
+                        "that disappears when you clear the view did not "
+                        "happen as far as the user is concerned")
+    if re.search(r"_dropped\s*=\s*0", body):
+        problems.append("something in the scheduler assigns zero to the drop "
+                        "counter")
+    return problems
+
+
+def check_r681_encoder_wire_is_versioned_and_backward_compatible():
+    """R681 (B-4 / B14): the encoder wire negotiates instead of assuming.
+
+    The table upload (0x1A plan, 0x1B chunks) shipped for many rounds
+    with no version and no capability exchange: the host hard-coded 255
+    words a chunk and 4096 points a table, and a board that disagreed
+    could only say so by failing an echo inside an upload that had
+    already reconfigured an output. 0x24 fixed exactly this class of bug
+    for the DECODE wire; this is the same discipline for the encoder.
+
+    Four properties, and the fourth is the one that is easy to break:
+
+      VERSION      a board reporting a different wire version is
+                   REFUSED, never adapted to -- a layout the two ends
+                   read differently does not fail, it drives the wrong
+                   waveform.
+      LENGTH       the caps reply is a fixed width checked EXACTLY, so
+                   a disagreement is refused rather than half-parsed.
+      CONTINUATION the flag lives in the byte the old layout already
+                   skipped, so MORE/FINAL are invisible to an old
+                   reader, and a truncated upload is detectable because
+                   it never delivers FINAL.
+      BACKWARD     a board that refuses 0x27 is LEGAL. The host falls
+                   back to the exact pre-R681 constants, claims NO
+                   features on that board's behalf, and records that it
+                   assumed rather than asked.
+
+    Revert controls on the record: disabling the version refusal,
+    loosening the length check, changing PatChunkLegacy away from 0x00,
+    having Legacy() invent a feature bit, and keeping the caps across a
+    disconnect -- all five fail the mirror.
+    """
+    problems = []
+    base = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Transport")
+    protocol = os.path.join(base, "EnfProtocol.cs")
+    encoder = os.path.join(base, "EnfDevice.EncoderSync.cs")
+    device = os.path.join(base, "EnfDevice.cs")
+    for path in (protocol, encoder, device):
+        if not os.path.exists(path):
+            return ["%s is missing" % os.path.basename(path)]
+    proto = _strip_comments_strings(read_text(protocol).decode("utf-8-sig"))
+    enc = _strip_comments_strings(read_text(encoder).decode("utf-8-sig"))
+    dev = _strip_comments_strings(read_text(device).decode("utf-8-sig"))
+
+    # The command byte must be unique on both sides of the wire.
+    seen = {}
+    for name, value in re.findall(
+            r"public const byte (Cmd[A-Za-z0-9]+)\s*=\s*(0x[0-9A-Fa-f]+)", proto):
+        seen.setdefault(int(value, 16), []).append(name)
+    for value, names in sorted(seen.items()):
+        if len(names) > 1:
+            problems.append("command byte 0x%02X is claimed by %s"
+                            % (value, " and ".join(sorted(names))))
+    if 0x27 not in seen or seen.get(0x27) != ["CmdEncoderCaps"]:
+        problems.append("CmdEncoderCaps is not the sole owner of 0x27")
+
+    # Legacy must stay 0x00 -- it is what every pre-R681 chunk carried.
+    m = re.search(r"PatChunkLegacy\s*=\s*(0x[0-9A-Fa-f]+)", proto)
+    if m is None or int(m.group(1), 16) != 0:
+        problems.append("PatChunkLegacy must be 0x00: it is the value every "
+                        "pre-R681 chunk already wrote into the reserved byte, "
+                        "and that is the whole backward-compatibility story")
+
+    # The version refusal must be live, not guarded off.
+    if re.search(r"\n\s*if \(parsed\.WireVersion != EnfProtocol\.EncoderWireVersion\)\s*\n",
+                 proto) is None:
+        problems.append("EnfEncoderCaps.TryParse no longer refuses a "
+                        "mismatched wire version with a live if")
+    if re.search(r"if \(false[^)]*WireVersion", proto):
+        problems.append("the wire-version refusal is disabled by a "
+                        "constant-false guard")
+    if "body.Length != EnfProtocol.EncoderCapsReplyBytes" not in proto:
+        problems.append("the caps reply length is no longer checked exactly, "
+                        "so a disagreeing board is half-parsed instead of "
+                        "refused")
+
+    # Legacy() must claim nothing on an unasked board's behalf.
+    m = re.search(r"public static EnfEncoderCaps Legacy\(\)(.*?)\n        \}",
+                  proto, re.S)
+    if m is None:
+        problems.append("EnfEncoderCaps.Legacy is gone")
+    else:
+        legacy = m.group(1)
+        if re.search(r"Features\s*=\s*0\s*,", legacy) is None:
+            problems.append("EnfEncoderCaps.Legacy no longer sets Features = 0")
+        if "EncoderFeature" in legacy:
+            problems.append("EnfEncoderCaps.Legacy names a feature bit -- it "
+                            "is inventing a capability for a board that never "
+                            "answered 0x27")
+        if re.search(r"Negotiated\s*=\s*false", legacy) is None:
+            problems.append("EnfEncoderCaps.Legacy does not mark itself "
+                            "un-negotiated")
+
+    # The refusal happens before anything is armed.
+    fetch = enc.find("EnfEncoderCaps caps = GetEncoderCaps();")
+    guard = enc.find("request.Points > caps.MaxPoints")
+    batch = enc.find("using (BeginCommandBatch())")
+    if fetch < 0:
+        problems.append("SetPwmPatternEx no longer negotiates before uploading")
+    elif not (0 <= fetch < batch):
+        problems.append("the caps are fetched after the command batch opens")
+    if not (0 <= guard < batch):
+        problems.append("the table-length refusal sits inside the command "
+                        "batch, so the output is already reconfigured when the "
+                        "plan turns out not to fit")
+    if "if (_encoderCaps != null) return _encoderCaps;" not in enc:
+        problems.append("GetEncoderCaps no longer memoises the negotiation")
+
+    # Continuation goes only to a board that said it reads that byte.
+    if "caps.SupportsContinuation" not in enc:
+        problems.append("the upload writes continuation flags without asking "
+                        "whether the board reads them")
+
+    # And the negotiation dies with the connection.
+    if "_encoderCaps = null;" not in dev:
+        problems.append("the negotiated encoder caps are not cleared on Close "
+                        "-- after an unplug the next board inherits the "
+                        "previous board's capabilities")
+    else:
+        stop = dev.find("_stream.Stop();")
+        close_state = dev.find("_state = DeviceState.Disconnected;", stop)
+        reset = dev.find("_encoderCaps = null;")
+        if close_state < 0 or abs(reset - close_state) > 2000:
+            problems.append("the encoder-caps reset is not in the Close path "
+                            "where the rest of the per-connection state dies")
+    return problems
+
+
+def check_r681_lab_grader_has_an_absolute_tolerance():
+    """R681 (SL-31): a relative tolerance has zero width at zero.
+
+    SL-31 said the grade logic had never been fully read and that no bug
+    was proven. Reading it proved one. LabGrader accepted a measurement
+    on a purely RELATIVE band, and Validate explicitly allowed an
+    expected value of 0 -- so "the offset should read 0 V, +-5%" admits
+    exactly one double, 0.0, and a student measuring 0.4 mV on a real
+    instrument is marked wrong by arithmetic rather than by physics.
+    The author never finds out: they see "+-5%" and believe it.
+
+    Three properties:
+
+      * the accept band is the WIDER of the relative and the absolute
+        one, so the absolute entry is a FLOOR that can never narrow a
+        band an author already has;
+      * Validate REFUSES a zero-expected step with no absolute
+        tolerance -- an authoring error, not a silently wrong grade;
+      * the new field is written only when set and defaults to 0 when
+        absent, so every pre-R681 template round-trips to the same bytes
+        and grades exactly as before.
+
+    Revert controls on the record: dropping the max(), disabling the
+    Validate refusal, and writing the field unconditionally all fail the
+    mirror.
+    """
+    problems = []
+    path = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core",
+                        "Education", "LabTemplate.cs")
+    if not os.path.exists(path):
+        return ["OcsFFT.Core/Education/LabTemplate.cs is missing"]
+    raw = read_text(path).decode("utf-8-sig")
+    body = _strip_comments_strings(raw)
+
+    if "public double ToleranceAbsolute;" not in body:
+        problems.append("LabStep.ToleranceAbsolute is gone")
+
+    # The wider of the two, and inclusive.
+    if re.search(r"if \(step\.ToleranceAbsolute > band\)\s*\{\s*band = step\.ToleranceAbsolute;",
+                 body) is None:
+        problems.append("the grader no longer takes the WIDER of the relative "
+                        "and absolute bands, so the absolute entry is not a "
+                        "floor")
+    if "Math.Abs(value - step.ExpectedValue) <= band" not in body:
+        problems.append("the grader's comparison is no longer inclusive "
+                        "against the combined band")
+    if re.search(r"band\s*\+=\s*step\.ToleranceAbsolute", body):
+        problems.append("the two bands are SUMMED rather than maxed, which "
+                        "widens every existing step")
+
+    # Validate refuses the ungradeable step.
+    if "step.ExpectedValue == 0.0 && step.ToleranceAbsolute <= 0.0" not in body:
+        problems.append("Validate no longer refuses a zero-expected step with "
+                        "no absolute tolerance -- the step grades every real "
+                        "reading as wrong and says nothing")
+    if "double.IsInfinity(step.ToleranceAbsolute)" not in body:
+        problems.append("Validate accepts an infinite absolute tolerance, "
+                        "which passes everything")
+    if "step.ToleranceAbsolute < 0" not in body:
+        problems.append("Validate accepts a negative absolute tolerance")
+
+    # Additive persistence: an old file must round-trip unchanged.
+    # The JSON keys are STRING LITERALS, which _strip_comments_strings
+    # removes -- so these three read `raw`. (Checking them against the
+    # stripped body is how a law passes by looking at nothing.)
+    if 'stepMap["tolerance_abs"]' not in raw:
+        problems.append("the absolute tolerance is never written to JSON")
+    if "if (step.ToleranceAbsolute != 0.0)" not in body:
+        problems.append("the absolute tolerance is written unconditionally, so "
+                        "a pre-R681 template no longer round-trips to the same "
+                        "bytes")
+    if '"tolerance_abs", 0.0' not in raw:
+        problems.append("the absolute tolerance does not default to 0 when "
+                        "absent, so pre-R681 files change meaning")
+    return problems
+
+
+def check_r681_sl23_retest_mirror():
+    """RUN the SL-23 independent retest.
+
+    SL-23 says the report called several SNR, speaker and generator
+    parts healthy and that none were ever independently re-measured.
+    Re-running the project's own self-tests would not have fixed that --
+    they were written from the same formulas -- so every expectation in
+    this mirror comes from OUTSIDE the product: a real resampling for
+    the speaker, a constructed known-truth SNR, and the closed-form
+    Fourier series (absences included) for the generator.
+
+    Revert controls on the record: un-squaring the Dirichlet response,
+    dropping the ENBW division out of the SNR, and removing the square
+    wave's 0.5 duty fallback each fail it.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r681_sl23_retest.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r681_sl23_retest.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "np.interp" not in body:
+        problems.append("the SL-23 retest no longer measures a REAL "
+                        "resampling, so it only agrees with the algebra it is "
+                        "supposed to be checking")
+    if "rng.normal" not in body:
+        problems.append("the SL-23 retest no longer constructs a known-truth "
+                        "SNR")
+    if "np.pi" not in body or "8.0 / (np.pi ** 2" not in body:
+        problems.append("the SL-23 retest no longer compares the generator "
+                        "against the closed-form Fourier series")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r681_sl23_retest must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
+def check_r681_edge_engine_mirror():
+    """RUN the edge-engine mirror (B17, B18, B-2, B06).
+
+    Four engines, each against an oracle rather than against itself: the
+    raw word stream for the store's losslessness, a direct scan for the
+    pyramid's merge, a bucket-read bound for the single-pass claim, a
+    deliberate starvation control for the scheduler's fairness, and a
+    whole-pass decode for the incremental session.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r681_edge_engine.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r681_edge_engine.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "rebuilt == WORDS" not in body:
+        problems.append("the edge-engine mirror no longer checks the store "
+                        "against the raw stream, so 'lossless' is unproven")
+    if "reads <= covered" not in body:
+        problems.append("the edge-engine mirror no longer bounds the bucket "
+                        "reads, so 'single-pass' is unproven")
+    if "resume=False" not in body:
+        problems.append("the scheduler fairness check lost its starvation "
+                        "control, so a fair result proves nothing")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r681_edge_engine must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
+def check_r681_encoder_wire_mirror():
+    """RUN the encoder-wire mirror (B-4, B14 and SL-31).
+
+    It builds the bytes rather than reading the C# and agreeing with it,
+    and it tests backward compatibility in BOTH directions: a pre-R681
+    reader must decode a flagged chunk identically, and an un-negotiated
+    host must behave exactly as it did before this round.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r681_encoder_wire.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r681_encoder_wire.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "parse_chunk_pre_r681" not in body:
+        problems.append("the encoder-wire mirror no longer decodes a flagged "
+                        "chunk with the PRE-R681 reader, so the backward "
+                        "compatibility claim is untested")
+    if "passes_old" not in body:
+        problems.append("the SL-31 section lost its revert control -- the old "
+                        "relative-only rule must be shown to fail the "
+                        "measurement the new rule passes")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r681_encoder_wire must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
+def check_r681_encoder_caps_host_and_firmware_agree():
+    """R681 (B-4/B14): the two halves of 0x27 are the SAME wire.
+
+    The host half of this round is worth nothing on its own. A caps
+    command exists so the board can state its limits instead of being
+    guessed at, so if the C# constants and the C constants drift the
+    command has merely moved the guess one level down -- and it would
+    drift silently, because each side's own tests would still pass.
+
+    Every number is parsed from BOTH files here and compared:
+
+      CmdEncoderCaps             == ENF_CMD_ENCODER_CAPS     (0x27)
+      EncoderWireVersion         == ENF_ENC_WIRE_VERSION     (1)
+      EncoderCapsReplyBytes      == ENF_ENC_CAPS_REPLY       (7)
+      EncoderLegacyMaxChunkWords == ENF_ENC_MAX_CHUNK_WORDS  (255)
+      PatChunkLegacy/More/Final  == ENF_PAT_CHUNK_*          (0/1/2)
+      EncoderFeature*            == ENF_ENC_FEAT_*           (1/2/4)
+
+    ENF_ENC_MAX_CHUNK_WORDS is DERIVED in enf.h from ENF_MAX_PAYLOAD, so
+    the derivation is evaluated rather than pattern-matched: a chunk
+    limit that is not what the frame can carry is the over-promise the
+    whole command was added to prevent.
+
+    Last, the board must actually ANSWER 0x27, and must actually READ
+    the continuation flag it advertises -- a header constant with no
+    handler, or a feature bit for behaviour the parser still rejects,
+    is the same lie wearing the other hat.
+    """
+    problems = []
+    hp = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Transport",
+                      "EnfProtocol.cs")
+    fp = os.path.join(ROOT, "firmware", "enf", "enf.h")
+    for q in (hp, fp):
+        if not os.path.exists(q):
+            return [q + " is missing"]
+    host = _strip_comments_strings(read_text(hp).decode("utf-8-sig"))
+    fw = read_text(fp).decode("utf-8-sig")
+
+    def host_const(name):
+        m = re.search(r"\b" + name + r"\s*=\s*(0x[0-9A-Fa-f]+|\d+)\s*;", host)
+        return int(m.group(1), 0) if m else None
+
+    def fw_const(name, depth=0):
+        if depth > 4:
+            return None
+        m = re.search(r"#define\s+" + name + r"\s+(.+)$", fw, re.M)
+        if not m:
+            return None
+        expr = m.group(1)
+        expr = re.sub(r"/\*.*?\*/", " ", expr, flags=re.S).strip()
+        expr = re.sub(r"(\d)[uU]\b", r"\1", expr)
+        if re.fullmatch(r"0x[0-9A-Fa-f]+|\d+", expr):
+            return int(expr, 0)
+        names = set(re.findall(r"\bENF_[A-Z0-9_]+\b", expr))
+        for nm in names:
+            v = fw_const(nm, depth + 1)
+            if v is None:
+                return None
+            expr = re.sub(r"\b" + nm + r"\b", str(v), expr)
+        if not re.fullmatch(r"[0-9\s()+\-*/]+", expr):
+            return None
+        try:
+            return int(eval(expr))  # digits and operators only, checked above
+        except Exception:
+            return None
+
+    pairs = (
+        ("CmdEncoderCaps", "ENF_CMD_ENCODER_CAPS"),
+        ("EncoderWireVersion", "ENF_ENC_WIRE_VERSION"),
+        ("EncoderCapsReplyBytes", "ENF_ENC_CAPS_REPLY"),
+        ("EncoderLegacyMaxChunkWords", "ENF_ENC_MAX_CHUNK_WORDS"),
+        ("PatChunkLegacy", "ENF_PAT_CHUNK_LEGACY"),
+        ("PatChunkMore", "ENF_PAT_CHUNK_MORE"),
+        ("PatChunkFinal", "ENF_PAT_CHUNK_FINAL"),
+        ("EncoderFeatureContinuation", "ENF_ENC_FEAT_CONTINUATION"),
+        ("EncoderFeatureHeldStart", "ENF_ENC_FEAT_HELD_START"),
+        ("EncoderFeatureFiniteRepeat", "ENF_ENC_FEAT_FINITE_REPEAT"),
+    )
+    for cs, c in pairs:
+        a = host_const(cs)
+        b = fw_const(c)
+        if a is None:
+            problems.append("EnfProtocol." + cs + " is missing -- the host "
+                            "half of the 0x27 wire cannot be checked")
+        elif b is None:
+            problems.append(c + " is missing from firmware/enf/enf.h -- the "
+                            "board half of the 0x27 wire is not declared")
+        elif a != b:
+            problems.append("EnfProtocol." + cs + " = " + str(a) + " but " + c
+                            + " = " + str(b) + "; the host and the board "
+                            "disagree about the encoder wire, which is the "
+                            "guess 0x27 exists to remove")
+
+    payload = fw_const("ENF_MAX_PAYLOAD")
+    words = fw_const("ENF_ENC_MAX_CHUNK_WORDS")
+    if payload is not None and words is not None and 4 + words * 4 != payload:
+        problems.append("ENF_ENC_MAX_CHUNK_WORDS (" + str(words) + ") is not "
+                        "the frame arithmetic 4 + 4*words = " + str(payload)
+                        + "; the board would advertise a chunk its own parser "
+                        "refuses")
+
+    ctl = os.path.join(ROOT, "firmware", "enf", "enf_ctl.c")
+    if not os.path.exists(ctl):
+        problems.append("firmware/enf/enf_ctl.c is missing")
+    elif "case ENF_CMD_ENCODER_CAPS:" not in read_text(ctl).decode("utf-8-sig"):
+        problems.append("enf.h declares ENF_CMD_ENCODER_CAPS but enf_ctl.c has "
+                        "no case for it -- a board advertising a command it "
+                        "does not answer")
+
+    pwm = os.path.join(ROOT, "firmware", "enf", "enf_pwm.c")
+    if not os.path.exists(pwm):
+        problems.append("firmware/enf/enf_pwm.c is missing")
+    else:
+        p_src = read_text(pwm).decode("utf-8-sig")
+        if "payload[1] != 0u" in p_src:
+            problems.append("enf_pwm.c still refuses every non-zero 0x1B flag "
+                            "byte, so ENF_ENC_FEAT_CONTINUATION advertises "
+                            "behaviour the parser rejects")
+        for tok in ("ENF_PAT_CHUNK_FINAL", "ENF_PAT_CHUNK_MORE"):
+            if tok not in p_src:
+                problems.append("enf_pwm.c never reads " + tok + "; the flag "
+                                "would be tolerated rather than used, and a "
+                                "truncated upload would stay undetectable")
+    return problems
+
+
 def check_r677_lane_marks_have_callers_and_a_reader():
     """R677: every lane-mark entry point is CALLED, and the UI test that
     proves it draws is actually compiled and run.
@@ -35242,7 +36028,14 @@ def check_r57_compile_shadow_round():
     decl_pat_r58 = re.compile(
         r'(?m)^[ \t]*(?:(?:public|private|internal|protected)\s+)?'
         r'(?:const\s+|readonly\s+|static\s+)*'
-        r'([A-Za-z_][\w.]*(?:\s*\?\s*)?(?:\[[^\]]*\])?(?:<[^;={}]*)?)'
+        # R681: `(?:\[...\])?` saw ONE array suffix, so a JAGGED member
+        # (`private uint[][] _high;`) matched nothing at all and the name
+        # never reached other_names_r58. That is not a harmless miss: the
+        # law flags a name whose EVERY declaration is a bare primitive, so
+        # an invisible declaration makes the name look primitive-only, and
+        # `_high = null;` on a uint[][] was reported as CS0037 because an
+        # unrelated file declares `double _high`. Repeat the suffix.
+        r'([A-Za-z_][\w.]*(?:\s*\?\s*)?(?:\s*\[[^\]]*\])*(?:<[^;={}]*)?)'
         r'\s+([A-Za-z_]\w*)\s*[;={]')
     def classify_r58(type_tok, name_tok):
         if type_tok in prim_types_r58:
@@ -51268,6 +52061,26 @@ CHECKS.extend([
      check_r680_the_overlay_never_cancels_a_navigation_gesture),
     ("R680: overlay text is pinned to the plot and centred",
      check_r680_overlay_text_is_pinned_and_centred),
+    ("R681 (B17): the compressed edge store never consumes acquisition",
+     check_r681_edge_store_never_consumes_acquisition),
+    ("R681 (B18): the pyramid render is a single pass over one level",
+     check_r681_pyramid_render_is_single_pass),
+    ("R681 (B06): the decode snapshot is lock-free for readers",
+     check_r681_decode_snapshot_is_lock_free_for_readers),
+    ("R681 (B-2): the scheduler mirrors the firmware's slot and slice numbers",
+     check_r681_scheduler_mirrors_the_firmware_budget),
+    ("R681 (B-4/B14): the encoder wire is versioned and backward compatible",
+     check_r681_encoder_wire_is_versioned_and_backward_compatible),
+    ("R681 (B-4/B14): the host and the board agree on the 0x27 encoder wire",
+     check_r681_encoder_caps_host_and_firmware_agree),
+    ("R681 (SL-31): the lab grader has an absolute tolerance floor",
+     check_r681_lab_grader_has_an_absolute_tolerance),
+    ("R681 (SL-23): the independent SNR/speaker/generator retest",
+     check_r681_sl23_retest_mirror),
+    ("R681 (B17/B18/B-2/B06): the edge-engine mirror and its oracles",
+     check_r681_edge_engine_mirror),
+    ("R681 (B-4/B14/SL-31): the encoder-wire mirror and its controls",
+     check_r681_encoder_wire_mirror),
 ])
 
 

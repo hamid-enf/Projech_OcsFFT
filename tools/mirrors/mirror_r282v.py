@@ -115,6 +115,45 @@ PUBLIC_COMPAT_METHODS = {
     # about a number neither of them changed).
     ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeRenderStats.cs", "CensusLine"):
         "R674 one-line render census for bench logs; RenderStatsTests exercises its figures and culture",
+    # ------------------------------------------------------------------
+    # R681 (B17 / B18 / B06 / B-2): the four logic-edge engines have NO
+    # PRODUCTION CALLER, and the census is right to say so. This is not
+    # an oversight being papered over -- it is the reason all six of
+    # those rows were recorded as NOT CLOSED in the same round. An
+    # engine nobody calls is a proven engine, not a finished row.
+    #
+    # They are not unexercised. Each is modelled and oracled by
+    # tools/mirrors/mirror_r681_edge_engine.py (156 laws), which
+    # reconstructs the store sample-by-sample, proves the pyramid merge
+    # is an exact set union rather than an average, feeds the session in
+    # six pieces and compares against one whole pass, and starves the
+    # scheduler to prove its fairness is not vacuous. Six static laws in
+    # tools/static_checks.py pin the same properties in the C# itself.
+    #
+    # These lines come out when the LA view adopts the engines; that
+    # work is the rest of B17/B18/B06/B-2, not this round.
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicEdgeStore.cs", "Reconstruct"):
+        "R681 B17 engine; no product caller yet (mirror_r681_edge_engine proves it lossless)",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicEdgePyramid.cs", "BucketSamples"):
+        "R681 B18 engine; no product caller yet (the level/bucket arithmetic its render uses)",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicEdgePyramid.cs", "LevelForWindow"):
+        "R681 B18 engine; no product caller yet (picks the level for a pixel width)",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicEdgePyramid.cs", "RenderLane"):
+        "R681 B18 engine; no product caller yet (the single-pass render itself)",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicEdgePyramid.cs", "ResetReadCount"):
+        "R681 B18 engine; no product caller yet (the performance oracle's counter)",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/IncrementalDecodeSession.cs", "Extend"):
+        "R681 B06 engine; no product caller yet (feeds one decode step into the session)",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/IncrementalDecodeSession.cs", "NoteStreamSamples"):
+        "R681 B06 engine; no product caller yet (the stream length coverage is measured against)",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicDecodeScheduler.cs", "TryEnqueue"):
+        "R681 B-2 engine; no product caller yet (the fair-queue admission)",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicDecodeScheduler.cs", "TryAdmit"):
+        "R681 B-2 engine; no product caller yet (asks DecodeBudget, never restates it)",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicDecodeScheduler.cs", "SlotAt"):
+        "R681 B-2 engine; no product caller yet (slot read-out for a future view)",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicDecodeScheduler.cs", "ActiveConfigs"):
+        "R681 B-2 engine; no product caller yet (the set TryAdmit proposes to the budget)",
 }
 
 

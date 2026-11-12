@@ -2185,6 +2185,16 @@ namespace Enf.OcsFFT.Transport
                     // consumer exception in DataAvailable.
                     _state = DeviceState.Disconnected;
                     _errorFired = false;
+                    // R681 (B-4 / B14, found while reviewing R1's
+                    // reboot/unplug section): the negotiated ENCODER CAPS
+                    // die with the session too. They describe ONE BOARD,
+                    // and the next Open may reach a different one — the
+                    // port list is re-enumerated after an unplug and the
+                    // same instance is reused. Keeping them would let a
+                    // board that never answered 0x27 inherit the caps of
+                    // the board before it, which is the exact silent
+                    // mis-assumption this command was added to end.
+                    _encoderCaps = null;
                     // R282: the transfer state dies with the session — a
                     // reused instance must not speak a closed session's grid
                     _transferMode = EnfProtocol.TmRaw;

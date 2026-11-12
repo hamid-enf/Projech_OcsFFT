@@ -29,6 +29,80 @@ TESTS = os.path.join(ROOT, "OcsFFT_Solution", "tests")
 CHECKS = []
 WHITELIST = {}     # (kind, name) -> reason
 
+# R681 (B17 / B06 / B-2): the read-only statistics of the four logic-edge
+# engines. Nothing in the product names them because nothing in the
+# product calls the engines yet -- which is exactly why B17, B18, B06 and
+# B-2 were recorded as NOT CLOSED in that round.
+#
+# They are not ornaments. Each one is a claim the round made and an
+# oracle in tools/mirrors/mirror_r681_edge_engine.py measures: the store
+# is lossless AND compresses, it stops allocating after the first Reset,
+# the session's coverage subtracts gaps instead of trusting the cursor,
+# and the pump yields on the firmware's slice rather than running long.
+# A claim with no way to read it back is a claim nobody can falsify, so
+# these are the measuring surface, not decoration.
+#
+# Keyed by FILE and name, never by bare name -- "Coverage", "Fifo" and
+# "PeakCount" are words another type will want one day, and a whitelist
+# that forgives them everywhere forgives the next real dead property too.
+# They come out when the LA view adopts the engines.
+R681_ENGINE_STATS = {
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicEdgeStore.cs",
+     "CompressionRatio"):
+        "the lossless claim's own number -- bits kept against bits in",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicEdgeStore.cs",
+     "MinRunSamples"):
+        "the run-length floor the varint encoder actually produced",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicEdgeStore.cs",
+     "MaxRunSamples"):
+        "the run-length ceiling, the other half of that spread",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicEdgeStore.cs",
+     "ActiveLaneMask"):
+        "which lanes ever changed -- a quiet lane costs no buckets",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicEdgeStore.cs",
+     "PagesTaken"):
+        "pages handed out, the denominator of the pooling claim",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicEdgeStore.cs",
+     "PagesAllocated"):
+        "pages actually NEW -- must stay flat after the first Reset",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicEdgeStore.cs",
+     "PagesRecycled"):
+        "pages returned to the free list by Reset",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicEdgeStore.cs",
+     "PagesPooled"):
+        "pages waiting in the free list right now",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicEdgeStore.cs",
+     "PoolHitRate"):
+        "recycled over taken; the zero-allocation oracle reads this shape",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/IncrementalDecodeSession.cs",
+     "Coverage"):
+        "DecodedThrough minus gaps -- the honest 'how much is really decoded'",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/IncrementalDecodeSession.cs",
+     "Publishes"):
+        "how many snapshots were published; one Volatile.Write each",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/IncrementalDecodeSession.cs",
+     "Resumes"):
+        "how often a step resumed rather than restarted",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicDecodeScheduler.cs",
+     "AcceptedEdges"):
+        "edges the fair queue took in",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicDecodeScheduler.cs",
+     "EdgesDispatched"):
+        "edges the pump handed to a slot",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicDecodeScheduler.cs",
+     "Fifo"):
+        "the queue depth a future view would show",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicDecodeScheduler.cs",
+     "PeakCount"):
+        "the high-water mark a drop should be read against",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicDecodeScheduler.cs",
+     "Pumps"):
+        "pump invocations, the denominator for the slice statistics",
+    ("OcsFFT_Solution/src/OcsFFT.Core/Capture/LogicDecodeScheduler.cs",
+     "SliceExpiries"):
+        "pumps that hit the firmware's slice and yielded",
+}
+
 # These read-only chart inspection seams are named by the fake-WPF chart
 # tests, which are compiled outside OcsFFT_Solution/tests. This is not a
 # blanket name whitelist: the exact source path and property must match, and
@@ -378,6 +452,12 @@ def main():
             name = item[1] if kind != "E" else (item[1] + "." + item[2])
             key = (kind, name)
             if key in WHITELIST:
+                continue
+            if kind == "P" and (item[0].replace("\\", "/"), name) in R681_ENGINE_STATS:
+                check("P %s (%s) — R681 engine statistic, no product caller yet: %s"
+                      % (name, item[0],
+                         R681_ENGINE_STATS[(item[0].replace("\\", "/"), name)]),
+                      True)
                 continue
             if kind == "P" and has_chart_test_witness(item[0], name):
                 check("P %s (%s) — read by linked and invoked fake-WPF test; not product usage"

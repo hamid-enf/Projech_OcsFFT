@@ -43,6 +43,23 @@ namespace Enf.OcsFFT.Core.Education
         /// <summary>Measurement: the relative tolerance in percent
         /// (0 = exact match only).</summary>
         public double TolerancePercent;
+        /// <summary>R681 (SL-31) — the absolute half-width of the accept
+        /// band, in this step's own <see cref="Unit"/>. A measurement
+        /// passes when it is inside EITHER band, so this is a floor under
+        /// the relative one and can never narrow it.
+        ///
+        /// <para>It exists because a purely relative tolerance COLLAPSES
+        /// AT ZERO. "The offset should read 0 V, ±5%" admits exactly one
+        /// value — 0.0 itself — so a student who measures 0.4 mV on a real
+        /// instrument is marked wrong by arithmetic rather than by
+        /// physics, and the author is never told. Validate() now refuses
+        /// to author that step at all, and this field is the fix it
+        /// points at.</para>
+        ///
+        /// <para>Default 0 keeps every pre-R681 template grading exactly
+        /// as before: a zero floor is no floor, and max(rel, 0) is
+        /// rel.</para></summary>
+        public double ToleranceAbsolute;
         /// <summary>Measurement: the engineering unit ("V", "VAR", ...).</summary>
         public string Unit;
         /// <summary>Measurement: an optional hint shown after a wrong
@@ -136,6 +153,26 @@ namespace Enf.OcsFFT.Core.Education
                         throw new ArgumentException("step " + (i + 1)
                             + " needs a tolerance >= 0 percent.");
                     }
+                    if (double.IsNaN(step.ToleranceAbsolute)
+                        || double.IsInfinity(step.ToleranceAbsolute)
+                        || step.ToleranceAbsolute < 0)
+                    {
+                        throw new ArgumentException("step " + (i + 1)
+                            + " needs a finite absolute tolerance >= 0.");
+                    }
+                    // R681 (SL-31): a RELATIVE band around zero has zero
+                    // width. Authored as-is, the step accepts exactly the
+                    // double 0.0 and fails every real measurement, and it
+                    // does so silently — the author sees "±5%" and believes
+                    // it. Refuse the step instead of grading it wrongly.
+                    if (step.ExpectedValue == 0.0 && step.ToleranceAbsolute <= 0.0)
+                    {
+                        throw new ArgumentException("step " + (i + 1)
+                            + " expects 0 " + (step.Unit ?? "")
+                            + " with only a relative tolerance, which admits"
+                            + " exactly 0.0 and fails every real reading \u2014"
+                            + " give it an absolute tolerance.");
+                    }
                 }
                 else
                 {
@@ -191,6 +228,13 @@ namespace Enf.OcsFFT.Core.Education
                 {
                     stepMap["expected"] = step.ExpectedValue;
                     stepMap["tolerance"] = step.TolerancePercent;
+                    // R681 (SL-31): additive, written only when set, so a
+                    // template authored before this field round-trips to
+                    // the same bytes it was loaded from.
+                    if (step.ToleranceAbsolute != 0.0)
+                    {
+                        stepMap["tolerance_abs"] = step.ToleranceAbsolute;
+                    }
                     stepMap["unit"] = step.Unit ?? "";
                     stepMap["hint"] = step.Hint ?? "";
                 }
@@ -284,6 +328,11 @@ namespace Enf.OcsFFT.Core.Education
                         double.NaN);
                     step.TolerancePercent = Dicts.AsDouble(stepMap, "tolerance",
                         double.NaN);
+                    // R681 (SL-31): absent in every pre-R681 file, and 0 is
+                    // exactly "no absolute floor" — so the default is the
+                    // old behaviour rather than a guess.
+                    step.ToleranceAbsolute = Dicts.AsDouble(stepMap,
+                        "tolerance_abs", 0.0);
                     step.Unit = Dicts.AsString(stepMap, "unit", "");
                     step.Hint = Dicts.AsString(stepMap, "hint", "");
                 }
@@ -391,10 +440,19 @@ namespace Enf.OcsFFT.Core.Education
                                 + (i + 1) + " is NaN \u2014 enter a number "
                                 + "or leave it unanswered.");
                         }
-                        // relative tolerance, INCLUSIVE on the boundary
-                        correct = Math.Abs(value - step.ExpectedValue)
-                            <= step.TolerancePercent / 100.0
-                               * Math.Abs(step.ExpectedValue);
+                        // R681 (SL-31): the accept band is the WIDER of the
+                        // relative and the absolute one, INCLUSIVE on the
+                        // boundary. Taking the max (rather than summing, or
+                        // preferring one) means the absolute entry is a
+                        // FLOOR: it rescues the expected-zero case without
+                        // ever narrowing a band an author already has.
+                        double band = step.TolerancePercent / 100.0
+                            * Math.Abs(step.ExpectedValue);
+                        if (step.ToleranceAbsolute > band)
+                        {
+                            band = step.ToleranceAbsolute;
+                        }
+                        correct = Math.Abs(value - step.ExpectedValue) <= band;
                     }
                     else
                     {

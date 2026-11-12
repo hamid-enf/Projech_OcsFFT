@@ -1,0 +1,329 @@
+﻿// ENF OcsFFT — R681 (B-2): the edge FIFO, the slot table and the scheduler,
+// brought from the firmware into the product.
+// ---------------------------------------------------------------------------
+// WHAT WAS ALREADY HERE AND WHAT WAS NOT. B-2 lists three firmware ideas as
+// un-ported: the edge FIFO, the slot/scheduler, and the budget. The budget
+// arrived in R656 and lives in DecodeBudget (Available / Needed / Fits /
+// MaxRate) — this file does NOT re-implement it, it CALLS it, because two
+// copies of an admission rule is how the two ends start disagreeing. The
+// FIFO and the scheduler are the parts that never crossed, and they are
+// what this file is.
+//
+// THE EDGE FIFO. enf_logic_decode.c feeds its slots from a bounded queue and
+// counts what it had to drop. Bounded is the point: an unbounded queue in
+// front of a consumer that cannot keep up does not prevent loss, it converts
+// a counted drop into an uncounted memory climb, and then into a stall. So
+// this FIFO has a hard capacity, refuses the oldest-first, and keeps
+// DroppedEdges as a first-class number the UI can show. A drop you can see
+// is a measurement; a drop you cannot is a bug report six months later.
+//
+// THE SCHEDULER. ENF_Poll drains for a TIME SLICE, not for a fixed number of
+// items (enf.h, R614: "THE POLL IS BOUNDED BY TIME, NOT BY A BLOCK COUNT").
+// The firmware learned that the hard way — a per-poll count of 4 silently
+// demanded 551 polls a second at 5 MS/s and produced a saturation cliff
+// rather than a slope, because the work per poll grows with the backlog
+// while the service rate does not. The same law is enforced here: a pump
+// call drains until its slice is spent, then yields, so throughput rises
+// with the host instead of being pinned to a constant chosen today.
+//
+// Round-robin across slots, resuming where it stopped, is the other half:
+// a scheduler that always restarts at slot 0 starves slot 3 under exactly
+// the load where slot 3 matters.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using Enf.OcsFFT.Core.Signals;
+
+namespace Enf.OcsFFT.Core.Capture
+{
+    /// <summary>R681 (B-2) — the bounded edge queue that feeds the decode
+    /// slots. Mirrors the firmware's: fixed capacity, oldest-first refusal,
+    /// and a drop count that is never silently reset.</summary>
+    public sealed class LogicEdgeFifo
+    {
+        /// <summary>Default depth. The firmware ships 340 RLE pairs in one
+        /// datagram (ENF_LOGIC_STREAM_MAX_PAIRS), so a queue of four
+        /// datagrams' worth absorbs a burst without pretending it can
+        /// absorb a backlog.</summary>
+        public const int DefaultCapacity = 340 * 4;
+
+        private readonly LogicEdge[] _ring;
+        private int _head;
+        private int _count;
+        private long _accepted;
+        private long _dropped;
+        private int _peak;
+
+        public LogicEdgeFifo() : this(DefaultCapacity) { }
+
+        public LogicEdgeFifo(int capacity)
+        {
+            if (capacity < 1)
+            {
+                throw new ArgumentOutOfRangeException("capacity",
+                    "The FIFO needs room for at least one edge, got " + capacity + ".");
+            }
+            _ring = new LogicEdge[capacity];
+        }
+
+        public int Capacity { get { return _ring.Length; } }
+        public int Count { get { return _count; } }
+        /// <summary>Deepest the queue has ever been. The number that says
+        /// whether the capacity is right, which a current depth cannot.</summary>
+        public int PeakCount { get { return _peak; } }
+        public long AcceptedEdges { get { return _accepted; } }
+        /// <summary>Edges the queue had to refuse. Never reset by
+        /// <see cref="Clear"/> — a loss that disappears when you clear the
+        /// view did not happen as far as the user is concerned.</summary>
+        public long DroppedEdges { get { return _dropped; } }
+
+        /// <summary>Enqueue one edge. Returns false when the queue was
+        /// full and the edge was refused.</summary>
+        public bool TryEnqueue(LogicEdge edge)
+        {
+            if (_count >= _ring.Length)
+            {
+                _dropped++;
+                return false;
+            }
+            int at = _head + _count;
+            if (at >= _ring.Length) at -= _ring.Length;
+            _ring[at] = edge;
+            _count++;
+            _accepted++;
+            if (_count > _peak) _peak = _count;
+            return true;
+        }
+
+        public bool TryDequeue(out LogicEdge edge)
+        {
+            if (_count == 0)
+            {
+                edge = default(LogicEdge);
+                return false;
+            }
+            edge = _ring[_head];
+            _head++;
+            if (_head >= _ring.Length) _head = 0;
+            _count--;
+            return true;
+        }
+
+        /// <summary>Drop the queued edges. Deliberately leaves
+        /// <see cref="DroppedEdges"/> alone.</summary>
+        public void Clear()
+        {
+            _head = 0;
+            _count = 0;
+        }
+    }
+
+    /// <summary>R681 (B-2) — one decode slot's state in the product's
+    /// scheduler.</summary>
+    public sealed class LogicDecodeSlot
+    {
+        public HwDecodeConfig Config;
+        /// <summary>Edges this slot has consumed.</summary>
+        public long EdgesProcessed;
+        /// <summary>Times the scheduler came back to this slot.</summary>
+        public long Visits;
+        /// <summary>Set when the slot's engine asked to stop.</summary>
+        public bool Finished;
+    }
+
+    /// <summary>R681 (B-2) — the product-side copy of the firmware's slot
+    /// scheduler: a fixed slot table, round-robin that RESUMES, and a pump
+    /// bounded by time rather than by a count.</summary>
+    public sealed class LogicDecodeScheduler
+    {
+        /// <summary>Slots that can run at once. Mirrors ENF_DEC_SLOTS —
+        /// the product must not offer a configuration the board cannot
+        /// accept, so the number is the board's, not a UI preference.</summary>
+        public const int MaxSlots = 4;
+
+        /// <summary>The pump's time slice. Mirrors
+        /// ENF_LOGIC_POLL_SLICE_US (2000 us): about 1/8 of the 16 ms a
+        /// 60 Hz host expects, so a full slice can never by itself cost a
+        /// frame.</summary>
+        public const int PollSliceMicroseconds = 2000;
+
+        /// <summary>A ceiling on edges per pump call, mirroring the
+        /// firmware's ENF_LOGIC_POLL_MAX_BLOCKS. This is a SAFETY STOP,
+        /// not the scheduling rule: the slice is the rule. It exists so a
+        /// clock that misbehaves cannot turn one call into an unbounded
+        /// one.</summary>
+        public const int PollMaxEdges = 64 * 340;
+
+        private readonly LogicDecodeSlot[] _slots = new LogicDecodeSlot[MaxSlots];
+        private readonly LogicEdgeFifo _fifo;
+        private int _next;              // round-robin cursor: RESUMES
+        private long _pumps;
+        private long _sliceExpiries;
+        private long _edgesDispatched;
+
+        public LogicDecodeScheduler() : this(new LogicEdgeFifo()) { }
+
+        public LogicDecodeScheduler(LogicEdgeFifo fifo)
+        {
+            if (fifo == null) throw new ArgumentNullException("fifo");
+            _fifo = fifo;
+        }
+
+        public LogicEdgeFifo Fifo { get { return _fifo; } }
+        public long Pumps { get { return _pumps; } }
+        /// <summary>Pump calls that ended because the slice ran out rather
+        /// than because the queue drained. A healthy session reports a few
+        /// of these under burst and none at idle; a session where every
+        /// pump expires is a session that is behind.</summary>
+        public long SliceExpiries { get { return _sliceExpiries; } }
+        public long EdgesDispatched { get { return _edgesDispatched; } }
+
+        /// <summary>The slot table. Null entries are free slots.</summary>
+        public LogicDecodeSlot SlotAt(int index)
+        {
+            if (index < 0 || index >= MaxSlots)
+            {
+                throw new ArgumentOutOfRangeException("index",
+                    "Slot must be 0.." + (MaxSlots - 1) + ", got " + index + ".");
+            }
+            return _slots[index];
+        }
+
+        public int ActiveSlots
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < MaxSlots; i++) if (_slots[i] != null) n++;
+                return n;
+            }
+        }
+
+        /// <summary>The configurations currently installed, in slot order
+        /// — what the budget is asked about.</summary>
+        public List<HwDecodeConfig> ActiveConfigs()
+        {
+            var list = new List<HwDecodeConfig>();
+            for (int i = 0; i < MaxSlots; i++)
+            {
+                if (_slots[i] != null && _slots[i].Config != null) list.Add(_slots[i].Config);
+            }
+            return list;
+        }
+
+        /// <summary>Install a configuration, subject to the SAME budget the
+        /// board uses. The admission is DecodeBudget's — this does not
+        /// re-derive it, because a second copy of an admission rule is how
+        /// the host starts accepting what the board refuses.</summary>
+        public bool TryAdmit(HwDecodeConfig config, double rateHz, double meanRun,
+            out int slot, out string refusal)
+        {
+            slot = -1;
+            refusal = null;
+            if (config == null) throw new ArgumentNullException("config");
+
+            int free = -1;
+            for (int i = 0; i < MaxSlots; i++)
+            {
+                if (_slots[i] == null) { free = i; break; }
+            }
+            if (free < 0)
+            {
+                refusal = "all " + MaxSlots + " decode slots are in use.";
+                return false;
+            }
+
+            List<HwDecodeConfig> proposed = ActiveConfigs();
+            proposed.Add(config);
+            if (!DecodeBudget.Fits(proposed, rateHz, meanRun))
+            {
+                refusal = DecodeBudget.Describe(proposed, rateHz, meanRun)
+                    + " \u2014 highest rate this set still runs at: "
+                    + (DecodeBudget.MaxRate(proposed, meanRun) / 1e6).ToString("0.###")
+                    + " MS/s.";
+                return false;
+            }
+
+            _slots[free] = new LogicDecodeSlot { Config = config };
+            slot = free;
+            return true;
+        }
+
+        public void Release(int slot)
+        {
+            if (slot < 0 || slot >= MaxSlots)
+            {
+                throw new ArgumentOutOfRangeException("slot");
+            }
+            _slots[slot] = null;
+        }
+
+        /// <summary>Drain the FIFO for one time slice, round-robin across
+        /// the live slots, resuming at the slot the last call stopped on.
+        /// Returns the edges dispatched.
+        ///
+        /// <para><paramref name="deliver"/> is the slot's engine. It
+        /// returns false when that slot wants no more edges.</para></summary>
+        public int Pump(Func<int, LogicDecodeSlot, LogicEdge, bool> deliver)
+        {
+            return Pump(deliver, PollSliceMicroseconds);
+        }
+
+        /// <summary>The slice is a parameter so a test can prove the
+        /// time bound rather than wait for it.</summary>
+        public int Pump(Func<int, LogicDecodeSlot, LogicEdge, bool> deliver,
+            int sliceMicroseconds)
+        {
+            if (deliver == null) throw new ArgumentNullException("deliver");
+            if (sliceMicroseconds < 0)
+            {
+                throw new ArgumentOutOfRangeException("sliceMicroseconds");
+            }
+            _pumps++;
+            int dispatched = 0;
+            long ticksBudget = (long)(sliceMicroseconds
+                * (Stopwatch.Frequency / 1000000.0));
+            long start = Stopwatch.GetTimestamp();
+
+            while (dispatched < PollMaxEdges)
+            {
+                if (ActiveSlots == 0) break;
+                LogicEdge edge;
+                if (!_fifo.TryDequeue(out edge)) break;
+
+                // Round-robin that RESUMES. Restarting at slot 0 every
+                // call starves the later slots under exactly the load
+                // where they matter.
+                bool delivered = false;
+                for (int step = 0; step < MaxSlots; step++)
+                {
+                    int index = _next;
+                    _next++;
+                    if (_next >= MaxSlots) _next = 0;
+                    LogicDecodeSlot s = _slots[index];
+                    if (s == null || s.Finished) continue;
+                    s.Visits++;
+                    if (!deliver(index, s, edge))
+                    {
+                        s.Finished = true;
+                        continue;
+                    }
+                    s.EdgesProcessed++;
+                    delivered = true;
+                    break;
+                }
+                if (!delivered) break;
+                dispatched++;
+                _edgesDispatched++;
+
+                if (ticksBudget > 0
+                    && Stopwatch.GetTimestamp() - start >= ticksBudget)
+                {
+                    _sliceExpiries++;
+                    break;
+                }
+            }
+            return dispatched;
+        }
+    }
+}

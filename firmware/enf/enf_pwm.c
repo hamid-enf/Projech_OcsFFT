@@ -504,7 +504,17 @@ uint8_t ENF_PwmPatternDataCommand(ENF_Device *dev, const uint8_t *payload,
     if (dev->logic.maxperf != 0u || dev->output_quiesce_fault != 0u)
         return ENF_ST_BUSY;
     output = payload[0];
-    if (output >= ENF_PWM_OUTPUT_COUNT || payload[1] != 0u) {
+    if (output >= ENF_PWM_OUTPUT_COUNT) {
+        return ENF_ST_PARAM;
+    }
+    /* R681: payload[1] was a reserved pad that had to be zero. It now
+     * carries the continuation flag, and 0x00 still means exactly what
+     * it always meant, so a pre-R681 host is unchanged. Anything
+     * outside the three known values is still refused -- an unknown
+     * flag is a host we do not understand, not a pad to ignore. */
+    if (payload[1] != ENF_PAT_CHUNK_LEGACY
+        && payload[1] != ENF_PAT_CHUNK_MORE
+        && payload[1] != ENF_PAT_CHUNK_FINAL) {
         return ENF_ST_PARAM;
     }
     count = (uint16_t)(payload[2] | ((uint16_t)payload[3] << 8));
@@ -543,6 +553,19 @@ uint8_t ENF_PwmPatternDataCommand(ENF_Device *dev, const uint8_t *payload,
         q->sum = h;
     }
     q->received = (uint16_t)(q->received + count);
+
+    /* R681: now that the host can SAY which chunk is the last one, a
+     * disagreement is detectable here instead of as a transfer that
+     * never completes. FINAL that does not fill the plan is a
+     * TRUNCATED upload; MORE that already filled it means the host is
+     * still sending. Either way the table is left incomplete and
+     * stopped -- never applied half-written. */
+    if (payload[1] == ENF_PAT_CHUNK_FINAL && q->received != q->points) {
+        return ENF_ST_PARAM;
+    }
+    if (payload[1] == ENF_PAT_CHUNK_MORE && q->received == q->points) {
+        return ENF_ST_PARAM;
+    }
 
     if (q->received == q->points) {
         /* the table is COMPLETE: the port applies it (its law: halt

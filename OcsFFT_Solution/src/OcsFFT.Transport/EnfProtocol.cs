@@ -231,6 +231,58 @@ namespace Enf.OcsFFT.Transport
         /// instead of being half-parsed.</summary>
         public const int DecodeConfigRecordBytes = 22;
         public const byte CmdDecodeRead = 0x26;   // -> the R606 decode reply envelope
+
+        // ---- R681 (B-4 / B14): the ENCODER (pattern) wire, versioned ----
+        //
+        // The table upload (0x1A plan + 0x1B data chunks) has shipped since
+        // R153 with NO version and NO capability exchange. Both ends simply
+        // assumed the other's limits: the host hard-coded 255 words a chunk
+        // and 4096 points a table, and a board that disagreed could only
+        // say so by failing an echo deep inside an upload that had already
+        // started driving an output. That is the same class of bug the
+        // decode wire fixed at 0x24 — a layout the other end reads
+        // differently does not fail, it does the WRONG THING confidently.
+        //
+        // 0x27 asks the board what it actually speaks, BEFORE the first
+        // byte of a table is sent. A board older than R681 answers
+        // ST_BAD_CMD / ST_UNSUPPORTED, and that is a legal answer: the host
+        // then uses the pre-R681 constants and RECORDS that it is doing so
+        // (EnfEncoderCaps.Negotiated == false). Guessing silently is what
+        // this command exists to stop.
+        public const byte CmdEncoderCaps = 0x27;  // -> [ver u8][maxPoints u16][maxChunkWords u16][features u16]
+
+        /// <summary>R681: the encoder wire layout this build speaks.
+        /// Bump it with the LAYOUT of the 0x1A/0x1B payloads, never for a
+        /// new capability — that is what <see cref="EncoderFeatureMask"/>
+        /// is for. Mirrors ENF_ENC_WIRE_VERSION.</summary>
+        public const int EncoderWireVersion = 1;
+
+        /// <summary>R681: the 0x27 reply, in bytes. Fixed width and
+        /// checked exactly, so a host and a board that disagree are
+        /// refused by LENGTH instead of being half-parsed — the same
+        /// discipline <see cref="DecodeConfigRecordBytes"/> uses.</summary>
+        public const int EncoderCapsReplyBytes = 7;
+
+        /// <summary>R681: pre-R681 boards are entitled to these and only
+        /// these. They are the values the host used when it was guessing,
+        /// so an un-negotiated session behaves exactly as it did.</summary>
+        public const int EncoderLegacyMaxChunkWords = 255;
+
+        /// <summary>R681 feature bits in the 0x27 reply.</summary>
+        public const int EncoderFeatureContinuation = 0x0001; // honours the 0x1B flags byte
+        public const int EncoderFeatureHeldStart = 0x0002;    // 0x23 synchronous release
+        public const int EncoderFeatureFiniteRepeat = 0x0004; // DMA_NORMAL burst
+
+        // R681 continuation: byte 1 of a 0x1B chunk payload was a hard
+        // zero "reserved" pad. A reader that has only ever seen 0 there
+        // keeps working, because LEGACY (0x00) still means exactly what it
+        // used to — "a chunk, position implied by the running count".
+        // The new values let a board detect a TRUNCATED upload instead of
+        // arming a half-written table: an upload that never delivers
+        // FINAL is incomplete by construction, not by accounting.
+        public const byte PatChunkLegacy = 0x00; // pre-R681 writer: no continuation information
+        public const byte PatChunkMore = 0x01;   // a further chunk follows this one
+        public const byte PatChunkFinal = 0x02;  // this chunk completes the table
         public const byte TagAdcPacing = 0x52;       // R185: 0 = Shared TIM6_TRGO (default, omitted), 1 = Independent TIM6/8/3
         public const byte TagLogicPush = 0x59;       // R186: u8 = 1 when autonomous UDP EvLogicStream push is active
         public const byte TagLogicLaneMask = 0x5A;   // R189: u16 active RLE lane bitmask (omitted when 0xFFFF)
@@ -2055,10 +2107,39 @@ namespace Enf.OcsFFT.Transport
             return payload;
         }
 
-        /// <summary>One binary table chunk: [output][0x00][count u16
-        /// LE][count × u32 LE]. The frame IS its count.</summary>
+        /// <summary>One binary table chunk, pre-R681 shape:
+        /// [output][0x00][count u16 LE][count × u32 LE]. The frame IS its
+        /// count. Kept byte-for-byte so a board that never learns about
+        /// R681 sees the stream it has always seen.</summary>
         public static byte[] BuildChunkPayload(int output, uint[] table, int offset, int count)
         {
+            return BuildChunkPayload(output, table, offset, count,
+                EnfProtocol.PatChunkLegacy);
+        }
+
+        /// <summary>R681 (B-4 / B14): the same chunk with the reserved
+        /// byte carrying continuation. <paramref name="continuation"/> is
+        /// <see cref="EnfProtocol.PatChunkLegacy"/> (0x00, indistinguishable
+        /// from every chunk ever sent before R681),
+        /// <see cref="EnfProtocol.PatChunkMore"/>, or
+        /// <see cref="EnfProtocol.PatChunkFinal"/>.
+        ///
+        /// <para>Only ever write MORE/FINAL to a board that reported
+        /// <see cref="EnfProtocol.EncoderFeatureContinuation"/>: to a board
+        /// that did not, byte 1 is a pad it may well range-check, and the
+        /// host does not get to decide that a device will tolerate a value
+        /// its contract never promised.</para></summary>
+        public static byte[] BuildChunkPayload(int output, uint[] table, int offset,
+            int count, byte continuation)
+        {
+            if (continuation != EnfProtocol.PatChunkLegacy
+                && continuation != EnfProtocol.PatChunkMore
+                && continuation != EnfProtocol.PatChunkFinal)
+            {
+                throw new ArgumentOutOfRangeException("continuation",
+                    "Continuation must be Legacy (0x00), More (0x01) or "
+                    + "Final (0x02), got 0x" + continuation.ToString("X2") + ".");
+            }
             if (table == null) throw new ArgumentNullException("table");
             if (output < 0 || output > 255)
             {
@@ -2072,7 +2153,7 @@ namespace Enf.OcsFFT.Transport
             }
             var payload = new byte[4 + count * 4];
             payload[0] = (byte)output;
-            payload[1] = 0;
+            payload[1] = continuation;
             payload[2] = (byte)(count & 0xFF);
             payload[3] = (byte)((count >> 8) & 0xFF);
             for (int i = 0; i < count; i++)
@@ -2108,6 +2189,126 @@ namespace Enf.OcsFFT.Transport
 
     /// <summary>The pattern echo — the device's OWN plan/progress/sum
     /// (30 bytes on the wire; CRC-checked like every echo).</summary>
+    /// <summary>R681 (B-4 / B14) — what the board says its ENCODER
+    /// (pattern) wire can do, asked once before a table upload starts.
+    ///
+    /// <para>Two shapes are valid. A board that answers 0x27 fills this
+    /// in from the reply and <see cref="Negotiated"/> is true. A board
+    /// that refuses 0x27 (pre-R681 firmware) gets <see cref="Legacy"/>,
+    /// which carries the exact constants the host used while it was
+    /// guessing — so nothing about an old session changes — but with
+    /// <see cref="Negotiated"/> false, so the difference between "the
+    /// board told us" and "we assumed" survives into the log instead of
+    /// being flattened into one confident number.</para></summary>
+    public sealed class EnfEncoderCaps
+    {
+        /// <summary>The wire layout the BOARD speaks. Must equal
+        /// <see cref="EnfProtocol.EncoderWireVersion"/> — a mismatch is
+        /// refused, never adapted to.</summary>
+        public int WireVersion;
+        /// <summary>Longest table the board will store, in points.</summary>
+        public int MaxPoints;
+        /// <summary>Most u32 words the board accepts in one 0x1B chunk.</summary>
+        public int MaxChunkWords;
+        /// <summary>Bitmask of EncoderFeature* bits.</summary>
+        public int Features;
+        /// <summary>False when the board never answered 0x27 and these
+        /// are the host's pre-R681 assumptions.</summary>
+        public bool Negotiated;
+
+        public bool SupportsContinuation
+        {
+            get { return (Features & EnfProtocol.EncoderFeatureContinuation) != 0; }
+        }
+        public bool SupportsHeldStart
+        {
+            get { return (Features & EnfProtocol.EncoderFeatureHeldStart) != 0; }
+        }
+        public bool SupportsFiniteRepeat
+        {
+            get { return (Features & EnfProtocol.EncoderFeatureFiniteRepeat) != 0; }
+        }
+
+        /// <summary>The pre-R681 contract, stated rather than assumed.
+        /// Deliberately claims NO features: an old board has never been
+        /// asked, and a capability the host invents on a device's behalf
+        /// is exactly the lie this row exists to remove.</summary>
+        public static EnfEncoderCaps Legacy()
+        {
+            return new EnfEncoderCaps
+            {
+                WireVersion = EnfProtocol.EncoderWireVersion,
+                MaxPoints = EnfProtocol.PwmPatternMaxPoints,
+                MaxChunkWords = EnfProtocol.EncoderLegacyMaxChunkWords,
+                Features = 0,
+                Negotiated = false
+            };
+        }
+
+        /// <summary>Parse a 0x27 reply body. Fixed width, checked
+        /// exactly: a body of any other length is refused rather than
+        /// read as far as it goes.</summary>
+        public static bool TryParse(byte[] body, out EnfEncoderCaps caps, out string error)
+        {
+            caps = null;
+            error = null;
+            if (body == null || body.Length != EnfProtocol.EncoderCapsReplyBytes)
+            {
+                error = "ENCODER_CAPS reply must be exactly "
+                    + EnfProtocol.EncoderCapsReplyBytes + " bytes, got "
+                    + (body == null ? 0 : body.Length) + ".";
+                return false;
+            }
+            var parsed = new EnfEncoderCaps
+            {
+                WireVersion = body[0],
+                MaxPoints = body[1] | (body[2] << 8),
+                MaxChunkWords = body[3] | (body[4] << 8),
+                Features = body[5] | (body[6] << 8),
+                Negotiated = true
+            };
+            if (parsed.WireVersion != EnfProtocol.EncoderWireVersion)
+            {
+                error = "the board speaks encoder wire version "
+                    + parsed.WireVersion + ", this build speaks "
+                    + EnfProtocol.EncoderWireVersion
+                    + " \u2014 the table layout is not negotiable.";
+                return false;
+            }
+            if (parsed.MaxPoints < 1)
+            {
+                error = "the board reports a maximum table of "
+                    + parsed.MaxPoints + " points.";
+                return false;
+            }
+            if (parsed.MaxChunkWords < 1)
+            {
+                error = "the board reports a maximum chunk of "
+                    + parsed.MaxChunkWords + " words.";
+                return false;
+            }
+            caps = parsed;
+            return true;
+        }
+
+        /// <summary>Build a reply body — the board's side of 0x27, used
+        /// by the loopback device and the self-tests so both ends of this
+        /// wire are written once.</summary>
+        public static byte[] BuildReply(int wireVersion, int maxPoints,
+            int maxChunkWords, int features)
+        {
+            var body = new byte[EnfProtocol.EncoderCapsReplyBytes];
+            body[0] = (byte)wireVersion;
+            body[1] = (byte)(maxPoints & 0xFF);
+            body[2] = (byte)((maxPoints >> 8) & 0xFF);
+            body[3] = (byte)(maxChunkWords & 0xFF);
+            body[4] = (byte)((maxChunkWords >> 8) & 0xFF);
+            body[5] = (byte)(features & 0xFF);
+            body[6] = (byte)((features >> 8) & 0xFF);
+            return body;
+        }
+    }
+
     public sealed class EnfPwmPatternEcho
     {
         public int Output;

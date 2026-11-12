@@ -377,6 +377,57 @@ namespace Enf.OcsFFT.Transport
                     + "never steals it) and the twin dies counted");
             }
 
+            // ---- R681: the encoder caps negotiation and its LIFETIME --------
+            // The static law can only see that `_encoderCaps = null;` sits
+            // in Close(). This asserts the BEHAVIOUR, because the bug this
+            // round found was a lifetime bug: the cache outlived the
+            // connection, so the next board -- which after an unplug may be
+            // a DIFFERENT board -- inherited the previous one's abilities.
+            var fakeCaps = new FakeEnfBoard();
+            using (EnfDevice deviceCaps = new EnfDevice(fakeCaps, fakeCaps.Source, null))
+            {
+                deviceCaps.Open();
+                SelfTest.Check(deviceCaps.NegotiatedEncoderCaps == null
+                    && fakeCaps.EncoderCapsQueries == 0,
+                    "R681: Open does not negotiate 0x27 on its own — the caps are "
+                        + "fetched when the encoder is used, not on every connect");
+
+                EnfEncoderCaps first = deviceCaps.GetEncoderCaps();
+                EnfEncoderCaps again = deviceCaps.GetEncoderCaps();
+                SelfTest.Check(first != null && first.Negotiated
+                    && first.MaxPoints == 4096
+                    && first.SupportsContinuation
+                    && ReferenceEquals(first, again)
+                    && ReferenceEquals(first, deviceCaps.NegotiatedEncoderCaps)
+                    && fakeCaps.EncoderCapsQueries == 1,
+                    "R681: 0x27 is asked ONCE per connection and memoised — "
+                        + "NegotiatedEncoderCaps reads it back without emitting a command");
+
+                deviceCaps.Close();
+                SelfTest.Check(deviceCaps.NegotiatedEncoderCaps == null,
+                    "R681: closing the link FORGETS the negotiated caps — after an "
+                        + "unplug the next board is asked again, never inherited");
+            }
+
+            // A board that predates R681 refuses 0x27, and that is a legal
+            // answer: the host must fall back to exactly what it used to
+            // assume and must not invent a capability it was never told of.
+            var fakeOldCaps = new FakeEnfBoard { EncoderCapsSupported = false };
+            using (EnfDevice deviceOld = new EnfDevice(fakeOldCaps, fakeOldCaps.Source, null))
+            {
+                deviceOld.Open();
+                EnfEncoderCaps legacy = deviceOld.GetEncoderCaps();
+                SelfTest.Check(legacy != null && !legacy.Negotiated
+                    && legacy.MaxChunkWords == EnfProtocol.EncoderLegacyMaxChunkWords
+                    && !legacy.SupportsContinuation
+                    && !legacy.SupportsHeldStart
+                    && !legacy.SupportsFiniteRepeat
+                    && fakeOldCaps.EncoderCapsQueries == 1,
+                    "R681: a pre-R681 board answering ST_BAD_CMD is LEGAL — the host "
+                        + "falls back to the old constants with no invented features");
+                deviceOld.Close();
+            }
+
             // ---- the unreachable board: Open throws, never hangs -------------
             var silent = new FakeEnfBoard { Silent = true };
             using (EnfDevice device = new EnfDevice(silent, silent.Source,
@@ -1751,6 +1802,15 @@ namespace Enf.OcsFFT.Transport
         // Scripted logic replies used by LogicTriggerTransportTests. They
         // exercise the real command/response parser, not physical hardware.
         public byte LogicStreamArmStatus = EnfProtocol.StBadCmd;
+        // R681: the 0x27 encoder-caps answer. EncoderCapsSupported = false
+        // makes this board a pre-R681 flash, which must stay a LEGAL answer.
+        public bool EncoderCapsSupported = true;
+        public int EncoderCapsMaxPoints = 4096;
+        public int EncoderCapsFeatures =
+            EnfProtocol.EncoderFeatureContinuation
+            | EnfProtocol.EncoderFeatureHeldStart
+            | EnfProtocol.EncoderFeatureFiniteRepeat;
+        public int EncoderCapsQueries;
         public bool LogicStreamPushMode;
         public ushort LogicStreamPushFirstSeq;
         public readonly Queue<KeyValuePair<uint, ushort[]>> LogicStreamSlices =
@@ -1889,6 +1949,19 @@ namespace Enf.OcsFFT.Transport
             if (Silent) return;    // a dead board answers nothing at all
             switch (cmd)
             {
+                case EnfProtocol.CmdEncoderCaps:
+                    EncoderCapsQueries++;
+                    if (!EncoderCapsSupported)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StBadCmd, new byte[0]);
+                        break;
+                    }
+                    Respond(cmd, seq, EnfProtocol.StOk,
+                        EnfEncoderCaps.BuildReply(EnfProtocol.EncoderWireVersion,
+                            EncoderCapsMaxPoints,
+                            EnfProtocol.EncoderLegacyMaxChunkWords,
+                            EncoderCapsFeatures));
+                    break;
                 case EnfProtocol.CmdPing:
                     Respond(cmd, seq, EnfProtocol.StOk,
                         EnfTestBytes.Concat(EnfTestBytes.U32(123456), Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1f")));
