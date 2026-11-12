@@ -35,6 +35,16 @@ WHITELIST = {}     # (kind, name) -> reason
 # the witness must still be linked by the runner, called from Main, and read
 # inside that called test. Product use is not implied.
 CHART_TEST_WITNESSES = {
+    # R679: DataEndSeconds lost its product reader when the adapter's
+    # duplicate clamp went. That clamp was a genuine duplicate -- R677
+    # had already moved the rule into the engine, which applies it to
+    # every host and not just this one -- so removing it was right and
+    # the property is now exactly what this table is for: the read-back
+    # the linked, invoked lane-mark test uses to prove SetDataEnd took
+    # effect. The vendor control exposes no such getter either, so there
+    # is no product caller to restore.
+    ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs", "DataEndSeconds"):
+        ("tools/NativeChartWpfStubProbe/LaneMarkUiTests.cs", "LaneMarkUiTests"),
     ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs", "EditorPreviewVisible"):
         ("tools/NativeChartWpfStubProbe/EditorDrawUiTests.cs", "EditorDrawUiTests"),
     ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs", "EditorSnapshot"):

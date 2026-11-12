@@ -19323,6 +19323,134 @@ def check_r678_rail_mirror():
     return problems
 
 
+def check_r679_navigation_never_reslices_the_record():
+    """R679: zooming is a VIEW change. It must not rebuild the document.
+
+    This is the defect the owner reported as "the zoom affects the data
+    itself". It was literally true. ZoomToTimeRange rebuilt the document
+    from only the samples inside the requested window, and
+    NativeChartSurface.SetDocument resets _fit, _visibleMask,
+    _laneWindow and the cursors, and calls CancelInputForNewRecord().
+    So every wheel notch:
+
+      * redefined the record as the window being viewed, after which
+        zooming out could not recover the rest of the capture;
+      * collapsed _fit onto that window, so PanBy -- which clamps
+        against _fit -- had nowhere to go and the drag crawled a few
+        pixels before hitting "at navigation limit";
+      * cancelled the gesture that was still in flight.
+
+    One mistake, all three symptoms. The law: no navigation entry point
+    in the adapter may re-slice. The document is built once from the
+    whole capture, and a rebuild is allowed only where the ROW SET
+    changes -- and there it must preserve the view.
+    """
+    problems = []
+    path = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting",
+                        "Views", "NativeDigitalLaneChart.cs")
+    if not os.path.exists(path):
+        return ["NativeDigitalLaneChart.cs is missing"]
+    body = read_text(path).decode("utf-8-sig")
+
+    # The navigation surface, by name. Each body must be free of a
+    # document rebuild.
+    for method in ("ZoomToTimeRange", "ZoomIn", "ZoomOut", "Fit",
+                   "PanBy", "PanLanes"):
+        start = body.find("public void " + method + "(")
+        if start < 0:
+            start = body.find("public bool " + method + "(")
+        if start < 0:
+            continue
+        depth, i, end = 0, body.find("{", start), -1
+        if i < 0:
+            continue
+        for j in range(i, min(len(body), i + 20000)):
+            if body[j] == "{":
+                depth += 1
+            elif body[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    end = j
+                    break
+        if end < 0:
+            continue
+        chunk = body[start:end]
+        if "BuildDocument" in chunk or "ApplyDocument" in chunk:
+            problems.append(
+                "%s rebuilds the document: navigation must change the view "
+                "only, or zoom destroys the record and pan clamps to the "
+                "window it is already showing" % method)
+
+    # The abandoned re-slice helper must not come back.
+    if "ReprojectForView" in body:
+        problems.append("ReprojectForView is back: it re-sliced the record "
+                        "after every factor zoom")
+
+    # A row-set rebuild must preserve the view.
+    if "ApplyDocument(BuildDocument(_t0Seconds" in body:
+        idx = body.find("ApplyDocument(BuildDocument(_t0Seconds")
+        tail = body[idx:idx + 400]
+        if ", true)" not in tail:
+            problems.append("the row-set rebuild discards the view; hiding a "
+                            "lane must not throw the operator back to full zoom")
+    return problems
+
+
+def check_r679_surface_can_retain_a_view_across_a_document():
+    """R679: the engine must offer a document swap that keeps the view.
+
+    The adapter cannot solve the re-slice problem alone: when the row
+    set really does change, the document must be rebuilt, and the
+    default SetDocument resets the viewport by design. The retained-view
+    path already existed for the filter response; this law pins the
+    document overload that makes it reachable, and pins the guard that
+    stops it retaining a view which no longer overlaps the data.
+    """
+    problems = []
+    path = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting.Native",
+                        "NativeChartSurface.cs")
+    body = read_text(path).decode("utf-8-sig")
+    if "public void SetDocument(NativeChartDocument document, bool preserveView)" not in body:
+        return ["NativeChartSurface has no view-preserving SetDocument overload"]
+    start = body.find("public void SetDocument(NativeChartDocument document, bool preserveView)")
+    chunk = body[start:start + 1600]
+    if "retained" not in chunk:
+        problems.append("the preserveView overload does not retain anything")
+    if "_view.XMin < fit.XMax" not in chunk or "_view.XMax > fit.XMin" not in chunk:
+        problems.append("the preserveView overload does not check that the "
+                        "retained view still overlaps the new record")
+    if "SetDocumentCore(" not in chunk:
+        problems.append("the preserveView overload bypasses SetDocumentCore")
+    return problems
+
+
+def check_r679_encoder_chrome_mirror():
+    """RUN the encoder-chrome mirror.
+
+    It executes NativeEncoderChrome through cs_pure_eval AND pins every
+    threshold against the vendor file it was copied from, so the two
+    cannot drift. Revert control on the record: relaxing the pill gate,
+    dropping the badge gate, removing grid de-duplication, unclamping
+    the pill, bypassing the shared module, and flattening either the
+    badge or the pill each fail it -- including the dead-branch dodge.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r679_encoder_chrome.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r679_encoder_chrome.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "import cs_pure_eval" not in body or "E.load(" not in body:
+        problems.append("the R679 mirror no longer executes the shipped C#")
+    if "DigitalLaneChart.xaml.cs" not in body:
+        problems.append("the R679 mirror no longer pins against the vendor file")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=120)
+    if run.returncode != 0:
+        problems.append("mirror_r679_encoder_chrome must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r677_lane_marks_have_callers_and_a_reader():
     """R677: every lane-mark entry point is CALLED, and the UI test that
     proves it draws is actually compiled and run.
@@ -50988,6 +51116,12 @@ CHECKS.extend([
      check_r678_encoder_guides_are_translated_not_parked),
     ("R678: rail-alignment mirror executes the shipped C#",
      check_r678_rail_mirror),
+    ("R679: navigation changes the view, never the record",
+     check_r679_navigation_never_reslices_the_record),
+    ("R679: the surface can retain a view across a document swap",
+     check_r679_surface_can_retain_a_view_across_a_document),
+    ("R679: encoder-chrome mirror executes the shipped C# and pins the vendor",
+     check_r679_encoder_chrome_mirror),
 ])
 
 

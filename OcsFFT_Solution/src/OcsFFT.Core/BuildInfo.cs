@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.678 \u00b7 2026-11-04 \u2014 The name rail was a grid of its own over the whole control while the engine drew its rows inside an inset plot, so every channel label sat further from its signal the further down the stack you looked; the row-band formula lived nine times in the renderer and nowhere a host could reach it, so it is written once now and the rail asks the engine. CompactHiddenLanes was an auto-property nothing read and SetVisibleLanes fed the engine a lane bitmap where document-series bits were expected, so it was silently refused. The encoder chart got its options: a compiled plan is translated into cycle bands, command frames and the bit cells that say where the clock was, bounded per visible window and counting what it could not show.";
+        public const string Tag = "R282.679 \u00b7 2026-11-04 \u2014 A green battery said the encoder chart was done; the owner's mouse said it was unusable. Zoom, pan and 'the zoom changes the data' were ONE defect: ZoomToTimeRange rebuilt the document from only the visible window, and SetDocument resets fit, mask, lane window and cursors and cancels the gesture in flight. So every wheel notch redefined the record as the window being viewed -- zooming out could not recover what was no longer in the document, and PanBy, which clamps to fit, hit the limit after a few pixels. The document is now built once over the whole capture and navigation only moves the view; where the row set really changes, SetDocument(document, preserveView) keeps the operator where he was. The overlay was 'not even 10 percent' of the control it replaces -- cycle, command, frame and bit all drawn as the same two hairlines -- so NativeEncoderChrome now carries the vendor's own geometry as executable maths, 22 thresholds COPIED from DigitalLaneChart.xaml.cs, and the mirror re-reads that vendor file so the two can never drift.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -75,6 +75,6 @@ namespace Enf.OcsFFT.Core
         /// The real mechanism is now check_r674_build_stamp_freshness:
         /// this id must equal the newest round in docs/ledger.json, so a
         /// round that ships without bumping fails the battery.</summary>
-        public const string Id = "R282.678";
+        public const string Id = "R282.679";
     }
 }

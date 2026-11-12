@@ -234,6 +234,56 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Brush RibbonFrameText = BrushOf(0x7F, 0xE3, 0xA0);
         private static readonly Brush RibbonByteText = BrushOf(0x9C, 0xC4, 0xF5);
 
+        // R679: THE ENCODER OVERLAY'S REAL PALETTE.
+        //
+        // Every colour here is copied from the control this engine
+        // replaces (DigitalLaneChart.xaml.cs:3410-3475). The first
+        // attempt drew the whole overlay with two dashed pens, and the
+        // owner's verdict was that it was "not 10%" of the original --
+        // because a cycle, a command, a frame and a bit all came out as
+        // the same pair of hairlines. Colour is what tells them apart.
+        private static readonly Brush GuideCycleBgBrush = FrozenBrush(0xDF, 0x16, 0x1E, 0x2E);
+        private static readonly Brush GuideCycleFrameBgBrush = FrozenBrush(0xDF, 0x24, 0x19, 0x34);
+        private static readonly Brush GuideCycleTextBrush = FrozenBrush(0xFF, 0xD5, 0xE8, 0xFF);
+        private static readonly Brush GuideCmdBgBrush = FrozenBrush(0xD8, 0x10, 0x26, 0x1C);
+        private static readonly Brush GuideCmdTextBrush = FrozenBrush(0xFF, 0xB8, 0xF5, 0xC8);
+        private static readonly Brush GuideCycleEvenTintBrush = FrozenBrush(0x12, 0x38, 0x8B, 0xFD);
+        private static readonly Brush GuideCycleOddTintBrush = FrozenBrush(0x12, 0xA3, 0x71, 0xF7);
+        private static readonly Brush GuideBitZeroBgBrush = FrozenBrush(0xD8, 0x0D, 0x25, 0x38);
+        private static readonly Brush GuideBitZeroTextBrush = FrozenBrush(0xFF, 0x6C, 0xC6, 0xFF);
+        private static readonly Brush GuideBitOneBgBrush = FrozenBrush(0xD8, 0x0E, 0x2D, 0x1F);
+        private static readonly Brush GuideBitOneTextBrush = FrozenBrush(0xFF, 0x56, 0xE3, 0x9F);
+        private static readonly Brush GuideBitTagBgBrush = FrozenBrush(0xD8, 0x2C, 0x1E, 0x38);
+        private static readonly Brush GuideBitTagTextBrush = FrozenBrush(0xFF, 0xE2, 0xC5, 0xFF);
+        private static readonly Pen GuideCmdLinePen = SolidPen(0xCC, 0x3F, 0xB9, 0x50, NativeEncoderChrome.BoundaryThickness);
+        private static readonly Pen GuideCycleDataLinePen = SolidPen(0xA8, 0x58, 0xA6, 0xFF, NativeEncoderChrome.BoundaryThickness);
+        private static readonly Pen GuideCycleFrameLinePen = SolidPen(0xA8, 0xD2, 0xA8, 0xFF, NativeEncoderChrome.BoundaryThickness);
+        private static readonly Pen GuideBitZeroBorderPen = SolidPen(0x98, 0x38, 0x8B, 0xFD, NativeEncoderChrome.PillBorderThickness);
+        private static readonly Pen GuideBitOneBorderPen = SolidPen(0x98, 0x2E, 0xA0, 0x43, NativeEncoderChrome.PillBorderThickness);
+        private static readonly Pen GuideBitTagBorderPen = SolidPen(0x98, 0xA3, 0x71, 0xF7, NativeEncoderChrome.PillBorderThickness);
+        private static readonly Pen GuideBitGridPen = GuideDashedPen(0x5A, 0x4E, 0xC9, 0xFF);
+        private static readonly Typeface GuideTypeface = new Typeface(new FontFamily("Consolas"),
+            FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+
+        private static Pen SolidPen(byte a, byte r, byte g, byte b, double thickness)
+        {
+            var pen = new Pen(FrozenBrush(a, r, g, b), thickness);
+            pen.Freeze();
+            return pen;
+        }
+
+        private static Pen GuideDashedPen(byte a, byte r, byte g, byte b)
+        {
+            var pen = new Pen(FrozenBrush(a, r, g, b), NativeEncoderChrome.GridThickness);
+            DashStyle style = new DashStyle(new double[] {
+                NativeEncoderChrome.GridDashOn, NativeEncoderChrome.GridDashOff }, 0.0);
+            style.Freeze();
+            pen.DashStyle = style;
+            pen.DashCap = PenLineCap.Flat;
+            pen.Freeze();
+            return pen;
+        }
+
         private static readonly Brush ProtocolEncoderFill = BrushOf(0x1B, 0x43, 0x4C);
         private static readonly Brush ProtocolDecoderFill = BrushOf(0x42, 0x2D, 0x50);
         private static readonly Pen PointerPen = PenOf(0x99, 0xA9, 0xBB, 1.0);
@@ -684,6 +734,32 @@ namespace Enf.OcsFFT.Charting.Native
         public void SetDocument(NativeChartDocument document)
         {
             SetDocumentCore(document, null, false);
+        }
+
+        /// <summary>R679: install a document and KEEP the current view.
+        ///
+        /// <para>SetDocument resets the view to the new record's full
+        /// extent, which is right when the record is new and wrong when
+        /// the record is the same data with a lane added or removed. A
+        /// host that hides a lane is not asking to be thrown back to full
+        /// zoom, and the retained-view path already existed for the filter
+        /// response -- it simply was not reachable for documents.</para>
+        ///
+        /// <para>The view is only retained when it still makes sense: it
+        /// must be valid and must overlap the new record, otherwise the
+        /// caller would be left staring at empty space outside the
+        /// data.</para></summary>
+        public void SetDocument(NativeChartDocument document, bool preserveView)
+        {
+            if (document == null) throw new ArgumentNullException("document");
+            NativeViewport? retained = null;
+            if (preserveView && _document != null && _view.IsValid)
+            {
+                NativeViewport fit = document.Fit;
+                if (fit.IsValid && _view.XMin < fit.XMax && _view.XMax > fit.XMin)
+                    retained = _view;
+            }
+            SetDocumentCore(document, null, false, null, retained);
         }
 
         /// <summary>Display copied caller-supplied spectrum bins. This is
@@ -2147,18 +2223,32 @@ namespace Enf.OcsFFT.Charting.Native
                 double bandHeight = Math.Min(18.0, rowHeight * 0.12);
                 double y = top + rowHeight * (item.Shape == NativeProtocolShape.Frame ? 0.14
                     : (item.Shape == NativeProtocolShape.Cycle ? 0.27 : 0.39));
+                // R679: AN ENCODER GUIDE IS DRAWN THE WAY THE VENDOR DRAWS
+                // IT -- as a filled, bordered badge with a cycle tint and a
+                // readable label, not as two hairlines.
+                //
+                // Decoder guides keep the old flat band: they are a
+                // different feature with its own look, and nothing in this
+                // round asked for them to change.
+                bool encoder = item.Source == NativeProtocolSource.Encoder;
+                if (encoder)
+                {
+                    DrawEncoderGuide(dc, plot, item, foreground, x0, x1, top, rowHeight,
+                        showBand, showEdge);
+                    continue;
+                }
                 if (!foreground)
                 {
                     if (showBand)
                     {
-                        Brush fill = item.Source == NativeProtocolSource.Encoder ? ProtocolEncoderFill : ProtocolDecoderFill;
+                        Brush fill = ProtocolDecoderFill;
                         dc.DrawRectangle(fill, null, new Rect(x0, y, x1 - x0, bandHeight));
                     }
                     continue;
                 }
                 if (showBand)
                 {
-                    Pen bandPen = item.Source == NativeProtocolSource.Encoder ? ProtocolEncoderBandPen : ProtocolDecoderBandPen;
+                    Pen bandPen = ProtocolDecoderBandPen;
                     dc.DrawLine(bandPen, new Point(x0, y), new Point(x1, y));
                     dc.DrawLine(bandPen, new Point(x0, y + bandHeight), new Point(x1, y + bandHeight));
                 }
@@ -2818,6 +2908,150 @@ namespace Enf.OcsFFT.Charting.Native
                 dc.DrawRectangle(SeriesPen(0, false).Brush, null, new Rect(plot.Left + i * width + inset,
                     top - (top == bottom ? 0.5 : 0.0), width - 2 * inset, Math.Max(1.0, bottom - top)));
             }
+        }
+
+        // R679: the encoder overlay, drawn to the vendor's own geometry.
+        //
+        // Three shapes, three looks, all of them from the control being
+        // replaced:
+        //
+        //   Cycle/Frame -> a boundary line from below the badge row to the
+        //                  bottom of the lane, a tinted body alternating
+        //                  per cycle so adjacent cycles are separable, and
+        //                  a filled rounded badge carrying the label.
+        //   Bit         -> a dashed grid line at each cell edge plus, when
+        //                  the cell is wide enough, a coloured 0/1 pill.
+        //
+        // Thresholds and insets live in NativeEncoderChrome so they can be
+        // executed and pinned by a mirror; this method only paints.
+        private void DrawEncoderGuide(DrawingContext dc, Rect plot, NativeProtocolGuide item,
+            bool foreground, double x0, double x1, double rowTop, double rowHeight,
+            bool showBand, bool showEdge)
+        {
+            bool bit = item.Shape == NativeProtocolShape.Bit;
+            double rowBottom = rowTop + rowHeight;
+            if (rowBottom > plot.Bottom) rowBottom = plot.Bottom;
+
+            if (bit)
+            {
+                double cellPx = x1 - x0;
+                if (!NativeEncoderChrome.CellDrawable(cellPx)) return;
+                if (!foreground) return;
+                if (showEdge)
+                {
+                    // The grid is the cell BOUNDARY, so both edges are
+                    // drawn; the separation test stops a dense record
+                    // painting a solid wall where the dashes merge.
+                    double gridTop = NativeEncoderChrome.GridTop(plot.Top, rowTop);
+                    if (NativeEncoderChrome.GridLineSeparated(x0, double.NaN))
+                        dc.DrawLine(GuideBitGridPen, new Point(x0, gridTop), new Point(x0, rowBottom));
+                    if (NativeEncoderChrome.GridLineSeparated(x1, x0))
+                        dc.DrawLine(GuideBitGridPen, new Point(x1, gridTop), new Point(x1, rowBottom));
+                }
+                if (!showBand) return;
+                double visLeft = Math.Max(plot.Left, x0);
+                double visRight = Math.Min(plot.Right, x1);
+                double visW = visRight - visLeft;
+                if (!NativeEncoderChrome.PillFits(cellPx, visW)) return;
+                string tag = item.Label == null ? string.Empty : item.Label;
+                if (tag.Length == 0) return;
+                Brush pillBg = GuideBitTagBgBrush;
+                Pen pillBorder = GuideBitTagBorderPen;
+                Brush pillText = GuideBitTagTextBrush;
+                if (tag == "0") { pillBg = GuideBitZeroBgBrush; pillBorder = GuideBitZeroBorderPen; pillText = GuideBitZeroTextBrush; }
+                else if (tag == "1") { pillBg = GuideBitOneBgBrush; pillBorder = GuideBitOneBorderPen; pillText = GuideBitOneTextBrush; }
+                double pillW = NativeEncoderChrome.PillWidth(visW, tag.Length);
+                double pillLeft = NativeEncoderChrome.PillLeft(visLeft, visW, pillW);
+                double anchorY = NativeEncoderChrome.PillAnchor(rowTop, rowHeight);
+                double pillTop = NativeEncoderChrome.PillTop(anchorY, plot.Top, plot.Bottom);
+                if (pillTop + NativeEncoderChrome.PillHeight > plot.Bottom) return;
+                var pillRect = new Rect(pillLeft, pillTop, pillW, NativeEncoderChrome.PillHeight);
+                dc.DrawRoundedRectangle(pillBg, pillBorder, pillRect,
+                    NativeEncoderChrome.PillCornerRadius, NativeEncoderChrome.PillCornerRadius);
+                FormattedText pillLabel = GuideLabel(tag, VisualTreeHelper.GetDpi(this).PixelsPerDip, pillText, 9.0);
+                if (pillLabel.Width <= pillW && pillLabel.Height <= NativeEncoderChrome.PillHeight)
+                    dc.DrawText(pillLabel, new Point(
+                        pillLeft + 0.5 * (pillW - pillLabel.Width),
+                        pillTop + 0.5 * (NativeEncoderChrome.PillHeight - pillLabel.Height)));
+                return;
+            }
+
+            bool frame = item.Shape == NativeProtocolShape.Frame;
+            if (!foreground)
+            {
+                if (!showBand) return;
+                // The tint alternates per cycle so two cycles that touch do
+                // not read as one long one. GroupId is the cycle number, so
+                // the alternation follows the DATA and stays stable as the
+                // view scrolls -- tinting by draw order would make the
+                // colours crawl under panning.
+                Brush tint = (item.GroupId & 1) == 0 ? GuideCycleEvenTintBrush : GuideCycleOddTintBrush;
+                double tintTop = NativeEncoderChrome.BoundaryTop(plot.Top);
+                if (tintTop < rowTop) tintTop = rowTop;
+                if (rowBottom > tintTop)
+                    dc.DrawRectangle(tint, null, new Rect(x0, tintTop, x1 - x0, rowBottom - tintTop));
+                return;
+            }
+
+            Pen boundary = frame ? GuideCycleFrameLinePen : GuideCycleDataLinePen;
+            if (item.Source == NativeProtocolSource.Encoder && frame) boundary = GuideCmdLinePen;
+            if (showEdge)
+            {
+                double lineTop = NativeEncoderChrome.BoundaryTop(plot.Top);
+                if (lineTop < rowTop) lineTop = rowTop;
+                if (rowBottom > lineTop)
+                {
+                    if (item.Start >= _view.XMin && item.Start <= _view.XMax)
+                        dc.DrawLine(boundary, new Point(x0, lineTop), new Point(x0, rowBottom));
+                    if (item.End >= _view.XMin && item.End <= _view.XMax)
+                        dc.DrawLine(boundary, new Point(x1, lineTop), new Point(x1, rowBottom));
+                }
+            }
+            if (!showBand) return;
+
+            double spanPx = x1 - x0;
+            double badgeVisLeft = Math.Max(plot.Left, x0);
+            double badgeVisRight = Math.Min(plot.Right, x1);
+            double badgeVisW = badgeVisRight - badgeVisLeft;
+            if (!NativeEncoderChrome.BadgeFits(spanPx, badgeVisW)) return;
+            double badgeW = NativeEncoderChrome.BadgeWidth(badgeVisW);
+            double badgeTop = NativeEncoderChrome.BadgeTop(plot.Top);
+            if (badgeTop + NativeEncoderChrome.BadgeHeight > plot.Bottom) return;
+            Brush badgeBg = frame ? GuideCmdBgBrush : GuideCycleBgBrush;
+            if (frame && item.Source != NativeProtocolSource.Encoder) badgeBg = GuideCycleFrameBgBrush;
+            Brush badgeFg = frame ? GuideCmdTextBrush : GuideCycleTextBrush;
+            var badge = new Rect(badgeVisLeft + 1.0, badgeTop, badgeW, NativeEncoderChrome.BadgeHeight);
+            dc.DrawRoundedRectangle(badgeBg, boundary, badge,
+                NativeEncoderChrome.BadgeCornerRadius, NativeEncoderChrome.BadgeCornerRadius);
+            string label = item.Label == null ? string.Empty : item.Label;
+            if (label.Length == 0) return;
+            if (NativeEncoderChrome.BadgeLabelNeedsTrim(badgeVisW, label.Length))
+                label = TrimGuideLabel(label);
+            FormattedText badgeText = GuideLabel(label, VisualTreeHelper.GetDpi(this).PixelsPerDip, badgeFg, 9.5);
+            double room = badgeW - 2.0 * NativeEncoderChrome.BadgePadX;
+            if (room <= 0.0 || badgeText.Height > NativeEncoderChrome.BadgeHeight) return;
+            badgeText.MaxTextWidth = room;
+            badgeText.MaxLineCount = 1;
+            badgeText.Trimming = TextTrimming.CharacterEllipsis;
+            dc.DrawText(badgeText, new Point(badge.Left + NativeEncoderChrome.BadgePadX,
+                badgeTop + 0.5 * (NativeEncoderChrome.BadgeHeight - badgeText.Height)));
+        }
+
+        // The vendor shortens a long label to its first word plus four
+        // characters rather than letting the ellipsis eat the whole thing.
+        private static string TrimGuideLabel(string label)
+        {
+            int space = label.IndexOf(' ');
+            if (space < 0) return label;
+            int cut = space + 5;
+            if (cut >= label.Length) return label;
+            return label.Substring(0, cut);
+        }
+
+        private static FormattedText GuideLabel(string text, double dpi, Brush brush, double size)
+        {
+            return new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                GuideTypeface, size, brush, dpi);
         }
 
         private static FormattedText Label(string text, double dpi, Brush brush)

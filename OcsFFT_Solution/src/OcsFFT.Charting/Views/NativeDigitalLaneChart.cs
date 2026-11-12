@@ -302,14 +302,16 @@ namespace Enf.OcsFFT.Charting.Views
         /// rail against the new rows.</summary>
         private void RebuildRows()
         {
-            if (_words != null)
+            if (_words != null && _sampleRateHz > 0.0)
             {
-                NativeViewport view = _surface.Viewport;
-                if (view.XSpan > 0.0)
-                {
-                    ApplyDocument(BuildDocument(view.XMin, view.XMax));
-                    RefreshProtocolGuides();
-                }
+                // The ROW SET changed, so the document must be rebuilt --
+                // but over the WHOLE capture, and with the operator's
+                // current view kept. Rebuilding over the visible window
+                // was what turned "hide a lane" into "throw away the rest
+                // of the record".
+                double span = (_words.Length - 1) / _sampleRateHz;
+                ApplyDocument(BuildDocument(_t0Seconds, _t0Seconds + span), true);
+                RefreshProtocolGuides();
             }
             LayoutRail();
         }
@@ -350,17 +352,31 @@ namespace Enf.OcsFFT.Charting.Views
             // how they drift. What the adapter still needs the clamped value
             // for is the RE-SLICE below: it has to project the same window
             // the engine will end up showing.
+            // R679: THE RE-SLICE THAT BROKE EVERY GESTURE IS GONE.
+            //
+            // This used to rebuild the document from only the samples
+            // inside the requested window, with a comment claiming a zoom
+            // that did not re-project would "show the old decimation
+            // stretched". That justification was invented. The engine
+            // rebuilds its geometry from the TRACE on every view change
+            // (TryApplyView -> PublishView -> NativeDocumentProjection
+            // .Build), so there is no stale decimation to fix.
+            //
+            // What the re-slice DID do was make the document equal to the
+            // visible window -- and the engine clamps every gesture to the
+            // document extent (_fit). So after one zoom:
+            //
+            //   * pan was clamped to the window it was already showing,
+            //     which is why it crawled a few pixels and stopped;
+            //   * zoom OUT could never recover data that was no longer in
+            //     the document;
+            //   * each zoom shrank the record further. That is what "the
+            //     zoom affects the data" means, and it was literally true.
+            //
+            // The document is the WHOLE capture now, set once in
+            // ShowCapture, and navigation is purely a view change.
             double span = endSeconds - startSeconds;
-            double clamped = NativeLaneMarks.ClampViewStart(startSeconds, span,
-                _surface.DataEndSeconds);
-            if (_words != null)
-            {
-                // Re-slice for the new window: the engine draws what it
-                // was given, so a zoom that does not re-project would
-                // show the old decimation stretched.
-                ApplyDocument(BuildDocument(clamped, clamped + span));
-            }
-            _surface.ZoomToTimeRange(clamped, clamped + span);
+            _surface.ZoomToTimeRange(startSeconds, startSeconds + span);
         }
 
         // ---- IZoomableChart / IVerticalPanChart ----
@@ -387,21 +403,18 @@ namespace Enf.OcsFFT.Charting.Views
         public void ZoomIn()
         {
             _surface.ZoomIn();
-            ReprojectForView();
         }
 
         /// <summary>Zoom one step out around the viewport centre.</summary>
         public void ZoomOut()
         {
             _surface.ZoomOut();
-            ReprojectForView();
         }
 
         /// <summary>Fit all data again.</summary>
         public void ZoomExtents()
         {
             _surface.Fit();
-            ReprojectForView();
         }
 
         /// <summary>Pan by a fraction of the window width (+ = right).</summary>
@@ -453,19 +466,6 @@ namespace Enf.OcsFFT.Charting.Views
         {
             LayoutRail();
             RefreshProtocolGuides();
-        }
-
-        /// <summary>Re-slice after the engine moved the view on its own.
-        /// ZoomToTimeRange re-projects as part of the request; the
-        /// factor-and-step gestures do not, so they say so here rather
-        /// than leaving the previous decimation stretched across a new
-        /// window.</summary>
-        private void ReprojectForView()
-        {
-            if (_words == null) return;
-            NativeViewport view = _surface.Viewport;
-            if (view.XSpan <= 0.0) return;
-            ApplyDocument(BuildDocument(view.XMin, view.XMax));
         }
 
         /// <summary>Title the time axis.</summary>
@@ -801,8 +801,14 @@ namespace Enf.OcsFFT.Charting.Views
         /// second copy of the same fact.</para></summary>
         private void ApplyDocument(NativeChartDocument document)
         {
+            ApplyDocument(document, false);
+        }
+
+        private void ApplyDocument(NativeChartDocument document, bool preserveView)
+        {
             _document = document;
-            _surface.SetDocument(document);
+            if (document != null && preserveView) _surface.SetDocument(document, true);
+            else _surface.SetDocument(document);
             if (document == null) _rowToLane = new int[0];
             ApplyLaneMuting();
             LayoutRail();
