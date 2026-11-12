@@ -240,6 +240,44 @@ namespace System.Windows.Media
         public void Freeze() { }
     }
     public class RectangleGeometry { public RectangleGeometry(Rect rect) { } }
+
+    // R674: the fake context grew a StreamGeometry so the batched stroke
+    // path is testable AT ALL. The important decision is below in
+    // DrawGeometry: a batched frame is decomposed back into exactly the
+    // same LineRecord list a legacy frame produces.
+    //
+    // Every existing assertion counts what the surface DREW (CyanLines,
+    // AmberLines, Lines[i].Start/End). Had the fake recorded "one
+    // geometry" instead, ~200 of those assertions would have gone quiet
+    // the moment batching was switched on — they would have stopped
+    // describing the picture and started describing the submission
+    // mechanism. A test that changes its mind when you change how a
+    // thing is submitted was never testing what was drawn.
+    public sealed class StreamGeometryContext : IDisposable
+    {
+        private readonly StreamGeometry _owner;
+        private Point _current;
+        private bool _hasFigure;
+        internal StreamGeometryContext(StreamGeometry owner) { _owner = owner; }
+        public void BeginFigure(Point start, bool isFilled, bool isClosed)
+        { _current = start; _hasFigure = true; }
+        public void LineTo(Point point, bool isStroked, bool isSmoothJoin)
+        {
+            if (!_hasFigure) throw new InvalidOperationException("LineTo before BeginFigure.");
+            if (isStroked) _owner.Figures.Add(new LineRecord { Start = _current, End = point });
+            _current = point;
+        }
+        public void Close() { _hasFigure = false; }
+        void IDisposable.Dispose() { Close(); }
+    }
+
+    public sealed class StreamGeometry
+    {
+        public readonly List<LineRecord> Figures = new List<LineRecord>();
+        public bool Frozen;
+        public StreamGeometryContext Open() { return new StreamGeometryContext(this); }
+        public void Freeze() { Frozen = true; }
+    }
     public class Typeface { public Typeface(string name) { } }
     public class FormattedText
     {
@@ -300,6 +338,34 @@ namespace System.Windows.Media
             if (double.IsNaN(center.X) || double.IsInfinity(center.X) || double.IsNaN(center.Y) || double.IsInfinity(center.Y)
                 || double.IsNaN(radiusX) || double.IsInfinity(radiusX) || radiusX < 0
                 || double.IsNaN(radiusY) || double.IsInfinity(radiusY) || radiusY < 0) NonFinitePoint = true;
+        }
+        // R674: one batched submission is replayed into the SAME
+        // per-segment records a legacy frame leaves behind, so a test
+        // asserting "402 cyan lines from x0,y0 to x1,y1" passes
+        // identically whichever path drew them. Geometries is the only
+        // place the two paths are allowed to read differently, and it is
+        // what the equivalence test uses to prove batching happened at
+        // all — otherwise "identical output" could be satisfied by a
+        // batched path that quietly never batched.
+        public int Geometries;
+        public bool UnfrozenGeometry;
+        public void DrawGeometry(Brush brush, Pen pen, StreamGeometry geometry)
+        {
+            Geometries++;
+            if (!geometry.Frozen) UnfrozenGeometry = true;
+            var solid = pen == null ? null : pen.Brush as SolidColorBrush;
+            for (int i = 0; i < geometry.Figures.Count; i++)
+            {
+                LineRecord f = geometry.Figures[i];
+                if (double.IsNaN(f.Start.X) || double.IsInfinity(f.Start.X) || double.IsNaN(f.Start.Y) || double.IsInfinity(f.Start.Y)
+                    || double.IsNaN(f.End.X) || double.IsInfinity(f.End.X) || double.IsNaN(f.End.Y) || double.IsInfinity(f.End.Y)) NonFinitePoint = true;
+                if (solid == null) continue;
+                Lines.Add(new LineRecord { Color = solid.Color, Start = f.Start, End = f.End,
+                    Thickness = pen.Thickness, Dashed = pen.DashStyle != null });
+                if (solid.Color.R == 0x57 && solid.Color.G == 0xD5) CyanLines++;
+                if (solid.Color.R == 0xEC && solid.Color.G == 0xB0) AmberLines++;
+                if (solid.Color.R == 0x99 && solid.Color.G == 0xA9) PointerLines++;
+            }
         }
         public void DrawText(FormattedText text, Point p)
         { Labels++; Texts.Add(text.Text); TextRecords.Add(new TextRecord { Text = text.Text, Point = p, Width = text.Width, Height = text.Height }); }

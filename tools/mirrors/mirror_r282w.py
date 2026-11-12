@@ -39,6 +39,32 @@ CHART_TEST_WITNESSES = {
         ("tools/NativeChartWpfStubProbe/EditorDrawUiTests.cs", "EditorDrawUiTests"),
     ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs", "EditorSnapshot"):
         ("tools/NativeChartWpfStubProbe/EditorDrawUiTests.cs", "EditorDrawUiTests"),
+    # R674: the render census. These were condemned on their first day and
+    # the census was RIGHT -- an instrument nobody reads is exactly the
+    # defect that round diagnosed in the engine it upgrades (the native
+    # surface published nothing while the incumbent published fps and gap
+    # percentiles, so "swap it gradually and watch the effect" had one side
+    # and a blank). The fix was to add the reader, not the exemption: these
+    # are read by RenderBatchUiTests, which the runner links and Main calls,
+    # and which compares the batched and legacy renders segment for segment.
+    # Product use is not implied -- BatchedStrokesEnabled ships FALSE and no
+    # product view has adopted this engine yet.
+    ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs", "RenderStats"):
+        ("tools/NativeChartWpfStubProbe/RenderBatchUiTests.cs", "RenderBatchUiTests"),
+    ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs", "BatchedStrokesEnabled"):
+        ("tools/NativeChartWpfStubProbe/RenderBatchUiTests.cs", "RenderBatchUiTests"),
+    ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeRenderStats.cs", "SegmentsPerSecond"):
+        ("tools/NativeChartWpfStubProbe/RenderBatchUiTests.cs", "RenderBatchUiTests"),
+    ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeRenderStats.cs", "TotalFrames"):
+        ("tools/NativeChartWpfStubProbe/RenderBatchUiTests.cs", "RenderBatchUiTests"),
+    ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeRenderStats.cs", "LastDrawCalls"):
+        ("tools/NativeChartWpfStubProbe/RenderBatchUiTests.cs", "RenderBatchUiTests"),
+    ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeRenderStats.cs", "LastSegments"):
+        ("tools/NativeChartWpfStubProbe/RenderBatchUiTests.cs", "RenderBatchUiTests"),
+    ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeRenderStats.cs", "LastWasBatched"):
+        ("tools/NativeChartWpfStubProbe/RenderBatchUiTests.cs", "RenderBatchUiTests"),
+    ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeRenderStats.cs", "WorstDrawCallsEver"):
+        ("tools/NativeChartWpfStubProbe/RenderBatchUiTests.cs", "RenderBatchUiTests"),
 }
 
 

@@ -108,6 +108,20 @@ namespace Enf.OcsFFT.Charting.Native
         private double _pointerYFraction;
         private string _navigationMessage = "No trace loaded.";
 
+        // R674: the engine we intend to swap in could not be measured.
+        // The incumbent SciChart path carries Enf.OcsFFT.Charting.FpsMeter
+        // (fps, worst gap in window, worst gap ever, P50/P95/P99, big-gap
+        // count); this surface carried nothing, so "see what the swap
+        // does" had only one side. NativeRenderStats reports the same
+        // figures by the same definitions. The sink is reused for the
+        // life of the surface so a frame allocates no instrumentation.
+        private readonly NativeRenderStats _renderStats = new NativeRenderStats();
+        private readonly NativeStrokeSink _strokes = new NativeStrokeSink();
+        private readonly System.Diagnostics.Stopwatch _renderClock = System.Diagnostics.Stopwatch.StartNew();
+        private bool _batchedStrokes;
+        private int _frameDrawCalls;
+        private int _strokeSegmentsThisFrame;
+
         private const double DragThreshold = 4.0; // device-independent pixels
         private static readonly Brush Back = BrushOf(0x15, 0x1B, 0x25);
         private static readonly Brush PlotBack = BrushOf(0x0D, 0x12, 0x1A);
@@ -172,6 +186,34 @@ namespace Enf.OcsFFT.Charting.Native
         public event EventHandler ViewportChanged;
         public event EventHandler PointerChanged;
         public NativeViewport Viewport { get { return _view; } }
+
+        /// <summary>R674: this surface's render census, reported in the
+        /// same figures and by the same definitions as the incumbent
+        /// SciChart path's FpsMeter, so the two engines can be read on
+        /// one scale while the replacement proceeds.</summary>
+        public NativeRenderStats RenderStats { get { return _renderStats; } }
+
+        /// <summary>R674: submit each layer's segments as ONE frozen
+        /// StreamGeometry instead of one DrawLine apiece.
+        ///
+        /// <para>Default FALSE on purpose. The swap is to be gradual, and
+        /// this sandbox has no .NET, so the batched path has never been
+        /// compiled or rendered — only reasoned about and modelled. Off
+        /// by default, the upgrade ships inert and the owner turns it on
+        /// when he is watching; the picture is identical either way, so
+        /// the only thing the toggle can move is the clock and the
+        /// draw-call count the census prints.</para></summary>
+        public bool BatchedStrokesEnabled
+        {
+            get { return _batchedStrokes; }
+            set
+            {
+                if (_batchedStrokes == value) return;
+                _batchedStrokes = value;
+                InvalidateVisual();
+            }
+        }
+
         private bool HasData { get { return _document != null || _dense != null || _xy != null || _persistence != null; } }
         public bool IsEditor { get { return _editor != null; } }
         public bool EditorDrawEnabled { get { return IsEditor && _editorDrawEnabled; } }
@@ -1532,6 +1574,26 @@ namespace Enf.OcsFFT.Charting.Native
 
         protected override void OnRender(DrawingContext dc)
         {
+            // R674: every exit from this method must reach the census,
+            // including the early one. A renderer that only counts the
+            // frames it finds interesting reports a cadence it does not
+            // have — and the cheap frames are exactly the ones that make
+            // an average look healthy.
+            _frameDrawCalls = 0;
+            try { RenderCore(dc); }
+            finally
+            {
+                // A throw between Open and Flush must not outlive the frame.
+                _strokes.Abandon();
+                _renderStats.Frame(_renderClock.ElapsedTicks,
+                    System.Diagnostics.Stopwatch.Frequency,
+                    _frameDrawCalls, _strokeSegmentsThisFrame, _batchedStrokes);
+                _strokeSegmentsThisFrame = 0;
+            }
+        }
+
+        private void RenderCore(DrawingContext dc)
+        {
             base.OnRender(dc);
             dc.DrawRectangle(Back, null, new Rect(0, 0, ActualWidth, ActualHeight));
             Rect plot = PlotRect();
@@ -1610,13 +1672,24 @@ namespace Enf.OcsFFT.Charting.Native
                     double height = lanes ? plot.Height / span : plot.Height;
                     if (lanes && (top >= plot.Bottom || top + height <= plot.Top)) continue;
                     if (lanes || _analogMode != NativeAnalogRenderMode.Points)
+                    {
+                        // R674: the projection arithmetic below is written
+                        // ONCE and the sink decides only how the finished
+                        // points are submitted. A batched copy of this loop
+                        // would be a second place to fix the mapping, which
+                        // is precisely the one-branch-grew defect R673 cost
+                        // the project a broken build to learn.
+                        _strokes.Open(_batchedStrokes);
                         for (int i = 0; i < layer.Count; i++)
                         {
                             NativeSegment segment = layer.SegmentAt(i);
-                            dc.DrawLine(pen,
+                            _strokes.Add(dc, pen,
                                 new Point(plot.Left + segment.X0 * plot.Width, top + (1 - segment.Y0) * height),
                                 new Point(plot.Left + segment.X1 * plot.Width, top + (1 - segment.Y1) * height));
                         }
+                        _strokeSegmentsThisFrame += _strokes.Segments;
+                        _frameDrawCalls += _strokes.Flush(dc, pen);
+                    }
                     if (!lanes && _pointLayers != null && _pointLayers[layer.SeriesIndex] != null)
                         DrawPoints(dc, plot, _pointLayers[layer.SeriesIndex], pen.Brush);
                 }
@@ -1976,12 +2049,17 @@ namespace Enf.OcsFFT.Charting.Native
         private void DrawXyData(DrawingContext dc, Rect plot, NativeXyGeometry geometry, Pen pen)
         {
             if (_analogMode != NativeAnalogRenderMode.Points)
+            {
+                _strokes.Open(_batchedStrokes);
                 for (int i = 0; i < geometry.SegmentCount; i++)
                 {
                     NativeSegment s = geometry.SegmentAt(i);
-                    dc.DrawLine(pen, new Point(plot.Left + s.X0 * plot.Width, plot.Bottom - s.Y0 * plot.Height),
+                    _strokes.Add(dc, pen, new Point(plot.Left + s.X0 * plot.Width, plot.Bottom - s.Y0 * plot.Height),
                         new Point(plot.Left + s.X1 * plot.Width, plot.Bottom - s.Y1 * plot.Height));
                 }
+                _strokeSegmentsThisFrame += _strokes.Segments;
+                _frameDrawCalls += _strokes.Flush(dc, pen);
+            }
             if (_analogMode != NativeAnalogRenderMode.Line)
                 for (int i = 0; i < geometry.PointCount; i++)
                 {
@@ -2112,12 +2190,17 @@ namespace Enf.OcsFFT.Charting.Native
             {
                 Pen pen = SeriesPen(0, false);
                 if (_analogMode != NativeAnalogRenderMode.Points)
+                {
+                    _strokes.Open(_batchedStrokes);
                     for (int i = 0; i < view.SegmentCount; i++)
                     {
                         NativeSegment s = view.SegmentAt(i);
-                        dc.DrawLine(pen, new Point(plot.Left + s.X0 * plot.Width, plot.Bottom - s.Y0 * plot.Height),
+                        _strokes.Add(dc, pen, new Point(plot.Left + s.X0 * plot.Width, plot.Bottom - s.Y0 * plot.Height),
                             new Point(plot.Left + s.X1 * plot.Width, plot.Bottom - s.Y1 * plot.Height));
                     }
+                    _strokeSegmentsThisFrame += _strokes.Segments;
+                    _frameDrawCalls += _strokes.Flush(dc, pen);
+                }
                 if (_densePoints != null) DrawPoints(dc, plot, _densePoints, pen.Brush);
                 return;
             }

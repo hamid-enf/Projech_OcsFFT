@@ -106,6 +106,15 @@ PUBLIC_COMPAT_METHODS = {
         "public retained-A diagnostic; SignalPairIntegrityProbe verifies values",
     ("OcsFFT_Solution/src/OcsFFT.Core/Signals/DualChannelSource.cs", "SnapshotPendingB"):
         "public retained-B diagnostic; SignalPairIntegrityProbe verifies values",
+    # R674: the one-line render census, for a bench log or a paste into an
+    # issue -- the figure set the incumbent FpsMeter publishes, in the same
+    # order and the same InvariantCulture. No product view has adopted this
+    # engine yet, so there is deliberately no product caller; the separately
+    # compiled NativeChartProbe RenderStatsTests exercises its figures and
+    # pins the culture (a decimal comma would make two benches disagree
+    # about a number neither of them changed).
+    ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeRenderStats.cs", "CensusLine"):
+        "R674 one-line render census for bench logs; RenderStatsTests exercises its figures and culture",
 }
 
 

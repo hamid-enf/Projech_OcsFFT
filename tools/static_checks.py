@@ -18916,6 +18916,211 @@ def check_r673_catch_clause_order():
     return problems
 
 
+def check_r674_render_batching_mirror():
+    """R674: the chart engine's render upgrade, modelled independently.
+
+    Nothing here compiles C#, so the batched stroke path and the new
+    render census are re-derived in Python and checked against the
+    source. The mirror also transcribes FpsMeter and NativeRenderStats
+    separately and drives both with identical frame sequences -- which
+    is how the first draft's deferred window start was caught."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r674_render_batching.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r674_render_batching.py must exist")
+        return problems
+    run = subprocess.run([sys.executable, mirror],
+                         capture_output=True, text=True)
+    if run.returncode != 0 or "[FAIL]" in (run.stdout or ""):
+        problems.append("the R674 render-batching laws must hold:\n"
+                        + (run.stdout or "") + (run.stderr or ""))
+    return problems
+
+
+def check_r674_instrument_parity():
+    """R674: the replacement engine must be measurable on the incumbent's
+    scale.
+
+    FpsMeter instruments the SciChart path; before this round the native
+    surface reported nothing at all, so "replace it gradually and watch
+    the effect" had one side. The two now publish the same figures by
+    the same definitions, and the defining constants are pinned in BOTH
+    files -- including the sorted[n / 2] median, which is an upper
+    median for even counts and disagrees with the nearest-rank rule the
+    other percentiles use. That wart is copied on purpose: correcting it
+    on one side would move g50 on every even window and the difference
+    would be read as an effect of the swap."""
+    problems = []
+    stats = os.path.join(ROOT, "OcsFFT_Solution", "src",
+                         "OcsFFT.Charting.Native", "NativeRenderStats.cs")
+    meter = os.path.join(ROOT, "OcsFFT_Solution", "src",
+                         "OcsFFT.Charting", "FpsMeter.cs")
+    for path in (stats, meter):
+        if not os.path.exists(path):
+            problems.append(os.path.basename(path) + " must exist")
+    if problems:
+        return problems
+    a = read_text(stats).decode("utf-8-sig", "replace")
+    b = read_text(meter).decode("utf-8-sig", "replace")
+    for token, why in (
+            ("GapRingSize = 240",
+             "a different ring makes the two engines' percentiles "
+             "describe different window lengths above ~240 fps"),
+            ("_gapP50Ms = _gapSort[n / 2];",
+             "the upper-median convention must stay identical on both "
+             "sides or g50 diverges on every even-sized window"),
+            ("(int)Math.Ceiling(p * count) - 1",
+             "the nearest-rank percentile index must be the same rule")):
+        if token not in a:
+            problems.append("NativeRenderStats.cs must carry '" + token
+                            + "': " + why)
+        if token not in b:
+            problems.append("FpsMeter.cs must carry '" + token + "': " + why)
+    # The native instrument must stay clock-free so it can be modelled.
+    code = re.sub(r"/\*.*?\*/", " ", a, flags=re.S)
+    code = re.sub(r"//[^\n]*", " ", code)
+    for banned in ("Stopwatch", "DateTime", "TickCount"):
+        if banned in code:
+            problems.append("NativeRenderStats must read no clock of its "
+                            "own; found " + banned + " in its code. The "
+                            "ticks are parameters so an independent model "
+                            "can drive identical frame sequences through "
+                            "it -- an instrument that can only be observed "
+                            "live cannot be checked.")
+    return problems
+
+
+def check_r674_stroke_sink_single_projection():
+    """R674: batching must not clone the projection arithmetic.
+
+    The surface computes each segment's device coordinates once and
+    hands them to a sink that decides only HOW they are submitted. A
+    batched copy of the loop would be a second place to fix the mapping
+    -- the one-branch-grew shape R673 cost this project a broken build.
+    Also pins the sink's Abandon: a render that throws between Open and
+    Flush would otherwise leave the sink open and make every later frame
+    throw, turning one bad frame into a permanently dead surface."""
+    problems = []
+    base = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting.Native")
+    surface = os.path.join(base, "NativeChartSurface.cs")
+    sink = os.path.join(base, "NativeStrokeSink.cs")
+    for path in (surface, sink):
+        if not os.path.exists(path):
+            problems.append(os.path.basename(path) + " must exist")
+    if problems:
+        return problems
+    src = read_text(surface).decode("utf-8-sig", "replace")
+    code = re.sub(r"/\*.*?\*/", " ", src, flags=re.S)
+    code = re.sub(r"//[^\n]*", " ", code)
+    sink_src = read_text(sink).decode("utf-8-sig", "replace")
+    if re.search(r"if\s*\(\s*_batchedStrokes\s*\)", code):
+        problems.append("NativeChartSurface branches on _batchedStrokes at "
+                        "a draw site. The branch belongs inside "
+                        "NativeStrokeSink; duplicating it here gives the "
+                        "projection arithmetic two homes.")
+    opens = code.count("_strokes.Open(_batchedStrokes);")
+    flushes = code.count("_strokes.Flush(dc, pen);")
+    if opens != flushes or opens < 3:
+        problems.append("every stroke run must Open and Flush exactly once; "
+                        "found %d Open and %d Flush" % (opens, flushes))
+    if "_strokes.Abandon();" not in code:
+        problems.append("the frame loop must Abandon the sink in its "
+                        "finally, or a render that throws between Open and "
+                        "Flush leaves the sink open and every later frame "
+                        "throws on Open.")
+    if "public void Abandon()" not in sink_src:
+        problems.append("NativeStrokeSink must declare Abandon().")
+    if "BeginFigure" in sink_src and "PolyLineTo" in sink_src:
+        problems.append("NativeStrokeSink must not join segments into "
+                        "polylines: one figure per segment keeps every "
+                        "butt cap and adds no miter join, so the batched "
+                        "picture is the legacy picture.")
+    return problems
+
+
+def check_r674_build_stamp_freshness():
+    """R674: the build stamp must name the round that is shipping.
+
+    BuildInfo.Id said R282.646 from R646 through R673 -- twenty-six
+    recorded rounds -- and three mechanisms that existed to prevent
+    exactly this all missed it, each for an instructive reason.
+
+    The R114 parity law pins the Tag's first token to the Id and
+    states it exists so "the NEXT forgotten stamp breaks the battery,
+    not his bench". But forgetting to bump leaves the two constants
+    AGREEING: the law is satisfied precisely by the failure it was
+    written to catch. It measures internal consistency, which a frozen
+    pair has perfectly.
+
+    tools/verify_checkout.py pinned the literal R282.646, reasoning in
+    a comment that the pin "would break on the next bump by design".
+    It breaks when the stamp MOVES -- so a stamp that never moves
+    keeps it green forever. A guard that fires only on change cannot
+    report that change stopped.
+
+    The B33 comment simply asserts the duty, and a comment is not a
+    mechanism.
+
+    This law compares the stamp to an EXTERNAL moving reference -- the
+    newest round in docs/ledger.json, which ledger_check.py already
+    forces to equal the round being shipped. The stamp now falls
+    behind rather than disagreeing with itself, and falling behind is
+    what fails. The cost of the lapse was not hypothetical: the owner
+    is being asked for a WER record for X1, and a crash in today's
+    binary would have named a build twenty-six rounds old."""
+    problems = []
+    ledger_path = os.path.join(ROOT, "docs", "ledger.json")
+    bi_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")
+    app_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")
+    nat_path = os.path.join(SOLUTION, "src", "OcsFFT.Charting.Native",
+                            "OcsFFT.Charting.Native.csproj")
+    for path in (ledger_path, bi_path, app_path, nat_path):
+        if not os.path.exists(path):
+            return ["%s is gone" % path]
+    try:
+        ledger = json.loads(read_text(ledger_path).decode("utf-8-sig"))
+    except Exception as ex:
+        return ["docs/ledger.json did not parse: %r" % (ex,)]
+    newest = 0
+    for entry in ledger.get("rounds", []):
+        m = re.match(r"R(\d+)$", str(entry.get("round", "")))
+        if m:
+            newest = max(newest, int(m.group(1)))
+    if newest == 0:
+        return ["no round ids in docs/ledger.json to measure the stamp against"]
+
+    bi = read_text(bi_path).decode("utf-8-sig")
+    m_id = re.search(r'public const string Id = "R282\.(\d+)";', bi)
+    if not m_id:
+        problems.append("BuildInfo.Id must read R282.<round>")
+    elif int(m_id.group(1)) != newest:
+        problems.append(
+            "BuildInfo.Id is R282.%s but the newest round in "
+            "docs/ledger.json is R%d. THE STAMP IS DORMANT -- this is "
+            "the R19 lapse and the R674 lapse repeating. A crash record, "
+            "a self-test header and a census row from this build would "
+            "all name the wrong round, and the R114 parity law cannot "
+            "see it because a forgotten bump leaves Tag and Id agreeing."
+            % (m_id.group(1), newest))
+
+    for path, label, pattern in (
+            (app_path, "OcsFFT.App.csproj", r"<Version>0\.1\.(\d+)</Version>"),
+            (nat_path, "OcsFFT.Charting.Native.csproj",
+             r"<Version>0\.1\.(\d+)</Version>")):
+        text = read_text(path).decode("utf-8-sig")
+        m_v = re.search(pattern, text)
+        if not m_v:
+            problems.append("%s must carry <Version>0.1.<round></Version>" % label)
+        elif int(m_v.group(1)) != newest:
+            problems.append(
+                "%s is 0.1.%s but the newest round is R%d -- the exe "
+                "version is what an Event-Viewer record names, so a stale "
+                "one attributes a crash to a build that does not contain "
+                "the code that crashed." % (label, m_v.group(1), newest))
+    return problems
+
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -49915,6 +50120,43 @@ CHECKS.extend([
      "warning. Decidable from the text: it needs the exception "
      "hierarchy, not a type checker.",
      check_r673_catch_clause_order),
+    ("R674 the chart engine's render upgrade, modelled independently. "
+     "The surface submitted one DrawLine per segment -- at 16 digital "
+     "lanes x 8192 samples a step trace reaches ~2.6e5 drawing "
+     "instructions in ONE frame, rebuilt every frame. The batched path "
+     "puts the same segments in one frozen StreamGeometry, one figure "
+     "each, never joined, so the picture is identical and only the "
+     "clock can move. No .NET here, so the mirror re-derives it.",
+     check_r674_render_batching_mirror),
+    ("R674 the replacement engine is measurable on the incumbent's "
+     "scale. FpsMeter instruments the SciChart path; the native surface "
+     "reported NOTHING, so 'swap it gradually and watch the effect' had "
+     "one side and a blank. Both now publish fps/fmax/fgap/g50/g95/g99/"
+     "gN by the same definitions, warts included -- the sorted[n/2] "
+     "median is copied rather than corrected, because fixing it on one "
+     "side would move g50 on every even window and look like an effect "
+     "of the swap.",
+     check_r674_instrument_parity),
+    ("R674 batching did not clone the projection arithmetic. Each point "
+     "is computed once and the sink decides only how it is submitted; a "
+     "batched twin of the loop would be R673's one-branch-grew shape in "
+     "the file that round's lesson was written for. Also pins the "
+     "sink's Abandon, without which a render that throws between Open "
+     "and Flush makes every later frame throw.",
+     check_r674_stroke_sink_single_projection),
+    ("R674 the build stamp names the round that is shipping. It said "
+     "R282.646 for TWENTY-SIX recorded rounds while three mechanisms "
+     "guarded it: the R114 parity law (satisfied by a forgotten bump, "
+     "because Id and Tag stay in agreement when neither moves), a "
+     "verify_checkout pin on the literal R282.646 whose own comment "
+     "reasoned it 'would break on the next bump' -- it breaks when the "
+     "stamp MOVES, so a stamp that never moves keeps it green -- and a "
+     "comment asserting the duty. This law measures the stamp against "
+     "an external moving reference, the newest round in ledger.json, so "
+     "falling behind is what fails. The owner is being asked for a WER "
+     "record for X1; a crash in that binary would have named a build "
+     "twenty-six rounds old.",
+     check_r674_build_stamp_freshness),
 ])
 
 

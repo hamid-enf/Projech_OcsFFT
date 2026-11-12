@@ -40,8 +40,18 @@ import io
 import os
 import re
 
+# R674: this used to read "public ..." only, and the tool's own closing
+# promise above -- that it "can only ever UNDER-report dead code, never
+# invent it" -- was therefore false. A file whose ONLY type is INTERNAL
+# declared nothing as far as the census was concerned, so it entered the
+# walk owning no types, could never be reached, and was condemned.
+# NativeGestureMath.cs has carried internal NativeAxisMath since R596 and
+# never exposed the fault, because its public neighbours kept the FILE
+# reachable; the first file to be internal all the way through was
+# NativeStrokeSink.cs, and the census called it dead on arrival.
+# An invisible declaration is not an absent one.
 TYPE_DECL = re.compile(
-    r"public (?:sealed |static |abstract |partial |readonly |unsafe )*"
+    r"(?:public|internal) (?:sealed |static |abstract |partial |readonly |unsafe )*"
     r"(?:class|struct|enum|interface) ([A-Za-z0-9_]+)")
 
 ENGINE_REL = os.path.join("OcsFFT_Solution", "src", "OcsFFT.Charting.Native")

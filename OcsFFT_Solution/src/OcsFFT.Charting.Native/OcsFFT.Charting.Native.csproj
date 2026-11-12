@@ -11,7 +11,18 @@
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <Company>ENF</Company>
     <Product>ENF OcsFFT</Product>
-    <Version>0.1.0</Version>
-    <Description>Experimental independent WPF chart laboratory; not a production chart replacement.</Description>
+    <Copyright>Copyright © ENF 2026</Copyright>
+    <!-- R674: this said 0.1.0 while the App said 0.1.646, so a crash record naming the
+         chart assembly pointed at a version that never existed. The two carriers ride the
+         round together now; check_r674_build_stamp_freshness fails the battery when they
+         fall behind docs/ledger.json. -->
+    <Version>0.1.674</Version>
+    <AssemblyTitle>ENF OcsFFT — Native Chart Engine</AssemblyTitle>
+    <!-- R674: the old Description ("not a production chart replacement") was written when
+         this was a sketch. It is now instrumented on the incumbent's own scale
+         (NativeRenderStats mirrors FpsMeter figure for figure, wart for wart) and batches
+         its strokes. It is still NOT adopted and the swap is deliberately gradual, so the
+         wording states the status instead of promising its own irrelevance. -->
+    <Description>ENF OcsFFT native WPF chart engine: an independent immediate-mode renderer with batched stroke submission and render instrumentation comparable to the incumbent charting path. Parallel to SciChart; adopted view by view, not wholesale.</Description>
   </PropertyGroup>
 </Project>

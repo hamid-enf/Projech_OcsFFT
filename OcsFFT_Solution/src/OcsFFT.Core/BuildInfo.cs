@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.646 \u00b7 2026-11-14 \u2014 Six rows, two fronts. The Measurement Suite reported the FILTER rise, overshoot and jitter as if they were the signal, with nothing saying so; a 48-sample pad and a 50.000 Hz nameplate were both shorter than the truth. And the decode display apologised for stitching rows across a gap instead of refusing them. Four rows closed: MM-01, MM-06, A-PC-06, B-7. The 162-row table moved for the first time in 57 rounds: 31/98/33 to 35/94/33.";
+        public const string Tag = "R282.674 \u00b7 2026-11-04 \u2014 The chart engine nobody could measure. The replacement engine published no fps and no gap percentiles at all, while the incumbent has carried FpsMeter all along, so swapping it in gradually and watching the effect had one side and a blank. NativeRenderStats is deliberately the SAME instrument, warts copied: the sorted[n / 2] upper median is reproduced rather than corrected, because fixing it on one side would move g50 on every even window and read as an effect of the swap. The hot loop stopped emitting one DrawLine per segment (about 2.6e5 instructions in a 16-lane frame) and now batches into one frozen StreamGeometry per layer, one figure per segment, never joined, off by default. And this stamp itself was DORMANT for 26 rounds (R647-R673) while three separate mechanisms claimed to guard it.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -53,6 +53,28 @@ namespace Enf.OcsFFT.Core
         /// paper; a crash log from any of those builds named the WRONG
         /// round). Both carriers (this id and the App exe version) are
         /// back on the every-round law from here.</summary>
-        public const string Id = "R282.646";
+        /// <summary>R674: DORMANT AGAIN - and for twice as long. This
+        /// constant said R282.646 from R646 to R673: twenty-six recorded
+        /// rounds, where the R19 lapse above was fourteen. Three separate
+        /// mechanisms were supposed to prevent exactly this and not one of
+        /// them could. (1) The R114 parity law pins the Tag's first token
+        /// to the Id and says it exists so "the NEXT forgotten stamp breaks
+        /// the battery, not his bench" - but forgetting to bump leaves the
+        /// two constants AGREEING, so the law is satisfied precisely by the
+        /// failure it was written to catch; it detects disagreement, never
+        /// staleness. (2) tools/verify_checkout.py pinned the literal
+        /// R282.646 under a comment reasoning that the pin "would break on
+        /// the next bump by design" - true, and useless: it breaks when the
+        /// stamp MOVES, so a stamp that never moves keeps it green forever.
+        /// A guard that fires only on change cannot report that change
+        /// stopped. (3) The B33 prose above simply asserts the duty. The
+        /// cost was not hypothetical: the owner is being asked for a WER
+        /// record for X1, and the binary he builds today would have
+        /// self-attributed its crash to a build twenty-six rounds old -
+        /// which is the exact misattribution B33 was written to prevent.
+        /// The real mechanism is now check_r674_build_stamp_freshness:
+        /// this id must equal the newest round in docs/ledger.json, so a
+        /// round that ships without bumping fails the battery.</summary>
+        public const string Id = "R282.674";
     }
 }

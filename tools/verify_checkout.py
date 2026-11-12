@@ -607,11 +607,19 @@ MARKERS = [
     ("R621", "a capture gap no longer ends the SPI decode when CS is unmapped",
      "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/SpiDecoder.cs",
      "gapResumesWithoutCs", None),
-    # The stamp marker is owned by the NEWEST round -- every round bumps it,
-    # so pinning it to an older round would break on the next bump by design.
-    ("R591", "the build stamps are on the R114 parity law",
+    # R674: the comment that used to sit here reasoned that pinning the
+    # stamp to a literal round "would break on the next bump by design" --
+    # which is true, and was the whole defect. It breaks when the stamp
+    # MOVES. A stamp that never moves keeps it green forever, and this pin
+    # sat on R282.646 through twenty-six recorded rounds certifying a build
+    # id that had stopped being true. A guard that fires only on change
+    # cannot report that change stopped. The shape is pinned here; the
+    # FRESHNESS is measured against docs/ledger.json by
+    # check_r674_build_stamp_freshness, which fails when the stamp falls
+    # behind instead of when it advances.
+    ("R591", "the build stamp exists and is shaped like a round id",
      "OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs",
-     'public const string Id = "R282.646";', None),
+     'public const string Id = "R282.', None),
     # --- R590: 8-bit aggregates stop reading 256x small -------------------
     ("R590", "the sample source no longer pre-narrows at 8-bit",
      "firmware/enf/enf_stm32_port.c",

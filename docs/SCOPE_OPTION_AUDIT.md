@@ -655,6 +655,166 @@ snapshot that another round is allowed to move.**
 Reopen trigger: step 1. If the build is not clean, the repair is
 incomplete and the remaining errors are the round's real subject.
 
+### 9-l. R674 — upgrading the chart engine that nobody could measure
+
+**Scope.** The owner asked for the in-house engine
+(`OcsFFT.Charting.Native`, 33 files / 7803 lines) to be modernised "up
+to this point", with SciChart to be displaced *gradually* (`یواش`) so
+the effect of each step can be observed. That phrasing decided the
+round: **upgrade in place, both engines alive, App keeps building.**
+
+**The finding that reordered the work.** Before writing any
+optimisation I went looking for the baseline it would be judged
+against, and there wasn't one. The incumbent path carries
+`Enf.OcsFFT.Charting.FpsMeter`: fps, worst gap in the window, worst gap
+*ever* (latched across windows, R282at-B9), the P50/P95/P99 shape of
+the gap distribution, and the count of gaps past 50 ms. The native
+engine published **nothing at all**. "Swap it gradually and watch the
+effect" against a blank is not an experiment — whatever the result
+felt like, the record could not have contradicted it.
+
+So the first deliverable is not the fast path, it is
+`NativeRenderStats`, and it is deliberately **not a better
+instrument**. Same 1 s window, same 240-slot rolling ring, same
+nearest-rank index `ceil(p*count) - 1`, same 50 ms threshold, same
+worst-ever latch, same saturating count — **including the
+`sorted[n / 2]` median**, which is an *upper* median for even counts
+and disagrees by one slot with the nearest-rank rule its own P95 and
+P99 use. Copied on purpose. Correcting it on one side only would move
+`g50` on every even-sized window, and that difference would be read as
+an effect of the swap. *A replacement instrument must reproduce the
+incumbent bug-for-bug, or the comparison measures the instruments
+instead of the engines.*
+
+**The hot loop.** The surface was immediate-mode throughout: one
+`DrawingContext.DrawLine` per segment. Sixteen digital lanes at the
+8192-sample trace cap puts on the order of **2.6e5 drawing
+instructions** into a single frame's retained visual, rebuilt on the
+next. `NativeStrokeSink` collects the same segments into one frozen
+`StreamGeometry` per layer — **one figure per segment, never joined
+into a polyline.** Joining would be faster still and would change
+corners and caps: every endpoint keeps its butt cap, no corner gains a
+miter join. *A faster render that changes the picture is a different
+feature, not an optimization.*
+
+**What this round does and does not claim.** Batching is **off by
+default**. The measured claim is the instruction count — N submissions
+per layer become 1 — and *not* a frame time, which this sandbox cannot
+observe and which the round does not assert. Nothing here compiled.
+
+**Three things the work turned up that were not the subject.**
+
+1. **The test double would have gone quiet.** 207 assertions across 28
+   probe files count `Lines` / `CyanLines` / `AmberLines`, one record
+   per `DrawLine`. A fake that recorded "one geometry" would have left
+   ~200 assertions passing while they silently stopped describing the
+   picture and started describing the submission mechanism.
+   `FakeWpf.DrawGeometry` therefore decomposes a batch back into
+   exactly the per-segment records a legacy frame leaves — and also
+   exposes `Geometries` / `UnfrozenGeometry`, because otherwise
+   "identical output" is satisfied by a batched path that quietly
+   never batched.
+2. **An exception would have killed the surface permanently.** A render
+   throwing between `Open` and `Flush` leaves the sink open, so *every
+   later frame* throws on `Open`. One bad frame becomes a dead chart;
+   the frame loop now abandons the sink in a `finally`, and the census
+   runs on every exit.
+3. **`tools/native_dead_surface.py` was mismeasuring.** Its
+   `TYPE_DECL` matched `public` only, so a file whose *only* type is
+   `internal` declared nothing, could never be reached, and was
+   reported dead — which makes the tool's own closing promise, that it
+   "can only ever UNDER-report dead code, never invent it", false.
+   Latent since R596: `NativeGestureMath.cs` has carried
+   `internal NativeAxisMath` all along, hidden because its public
+   neighbours kept the *file* reachable. `NativeStrokeSink.cs` was the
+   first file internal all the way through, and the census condemned
+   it on arrival. *A tool's stated guarantee is a claim, not a
+   measurement.*
+
+**The independent model paid for itself on first use.**
+`mirror_r674_render_batching.py` transcribes `FpsMeter` and
+`NativeRenderStats` **separately from the spec** and drives identical
+frame sequences through both. It caught the first draft deferring its
+window start to the first frame where `FpsMeter` opens at construction
+— a shift that moved fps, g50, g95, g99 and gN on a jittery second and
+was invisible to every source-text law. Of the three initial failures,
+one was the code and **two were my laws**: L13 forbade `Stopwatch`
+while the file's own doc comment *names* it to promise it is never
+called, and L14 demanded a projection expression appear once when
+three pre-existing methods legitimately use it. *When a law fails,
+decide which side is wrong before editing either.*
+
+**And the round's own stamp was the fourth defect.** Bumping
+`BuildInfo.Id` for the ship step revealed it had said `R282.646` since
+R646 — **twenty-six recorded rounds**. The same lapse is already
+memorialised a few lines above it in that file as R19, where it ran
+fourteen rounds. It ran twice as long this time *under three guards*,
+and why each one missed is the part worth keeping:
+
+* The **R114 parity law** pins the Tag's first token to the Id, and
+  says in its own docstring that it exists so "the NEXT forgotten
+  stamp breaks the battery, not his bench". But forgetting to bump
+  leaves Id and Tag **agreeing** — the law is satisfied by precisely
+  the failure it was written to catch. It measures internal
+  consistency, which a frozen pair has perfectly.
+* **`verify_checkout.py`** pinned the literal `R282.646`, under a
+  comment reasoning that the pin "would break on the next bump by
+  design". True, and that *was* the defect: it breaks when the stamp
+  **moves**. A stamp that never moves keeps it green forever. **A
+  guard that fires only on change cannot report that change stopped.**
+* The **B33 comment** asserts the duty. A comment is not a mechanism.
+
+`check_r674_build_stamp_freshness` measures against an **external
+moving reference** — the newest round in `docs/ledger.json`, which
+`ledger_check.py` already forces to equal the shipping round — so
+*falling behind* is what fails, not disagreeing with oneself. The
+revert control shows the gap was real and not a duplicate: rolling the
+Id back **alone** is caught by both laws, but rolling Id and Tag back
+**together** — the actual shape of a forgotten stamp — is caught by
+the new law **only**, with R114 green.
+
+The cost was live. The owner is being asked for a WER record to settle
+X1, and a crash in the binary he would build today would have
+self-attributed to a build twenty-six rounds old: the exact
+misattribution B33 exists to prevent, landing on the one piece of
+evidence that row is waiting for. Both carriers now read R674 /
+0.1.674, and the chart library's own `<Version>0.1.0</Version>` — which
+had never been bumped at all — joins them.
+
+**The round judged itself, and failed first.** The repo-wide dead-code
+censuses (R282v/R282w) rejected the new instrument: `RenderStats`,
+`BatchedStrokesEnabled` and six `NativeRenderStats` properties were read
+by nothing, and `CensusLine()` was transitively dead. They were right.
+An instrument nobody reads is the very defect this round diagnosed in
+the engine it upgrades — **whitelisting them would have recorded the
+blank instead of filling it.** The fix was the reader: `RenderStatsTests`
+(pure — the class takes its ticks as parameters, so exact frame
+sequences replay) and `RenderBatchUiTests` (fake-WPF — renders one
+digital-lane scene *both* ways and compares segment for segment:
+colour, endpoints, thickness, dash **and order**, because the same ink
+in a different sequence overlaps differently). Only three assertions
+look at the mechanism rather than the picture, and they must: without
+them "identical output" is also satisfied by a path that quietly never
+batched. The census's witness rule is strict by design — a property is
+excused only while a named test file is *linked* by the runner, *called*
+from `Main`, and actually *reads* it — so the exemption dies the moment
+the test does. The dead-code census is now also the law that keeps the
+new suites alive.
+
+20/20 laws, revert control 17/17, battery 648 ⇒ 652.
+
+| Step | Who | Closes | What it would settle |
+|---|---|---|---|
+| 1 | owner | — | `dotnet build -c Debug -p:EnableNet10=true` — the two new engine files have never seen a compiler |
+| 2 | owner | — | run the Self-Test suite; dormant since R667 |
+| 3 | owner | — | set `BatchedStrokesEnabled = true` on a 16-lane trace and read `CensusLine()` from both engines — the first real frame-time number this project would own |
+| 4 | owner | X1 | the WER dump for `0.1.486.0` (unchanged from 9-k) |
+
+Reopen trigger: step 3. If the batched path's `fps`/`g95` is not at
+least as good as the legacy path's on the same scene, the batching is
+not an upgrade and the sink should be reverted to immediate mode —
+the instrument now exists to say so.
+
 ## 10. Roadmap (post-panel-debug)
 
 Math's own V/div+position · trigger-panel continuity (no stop while rolling) · Single's repro round · BUG-009 (spike-poisoned Schmitt floor) · the maxrev fix deserves its own board-proven round · SuspendUpdates after §14 · SetXRange throttle · IGCC driver fix (the FPS front) · envelope mip.
