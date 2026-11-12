@@ -255,7 +255,8 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Brush GuideBitOneTextBrush = FrozenBrush(0xFF, 0x56, 0xE3, 0x9F);
         private static readonly Brush GuideBitTagBgBrush = FrozenBrush(0xD8, 0x2C, 0x1E, 0x38);
         private static readonly Brush GuideBitTagTextBrush = FrozenBrush(0xFF, 0xE2, 0xC5, 0xFF);
-        private static readonly Pen GuideCmdLinePen = SolidPen(0xCC, 0x3F, 0xB9, 0x50, NativeEncoderChrome.BoundaryThickness);
+        private static readonly Pen GuideCmdBannerPen = SolidPen(0xCC, 0x3F, 0xB9, 0x50, NativeEncoderChrome.BannerBorderThickness);
+        private static readonly Pen GuideCmdEdgePen = SolidPen(0xCC, 0x3F, 0xB9, 0x50, NativeEncoderChrome.CommandLineThickness);
         private static readonly Pen GuideCycleDataLinePen = SolidPen(0xA8, 0x58, 0xA6, 0xFF, NativeEncoderChrome.BoundaryThickness);
         private static readonly Pen GuideCycleFrameLinePen = SolidPen(0xA8, 0xD2, 0xA8, 0xFF, NativeEncoderChrome.BoundaryThickness);
         private static readonly Pen GuideBitZeroBorderPen = SolidPen(0x98, 0x38, 0x8B, 0xFD, NativeEncoderChrome.PillBorderThickness);
@@ -916,6 +917,25 @@ namespace Enf.OcsFFT.Charting.Native
             PublishPersistenceView(_view, next);
         }
 
+        /// <summary>R680: cancel ONLY the gestures a protocol display
+        /// toggle can actually invalidate.
+        ///
+        /// <para>SetProtocolDetails and SetProtocolBitGrid used to call
+        /// CancelGesture outright. That looks harmless until you notice
+        /// the host restates both of them after EVERY SetProtocolGuides
+        /// -- because SetProtocolGuides resets them to their defaults --
+        /// and the host re-translates the overlay on every view change.
+        /// So a pan killed itself twice over: once on the guides, once on
+        /// the flags it was forced to re-apply.</para>
+        ///
+        /// <para>What these toggles really touch is the snap filter, and
+        /// only a cursor being dragged consults it. A pan, a drag zoom
+        /// and an editor stroke do not.</para></summary>
+        private void CancelSnapDependentGesture()
+        {
+            if (_activeCursor != CursorTarget.None) CancelGesture();
+        }
+
         private void CancelGesture()
         {
             // Even an idle cancellation invalidates a finishing release:
@@ -1316,7 +1336,33 @@ namespace Enf.OcsFFT.Charting.Native
             if (!IsDigital || !ReferenceEquals(guides.Document, _document))
                 throw new ArgumentException("Guides must belong to the current digital document.", "guides");
             _protocolFrameGuideIndex = -1; _protocolFrameInspect = false; _protocolFrameMessage = "";
-            CancelGesture(); _protocolGuides = guides; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _decodeRibbon = false; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false; _snapInfo = "";
+            // R680: THIS USED TO CANCEL THE USER'S GESTURE, AND THAT IS WHY
+            // THE MOUSE WAS UNUSABLE.
+            //
+            // The overlay is a function of the plan AND the view, so the
+            // host re-translates it on every view change. That makes the
+            // chain, for ONE mouse-move during a drag:
+            //
+            //   MouseMove -> ApplyGesturePosition -> TryApplyView
+            //     -> NotifyViewportChanged -> the host's handler
+            //     -> SetProtocolGuides -> CancelGesture()
+            //
+            // CancelGesture clears _pressPending, bumps _gestureGeneration
+            // and releases the mouse capture, so the very next line of
+            // ApplyGesturePosition saw its own generation had changed and
+            // bailed out. Every drag therefore panned ONCE, by the handful
+            // of pixels of that first move, and then died with the button
+            // still held: "it shifts a tiny bit each time I move it".
+            // Right-drag zoom died the same way. The wheel survived --
+            // it is a single event with no gesture to kill -- which is
+            // exactly why a trackpad felt fine and a mouse did not.
+            //
+            // Nothing about a navigation gesture depends on the guide
+            // array. The selection indices that DO depend on it are reset
+            // on the lines either side of this one, and the plot rectangle
+            // is not a function of the guides, so _pressPlot and _pressView
+            // stay valid. Cancelling here was never protecting anything.
+            _protocolGuides = guides; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _decodeRibbon = false; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false; _snapInfo = "";
             _protocolBitGuideIndex = -1; _protocolBitMessage = "";
             _protocolMarkerGuideIndex = -1;
             InvalidateVisual(); NotifyViewportChanged();
@@ -1334,7 +1380,9 @@ namespace Enf.OcsFFT.Charting.Native
         public void ClearProtocolGuides()
         {
             if (_protocolGuides == null) return;
-            CancelGesture();
+            // R680: see SetProtocolGuides. Clearing the overlay is not a
+            // reason to cancel a pan the user is in the middle of, and the
+            // host clears before every re-translation.
             _protocolGuides = null;
             _protocolMask = 3;
             _protocolDetails = NativeProtocolDetails.None;
@@ -1531,7 +1579,7 @@ namespace Enf.OcsFFT.Charting.Native
         public void SetProtocolBitGrid(bool on)
         {
             if (_protocolBitGrid == on) return;
-            CancelGesture(); _protocolBitGrid = on; ReconcileProtocolSnapFilter();
+            CancelSnapDependentGesture(); _protocolBitGrid = on; ReconcileProtocolSnapFilter();
             InvalidateVisual(); NotifyViewportChanged();
         }
 
@@ -1547,7 +1595,7 @@ namespace Enf.OcsFFT.Charting.Native
             if ((details & ~NativeProtocolDetails.All) != 0)
                 throw new ArgumentOutOfRangeException("details");
             if (_protocolDetails == details) return;
-            CancelGesture(); _protocolDetails = details; ReconcileProtocolSnapFilter();
+            CancelSnapDependentGesture(); _protocolDetails = details; ReconcileProtocolSnapFilter();
             InvalidateVisual(); NotifyViewportChanged();
         }
 
@@ -2993,11 +3041,19 @@ namespace Enf.OcsFFT.Charting.Native
                 return;
             }
 
-            Pen boundary = frame ? GuideCycleFrameLinePen : GuideCycleDataLinePen;
-            if (item.Source == NativeProtocolSource.Encoder && frame) boundary = GuideCmdLinePen;
+            // A command's own boundaries are the heaviest lines in the
+            // overlay and run from the very top of the plot (vendor:
+            // StrokeThickness 1.7, Y1 = plotTop + 2.0), which is what
+            // makes the group read as one enclosed region rather than as
+            // a row of unrelated cycles.
+            bool command = frame && item.Source == NativeProtocolSource.Encoder;
+            Pen boundary = command ? GuideCmdEdgePen
+                : (frame ? GuideCycleFrameLinePen : GuideCycleDataLinePen);
             if (showEdge)
             {
-                double lineTop = NativeEncoderChrome.BoundaryTop(plot.Top);
+                double lineTop = command
+                    ? NativeEncoderChrome.BannerTop(plot.Top)
+                    : NativeEncoderChrome.BoundaryTop(plot.Top);
                 if (lineTop < rowTop) lineTop = rowTop;
                 if (rowBottom > lineTop)
                 {
@@ -3010,22 +3066,56 @@ namespace Enf.OcsFFT.Charting.Native
             if (!showBand) return;
 
             double spanPx = x1 - x0;
-            double badgeVisLeft = Math.Max(plot.Left, x0);
-            double badgeVisRight = Math.Min(plot.Right, x1);
-            double badgeVisW = badgeVisRight - badgeVisLeft;
-            if (!NativeEncoderChrome.BadgeFits(spanPx, badgeVisW)) return;
-            double badgeW = NativeEncoderChrome.BadgeWidth(badgeVisW);
+            double visLeftPx = Math.Max(plot.Left, x0);
+            double visRightPx = Math.Min(plot.Right, x1);
+            double visWidthPx = visRightPx - visLeftPx;
+
+            // R680: A COMMAND IS A BANNER, NOT A BADGE.
+            //
+            // The owner asked for "the fence around the whole set, with a
+            // padding" -- the vendor's command banner. It is a distinct
+            // object from the cycle badge: taller, padded, heavier border,
+            // and pinned to the PLOT's top rather than placed per lane, so
+            // it stays put when the chart is resized or the lanes panned.
+            if (frame && item.Source == NativeProtocolSource.Encoder)
+            {
+                if (!NativeEncoderChrome.CommandDrawable(visWidthPx)) return;
+                if (!NativeEncoderChrome.BannerFits(visWidthPx)) return;
+                double bannerW = NativeEncoderChrome.BannerWidth(visWidthPx);
+                double bannerTop = NativeEncoderChrome.BannerTop(plot.Top);
+                if (bannerTop + NativeEncoderChrome.BannerHeight > plot.Bottom) return;
+                var bannerRect = new Rect(visLeftPx + 1.0, bannerTop, bannerW,
+                    NativeEncoderChrome.BannerHeight);
+                dc.DrawRoundedRectangle(GuideCmdBgBrush, GuideCmdBannerPen, bannerRect,
+                    NativeEncoderChrome.BannerCornerRadius, NativeEncoderChrome.BannerCornerRadius);
+                string head = item.Label == null ? string.Empty : item.Label;
+                if (head.Length == 0) return;
+                FormattedText bannerText = GuideLabel(head,
+                    VisualTreeHelper.GetDpi(this).PixelsPerDip, GuideCmdTextBrush, 10.0);
+                double bannerRoom = bannerW - 2.0 * NativeEncoderChrome.BannerPadX;
+                if (bannerRoom <= 0.0 || bannerText.Height > NativeEncoderChrome.BannerHeight) return;
+                bannerText.MaxTextWidth = bannerRoom;
+                bannerText.MaxLineCount = 1;
+                bannerText.Trimming = TextTrimming.CharacterEllipsis;
+                dc.DrawText(bannerText, new Point(
+                    NativeEncoderChrome.CentredTextLeft(bannerRect.Left, bannerW,
+                        bannerText.Width, NativeEncoderChrome.BannerPadX),
+                    bannerTop + 0.5 * (NativeEncoderChrome.BannerHeight - bannerText.Height)));
+                return;
+            }
+
+            if (!NativeEncoderChrome.BadgeFits(spanPx, visWidthPx)) return;
+            double badgeW = NativeEncoderChrome.BadgeWidth(visWidthPx);
             double badgeTop = NativeEncoderChrome.BadgeTop(plot.Top);
             if (badgeTop + NativeEncoderChrome.BadgeHeight > plot.Bottom) return;
-            Brush badgeBg = frame ? GuideCmdBgBrush : GuideCycleBgBrush;
-            if (frame && item.Source != NativeProtocolSource.Encoder) badgeBg = GuideCycleFrameBgBrush;
-            Brush badgeFg = frame ? GuideCmdTextBrush : GuideCycleTextBrush;
-            var badge = new Rect(badgeVisLeft + 1.0, badgeTop, badgeW, NativeEncoderChrome.BadgeHeight);
+            Brush badgeBg = frame ? GuideCycleFrameBgBrush : GuideCycleBgBrush;
+            Brush badgeFg = GuideCycleTextBrush;
+            var badge = new Rect(visLeftPx + 1.0, badgeTop, badgeW, NativeEncoderChrome.BadgeHeight);
             dc.DrawRoundedRectangle(badgeBg, boundary, badge,
                 NativeEncoderChrome.BadgeCornerRadius, NativeEncoderChrome.BadgeCornerRadius);
             string label = item.Label == null ? string.Empty : item.Label;
             if (label.Length == 0) return;
-            if (NativeEncoderChrome.BadgeLabelNeedsTrim(badgeVisW, label.Length))
+            if (NativeEncoderChrome.BadgeLabelNeedsTrim(visWidthPx, label.Length))
                 label = TrimGuideLabel(label);
             FormattedText badgeText = GuideLabel(label, VisualTreeHelper.GetDpi(this).PixelsPerDip, badgeFg, 9.5);
             double room = badgeW - 2.0 * NativeEncoderChrome.BadgePadX;
@@ -3033,7 +3123,9 @@ namespace Enf.OcsFFT.Charting.Native
             badgeText.MaxTextWidth = room;
             badgeText.MaxLineCount = 1;
             badgeText.Trimming = TextTrimming.CharacterEllipsis;
-            dc.DrawText(badgeText, new Point(badge.Left + NativeEncoderChrome.BadgePadX,
+            dc.DrawText(badgeText, new Point(
+                NativeEncoderChrome.CentredTextLeft(badge.Left, badgeW,
+                    badgeText.Width, NativeEncoderChrome.BadgePadX),
                 badgeTop + 0.5 * (NativeEncoderChrome.BadgeHeight - badgeText.Height)));
         }
 

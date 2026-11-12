@@ -19323,6 +19323,148 @@ def check_r678_rail_mirror():
     return problems
 
 
+def check_r680_the_overlay_never_cancels_a_navigation_gesture():
+    """R680: redrawing the overlay must not kill the drag that caused it.
+
+    The owner could not use the mouse. Dragging moved "a tiny bit each
+    time", right-drag zoom behaved the same, and a trackpad felt fine.
+    That last detail is the diagnosis, not a curiosity: a trackpad's
+    two-finger scroll is the WHEEL path -- one event, no gesture to
+    destroy -- while a mouse pans and zooms by DRAGGING.
+
+    The chain was:
+
+        MouseMove -> ApplyGesturePosition -> TryApplyView
+          -> NotifyViewportChanged -> the host re-translates the overlay
+          -> SetProtocolGuides -> CancelGesture()
+
+    CancelGesture clears _pressPending, bumps _gestureGeneration and
+    releases the capture, so ApplyGesturePosition bailed out on its own
+    next line. Every drag panned once and died with the button still
+    down. SetProtocolDetails and SetProtocolBitGrid did it too, and were
+    worse: SetProtocolGuides RESETS those flags, so the host restates
+    them on every refresh and each restatement counted as a change.
+
+    The law: nothing on the overlay-refresh path may cancel a
+    navigation gesture. A cursor drag is the sole exception -- it is the
+    only gesture that reads the protocol snap filter.
+    """
+    problems = []
+    path = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting.Native",
+                        "NativeChartSurface.cs")
+    # Scan CODE, not prose: the comment block that documents this very
+    # defect names CancelGesture several times, and a raw text search
+    # trips over the explanation of the bug it is checking for.
+    body = _strip_comments_strings(read_text(path).decode("utf-8-sig"))
+
+    def body_of(signature):
+        start = body.find(signature)
+        if start < 0:
+            return None
+        i = body.find("{", start)
+        if i < 0:
+            return None
+        depth = 0
+        for j in range(i, min(len(body), i + 8000)):
+            if body[j] == "{":
+                depth += 1
+            elif body[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    return body[start:j]
+        return None
+
+    # Everything the host touches while re-translating the overlay.
+    for signature in ("public void SetProtocolGuides(",
+                      "public void ClearProtocolGuides(",
+                      "public void SetProtocolDetails(",
+                      "public void SetProtocolBitGrid(",
+                      "public void SetProtocolBitBadges("):
+        chunk = body_of(signature)
+        if chunk is None:
+            problems.append("%s is missing" % signature)
+            continue
+        if "CancelGesture()" in chunk:
+            problems.append(
+                "%s cancels the gesture: the host calls this on every view "
+                "change, so a drag dies on its first mouse-move and the "
+                "mouse becomes unusable" % signature.strip("( "))
+
+    # The one legitimate cancel must stay scoped to a cursor drag.
+    scoped = body_of("private void CancelSnapDependentGesture(")
+    if scoped is None:
+        problems.append("CancelSnapDependentGesture is missing")
+    else:
+        if "_activeCursor != CursorTarget.None" not in scoped:
+            problems.append("CancelSnapDependentGesture is no longer scoped to "
+                            "a cursor drag; it cancels pans again")
+        if "CancelGesture()" not in scoped:
+            problems.append("CancelSnapDependentGesture never cancels anything")
+    return problems
+
+
+def check_r680_overlay_text_is_pinned_and_centred():
+    """R680: the header text is locked to the plot and centred.
+
+    Two reports, one cause each.
+
+    "The texts are not locked -- when I make the chart smaller they come
+    down." The pill anchor was clamped into its own ROW, so squeezing
+    the row squeezed the clamp and every label slid onto the trace it
+    annotated. The vendor clamps once, against the PLOT, which is why
+    its labels gather under the header instead. The command banner is
+    pinned outright, at plotTop + 2.
+
+    "Centre the texts wherever possible." Both the banner and the badge
+    now place their label through CentredTextLeft.
+    """
+    problems = []
+    chrome = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting.Native",
+                          "NativeEncoderChrome.cs")
+    surface = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Charting.Native",
+                           "NativeChartSurface.cs")
+    if not os.path.exists(chrome):
+        return ["NativeEncoderChrome.cs is missing"]
+    cbody = read_text(chrome).decode("utf-8-sig")
+    sbody = read_text(surface).decode("utf-8-sig")
+
+    start = cbody.find("public static double PillAnchor(")
+    if start < 0:
+        problems.append("PillAnchor is missing")
+    else:
+        chunk = cbody[start:start + 900]
+        if "rowTop + PillLift" in chunk or "rowHeight - PillLift" in chunk:
+            problems.append("PillAnchor clamps into its own row again: a "
+                            "shorter chart will push the labels down onto "
+                            "the traces")
+    if "BannerTop(double plotTop)" not in cbody:
+        problems.append("the banner no longer takes its top from the plot")
+    if "CentredTextLeft" not in cbody:
+        problems.append("CentredTextLeft is gone; the labels are not centred")
+
+    draw_a = sbody.find("private void DrawEncoderGuide")
+    draw_b = sbody.find("private static string TrimGuideLabel")
+    draw = sbody[draw_a:draw_b] if draw_a >= 0 else ""
+    if draw.count("NativeEncoderChrome.CentredTextLeft") < 2:
+        problems.append("the renderer does not centre both the banner and "
+                        "the badge label")
+    # Pin the ASSIGNMENT, not the mere presence of the call: a banner
+    # whose top is recomputed from a row still "contains" the string.
+    if "double bannerTop = NativeEncoderChrome.BannerTop(plot.Top);" not in draw:
+        problems.append("the banner's top is not taken from the plot: it will "
+                        "slide down the screen when the chart is resized")
+    banner_a = draw.find("double bannerTop =")
+    banner_b = draw.find("dc.DrawText", banner_a) if banner_a >= 0 else -1
+    if banner_a >= 0 and banner_b > banner_a:
+        if "rowTop" in draw[banner_a:banner_b]:
+            problems.append("the banner's placement reads row geometry; it "
+                            "must depend on the plot alone")
+    if "GuideCmdBannerPen" not in draw:
+        problems.append("the command banner lost its border -- the fence the "
+                        "owner asked for")
+    return problems
+
+
 def check_r679_navigation_never_reslices_the_record():
     """R679: zooming is a VIEW change. It must not rebuild the document.
 
@@ -51122,6 +51264,10 @@ CHECKS.extend([
      check_r679_surface_can_retain_a_view_across_a_document),
     ("R679: encoder-chrome mirror executes the shipped C# and pins the vendor",
      check_r679_encoder_chrome_mirror),
+    ("R680: redrawing the overlay never cancels a navigation gesture",
+     check_r680_the_overlay_never_cancels_a_navigation_gesture),
+    ("R680: overlay text is pinned to the plot and centred",
+     check_r680_overlay_text_is_pinned_and_centred),
 ])
 
 

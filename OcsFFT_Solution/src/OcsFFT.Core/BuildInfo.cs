@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.679 \u00b7 2026-11-04 \u2014 A green battery said the encoder chart was done; the owner's mouse said it was unusable. Zoom, pan and 'the zoom changes the data' were ONE defect: ZoomToTimeRange rebuilt the document from only the visible window, and SetDocument resets fit, mask, lane window and cursors and cancels the gesture in flight. So every wheel notch redefined the record as the window being viewed -- zooming out could not recover what was no longer in the document, and PanBy, which clamps to fit, hit the limit after a few pixels. The document is now built once over the whole capture and navigation only moves the view; where the row set really changes, SetDocument(document, preserveView) keeps the operator where he was. The overlay was 'not even 10 percent' of the control it replaces -- cycle, command, frame and bit all drawn as the same two hairlines -- so NativeEncoderChrome now carries the vendor's own geometry as executable maths, 22 thresholds COPIED from DigitalLaneChart.xaml.cs, and the mirror re-reads that vendor file so the two can never drift.";
+        public const string Tag = "R282.680 \u00b7 2026-11-04 \u2014 The detail he mentioned in passing was the diagnosis: dragging with a mouse moved 'a tiny bit each time' but a TRACKPAD felt fine. A trackpad's two-finger scroll is the WHEEL path -- one event, no gesture to destroy -- while a mouse pans and zooms by DRAGGING. SetProtocolGuides called CancelGesture(), and the host re-translates the overlay on every view change, so one mouse-move ran MouseMove then TryApplyView then ViewportChanged then SetProtocolGuides then CancelGesture and the drag abandoned itself on its next line. Every drag panned once and died with the button still down. ClearProtocolGuides, SetProtocolDetails and SetProtocolBitGrid did it too; only a cursor drag reads the snap filter, so only that is still cancelled. The pill anchor no longer clamps into its row -- that clamp is why the labels slid down when the chart was shortened -- and the vendor's command banner is drawn: padded 5, bordered 1.1, pinned at plotTop + 2, with both labels centred.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -75,6 +75,6 @@ namespace Enf.OcsFFT.Core
         /// The real mechanism is now check_r674_build_stamp_freshness:
         /// this id must equal the newest round in docs/ledger.json, so a
         /// round that ships without bumping fails the battery.</summary>
-        public const string Id = "R282.679";
+        public const string Id = "R282.680";
     }
 }

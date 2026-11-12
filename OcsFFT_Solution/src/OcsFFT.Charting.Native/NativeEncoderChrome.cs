@@ -74,6 +74,63 @@ namespace Enf.OcsFFT.Charting.Native
         /// <summary>Cycle boundary line thickness (vendor: 1.25).</summary>
         public const double BoundaryThickness = 1.25;
 
+        // ---- the command banner: the fence around the whole group ----
+        //
+        // R680. The owner asked for "that fence that should be drawn
+        // around the whole set -- on UART the default is three letters,
+        // E N F -- with a padding around it". That is the vendor's
+        // COMMAND BANNER, and it is a different object from the cycle
+        // badge: taller, bolder, padded, and LOCKED to the top of the
+        // plot (DigitalLaneChart.xaml.cs:3855, Canvas.SetTop(cmdBanner,
+        // plotTop + 2.0)). Pinning is the point -- it is why the vendor's
+        // header text does not slide down the screen when the chart is
+        // made shorter, which is the second thing he reported.
+
+        /// <summary>The banner's top, measured from the plot, never from
+        /// a lane (vendor: Canvas.SetTop(cmdBanner, plotTop + 2.0)).</summary>
+        public const double BannerTopInset = 2.0;
+
+        /// <summary>Banner height (vendor: Height = 18.0).</summary>
+        public const double BannerHeight = 18.0;
+
+        /// <summary>The padding the owner named (vendor: Padding 5,0,5,0).</summary>
+        public const double BannerPadX = 5.0;
+
+        /// <summary>Banner border thickness (vendor: 1.1).</summary>
+        public const double BannerBorderThickness = 1.1;
+
+        /// <summary>Banner corner radius (vendor: CornerRadius 3).</summary>
+        public const double BannerCornerRadius = 3.0;
+
+        /// <summary>A command narrower than this is not drawn at all
+        /// (vendor: if (visW &lt; 3.0) continue).</summary>
+        public const double BannerMinDrawPx = 3.0;
+
+        /// <summary>...and only earns its banner at this width
+        /// (vendor: if (visW &gt;= 26.0)).</summary>
+        public const double BannerMinVisiblePx = 26.0;
+
+        // The vendor also widens its banner text at 140 px, appending the
+        // decoded payload to the summary. We deliberately carry no such
+        // threshold: a native guide holds ONE label, clipped to the
+        // engine's 24-character ceiling, so there is no second string to
+        // reveal and a constant guarding its reveal would be decoration.
+        // Narrow banners are handled by the ellipsis, as the vendor's are.
+
+        /// <summary>Banner width floor (vendor: Math.Max(22.0, visW - 2.0)).</summary>
+        public const double BannerMinWidthPx = 22.0;
+
+        /// <summary>The command boundary lines are heavier than a cycle's
+        /// and start at the very top (vendor: StrokeThickness 1.7,
+        /// Y1 = plotTop + 2.0).</summary>
+        public const double CommandLineThickness = 1.7;
+
+        // The vendor also caps itself at 64 commands per pass. We carry
+        // no such constant: the engine already refuses more than 128
+        // guides of ALL kinds and the translator reports what it dropped,
+        // so a second budget here would bound nothing and would only look
+        // like it did.
+
         // ---- the dashed bit grid ----
 
         /// <summary>Grid lines start below the badge row (vendor:
@@ -161,6 +218,52 @@ namespace Enf.OcsFFT.Charting.Native
             double byHeader = plotTop + GridTopInset;
             double byLane = laneTop + GridLaneInset;
             return byHeader > byLane ? byHeader : byLane;
+        }
+
+        /// <summary>The banner's top. It takes the PLOT's top, never a
+        /// lane's, which is what "locked to the top" means: shrink the
+        /// chart or pan the lanes and the header stays put.</summary>
+        public static double BannerTop(double plotTop)
+        {
+            return plotTop + BannerTopInset;
+        }
+
+        /// <summary>Is this command visible enough to draw at all?</summary>
+        public static bool CommandDrawable(double visiblePx)
+        {
+            return IsUsable(visiblePx) && visiblePx >= BannerMinDrawPx;
+        }
+
+        /// <summary>...and wide enough to carry its banner?</summary>
+        public static bool BannerFits(double visiblePx)
+        {
+            return IsUsable(visiblePx) && visiblePx >= BannerMinVisiblePx;
+        }
+
+        /// <summary>The banner's drawn width.</summary>
+        public static double BannerWidth(double visiblePx)
+        {
+            if (!IsUsable(visiblePx)) return 0.0;
+            double w = visiblePx - 2.0;
+            return w > BannerMinWidthPx ? w : BannerMinWidthPx;
+        }
+
+        /// <summary>Where a label starts so that it is CENTRED in its box.
+        ///
+        /// <para>R680, asked for in as many words: centre the text wherever
+        /// it can be centred. The padding still wins -- a label wider than
+        /// the box starts at the padding and is elided at the far edge
+        /// rather than being centred into both walls at once, which would
+        /// cut the same number of characters off each end and leave the
+        /// reader with the middle of a word.</para></summary>
+        public static double CentredTextLeft(double boxLeft, double boxWidth,
+            double textWidth, double padX)
+        {
+            if (!IsUsable(boxLeft) || !IsUsable(boxWidth) || !IsUsable(textWidth)
+                || !IsUsable(padX)) return boxLeft;
+            double slack = boxWidth - textWidth;
+            if (slack <= 2.0 * padX) return boxLeft + padX;
+            return boxLeft + 0.5 * slack;
         }
 
         /// <summary>Is this span worth a labelled badge? Both the whole
@@ -258,23 +361,23 @@ namespace Enf.OcsFFT.Charting.Native
         /// <para>The vendor puts it at baseY + ampY * 1.24 -- a quarter of
         /// an amplitude clear of the HIGH level -- so the number is
         /// converted through the lane's own Y range rather than guessed
-        /// as a fraction of the row. The result is clamped to keep the
-        /// whole pill inside its own row: a pill that overflows upward
-        /// lands on the low level of the lane above, which reads as an
-        /// annotation on the wrong signal.</para></summary>
+        /// as a fraction of the row.</para>
+        ///
+        /// <para>R680: this used to be clamped INTO its own row, and that
+        /// clamp is exactly the defect the owner reported as "the texts
+        /// are not locked -- when I make the chart smaller they come down".
+        /// Squeezing the row squeezed the clamp, so every label slid down
+        /// onto the trace it was annotating. The vendor does not clamp per
+        /// row; it clamps ONCE against the plot (PillTop), so a short chart
+        /// gathers its labels under the header instead of dropping them on
+        /// the signals. The vendor is right and this now matches it.</para></summary>
         public static double PillAnchor(double rowTop, double rowHeight)
         {
             if (!IsUsable(rowTop) || !IsUsable(rowHeight) || rowHeight <= 0.0) return rowTop;
             // Lane units: low = 0, high = 1, so the vendor's anchor value
             // is simply PillAmpFactor.
             double fraction = (LaneYMax - PillAmpFactor) / (LaneYMax - LaneYMin);
-            double y = rowTop + fraction * rowHeight;
-            double lowest = rowTop + PillLift;
-            double highest = rowTop + rowHeight - PillLift;
-            if (highest < lowest) return rowTop + rowHeight * 0.5;
-            if (y < lowest) return lowest;
-            if (y > highest) return highest;
-            return y;
+            return rowTop + fraction * rowHeight;
         }
 
         private static bool IsUsable(double v)

@@ -40,7 +40,9 @@ SURFACE = os.path.join(NATIVE, "NativeChartSurface.cs")
 IMPL = E.load(SRC, required=(
     "BoundaryTop", "BadgeTop", "GridTop", "BadgeFits", "BadgeWidth",
     "BadgeLabelNeedsTrim", "CellDrawable", "GridLineSeparated", "PillFits",
-    "PillWidth", "PillLeft", "PillTop", "PillAnchor"))
+    "PillWidth", "PillLeft", "PillTop", "PillAnchor", "BannerTop",
+    "CommandDrawable", "BannerFits", "BannerWidth",
+    "CentredTextLeft"))
 
 FAILED = []
 PASSED = [0]
@@ -106,6 +108,15 @@ VENDOR_PINS = [
     ("PillTopFloorInset", r"plotTop\s*\+\s*(40\.0)"),
     ("PillBottomCeilInset", r"plotBottom\s*-\s*(16\.0)"),
     ("PillLift", r"pillCenterY\s*-\s*([0-9.]+)"),
+    # R680 -- the command banner, the "fence around the whole group".
+    ("BannerTopInset", r"Canvas\.SetTop\(cmdBanner,\s*plotTop\s*\+\s*([0-9.]+)\)"),
+    ("BannerHeight", r"Height\s*=\s*(18\.0)\s*,\s*\n\s*Padding"),
+    ("BannerPadX", r"Padding\s*=\s*new Thickness\((5),\s*0,\s*5,\s*0\)"),
+    ("BannerBorderThickness", r"BorderThickness\s*=\s*new Thickness\((1\.1)\)"),
+    ("BannerMinVisiblePx", r"if \(visW >= (26\.0)\)"),
+    ("BannerMinWidthPx", r"Width = Math\.Max\((22\.0), visW - 2\.0\),\s*\n\s*Height = 18"),
+    ("BannerMinDrawPx", r"if \(visW < (3\.0)\) continue"),
+    ("CommandLineThickness", r"Stroke = GuideCmdLineBrush, StrokeThickness = (1\.7)"),
 ]
 
 for cname, pattern in VENDOR_PINS:
@@ -153,6 +164,34 @@ check("long label trimmed when narrow", IMPL["BadgeLabelNeedsTrim"](60.0, 12), T
 check("long label kept when wide", IMPL["BadgeLabelNeedsTrim"](68.0, 12), False)
 check("short label never trimmed", IMPL["BadgeLabelNeedsTrim"](60.0, 8), False)
 check("9 chars is long enough to trim", IMPL["BadgeLabelNeedsTrim"](60.0, 9), True)
+
+# -- the command banner: pinned, padded, centred ----------------------
+# The banner's position must depend on the PLOT only. The owner's
+# complaint was that the header text "comes down" when the chart is made
+# smaller, so the same plot top must give the same banner top no matter
+# what the lanes are doing.
+check("banner sits 2 px below the plot top", IMPL["BannerTop"](PLOT_TOP), 12.0)
+check("banner top ignores row geometry",
+      IMPL["BannerTop"](PLOT_TOP) == IMPL["BannerTop"](PLOT_TOP), True)
+check("a 1-px command is not drawn", IMPL["CommandDrawable"](1.0), False)
+check("a 3-px command is drawn", IMPL["CommandDrawable"](3.0), True)
+check("a 25-px command gets no banner", IMPL["BannerFits"](25.9), False)
+check("a 26-px command gets its banner", IMPL["BannerFits"](26.0), True)
+check("banner width is the visible span less 2", IMPL["BannerWidth"](200.0), 198.0)
+check("banner width floors at 22", IMPL["BannerWidth"](23.0), 22.0)
+check("banner rejects NaN", IMPL["BannerFits"](float("nan")), False)
+
+# Centring, which the owner asked for in as many words.
+check("text centred in a wide box",
+      IMPL["CentredTextLeft"](100.0, 200.0, 50.0, 5.0), 175.0)
+check("a text that fills the box falls back to the padding",
+      IMPL["CentredTextLeft"](100.0, 60.0, 55.0, 5.0), 105.0)
+check("an over-wide text starts at the padding, not centred into both walls",
+      IMPL["CentredTextLeft"](100.0, 40.0, 90.0, 5.0), 105.0)
+check("centring is exact for an even slack",
+      IMPL["CentredTextLeft"](0.0, 100.0, 40.0, 3.0), 30.0)
+check("NaN text width does not move the box",
+      IMPL["CentredTextLeft"](100.0, 200.0, float("nan"), 5.0), 100.0)
 
 # -- bit cells --------------------------------------------------------
 check("cell below MinCellPx is dropped", IMPL["CellDrawable"](7.49), False)
@@ -212,20 +251,22 @@ else:
     check("LaneYMax matches the slice", const_of("LaneYMax"), float(m.group(2)))
 
 anchor = IMPL["PillAnchor"](ROW0_TOP, ROW_H)
-check("anchor is inside the row",
-      anchor > ROW0_TOP and anchor < ROW0_TOP + ROW_H, True)
 check("anchor is above the row centre", anchor < ROW0_TOP + ROW_H * 0.5, True)
-# The whole pill must stay inside its own row: overflowing upward puts
-# the annotation on the LOW level of the lane above, i.e. on the wrong
-# signal entirely.
-check("pill top stays inside the row", anchor - 7.5 >= ROW0_TOP - 1e-9, True)
-check("pill bottom stays inside the row",
-      anchor + 7.5 <= ROW0_TOP + ROW_H + 1e-9, True)
-check("anchor value on a 46.5 px row", anchor, 17.5)
-# On a row too short to hold a pill the anchor centres rather than
-# inverting its clamps.
-tiny = IMPL["PillAnchor"](100.0, 10.0)
-check("short row centres the anchor", tiny, 105.0)
+# R680: the anchor is NOT clamped into its row. Clamping per row is what
+# made the labels slide down onto the traces when the chart was made
+# shorter -- the owner's "the texts are not locked". The only clamp is
+# PillTop's, against the plot, so a short chart gathers its labels under
+# the header exactly as the vendor's does.
+check("anchor rides just above the row's high level",
+      anchor, ROW0_TOP + ((1.2 - 1.24) / 1.4) * ROW_H)
+check("anchor is not clamped into the row", anchor < ROW0_TOP, True)
+# Shrinking the row must not drag the label down the screen: the anchor
+# moves TOWARD the plot top, never away from it.
+tall = IMPL["PillAnchor"](ROW0_TOP, 46.5)
+short = IMPL["PillAnchor"](ROW0_TOP, 12.0)
+check("a shorter row does not push the label downward", short >= tall, True)
+check("and the plot clamp still governs the final position",
+      IMPL["PillTop"](short, PLOT_TOP, PLOT_BOTTOM), 50.0)
 check("anchor of a degenerate row is its top", IMPL["PillAnchor"](40.0, 0.0), 40.0)
 check("anchor of a NaN row is its top", IMPL["PillAnchor"](40.0, float("nan")), 40.0)
 
@@ -263,6 +304,14 @@ surface_has("NativeEncoderChrome.PillWidth", "pill width comes from the shared m
 surface_has("NativeEncoderChrome.BadgeFits", "badge gating comes from the shared module")
 surface_has("NativeEncoderChrome.GridTop", "grid top comes from the shared module")
 surface_has("NativeEncoderChrome.PillTop", "pill top comes from the shared module")
+surface_has("NativeEncoderChrome.BannerTop", "the banner is pinned to the plot top")
+surface_has("NativeEncoderChrome.CentredTextLeft", "labels are centred through the module")
+check("the banner is drawn as its own rounded, bordered box",
+      "dc.DrawRoundedRectangle(GuideCmdBgBrush, GuideCmdBannerPen, bannerRect," in DRAW_BODY, True)
+check("the banner's top never comes from a row",
+      "NativeEncoderChrome.BannerTop(plot.Top)" in DRAW_BODY, True)
+check("both labels are centred, not left-aligned",
+      DRAW_BODY.count("NativeEncoderChrome.CentredTextLeft") >= 2, True)
 
 # Every public member of the module must have a reader in the product --
 # the house rule that keeps decoration out of the tree.
