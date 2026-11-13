@@ -112,6 +112,34 @@ namespace Enf.OcsFFT.Charting.Views
         private volatile bool _leiTripped;
         private long _leiFrames, _leiHits, _leiFallbacks, _leiMismatch;
 
+        // ---- R682e (F1): pacing, and the A/B the row actually asked for -
+        // The shadow as R682 shipped it ran on EVERY eligible frame, which
+        // is the opposite of pacing: the chart paid for two folds at frame
+        // rate forever, and the row's own words ask for pacing and for a
+        // measurement of real performance.
+        //
+        // Pacing is not a fixed divisor. While the index is UNPROVEN every
+        // frame must be compared -- a shadow that samples one frame in
+        // sixty can miss the disagreement it exists to find. Once it has
+        // agreed on LeiProvingFrames consecutive frames with no trip, the
+        // question changes from "is it ever wrong" to "is it still right",
+        // and that is answered by sampling. So: full rate until proven,
+        // then one frame in LeiPacedInterval.
+        //
+        // Both numbers are stated, not tuned: the proving count is the
+        // number of frames a two-second soak at sixty hertz delivers, and
+        // the paced interval is one second at the same rate. A shadow that
+        // speaks once a second costs about 1.7% of a frame budget it used
+        // to cost 100% of.
+        internal const int LeiProvingFrames = 120;
+        internal const int LeiPacedInterval = 60;
+        private long _leiSkipped;      // eligible frames the pacer declined
+        private long _leiPaceTick;     // ticks since the last compared frame
+        // Nanoseconds, summed over compared frames, for the two folds over
+        // the IDENTICAL window. Sums rather than averages: an average
+        // cannot be combined across lines, and the census divides.
+        private long _leiNsIndex, _leiNsLegacy, _leiTimedFrames;
+
         internal const int LeiModeOff = 0;
         internal const int LeiModeShadow = 1;
 
@@ -1283,6 +1311,11 @@ namespace Enf.OcsFFT.Charting.Views
                 _bucketHas[line] = bHas;
             }
             for (int b = 0; b < buckets; b++) bHas[b] = false;
+            // R682e (F1): the legacy fold's own clock. Read unconditionally
+            // -- a timestamp is two instructions and branching on whether
+            // this frame will be sampled would make the measured path
+            // differ from the drawn one.
+            long foldStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
             // R282at A2: the fold runs OUTSIDE the gate, on the snapshot —
             // the pool's epochs (pool), the precomputed per-epoch ranges
             // (ELo/EHi), and the linear sample view (snap/gLo) — the very
@@ -1415,8 +1448,23 @@ namespace Enf.OcsFFT.Charting.Views
                 && windowSamplesForLei >= LeiMinWindowSamples
                 && windowSamplesForLei >= 4.0 * buckets * LiveEnvelopeIndex.BlockSize)
             {
-                ShadowCompareLei(line, pool, view,
-                    left, right, bucketSpan, buckets, bMin, bMax, bHas, any);
+                // R682e (F1): the pacer. Eligibility is decided above; this
+                // decides whether an ELIGIBLE frame is actually spent. The
+                // legacy fold's cost is measured here, around the work that
+                // already happened, so the A/B compares the fold that drew
+                // the frame against the index's answer for the same window
+                // -- not a re-run on a warmed cache.
+                if (LeiPaceAllows())
+                {
+                    _leiLegacyNsThisFrame = System.Diagnostics.Stopwatch.GetTimestamp()
+                        - foldStartTicks;
+                    ShadowCompareLei(line, pool, view,
+                        left, right, bucketSpan, buckets, bMin, bMax, bHas, any);
+                }
+                else
+                {
+                    Interlocked.Increment(ref _leiSkipped);
+                }
             }
             if (!any) return;   // nothing in the window — the last drawn frame stands (the m<2 law)
             int w = 0;
@@ -4771,6 +4819,57 @@ namespace Enf.OcsFFT.Charting.Views
         /// is not touched again for the run -- the point of a shadow is to
         /// learn whether it ever differs, not to keep paying for an index
         /// that already has.</para></summary>
+        // R682e (F1): ticks the legacy fold cost on the frame being
+        // compared. Set by the caller immediately before the shadow runs,
+        // read by it, and never read anywhere else -- the two always sit
+        // in the same frame on the same thread.
+        private long _leiLegacyNsThisFrame;
+
+        /// <summary>
+        /// R682e (F1): should this eligible frame be spent on the shadow?
+        ///
+        /// <para>Full rate until the index has agreed <see
+        /// cref="LeiProvingFrames"/> times, then one frame in <see
+        /// cref="LeiPacedInterval"/>. The proving phase is not an
+        /// optimisation to be skipped: a shadow that samples from the
+        /// first frame can miss the only disagreement in a run, and the
+        /// question this shadow exists to answer is whether the index is
+        /// EVER wrong.</para>
+        ///
+        /// <para>A refusal does not count towards proving. The index
+        /// refusing a window is the index declining to answer, and a
+        /// hundred and twenty declined frames prove nothing about the
+        /// arithmetic -- counting them would let a stretch of unusable
+        /// windows retire the comparison.</para>
+        /// </summary>
+        private bool LeiPaceAllows()
+        {
+            if (Volatile.Read(ref _leiHits) < LeiProvingFrames) return true;
+            long tick = Interlocked.Increment(ref _leiPaceTick);
+            return tick % LeiPacedInterval == 0;
+        }
+
+        /// <summary>
+        /// R682e (F1): the performance answer, in the units the question
+        /// was asked in. Microseconds per fold for each path over the same
+        /// window, and the speed-up as a ratio. NaN before anything has
+        /// been timed, because a ratio of nothing is not one.
+        /// </summary>
+        public string LeiPerfLine()
+        {
+            long frames = Volatile.Read(ref _leiTimedFrames);
+            if (frames <= 0) return "lei perf: nothing timed yet";
+            double idx = Volatile.Read(ref _leiNsIndex) / (double)frames / 1000.0;
+            double leg = Volatile.Read(ref _leiNsLegacy) / (double)frames / 1000.0;
+            string ratio = idx > 0.0
+                ? (leg / idx).ToString("0.00", CultureInfo.InvariantCulture) + "x"
+                : "n/a";
+            return "lei perf: index " + idx.ToString("0.000", CultureInfo.InvariantCulture)
+                + " us/fold vs legacy " + leg.ToString("0.000", CultureInfo.InvariantCulture)
+                + " us/fold over " + frames.ToString(CultureInfo.InvariantCulture)
+                + " timed frames (" + ratio + ")";
+        }
+
         private void ShadowCompareLei(int line, MirrorEpoch[] pool, MirrorView view,
             double left, double right, double bucketSpan, int buckets,
             double[] legacyMin, double[] legacyMax, bool[] legacyHas, bool legacyAny)
@@ -4813,6 +4912,7 @@ namespace Enf.OcsFFT.Charting.Views
             // append only extends the table forward, past iHi, which the
             // fold does not read. So the gate is held for the table walk
             // and nothing in this method can turn a race into a mismatch.
+            long idxStart = System.Diagnostics.Stopwatch.GetTimestamp();
             lock (_mirrorGates[line])
             {
                 LiveEnvelopeIndex lei = Lei(line);
@@ -4849,6 +4949,17 @@ namespace Enf.OcsFFT.Charting.Views
                     raw.Start[k], raw.Count[k], ep.Start, ep.X0, ep.Dx,
                     left, right, bucketSpan, buckets, sMin, sMax, sHas, ref any);
             }
+
+            // R682e (F1): the index path is finished HERE -- the straddler
+            // fold above is part of its cost and is counted, because a
+            // speed-up that excludes the work the index hands back is not
+            // a speed-up, it is an accounting choice. The comparison below
+            // is the shadow's own overhead and belongs to neither path.
+            long idxTicks = System.Diagnostics.Stopwatch.GetTimestamp() - idxStart;
+            double toNs = 1e9 / System.Diagnostics.Stopwatch.Frequency;
+            Interlocked.Add(ref _leiNsIndex, (long)(idxTicks * toNs));
+            Interlocked.Add(ref _leiNsLegacy, (long)(_leiLegacyNsThisFrame * toNs));
+            Interlocked.Increment(ref _leiTimedFrames);
 
             if (any != legacyAny)
             {
@@ -4894,7 +5005,9 @@ namespace Enf.OcsFFT.Charting.Views
                 + " refused=" + Volatile.Read(ref _leiFallbacks).ToString(CultureInfo.InvariantCulture)
                 + " mismatch=" + Volatile.Read(ref _leiMismatch).ToString(CultureInfo.InvariantCulture)
                 + (_leiTripped ? " TRIPPED" : "")
-                + LeiIndexCensusR682();
+                + " paced-out=" + Volatile.Read(ref _leiSkipped).ToString(CultureInfo.InvariantCulture)
+                + LeiIndexCensusR682()
+                + " | " + LeiPerfLine();
         }
 
         /// <summary>

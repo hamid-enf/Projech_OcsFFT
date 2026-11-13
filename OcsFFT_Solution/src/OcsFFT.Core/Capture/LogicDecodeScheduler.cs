@@ -258,6 +258,19 @@ namespace Enf.OcsFFT.Core.Capture
             _slots[slot] = null;
         }
 
+        /// <summary>R682e: empty every slot. A caller that re-asks the
+        /// admission question for a fresh selection has to start from an
+        /// empty board, or the second question is answered against the
+        /// leftovers of the first and the budget says no for a reason the
+        /// user cannot see. The FIFO is deliberately NOT cleared: edges
+        /// already accepted are data, and dropping them because the slot
+        /// map changed would turn a configuration change into data
+        /// loss.</summary>
+        public void ReleaseAll()
+        {
+            for (int i = 0; i < MaxSlots; i++) _slots[i] = null;
+        }
+
         /// <summary>Drain the FIFO for one time slice, round-robin across
         /// the live slots, resuming at the slot the last call stopped on.
         /// Returns the edges dispatched.

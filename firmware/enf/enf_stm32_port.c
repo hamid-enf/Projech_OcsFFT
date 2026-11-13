@@ -3071,6 +3071,25 @@ ENF_STATIC_ASSERT(ENF_SDRAM_TENANTS_BYTES < ENF_SDRAM_BYTES,
 ENF_STATIC_ASSERT(ENF_SDRAM_FREE_BYTES > 31u * 1024u * 1024u,
                   sdram_headroom_is_the_finding);
 
+/* ---- R1 region 6 (R682e): the bank's SIZE is now its GEOMETRY.
+ * `32 MiB` used to be a literal in enf.h that nothing compared to the
+ * pin map it came from. It is now derived from the width, the rows,
+ * the columns and the banks, so these three asserts are the whole
+ * chain: the geometry is one the FMC can be programmed with, it
+ * produces the size the board reports to the host over
+ * ENF_TAG_SDRAM_BYTES, and the window ENF_IN_SDRAM admits is exactly
+ * that size and not a byte more. (The pointer form of the last law
+ * cannot live here - a cast integer is not a constant expression - so
+ * it is a run-time check in tests/test_host.c instead.) */
+ENF_STATIC_ASSERT(ENF_SDRAM_BUS_BITS == 8u || ENF_SDRAM_BUS_BITS == 16u
+                  || ENF_SDRAM_BUS_BITS == 32u,
+                  sdram_width_is_one_the_fmc_can_drive);
+ENF_STATIC_ASSERT(ENF_SDRAM_BYTES == 32u * 1024u * 1024u,
+                  sdram_geometry_yields_the_reported_size);
+ENF_STATIC_ASSERT(ENF_SDRAM_BASE + ENF_SDRAM_BYTES > ENF_SDRAM_BASE
+                  && ENF_SDRAM_BASE + ENF_SDRAM_BYTES <= 0xD0000000u,
+                  sdram_window_fits_the_sdne0_aperture);
+
 ENF_STATIC_ASSERT(sizeof(la_rle_word) + sizeof(la_rle_run) == LA_RLE_Q_BYTES,
                   la_rle_q_is_256k_in_sdram);
 #define LA_DIRECT_MAX_RATE 2000000u

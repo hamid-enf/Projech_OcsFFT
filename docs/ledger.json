@@ -7,23 +7,23 @@
   {
    "id": 1,
    "name": "Scope",
-   "done": 21,
-   "open": 4,
-   "queued": 2
+   "done": 23,
+   "open": 3,
+   "queued": 1
   },
   {
    "id": 2,
    "name": "Mixed / Measurement / Signal Lab",
-   "done": 59,
+   "done": 61,
    "open": 0,
-   "queued": 2
+   "queued": 0
   },
   {
    "id": 3,
    "name": "LA / Digital Output / offload",
-   "done": 57,
+   "done": 61,
    "open": 0,
-   "queued": 18
+   "queued": 14
   }
  ],
  "closed": [
@@ -461,6 +461,46 @@
    "row": "SL-33",
    "front": 2,
    "witness": "check_r673_catch_clause_order"
+  },
+  {
+   "row": "F1",
+   "front": 1,
+   "witness": "tools/mirrors/mirror_r682e_consumers.py section F1"
+  },
+  {
+   "row": "R1",
+   "front": 1,
+   "witness": "check_r682e_sdram_size_matches_the_pin_map + firmware/enf/tests/run.sh 696/696"
+  },
+  {
+   "row": "SL-23",
+   "front": 2,
+   "witness": "tools/mirrors/mirror_r681_sl23_retest.py 64/0, wired into the battery"
+  },
+  {
+   "row": "SL-31",
+   "front": 2,
+   "witness": "tools/mirrors/mirror_r682e_consumers.py section SL-31"
+  },
+  {
+   "row": "B-2",
+   "front": 3,
+   "witness": "tools/mirrors/mirror_r682e_consumers.py section B-2"
+  },
+  {
+   "row": "B06",
+   "front": 3,
+   "witness": "tools/mirrors/mirror_r682e_consumers.py section B06"
+  },
+  {
+   "row": "B14",
+   "front": 3,
+   "witness": "tools/mirrors/mirror_r682e_consumers.py section B14"
+  },
+  {
+   "row": "B18",
+   "front": 3,
+   "witness": "tools/mirrors/mirror_r682e_consumers.py section B18"
   }
  ],
  "disputed": [
@@ -1692,6 +1732,79 @@
    "why_not_closed": "Already DONE since R667; this round changed no status. Its opening sentence, R647's verdict, is now dated so the cell and its own prose stop disagreeing.",
    "evidence": "tools/mirrors/mirror_r682d_verdicts.py law R3.MS-03",
    "narrative": "Recorded so a future reader does not mistake the edit for a re-close."
+  },
+  {
+   "round": "R682e",
+   "row": "F1",
+   "front": 1,
+   "closes": true,
+   "evidence": "tools/mirrors/mirror_r682e_consumers.py section F1",
+   "narrative": "Pacing and the A/B measurement were the two asks never shipped. Full rate until the index has AGREED LeiProvingFrames times (refusals do not count towards proving), then one frame in LeiPacedInterval, with the declined frames counted. Both folds are timed over the same window and the index pays for its own straddler fallback."
+  },
+  {
+   "round": "R682e",
+   "row": "R1",
+   "front": 1,
+   "closes": true,
+   "evidence": "check_r682e_sdram_size_matches_the_pin_map + firmware/enf/tests/run.sh 696/696",
+   "narrative": "Region six, the SDRAM width, needed neither the datasheet nor the board: the .ioc pin map states it (D0..D15 with both byte lanes, A0..A12, BA0/BA1) and the firmware states it again by excluding those pins from the logic lanes. 32 MiB is now DERIVED from that geometry and static_checks re-derives all four numbers from the pin map. The reading also found that FMC.IPParameters records neither the width, the rows nor the banks."
+  },
+  {
+   "round": "R682e",
+   "row": "SL-23",
+   "front": 2,
+   "closes": true,
+   "evidence": "tools/mirrors/mirror_r681_sl23_retest.py 64/0, wired into the battery",
+   "narrative": "All three components were retested against references outside the product and the retest is wired into the battery. \"It measures the math, not the device\" is a category error for SpeakerEngine, FftMetrics and SignalGenerator, which are the math; the one bad finding (3.4 dB image suppression) is reported in SignalLabWindow rather than hidden."
+  },
+  {
+   "round": "R682e",
+   "row": "SL-31",
+   "front": 2,
+   "closes": true,
+   "evidence": "tools/mirrors/mirror_r682e_consumers.py section SL-31",
+   "narrative": "The presets/UI half was finally read and held a second defect: the player printed the pre-R681 tolerance rule, telling a student \"(exact match)\" about a step the grader accepted a band for. One LabTolerance function now serves the sentence and the arithmetic."
+  },
+  {
+   "round": "R682e",
+   "row": "B-2",
+   "front": 3,
+   "closes": true,
+   "evidence": "tools/mirrors/mirror_r682e_consumers.py section B-2",
+   "narrative": "Admission now goes through LogicDecodeScheduler.TryAdmit, which calls the firmware budget rather than a copy of it, and the FIFO is fed from the edge store so DroppedEdges is counted rather than inferred from missing rows."
+  },
+  {
+   "round": "R682e",
+   "row": "B06",
+   "front": 3,
+   "closes": true,
+   "evidence": "tools/mirrors/mirror_r682e_consumers.py section B06",
+   "narrative": "The coverage line described the last decode window; it now describes the whole stream through IncrementalDecodeSession, and the span the plan never reached is recorded as a gap, not as coverage."
+  },
+  {
+   "round": "R682e",
+   "row": "B14",
+   "front": 3,
+   "closes": true,
+   "evidence": "tools/mirrors/mirror_r682e_consumers.py section B14",
+   "narrative": "R681 built the 0x27 caps exchange and the product never called it. The encoder path now negotiates once per connection and refuses a table the board has said it will not store; an un-negotiated board keeps the old path byte for byte."
+  },
+  {
+   "round": "R682e",
+   "row": "B18",
+   "front": 3,
+   "closes": true,
+   "evidence": "tools/mirrors/mirror_r682e_consumers.py section B18",
+   "narrative": "The C7 inequality was answered by giving the pyramid real transition counts, merged by addition. DensityProfile returns null rather than approximating when a bucket would straddle a column, and the product falls back to the per-sample fold behind three guards."
+  },
+  {
+   "round": "R682e",
+   "row": "B-4",
+   "front": 3,
+   "closes": false,
+   "why_not_closed": "The wire, the firmware half and now the product consumer all exist, but no physical board has ever answered 0x27. That is the row's own condition and this sandbox cannot meet it.",
+   "evidence": "tools/mirrors/mirror_r681_encoder_wire.py 119/0; B14 ships the host consumer",
+   "narrative": "Named as board-blocked rather than quietly counted."
   }
  ],
  "baseline_history": {

@@ -20115,12 +20115,29 @@ def check_r681_lab_grader_has_an_absolute_tolerance():
     if "public double ToleranceAbsolute;" not in body:
         problems.append("LabStep.ToleranceAbsolute is gone")
 
-    # The wider of the two, and inclusive.
-    if re.search(r"if \(step\.ToleranceAbsolute > band\)\s*\{\s*band = step\.ToleranceAbsolute;",
-                 body) is None:
+    # The wider of the two, and inclusive. R682e SUPERSEDES the old
+    # pattern (an `if (step.ToleranceAbsolute > band)` inside Grade)
+    # and is STRICTER: SL-31's second half found the rule was ALSO
+    # written out in LabPlayerWindow, where it still described the
+    # pre-R681 relative-only band, so a step could tell a student
+    # "(exact match)" and then accept a floor. The max now lives in
+    # ONE function and the player reads its sentence from the same
+    # place. What did not change: the band is still the wider of the
+    # two, and still inclusive.
+    if re.search(r"return step\.ToleranceAbsolute > band \? "
+                 r"step\.ToleranceAbsolute : band;", body) is None:
         problems.append("the grader no longer takes the WIDER of the relative "
                         "and absolute bands, so the absolute entry is not a "
                         "floor")
+    if "public static double BandFor(LabStep step)" not in body:
+        problems.append("LabTolerance.BandFor is gone; the band must "
+                        "be computed in one place or the sentence the "
+                        "student reads can drift from the arithmetic "
+                        "again")
+    if "double band = LabTolerance.BandFor(step);" not in body:
+        problems.append("Grade no longer calls LabTolerance.BandFor, "
+                        "so the grader and the player can disagree "
+                        "again")
     if "Math.Abs(value - step.ExpectedValue) <= band" not in body:
         problems.append("the grader's comparison is no longer inclusive "
                         "against the combined band")
@@ -46780,7 +46797,16 @@ def check_stm32_la_porth_profile():
             # single-pass decode paths share (InvokeDecoder).
             "parallel.Decode(capture, config, availableLanes)",
             "DecodePlanned(job.Decoder, job.Parallel, job.LiveSpi,",
-            "_rawSegmentStarts, ActiveLaneMask32())",
+            # R682e SUPERSEDES the old pin "_rawSegmentStarts,
+            # ActiveLaneMask32())" and is STRICTER, not laxer. B18 added a
+            # second renderer for the same bars, and its preconditions are
+            # tested against the lane mask -- so the mask is read ONCE into
+            # a local and that one value both gates the pyramid path and is
+            # passed to the per-sample fold. Pinning the call to the local
+            # proves the two cannot be given different masks; the old pin
+            # only proved the method's name appeared.
+            "uint laneMask = ActiveLaneMask32();",
+            "_rawSegmentStarts, laneMask);",
             "Words = haveInput ? _rawWords : _capture.Words",
             "bool unknownGroupTopology = !LogicLaws.IsStm32BoardProfile(caps);",
             "PortHOnlyButton.Content = unknownGroupTopology ?",
@@ -52549,6 +52575,118 @@ def check_r682d_ledger_reconciles():
     return []
 
 
+def check_r682e_sdram_size_matches_the_pin_map():
+    """R1 region 6: the SDRAM width, parked six rounds behind "needs the
+    datasheet and the board". The .ioc states it -- D0..D15 with both
+    byte lanes and nothing above D15, A0..A12, BA0/BA1, and the column
+    count CubeMX records -- and enf.h now DERIVES 32 MiB from those four
+    numbers instead of repeating the literal beside them. This is the
+    comparison: the pin map is re-read here, and the macros must match
+    what it says. It also reports the reading's real finding, that
+    FMC.IPParameters omits the three fields that decide the size."""
+    ioc = os.path.join(ROOT, "firmware", "cube", "projeh_ocs_fft.ioc")
+    header = os.path.join(ROOT, "firmware", "enf", "enf.h")
+    for path in (ioc, header):
+        if not os.path.exists(path):
+            return ["%s must exist" % path]
+    text = open(ioc, "r", encoding="utf-8", errors="replace").read()
+    enf = open(header, "r", encoding="utf-8-sig").read()
+    problems = []
+
+    data = sorted(int(m) for m in
+                  set(re.findall(r"\bFMC_D(\d+)(?:_DA\d+)?\b", text)))
+    addr = sorted(int(m) for m in set(re.findall(r"\bFMC_A(\d+)\b", text)))
+    banks = sorted(int(m) for m in set(re.findall(r"\bFMC_BA(\d+)\b", text)))
+    lanes = sorted(int(m) for m in set(re.findall(r"\bFMC_NBL(\d+)\b", text)))
+
+    # the data bus must be a contiguous D0..Dn, or counting it is a guess
+    if not data or data != list(range(len(data))):
+        problems.append("the .ioc's FMC data pins are not a contiguous "
+                        "D0..Dn span: %r" % (data,))
+    bus_bits = len(data)
+    if lanes and len(lanes) * 8 != bus_bits:
+        problems.append("%d byte-lane strobes (NBL) cannot drive a %d-bit "
+                        "bus" % (len(lanes), bus_bits))
+    # The row count is how many address lines the part is given. The top
+    # address pins are REPURPOSED as the bank selects -- the .ioc spells
+    # that out as `SH.FMC_A14_BA0` -- so those pins are named here and
+    # subtracted, rather than guessed at by their number.
+    as_banks = set(int(m) for m in
+                   re.findall(r"SH\.FMC_A(\d+)_BA\d+\b", text))
+    row_bits = len([a for a in addr if a not in as_banks])
+    bank_count = 1 << len(banks)
+
+    col = re.search(r"FMC\.ColumnBitsNumber1=FMC_SDRAM_COLUMN_BITS_NUM_(\d+)",
+                    text)
+    if col is None:
+        problems.append("the .ioc no longer states FMC.ColumnBitsNumber1")
+        col_bits = 0
+    else:
+        col_bits = int(col.group(1))
+
+    def macro(name):
+        hit = re.search(r"#define\s+%s\s+(\d+)u" % name, enf)
+        return int(hit.group(1)) if hit else None
+
+    for name, want in (("ENF_SDRAM_BUS_BITS", bus_bits),
+                       ("ENF_SDRAM_ROW_BITS", row_bits),
+                       ("ENF_SDRAM_COL_BITS", col_bits),
+                       ("ENF_SDRAM_BANKS", bank_count)):
+        got = macro(name)
+        if got is None:
+            problems.append("enf.h must define %s, so the size stays tied "
+                            "to the wiring" % name)
+        elif got != want:
+            problems.append("%s is %r but the .ioc pin map says %r"
+                            % (name, got, want))
+
+    # ...and the size must be the product of them, not a literal
+    if re.search(r"#define\s+ENF_SDRAM_BYTES\s+\(\d+u\s*\*", enf):
+        problems.append("ENF_SDRAM_BYTES is a literal again; derive it "
+                        "from the geometry or the pin map means nothing")
+    for term in ("ENF_SDRAM_ROW_BITS", "ENF_SDRAM_COL_BITS",
+                 "ENF_SDRAM_BANKS", "ENF_SDRAM_BUS_BITS"):
+        if term not in enf.split("#define ENF_SDRAM_BYTES")[-1][:400]:
+            problems.append("ENF_SDRAM_BYTES does not derive from %s" % term)
+
+    if bus_bits and row_bits and col_bits:
+        size = (1 << row_bits) * (1 << col_bits) * bank_count * (bus_bits // 8)
+        if size != 32 * 1024 * 1024:
+            problems.append("the pin map now describes a %d-byte bank; "
+                            "enf.h, the GET_INFO tag and the linker "
+                            "fragment all still say 32 MiB" % size)
+
+    # the finding itself: the three fields that decide the size are the
+    # three CubeMX does not record, so a regeneration can change them
+    params = re.search(r"FMC\.IPParameters=([^\r\n]*)", text)
+    if params is None:
+        problems.append("the .ioc no longer has an FMC.IPParameters line")
+    else:
+        recorded = set(params.group(1).split(","))
+        for field in ("MemoryDataWidth1", "RowBitsNumber1",
+                      "InternalBankNumber1"):
+            if field in recorded:
+                problems.append(
+                    "%s is now recorded in FMC.IPParameters -- good news, "
+                    "but enf.h's R1 region-6 block says it is NOT, and a "
+                    "comment that has stopped being true is the defect "
+                    "this round was closing" % field)
+    return problems
+
+
+def check_r682e_consumers():
+    """R682e: F1, B-2, B06, B14, B18 and SL-31. Five of them were open
+    for one reason -- the Core class had no caller in OcsFFT.App -- and
+    the sixth was open because half of it had never been read. The
+    mirror holds the pacing and A/B laws, the scheduler and FIFO laws,
+    the session's gap law, the caps-before-upload laws, the pyramid's
+    two oracles (bucket-for-bucket equality with the per-sample fold,
+    and a read count that does not grow with the capture), and the one
+    tolerance band the grader and the player now share."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r682e_consumers.py"))
+
+
 CHECKS.extend([
     ("R670 THE BATTERY HAD A COMPILER ALL ALONG. For 669 rounds "
      "firmware/enf was checked by reading it -- the discipline the C# "
@@ -52873,6 +53011,12 @@ CHECKS.extend([
      check_r682d_no_cell_contradicts_itself),
     ("R682d: the ledger still reconciles with the book it summarises",
      check_r682d_ledger_reconciles),
+    ("R682e (R1 region 6): the SDRAM size is derived from the .ioc pin "
+     "map, not repeated beside it",
+     check_r682e_sdram_size_matches_the_pin_map),
+    ("R682e: the five rows that were waiting on a product consumer now "
+     "have one, and each consumer is attacked with a mutant",
+     check_r682e_consumers),
 ])
 
 

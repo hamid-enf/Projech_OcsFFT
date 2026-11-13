@@ -122,14 +122,33 @@ def main():
     # the one the linker was asked - so the header is the authority and
     # this reads it rather than restating it.
     base = re.search(r"define\s+ENF_SDRAM_BASE\s+(0x[0-9A-Fa-f]+)", hdr)
-    size = re.search(r"define\s+ENF_SDRAM_BYTES\s+\(([^)]*)\)", hdr)
     bank_base = int(base.group(1), 16) if base else None
     bank_len = None
-    if size:
-        try:
-            bank_len = int(eval(size.group(1).replace("u", "")))  # noqa: S307
-        except Exception:
-            bank_len = None
+    # R682e: the header stopped spelling the size as a literal. R1's last
+    # unread region was "the SDRAM width", and the answer was already in
+    # the project's own pin map, so enf.h now DERIVES the size from the
+    # geometry (bus bits, row bits, column bits, banks) instead of
+    # repeating 32 MiB beside it. This reader follows it there rather
+    # than hard-coding the number back - the header is still the
+    # authority, it just states the number one level further down.
+    geometry = {}
+    for macro in ("ENF_SDRAM_BUS_BITS", "ENF_SDRAM_ROW_BITS",
+                  "ENF_SDRAM_COL_BITS", "ENF_SDRAM_BANKS"):
+        hit = re.search(r"define\s+%s\s+(\d+)u" % macro, hdr)
+        if hit:
+            geometry[macro] = int(hit.group(1))
+    if len(geometry) == 4:
+        bank_len = ((1 << geometry["ENF_SDRAM_ROW_BITS"])
+                    * (1 << geometry["ENF_SDRAM_COL_BITS"])
+                    * geometry["ENF_SDRAM_BANKS"]
+                    * (geometry["ENF_SDRAM_BUS_BITS"] // 8))
+    else:
+        size = re.search(r"define\s+ENF_SDRAM_BYTES\s+\(([^)]*)\)", hdr)
+        if size:
+            try:
+                bank_len = int(eval(size.group(1).replace("u", "")))  # noqa: S307
+            except Exception:
+                bank_len = None
     if bank_base is None or bank_len is None:
         err("enf.h no longer names ENF_SDRAM_BASE/ENF_SDRAM_BYTES - this "
             "check reads the bank from the header on purpose; without them "

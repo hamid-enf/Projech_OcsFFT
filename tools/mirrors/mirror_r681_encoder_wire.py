@@ -415,9 +415,20 @@ check(passes_new(0.001, 0.0, 0.0, 0.001), "the absolute band is not inclusive")
 
 # The shipped code must do all of it.
 check("ToleranceAbsolute" in LAB_SRC, "LabStep.ToleranceAbsolute is gone")
-check(re.search(r"if \(step\.ToleranceAbsolute > band\)\s*\{\s*band = step\.ToleranceAbsolute;",
-                LAB_SRC) is not None,
+# R682e: the max moved into LabTolerance.BandFor and did not change.
+# It moved because SL-31's other half -- the player -- was still
+# printing the pre-R681 rule, so the band is computed once now and
+# described from the same function. This law follows it: the
+# arithmetic pinned is identical, and the two extra lines make the
+# single source mandatory.
+check(re.search(r"return step\.ToleranceAbsolute > band \? "
+                r"step\.ToleranceAbsolute : band;", LAB_SRC) is not None,
       "the grader no longer takes the WIDER of the two bands")
+check("public static double BandFor(LabStep step)" in LAB_SRC,
+      "LabTolerance.BandFor is gone -- the band must have one home")
+check("double band = LabTolerance.BandFor(step);" in LAB_SRC,
+      "Grade no longer calls BandFor, so the student's sentence and "
+      "the grader's arithmetic can part company again")
 check(re.search(r"Math\.Abs\(value - step\.ExpectedValue\) <= band", LAB_SRC) is not None,
       "the grader's comparison is no longer inclusive against the band")
 check("step.ExpectedValue == 0.0 && step.ToleranceAbsolute <= 0.0" in LAB_SRC,

@@ -540,7 +540,62 @@ typedef struct {
                                       * |pwm(bit4)|pattern(bit7)|comp_pair(bit8)
                                       * — R148/R151 */
 #define ENF_SDRAM_BASE       0xC0000000u  /* FMC SDRAM Bank 1 (SDNE0) */
-#define ENF_SDRAM_BYTES      (32u * 1024u * 1024u)
+
+/* ---- R1 region 6 (R682e): THE WIDTH, READ OFF THE PRODUCT'S OWN WIRING
+ *
+ * The row asked for the SDRAM width and every round so far answered
+ * "that needs the datasheet and the board". It does not. The width is
+ * already stated, twice, inside this repository, and `32 MiB` was
+ * sitting here as a bare literal that neither statement was ever
+ * checked against.
+ *
+ * WHERE THE WIDTH IS WRITTEN DOWN (firmware/cube/projeh_ocs_fft.ioc):
+ *   - the data bus is FMC_D0..FMC_D15 and NOTHING ABOVE D15, with both
+ *     byte lanes FMC_NBL0/FMC_NBL1 assigned  -> 16 data bits;
+ *   - the address bus is FMC_A0..FMC_A12     -> 13 row bits;
+ *   - FMC_A14_BA0 and FMC_A15_BA1 are wired as FMC_BA0/FMC_BA1 (the
+ *     .ioc calls the mode `FourSdramBanks1`) -> 4 internal banks;
+ *   - FMC.ColumnBitsNumber1 = FMC_SDRAM_COLUMN_BITS_NUM_9 -> 9 column
+ *     bits. (This one IS in FMC.IPParameters; see the warning below.)
+ *
+ * AND THE SECOND STATEMENT, independent of the .ioc: this firmware
+ * refuses to drive PD0/PD1/PD8..PD10/PD14/PD15 because they are the
+ * SDRAM data pins (enf.h "FMC SDRAM and are untouched", the logic
+ * capture's pin map, and the port's own mask). Those seven plus
+ * PE7..PE15 are exactly a 16-bit bus. A 32-bit part would have to
+ * claim sixteen more pins that this firmware hands to other engines.
+ *
+ * SO THE SIZE IS NOT A GUESS:
+ *   2^13 rows * 2^9 columns * 4 banks * 2 bytes = 33,554,432 = 32 MiB,
+ * which is the number that was already here - now derived from the
+ * wiring instead of repeated next to it. (For the record this geometry
+ * is a 256 Mbit x16 part; the datasheet would TELL us the same thing,
+ * which is why not having it was never the blocker.)
+ *
+ * WHAT THE READING FOUND, AND IT IS NOT NOTHING: `FMC.IPParameters` in
+ * the .ioc lists seventeen parameters - every timing, plus the column
+ * bits - and does NOT list MemoryDataWidth, RowBitsNumber or
+ * InternalBankNumber. The three fields that decide how many bytes
+ * exist are the three CubeMX is not recording, so they are whatever
+ * the generator's defaults are on the day somebody regenerates. The
+ * bank the firmware believes in is therefore held together by a .ioc
+ * that does not state it and a literal here that nothing compared to
+ * anything. This block is the comparison. tools/static_checks.py
+ * re-derives all four numbers FROM the .ioc pin map and fails if they
+ * drift from these macros.
+ *
+ * STILL OWED TO THE BOARD (named, not counted): that the part fitted to
+ * a given unit is the one the pin map describes, and the region origin
+ * in the Cube linker template (0xC0100000 - one megabyte high, see
+ * firmware/enf/enf_sdram.ld and docs/HW_TEMPLATE_REVIEW.md). Neither is
+ * a width question. */
+#define ENF_SDRAM_BUS_BITS   16u   /* FMC_D0..D15, NBL0+NBL1  */
+#define ENF_SDRAM_ROW_BITS   13u   /* FMC_A0..A12             */
+#define ENF_SDRAM_COL_BITS    9u   /* FMC.ColumnBitsNumber1   */
+#define ENF_SDRAM_BANKS       4u   /* FMC_BA0, FMC_BA1        */
+#define ENF_SDRAM_BYTES \
+    ((1u << ENF_SDRAM_ROW_BITS) * (1u << ENF_SDRAM_COL_BITS) \
+     * ENF_SDRAM_BANKS * (ENF_SDRAM_BUS_BITS / 8u))
 
 /* ---- B12 (R662): THE WHOLE TENANCY, IN ONE PLACE ---------------------
  *

@@ -1572,10 +1572,79 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        /// <summary>
+        /// R682e (B14): ask the board what its pattern wire can do, once,
+        /// before anything is uploaded to it.
+        ///
+        /// <para>R681 built the 0x27 negotiation and proved it in both
+        /// directions, and the product never called it: every upload went
+        /// out on the host's pre-R681 ASSUMPTIONS. That is the whole of
+        /// what this row was still waiting for.</para>
+        ///
+        /// <para>Backward compatibility is the default, not a special
+        /// case. A board that answers ST_BAD_CMD is a board that has
+        /// never been asked, and GetEncoderCaps hands back
+        /// EnfEncoderCaps.Legacy() with Negotiated = false -- exactly the
+        /// contract this code already ran under. Nothing an old board can
+        /// do gets harder; only the claims a NEW board refuses get
+        /// caught, and caught HERE, before a table the board will not
+        /// store drives half a waveform.</para>
+        /// </summary>
+        private EnfEncoderCaps NegotiateEncoderCapsR682e(EnfDevice board)
+        {
+            if (board == null) return null;
+            try
+            {
+                return board.GetEncoderCaps();
+            }
+            catch (Exception ex)
+            {
+                // A refused negotiation is a refused upload: continuing on
+                // assumptions is what this row exists to stop. The caller
+                // turns a null into a visible failure rather than a quiet
+                // fallback.
+                Enf.OcsFFT.Core.Log.Warn("Encoder caps negotiation failed: " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>R682e (B14): the board's own limits, applied. Returns
+        /// null when the upload may proceed, or the reason it may
+        /// not.</summary>
+        private static string RefuseAgainstEncoderCapsR682e(
+            EnfEncoderCaps caps, int points, bool holdStart, int repeatCount)
+        {
+            if (caps == null) return null;   // never negotiated: legacy path
+            if (caps.MaxPoints > 0 && points > caps.MaxPoints)
+            {
+                return "the board stores at most "
+                    + caps.MaxPoints.ToString(CultureInfo.InvariantCulture)
+                    + " pattern points and this segment needs "
+                    + points.ToString(CultureInfo.InvariantCulture);
+            }
+            if (holdStart && caps.Negotiated && !caps.SupportsHeldStart)
+            {
+                return "this board does not support a held start, so the "
+                    + "wires cannot be released together";
+            }
+            if (repeatCount > 1 && caps.Negotiated && !caps.SupportsFiniteRepeat)
+            {
+                return "this board does not support a finite hardware "
+                    + "repeat, so a burst of "
+                    + repeatCount.ToString(CultureInfo.InvariantCulture)
+                    + " would run forever";
+            }
+            return null;
+        }
+
         private bool FireHardwareBurstSegment(EnfDevice board, CompiledProtocolPlan plan, ProtocolBurstSegment seg)
         {
             bool multiWire = plan.Outputs.Length > 1;
             byte syncMask = 0;
+            // R682e (B14): negotiate BEFORE the first upload of the segment.
+            // GetEncoderCaps caches per connection, so this is one command
+            // on the first segment and a field read on every one after.
+            EnfEncoderCaps encoderCaps = NegotiateEncoderCapsR682e(board);
             if (multiWire)
             {
                 // The wire command carries exactly eight bits. Validate the
@@ -1606,6 +1675,13 @@ namespace Enf.OcsFFT.App.Views
                     RepeatCount = seg.HardwareRepeatCount,
                     HoldStart = multiWire
                 };
+                string refusal = RefuseAgainstEncoderCapsR682e(
+                    encoderCaps, ccrTable.Length, multiWire, seg.HardwareRepeatCount);
+                if (refusal != null)
+                {
+                    throw new InvalidOperationException(
+                        "The pattern was not uploaded: " + refusal + ".");
+                }
                 board.SetPwmPatternEx(req, ccrTable);
             }
             if (multiWire)

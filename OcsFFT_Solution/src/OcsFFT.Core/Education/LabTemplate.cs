@@ -6,9 +6,17 @@
 //   \u00b7 instruction  \u2014 shown to the student, not graded (Points 0);
 //   \u00b7 question     \u2014 multiple choice (Choices + CorrectIndex);
 //   \u00b7 measurement  \u2014 the student enters THEIR measured/computed
-//     value; graded by RELATIVE tolerance, INCLUSIVE on the boundary:
-//     |value \u2212 expected| <= tolerancePercent/100 \u00d7 |expected|
-//     (tolerance 0 = exact match only; documented).
+//     value; graded by the band in LabTolerance.BandFor, INCLUSIVE on
+//     the boundary: |value \u2212 expected| <= band, where the band is
+//     the WIDER of tolerancePercent/100 \u00d7 |expected| and
+//     ToleranceAbsolute (R681 \u2014 so an expected value of zero stops
+//     having a band of zero width). Tolerance 0 with no absolute floor
+//     is still exact-match-only.
+//     R682e: this paragraph, the grader and the sentence the player
+//     shows the student were THREE statements of one rule and only the
+//     grader got updated in R681 \u2014 which is how a step could
+//     announce "(exact match)" and then accept a millivolt. There is
+//     one function now, and the other two call it.
 // Grading: Pass / Fail / NotAnswered (an unanswered step is NEVER a
 // silent zero-fail \u2014 it is counted separately); instructions grade
 // "Info". Score = earned/total over GRADED steps only; a template with
@@ -374,6 +382,60 @@ namespace Enf.OcsFFT.Core.Education
         public int NotAnsweredCount;
     }
 
+    /// <summary>R682e (SL-31): the accept band, in one place.
+    ///
+    /// <para>R681 made the band the WIDER of the relative and the
+    /// absolute tolerance so that an expected value of zero stops having
+    /// a band of zero width. It changed the grader and nothing else, and
+    /// the player kept printing the OLD rule to the student: a step with
+    /// TolerancePercent = 0 and an absolute floor still announced
+    /// "(exact match)" while the grader quietly accepted anything inside
+    /// the floor.</para>
+    ///
+    /// <para>A rule stated in one place and applied in another is two
+    /// rules. This is the one, and both the grader and the player now
+    /// call it — so the sentence the student reads cannot drift from the
+    /// arithmetic that marks them.</para>
+    /// </summary>
+    public static class LabTolerance
+    {
+        /// <summary>Half-width of the accepted interval around
+        /// <see cref="LabStep.ExpectedValue"/>, in the step's own
+        /// units.</summary>
+        public static double BandFor(LabStep step)
+        {
+            if (step == null) throw new ArgumentNullException("step");
+            double band = step.TolerancePercent / 100.0
+                * Math.Abs(step.ExpectedValue);
+            return step.ToleranceAbsolute > band ? step.ToleranceAbsolute : band;
+        }
+
+        /// <summary>The same band, as the sentence the student is shown.
+        /// It names whichever tolerance actually decides the step, because
+        /// quoting the percentage of a zero reference tells them
+        /// nothing.</summary>
+        public static string Describe(LabStep step)
+        {
+            if (step == null) throw new ArgumentNullException("step");
+            double band = BandFor(step);
+            string unit = string.IsNullOrEmpty(step.Unit) ? "" : " " + step.Unit;
+            if (band <= 0.0)
+            {
+                return "Accepted only on an exact match.";
+            }
+            double relative = step.TolerancePercent / 100.0
+                * Math.Abs(step.ExpectedValue);
+            string which = step.ToleranceAbsolute > relative
+                ? " (an absolute floor, not a percentage of the reference)"
+                : " (\u00b1" + step.TolerancePercent.ToString("0.###",
+                      System.Globalization.CultureInfo.InvariantCulture)
+                  + " % of the reference)";
+            return "Accepted within \u00b1" + band.ToString("0.###",
+                       System.Globalization.CultureInfo.InvariantCulture)
+                + unit + which + ".";
+        }
+    }
+
     /// <summary>Grade a session against a lab template.</summary>
     public static class LabGrader
     {
@@ -446,12 +508,9 @@ namespace Enf.OcsFFT.Core.Education
                         // preferring one) means the absolute entry is a
                         // FLOOR: it rescues the expected-zero case without
                         // ever narrowing a band an author already has.
-                        double band = step.TolerancePercent / 100.0
-                            * Math.Abs(step.ExpectedValue);
-                        if (step.ToleranceAbsolute > band)
-                        {
-                            band = step.ToleranceAbsolute;
-                        }
+                        // R682e: and it is computed ONCE, where the player
+                        // reads it from too.
+                        double band = LabTolerance.BandFor(step);
                         correct = Math.Abs(value - step.ExpectedValue) <= band;
                     }
                     else

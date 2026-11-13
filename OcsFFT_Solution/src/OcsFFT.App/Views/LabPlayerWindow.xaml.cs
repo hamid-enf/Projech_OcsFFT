@@ -187,9 +187,13 @@ namespace Enf.OcsFFT.App.Views
                 AnswerPanel.Children.Add(row);
                 AnswerPanel.Children.Add(new TextBlock
                 {
-                    Text = "Accepted within ±" + step.TolerancePercent.ToString("0.###",
-                        CultureInfo.InvariantCulture) + " % of the reference"
-                        + (step.TolerancePercent == 0 ? " (exact match)." : "."),
+                    // R682e (SL-31): the sentence comes from the SAME
+                    // function the grader marks with. It used to be
+                    // written out here, and after R681 widened the band to
+                    // include an absolute floor this line was telling a
+                    // student "exact match" about a step that accepted a
+                    // whole millivolt either way.
+                    Text = LabTolerance.Describe(step),
                     FontSize = 10.5,
                     Margin = new Thickness(0, 6, 0, 0),
                     Foreground = DimBrush

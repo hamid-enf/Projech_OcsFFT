@@ -124,6 +124,15 @@ def consumer_laws(text):
         "readonly_words": "words[" not in body,
         # The lane counts must already exist when the census runs.
         "ordering": (lane != "" and "_lastLaneEdgeCounts = counts;" in lane),
+        # R682e: and the census -- which BUILDS the store and the pyramid
+        # -- must run before the density profile that may be rendered
+        # from that pyramid. The hoist out of the header string is not
+        # cosmetic; it is the dependency.
+        "built_before_read": (
+            0 < publish.find("string census = " + CALL + ";")
+            < publish.find("_edgePyramid.DensityProfile(")),
+        # ...and what it computed still reaches the user.
+        "published": "+ census" in publish,
     }
 
 
@@ -140,9 +149,18 @@ def part_one():
 
     # --- mutation controls: break it, and the law must notice -----------
     mutants = [
+        # R682e moved this call. It used to be the tail of the header
+        # string; B18's profile is rendered FROM the pyramid the census
+        # builds, so the census now runs FIRST into a local and the
+        # header appends that local. The mutant follows it: the law is
+        # the same one (nothing calls the census => the store is not in
+        # the product), and the ordering law below guards the move.
         ("call removed",
-         mutate(text, "\n                    + " + CALL + ";", ";"),
+         mutate(text, "string census = " + CALL + ";", "string census = \"\";"),
          "called"),
+        ("census computed but never shown",
+         mutate(text, "\n                    + census", ""),
+         "published"),
         ("store rebuilt per record (pooling can never hit)",
          mutate(text, "private readonly LogicEdgeStore _edgeStore",
                 "private LogicEdgeStore _edgeStore"),
@@ -280,7 +298,11 @@ def part_two():
 
     # The honest limit, stated as a law so it cannot be forgotten: the
     # pyramid's per-bucket CHANGED MASK is not the navigator's per-bucket
-    # TRANSITION COUNT, which is why B18 stays open.
+    # TRANSITION COUNT. R682d kept B18 open on this measurement; R682e
+    # closed it the only way this law allows -- by giving the pyramid a
+    # real transition count (merged by ADDITION, since OR loses every
+    # transition after the first) rather than letting the mask stand in
+    # for one. The inequality below is still true and still enforced.
     bucket = words[0:256]
     changed_mask = 0
     prev = bucket[0]
@@ -293,7 +315,8 @@ def part_two():
     law("C7 a bucket's changed-mask cannot yield its transition count",
         bin(changed_mask).count("1") != transitions,
         "mask has %d lanes set, the bucket holds %d transitions -- B18's "
-        "render needs the count, so B18 stays open"
+        "render needs the COUNT, which is why R682e gave the pyramid one "
+        "instead of substituting the mask"
         % (bin(changed_mask).count("1"), transitions))
 
 

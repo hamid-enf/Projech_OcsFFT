@@ -3706,6 +3706,54 @@ static void r662_b12_pool_tests(void)
           && ENF_SDRAM_FREE_BYTES == 32718848u
           && ENF_SDRAM_TENANTS_BYTES * 40u < ENF_SDRAM_BYTES);
 
+    /* ---- 1b. R1 region 6 (R682e): the width, and what it buys ------
+     *
+     * The row's last unread region was "the SDRAM width", parked for
+     * six rounds behind "needs the datasheet and the board". The .ioc
+     * pin map answers it: D0..D15 with both byte lanes and nothing
+     * above D15 is a 16-bit bus; A0..A12 is 13 row bits; BA0/BA1 is
+     * four banks; the column count is the one parameter CubeMX
+     * actually records. Those four numbers ARE the size, and the size
+     * is what the board tells the host it has. */
+    check("R682e R1.6: 32 MiB is derived from the pin map (16 bits x 13 "
+          "rows x 9 columns x 4 banks), not asserted beside it",
+          ENF_SDRAM_BUS_BITS == 16u && ENF_SDRAM_ROW_BITS == 13u
+          && ENF_SDRAM_COL_BITS == 9u && ENF_SDRAM_BANKS == 4u
+          && ENF_SDRAM_BYTES == 33554432u);
+
+    /* A width error is the one error that cannot be caught at run time
+     * by reading memory back: half-width wiring still reads back every
+     * byte it wrote, it just has half as many of them. So the arithmetic
+     * is the test. An 8-bit bus on the same address lines would be a
+     * 16 MiB bank, and every tenancy figure below it would still "fit". */
+    check("R682e R1.6: halving the bus halves the bank - the tenancy "
+          "asserts would NOT have noticed (816 KiB fits either way)",
+          (1u << ENF_SDRAM_ROW_BITS) * (1u << ENF_SDRAM_COL_BITS)
+              * ENF_SDRAM_BANKS * (8u / 8u) == 16777216u
+          && ENF_SDRAM_TENANTS_BYTES < 16777216u);
+
+    /* The window the firmware admits must end where the chip does: one
+     * byte past the last address is outside, and the last address is
+     * inside. ENF_IN_SDRAM is what decides whether a pool really left
+     * RAM_D1, so an over-wide window would report success for a buffer
+     * sitting in memory that does not exist. */
+    check("R682e R1.6: ENF_IN_SDRAM ends exactly at the geometry's last "
+          "byte",
+          ENF_IN_SDRAM((const void *)(uintptr_t)
+              (ENF_SDRAM_BASE + ENF_SDRAM_BYTES - 1u))
+          && !ENF_IN_SDRAM((const void *)(uintptr_t)
+              (ENF_SDRAM_BASE + ENF_SDRAM_BYTES)));
+
+    /* And the number the host is told is the derived one, not a second
+     * copy. EnfDevice reads TagSdramBytes straight from GET_INFO and
+     * never hardcodes a size, so this is the only place it can be
+     * wrong. */
+    check("R682e R1.6: the GET_INFO size the host reads is the derived "
+          "geometry",
+          ENF_SDRAM_BYTES == (1u << ENF_SDRAM_ROW_BITS)
+              * (1u << ENF_SDRAM_COL_BITS) * ENF_SDRAM_BANKS
+              * (ENF_SDRAM_BUS_BITS / 8u));
+
     /* ---- 2. the queue is block-limited, not time-limited ----------
      * One logic poll slice is bounded two ways at once: by time
      * (ENF_LOGIC_POLL_SLICE_US) and by descriptor count

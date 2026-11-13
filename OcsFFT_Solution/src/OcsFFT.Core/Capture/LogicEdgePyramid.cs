@@ -65,6 +65,13 @@ namespace Enf.OcsFFT.Core.Capture
         private uint[][] _changed;   // [level][bucket]
         private uint[][] _high;
         private uint[][] _low;
+        // R682e (B18): transitions per bucket. The masks answer WHICH
+        // lanes moved; a density render needs HOW OFTEN, and no amount of
+        // OR-ing produces a count. Merged by ADDITION up the levels,
+        // which is exact for the same reason OR is exact for the masks:
+        // a transition belongs to exactly one base bucket, so summing a
+        // pair of children double-counts nothing.
+        private int[][] _counts;
         private long _samples;
         private long _reads;         // the performance oracle's counter
 
@@ -94,6 +101,23 @@ namespace Enf.OcsFFT.Core.Capture
         /// up here as a number that grows with the capture instead of with
         /// the window.</summary>
         public long BucketReads { get { return _reads; } }
+
+        /// <summary>R682e (B18): transitions inside one bucket. A
+        /// transition is one word differing from its predecessor,
+        /// counted once however many lanes moved with it -- the same
+        /// quantity RecordNavigator's density bars count, which is what
+        /// makes a pyramid-driven profile comparable to the per-sample
+        /// one rather than merely similar.</summary>
+        public int Transitions(int level, int bucket)
+        {
+            RequireLevel(level);
+            if (bucket < 0 || bucket >= _counts[level].Length)
+            {
+                throw new ArgumentOutOfRangeException("bucket");
+            }
+            _reads++;
+            return _counts[level][bucket];
+        }
 
         public void ResetReadCount() { _reads = 0; }
 
@@ -150,6 +174,7 @@ namespace Enf.OcsFFT.Core.Capture
                 _changed = null;
                 _high = null;
                 _low = null;
+                _counts = null;
                 return;
             }
 
@@ -162,9 +187,11 @@ namespace Enf.OcsFFT.Core.Capture
             _changed = new uint[levels][];
             _high = new uint[levels][];
             _low = new uint[levels][];
+            _counts = new int[levels][];
             _changed[0] = new uint[baseBuckets];
             _high[0] = new uint[baseBuckets];
             _low[0] = new uint[baseBuckets];
+            _counts[0] = new int[baseBuckets];
 
             // Level 0: walk the edges once. Between two edges the word is
             // CONSTANT, so a run paints the same high/low bits into every
@@ -177,6 +204,7 @@ namespace Enf.OcsFFT.Core.Capture
                 int b = (int)(edge.Sample / BaseBucketSamples);
                 if (b >= baseBuckets) b = baseBuckets - 1;
                 _changed[0][b] |= edge.ChangedMask;
+                _counts[0][b]++;
                 word = edge.Word;
                 cursor = edge.Sample;
             }
@@ -192,6 +220,7 @@ namespace Enf.OcsFFT.Core.Capture
                 _changed[level] = new uint[here];
                 _high[level] = new uint[here];
                 _low[level] = new uint[here];
+                _counts[level] = new int[here];
                 for (int i = 0; i < here; i++)
                 {
                     int a = i * 2;
@@ -199,17 +228,80 @@ namespace Enf.OcsFFT.Core.Capture
                     uint c = _changed[level - 1][a];
                     uint h = _high[level - 1][a];
                     uint l = _low[level - 1][a];
+                    int n2 = _counts[level - 1][a];
                     if (b < below)
                     {
                         c |= _changed[level - 1][b];
                         h |= _high[level - 1][b];
                         l |= _low[level - 1][b];
+                        n2 += _counts[level - 1][b];
                     }
                     _changed[level][i] = c;
                     _high[level][i] = h;
                     _low[level][i] = l;
+                    _counts[level][i] = n2;
                 }
             }
+        }
+
+        /// <summary>
+        /// R682e (B18): the single-pass density render the row asks for.
+        ///
+        /// <para>Produces the same array <c>RecordNavigator.DensityProfile</c>
+        /// produces -- transitions per column -- by reading BUCKETS instead
+        /// of samples, so the cost follows the window and not the capture.
+        /// That is the whole point of a pyramid, and it is also the one
+        /// thing a pyramid can get subtly wrong, so this method REFUSES
+        /// rather than approximates.</para>
+        ///
+        /// <para>It returns null unless every column is an exact whole
+        /// number of buckets at some level. When a bucket straddles a
+        /// column boundary its transitions have no positions left inside
+        /// it -- the counts are totals, not a list -- so splitting one
+        /// would be a guess, and a guess here draws a bar in the wrong
+        /// column. Deep captures, which are the only ones where this
+        /// matters, divide: a 524288-sample record over 1024 columns is
+        /// 512 samples a column, exactly two base buckets.</para>
+        ///
+        /// <para>A null is not a failure. It means "ask the per-sample
+        /// fold", and the caller keeps that path for exactly this
+        /// reason.</para>
+        /// </summary>
+        public int[] DensityProfile(int columns)
+        {
+            if (_counts == null || columns < 1 || _samples <= 0) return null;
+            if (_samples % columns != 0) return null;
+            long span = _samples / columns;
+            if (span < BaseBucketSamples) return null;
+            if (span % BaseBucketSamples != 0) return null;
+
+            // The level whose bucket is as large as possible while still
+            // dividing the column: the fewest reads that stay exact.
+            int level = 0;
+            while (level + 1 < _counts.Length
+                   && span % ((long)BaseBucketSamples << (level + 1)) == 0)
+            {
+                level++;
+            }
+            long bucketSpan = (long)BaseBucketSamples << level;
+            long perColumn = span / bucketSpan;
+            int bucketCount = _counts[level].Length;
+            var profile = new int[columns];
+            int at = 0;
+            for (int c = 0; c < columns; c++)
+            {
+                int total = 0;
+                for (long k = 0; k < perColumn && at < bucketCount; k++, at++)
+                {
+                    // Through Transitions(), not into _counts: the bucket
+                    // read is the thing BucketReads has to count, and a
+                    // second way to reach the same array is how an
+                    // accounting law quietly stops being true.
+                    total += Transitions(level, at);
+                }
+                profile[c] = total;
+            }
+            return profile;
         }
 
         private void PaintRun(long from, long to, uint word, int baseBuckets)

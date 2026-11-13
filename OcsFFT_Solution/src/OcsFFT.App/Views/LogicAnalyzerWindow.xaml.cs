@@ -934,6 +934,7 @@ namespace Enf.OcsFFT.App.Views
         // writes nothing any capture path can see.
         private readonly LogicEdgeStore _edgeStore = new LogicEdgeStore();
         private readonly LogicEdgePyramid _edgePyramid = new LogicEdgePyramid();
+        private bool _navProfileFromPyramidR682e;
 
         /// <summary>
         /// R682d: what the store and the pyramid saw in this record, as the
@@ -952,6 +953,21 @@ namespace Enf.OcsFFT.App.Views
                 _edgeStore.Reset();
                 _edgeStore.Append(words, 0, words.Length);
                 _edgePyramid.Build(_edgeStore);
+
+                // R682e (B-2): the edge FIFO, fed by the product. The
+                // scheduler's queue is bounded on purpose -- the board's
+                // is -- so a record with more edges than it holds makes
+                // DroppedEdges climb, and that number is reported rather
+                // than inferred from decode rows that quietly went
+                // missing. Enqueue-only here: the slots are admitted by
+                // the decode bar, and pumping edges into an engine that
+                // does not exist on this side would be theatre.
+                LogicEdgeFifo fifo = _decodeScheduler.Fifo;
+                fifo.Clear();
+                foreach (LogicEdge edge in _edgeStore.ReadEdges())
+                {
+                    if (!fifo.TryEnqueue(edge)) break;   // full: the drop is counted inside
+                }
 
                 // LogicFilter.EdgesOfAll is SEAM-aware; the store walks the
                 // array end to end. Across a burst seam the two are counting
@@ -1008,12 +1024,43 @@ namespace Enf.OcsFFT.App.Views
                 RecordNav.SetRecord(0, null);
                 return;
             }
+            // R682e: the census builds the store and the pyramid, and the
+            // profile below may be rendered FROM that pyramid, so it has
+            // to run first. It was the header's tail last round; the order
+            // is now load-bearing and says so.
+            string census = BuildEdgeStoreCensusR682d(words);
             int columns = RecordNav.ActualWidth > 8
                 ? (int)Math.Max(64, Math.Min(4096, RecordNav.ActualWidth))
                 : 1024;
-            int[] profile = RecordNavigator.DensityProfile(
-                words, ChannelCatalog.DigitalInputCount, columns,
-                _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts, ActiveLaneMask32());
+            // R682e (B18): the pyramid renders this profile when it can
+            // do so EXACTLY, and the per-sample fold renders it when it
+            // cannot. The three preconditions are the three ways the two
+            // definitions can diverge: a seam (the per-sample fold skips
+            // burst boundaries, the pyramid walked straight through), a
+            // partial lane mask (the pyramid counted every lane), and a
+            // column that is not a whole number of buckets (a bucket's
+            // transitions have no positions left to split). Where they
+            // hold, the two produce the identical array -- so this is a
+            // faster renderer, not a different picture.
+            uint laneMask = ActiveLaneMask32();
+            uint allLanes = ChannelCatalog.DigitalInputCount >= 32
+                ? uint.MaxValue
+                : ((1u << ChannelCatalog.DigitalInputCount) - 1u);
+            int[] profile = null;
+            _navProfileFromPyramidR682e = false;
+            if (_rawSegmentStarts == null && _rawSegmentLength == 0
+                && (laneMask & allLanes) == allLanes
+                && _edgePyramid.Samples == words.Length)
+            {
+                profile = _edgePyramid.DensityProfile(columns);
+                _navProfileFromPyramidR682e = profile != null;
+            }
+            if (profile == null)
+            {
+                profile = RecordNavigator.DensityProfile(
+                    words, ChannelCatalog.DigitalInputCount, columns,
+                    _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts, laneMask);
+            }
             RecordNav.SetRecord(words.Length / recordRateHz, profile);
             RecordNav.SetView(0, words.Length / recordRateHz);
             if (RecordNavHeader != null)
@@ -1021,7 +1068,13 @@ namespace Enf.OcsFFT.App.Views
                 RecordNavHeader.Text = "RECORD NAVIGATOR — " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " samples · " + (words.Length / recordRateHz * 1e3).ToString("0.###", CultureInfo.InvariantCulture)
                     + " ms · the whole record, drag to move / edges to zoom / double-click to fit"
-                    + BuildEdgeStoreCensusR682d(words);   // R682d (B17/B18): the engines, in the product
+                    + census
+                    + (_navProfileFromPyramidR682e
+                        ? " · bars rendered from the pyramid ("
+                          + _edgePyramid.BucketReads.ToString("N0", CultureInfo.InvariantCulture)
+                          + " bucket reads, not " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
+                          + " samples)"
+                        : string.Empty);
             }
         }
 
@@ -6443,6 +6496,72 @@ namespace Enf.OcsFFT.App.Views
 
         /// <summary>R603: the decode-coverage line. The table must never say
         /// "rows" when it means "rows from the last quarter second".</summary>
+        // ---- R682e (B06): the incremental session, in the product -------
+        // R681 built IncrementalDecodeSession -- a cursor advanced by what
+        // was CONSUMED rather than what was produced, a snapshot a reader
+        // takes no lock to read, and coverage defined as DecodedThrough
+        // minus the gaps -- and closed nothing, because the window still
+        // threw away everything it knew the moment the next pass started.
+        //
+        // The coverage line used to describe the LAST decode. Across a
+        // deep capture decoded in spans, that answers a question nobody
+        // asked: the user wants to know how much of the RECORD has been
+        // read, and the only object that can answer it is one that
+        // survives the pass.
+        private readonly IncrementalDecodeSession _decodeSession =
+            new IncrementalDecodeSession();
+        private long _decodeSessionStream;
+
+        /// <summary>
+        /// R682e (B06): fold the pass that just finished into the session.
+        ///
+        /// <para>The cursor is advanced by the span the plan actually
+        /// covered, and the part of the record the plan did NOT reach is
+        /// recorded as a gap rather than left to look like coverage. That
+        /// distinction is the row's whole point: a decoder that reports
+        /// what it emitted cannot tell "nothing happened here" apart from
+        /// "I never looked here".</para>
+        /// </summary>
+        private void NoteDecodePassR682e(LogicCapture capture, DeepDecodePlan plan)
+        {
+            try
+            {
+                if (capture == null || capture.SampleCount <= 0) return;
+                long total = capture.SampleCount;
+                if (total != _decodeSessionStream)
+                {
+                    // A different record: a session that carried the old
+                    // one's cursor forward would report coverage of a
+                    // stream that no longer exists.
+                    _decodeSession.Reset();
+                    _decodeSessionStream = total;
+                }
+                _decodeSession.NoteStreamSamples(total);
+                long covered = plan != null && plan.TotalSamples > 0
+                    ? plan.TotalSamples : total;
+                if (covered > total) covered = total;
+                _decodeSession.Extend(delegate(long resumeAt)
+                {
+                    if (covered <= resumeAt) return null;   // nothing new to fold
+                    return new DecodeStep
+                    {
+                        ConsumedThrough = covered,
+                        Frames = null,
+                        // The tail the plan never reached. Start == End
+                        // when the plan covered everything, which the
+                        // session reads as "no gap".
+                        GapStart = covered,
+                        GapEnd = total
+                    };
+                });
+            }
+            catch (Exception)
+            {
+                // Bookkeeping may not break a decode that already
+                // succeeded.
+            }
+        }
+
         private void UpdateDecodeCoverageText()
         {
             if (DecodeCoverageText == null) return;
@@ -6453,6 +6572,22 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             string text = plan.Describe();
+            // R682e (B06): the session's answer, which is about the whole
+            // stream. Read with no lock -- the snapshot is immutable and
+            // published complete, which is the property the row asked for
+            // and the reason this costs nothing on the UI thread.
+            DecodeSnapshot snap = _decodeSession.Snapshot;
+            if (snap != null && snap.StreamSamples > 0)
+            {
+                text += " \u00b7 stream "
+                    + (snap.Coverage * 100.0).ToString("0.#", CultureInfo.InvariantCulture)
+                    + "% decoded";
+                if (!snap.Complete)
+                {
+                    text += " (" + snap.GapSamples.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples never looked at)";
+                }
+            }
             if (_lastDecodeWindowsRun > 0)
             {
                 text += " \u00b7 " + _lastDecodeWindowsRun.ToString("N0", CultureInfo.InvariantCulture)
@@ -6898,8 +7033,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 return line;
             }
-            var slots = new List<HwDecodeConfig>();
-            slots.Add(new HwDecodeConfig
+            var config = new HwDecodeConfig
             {
                 Protocol = entry.Primitive,
                 ClockLane = 0,
@@ -6910,15 +7044,65 @@ namespace Enf.OcsFFT.App.Views
                 BaseLane = 0,
                 Bits = 8,
                 SamplesPerBit = 10
-            });
-            if (DecodeBudget.Fits(slots, rateHz, 1.0))
+            };
+            // R682e (B-2): the admission runs through the SCHEDULER now,
+            // not through a list assembled on the spot. The decision is
+            // the same one -- LogicDecodeScheduler.TryAdmit calls
+            // DecodeBudget, it does not re-derive it -- but the slot
+            // accounting is real: the board has MaxSlots engines, and a
+            // sentence that only ever asks "would ONE of these fit" can
+            // promise a decoder the board has no slot left to run.
+            _decodeScheduler.ReleaseAll();
+            int slot;
+            string refusal;
+            if (_decodeScheduler.TryAdmit(config, rateHz, 1.0, out slot, out refusal))
             {
-                return line;
+                return line + DescribeDecodeSlotsR682e();
             }
-            double max = DecodeBudget.MaxRate(slots, 1.0);
-            return line + " \u2014 the core cannot run it at this rate; "
-                + (max / 1e6).ToString("0.##", CultureInfo.InvariantCulture)
-                + " MS/s would work";
+            double max = DecodeBudget.MaxRate(_decodeScheduler.ActiveConfigs(), 1.0);
+            return line + " \u2014 " + (refusal ?? "the core cannot run it at this rate")
+                + (max > 0.0 && !double.IsInfinity(max)
+                    ? "; " + (max / 1e6).ToString("0.##", CultureInfo.InvariantCulture)
+                      + " MS/s would work"
+                    : string.Empty)
+                + DescribeDecodeSlotsR682e();
+        }
+
+        // ---- R682e (B-2): the FIFO, the slots and the budget, in the app -
+        // R681 built LogicEdgeFifo, LogicDecodeSlot and LogicDecodeScheduler,
+        // proved that the scheduler CALLS the firmware budget rather than
+        // copying it, and closed nothing, because the product still made
+        // its own admission decision out of a throwaway list. All three
+        // nouns the row names now live here.
+        private readonly LogicDecodeScheduler _decodeScheduler =
+            new LogicDecodeScheduler();
+
+        /// <summary>
+        /// R682e (B-2): what the scheduler is holding, and what the edge
+        /// FIFO has had to throw away. The drop count is the point: a FIFO
+        /// that silently overruns turns a decode gap into a mystery, and
+        /// the row asks for the number to be visible rather than inferred
+        /// from rows that are missing.
+        /// </summary>
+        private string DescribeDecodeSlotsR682e()
+        {
+            LogicEdgeFifo fifo = _decodeScheduler.Fifo;
+            string text = " \u00b7 slots "
+                + _decodeScheduler.ActiveSlots.ToString(CultureInfo.InvariantCulture)
+                + "/" + LogicDecodeScheduler.MaxSlots.ToString(CultureInfo.InvariantCulture);
+            if (fifo.AcceptedEdges > 0 || fifo.DroppedEdges > 0)
+            {
+                text += " \u00b7 edge fifo peak "
+                    + fifo.PeakCount.ToString("N0", CultureInfo.InvariantCulture)
+                    + "/" + fifo.Capacity.ToString("N0", CultureInfo.InvariantCulture);
+                if (fifo.DroppedEdges > 0)
+                {
+                    text += " \u00b7 DROPPED "
+                        + fifo.DroppedEdges.ToString("N0", CultureInfo.InvariantCulture)
+                        + " edges";
+                }
+            }
+            return text;
         }
 
         /// <summary>The decoder the decode bar is currently showing, or an
@@ -7596,6 +7780,10 @@ namespace Enf.OcsFFT.App.Views
             }
             RebuildDecodeTable();
             ExportDecodeButton.IsEnabled = _decodeRows.Count > 0;
+            // R682e (B06): hand this pass to the incremental session before
+            // the coverage line is drawn, so the line reports the WHOLE
+            // stream and not just the window that happened to run last.
+            NoteDecodePassR682e(decodeCapture, decodePlan);
             UpdateDecodeCoverageText();   // R603: the coverage is part of the answer
             if (decodePlan != null && decodePlan.Count > 1)
             {
