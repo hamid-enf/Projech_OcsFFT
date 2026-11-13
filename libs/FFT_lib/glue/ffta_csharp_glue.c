@@ -537,6 +537,7 @@ FFTA_GLUE_API int FftaCs_GetStageProfile(void* handle, uint64_t* slots, int capa
 #include "ffta_psd.h"
 #include "ffta_power.h"
 #include "ffta_easy.h"
+#include "ffta_cwt.h"
 
 /* ---- window catalogue -------------------------------------------- */
 
@@ -930,4 +931,94 @@ FFTA_GLUE_API int FftaCs_ClassifyNoise(const float* magnitude, int spectrumLengt
     }
     free(src);
     return (st == FFTA_OK) ? (int)n : -(10 + (int)st);
+}
+
+/* ---- Morlet scalogram --------------------------------------------- */
+
+/* Sizing, so the C# side can allocate before it calls.
+ * out4 = scaleCount, transformLength, workComplex, minimumSamples. */
+FFTA_GLUE_API int FftaCs_CwtPlan(int samples, int octaves, int voices, int* out4)
+{
+    if (!out4) return -1;
+    out4[0] = (int)FFTA_CwtScaleCount((uint32_t)octaves, (uint32_t)voices);
+    out4[1] = (int)FFTA_CwtTransformLength((uint32_t)samples, (uint32_t)octaves,
+                                           (uint32_t)voices);
+    out4[2] = (int)FFTA_CwtWorkComplex((uint32_t)samples, (uint32_t)octaves,
+                                       (uint32_t)voices);
+    out4[3] = (int)FFTA_CwtMinimumSamples((uint32_t)octaves, (uint32_t)voices);
+    return out4[0] > 0 ? 0 : -2;
+}
+
+FFTA_GLUE_API float FftaCs_CwtScaleFrequency(float scaleSamples, float sampleRate)
+{
+    return FFTA_CwtScaleFrequencyHz(scaleSamples, sampleRate);
+}
+
+/* The transform. magnitudeSq is row-major scaleCount x samples; the
+ * three per-scale arrays hold scaleCount entries each. Returns the
+ * scale count, negative on failure. */
+FFTA_GLUE_API int FftaCs_CwtAnalyze(const float* samples, int n,
+                                    float sampleRate, int octaves, int voices,
+                                    float* scaleSamples, float* frequencyHz,
+                                    float* coiSamples, float* magnitudeSq)
+{
+    if (!samples || !scaleSamples || !frequencyHz || !coiSamples || !magnitudeSq) {
+        return -1;
+    }
+    const uint32_t wc = FFTA_CwtWorkComplex((uint32_t)n, (uint32_t)octaves,
+                                            (uint32_t)voices);
+    if (wc == 0u) return -2;
+    FFTA_Complex32* work = (FFTA_Complex32*)malloc((size_t)wc * sizeof(FFTA_Complex32));
+    if (!work) return -4;
+
+    FFTA_CwtConfig cfg;
+    cfg.sampleRateHz = sampleRate;
+    cfg.octaves = (uint32_t)octaves;
+    cfg.voices = (uint32_t)voices;
+
+    FFTA_CwtResult r;
+    memset(&r, 0, sizeof(r));
+    r.scaleSamples = scaleSamples;
+    r.frequencyHz = frequencyHz;
+    r.coiSamples = coiSamples;
+    r.magnitudeSq = magnitudeSq;
+
+    const FFTA_Status st = FFTA_CwtAnalyzeF32(samples, (uint32_t)n, &cfg, &r, work, wc);
+    free(work);
+    return (st == FFTA_OK) ? (int)r.scaleCount : -(10 + (int)st);
+}
+
+/* The ridge over an already-computed scalogram. */
+FFTA_GLUE_API int FftaCs_CwtRidge(const float* magnitudeSq, const float* frequencyHz,
+                                  const float* coiSamples, int scaleCount, int samples,
+                                  float sampleRate, int excludeCoi,
+                                  float* ridgeHz, float* ridgeMagnitude)
+{
+    if (!magnitudeSq || !frequencyHz || !coiSamples) return -1;
+    FFTA_CwtResult r;
+    memset(&r, 0, sizeof(r));
+    r.scaleCount = (uint32_t)scaleCount;
+    r.samples = (uint32_t)samples;
+    r.sampleRateHz = sampleRate;
+    r.frequencyHz = (float*)frequencyHz;
+    r.coiSamples = (float*)coiSamples;
+    r.magnitudeSq = (float*)magnitudeSq;
+    const FFTA_Status st = FFTA_CwtRidgeF32(&r, excludeCoi ? true : false,
+                                            ridgeHz, ridgeMagnitude);
+    return (st == FFTA_OK) ? 0 : -(10 + (int)st);
+}
+
+FFTA_GLUE_API int FftaCs_CwtScaleEnergy(const float* magnitudeSq,
+                                        const float* coiSamples,
+                                        int scaleCount, int samples, float* energy)
+{
+    if (!magnitudeSq || !coiSamples || !energy) return -1;
+    FFTA_CwtResult r;
+    memset(&r, 0, sizeof(r));
+    r.scaleCount = (uint32_t)scaleCount;
+    r.samples = (uint32_t)samples;
+    r.magnitudeSq = (float*)magnitudeSq;
+    r.coiSamples = (float*)coiSamples;
+    const FFTA_Status st = FFTA_CwtScaleEnergyF32(&r, energy);
+    return (st == FFTA_OK) ? 0 : -(10 + (int)st);
 }
