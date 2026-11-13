@@ -1,4 +1,4 @@
-﻿/*
+/*
  * enf_dac.c — R282m: the AWG command core (the portable half of his
  * «هر دو دک» order).
  *

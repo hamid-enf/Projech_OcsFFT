@@ -1,4 +1,4 @@
-﻿/*
+/*
  * enf_pwm.c — R148: the PWM-output command core (the portable half of
  * his «اول بریم روی بخش خروجی ها» — outputs first).
  *

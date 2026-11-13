@@ -20931,6 +20931,41 @@ def check_r682c_install_cannot_claim_a_directory_it_did_not_open():
     return problems
 
 
+def check_r682c_c_sources_carry_no_bom():
+    """R682c: the firmware's C sources carry NO byte-order mark.
+
+    The C# tree requires a BOM on every source and a law enforces it.
+    The C tree is the opposite -- none of it has ever had one -- and
+    nothing enforced that, so nothing noticed when a BOM appeared. Two
+    files had one when this law was written: enf_pwm.c, put there
+    minutes earlier by this round's own revert-control harness (it
+    rewrote the file with Python's utf-8-sig, which ADDS a BOM on
+    write), and enf_dac.c, which has carried one since at least R586 --
+    committed, shipped, and invisible for a hundred rounds.
+
+    gcc tolerates it, which is exactly why it survived: the host
+    battery compiled 692/692 with the BOM in place. An ARM toolchain,
+    a strict C89 front end, or any tool that reads the first bytes
+    itself is under no such obligation. A convention that only holds
+    because nobody has tested the other case is not a convention."""
+    problems = []
+    base = os.path.join(ROOT, "firmware")
+    for d, _dirs, files in os.walk(base):
+        if (os.sep + "build") in d:
+            continue
+        for f in sorted(files):
+            if not f.endswith((".c", ".h")):
+                continue
+            path = os.path.join(d, f)
+            with open(path, "rb") as fh:
+                head = fh.read(3)
+            if head == b"\xef\xbb\xbf":
+                problems.append("%s starts with a UTF-8 BOM; the C tree has none "
+                                "(a Python rewrite with utf-8-sig adds one)"
+                                % os.path.relpath(path, ROOT))
+    return problems
+
+
 def check_r681_encoder_caps_host_and_firmware_agree():
     """R681 (B-4/B14): the two halves of 0x27 are the SAME wire.
 
@@ -52792,6 +52827,8 @@ CHECKS.extend([
      check_r682c_simulated_board_matches_the_pattern_firmware),
     ("R682c (the owner's self-test): Install cannot claim a directory it did not open",
      check_r682c_install_cannot_claim_a_directory_it_did_not_open),
+    ("R682c: the firmware's C sources carry no byte-order mark",
+     check_r682c_c_sources_carry_no_bom),
 ])
 
 
