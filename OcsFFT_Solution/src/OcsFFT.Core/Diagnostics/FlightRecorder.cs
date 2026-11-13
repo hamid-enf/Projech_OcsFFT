@@ -99,10 +99,24 @@ namespace Enf.OcsFFT.Core.Diagnostics
                     Directory.CreateDirectory(directory);
                     string path = Path.Combine(directory, "flight.rec");
                     long size = HeaderSize + (long)Capacity * RecordSize;
-                    FileStream fs = new FileStream(path, FileMode.Create, FileAccess.ReadWrite, FileShare.ReadWrite);
-                    fs.SetLength(size);
-                    _file = MemoryMappedFile.CreateFromFile(fs, null, size, MemoryMappedFileAccess.ReadWrite,
-                        null, HandleInheritability.None, false);
+                    // R682a (the user's net10.0 build, CS1501): the
+                    // FileStream overload that takes a
+                    // MemoryMappedFileSecurity is .NET FRAMEWORK ONLY --
+                    // .NET Core removed the security parameter, so the
+                    // seven-argument call compiled on net472 and did not
+                    // exist on net10.0. This project multi-targets both,
+                    // so the call has to be one that BOTH frameworks
+                    // publish: the path overload. The file is created and
+                    // sized first and then closed, so the map still gets
+                    // a file of exactly our length with a zeroed header
+                    // (FileMode.Create truncates), and the map opens it
+                    // itself -- no handle we have to hand over.
+                    using (FileStream fs = new FileStream(path, FileMode.Create, FileAccess.ReadWrite, FileShare.ReadWrite))
+                    {
+                        fs.SetLength(size);
+                    }
+                    _file = MemoryMappedFile.CreateFromFile(path, FileMode.Open, null, size,
+                        MemoryMappedFileAccess.ReadWrite);
                     _view = _file.CreateViewAccessor(0, size, MemoryMappedFileAccess.ReadWrite);
                     _startStopwatch = Stopwatch.GetTimestamp();
                     _seq = 0;

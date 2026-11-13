@@ -20587,6 +20587,176 @@ def check_r682_profile_mirror():
                                     "mirror_r682_profile_wire.py"))
 
 
+def _r682a_solution_cs_files():
+    """Every C# file the solution actually compiles."""
+    out = []
+    base = os.path.join(ROOT, "OcsFFT_Solution", "src")
+    for d, _dirs, files in os.walk(base):
+        if (os.sep + "obj" + os.sep) in d + os.sep or (os.sep + "bin" + os.sep) in d + os.sep:
+            continue
+        for f in files:
+            if f.endswith(".cs"):
+                out.append(os.path.join(d, f))
+    return sorted(out)
+
+
+_R682A_TYPE_DECL = re.compile(
+    r'\b(?:public|internal|protected|private)\s+'
+    r'(?:static\s+|sealed\s+|abstract\s+|partial\s+|unsafe\s+|ref\s+|readonly\s+)*'
+    r'(?:class|struct|interface|enum)\s+(\w+)')
+
+
+def check_r682a_no_bare_type_name_is_ambiguous():
+    """R682a (the user's build, CS0104 x11): a short type name that TWO
+    imported namespaces both declare.
+
+    R681 added Enf.OcsFFT.Core.Capture.DecodedFrame while
+    Enf.OcsFFT.Core.Streams.DecodedFrame had existed since R586. Each
+    file was legal on its own. The break lived in a THIRD file --
+    SelfTestCases.cs imports both namespaces and says the bare name --
+    and the whole solution stopped compiling: 11 of the 12 errors in the
+    owner's first build of the round were this one collision. The static
+    battery passed 683/683 on that commit and then 694/694 on the next,
+    because every law here reads files one at a time and a collision is
+    not in any single file.
+
+    This models the C# lookup the compiler performs: the nearest
+    enclosing namespace wins outright (no ambiguity), an alias wins, and
+    only when two USING directives both supply the name is it CS0104.
+    Calibrated against the owner's compiler: before the rename it named
+    SelfTestCases.cs:13857 -- the exact line and the exact pair the
+    compiler named first -- and nothing else; after, nothing at all."""
+    problems = []
+    decls = {}          # simple name -> set of namespaces
+    files = {}
+    for path in _r682a_solution_cs_files():
+        src = _strip_comments_strings(read_text(path).decode("utf-8-sig"))
+        ns = None
+        ns_depth = None
+        depth = 0
+        tops = []
+        for line in src.split("\n"):
+            m = re.match(r'\s*namespace\s+([\w\.]+)', line)
+            if m is not None and ns is None:
+                ns = m.group(1)
+                ns_depth = depth
+            if ns is not None and depth == ns_depth + 1:
+                for mm in _R682A_TYPE_DECL.finditer(line):
+                    tops.append(mm.group(1))
+            depth += line.count("{") - line.count("}")
+        usings = re.findall(r'^\s*using\s+([\w\.]+)\s*;', src, flags=re.M)
+        aliases = dict(re.findall(r'^\s*using\s+(\w+)\s*=\s*([\w\.]+)\s*;', src, flags=re.M))
+        files[path] = (ns, usings, aliases, src)
+        if ns:
+            for t in tops:
+                decls.setdefault(t, set()).add(ns)
+    dupes = dict((k, v) for k, v in decls.items() if len(v) > 1)
+    if not dupes:
+        return problems
+    for path in sorted(files):
+        ns, usings, aliases, src = files[path]
+        if not ns:
+            continue
+        parts = ns.split(".")
+        enclosing = [".".join(parts[:i]) for i in range(len(parts), 0, -1)]
+        for name in sorted(dupes):
+            if name in aliases:
+                continue                      # the alias decides it
+            if any(e in dupes[name] for e in enclosing):
+                continue                      # a nearer scope wins outright
+            imported = sorted(set(u for u in usings if u in dupes[name]))
+            if len(imported) < 2:
+                continue
+            m = re.search(r'(?<![\w\.])' + name + r'\b', src)
+            if m is None:
+                continue                      # imports both, names neither
+            line_no = src[:m.start()].count("\n") + 1
+            problems.append(
+                "%s:%d: '%s' is ambiguous between %s (CS0104) -- "
+                "rename the newer type, do not rely on the import order"
+                % (os.path.relpath(path, ROOT), line_no, name, " and ".join(imported)))
+    return problems
+
+
+# R682a: API shapes that exist on ONE of the two target frameworks. The
+# table grows only when a real compiler says so -- each row carries the
+# build that produced it. Guessing which BCL overloads are portable is
+# how the row below got written in the first place.
+_R682A_TFM_ONLY = [
+    ("MemoryMappedFileSecurity",
+     "net472 only -- .NET Core removed the type; the owner's net10.0 build said CS1501"),
+    ("JavaScriptSerializer",
+     "net472 only (System.Web.Extensions is referenced for net472 alone in the csproj)"),
+]
+
+
+def _r682a_guarded_spans(src):
+    """Line numbers that sit inside ANY #if/#endif region."""
+    guarded = set()
+    depth = 0
+    for i, line in enumerate(src.split("\n"), 1):
+        st = line.strip()
+        if st.startswith("#if"):
+            depth += 1
+        if depth > 0:
+            guarded.add(i)
+        if st.startswith("#endif") and depth > 0:
+            depth -= 1
+    return guarded
+
+
+def check_r682a_one_framework_apis_are_conditional():
+    """R682a (the user's build, CS1501): an API only ONE target
+    framework publishes must be behind #if.
+
+    OcsFFT.Core multi-targets net472 and net10.0 (EnableNet10). The
+    flight recorder called the seven-argument
+    MemoryMappedFile.CreateFromFile -- the overload whose fifth argument
+    is a MemoryMappedFileSecurity. .NET Core deleted that parameter, so
+    the call compiled on net472, failed on net10.0, and nothing here
+    noticed, because a static reader sees a method name and cannot see
+    which framework publishes which overload.
+
+    Two things are asserted. First, the known one-framework names do not
+    appear in live code outside a #if (Json.cs already does this
+    correctly for JavaScriptSerializer -- the law keeps it that way).
+    Second, CreateFromFile is never called with seven arguments: the
+    portable shapes are the path overloads, and the only seven-argument
+    form in the BCL is the Framework-only security one."""
+    problems = []
+    for path in _r682a_solution_cs_files():
+        raw = read_text(path).decode("utf-8-sig")
+        src = _strip_comments_strings(raw)
+        guarded = _r682a_guarded_spans(raw)
+        for name, why in _R682A_TFM_ONLY:
+            for m in re.finditer(r'\b' + name + r'\b', src):
+                line_no = src[:m.start()].count("\n") + 1
+                if line_no in guarded:
+                    continue
+                problems.append("%s:%d: %s is %s -- put it behind #if"
+                                % (os.path.relpath(path, ROOT), line_no, name, why))
+        for m in re.finditer(r'\bCreateFromFile\s*\(', src):
+            i = m.end()
+            depth = 1
+            args = 1
+            while i < len(src) and depth > 0:
+                c = src[i]
+                if c in "([{":
+                    depth += 1
+                elif c in ")]}":
+                    depth -= 1
+                elif c == "," and depth == 1:
+                    args += 1
+                i += 1
+            if args >= 7:
+                line_no = src[:m.start()].count("\n") + 1
+                problems.append(
+                    "%s:%d: CreateFromFile with %d arguments is the "
+                    "MemoryMappedFileSecurity overload -- net472 only (CS1501 on net10.0)"
+                    % (os.path.relpath(path, ROOT), line_no, args))
+    return problems
+
+
 def check_r681_encoder_caps_host_and_firmware_agree():
     """R681 (B-4/B14): the two halves of 0x27 are the SAME wire.
 
@@ -52438,6 +52608,10 @@ CHECKS.extend([
      check_r682_dispose_publishes_death_before_causing_it),
     ("R682 (B28/B30/F1/F8/X1/F11): the round's mirror and its controls",
      check_r682_profile_mirror),
+    ("R682a (the owner's first compiler run): no bare type name resolves to two imported namespaces (CS0104)",
+     check_r682a_no_bare_type_name_is_ambiguous),
+    ("R682a (the owner's first compiler run): a one-framework API is behind #if (CS1501)",
+     check_r682a_one_framework_apis_are_conditional),
 ])
 
 

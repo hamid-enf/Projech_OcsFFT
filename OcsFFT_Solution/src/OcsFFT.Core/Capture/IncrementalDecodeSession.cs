@@ -31,8 +31,18 @@ using System.Threading;
 
 namespace Enf.OcsFFT.Core.Capture
 {
-    /// <summary>R681 (B06) — one decoded item, as published.</summary>
-    public struct DecodedFrame
+    /// <summary>R681 (B06) — one decoded item, as published.
+    /// R682a: named DecodedLogicFrame, not DecodedFrame. The short name
+    /// was already taken by Enf.OcsFFT.Core.Streams.DecodedFrame (the
+    /// 8.1 wire frame: type/sequence/payload), and SelfTestCases.cs
+    /// imports BOTH namespaces -- so R681 shipping this name turned
+    /// every bare DecodedFrame in that file into CS0104 and the whole
+    /// solution stopped compiling. The static battery could not see it:
+    /// each file is legal alone, and the collision only exists in the
+    /// third file that imports both. This one is the slot/sample-range
+    /// item a decode session publishes; that one is a wire frame. Two
+    /// different things, two different names.</summary>
+    public struct DecodedLogicFrame
     {
         public long StartSample;
         public long EndSample;
@@ -48,7 +58,7 @@ namespace Enf.OcsFFT.Core.Capture
     /// it never changes, so a reader needs no lock and no copy.</summary>
     public sealed class DecodeSnapshot
     {
-        private static readonly DecodedFrame[] NoFrames = new DecodedFrame[0];
+        private static readonly DecodedLogicFrame[] NoFrames = new DecodedLogicFrame[0];
         private static readonly long[] NoGaps = new long[0];
 
         /// <summary>Monotonic. A reader that kept a number can tell
@@ -60,12 +70,12 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>Samples appended to the stream so far, decoded or
         /// not. DecodedThrough &lt;= StreamSamples always.</summary>
         public readonly long StreamSamples;
-        private readonly DecodedFrame[] _frames;
+        private readonly DecodedLogicFrame[] _frames;
         private readonly long[] _gapStarts;
         private readonly long[] _gapEnds;
 
         internal DecodeSnapshot(long generation, long decodedThrough, long streamSamples,
-            DecodedFrame[] frames, long[] gapStarts, long[] gapEnds)
+            DecodedLogicFrame[] frames, long[] gapStarts, long[] gapEnds)
         {
             Generation = generation;
             DecodedThrough = decodedThrough;
@@ -79,7 +89,7 @@ namespace Enf.OcsFFT.Core.Capture
             new DecodeSnapshot(0, 0, 0, NoFrames, NoGaps, NoGaps);
 
         public int FrameCount { get { return _frames.Length; } }
-        public DecodedFrame Frame(int index) { return _frames[index]; }
+        public DecodedLogicFrame Frame(int index) { return _frames[index]; }
 
         /// <summary>Spans the decoder could not cover (a seam, a refused
         /// block, a slot that stopped). Reported so coverage is a
@@ -133,7 +143,7 @@ namespace Enf.OcsFFT.Core.Capture
 
         // Writer-only state. Never touched by a reader, so it needs no
         // synchronisation of its own beyond the single-writer rule.
-        private readonly List<DecodedFrame> _frames = new List<DecodedFrame>();
+        private readonly List<DecodedLogicFrame> _frames = new List<DecodedLogicFrame>();
         private readonly List<long> _gapStarts = new List<long>();
         private readonly List<long> _gapEnds = new List<long>();
         private long _decodedThrough;
@@ -255,7 +265,7 @@ namespace Enf.OcsFFT.Core.Capture
         /// early is resumed, not skipped.</summary>
         public long ConsumedThrough;
         /// <summary>Frames produced by this step, in time order.</summary>
-        public List<DecodedFrame> Frames;
+        public List<DecodedLogicFrame> Frames;
         /// <summary>A span this step could not decode (seam, refusal).
         /// Leave Start == End for none.</summary>
         public long GapStart;
