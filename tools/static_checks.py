@@ -20757,6 +20757,68 @@ def check_r682a_one_framework_apis_are_conditional():
     return problems
 
 
+_R682B_TYPEKW = re.compile(r'\b(class|struct|interface|enum)\b')
+_R682B_NSKW = re.compile(r'\bnamespace\b')
+
+
+def check_r682b_no_free_floating_block_at_type_level():
+    """R682b (the owner's second compiler run, CS1519 x41 per leg): a
+    block of statements that sits OUTSIDE every method.
+
+    R681 appended an encoder-caps self-test to EnfProtocolSelfTest.cs
+    and landed it one line too late -- after the closing brace of the
+    method it belonged to. The file stayed perfectly brace-BALANCED, so
+    the repo-wide balance law was satisfied, and the parser then tried
+    to read forty-one statements as class members: CS1519 'Invalid
+    token' on every operator in the block, twice over because the
+    project multi-targets. Balance is not structure; a counter cannot
+    tell a method body from a class body.
+
+    The rule is narrow on purpose. A line whose entire content is '{',
+    opening directly inside a TYPE body, whose previous significant
+    line ends in '}' or ';' -- that is, the previous member finished --
+    can never be legal C#: there is no free-floating block at class
+    level. Property accessor lists ('public int X' then '{') and array
+    initialisers ('... =' then '{') both have a previous line that ends
+    in neither, so they are untouched.
+
+    Calibrated against the owner's compiler: on the broken tree it
+    named EnfProtocolSelfTest.cs:921 -- the exact line of the first
+    CS1519 -- and nothing else in 543 files; on the fixed tree,
+    nothing."""
+    problems = []
+    for path in _r682a_solution_cs_files():
+        src = _strip_comments_strings(read_text(path).decode("utf-8-sig"))
+        stack = []
+        prev = None
+        for i, line in enumerate(src.split("\n"), 1):
+            text = line.strip()
+            basis = (prev or "") if text == "{" else text
+            if _R682B_NSKW.search(basis):
+                kind = "ns"
+            elif _R682B_TYPEKW.search(basis) and "=" not in basis:
+                kind = "type"
+            else:
+                kind = "code"
+            for ch in line:
+                if ch == "{":
+                    parent = stack[-1] if stack else "file"
+                    if (text == "{" and parent == "type" and prev is not None
+                            and prev.rstrip().endswith(("}", ";"))):
+                        problems.append(
+                            "%s:%d: a bare '{' opens a block at CLASS level "
+                            "(the previous member ended with %r) -- these "
+                            "statements are outside every method (CS1519)"
+                            % (os.path.relpath(path, ROOT), i, prev.strip()[-1:]))
+                    stack.append(kind)
+                elif ch == "}":
+                    if stack:
+                        stack.pop()
+            if text:
+                prev = text
+    return problems
+
+
 def check_r681_encoder_caps_host_and_firmware_agree():
     """R681 (B-4/B14): the two halves of 0x27 are the SAME wire.
 
@@ -52612,6 +52674,8 @@ CHECKS.extend([
      check_r682a_no_bare_type_name_is_ambiguous),
     ("R682a (the owner's first compiler run): a one-framework API is behind #if (CS1501)",
      check_r682a_one_framework_apis_are_conditional),
+    ("R682b (the owner's second compiler run): no block of statements sits outside a method (CS1519)",
+     check_r682b_no_free_floating_block_at_type_level),
 ])
 
 

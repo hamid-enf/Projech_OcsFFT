@@ -911,68 +911,68 @@ namespace Enf.OcsFFT.Transport
                 && r189PatEcho.HasRepeatCount && r189PatEcho.RepeatCount == 3
                 && r189PatEcho.HasHoldStart && r189PatEcho.HoldStart,
                 "R189: CmdPwmSyncStart (0x23), TagLogicLaneMask (0x5A), and TagPatRepeat/Hold (0x5B..0x5E) serialize and echo cleanly");
-        }
 
-        // ---- R681: the 0x27 encoder caps exchange ---------------------------
-        // The mirror checks this wire in Python and the firmware checks it
-        // in C; this is the third assertion, in the product's own language.
-        // BuildReply is the board's side written in C#, so the pair is
-        // round-tripped here rather than each half being trusted alone.
-        {
-            byte[] r681Reply = EnfEncoderCaps.BuildReply(
-                EnfProtocol.EncoderWireVersion, 4096,
-                EnfProtocol.EncoderLegacyMaxChunkWords,
-                EnfProtocol.EncoderFeatureContinuation
-                    | EnfProtocol.EncoderFeatureHeldStart
-                    | EnfProtocol.EncoderFeatureFiniteRepeat);
-            EnfEncoderCaps r681Caps;
-            string r681Err;
-            bool r681Ok = EnfEncoderCaps.TryParse(r681Reply, out r681Caps, out r681Err);
-            SelfTest.Check(
-                EnfProtocol.CmdEncoderCaps == 0x27
-                && r681Reply.Length == EnfProtocol.EncoderCapsReplyBytes
-                && r681Ok
-                && r681Caps.WireVersion == EnfProtocol.EncoderWireVersion
-                && r681Caps.MaxPoints == 4096
-                && r681Caps.MaxChunkWords == EnfProtocol.EncoderLegacyMaxChunkWords
-                && r681Caps.SupportsContinuation && r681Caps.SupportsHeldStart
-                && r681Caps.SupportsFiniteRepeat && r681Caps.Negotiated,
-                "R681: ENCODER_CAPS (0x27) round-trips through BuildReply/TryParse with every feature bit");
+            // ---- R681: the 0x27 encoder caps exchange ---------------------------
+            // The mirror checks this wire in Python and the firmware checks it
+            // in C; this is the third assertion, in the product's own language.
+            // BuildReply is the board's side written in C#, so the pair is
+            // round-tripped here rather than each half being trusted alone.
+            {
+                byte[] r681Reply = EnfEncoderCaps.BuildReply(
+                    EnfProtocol.EncoderWireVersion, 4096,
+                    EnfProtocol.EncoderLegacyMaxChunkWords,
+                    EnfProtocol.EncoderFeatureContinuation
+                        | EnfProtocol.EncoderFeatureHeldStart
+                        | EnfProtocol.EncoderFeatureFiniteRepeat);
+                EnfEncoderCaps r681Caps;
+                string r681Err;
+                bool r681Ok = EnfEncoderCaps.TryParse(r681Reply, out r681Caps, out r681Err);
+                SelfTest.Check(
+                    EnfProtocol.CmdEncoderCaps == 0x27
+                    && r681Reply.Length == EnfProtocol.EncoderCapsReplyBytes
+                    && r681Ok
+                    && r681Caps.WireVersion == EnfProtocol.EncoderWireVersion
+                    && r681Caps.MaxPoints == 4096
+                    && r681Caps.MaxChunkWords == EnfProtocol.EncoderLegacyMaxChunkWords
+                    && r681Caps.SupportsContinuation && r681Caps.SupportsHeldStart
+                    && r681Caps.SupportsFiniteRepeat && r681Caps.Negotiated,
+                    "R681: ENCODER_CAPS (0x27) round-trips through BuildReply/TryParse with every feature bit");
 
-            // A reply of the wrong LENGTH must be refused outright. Half
-            // parsing a disagreement is how a host ends up confidently
-            // uploading a table the board never agreed to.
-            byte[] r681Short = new byte[EnfProtocol.EncoderCapsReplyBytes - 1];
-            EnfEncoderCaps r681Junk;
-            string r681ShortErr;
-            bool r681ShortOk = EnfEncoderCaps.TryParse(r681Short, out r681Junk, out r681ShortErr);
+                // A reply of the wrong LENGTH must be refused outright. Half
+                // parsing a disagreement is how a host ends up confidently
+                // uploading a table the board never agreed to.
+                byte[] r681Short = new byte[EnfProtocol.EncoderCapsReplyBytes - 1];
+                EnfEncoderCaps r681Junk;
+                string r681ShortErr;
+                bool r681ShortOk = EnfEncoderCaps.TryParse(r681Short, out r681Junk, out r681ShortErr);
 
-            // And a wire version this build does not speak is refused
-            // rather than adapted to -- the whole point of asking.
-            byte[] r681Future = EnfEncoderCaps.BuildReply(
-                EnfProtocol.EncoderWireVersion + 1, 4096,
-                EnfProtocol.EncoderLegacyMaxChunkWords, 0);
-            string r681FutureErr;
-            bool r681FutureOk = EnfEncoderCaps.TryParse(r681Future, out r681Junk,
-                out r681FutureErr);
-            SelfTest.Check(
-                !r681ShortOk && r681ShortErr != null && r681ShortErr.Length > 0
-                && !r681FutureOk && r681FutureErr != null
-                && r681FutureErr.Length > 0,
-                "R681: a short reply and an unknown wire version are both REFUSED, each with a sentence");
+                // And a wire version this build does not speak is refused
+                // rather than adapted to -- the whole point of asking.
+                byte[] r681Future = EnfEncoderCaps.BuildReply(
+                    EnfProtocol.EncoderWireVersion + 1, 4096,
+                    EnfProtocol.EncoderLegacyMaxChunkWords, 0);
+                string r681FutureErr;
+                bool r681FutureOk = EnfEncoderCaps.TryParse(r681Future, out r681Junk,
+                    out r681FutureErr);
+                SelfTest.Check(
+                    !r681ShortOk && r681ShortErr != null && r681ShortErr.Length > 0
+                    && !r681FutureOk && r681FutureErr != null
+                    && r681FutureErr.Length > 0,
+                    "R681: a short reply and an unknown wire version are both REFUSED, each with a sentence");
 
-            // The un-negotiated path must behave exactly as the host did
-            // before R681 -- the pre-R681 constants, and no invented
-            // capability.
-            EnfEncoderCaps r681Legacy = EnfEncoderCaps.Legacy();
-            SelfTest.Check(
-                !r681Legacy.Negotiated
-                && r681Legacy.MaxChunkWords == EnfProtocol.EncoderLegacyMaxChunkWords
-                && !r681Legacy.SupportsContinuation
-                && !r681Legacy.SupportsHeldStart
-                && !r681Legacy.SupportsFiniteRepeat
-                && EnfProtocol.PatChunkLegacy == 0x00,
-                "R681: a board that never answered 0x27 gets the pre-R681 constants and NO features");
+                // The un-negotiated path must behave exactly as the host did
+                // before R681 -- the pre-R681 constants, and no invented
+                // capability.
+                EnfEncoderCaps r681Legacy = EnfEncoderCaps.Legacy();
+                SelfTest.Check(
+                    !r681Legacy.Negotiated
+                    && r681Legacy.MaxChunkWords == EnfProtocol.EncoderLegacyMaxChunkWords
+                    && !r681Legacy.SupportsContinuation
+                    && !r681Legacy.SupportsHeldStart
+                    && !r681Legacy.SupportsFiniteRepeat
+                    && EnfProtocol.PatChunkLegacy == 0x00,
+                    "R681: a board that never answered 0x27 gets the pre-R681 constants and NO features");
+            }
         }
 
         // ---- helpers --------------------------------------------------------
