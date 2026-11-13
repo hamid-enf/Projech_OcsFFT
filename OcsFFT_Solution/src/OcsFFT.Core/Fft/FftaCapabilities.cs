@@ -78,7 +78,10 @@ namespace Enf.OcsFFT.Core.Fft
         NoiseClassification,  // attribute spurs to mains/switching/intermodulation
         EasyApi,              // one-call top-level layer (ffta_easy.h)
         MorletCwt,            // continuous wavelet transform (scalogram)
-        CwtRidge              // instantaneous-frequency ridge + scale energy
+        CwtRidge,             // instantaneous-frequency ridge + scale energy
+        CisprDetectors,       // peak / quasi-peak / average envelope detectors
+        EmcLimitLines,        // piecewise-log-linear limits + verdicts
+        EmcUnits              // dBuV RMS bridge from dBV peak
     }
 
     public static class FftaCapabilities
@@ -144,7 +147,10 @@ namespace Enf.OcsFFT.Core.Fft
             FftaFeature.NoiseClassification,
             FftaFeature.EasyApi,
             FftaFeature.MorletCwt,
-            FftaFeature.CwtRidge
+            FftaFeature.CwtRidge,
+            FftaFeature.CisprDetectors,
+            FftaFeature.EmcLimitLines,
+            FftaFeature.EmcUnits
         };
 
         /// <summary>True when the capability exists in the surveyed library.</summary>
@@ -209,6 +215,9 @@ namespace Enf.OcsFFT.Core.Fft
                 case FftaFeature.EasyApi: return "One-call top-level API (FFTA_Easy*)";
                 case FftaFeature.MorletCwt: return "Morlet continuous wavelet transform (scalogram, omega0=6)";
                 case FftaFeature.CwtRidge: return "Scalogram ridge (instantaneous frequency) and per-scale energy";
+                case FftaFeature.CisprDetectors: return "CISPR peak / quasi-peak / average detectors (engineering model)";
+                case FftaFeature.EmcLimitLines: return "EMC limit lines (CISPR 32 presets) and pass/fail verdicts";
+                case FftaFeature.EmcUnits: return "dBuV RMS from dBV peak, with correction";
 
                 default: return feature.ToString();
             }

@@ -538,6 +538,7 @@ FFTA_GLUE_API int FftaCs_GetStageProfile(void* handle, uint64_t* slots, int capa
 #include "ffta_power.h"
 #include "ffta_easy.h"
 #include "ffta_cwt.h"
+#include "ffta_emc.h"
 
 /* ---- window catalogue -------------------------------------------- */
 
@@ -1021,4 +1022,127 @@ FFTA_GLUE_API int FftaCs_CwtScaleEnergy(const float* magnitudeSq,
     r.coiSamples = (float*)coiSamples;
     const FFTA_Status st = FFTA_CwtScaleEnergyF32(&r, energy);
     return (st == FFTA_OK) ? 0 : -(10 + (int)st);
+}
+
+/* ---- EMC: CISPR detectors, limit lines, dBuV --------------------- */
+
+FFTA_GLUE_API float FftaCs_DbuVRmsFromDbVPeak(float dbVPeak, float correctionDb)
+{
+    return FFTA_DbuVRmsFromDbVPeak(dbVPeak, correctionDb);
+}
+
+FFTA_GLUE_API float FftaCs_DbuVRmsFromAmplitude(float amplitudePeak, float correctionDb)
+{
+    return FFTA_DbuVRmsFromAmplitude(amplitudePeak, correctionDb);
+}
+
+/* The detector is stateful, so the C# side holds the three state
+ * arrays and passes them in. band: 0 = A, 1 = B/C/D. `frames` carries
+ * the feed count in and out so the precharge rule survives the
+ * boundary without a native handle. */
+FFTA_GLUE_API int FftaCs_CisprFeed(const float* envelopeLinear, const float* db,
+                                   int bins, int band, float dtSeconds,
+                                   float chargeMs, float dischargeMs, float averageMs,
+                                   float* qpState, float* avgState, float* peakState,
+                                   int* frames)
+{
+    if (!qpState || !avgState || !peakState || !frames || bins <= 0) return -1;
+    if (!envelopeLinear && !db) return -1;
+
+    FFTA_CisprDetector d;
+    d.qp = qpState; d.avg = avgState; d.peak = peakState;
+    d.bins = (uint32_t)bins;
+    d.frames = (uint32_t)(*frames);
+    if (band == 0) {
+        d.chargeMs = FFTA_CISPR_A_CHARGE_MS;
+        d.dischargeMs = FFTA_CISPR_A_DISCHARGE_MS;
+    } else {
+        d.chargeMs = FFTA_CISPR_BCD_CHARGE_MS;
+        d.dischargeMs = FFTA_CISPR_BCD_DISCHARGE_MS;
+    }
+    d.averageMs = FFTA_CISPR_AVERAGE_MS;
+    if (chargeMs > 0.0f && dischargeMs > 0.0f && averageMs > 0.0f) {
+        (void)FFTA_CisprSetTimes(&d, chargeMs, dischargeMs, averageMs);
+    }
+
+    const FFTA_Status st = envelopeLinear
+        ? FFTA_CisprFeedLinear(&d, envelopeLinear, (uint32_t)bins, dtSeconds)
+        : FFTA_CisprFeedDb(&d, db, (uint32_t)bins, dtSeconds);
+    if (st != FFTA_OK) return -(10 + (int)st);
+    *frames = (int)d.frames;
+    return 0;
+}
+
+/* kind: 0 = quasi-peak, 1 = average, 2 = peak. */
+FFTA_GLUE_API int FftaCs_CisprTraceDb(const float* qpState, const float* avgState,
+                                      const float* peakState, int bins, int kind,
+                                      float floorDb, float* outDb)
+{
+    if (!qpState || !avgState || !peakState || !outDb || bins <= 0) return -1;
+    FFTA_CisprDetector d;
+    d.qp = (float*)qpState; d.avg = (float*)avgState; d.peak = (float*)peakState;
+    d.bins = (uint32_t)bins; d.frames = 1u;
+    d.chargeMs = FFTA_CISPR_BCD_CHARGE_MS;
+    d.dischargeMs = FFTA_CISPR_BCD_DISCHARGE_MS;
+    d.averageMs = FFTA_CISPR_AVERAGE_MS;
+    const FFTA_Status st = FFTA_CisprTraceDb(&d, kind, outDb, (uint32_t)bins, floorDb);
+    return (st == FFTA_OK) ? 0 : -(10 + (int)st);
+}
+
+/* preset: 0 = CISPR32 class B QP, 1 = class B average, 2 = class A QP.
+ * Custom lines come in through mhz/dbuv when preset < 0. */
+static int glue_limit_line(FFTA_LimitLine* line, int preset,
+                           const float* mhz, const float* dbuv, int count)
+{
+    FFTA_Status st;
+    switch (preset) {
+    case 0:  st = FFTA_LimitLineCispr32ClassBQp(line); break;
+    case 1:  st = FFTA_LimitLineCispr32ClassBAverage(line); break;
+    case 2:  st = FFTA_LimitLineCispr32ClassAQp(line); break;
+    default:
+        if (!mhz || !dbuv || count < 2) return -1;
+        st = FFTA_LimitLineSet(line, mhz, dbuv, (uint32_t)count);
+        break;
+    }
+    return (st == FFTA_OK) ? 0 : -(10 + (int)st);
+}
+
+/* Returns 1 and writes the limit when inside the span, 0 when outside
+ * (NOT a pass), negative on an argument error. */
+FFTA_GLUE_API int FftaCs_LimitLineValue(int preset, const float* mhzPts,
+                                        const float* dbuvPts, int count,
+                                        float atMhz, float* limitDbuv)
+{
+    FFTA_LimitLine line;
+    const int rc = glue_limit_line(&line, preset, mhzPts, dbuvPts, count);
+    if (rc != 0) return rc;
+    if (!limitDbuv) return -1;
+    return FFTA_LimitLineValueAtMhz(&line, atMhz, limitDbuv) ? 1 : 0;
+}
+
+/* out6 = judged, pass, worstMarginDb, worstFrequencyHz,
+ *        firstViolationHz (-1 = none), binsJudged.
+ * Returns the violating-bin count, negative on failure. */
+FFTA_GLUE_API int FftaCs_LimitLineEvaluate(int preset, const float* mhzPts,
+                                           const float* dbuvPts, int count,
+                                           const float* frequenciesHz,
+                                           const float* dbuv, int bins,
+                                           float* out6)
+{
+    if (!frequenciesHz || !dbuv || !out6 || bins <= 0) return -1;
+    FFTA_LimitLine line;
+    const int rc = glue_limit_line(&line, preset, mhzPts, dbuvPts, count);
+    if (rc != 0) return rc;
+
+    FFTA_LimitVerdict v;
+    const FFTA_Status st = FFTA_LimitLineEvaluate(&line, frequenciesHz, dbuv,
+                                                  (uint32_t)bins, &v);
+    if (st != FFTA_OK) return -(10 + (int)st);
+    out6[0] = v.judged ? 1.0f : 0.0f;
+    out6[1] = v.pass ? 1.0f : 0.0f;
+    out6[2] = v.worstMarginDb;
+    out6[3] = v.worstFrequencyHz;
+    out6[4] = v.firstViolationHz;
+    out6[5] = (float)v.binsJudged;
+    return (int)v.binsViolating;
 }

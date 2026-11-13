@@ -69,7 +69,7 @@ FFTA_SRC="../../../libs/FFT_lib/src"
     $FFTA_SRC/ffta_mask.c \
     $FFTA_SRC/ffta_fft_complex.c $FFTA_SRC/ffta_iir.c $FFTA_SRC/ffta_fir.c \
     $FFTA_SRC/ffta_psd.c $FFTA_SRC/ffta_power.c $FFTA_SRC/ffta_easy.c \
-    $FFTA_SRC/ffta_cwt.c \
+    $FFTA_SRC/ffta_cwt.c $FFTA_SRC/ffta_emc.c \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
     ../enf_ctl.c ../enf_logic_decode.c ../enf_device.c ../enf_fft.c ../enf_fft_engine.c ../enf_prof.c \
     ../enf_dac.c ../enf_pwm.c ../enf_logic.c \
@@ -106,7 +106,7 @@ FFTA_BK="../../../libs/FFT_lib/backends/cmsis"
     $FFTA_SRC/ffta_mask.c \
     $FFTA_SRC/ffta_fft_complex.c $FFTA_SRC/ffta_iir.c $FFTA_SRC/ffta_fir.c \
     $FFTA_SRC/ffta_psd.c $FFTA_SRC/ffta_power.c $FFTA_SRC/ffta_easy.c \
-    $FFTA_SRC/ffta_cwt.c \
+    $FFTA_SRC/ffta_cwt.c $FFTA_SRC/ffta_emc.c \
     "$FFTA_BK/ffta_backend_cmsis_rfft_f32.c" \
     "$CMSIS/Source/TransformFunctions/arm_rfft_fast_f32.c" \
     "$CMSIS/Source/TransformFunctions/arm_rfft_fast_init_f32.c" \
