@@ -52512,6 +52512,43 @@ def check_r670_linker_sdram_region():
     return problems
 
 
+def check_r682d_edge_store_has_a_consumer():
+    """R682d/B17: R681 proved LogicEdgeStore and LogicEdgePyramid and
+    closed neither row, because nothing in OcsFFT.App called either
+    class -- the same sentence six rows were carrying. The store now
+    runs in PublishRecordToNavigator and the window reports what it
+    found. The mirror holds the seam laws (each attacked with a mutant
+    of the real source) and models the arithmetic behind the string."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r682d_edge_consumer.py"))
+
+
+def check_r682d_no_cell_contradicts_itself():
+    """R682d: MS-03 read DONE while the first sentence of that same cell
+    said the row was not closed, and R681 rightly refused to build on
+    it. Three more rows had drifted the same way. The defect is made by
+    the correct way the book is written -- a later round appends under
+    an earlier round's verdict -- so it needs a law, not four edits."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r682d_verdicts.py"))
+
+
+def check_r682d_ledger_reconciles():
+    """R682d: the table is only worth reading if it is derived. This
+    runs tools/ledger_check.py inside the battery, so a count that
+    drifts from the book -- or a per-stream row that drifts from the
+    count -- fails here and not six rounds later."""
+    path = os.path.join(ROOT, "tools", "ledger_check.py")
+    if not os.path.exists(path):
+        return ["tools/ledger_check.py must exist"]
+    run = subprocess.run([sys.executable, path], capture_output=True,
+                         text=True)
+    if run.returncode != 0:
+        return ["tools/ledger_check.py:\n" + (run.stdout or "")
+                + (run.stderr or "")]
+    return []
+
+
 CHECKS.extend([
     ("R670 THE BATTERY HAD A COMPILER ALL ALONG. For 669 rounds "
      "firmware/enf was checked by reading it -- the discipline the C# "
@@ -52829,7 +52866,15 @@ CHECKS.extend([
      check_r682c_install_cannot_claim_a_directory_it_did_not_open),
     ("R682c: the firmware's C sources carry no byte-order mark",
      check_r682c_c_sources_carry_no_bom),
+    ("R682d (B17): the edge store has a product consumer, and its "
+     "reported numbers are the right numbers",
+     check_r682d_edge_store_has_a_consumer),
+    ("R682d: a DONE cell may not be contradicted by its own note",
+     check_r682d_no_cell_contradicts_itself),
+    ("R682d: the ledger still reconciles with the book it summarises",
+     check_r682d_ledger_reconciles),
 ])
+
 
 
 

@@ -14,16 +14,16 @@
   {
    "id": 2,
    "name": "Mixed / Measurement / Signal Lab",
-   "done": 58,
+   "done": 59,
    "open": 0,
-   "queued": 3
+   "queued": 2
   },
   {
    "id": 3,
    "name": "LA / Digital Output / offload",
-   "done": 56,
+   "done": 57,
    "open": 0,
-   "queued": 19
+   "queued": 18
   }
  ],
  "closed": [
@@ -1656,6 +1656,42 @@
    "why_not_closed": "The row's own blocker is that the native engine has never been compiled, and it still has not been: there is no .NET toolchain in this sandbox -- dotnet, mcs, csc and mono are all absent. Windows/continuity, the benchmark and operational maturity are untouched.",
    "evidence": "What could be checked without a compiler was: all 39 Charting.Native sources are UTF-8 BOM, LF-only and brace-balanced; none uses a construct outside the project's declared LangVersion 7.3 (no Span<>, stackalloc, double.IsFinite, target-typed new, pattern forms); the project is referenced by both App and Charting and carries this round's version. That is a consistency sweep, not a build.",
    "narrative": "Reporting a static sweep as if it were a compile would be the exact dishonesty this row is about. It is recorded as what it is."
+  },
+  {
+   "round": "R682d",
+   "row": "B17",
+   "front": 3,
+   "closes": true,
+   "why_closed": "The row asked for a compressed store with pooling and edge statistics, without displacing acquisition. R681 built and proved all three and closed nothing, because nothing in OcsFFT.App called the class. LogicAnalyzerWindow.PublishRecordToNavigator now runs a long-lived LogicEdgeStore over every published record and the navigator header reports edges, stored-vs-raw bytes, compression ratio and page-pool hit rate. The store is falsifiable rather than merely present: the same header recounts each lane from the varint stream and names the lane when it disagrees with the window's own lane column.",
+   "evidence": "tools/mirrors/mirror_r682d_edge_consumer.py (25 laws, 8 mutation controls)",
+   "narrative": "Six rounds of Core engines moved three cells. The rule was right and we were reading it wrong: a class with no product consumer is not a shipped behaviour. This round wrote no new class, it wrote the consumer."
+  },
+  {
+   "round": "R682d",
+   "row": "B18",
+   "front": 3,
+   "closes": false,
+   "why_not_closed": "The pyramid is now built on the product's own record and its depth is reported, but the row asks for a single-pass RENDER and that did not ship. The gap was measured, not guessed: the navigator's bars count transitions per bucket while the pyramid stores a changed-MASK per bucket. On one 256-sample bucket of the test record the mask sets 2 lanes and the bucket holds 39 transitions. A mask cannot produce that count, so substituting one for the other would silently change the picture the user is looking at.",
+   "evidence": "law C7 in tools/mirrors/mirror_r682d_edge_consumer.py pins the inequality so the next round is not tempted",
+   "narrative": "Naming the missing quantity is worth more than a close that changes the display behind the user's back."
+  },
+  {
+   "round": "R682d",
+   "row": "MS-14",
+   "front": 2,
+   "closes": true,
+   "why_closed": "The row is not an independent bug; it is a reminder that MS-01..MS-03 are the priority, and all three read DONE. R681 refused to close it on top of a contradiction it had found: MS-03 was marked DONE while the first sentence of that same cell said the row was not closed. The cell was not the error. R647 wrote that verdict, R667 closed the row and appended its evidence under the same sentence without dating it. MS-07, MS-11 and B05 had drifted the same way unnoticed. All four sentences are now dated rather than deleted, and the class is guarded.",
+   "evidence": "tools/mirrors/mirror_r682d_verdicts.py (22 laws, 8 mutation controls); tools/ledger_check.py now fails on a DONE cell carrying a standing open-verdict, and on a per-stream row that drifts from the book",
+   "narrative": "The defect is produced by the correct way the book is written -- a later round appends under an earlier round's verdict -- so fixing four sentences without the law would only postpone it."
+  },
+  {
+   "round": "R682d",
+   "row": "MS-03",
+   "front": 2,
+   "closes": false,
+   "why_not_closed": "Already DONE since R667; this round changed no status. Its opening sentence, R647's verdict, is now dated so the cell and its own prose stop disagreeing.",
+   "evidence": "tools/mirrors/mirror_r682d_verdicts.py law R3.MS-03",
+   "narrative": "Recorded so a future reader does not mistake the edit for a re-close."
   }
  ],
  "baseline_history": {

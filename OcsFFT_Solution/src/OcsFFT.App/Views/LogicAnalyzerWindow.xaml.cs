@@ -918,6 +918,88 @@ namespace Enf.OcsFFT.App.Views
         /// a transition-density profile, one bucket per pixel column (a few
         /// thousand ints — a 5 M-sample record costs kilobytes here, the
         /// samples themselves stay in the chart's own store).</summary>
+        // ---- R682d (B17 / B18): the two edge engines, in the product -------
+        // R681 built LogicEdgeStore and LogicEdgePyramid, proved them
+        // against oracles and left them with no caller. That is exactly
+        // why both rows stayed open, in the book's own words: an engine
+        // with no product consumer is not a shipped feature. Here they
+        // run on the product's own words.
+        //
+        // ONCE PER RECORD, never per frame. Append is O(samples) and the
+        // pyramid is O(edges) -- the same order as the density profile
+        // this method already computes over the same array -- but it
+        // would be real work at 30 Hz on the live tail, so it is not
+        // wired there. B17 asks for the store "without removing
+        // acquisition": this reads the words the navigator was handed and
+        // writes nothing any capture path can see.
+        private readonly LogicEdgeStore _edgeStore = new LogicEdgeStore();
+        private readonly LogicEdgePyramid _edgePyramid = new LogicEdgePyramid();
+
+        /// <summary>
+        /// R682d: what the store and the pyramid saw in this record, as the
+        /// navigator header's own tail. Reporting the ratio is the point of
+        /// B17 -- a compression claim nobody can read is a claim nobody can
+        /// contradict -- and the lane cross-check is what makes the store
+        /// trustworthy rather than merely present: it recounts, from the
+        /// varint stream alone, the per-lane edge totals the lane column is
+        /// already showing, and says so out loud when they differ.
+        /// </summary>
+        private string BuildEdgeStoreCensusR682d(uint[] words)
+        {
+            if (words == null || words.Length < 2) return string.Empty;
+            try
+            {
+                _edgeStore.Reset();
+                _edgeStore.Append(words, 0, words.Length);
+                _edgePyramid.Build(_edgeStore);
+
+                // LogicFilter.EdgesOfAll is SEAM-aware; the store walks the
+                // array end to end. Across a burst seam the two are counting
+                // different things ON PURPOSE, so the cross-check runs on a
+                // seamless record only. Comparing them over bursts would
+                // manufacture a disagreement and teach the reader to ignore
+                // this line.
+                string agreement = string.Empty;
+                if (_rawSegmentStarts == null && _rawSegmentLength == 0
+                    && _lastLaneEdgeCounts != null)
+                {
+                    int disagreed = -1;
+                    for (int lane = 0; lane < _lastLaneEdgeCounts.Length && lane < 32; lane++)
+                    {
+                        if (_edgeStore.LaneEdges(lane) != _lastLaneEdgeCounts[lane])
+                        {
+                            disagreed = lane;
+                            break;
+                        }
+                    }
+                    agreement = disagreed < 0
+                        ? " · lane counts agree"
+                        : " · LANE " + disagreed.ToString(CultureInfo.InvariantCulture)
+                          + " DISAGREES WITH THE STORE";
+                }
+
+                double ratio = _edgeStore.CompressionRatio;
+                double pool = _edgeStore.PoolHitRate;
+                return
+                    " · edge store " + _edgeStore.EdgeCount.ToString("N0", CultureInfo.InvariantCulture)
+                    + " edges, " + (_edgeStore.BytesStored / 1024L).ToString("N0", CultureInfo.InvariantCulture)
+                    + " KiB vs " + (_edgeStore.RawEquivalentBytes / 1024L).ToString("N0", CultureInfo.InvariantCulture)
+                    + " KiB raw"
+                    + (double.IsNaN(ratio) ? "" : " (" + ratio.ToString("0.0", CultureInfo.InvariantCulture) + "x)")
+                    + (double.IsNaN(pool) ? "" : " · page pool " + (pool * 100.0).ToString("0", CultureInfo.InvariantCulture) + "%")
+                    + " · pyramid " + _edgePyramid.Levels.ToString(CultureInfo.InvariantCulture)
+                    + " levels"
+                    + agreement;
+            }
+            catch (Exception)
+            {
+                // A diagnostic may never be the reason a capture fails to
+                // display -- the rule every shadow computation here runs
+                // under.
+                return string.Empty;
+            }
+        }
+
         private void PublishRecordToNavigator(uint[] words, double recordRateHz)
         {
             if (RecordNav == null) return;
@@ -938,7 +1020,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 RecordNavHeader.Text = "RECORD NAVIGATOR — " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " samples · " + (words.Length / recordRateHz * 1e3).ToString("0.###", CultureInfo.InvariantCulture)
-                    + " ms · the whole record, drag to move / edges to zoom / double-click to fit";
+                    + " ms · the whole record, drag to move / edges to zoom / double-click to fit"
+                    + BuildEdgeStoreCensusR682d(words);   // R682d (B17/B18): the engines, in the product
             }
         }
 
