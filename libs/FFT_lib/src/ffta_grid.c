@@ -321,6 +321,31 @@ FFTA_Status FFTA_SequenceComponentsF32(FFTA_Complex32 a,
     return FFTA_OK;
 }
 
+float FFTA_UnbalanceIecFromMagnitudesPct(float vab, float vbc, float vca)
+{
+    if (!(vab > 0.0f) || !(vbc > 0.0f) || !(vca > 0.0f)) return -1.0f;
+    const double a2 = (double)vab * (double)vab;
+    const double b2 = (double)vbc * (double)vbc;
+    const double c2 = (double)vca * (double)vca;
+    const double den = a2 + b2 + c2;
+    if (!(den > 0.0)) return -1.0f;
+    const double beta = (a2 * a2 + b2 * b2 + c2 * c2) / (den * den);
+
+    /* 3 - 6*beta is exactly 1 for a balanced set and falls toward 0
+     * as the set degenerates. Round-off can push it a hair below
+     * zero on a perfectly balanced input; sqrt of that is a NaN that
+     * would propagate into a protection decision. */
+    double disc = 3.0 - 6.0 * beta;
+    if (disc < 0.0) disc = 0.0;
+    const double r = sqrt(disc);
+    const double num = 1.0 - r;
+    const double dnm = 1.0 + r;
+    if (!(dnm > 0.0)) return -1.0f;
+    double q = num / dnm;
+    if (q < 0.0) q = 0.0;
+    return (float)(100.0 * sqrt(q));
+}
+
 float FFTA_UnbalanceNemaPct(float va, float vb, float vc)
 {
     if (!(va >= 0.0f) || !(vb >= 0.0f) || !(vc >= 0.0f)) return -1.0f;

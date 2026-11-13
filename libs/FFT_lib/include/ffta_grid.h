@@ -201,7 +201,20 @@ typedef struct {
  * Feed it the FUNDAMENTAL phasor of each phase - bin `fundamentalBin`
  * of each phase's spectrum - not an RMS scalar. The sequence split is
  * a phase operation; magnitudes alone cannot produce it, which is
- * exactly why the NEMA approximation below exists.
+ * exactly why the two approximations below exist.
+ *
+ * Do NOT synthesise the phasors by pairing measured magnitudes with
+ * nominal 0/-120/+120 angles. For line-to-line voltages that set
+ * does not close, and the function will faithfully report a
+ * zero-sequence component that cannot physically exist on any
+ * three-wire system - along with the wrong unbalance. With real
+ * measured phasors this agrees with the magnitude-only formula below
+ * to seven digits; with invented angles it does not agree with
+ * anything.
+ *
+ * Phase ORDER matters: a set built in reverse rotation returns the
+ * positive and negative sequences swapped, which reads as 6879%
+ * unbalance rather than 1.45%.
  *
  * FFTA_ERR_NUMERIC if the positive sequence is zero (a dead or
  * fully-reversed supply): the ratio is undefined and returning a
@@ -215,12 +228,34 @@ FFTA_Status FFTA_SequenceComponentsF32(FFTA_Complex32 a,
 /* The NEMA field approximation: max deviation from the average, as a
  * percent of the average, from three magnitudes alone.
  *
- * This is NOT the same number as unbalanceIecPct and the two are not
+ * This is NOT the same number as the IEC ratio and the two are not
  * interchangeable - 400/404/394 V reads 1.336% by NEMA and 1.454% by
  * IEC. Judge a limit with the definition it was written in.
  *
  * Returns a negative value if the inputs cannot produce one. */
 float FFTA_UnbalanceNemaPct(float va, float vb, float vc);
+
+/* The IEC negative-sequence ratio from three LINE-TO-LINE magnitudes
+ * alone, with no phase information:
+ *
+ *   u2 = sqrt((1 - sqrt(3 - 6*beta)) / (1 + sqrt(3 - 6*beta))) * 100
+ *   beta = (Vab^4 + Vbc^4 + Vca^4) / (Vab^2 + Vbc^2 + Vca^2)^2
+ *
+ * This exists because most field instruments give you three
+ * magnitudes and nothing else, and because for LINE-TO-LINE voltages
+ * the phases are not free: the three phasors must close
+ * (Vab + Vbc + Vca = 0), so there is no zero sequence and the
+ * magnitudes alone determine the answer.
+ *
+ * That constraint is also the trap. Feeding three line-to-line
+ * MAGNITUDES into FFTA_SequenceComponentsF32 with nominal 0/-120/+120
+ * angles invents a zero-sequence component that cannot physically
+ * exist, and returns a different - wrong - unbalance. Use this
+ * function for magnitudes, and the Fortescue one only when you have
+ * real measured phasors.
+ *
+ * Returns a negative value if the inputs cannot produce one. */
+float FFTA_UnbalanceIecFromMagnitudesPct(float vab, float vbc, float vca);
 
 #ifdef __cplusplus
 }
