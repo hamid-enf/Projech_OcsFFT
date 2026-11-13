@@ -26,6 +26,19 @@
 #include <math.h>
 #include <string.h>
 
+#ifdef FFTA_USE_CMSIS_DSP
+#include "arm_math.h"
+
+/* THE CAST BELOW IS ONLY LEGAL IF THIS HOLDS.
+ * CMSIS takes interleaved [re0,im0,re1,im1,...] float32; FFTA_Complex32
+ * is {float re; float im;}. Those are the same bytes on every sane ABI
+ * - but "every sane ABI" is an assumption, and a silent padding byte
+ * would turn the whole transform into garbage rather than a compile
+ * error. So it is checked, not assumed. */
+typedef char ffta_complex32_is_two_packed_floats[
+    (sizeof(FFTA_Complex32) == 2u * sizeof(float)) ? 1 : -1];
+#endif
+
 #ifndef FFTA_PI_D
 #define FFTA_PI_D 3.14159265358979323846
 #endif
@@ -76,19 +89,66 @@ static FFTA_Status fft_core(FFTA_Complex32* a, uint32_t n, int sign)
     return FFTA_OK;
 }
 
+/* ---------------------------------------------------------------------
+ * THE FAST PATH.
+ *
+ * The portable core above is a correct radix-2 and it is what a build
+ * without CMSIS gets. It is NOT what the board should run: arm_cfft_f32
+ * is radix-4/radix-8 with precomputed twiddle tables and, on a
+ * Cortex-M4F/M7, roughly a quarter of the work per point. That matters
+ * most for the wavelet transform, which runs one complex FFT per scale
+ * - 33 transforms of length 4096 for a 32-scale scalogram - and for
+ * the cepstrum and envelope paths, which transform twice per call.
+ *
+ * Two CMSIS facts this code depends on, both verified against the
+ * vendored sources rather than remembered:
+ *
+ *   1. arm_cfft_f32 with ifftFlag=1 ALREADY multiplies by 1/N
+ *      (onebyfftLen in arm_cfft_f32.c). Applying the library's own
+ *      1/N on top would scale every inverse by 1/N^2 - a bug that
+ *      would look like "the IFFT is just very quiet" and pass any
+ *      test that only checks shape.
+ *
+ *   2. CMSIS-DSP ships CFFT twiddle tables up to 4096 points only.
+ *      arm_cfft_init_f32 reports ARM_MATH_ARGUMENT_ERROR above that,
+ *      so the portable core stays in the build as the fallback - the
+ *      CWT legitimately asks for 8192 on long records.
+ * ------------------------------------------------------------------ */
+
 FFTA_Status FFTA_FftComplexF32(FFTA_Complex32* data, uint32_t n)
 {
+#ifdef FFTA_USE_CMSIS_DSP
+    if (data != NULL && n >= 16u && n <= 4096u && FFTA_IsPowerOfTwo(n)) {
+        arm_cfft_instance_f32 inst;
+        if (arm_cfft_init_f32(&inst, (uint16_t)n) == ARM_MATH_SUCCESS) {
+            arm_cfft_f32(&inst, (float32_t*)data, 0u, 1u);
+            return FFTA_OK;
+        }
+    }
+#endif
     return fft_core(data, n, -1);
 }
 
 FFTA_Status FFTA_InverseComplexF32(FFTA_Complex32* data, uint32_t n)
 {
-    const FFTA_Status st = fft_core(data, n, +1);
-    if (st != FFTA_OK) return st;
-    const float inv = 1.0f / (float)n;
-    for (uint32_t i = 0; i < n; ++i) {
-        data[i].re *= inv;
-        data[i].im *= inv;
+#ifdef FFTA_USE_CMSIS_DSP
+    if (data != NULL && n >= 16u && n <= 4096u && FFTA_IsPowerOfTwo(n)) {
+        arm_cfft_instance_f32 inst;
+        if (arm_cfft_init_f32(&inst, (uint16_t)n) == ARM_MATH_SUCCESS) {
+            /* CMSIS applies the 1/N itself - see note 1 above. */
+            arm_cfft_f32(&inst, (float32_t*)data, 1u, 1u);
+            return FFTA_OK;
+        }
+    }
+#endif
+    {
+        const FFTA_Status st = fft_core(data, n, +1);
+        if (st != FFTA_OK) return st;
+        const float inv = 1.0f / (float)n;
+        for (uint32_t i = 0; i < n; ++i) {
+            data[i].re *= inv;
+            data[i].im *= inv;
+        }
     }
     return FFTA_OK;
 }

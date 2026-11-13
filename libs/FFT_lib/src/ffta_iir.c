@@ -400,8 +400,13 @@ FFTA_Status FFTA_IirDesign(const FFTA_IirSpec* d, FFTA_BiquadCascade* c)
     }
 
     /* ---- low-pass / high-pass from the analog prototype ---- */
-    const double fc = (d->response == FFTA_IIR_HIGHPASS) ? (double)d->cutoffHz
-                                                         : (double)d->cutoffHz;
+    /* Both arms of the old ternary here were the same expression - a
+     * leftover from when the high-pass was going to pre-warp at a
+     * different frequency. It does not: the HP transformation is the
+     * K <-> 1/K swap inside the section builder above, and the
+     * pre-warp frequency is the cutoff either way. Saying so once is
+     * clearer than a branch that pretends to decide something. */
+    const double fc = (double)d->cutoffHz;
     const double K = tan(FFTA_PI_D * fc / fs);   /* pre-warp */
     const uint32_t n = d->order;
 

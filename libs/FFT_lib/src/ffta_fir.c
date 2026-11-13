@@ -183,7 +183,11 @@ void FFTA_FirReset(FFTA_Fir* fir)
     fir->pos = 0u;
 }
 
-float FFTA_FirProcessSample(FFTA_Fir* fir, float x)
+/* The unguarded core. Every caller below has ALREADY checked the
+ * struct, so this must not re-check: the guard would otherwise run
+ * once per sample, and on a 201-tap filter over a 4096-sample block
+ * that is 4096 redundant branch sequences for one real decision. */
+static float fir_tick(FFTA_Fir* fir, float x)
 {
     fir->history[fir->pos] = x;
     float acc = 0.0f;
@@ -196,11 +200,29 @@ float FFTA_FirProcessSample(FFTA_Fir* fir, float x)
     return acc;
 }
 
+float FFTA_FirProcessSample(FFTA_Fir* fir, float x)
+{
+    /* This is a PUBLIC entry point and it was the only one in the file
+     * without a guard: on a zeroed struct it wrote through a null
+     * history pointer and then divided by taps == 0. Every neighbour
+     * checked; this one was reached by the streaming path, which is
+     * exactly where a half-initialised filter shows up. */
+    if (fir == NULL || fir->coeff == NULL || fir->history == NULL
+        || fir->taps == 0u) {
+        return 0.0f;
+    }
+    return fir_tick(fir, x);
+}
+
 FFTA_Status FFTA_FirProcessBlock(FFTA_Fir* fir, const float* in, float* out,
                                  uint32_t length)
 {
     if (!fir || !in || !out) return FFTA_ERR_NULL;
-    for (uint32_t n = 0; n < length; ++n) out[n] = FFTA_FirProcessSample(fir, in[n]);
+    if (!fir->coeff || !fir->history || fir->taps == 0u) {
+        return FFTA_ERR_NOT_INITIALIZED;
+    }
+    /* validated once, then the tight loop */
+    for (uint32_t n = 0; n < length; ++n) out[n] = fir_tick(fir, in[n]);
     return FFTA_OK;
 }
 
