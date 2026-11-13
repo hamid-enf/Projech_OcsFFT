@@ -317,6 +317,36 @@ int ENF_STM32_PhyReset(void)
 }
 
 
+/* ---- R682 (B28/B30): the DWT bracket ------------------------------------
+ *
+ * ENF_PROF_BEGIN/ENF_PROF_END read CYCCNT directly. Three properties
+ * make this safe to leave in a shipping build, which is the only way a
+ * profile is ever there when it is needed:
+ *
+ *   - It reads a free-running counter the port ALREADY enables for
+ *     now_us. No peripheral is configured, nothing is reserved.
+ *   - The subtraction is u32 and therefore wrap-correct for any span
+ *     under 2^32 cycles (8.9 s at 480 MHz). A bracketed site that
+ *     exceeded that would be a hang, not a measurement.
+ *   - ENF_ProfAdd is a handful of compares on a static struct: no
+ *     allocation, no locking, no call into the HAL. It is safe from an
+ *     ISR, which is exactly where the rows want it.
+ *
+ * The one thing this CANNOT do is measure itself honestly. The bracket
+ * costs a few cycles and those cycles land inside the measured span, so
+ * every number carries a small constant overhead. ENF_PROF_SELFTEST
+ * below measures an EMPTY bracket so the host can see that constant and
+ * subtract it, instead of pretending it is zero.
+ */
+#if !defined(ENF_PROF_DISABLE)
+#define ENF_PROF_BEGIN(name)  uint32_t name = DWT->CYCCNT
+#define ENF_PROF_END(name, site) \
+    ENF_ProfAdd(&ENF_DeviceInstance.prof, (site), (uint32_t)(DWT->CYCCNT - (name)))
+#else
+#define ENF_PROF_BEGIN(name)  ((void)0)
+#define ENF_PROF_END(name, site) ((void)0)
+#endif
+
 /* ---- UDP: send-only socket ---------------------------------------------- */
 
 static struct udp_pcb *tx_pcb;
@@ -335,11 +365,22 @@ static int port_stream_send(void *ctx, const uint8_t *dgram, uint16_t len)
     if (addr_pending) {
         apply_device_addr();             /* lwIP came up after ENF_STM32_Init */
     }
+    ENF_PROF_BEGIN(t0);
     p = pbuf_alloc(PBUF_TRANSPORT, len, PBUF_RAM);
     if (!p) {
         return -1;
     }
-    memcpy(p->payload, dgram, len);
+    {
+        /* A-FW-06: the copy alone. R662 B12 already proved this copy
+         * cannot simply be deleted -- dev->dg is one reused staging
+         * buffer and a PBUF_REF would alias bytes the next datagram
+         * overwrites -- so the only open question is whether the copy
+         * costs enough to justify the ownership redesign. Measured, not
+         * argued. */
+        ENF_PROF_BEGIN(tc);
+        memcpy(p->payload, dgram, len);
+        ENF_PROF_END(tc, ENF_PROF_STREAM_COPY);
+    }
     /* ip_be is the network-order word (the SET_NET payload verbatim); IP_ADDR4
      * builds the address portably for IPv4-only AND dual-stack lwIP. */
     IP_ADDR4(&dst,
@@ -347,6 +388,10 @@ static int port_stream_send(void *ctx, const uint8_t *dgram, uint16_t len)
              ((cur_dest_ip) >> 16) & 0xFFu, ((cur_dest_ip) >> 24) & 0xFFu);
     rc = udp_sendto(tx_pcb, p, &dst, cur_dest_port);
     pbuf_free(p);
+    /* B30 asks what the UDP hand-off actually costs. This span is the
+     * honest answer: the pbuf allocation, the payload copy A-FW-06 wants
+     * to delete, and lwIP's own send path. */
+    ENF_PROF_END(t0, ENF_PROF_STREAM_SEND);
     return (rc == ERR_OK) ? 0 : -1;
 }
 
@@ -2693,8 +2738,11 @@ static void dac_diag_line(void)
  * FFT"; the board wires it — his library is the whole point of R280. */
 static void port_fft_poll(void *ctx, ENF_Device *dev)
 {
+    ENF_PROF_BEGIN(t0);
     (void)ctx;
     (void)ENF_FftEngineTick(dev);
+    /* B30: one FFT frame, measured where it is actually driven. */
+    ENF_PROF_END(t0, ENF_PROF_FFT);
 }
 
 
@@ -3631,6 +3679,8 @@ static uint16_t port_logic_stream_read(void *ctx, uint16_t *out,
     uint64_t now_us, dt_us, est_samples;
     uint16_t take, first_part;
 
+    ENF_PROF_BEGIN(t0);
+
     (void)ctx;
     if (dropped_out != NULL) {
         *dropped_out = 0u;
@@ -3696,6 +3746,11 @@ static uint16_t port_logic_stream_read(void *ctx, uint16_t *out,
     if (take > first_part) {
         la_copy_contig_span(0u, (uint16_t)(take - first_part), out + first_part);
     }
+    /* B02/B-9: the logic capture drain, measured where the work is. Only
+     * the path that actually moves samples is sampled -- an early return
+     * that moved nothing is not a cost, and counting it would drag every
+     * average toward zero and hide the real worst case. */
+    ENF_PROF_END(t0, ENF_PROF_LOGIC_ISR);
     return take;
 }
 
@@ -4202,6 +4257,24 @@ int ENF_STM32_Init(void)
     cyc_per_us = (HAL_RCC_GetSysClockFreq() >> d1cpre_shift()) / 1000000u;
     if (cyc_per_us == 0u) {
         cyc_per_us = 1u;                   /* degenerate decode: never /0 */
+    }
+
+    /* R682 (B28/B30): publish the divisor the REGISTERS just produced to
+     * the device, so GET_PROFILE ships the host this exact number. The
+     * whole reason that command carries a divisor at all is the bug
+     * recorded above: a reader that supplies its own idea of the core
+     * clock reproduces the 2.00x error verbatim. */
+    ENF_DeviceInstance.prof_cyc_per_us = cyc_per_us;
+
+    /* R682: measure the bracket itself, 64 empty spans. The min of these
+     * is the floor this board can resolve -- any site reporting a min at
+     * or below it was not really measured, it was rounded. */
+    {
+        int i;
+        for (i = 0; i < 64; i++) {
+            ENF_PROF_BEGIN(t0);
+            ENF_PROF_END(t0, ENF_PROF_BRACKET_OVERHEAD);
+        }
     }
 
     /* the answer destination BEFORE any SET_NET (the bench default) */

@@ -16,7 +16,7 @@ echo "== building with $CC =="
 "$CC" -std=c99 -Wall -Wextra -Werror -O2 -I. \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
     ../enf_ctl.c ../enf_device.c ../enf_fft.c ../enf_dac.c ../enf_pwm.c \
-    ../enf_logic.c ../enf_logic_decode.c \
+    ../enf_logic.c ../enf_logic_decode.c ../enf_prof.c \
     test_host.c -o build/test_host
 
 echo "== running =="
@@ -31,7 +31,7 @@ echo "== building with $CC + ASan/UBSan =="
 if "$CC" -std=c99 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -I. \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
     ../enf_ctl.c ../enf_device.c ../enf_fft.c ../enf_dac.c ../enf_pwm.c \
-    ../enf_logic.c ../enf_logic_decode.c \
+    ../enf_logic.c ../enf_logic_decode.c ../enf_prof.c \
     test_host.c -o build/test_host_asan 2>build/asan_build_err.txt; then
     ./build/test_host_asan
 else
@@ -68,7 +68,7 @@ FFTA_SRC="../../../libs/FFT_lib/src"
     $FFTA_SRC/ffta_profiler.c $FFTA_SRC/ffta_config.c $FFTA_SRC/ffta_ifft.c \
     $FFTA_SRC/ffta_mask.c \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
-    ../enf_ctl.c ../enf_logic_decode.c ../enf_device.c ../enf_fft.c ../enf_fft_engine.c \
+    ../enf_ctl.c ../enf_logic_decode.c ../enf_device.c ../enf_fft.c ../enf_fft_engine.c ../enf_prof.c \
     ../enf_dac.c ../enf_pwm.c ../enf_logic.c \
     test_ffta_parity.c -o build/test_ffta_parity -lm
 
@@ -121,7 +121,7 @@ FFTA_BK="../../../libs/FFT_lib/backends/cmsis"
     "$CMSIS/Source/CommonTables/arm_common_tables.c" \
     "$CMSIS/Source/CommonTables/arm_const_structs.c" \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
-    ../enf_ctl.c ../enf_logic_decode.c ../enf_device.c ../enf_fft.c ../enf_fft_engine.c \
+    ../enf_ctl.c ../enf_logic_decode.c ../enf_device.c ../enf_fft.c ../enf_fft_engine.c ../enf_prof.c \
     ../enf_dac.c ../enf_pwm.c ../enf_logic.c \
     test_ffta_parity.c -o build/test_ffta_parity_cmsis -lm
 
@@ -133,7 +133,7 @@ echo "== building the port stub tests =="
 "$CC" -std=c99 -Wall -Wextra -Werror -O2 -I. -I.. -Istubs \
     -I../../../libs/FFT_lib/include \
     ../enf_stm32_port.c ../enf_fft.c ../enf_fft_engine.c \
-    ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c ../enf_logic.c \
+    ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c ../enf_logic.c ../enf_prof.c \
     $FFTA_SRC/fft_analyzer.c $FFTA_SRC/ffta_fft_ref_f32.c $FFTA_SRC/ffta_window.c \
     $FFTA_SRC/ffta_metrics.c $FFTA_SRC/ffta_peak.c $FFTA_SRC/ffta_interpolation.c \
     $FFTA_SRC/ffta_harmonic.c $FFTA_SRC/ffta_noise.c $FFTA_SRC/ffta_preprocess.c \
@@ -152,7 +152,7 @@ echo "== building the port stub tests (ASan/UBSan) =="
 if "$CC" -std=c99 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -I. -I.. -Istubs \
     -I../../../libs/FFT_lib/include \
     ../enf_stm32_port.c ../enf_fft.c ../enf_fft_engine.c \
-    ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c ../enf_logic.c \
+    ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c ../enf_logic.c ../enf_prof.c \
     $FFTA_SRC/fft_analyzer.c $FFTA_SRC/ffta_fft_ref_f32.c $FFTA_SRC/ffta_window.c \
     $FFTA_SRC/ffta_metrics.c $FFTA_SRC/ffta_peak.c $FFTA_SRC/ffta_interpolation.c \
     $FFTA_SRC/ffta_harmonic.c $FFTA_SRC/ffta_noise.c $FFTA_SRC/ffta_preprocess.c \

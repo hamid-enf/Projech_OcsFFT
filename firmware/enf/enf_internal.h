@@ -122,6 +122,16 @@ uint8_t ENF_OutputQuiesceRecover(ENF_Device *dev);
  * held back. Counted so that silence can be read as "busy", not "dead". */
 uint32_t ENF_PortDiagSuppressed(void);
 
+/* ---- enf_prof.c (R682 B28/B30): the board's own cycle table.
+ * The types, the site ids and the record size are the WIRE contract and
+ * live in enf.h beside ENF_CMD_GET_PROFILE; only the entry points are
+ * internal. */
+void     ENF_ProfReset(ENF_Prof *p);
+void     ENF_ProfAdd(ENF_Prof *p, uint8_t site, uint32_t cycles);
+uint32_t ENF_ProfMeanCycles(const ENF_Prof *p, uint8_t site);
+uint16_t ENF_ProfEncode(const ENF_Prof *p, uint8_t *out, uint16_t cap,
+                        uint8_t *sites_written);
+
 /* ---- enf_ctl.c --------------------------------------------------------- */
 
 /* The buffer-scan parser (same algorithm as the twin's CTLParser). */

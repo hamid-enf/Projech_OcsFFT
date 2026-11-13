@@ -71,6 +71,27 @@ namespace Enf.OcsFFT.App
             // vanishing act. No-op until the first exception.
             Enf.OcsFFT.Core.Diagnostics.CrashWatch.Install(AppPaths.LogDir());
 
+            // R682 (F8/X1): the FLIGHT RECORDER, installed beside the
+            // crash ring and for the gap the crash ring cannot cover.
+            //
+            // CrashWatch catches MANAGED first-chance exceptions. The
+            // restart crash in the package's own report dies in NATIVE
+            // code during a live restart: there is no managed exception,
+            // the process is simply gone, and the log's last line is
+            // whatever happened to be flushed. This recorder is an
+            // mmap-backed ring on disk -- every Mark is in the file the
+            // instant it is written, with no flush to lose -- so the
+            // breadcrumb trail survives a death that takes the process
+            // down mid-instruction. After such a death the next run's
+            // flight.rec still holds the last marks, which is exactly the
+            // evidence that report lacks.
+            //
+            // It is installed UNCONDITIONALLY: a black box armed only when
+            // a crash is expected is a black box that is off when the
+            // crash arrives.
+            Enf.OcsFFT.Core.Diagnostics.FlightRecorder.Install(AppPaths.LogDir());
+            Enf.OcsFFT.Core.Diagnostics.FlightRecorder.Mark("app.start", 0, 0);
+
             // R94 (stage 8.5): wire the UI-freeze watchdog — heartbeat on the
             // UI thread (250 ms), monitor on a thread-pool timer (500 ms,
             // faster than the 1500 ms threshold so a recovery is always
@@ -317,6 +338,12 @@ namespace Enf.OcsFFT.App
                 _uiHeartbeatTimer.Stop();
                 _uiHeartbeatTimer = null;
             }
+            // R682 (F8): the last breadcrumb of an ORDERLY exit. Its
+            // presence in flight.rec is what makes its ABSENCE meaningful
+            // -- a ring whose final mark is not "app.exit" recorded a
+            // process that did not get to leave.
+            Enf.OcsFFT.Core.Diagnostics.FlightRecorder.Mark("app.exit", e != null ? e.ApplicationExitCode : 0, 0);
+            Enf.OcsFFT.Core.Diagnostics.FlightRecorder.Shutdown();
             base.OnExit(e);
         }
 

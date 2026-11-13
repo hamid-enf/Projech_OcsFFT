@@ -430,6 +430,14 @@ namespace Enf.OcsFFT.Core
             RunCase("UX foundation", UxFoundationTests.Run);
             RunCase("Navigation model", NavigationModelTests.Run);
             RunCase("Streams/EnvelopePyramid (snapshot index)", EnvelopePyramidTests.Run);
+            // R682 (F1): the live envelope index left its package and entered
+            // the product this round. Its 25 reference laws run here, beside
+            // the pyramid, exactly where the integration spec asked.
+            RunCase("Streams/LiveEnvelopeIndex (render-cost law)", LiveEnvelopeIndexTests.Run);
+            // R682 (F8 / X1): the flight recorder is the only instrument that
+            // can describe a NATIVE death, because it writes before the fault
+            // rather than after it. Its laws run here; the App installs it.
+            RunCase("Diagnostics/FlightRecorder (the black box)", FlightRecorderTests.Run);
             RunCase("Streams/FrameCodec", FrameCodecTests.Run);
             RunCase("Streams/StreamSimulator", StreamSimulatorTests.Run);
             RunCase("Hardening/soak", SoakTests.Run);

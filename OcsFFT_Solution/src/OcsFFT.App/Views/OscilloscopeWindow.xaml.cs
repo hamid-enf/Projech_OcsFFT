@@ -14685,6 +14685,14 @@ namespace Enf.OcsFFT.App.Views
                         + " rmax=" + _secDoneReadMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at part B: UI-measured, UI-rotated (never the block)
                         + " smax=" + _secDoneStatMax.ToString("F1", CultureInfo.InvariantCulture) + "ms"   // R282at part B: UI-measured, UI-rotated (never the block)
                         + " ovmax=" + ScopeChart.TakeOverviewEnvelopeMaxMs().ToString("F1", CultureInfo.InvariantCulture) + "ms"
+                        // R682 (F1): the live envelope index runs in SHADOW
+                        // beside the legacy fold — it draws nothing. This
+                        // is the only place its verdict surfaces: frames
+                        // compared, frames that agreed EXACTLY, frames the
+                        // index refused (legacy answered), and mismatches.
+                        // A clean soak reading mismatch=0 is the evidence
+                        // that has to exist before the index may draw.
+                        + " " + ScopeChart.LeiCensusLine()
                         + " " + pulls.ToString()
                         // R282ak: the granted ceiling — the budget this
                         // second's ticks carried, slice-quantized the way
@@ -15370,6 +15378,15 @@ namespace Enf.OcsFFT.App.Views
             {
                 // Returning to Y-T mid-run: restart the rolling trace cleanly.
                 // R282aj: the same window-scaled retention as a fresh run.
+                // R682 (X1): the live restart is the exact path the
+                // package's crash report dies on, and it dies in native
+                // code with no managed exception to catch. These two marks
+                // bracket it in the mmap ring, so a death INSIDE the
+                // restart leaves "scope.restart.begin" with no matching
+                // "scope.restart.end" in flight.rec -- the report that
+                // ends mid-sentence is itself the finding.
+                Enf.OcsFFT.Core.Diagnostics.FlightRecorder.Mark(
+                    "scope.restart.begin", RollingMirrorTarget(), (long)_activeSampleRate);
                 EnsureRollingRetention();
                 // R282at-B20 (the external agents' find): NO fresh series
                 // mid-run — the restart KEEPS the live FIFO objects (the
@@ -15377,6 +15394,8 @@ namespace Enf.OcsFFT.App.Views
                 // whole), clears their points, and resets the mirror grid.
                 ScopeChart.RestartStreamKeepingSeries(RollingMirrorTarget());
                 ApplyGraticule();
+                Enf.OcsFFT.Core.Diagnostics.FlightRecorder.Mark(
+                    "scope.restart.end", RollingMirrorTarget(), (long)_activeSampleRate);
             }
             // A stopped file's retained Y-T window is not an X-Y axis; a
             // persistence switch can also retire that window altogether.

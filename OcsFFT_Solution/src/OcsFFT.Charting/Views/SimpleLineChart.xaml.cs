@@ -24,6 +24,7 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core.Ui;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Streams;   // R682 (F1): LiveEnvelopeIndex / LeiRawRanges
 using Enf.OcsFFT.Charting;   // R251l: ChartingBoot.FrameCap (the frame cap law)
 using SciChart.Charting;
 using SciChart.Charting.ChartModifiers;
@@ -70,6 +71,55 @@ namespace Enf.OcsFFT.Charting.Views
         // R282at A2: the per-line leaf gates (initialized in the ctor —
         // every mirror writer and every mirror reader meets them)
         private readonly object[] _mirrorGates = new object[LineCount];
+
+        // ---- R682 (F1): the LIVE ENVELOPE INDEX, wired -------------------
+        // LiveEnvelopeIndex passed 25/0 inside its own package for two
+        // rounds and never entered the product, so the render-cost law it
+        // was written for was never actually paid. The writer hooks W1..W9
+        // of LEI_Integration_Spec.md are below, each at its named site.
+        //
+        // THE ROLLOUT IS DELIBERATELY TIMID. Shadow is the default: the
+        // index is maintained and QUERIED, its buckets are compared against
+        // the legacy fold's, and the LEGACY RESULT IS ALWAYS THE ONE DRAWN.
+        // A shadow run therefore costs more than legacy and can never
+        // change a pixel -- which is the point. The first disagreement
+        // trips the index off for the rest of the run and is counted, so a
+        // soak answers the only question that matters before LEI may draw:
+        // does it ever differ? Drawing from the index is a later round and
+        // needs the bench the row asks for.
+        private readonly LiveEnvelopeIndex[] _lei = new LiveEnvelopeIndex[LineCount];
+        private LiveEnvelopeIndex Lei(int line)
+        {
+            return _lei[line] ?? (_lei[line] = new LiveEnvelopeIndex());
+        }
+        private readonly LeiRawRanges[] _leiRaw = new LeiRawRanges[LineCount];
+        private readonly double[][] _leiShadowMin = new double[LineCount][];
+        private readonly double[][] _leiShadowMax = new double[LineCount][];
+        private readonly bool[][] _leiShadowHas = new bool[LineCount][];
+        // OCSFFT_LEI=off kills the index outright (the escape hatch: a
+        // field build that must not pay the shadow's cost, or a bisect
+        // that needs the index out of the picture). Any other value, and
+        // the absence of the variable, leave it in shadow. There is no
+        // value that makes it DRAW this round -- that switch arrives with
+        // the bench that earns it.
+        private static readonly int LeiModeDefault =
+            string.Equals(Environment.GetEnvironmentVariable("OCSFFT_LEI"), "off",
+                StringComparison.OrdinalIgnoreCase) ? LeiModeOff : LeiModeShadow;
+        private int _leiMode = LeiModeDefault;
+        // volatile: the render thread trips it, the ingest thread reads
+        // it at every append -- a cached false would keep feeding an index
+        // already known to be wrong.
+        private volatile bool _leiTripped;
+        private long _leiFrames, _leiHits, _leiFallbacks, _leiMismatch;
+
+        internal const int LeiModeOff = 0;
+        internal const int LeiModeShadow = 1;
+
+        /// <summary>R682: the window below which the index is not worth
+        /// querying -- the straddler work it hands back to the legacy loop
+        /// would dominate. The spec's second term keeps that work at or
+        /// under about a quarter of the window.</summary>
+        private const double LeiMinWindowSamples = 262144.0;
 
         // R282at-B48 (the payload arm + the non-finite witness). SinkDrop
         // rides OCSFFT_CHART_SINK=drop: the WHOLE path runs at FULL rate
@@ -676,6 +726,7 @@ namespace Enf.OcsFFT.Charting.Views
                     _mirrorHead[i] = 0;
                     _mirrorStart[i] = 0;
                     if (_mirrorEpochs[i] != null) _mirrorEpochs[i].Clear();   // R282ac: fresh epoch table
+                    if (_lei[i] != null) _lei[i].Reset();   // R682 W1: the index is ring state; it resets with the ring
                 }
             }
             _streaming = true;
@@ -1037,6 +1088,10 @@ namespace Enf.OcsFFT.Charting.Views
             int buckets, pts;
             double strideR;   // R4-3: the bucket grid's own DOUBLE stride (the ladder's) — the int stride died with its ceil slack
             int effSinc;      // F-row (the audit's table): the EFFECTIVE sinc factor — the skip law below decides it
+            // R682 (F1): the window length, hoisted out of the gate so
+            // the shadow comparison can apply the spec's eligibility test.
+            // Written once, under the gate, with the value the ladder used.
+            double windowSamplesForLei = 0.0;
             // R282at (his build's CS0136 x3 — the compiler is the judge):
             // the snapshot locals are DECLARED HERE, at method scope, and
             // only ASSIGNED inside the gate — a second declaration after
@@ -1089,6 +1144,7 @@ namespace Enf.OcsFFT.Charting.Views
                 foldDx = sincFactor > 1 ? dx / sincFactor : dx;
                 double windowSamples = (right - left) / foldDx + 1.0;
                 if (windowSamples < 2.0) return;
+                windowSamplesForLei = windowSamples;
                 // GPT-F13 (the report's term separation): the budget param
                 // is MaxAppendPoints — POINTS, the payload's own unit (the
                 // pre-F13 shape used it as a BUCKET count while the arm's
@@ -1341,6 +1397,26 @@ namespace Enf.OcsFFT.Charting.Views
                 // older epochs are strictly older — once one sits wholly
                 // left of the window, the rest cannot intersect it
                 if (ep.X0 + (eLast - ep.Start) * ep.Dx <= left) break;
+            }
+            // ---- R682 (F1): the SHADOW comparison -----------------------
+            // Everything above is the legacy fold and its result is what
+            // gets drawn, here and in every mode this round ships. This
+            // block runs the index over the SAME window into a second set
+            // of arrays and compares, so the soak can answer the one
+            // question that must be answered before the index may ever
+            // draw: does it EVER disagree?
+            //
+            // A disagreement is not a tolerance question. Min and max are
+            // ORDER STATISTICS -- no arithmetic is performed on a sample
+            // value -- so the index either returns the identical double or
+            // it has a bug. The comparison is therefore exact, and the
+            // first mismatch trips the index off for the whole run.
+            if (_leiMode != LeiModeOff && !_leiTripped && effSinc == 1
+                && windowSamplesForLei >= LeiMinWindowSamples
+                && windowSamplesForLei >= 4.0 * buckets * LiveEnvelopeIndex.BlockSize)
+            {
+                ShadowCompareLei(line, pool, view,
+                    left, right, bucketSpan, buckets, bMin, bMax, bHas, any);
             }
             if (!any) return;   // nothing in the window — the last drawn frame stands (the m<2 law)
             int w = 0;
@@ -1881,6 +1957,12 @@ namespace Enf.OcsFFT.Charting.Views
                         Core.ScopeDiag.SiteMirrorGrow, line, old.Length, newCapacity);   // R282at-B22: the retention grow, watched
                     _mirrorHead[line] = 0;   // the oldest sample now sits at slot 0 — the (g - start) reads land on the copy
                     _gridFifoCap[line] = newCapacity;   // the visible horizon IS the retention
+                    // R682 W6: the ring grew and head moved to 0, and the
+                    // index needs NOTHING rebuilt -- it is keyed by the
+                    // GLOBAL sample index, never by a ring slot. Only its
+                    // own table is told the new depth so it can size itself
+                    // once instead of growing block by block.
+                    if (_lei[line] != null) _lei[line].Reserve(grown.Length);
                 }
             }
         }
@@ -1950,6 +2032,7 @@ namespace Enf.OcsFFT.Charting.Views
                     _mirrorHead[i] = 0;
                     _mirrorStart[i] = 0;
                     if (_mirrorEpochs[i] != null) _mirrorEpochs[i].Clear();
+                    if (_lei[i] != null) _lei[i].Reset();   // R682 W2: same law, the series-keeping restart
                 }
             }
             _streaming = true;
@@ -4413,6 +4496,14 @@ namespace Enf.OcsFFT.Charting.Views
                 }
                 epochs.RemoveAt(0);
             }
+            // R682 W9: PruneEpochs has its OWN force-evict, which advances
+            // _mirrorStart beyond the natural wrap. Correctness would
+            // survive without this line -- a query never starts before
+            // _mirrorStart -- but the index would hold blocks the ring no
+            // longer has, so its memory and its conservation counters
+            // would both drift. The index is told where the ring now
+            // begins.
+            if (_lei[line] != null) _lei[line].EvictBefore(_mirrorStart[line]);
         }
 
         private void InvalidateMirror(int line)
@@ -4428,6 +4519,7 @@ namespace Enf.OcsFFT.Charting.Views
                 _mirrorHead[line] = 0;
                 _mirrorStart[line] = 0;
                 if (_mirrorEpochs[line] != null) _mirrorEpochs[line].Clear();   // R282ac
+                if (_lei[line] != null) _lei[line].Reset();   // R682 W3: ClearLine/ClearAll reach here
             }
         }
 
@@ -4469,6 +4561,12 @@ namespace Enf.OcsFFT.Charting.Views
             // (no stacking).
             Epochs(line).Clear();
             Epochs(line).Add(new MirrorEpoch { Start = 0, X0 = x0, Dx = dx });
+            // R682 W4: a static/loaded trace sets _gridLinear, and the
+            // render's dense path returns before the index is ever asked.
+            // The index is still RESET rather than left holding the
+            // previous stream's blocks -- a stale index that nothing reads
+            // today is a stale index something reads tomorrow.
+            if (_lei[line] != null) _lei[line].Reset();
         }
 
         private void MirrorAppend(int line, double[] ys, double x0, double dx)
@@ -4498,6 +4596,13 @@ namespace Enf.OcsFFT.Charting.Views
                 _mirrorStart[line] = 0;
                 _mirrorY[line] = new double[_mirrorCapTarget[line] > 0
                     ? _mirrorCapTarget[line] : MirrorCapacity];   // R282aj: the window-scaled ask (allocated at the ring's first restart)
+                // R682 W5: the ring restarted with a brand-new array, so
+                // the index restarts with it and is sized to the new depth.
+                if (_leiMode != LeiModeOff && !_leiTripped)
+                {
+                    Lei(line).Reset();
+                    Lei(line).Reserve(_mirrorY[line].Length);
+                }
                 List<MirrorEpoch> fresh = Epochs(line);
                 fresh.Clear();
                 fresh.Add(new MirrorEpoch { Start = 0, X0 = x0, Dx = dx });
@@ -4569,6 +4674,12 @@ namespace Enf.OcsFFT.Charting.Views
                         X0 = x0,
                         Dx = dx
                     });
+                    // R682 W7: a block may never span an epoch, because X
+                    // is derived from the epoch at query time -- a block
+                    // straddling the seam would be given one epoch's X for
+                    // samples belonging to two. Sealing closes the open
+                    // block at the exact boundary.
+                    if (_leiMode != LeiModeOff && !_leiTripped) Lei(line).Seal();
                     if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
                         Core.ScopeDiag.SiteEpochOpen, line, epochs.Count, _gridTotal[line]);   // R282at-B22: a hole/rate change opened an epoch
                     _gridX0[line] = x0;   // the newest epoch owns the compat fields
@@ -4614,8 +4725,216 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 _mirrorCount[line] += mR33;
             }
+            // R682 W8: the index is fed the SAME samples the ring just
+            // took, at their global indices, BEFORE _gridTotal advances --
+            // _gridTotal[line] is still the index of this chunk's first
+            // sample here.
+            //
+            // The skip is the subtle half. An over-capacity chunk
+            // overwrites itself inside the ring: only its LAST capR33
+            // samples survive, and the head the loop above wrote is the
+            // one the ring kept. Appending the whole chunk would index
+            // samples the ring does not hold, so the index would claim
+            // coverage it cannot back with raw samples when a straddling
+            // block has to be re-folded. Skipping the dead head and
+            // starting at its true global index leaves a GAP, and a gap is
+            // exactly what Append seals -- the index says "I do not have
+            // this" instead of guessing.
+            int leiSkip = mR33 > capR33 ? mR33 - capR33 : 0;
+            if (_leiMode != LeiModeOff && !_leiTripped)
+            {
+                Lei(line).Append(ys, leiSkip, mR33 - leiSkip,
+                    _gridTotal[line] + leiSkip);
+                Lei(line).EvictBefore(_mirrorStart[line]);
+            }
             _gridTotal[line] += ys.Length;
             PruneEpochs(line);   // R282ac: retire what the ring's wrap evicted
+        }
+
+        /// <summary>R682 (F1) — run the live envelope index over the window
+        /// the legacy fold just folded, and compare bucket for bucket.
+        ///
+        /// <para>This is the rollout guard the integration spec asks for,
+        /// and it is deliberately the ONLY consumer of the index this
+        /// round. The legacy arrays passed in are the ones that will be
+        /// drawn; they are never written here. The index folds into a
+        /// second set of arrays, the straddling and window-edge samples it
+        /// refuses are folded from the ring with the legacy per-sample
+        /// loop, and then every bucket is compared EXACTLY.</para>
+        ///
+        /// <para>Exactly, because min and max are order statistics: no
+        /// arithmetic is done on a sample value on either path, so a
+        /// difference is a defect and not a rounding hair. A tolerance
+        /// here would be a way of not finding the bug.</para>
+        ///
+        /// <para>The first mismatch sets <c>_leiTripped</c> and the index
+        /// is not touched again for the run -- the point of a shadow is to
+        /// learn whether it ever differs, not to keep paying for an index
+        /// that already has.</para></summary>
+        private void ShadowCompareLei(int line, MirrorEpoch[] pool, MirrorView view,
+            double left, double right, double bucketSpan, int buckets,
+            double[] legacyMin, double[] legacyMax, bool[] legacyHas, bool legacyAny)
+        {
+            double[] snap = view.Samples;
+            if (snap == null) return;
+            Interlocked.Increment(ref _leiFrames);
+
+            double[] sMin = _leiShadowMin[line];
+            if (sMin == null || sMin.Length < buckets)
+            {
+                sMin = new double[buckets];
+                _leiShadowMin[line] = sMin;
+                _leiShadowMax[line] = new double[buckets];
+                _leiShadowHas[line] = new bool[buckets];
+            }
+            double[] sMax = _leiShadowMax[line];
+            bool[] sHas = _leiShadowHas[line];
+            for (int b = 0; b < buckets; b++) sHas[b] = false;
+
+            LeiRawRanges raw = _leiRaw[line] ?? (_leiRaw[line] = new LeiRawRanges());
+            raw.Clear();
+            bool any = false;
+            bool ok = true;
+            long gLo = view.gLo;
+            long[] eLo = view.ELo;
+            long[] eHi = view.EHi;
+
+            // THE RANGES ARE THE LEGACY'S OWN, NOT RECOMPUTED. The ring
+            // keeps moving while this runs, so recomputing the clamps here
+            // would fold a DIFFERENT window than the one just drawn and
+            // report a mismatch that is only a race. eLo/eHi and the
+            // sample snapshot were taken together under the gate; the
+            // comparison uses exactly those.
+            //
+            // The index itself is still read under the gate, because the
+            // writer appends to it. A concurrent eviction can only make
+            // the table START after iLo, and FoldEpoch answers that with
+            // false -- a refusal, never a wrong answer. A concurrent
+            // append only extends the table forward, past iHi, which the
+            // fold does not read. So the gate is held for the table walk
+            // and nothing in this method can turn a race into a mismatch.
+            lock (_mirrorGates[line])
+            {
+                LiveEnvelopeIndex lei = Lei(line);
+                for (int ei = view.EpochCount - 1; ei >= 0 && ok; ei--)
+                {
+                    if (eHi[ei] < eLo[ei]) continue;   // the legacy skipped this epoch too
+                    MirrorEpoch ep = pool[ei];
+                    raw.CurrentTag = ei;
+                    int interior;
+                    ok = lei.FoldEpoch(eLo[ei], eHi[ei], ep.Start, ep.X0, ep.Dx, left,
+                        bucketSpan, buckets, sMin, sMax, sHas, raw, ref any, out interior);
+                }
+            }
+
+            if (!ok)
+            {
+                // A refusal is not a mismatch: the index said "I cannot be
+                // sure" and the legacy fold is the answer. It is counted
+                // anyway, because an index that refuses every frame is
+                // useless even though it is never wrong.
+                Interlocked.Increment(ref _leiFallbacks);
+                return;
+            }
+
+            // The blocks the index refused -- window-edge and bucket-
+            // straddling -- folded raw from the SAME snapshot the legacy
+            // read. Every range FoldEpoch emits lies inside [eLo, eHi],
+            // which lies inside [gLo, gHi], so the offset is always in
+            // bounds.
+            for (int k = 0; k < raw.N; k++)
+            {
+                MirrorEpoch ep = pool[raw.Tag[k]];
+                LiveEnvelopeIndex.FoldRawRange(snap, (int)(raw.Start[k] - gLo),
+                    raw.Start[k], raw.Count[k], ep.Start, ep.X0, ep.Dx,
+                    left, right, bucketSpan, buckets, sMin, sMax, sHas, ref any);
+            }
+
+            if (any != legacyAny)
+            {
+                TripLei(line, -1, any ? 1.0 : 0.0, legacyAny ? 1.0 : 0.0);
+                return;
+            }
+            for (int b = 0; b < buckets; b++)
+            {
+                if (sHas[b] != legacyHas[b])
+                {
+                    TripLei(line, b, sHas[b] ? 1.0 : 0.0, legacyHas[b] ? 1.0 : 0.0);
+                    return;
+                }
+                if (!legacyHas[b]) continue;
+                if (sMin[b] != legacyMin[b]) { TripLei(line, b, sMin[b], legacyMin[b]); return; }
+                if (sMax[b] != legacyMax[b]) { TripLei(line, b, sMax[b], legacyMax[b]); return; }
+            }
+            Interlocked.Increment(ref _leiHits);
+        }
+
+        /// <summary>R682: the index disagreed with the legacy fold. It is
+        /// disabled for the rest of the run, the event is counted and it is
+        /// named once in the log with both values -- a shadow that trips
+        /// silently has told nobody anything.</summary>
+        private void TripLei(int line, int bucket, double leiValue, double legacyValue)
+        {
+            _leiTripped = true;
+            Interlocked.Increment(ref _leiMismatch);
+            Core.Log.Warn("LEI shadow mismatch on line " + line.ToString(CultureInfo.InvariantCulture)
+                + " bucket " + bucket.ToString(CultureInfo.InvariantCulture)
+                + ": index " + leiValue.ToString("R", CultureInfo.InvariantCulture)
+                + " vs legacy " + legacyValue.ToString("R", CultureInfo.InvariantCulture)
+                + " — the index is disabled for this run; the legacy fold draws.");
+        }
+
+        /// <summary>R682 (F1): the shadow census — frames compared, frames
+        /// that agreed, frames the index refused, and mismatches. A soak
+        /// reads this line; it is the evidence the row asks for.</summary>
+        public string LeiCensusLine()
+        {
+            return "lei frames=" + Volatile.Read(ref _leiFrames).ToString(CultureInfo.InvariantCulture)
+                + " agreed=" + Volatile.Read(ref _leiHits).ToString(CultureInfo.InvariantCulture)
+                + " refused=" + Volatile.Read(ref _leiFallbacks).ToString(CultureInfo.InvariantCulture)
+                + " mismatch=" + Volatile.Read(ref _leiMismatch).ToString(CultureInfo.InvariantCulture)
+                + (_leiTripped ? " TRIPPED" : "")
+                + LeiIndexCensusR682();
+        }
+
+        /// <summary>
+        /// R682 (F1): the index's own bookkeeping on the census line.
+        /// frames/agreed/refused/mismatch describe the COMPARISON; these
+        /// describe the INDEX, and the two answer different questions.
+        /// A soak reporting agreed=180000 proves nothing if appended
+        /// stayed at 0 -- that is an index nobody fed agreeing with the
+        /// legacy fold about an empty window, which is precisely the
+        /// failure a shadow exists to make visible. evicted tracks the
+        /// ring's own trimming: appended minus evicted climbing without
+        /// bound is the index outliving the samples it indexes. table is
+        /// the largest block-table capacity any line reached; it only
+        /// ever doubles, so a table far past the window is the grow path
+        /// misfiring. The reads are plain and deliberately unsynchronised
+        /// -- this is a once-a-second diagnostic line, and a torn count
+        /// is cheaper than a lock on the ingest path.
+        /// </summary>
+        private string LeiIndexCensusR682()
+        {
+            long appended = 0;
+            long evicted = 0;
+            int table = 0;
+            for (int i = 0; i < LineCount; i++)
+            {
+                LiveEnvelopeIndex lei = _lei[i];
+                if (lei == null)
+                {
+                    continue;   // never fed on this line - nothing to report
+                }
+                appended += lei.AppendedTotal;
+                evicted += lei.EvictedTotal;
+                if (lei.TableCapacity > table)
+                {
+                    table = lei.TableCapacity;
+                }
+            }
+            return " appended=" + appended.ToString(CultureInfo.InvariantCulture)
+                + " evicted=" + evicted.ToString(CultureInfo.InvariantCulture)
+                + " table=" + table.ToString(CultureInfo.InvariantCulture);
         }
 
         private bool TryGetSample(int line, long globalIndex, out double value)

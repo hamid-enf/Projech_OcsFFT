@@ -120,6 +120,71 @@ extern "C" {
  * this command exists to end. */
 #define ENF_CMD_ENCODER_CAPS  0x27   /* -> [ver u8][maxPoints u16][maxChunkWords u16][features u16] */
 
+/* R682 (B28 / B30): GET_PROFILE — the board's OWN cycle table.
+ *
+ * Both rows stalled on the same thing: the only timing numbers anyone
+ * could produce were host estimates, and a PC cannot estimate an H7's
+ * interrupt latency, cache behaviour or bus contention. So the board
+ * measures itself with the DWT cycle counter it already runs for
+ * now_us, and ships the table.
+ *
+ *   request:  [] (empty) or [u8 reset]  -- reset != 0 clears AFTER replying,
+ *                                          so a soak can read-and-restart in
+ *                                          one round trip without losing the
+ *                                          window it just read
+ *   response: [ver u8][sites u8][cyc_per_us u32] then `sites` records of
+ *             [site u8][flags u8][count u32][min u32][max u32][mean u32]
+ *
+ * cyc_per_us is shipped so the host converts cycles to time with the
+ * SAME divisor the firmware computed from the RCC registers. A host
+ * that applies its own idea of the core clock reproduces exactly the
+ * 2.00x error the port's own comment records.
+ *
+ * Sites with count == 0 are omitted: a site that never ran is not a row.
+ */
+#define ENF_CMD_GET_PROFILE   0x28
+#define ENF_PROF_WIRE_VER     1u
+
+/* The named sites. Decoded BY INDEX on the host, so this list is
+ * append-only forever. */
+#define ENF_PROF_ADC_DMA_ISR   0u   /* B30: the ADC/DMA half+complete ISR */
+#define ENF_PROF_PACK          1u   /* B30: sample packing (enf_pack.c)   */
+#define ENF_PROF_STREAM_SEND   2u   /* B30: the UDP hand-off (port)       */
+#define ENF_PROF_FFT           3u   /* B30: one FFT frame                 */
+#define ENF_PROF_DAC_REFILL    4u   /* B30: DAC buffer refill             */
+#define ENF_PROF_PWM_UPDATE    5u   /* B30: PWM/pattern update            */
+#define ENF_PROF_LOGIC_ISR     6u   /* B02: the LA capture ISR            */
+#define ENF_PROF_CTL_DISPATCH  7u   /* B30: one control frame, end to end */
+/* The bracket measuring ITSELF. Every number above includes the cost of
+ * the two CYCCNT reads and the ENF_ProfAdd around it; this site is an
+ * EMPTY bracket, sampled at init, so the host can see that constant and
+ * subtract it. A profiler that hides its own overhead is a profiler that
+ * reports the overhead as the work. */
+#define ENF_PROF_BRACKET_OVERHEAD 8u
+/* A-FW-06 asks whether zero-copy TX is worth the ownership redesign.
+ * That question needs ONE number nobody has: what fraction of the send
+ * is the payload copy? STREAM_SEND brackets the whole hand-off
+ * (pbuf_alloc + memcpy + lwIP); this site brackets ONLY the memcpy. The
+ * difference is the ceiling on what zero-copy could ever recover, and a
+ * board that reports it turns the row from an opinion into arithmetic. */
+#define ENF_PROF_STREAM_COPY   9u
+#define ENF_PROF_SITES        10u
+
+#define ENF_PROF_REC_BYTES    18u   /* one encoded row */
+#define ENF_PROF_HDR_BYTES     6u   /* [ver][sites][cyc_per_us u32] */
+
+typedef struct {
+    uint32_t count;
+    uint32_t min;
+    uint32_t max;
+    uint64_t total;
+} ENF_ProfSite;
+
+typedef struct {
+    ENF_ProfSite site[ENF_PROF_SITES];
+    uint8_t      saturated;   /* sticky: some accumulator stopped being exact */
+} ENF_Prof;
+
 /* Bump with the LAYOUT of the 0x1A/0x1B payloads, never for a new
  * capability -- that is what the feature mask is for. Mirrors
  * EnfProtocol.EncoderWireVersion. */
@@ -1991,6 +2056,15 @@ typedef struct enf_device {
 
     /* execution counters (host-side test probes; u32 each, 256 entries) */
     uint32_t exec_count[256];
+
+    /* R682 (B28/B30): the cycle table the board fills in for itself.
+     * cyc_per_us is what the PORT computed from the RCC registers — the
+     * device carries it so GET_PROFILE can ship the host the very same
+     * divisor instead of letting the host guess one. 0 = the port never
+     * published one (a pure-software build), and the host must then
+     * refuse to convert cycles to time rather than invent a clock. */
+    ENF_Prof prof;
+    uint32_t prof_cyc_per_us;
 
     /* scratch buffers */
     uint8_t  echo[ENF_ECHO_BUF];

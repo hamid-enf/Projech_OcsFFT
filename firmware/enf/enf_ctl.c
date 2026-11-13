@@ -1212,6 +1212,54 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         break;
     }
 
+    case ENF_CMD_GET_PROFILE: {
+        /* R682 (B28/B30): hand back the board's own cycle table.
+         *
+         * The optional one-byte body is a RESET REQUEST, and the reset
+         * happens AFTER the reply is built. That ordering is the whole
+         * point: a soak that wants per-interval numbers must be able to
+         * read a window and start the next one atomically. Clearing
+         * first and replying second would hand back an empty table;
+         * replying and making the host send a second command would lose
+         * every sample that landed in between.
+         *
+         * An empty body reads without disturbing anything, so a casual
+         * poll can never destroy a long accumulation someone is in the
+         * middle of collecting.
+         */
+        uint8_t reset_after;
+        uint8_t sites = 0u;
+        uint16_t n;
+        uint32_t cyc;
+        if (len != 0u && len != 1u) {
+            return ENF_ST_BAD_LEN;
+        }
+        reset_after = (len == 1u) ? payload[0] : 0u;
+        if ((uint32_t)o + ENF_PROF_HDR_BYTES > ENF_RESP_BUF) {
+            return ENF_ST_OVERRUN;
+        }
+        cyc = dev->prof_cyc_per_us;
+        /* The header is written first with a PLACEHOLDER site count: the
+         * encoder below is the only code that knows how many rows fit in
+         * what is left of the buffer, so it is the only code allowed to
+         * state the number. */
+        b[o + 0] = (uint8_t)ENF_PROF_WIRE_VER;
+        b[o + 1] = 0u;
+        b[o + 2] = (uint8_t)(cyc & 0xFFu);
+        b[o + 3] = (uint8_t)((cyc >> 8) & 0xFFu);
+        b[o + 4] = (uint8_t)((cyc >> 16) & 0xFFu);
+        b[o + 5] = (uint8_t)((cyc >> 24) & 0xFFu);
+        n = ENF_ProfEncode(&dev->prof, b + o + ENF_PROF_HDR_BYTES,
+                           (uint16_t)(ENF_RESP_BUF - o - ENF_PROF_HDR_BYTES),
+                           &sites);
+        b[o + 1] = sites;
+        o = (uint16_t)(o + ENF_PROF_HDR_BYTES + n);
+        if (reset_after) {
+            ENF_ProfReset(&dev->prof);
+        }
+        break;
+    }
+
     case ENF_CMD_DECODE_CONFIG: {
         /* N whole 12-byte records, at most one per slot. An empty body
          * is the documented way to DISARM: it resets the context and

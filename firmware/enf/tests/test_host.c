@@ -5333,6 +5333,202 @@ static unsigned int r671_rnd(void)
     return (r671_rng >> 16);
 }
 
+/* ===================================================================
+ * R682 (B28 / B30): the board's own cycle table.
+ *
+ * These rows asked for MEASURED numbers and have been stuck because the
+ * only numbers available were host estimates. The measuring itself needs
+ * the board. What is pinned here is everything BETWEEN the cycle counter
+ * and the host's table: the accumulation, the saturation law, the
+ * zero-sample law, the wire encoding, the read-then-reset ordering, and
+ * the buffer bound. If the board one day reports a wrong number, these
+ * tests say it was not the bookkeeping.
+ * =================================================================== */
+static void r682_profile_table_tests(void)
+{
+    ENF_Prof p;
+    uint8_t buf[512];
+    uint8_t sites;
+    uint16_t n;
+
+    ENF_ProfReset(&p);
+
+    /* --- the zero-sample law ------------------------------------- */
+    n = ENF_ProfEncode(&p, buf, (uint16_t)sizeof buf, &sites);
+    check("r682: an untouched table encodes nothing at all",
+          n == 0u && sites == 0u);
+    check("r682: the mean of a site that never ran is 0, not a division",
+          ENF_ProfMeanCycles(&p, ENF_PROF_FFT) == 0u);
+
+    /* --- accumulation, min/max, mean ------------------------------ */
+    ENF_ProfAdd(&p, ENF_PROF_FFT, 1000u);
+    check("r682: the FIRST sample seeds min AND max (never a 0 min)",
+          p.site[ENF_PROF_FFT].count == 1u
+          && p.site[ENF_PROF_FFT].min == 1000u
+          && p.site[ENF_PROF_FFT].max == 1000u);
+    ENF_ProfAdd(&p, ENF_PROF_FFT, 500u);
+    ENF_ProfAdd(&p, ENF_PROF_FFT, 1500u);
+    check("r682: min and max track the extremes",
+          p.site[ENF_PROF_FFT].min == 500u
+          && p.site[ENF_PROF_FFT].max == 1500u
+          && p.site[ENF_PROF_FFT].count == 3u);
+    check("r682: the mean is integer division of the true total",
+          p.site[ENF_PROF_FFT].total == 3000u
+          && ENF_ProfMeanCycles(&p, ENF_PROF_FFT) == 1000u);
+
+    /* A zero-cycle sample is a REAL measurement (a site that the
+     * compiler inlined to nothing still ran), so it must lower min. */
+    ENF_ProfAdd(&p, ENF_PROF_FFT, 0u);
+    check("r682: a zero-cycle sample counts and can become the minimum",
+          p.site[ENF_PROF_FFT].count == 4u && p.site[ENF_PROF_FFT].min == 0u);
+
+    /* --- an out-of-range site must not scribble ------------------- */
+    {
+        ENF_Prof q;
+        ENF_Prof before;
+        ENF_ProfReset(&q);
+        before = q;
+        ENF_ProfAdd(&q, ENF_PROF_SITES, 123u);
+        ENF_ProfAdd(&q, (uint8_t)0xFFu, 123u);
+        check("r682: a site id past the table is dropped, not written",
+              memcmp(&before, &q, sizeof q) == 0);
+        ENF_ProfAdd(NULL, ENF_PROF_FFT, 1u);     /* must not fault */
+        ENF_ProfReset(NULL);
+        check("r682: the NULL table is a no-op on every entry point",
+              ENF_ProfMeanCycles(NULL, ENF_PROF_FFT) == 0u);
+    }
+
+    /* --- the saturation law --------------------------------------- */
+    {
+        ENF_Prof q;
+        ENF_ProfReset(&q);
+        q.site[ENF_PROF_PACK].count = 0xFFFFFFFFu;
+        q.site[ENF_PROF_PACK].min = 7u;
+        q.site[ENF_PROF_PACK].max = 9u;
+        ENF_ProfAdd(&q, ENF_PROF_PACK, 8u);
+        check("r682: a full count SATURATES and says so, it never wraps to 0",
+              q.site[ENF_PROF_PACK].count == 0xFFFFFFFFu && q.saturated == 1u);
+
+        /* The count must stay a FULL u32 right up to the saturation
+         * point. A counter that quietly drops its top bit reports half
+         * the work and every mean derived from it is double. */
+        ENF_ProfReset(&q);
+        q.site[ENF_PROF_PACK].count = 0x7FFFFFFFu;
+        q.site[ENF_PROF_PACK].min = 1u;
+        q.site[ENF_PROF_PACK].max = 1u;
+        ENF_ProfAdd(&q, ENF_PROF_PACK, 1u);
+        check("r682: the count crosses 2^31 intact (no masked top bit)",
+              q.site[ENF_PROF_PACK].count == 0x80000000u && q.saturated == 0u);
+        q.site[ENF_PROF_PACK].count = 0xFFFFFFFEu;
+        ENF_ProfAdd(&q, ENF_PROF_PACK, 1u);
+        check("r682: the last countable sample lands on u32 max exactly",
+              q.site[ENF_PROF_PACK].count == 0xFFFFFFFFu && q.saturated == 0u);
+
+        ENF_ProfReset(&q);
+        q.site[ENF_PROF_PACK].count = 1u;
+        q.site[ENF_PROF_PACK].total = 0xFFFFFFFFFFFFFFFFull;
+        q.site[ENF_PROF_PACK].min = 1u;
+        q.site[ENF_PROF_PACK].max = 1u;
+        ENF_ProfAdd(&q, ENF_PROF_PACK, 5u);
+        check("r682: a full total saturates at u64 max and flags itself",
+              q.site[ENF_PROF_PACK].total == 0xFFFFFFFFFFFFFFFFull
+              && q.saturated == 1u);
+    }
+
+    /* --- the wire record ------------------------------------------ */
+    ENF_ProfReset(&p);
+    ENF_ProfAdd(&p, ENF_PROF_ADC_DMA_ISR, 40u);
+    ENF_ProfAdd(&p, ENF_PROF_ADC_DMA_ISR, 60u);
+    ENF_ProfAdd(&p, ENF_PROF_CTL_DISPATCH, 7000u);
+    n = ENF_ProfEncode(&p, buf, (uint16_t)sizeof buf, &sites);
+    check("r682: only the sites that ran are encoded, in site order",
+          sites == 2u && n == (uint16_t)(2u * ENF_PROF_REC_BYTES)
+          && buf[0] == (uint8_t)ENF_PROF_ADC_DMA_ISR
+          && buf[ENF_PROF_REC_BYTES] == (uint8_t)ENF_PROF_CTL_DISPATCH);
+    check("r682: the record carries count/min/max/mean little-endian",
+          buf[2] == 2u && buf[3] == 0u && buf[4] == 0u && buf[5] == 0u
+          && buf[6] == 40u && buf[10] == 60u && buf[14] == 50u);
+
+    /* The buffer bound: one byte short of two records yields one. */
+    n = ENF_ProfEncode(&p, buf, (uint16_t)(2u * ENF_PROF_REC_BYTES - 1u), &sites);
+    check("r682: the encoder stops at the caller's cap and says how many fit",
+          sites == 1u && n == ENF_PROF_REC_BYTES);
+    n = ENF_ProfEncode(&p, buf, 0u, &sites);
+    check("r682: a zero-length buffer yields zero rows, never a write",
+          sites == 0u && n == 0u);
+}
+
+/* The same table over the WIRE: GET_PROFILE's framing, its length rules
+ * and -- the part that matters to a soak -- the read-THEN-reset order. */
+static void r682_profile_wire_tests(void)
+{
+    uint8_t one[1];
+
+    dev_reset();
+    dev.prof_cyc_per_us = 480u;
+    ENF_ProfReset(&dev.prof);
+    ENF_ProfAdd(&dev.prof, ENF_PROF_PACK, 100u);
+    ENF_ProfAdd(&dev.prof, ENF_PROF_PACK, 300u);
+
+    feed_cmd(ENF_CMD_GET_PROFILE, 11, NULL, 0u);
+    check("r682: GET_PROFILE answers OK with header + one row",
+          dg_store[dg_count - 1][17] == ENF_ST_OK
+          && dev.resp_body_len == (uint16_t)(ENF_PROF_HDR_BYTES + ENF_PROF_REC_BYTES));
+    check("r682: the header states the wire version and the row count",
+          dev.resp_body[0] == (uint8_t)ENF_PROF_WIRE_VER
+          && dev.resp_body[1] == 1u);
+    /* cyc_per_us is shipped so the host NEVER supplies its own divisor --
+     * the port's comment records the 2.00x error that caused. */
+    check("r682: the board ships the divisor the PORT computed",
+          dev.resp_body[2] == 224u && dev.resp_body[3] == 1u
+          && dev.resp_body[4] == 0u && dev.resp_body[5] == 0u);
+    check("r682: the row is the site that ran, with its true mean",
+          dev.resp_body[ENF_PROF_HDR_BYTES + 0] == (uint8_t)ENF_PROF_PACK
+          && dev.resp_body[ENF_PROF_HDR_BYTES + 6] == 100u
+          && dev.resp_body[ENF_PROF_HDR_BYTES + 10] == 44u    /* 300 & 0xFF */
+          && dev.resp_body[ENF_PROF_HDR_BYTES + 14] == 200u);
+
+    /* An empty body must NOT disturb the accumulation: a casual poll
+     * cannot be allowed to destroy a long soak someone is collecting. */
+    feed_cmd(ENF_CMD_GET_PROFILE, 12, NULL, 0u);
+    check("r682: a plain read leaves the table standing",
+          dev.prof.site[ENF_PROF_PACK].count == 2u);
+
+    /* reset != 0 replies FIRST and clears after -- the window just read
+     * is never lost, and the next window starts clean. */
+    one[0] = 1u;
+    feed_cmd(ENF_CMD_GET_PROFILE, 13, one, 1u);
+    check("r682: a read-and-reset still returns the window it just read",
+          dg_store[dg_count - 1][17] == ENF_ST_OK
+          && dev.resp_body[1] == 1u
+          && dev.resp_body[ENF_PROF_HDR_BYTES + 14] == 200u);
+    check("r682: ... and the table is empty afterwards",
+          dev.prof.site[ENF_PROF_PACK].count == 0u);
+
+    feed_cmd(ENF_CMD_GET_PROFILE, 14, NULL, 0u);
+    check("r682: an empty table still answers OK with a header and no rows",
+          dg_store[dg_count - 1][17] == ENF_ST_OK
+          && dev.resp_body_len == ENF_PROF_HDR_BYTES
+          && dev.resp_body[1] == 0u);
+
+    {
+        static const uint8_t two[2] = { 0u, 0u };
+        feed_cmd(ENF_CMD_GET_PROFILE, 15, two, 2u);
+        check("r682: a body that is neither empty nor one byte is refused",
+              dg_store[dg_count - 1][17] == ENF_ST_BAD_LEN);
+    }
+
+    /* A port that never published a divisor must ship 0, so the host
+     * refuses to convert rather than inventing a clock. */
+    dev_reset();
+    dev.prof_cyc_per_us = 0u;
+    ENF_ProfAdd(&dev.prof, ENF_PROF_FFT, 10u);
+    feed_cmd(ENF_CMD_GET_PROFILE, 16, NULL, 0u);
+    check("r682: no port divisor is reported as 0, never guessed",
+          dev.resp_body[2] == 0u && dev.resp_body[3] == 0u
+          && dev.resp_body[4] == 0u && dev.resp_body[5] == 0u);
+}
+
 static void r671_spi_conformance_tests(void)
 {
     int cpol, cpha, msb, t, total = 0, agree = 0, frames = 0;
@@ -8630,6 +8826,8 @@ int main(void)
     r661_resync_bench();
 
     r671_spi_conformance_tests();
+    r682_profile_table_tests();
+    r682_profile_wire_tests();
 
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;

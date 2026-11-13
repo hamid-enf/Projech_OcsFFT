@@ -20253,6 +20253,340 @@ def check_r681_encoder_wire_mirror():
     return problems
 
 
+def _r682_src(rel):
+    """R682: one reader for this round's checks -- path relative to the
+    repo root, decoded the way every source in this tree is stored."""
+    return read_text(os.path.join(ROOT, *rel.split("/"))).decode("utf-8-sig")
+
+
+def check_r682_profile_sites_are_abi_stable():
+    """R682 (B28/B30): the profile table's site ids are an ABI.
+
+    The host decodes a row BY INDEX -- the wire carries the site number
+    and nothing else -- so a gap, a duplicate, or a renumbering silently
+    remaps every row a board reports. The ids are therefore required to
+    be contiguous from 0, to match the declared count, and to include
+    every site the two rows named.
+    """
+    import re as _re
+    h = _r682_src("firmware/enf/enf.h")
+    ids = dict((m.group(1), int(m.group(2))) for m in
+               _re.finditer(r"#define\s+(ENF_PROF_[A-Z0-9_]+)\s+(\d+)u", h))
+    meta = ("ENF_PROF_SITES", "ENF_PROF_REC_BYTES", "ENF_PROF_HDR_BYTES",
+            "ENF_PROF_WIRE_VER")
+    sites = dict((k, v) for k, v in ids.items() if k not in meta)
+    problems = []
+    if not sites:
+        return ["no ENF_PROF_* site ids found in enf.h"]
+    if sorted(sites.values()) != list(range(len(sites))):
+        problems.append("the profile site ids are not contiguous from 0: %r"
+                        % (sorted(sites.items(), key=lambda kv: kv[1]),))
+    if ids.get("ENF_PROF_SITES") != len(sites):
+        problems.append("ENF_PROF_SITES=%r but %d sites are named"
+                        % (ids.get("ENF_PROF_SITES"), len(sites)))
+    for want in ("ENF_PROF_ADC_DMA_ISR", "ENF_PROF_PACK",
+                 "ENF_PROF_STREAM_SEND", "ENF_PROF_FFT",
+                 "ENF_PROF_DAC_REFILL", "ENF_PROF_PWM_UPDATE",
+                 "ENF_PROF_LOGIC_ISR", "ENF_PROF_CTL_DISPATCH",
+                 "ENF_PROF_BRACKET_OVERHEAD", "ENF_PROF_STREAM_COPY"):
+        if want not in sites:
+            problems.append("the site %s a review row named is gone" % want)
+    # The record size is what both the firmware encoder and every host
+    # decoder index by; it is stated once and must stay stated.
+    if ids.get("ENF_PROF_REC_BYTES") != 18:
+        problems.append("ENF_PROF_REC_BYTES is %r, not 18 -- the encoder and "
+                        "the decoders now disagree about the row layout"
+                        % (ids.get("ENF_PROF_REC_BYTES"),))
+    if ids.get("ENF_PROF_HDR_BYTES") != 6:
+        problems.append("ENF_PROF_HDR_BYTES is %r, not 6"
+                        % (ids.get("ENF_PROF_HDR_BYTES"),))
+    return problems
+
+
+def check_r682_profile_never_lies_about_what_it_measured():
+    """R682 (B28/B30): the table saturates, and says so.
+
+    A profile counter that wraps reports a small number for a large cost
+    and the reader believes it. Every accumulator must saturate and set
+    the sticky flag; a site that never ran must encode as nothing at all
+    rather than as a min of 0xFFFFFFFF; and the mean must be computed by
+    the code that owns the total, never reassembled on the host.
+    """
+    c = _r682_src("firmware/enf/enf_prof.c")
+    problems = []
+    add = c[c.find("void ENF_ProfAdd("):c.find("uint32_t ENF_ProfMeanCycles(")]
+    mean = c[c.find("uint32_t ENF_ProfMeanCycles("):c.find("uint16_t ENF_ProfEncode(")]
+    enc = c[c.find("uint16_t ENF_ProfEncode("):]
+    if "site >= ENF_PROF_SITES" not in add:
+        problems.append("ENF_ProfAdd no longer bounds the site id -- an "
+                        "out-of-range site writes past a fixed-size table")
+    if "site >= ENF_PROF_SITES" not in mean:
+        problems.append("ENF_ProfMeanCycles no longer bounds the site id")
+    # The flag must be RAISED on the count-full arm specifically: a file
+    # that merely mentions `saturated` somewhere else still ships a
+    # counter that stops counting without telling anyone.
+    cnt_arm = add[add.find("s->count == 0xFFFFFFFFu"):add.find("s->count++;")]
+    if "s->count == 0xFFFFFFFFu" not in add:
+        problems.append("the count no longer tests for saturation")
+    elif "p->saturated |= 1u;" not in cnt_arm:
+        problems.append("a full count no longer raises the sticky flag -- "
+                        "the table would stop counting silently")
+    if "0xFFFFFFFFFFFFFFFFull" not in add:
+        problems.append("the total no longer saturates at u64 max")
+    if "if (s->count == 1u)" not in add:
+        problems.append("the first sample no longer seeds BOTH min and max; "
+                        "a never-run site would report a nonsense minimum")
+    if "if (s->count == 0u)" not in enc or "continue;" not in enc:
+        problems.append("the encoder no longer omits sites that never ran")
+    if "> (uint32_t)cap" not in enc:
+        problems.append("the encoder no longer honours the caller's cap and "
+                        "can write a partial record")
+    if "total" in enc.split("out[o++]")[0] and "ENF_ProfMeanCycles" not in enc:
+        problems.append("the encoder ships the raw total instead of the mean "
+                        "the owning code computes")
+    return problems
+
+
+def check_r682_profile_command_reads_before_it_resets():
+    """R682 (B28/B30): GET_PROFILE answers the window it was asked for.
+
+    The optional reset byte exists so a soak can read an interval and
+    start the next one in one round trip. If the reset ran first the
+    caller would get an empty table and lose the interval; if there were
+    no reset the caller would have to send a second command and lose
+    every sample in between. The ORDER is the feature.
+    """
+    c = _r682_src("firmware/enf/enf_ctl.c")
+    problems = []
+    enc = c.find("n = ENF_ProfEncode(&dev->prof")
+    rst = c.find("ENF_ProfReset(&dev->prof);")
+    if enc == -1:
+        return ["GET_PROFILE no longer encodes the profile table"]
+    if rst == -1:
+        problems.append("GET_PROFILE no longer offers the read-and-reset arm")
+    elif rst < enc:
+        problems.append("GET_PROFILE resets the table BEFORE encoding it -- "
+                        "the caller receives an empty window and the real "
+                        "one is gone")
+    if "if (len != 0u && len != 1u)" not in c:
+        problems.append("GET_PROFILE accepts a body it cannot interpret")
+    if "cyc = dev->prof_cyc_per_us;" not in c:
+        problems.append("GET_PROFILE no longer ships the port's own divisor")
+    return problems
+
+
+def check_r682_profile_divisor_comes_from_the_registers():
+    """R682 (B28/B30): the cycles-to-time divisor is never guessed.
+
+    The port's own comment records a measured 2.00x error: now_us ran at
+    exactly twice wall time because a core-clock value was taken from a
+    HAL accessor that returns the BUS clock. The profile table ships
+    cycles, so the host needs that divisor -- and it must be the one the
+    port derived from the RCC registers, not one either side invented.
+    """
+    p = _r682_src("firmware/enf/enf_stm32_port.c")
+    problems = []
+    if "ENF_DeviceInstance.prof_cyc_per_us = cyc_per_us;" not in p:
+        problems.append("the port no longer publishes its divisor to the "
+                        "device, so GET_PROFILE would ship 0 or a guess")
+    if "HAL_RCC_GetSysClockFreq() >> d1cpre_shift()" not in p:
+        problems.append("the divisor no longer comes from the RCC registers")
+    tail = p.split("cyc_per_us = ", 1)
+    if len(tail) > 1 and "SystemCoreClock" in tail[1][:300]:
+        problems.append("the divisor is being read from SystemCoreClock -- "
+                        "the exact variable the port's comment records as "
+                        "having produced a 2.00x error")
+    return problems
+
+
+def check_r682_the_bracket_measures_itself():
+    """R682 (B28/B30): the profiler declares its own overhead.
+
+    Every bracketed number includes two CYCCNT reads and an ENF_ProfAdd.
+    A profiler that hides that constant reports its own cost as the
+    work's. The empty bracket is sampled at init into its own site so
+    the host can subtract it, and the subtraction must stay u32 so a
+    counter wrap cannot turn a short span into a huge one.
+    """
+    p = _r682_src("firmware/enf/enf_stm32_port.c")
+    problems = []
+    if "#define ENF_PROF_BEGIN(name)  uint32_t name = DWT->CYCCNT" not in p:
+        problems.append("the bracket no longer reads DWT->CYCCNT directly")
+    if "(uint32_t)(DWT->CYCCNT - (name))" not in p:
+        problems.append("the bracket's delta is no longer u32 wrap-safe")
+    if "ENF_PROF_END(t0, ENF_PROF_BRACKET_OVERHEAD)" not in p:
+        problems.append("the empty bracket is no longer sampled, so every "
+                        "number silently carries an unsubtractable overhead")
+    for site, why in (("ENF_PROF_STREAM_SEND", "the UDP hand-off (B30)"),
+                      ("ENF_PROF_STREAM_COPY", "the payload copy (A-FW-06)"),
+                      ("ENF_PROF_FFT", "the FFT frame (B30)"),
+                      ("ENF_PROF_LOGIC_ISR", "the logic drain (B02/B-9)")):
+        if ("%s)" % site) not in p:
+            problems.append("%s is no longer measured" % why)
+    return problems
+
+
+def check_r682_zero_copy_precondition_still_holds():
+    """R682 (A-FW-06): the reason zero-copy TX is still refused.
+
+    Every datagram is handed to the port from dev->dg, one reused
+    staging buffer, so a PBUF_REF TX would alias bytes the next datagram
+    overwrites. R662 B12 proved that behaviourally. This law guards the
+    STRUCTURE that makes the proof true: if a datagram ever starts being
+    sent from somewhere else, the aliasing analysis has to be redone
+    before anyone reads the old conclusion as current.
+    """
+    import re as _re
+    st = _r682_src("firmware/enf/enf_stream.c")
+    calls = _re.findall(r"enf_tx\(dev, ([A-Za-z_>\-]+),", st)
+    problems = []
+    if len(calls) < 8:
+        problems.append("only %d enf_tx call sites found; the zero-copy "
+                        "analysis was done over all of them" % len(calls))
+    other = sorted(set(c for c in calls if c != "dev->dg"))
+    if other:
+        problems.append("a datagram is now sent from %r as well as dev->dg -- "
+                        "A-FW-06's aliasing conclusion no longer follows from "
+                        "the code it was drawn from" % (other,))
+    return problems
+
+
+def check_r682_lei_is_wired_to_the_ring_it_indexes():
+    """R682 (F1): the live envelope index has a caller, and all of it.
+
+    The index shipped twice as a passing test file with no product
+    caller, which is not a closed row. It is now maintained from the
+    chart's own ring. Every mutation of that ring must reach it: a
+    missing hook does not break the drawing (the legacy fold still
+    draws) -- it silently desynchronises the index, which is worse,
+    because the shadow would then report mismatches that are bookkeeping
+    rather than arithmetic.
+    """
+    c = _r682_src("OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")
+    problems = []
+    for w in range(1, 10):
+        if ("R682 W%d" % w) not in c:
+            problems.append("the index's writer hook W%d is gone" % w)
+    for api in ("Lei(line).Append(", "EvictBefore(_mirrorStart[line])",
+                "Lei(line).Seal()", "Reserve("):
+        if api not in c:
+            problems.append("the index is no longer driven through %s" % api)
+    return problems
+
+
+def check_r682_lei_shadow_can_never_draw():
+    """R682 (F1): the shadow compares, and that is all it does.
+
+    The rollout is safe only because the legacy fold's arrays are the
+    ones drawn and the shadow never writes them. The comparison is also
+    required to be EXACT: min and max are order statistics, no
+    arithmetic is performed on a sample value on either path, so a
+    tolerance would be a way of not finding the bug the shadow exists to
+    find.
+    """
+    import re as _re
+    c = _r682_src("OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs")
+    start = c.find("private void ShadowCompareLei")
+    end = c.find("private void TripLei")
+    problems = []
+    if start == -1 or end == -1 or end <= start:
+        return ["ShadowCompareLei or TripLei is gone"]
+    body = c[start:end]
+    for arr in ("legacyMin", "legacyMax", "legacyHas"):
+        if _re.search(_re.escape(arr) + r"\s*\[[^\]]*\]\s*=[^=]", body):
+            problems.append("the shadow WRITES %s -- it must only compare "
+                            "against the arrays that get drawn" % arr)
+    if "sMin[b] != legacyMin[b]" not in body or "sMax[b] != legacyMax[b]" not in body:
+        problems.append("the shadow comparison is no longer exact")
+    if "_leiTripped = true;" not in c:
+        problems.append("a mismatch no longer disables the index for the run")
+    if "LeiModeOff" not in c or "OCSFFT_LEI" not in c:
+        problems.append("the index can no longer be switched off from the "
+                        "environment")
+    return problems
+
+
+def check_r682_flight_recorder_brackets_the_native_death():
+    """R682 (F8/X1): the black box is installed, and it brackets the crash.
+
+    CrashWatch catches MANAGED first-chance exceptions. The restart
+    crash in the package's own report dies in native code: no managed
+    exception, no final log line. The flight recorder is an mmap ring --
+    every mark is in the file the instant it is written -- so the
+    breadcrumb trail survives a death that takes the process down
+    mid-instruction. The orderly-exit mark matters as much as the
+    restart marks, because it is the ABSENCE of a closing mark that
+    makes a crash legible.
+    """
+    app = _r682_src("OcsFFT_Solution/src/OcsFFT.App/App.xaml.cs")
+    scope = _r682_src("OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
+    problems = []
+    if "FlightRecorder.Install(AppPaths.LogDir())" not in app:
+        problems.append("the flight recorder is not installed at startup")
+    if 'FlightRecorder.Mark("app.exit"' not in app:
+        problems.append("the orderly-exit mark is gone, so a missing closing "
+                        "mark no longer distinguishes a crash from a quit")
+    # Commented-out machinery is not machinery. Every FlightRecorder
+    # line in the exit path has to be live code.
+    exit_at = app.find("protected override void OnExit")
+    exit_body = app[exit_at:app.find("base.OnExit(e);", exit_at)] if exit_at != -1 else ""
+    # Comments are stripped FIRST and the call is then matched whole.
+    # Matching a bare substring would accept a line that had been
+    # commented out mid-expression, which is exactly how this
+    # machinery would most plausibly be disabled.
+    exit_live = _strip_comments_strings(exit_body)
+    if "FlightRecorder.Shutdown()" not in exit_live:
+        problems.append("the recorder is never shut down cleanly on exit")
+    if "FlightRecorder.Mark(" not in exit_live:
+        problems.append("the orderly-exit mark is not live code in OnExit")
+    if "scope.restart.begin" not in scope or "scope.restart.end" not in scope:
+        problems.append("the live restart -- the path the crash report dies "
+                        "on -- is no longer bracketed in the ring")
+    return problems
+
+
+def check_r682_dispose_publishes_death_before_causing_it():
+    """R682 (F11): the race AFTER the check.
+
+    FftaSession.Live() fences native calls by testing _handle. The old
+    Dispose destroyed the native object and only THEN nulled the field,
+    so a reader passing the fence in that window handed the DLL a
+    dangling pointer -- the measured failure (513 bins from the dead
+    block, then 757,935,406 once the allocator reused it) that the fence
+    was added to prevent. Test-and-clear was also not atomic, so two
+    disposes could both destroy.
+
+    Both are ORDER properties, so the law is written about the order.
+    """
+    f = _r682_src("OcsFFT_Solution/src/OcsFFT.Core/Fft/FftaNative.cs")
+    at = f.find("public void Dispose()")
+    if at == -1:
+        return ["FftaSession.Dispose is gone"]
+    body = f[at:f.find("GC.SuppressFinalize", at)]
+    problems = []
+    if "Interlocked.Exchange(ref _handle, IntPtr.Zero)" not in body:
+        problems.append("Dispose no longer clears the handle atomically; two "
+                        "concurrent disposes can both reach Destroy")
+    xchg = body.find("Interlocked.Exchange")
+    destroy = body.find("FftaNative.Destroy")
+    if xchg != -1 and destroy != -1 and destroy < xchg:
+        problems.append("Dispose destroys the native object before "
+                        "publishing the null handle -- the Live() fence "
+                        "waves the freed pointer through")
+    if "Destroy(_handle)" in body:
+        problems.append("Dispose destroys through the field rather than the "
+                        "value it atomically took")
+    if "using System.Threading;" not in f:
+        problems.append("Interlocked is used without its using")
+    return problems
+
+
+def check_r682_profile_mirror():
+    """R682: the profile/engine mirror must run clean."""
+    return _run_mirror(os.path.join("tools", "mirrors",
+                                    "mirror_r682_profile_wire.py"))
+
+
 def check_r681_encoder_caps_host_and_firmware_agree():
     """R681 (B-4/B14): the two halves of 0x27 are the SAME wire.
 
@@ -52081,6 +52415,29 @@ CHECKS.extend([
      check_r681_edge_engine_mirror),
     ("R681 (B-4/B14/SL-31): the encoder-wire mirror and its controls",
      check_r681_encoder_wire_mirror),
+
+    ("R682 (B28/B30): the profile table's site ids are an ABI",
+     check_r682_profile_sites_are_abi_stable),
+    ("R682 (B28/B30): the profile table saturates instead of lying",
+     check_r682_profile_never_lies_about_what_it_measured),
+    ("R682 (B28/B30): GET_PROFILE answers the window before it clears it",
+     check_r682_profile_command_reads_before_it_resets),
+    ("R682 (B28/B30): the cycles-to-time divisor comes from the registers",
+     check_r682_profile_divisor_comes_from_the_registers),
+    ("R682 (B28/B30): the bracket measures and declares its own overhead",
+     check_r682_the_bracket_measures_itself),
+    ("R682 (A-FW-06): the precondition that still blocks zero-copy TX",
+     check_r682_zero_copy_precondition_still_holds),
+    ("R682 (F1): the live envelope index is wired to the ring it indexes",
+     check_r682_lei_is_wired_to_the_ring_it_indexes),
+    ("R682 (F1): the index runs in shadow and can never draw",
+     check_r682_lei_shadow_can_never_draw),
+    ("R682 (F8/X1): the flight recorder brackets the native death",
+     check_r682_flight_recorder_brackets_the_native_death),
+    ("R682 (F11): a dispose publishes death before it causes it",
+     check_r682_dispose_publishes_death_before_causing_it),
+    ("R682 (B28/B30/F1/F8/X1/F11): the round's mirror and its controls",
+     check_r682_profile_mirror),
 ])
 
 

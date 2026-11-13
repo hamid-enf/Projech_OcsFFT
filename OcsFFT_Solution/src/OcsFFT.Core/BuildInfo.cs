@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.681 \u00b7 2026-11-04 \u2014 Ten review rows, none closed, each with its own written reason. SL-31 proved its bug: a RELATIVE-only tolerance has ZERO WIDTH at zero, so 'offset should read 0 V, plus or minus 5 percent' accepted exactly 0.0 and failed a student at 0.4 mV by arithmetic rather than physics. The band is now the WIDER of relative and absolute -- a floor, never a narrowing -- and Validate REFUSES a zero-expected step with no absolute, so the author hears about it instead of the student. The encoder pattern wire got the versioning the decode wire already had, on BOTH sides: CmdEncoderCaps 0x27, a mismatched version refused rather than guessed at, an exact reply length, and a chunk flag that makes a truncated upload detectable. Asking the board for caps uncovered a real bug -- the cache survived disconnect, so the next board inherited the previous one's capabilities. Four edge engines landed with oracles, but none of their rows closed: an engine with no production caller is not a finished row.";
+        public const string Tag = "R282.682 \u00b7 2026-11-04 \u2014 Ten more review rows, none closed, each with its own written reason -- and the table did not move by one. Five of the ten want hardware this sandbox does not have, so instead of estimating their numbers again the BOARD was taught to measure itself: enf_prof.c plus GET_PROFILE 0x28 ship a DWT cycle table with the divisor the port derived from the RCC registers, because the port\u0027s own comment records a measured 2.00x error from trusting a HAL clock accessor. The empty bracket is sampled so the profiler declares its own cost rather than charging it to the work. F11 gave up a real defect in a place nobody was looking: FftaSession.Dispose freed the native session and only THEN nulled the handle, so a reader passing the R672 fence in that window handed the DLL the dangling pointer the fence existed to stop -- and test-and-clear was not atomic, so two disposes could both free. The live envelope index and the flight recorder finally left the archive and reached the product, but the index runs in SHADOW: it folds every window, compares each bucket exactly against the legacy fold, and draws nothing. An accelerator may draw only after a soak says it never disagreed.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -75,6 +75,6 @@ namespace Enf.OcsFFT.Core
         /// The real mechanism is now check_r674_build_stamp_freshness:
         /// this id must equal the newest round in docs/ledger.json, so a
         /// round that ships without bumping fails the battery.</summary>
-        public const string Id = "R282.681";
+        public const string Id = "R282.682";
     }
 }

@@ -1,6 +1,6 @@
 {
  "updated": "2026-11-04",
- "commit": "R282.681",
+ "commit": "R282.682",
  "rows_source": "docs/DEBUGS_V011_REFERENCE_2026-11-02.md",
  "derivation": "DERIVED, never hand-written: tools/ledger_rows.py reads the 162 status cells out of rows_source and tools/ledger_check.py fails if these counts drift from them. Editing a number here without moving a row in the book is now a battery failure.",
  "streams": [
@@ -1566,6 +1566,96 @@
    "why_not_closed": "The edge FIFO and the slot scheduler are ported and pinned to the firmware's own numbers; the budget was already here from R656 and is CALLED rather than copied. Not closed: the scheduler has no production caller yet, and the slice bound is proven against a model clock rather than under real load.",
    "evidence": "NEW OcsFFT.Core/Capture/LogicDecodeScheduler.cs, containing LogicEdgeFifo and LogicDecodeScheduler. BUDGET: not reimplemented. TryAdmit calls DecoderFleet.Fits/Describe/MaxRate, and the law forbids the file from re-declaring CoreHz, CyclesPerWorkUnit or WorkUnitsPerSlot -- two copies of an admission rule is how a host starts accepting what the board refuses. FIFO: bounded (340*4, four datagrams' worth), oldest-first refusal, and DroppedEdges survives Clear() because a loss that disappears when you clear the view did not happen as far as the user is concerned; the mirror checks accepted+dropped == offered and the law forbids any assignment of zero to the counter. SCHEDULER: MaxSlots is read out of ENF_DEC_SLOTS and PollSliceMicroseconds out of ENF_LOGIC_POLL_SLICE_US by the law itself, parsed from firmware/enf/enf.h at check time, so neither can drift. The pump is bounded by TIME and the law pins the COMPARISON, not just the clock read -- a revert that deleted only the test left Stopwatch.GetTimestamp() in place and an earlier version of the law passed on an unbounded pump. Round-robin RESUMES, and the mirror's fairness check carries a starvation control that proves the non-resuming version would leave three of four slots at zero.",
    "narrative": "enf.h's R614 note is the whole argument for the time slice: a per-poll COUNT silently demanded 551 polls a second at 5 MS/s and produced a saturation cliff rather than a slope, because the work per poll grows with the backlog while the service rate does not. Porting the number without porting that reasoning would have been copying a constant. The same applies to the slot count -- it is the board's, not a UI preference, so the product must not offer a configuration the device cannot accept."
+  },
+  {
+   "round": "R682",
+   "row": "F1",
+   "front": 1,
+   "closes": false,
+   "why_not_closed": "The index is now in the product tree AND has a product caller -- but the caller is a SHADOW. It maintains the index from the chart's ring, folds the same window through it, compares every bucket exactly against the legacy fold, and draws the legacy result. Nothing on screen comes from the index. The row asks for the render-cost law to be PAID, and it is not paid until the index draws; that needs a clean soak reading mismatch=0 and the bench the row names.",
+   "evidence": "LiveEnvelopeIndex.cs + LiveEnvelopeIndexTests.cs moved from the archive into OcsFFT.Core (UTF-8 BOM/LF, C# 7.3 clean, braces 65/65 and 93/93) and registered in SelfTest.cs. Nine writer hooks W1-W9 in SimpleLineChart.xaml.cs put every ring mutation through the index: both BeginStream overloads and RestartStreamKeepingSeries reset it, InvalidateMirror resets it, MirrorStaticLocked resets it, the ring restart reseeds and Reserves it, an epoch open Seals it (a block may never span an epoch, because X is derived from the epoch at query time), the append feeds it the ring's own samples at their global indices and evicts to _mirrorStart, and PruneEpochs' force-evict tells it where the ring now begins. The append hook SKIPS the dead head of an over-capacity chunk -- the ring kept only the last capR33 samples -- so the index leaves a gap rather than claiming coverage it cannot back. ShadowCompareLei reuses the legacy's OWN eLo/eHi and sample snapshot rather than re-reading the ring, because the ring moves between the two reads and a recomputed clamp would report a race as a mismatch; a concurrent eviction can then only make FoldEpoch refuse, never answer wrongly. The comparison is exact -- min and max are order statistics, no arithmetic touches a sample value, so a tolerance would be a way of not finding the bug. First mismatch trips the index off for the run, is logged with both values, and is counted on the census line beside upd=/rnd=. OCSFFT_LEI=off removes it entirely.",
+   "narrative": "The engine passed 25/0 inside its own package for two rounds and never entered the product, so the cost law it exists for was never actually paid. The temptation was to wire it to the renderer and report the row closed. A shadow costs MORE than the legacy path and can never change a pixel, which is exactly why it is the right first step: it answers the only question that has to be answered before an accelerator may draw -- does it ever disagree? -- and it answers it from real traffic rather than from a synthetic test."
+  },
+  {
+   "round": "R682",
+   "row": "F8",
+   "front": 1,
+   "closes": false,
+   "why_not_closed": "The recorder is installed and writing, but every law about it is still a HOST law: this sandbox has no .NET toolchain, so FlightRecorderTests.Run() has never executed anywhere in this repository. It is pinned by static laws, brace/BOM sweeps and a mirror, not by its own battery.",
+   "evidence": "FlightRecorder.cs + FlightRecorderTests.cs moved into OcsFFT.Core/Diagnostics beside CrashWatch.cs (254/103 lines, braces 30/30 and 12/12). Installed unconditionally from App.OnStartup right after CrashWatch, with app.start; app.exit plus Shutdown() on the way out. A black box armed only when a crash is expected is off when the crash arrives, so it is always on.",
+   "narrative": "CrashWatch catches managed first-chance exceptions. The crash this recorder is for has none: it dies in native code and the log's last line is whatever happened to be flushed. An mmap ring has no flush to lose -- the bytes are in the file the instant they are written."
+  },
+  {
+   "round": "R682",
+   "row": "X1",
+   "front": 1,
+   "closes": false,
+   "why_not_closed": "The breadcrumb trail now brackets the exact path the package's crash report dies on, but no crash has been reproduced here and none can be: the crash needs the board, the GPU and SciChart. What exists is the instrument that would describe it, not the description.",
+   "evidence": "OscilloscopeWindow's Y-T mid-run restart -- EnsureRollingRetention + RestartStreamKeepingSeries + ApplyGraticule -- is bracketed by scope.restart.begin / scope.restart.end carrying the mirror target and the active rate. A death inside the restart therefore leaves a begin with no end in flight.rec, and the report that ends mid-sentence is itself the finding. app.exit makes the absence legible: a ring whose final mark is not app.exit recorded a process that did not get to leave.",
+   "narrative": "The value is entirely in the asymmetry. A matched pair says the restart survived; an unmatched one says where it died, to the half-function. Neither statement was available before, because the only witness was a log the process never got to flush."
+  },
+  {
+   "round": "R682",
+   "row": "F11",
+   "front": 1,
+   "closes": false,
+   "why_not_closed": "One of the four open items -- the race after the check -- is found, fixed and pinned. Freshness, AC/GND/BW and the physical calibration/clock items are untouched and need the bench. The fix also does not close the whole race class: a reader already past the fence holds a raw pointer, and closing that needs the call itself inside the fence across all thirteen P/Invoke sites.",
+   "evidence": "FftaSession.Dispose destroyed the native object and only THEN nulled _handle. Between those two statements the field is non-null and points at freed memory, so a reader passing the Live() fence -- the fence added in R672 to stop exactly this -- hands the DLL a dangling pointer. That is the measured failure R672's own comment records: 513 bins from the dead block, 757,935,406 once the allocator reused it, a bin count the next line turns into a 3 GB allocation. The fence could not work, because the disposer published the death only after causing it. Test-and-clear was also not atomic, so two disposes could both reach Destroy (a double free). Now: Interlocked.Exchange takes the pointer and publishes null in one operation, then Destroy runs on the value taken. A repo-wide sweep for the same free-then-null shape found no other instance.",
+   "narrative": "The row said 'race after the check' and the check in question was already there, already documented, already the subject of a previous round. The defect was not in the check but in the order of two statements forty lines away, which is why reading the fence never found it. The law is written about the ORDER, because that is what the bug was."
+  },
+  {
+   "round": "R682",
+   "row": "B28",
+   "front": 3,
+   "closes": false,
+   "why_not_closed": "The board can now measure itself and ship the table; nobody has run it on a board. B28 asks for the DWT table and the board's real capacity, and a mechanism is not a measurement. What changed is that the blocker is now 'run it on hardware' rather than 'nothing exists to run'.",
+   "evidence": "NEW firmware/enf/enf_prof.c: a hardware-free accumulator (count/min/max/total per site, saturating with a sticky flag, first sample seeding both extremes, sites that never ran omitted from the wire, mean computed by the code that owns the total). ENF_CMD_GET_PROFILE (0x28) ships [ver][sites][cyc_per_us u32] + 18-byte rows; an optional reset byte clears AFTER the reply so a soak reads one window and starts the next atomically. The divisor is the one the PORT computed from the RCC registers, because the port's own comment records a measured 2.00x error from taking a core clock out of a HAL accessor that returns the bus clock. ENF_PROF_BEGIN/END read DWT->CYCCNT with a u32 wrap-safe delta; an empty bracket is sampled 64 times at init into its own site so the host can subtract the profiler's own cost instead of pretending it is zero. 26 new host tests (692/692 total, twice, including ASan/UBSan), 10/10 real mutants caught, 11 static laws with 11/11 revert controls.",
+   "narrative": "These numbers had been estimated on a PC for rounds. A PC cannot estimate an H7's interrupt latency, cache behaviour or bus contention, so the estimates answered nothing and the row could not move. The only way out is for the board to do the measuring, and then the job is to make sure nothing between the cycle counter and the host's table can distort what it says."
+  },
+  {
+   "round": "R682",
+   "row": "B30",
+   "front": 3,
+   "closes": false,
+   "why_not_closed": "Same mechanism, same honest limit: the sites B30 names are bracketed, but no physical measurement has been taken. DMA/TIM/ADC and USART are not yet bracketed in their ISRs -- the three sites wired this round are the ones that could be bracketed without touching interrupt code, which is where a mistake costs an acquisition rather than a number.",
+   "evidence": "Bracketed: the UDP hand-off (pbuf_alloc + copy + lwIP), the payload copy alone, one FFT frame at its driver, and the logic-capture drain's working path. Site ids are an append-only ABI -- the host decodes by index -- and a law enforces contiguity, the declared count and the presence of every named site.",
+   "narrative": "The restraint is deliberate. Bracketing an ISR is cheap in cycles and expensive in risk, and the rows will be answered by the sites that are already the suspects."
+  },
+  {
+   "round": "R682",
+   "row": "A-FW-06",
+   "front": 3,
+   "closes": false,
+   "why_not_closed": "Still blocked on lwIP configuration and a board, and now blocked for a clearer reason. The row wanted device measurement; the measurement hook exists. What it cannot have is the obvious optimisation: R662 B12 already proved behaviourally that every datagram is handed to the port from dev->dg, one reused staging buffer, so a PBUF_REF zero-copy TX would alias bytes the next datagram overwrites. Zero-copy here is not a one-line change, it is a buffer-ownership redesign.",
+   "evidence": "ENF_PROF_STREAM_COPY brackets the memcpy alone while ENF_PROF_STREAM_SEND brackets the whole hand-off, so the board can report the copy's share -- the ceiling on what zero-copy could ever recover -- before anyone pays for the redesign. A static law now pins the structure the aliasing analysis was drawn from: if a datagram ever starts being sent from somewhere other than dev->dg, the conclusion must be redone rather than inherited.",
+   "narrative": "The useful move was not to attempt the optimisation but to make its payoff measurable. A redesign justified by an estimate is how the rest of this table got stuck."
+  },
+  {
+   "round": "R682",
+   "row": "B02",
+   "front": 3,
+   "closes": false,
+   "why_not_closed": "The reliable counter and the big ring both need the board: capacity and the long test are explicitly on-device. Only the drain's cost is now observable.",
+   "evidence": "ENF_PROF_LOGIC_ISR brackets port_logic_stream_read's working path -- and only that path, because an early return that moved nothing is not a cost and counting it would drag every average toward zero and hide the worst case.",
+   "narrative": "One site, honestly scoped. The row's real content is a soak on hardware."
+  },
+  {
+   "round": "R682",
+   "row": "B-9",
+   "front": 3,
+   "closes": false,
+   "why_not_closed": "Untouched in substance. Deep capture, the region lock, capacity and the real rate all need the HAL and a physical stop, exactly as R527 left them. The only change is that the drain this row depends on can now report its own cost.",
+   "evidence": "No new claim. Recorded so the row is not mistaken for progress.",
+   "narrative": "Writing down that a row did not move is part of keeping the table honest."
+  },
+  {
+   "round": "R682",
+   "row": "F10",
+   "front": 1,
+   "closes": false,
+   "why_not_closed": "The row's own blocker is that the native engine has never been compiled, and it still has not been: there is no .NET toolchain in this sandbox -- dotnet, mcs, csc and mono are all absent. Windows/continuity, the benchmark and operational maturity are untouched.",
+   "evidence": "What could be checked without a compiler was: all 39 Charting.Native sources are UTF-8 BOM, LF-only and brace-balanced; none uses a construct outside the project's declared LangVersion 7.3 (no Span<>, stackalloc, double.IsFinite, target-typed new, pattern forms); the project is referenced by both App and Charting and carries this round's version. That is a consistency sweep, not a build.",
+   "narrative": "Reporting a static sweep as if it were a compile would be the exact dishonesty this row is about. It is recorded as what it is."
   }
  ],
  "baseline_history": {

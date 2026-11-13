@@ -22,6 +22,7 @@
 
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;   // R682 (F11): Interlocked.Exchange — the exactly-once dispose
 
 namespace Enf.OcsFFT.Core.Fft
 {
@@ -521,12 +522,53 @@ namespace Enf.OcsFFT.Core.Fft
             return output;
         }
 
+        /// <summary>R682 (F11) — the race AFTER the check.
+        ///
+        /// <para>The F11 row names "race بعد از بررسی" as still open, and
+        /// this method was it. The old body did:</para>
+        /// <code>
+        ///   if (_handle != IntPtr.Zero) { Destroy(_handle); _handle = Zero; }
+        /// </code>
+        /// <para>which has two defects that the <see cref="Live"/> fence
+        /// above cannot see, because that fence tests the very field this
+        /// code leaves stale.</para>
+        ///
+        /// <para>ONE — FREE BEFORE PUBLISH. Between <c>Destroy</c> and the
+        /// assignment, <c>_handle</c> is still NON-NULL and now points at
+        /// freed memory. A reader passing the fence in that window hands
+        /// the DLL a dangling pointer, which is exactly the measured
+        /// failure the fence's own comment describes: 513 bins from the
+        /// dead block, then 757,935,406 once the allocator reused it. The
+        /// fence was added to stop that and could not, because the
+        /// disposer published the death only after causing it. The field
+        /// is now cleared FIRST and the native object destroyed after, so
+        /// every reader that observes a non-null handle observes one that
+        /// had not yet been freed when it was read.</para>
+        ///
+        /// <para>TWO — DOUBLE FREE. Test-and-clear was not atomic, so two
+        /// threads disposing the same session could both see non-null and
+        /// both call <c>Destroy</c>. <c>Interlocked.Exchange</c> makes the
+        /// clear and the read one operation: exactly one caller receives
+        /// the old pointer, and exactly one destroy happens, for any
+        /// number of concurrent or repeated Disposes.</para>
+        ///
+        /// <para>WHAT IS STILL OPEN, STATED PLAINLY. A reader that has
+        /// already returned from <see cref="Live"/> holds the raw pointer
+        /// in a local. If a dispose completes while that native call is
+        /// in flight, the pointer is freed underneath it. Closing that
+        /// window needs the call itself inside the fence — a reader count
+        /// or a lock spanning each P/Invoke — which is a change to all
+        /// thirteen call sites and wants the bench this row also asks
+        /// for. What this fix removes is the window where the FENCE
+        /// ITSELF waves a freed pointer through, and the double free.
+        /// The row stays open for the rest.</para>
+        /// </summary>
         public void Dispose()
         {
-            if (_handle != IntPtr.Zero)
+            IntPtr h = Interlocked.Exchange(ref _handle, IntPtr.Zero);
+            if (h != IntPtr.Zero)
             {
-                FftaNative.Destroy(_handle);
-                _handle = IntPtr.Zero;
+                FftaNative.Destroy(h);
             }
             GC.SuppressFinalize(this);
         }
