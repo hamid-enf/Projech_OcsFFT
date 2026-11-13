@@ -20819,6 +20819,118 @@ def check_r682b_no_free_floating_block_at_type_level():
     return problems
 
 
+def check_r682c_simulated_board_matches_the_pattern_firmware():
+    """R682c (the owner's self-test, 'SET_PWM_PATTERN_DATA refused:
+    status 0x02'): the in-repo simulated board is a FIFTH surface.
+
+    R681 moved byte 1 of the 0x1B payload from a must-be-zero pad to a
+    continuation flag and updated four surfaces: the host, the
+    firmware, the Python mirror and the laws here. It missed the one
+    the Transport self-test actually talks to. EnfDeviceSelfTest's fake
+    board advertised ENF_ENC_FEAT_CONTINUATION in its 0x27 reply and
+    then answered the very flag it had invited with 'bad length' -- a
+    board contradicting its own capability reply, which is worse than
+    no board, because the test it fails is real and the tests it passes
+    prove nothing.
+
+    The rules below are enf_pwm.c's. Both files must carry all of them:
+    an unknown flag is refused (not ignored), FINAL that does not fill
+    the plan is a truncated upload, and MORE that already filled it is
+    a host still sending. The last two are the whole point of the flag:
+    the board can now CONTRADICT the host instead of waiting forever
+    for words that are never coming."""
+    problems = []
+    fw = read_text(os.path.join(ROOT, "firmware", "enf", "enf_pwm.c")).decode("utf-8-sig")
+    cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                "EnfDeviceSelfTest.cs")).decode("utf-8-sig")
+    i = cs.find("void HandleSetPwmPatternData")
+    if i < 0:
+        return ["EnfDeviceSelfTest no longer simulates SET_PWM_PATTERN_DATA"]
+    j = cs.find("\n        private ", i + 10)
+    handler = cs[i:j if j > 0 else len(cs)]
+    j2 = fw.find("\n}", fw.find("ENF_PwmPatternDataCommand"))
+    fwfn = fw[fw.find("ENF_PwmPatternDataCommand"):j2 if j2 > 0 else len(fw)]
+
+    for name, needle in (("the LEGACY flag", "ENF_PAT_CHUNK_LEGACY"),
+                         ("the MORE flag", "ENF_PAT_CHUNK_MORE"),
+                         ("the FINAL flag", "ENF_PAT_CHUNK_FINAL")):
+        if needle not in fwfn:
+            problems.append("enf_pwm.c no longer names %s" % name)
+    for name, needle in (("the LEGACY flag", "PatChunkLegacy"),
+                         ("the MORE flag", "PatChunkMore"),
+                         ("the FINAL flag", "PatChunkFinal")):
+        if needle not in handler:
+            problems.append("the simulated board no longer names %s -- it is "
+                            "back to treating byte 1 as a pad" % name)
+    if "EncoderFeatureContinuation" not in handler:
+        problems.append("the simulated board accepts (or refuses) the continuation "
+                        "flag without consulting the capability it advertised in 0x27")
+    fw_final = re.search(r'ENF_PAT_CHUNK_FINAL\s*&&\s*q->received\s*!=\s*q->points', fwfn)
+    fw_more = re.search(r'ENF_PAT_CHUNK_MORE\s*&&\s*q->received\s*==\s*q->points', fwfn)
+    if fw_final is None:
+        problems.append("enf_pwm.c no longer refuses FINAL on an unfilled plan")
+    if fw_more is None:
+        problems.append("enf_pwm.c no longer refuses MORE on a filled plan")
+    cs_final = re.search(r'PatChunkFinal\s*&&\s*q\.Received\s*!=\s*q\.Points', handler)
+    cs_more = re.search(r'PatChunkMore\s*&&\s*q\.Received\s*==\s*q\.Points', handler)
+    if cs_final is None:
+        problems.append("the simulated board tolerates FINAL on an unfilled plan -- "
+                        "a truncated upload it cannot contradict")
+    if cs_more is None:
+        problems.append("the simulated board tolerates MORE on a filled plan")
+    if re.search(r'payload\[1\]\s*!=\s*0', handler):
+        problems.append("the simulated board still enforces the pre-R681 "
+                        "'the pad must be zero' rule on byte 1")
+    return problems
+
+
+def check_r682c_install_cannot_claim_a_directory_it_did_not_open():
+    """R682c (the owner's self-test, two failures from one line): a
+    process-wide Install that returns true must record WHERE it was
+    asked to.
+
+    FlightRecorder.Install opened with 'if (_on) return true'. Once the
+    app installed the recorder at startup -- which R682 itself added --
+    the in-app self-test asked for a temp directory, was told true,
+    and nothing was created there: every Mark still landed in the app's
+    log directory. One line later the read threw
+    DirectoryNotFoundException, and the assertion that a Mark before
+    Install is a no-op had already failed because Enabled was true
+    before the case began. Two failures, one cause, and neither of them
+    was in the code being tested.
+
+    Idempotence is only honest for the SAME directory; a different one
+    must re-point. The borrowing test must also give the singleton
+    back, or a self-test run leaves the app flying with no black box."""
+    problems = []
+    fr = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Diagnostics",
+                                "FlightRecorder.cs")).decode("utf-8-sig")
+    i = fr.find("public static bool Install(string directory)")
+    if i < 0:
+        return ["FlightRecorder.Install is gone"]
+    body = fr[i:fr.find("public static void Shutdown()", i)]
+    if re.search(r'if\s*\(\s*_on\s*\)\s*return\s+true\s*;', body):
+        problems.append("Install still returns true for ANY directory while on -- "
+                        "a caller asking for another directory is told it succeeded")
+    if "_directory" not in body:
+        problems.append("Install does not compare the requested directory with the "
+                        "one already open")
+    if "Shutdown()" not in body:
+        problems.append("Install never re-points: a second directory cannot be honoured")
+    if "public static string CurrentDirectory" not in fr:
+        problems.append("the recorder cannot say where it is recording, so nobody "
+                        "can hand it back after borrowing it")
+    tests = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "FlightRecorderTests.cs")).decode("utf-8-sig")
+    if "CurrentDirectory" not in tests or "FlightRecorder.Install(hostDirectory)" not in tests:
+        problems.append("the self-test borrows the process-wide recorder without "
+                        "giving the host's installation back")
+    if tests.find("FlightRecorder.Shutdown()") > tests.find('SelfTest.Check(!FlightRecorder.Enabled'):
+        problems.append("the no-op assertion still ASSUMES a virgin recorder instead "
+                        "of establishing one")
+    return problems
+
+
 def check_r681_encoder_caps_host_and_firmware_agree():
     """R681 (B-4/B14): the two halves of 0x27 are the SAME wire.
 
@@ -52676,6 +52788,10 @@ CHECKS.extend([
      check_r682a_one_framework_apis_are_conditional),
     ("R682b (the owner's second compiler run): no block of statements sits outside a method (CS1519)",
      check_r682b_no_free_floating_block_at_type_level),
+    ("R682c (the owner's self-test): the simulated board obeys the pattern firmware it pretends to be",
+     check_r682c_simulated_board_matches_the_pattern_firmware),
+    ("R682c (the owner's self-test): Install cannot claim a directory it did not open",
+     check_r682c_install_cannot_claim_a_directory_it_did_not_open),
 ])
 
 

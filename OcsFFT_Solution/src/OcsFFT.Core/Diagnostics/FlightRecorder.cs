@@ -79,6 +79,7 @@ namespace Enf.OcsFFT.Core.Diagnostics
         private static long _seq;
         private static long _startStopwatch;
         private static bool _on;
+        private static string _directory;
         private static readonly object InstallGate = new object();
 
         [ThreadStatic]
@@ -86,14 +87,45 @@ namespace Enf.OcsFFT.Core.Diagnostics
 
         public static bool Enabled { get { return _on; } }
 
+        /// <summary>The directory currently being recorded into, or null
+        /// when the recorder is off. R682c: a black box that cannot say
+        /// WHERE it is writing cannot be handed back after someone else
+        /// borrows it, and the owner reading a crash needs the path as
+        /// much as the records.</summary>
+        public static string CurrentDirectory
+        {
+            get { lock (InstallGate) { return _on ? _directory : null; } }
+        }
+
         /// <summary>Open (or create) flight.rec in the directory and start
-        /// recording. Idempotent. Returns false (and records nothing) on
-        /// any failure — the app must never fail because of its recorder.</summary>
+        /// recording. Idempotent for the SAME directory. Returns false
+        /// (and records nothing) on any failure — the app must never fail
+        /// because of its recorder.
+        ///
+        /// <para>R682c: the old early return was "if (_on) return true",
+        /// which told a caller asking for directory B, while the recorder
+        /// was writing into directory A, that it had succeeded. It had
+        /// not: nothing was created at B and every later Mark landed in
+        /// A. The owner's own self-test found it the first time the app
+        /// installed the recorder at startup and then the in-app test
+        /// asked for a temp directory — Install said true, the directory
+        /// was never created, and the read threw
+        /// DirectoryNotFoundException one line later. A different
+        /// directory now RE-POINTS the recorder, so after this returns
+        /// true the recorder is recording where you asked.</para></summary>
         public static bool Install(string directory)
         {
+            if (directory == null) return false;
             lock (InstallGate)
             {
-                if (_on) return true;
+                if (_on)
+                {
+                    if (string.Equals(_directory, directory, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;            // genuinely idempotent
+                    }
+                    Shutdown();                 // re-point, do not lie
+                }
                 try
                 {
                     Directory.CreateDirectory(directory);
@@ -128,6 +160,7 @@ namespace Enf.OcsFFT.Core.Diagnostics
                     _view.Write(24, DateTime.UtcNow.Ticks);
                     _view.Write(32, _startStopwatch);
                     _view.Write(40, Stopwatch.Frequency);
+                    _directory = directory;
                     _on = true;
                     Mark("flight recorder on", 0, 0);
                     return true;
@@ -135,6 +168,7 @@ namespace Enf.OcsFFT.Core.Diagnostics
                 catch (Exception)
                 {
                     _on = false;
+                    _directory = null;
                     return false;
                 }
             }
@@ -151,6 +185,7 @@ namespace Enf.OcsFFT.Core.Diagnostics
                 try { if (_file != null) _file.Dispose(); } catch (Exception) { }
                 _view = null;
                 _file = null;
+                _directory = null;
             }
         }
 

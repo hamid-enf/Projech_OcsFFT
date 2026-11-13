@@ -2580,9 +2580,47 @@ namespace Enf.OcsFFT.Transport
 
         private void HandleSetPwmPatternData(byte cmd, byte seq, byte[] payload)
         {
-            if (payload.Length < 4 || payload[1] != 0)
+            if (payload.Length < 4)
             {
                 Respond(cmd, seq, EnfProtocol.StBadLen, new byte[0]);
+                return;
+            }
+            // R682c: byte 1 is the R681 continuation flag, and this board
+            // had been left behind. R681 taught the host, the firmware,
+            // the mirror and the laws that the byte now carries
+            // LEGACY/MORE/FINAL -- and left THIS board, the one the
+            // Transport self-test actually talks to, enforcing the
+            // pre-R681 rule that the pad must be zero. It therefore
+            // advertised ENF_ENC_FEAT_CONTINUATION in its 0x27 reply and
+            // then answered the very flag it had invited with "bad
+            // length". A simulated board that contradicts its own
+            // capability reply is worse than no board: the test it fails
+            // is a real one, and the test it passes proves nothing.
+            //
+            // The rules below are enf_pwm.c's, in its order and with its
+            // status codes (ENF_PwmPatternDataCommand).
+            bool advertisesContinuation = EncoderCapsSupported
+                && (EncoderCapsFeatures & EnfProtocol.EncoderFeatureContinuation) != 0;
+            byte continuation = payload[1];
+            if (!advertisesContinuation)
+            {
+                // A pre-R681 flash range-checks the pad, which is exactly
+                // why the host is forbidden from writing it uninvited.
+                // The refusal code is this board's own history, not an
+                // invention: that firmware is not here to be asked.
+                if (continuation != EnfProtocol.PatChunkLegacy)
+                {
+                    Respond(cmd, seq, EnfProtocol.StBadLen, new byte[0]);
+                    return;
+                }
+            }
+            else if (continuation != EnfProtocol.PatChunkLegacy
+                && continuation != EnfProtocol.PatChunkMore
+                && continuation != EnfProtocol.PatChunkFinal)
+            {
+                // "an unknown flag is a host we do not understand, not a
+                // pad to ignore" — enf_pwm.c
+                Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
                 return;
             }
             int output = payload[0];
@@ -2622,6 +2660,24 @@ namespace Enf.OcsFFT.Transport
             }
             q.Sum = h;
             q.Received += count;
+
+            // R682c (enf_pwm.c's two disagreement checks): FINAL that does
+            // not fill the plan is a TRUNCATED upload; MORE that already
+            // filled it means the host thinks there is more to come. Both
+            // leave the table incomplete rather than applied half-written.
+            // Tolerating the flag would have been the easy fix and would
+            // have proved nothing -- the point of FINAL is that the board
+            // can now CONTRADICT the host.
+            if (continuation == EnfProtocol.PatChunkFinal && q.Received != q.Points)
+            {
+                Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                return;
+            }
+            if (continuation == EnfProtocol.PatChunkMore && q.Received == q.Points)
+            {
+                Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                return;
+            }
             if (q.Received == q.Points)
             {
                 q.Running = true;

@@ -17,6 +17,19 @@ namespace Enf.OcsFFT.Core
         {
             SelfTest.Section("Flight recorder (the black box that survives a native crash)");
 
+            // R682c: this case used to ASSUME a virgin recorder, which was
+            // true only while nothing installed one. The app now installs
+            // it at startup (R682, F8/X1), so running the self-test from
+            // inside the app found Enabled already true -- and the old
+            // Install then returned true without creating anything, so the
+            // read a line later threw DirectoryNotFoundException. A test
+            // that needs a precondition must ESTABLISH it, and a test that
+            // borrows a process-wide singleton must give it back: the host
+            // app's black box is handed back in the finally below, because
+            // a self-test run must not leave the app flying without one.
+            string hostDirectory = FlightRecorder.CurrentDirectory;     // null when off
+            FlightRecorder.Shutdown();
+
             // never throws and never records while off
             FlightRecorder.Mark("before install", 1, 2);
             FlightRecorder.Mark(null);
@@ -97,6 +110,10 @@ namespace Enf.OcsFFT.Core
             {
                 FlightRecorder.Shutdown();
                 try { Directory.Delete(dir, true); } catch (Exception) { }
+                if (hostDirectory != null)
+                {
+                    FlightRecorder.Install(hostDirectory);   // give the app its black box back
+                }
             }
         }
     }
