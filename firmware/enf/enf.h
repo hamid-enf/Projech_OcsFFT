@@ -2158,6 +2158,17 @@ typedef struct enf_device {
 #define ENF_FFT_MAX_LOG2 13u          /* 8192-point ceiling by default (his map's law) */
 #endif
 #define ENF_FFT_MAX_N   (1u << ENF_FFT_MAX_LOG2)
+
+/* How many window types the FFTA catalogue holds - the SET_FFT_CONFIG
+ * window bound. This is a mirror of FFTA_WINDOW__COUNT kept here so the
+ * protocol TU (enf_fft.c) needs no FFTA include: several probe and
+ * mirror builds compile it without the library on the include path.
+ * enf_fft_engine.c, which DOES include ffta_types.h, carries a
+ * compile-time assert that the mirror still matches - so the pair
+ * cannot drift silently. Was effectively 7 until the v3 parity round
+ * took the catalogue to 44 (Blackman-Harris, the Nuttall and HFT
+ * flat-top families, Tukey, Planck-taper, ...). */
+#define ENF_FFT_WINDOW_COUNT 44u
 /* Apply the SET_FFT_CONFIG TLV payload (unknown tags skipped - the
  * forward-compatible law). Returns ENF_ST_OK or ENF_ST_PARAM/BAD_LEN. */
 uint8_t ENF_DacCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len);

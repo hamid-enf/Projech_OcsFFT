@@ -672,9 +672,15 @@ real samples shown.
   the context. Null = profiling not compiled in.
 * Analyzer "Native FFTA engine" toggle: native windowed FFT + magnitude,
   then the shared MeasureFromSpectrum — one measurement path for both
-  engines. Blackman-Harris refused on the native path (FFTA = 3-term
-  Blackman only). `FftaNative.BuildInfo` ("FFTA 2.4.0 | CMSIS:... |
+  engines. `FftaNative.BuildInfo` ("FFTA 3.0.0 | CMSIS:... |
   PROFILING:...") identifies the DLL contents (stale-DLL trap).
+* v3 parity round (2026-11-04): the Blackman-Harris refusal is GONE —
+  FFTA's catalogue went from 7 windows to 44, so every analyzer window
+  maps to a real FFTA window, on the DLL path and over the wire
+  (`ENF_FFT_WINDOW_COUNT`, compile-time pinned to `FFTA_WINDOW__COUNT`
+  in `enf_fft_engine.c`). The BH twin was verified by generation, not
+  by name: 3.1e-07 agreement at N=4096, ENBW 2.0044 vs Heinzel's
+  published 2.0044.
 
 ### 11.10 STFT streaming, markers, legend (stage 5.7)
 

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Fft / FftaNative.cs
 // ---------------------------------------------------------------------------
 // Stage 5.3: the native FFTA bridge. P/Invoke surface over Enf.Ffta.dll
@@ -14,10 +14,18 @@
 // vectors, sandbox-built): spectrum agreement at the float32 rounding
 // level (~1e-5 relative to the peak bin).
 //
-// Window mapping: FFTA's family is Rect/Hann/Hamming/Blackman(3-term)/
-// FlatTop/Kaiser/Gaussian. The C# engine's 4-term Blackman-Harris has NO
-// FFTA counterpart — requesting it here throws (documented divergence,
-// never silently substituted).
+// Window mapping: FFTA's family WAS Rect/Hann/Hamming/Blackman(3-term)/
+// FlatTop/Kaiser/Gaussian, and the C# engine's 4-term Blackman-Harris
+// had no counterpart — requesting it threw. The v3 parity round
+// (2026-11-04) took the FFTA catalogue to 44 windows, Blackman-Harris
+// included at index 18, so that divergence is CLOSED: every WindowKind
+// the C# engine offers now maps to a real FFTA window.
+//
+// The BH mapping is not a substitution-by-name. Both sides evaluate the
+// same periodic cosine sum over the same signed coefficients
+// {0.35875, -0.48829, 0.14128, -0.01168}; generated side by side at
+// N=4096 the two windows agree to 3.1e-07 (float32 rounding), and FFTA
+// measures ENBW 2.0044 against Heinzel's published 2.0044.
 // =====================================================================
 
 using System;
@@ -142,7 +150,7 @@ namespace Enf.OcsFFT.Core.Fft
         }
 
         /// <summary>
-        /// Short build identity, e.g. "FFTA 2.4.0 | CMSIS:ON | PROFILING:ON" —
+        /// Short build identity, e.g. "FFTA 3.0.0 | CMSIS:ON | PROFILING:ON" —
         /// the honest answer to "is the expected code really in this DLL?"
         /// (the stale-build trap). Empty when the DLL is absent.
         /// </summary>
@@ -250,21 +258,33 @@ namespace Enf.OcsFFT.Core.Fft
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         private static extern int FftaCs_ApplyMask(float[] re, float[] im, float[] mask, int bins);
 
-        /// <summary>Map a C# window kind to the FFTA window enum value; throws for the 4-term BH (no FFTA twin).</summary>
+        /// <summary>Map a C# window kind to the FFTA window enum value.
+        /// Every WindowKind now has a real FFTA twin — the v3 parity
+        /// round closed the Blackman-Harris gap (verified identical to
+        /// 3.1e-07 at N=4096, not mapped by name).</summary>
         public static int WindowToFFTA(WindowKind kind)
         {
             switch (kind)
             {
-                case WindowKind.Rect: return 0;        // FFTA_WINDOW_RECTANGULAR
-                case WindowKind.Hann: return 1;        // FFTA_WINDOW_HANN
-                case WindowKind.Hamming: return 2;     // FFTA_WINDOW_HAMMING
-                case WindowKind.FlatTop: return 4;     // FFTA_WINDOW_FLATTOP
+                case WindowKind.Rect: return 0;            // FFTA_WINDOW_RECTANGULAR
+                case WindowKind.Hann: return 1;            // FFTA_WINDOW_HANN
+                case WindowKind.Hamming: return 2;         // FFTA_WINDOW_HAMMING
+                case WindowKind.Blackman: return 3;        // FFTA_WINDOW_BLACKMAN (3-term)
+                case WindowKind.FlatTop: return 4;         // FFTA_WINDOW_FLATTOP (== SR785 FTSRS)
+                case WindowKind.Kaiser: return 5;          // FFTA_WINDOW_KAISER
+                case WindowKind.Gaussian: return 6;        // FFTA_WINDOW_GAUSSIAN
+                case WindowKind.BlackmanHarris: return 18; // FFTA_WINDOW_BLACKMAN_HARRIS (BH92)
                 default:
                     throw new NotSupportedException(
-                        "FFTA exposes a 3-term Blackman; the C# engine's 4-term Blackman-Harris has no FFTA counterpart. " +
-                        "Use Rect/Hann/Hamming/FlatTop on the native path.");
+                        "No FFTA window counterpart for WindowKind." + kind + ".");
             }
         }
+
+        /// <summary>FFTA window-catalogue size — the bound every window
+        /// index must respect (FFTA_WINDOW__COUNT). The firmware mirrors
+        /// it as ENF_FFT_WINDOW_COUNT and pins the pair with a
+        /// compile-time assert.</summary>
+        public const int FftaWindowCount = 44;
 
         /// <summary>
         /// Apply a real gain mask to a one-sided spectrum IN PLACE (float32).

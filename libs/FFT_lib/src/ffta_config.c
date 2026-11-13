@@ -11,6 +11,14 @@ FFTA_Config FFTA_DefaultConfig(uint32_t fftSize, float samplingFrequency)
     cfg.window.type = FFTA_WINDOW_HANN;
     cfg.window.kaiserBeta = 8.6f;
     cfg.window.gaussianSigma = 0.4f;
+    /* v3 parametric windows. These MUST be initialised here: the
+     * struct is returned by value from an uninitialised local, so a
+     * missing field would be stack garbage the first time someone
+     * selects a Tukey or Planck window. */
+    cfg.window.tukeyAlpha = 0.5f;
+    cfg.window.planckEpsilon = 0.1f;
+    cfg.window.exponentialTau = 0.0f;   /* 0 = derive from N */
+    cfg.window.poissonAlpha = 2.0f;
     cfg.enableDcRemoval = true;
     cfg.enableDetrend = false;
     cfg.enableWindow = true;
@@ -57,7 +65,12 @@ FFTA_Status FFTA_ValidateConfig(const FFTA_Config* cfg)
     if (!FFTA_IsPowerOfTwo(cfg->fftSize)) return FFTA_ERR_BAD_CONFIG;
     if (cfg->samplingFrequency <= 0.0f) return FFTA_ERR_BAD_CONFIG;
     if (cfg->precision != FFTA_PREC_F32) return FFTA_ERR_UNSUPPORTED; /* Phase-2 implementation path */
+    if ((uint32_t)cfg->window.type >= (uint32_t)FFTA_WINDOW__COUNT) return FFTA_ERR_BAD_CONFIG;
     if (cfg->window.type == FFTA_WINDOW_KAISER && cfg->window.kaiserBeta < 0.0f) return FFTA_ERR_BAD_CONFIG;
+    if (cfg->window.type == FFTA_WINDOW_TUKEY &&
+        (cfg->window.tukeyAlpha < 0.0f || cfg->window.tukeyAlpha > 1.0f)) return FFTA_ERR_BAD_CONFIG;
+    if (cfg->window.type == FFTA_WINDOW_PLANCK_TAPER &&
+        (cfg->window.planckEpsilon < 0.0f || cfg->window.planckEpsilon > 0.5f)) return FFTA_ERR_BAD_CONFIG;
     if (cfg->window.type == FFTA_WINDOW_GAUSSIAN &&
         (cfg->window.gaussianSigma <= 0.0f || cfg->window.gaussianSigma > 1.0f)) return FFTA_ERR_BAD_CONFIG;
     if (cfg->peak.maxPeaks == 0u || cfg->peak.maxPeaks > FFTA_MAX_PEAKS) return FFTA_ERR_BAD_CONFIG;

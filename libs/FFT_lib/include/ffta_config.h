@@ -12,7 +12,30 @@ typedef struct {
     FFTA_WindowType type;
     float kaiserBeta;      /* Common values: 5..14 */
     float gaussianSigma;   /* Typical: 0.3..0.5 */
+
+    /* v3 parametric windows. Zero-initialised configs keep working:
+     * FFTA_DefaultConfig() fills the documented defaults, and a 0 value
+     * is treated as "use the default" by FFTA_CreateWindowF32. */
+    float tukeyAlpha;       /* FFTA_WINDOW_TUKEY        0..1, default 0.5  */
+    float planckEpsilon;    /* FFTA_WINDOW_PLANCK_TAPER 0..0.5, def. 0.1   */
+    float exponentialTau;   /* FFTA_WINDOW_EXPONENTIAL  decay in samples;
+                             * default N/(2*8.69) = -60 dB at the edge     */
+    float poissonAlpha;     /* FFTA_WINDOW_HANN_POISSON default 2.0        */
 } FFTA_WindowConfig;
+
+/* Published figures of merit for a window (Heinzel 2002 Table 2).
+ * Returned by FFTA_WindowInfo() so a caller can pick a window from its
+ * MEASUREMENT properties instead of its name. */
+typedef struct {
+    const char* name;        /* stable ASCII id, e.g. "HFT90D"            */
+    float nenbw;             /* normalised equivalent noise bw   [bins]   */
+    float bw3dB;             /* -3 dB main-lobe width            [bins]   */
+    float sidelobeDb;        /* peak sidelobe level (positive dB down)    */
+    float flatnessDb;        /* worst-case scalloping/amplitude error     */
+    float overlapPct;        /* recommended (optimal) overlap    [%]      */
+    bool  isFlatTop;         /* true: amplitude-accurate family           */
+    bool  isParametric;      /* true: honours a FFTA_WindowConfig knob    */
+} FFTA_WindowInfo;
 
 typedef struct {
     uint32_t fftSize;

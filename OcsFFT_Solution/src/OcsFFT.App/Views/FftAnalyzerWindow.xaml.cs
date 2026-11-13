@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / FftAnalyzerWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 5 flagship instrument. Stage 5.1: block spectrum analysis over the
@@ -336,7 +336,7 @@ namespace Enf.OcsFFT.App.Views
             "Rectangular — no window: best frequency resolution, worst spectral leakage",
             "Hann — low leakage, the general-purpose default",
             "Hamming — lower first sidelobe than Hann, slower rolloff",
-            "Blackman-Harris (4-term) — the leakage killer (no native FFTA counterpart)",
+            "Blackman-Harris (4-term) — the leakage killer (-92 dB sidelobes; native + hardware parity since v3)",
             "Flat-Top — the amplitude-metrology window (flattest main lobe)",
             // R241c: these three existed in WindowKinds since R240 but were
             // missing HERE — the first machine opening of the FFT window
@@ -566,10 +566,12 @@ namespace Enf.OcsFFT.App.Views
             if (HwParityText != null) HwParityText.Text = "off — no hardware results";
         }
 
-        /// <summary>The window-kind -> engine-code map, with the honest
-        /// refusals named: Blackman-Harris has no hardware counterpart;
-        /// the parametric windows ride FFTA's OWN default parameters (the
-        /// wire carries the window TYPE — beta/sigma do not ride it).</summary>
+        /// <summary>The window-kind -> engine-code map. Every window
+        /// the analyzer offers now has a hardware counterpart (the v3
+        /// parity round took the board's catalogue to 44); the only
+        /// honest refusals left are the parametric ones, which ride
+        /// FFTA's OWN default parameters — the wire carries the window
+        /// TYPE, beta/sigma do not ride it.</summary>
         private static bool TryHwWindowCode(WindowKind kind, WindowParams wp,
             out byte code, out string refusal)
         {
@@ -596,8 +598,17 @@ namespace Enf.OcsFFT.App.Views
                         return false;
                     }
                     code = 6; return true;
+                // v3 parity round: the board's catalogue went from 7
+                // windows to 44, so the 4-term Blackman-Harris finally
+                // HAS a hardware counterpart (FFTA_WINDOW_BLACKMAN_HARRIS
+                // = 18). Not a name match: the two generate the same
+                // periodic cosine sum over the same coefficients and
+                // agree to 3.1e-07 at N=4096. The firmware bound is
+                // ENF_FFT_WINDOW_COUNT, compile-time pinned to
+                // FFTA_WINDOW__COUNT.
+                case WindowKind.BlackmanHarris: code = 18; return true;
                 default:
-                    refusal = "Blackman-Harris (4-term) has no hardware counterpart — the engine's family ends at the 3-term Blackman";
+                    refusal = "no hardware counterpart for " + kind;
                     return false;
             }
         }

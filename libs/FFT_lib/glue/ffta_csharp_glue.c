@@ -516,3 +516,418 @@ FFTA_GLUE_API int FftaCs_GetStageProfile(void* handle, uint64_t* slots, int capa
     return 0;
 #endif
 }
+
+/* =====================================================================
+ * v3 EXPORTS - window catalogue, filters, PSD, power analysis.
+ *
+ * These mirror, one for one, the capabilities the C# side previously
+ * had to implement in managed code because FFTA did not have them
+ * (FftaCapabilities.cs recorded each as a gap). Every function here is
+ * a thin pass-through: the measurement logic lives in the library, so
+ * the native and managed answers cannot drift.
+ *
+ * Buffers are caller-owned on the C# side too - nothing here allocates
+ * except where the existing glue already did.
+ * ================================================================== */
+
+#include "ffta_window.h"
+#include "ffta_ifft.h"
+#include "ffta_iir.h"
+#include "ffta_fir.h"
+#include "ffta_psd.h"
+#include "ffta_power.h"
+#include "ffta_easy.h"
+
+/* ---- window catalogue -------------------------------------------- */
+
+/* How many windows this build knows. Lets C# enumerate rather than
+ * hard-code a list that can fall out of step. */
+FFTA_GLUE_API int FftaCs_WindowCount(void)
+{
+    return (int)FFTA_WINDOW__COUNT;
+}
+
+/* Figures of merit for window `type`. Returns 0 on success. */
+FFTA_GLUE_API int FftaCs_WindowInfo(int type, float* nenbw, float* bw3dB,
+                                    float* sidelobeDb, float* flatnessDb,
+                                    float* overlapPct, int* isFlatTop,
+                                    int* isParametric)
+{
+    const FFTA_WindowInfo* i = FFTA_WindowInfoOf((FFTA_WindowType)type);
+    if (!i) return -1;
+    if (nenbw)        *nenbw = i->nenbw;
+    if (bw3dB)        *bw3dB = i->bw3dB;
+    if (sidelobeDb)   *sidelobeDb = i->sidelobeDb;
+    if (flatnessDb)   *flatnessDb = i->flatnessDb;
+    if (overlapPct)   *overlapPct = i->overlapPct;
+    if (isFlatTop)    *isFlatTop = i->isFlatTop ? 1 : 0;
+    if (isParametric) *isParametric = i->isParametric ? 1 : 0;
+    return 0;
+}
+
+/* ASCII name of window `type` copied into `buffer`. */
+FFTA_GLUE_API int FftaCs_WindowName(int type, char* buffer, int capacity)
+{
+    if (!buffer || capacity <= 0) return -1;
+    const char* n = FFTA_WindowName((FFTA_WindowType)type);
+    int i = 0;
+    while (n[i] != '\0' && i < capacity - 1) { buffer[i] = n[i]; ++i; }
+    buffer[i] = '\0';
+    return i;
+}
+
+/* Generate window `type` of `length` points; returns coherent gain and
+ * the true ENBW for the parameters actually used. */
+FFTA_GLUE_API int FftaCs_CreateWindow(int type, float* window, int length,
+                                      float kaiserBeta, float gaussianSigma,
+                                      float tukeyAlpha, float planckEpsilon,
+                                      float* coherentGain, float* enbwBins)
+{
+    if (!window || length <= 0) return -1;
+    FFTA_WindowConfig cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.type = (FFTA_WindowType)type;
+    cfg.kaiserBeta = kaiserBeta;
+    cfg.gaussianSigma = gaussianSigma;
+    cfg.tukeyAlpha = tukeyAlpha;
+    cfg.planckEpsilon = planckEpsilon;
+    cfg.poissonAlpha = 2.0f;
+    const FFTA_Status st = FFTA_CreateWindowF32(&cfg, window, (uint32_t)length,
+                                                coherentGain, enbwBins);
+    return (st == FFTA_OK) ? 0 : -(10 + (int)st);
+}
+
+FFTA_GLUE_API int FftaCs_RecommendWindow(int goal)
+{
+    return (int)FFTA_RecommendWindow((FFTA_WindowGoal)goal);
+}
+
+/* ---- complex transform / cepstrum -------------------------------- */
+
+/* Full two-sided complex FFT of a real block (the transform the
+ * library gained in v3). outRe/outIm need `length` entries each. */
+FFTA_GLUE_API int FftaCs_ForwardComplex(const float* input, int length,
+                                        float* outRe, float* outIm)
+{
+    if (!input || !outRe || !outIm || length <= 0) return -1;
+    FFTA_Complex32* buf = (FFTA_Complex32*)malloc((size_t)length * sizeof(FFTA_Complex32));
+    if (!buf) return -4;
+    const FFTA_Status st = FFTA_ForwardRealF32(input, buf, (uint32_t)length, NULL);
+    if (st == FFTA_OK) {
+        for (int k = 0; k < length; ++k) { outRe[k] = buf[k].re; outIm[k] = buf[k].im; }
+    }
+    free(buf);
+    return (st == FFTA_OK) ? 0 : -(10 + (int)st);
+}
+
+/* Complex IFFT -> real output. */
+FFTA_GLUE_API int FftaCs_InverseComplex(const float* inRe, const float* inIm,
+                                        int length, float* output)
+{
+    if (!inRe || !inIm || !output || length <= 0) return -1;
+    FFTA_Complex32* buf = (FFTA_Complex32*)malloc((size_t)length * sizeof(FFTA_Complex32));
+    if (!buf) return -4;
+    for (int k = 0; k < length; ++k) { buf[k].re = inRe[k]; buf[k].im = inIm[k]; }
+    const FFTA_Status st = FFTA_InverseRealFromComplexF32(buf, output, (uint32_t)length);
+    free(buf);
+    return (st == FFTA_OK) ? 0 : -(10 + (int)st);
+}
+
+FFTA_GLUE_API int FftaCs_RealCepstrum(const float* input, int length, float* cepstrum)
+{
+    if (!input || !cepstrum || length <= 0) return -1;
+    FFTA_Complex32* buf = (FFTA_Complex32*)malloc((size_t)length * sizeof(FFTA_Complex32));
+    if (!buf) return -4;
+    const FFTA_Status st = FFTA_RealCepstrumF32(input, cepstrum, (uint32_t)length, buf);
+    free(buf);
+    return (st == FFTA_OK) ? 0 : -(10 + (int)st);
+}
+
+/* ---- time-domain filtering --------------------------------------- */
+
+/* Design an IIR and filter a block in one call.
+ *   family   0=Butterworth 1=Cheby1 2=Cheby2 3=Bessel
+ *   response 0=LP 1=HP 2=BP 3=BS
+ *   zeroPhase != 0 -> forward+reverse (no phase distortion)        */
+FFTA_GLUE_API int FftaCs_IirFilter(const float* input, float* output, int length,
+                                   int family, int response, int order,
+                                   float sampleRate, float f1Hz, float f2Hz,
+                                   float rippleDb, int zeroPhase)
+{
+    if (!input || !output || length <= 0) return -1;
+    FFTA_IirSpec d;
+    memset(&d, 0, sizeof(d));
+    d.family = (FFTA_IirFamily)family;
+    d.response = (FFTA_IirResponse)response;
+    d.order = (uint32_t)order;
+    d.sampleRate = sampleRate;
+    d.cutoffHz = f1Hz;
+    d.cutoff2Hz = f2Hz;
+    d.rippleDb = rippleDb;
+
+    FFTA_BiquadCascade c;
+    FFTA_Status st = FFTA_IirDesign(&d, &c);
+    if (st != FFTA_OK) return -(10 + (int)st);
+    st = zeroPhase
+       ? FFTA_BiquadProcessBlockZeroPhase(&c, input, output, (uint32_t)length)
+       : FFTA_BiquadProcessBlock(&c, input, output, (uint32_t)length);
+    return (st == FFTA_OK) ? 0 : -(10 + (int)st);
+}
+
+/* Magnitude response in dB of the same design, for plotting. */
+FFTA_GLUE_API int FftaCs_IirResponse(int family, int response, int order,
+                                     float sampleRate, float f1Hz, float f2Hz,
+                                     float rippleDb, const float* freqHz,
+                                     float* magDb, int points)
+{
+    if (!freqHz || !magDb || points <= 0) return -1;
+    FFTA_IirSpec d;
+    memset(&d, 0, sizeof(d));
+    d.family = (FFTA_IirFamily)family;
+    d.response = (FFTA_IirResponse)response;
+    d.order = (uint32_t)order;
+    d.sampleRate = sampleRate;
+    d.cutoffHz = f1Hz;
+    d.cutoff2Hz = f2Hz;
+    d.rippleDb = rippleDb;
+
+    FFTA_BiquadCascade c;
+    const FFTA_Status st = FFTA_IirDesign(&d, &c);
+    if (st != FFTA_OK) return -(10 + (int)st);
+    for (int i = 0; i < points; ++i) magDb[i] = FFTA_BiquadMagnitudeDb(&c, freqHz[i]);
+    return 0;
+}
+
+/* Mains hum removal (f0 + harmonics), zero-phase. */
+FFTA_GLUE_API int FftaCs_MainsNotch(const float* input, float* output, int length,
+                                    float sampleRate, float mainsHz,
+                                    int harmonics, float q)
+{
+    if (!input || !output || length <= 0) return -1;
+    FFTA_BiquadCascade c;
+    FFTA_Status st = FFTA_IirMainsNotch(&c, sampleRate, mainsHz,
+                                        (uint32_t)harmonics, q);
+    if (st != FFTA_OK) return -(10 + (int)st);
+    st = FFTA_BiquadProcessBlockZeroPhase(&c, input, output, (uint32_t)length);
+    return (st == FFTA_OK) ? 0 : -(10 + (int)st);
+}
+
+FFTA_GLUE_API int FftaCs_AWeight(const float* input, float* output, int length,
+                                 float sampleRate)
+{
+    if (!input || !output || length <= 0) return -1;
+    FFTA_BiquadCascade c;
+    FFTA_Status st = FFTA_IirAWeighting(&c, sampleRate);
+    if (st != FFTA_OK) return -(10 + (int)st);
+    st = FFTA_BiquadProcessBlockZeroPhase(&c, input, output, (uint32_t)length);
+    return (st == FFTA_OK) ? 0 : -(10 + (int)st);
+}
+
+/* ---- envelope demodulation --------------------------------------- */
+FFTA_GLUE_API int FftaCs_EnvelopeDemodulate(const float* input, float* envelope,
+                                            int length, float sampleRate,
+                                            float bandLowHz, float bandHighHz)
+{
+    if (!input || !envelope || length <= 0) return -1;
+    FFTA_Complex32* sp = (FFTA_Complex32*)malloc((size_t)length * sizeof(FFTA_Complex32));
+    float* tmp = (float*)malloc((size_t)length * sizeof(float));
+    if (!sp || !tmp) { free(sp); free(tmp); return -4; }
+    const FFTA_Status st = FFTA_EnvelopeDemodulateF32(input, envelope,
+                                                      (uint32_t)length, sampleRate,
+                                                      bandLowHz, bandHighHz, sp, tmp);
+    free(sp); free(tmp);
+    return (st == FFTA_OK) ? 0 : -(10 + (int)st);
+}
+
+/* ---- Welch PSD ---------------------------------------------------- */
+
+/* Returns the bin count on success, negative on failure.
+ * scaling 0=density(V^2/Hz) 1=spectrum(V^2) 2=rms                   */
+FFTA_GLUE_API int FftaCs_WelchPsd(const float* input, int inputLength,
+                                  int segmentLength, int overlapPercent,
+                                  int windowType, float sampleRate, int scaling,
+                                  float* psd, float* binWidthHz,
+                                  float* enbwBins, int* segmentsUsed)
+{
+    if (!input || !psd || segmentLength <= 0) return -1;
+    FFTA_PsdConfig cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.segmentLength = (uint32_t)segmentLength;
+    cfg.overlapPercent = (uint32_t)overlapPercent;
+    cfg.window = (FFTA_WindowType)windowType;
+    cfg.windowCfg.kaiserBeta = 8.6f;
+    cfg.windowCfg.gaussianSigma = 0.4f;   /* == FFTA_DefaultConfig */
+    cfg.windowCfg.tukeyAlpha = 0.5f;
+    cfg.windowCfg.planckEpsilon = 0.1f;
+    cfg.windowCfg.poissonAlpha = 2.0f;
+    cfg.sampleRate = sampleRate;
+    cfg.scaling = (FFTA_PsdScaling)scaling;
+    cfg.removeMeanPerSegment = true;
+
+    float* st_ = (float*)malloc((size_t)segmentLength * sizeof(float));
+    float* sw_ = (float*)malloc((size_t)segmentLength * sizeof(float));
+    FFTA_Complex32* sp = (FFTA_Complex32*)malloc((size_t)segmentLength * sizeof(FFTA_Complex32));
+    if (!st_ || !sw_ || !sp) { free(st_); free(sw_); free(sp); return -4; }
+
+    FFTA_PsdResult r;
+    memset(&r, 0, sizeof(r));
+    const FFTA_Status st = FFTA_WelchPsdF32(input, (uint32_t)inputLength, &cfg,
+                                            psd, &r, st_, sw_, sp);
+    free(st_); free(sw_); free(sp);
+    if (st != FFTA_OK) return -(10 + (int)st);
+    if (binWidthHz)   *binWidthHz = r.binWidthHz;
+    if (enbwBins)     *enbwBins = r.enbwBins;
+    if (segmentsUsed) *segmentsUsed = (int)r.segmentsUsed;
+    return (int)r.bins;
+}
+
+FFTA_GLUE_API float FftaCs_BandPower(const float* psd, int bins, float binWidthHz,
+                                     float lowHz, float highHz, int scaling)
+{
+    if (!psd || bins <= 0) return 0.0f;
+    return FFTA_BandPowerF32(psd, (uint32_t)bins, binWidthHz, lowHz, highHz,
+                             (FFTA_PsdScaling)scaling);
+}
+
+FFTA_GLUE_API int FftaCs_OccupiedBandwidth(const float* psd, int bins,
+                                           float binWidthHz, float fraction,
+                                           float* lowHz, float* highHz)
+{
+    if (!psd || bins <= 0) return -1;
+    const FFTA_Status st = FFTA_OccupiedBandwidthF32(psd, (uint32_t)bins,
+                                                     binWidthHz, fraction,
+                                                     lowHz, highHz);
+    return (st == FFTA_OK) ? 0 : -(10 + (int)st);
+}
+
+FFTA_GLUE_API float FftaCs_Acpr(const float* psd, int bins, float binWidthHz,
+                                float centerHz, float channelWidthHz, float offsetHz)
+{
+    if (!psd || bins <= 0) return 0.0f;
+    return FFTA_AcprF32(psd, (uint32_t)bins, binWidthHz, centerHz,
+                        channelWidthHz, offsetHz);
+}
+
+/* ---- power-electronics analysis ----------------------------------- */
+
+/* Ripple: 10 floats out -> dc, pkpk, rms, percent, dominantHz,
+ * dominantAmp, fundRms, harmRms, broadbandRms, switchingRatio */
+FFTA_GLUE_API int FftaCs_AnalyzeRipple(const float* timeSamples, int timeLength,
+                                       const float* magnitude, int spectrumLength,
+                                       int fftSize, float sampleRate,
+                                       float minRippleHz, float* out10)
+{
+    if (!out10) return -1;
+    FFTA_RippleResult r;
+    const FFTA_Status st = FFTA_AnalyzeRipple(timeSamples, (uint32_t)timeLength,
+                                              magnitude, (uint32_t)spectrumLength,
+                                              (uint32_t)fftSize, sampleRate,
+                                              minRippleHz, &r);
+    if (st != FFTA_OK) return -(10 + (int)st);
+    out10[0] = r.dcLevel;      out10[1] = r.ripplePkPk;
+    out10[2] = r.rippleRms;    out10[3] = r.ripplePercent;
+    out10[4] = r.dominantHz;   out10[5] = r.dominantAmplitude;
+    out10[6] = r.fundamentalRms; out10[7] = r.harmonicRms;
+    out10[8] = r.broadbandRms; out10[9] = r.switchingRatio;
+    return 0;
+}
+
+/* Switching: 7 floats -> fundHz, amp, harmonicsFound, combScore,
+ * thdPercent, spreadSpectrum(0/1), spreadWidthHz */
+FFTA_GLUE_API int FftaCs_FindSwitching(const float* magnitude, int spectrumLength,
+                                       int fftSize, float sampleRate,
+                                       float minHz, float maxHz, float* out7)
+{
+    if (!magnitude || !out7) return -1;
+    FFTA_SwitchingResult r;
+    const FFTA_Status st = FFTA_FindSwitching(magnitude, (uint32_t)spectrumLength,
+                                              (uint32_t)fftSize, sampleRate,
+                                              minHz, maxHz, &r);
+    if (st != FFTA_OK) return -(10 + (int)st);
+    out7[0] = r.fundamentalHz; out7[1] = r.fundamentalAmplitude;
+    out7[2] = (float)r.harmonicsFound; out7[3] = r.combScore;
+    out7[4] = r.thdPercent; out7[5] = r.spreadSpectrum ? 1.0f : 0.0f;
+    out7[6] = r.spreadWidthHz;
+    return 0;
+}
+
+/* Sidebands: 5 floats -> carrierHz, spacingHz, pairs, depth, worstDbc */
+FFTA_GLUE_API int FftaCs_AnalyzeSidebands(const float* magnitude, int spectrumLength,
+                                          int fftSize, float sampleRate,
+                                          float carrierHz, float searchSpanHz,
+                                          float* out5)
+{
+    if (!magnitude || !out5) return -1;
+    FFTA_SidebandResult r;
+    const FFTA_Status st = FFTA_AnalyzeSidebands(magnitude, (uint32_t)spectrumLength,
+                                                 (uint32_t)fftSize, sampleRate,
+                                                 carrierHz, searchSpanHz, &r);
+    if (st != FFTA_OK) return -(10 + (int)st);
+    out5[0] = r.carrierHz; out5[1] = r.spacingHz;
+    out5[2] = (float)r.pairsFound; out5[3] = r.modulationDepth;
+    out5[4] = r.worstSidebandDbc;
+    return 0;
+}
+
+/* Harmonic limits. Per harmonic 6 floats are written into `rows`:
+ * order, frequencyHz, amplitude, percentOfFund, limit, pass(0/1).
+ * Returns the harmonic count; summary4 gets fundHz, fundAmp,
+ * thdPercent, overallPass. */
+FFTA_GLUE_API int FftaCs_CheckHarmonicLimits(const float* magnitude,
+                                             int spectrumLength, int fftSize,
+                                             float sampleRate, float lineHz,
+                                             int maxOrder, int standard,
+                                             float* rows, int rowCapacity,
+                                             float* summary4)
+{
+    if (!magnitude || !rows || !summary4) return -1;
+    FFTA_HarmonicCompliance c;
+    const FFTA_Status st = FFTA_CheckHarmonicLimits(magnitude, (uint32_t)spectrumLength,
+                                                    (uint32_t)fftSize, sampleRate,
+                                                    lineHz, (uint32_t)maxOrder,
+                                                    (FFTA_HarmonicStandard)standard, &c);
+    if (st != FFTA_OK) return -(10 + (int)st);
+    summary4[0] = c.fundamentalHz; summary4[1] = c.fundamentalAmplitude;
+    summary4[2] = c.thdPercent;    summary4[3] = c.overallPass ? 1.0f : 0.0f;
+
+    int n = (int)c.count;
+    if (n > rowCapacity) n = rowCapacity;
+    for (int i = 0; i < n; ++i) {
+        float* r = &rows[i * 6];
+        r[0] = (float)c.harmonic[i].order;
+        r[1] = c.harmonic[i].frequencyHz;
+        r[2] = c.harmonic[i].amplitude;
+        r[3] = c.harmonic[i].percentOfFund;
+        r[4] = c.harmonic[i].limit;
+        r[5] = c.harmonic[i].pass ? 1.0f : 0.0f;
+    }
+    return n;
+}
+
+/* Noise attribution. Per source 4 floats: frequencyHz, amplitude, dbc,
+ * kind. Returns the count written. */
+FFTA_GLUE_API int FftaCs_ClassifyNoise(const float* magnitude, int spectrumLength,
+                                       int fftSize, float sampleRate,
+                                       float mainsHz, float switchingHz,
+                                       float thresholdDbc, float* rows,
+                                       int rowCapacity)
+{
+    if (!magnitude || !rows || rowCapacity <= 0) return -1;
+    FFTA_NoiseSource* src = (FFTA_NoiseSource*)malloc((size_t)rowCapacity * sizeof(FFTA_NoiseSource));
+    if (!src) return -4;
+    uint32_t n = (uint32_t)rowCapacity;
+    const FFTA_Status st = FFTA_ClassifyNoise(magnitude, (uint32_t)spectrumLength,
+                                              (uint32_t)fftSize, sampleRate,
+                                              mainsHz, switchingHz, thresholdDbc,
+                                              src, &n);
+    if (st == FFTA_OK) {
+        for (uint32_t i = 0; i < n; ++i) {
+            rows[i * 4 + 0] = src[i].frequencyHz;
+            rows[i * 4 + 1] = src[i].amplitude;
+            rows[i * 4 + 2] = src[i].dbc;
+            rows[i * 4 + 3] = (float)src[i].kind;
+        }
+    }
+    free(src);
+    return (st == FFTA_OK) ? (int)n : -(10 + (int)st);
+}

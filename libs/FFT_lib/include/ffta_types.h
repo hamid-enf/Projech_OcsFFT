@@ -34,7 +34,7 @@ extern "C" {
 /* Library version — print it (FFTA_PrintBuildInfo) to verify which copy of
  * the library is actually compiled into the binary. */
 #ifndef FFTA_LIB_VERSION
-#define FFTA_LIB_VERSION "2.4.0"
+#define FFTA_LIB_VERSION "3.0.0"   /* v3: the hardware/software parity round */
 #endif
 
 typedef enum {
@@ -60,13 +60,67 @@ typedef enum {
 } FFTA_FftSourceKind;
 
 typedef enum {
+    /* ---- v2 core set (indices 0..6 are FROZEN: the C# engine, saved
+     * state and the wire all address them positionally) ------------- */
     FFTA_WINDOW_RECTANGULAR = 0,
     FFTA_WINDOW_HANN,
     FFTA_WINDOW_HAMMING,
     FFTA_WINDOW_BLACKMAN,
-    FFTA_WINDOW_FLATTOP,
+    FFTA_WINDOW_FLATTOP,        /* == FTSRS (Stanford SR785), see below */
     FFTA_WINDOW_KAISER,
-    FFTA_WINDOW_GAUSSIAN
+    FFTA_WINDOW_GAUSSIAN,
+
+    /* ---- v3 catalogue (APPEND-ONLY). Coefficients and the published
+     * figures of merit are traceable to Heinzel/Ruediger/Schilling 2002
+     * ("Spectrum and spectral density estimation by the DFT", MPI) and
+     * Nuttall 1981. FFTA_WindowInfo() returns each one's NENBW, peak
+     * sidelobe level, flatness and recommended overlap so a caller can
+     * CHOOSE instead of guess. ------------------------------------- */
+
+    /* classic non-cosine shapes */
+    FFTA_WINDOW_BARTLETT,       /* triangular, zero endpoints      */
+    FFTA_WINDOW_TRIANGULAR,     /* triangular, non-zero endpoints  */
+    FFTA_WINDOW_WELCH,          /* parabolic                       */
+    FFTA_WINDOW_COSINE,         /* sine lobe                       */
+    FFTA_WINDOW_LANCZOS,        /* sinc lobe                       */
+    FFTA_WINDOW_BOHMAN,
+    FFTA_WINDOW_PARZEN,         /* de la Vallee Poussin            */
+    FFTA_WINDOW_TUKEY,          /* parametric: tukeyAlpha          */
+    FFTA_WINDOW_PLANCK_TAPER,   /* parametric: planckEpsilon       */
+    FFTA_WINDOW_EXPONENTIAL,    /* parametric: exponentialTau      */
+    FFTA_WINDOW_HANN_POISSON,   /* parametric: poissonAlpha        */
+
+    /* cosine-sum, high dynamic range */
+    FFTA_WINDOW_BLACKMAN_HARRIS,/* BH92, 4-term -92 dB             */
+    FFTA_WINDOW_BLACKMAN_NUTTALL,
+    FFTA_WINDOW_NUTTALL3,
+    FFTA_WINDOW_NUTTALL3A,
+    FFTA_WINDOW_NUTTALL3B,
+    FFTA_WINDOW_NUTTALL4,
+    FFTA_WINDOW_NUTTALL4A,
+    FFTA_WINDOW_NUTTALL4B,
+    FFTA_WINDOW_NUTTALL4C,
+
+    /* flat-top family (amplitude accuracy) */
+    FFTA_WINDOW_SFT3F,
+    FFTA_WINDOW_SFT3M,
+    FFTA_WINDOW_SFT4F,
+    FFTA_WINDOW_SFT4M,
+    FFTA_WINDOW_SFT5F,
+    FFTA_WINDOW_SFT5M,
+    FFTA_WINDOW_FTNI,           /* National Instruments flat-top   */
+    FFTA_WINDOW_FTHP,           /* old HP flat-top                 */
+    FFTA_WINDOW_HFT70,
+    FFTA_WINDOW_HFT90D,
+    FFTA_WINDOW_HFT95,
+    FFTA_WINDOW_HFT116D,
+    FFTA_WINDOW_HFT144D,
+    FFTA_WINDOW_HFT169D,
+    FFTA_WINDOW_HFT196D,
+    FFTA_WINDOW_HFT223D,
+    FFTA_WINDOW_HFT248D,
+
+    FFTA_WINDOW__COUNT          /* not a window - the catalogue size */
 } FFTA_WindowType;
 
 typedef enum {

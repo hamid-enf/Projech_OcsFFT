@@ -6845,15 +6845,50 @@ int main(void)
         ck = ENF_FftConfigChecksum(&dev.fft);
         check("fft: ENF_FftConfigChecksum == the echoed ck", ck == 0x93B6u);
 
+        /* 2b) the v3 parity round: the catalogue the board gained.
+         * The bound used to be "> 6u" because FFTA really did end at
+         * Gaussian. These three codes were ERR_PARAM before the round
+         * and must COMMIT now - without this the widening could rot
+         * back to 6 and only the negative test above would notice. */
+        {
+            static const unsigned char winBH[3]   = { 0x25,0x01,0x12 }; /* 18 Blackman-Harris */
+            static const unsigned char winHFT[3]  = { 0x25,0x01,0x29 }; /* 41 HFT flat-top    */
+            static const unsigned char winLast[3] = { 0x25,0x01,0x2B }; /* 43 = COUNT-1, the edge */
+            feed_cmd(ENF_CMD_SET_FFT_CONFIG, 20, winBH, 3);
+            check("fft: window 18 (Blackman-Harris) commits - the v3 catalogue",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.fft.window == 18u);
+            feed_cmd(ENF_CMD_SET_FFT_CONFIG, 21, winHFT, 3);
+            check("fft: window 41 (HFT flat-top) commits",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.fft.window == 41u);
+            feed_cmd(ENF_CMD_SET_FFT_CONFIG, 22, winLast, 3);
+            check("fft: window 43 (the last catalogue entry) commits",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.fft.window == 43u);
+            /* put the doc frame's window back for the refusal checks */
+            {
+                static const unsigned char winBack[3] = { 0x25,0x01,0x03 };
+                feed_cmd(ENF_CMD_SET_FFT_CONFIG, 23, winBack, 3);
+            }
+            check("fft: window restored to 3 for the refusal checks",
+                  dev.fft.window == 3u);
+        }
+
         /* 3) the honest refusals: bad window, non-pow2, tiny, huge, ch 3 */
         {
-            static const unsigned char badWin[3] = { 0x25,0x01,0x07 };
+            /* 0x2C = 44 = FFTA_WINDOW__COUNT: the first code PAST the
+             * catalogue. It used to be 7 ("no FFTA counterpart"), which
+             * stopped being a refusal the moment the v3 parity round
+             * shipped 44 windows - 7 is Bartlett now and committing it
+             * is correct. The test has to probe the real edge. */
+            static const unsigned char badWin[3] = { 0x25,0x01,0x2C };
             static const unsigned char badSize[4] = { 0x26,0x02,0x00,0x0C }; /* 12 */
             static const unsigned char tinySize[4] = { 0x26,0x02,0x80,0x00 }; /* 128 LE */
             static const unsigned char hugeSize[4] = { 0x26,0x02,0x00,0x80 }; /* 32768 LE */
             static const unsigned char badCh[3] = { 0x28,0x01,0x03 };
             feed_cmd(ENF_CMD_SET_FFT_CONFIG, 2, badWin, 3);
-            check("fft: window 7 (no FFTA counterpart) -> ERR_PARAM",
+            check("fft: window 44 (past FFTA_WINDOW__COUNT) -> ERR_PARAM",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM
                   && dev.fft.window == 3u);
             feed_cmd(ENF_CMD_SET_FFT_CONFIG, 3, badSize, 4);

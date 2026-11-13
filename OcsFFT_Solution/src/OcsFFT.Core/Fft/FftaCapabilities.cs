@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Fft / FftaCapabilities.cs
 // ---------------------------------------------------------------------------
 // The capability catalogue of the ENF FFTA C library (libs/FFT_lib),
@@ -8,6 +8,14 @@
 // must be real). Host-side bindings (P/Invoke) arrive in Phase 5; if a
 // needed capability is missing from FFTA, the gap is recorded here first
 // and then implemented in the library — not faked in the UI.
+//
+// v3 (2026-11-04): the parity round closed the recorded gaps. The
+// capabilities that the C# stack had and FFTA did not — the full window
+// catalogue (Blackman-Harris and the Nuttall/HFT families), Welch PSD,
+// complex IFFT, real time-domain filters, envelope demodulation,
+// EMC/CISPR detection, harmonic-limit verdicts and the power-quality
+// set — are now implemented in libs/FFT_lib and exported through
+// glue/ffta_csharp_glue.c. The two stacks are back in step.
 // =====================================================================
 
 using System;
@@ -40,7 +48,35 @@ namespace Enf.OcsFFT.Core.Fft
         MemoryPlanning,       // static memory plan (embedded-friendly)
         StageProfiler,        // per-stage profiling/timing
         UdpExporter,          // lwIP-UDP streaming exporter (device side)
-        UartExporter          // UART streaming exporter (device side)
+        UartExporter,         // UART streaming exporter (device side)
+
+        // ---- v3 (2026-11-04): the hardware/software parity round. ----
+        // Each entry below was previously a RECORDED GAP in this file:
+        // the C# side implemented it in managed code because FFTA could
+        // not. The library now implements all of them, so the catalogue
+        // declares them and FftaNative can bind them.
+        WindowCatalogue,      // 44 windows incl. Blackman-Harris, Nuttall, HFT flat-tops
+        WindowFiguresOfMerit, // ENBW / sidelobe / flatness / overlap per window
+        ComplexFft,           // full two-sided complex FFT
+        ComplexIfft,          // complex inverse transform (edited spectra, analytic signal)
+        Cepstrum,             // real cepstrum - sideband/quefrency analysis
+        IirFilters,           // Butterworth/Chebyshev-1/Chebyshev-2/Bessel biquad cascades
+        BiquadSections,       // RBJ LP/HP/BP/notch/allpass/peaking/shelf
+        ZeroPhaseFilter,      // forward-reverse filtering (no phase distortion)
+        FirFilters,           // windowed-sinc FIR design (LP/HP/BP/BS/Hilbert/differentiator)
+        OverlapAdd,           // seamless block filtering / fast convolution
+        Decimation,           // anti-aliased integer-factor rate reduction
+        MainsNotch,           // 50/60 Hz hum removal with harmonics
+        AWeighting,           // IEC 61672 A-weighting curve
+        EnvelopeDemodulation, // analytic envelope - bearing/gear/modulated carriers
+        WelchPsd,             // Welch power spectral density with ENBW
+        BandPower,            // band power / band RMS / occupied bandwidth / ACPR
+        RippleAnalysis,       // DC rail ripple: pk-pk, rms, %, switching vs broadband
+        SwitchingAnalysis,    // switching-frequency comb detection, spread-spectrum
+        SidebandAnalysis,     // modulation sidebands and depth around a carrier
+        HarmonicLimits,       // IEC 61000-3-2 class A/B and IEEE-519 verdicts
+        NoiseClassification,  // attribute spurs to mains/switching/intermodulation
+        EasyApi               // one-call top-level layer (ffta_easy.h)
     }
 
     public static class FftaCapabilities
@@ -80,7 +116,31 @@ namespace Enf.OcsFFT.Core.Fft
             FftaFeature.MemoryPlanning,
             FftaFeature.StageProfiler,
             FftaFeature.UdpExporter,
-            FftaFeature.UartExporter
+            FftaFeature.UartExporter,
+
+            // ---- v3 parity round ----
+            FftaFeature.WindowCatalogue,
+            FftaFeature.WindowFiguresOfMerit,
+            FftaFeature.ComplexFft,
+            FftaFeature.ComplexIfft,
+            FftaFeature.Cepstrum,
+            FftaFeature.IirFilters,
+            FftaFeature.BiquadSections,
+            FftaFeature.ZeroPhaseFilter,
+            FftaFeature.FirFilters,
+            FftaFeature.OverlapAdd,
+            FftaFeature.Decimation,
+            FftaFeature.MainsNotch,
+            FftaFeature.AWeighting,
+            FftaFeature.EnvelopeDemodulation,
+            FftaFeature.WelchPsd,
+            FftaFeature.BandPower,
+            FftaFeature.RippleAnalysis,
+            FftaFeature.SwitchingAnalysis,
+            FftaFeature.SidebandAnalysis,
+            FftaFeature.HarmonicLimits,
+            FftaFeature.NoiseClassification,
+            FftaFeature.EasyApi
         };
 
         /// <summary>True when the capability exists in the surveyed library.</summary>
@@ -119,6 +179,31 @@ namespace Enf.OcsFFT.Core.Fft
                 case FftaFeature.StageProfiler: return "Per-stage profiler";
                 case FftaFeature.UdpExporter: return "Device-side UDP streaming exporter";
                 case FftaFeature.UartExporter: return "Device-side UART streaming exporter";
+
+                // ---- v3 parity round ----
+                case FftaFeature.WindowCatalogue: return "44-window catalogue (Nuttall, Blackman-Harris, HFT flat-tops, Tukey, Planck)";
+                case FftaFeature.WindowFiguresOfMerit: return "Per-window ENBW, sidelobe level, flatness and recommended overlap";
+                case FftaFeature.ComplexFft: return "Complex (two-sided) FFT";
+                case FftaFeature.ComplexIfft: return "Complex inverse FFT";
+                case FftaFeature.Cepstrum: return "Real cepstrum (sideband spacing / quefrency)";
+                case FftaFeature.IirFilters: return "IIR filters: Butterworth, Chebyshev I/II, Bessel";
+                case FftaFeature.BiquadSections: return "Biquad sections: LP/HP/BP/notch/all-pass/peaking/shelf";
+                case FftaFeature.ZeroPhaseFilter: return "Zero-phase (forward-reverse) filtering";
+                case FftaFeature.FirFilters: return "FIR design: windowed sinc, Hilbert, differentiator";
+                case FftaFeature.OverlapAdd: return "Overlap-add block filtering (seamless joins)";
+                case FftaFeature.Decimation: return "Anti-aliased decimation";
+                case FftaFeature.MainsNotch: return "50/60 Hz mains notch with harmonics";
+                case FftaFeature.AWeighting: return "IEC 61672 A-weighting";
+                case FftaFeature.EnvelopeDemodulation: return "Envelope demodulation (bearing/gear/modulated carrier)";
+                case FftaFeature.WelchPsd: return "Welch power spectral density";
+                case FftaFeature.BandPower: return "Band power, band RMS, occupied bandwidth, ACPR";
+                case FftaFeature.RippleAnalysis: return "DC rail ripple analysis";
+                case FftaFeature.SwitchingAnalysis: return "Switching-frequency and spread-spectrum detection";
+                case FftaFeature.SidebandAnalysis: return "Modulation sideband spacing and depth";
+                case FftaFeature.HarmonicLimits: return "IEC 61000-3-2 / IEEE-519 harmonic limit verdicts";
+                case FftaFeature.NoiseClassification: return "Noise source attribution (mains/switching/intermodulation)";
+                case FftaFeature.EasyApi: return "One-call top-level API (FFTA_Easy*)";
+
                 default: return feature.ToString();
             }
         }

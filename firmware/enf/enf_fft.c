@@ -42,7 +42,19 @@ uint8_t ENF_FftConfigApply(ENF_FftConfig *cfg, const uint8_t *payload,
             break;
         case ENF_TAG_FFT_WINDOW:
             if (e[i].len != 1) return ENF_ST_PARAM;
-            if (e[i].val[0] > 6u) return ENF_ST_PARAM;   /* FFTA_WindowType */
+            /* The bound TRACKS THE LIBRARY instead of restating it.
+             * It used to be a hard "> 6u" because FFTA's family really
+             * did end at Gaussian; the v3 parity round took the
+             * catalogue to 44 (Blackman-Harris, the Nuttall and HFT
+             * flat-top families, Tukey, Planck-taper...), so a literal
+             * here would have silently refused every window the board
+             * had just gained. ENF_FFT_WINDOW_COUNT carries the
+             * catalogue size (enf.h), and enf_fft_engine.c - the one TU
+             * that sees the real FFTA header - holds a compile-time
+             * assert that the two can never drift. This TU stays free
+             * of the FFTA include because seven probe/mirror builds
+             * compile it WITHOUT the library on the include path. */
+            if (e[i].val[0] >= ENF_FFT_WINDOW_COUNT) return ENF_ST_PARAM;
             cfg->window = e[i].val[0];
             saw_any = 1;
             break;

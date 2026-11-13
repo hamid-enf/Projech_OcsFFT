@@ -44,6 +44,14 @@
 #include "ffta_status.h"
 #include "ffta_config.h"
 #include "ffta_window.h"
+
+/* The mirror pin: enf.h publishes ENF_FFT_WINDOW_COUNT so the protocol
+ * TU can bound the window code without pulling in FFTA, and THIS TU -
+ * the one that actually casts that code to FFTA_WindowType - proves the
+ * two agree. Growing the catalogue without updating enf.h now fails the
+ * build here instead of silently refusing the new windows on the wire. */
+typedef char enf_fft_window_count_matches_ffta[
+    ((int)ENF_FFT_WINDOW_COUNT == (int)FFTA_WINDOW__COUNT) ? 1 : -1];
 #include "fft_analyzer.h"
 #include "ffta_backend_cmsis.h"   /* R281: FFTA_CmsisRfftF32State (the fast path's state) */
 
