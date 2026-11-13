@@ -539,6 +539,7 @@ FFTA_GLUE_API int FftaCs_GetStageProfile(void* handle, uint64_t* slots, int capa
 #include "ffta_easy.h"
 #include "ffta_cwt.h"
 #include "ffta_emc.h"
+#include "ffta_distortion.h"
 
 /* ---- window catalogue -------------------------------------------- */
 
@@ -1145,4 +1146,54 @@ FFTA_GLUE_API int FftaCs_LimitLineEvaluate(int preset, const float* mhzPts,
     out6[4] = v.firstViolationHz;
     out6[5] = (float)v.binsJudged;
     return (int)v.binsViolating;
+}
+
+/* ---- THD+N and two-tone IMD --------------------------------------- */
+
+/* out6 = fundamentalHz, fundamentalAmplitude, thdPlusNPercent,
+ *        thdPlusNDb, sinadDb, enobBits. */
+FFTA_GLUE_API int FftaCs_ThdPlusN(const float* re, const float* im, int bins,
+                                  int fftSize, float sampleRate, int guardBins,
+                                  float* out6)
+{
+    if (!re || !im || !out6 || bins <= 0) return -1;
+    FFTA_Complex32* sp = (FFTA_Complex32*)malloc((size_t)bins * sizeof(FFTA_Complex32));
+    if (!sp) return -4;
+    for (int k = 0; k < bins; ++k) { sp[k].re = re[k]; sp[k].im = im[k]; }
+
+    FFTA_ThdPlusNResult r;
+    const FFTA_Status st = FFTA_ThdPlusNF32(sp, (uint32_t)bins, (uint32_t)fftSize,
+                                            sampleRate, (uint32_t)guardBins, &r);
+    free(sp);
+    if (st != FFTA_OK) return -(10 + (int)st);
+    out6[0] = r.fundamentalHz;   out6[1] = r.fundamentalAmplitude;
+    out6[2] = r.thdPlusNPercent; out6[3] = r.thdPlusNDb;
+    out6[4] = r.sinadDb;         out6[5] = r.enobBits;
+    return 0;
+}
+
+/* out10 = f1Hz, f2Hz, f1Amp, f2Amp, imdPercent, imdDb, productCount,
+ *         imd3Db, worstProductHz, worstProductDbc. */
+FFTA_GLUE_API int FftaCs_ImdTwoTone(const float* re, const float* im, int bins,
+                                    int fftSize, float sampleRate, int guardBins,
+                                    int minSeparationBins, float* out10)
+{
+    if (!re || !im || !out10 || bins <= 0) return -1;
+    FFTA_Complex32* sp = (FFTA_Complex32*)malloc((size_t)bins * sizeof(FFTA_Complex32));
+    if (!sp) return -4;
+    for (int k = 0; k < bins; ++k) { sp[k].re = re[k]; sp[k].im = im[k]; }
+
+    FFTA_ImdResult r;
+    const FFTA_Status st = FFTA_ImdTwoToneF32(sp, (uint32_t)bins, (uint32_t)fftSize,
+                                              sampleRate, (uint32_t)guardBins,
+                                              (uint32_t)minSeparationBins, &r);
+    free(sp);
+    if (st != FFTA_OK) return -(10 + (int)st);
+    out10[0] = r.f1Hz;        out10[1] = r.f2Hz;
+    out10[2] = r.f1Amplitude; out10[3] = r.f2Amplitude;
+    out10[4] = r.imdPercent;  out10[5] = r.imdDb;
+    out10[6] = (float)r.productCount;
+    out10[7] = r.imd3Db;      out10[8] = r.worstProductHz;
+    out10[9] = r.worstProductDbc;
+    return 0;
 }

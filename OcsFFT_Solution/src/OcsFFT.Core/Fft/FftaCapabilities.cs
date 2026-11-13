@@ -81,7 +81,9 @@ namespace Enf.OcsFFT.Core.Fft
         CwtRidge,             // instantaneous-frequency ridge + scale energy
         CisprDetectors,       // peak / quasi-peak / average envelope detectors
         EmcLimitLines,        // piecewise-log-linear limits + verdicts
-        EmcUnits              // dBuV RMS bridge from dBV peak
+        EmcUnits,             // dBuV RMS bridge from dBV peak
+        ThdPlusN,             // notch-the-fundamental THD+N / SINAD / ENOB
+        TwoToneImd            // two-tone intermodulation, 2nd and 3rd order
     }
 
     public static class FftaCapabilities
@@ -150,7 +152,9 @@ namespace Enf.OcsFFT.Core.Fft
             FftaFeature.CwtRidge,
             FftaFeature.CisprDetectors,
             FftaFeature.EmcLimitLines,
-            FftaFeature.EmcUnits
+            FftaFeature.EmcUnits,
+            FftaFeature.ThdPlusN,
+            FftaFeature.TwoToneImd
         };
 
         /// <summary>True when the capability exists in the surveyed library.</summary>
@@ -218,6 +222,8 @@ namespace Enf.OcsFFT.Core.Fft
                 case FftaFeature.CisprDetectors: return "CISPR peak / quasi-peak / average detectors (engineering model)";
                 case FftaFeature.EmcLimitLines: return "EMC limit lines (CISPR 32 presets) and pass/fail verdicts";
                 case FftaFeature.EmcUnits: return "dBuV RMS from dBV peak, with correction";
+                case FftaFeature.ThdPlusN: return "THD+N (fundamental notched), SINAD and ENOB";
+                case FftaFeature.TwoToneImd: return "Two-tone intermodulation (2nd and 3rd order products)";
 
                 default: return feature.ToString();
             }
