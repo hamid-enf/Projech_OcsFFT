@@ -42,6 +42,7 @@
 #include "ffta_power.h"
 #include "ffta_iir.h"
 #include "ffta_fir.h"
+#include "ffta_distortion.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -129,6 +130,25 @@ FFTA_Status FFTA_EasyEnvelope(FFTA_Easy* s, const float* input, uint32_t length,
                               float bandLowHz, float bandHighHz,
                               float* envelopeSpectrum,
                               FFTA_EnvelopeReport* out);
+
+/* ---- one-call distortion ----------------------------------------- */
+/* THD+N, SINAD and ENOB from a single capture of a sine. The window is
+ * whatever the handle is set to; a flat-top (or FFTA_WINDOW_HFT248D)
+ * gives the most accurate amplitudes on a non-coherent tone.
+ *
+ * Why these two and not every v3 module: the top-level API only takes
+ * a measurement that is genuinely ONE call on ONE buffer. The CWT
+ * produces a 2D scalogram whose size the caller must own, and the
+ * CISPR detectors are stateful across many frames - wrapping either
+ * one here would mean hiding an allocation or a handle, and this
+ * layer does neither. Those stay on their own headers. */
+FFTA_Status FFTA_EasyDistortion(FFTA_Easy* s, const float* input,
+                                uint32_t length, FFTA_ThdPlusNResult* out);
+
+/* Two-tone intermodulation from a single capture. Feed it a buffer
+ * containing two tones; it finds them itself. */
+FFTA_Status FFTA_EasyImd(FFTA_Easy* s, const float* input,
+                         uint32_t length, FFTA_ImdResult* out);
 
 /* ---- one-call filtering ------------------------------------------ */
 typedef enum {

@@ -148,6 +148,66 @@ FFTA_Status FFTA_EasyNoiseDensity(FFTA_Easy* s, const float* input,
                             s->time, s->aux, s->spectrum);
 }
 
+/* The guard band has to be derived from the WINDOW, not hardcoded.
+ * A fixed guard of 2 bins is a Hann-shaped assumption, and it is
+ * catastrophically wrong for a flat-top: measured on a numerically
+ * clean 1 kHz tone at N=4096, guard=2 reports
+ *
+ *     Hann     1.674 %        flat-top    17.927 %
+ *
+ * because the window's own main lobe is still above the guard and is
+ * therefore counted as "noise and distortion". Scaled to the window
+ * (guard = 3 x ENBW) the same tone reports
+ *
+ *     Hann     ~0.2 %         flat-top     0.026 %
+ *
+ * ENBW is the right scaling quantity: it is the only per-window
+ * number the library already publishes, and main-lobe half-width
+ * tracks it closely (~1.33 x ENBW for every window in the table).
+ * Three times ENBW clears the lobe and the first skirt.
+ *
+ * Note what the Hann figure says: a Hann skirt falls at only
+ * -18 dB/octave, so it sets a THD+N floor near 0.2% no matter how
+ * wide the guard gets. Hann is the wrong window for distortion.
+ * FFTA_WINDOW_FLATTOP or FFTA_WINDOW_HFT248D is what you want. */
+static uint32_t easy_guard_bins(const FFTA_Easy* s)
+{
+    const float enbw = FFTA_WindowEnbwBins(s->windowType);
+    float g = 3.0f * ((enbw > 1.0f) ? enbw : 1.0f);
+    if (g < 3.0f) g = 3.0f;
+    if (g > 64.0f) g = 64.0f;            /* never eat the whole band */
+    return (uint32_t)(g + 0.5f);
+}
+
+FFTA_Status FFTA_EasyDistortion(FFTA_Easy* s, const float* input,
+                                uint32_t length, FFTA_ThdPlusNResult* out)
+{
+    if (!out) return FFTA_ERR_NULL;
+    /* removeDc=true: a DC rail otherwise lands in the noise sum and
+     * inflates THD+N - a clean tone on 5 V read 24.5% before this. */
+    const FFTA_Status st = easy_spectrum_core(s, input, length, true);
+    if (st != FFTA_OK) return st;
+    return FFTA_ThdPlusNF32(s->spectrum, s->bins, s->fftSize,
+                            s->sampleRate, easy_guard_bins(s), out);
+}
+
+FFTA_Status FFTA_EasyImd(FFTA_Easy* s, const float* input,
+                         uint32_t length, FFTA_ImdResult* out)
+{
+    if (!out) return FFTA_ERR_NULL;
+    const FFTA_Status st = easy_spectrum_core(s, input, length, true);
+    if (st != FFTA_OK) return st;
+    /* Two tones must be at least a full main lobe apart, or one tone
+     * read twice passes as a pair: with a flat-top and a fixed
+     * separation of 8 bins, a SINGLE clean tone was accepted as two
+     * tones and produced an IMD number out of its own main lobe. The
+     * separation is therefore twice the guard, i.e. clear of both
+     * lobes, and the module's own relative gate still applies. */
+    const uint32_t guard = easy_guard_bins(s);
+    return FFTA_ImdTwoToneF32(s->spectrum, s->bins, s->fftSize,
+                              s->sampleRate, guard, 2u * guard, out);
+}
+
 FFTA_Status FFTA_EasyRipple(FFTA_Easy* s, const float* input, uint32_t length,
                             FFTA_RippleResult* out)
 {

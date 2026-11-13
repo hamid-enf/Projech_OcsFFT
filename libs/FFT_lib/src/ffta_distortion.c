@@ -96,12 +96,23 @@ FFTA_Status FFTA_ImdTwoToneF32(const FFTA_Complex32* spectrum, uint32_t bins,
     if (!(sampleRate > 0.0f)) return FFTA_ERR_BAD_CONFIG;
     if (minSeparationBins == 0u) minSeparationBins = 8u;
 
-    uint32_t t1 = 1u;
-    for (uint32_t k = 2u; k < bins; ++k) {
+    /* Skip DC's whole main lobe, exactly as THD+N does. Searching
+     * from bin 1 made the DC skirt eligible as a "tone": a single
+     * clean 1 kHz tone, mean-removed and flat-top windowed, was
+     * accepted as a two-tone pair of 11.7 Hz (the bin-1 residual,
+     * 45.7 dB down) and 996.1 Hz, and produced an IMD figure out of
+     * nothing. The residual is 45.7 dB down, so the relative gate
+     * below - which only rejects below 60 dB - could not catch it.
+     * The exclusion has to happen in the SEARCH, not in the gate. */
+    const uint32_t firstBin = guardBins + 1u;
+    if (firstBin + minSeparationBins >= bins) return FFTA_ERR_SIZE;
+
+    uint32_t t1 = firstBin;
+    for (uint32_t k = firstBin + 1u; k < bins; ++k) {
         if (bin_power(spectrum, k) > bin_power(spectrum, t1)) t1 = k;
     }
     uint32_t t2 = 0u;
-    for (uint32_t k = 1u; k < bins; ++k) {
+    for (uint32_t k = firstBin; k < bins; ++k) {
         const uint32_t d = (k > t1) ? (k - t1) : (t1 - k);
         if (d < minSeparationBins) continue;
         if (t2 == 0u || bin_power(spectrum, k) > bin_power(spectrum, t2)) t2 = k;
