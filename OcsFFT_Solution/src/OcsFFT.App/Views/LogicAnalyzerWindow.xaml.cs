@@ -889,7 +889,19 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (cumulative[i] < cumulative[i - 1]) cumulative[i] = cumulative[i - 1];
             }
-            cumulative[buckets] = cumulative[buckets - 1];
+            // R695c (LA storage audit M12): there used to be a
+            //     cumulative[buckets] = cumulative[buckets - 1];
+            // here. It reads like a defensive clamp for a partially filled
+            // table -- but that shape is exactly what the monotonic fill
+            // immediately above already handles, and this line clamped
+            // nothing. `bucket` is capped at buckets - 1 by the while loop,
+            // so the per-sample loop writes cumulative[buckets] = count on
+            // every iteration and leaves the record's TOTAL edge count
+            // there. Overwriting it with the count as of the start of the
+            // last bucket deleted every edge in the final 1/4096 of the
+            // record from UpdateWindowStats, which reports
+            // cumulative[hi] - cumulative[lo]. Any view including the tail
+            // under-reported, silently and plausibly.
             _edgeCumulative = cumulative;
             _edgeBuckets = buckets;
         }

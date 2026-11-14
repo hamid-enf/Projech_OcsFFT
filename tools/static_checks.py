@@ -20241,6 +20241,42 @@ def check_r681_edge_engine_mirror():
     return problems
 
 
+def check_r695c_window_index_mirror():
+    """RUN the window edge-index mirror (LA storage audit M12).
+
+    BuildWindowIndex summarises a record into 4 096 cumulative edge
+    counts so "edges in view" is one subtraction instead of a scan. Its
+    last line used to overwrite the record's total with the count as of
+    the start of the final bucket, deleting every edge in the last
+    1/4096 of the record from any window statistic including the tail.
+
+    The bug is invisible to any test that checks the table against
+    itself -- monotonic, non-negative, starts at 0, ends at a plausible
+    number, before and after. Only an independent count of the same
+    edges shows it, which is what the mirror computes by brute force.
+    Nothing covered BuildWindowIndex before it.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r695c_window_index.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r695c_window_index.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def true_edges" not in body:
+        problems.append("the window-index mirror lost its brute-force "
+                        "oracle, so the table is only checked against "
+                        "itself and M12 becomes invisible again")
+    if "DETECTED[0] > 0" not in body:
+        problems.append("the window-index mirror no longer proves its own "
+                        "corpus can detect M12, so a pass means nothing")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r695c_window_index must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -52969,6 +53005,8 @@ CHECKS.extend([
      check_r681_edge_engine_mirror),
     ("R681 (B-4/B14/SL-31): the encoder-wire mirror and its controls",
      check_r681_encoder_wire_mirror),
+    ("R695c (LA M12): the window edge-index mirror and its oracle",
+     check_r695c_window_index_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),
