@@ -49,8 +49,16 @@ echo "--- 3. WORST-CASE STACK per function --------------------------"
 cat "$OUT"/*.su | sort -t"	" -k2 -rn | head -15 | \
   awk -F"	" '{n=split($1,a,":"); printf "  %-34s %6s B  %s\n", a[n], $2, $3}'
 echo
+# Read the deepest frame out of the measurement instead of printing a
+# number from memory. The hardcoded "768 B" that used to live here went
+# stale the moment FFTA_IirDesign grew, and a tool that reports a stale
+# number is worse than one that reports none.
+DEEPEST=$(cat "$OUT"/*.su | sort -t"	" -k2 -rn | head -1 | \
+          awk -F"	" '{n=split($1,a,":"); printf "%s at %s B", a[n], $2}')
 echo "  Rule of thumb: budget 1 KB of stack for any FFTA call. The"
-echo "  deepest single frame is FFTA_IirDesign at 768 B."
+echo "  deepest single frame is $DEEPEST."
+echo "  FFTA_IirDesign also calls split_roots for band types, so its"
+echo "  PATH total is larger than its frame -- see docs/MEMORY.md §3."
 echo
 
 echo "--- 4. CALLER-OWNED BUFFERS (the ones that actually matter) ---"

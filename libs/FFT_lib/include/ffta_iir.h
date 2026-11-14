@@ -16,8 +16,12 @@
  * Design: every response is realised as a cascade of BIQUADS in
  * transposed direct-form II, which is the numerically well-behaved
  * choice in single precision. Coefficients come from the analog
- * prototype poles mapped with the bilinear transform and frequency
- * pre-warping, so the -3 dB point lands where the caller asked.
+ * prototype -- poles AND zeros -- carried through the low-pass to
+ * LP/HP/BP/BS transformation, the bilinear map and frequency
+ * pre-warping, so the band edge lands where the caller asked.
+ * Sections are then paired pole-nearest-zero before being emitted,
+ * which keeps each section's own gain near unity instead of letting
+ * one section peak and clip in float32.
  *
  * NO HEAP: the caller owns the FFTA_BiquadCascade and its stage array,
  * exactly like FFTA_WorkBuffersF32.
@@ -84,7 +88,41 @@ typedef struct {
     float    stopDb;       /* Chebyshev-2 stopband attenuation (40)   */
 } FFTA_IirSpec;
 
-/* ---- design ------------------------------------------------------ */
+/* ---- design ------------------------------------------------------ *
+ * WHAT `cutoffHz` MEANS depends on the family, because each family
+ * defines its own edge. At cutoffHz (and at cutoff2Hz for band
+ * types) the response is:
+ *
+ *   Butterworth  -3.0103 dB
+ *   Chebyshev-1  -rippleDb      (the edge IS the end of the ripple)
+ *   Chebyshev-2  -stopDb        (the edge IS the start of the stop
+ *                                band -- ask for 40 dB and 40 dB is
+ *                                what you get, at every order)
+ *   Bessel       -3.0103 dB     (magnitude-normalised)
+ *
+ * `order` is the TOTAL order. For band types the prototype is
+ * order/2 and the band transformation doubles it, so an odd request
+ * is rounded DOWN to the even order actually realisable; `out->order`
+ * reports what was built, which for an odd request is not the number
+ * that was asked for. Check it if it matters.
+ *
+ * LIMITS: order 1..16, and Bessel only to 8 (prototype order 8, so
+ * Bessel band types reach 16) -- beyond that FFTA_ERR_UNSUPPORTED.
+ * An unknown family or response is FFTA_ERR_BAD_CONFIG, never a
+ * silent substitution.
+ *
+ * ACCURACY: sections are stored in float32, which sets a floor on how
+ * low a cutoff can go before the poles crowd z = 1 and quantisation
+ * moves the edge. Measured on Butterworth low-pass at 48 kHz, the
+ * cutoff error stays under 0.1 dB while
+ *
+ *   cutoffHz / sampleRate  >  1.5e-4   for order <= 12   (7 Hz)
+ *   cutoffHz / sampleRate  >  6.0e-4   for order 16      (28 Hz)
+ *
+ * and degrades fast below that: order 8 at 1 Hz / 48 kHz reads
+ * -27 dB at its own cutoff. Decimate first if you need a lower
+ * corner; that is cheaper and better conditioned than a 16th-order
+ * section at fc/fs = 2e-5. */
 FFTA_Status FFTA_IirDesign(const FFTA_IirSpec* spec, FFTA_BiquadCascade* out);
 
 /* Single-section helpers (RBJ audio-EQ cookbook forms). */

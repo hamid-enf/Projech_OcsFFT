@@ -652,6 +652,12 @@ FFTA_GLUE_API int FftaCs_RealCepstrum(const float* input, int length, float* cep
  *   family   0=Butterworth 1=Cheby1 2=Cheby2 3=Bessel
  *   response 0=LP 1=HP 2=BP 3=BS
  *   zeroPhase != 0 -> forward+reverse (no phase distortion)        */
+/* NOTE: this ABI carries rippleDb but not stopDb, so a Chebyshev-II
+ * design through here always gets the documented 40 dB default. That
+ * is the library's own fallback (ffta_iir.h), not an accident of the
+ * memset below -- but it does mean managed callers cannot ask for a
+ * different stop band without a new entry point. Adding a parameter
+ * here would break the P/Invoke signature, so it waits for one. */
 FFTA_GLUE_API int FftaCs_IirFilter(const float* input, float* output, int length,
                                    int family, int response, int order,
                                    float sampleRate, float f1Hz, float f2Hz,

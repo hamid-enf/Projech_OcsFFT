@@ -53,6 +53,14 @@ extern int   FftaCs_Q15Spectrum(const float *input, uint32_t length,
                                 float *outRe, float *outIm, int capacity);
 extern int   FftaCs_Q31Spectrum(const float *input, uint32_t length,
                                 float *outRe, float *outIm, int capacity);
+extern int   FftaCs_IirFilter(const float *input, float *output, int length,
+                              int family, int response, int order,
+                              float sampleRate, float f1Hz, float f2Hz,
+                              float rippleDb, int zeroPhase);
+extern int   FftaCs_IirResponse(int family, int response, int order,
+                                float sampleRate, float f1Hz, float f2Hz,
+                                float rippleDb, const float *freqHz,
+                                float *magDb, int points);
 
 static int passed, failed;
 
@@ -177,6 +185,58 @@ int main(void)
     check("Q31 refuses a non-power-of-two", FftaCs_Q31Spectrum(in, 100u, re, im, 51) == -3);
     check("Q15 refuses NULL", FftaCs_Q15Spectrum(NULL, N, re, im, (int)BINS) == -1);
     check("Q31 refuses NULL", FftaCs_Q31Spectrum(in, N, NULL, im, (int)BINS) == -1);
+
+    /* ---------------- R690: the IIR designer across the ABI ----------
+     * Band types used to come back as -(10 + FFTA_ERR_UNSUPPORTED)
+     * from this entry point, because the designer could not build
+     * them at all. They work now, so the glue has to prove it -- and
+     * prove the edges land where each family defines them. */
+    {
+        float fq[3], db[3], sig[256], out[256];
+        int rc;
+
+        fq[0] = 100.0f; fq[1] = 1000.0f; fq[2] = 10000.0f;
+
+        rc = FftaCs_IirResponse(0, 2, 4, 48000.0f, 900.0f, 1100.0f,
+                                0.5f, fq, db, 3);
+        check("glue: butterworth band-pass designs over the ABI", rc == 0);
+        check("glue: band-pass rejects 100 Hz and 10 kHz, passes 1 kHz",
+              rc == 0 && db[0] < -40.0f && db[2] < -40.0f && db[1] > -1.0f);
+
+        rc = FftaCs_IirResponse(0, 3, 4, 48000.0f, 900.0f, 1100.0f,
+                                0.5f, fq, db, 3);
+        check("glue: butterworth band-stop designs over the ABI", rc == 0);
+        check("glue: band-stop passes 100 Hz and 10 kHz",
+              rc == 0 && db[0] > -0.1f && db[2] > -0.1f);
+
+        /* stopDb is not on this ABI; the library must fall back to the
+         * documented 40 dB rather than to the memset zero. */
+        fq[0] = 1000.0f;
+        rc = FftaCs_IirResponse(2, 0, 6, 48000.0f, 1000.0f, 0.0f,
+                                0.5f, fq, db, 1);
+        check("glue: cheby2 with no stopDb uses the documented 40 dB",
+              rc == 0 && db[0] < -39.9f && db[0] > -40.1f);
+
+        /* rippleDb likewise defaults to 0.5 dB when the caller sends 0 */
+        rc = FftaCs_IirResponse(1, 1, 5, 48000.0f, 1000.0f, 0.0f,
+                                0.0f, fq, db, 1);
+        check("glue: cheby1 with no rippleDb uses the documented 0.5 dB",
+              rc == 0 && db[0] < -0.45f && db[0] > -0.55f);
+
+        rc = FftaCs_IirResponse(9, 0, 4, 48000.0f, 1000.0f, 0.0f,
+                                0.5f, fq, db, 1);
+        check("glue: an unknown family is refused, not silently butterworth",
+              rc == -(10 + 2));
+
+        for (i = 0; i < 256u; ++i) {
+            sig[i] = (float)((i % 48u) < 24u ? 1.0 : -1.0);
+        }
+        rc = FftaCs_IirFilter(sig, out, 256, 0, 2, 4, 48000.0f,
+                              900.0f, 1100.0f, 0.5f, 0);
+        check("glue: band-pass filters a real block", rc == 0);
+        check("glue: band-pass output is finite",
+              rc == 0 && out[255] == out[255] && out[255] < 1.0e6f);
+    }
 
     /* ---------------- create's own refusals ---------------- */
     check("create refuses a non-power-of-two", FftaCs_Create(1000u, 48000.0f, 0) == NULL);

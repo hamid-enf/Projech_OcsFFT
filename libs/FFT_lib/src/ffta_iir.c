@@ -215,38 +215,67 @@ FFTA_Status FFTA_IirMainsNotch(FFTA_BiquadCascade* c, float fs, float mainsHz,
 }
 
 /* ---- analog prototype -> bilinear -------------------------------- */
-
-/* Butterworth / Chebyshev pole for index k of an n-th order prototype,
- * returned as the s-plane pair (sigma, omega) on the unit-ish circle. */
-static void proto_pole(FFTA_IirFamily family, uint32_t n, uint32_t k,
-                       double eps, double* sigma, double* omega)
-{
-    const double theta = FFTA_PI_D * (2.0 * (double)k + 1.0) / (2.0 * (double)n);
-    switch (family) {
-    case FFTA_IIR_CHEBYSHEV1: {
-        const double v = asinh(1.0 / eps) / (double)n;
-        *sigma = -sinh(v) * sin(theta);
-        *omega =  cosh(v) * cos(theta);
-        break;
-    }
-    case FFTA_IIR_CHEBYSHEV2: {
-        const double v = asinh(1.0 / eps) / (double)n;
-        /* inverse Chebyshev: reciprocal of the type-1 pole */
-        const double s = -sinh(v) * sin(theta);
-        const double w =  cosh(v) * cos(theta);
-        const double d = s * s + w * w;
-        *sigma =  s / d;
-        *omega = -w / d;
-        break;
-    }
-    case FFTA_IIR_BESSEL:
-    case FFTA_IIR_BUTTERWORTH:
-    default:
-        *sigma = -sin(theta);
-        *omega =  cos(theta);
-        break;
-    }
-}
+/*
+ * R690 (FFT audit M-1, M-2, M-3): a real zero-pole-gain designer.
+ *
+ * WHAT WAS HERE BEFORE, AND WHY IT COULD NOT WORK.
+ *
+ * The old path built each biquad straight from one analog POLE PAIR
+ * and chose the numerator by looking at the requested response: c0*K^2
+ * for a low-pass, a double zero at DC for a high-pass. That is exactly
+ * right for an all-pole family and exactly wrong for everything else,
+ * and it produced three separate defects:
+ *
+ *   M-1  A Chebyshev-II filter is NOT all-pole. Its defining feature
+ *        is a set of finite transmission zeros on the imaginary axis
+ *        at s = j/cos((2k-1)pi/2n). Dropping them removes the entire
+ *        stopband structure. Measured at fs=48k, fc=1k, stopDb=40:
+ *        the cutoff read -33.98 dB at order 2, -9.90 at order 6 and
+ *        +2.14 dB at order 8, where the definition requires exactly
+ *        -40 dB at every order. Each missing zero pair cost 6.02 dB.
+ *
+ *   M-2  The low-pass -> high-pass transformation is s -> W/s, which
+ *        maps each pole p to W/p. The old code kept the low-pass
+ *        denominator untouched and only swapped the numerator. For
+ *        Butterworth that is invisible, because its poles lie on the
+ *        unit circle and the set is invariant under reciprocal
+ *        conjugation -- which is precisely why the bug survived: the
+ *        one family anybody spot-checks is the one family it cannot
+ *        affect. Chebyshev-I high-pass order 8 was 32.5 dB out at the
+ *        cutoff; Bessel order 8 was 45.8 dB out.
+ *
+ *   M-3  Band-pass was a low-pass at one edge cascaded with a
+ *        high-pass at the other, so each edge also ate the skirt of
+ *        the opposite section and neither landed on -3 dB. Band-stop
+ *        was order/2 IDENTICAL RBJ notches at sqrt(f1*f2) -- a loop
+ *        that never reads `family`, `rippleDb` or `stopDb` at all, so
+ *        Butterworth, Chebyshev-I, Chebyshev-II, Bessel and an
+ *        out-of-range family value all returned bit-identical
+ *        coefficients. Repeating one notch deepens that notch; it does
+ *        not synthesise a family band-stop.
+ *
+ * WHAT IS HERE NOW. The textbook pipeline, the same one SciPy and
+ * MATLAB use, carried out in zero-pole-gain form throughout:
+ *
+ *   1. build the normalised analog low-pass prototype (cutoff 1 rad/s)
+ *      as zeros, poles and a gain -- zeros included, which is the
+ *      whole of M-1;
+ *   2. pre-warp the requested edge(s): w = 2 fs tan(pi f / fs);
+ *   3. apply the analog frequency transformation for the requested
+ *      response -- lp2lp, lp2hp (s -> W/s), lp2bp or lp2bs
+ *      (s -> (s^2 + w0^2)/(B s)) -- which is M-2 and M-3;
+ *   4. bilinear-transform zeros, poles and gain together;
+ *   5. group the resulting roots into biquads, pairing each pole with
+ *      its nearest zero.
+ *
+ * Doing it in this order is what makes the families actually mean
+ * something: the prototype knows the family, and every later step is
+ * a pure transformation that preserves it.
+ *
+ * Everything stays in double until the final cast, and no step
+ * allocates: the working set is a fixed array sized by the maximum
+ * order the header already promises.
+ */
 
 /* Bessel prototype poles (normalised to -3 dB at w=1), orders 1..8.
  * Tabulated because the reverse-Bessel polynomial roots have no closed
@@ -265,212 +294,575 @@ static const double BESSEL_POLES[8][8][2] = {
 };
 static const uint32_t BESSEL_PAIRS[8] = { 1u, 1u, 2u, 2u, 3u, 3u, 4u, 4u };
 
-/* Bilinear transform of a 2-pole analog section
- *   H(s) = 1 / ((s - p)(s - p*))  = 1 / (s^2 - 2*Re(p) s + |p|^2)
- * pre-warped to the digital cutoff, into a z-domain biquad with the
- * requested response type. */
-static FFTA_Status bilinear_section(FFTA_BiquadCascade* c,
-                                    FFTA_IirResponse response,
-                                    double pre, double pim,
-                                    double K,        /* tan(pi fc / fs)   */
-                                    double K2,       /* band: tan(pi f2/fs)*/
-                                    bool isPair)
+/* The largest root count any legal design reaches.
+ *
+ * LP/HP take the order straight: 16 poles, and for Chebyshev-II 16
+ * finite zeros too. Band types halve the order into the prototype and
+ * the transformation doubles it back, so they land on 16 as well.
+ * Sixteen is therefore exact, not generous -- and the size matters:
+ * this struct lives on the stack of a library whose documented rule
+ * is 1 KB per call path, so 32 would have cost a kilobyte for roots
+ * that can never exist. */
+#define IIR_MAXROOT 16u
+
+typedef struct {
+    /* This struct is the single biggest stack object in the library
+     * and it is live for the whole of FFTA_IirDesign. The documented
+     * budget is 1 KB per call path, so it is pinned here: a future
+     * IIR_MAXROOT bump that would blow that budget fails the build
+     * instead of overflowing a task stack on the target. */
+    double   zr[IIR_MAXROOT], zi[IIR_MAXROOT];
+    double   pr[IIR_MAXROOT], pi[IIR_MAXROOT];
+    uint32_t nz, np;
+    double   k;
+} iir_zpk;
+
+typedef char ffta_iir_zpk_fits_the_stack_budget[
+    (sizeof(iir_zpk) <= 576u) ? 1 : -1];
+
+static void c_mul(double ar, double ai, double br, double bi,
+                  double* cr, double* ci)
 {
-    if (!isPair) {
-        /* single real pole at pre (pim ignored) */
-        const double a = -pre;            /* H(s) = a/(s + a), a>0 */
-        switch (response) {
-        case FFTA_IIR_LOWPASS: {
-            const double d = 1.0 + a * K;
-            return cascade_push(c, a * K, a * K, 0.0, d, (a * K - 1.0), 0.0);
-        }
-        case FFTA_IIR_HIGHPASS: {
-            /* H(s)=s/(s+a), s->(1/K)(1-z^-1)/(1+z^-1):
-             *   (1 - z^-1) / ((1+aK) + (aK-1) z^-1)                  */
-            return cascade_push(c, 1.0, -1.0, 0.0,
-                                1.0 + a * K, (a * K - 1.0), 0.0);
-        }
-        default:
-            return FFTA_ERR_UNSUPPORTED;
-        }
-    }
+    *cr = ar * br - ai * bi;
+    *ci = ar * bi + ai * br;
+}
 
-    /* complex pair: s^2 + c1 s + c0 with c1 = -2 Re(p), c0 = |p|^2 */
-    const double c1 = -2.0 * pre;
-    const double c0 = pre * pre + pim * pim;
+static void c_div(double ar, double ai, double br, double bi,
+                  double* cr, double* ci)
+{
+    const double d = br * br + bi * bi;
+    *cr = (ar * br + ai * bi) / d;
+    *ci = (ai * br - ar * bi) / d;
+}
 
-    switch (response) {
-    case FFTA_IIR_LOWPASS: {
-        /* s -> (1/K) (1-z^-1)/(1+z^-1) ; numerator c0 for unit DC gain */
-        const double K2_ = K * K;
-        const double d0 = 1.0 + c1 * K + c0 * K2_;
-        const double n0 = c0 * K2_;
-        return cascade_push(c, n0, 2.0 * n0, n0,
-                            d0,
-                            2.0 * (c0 * K2_ - 1.0),
-                            1.0 - c1 * K + c0 * K2_);
+/* Principal square root of a complex number. */
+static void c_sqrt(double ar, double ai, double* cr, double* ci)
+{
+    const double m = sqrt(ar * ar + ai * ai);
+    double re = sqrt(0.5 * (m + ar));
+    double im = sqrt(0.5 * (m - ar));
+    if (re < 0.0) re = 0.0;
+    if (im < 0.0) im = 0.0;
+    if (ai < 0.0) im = -im;
+    *cr = re;
+    *ci = im;
+}
+
+/* product of (-root) over a list, returned as a complex pair */
+static void c_prod_neg(const double* re, const double* im, uint32_t n,
+                       double* pr, double* pi)
+{
+    double ar = 1.0, ai = 0.0, tr, ti;
+    uint32_t i;
+    for (i = 0u; i < n; ++i) {
+        c_mul(ar, ai, -re[i], -im[i], &tr, &ti);
+        ar = tr; ai = ti;
     }
-    case FFTA_IIR_HIGHPASS: {
-        /* H(s)=s^2/(s^2+c1 s+c0). Same denominator as the low-pass -
-         * only the numerator changes to the double zero at DC. */
-        const double K2_ = K * K;
-        return cascade_push(c, 1.0, -2.0, 1.0,
-                            1.0 + c1 * K + c0 * K2_,
-                            2.0 * (c0 * K2_ - 1.0),
-                            1.0 - c1 * K + c0 * K2_);
+    *pr = ar; *pi = ai;
+}
+
+/* ------------------------------------------------------------------ *
+ * Step 1 - the normalised analog low-pass prototype, cutoff 1 rad/s.
+ * ------------------------------------------------------------------ */
+static FFTA_Status proto_lowpass(FFTA_IirFamily family, uint32_t n,
+                                 double rippleDb, double stopDb,
+                                 iir_zpk* zpk)
+{
+    uint32_t k;
+    double pr, pi, zr, zi;
+
+    if (n == 0u || n > 16u) return FFTA_ERR_BAD_CONFIG;
+    zpk->nz = 0u;
+    zpk->np = 0u;
+    zpk->k = 1.0;
+
+    switch (family) {
+    case FFTA_IIR_BUTTERWORTH: {
+        for (k = 0u; k < n; ++k) {
+            const double th = FFTA_PI_D * (2.0 * (double)k + 1.0) / (2.0 * (double)n);
+            zpk->pr[zpk->np] = -sin(th);
+            zpk->pi[zpk->np] =  cos(th);
+            zpk->np++;
+        }
+        break;
     }
-    case FFTA_IIR_BANDPASS:
-    case FFTA_IIR_BANDSTOP: {
-        /* Realised by the caller as two cascaded sections (LP@f2 then
-         * HP@f1 for BP). Reaching here means a design bug. */
-        (void)K2;
-        return FFTA_ERR_UNSUPPORTED;
+    case FFTA_IIR_CHEBYSHEV1: {
+        const double rip = (rippleDb > 0.0) ? rippleDb : 0.5;
+        const double eps = sqrt(pow(10.0, rip / 10.0) - 1.0);
+        const double v = asinh(1.0 / eps) / (double)n;
+        for (k = 0u; k < n; ++k) {
+            const double th = FFTA_PI_D * (2.0 * (double)k + 1.0) / (2.0 * (double)n);
+            zpk->pr[zpk->np] = -sinh(v) * sin(th);
+            zpk->pi[zpk->np] =  cosh(v) * cos(th);
+            zpk->np++;
+        }
+        /* H(0) = 1 for odd n; for EVEN n the family legitimately sits
+         * at -rippleDb at DC, and renormalising that away would break
+         * the one guarantee the family makes. */
+        c_prod_neg(zpk->pr, zpk->pi, zpk->np, &pr, &pi);
+        zpk->k = pr;
+        if ((n & 1u) == 0u) zpk->k /= sqrt(1.0 + eps * eps);
+        break;
+    }
+    case FFTA_IIR_CHEBYSHEV2: {
+        const double stop = (stopDb > 0.0) ? stopDb : 40.0;
+        const double eps = 1.0 / sqrt(pow(10.0, stop / 10.0) - 1.0);
+        const double v = asinh(1.0 / eps) / (double)n;
+        for (k = 0u; k < n; ++k) {
+            const double th = FFTA_PI_D * (2.0 * (double)k + 1.0) / (2.0 * (double)n);
+            const double qr = -sinh(v) * sin(th);
+            const double qi =  cosh(v) * cos(th);
+            /* type-2 pole is the reciprocal of the type-1 pole */
+            c_div(1.0, 0.0, qr, qi, &pr, &pi);
+            zpk->pr[zpk->np] = pr;
+            zpk->pi[zpk->np] = pi;
+            zpk->np++;
+            /* THE ZEROS M-1 DROPPED. For odd n the middle theta has
+             * cos(theta) == 0, i.e. a zero at infinity, and it is
+             * simply absent from the finite list. */
+            {
+                const double ct = cos(th);
+                if (fabs(ct) > 1.0e-12) {
+                    zpk->zr[zpk->nz] = 0.0;
+                    zpk->zi[zpk->nz] = 1.0 / ct;
+                    zpk->nz++;
+                }
+            }
+        }
+        {
+            double zpr, zpi, qr2, qi2;
+            c_prod_neg(zpk->pr, zpk->pi, zpk->np, &pr, &pi);
+            c_prod_neg(zpk->zr, zpk->zi, zpk->nz, &zpr, &zpi);
+            c_div(pr, pi, zpr, zpi, &qr2, &qi2);
+            zpk->k = qr2;          /* imaginary part is zero by symmetry */
+        }
+        break;
+    }
+    case FFTA_IIR_BESSEL: {
+        uint32_t i, pairs;
+        if (n > 8u) return FFTA_ERR_UNSUPPORTED;
+        pairs = BESSEL_PAIRS[n - 1u];
+        for (i = 0u; i < pairs; ++i) {
+            const double re = BESSEL_POLES[n - 1u][i][0];
+            const double im = BESSEL_POLES[n - 1u][i][1];
+            zpk->pr[zpk->np] = re;
+            zpk->pi[zpk->np] = im;
+            zpk->np++;
+            if (im != 0.0) {
+                zpk->pr[zpk->np] = re;
+                zpk->pi[zpk->np] = -im;
+                zpk->np++;
+            }
+        }
+        if (zpk->np != n) return FFTA_ERR_NUMERIC;
+        c_prod_neg(zpk->pr, zpk->pi, zpk->np, &pr, &pi);
+        zpk->k = pr;
+        break;
     }
     default:
-        return FFTA_ERR_UNSUPPORTED;
+        /* M-3: an unrecognised family used to fall through to
+         * Butterworth without a word. */
+        return FFTA_ERR_BAD_CONFIG;
     }
+
+    if (family == FFTA_IIR_BUTTERWORTH) {
+        c_prod_neg(zpk->pr, zpk->pi, zpk->np, &pr, &pi);
+        zpk->k = pr;
+    }
+    (void)zr; (void)zi;
+    return FFTA_OK;
+}
+
+/* ------------------------------------------------------------------ *
+ * Step 3 - the analog frequency transformations.
+ * ------------------------------------------------------------------ */
+static FFTA_Status lp2lp(iir_zpk* z, double wo)
+{
+    uint32_t i;
+    const uint32_t degree = z->np - z->nz;
+    for (i = 0u; i < z->nz; ++i) { z->zr[i] *= wo; z->zi[i] *= wo; }
+    for (i = 0u; i < z->np; ++i) { z->pr[i] *= wo; z->pi[i] *= wo; }
+    z->k *= pow(wo, (double)degree);
+    return FFTA_OK;
+}
+
+/* H_hp(s) = H_lp(wo/s): every root becomes wo/root, and the `degree`
+ * zeros the prototype had at infinity come back to the origin. */
+static FFTA_Status lp2hp(iir_zpk* z, double wo)
+{
+    uint32_t i;
+    const uint32_t degree = z->np - z->nz;
+    double npr, npi, nzr, nzi, gr, gi, tr, ti;
+
+    c_prod_neg(z->zr, z->zi, z->nz, &nzr, &nzi);
+    c_prod_neg(z->pr, z->pi, z->np, &npr, &npi);
+    c_div(nzr, nzi, npr, npi, &gr, &gi);
+    z->k *= gr;
+
+    for (i = 0u; i < z->nz; ++i) {
+        c_div(wo, 0.0, z->zr[i], z->zi[i], &tr, &ti);
+        z->zr[i] = tr; z->zi[i] = ti;
+    }
+    for (i = 0u; i < z->np; ++i) {
+        c_div(wo, 0.0, z->pr[i], z->pi[i], &tr, &ti);
+        z->pr[i] = tr; z->pi[i] = ti;
+    }
+    for (i = 0u; i < degree; ++i) {
+        if (z->nz >= IIR_MAXROOT) return FFTA_ERR_SIZE;
+        z->zr[z->nz] = 0.0;
+        z->zi[z->nz] = 0.0;
+        z->nz++;
+    }
+    return FFTA_OK;
+}
+
+/* s -> (s^2 + wo^2) / (B s): each root splits into two. */
+/* Expand a root list in place: root i becomes the pair (2i, 2i+1).
+ *
+ * In place, and backwards, on purpose. A scratch copy would be four
+ * more arrays of IIR_MAXROOT doubles on a stack that has a 1 KB
+ * budget for the whole call path. Walking i downwards is what makes
+ * it safe: the destinations 2i and 2i+1 are never below i, and every
+ * index above i has already been read.
+ *
+ * `recip` picks the transformation: false for band-pass, where the
+ * prototype root is scaled (s*bw/2), true for band-stop, where it is
+ * inverted ((bw/2)/s). */
+static void split_roots(double* re, double* im, uint32_t n,
+                        double wo, double bw, bool recip)
+{
+    uint32_t i;
+    for (i = n; i-- > 0u; ) {
+        double sr, si, rr, ri;
+        if (recip) {
+            c_div(bw * 0.5, 0.0, re[i], im[i], &sr, &si);
+        } else {
+            sr = re[i] * bw * 0.5;
+            si = im[i] * bw * 0.5;
+        }
+        c_sqrt(sr * sr - si * si - wo * wo, 2.0 * sr * si, &rr, &ri);
+        re[2u * i]      = sr + rr;  im[2u * i]      = si + ri;
+        re[2u * i + 1u] = sr - rr;  im[2u * i + 1u] = si - ri;
+    }
+}
+
+static FFTA_Status lp2bp(iir_zpk* z, double wo, double bw)
+{
+    const uint32_t degree = z->np - z->nz;
+    uint32_t i;
+
+    if (z->np * 2u > IIR_MAXROOT) return FFTA_ERR_SIZE;
+    if (z->nz * 2u + degree > IIR_MAXROOT) return FFTA_ERR_SIZE;
+
+    split_roots(z->zr, z->zi, z->nz, wo, bw, false);
+    z->nz *= 2u;
+    split_roots(z->pr, z->pi, z->np, wo, bw, false);
+    z->np *= 2u;
+
+    for (i = 0u; i < degree; ++i) {
+        z->zr[z->nz] = 0.0;
+        z->zi[z->nz] = 0.0;
+        z->nz++;
+    }
+    z->k *= pow(bw, (double)degree);
+    return FFTA_OK;
+}
+
+/* s -> B s / (s^2 + wo^2): the band-stop twin. The zeros the
+ * prototype had at infinity land on +-j*wo, which is what actually
+ * cuts the band -- and is exactly what the old repeated-notch
+ * construction had no way to express. */
+static FFTA_Status lp2bs(iir_zpk* z, double wo, double bw)
+{
+    const uint32_t degree = z->np - z->nz;
+    uint32_t i;
+    double pz_r, pz_i, pp_r, pp_i, gr, gi;
+
+    if (z->np * 2u > IIR_MAXROOT) return FFTA_ERR_SIZE;
+    if (z->nz * 2u + degree * 2u > IIR_MAXROOT) return FFTA_ERR_SIZE;
+
+    /* the gain term needs the roots BEFORE they are transformed */
+    c_prod_neg(z->zr, z->zi, z->nz, &pz_r, &pz_i);
+    c_prod_neg(z->pr, z->pi, z->np, &pp_r, &pp_i);
+    c_div(pz_r, pz_i, pp_r, pp_i, &gr, &gi);
+    z->k *= gr;
+
+    split_roots(z->zr, z->zi, z->nz, wo, bw, true);
+    z->nz *= 2u;
+    split_roots(z->pr, z->pi, z->np, wo, bw, true);
+    z->np *= 2u;
+
+    /* the prototype's zeros at infinity land on +-j*wo -- these are
+     * what actually cut the band, and are exactly what a repeated
+     * RBJ notch had no way to express. */
+    for (i = 0u; i < degree; ++i) {
+        z->zr[z->nz] = 0.0; z->zi[z->nz] =  wo; z->nz++;
+        z->zr[z->nz] = 0.0; z->zi[z->nz] = -wo; z->nz++;
+    }
+    return FFTA_OK;
+}
+
+/* ------------------------------------------------------------------ *
+ * Step 4 - bilinear transform of zeros, poles AND gain together.
+ * ------------------------------------------------------------------ */
+static FFTA_Status bilinear_zpk(iir_zpk* z, double fs)
+{
+    const double fs2 = 2.0 * fs;
+    const uint32_t degree = z->np - z->nz;
+    uint32_t i;
+    double nzr, nzi, npr, npi, gr, gi, tr, ti;
+
+    /* gain first: it needs the ANALOG roots */
+    {
+        double ar = 1.0, ai = 0.0;
+        for (i = 0u; i < z->nz; ++i) {
+            c_mul(ar, ai, fs2 - z->zr[i], -z->zi[i], &tr, &ti);
+            ar = tr; ai = ti;
+        }
+        nzr = ar; nzi = ai;
+        ar = 1.0; ai = 0.0;
+        for (i = 0u; i < z->np; ++i) {
+            c_mul(ar, ai, fs2 - z->pr[i], -z->pi[i], &tr, &ti);
+            ar = tr; ai = ti;
+        }
+        npr = ar; npi = ai;
+        c_div(nzr, nzi, npr, npi, &gr, &gi);
+        z->k *= gr;
+    }
+
+    for (i = 0u; i < z->nz; ++i) {
+        c_div(fs2 + z->zr[i], z->zi[i], fs2 - z->zr[i], -z->zi[i], &tr, &ti);
+        z->zr[i] = tr; z->zi[i] = ti;
+    }
+    for (i = 0u; i < z->np; ++i) {
+        c_div(fs2 + z->pr[i], z->pi[i], fs2 - z->pr[i], -z->pi[i], &tr, &ti);
+        z->pr[i] = tr; z->pi[i] = ti;
+    }
+    /* the analog zeros at infinity map to z = -1 */
+    for (i = 0u; i < degree; ++i) {
+        if (z->nz >= IIR_MAXROOT) return FFTA_ERR_SIZE;
+        z->zr[z->nz] = -1.0;
+        z->zi[z->nz] = 0.0;
+        z->nz++;
+    }
+    return FFTA_OK;
+}
+
+/* ------------------------------------------------------------------ *
+ * Step 5 - group the digital roots into biquads.
+ *
+ * Pairing is not cosmetic. A section whose poles sit near the unit
+ * circle has a tall peak, and putting a far-away zero with it makes
+ * that peak the section's own gain -- in float32 that is where a
+ * cascade clips or loses its signal in the noise. So each pole pair
+ * takes the zero pair NEAREST to it, which is the standard heuristic
+ * and the one SciPy's zpk2sos uses.
+ * ------------------------------------------------------------------ */
+static double root_dist2(double ar, double ai, double br, double bi)
+{
+    const double dr = ar - br, di = ai - bi;
+    return dr * dr + di * di;
+}
+
+static FFTA_Status zpk_to_cascade(iir_zpk* z, FFTA_BiquadCascade* c)
+{
+    uint8_t zused[IIR_MAXROOT], pused[IIR_MAXROOT];
+    uint32_t emitted = 0u;
+    uint32_t i;
+
+    if (z->np != z->nz) return FFTA_ERR_NUMERIC;
+    if (z->np == 0u) return FFTA_ERR_BAD_CONFIG;
+    for (i = 0u; i < IIR_MAXROOT; ++i) { zused[i] = 0u; pused[i] = 0u; }
+
+    while (emitted < z->np) {
+        uint32_t pi0 = IIR_MAXROOT, pi1 = IIR_MAXROOT;
+        uint32_t zi0 = IIR_MAXROOT, zi1 = IIR_MAXROOT;
+        double best = -1.0;
+        double b0, b1, b2, a0, a1, a2;
+
+        /* the unused pole closest to the unit circle leads */
+        for (i = 0u; i < z->np; ++i) {
+            if (pused[i]) continue;
+            {
+                const double m = z->pr[i] * z->pr[i] + z->pi[i] * z->pi[i];
+                if (m > best) { best = m; pi0 = i; }
+            }
+        }
+        if (pi0 == IIR_MAXROOT) return FFTA_ERR_NUMERIC;
+        pused[pi0] = 1u;
+
+        if (fabs(z->pi[pi0]) > 1.0e-14) {
+            /* find its conjugate */
+            double bd = 1.0e300;
+            for (i = 0u; i < z->np; ++i) {
+                if (pused[i]) continue;
+                {
+                    const double d = root_dist2(z->pr[i], z->pi[i],
+                                                z->pr[pi0], -z->pi[pi0]);
+                    if (d < bd) { bd = d; pi1 = i; }
+                }
+            }
+            if (pi1 == IIR_MAXROOT) return FFTA_ERR_NUMERIC;
+            pused[pi1] = 1u;
+        } else {
+            /* pair it with another real pole when one is left */
+            double bd = 1.0e300;
+            for (i = 0u; i < z->np; ++i) {
+                if (pused[i] || fabs(z->pi[i]) > 1.0e-14) continue;
+                {
+                    const double d = root_dist2(z->pr[i], 0.0, z->pr[pi0], 0.0);
+                    if (d < bd) { bd = d; pi1 = i; }
+                }
+            }
+            if (pi1 != IIR_MAXROOT) pused[pi1] = 1u;
+        }
+
+        /* nearest unused zero to the leading pole */
+        {
+            double bd = 1.0e300;
+            for (i = 0u; i < z->nz; ++i) {
+                if (zused[i]) continue;
+                {
+                    const double d = root_dist2(z->zr[i], z->zi[i],
+                                                z->pr[pi0], z->pi[pi0]);
+                    if (d < bd) { bd = d; zi0 = i; }
+                }
+            }
+            if (zi0 == IIR_MAXROOT) return FFTA_ERR_NUMERIC;
+            zused[zi0] = 1u;
+        }
+        if (pi1 != IIR_MAXROOT) {
+            double bd = 1.0e300;
+            if (fabs(z->zi[zi0]) > 1.0e-14) {
+                for (i = 0u; i < z->nz; ++i) {
+                    if (zused[i]) continue;
+                    {
+                        const double d = root_dist2(z->zr[i], z->zi[i],
+                                                    z->zr[zi0], -z->zi[zi0]);
+                        if (d < bd) { bd = d; zi1 = i; }
+                    }
+                }
+            } else {
+                for (i = 0u; i < z->nz; ++i) {
+                    if (zused[i] || fabs(z->zi[i]) > 1.0e-14) continue;
+                    {
+                        const double d = root_dist2(z->zr[i], 0.0,
+                                                    z->pr[pi1], 0.0);
+                        if (d < bd) { bd = d; zi1 = i; }
+                    }
+                }
+            }
+            if (zi1 == IIR_MAXROOT) return FFTA_ERR_NUMERIC;
+            zused[zi1] = 1u;
+        }
+
+        /* (1 - z0 z^-1)(1 - z1 z^-1) with the conjugate parts cancelling */
+        if (zi1 != IIR_MAXROOT) {
+            b0 = 1.0;
+            b1 = -(z->zr[zi0] + z->zr[zi1]);
+            b2 = z->zr[zi0] * z->zr[zi1] - z->zi[zi0] * z->zi[zi1];
+        } else {
+            b0 = 1.0; b1 = -z->zr[zi0]; b2 = 0.0;
+        }
+        if (pi1 != IIR_MAXROOT) {
+            a0 = 1.0;
+            a1 = -(z->pr[pi0] + z->pr[pi1]);
+            a2 = z->pr[pi0] * z->pr[pi1] - z->pi[pi0] * z->pi[pi1];
+        } else {
+            a0 = 1.0; a1 = -z->pr[pi0]; a2 = 0.0;
+        }
+
+        {
+            const FFTA_Status st = cascade_push(c, b0, b1, b2, a0, a1, a2);
+            if (st != FFTA_OK) return st;
+        }
+        emitted += (pi1 != IIR_MAXROOT) ? 2u : 1u;
+    }
+    return FFTA_OK;
 }
 
 FFTA_Status FFTA_IirDesign(const FFTA_IirSpec* d, FFTA_BiquadCascade* c)
 {
+    iir_zpk zpk;
+    FFTA_Status st;
+    double fs, nyq, warpLo, warpHi, wo, bw;
+    uint32_t protoOrder;
+    bool isBand;
+
     if (!d || !c) return FFTA_ERR_NULL;
-    if (d->sampleRate <= 0.0f) return FFTA_ERR_BAD_CONFIG;
+    if (!(d->sampleRate > 0.0f)) return FFTA_ERR_BAD_CONFIG;
     if (d->order == 0u || d->order > 16u) return FFTA_ERR_BAD_CONFIG;
+    if ((uint32_t)d->family > (uint32_t)FFTA_IIR_BESSEL) return FFTA_ERR_BAD_CONFIG;
+    if ((uint32_t)d->response > (uint32_t)FFTA_IIR_BANDSTOP) return FFTA_ERR_BAD_CONFIG;
 
-    const double fs = (double)d->sampleRate;
-    const double nyq = fs * 0.5;
-    if (d->cutoffHz <= 0.0 || d->cutoffHz >= nyq) return FFTA_ERR_BAD_CONFIG;
+    fs = (double)d->sampleRate;
+    nyq = fs * 0.5;
+    if (!(d->cutoffHz > 0.0f) || (double)d->cutoffHz >= nyq) return FFTA_ERR_BAD_CONFIG;
 
-    const bool isBand = (d->response == FFTA_IIR_BANDPASS ||
-                         d->response == FFTA_IIR_BANDSTOP);
+    isBand = (d->response == FFTA_IIR_BANDPASS || d->response == FFTA_IIR_BANDSTOP);
     if (isBand) {
-        if (d->cutoff2Hz <= d->cutoffHz || d->cutoff2Hz >= nyq) return FFTA_ERR_BAD_CONFIG;
+        if (!(d->cutoff2Hz > d->cutoffHz)) return FFTA_ERR_BAD_CONFIG;
+        if ((double)d->cutoff2Hz >= nyq) return FFTA_ERR_BAD_CONFIG;
     }
+
+    /* The header's contract for band types is "order/2 per side", i.e.
+     * `order` is the TOTAL. The band transformation doubles the
+     * prototype, so the prototype order is half -- and the echoed
+     * order below reports what was actually built rather than what was
+     * asked for, which for an odd request is not the same number. */
+    protoOrder = isBand ? (d->order / 2u) : d->order;
+    if (protoOrder == 0u) protoOrder = 1u;
+    if (d->family == FFTA_IIR_BESSEL && protoOrder > 8u) return FFTA_ERR_UNSUPPORTED;
+
+    st = proto_lowpass(d->family, protoOrder,
+                       (double)d->rippleDb, (double)d->stopDb, &zpk);
+    if (st != FFTA_OK) return st;
+
+    /* Pre-warp so the bilinear transform puts the edge where it was
+     * asked for rather than where the arctangent compression leaves it. */
+    warpLo = 2.0 * fs * tan(FFTA_PI_D * (double)d->cutoffHz / fs);
+    warpHi = isBand ? (2.0 * fs * tan(FFTA_PI_D * (double)d->cutoff2Hz / fs)) : 0.0;
+
+    switch (d->response) {
+    case FFTA_IIR_LOWPASS:
+        st = lp2lp(&zpk, warpLo);
+        break;
+    case FFTA_IIR_HIGHPASS:
+        st = lp2hp(&zpk, warpLo);
+        break;
+    case FFTA_IIR_BANDPASS:
+        wo = sqrt(warpLo * warpHi);
+        bw = warpHi - warpLo;
+        st = lp2bp(&zpk, wo, bw);
+        break;
+    case FFTA_IIR_BANDSTOP:
+        wo = sqrt(warpLo * warpHi);
+        bw = warpHi - warpLo;
+        st = lp2bs(&zpk, wo, bw);
+        break;
+    default:
+        return FFTA_ERR_UNSUPPORTED;
+    }
+    if (st != FFTA_OK) return st;
+
+    st = bilinear_zpk(&zpk, fs);
+    if (st != FFTA_OK) return st;
+
+    if ((zpk.np + 1u) / 2u > FFTA_MAX_BIQUAD_STAGES) return FFTA_ERR_SIZE;
 
     cascade_init(c, d->sampleRate);
     c->cutoffHz = d->cutoffHz;
     c->cutoff2Hz = isBand ? d->cutoff2Hz : 0.0f;
-    c->order = d->order;
+    c->order = isBand ? (protoOrder * 2u) : protoOrder;
 
-    /* Band types: cascade a high-pass at the lower edge with a low-pass
-     * at the upper edge (BP), which is the standard, numerically safe
-     * construction at these orders. BS is the parallel-notch form: a
-     * cascade of notch sections spread over the band. */
-    if (d->response == FFTA_IIR_BANDPASS) {
-        FFTA_IirSpec lp = *d, hp = *d;
-        lp.response = FFTA_IIR_LOWPASS;  lp.cutoffHz = d->cutoff2Hz;
-        hp.response = FFTA_IIR_HIGHPASS; hp.cutoffHz = d->cutoffHz;
-        lp.order = hp.order = (d->order >= 2u) ? (d->order / 2u) : 1u;
-        if (lp.order == 0u) lp.order = hp.order = 1u;
+    st = zpk_to_cascade(&zpk, c);
+    if (st != FFTA_OK) return st;
 
-        FFTA_BiquadCascade a, b;
-        FFTA_Status st = FFTA_IirDesign(&lp, &a);
-        if (st != FFTA_OK) return st;
-        st = FFTA_IirDesign(&hp, &b);
-        if (st != FFTA_OK) return st;
-        if (a.stages + b.stages > FFTA_MAX_BIQUAD_STAGES) return FFTA_ERR_SIZE;
-
-        cascade_init(c, d->sampleRate);
-        c->cutoffHz = d->cutoffHz;
-        c->cutoff2Hz = d->cutoff2Hz;
-        c->order = d->order;
-        for (uint32_t i = 0; i < a.stages; ++i) c->stage[c->stages++] = a.stage[i];
-        for (uint32_t i = 0; i < b.stages; ++i) c->stage[c->stages++] = b.stage[i];
-        c->gain = a.gain * b.gain;
-        return FFTA_OK;
-    }
-    if (d->response == FFTA_IIR_BANDSTOP) {
-        const double f0 = sqrt((double)d->cutoffHz * (double)d->cutoff2Hz);
-        const double bw = (double)d->cutoff2Hz - (double)d->cutoffHz;
-        if (bw <= 0.0) return FFTA_ERR_BAD_CONFIG;
-        const double q = f0 / bw;
-        const uint32_t sections = (d->order >= 2u) ? (d->order / 2u) : 1u;
-        cascade_init(c, d->sampleRate);
-        c->cutoffHz = d->cutoffHz;
-        c->cutoff2Hz = d->cutoff2Hz;
-        c->order = d->order;
-        for (uint32_t i = 0; i < sections && i < FFTA_MAX_BIQUAD_STAGES; ++i) {
-            FFTA_BiquadCascade one;
-            const FFTA_Status st = FFTA_BiquadNotch(&one, d->sampleRate,
-                                                    (float)f0, (float)q);
-            if (st != FFTA_OK) return st;
-            c->stage[c->stages++] = one.stage[0];
-        }
-        return FFTA_OK;
-    }
-
-    /* ---- low-pass / high-pass from the analog prototype ---- */
-    /* Both arms of the old ternary here were the same expression - a
-     * leftover from when the high-pass was going to pre-warp at a
-     * different frequency. It does not: the HP transformation is the
-     * K <-> 1/K swap inside the section builder above, and the
-     * pre-warp frequency is the cutoff either way. Saying so once is
-     * clearer than a branch that pretends to decide something. */
-    const double fc = (double)d->cutoffHz;
-    const double K = tan(FFTA_PI_D * fc / fs);   /* pre-warp */
-    const uint32_t n = d->order;
-
-    double eps = 1.0;
-    if (d->family == FFTA_IIR_CHEBYSHEV1) {
-        double rip = (d->rippleDb > 0.0f) ? (double)d->rippleDb : 0.5;
-        eps = sqrt(pow(10.0, rip / 10.0) - 1.0);
-    } else if (d->family == FFTA_IIR_CHEBYSHEV2) {
-        double stop = (d->stopDb > 0.0f) ? (double)d->stopDb : 40.0;
-        eps = 1.0 / sqrt(pow(10.0, stop / 10.0) - 1.0);
-    }
-
-    if (d->family == FFTA_IIR_BESSEL) {
-        if (n > 8u) return FFTA_ERR_UNSUPPORTED;
-        const uint32_t pairs = BESSEL_PAIRS[n - 1u];
-        for (uint32_t i = 0; i < pairs; ++i) {
-            const double pre = BESSEL_POLES[n - 1u][i][0];
-            const double pim = BESSEL_POLES[n - 1u][i][1];
-            const bool isPair = (pim != 0.0);
-            const FFTA_Status st = bilinear_section(c, d->response, pre, pim,
-                                                    K, 0.0, isPair);
-            if (st != FFTA_OK) return st;
-        }
-        return FFTA_OK;
-    }
-
-    /* Butterworth / Chebyshev: n/2 conjugate pairs (+1 real pole if odd) */
-    const uint32_t pairs = n / 2u;
-    for (uint32_t k = 0; k < pairs; ++k) {
-        double sigma, omega;
-        proto_pole(d->family, n, k, eps, &sigma, &omega);
-        const FFTA_Status st = bilinear_section(c, d->response, sigma, omega,
-                                                K, 0.0, true);
-        if (st != FFTA_OK) return st;
-    }
-    if ((n & 1u) != 0u) {
-        /* the lone real pole sits at -1 (Butterworth) or -sinh(v) (Cheb) */
-        double sigma = -1.0;
-        if (d->family == FFTA_IIR_CHEBYSHEV1) {
-            sigma = -sinh(asinh(1.0 / eps) / (double)n);
-        } else if (d->family == FFTA_IIR_CHEBYSHEV2) {
-            sigma = -1.0 / sinh(asinh(1.0 / eps) / (double)n);
-        }
-        const FFTA_Status st = bilinear_section(c, d->response, sigma, 0.0,
-                                                K, 0.0, false);
-        if (st != FFTA_OK) return st;
-    }
-
-    /* Each LP/HP section above is normalised to unity gain in its own
-     * passband. For an EVEN-order Chebyshev-1 that is one ripple too
-     * high: the family's true DC value is 1/sqrt(1+eps^2). Apply it
-     * once, to the cascade, so the band edge lands on -rippleDb. */
-    if (d->family == FFTA_IIR_CHEBYSHEV1 && (n & 1u) == 0u) {
-        c->gain = (float)(1.0 / sqrt(1.0 + eps * eps));
-    }
-
-    /* NOTE: a Chebyshev-1 of EVEN order legitimately sits at -rippleDb
-     * at DC and at the band edge, oscillating up to 0 dB in between
-     * (|H|^2 = 1/(1+eps^2 Tn^2), Tn(0)=+-1 for even n). We deliberately
-     * do NOT renormalise that away: the defining guarantee of this
-     * family is "the edge is exactly -rippleDb", and shifting the curve
-     * up would break it. Odd orders start at 0 dB by construction. */
+    c->gain = (float)zpk.k;
+    if (!isfinite(c->gain) || c->gain == 0.0f) return FFTA_ERR_NUMERIC;
     return FFTA_OK;
 }
+
 
 /* A-weighting, IEC 61672. Analog poles at 20.598997, 107.65265,
  * 737.86223 and 12194.217 Hz; normalised to 0 dB at 1 kHz. */

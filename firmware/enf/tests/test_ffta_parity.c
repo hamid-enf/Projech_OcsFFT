@@ -48,6 +48,7 @@
 #include "ffta_emc.h"
 #include "ffta_memory.h"
 #include "ffta_stft.h"
+#include "ffta_iir.h"
 
 /* ---- harness ------------------------------------------------------------ */
 
@@ -511,6 +512,324 @@ static void r689_checks(void)
     r689_m8_memory();
 }
 
+/* ---------------------------------------------------------------- *
+ * R690 - IIR designer: M-1 (Chebyshev-II stop-band), M-2 (high-pass
+ * reused the low-pass denominator) and M-3 (band types).
+ *
+ * Every magnitude below was cross-checked against scipy.signal
+ * (butter/cheby1/cheby2/bessel -> sos -> sosfreqz) over 4 families x
+ * 4 responses x orders 1..8 x 13 probe frequencies. The constants
+ * here are the contract the header states, not numbers copied out of
+ * this implementation.
+ * ---------------------------------------------------------------- */
+
+static FFTA_Status r690_design(FFTA_BiquadCascade* c, int fam, int resp,
+                               uint32_t order, float f1, float f2)
+{
+    FFTA_IirSpec d;
+
+    memset(&d, 0, sizeof d);
+    d.family = (FFTA_IirFamily)fam;
+    d.response = (FFTA_IirResponse)resp;
+    d.order = order;
+    d.sampleRate = 48000.0f;
+    d.cutoffHz = f1;
+    d.cutoff2Hz = f2;
+    d.rippleDb = 0.5f;
+    d.stopDb = 40.0f;
+    return FFTA_IirDesign(&d, c);
+}
+
+/* M-1: Chebyshev-II is defined by its stop-band. At the cutoff the
+ * response must be exactly -stopDb, for EVERY order. Before the fix
+ * the designer built the poles but none of the finite zeros, so the
+ * attenuation drifted +6.02 dB per order: order 8 came out at
+ * +2.14 dB -- gain where 40 dB of rejection was asked for. */
+static void r690_m1_cheby2_stopband(void)
+{
+    FFTA_BiquadCascade c;
+    uint32_t order;
+    int lp_ok = 1, hp_ok = 1;
+    double worstLp = 0.0, worstHp = 0.0;
+
+    for (order = 1u; order <= 8u; ++order) {
+        double db;
+        if (r690_design(&c, 2, 0, order, 1000.0f, 0.0f) != FFTA_OK) {
+            lp_ok = 0;
+            break;
+        }
+        db = (double)FFTA_BiquadMagnitudeDb(&c, 1000.0f);
+        if (fabs(db + 40.0) > worstLp) worstLp = fabs(db + 40.0);
+        if (fabs(db + 40.0) > 0.05) lp_ok = 0;
+
+        if (r690_design(&c, 2, 1, order, 1000.0f, 0.0f) != FFTA_OK) {
+            hp_ok = 0;
+            break;
+        }
+        db = (double)FFTA_BiquadMagnitudeDb(&c, 1000.0f);
+        if (fabs(db + 40.0) > worstHp) worstHp = fabs(db + 40.0);
+        if (fabs(db + 40.0) > 0.05) hp_ok = 0;
+    }
+    check("R690 M-1: cheby2 low-pass hits -stopDb at cutoff, orders 1-8",
+          lp_ok && worstLp < 0.05);
+    check("R690 M-1: cheby2 high-pass hits -stopDb at cutoff, orders 1-8",
+          hp_ok && worstHp < 0.05);
+
+    /* and the stop-band must stay down, not come back up */
+    if (r690_design(&c, 2, 0, 6u, 1000.0f, 0.0f) == FFTA_OK) {
+        check("R690 M-1: cheby2 LP stop-band stays below -40 dB at 2 kHz",
+              FFTA_BiquadMagnitudeDb(&c, 2000.0f) <= -39.9f);
+        check("R690 M-1: cheby2 LP stop-band stays below -40 dB at 8 kHz",
+              FFTA_BiquadMagnitudeDb(&c, 8000.0f) <= -39.9f);
+        check("R690 M-1: cheby2 LP pass-band is flat at DC",
+              fabs((double)FFTA_BiquadMagnitudeDb(&c, 10.0f)) < 0.01);
+    } else {
+        check("R690 M-1: cheby2 LP order 6 designs", 0);
+    }
+}
+
+/* M-2: the high-pass used to keep the low-pass denominator, so the
+ * poles were never reflected. Butterworth hides this completely --
+ * its pole set is invariant under reciprocal conjugation -- which is
+ * why it survived every previous test. Chebyshev-1 and Bessel do not.
+ * Before the fix cheby1 order 8 read +32.01 dB at its own cutoff. */
+static void r690_m2_highpass_poles(void)
+{
+    FFTA_BiquadCascade c;
+    uint32_t order;
+    int c1_ok = 1, be_ok = 1, bu_ok = 1;
+
+    for (order = 1u; order <= 8u; ++order) {
+        double db;
+
+        /* Chebyshev-1: cutoff is the ripple edge, so -rippleDb */
+        if (r690_design(&c, 1, 1, order, 1000.0f, 0.0f) != FFTA_OK) {
+            c1_ok = 0;
+            break;
+        }
+        db = (double)FFTA_BiquadMagnitudeDb(&c, 1000.0f);
+        if (fabs(db + 0.5) > 0.02) c1_ok = 0;
+
+        /* Bessel (magnitude-normalised) and Butterworth: -3.0103 dB */
+        if (r690_design(&c, 3, 1, order, 1000.0f, 0.0f) != FFTA_OK) {
+            be_ok = 0;
+            break;
+        }
+        db = (double)FFTA_BiquadMagnitudeDb(&c, 1000.0f);
+        if (fabs(db + 3.0103) > 0.02) be_ok = 0;
+
+        if (r690_design(&c, 0, 1, order, 1000.0f, 0.0f) != FFTA_OK) {
+            bu_ok = 0;
+            break;
+        }
+        db = (double)FFTA_BiquadMagnitudeDb(&c, 1000.0f);
+        if (fabs(db + 3.0103) > 0.02) bu_ok = 0;
+    }
+    check("R690 M-2: cheby1 high-pass sits at -rippleDb at cutoff, orders 1-8",
+          c1_ok);
+    check("R690 M-2: bessel high-pass sits at -3.01 dB at cutoff, orders 1-8",
+          be_ok);
+    check("R690 M-2: butterworth high-pass unchanged at -3.01 dB, orders 1-8",
+          bu_ok);
+
+    /* direction of the skirt: a high-pass must reject DC and pass Nyquist */
+    if (r690_design(&c, 1, 1, 6u, 1000.0f, 0.0f) == FFTA_OK) {
+        check("R690 M-2: cheby1 HP rejects 100 Hz by more than 40 dB",
+              FFTA_BiquadMagnitudeDb(&c, 100.0f) < -40.0f);
+        check("R690 M-2: cheby1 HP passes 10 kHz within ripple",
+              fabs((double)FFTA_BiquadMagnitudeDb(&c, 10000.0f)) <= 0.51);
+    } else {
+        check("R690 M-2: cheby1 HP order 6 designs", 0);
+    }
+}
+
+/* M-3: band-pass was a low-pass cascaded with a high-pass (edges came
+ * out at -4.62 dB, not -3.01) and band-stop was order/2 copies of one
+ * RBJ notch -- which never read `family`, `rippleDb` or `stopDb` at
+ * all, so all four families returned byte-identical filters. */
+static void r690_m3_band_types(void)
+{
+    FFTA_BiquadCascade c;
+    double lo[4], hi[4];
+    int fam;
+    int bp_ok = 1;
+
+    for (fam = 0; fam < 4; ++fam) {
+        if (r690_design(&c, fam, 3, 4u, 900.0f, 1100.0f) != FFTA_OK) {
+            lo[fam] = hi[fam] = 0.0;
+            continue;
+        }
+        lo[fam] = (double)FFTA_BiquadMagnitudeDb(&c, 900.0f);
+        hi[fam] = (double)FFTA_BiquadMagnitudeDb(&c, 1100.0f);
+    }
+    /* the whole point of M-3: the families must now differ */
+    check("R690 M-3: band-stop is family-specific, not one shared notch",
+          fabs(lo[0] - lo[1]) > 1.0 && fabs(lo[0] - lo[2]) > 1.0
+          && fabs(lo[1] - lo[2]) > 1.0);
+    check("R690 M-3: butterworth band-stop edges land on -3.01 dB",
+          fabs(lo[0] + 3.0103) < 0.02 && fabs(hi[0] + 3.0103) < 0.02);
+    check("R690 M-3: cheby1 band-stop edges land on -rippleDb",
+          fabs(lo[1] + 0.5) < 0.02 && fabs(hi[1] + 0.5) < 0.02);
+    check("R690 M-3: cheby2 band-stop edges land on -stopDb",
+          fabs(lo[2] + 40.0) < 0.05 && fabs(hi[2] + 40.0) < 0.05);
+
+    /* band-pass edges, every family */
+    for (fam = 0; fam < 4; ++fam) {
+        double a, b;
+        if (r690_design(&c, fam, 2, 4u, 900.0f, 1100.0f) != FFTA_OK) {
+            bp_ok = 0;
+            break;
+        }
+        a = (double)FFTA_BiquadMagnitudeDb(&c, 900.0f);
+        b = (double)FFTA_BiquadMagnitudeDb(&c, 1100.0f);
+        if (fam == 1) {           /* cheby1: ripple edge */
+            if (fabs(a + 0.5) > 0.02 || fabs(b + 0.5) > 0.02) bp_ok = 0;
+        } else if (fam == 2) {    /* cheby2: stop edge */
+            if (fabs(a + 40.0) > 0.05 || fabs(b + 40.0) > 0.05) bp_ok = 0;
+        } else {
+            if (fabs(a + 3.0103) > 0.02 || fabs(b + 3.0103) > 0.02) bp_ok = 0;
+        }
+    }
+    check("R690 M-3: band-pass edges land on each family's own definition",
+          bp_ok);
+
+    if (r690_design(&c, 0, 2, 4u, 900.0f, 1100.0f) == FFTA_OK) {
+        check("R690 M-3: band-pass peaks inside the band",
+              FFTA_BiquadMagnitudeDb(&c, 995.0f) > -0.2f);
+        check("R690 M-3: band-pass rejects a decade below the band",
+              FFTA_BiquadMagnitudeDb(&c, 100.0f) < -40.0f);
+        check("R690 M-3: band-pass rejects a decade above the band",
+              FFTA_BiquadMagnitudeDb(&c, 10000.0f) < -40.0f);
+    } else {
+        check("R690 M-3: butterworth band-pass order 4 designs", 0);
+    }
+    if (r690_design(&c, 0, 3, 4u, 900.0f, 1100.0f) == FFTA_OK) {
+        check("R690 M-3: band-stop notches the band centre",
+              FFTA_BiquadMagnitudeDb(&c, 995.0f) < -40.0f);
+        check("R690 M-3: band-stop passes DC",
+              fabs((double)FFTA_BiquadMagnitudeDb(&c, 10.0f)) < 0.05);
+        check("R690 M-3: band-stop passes Nyquist-side content",
+              fabs((double)FFTA_BiquadMagnitudeDb(&c, 16000.0f)) < 0.05);
+    } else {
+        check("R690 M-3: butterworth band-stop order 4 designs", 0);
+    }
+
+    /* `order` is the TOTAL for band types; an odd request is rounded
+     * down to the pair count actually built and echoed back honestly. */
+    if (r690_design(&c, 0, 2, 5u, 900.0f, 1100.0f) == FFTA_OK) {
+        check("R690 M-3: odd band order echoes the even order really built",
+              c.order == 4u && c.stages == 2u);
+    } else {
+        check("R690 M-3: odd band order designs", 0);
+    }
+    if (r690_design(&c, 0, 2, 16u, 900.0f, 1100.0f) == FFTA_OK) {
+        check("R690 M-3: order 16 band-pass fills all 8 stages",
+              c.order == 16u && c.stages == 8u
+              && fabs((double)FFTA_BiquadMagnitudeDb(&c, 900.0f) + 3.0103) < 0.02);
+    } else {
+        check("R690 M-3: order 16 band-pass designs", 0);
+    }
+}
+
+/* The designer must reject what it cannot build instead of quietly
+ * substituting something else -- an unknown family used to fall
+ * through to Butterworth. */
+static void r690_rejections(void)
+{
+    FFTA_BiquadCascade c;
+    FFTA_IirSpec d;
+
+    memset(&d, 0, sizeof d);
+    check("R690: NULL spec is rejected",
+          FFTA_IirDesign(NULL, &c) == FFTA_ERR_NULL);
+    check("R690: NULL cascade is rejected",
+          FFTA_IirDesign(&d, NULL) == FFTA_ERR_NULL);
+    check("R690: order 0 is rejected",
+          r690_design(&c, 0, 0, 0u, 1000.0f, 0.0f) == FFTA_ERR_BAD_CONFIG);
+    check("R690: order 17 is rejected",
+          r690_design(&c, 0, 0, 17u, 1000.0f, 0.0f) == FFTA_ERR_BAD_CONFIG);
+    check("R690: an out-of-range family is rejected, not treated as butterworth",
+          r690_design(&c, 4, 0, 4u, 1000.0f, 0.0f) == FFTA_ERR_BAD_CONFIG);
+    check("R690: an out-of-range response is rejected",
+          r690_design(&c, 0, 4, 4u, 1000.0f, 0.0f) == FFTA_ERR_BAD_CONFIG);
+    check("R690: a cutoff at Nyquist is rejected",
+          r690_design(&c, 0, 0, 4u, 24000.0f, 0.0f) == FFTA_ERR_BAD_CONFIG);
+    check("R690: a band with f2 <= f1 is rejected",
+          r690_design(&c, 0, 2, 4u, 1100.0f, 900.0f) == FFTA_ERR_BAD_CONFIG);
+    check("R690: bessel above the tabulated order 8 is UNSUPPORTED",
+          r690_design(&c, 3, 0, 9u, 1000.0f, 0.0f) == FFTA_ERR_UNSUPPORTED);
+    check("R690: bessel band order 16 is fine (prototype order is 8)",
+          r690_design(&c, 3, 2, 16u, 900.0f, 1100.0f) == FFTA_OK);
+}
+
+/* Nothing in the rewrite may disturb the RBJ helpers or A-weighting:
+ * they never went through the analog prototype path. */
+static void r690_unchanged_helpers(void)
+{
+    FFTA_BiquadCascade c;
+
+    FFTA_BiquadLowPass(&c, 48000.0f, 1000.0f, 0.70710678f);
+    check("R690 control: RBJ low-pass still -3.01 dB at its corner",
+          fabs((double)FFTA_BiquadMagnitudeDb(&c, 1000.0f) + 3.0103) < 0.01);
+    FFTA_BiquadHighPass(&c, 48000.0f, 1000.0f, 0.70710678f);
+    check("R690 control: RBJ high-pass still -3.01 dB at its corner",
+          fabs((double)FFTA_BiquadMagnitudeDb(&c, 1000.0f) + 3.0103) < 0.01);
+
+    if (FFTA_IirAWeighting(&c, 48000.0f) == FFTA_OK) {
+        check("R690 control: A-weighting still 0 dB at 1 kHz",
+              fabs((double)FFTA_BiquadMagnitudeDb(&c, 1000.0f)) < 0.01);
+        check("R690 control: A-weighting still -26.2 dB at 63 Hz",
+              fabs((double)FFTA_BiquadMagnitudeDb(&c, 63.0f) + 26.2) < 0.3);
+    } else {
+        check("R690 control: A-weighting designs", 0);
+    }
+    if (FFTA_IirMainsNotch(&c, 48000.0f, 50.0f, 3u, 35.0f) == FFTA_OK) {
+        check("R690 control: mains notch still cuts 50 Hz and passes 1 kHz",
+              FFTA_BiquadMagnitudeDb(&c, 50.0f) < -25.0f
+              && fabs((double)FFTA_BiquadMagnitudeDb(&c, 1000.0f)) < 0.05);
+    } else {
+        check("R690 control: mains notch designs", 0);
+    }
+}
+
+/* A designed cascade has to be usable, not merely measurable: run
+ * real samples through it and confirm the steady-state amplitude
+ * matches what the magnitude helper promised. */
+static void r690_time_domain(void)
+{
+    FFTA_BiquadCascade c;
+    double peak = 0.0, predicted, measured;
+    uint32_t i;
+
+    if (r690_design(&c, 0, 2, 4u, 900.0f, 1100.0f) != FFTA_OK) {
+        check("R690: band-pass designs for the time-domain run", 0);
+        return;
+    }
+    FFTA_BiquadReset(&c);
+    for (i = 0u; i < 48000u; ++i) {
+        const double t = (double)i / 48000.0;
+        const float x = (float)sin(2.0 * 3.14159265358979323846 * 995.0 * t);
+        const float y = FFTA_BiquadProcessSample(&c, x);
+        if (i > 24000u && fabs((double)y) > peak) peak = fabs((double)y);
+    }
+    predicted = pow(10.0, (double)FFTA_BiquadMagnitudeDb(&c, 995.0f) / 20.0);
+    measured = peak;
+    check("R690: streamed band-pass output matches the magnitude helper",
+          fabs(measured - predicted) < 0.02);
+    check("R690: streamed band-pass output is finite and non-trivial",
+          measured > 0.5 && measured < 1.5);
+}
+
+static void r690_checks(void)
+{
+    r690_m1_cheby2_stopband();
+    r690_m2_highpass_poles();
+    r690_m3_band_types();
+    r690_rejections();
+    r690_unchanged_helpers();
+    r690_time_domain();
+}
+
 static void c1_checks(void)
 {
     FFTA_Result rr;
@@ -913,6 +1232,7 @@ int main(void)
 
     c1_checks();
     r689_checks();
+    r690_checks();
 
     printf("\nfirmware/enf FFTA parity tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;

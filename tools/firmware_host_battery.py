@@ -63,7 +63,11 @@ RUN_SH = os.path.join(TESTS, "run.sh")
 # RATCHET, so raise them when a round adds assertions and never lower them
 # to make a red run green.
 # R672 (X1): the glue suite's own ratchet.
-GLUE_FLOOR = 47
+# R690: 47 -> 56. The IIR designer's band types used to come back across
+# this ABI as -(10 + FFTA_ERR_UNSUPPORTED); they work now, and the glue
+# suite proves it along with the rippleDb/stopDb defaults that the ABI
+# cannot carry.
+GLUE_FLOOR = 56
 
 EXPECTED = (
     ("firmware/enf host tests", 2, 700),        # plain -O2, then ASan/UBSan
@@ -80,7 +84,13 @@ EXPECTED = (
     # M-8 (NaN config, a memory plan wrapping uint32) all landed here,
     # and ffta_stft.c joined the three parity source lists so M-7 has
     # something to run against.
-    ("firmware/enf FFTA parity tests", 3, 89),
+    # R690 raised it again, 89 -> 129: the IIR designer's M-1 (missing
+    # Chebyshev-II zeros), M-2 (the high-pass kept the low-pass
+    # denominator) and M-3 (band types were a low-pass cascaded with a
+    # high-pass, and a repeated RBJ notch that never read `family`).
+    # Those 40 checks were cross-checked against scipy.signal over
+    # 4 families x 4 responses x orders 1..8 before being written down.
+    ("firmware/enf FFTA parity tests", 3, 129),
     ("firmware/enf port stub tests", 2, 258),   # plain -O2, then ASan/UBSan
 )
 

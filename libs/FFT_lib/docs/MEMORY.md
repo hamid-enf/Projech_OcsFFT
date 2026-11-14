@@ -13,7 +13,7 @@ page is stale. Measured 2026-11-14 with gcc 12 on x86-64.
 
 ## 0. The one-paragraph answer
 
-The library itself costs **92 KB of code, 1.5 KB of const tables and
+The library itself costs **96 KB of code, 1.5 KB of const tables and
 zero bytes of RAM**. All working memory is supplied by you. Budget
 **1 KB of stack** for any call. The only things that get large are
 buffers you size and own yourself, and the two that get dangerous are
@@ -22,8 +22,8 @@ the 2-D image (`N²·8` bytes) and the CWT scalogram.
 ```
           flash                         RAM
   ┌────────────────────┐    ┌──────────────────────────────┐
-  │ .text    92 224 B  │    │ .bss            0 B  ← law   │
-  │ .data     1 520 B  │    │ stack      ≤ 768 B  per call │
+  │ .text    96 380 B  │    │ .bss            0 B  ← law   │
+  │ .data     1 520 B  │    │ stack      ≤ 912 B  per call │
   │ (const tables)     │    │ caller buffers  YOU decide   │
   └────────────────────┘    └──────────────────────────────┘
 ```
@@ -100,7 +100,7 @@ Worst frames, measured with `-fstack-usage -O2`:
 
 | Function | Stack |
 |---|---:|
-| `FFTA_IirDesign` | 768 B |
+| `FFTA_IirDesign` | 800 B + 112 B callee = **912 B** |
 | `FFTA_ComputeMetricsF32` | 464 B |
 | `FFTA_MfccF32` | 336 B |
 | `FFTA_EasyFilter` | 304 B |
@@ -113,6 +113,19 @@ Worst frames, measured with `-fstack-usage -O2`:
 **Budget 1 KB of stack per FFTA call.** Nothing recurses, so frames do
 not nest beyond two levels inside the library.
 
+`FFTA_IirDesign` is the one that actually approaches the budget, and
+it is the only entry above where the number is a PATH total rather
+than a single frame: it calls `split_roots` for band types, so the
+deepest path is 800 + 112 B. Almost all of it is one object, the
+zero-pole-gain working set (`4 x 16` doubles = 512 B), which has to
+stay live across the whole design. That object is pinned by a
+compile-time assertion in `ffta_iir.c` -- raising `IIR_MAXROOT` past
+what order 16 needs fails the build instead of quietly overflowing a
+task stack. If you are running FFTA on a 1 KB task stack, design
+filters from a thread that has room and copy the finished cascade:
+the cascade itself is small and `FFTA_BiquadProcessSample` needs
+8 B.
+
 `FFTA_MfccF32` holds a 64-entry mel energy array on the stack; if you
 raise `FFTA_MEL_MAX_FILTERS` you raise that frame directly.
 
@@ -123,7 +136,7 @@ Relative weight at `-Os`, host x86-64. Thumb-2 figures will differ and
 
 | Module | text | Module | text |
 |---|---:|---|---:|
-| `ffta_iir` | 9 475 | `ffta_emc` | 3 160 |
+| `ffta_iir` | 12 744 | `ffta_emc` | 3 160 |
 | `ffta_power` | 6 179 | `ffta_drive` | 3 027 |
 | `ffta_easy` | 4 944 | `ffta_machine` | 2 909 |
 | `ffta_fir` | 4 812 | `ffta_fft2` | 2 706 |
@@ -133,10 +146,16 @@ Relative weight at `-Os`, host x86-64. Thumb-2 figures will differ and
 | `ffta_features` | 3 409 | `ffta_psd` | 1 938 |
 | `ffta_xspectrum` | 3 283 | `ffta_fft_complex` | 1 264 |
 | `ffta_tone` | 3 225 | `ffta_fft_ref_f32` | 1 012 |
-| | | **all 41 units** | **92 224** |
+| | | **all 41 units** | **96 380** |
+
+`ffta_iir` grew 9 475 -> 12 744 B in R690, when the designer stopped
+approximating: it now carries the analog ZEROS as well as the poles
+and does real LP->HP/BP/BS transformations instead of cascading a
+low-pass with a high-pass and repeating one notch. That is 3.3 KB for
+four filter families that previously returned the wrong filter.
 
 The linker drops what you do not call. A firmware that only uses
-`ffta_fft` + `ffta_window` + `ffta_psd` links roughly 7 KB, not 92 KB.
+`ffta_fft` + `ffta_window` + `ffta_psd` links roughly 7 KB, not 96 KB.
 
 ## 5. The `.data` that looks like a bug and is not
 
