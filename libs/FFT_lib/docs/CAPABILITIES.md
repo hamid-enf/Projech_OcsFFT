@@ -47,7 +47,7 @@ radix-2 outside that. Non-power-of-two is deliberate — see U-6.
 
 | Capability | Entry point |
 |---|---|
-| IIR design: Butterworth, Chebyshev I/II, elliptic, Bessel | `FFTA_IirDesign` with `FFTA_IirSpec` |
+| IIR design: Butterworth, Chebyshev I/II, Bessel (NOT elliptic) | `FFTA_IirDesign` with `FFTA_IirSpec` |
 | Biquad cascade runtime | `FFTA_BiquadCascade` (248 B, caller-owned) |
 | Group delay | `FFTA_BiquadGroupDelaySamples` |
 | FIR design by windowing | `FFTA_FirDesign` |

@@ -6,7 +6,7 @@
   "headers": 44,
   "sources": 41,
   "examples": 17,
-  "public_functions": 256,
+  "public_functions": 257,
   "public_structs": 100
  },
  "laws": [
@@ -161,7 +161,8 @@
    "purpose": "CMSIS backend declarations; the .c is an unimplemented template - see UNFINISHED U-4",
    "caller_owned_memory": "",
    "includes": [
-    "ffta_fft.h"
+    "ffta_fft.h",
+    "ffta_status.h"
    ],
    "function_count": 1,
    "functions": [
@@ -577,7 +578,7 @@
     "ffta_status.h",
     "ffta_types.h"
    ],
-   "function_count": 14,
+   "function_count": 15,
    "functions": [
     {
      "name": "FFTA_DbuVRmsFromDbVPeak",
@@ -588,6 +589,11 @@
      "name": "FFTA_DbuVRmsFromAmplitude",
      "returns": "float",
      "args": "float amplitudePeak, float correctionDb"
+    },
+    {
+     "name": "FFTA_CisprBandTimes",
+     "returns": "FFTA_Status",
+     "args": "FFTA_CisprBand band, float* chargeMs, float* dischargeMs"
     },
     {
      "name": "FFTA_CisprInit",
@@ -662,6 +668,10 @@
     "FFTA_CISPR_A_DISCHARGE_MS",
     "FFTA_CISPR_BCD_CHARGE_MS",
     "FFTA_CISPR_BCD_DISCHARGE_MS",
+    "FFTA_CISPR_B_CHARGE_MS",
+    "FFTA_CISPR_B_DISCHARGE_MS",
+    "FFTA_CISPR_CD_CHARGE_MS",
+    "FFTA_CISPR_CD_DISCHARGE_MS",
     "FFTA_EMC_H",
     "FFTA_LIMIT_MAX_POINTS",
     "FFTA_PEAK_TO_RMS_DB"
@@ -933,7 +943,8 @@
    "purpose": "low/high/band pass and notch applied IN the spectrum",
    "caller_owned_memory": "",
    "includes": [
-    "ffta_mask.h"
+    "ffta_mask.h",
+    "ffta_status.h"
    ],
    "function_count": 5,
    "functions": [
@@ -1261,7 +1272,8 @@
    "caller_owned_memory": "",
    "includes": [
     "ffta_fft.h",
-    "ffta_mask.h"
+    "ffta_mask.h",
+    "ffta_status.h"
    ],
    "function_count": 3,
    "functions": [
@@ -1297,7 +1309,7 @@
     "src/ffta_iir.c"
    ],
    "source": "src/ffta_iir.c",
-   "purpose": "Butterworth/Chebyshev/elliptic IIR design + biquads",
+   "purpose": "Butterworth/Chebyshev I-II/Bessel IIR design + biquads",
    "caller_owned_memory": "FFTA_BiquadCascade (248 B), caller-owned",
    "includes": [
     "ffta_status.h"
@@ -1667,6 +1679,7 @@
     "FFTA_MEMORY_H"
    ],
    "calls_modules": [
+    "ffta_math",
     "ffta_spectrum"
    ]
   },
@@ -2098,7 +2111,8 @@
    "purpose": "delete, zero or replace bin ranges",
    "caller_owned_memory": "",
    "includes": [
-    "ffta_mask.h"
+    "ffta_mask.h",
+    "ffta_status.h"
    ],
    "function_count": 4,
    "functions": [
@@ -2697,6 +2711,11 @@
    "defined_in": "src/ffta_power.c",
    "calls": []
   },
+  "FFTA_CisprBandTimes": {
+   "module": "ffta_emc",
+   "defined_in": "src/ffta_emc.c",
+   "calls": []
+  },
   "FFTA_CisprFeedDb": {
    "module": "ffta_emc",
    "defined_in": "src/ffta_emc.c",
@@ -2710,7 +2729,9 @@
   "FFTA_CisprInit": {
    "module": "ffta_emc",
    "defined_in": "src/ffta_emc.c",
-   "calls": []
+   "calls": [
+    "FFTA_CisprBandTimes"
+   ]
   },
   "FFTA_CisprReset": {
    "module": "ffta_emc",
@@ -3401,6 +3422,7 @@
    "module": "ffta_memory",
    "defined_in": "src/ffta_memory.c",
    "calls": [
+    "FFTA_IsPowerOfTwo",
     "FFTA_OneSidedLength"
    ]
   },
@@ -3486,9 +3508,7 @@
   "FFTA_IirDesign": {
    "module": "ffta_iir",
    "defined_in": "src/ffta_iir.c",
-   "calls": [
-    "FFTA_BiquadNotch"
-   ]
+   "calls": []
   },
   "FFTA_IirMainsNotch": {
    "module": "ffta_iir",
@@ -4088,6 +4108,7 @@
   "FFTA_ChangeBinAmplitudeF32": "ffta_spectrum_edit",
   "FFTA_ChangeBinPhaseF32": "ffta_spectrum_edit",
   "FFTA_CheckHarmonicLimits": "ffta_power",
+  "FFTA_CisprBandTimes": "ffta_emc",
   "FFTA_CisprFeedDb": "ffta_emc",
   "FFTA_CisprFeedLinear": "ffta_emc",
   "FFTA_CisprInit": "ffta_emc",

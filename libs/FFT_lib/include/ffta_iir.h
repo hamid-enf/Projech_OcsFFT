@@ -171,6 +171,12 @@ FFTA_Status FFTA_IirAWeighting(FFTA_BiquadCascade* c, float fs);
 
 /* ---- run --------------------------------------------------------- */
 void FFTA_BiquadReset(FFTA_BiquadCascade* c);
+
+/* Returns 0 for a NULL cascade. This is the library's only per-sample
+ * entry point with no status to return, so the refusal has to be in
+ * the value: a mis-wired filter goes silent rather than taking the
+ * process down. Every other NULL argument in the public surface
+ * already comes back as FFTA_ERR_NULL. */
 float FFTA_BiquadProcessSample(FFTA_BiquadCascade* c, float x);
 FFTA_Status FFTA_BiquadProcessBlock(FFTA_BiquadCascade* c, const float* in,
                                     float* out, uint32_t length);

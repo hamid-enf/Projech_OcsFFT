@@ -38,6 +38,7 @@
 #include "ffta_status.h"
 #include "ffta_config.h"
 #include "ffta_window.h"
+#include "ffta_iir.h"
 #include "ffta_psd.h"
 #include "ffta_power.h"
 #include "ffta_iir.h"
@@ -67,6 +68,20 @@ typedef struct {
     float    enbwBins;
     uint32_t bins;                /* fftSize/2 + 1                     */
     bool     initialized;
+
+    /* Scratch for FFTA_EasyFilter's one-shot designs.
+     *
+     * It lives here rather than on FFTA_EasyFilter's stack for the
+     * same reason every other working buffer in this library is
+     * caller-owned: the stack is the one resource the caller cannot
+     * size. A FFTA_BiquadCascade is 248 B, and stacking it directly
+     * under FFTA_IirDesign took the measured path to 1216 B, past the
+     * 1 KB rule that docs/MEMORY.md states -- see tools/
+     * ffta_stack_budget.py, which now fails the build if that
+     * happens again. FFTA_EasyFilterCausal still takes the caller's
+     * own cascade, because a streaming filter's state belongs to the
+     * stream, not to the analyzer. */
+    FFTA_BiquadCascade filterScratch;
 } FFTA_Easy;
 
 /* Bytes needed for a given transform size. */

@@ -13,7 +13,7 @@ page is stale. Measured 2026-11-14 with gcc 12 on x86-64.
 
 ## 0. The one-paragraph answer
 
-The library itself costs **96 KB of code, 1.5 KB of const tables and
+The library itself costs **97 KB of code, 1.5 KB of const tables and
 zero bytes of RAM**. All working memory is supplied by you. Budget
 **1 KB of stack** for any call. The only things that get large are
 buffers you size and own yourself, and the two that get dangerous are
@@ -22,7 +22,7 @@ the 2-D image (`N²·8` bytes) and the CWT scalogram.
 ```
           flash                         RAM
   ┌────────────────────┐    ┌──────────────────────────────┐
-  │ .text    96 380 B  │    │ .bss            0 B  ← law   │
+  │ .text    96 745 B  │    │ .bss            0 B  ← law   │
   │ .data     1 520 B  │    │ stack      ≤ 912 B  per call │
   │ (const tables)     │    │ caller buffers  YOU decide   │
   └────────────────────┘    └──────────────────────────────┘
@@ -50,7 +50,7 @@ module uses exactly one of them:
   PATTERN B — caller-owned state struct
   ────────────────────────────────────────────────────────────
   you declare a struct, pass its address to Init, keep it alive.
-      FFTA_Easy (104 B)        + arena you size
+      FFTA_Easy (352 B)        + arena you size
       FFTA_BiquadCascade (248 B)
       FFTA_XSpectrum (40 B)    + 3 arrays you size
       FFTA_CisprDetector (48 B)
@@ -96,27 +96,43 @@ rather than a wrapped small number; check it.
 
 ## 3. Stack
 
-Worst frames, measured with `-fstack-usage -O2`:
+What matters on an MCU is not the worst FRAME, it is the worst
+**call path**. `tools/ffta_stack_budget.py` measures those: it
+compiles every source with `-fstack-usage`, reads the call edges back
+out of the objects with `objdump` (so the graph comes from generated
+code, not from grepping source), walks for the deepest chain, and
+fails the build if anything exceeds the budget or if any cycle
+exists. Worst paths at `-O2`, host GCC:
 
-| Function | Stack |
+| Path | Stack |
 |---|---:|
-| `FFTA_IirDesign` | 800 B + 112 B callee = **912 B** |
-| `FFTA_ComputeMetricsF32` | 464 B |
-| `FFTA_MfccF32` | 336 B |
-| `FFTA_EasyFilter` | 304 B |
-| `FFTA_DtmfDetectF32` | 272 B |
-| `FFTA_FirDesign` | 256 B |
-| `FFTA_IecHarmonicGroupsF32` | 240 B |
-| `FFTA_OctaveAnalyzeF32` | 208 B |
-| `FFTA_ZoomSpectrumF32` | 192 B |
+| `FFTA_EasyFilter`/`Causal` → `easy_build` → `FFTA_IirDesign` → `split_roots` | **960 B** |
+| `FFTA_IirDesign` → `split_roots` | 912 B |
+| `FFTA_ProcessF32` → `FFTA_ComputeMetricsF32` → `FFTA_CrestFactorF32` | 544 B |
+| `FFTA_ExportMagnitudeCsv` → `write_fmt` | 512 B |
+| `FFTA_MfccF32` → `FFTA_Dct2F32` | 448 B |
+| `FFTA_EasyNoiseDensity` → `FFTA_WelchPsdF32` → `FFTA_CreateWindowF32` → `FFTA_BesselI0F32` | 448 B |
+| `FFTA_FirDesign` → `FFTA_CreateWindowF32` → `FFTA_BesselI0F32` | 432 B |
 
-**Budget 1 KB of stack per FFTA call.** Nothing recurses, so frames do
-not nest beyond two levels inside the library.
+**Budget 1 KB of stack per FFTA call.** Nothing recurses — and that
+is now checked rather than asserted. Both halves of this rule had
+been broken before anything measured them: the v3 IIR designer called
+**itself** to build band types (two designer frames, a 1120 B path),
+and R690's first replacement sized its root working set for 32 roots
+and reached 2352 B in a single frame. The designer is iterative as of
+R690 and the gate has been run against that old revision to confirm
+it reports both the cycle and the over-budget path.
 
-`FFTA_IirDesign` is the one that actually approaches the budget, and
-it is the only entry above where the number is a PATH total rather
-than a single frame: it calls `split_roots` for band types, so the
-deepest path is 800 + 112 B. Almost all of it is one object, the
+The margin on the worst path is 64 B. That is deliberate rather than
+comfortable: `FFTA_EasyFilter` used to stack a whole 248 B
+`FFTA_BiquadCascade` that it threw away at the end of the call, and
+R691 moved it into `FFTA_Easy.filterScratch` — caller-owned, like
+every other working buffer here. `FFTA_Easy` grew 104 → 352 B as a
+result, which is the right trade: the caller can size its own struct,
+it cannot size your stack.
+
+`FFTA_IirDesign` is the one that actually approaches the budget.
+Almost all of its 800 B frame is one object, the
 zero-pole-gain working set (`4 x 16` doubles = 512 B), which has to
 stay live across the whole design. That object is pinned by a
 compile-time assertion in `ffta_iir.c` -- raising `IIR_MAXROOT` past
@@ -136,7 +152,7 @@ Relative weight at `-Os`, host x86-64. Thumb-2 figures will differ and
 
 | Module | text | Module | text |
 |---|---:|---|---:|
-| `ffta_iir` | 12 744 | `ffta_emc` | 3 160 |
+| `ffta_iir` | 12 753 | `ffta_emc` | 3 160 |
 | `ffta_power` | 6 179 | `ffta_drive` | 3 027 |
 | `ffta_easy` | 4 944 | `ffta_machine` | 2 909 |
 | `ffta_fir` | 4 812 | `ffta_fft2` | 2 706 |
@@ -146,16 +162,16 @@ Relative weight at `-Os`, host x86-64. Thumb-2 figures will differ and
 | `ffta_features` | 3 409 | `ffta_psd` | 1 938 |
 | `ffta_xspectrum` | 3 283 | `ffta_fft_complex` | 1 264 |
 | `ffta_tone` | 3 225 | `ffta_fft_ref_f32` | 1 012 |
-| | | **all 41 units** | **96 380** |
+| | | **all 41 units** | **96 745** |
 
-`ffta_iir` grew 9 475 -> 12 744 B in R690, when the designer stopped
+`ffta_iir` grew 9 475 -> 12 753 B in R690/R691, when the designer stopped
 approximating: it now carries the analog ZEROS as well as the poles
 and does real LP->HP/BP/BS transformations instead of cascading a
 low-pass with a high-pass and repeating one notch. That is 3.3 KB for
 four filter families that previously returned the wrong filter.
 
 The linker drops what you do not call. A firmware that only uses
-`ffta_fft` + `ffta_window` + `ffta_psd` links roughly 7 KB, not 96 KB.
+`ffta_fft` + `ffta_window` + `ffta_psd` links roughly 7 KB, not 97 KB.
 
 ## 5. The `.data` that looks like a bug and is not
 
@@ -183,7 +199,8 @@ next agent does not chase it either.
 | `FFTA_HarmonicCompliance` | 1 148 B |
 
 All three are report structs with fixed harmonic arrays inside. Total
-across all 100 public structs is 7 396 B. On a 2 KB RTOS task stack,
+across all 100 public structs is 7 644 B (R691 moved
+FFTA_EasyFilter's throwaway cascade into FFTA_Easy, +248 B). On a 2 KB RTOS task stack,
 declaring `FFTA_PowerQuality` as a local is an overflow.
 
 ## 7. Known memory hazards

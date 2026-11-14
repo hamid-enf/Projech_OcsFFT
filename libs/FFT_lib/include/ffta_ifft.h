@@ -1,6 +1,7 @@
 #ifndef FFTA_IFFT_H
 #define FFTA_IFFT_H
 
+#include "ffta_status.h"
 #include "ffta_fft.h"
 #include "ffta_mask.h"
 

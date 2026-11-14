@@ -8,7 +8,7 @@ whole family around them: windows, PSD, filters, time-frequency,
 two-channel analysis, detection, and about a dozen domain layers built
 on top (power quality, machinery, EMC, acoustics, radar, speech).
 
-- **44 headers · 41 sources · 17 examples · 256 public functions · 100 public structs**
+- **44 headers · 41 sources · 17 examples · 257 public functions · 100 public structs**
 - C99, no heap, no mutable globals, no dynamic dispatch unless you ask
 - builds clean under `-std=c99 -Wall -Wextra -Werror -O2`
 - host-verified; **ARM cross-compilation has never been run** (see

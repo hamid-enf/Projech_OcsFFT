@@ -45,8 +45,20 @@ void FFTA_BiquadReset(FFTA_BiquadCascade* c)
 
 float FFTA_BiquadProcessSample(FFTA_BiquadCascade* c, float x)
 {
-    float y = x * c->gain;
-    for (uint32_t i = 0; i < c->stages; ++i) {
+    float y;
+    uint32_t i;
+
+    /* A NULL probe over all 256 public functions found exactly one
+     * crash in the library, and it was here: this is the only
+     * per-sample entry point with no status to return, so it used to
+     * dereference `c` immediately. Returning 0 costs one predictable
+     * branch per sample -- the loop below already reloads c->stages
+     * every iteration -- and it means a mis-wired filter produces
+     * silence instead of taking the process down. */
+    if (!c) return 0.0f;
+
+    y = x * c->gain;
+    for (i = 0; i < c->stages; ++i) {
         FFTA_Biquad* s = &c->stage[i];
         const float in = y;
         y = s->b0 * in + s->z1;

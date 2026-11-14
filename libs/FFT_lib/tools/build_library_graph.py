@@ -69,7 +69,7 @@ PURPOSE = {
     "ffta_psd": "Welch PSD, averaging, one-sided scaling",
     "ffta_power": "amplitude/power/dB conversion and normalisation",
     "ffta_easy": "one-call spectrum for callers who want no setup",
-    "ffta_iir": "Butterworth/Chebyshev/elliptic IIR design + biquads",
+    "ffta_iir": "Butterworth/Chebyshev I-II/Bessel IIR design + biquads",
     "ffta_fir": "FIR design by windowing, tap estimation",
     "ffta_stft": "framing, hop, overlap; FFTA_STFT_FRAME_READY",
     "ffta_cwt": "continuous wavelet transform, Morlet scalogram",

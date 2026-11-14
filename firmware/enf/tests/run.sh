@@ -75,6 +75,9 @@ FFTA_SRC="../../../libs/FFT_lib/src"
     $FFTA_SRC/ffta_octave.c $FFTA_SRC/ffta_features.c \
     $FFTA_SRC/ffta_detect.c $FFTA_SRC/ffta_fft2.c \
     $FFTA_SRC/ffta_stft.c \
+    $FFTA_SRC/ffta_average.c $FFTA_SRC/ffta_export.c \
+    $FFTA_SRC/ffta_fft_fixed.c $FFTA_SRC/ffta_filter.c \
+    $FFTA_SRC/ffta_fixed_point.c $FFTA_SRC/ffta_spectrum_edit.c \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
     ../enf_ctl.c ../enf_logic_decode.c ../enf_device.c ../enf_fft.c ../enf_fft_engine.c ../enf_prof.c \
     ../enf_dac.c ../enf_pwm.c ../enf_logic.c \
@@ -123,6 +126,9 @@ if "$CC" -std=c99 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined \
     $FFTA_SRC/ffta_octave.c $FFTA_SRC/ffta_features.c \
     $FFTA_SRC/ffta_detect.c $FFTA_SRC/ffta_fft2.c \
     $FFTA_SRC/ffta_stft.c \
+    $FFTA_SRC/ffta_average.c $FFTA_SRC/ffta_export.c \
+    $FFTA_SRC/ffta_fft_fixed.c $FFTA_SRC/ffta_filter.c \
+    $FFTA_SRC/ffta_fixed_point.c $FFTA_SRC/ffta_spectrum_edit.c \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
     ../enf_ctl.c ../enf_logic_decode.c ../enf_device.c ../enf_fft.c \
     ../enf_fft_engine.c ../enf_prof.c \
@@ -169,6 +175,9 @@ FFTA_BK="../../../libs/FFT_lib/backends/cmsis"
     $FFTA_SRC/ffta_octave.c $FFTA_SRC/ffta_features.c \
     $FFTA_SRC/ffta_detect.c $FFTA_SRC/ffta_fft2.c \
     $FFTA_SRC/ffta_stft.c \
+    $FFTA_SRC/ffta_average.c $FFTA_SRC/ffta_export.c \
+    $FFTA_SRC/ffta_fft_fixed.c $FFTA_SRC/ffta_filter.c \
+    $FFTA_SRC/ffta_fixed_point.c $FFTA_SRC/ffta_spectrum_edit.c \
     "$FFTA_BK/ffta_backend_cmsis_rfft_f32.c" \
     "$CMSIS/Source/TransformFunctions/arm_rfft_fast_f32.c" \
     "$CMSIS/Source/TransformFunctions/arm_rfft_fast_init_f32.c" \

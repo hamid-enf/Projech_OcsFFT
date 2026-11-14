@@ -1,6 +1,7 @@
 #ifndef FFTA_SPECTRUM_EDIT_H
 #define FFTA_SPECTRUM_EDIT_H
 
+#include "ffta_status.h"
 #include "ffta_mask.h"
 
 #ifdef __cplusplus

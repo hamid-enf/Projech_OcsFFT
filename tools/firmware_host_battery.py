@@ -90,7 +90,12 @@ EXPECTED = (
     # high-pass, and a repeated RBJ notch that never read `family`).
     # Those 40 checks were cross-checked against scipy.signal over
     # 4 families x 4 responses x orders 1..8 before being written down.
-    ("firmware/enf FFTA parity tests", 3, 129),
+    # R691: 129 -> 169. The fixed-point helpers (M-6: four kinds of
+    # undefined behaviour, three of which produced a plausible number
+    # at -O2) and the one NULL crash in the public surface (m-5).
+    # These need the sanitizer build to mean anything, which is why
+    # they live here rather than in a plain unit test.
+    ("firmware/enf FFTA parity tests", 3, 169),
     ("firmware/enf port stub tests", 2, 258),   # plain -O2, then ASan/UBSan
 )
 

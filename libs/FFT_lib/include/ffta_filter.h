@@ -1,6 +1,7 @@
 #ifndef FFTA_FILTER_H
 #define FFTA_FILTER_H
 
+#include "ffta_status.h"
 #include "ffta_mask.h"
 
 #ifdef __cplusplus

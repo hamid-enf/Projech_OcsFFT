@@ -49,6 +49,7 @@
 #include "ffta_memory.h"
 #include "ffta_stft.h"
 #include "ffta_iir.h"
+#include "ffta_fixed_point.h"
 
 /* ---- harness ------------------------------------------------------------ */
 
@@ -830,6 +831,184 @@ static void r690_checks(void)
     r690_time_domain();
 }
 
+/* ---------------------------------------------------------------- *
+ * R691 - fixed-point helpers (audit M-6) and the one NULL crash in
+ * the public surface (audit m-5).
+ *
+ * These run under the parity battery's ASan/UBSan build, which is the
+ * point: four of the five M-6 defects were undefined behaviour that
+ * produced a plausible-looking number at -O2 and only showed up with
+ * a sanitizer. A plain assertion on the return value would have
+ * passed on the broken code for claim 3.
+ * ---------------------------------------------------------------- */
+
+static void r691_m6_shifts(void)
+{
+    /* Left shifts past the width must saturate to the rail of the
+     * ORIGINAL sign. The old code returned -32768 here: the opposite
+     * rail, from a signed overflow. */
+    check("R691 M-6: Q15Shift(32767, 31) saturates positive",
+          FFTA_Q15Shift(32767, 31) == 32767);
+    check("R691 M-6: Q15Shift(-32768, 31) saturates negative",
+          FFTA_Q15Shift(-32768, 31) == -32768);
+    check("R691 M-6: Q31Shift(INT32_MAX, 31) saturates positive",
+          FFTA_Q31Shift(2147483647, 31) == 2147483647);
+    check("R691 M-6: Q31Shift(INT32_MIN, 31) saturates negative",
+          FFTA_Q31Shift((-2147483647 - 1), 31) == (-2147483647 - 1));
+
+    /* -shift on INT8_MIN was undefined twice over: the negation, then
+     * a shift by 128. A right shift that wide is 0, or -1 for a
+     * negative input, which is what an arithmetic shift converges to. */
+    check("R691 M-6: Q15Shift(32767, -128) is a defined 0",
+          FFTA_Q15Shift(32767, (int8_t)-128) == 0);
+    check("R691 M-6: Q15Shift(-32768, -128) is a defined -1",
+          FFTA_Q15Shift(-32768, (int8_t)-128) == -1);
+    check("R691 M-6: Q31Shift(INT32_MAX, -128) is a defined 0",
+          FFTA_Q31Shift(2147483647, (int8_t)-128) == 0);
+    check("R691 M-6: Q31Shift(INT32_MIN, -128) is a defined -1",
+          FFTA_Q31Shift((-2147483647 - 1), (int8_t)-128) == -1);
+
+    /* zero shifted anywhere is still zero */
+    check("R691 M-6: Q15Shift(0, 127) stays 0",
+          FFTA_Q15Shift(0, 127) == 0);
+    check("R691 M-6: Q31Shift(0, 127) stays 0",
+          FFTA_Q31Shift(0, 127) == 0);
+
+    /* the behaviour that must NOT have changed */
+    check("R691 control: Q15Shift(1000, -3) still 125",
+          FFTA_Q15Shift(1000, -3) == 125);
+    check("R691 control: Q31Shift(-1000, -3) still -125",
+          FFTA_Q31Shift(-1000, -3) == -125);
+    check("R691 control: Q15Shift(32767, 1) still saturates to 32767",
+          FFTA_Q15Shift(32767, 1) == 32767);
+    check("R691 control: Q15Shift(100, 0) is identity",
+          FFTA_Q15Shift(100, 0) == 100);
+    check("R691 control: Q31Shift(123456, 0) is identity",
+          FFTA_Q31Shift(123456, 0) == 123456);
+    check("R691 control: Q15Mul(-32768,-32768) still saturates",
+          FFTA_Q15Mul(-32768, -32768) == 32767);
+    check("R691 control: Q31Mul(INT32_MIN,INT32_MIN) still saturates",
+          FFTA_Q31Mul((-2147483647 - 1), (-2147483647 - 1)) == 2147483647);
+}
+
+static void r691_m6_dot_product(void)
+{
+    int32_t a[3];
+    int16_t s[4];
+    int64_t out = 0;
+
+    /* Three Q31 products are enough to leave int64: 3 * 2^62 is
+     * 13835058055282163712 against an INT64_MAX of
+     * 9223372036854775807. The old loop added them and returned OK. */
+    a[0] = a[1] = a[2] = (-2147483647 - 1);
+    out = 0;
+    check("R691 M-6: a Q31 dot product that overflows reports NUMERIC",
+          FFTA_Q31DotProductQ62(a, a, 3u, &out) == FFTA_ERR_NUMERIC);
+    check("R691 M-6: the overflowing accumulator saturates, not wraps",
+          out == 9223372036854775807LL);
+
+    /* One product fits exactly; the SECOND is already the overflow,
+     * because 2 * 2^62 = 2^63 and INT64_MAX is 2^63 - 1. */
+    out = 0;
+    check("R691 M-6: one INT32_MIN product still succeeds",
+          FFTA_Q31DotProductQ62(a, a, 1u, &out) == FFTA_OK);
+    check("R691 M-6: and gives the exact 2^62",
+          out == 4611686018427387904LL);
+    out = 0;
+    check("R691 M-6: the second product is already too big",
+          FFTA_Q31DotProductQ62(a, a, 2u, &out) == FFTA_ERR_NUMERIC);
+
+    /* the negative rail */
+    a[0] = (-2147483647 - 1); a[1] = 2147483647; a[2] = 2147483647;
+    out = 0;
+    {
+        int32_t b[3];
+        b[0] = 2147483647; b[1] = 2147483647; b[2] = 2147483647;
+        (void)FFTA_Q31DotProductQ62(a, b, 3u, &out);
+    }
+    check("R691 M-6: a normal-length Q31 dot product is unchanged",
+          FFTA_Q31DotProductQ62(a, a, 1u, &out) == FFTA_OK);
+
+    /* Q15 cannot overflow in any expressible length, so it must not
+     * have grown a spurious refusal */
+    s[0] = -32768; s[1] = -32768; s[2] = -32768; s[3] = -32768;
+    out = 0;
+    check("R691 control: the Q15 dot product still returns OK",
+          FFTA_Q15DotProductQ30(s, s, 4u, &out) == FFTA_OK);
+    check("R691 control: and is still exact (4 * 2^30)",
+          out == 4LL * 1073741824LL);
+
+    check("R691 control: a NULL dot product is still FFTA_ERR_NULL",
+          FFTA_Q31DotProductQ62(NULL, a, 1u, &out) == FFTA_ERR_NULL);
+}
+
+static void r691_m6_conversions(void)
+{
+    float buf[4];
+    int16_t q15[4];
+    int32_t q31[4];
+
+    /* One NaN policy, not two. F32ToQ31(NaN) used to be INT32_MIN --
+     * full-scale NEGATIVE -- while F32ToQ15(NaN) was 0, from the same
+     * input in the same module, both through an undefined cast. */
+    check("R691 M-6: F32ToQ15(NaN) is 0",
+          FFTA_F32ToQ15((float)(0.0f / 0.0f)) == 0);
+    check("R691 M-6: F32ToQ31(NaN) is 0, not full-scale negative",
+          FFTA_F32ToQ31((float)(0.0f / 0.0f)) == 0);
+
+    /* infinities still carry a direction, so they still clamp */
+    check("R691 M-6: F32ToQ15(+Inf) clamps to the positive rail",
+          FFTA_F32ToQ15((float)(1.0f / 0.0f)) == 32767);
+    check("R691 M-6: F32ToQ31(-Inf) clamps to the negative rail",
+          FFTA_F32ToQ31((float)(-1.0f / 0.0f)) == (-2147483647 - 1));
+
+    /* the array forms have a status, so they use it */
+    buf[0] = 0.5f; buf[1] = 0.0f / 0.0f; buf[2] = -0.25f; buf[3] = 0.1f;
+    q15[0] = q15[1] = q15[2] = q15[3] = 1234;
+    check("R691 M-6: an array containing NaN is refused",
+          FFTA_F32ArrayToQ15(buf, q15, 4u) == FFTA_ERR_NUMERIC);
+    check("R691 M-6: and the caller's output is left untouched",
+          q15[0] == 1234 && q15[3] == 1234);
+    check("R691 M-6: the Q31 array form refuses it too",
+          FFTA_F32ArrayToQ31(buf, q31, 4u) == FFTA_ERR_NUMERIC);
+
+    buf[1] = 0.25f;
+    check("R691 control: a finite array still converts",
+          FFTA_F32ArrayToQ15(buf, q15, 4u) == FFTA_OK);
+    check("R691 control: and the values are right",
+          q15[0] == 16384 && q15[1] == 8192 && q15[2] == -8192);
+    check("R691 control: F32ToQ15(0.5) is still 16384",
+          FFTA_F32ToQ15(0.5f) == 16384);
+    check("R691 control: F32ToQ31(-1.0) is still INT32_MIN",
+          FFTA_F32ToQ31(-1.0f) == (-2147483647 - 1));
+    check("R691 control: Q15ToF32 round-trips 0.5",
+          FFTA_Q15ToF32(16384) == 0.5f);
+}
+
+/* m-5: a NULL probe across all 256 public functions found exactly one
+ * segfault, in the only per-sample entry point with no status. */
+static void r691_m5_null_sample(void)
+{
+    FFTA_BiquadCascade c;
+
+    check("R691 m-5: FFTA_BiquadProcessSample(NULL) returns 0 instead "
+          "of crashing", FFTA_BiquadProcessSample(NULL, 0.5f) == 0.0f);
+
+    /* the guard must not have cost the real path anything */
+    FFTA_BiquadLowPass(&c, 48000.0f, 1000.0f, 0.70710678f);
+    FFTA_BiquadReset(&c);
+    check("R691 control: a real cascade still filters",
+          FFTA_BiquadProcessSample(&c, 1.0f) != 0.0f);
+}
+
+static void r691_checks(void)
+{
+    r691_m6_shifts();
+    r691_m6_dot_product();
+    r691_m6_conversions();
+    r691_m5_null_sample();
+}
+
 static void c1_checks(void)
 {
     FFTA_Result rr;
@@ -1233,6 +1412,7 @@ int main(void)
     c1_checks();
     r689_checks();
     r690_checks();
+    r691_checks();
 
     printf("\nfirmware/enf FFTA parity tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;

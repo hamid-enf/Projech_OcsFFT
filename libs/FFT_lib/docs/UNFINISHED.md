@@ -43,6 +43,7 @@ They are absences and unknowns.
 | U-18 | Capability ledger not updated for 6 new modules | NOT BUILT | S |
 | U-19 | No single-call build script for the library | NOT BUILT | S |
 | U-20 | Examples are not run by any CI gate | NOT BUILT | S |
+| U-21 | Elliptic (Cauer) IIR family | NOT BUILT | M |
 
 S = under a day · M = a few days · L = a project.
 
@@ -208,6 +209,31 @@ across frames — a different kind of module with a different lifetime.
 
 ---
 
+### U-21 — Elliptic (Cauer) IIR is not implemented
+
+`CAPABILITIES.md` and the graph generator's purpose string both
+claimed "elliptic" until R691. They were wrong: `FFTA_IirFamily` has
+only Butterworth, Chebyshev-I, Chebyshev-II and Bessel, and nothing
+in `ffta_iir.c` ever built an elliptic prototype. Worse, an
+out-of-range family value used to return `FFTA_OK` with Butterworth
+coefficients, so asking for the missing family got you a silently
+different filter. R690 made an unknown family `FFTA_ERR_BAD_CONFIG`
+and R691 corrected both prose claims.
+
+What it would take: an elliptic prototype needs Jacobi elliptic
+functions (`sn`, `cn`, `dn`) and the complete elliptic integral
+`K(m)`, usually via the arithmetic-geometric mean. That is real work
+in double precision with no libm support for it, and it is the only
+family whose poles and zeros both depend on two ripple parameters at
+once. The zpk pipeline R690 built (prototype -> frequency
+transformation -> bilinear -> pole-nearest-zero pairing) already
+handles finite zeros, so an elliptic prototype would drop into
+`proto_lowpass` without touching anything downstream.
+
+Why it is not urgent: Chebyshev-II already gives an equiripple stop
+band, and the orders this library supports (<= 16, 8 biquads) are
+where elliptic's advantage is smallest.
+
 ## How to pick up an item
 
 1. Read [`README.md`](README.md) §4 — the five rules that bite.
@@ -217,6 +243,12 @@ across frames — a different kind of module with a different lifetime.
 3. Write the oracle harness **before** the module. Every round that
    found a real bug found it with an independent oracle or a runnable
    example, never with unit tests alone.
-4. Add the `.c` to **both** lists in `firmware/enf/tests/run.sh`.
+4. Add the `.c` to **all three** FFTA source lists in
+   `firmware/enf/tests/run.sh` — there are three parity builds, not
+   two, and a module that no battery compiles is a module no battery
+   can catch. R691 added the last six holdouts, so every one of the
+   41 sources is now built by all three.
 5. Re-run `build_library_graph.py` and `measure_memory.sh`, and update
-   this file.
+   this file. Also run `tools/ffta_stack_budget.py`: it fails the
+   build if your call path exceeds the 1 KB stack law or if anything
+   recurses.

@@ -1,6 +1,7 @@
 #ifndef FFTA_BACKEND_CMSIS_H
 #define FFTA_BACKEND_CMSIS_H
 
+#include "ffta_status.h"
 #include "ffta_fft.h"
 
 #ifdef __cplusplus

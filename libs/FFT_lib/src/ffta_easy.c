@@ -382,10 +382,14 @@ FFTA_Status FFTA_EasyFilter(FFTA_Easy* s, const float* in, float* out,
 {
     if (!s || !s->initialized) return FFTA_ERR_NOT_INITIALIZED;
     if (!in || !out) return FFTA_ERR_NULL;
-    FFTA_BiquadCascade c;
-    const FFTA_Status st = easy_build(s, kind, f1Hz, f2Hz, &c);
-    if (st != FFTA_OK) return st;
-    return FFTA_BiquadProcessBlockZeroPhase(&c, in, out, length);
+    {
+        /* s->filterScratch, not a local: see the note on the field. */
+        const FFTA_Status st = easy_build(s, kind, f1Hz, f2Hz,
+                                          &s->filterScratch);
+        if (st != FFTA_OK) return st;
+        return FFTA_BiquadProcessBlockZeroPhase(&s->filterScratch,
+                                                in, out, length);
+    }
 }
 
 FFTA_Status FFTA_EasyFilterCausal(FFTA_Easy* s, const float* in, float* out,
