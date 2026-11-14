@@ -1,4 +1,4 @@
-﻿// ENF OcsFFT — R681 (B-2): the edge FIFO, the slot table and the scheduler,
+// ENF OcsFFT — R681 (B-2): the edge FIFO, the slot table and the scheduler,
 // brought from the firmware into the product.
 // ---------------------------------------------------------------------------
 // WHAT WAS ALREADY HERE AND WHAT WAS NOT. B-2 lists three firmware ideas as
@@ -109,6 +109,37 @@ namespace Enf.OcsFFT.Core.Capture
             return true;
         }
 
+        /// <summary>Put an edge back at the HEAD, where it came from.
+        ///
+        /// R695b (LA storage audit M3). Pump dequeues an edge before it
+        /// knows whether any slot will take it, and the last unfinished
+        /// slot can refuse after the edge has already left the queue. The
+        /// edge was then simply gone: not delivered, not re-queued, and not
+        /// counted as a drop, because it had never been offered to anyone.
+        ///
+        /// It goes back at the head, not the tail: every decoder reads
+        /// edges in time order, so appending it behind newer edges would
+        /// turn a lost edge into a corrupt stream, which is worse.
+        ///
+        /// Returns false only if the queue filled while the caller held the
+        /// edge -- impossible from Pump, which is single-threaded against
+        /// its own FIFO and has just made room -- and in that case the edge
+        /// IS a genuine drop and is counted as one.</summary>
+        public bool Requeue(LogicEdge edge)
+        {
+            if (_count >= _ring.Length)
+            {
+                _dropped++;
+                return false;
+            }
+            _head--;
+            if (_head < 0) _head = _ring.Length - 1;
+            _ring[_head] = edge;
+            _count++;
+            if (_count > _peak) _peak = _count;
+            return true;
+        }
+
         /// <summary>Drop the queued edges. Deliberately leaves
         /// <see cref="DroppedEdges"/> alone.</summary>
         public void Clear()
@@ -189,12 +220,40 @@ namespace Enf.OcsFFT.Core.Capture
             return _slots[index];
         }
 
+        /// <summary>Slots that are installed, whether or not they have
+        /// finished. This is the occupancy the admission budget asks
+        /// about.</summary>
         public int ActiveSlots
         {
             get
             {
                 int n = 0;
                 for (int i = 0; i < MaxSlots; i++) if (_slots[i] != null) n++;
+                return n;
+            }
+        }
+
+        /// <summary>Slots that can still accept an edge.
+        ///
+        /// R695b (LA storage audit M3). Pump used ActiveSlots to decide
+        /// whether it was worth dequeuing, but ActiveSlots counts finished
+        /// slots too. With every installed slot finished the guard passed,
+        /// an edge was removed from the FIFO, the round-robin skipped every
+        /// slot, and the edge was gone -- not re-queued, not counted in
+        /// DroppedEdges, not counted in EdgesDispatched. The caller saw a
+        /// clean 0 and the edge had simply evaporated.
+        ///
+        /// Pump asks THIS instead; the name and the use now agree.</summary>
+        public int DeliverableSlots
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < MaxSlots; i++)
+                {
+                    LogicDecodeSlot s = _slots[i];
+                    if (s != null && !s.Finished) n++;
+                }
                 return n;
             }
         }
@@ -300,7 +359,10 @@ namespace Enf.OcsFFT.Core.Capture
 
             while (dispatched < PollMaxEdges)
             {
-                if (ActiveSlots == 0) break;
+                // R695b (M3): deliverable, not merely installed -- see
+                // DeliverableSlots. Dequeuing with nowhere to put the edge
+                // destroyed it silently.
+                if (DeliverableSlots == 0) break;
                 LogicEdge edge;
                 if (!_fifo.TryDequeue(out edge)) break;
 
@@ -325,7 +387,19 @@ namespace Enf.OcsFFT.Core.Capture
                     delivered = true;
                     break;
                 }
-                if (!delivered) break;
+                if (!delivered)
+                {
+                    // R695b (M3): the last unfinished slot can refuse mid-pass
+                    // -- deliver() returning false marks it Finished a few
+                    // lines up -- and this edge has already left the queue.
+                    // Give it back rather than dropping it on the floor: it
+                    // was never offered to anybody, so it is not a drop, and
+                    // the next Pump (after a slot is admitted) must still see
+                    // it. Requeue restores it at the HEAD so edge order,
+                    // which every decoder depends on, is preserved.
+                    _fifo.Requeue(edge);
+                    break;
+                }
                 dispatched++;
                 _edgesDispatched++;
 

@@ -973,9 +973,27 @@ namespace Enf.OcsFFT.App.Views
                 // does not exist on this side would be theatre.
                 LogicEdgeFifo fifo = _decodeScheduler.Fifo;
                 fifo.Clear();
+                // R695b (LA storage audit M1): offer EVERY edge. The `break`
+                // that used to sit here left DroppedEdges at 1 no matter how
+                // much was refused -- a 5 M-sample record at 90 % density has
+                // 4 501 477 edges, the queue takes 1 360, and the status line
+                // read "DROPPED 1 edges" while 4 500 117 went unoffered. That
+                // is the exact opposite of the stated purpose three lines up:
+                // the number is meant to be reported rather than inferred.
+                //
+                // This project's own oracle already says so --
+                // tools/mirrors/mirror_r681_edge_engine.py offers 25 edges to
+                // a 10-deep FIFO and asserts accepted == 10, dropped == 15.
+                // The mirror models the FIFO in isolation, so the product's
+                // `break` sat outside its coverage.
+                //
+                // Once the queue is full TryEnqueue is a compare and an
+                // increment, so finishing the walk costs one pass over edges
+                // the census has already materialised -- it does not add a
+                // scan, and it cannot make the queue any fuller.
                 foreach (LogicEdge edge in _edgeStore.ReadEdges())
                 {
-                    if (!fifo.TryEnqueue(edge)) break;   // full: the drop is counted inside
+                    fifo.TryEnqueue(edge);   // refusals are counted inside
                 }
 
                 // LogicFilter.EdgesOfAll is SEAM-aware; the store walks the

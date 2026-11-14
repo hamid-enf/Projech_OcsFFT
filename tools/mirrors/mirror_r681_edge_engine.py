@@ -51,6 +51,8 @@ STORE = os.path.join(CAPTURE, "LogicEdgeStore.cs")
 PYRAMID = os.path.join(CAPTURE, "LogicEdgePyramid.cs")
 SCHEDULER = os.path.join(CAPTURE, "LogicDecodeScheduler.cs")
 SESSION = os.path.join(CAPTURE, "IncrementalDecodeSession.cs")
+WINDOW = os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App", "Views",
+                      "LogicAnalyzerWindow.xaml.cs")
 
 PASSED = [0]
 FAILED = []
@@ -72,6 +74,7 @@ STORE_SRC = read(STORE)
 PYRAMID_SRC = read(PYRAMID)
 SCHEDULER_SRC = read(SCHEDULER)
 SESSION_SRC = read(SESSION)
+WINDOW_SRC = read(WINDOW)
 
 
 def const_of(source, name):
@@ -667,6 +670,94 @@ check(render_body.count("for (int b =") == 1,
 check("_reads++" in render_body,
       "RenderLane no longer counts its bucket reads, so the performance "
       "oracle has nothing to read")
+
+# ----------------------------------------------------------------------
+# R695b -- the gap the LA storage audit found in THIS mirror.
+#
+# Everything above models the FIFO in isolation and offers it every edge,
+# which is why it asserted accepted == 10 and dropped == 15 and passed
+# while the product was reporting a drop count of 1 for four and a half
+# million refused edges. The model was right; nothing checked that the
+# product obeyed it. These checks close that gap by reading the two call
+# sites the model cannot see.
+# ----------------------------------------------------------------------
+
+# M1: the census must OFFER every edge. A `break` on first refusal makes
+# DroppedEdges 1 regardless of how much was lost -- measured at 1 against
+# a real 4 500 117 on a 5 M-sample record at 90 % density.
+def strip_comments(text):
+    """Structural checks must read CODE. The first draft of the M1 check
+    below failed on the comment that EXPLAINS the fix, because the word
+    `break` appears in it -- a false positive is how a mirror gets
+    deleted instead of trusted."""
+    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+    return re.sub(r"//[^\n]*", " ", text)
+
+
+census = WINDOW_SRC[WINDOW_SRC.find("private string BuildEdgeStoreCensusR682d"):]
+census = census[:census.find("\n        private ")] if "\n        private " in census else census
+feed = strip_comments(census[census.find("fifo.Clear();"):])
+feed = feed[:feed.find("}", feed.find("TryEnqueue"))]
+check("TryEnqueue" in feed,
+      "the census no longer feeds the edge FIFO at all, so the drop count "
+      "it reports is measuring nothing")
+check("break" not in feed,
+      "the census still breaks out of the edge walk on the first refusal. "
+      "DroppedEdges then reports 1 however much was actually refused -- the "
+      "Fifo model above asserts accepted + dropped == offered, and a break "
+      "makes the product violate it (LA storage audit M1)")
+
+# The arithmetic the product must now satisfy, on the audit's own numbers.
+fifo2 = Fifo(340 * 4)      # LogicEdgeFifo.DefaultCapacity
+for i in range(4501477):
+    fifo2.enqueue(i)
+check(fifo2.accepted == 1360 and fifo2.dropped == 4500117,
+      "offering a 5 M-sample record's 4 501 477 edges to the shipped "
+      "1360-deep queue must report 4 500 117 dropped, not 1 (got %d/%d)"
+      % (fifo2.accepted, fifo2.dropped))
+check(fifo2.accepted + fifo2.dropped == 4501477,
+      "the audit's headline case does not balance")
+
+# M3: Pump must not dequeue an edge it cannot deliver.
+check("public int DeliverableSlots" in SCHEDULER_SRC,
+      "LogicDecodeScheduler has no DeliverableSlots -- Pump's guard is back "
+      "to ActiveSlots, which counts FINISHED slots too, so a dequeued edge "
+      "can vanish with no slot to take it (LA storage audit M3)")
+pump = SCHEDULER_SRC[SCHEDULER_SRC.find("while (dispatched < PollMaxEdges)"):]
+pump = strip_comments(pump[:pump.find("return dispatched;")])
+check("if (DeliverableSlots == 0) break;" in pump,
+      "Pump still guards on ActiveSlots rather than DeliverableSlots")
+check("ActiveSlots == 0" not in pump,
+      "Pump still tests ActiveSlots == 0 somewhere in its loop")
+check("_fifo.Requeue(edge)" in pump,
+      "Pump drops the dequeued edge when no slot accepts it, instead of "
+      "putting it back -- it is neither delivered nor counted, so the "
+      "caller sees a clean 0 and the edge is simply gone")
+check("public bool Requeue(LogicEdge edge)" in SCHEDULER_SRC,
+      "LogicEdgeFifo.Requeue is gone")
+
+# Requeue must restore at the HEAD: decoders read edges in time order, so
+# putting one back behind newer edges turns a lost edge into a corrupt
+# stream. Model it and check the order.
+class RqFifo(Fifo):
+    def requeue(self, item):
+        if len(self.items) >= self.capacity:
+            self.dropped += 1
+            return False
+        self.items.insert(0, item)
+        return True
+
+rq = RqFifo(8)
+for i in range(5):
+    rq.enqueue(i)
+first = rq.dequeue()
+rq.requeue(first)
+order = [rq.dequeue() for _ in range(5)]
+check(order == [0, 1, 2, 3, 4],
+      "requeue did not restore time order: %r" % (order,))
+check(rq.dropped == 0,
+      "putting an edge back counted as a drop -- it was never offered to "
+      "anyone, so it was not dropped")
 
 print("mirror_r681_edge_engine: %d passed, %d failed" % (PASSED[0], len(FAILED)))
 for f in FAILED:
