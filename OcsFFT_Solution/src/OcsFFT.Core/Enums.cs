@@ -451,6 +451,25 @@ namespace Enf.OcsFFT.Core
             921600, 1000000, 1152000, 1500000, 2000000, 2500000, 3000000
         };
 
+        /// <summary>
+        /// The baud this project's own board is configured for:
+        /// firmware/cube/projeh_ocs_fft.ioc sets USART1.BaudRate=1000000.
+        ///
+        /// R695 (LA audit M-2). The UI used to default to 115200 while the
+        /// board ran at 1 Mbaud, and the mismatch is not only a failed
+        /// connection -- it silently caps the logic analyzer. A
+        /// LOGIC_STREAM_READ frame is 12 bytes, so one poll round trip
+        /// costs 120 bits: 1.04 ms at 115200 baud against 120 us at
+        /// 1 Mbaud. Since a read returns at most 8192 samples, the serial
+        /// time alone holds the poll leg to about 7.9 MS/s at 115200 --
+        /// below the 10 and 20 MS/s presets the UI offers -- and to about
+        /// 68 MS/s at the rate the board actually uses.
+        ///
+        /// Keep this equal to the .ioc. tools/device_defaults_check.py
+        /// fails the build if the two drift apart again.
+        /// </summary>
+        public const int DeviceDefault = 1000000;
+
         public const int Minimum = 50;
         public const int Maximum = 16000000;
 

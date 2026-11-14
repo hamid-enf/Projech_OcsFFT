@@ -34,7 +34,13 @@ namespace Enf.OcsFFT.App.Views
             {
                 BaudCombo.Items.Add(baud.ToString(CultureInfo.InvariantCulture));
             }
-            BaudCombo.SelectedItem = "115200";
+            /* R695 (LA audit M-2): default to the baud this project's board
+             * is actually built for, not to the generic 115200. The .ioc
+             * sets USART1 to 1000000; defaulting below it quietly capped
+             * the logic analyzer's poll leg at ~7.9 MS/s, under two of the
+             * sample-rate presets the UI itself offers. */
+            BaudCombo.SelectedItem =
+                BaudRates.DeviceDefault.ToString(CultureInfo.InvariantCulture);
 
             DataBitsCombo.Items.Add("5");
             DataBitsCombo.Items.Add("6");
@@ -234,7 +240,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 return BaudRates.Clamp(baud);
             }
-            return 115200;
+            /* R695: unparseable text falls back to the board's own rate for
+             * the same reason the combo does. */
+            return BaudRates.DeviceDefault;
         }
 
         private DataBitsMode ParseDataBits()

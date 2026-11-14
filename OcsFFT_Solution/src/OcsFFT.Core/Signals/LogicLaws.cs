@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / LogicLaws.cs
 // ---------------------------------------------------------------------------
 // R160: the logic engine's ACCEPTANCE laws, one home on the host. The C
@@ -486,6 +486,70 @@ namespace Enf.OcsFFT.Core.Signals
             long margin = fill / 4L;
             if (margin < SettleMarginMs) margin = SettleMarginMs;
             return (int)Math.Min(60000L, fill + margin);
+        }
+
+        // -----------------------------------------------------------------
+        // R695 (LA audit M-1): how often the poll leg has to come back.
+        //
+        // The poll fallback (CmdLogicStreamRead, 0x22) reads a circular DMA
+        // ring that the board keeps overwriting. One read returns at most
+        // StreamSliceMaxSamples, and each read is a synchronous serial round
+        // trip, so the host's whole duty cycle has to fit inside the time the
+        // ring takes to lap. It did not: the loop slept a flat 8 ms whenever
+        // a pass found nothing.
+        //
+        // 8 ms is not a small overshoot. At 20 MS/s a 65 504-sample ring laps
+        // in 3.28 ms, so one sleep is 2.4 complete laps -- the audit measured
+        // 3 795 992 of 4 000 000 samples lost, 95 %, in exactly that
+        // configuration. At 1 MS/s the same 8 ms is harmless, which is why
+        // the constant survived: it is correct for the rate somebody tested
+        // and catastrophic two presets up.
+        //
+        // These two helpers replace the constants with the ring's own
+        // arithmetic. They are pure so the self-test can check them against
+        // the rates the UI actually offers.
+
+        /// <summary>Largest number of raw samples one LOGIC_STREAM_READ can
+        /// return (ENF_LOGIC_BLOCK_SCAN_MAX in firmware/enf/enf.h).</summary>
+        public const int StreamSliceMaxSamples = 8192;
+
+        /// <summary>Longest the poll loop may idle before asking again, in
+        /// milliseconds, for a ring of <paramref name="depth"/> samples being
+        /// filled at <paramref name="rateHz"/>.
+        ///
+        /// The budget is a quarter of one lap: three quarters of the ring is
+        /// left as headroom for the round trip itself and for the scheduler.
+        /// Clamped to [0, 8] ms -- 8 preserves today's behaviour at the low
+        /// rates where it was never a problem, and 0 means "do not sleep at
+        /// all", which is the honest answer when a lap is shorter than a
+        /// timer tick.</summary>
+        public static int PollIdleMsFor(int depth, int rateHz)
+        {
+            if (depth <= 0 || rateHz <= 0) return 8;
+            long lapMs = (long)depth * 1000L / rateHz;
+            long budget = lapMs / 4L;
+            if (budget > 8L) budget = 8L;
+            if (budget < 0L) budget = 0L;
+            return (int)budget;
+        }
+
+        /// <summary>How many back-to-back reads one pass of the poll loop
+        /// should be willing to make.
+        ///
+        /// A fixed four reads is 32 768 samples: a whole ring at 1 MS/s and
+        /// barely half a lap at 20 MS/s. Sizing it to the ring means a single
+        /// pass can always drain one lap, which is the only budget that keeps
+        /// up with a writer that laps. Clamped to [4, 64] -- never fewer than
+        /// the four it used to do, and never so many that one pass monopolises
+        /// the worker.</summary>
+        public static int PollDrainReadsFor(int depth, int rateHz)
+        {
+            if (depth <= 0) return 4;
+            long reads = ((long)depth + StreamSliceMaxSamples - 1L)
+                       / StreamSliceMaxSamples;
+            if (reads < 4L) reads = 4L;
+            if (reads > 64L) reads = 64L;
+            return (int)reads;
         }
 
         /// <summary>Why a configuration would be refused, or empty when it is

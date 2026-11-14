@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest / SelfTestCases.cs
 // ---------------------------------------------------------------------------
 // The core test cases (pure Core coverage: codec, enums, history,
@@ -43248,6 +43248,74 @@ steps:
                     "R170: the settle time is the fill time PLUS a margin (never the fill time alone)",
                     "10k@1M=" + LogicLaws.SettleMsFor(10000, 1000000).ToString(CultureInfo.InvariantCulture)
                     + " 10k@1k=" + LogicLaws.SettleMsFor(10000, 1000).ToString(CultureInfo.InvariantCulture));
+
+                // ---- R695 (LA audit M-1): the poll leg's cadence ------------
+                // The poll fallback read a circular DMA ring and then slept a
+                // flat 8 ms whenever a pass came back empty. At 20 MS/s a
+                // 65 504-sample ring laps in 3.28 ms, so that one sleep is 2.4
+                // complete laps; the audit measured 3 795 992 of 4 000 000
+                // samples lost — 95 % — in exactly that configuration. The
+                // constant survived for years because at 1 MS/s the same ring
+                // takes 65 ms to lap and 8 ms is nothing.
+                //
+                // The law is now a quarter of a lap, which is the SAME 8 ms
+                // wherever 8 ms was already safe and collapses to 0 where a
+                // lap is shorter than a timer tick.
+                SelfTest.Check(LogicLaws.PollIdleMsFor(65504, 1000000) == 8
+                    && LogicLaws.PollIdleMsFor(65504, 5000000) == 3
+                    && LogicLaws.PollIdleMsFor(65504, 20000000) == 0
+                    && LogicLaws.PollIdleMsFor(65504, 10000000) == 1,
+                    "R695 M-1: the poll idle is a quarter of one ring lap, so it "
+                    + "stays 8 ms at 1 MS/s and vanishes at 20 MS/s",
+                    "1M=" + LogicLaws.PollIdleMsFor(65504, 1000000).ToString(CultureInfo.InvariantCulture)
+                    + " 20M=" + LogicLaws.PollIdleMsFor(65504, 20000000).ToString(CultureInfo.InvariantCulture));
+
+                // The sleep must never exceed one lap at ANY rate the UI can
+                // offer. This is the property that actually matters; the three
+                // numbers above are only samples of it.
+                {
+                    bool everOverALap = false;
+                    string worst = "none";
+                    for (int pi = 0; pi < LogicLaws.PresetRatesHz.Length; pi++)
+                    {
+                        int r = LogicLaws.PresetRatesHz[pi];
+                        if (r <= 0) continue;
+                        long lapMs = 65504L * 1000L / r;
+                        int idle = LogicLaws.PollIdleMsFor(65504, r);
+                        if (idle > lapMs)
+                        {
+                            everOverALap = true;
+                            worst = r.ToString(CultureInfo.InvariantCulture);
+                        }
+                    }
+                    SelfTest.Check(!everOverALap,
+                        "R695 M-1: at no preset rate does the poll loop idle "
+                        + "longer than the ring takes to lap",
+                        "firstBadRate=" + worst);
+                }
+
+                // A pass must be able to drain a whole lap, or it can never
+                // catch up with a writer that laps. Four reads is 32 768
+                // samples: a whole 1 MS/s ring and half a 20 MS/s one.
+                SelfTest.Check(LogicLaws.PollDrainReadsFor(65504, 20000000) == 8
+                    && LogicLaws.PollDrainReadsFor(8192, 1000000) == 4
+                    && LogicLaws.PollDrainReadsFor(262144, 20000000) == 32
+                    && LogicLaws.PollDrainReadsFor(65504, 20000000)
+                       * LogicLaws.StreamSliceMaxSamples >= 65504,
+                    "R695 M-1: one poll pass can drain a whole ring, and never "
+                    + "fewer than the four reads it always did",
+                    "65504=" + LogicLaws.PollDrainReadsFor(65504, 20000000).ToString(CultureInfo.InvariantCulture));
+
+                // Degenerate inputs must not produce a spin or a stall: an
+                // unknown rate or depth falls back to the old flat 8 ms.
+                SelfTest.Check(LogicLaws.PollIdleMsFor(0, 20000000) == 8
+                    && LogicLaws.PollIdleMsFor(65504, 0) == 8
+                    && LogicLaws.PollIdleMsFor(-1, -1) == 8
+                    && LogicLaws.PollDrainReadsFor(0, 1000000) == 4
+                    && LogicLaws.PollDrainReadsFor(1 << 30, 20000000) == 64,
+                    "R695 M-1: an unknown ring falls back to the old behaviour "
+                    + "and an enormous one stays bounded",
+                    "huge=" + LogicLaws.PollDrainReadsFor(1 << 30, 20000000).ToString(CultureInfo.InvariantCulture));
 
                 // ---- R171: the preview's sample grid ------------------------
                 // His second bench report: a repeat looked right on the left

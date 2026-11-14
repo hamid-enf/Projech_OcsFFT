@@ -4412,7 +4412,15 @@ namespace Enf.OcsFFT.App.Views
                                     try { board.SetLogic(_liveRate, streamArenaDepth, 0, 0, 0, liveGroups, (ushort)updatedMask); } catch { }
                                 }
                                 bool gotAny = false;
-                                for (int drain = 0; drain < 4 && !_liveStop; drain++)
+                                // R695 (LA audit M-1): size the pass to the ring,
+                                // not to a constant. Four reads is 32 768 samples --
+                                // a whole ring at 1 MS/s and half a lap at 20 MS/s,
+                                // where the ring laps every 3.28 ms. A pass that
+                                // cannot drain one lap can never catch up with a
+                                // writer that laps.
+                                int drainBudget = LogicLaws.PollDrainReadsFor(
+                                    streamArenaDepth, _liveRate);
+                                for (int drain = 0; drain < drainBudget && !_liveStop; drain++)
                                 {
                                     uint dropped;
                                     uint actualRate;
@@ -4477,13 +4485,26 @@ namespace Enf.OcsFFT.App.Views
                                             System.Threading.Interlocked.Add(ref _liveIngestRefused, refusedNow);
                                     }
                                     _liveDirty = true;
-                                    if (span.Length < 4096) break;
+                                    // A reply shorter than half a slice means the
+                                    // board had nothing more to give; keep asking
+                                    // otherwise, however many passes that takes.
+                                    if (span.Length < LogicLaws.StreamSliceMaxSamples / 2) break;
                                 }
                                 if (_liveIngest != null) _liveIngest.Flush();
                                 DrainLiveIngest(false);
                                 if (!gotAny && !_liveStop)
                                 {
-                                    System.Threading.Thread.Sleep(8);
+                                    // R695 (LA audit M-1): the old flat Thread.Sleep(8)
+                                    // was 2.4 complete ring laps at 20 MS/s, and the
+                                    // audit measured 95 % of a 4 000 000-sample capture
+                                    // lost in exactly that configuration. Sleep for a
+                                    // quarter of a lap instead, which is 8 ms at the low
+                                    // rates where 8 ms was always fine and 0 where a lap
+                                    // is shorter than a timer tick.
+                                    int idleMs = LogicLaws.PollIdleMsFor(
+                                        streamArenaDepth, _liveRate);
+                                    if (idleMs > 0) System.Threading.Thread.Sleep(idleMs);
+                                    else System.Threading.Thread.Yield();
                                 }
                             }
                         }
