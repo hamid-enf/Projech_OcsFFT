@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / LogicAnalyzer.cs
 // ---------------------------------------------------------------------------
 // Stage 6.1: the LOGIC ANALYZER core — a finite digital capture plus the
@@ -148,8 +148,51 @@ namespace Enf.OcsFFT.Core.Signals
             uint mask = 1u << lane;
             int[] seams = LogicFilter.BuildSeamIndexArray(
                 words.Length, capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
-            var indices = new System.Collections.Generic.List<long>();
-            var rising = new System.Collections.Generic.List<bool>();
+            // R688 (LA audit C1 / M5): count first, then fill exact arrays.
+            //
+            // This used to grow a List<long> and a List<bool> from their
+            // default capacity of four and then call ToArray() on both. A
+            // lane carrying 4.5 million edges -- the audit's dense 5 M case
+            // -- therefore walked the doubling ladder about twenty times,
+            // allocating roughly twice the final size along the way, and
+            // then allocated the final size AGAIN for the copy. Every one
+            // of those blocks is past the 85 000-byte large-object
+            // threshold, so the garbage is LOH garbage, on the UI thread,
+            // inside a synchronous publish.
+            //
+            // Counting first costs one extra read of the same array, which
+            // is already hot in cache from the pass before it, and turns
+            // roughly 3x the bytes allocated and 2x left as garbage into
+            // exactly one allocation per array, correctly sized.
+            //
+            // The two loops below are deliberately the same shape, seam
+            // handling included: if they ever disagree the second would
+            // overrun or underfill, so they are written to be compared by
+            // eye rather than trusted.
+            int count = 0;
+            {
+                int seamScan = 0;
+                bool scanPrev = (words[0] & mask) != 0u;
+                for (int i = 1; i < words.Length; i++)
+                {
+                    bool level = (words[i] & mask) != 0u;
+                    if (seamScan < seams.Length && i == seams[seamScan])
+                    {
+                        seamScan++;
+                        scanPrev = level;
+                        continue;
+                    }
+                    if (level != scanPrev)
+                    {
+                        count++;
+                        scanPrev = level;
+                    }
+                }
+            }
+
+            var indexArray = new long[count];
+            var risingArray = new bool[count];
+            int at = 0;
             int seamCursor = 0;
             bool prev = (words[0] & mask) != 0u;
             for (int i = 1; i < words.Length; i++)
@@ -163,12 +206,13 @@ namespace Enf.OcsFFT.Core.Signals
                 }
                 if (level != prev)
                 {
-                    indices.Add(i);
-                    rising.Add(level);
+                    indexArray[at] = i;
+                    risingArray[at] = level;
+                    at++;
                     prev = level;
                 }
             }
-            return new EdgeList(indices.ToArray(), rising.ToArray());
+            return new EdgeList(indexArray, risingArray);
         }
 
         /// <summary>Per-lane statistics (see LaneStats; nulls = not measurable).</summary>

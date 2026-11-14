@@ -1,4 +1,4 @@
-﻿// ENF OcsFFT — R681 (B17): the compressed logic EDGE store.
+// ENF OcsFFT — R681 (B17): the compressed logic EDGE store.
 // ---------------------------------------------------------------------------
 // WHAT THIS IS NOT: a replacement for acquisition. LiveIngestBuffer keeps
 // owning the raw uint[] sample words, and nothing here deletes, trims or
@@ -235,9 +235,25 @@ namespace Enf.OcsFFT.Core.Capture
                     if (run < _minRun) _minRun = run;
                     if (run > _maxRun) _maxRun = run;
                 }
-                for (int lane = 0; lane < 32; lane++)
+                // R688 (LA audit M8): walk the lanes that CHANGED, not all
+                // 32. This loop ran 32 times per edge no matter how many
+                // lanes moved, and on a real bus almost every edge moves
+                // one lane: at the audit's 5 M / 90 % case that is 4 501 477
+                // edges x 32 = 144 million iterations to do about 4.5
+                // million increments. Append was the single largest term in
+                // the publish path (180.9 ms of 407.4 ms) and the audit
+                // attributed most of it to exactly this loop.
+                //
+                // `m & (0u - m)` isolates the lowest set bit; clearing it
+                // with `m &= m - 1` walks the set bits in order and stops
+                // when there are none left. Identical counts, popcount
+                // iterations instead of 32.
+                uint remaining = changed;
+                while (remaining != 0u)
                 {
-                    if ((changed & (1u << lane)) != 0) _laneEdges[lane]++;
+                    uint lowest = remaining & (0u - remaining);
+                    _laneEdges[LaneOfLowestBit(lowest)]++;
+                    remaining &= remaining - 1u;
                 }
                 _edges++;
                 added++;
@@ -251,6 +267,27 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>The first word ever appended — the base state every
         /// stored mask is relative to.</summary>
         public uint FirstWord { get; private set; }
+
+        /// <summary>R688: the index of the single set bit in
+        /// <paramref name="isolated"/>, which must be a power of two.
+        ///
+        /// <para>A de Bruijn sequence, not BitOperations.TrailingZeroCount:
+        /// that lives in System.Numerics and does not exist on net472, and
+        /// this assembly targets net472 as well as net10.0. The multiply
+        /// maps each of the 32 powers of two onto a distinct top-5-bit
+        /// pattern, so one multiply, one shift and one table read replace a
+        /// loop. No branch, and the same answer on both frameworks.</para>
+        /// </summary>
+        private static int LaneOfLowestBit(uint isolated)
+        {
+            return DeBruijnLane[(isolated * 0x077CB531u) >> 27];
+        }
+
+        private static readonly int[] DeBruijnLane =
+        {
+             0,  1, 28,  2, 29, 14, 24,  3, 30, 22, 20, 15, 25, 17,  4,  8,
+            31, 27, 13, 23, 21, 19, 16,  7, 26, 12, 18,  6, 11,  5, 10,  9
+        };
 
         private void WriteEdge(long sampleDelta, uint changedMask)
         {
