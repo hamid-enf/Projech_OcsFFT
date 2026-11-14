@@ -22,8 +22,8 @@ the 2-D image (`N²·8` bytes) and the CWT scalogram.
 ```
           flash                         RAM
   ┌────────────────────┐    ┌──────────────────────────────┐
-  │ .text    96 745 B  │    │ .bss            0 B  ← law   │
-  │ .data     1 520 B  │    │ stack      ≤ 912 B  per call │
+  │ .text    96 943 B  │    │ .bss            0 B  ← law   │
+  │ .data     1 520 B  │    │ stack      ≤ 960 B  per call │
   │ (const tables)     │    │ caller buffers  YOU decide   │
   └────────────────────┘    └──────────────────────────────┘
 ```
@@ -54,7 +54,7 @@ module uses exactly one of them:
       FFTA_BiquadCascade (248 B)
       FFTA_XSpectrum (40 B)    + 3 arrays you size
       FFTA_CisprDetector (48 B)
-      STFT_Engine (232 B)      + STFT_Buffers (136 B)
+      STFT_Engine (248 B)      + STFT_Buffers (136 B)
       FFTA_Context (392 B)
 
   PATTERN C — caller-owned scratch, borrowed for one call
@@ -147,8 +147,30 @@ raise `FFTA_MEL_MAX_FILTERS` you raise that frame directly.
 
 ## 4. Flash, by module
 
-Relative weight at `-Os`, host x86-64. Thumb-2 figures will differ and
-**have never been measured** — see `UNFINISHED.md` U-1.
+Relative weight at `-Os`, host x86-64. Thumb-2 figures will differ.
+**This repo has never measured them and still cannot** — see
+`UNFINISHED.md` U-1.
+
+One external ARM measurement exists and is worth recording, with its
+provenance, because it is the only one anybody has: the 2026-11-14
+audit cross-built the library at `-Os` for Cortex-M and reported
+**text 77 892 B, worst single frame 664 B, deepest path >= 1328 B**.
+
+Read that as a dated data point, not as this library's current ARM
+size. It was taken *before* R690 and R691, and both moved exactly the
+numbers it quotes: the >= 1328 B path is the recursive IIR designer
+that R690 deleted, and `ffta_iir` alone has since grown 9 475 ->
+12 753 B on the host. The ARM text figure is therefore certainly low
+by a few kilobytes and the stack figures describe code that no longer
+exists.
+
+It cannot be refreshed here. No ARM cross-compiler is reachable from
+this environment: the packaged toolchains publish their actual
+binaries as GitHub *release assets*, which redirect to a host outside
+the network allowlist, so the install resolves and then fails at the
+download. Until CI gets a toolchain, every ARM number in this project
+is somebody else's measurement of some older tree, and `ARM` figures
+should be requoted only with the date they were taken.
 
 | Module | text | Module | text |
 |---|---:|---|---:|
@@ -162,7 +184,7 @@ Relative weight at `-Os`, host x86-64. Thumb-2 figures will differ and
 | `ffta_features` | 3 409 | `ffta_psd` | 1 938 |
 | `ffta_xspectrum` | 3 283 | `ffta_fft_complex` | 1 264 |
 | `ffta_tone` | 3 225 | `ffta_fft_ref_f32` | 1 012 |
-| | | **all 41 units** | **96 745** |
+| | | **all 41 units** | **96 943** |
 
 `ffta_iir` grew 9 475 -> 12 753 B in R690/R691, when the designer stopped
 approximating: it now carries the analog ZEROS as well as the poles
@@ -199,8 +221,11 @@ next agent does not chase it either.
 | `FFTA_HarmonicCompliance` | 1 148 B |
 
 All three are report structs with fixed harmonic arrays inside. Total
-across all 100 public structs is 7 644 B (R691 moved
-FFTA_EasyFilter's throwaway cascade into FFTA_Easy, +248 B). On a 2 KB RTOS task stack,
+across all 101 public structs is 7 676 B (R691 moved
+FFTA_EasyFilter's throwaway cascade into FFTA_Easy, +248 B; widened the
+STFT sample counter and added its countdown, +16 B; and added the 16 B
+caller-owned FFTA_TickEpoch so the profiler's wrap epoch does not become
+a mutable global). On a 2 KB RTOS task stack,
 declaring `FFTA_PowerQuality` as a local is an overflow.
 
 ## 7. Known memory hazards

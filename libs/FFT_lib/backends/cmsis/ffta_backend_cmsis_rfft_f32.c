@@ -18,7 +18,13 @@ static FFTA_Status cmsis_init(FFTA_FftBackendF32* backend, const FFTA_Config* cf
 {
     if (!backend || !backend->state || !cfg) return FFTA_ERR_NULL;
     FFTA_CmsisRfftF32State* s = (FFTA_CmsisRfftF32State*)backend->state;
-    if (!s->packed || s->packedLength < cfg->fftSize) return FFTA_ERR_SIZE;
+    /* R692 N-1: the FORWARD path needs 2N floats (input copy + packed
+     * output, which must not alias), and that is checked per call down
+     * in cmsis_forward_real. Checking only N here meant a caller with an
+     * N-float buffer got FFTA_OK from init and then FFTA_ERR_SIZE from
+     * every single transform -- an engine that reports healthy and never
+     * produces a frame. Demand the real figure at init. */
+    if (!s->packed || s->packedLength < 2u * cfg->fftSize) return FFTA_ERR_SIZE;
     arm_status st = arm_rfft_fast_init_f32(&s->instance, cfg->fftSize);
     if (st != ARM_MATH_SUCCESS) return FFTA_ERR_UNSUPPORTED;
     s->fftSize = cfg->fftSize;

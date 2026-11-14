@@ -50,6 +50,10 @@
 #include "ffta_stft.h"
 #include "ffta_iir.h"
 #include "ffta_fixed_point.h"
+#include "ffta_profiler.h"
+#if defined(FFTA_USE_CMSIS_DSP)
+#include "ffta_backend_cmsis.h"
+#endif
 
 /* ---- harness ------------------------------------------------------------ */
 
@@ -1009,6 +1013,303 @@ static void r691_checks(void)
     r691_m5_null_sample();
 }
 
+/* ---------------------------------------------------------------- */
+/* R692 — audit FFT m-3 (profiler tick width) and m-4 (STFT wrap)     */
+/* ---------------------------------------------------------------- */
+
+static void r692_m3_profiler_delta(void)
+{
+    /* The 32-bit API has always handled one wrap. Keep it honest. */
+    check("R692 m-3: ProfilerElapsed across the wrap",
+          FFTA_ProfilerElapsed(0xFFFFFB00u, 0x00000078u) == 1400u);
+    check("R692 m-3 control: ProfilerElapsed without a wrap",
+          FFTA_ProfilerElapsed(1000u, 4321u) == 3321u);
+
+    /* On this host the tick source really is 64 bits deep, so Delta64 is
+     * a plain subtraction. The ARM branch truncates to 32 bits; it is
+     * exercised by /tmp probe prof_arm (ffta_profiler.c compiled with
+     * -D__arm__) and is a one-line reuse of ProfilerElapsed above. */
+    check("R692 m-3: Delta64 of ordered host ticks",
+          FFTA_ProfilerDelta64(1000ull, 4321ull) == 3321ull);
+    check("R692 m-3: Delta64 of equal ticks is zero",
+          FFTA_ProfilerDelta64(77ull, 77ull) == 0ull);
+
+    /* Two real readings must differ by something sane, and the clock
+     * must not run backwards. */
+    {
+        uint64_t t0 = FFTA_ProfilerTicks64();
+        uint64_t t1 = FFTA_ProfilerTicks64();
+        check("R692 m-3: Ticks64 is non-decreasing", t1 >= t0);
+        check("R692 m-3: Delta64 of two real reads is small",
+              FFTA_ProfilerDelta64(t0, t1) < 1000000000ull);
+    }
+}
+
+static void r692_m3_tick_epoch(void)
+{
+    FFTA_TickEpoch ep;
+    uint64_t prev, expect;
+    uint32_t raw, step;
+    int i, mono, exact;
+
+    FFTA_TickEpochInit(&ep);
+    check("R692 m-3: a fresh epoch is zeroed",
+          ep.epoch == 0u && ep.last == 0u && ep.started == false);
+
+    /* Drive a synthetic counter through ~1000 wraps. The extender is
+     * pure, so this is the real ARM code path even on a host. */
+    prev = 0ull; expect = 0ull; raw = 0u; step = 0x7FFFFFFFu;
+    mono = 1; exact = 1;
+    for (i = 0; i < 2000; ++i) {
+        uint64_t got = FFTA_TickEpochExtend(&ep, raw);
+        if (i > 0 && got <= prev) mono = 0;
+        if (got != expect) exact = 0;
+        prev = got;
+        raw = (uint32_t)(raw + step);
+        expect += step;
+    }
+    check("R692 m-3: epoch extension is strictly monotonic", mono == 1);
+    check("R692 m-3: epoch extension is exact over ~1000 wraps", exact == 1);
+    check("R692 m-3: epoch really crossed many wraps", (prev >> 32) > 100u);
+
+    /* The documented limit: a whole period that passes unobserved is
+     * lost. This is a contract, not a bug -- assert it so nobody
+     * "fixes" it into a guess. */
+    {
+        FFTA_TickEpoch ep2;
+        FFTA_TickEpochInit(&ep2);
+        (void)FFTA_TickEpochExtend(&ep2, 1000u);
+        check("R692 m-3: a skipped whole period is NOT invented",
+              FFTA_TickEpochExtend(&ep2, 2000u) == 2000ull);
+    }
+
+    /* NULL tolerance: the profiler must never be the thing that crashes
+     * a build that only wanted timings. */
+    FFTA_TickEpochInit(NULL);
+    check("R692 m-3: TickEpochExtend(NULL) returns the raw value",
+          FFTA_TickEpochExtend(NULL, 12345u) == 12345ull);
+}
+
+/* Shared STFT rig for the m-4 checks. */
+#define R692_N    256u
+#define R692_HIST 4u
+static float          r692_ring[R692_N];
+static float          r692_frame[R692_N];
+static float          r692_win[R692_N];
+static FFTA_Complex32 r692_spec[R692_N / 2u + 1u];
+static float          r692_mag[R692_N / 2u + 1u];
+static float          r692_spg[R692_HIST * (R692_N / 2u + 1u)];
+#if defined(FFTA_USE_CMSIS_DSP)
+/* The CMSIS backend needs a packed scratch buffer and its own state
+ * block; stft_validate rejects the rig without them. Build 3 of run.sh
+ * is that build, and it is the one that caught this. */
+static float                   r692_packed[2u * R692_N];   /* R692 N-1 */
+static FFTA_CmsisRfftF32State  r692_backend;
+#endif
+
+static FFTA_Status r692_stft_open(STFT_Engine* e, uint32_t hop)
+{
+    STFT_Config cfg;
+    STFT_Buffers b;
+    memset(&cfg, 0, sizeof(cfg));
+    memset(&b, 0, sizeof(b));
+    cfg.fft_size = R692_N;
+    cfg.hop_size = hop;
+    cfg.sample_rate = 48000u;
+    cfg.historyFrames = R692_HIST;
+    cfg.window = FFTA_WINDOW_HANN;
+    b.ring = r692_ring;       b.ringLength = R692_N;
+    b.frame = r692_frame;     b.frameLength = R692_N;
+    b.window = r692_win;      b.windowLength = R692_N;
+    b.spectrum = r692_spec;   b.spectrumLength = R692_N / 2u + 1u;
+    b.magnitude = r692_mag;   b.magnitudeLength = R692_N / 2u + 1u;
+    b.spectrogram = r692_spg; b.spectrogramRows = R692_HIST;
+    b.spectrogramCols = R692_N / 2u + 1u;
+#if defined(FFTA_USE_CMSIS_DSP)
+    b.packed = r692_packed;   b.packedLength = 2u * R692_N;   /* N-1 */
+    b.backendState = &r692_backend;
+#endif
+    return STFT_Init(e, &cfg, &b);
+}
+
+static void r692_m4_wrap(void)
+{
+    STFT_Engine e;
+    uint64_t absolute, lastFire, target;
+    uint32_t i;
+    int fires, badGaps;
+    const uint32_t hop = 192u;   /* 2^32 % 192 == 64, so a counter-phase
+                                  * scheduler must slip here. A power-of-
+                                  * two hop hides this completely. */
+
+    if (r692_stft_open(&e, hop) != FFTA_OK) {
+        check("R692 m-4: STFT rig opened", 0);
+        return;
+    }
+    check("R692 m-4: STFT rig opened", 1);
+
+    for (i = 0u; i < 4u * R692_N; ++i) (void)STFT_ProcessSample(&e, 0.25f);
+
+    /* Place the ingest counter just below 2^32 and stream across it. */
+    target = 4294967296ull - 5000ull;
+    e.samplesBuffered = target;
+    absolute = target;
+    lastFire = 0u;
+    fires = 0;
+    badGaps = 0;
+
+    for (i = 0u; i < 10000u; ++i) {
+        FFTA_Status r = STFT_ProcessSample(&e, 0.25f);
+        absolute++;
+        if (r == STFT_FRAME_READY) {
+            if (lastFire != 0u && (absolute - lastFire) != (uint64_t)hop)
+                badGaps++;
+            lastFire = absolute;
+            fires++;
+        }
+    }
+    check("R692 m-4: cadence is undisturbed by the 2^32 sample wrap",
+          badGaps == 0);
+    check("R692 m-4: no frame is lost at the wrap", fires == 52);
+    check("R692 m-4: samplesBuffered is 64-bit and passed 2^32",
+          e.samplesBuffered > 4294967296ull);
+}
+
+static void r692_m4_cadence(void)
+{
+    STFT_Engine e;
+    uint32_t i, hop;
+    int allGood = 1, anyFired = 0;
+
+    /* The countdown must reproduce the modulus cadence exactly: first
+     * frame at sample N-1 (0-based), then every hop. Checked for hops
+     * that do and do not divide N. */
+    for (hop = 1u; hop <= R692_N; hop <<= 1u) {
+        uint32_t fired = 0u, firstAt = 0xFFFFFFFFu, lastAt = 0u;
+        int gapsOk = 1;
+        if (r692_stft_open(&e, hop) != FFTA_OK) { allGood = 0; continue; }
+        for (i = 0u; i < 4u * R692_N; ++i) {
+            if (STFT_ProcessSample(&e, 0.1f) == STFT_FRAME_READY) {
+                if (firstAt == 0xFFFFFFFFu) firstAt = i;
+                else if ((i - lastAt) != hop) gapsOk = 0;
+                lastAt = i;
+                fired++;
+            }
+        }
+        if (firstAt != R692_N - 1u) allGood = 0;
+        if (!gapsOk) allGood = 0;
+        if (fired == 0u) allGood = 0; else anyFired = 1;
+    }
+    check("R692 m-4: first frame at sample N-1, then every hop", allGood == 1);
+    check("R692 m-4 control: frames actually fired", anyFired == 1);
+
+    /* Odd hops too -- these are the ones the old modulus mishandled at
+     * the wrap, and they must still behave normally away from it. */
+    {
+        uint32_t odd[3];
+        int k, ok = 1;
+        odd[0] = 25u; odd[1] = 100u; odd[2] = 192u;
+        for (k = 0; k < 3; ++k) {
+            uint32_t fired = 0u, lastAt = 0u, firstAt = 0xFFFFFFFFu;
+            if (r692_stft_open(&e, odd[k]) != FFTA_OK) { ok = 0; continue; }
+            for (i = 0u; i < 4u * R692_N; ++i) {
+                if (STFT_ProcessSample(&e, 0.1f) == STFT_FRAME_READY) {
+                    if (firstAt == 0xFFFFFFFFu) firstAt = i;
+                    else if ((i - lastAt) != odd[k]) ok = 0;
+                    lastAt = i;
+                    fired++;
+                }
+            }
+            if (firstAt != R692_N - 1u) ok = 0;
+            if (fired == 0u) ok = 0;
+        }
+        check("R692 m-4: non-dividing hops keep an exact cadence", ok == 1);
+    }
+
+    /* Reset must restore the pre-roll, not resume mid-cadence. */
+    if (r692_stft_open(&e, 64u) == FFTA_OK) {
+        uint32_t firstAt = 0xFFFFFFFFu;
+        for (i = 0u; i < 3u * R692_N; ++i) (void)STFT_ProcessSample(&e, 0.1f);
+        STFT_Reset(&e);
+        check("R692 m-4: Reset clears the countdown",
+              e.hopCountdown == 0u && e.primed == false);
+        for (i = 0u; i < 2u * R692_N; ++i) {
+            if (STFT_ProcessSample(&e, 0.1f) == STFT_FRAME_READY) {
+                firstAt = i; break;
+            }
+        }
+        check("R692 m-4: after Reset the first frame is at N-1 again",
+              firstAt == R692_N - 1u);
+    } else {
+        check("R692 m-4: Reset clears the countdown", 0);
+        check("R692 m-4: after Reset the first frame is at N-1 again", 0);
+    }
+}
+
+/* R692 N-1 (found by this round's own tests, not by the audit): the
+ * CMSIS forward transform needs 2*N packed floats, but STFT_Init and
+ * cmsis_init both accepted N. Init returned OK and every frame then
+ * failed with FFTA_ERR_SIZE -- an engine that reports healthy and never
+ * produces a spectrum. Only reachable on the CMSIS build, which is what
+ * the board runs. */
+static void r692_n1_packed_contract(void)
+{
+#if defined(FFTA_USE_CMSIS_DSP)
+    STFT_Engine e;
+    STFT_Config cfg;
+    STFT_Buffers b;
+    uint32_t i;
+    int fired = 0;
+
+    memset(&cfg, 0, sizeof(cfg));
+    memset(&b, 0, sizeof(b));
+    cfg.fft_size = R692_N; cfg.hop_size = 128u; cfg.sample_rate = 48000u;
+    cfg.historyFrames = R692_HIST; cfg.window = FFTA_WINDOW_HANN;
+    b.ring = r692_ring;       b.ringLength = R692_N;
+    b.frame = r692_frame;     b.frameLength = R692_N;
+    b.window = r692_win;      b.windowLength = R692_N;
+    b.spectrum = r692_spec;   b.spectrumLength = R692_N / 2u + 1u;
+    b.magnitude = r692_mag;   b.magnitudeLength = R692_N / 2u + 1u;
+    b.spectrogram = r692_spg; b.spectrogramRows = R692_HIST;
+    b.spectrogramCols = R692_N / 2u + 1u;
+    b.backendState = &r692_backend;
+
+    /* An N-float packed buffer must now be refused up front. */
+    b.packed = r692_packed;   b.packedLength = R692_N;
+    check("R692 N-1: STFT_Init refuses an N-float packed buffer",
+          STFT_Init(&e, &cfg, &b) == FFTA_ERR_SIZE);
+
+    /* One float short of 2N is still a refusal -- the boundary matters. */
+    b.packedLength = 2u * R692_N - 1u;
+    check("R692 N-1: 2N-1 is refused too",
+          STFT_Init(&e, &cfg, &b) == FFTA_ERR_SIZE);
+
+    /* Exactly 2N works, and -- the point of the whole finding -- frames
+     * actually come out. */
+    b.packedLength = 2u * R692_N;
+    check("R692 N-1: exactly 2N is accepted",
+          STFT_Init(&e, &cfg, &b) == FFTA_OK);
+    for (i = 0u; i < 2u * R692_N; ++i)
+        if (STFT_ProcessSample(&e, 0.25f) == STFT_FRAME_READY) fired++;
+    check("R692 N-1: the CMSIS backend now actually produces frames",
+          fired > 0 && e.framesComputed > 0u);
+#else
+    /* The reference backend ignores `packed` entirely, so there is no
+     * contract to test here. Recorded rather than skipped silently. */
+    check("R692 N-1: reference build does not use the packed buffer",
+          1);
+#endif
+}
+
+static void r692_checks(void)
+{
+    r692_m3_profiler_delta();
+    r692_m3_tick_epoch();
+    r692_m4_wrap();
+    r692_m4_cadence();
+    r692_n1_packed_contract();
+}
+
 static void c1_checks(void)
 {
     FFTA_Result rr;
@@ -1413,6 +1714,7 @@ int main(void)
     r689_checks();
     r690_checks();
     r691_checks();
+    r692_checks();
 
     printf("\nfirmware/enf FFTA parity tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;

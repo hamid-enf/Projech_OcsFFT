@@ -58,7 +58,12 @@ uint64_t FFTA_ProfilerTicks64(void)
 {
 #if FFTA_PROF_HAS_DWT
     /* DWT->CYCCNT must be enabled first (FFTA_ProfilerInit / DWT_Init).
-     * 32-bit wrap is fine: callers only take deltas. */
+     * R691 m-3: this is 64 bits wide and 32 bits DEEP. The old comment
+     * here said "32-bit wrap is fine: callers only take deltas", which
+     * was exactly backwards -- a delta of two zero-extended values is
+     * the one operation the wrap breaks, because the subtraction no
+     * longer wraps with the counter. Difference these with
+     * FFTA_ProfilerDelta64, not with `-`. */
     return (uint64_t)FFTA_DWT_CYCCNT;
 #elif defined(_WIN32)
     /* Windows host: QueryPerformanceCounter is THE monotonic clock
@@ -71,6 +76,59 @@ uint64_t FFTA_ProfilerTicks64(void)
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+#endif
+}
+
+uint64_t FFTA_ProfilerDelta64(uint64_t startTicks, uint64_t endTicks)
+{
+#if FFTA_PROF_HAS_DWT
+    /* The tick source is 32 bits deep here, so truncate back to its real
+     * width and let unsigned 32-bit arithmetic wrap the way the counter
+     * does. This is FFTA_ProfilerElapsed -- deliberately reused rather
+     * than reimplemented, so the ARM path carries no arithmetic that the
+     * host battery cannot exercise. Good for one wrap; an interval
+     * longer than 2^32 ticks is not representable by this clock, with or
+     * without this function. */
+    return (uint64_t)FFTA_ProfilerElapsed((uint32_t)startTicks,
+                                          (uint32_t)endTicks);
+#else
+    /* Host: a true 64-bit nanosecond clock. 585 years of headroom. */
+    return endTicks - startTicks;
+#endif
+}
+
+void FFTA_TickEpochInit(FFTA_TickEpoch* epoch)
+{
+    if (!epoch) return;
+    epoch->epoch = 0u;
+    epoch->last = 0u;
+    epoch->started = false;
+}
+
+uint64_t FFTA_TickEpochExtend(FFTA_TickEpoch* epoch, uint32_t rawCounter)
+{
+    if (!epoch) return (uint64_t)rawCounter;
+    if (!epoch->started) {
+        epoch->started = true;
+    } else if (rawCounter < epoch->last) {
+        /* The counter only ever counts up, so a reading below the last
+         * one means it rolled over -- once. If a whole period went by
+         * unobserved this cannot tell, which is why the header makes the
+         * polling rate the caller's contract. */
+        epoch->epoch += 0x100000000ull;
+    }
+    epoch->last = rawCounter;
+    return epoch->epoch + (uint64_t)rawCounter;
+}
+
+uint64_t FFTA_ProfilerTicks64Epoch(FFTA_TickEpoch* epoch)
+{
+#if FFTA_PROF_HAS_DWT
+    return FFTA_TickEpochExtend(epoch, FFTA_DWT_CYCCNT);
+#else
+    /* The host clock is already 64 bits deep; nothing to extend. */
+    (void)epoch;
+    return FFTA_ProfilerTicks64();
 #endif
 }
 

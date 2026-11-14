@@ -95,7 +95,12 @@ EXPECTED = (
     # at -O2) and the one NULL crash in the public surface (m-5).
     # These need the sanitizer build to mean anything, which is why
     # they live here rather than in a plain unit test.
-    ("firmware/enf FFTA parity tests", 3, 169),
+    # R692: 169 -> 191. Profiler tick width (m-3), the STFT sample-counter
+    # wrap (m-4), and the CMSIS packed-buffer contract (N-1). The floor is
+    # the MINIMUM across the three builds on purpose: the CMSIS build runs
+    # 194 because three of the N-1 checks only exist there, and a floor
+    # that demanded 194 everywhere would fail the reference builds.
+    ("firmware/enf FFTA parity tests", 3, 191),
     ("firmware/enf port stub tests", 2, 258),   # plain -O2, then ASan/UBSan
 )
 

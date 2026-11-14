@@ -6,8 +6,8 @@
   "headers": 44,
   "sources": 41,
   "examples": 17,
-  "public_functions": 257,
-  "public_structs": 100
+  "public_functions": 261,
+  "public_structs": 101
  },
  "laws": [
   "No heap in the library. No malloc/calloc/realloc/free in src/.",
@@ -1958,7 +1958,7 @@
    "purpose": "per-stage timing of the pipeline",
    "caller_owned_memory": "",
    "includes": [],
-   "function_count": 5,
+   "function_count": 9,
    "functions": [
     {
      "name": "FFTA_ProfilerInit",
@@ -1981,13 +1981,34 @@
      "args": "void"
     },
     {
+     "name": "FFTA_ProfilerDelta64",
+     "returns": "uint64_t",
+     "args": "uint64_t startTicks, uint64_t endTicks"
+    },
+    {
+     "name": "FFTA_TickEpochInit",
+     "returns": "void",
+     "args": "FFTA_TickEpoch* epoch"
+    },
+    {
+     "name": "FFTA_TickEpochExtend",
+     "returns": "uint64_t",
+     "args": "FFTA_TickEpoch* epoch, uint32_t rawCounter"
+    },
+    {
+     "name": "FFTA_ProfilerTicks64Epoch",
+     "returns": "uint64_t",
+     "args": "FFTA_TickEpoch* epoch"
+    },
+    {
      "name": "FFTA_PrintStageProfile",
      "returns": "void",
      "args": "const FFTA_StageProfile* profile, uint32_t ticksPerUs"
     }
    ],
    "structs": [
-    "FFTA_StageProfile"
+    "FFTA_StageProfile",
+    "FFTA_TickEpoch"
    ],
    "defines": [
     "FFTA_PROFILER_H"
@@ -3771,8 +3792,16 @@
     "FFTA_NormalizeOneSidedAmplitudeF32",
     "FFTA_OneSidedLength",
     "FFTA_PeakDetectF32",
+    "FFTA_ProfilerDelta64",
     "FFTA_ProfilerTicks64",
     "FFTA_RemoveDcF32"
+   ]
+  },
+  "FFTA_ProfilerDelta64": {
+   "module": "ffta_profiler",
+   "defined_in": "src/ffta_profiler.c",
+   "calls": [
+    "FFTA_ProfilerElapsed"
    ]
   },
   "FFTA_ProfilerElapsed": {
@@ -3794,6 +3823,14 @@
    "module": "ffta_profiler",
    "defined_in": "src/ffta_profiler.c",
    "calls": []
+  },
+  "FFTA_ProfilerTicks64Epoch": {
+   "module": "ffta_profiler",
+   "defined_in": "src/ffta_profiler.c",
+   "calls": [
+    "FFTA_ProfilerTicks64",
+    "FFTA_TickEpochExtend"
+   ]
   },
   "FFTA_Q15ArrayToF32": {
    "module": "ffta_fixed_point",
@@ -3908,6 +3945,16 @@
   "FFTA_ThdPlusNF32": {
    "module": "ffta_distortion",
    "defined_in": "src/ffta_distortion.c",
+   "calls": []
+  },
+  "FFTA_TickEpochExtend": {
+   "module": "ffta_profiler",
+   "defined_in": "src/ffta_profiler.c",
+   "calls": []
+  },
+  "FFTA_TickEpochInit": {
+   "module": "ffta_profiler",
+   "defined_in": "src/ffta_profiler.c",
    "calls": []
   },
   "FFTA_TimeIndicatorsF32": {
@@ -4273,10 +4320,12 @@
   "FFTA_PrintBuildInfo": "fft_analyzer",
   "FFTA_PrintStageProfile": "ffta_profiler",
   "FFTA_ProcessF32": "fft_analyzer",
+  "FFTA_ProfilerDelta64": "ffta_profiler",
   "FFTA_ProfilerElapsed": "ffta_profiler",
   "FFTA_ProfilerGetCycles": "ffta_profiler",
   "FFTA_ProfilerInit": "ffta_profiler",
   "FFTA_ProfilerTicks64": "ffta_profiler",
+  "FFTA_ProfilerTicks64Epoch": "ffta_profiler",
   "FFTA_Q15ArrayToF32": "ffta_fixed_point",
   "FFTA_Q15DotProductQ30": "ffta_fixed_point",
   "FFTA_Q15Mul": "ffta_fixed_point",
@@ -4298,6 +4347,8 @@
   "FFTA_SpectralFeaturesF32": "ffta_features",
   "FFTA_SpectralFluxF32": "ffta_features",
   "FFTA_ThdPlusNF32": "ffta_distortion",
+  "FFTA_TickEpochExtend": "ffta_profiler",
+  "FFTA_TickEpochInit": "ffta_profiler",
   "FFTA_TimeIndicatorsF32": "ffta_machine",
   "FFTA_UnbalanceIecFromMagnitudesPct": "ffta_grid",
   "FFTA_UnbalanceNemaPct": "ffta_grid",

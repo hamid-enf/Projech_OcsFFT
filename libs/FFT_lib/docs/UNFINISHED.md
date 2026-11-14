@@ -26,6 +26,7 @@ They are absences and unknowns.
 | U-1 | ARM cross-compilation never run | CANNOT VERIFY | M |
 | U-2 | No hardware-in-the-loop test | CANNOT VERIFY | L |
 | U-3 | Fixed-point path thinly tested | NOT BUILT | M |
+| U-22 | STFT sample counter is 64-bit but frameIndex-to-time is still the caller's job | DELIBERATE | S |
 | U-4 | CMSIS backend template unimplemented | NOT BUILT | S |
 | U-5 | No real 2-D FFT (real-input optimisation) | DELIBERATE | M |
 | U-6 | Power-of-two sizes only | DELIBERATE | L |
@@ -66,9 +67,31 @@ Consequences nobody has checked:
   part with no double-precision FPU — **on an M4F every `double` is a
   software call**, and several hot loops use them
 
+**One external data point now exists, and it does not close this.**
+The 2026-11-14 audit had a cross-compiler and reported ARM `-Os` text
+77 892 B with a worst single frame of 664 B. R691 recorded it in
+`MEMORY.md` with its date attached and nothing more, because it
+measured a tree that no longer exists: its ">= 1328 B recursive path"
+is the IIR designer that R690 made iterative, and `ffta_iir` has
+grown 9 475 -> 12 753 B on the host since. A number you cannot
+re-derive is a quote, not a measurement.
+
+**Retried in R691, still blocked.** `@xpack-dev-tools/arm-none-eabi-gcc`
+installs from the npm registry, but the package is only a manifest:
+the toolchain itself is a GitHub *release asset*, and those redirect
+to `release-assets.githubusercontent.com`, which is off the network
+allowlist (`curl` exit 35). No ARM toolchain is published on PyPI
+either. The blocker is network policy, not effort — when this moves,
+it will move because CI gained a toolchain, not because someone tried
+harder locally.
+
 **Done when:** `arm-none-eabi-gcc -mcpu=cortex-m4 -mfpu=fpv4-sp-d16
 -mfloat-abi=hard -std=c99 -Wall -Wextra -Werror -Os` compiles all 41
-sources clean, and `MEMORY.md` carries a real Thumb-2 size column.
+sources clean, `MEMORY.md` carries a real Thumb-2 size column, and
+`tools/ffta_stack_budget.py` is run with that toolchain — the 1 KB
+budget has only ever been checked against x86-64 frames, and Thumb-2
+frames are not merely smaller: fewer callee-saved registers and
+different alignment can move a path either way.
 
 ### U-2 — No hardware-in-the-loop test
 Everything is verified against synthetic signals and analytic oracles.
@@ -252,3 +275,36 @@ where elliptic's advantage is smallest.
    this file. Also run `tools/ffta_stack_budget.py`: it fails the
    build if your call path exceeds the 1 KB stack law or if anything
    recurses.
+6. **Exercise the happy path on the CMSIS build, not just the error
+   paths.** R692 found that the STFT engine had never computed a
+   single frame on the CMSIS backend in any test: every STFT test was
+   a negative test, so a buffer-size contract that was wrong by a
+   factor of two went unnoticed. A test suite that only ever asks
+   "does it refuse bad input" will not notice that it refuses good
+   input too.
+
+### U-22 — mapping frameIndex back to stream time is still the caller's job
+
+R692 made `STFT_Engine.samplesBuffered` 64-bit and replaced the modulus
+scheduler with a countdown, so the engine's own counters no longer wrap
+in any realistic run: at 48 kHz, 2^64 samples is about 12 million years.
+
+What the engine still does **not** do is tell you *when* frame k
+happened in your stream. `frameIndex` counts frames, and the mapping
+`sample = frameIndex * hop` holds only if every sample went through
+`STFT_ProcessSample` and nothing was dropped. If an acquisition gap
+occurs, or the caller mixes in `STFT_ProcessFrame` (which advances the
+ingest statistic but deliberately not the per-sample cadence), the
+engine cannot know, and the product of frameIndex and hop quietly stops
+being a timestamp.
+
+**Why it is deliberate:** the engine has no clock and no concept of a
+gap. Inventing one would mean either taking a timestamp argument on the
+hot per-sample path or guessing, and guessing about time is exactly the
+class of error this project treats as a bug (see the display-only
+boundary rule, and the LA work on hole accounting).
+
+**Done when:** either the streaming API takes an explicit sample index
+from the caller, or the docs carry a worked example of keeping that
+index alongside the engine. The second is probably right: it costs the
+library nothing and makes the caller's responsibility visible.

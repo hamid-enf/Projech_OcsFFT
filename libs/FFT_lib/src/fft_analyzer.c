@@ -158,8 +158,11 @@ FFTA_Status FFTA_ProcessF32(FFTA_Context* ctx,
 #if FFTA_ENABLE_STAGE_PROFILING
     const uint64_t profT0 = FFTA_ProfilerTicks64();
     uint64_t profLast = profT0;
+/* R691 m-3: FFTA_ProfilerDelta64, never `-`. On ARM these ticks are a
+ * zero-extended 32-bit DWT counter and a bare subtraction across the
+ * wrap reports ~2^64 for a sub-microsecond stage. */
 #define FFTA_PROF_MARK(field) \
-    do { uint64_t _now = FFTA_ProfilerTicks64(); ctx->stageProfile.field = _now - profLast; profLast = _now; } while (0)
+    do { uint64_t _now = FFTA_ProfilerTicks64(); ctx->stageProfile.field = FFTA_ProfilerDelta64(profLast, _now); profLast = _now; } while (0)
 #else
 #define FFTA_PROF_MARK(field) do { } while (0)
 #endif
@@ -319,7 +322,8 @@ FFTA_Status FFTA_ProcessF32(FFTA_Context* ctx,
     }
 
 #if FFTA_ENABLE_STAGE_PROFILING
-    ctx->stageProfile.totalTicks = FFTA_ProfilerTicks64() - profT0;
+    ctx->stageProfile.totalTicks =
+        FFTA_ProfilerDelta64(profT0, FFTA_ProfilerTicks64());
 #undef FFTA_PROF_MARK
 #endif
 

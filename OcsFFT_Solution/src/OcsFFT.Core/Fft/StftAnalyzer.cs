@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Fft / StftAnalyzer.cs
 // ---------------------------------------------------------------------------
 // Short-Time Fourier Transform — the C# mirror of FFTA's STFT engine
@@ -6,9 +6,14 @@
 //
 // FFTA-aligned semantics:
 //   * frame k covers samples [k·hop, k·hop + N) — the classic scheduler
-//     ("a new frame is computed when samplesBuffered >= N and
-//     (samplesBuffered - N) % hop == 0"), so the frame count is
-//     1 + floor((L - N) / hop) with automatic overlap (hop = N/2 -> 50%);
+//     (first frame once N samples have arrived, then one every hop), so
+//     the frame count is 1 + floor((L - N) / hop) with automatic overlap
+//     (hop = N/2 -> 50%). FFTA used to phrase this as
+//     "(samplesBuffered - N) % hop == 0"; R691 m-4 replaced that modulus
+//     with a countdown because the 32-bit counter wrapped after 24.85 h
+//     at 48 kHz, costing a frame and shifting the cadence permanently.
+//     The cadence is unchanged — verified identical over 275 geometries
+//     — so this block engine, which never streams, is unaffected;
 //   * hop is valid in 1..N; N must be a power of two >= 8;
 //   * per frame: window -> real FFT -> single-sided CG-compensated PEAK
 //     amplitudes (the app-wide convention of SpectrumAnalyzer) -> dB with

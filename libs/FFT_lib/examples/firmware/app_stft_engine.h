@@ -39,7 +39,7 @@
 static float stftRing[STFT_N]         DTCM_SECTION;
 static float stftFrame[STFT_N]        DTCM_SECTION;
 static float stftWindow[STFT_N]       DTCM_SECTION;
-static float stftPacked[STFT_N]       DTCM_SECTION;
+static float stftPacked[2u * STFT_N]  DTCM_SECTION;  /* R692 N-1 */
 static FFTA_Complex32 stftSpectrum[STFT_N / 2u + 1u] DTCM_SECTION;
 static float stftMag[STFT_N / 2u + 1u] DTCM_SECTION;
 static float stftPhase[STFT_N / 2u + 1u] DTCM_SECTION;
@@ -86,7 +86,7 @@ void AppStft_Init(void)
     stftBufs.phase          = stftPhase;
     stftBufs.phaseLength    = STFT_N / 2u + 1u;
     stftBufs.packed         = stftPacked;
-    stftBufs.packedLength   = STFT_N;
+    stftBufs.packedLength   = 2u * STFT_N;   /* R692 N-1 */
     stftBufs.backendState   = &stftState;
     stftBufs.spectrogram    = stftSpectrogram;
     stftBufs.spectrogramRows = STFT_HISTORY;

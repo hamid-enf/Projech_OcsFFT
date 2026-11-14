@@ -33,7 +33,7 @@
 static float lwRing[LW_N]                DTCM_SECTION;
 static float lwFrame[LW_N]               DTCM_SECTION;
 static float lwWindow[LW_N]              DTCM_SECTION;
-static float lwPacked[LW_N]              DTCM_SECTION;
+static float lwPacked[2u * LW_N]         DTCM_SECTION;  /* R692 N-1 */
 static FFTA_Complex32 lwSpectrum[LW_N / 2u + 1u] DTCM_SECTION;
 static float lwMag[LW_N / 2u + 1u]       DTCM_SECTION;
 static float lwPhase[LW_N / 2u + 1u]     DTCM_SECTION;
@@ -100,7 +100,7 @@ void LW_Init(void)
     lwStftBufs.phase          = lwPhase;
     lwStftBufs.phaseLength    = LW_N / 2u + 1u;
     lwStftBufs.packed         = lwPacked;
-    lwStftBufs.packedLength   = LW_N;
+    lwStftBufs.packedLength   = 2u * LW_N;   /* R692 N-1 */
     lwStftBufs.backendState   = &lwState;
     lwStftBufs.spectrogram    = lwSpecgram;
     lwStftBufs.spectrogramRows = LW_HISTORY;

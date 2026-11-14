@@ -9,7 +9,7 @@ python3 libs/FFT_lib/tools/build_library_graph.py
 The machine-readable form is [`library_graph.json`](library_graph.json).
 This page is the human reading of it.
 
-**257 public functions · 100 public structs · 44 headers · 41 sources**
+**261 public functions · 101 public structs · 44 headers · 41 sources**
 
 ---
 

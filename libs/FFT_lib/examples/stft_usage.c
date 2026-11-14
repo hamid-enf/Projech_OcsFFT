@@ -20,7 +20,9 @@
 #define FS 48000.0f
 #define HIST 8u
 
-static float ring[N], frame[N], window[N], packed[N], mag[N / 2u + 1u], ph[N / 2u + 1u];
+/* packed is 2N: CMSIS needs an input copy plus a non-aliasing packed
+ * output (R692 N-1). Sizing it N makes every transform fail. */
+static float ring[N], frame[N], window[N], packed[2u * N], mag[N / 2u + 1u], ph[N / 2u + 1u];
 static FFTA_Complex32 spec[N / 2u + 1u];
 static float specgram[HIST * (N / 2u + 1u)];
 static FFTA_CmsisRfftF32State state;

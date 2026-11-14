@@ -64,7 +64,10 @@ typedef struct {
     uint32_t magnitudeLength;
     float* phase;             /* length >= fft_size/2+1 (optional)      */
     uint32_t phaseLength;
-    float* packed;            /* length >= fft_size (CMSIS backend)     */
+    float* packed;            /* CMSIS backend: length >= 2*fft_size.
+                                 NOT fft_size -- the forward transform
+                                 needs an input copy and a non-aliasing
+                                 packed output (R692 N-1).             */
     uint32_t packedLength;
     FFTA_CmsisRfftF32State* backendState; /* CMSIS backend state        */
     float* spectrogram;       /* rows x cols, row-major                 */
@@ -81,10 +84,22 @@ typedef struct {
     STFT_Buffers bufs;
     FFTA_FftBackendF32 backend; /* FFT engine instance (owned here)     */
     uint32_t writePos;          /* next ring write position             */
-    uint32_t samplesBuffered;   /* total samples ingested               */
+    uint64_t samplesBuffered;   /* total samples ingested (see note)    */
     uint64_t frameIndex;        /* time index of next frame             */
     uint32_t framesComputed;    /* frames stored so far                 */
     uint32_t specWriteRow;      /* next spectrogram row (circular)      */
+    /* R691 m-4. Frame scheduling is a countdown, not a modulus over
+     * samplesBuffered. Two reasons. (1) A uint32 counter wrapped after
+     * 2^32 samples -- 24.85 h at 48 kHz -- and the wrap cost a frame and
+     * shifted the cadence permanently, so frameIndex stopped describing
+     * the stream. (2) The modulus ran once per sample; on a Cortex-M a
+     * 64-bit `%` is a library call, so widening the counter without
+     * changing the test would have put __aeabi_uldivmod in the hot path.
+     * The countdown costs one decrement and never wraps.
+     * samplesBuffered is now 64-bit as an honest statistic: at 48 kHz it
+     * lasts 12 million years. */
+    uint32_t hopCountdown;      /* samples until the next frame fires   */
+    bool primed;                /* ring has held fft_size samples once  */
 } STFT_Engine;
 
 /* ------------------------------------------------------------------ */

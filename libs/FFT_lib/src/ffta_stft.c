@@ -4,8 +4,10 @@
  * Pipeline per frame:
  *   ring extract -> (DC removal) -> window -> FFT -> magnitude -> spectrogram row
  *
- * Scheduler: a new frame is computed when samplesBuffered >= fft_size and
- * (samplesBuffered - fft_size) % hop_size == 0. This gives the classic
+ * Scheduler: the first frame fires once fft_size samples have arrived,
+ * and every hop_size samples after that. Implemented as a countdown
+ * (R691 m-4) rather than `(samplesBuffered - fft_size) % hop_size == 0`,
+ * which wrapped with the 32-bit counter. Same cadence:
  *   frame k covers samples [k*hop, k*hop + N)
  * with automatic overlap: hop = N      -> 0%
  *                         hop = 3N/4   -> 25%
@@ -78,7 +80,10 @@ static FFTA_Status stft_validate(const STFT_Config* cfg, const STFT_Buffers* b)
     if (!b->spectrogram || b->spectrogramRows < cfg->historyFrames ||
         b->spectrogramCols < bins) return FFTA_ERR_SIZE;
 #if defined(FFTA_USE_CMSIS_DSP)
-    if (!b->packed || b->packedLength < cfg->fft_size) return FFTA_ERR_SIZE;
+    /* R692 N-1: 2N, matching the backend contract. fft_analyzer.c got
+     * this right in stage 5.6; the STFT engine kept the old N and so
+     * accepted rigs that could never transform anything. */
+    if (!b->packed || b->packedLength < 2u * cfg->fft_size) return FFTA_ERR_SIZE;
     if (!b->backendState) return FFTA_ERR_SIZE;
 #else
     (void)b;
@@ -118,6 +123,8 @@ FFTA_Status STFT_Init(STFT_Engine* engine, const STFT_Config* cfg,
     engine->frameIndex = 0u;
     engine->framesComputed = 0u;
     engine->specWriteRow = 0u;
+    engine->hopCountdown = 0u;
+    engine->primed = false;
 
     /* Window table -------------------------------------------------- */
     if (cfg->customWindow) {
@@ -147,6 +154,8 @@ void STFT_Reset(STFT_Engine* engine)
     engine->frameIndex = 0u;
     engine->framesComputed = 0u;
     engine->specWriteRow = 0u;
+    engine->hopCountdown = 0u;
+    engine->primed = false;
 }
 
 /* ------------------------------------------------------------------ */
@@ -211,8 +220,19 @@ FFTA_Status STFT_ProcessSample(STFT_Engine* engine, float sample)
     engine->writePos = (engine->writePos + 1u) % N;
     engine->samplesBuffered++;
 
-    if (engine->samplesBuffered >= N &&
-        ((engine->samplesBuffered - N) % engine->cfg.hop_size) == 0u) {
+    /* R691 m-4: countdown, not a modulus over a counter that wraps.
+     * Before priming, the ring is still filling and there is nothing to
+     * transform; after it, a frame is due every hop_size samples. */
+    bool due;
+    if (!engine->primed) {
+        due = (engine->samplesBuffered >= (uint64_t)N);
+        if (due) engine->primed = true;
+    } else {
+        due = (--engine->hopCountdown == 0u);
+    }
+
+    if (due) {
+        engine->hopCountdown = engine->cfg.hop_size;
         stft_extract_frame(engine, engine->bufs.frame);
         FFTA_Status st = stft_compute_frame(engine);
         if (st != FFTA_OK) return st;
@@ -248,6 +268,14 @@ FFTA_Status STFT_ProcessFrame(STFT_Engine* engine, const float* frame)
     if (!engine || !frame) return FFTA_ERR_NULL;
     if (!stft_ready(engine)) return FFTA_ERR_NOT_INITIALIZED;  /* R689 M-7 */
     memcpy(engine->bufs.frame, frame, engine->cfg.fft_size * sizeof(float));
+    /* Counts toward the ingest statistic only; this path bypasses the
+     * ring, so it deliberately leaves hopCountdown alone.
+     * For the record, because it is easy to assume otherwise: the old
+     * modulus scheduler was not disturbed by this either. Adding exactly
+     * hop_size moves the counter by one full period, which changes
+     * neither (sb - N) % hop nor the distance to the next fire. A
+     * differential over 275 geometries confirms old and new agree here
+     * (R691 m-4). */
     engine->samplesBuffered += engine->cfg.hop_size;
     return stft_compute_frame(engine);
 }
