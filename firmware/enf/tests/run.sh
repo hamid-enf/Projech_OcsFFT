@@ -82,6 +82,57 @@ FFTA_SRC="../../../libs/FFT_lib/src"
 echo "== running =="
 ./build/test_ffta_parity
 
+# R688 (the audit's C-1 lesson): the SAME FFTA battery under ASan/UBSan.
+#
+# test_host has been sanitized since R282a; the FFT LIBRARY never was --
+# and the library is the half of this repo that indexes raw arrays from
+# computed bin numbers. C-1 is what that gap costs: a uint32_t[66]
+# exclusion bitmap whose marking and query loops were not bounded by 66,
+# overflowing its frame for every spectrum above 2112 bins. The battery
+# ran it at N=4096 (2049 bins, 65 words) and never reached it; when the
+# N=8192 regression was added, PLAIN -O2 STILL PASSED, because the write
+# landed in stack padding and nothing observable broke. Only the
+# sanitizer saw it. The size and the sanitizer are both needed: the test
+# spends the bins, this build is what notices.
+#
+# Same LOUD SKIP as above: a bench without sanitizer support must know
+# what it did not run.
+echo "== building the FFTA parity tests + ASan/UBSan =="
+if "$CC" -std=c99 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined \
+    -I. -I../../../libs/FFT_lib/include \
+    $FFTA_SRC/fft_analyzer.c \
+    $FFTA_SRC/ffta_fft_ref_f32.c \
+    $FFTA_SRC/ffta_window.c \
+    $FFTA_SRC/ffta_metrics.c \
+    $FFTA_SRC/ffta_peak.c \
+    $FFTA_SRC/ffta_interpolation.c \
+    $FFTA_SRC/ffta_harmonic.c \
+    $FFTA_SRC/ffta_noise.c \
+    $FFTA_SRC/ffta_preprocess.c \
+    $FFTA_SRC/ffta_spectrum.c \
+    $FFTA_SRC/ffta_math.c \
+    $FFTA_SRC/ffta_memory.c \
+    $FFTA_SRC/ffta_profiler.c $FFTA_SRC/ffta_config.c $FFTA_SRC/ffta_ifft.c \
+    $FFTA_SRC/ffta_mask.c \
+    $FFTA_SRC/ffta_fft_complex.c $FFTA_SRC/ffta_iir.c $FFTA_SRC/ffta_fir.c \
+    $FFTA_SRC/ffta_psd.c $FFTA_SRC/ffta_power.c $FFTA_SRC/ffta_easy.c \
+    $FFTA_SRC/ffta_cwt.c $FFTA_SRC/ffta_emc.c $FFTA_SRC/ffta_distortion.c \
+    $FFTA_SRC/ffta_machine.c $FFTA_SRC/ffta_grid.c $FFTA_SRC/ffta_drive.c \
+    $FFTA_SRC/ffta_xspectrum.c $FFTA_SRC/ffta_tone.c \
+    $FFTA_SRC/ffta_octave.c $FFTA_SRC/ffta_features.c \
+    $FFTA_SRC/ffta_detect.c $FFTA_SRC/ffta_fft2.c \
+    ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
+    ../enf_ctl.c ../enf_logic_decode.c ../enf_device.c ../enf_fft.c \
+    ../enf_fft_engine.c ../enf_prof.c \
+    ../enf_dac.c ../enf_pwm.c ../enf_logic.c \
+    test_ffta_parity.c -o build/test_ffta_parity_asan -lm \
+    2>build/ffta_asan_build_err.txt; then
+    ./build/test_ffta_parity_asan
+else
+    echo "== SKIP: $CC cannot build the FFTA sanitizer battery (see build/ffta_asan_build_err.txt) =="
+    cat build/ffta_asan_build_err.txt
+fi
+
 # R281: the SAME battery on the CMSIS-DSP fast backend (what his board
 # runs — FFTA_USE_CMSIS_DSP + arm_rfft_fast). CMSIS-DSP compiles on the
 # host through its own __GNUC_PYTHON__ path (the vendor's host-test law);

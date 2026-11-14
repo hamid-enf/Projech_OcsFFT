@@ -476,6 +476,37 @@ uint8_t ENF_LogicStop(ENF_Device *dev)
         ENF_LogicStreamPoll(dev, 1u);
     }
     port = dev->port;
+    /* R688 (LA audit C-4): whatever is STILL queued now is about to die with
+     * the ring below. It was never "dropped" on the board -- it was captured,
+     * encoded, and then left behind because the link would not take it in
+     * time -- so no gap marker was ever emitted for it and the host's loss
+     * figure read ZERO on a capture missing its tail. Measured over a
+     * 100 Mbit link model: 47 256 samples gone at 3 MS/s, reported as 0; at
+     * 20 MS/s the reported loss was 33.5% low.
+     *
+     * One loss-only datagram (pairs == 0, dropped != 0 -- a shape the emit
+     * path and the host both already handle) is enough to make the number
+     * honest. It does not recover the samples; it stops the product from
+     * claiming a perfect capture that is missing 1.2% of its length.
+     *
+     * Deliberately BEFORE port->logic_stop: afterwards the queue is gone and
+     * the count is unrecoverable. */
+    if (dev->logic_armed && dev->logic_push_mode
+        && port != NULL && port->logic_stream_queued != NULL) {
+        uint32_t stranded = port->logic_stream_queued(port->ctx);
+        if (stranded != 0u) {
+            /* Advance logic_written by the hole so the NEXT capture's first
+             * index does not silently reuse positions these samples owned. */
+            if (ENF_EmitLogicStream(dev, dev->logic_push_seq, stranded,
+                                    NULL, 0u) == 0) {
+                dev->logic_written += stranded;
+                dev->logic_push_seq++;
+            }
+            /* If even that datagram will not go out, the link is the reason
+             * the samples were stranded in the first place; the STATS path
+             * still carries dev->dropped on its own cadence. */
+        }
+    }
     if (port != NULL && port->logic_stop != NULL) {
         port->logic_stop(port->ctx);
     }

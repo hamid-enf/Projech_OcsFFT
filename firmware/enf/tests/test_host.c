@@ -318,7 +318,8 @@ static ENF_Port mock_port = {
     NULL, NULL,                   /* no physical LA profile: generic protocol */
     NULL,                         /* no optional ADC START failure evidence */
     NULL, NULL,                   /* optional long-session engine hooks */
-    NULL                          /* optional observed STOP freeze */
+    NULL,                         /* optional observed STOP freeze */
+    NULL                          /* R688: optional staged-sample count */
 };
 
 static uint32_t mock_vref_uv_ret = 3284000u;
@@ -429,6 +430,18 @@ static void mock_logic_stream_commit_rle(void *ctx, uint32_t samples)
     (void)ctx;
     mock_stream_dropped_next = 0u;
     mock_stream_rpos += samples;
+}
+
+/* R688 (LA audit C-4): a port that can say how many samples are still
+ * staged and unsent. The real port sums its RLE queue; the mock just
+ * reports whatever the fixture parked there. */
+static uint32_t mock_stream_queued_samples;
+static int      mock_stream_queued_calls;
+static uint32_t mock_logic_stream_queued(void *ctx)
+{
+    (void)ctx;
+    mock_stream_queued_calls++;
+    return mock_stream_queued_samples;
 }
 
 /* ---- the mock engine (P1, R246) ----------------------------------------- */
@@ -7889,7 +7902,7 @@ int main(void)
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL
+                NULL, NULL   /* R688: + logic_stream_queued */
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -8050,7 +8063,7 @@ int main(void)
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL
+                NULL, NULL   /* R688: + logic_stream_queued */
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -8077,7 +8090,7 @@ int main(void)
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL
+                NULL, NULL   /* R688: + logic_stream_queued */
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;
@@ -8911,6 +8924,121 @@ int main(void)
     r671_spi_conformance_tests();
     r682_profile_table_tests();
     r682_profile_wire_tests();
+
+    /* ------------------------------------------------------------------
+     * R688 (LA audit C-4): stopping a push capture must REPORT the samples
+     * that are still staged and about to be destroyed.
+     *
+     * Those samples were captured and encoded successfully and then left
+     * behind because the link would not take them before the stop. They
+     * were never "dropped" on the board, so no gap marker was ever emitted
+     * for them, so the host's loss figure read 0 on a capture missing its
+     * tail -- measured at 47 256 samples at 3 MS/s, reported as zero.
+     * ------------------------------------------------------------------ */
+    {
+        static ENF_Port r688_port;
+        uint32_t i;
+        uint32_t before_written;
+        uint16_t before_seq;
+
+        dev_reset();
+        r688_port = mock_port;
+        r688_port.logic_stream_start = mock_logic_stream_start;
+        r688_port.logic_stream_read = mock_logic_stream_read;
+        r688_port.logic_stream_consume = mock_logic_stream_consume;
+        r688_port.logic_stream_peek_rle = mock_logic_stream_peek_rle;
+        r688_port.logic_stream_commit_rle = mock_logic_stream_commit_rle;
+        r688_port.logic_stream_queued = mock_logic_stream_queued;
+        dev.port = &r688_port;
+        for (i = 0u; i < 512u; i++) mock_logic_words[i] = (uint16_t)(i & 0x7Fu);
+        mock_logic_count = 512u;
+        mock_stream_rpos = 0u;
+        mock_stream_dropped_next = 0u;
+        mock_stream_queued_samples = 0u;
+        mock_stream_queued_calls = 0;
+        mock_now_us = 1000ull;
+        {
+            uint8_t lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                               ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x20u, 0x00u, 0x00u,
+                               ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+            uint8_t push1[] = { 1u };
+            feed_cmd(ENF_CMD_SET_LOGIC, 240, lcfg, (uint16_t)sizeof(lcfg));
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 241, push1, (uint16_t)sizeof(push1));
+        }
+        ENF_Poll(&dev);                      /* drain what the link will take */
+
+        /* Now the link stalls with 47 256 samples still staged -- the
+         * audit's own 3 MS/s figure, used verbatim. */
+        mock_stream_queued_samples = 47256u;
+        before_written = dev.logic_written;
+        before_seq = dev.logic_push_seq;
+        capture_reset();
+        ENF_LogicStop(&dev);
+
+        check("r688 c4: stopping asks the port what is still staged",
+              mock_stream_queued_calls > 0);
+        check("r688 c4: the stranded tail leaves as a loss-only datagram "
+              "instead of vanishing silently",
+              dg_count == 1
+              && dg_store[0][12] == ENF_CH_EVENT
+              && dg_store[0][15] == ENF_EV_LOGIC_STREAM);
+        check("r688 c4: and it carries the TRUE count, 47 256 -- the figure "
+              "the product used to report as zero",
+              dg_count == 1
+              && read_u32_le_test(dg_store[0] + 18) == 47256u);
+        check("r688 c4: the sample cursor skips the hole so the next capture "
+              "cannot reuse the positions those samples owned",
+              dev.logic_written == before_written + 47256u
+              && dev.logic_push_seq == (uint16_t)(before_seq + 1u));
+
+        /* A port that cannot answer must stay silent rather than invent a
+         * number -- an optional hook is optional. */
+        dev_reset();
+        r688_port.logic_stream_queued = NULL;
+        dev.port = &r688_port;
+        mock_logic_count = 512u;
+        mock_stream_rpos = 0u;
+        mock_stream_dropped_next = 0u;
+        mock_now_us = 1000ull;
+        {
+            uint8_t lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                               ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x20u, 0x00u, 0x00u,
+                               ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+            uint8_t push1[] = { 1u };
+            feed_cmd(ENF_CMD_SET_LOGIC, 242, lcfg, (uint16_t)sizeof(lcfg));
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 243, push1, (uint16_t)sizeof(push1));
+        }
+        ENF_Poll(&dev);
+        capture_reset();
+        ENF_LogicStop(&dev);
+        check("r688 c4: a port with no queue hook reports nothing rather "
+              "than guessing",
+              dg_count == 0);
+
+        /* An empty queue is the common case and must stay quiet: a
+         * loss-only datagram claiming 0 would be noise on every stop. */
+        dev_reset();
+        r688_port.logic_stream_queued = mock_logic_stream_queued;
+        dev.port = &r688_port;
+        mock_logic_count = 512u;
+        mock_stream_rpos = 0u;
+        mock_stream_dropped_next = 0u;
+        mock_stream_queued_samples = 0u;
+        mock_now_us = 1000ull;
+        {
+            uint8_t lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                               ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x20u, 0x00u, 0x00u,
+                               ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+            uint8_t push1[] = { 1u };
+            feed_cmd(ENF_CMD_SET_LOGIC, 244, lcfg, (uint16_t)sizeof(lcfg));
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 245, push1, (uint16_t)sizeof(push1));
+        }
+        ENF_Poll(&dev);
+        capture_reset();
+        ENF_LogicStop(&dev);
+        check("r688 c4: a drained queue stays silent -- no empty loss report",
+              dg_count == 0);
+    }
 
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;

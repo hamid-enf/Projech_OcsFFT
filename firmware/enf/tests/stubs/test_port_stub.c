@@ -2174,6 +2174,99 @@ int main(void)
     }
 
 
+    /* ---------------------------------------------------------------
+     * R688 (LA audit C-2): a payload delivered WITH dropped > 0 carries
+     * no interior gap, and is byte-exact at its own first index.
+     *
+     * The host (LogicAnalyzerWindow push leg) used to throw such a
+     * payload away -- 36.3% of everything that survived the wire on the
+     * audit's 4 MS/s run -- on the theory that an RLE payload can hide a
+     * gap inside it, so samples either side of the hole would be read as
+     * adjacent. That theory is testable against the port that actually
+     * ships, so test it rather than argue about it.
+     *
+     * The claim being proved: when peek_rle reports a gap, the gap is
+     * entirely BEFORE the samples it returns in the same call. The
+     * returned run therefore reconstructs, sample for sample, the
+     * contiguous ring content that followed the hole.
+     * --------------------------------------------------------------- */
+    {
+        uint16_t idx[32], wrd[32], pairs;
+        uint32_t samples = 0u, dropped = 0u, k, p;
+        uint8_t *ring;
+        uint8_t truth[32];
+        uint8_t rebuilt[32];
+        int mismatches = 0;
+        int interior_marker = 0;
+
+        reset_stubs();
+        (void)ENF_STM32_Init();
+        stub_invalidate_calls = 0;
+        port->logic_stop(NULL);
+        (void)port->logic_stream_start(NULL, 1000000u, 128u, ENF_LOGIC_GROUP_H);
+        ring = (uint8_t *)stub_invalidate_hist[0];
+
+        /* A pre-gap run the host takes delivery of normally. */
+        for (k = 0u; k < 128u; k++) ring[k] = 0x01u;
+        stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+        stub_dma2_stream4.NDTR = 64u - 6u;
+        pairs = port->logic_stream_peek_rle(NULL, idx, wrd, 32u, &samples, &dropped);
+        check("r688 c2: the pre-gap run is delivered with no loss attached",
+              pairs == 1u && samples == 6u && dropped == 0u);
+
+        /* The ring laps while nobody reads: 200 us at 1 MS/s = 200 samples
+         * gone. The port holds that estimate pending (it belongs BETWEEN
+         * the committed prefix and whatever arrives next). */
+        stub_dwt.CYCCNT += 200u * 480u;
+        pairs = port->logic_stream_peek_rle(NULL, idx, wrd, 32u, &samples, &dropped);
+        check("r688 c2: a pending gap never rewrites the prefix already queued",
+              pairs == 1u && samples == 6u && dropped == 0u);
+        port->logic_stream_commit_rle(NULL, samples);
+
+        /* The salvaged suffix: 24 fresh samples whose level changes every
+         * 3 samples, so a hole hidden inside them could not disguise
+         * itself as a continuing run. Values stay in D0/D1 because the
+         * port strips PH10 on the way out. */
+        stub_dwt.CYCCNT += 24u * 480u;
+        for (k = 0u; k < 32u; k++) truth[k] = (uint8_t)((k / 3u) & 3u);
+        for (k = 0u; k < 24u; k++) ring[6u + k] = truth[k];
+        stub_dma2_stream4.NDTR = 64u - 30u;
+
+        pairs = port->logic_stream_peek_rle(NULL, idx, wrd, 32u, &samples, &dropped);
+        check("r688 c2: the post-gap payload arrives WITH the loss report, "
+              "not instead of it",
+              dropped == 200u && samples == 24u && pairs == 8u);
+
+        /* Expand the way the host's Expand() does: each pair holds a start
+         * offset and a level that runs to the next pair. If a gap were
+         * hidden inside the payload this reconstruction would be wrong
+         * somewhere -- that is the entire content of the old fear. */
+        for (k = 0u; k < 32u; k++) rebuilt[k] = 0xFFu;
+        for (p = 0u; p < pairs; p++) {
+            uint32_t from = idx[p];
+            uint32_t to = (p + 1u < pairs) ? idx[p + 1u] : samples;
+            if (wrd[p] == 0u && to == from) interior_marker = 1;
+            for (k = from; k < to && k < 32u; k++) rebuilt[k] = (uint8_t)wrd[p];
+        }
+        for (k = 0u; k < samples && k < 32u; k++) {
+            if (rebuilt[k] != truth[k]) mismatches++;
+        }
+        check("r688 c2: every sample of a payload that reports a gap is "
+              "byte-exact -- the host was discarding provably good data",
+              mismatches == 0 && samples == 24u);
+        check("r688 c2: the gap rides its own field and never appears as a "
+              "marker INSIDE the delivered payload",
+              interior_marker == 0 && idx[0] == 0u);
+
+        /* The hole is acknowledged exactly once, so accepting the payload
+         * cannot double-count it. */
+        port->logic_stream_commit_rle(NULL, samples);
+        pairs = port->logic_stream_peek_rle(NULL, idx, wrd, 32u, &samples, &dropped);
+        check("r688 c2: committing the accepted payload clears the gap once",
+              pairs == 0u && samples == 0u && dropped == 0u);
+        port->logic_stop(NULL);
+    }
+
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
 }

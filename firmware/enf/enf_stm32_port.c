@@ -4105,6 +4105,42 @@ static void port_logic_stream_commit_rle(void *ctx, uint32_t samples)
     }
 }
 
+/* R688 (LA audit C-4): the samples sitting in the staging queue right now,
+ * counted in SAMPLES. Pure accounting -- it reads the ring but moves no
+ * cursor, so calling it never costs the caller data.
+ *
+ * Everything here dies when port_logic_stop tears the queue down, and none
+ * of it was ever reported as dropped: these samples were captured and
+ * encoded successfully, then abandoned because the link would not take them
+ * before the user pressed stop. Counting the pending gap too, because a gap
+ * that was never flushed into a marker is loss that no datagram carried.
+ * Saturating rather than wrapping: a wrapped total would under-report, and
+ * under-reporting loss is the exact defect this exists to end. */
+static uint32_t port_logic_stream_queued(void *ctx)
+{
+    uint32_t cur;
+    uint32_t total = la_q_dropped;   /* the gap that never got a marker */
+    (void)ctx;
+    for (cur = la_q_tail; cur != la_q_head; cur++) {
+        uint32_t idx = cur & LA_RLE_Q_MASK;
+        uint16_t run = la_rle_run[idx];
+        if (run == 0u) {
+            /* A gap marker: its payload is the drop count's lo/hi halves,
+             * and it occupies TWO entries. Those samples never existed on
+             * the wire, but they are loss and the host must hear about it. */
+            uint32_t lo = la_rle_word[idx];
+            uint32_t hi = la_rle_word[(cur + 1u) & LA_RLE_Q_MASK];
+            uint32_t gap = lo | (hi << 16);
+            total = (gap > 0xFFFFFFFFu - total) ? 0xFFFFFFFFu : total + gap;
+            cur++;              /* the loop's own ++ steps over the second */
+            continue;
+        }
+        total = ((uint32_t)run > 0xFFFFFFFFu - total)
+                ? 0xFFFFFFFFu : total + (uint32_t)run;
+    }
+    return total;
+}
+
 static void port_logic_maxperf(void *ctx, uint8_t enable)
 {
     (void)ctx;
@@ -4250,7 +4286,8 @@ static const ENF_Port stm32_port = {
     port_engine_start_fault,
     port_engine_status64,
     port_engine_sample64,
-    port_engine_freeze64
+    port_engine_freeze64,
+    port_logic_stream_queued      /* R688: honest stop-time loss (audit C-4) */
 };
 
 const ENF_Port *ENF_STM32_Port(void)

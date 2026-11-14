@@ -1764,6 +1764,21 @@ typedef struct ENF_Port {
      * for an entire unseen DMA lap. Only paired with engine_status64. */
     int      (*engine_freeze64)(void *ctx, uint64_t read_pos,
                                 uint64_t *observed_w, uint64_t *lost);
+    /* R688 (LA audit C-4): how many LA samples are still sitting in the RLE
+     * staging queue, unsent, right now -- the sum of the queued run lengths
+     * plus any pending gap, in SAMPLES, not queue entries.
+     *
+     * ENF_LogicStop tears the queue down. Whatever is in it at that moment
+     * was captured, encoded, and then abandoned because the link would not
+     * take it in time. It was never "dropped" on the board, so no gap marker
+     * was ever emitted for it, so the host's loss figure read ZERO while the
+     * capture was missing its tail (measured: 47 256 samples at 3 MS/s over a
+     * 100 Mbit link, reported as 0 loss). This hook is what lets the stop
+     * path turn that silence into one honest loss-only datagram.
+     *
+     * Optional: NULL means the port cannot say, and the stop path reports
+     * nothing rather than guessing. Appended LAST (the R118 law). */
+    uint32_t (*logic_stream_queued)(void *ctx);
 } ENF_Port;
 #define ENF_HAS_ENGINE_FREEZE64 1
 

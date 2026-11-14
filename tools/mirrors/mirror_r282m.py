@@ -344,8 +344,18 @@ def law_d_sources():
           and "awg: 2 MHz pacing ACCEPTED (the R282aa law" in stub)   # R282aa: the wall check evolved
 
     runsh = src("firmware/enf/tests/run.sh")
-    check("D9: the run.sh builds carry enf_dac.c (both host batteries + both parity)",
-          runsh.count("../enf_dac.c") == 4)
+    # R688: this was `== 4`, a count that went stale the moment a build was
+    # added (the FFTA parity battery gained an ASan/UBSan twin, so there are
+    # now five). A bare total also never actually said what it meant: the law
+    # is that enf_dac.c travels with enf_pwm.c, in EVERY build that links the
+    # peripheral layer. Assert the pairing instead of the tally, so adding a
+    # sixth build cannot fail this for the wrong reason -- and cannot pass it
+    # while omitting the file either.
+    check("D9: every run.sh build that links enf_pwm.c also links enf_dac.c",
+          runsh.count("../enf_dac.c") == runsh.count("../enf_pwm.c")
+          and runsh.count("../enf_dac.c") >= 4
+          and all(("../enf_dac.c" in line) == ("../enf_pwm.c" in line)
+                  for line in runsh.splitlines()))
 
 
 def main():

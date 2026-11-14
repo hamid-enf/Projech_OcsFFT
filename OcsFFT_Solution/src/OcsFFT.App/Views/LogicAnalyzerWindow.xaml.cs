@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / LogicAnalyzerWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 6 stage 6.1: the LOGIC ANALYZER view. A FINITE capture from one of
@@ -583,6 +583,15 @@ namespace Enf.OcsFFT.App.Views
             ApplyDockWorkspaceMode(0);
             HintText.Text = "build " + BuildInfo.Id
                 + " — pick a source and depth, then Capture.";
+            // R688 (LA audit C-1): RestoreLastSession() runs ABOVE this line,
+            // so anything it put in HintText was being overwritten here before
+            // the user could read it -- the explanation existed and was wiped
+            // one statement later. Re-assert it after the banner.
+            if (_pendingSkippedSessionNote != null)
+            {
+                HintText.Text = _pendingSkippedSessionNote;
+                _pendingSkippedSessionNote = null;
+            }
 
             if (_instances.Count == 0)
             {
@@ -4270,24 +4279,63 @@ namespace Enf.OcsFFT.App.Views
                                         }
                                         System.Threading.Interlocked.Add(ref _livePushGapSamples, (long)dropped);
                                         System.Threading.Interlocked.Increment(ref _livePushGapEvents);
-                                        // R613: the refused payload is loss too. These
-                                        // samples reached us whole and we dropped them on
-                                        // purpose; the board's `dropped` count knows
-                                        // nothing about them. Counting only the board's
-                                        // figure made INTEGRITY read high -- it reported
-                                        // the hole and hid the slice we threw after it.
-                                        if (span != null && span.Length > 0)
-                                            System.Threading.Interlocked.Add(
-                                                ref _liveRefusedPayloadSamples, (long)span.Length);
-                                        firstSlice = true;   // the NEXT accepted slice opens a new burst
-                                        // R667 (B05): the hole is BOTH halves and both are
-                                        // counted -- the board's dropped samples plus the
-                                        // payload this code just refused on purpose.
-                                        long holeNow = (long)dropped
-                                            + (span != null ? (long)span.Length : 0L);
+                                        // ---- R688 (audit C-2): KEEP THE PAYLOAD --------
+                                        // This used to count span.Length as loss and
+                                        // `continue`, throwing the slice away. On the
+                                        // audit's 4 MS/s run that was 863 380 of 2 380 652
+                                        // delivered samples -- 36.3% of everything that
+                                        // survived the wire, discarded on arrival.
+                                        //
+                                        // The refusal was defending against a gap hidden
+                                        // INSIDE an RLE payload, which would make samples
+                                        // either side of a hole read as adjacent. This
+                                        // firmware cannot produce one, and all four legs
+                                        // of that were re-checked against the sources in
+                                        // this repository rather than taken on trust:
+                                        //
+                                        //  1. la_rle_flush_gap emits a gap as TWO explicit
+                                        //     run==0 queue entries carrying the drop
+                                        //     count's lo/hi halves -- never inside a run.
+                                        //  2. port_logic_stream_peek_rle consumes a
+                                        //     LEADING marker into out_dropped (and refuses
+                                        //     outright if the caller passed NULL), then
+                                        //     BREAKS at any later marker:
+                                        //     "A later marker belongs to the next packet,
+                                        //     even when both sides carry the same level.
+                                        //     Never synthesize continuity across it."
+                                        //     (enf_stm32_port.c). So a payload cannot span
+                                        //     a hole: the hole ends the packet.
+                                        //  3. The count rides its own u32 header field,
+                                        //     wr32(dev->dg + h + 6, dropped_samples)
+                                        //     (enf_stream.c) -- not the block body.
+                                        //  4. Header.First ALREADY includes it:
+                                        //     first_idx = dev->logic_written + dropped
+                                        //     (enf_logic.c), and logic_written advances to
+                                        //     first_idx + samples.
+                                        //
+                                        // So this payload is the salvaged suffix: real
+                                        // samples with no interior gap, at a position the
+                                        // host knows to the sample. The firmware works hard
+                                        // to produce it (la_overrun_decide keeps the tail
+                                        // behind the write cursor precisely because it is
+                                        // the freshest and safest data) and we were binning
+                                        // it.
+                                        //
+                                        // The seam is what keeps this safe and it is still
+                                        // declared -- firstSlice opens a new burst AT this
+                                        // slice, so no decoder reads across the hole. What
+                                        // changes is only that the hole is `dropped`, the
+                                        // board's own figure, instead of dropped plus a
+                                        // slice we chose to destroy. _liveRefusedPayloadSamples
+                                        // is therefore no longer incremented here: nothing
+                                        // is refused any more, and still counting it would
+                                        // report loss that did not happen.
+                                        firstSlice = true;   // THIS slice opens the new burst
+                                        long holeNow = (long)dropped;
                                         pendingGapSamples = pendingGapSamples == LogicGap.Unknown
                                             ? holeNow : pendingGapSamples + holeNow;
-                                        continue;            // this payload is still refused
+                                        // fall through: the normal write below stores the
+                                        // slice with isSeam = true and the hole attached
                                     }
                                     if (span == null || span.Length == 0) break;
                                     var words = new uint[span.Length];
@@ -9413,6 +9461,17 @@ namespace Enf.OcsFFT.App.Views
         // ------------------------------------------------------------------
         private const int AutoResumeMaxSamples = 2000000;
 
+        /// <summary>R688 (LA audit C-1): why the courtesy slot was skipped on
+        /// the last close. STATIC on purpose -- the window instance that made
+        /// the decision is being destroyed, and the user learns about it in
+        /// the NEXT instance, when the session they expected does not come
+        /// back. Null means "nothing to explain".</summary>
+        private static string _lastSessionSkippedReason;
+
+        /// <summary>R688: the note RestoreLastSession() wants to show, held
+        /// until after the constructor's build banner overwrites HintText.</summary>
+        private string _pendingSkippedSessionNote;
+
         private void OnAnalyzerClosed(object sender, EventArgs e)
         {
             _analyzerClosed = true;
@@ -9432,13 +9491,34 @@ namespace Enf.OcsFFT.App.Views
             _liveRecord = null;
             try
             {
-                if (_capture == null || _capture.SampleCount > AutoResumeMaxSamples) return;
+                if (_capture == null) return;
+                if (_capture.SampleCount > AutoResumeMaxSamples)
+                {
+                    // R688 (LA audit C-1): this `return` used to be silent. The
+                    // guard itself is right -- a deep record can be gigabytes
+                    // and the courtesy slot is not the place for it -- but the
+                    // user closed a window holding a capture and reopened it to
+                    // find nothing, with no way to tell a policy from a bug.
+                    // The capture is NOT lost here; only the auto-resume copy is
+                    // skipped. Say which, and say what to do instead.
+                    _lastSessionSkippedReason = string.Format(CultureInfo.InvariantCulture,
+                        "The last capture ({0:N0} samples) was deeper than the {1:N0}-sample "
+                        + "auto-resume limit, so it was not written to the last-session slot. "
+                        + "Use Save session to keep a capture that deep.",
+                        _capture.SampleCount, AutoResumeMaxSamples);
+                    return;
+                }
+                _lastSessionSkippedReason = null;   // this close DID save
                 LaSessionDocument document = BuildLaSessionDocument("last");
                 LaSessionFile.Save(Enf.OcsFFT.Core.AppPaths.LastLaSessionFile(), document);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // a close must never throw; the explicit Save session remains
+                // a close must never throw; the explicit Save session remains.
+                // R688: but it must not be mute either -- a failed courtesy
+                // save looked exactly like a successful one.
+                _lastSessionSkippedReason = "The last session could not be saved automatically ("
+                    + ex.GetType().Name + "). Use Save session to keep this capture.";
             }
         }
 
@@ -9449,10 +9529,28 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 string path = Enf.OcsFFT.Core.AppPaths.LastLaSessionFile();
-                if (!System.IO.File.Exists(path)) return;
+                // R688 (LA audit C-1): the explanation comes FIRST and does not
+                // depend on a file being there. The whole symptom is that there
+                // is no file -- reporting the reason only on the success path
+                // would have printed it exactly never.
+                string skipped = _lastSessionSkippedReason;
+                _lastSessionSkippedReason = null;   // report once, not every open
+                if (!System.IO.File.Exists(path))
+                {
+                    if (skipped != null) _pendingSkippedSessionNote = skipped;
+                    return;
+                }
                 LaSessionDocument document = LaSessionFile.Load(path);
-                if (document == null || document.Words == null || document.Words.Length == 0) return;
+                if (document == null || document.Words == null || document.Words.Length == 0)
+                {
+                    if (skipped != null) _pendingSkippedSessionNote = skipped;
+                    return;
+                }
                 ApplyLaSessionDocument(document, "the previous session");
+                // A stale slot restored while a deeper capture was skipped is
+                // the most confusing case of all: the user gets AN old capture
+                // back and assumes it is the one they just took.
+                if (skipped != null) _pendingSkippedSessionNote = skipped;
                 // R182: self-heal prior 0.1.300 courtesy sessions where redundant
                 // parameterless Activity (DecoderIndex == 0) tabs had accumulated.
                 if (_instances.Count > 1)

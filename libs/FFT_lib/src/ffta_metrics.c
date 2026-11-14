@@ -92,15 +92,71 @@ FFTA_Status FFTA_ComputeMetricsF32(const float* timeSamples,
      * ~485k cycles on Cortex-M7 (branch mispredicts) and is now ~8k cycles.
      * Fast path uses F32 accumulation (opt-in), accuracy path uses double. */
     const uint32_t exclWidth = cfg->exclusionBins;
-    const uint32_t words = (spectrumLength + 31u) / 32u;
-    uint32_t exclBits[66u]; /* covers up to 2048+2 bins; (len+31)/32 */
-    for (uint32_t w = 0u; w < words && w < 66u; ++w) exclBits[w] = 0u;
+
+    /* C-1 FIX. This was a bitmap of 66 uint32_t words, commented "covers up
+     * to 2048+2 bins". 66 words cover 2112 bins, but only the ZEROING loop
+     * was bounded by 66; the marking and query loops indexed
+     * exclBits[k >> 5] for every k < spectrumLength. At N=8192 the spectrum
+     * is 4097 bins and needs 129 words, so bin 2112 wrote and read one word
+     * past the frame -- a stack buffer overflow on the ordinary
+     * FFTA_ProcessF32 path whenever metrics were enabled. Reproduced with
+     * ASan/UBSan: "index 66 out of bounds for type 'uint32_t [66]'" at the
+     * query, clean at N=4096.
+     *
+     * Sizing the bitmap from the spectrum instead would have put ceil(L/32)
+     * words on the stack -- 4100 bytes at N=65536 -- which this library may
+     * not spend: no heap in src/, and a documented stack budget that the
+     * largest measured path (FFTA_IirDesign, 768 B) already nearly fills.
+     *
+     * So the bitmap is gone. The exclusions are at most FFTA_MAX_HARMONICS+2
+     * = 18 RANGES, the bin loop below already walks k in increasing order,
+     * and merged sorted ranges answer "is k excluded" with a cursor that
+     * only moves forward. The cost is O(bins + E^2) with E <= 18 instead of
+     * O(bins + totalExcludedBins), the stack falls from 264 bytes to 144,
+     * and no spectrum length can overflow anything: the arrays are sized by
+     * the harmonic count, which is a compile-time bound, not by N.
+     *
+     * The two per-bin loops below keep their shape -- one test, then
+     * continue -- so the fast and accurate accumulation paths are untouched.
+     */
+    uint32_t exLo[FFTA_MAX_HARMONICS + 2u];
+    uint32_t exHi[FFTA_MAX_HARMONICS + 2u];
+    uint32_t exN = 0u;
     for (uint32_t e = 0u; e < exclCount; ++e) {
         const uint32_t c = exclBins[e];
         const uint32_t lo = (c > exclWidth) ? (c - exclWidth) : 0u;
-        const uint32_t hi = (c + exclWidth < spectrumLength) ? (c + exclWidth) : (spectrumLength - 1u);
-        for (uint32_t kk = lo; kk <= hi; ++kk) {
-            exclBits[kk >> 5u] |= (1u << (kk & 31u));
+        /* The original wrote (c + exclWidth < spectrumLength). c comes from
+         * lroundf(frequency/df) and is not clamped, so that sum could wrap
+         * and turn a harmonic above Nyquist into a low exclusion. Compare
+         * by subtraction instead; the result is identical whenever the sum
+         * did not wrap. */
+        uint32_t hi;
+        if (c < spectrumLength && exclWidth < spectrumLength - c) {
+            hi = c + exclWidth;
+        } else {
+            hi = spectrumLength - 1u;
+        }
+        if (lo > hi) continue;              /* entirely above the spectrum */
+        /* insertion sort by lo, E <= 18 */
+        uint32_t p = exN;
+        while (p > 0u && exLo[p - 1u] > lo) {
+            exLo[p] = exLo[p - 1u];
+            exHi[p] = exHi[p - 1u];
+            --p;
+        }
+        exLo[p] = lo;
+        exHi[p] = hi;
+        ++exN;
+    }
+    /* merge overlapping and touching ranges so the cursor never backtracks */
+    uint32_t exM = 0u;
+    for (uint32_t e = 0u; e < exN; ++e) {
+        if (exM > 0u && exLo[e] <= exHi[exM - 1u] + 1u) {
+            if (exHi[e] > exHi[exM - 1u]) exHi[exM - 1u] = exHi[e];
+        } else {
+            exLo[exM] = exLo[e];
+            exHi[exM] = exHi[e];
+            ++exM;
         }
     }
 
@@ -109,8 +165,10 @@ FFTA_Status FFTA_ComputeMetricsF32(const float* timeSamples,
 #if FFTA_USE_FAST_F32_ACCUM
     float noisePowerF = 0.0f;
     float noiseAmpSumF = 0.0f;
+    uint32_t exI = 0u;
     for (uint32_t k = 1u; k < spectrumLength; ++k) {
-        if (exclBits[k >> 5u] & (1u << (k & 31u))) continue;
+        while (exI < exM && k > exHi[exI]) ++exI;
+        if (exI < exM && k >= exLo[exI]) continue;
         const float amp = magnitude[k];
         noisePowerF += 0.5f * amp * amp;
         noiseAmpSumF += amp;
@@ -122,8 +180,10 @@ FFTA_Status FFTA_ComputeMetricsF32(const float* timeSamples,
 #else
     double noisePower = 0.0;
     double noiseAmpSum = 0.0;
+    uint32_t exI = 0u;
     for (uint32_t k = 1u; k < spectrumLength; ++k) {
-        if (exclBits[k >> 5u] & (1u << (k & 31u))) continue;
+        while (exI < exM && k > exHi[exI]) ++exI;
+        if (exI < exM && k >= exLo[exI]) continue;
         const double amp = (double)magnitude[k];
         noisePower += 0.5 * amp * amp;
         noiseAmpSum += amp;

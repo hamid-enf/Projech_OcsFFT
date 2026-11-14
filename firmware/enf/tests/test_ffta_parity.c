@@ -171,6 +171,103 @@ static int run_ffta(const float *x, uint32_t n, FFTA_Result *rr)
     return FFTA_ProcessF32(&_ctx, _time, n, rr) == FFTA_OK;
 }
 
+/* ---- C-1 regression: metrics above 2112 spectrum bins ------------------
+ *
+ * The audited defect: FFTA_ComputeMetricsF32 built its exclusion bitmap in
+ * a fixed uint32_t[66] frame. 66 words cover 2112 bins, and only the
+ * ZEROING loop was bounded by 66 -- the marking and the query indexed
+ * exclBits[k >> 5] for every bin. At N=8192 the spectrum is 4097 bins and
+ * needs 129 words, so bin 2112 read and wrote one word past the frame on
+ * the ordinary FFTA_ProcessF32 path whenever metrics were enabled.
+ * ASan called it a stack-buffer-overflow; UBSan called it "index 66 out of
+ * bounds for type 'uint32_t [66]'".
+ *
+ * WHY THE BATTERY NEVER SAW IT: every fixture above is FX_N = 4096, which
+ * is 2049 bins and 65 words -- one word inside the frame. The bug begins
+ * at 2113 bins, so the smallest power of two that reaches it is N = 8192.
+ * The guard is therefore the SIZE, and this block exists to spend it.
+ *
+ * These buffers are separate from the _time/_win/_spec set above on
+ * purpose: MAXN stays 4096 so nothing else in this file changes meaning.
+ */
+#define C1_N 8192u
+#define C1_BINS (C1_N / 2u + 1u)
+static float c1_time[C1_N];
+static float c1_win[C1_N];
+static FFTA_Complex32 c1_spec[C1_BINS];
+static float c1_mag[C1_BINS];
+static float c1_phase[C1_BINS];
+static float c1_x[C1_N];
+
+static int c1_run(uint32_t exclusionBins, FFTA_Result *rr)
+{
+    FFTA_Config fc;
+    FFTA_WorkBuffersF32 work;
+    FFTA_Context ctx;
+    uint32_t i;
+
+    for (i = 0u; i < C1_N; ++i) {
+        const double t = (double)i / (double)C1_N;
+        /* a fundamental at bin 128 and a third harmonic at bin 384, so the
+         * exclusion ranges land well inside the spectrum and the THD is a
+         * number this test can state exactly */
+        c1_x[i] = (float)(0.7 * sin(2.0 * 3.14159265358979323846 * 128.0 * t)
+                        + 0.03 * sin(2.0 * 3.14159265358979323846 * 384.0 * t));
+    }
+
+    fc = FFTA_DefaultConfig(C1_N, (float)FX_FS);
+    fc.backend = FFTA_BACKEND_PORTABLE_REFERENCE;
+    fc.window.type = FFTA_WINDOW_BLACKMAN;
+    fc.amplitudeUnit = FFTA_AMPLITUDE_PEAK;
+    fc.enableDcRemoval = 0;
+    fc.enablePhase = 0;
+    fc.enableMetrics = 1;
+    fc.enablePeakDetection = 1;
+    fc.enablePeakInterpolation = 1;
+    fc.enableHarmonicExtraction = 1;
+    fc.enableNoiseFloor = 1;
+    fc.metrics.exclusionBins = exclusionBins;
+
+    memset(&work, 0, sizeof(work));
+    work.time = c1_time;      work.timeLength = C1_N;
+    work.window = c1_win;     work.windowLength = C1_N;
+    work.spectrum = c1_spec;  work.spectrumLength = C1_BINS;
+    work.magnitude = c1_mag;  work.magnitudeLength = C1_BINS;
+    work.phase = c1_phase;    work.phaseLength = C1_BINS;
+
+    memset(&ctx, 0, sizeof(ctx));
+    if (FFTA_InitF32(&ctx, &fc, &work) != FFTA_OK) return 0;
+    memcpy(c1_time, c1_x, C1_N * sizeof(float));
+    return FFTA_ProcessF32(&ctx, c1_time, C1_N, rr) == FFTA_OK;
+}
+
+static void c1_checks(void)
+{
+    FFTA_Result rr;
+    uint32_t w;
+
+    memset(&rr, 0, sizeof(rr));
+    check("C-1: metrics run at N=8192 (4097 bins, 129 bitmap words)",
+          c1_run(8u, &rr));
+    /* The numbers matter as much as the absence of a crash: a stack
+     * overwrite can leave the process standing and the metrics wrong. */
+    check("C-1: THD is the planted 0.03/0.7", near(rr.THD, 0.0428571, 1e-4));
+    check("C-1: SNR is finite and high", rr.SNR > 60.0f && isfinite(rr.SNR));
+    check("C-1: SFDR is finite", isfinite(rr.SFDR) || rr.SFDR == INFINITY);
+    check("C-1: noise floor is finite and non-negative",
+          isfinite(rr.NoiseFloor) && rr.NoiseFloor >= 0.0f);
+
+    /* Sweep the exclusion width: it is what sets how many bins each range
+     * marks, and the overflowing write was inside that marking loop. */
+    for (w = 0u; w <= 64u; w += 16u) {
+        char nm[80];
+        memset(&rr, 0, sizeof(rr));
+        sprintf(nm, "C-1: N=8192 metrics stable at exclusionBins=%u", w);
+        check(nm, c1_run(w, &rr) && isfinite(rr.NoiseFloor)
+                  && near(rr.THD, 0.0428571, 1e-3));
+    }
+}
+
 /* ---- the mock port (the device pipeline test) -------------------------- */
 
 #define MAX_DG 256
@@ -256,7 +353,8 @@ static ENF_Port mock_port = {
     NULL, NULL,            /* no physical LA profile */
     NULL,                  /* no optional ADC START failure evidence */
     NULL, NULL,            /* optional long-session engine hooks */
-    NULL                   /* optional observed STOP freeze */
+    NULL,                  /* optional observed STOP freeze */
+    NULL                   /* R688: optional staged-sample count */
 };
 
 static ENF_Device dev;
@@ -542,6 +640,8 @@ int main(void)
               ENF_FftEngineTick(&dev) == 1 && fft_wide_reads == 256u && fft_bad_index == 0u);
         mock_port.engine_status64 = NULL; mock_port.engine_sample64 = NULL;
     }
+
+    c1_checks();
 
     printf("\nfirmware/enf FFTA parity tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
