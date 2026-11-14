@@ -488,30 +488,95 @@ namespace Enf.OcsFFT.Charting.Views
             int stride = Math.Max(1, (int)Math.Ceiling((double)samples.Length / Math.Max(1, maxPoints)));
             int drawn = (samples.Length + stride - 1) / stride;
 
-            var series = new XyDataSeries<double, double>();
-            double[] x;
+            // ---- R685: the payload is REUSED, not rebuilt ---------------
+            // Before R685 this method allocated a new XyDataSeries and a
+            // new pair of double[] on every call. The analyzer calls it
+            // several times per refresh, once per visible trace, and the
+            // shapes do not change between calls: the FFT size is fixed
+            // and so is the chart's width, so every one of those arrays
+            // was the same length as the one it replaced. At 4K the pair
+            // is 104864 bytes each, which is over the 85000-byte Large
+            // Object Heap threshold -- so the analyzer was minting LOH
+            // objects at frame rate and relying on a generation-2
+            // collection to clear up after it. R684 made the arrays
+            // smaller; this makes them stop being garbage, which is the
+            // half of the problem a smaller budget cannot reach.
+            //
+            // Exact length is still mandatory, so this is reuse by
+            // MATCHING, not a capacity buffer: SciChart's Append takes
+            // IEnumerable with no count overload in this build and
+            // enumerates the whole array, so a longer buffer would hand
+            // over a stale tail as if it were data. The cached pair is
+            // therefore kept only while its length is exactly the payload
+            // length, and reallocated the moment it is not.
+            //
+            // Reusing an array across Appends is safe because Append
+            // enumerates into the series' own columns rather than keeping
+            // the reference -- and that is not an assumption about
+            // SciChart, it is what the rolling window has relied on since
+            // R4-3, where _windowX/_windowY are reused across every frame
+            // and reallocated only on a ladder crossing. This path now
+            // uses the same pattern on the same build.
+            // THE ARRAYS BELOW ARE NEVER PUBLISHED. They are handed to
+            // Append, which reads them into the series' own columns, and
+            // then they are the chart's to overwrite. The mirror is given
+            // a separate chart-owned copy further down -- never one of
+            // these -- because MirrorStaticLocked stores the REFERENCE it
+            // is handed (_mirrorY[line] = ys) and the overview reads it
+            // from another thread. Reusing a drawing buffer that the
+            // mirror had published would rewrite a live measurement
+            // surface in place, with no lock held. Keep the two apart.
+            int payload = stride == 1 ? drawn : drawn * 2;
+            double[] x = _staticX[line];
+            bool geometryHeld = x != null && x.Length == payload
+                && _staticGeomCount[line] == payload
+                && _staticGeomStride[line] == stride
+                && _staticGeomT0[line] == t0Seconds
+                && _staticGeomRate[line] == sampleRateHz;
+            if (x == null || x.Length != payload)
+            {
+                x = new double[payload];
+                _staticX[line] = x;
+                geometryHeld = false;
+            }
+
             double[] y;
             if (stride == 1)
             {
-                // Exact: every sample is a point.
-                x = new double[drawn];
-                y = new double[drawn];
-                for (int i = 0; i < drawn; i++)
+                // Exact: every sample is a point. The old code copied
+                // samples element by element into a freshly allocated
+                // array and appended that; Append reads the sequence and
+                // keeps no reference, so appending the caller's array
+                // gives the identical result with no buffer and no copy.
+                // (The caller must not mutate it during the call, which
+                // this method already required in order to read it.)
+                if (!geometryHeld)
                 {
-                    x[i] = t0Seconds + i / sampleRateHz;
-                    y[i] = samples[i];
+                    for (int i = 0; i < drawn; i++) x[i] = t0Seconds + i / sampleRateHz;
                 }
+                y = samples;
             }
             else
             {
+                y = _staticY[line];
+                if (y == null || y.Length != payload)
+                {
+                    y = new double[payload];
+                    _staticY[line] = y;
+                }
                 // R71: MIN/MAX ENVELOPE decimation. The old stride sampling
                 // took ONE sample per bucket, so a narrow spike between
                 // strides vanished (a single high spectrum bin, a glitch).
                 // Two points per bucket (min, max at the bucket's x) can
                 // never hide anything: any excursion becomes a vertical
                 // line — the honest scope display. Cost: <= 2*maxPoints.
-                x = new double[drawn * 2];
-                y = new double[drawn * 2];
+                //
+                // R685: X is pure geometry -- t0, the rate, the stride and
+                // the bucket count, none of which change between the
+                // analyzer's refreshes. Recomputing it was two divisions
+                // and two stores per bucket to arrive at the numbers
+                // already in the array. Y is the data and is always
+                // refolded.
                 for (int b = 0; b < drawn; b++)
                 {
                     int start = b * stride;
@@ -523,15 +588,51 @@ namespace Enf.OcsFFT.Charting.Views
                         if (samples[i] < lo) lo = samples[i];
                         if (samples[i] > hi) hi = samples[i];
                     }
-                    double bx = t0Seconds + start / sampleRateHz;
-                    x[b * 2] = bx;
-                    x[b * 2 + 1] = bx;
+                    if (!geometryHeld)
+                    {
+                        double bx = t0Seconds + start / sampleRateHz;
+                        x[b * 2] = bx;
+                        x[b * 2 + 1] = bx;
+                    }
                     y[b * 2] = lo;
                     y[b * 2 + 1] = hi;
                 }
             }
-            AppendCapped(series, x, y, false, "static");   // GPT-F13: the boundary (the envelope re-fold keeps every extremum)
-            _lines[line].DataSeries = series;
+            _staticGeomCount[line] = payload;
+            _staticGeomStride[line] = stride;
+            _staticGeomT0[line] = t0Seconds;
+            _staticGeomRate[line] = sampleRateHz;
+            // R685: the SERIES is reused too, and refilled in place.
+            //
+            // A fresh XyDataSeries per call meant SciChart rebuilt its
+            // internal column storage from nothing every refresh and the
+            // old one became garbage with the arrays. Clear + Append
+            // inside ONE SuspendUpdates scope is the same law the rolling
+            // window has used since R282at-B23: one atomic update and one
+            // invalidation, and a concurrent render pass can never observe
+            // the cleared-empty state between them.
+            //
+            // The cached series is per line and is NOT the stream series:
+            // a streamed series carries a FifoCapacity, which would
+            // silently cap a static payload at the FIFO depth. This one is
+            // created without one, and the assignment below re-attaches it
+            // whenever some other path (a stream start, a capture trace, a
+            // RestoreCaptureTraceMode detach) has replaced or nulled it.
+            XyDataSeries<double, double> series = _staticSeries[line];
+            if (series == null)
+            {
+                series = new XyDataSeries<double, double>();
+                _staticSeries[line] = series;
+            }
+            using (series.SuspendUpdates())
+            {
+                series.Clear();
+                AppendCapped(series, x, y, false, "static");   // GPT-F13: the boundary (the envelope re-fold keeps every extremum)
+            }
+            if (!ReferenceEquals(_lines[line].DataSeries, series))
+            {
+                _lines[line].DataSeries = series;
+            }
             // ---- R684: the mirror carries the SOURCE, not the picture ---
             // The mirror is what the cursor readout reads
             // (TryGetDrawnValueAt). Before R684 it was handed `y`, the
@@ -562,29 +663,33 @@ namespace Enf.OcsFFT.Charting.Views
             // full-resolution mirror has one element per sample and dx is
             // 1/fs, which is what the span always meant. stride == 1 is
             // unchanged in every respect.
-            if (stride > 1)
+            // R685 made this UNIFORM across both strides. It used to hand
+            // the mirror the drawing array `y` when stride == 1, which was
+            // safe only while that array was freshly allocated every call.
+            // Now that the drawing buffers are reused, publishing one
+            // would mean the next frame overwrites a live measurement
+            // surface in place -- unlocked, while the overview reads it
+            // cross-thread. The mirror therefore always gets its own
+            // buffer. At stride == 1 the content is the same as it always
+            // was (y was an element-by-element copy of samples); what
+            // changes is who owns the array.
+            //
+            // EXACT length, not capacity with headroom: the mirror takes
+            // its count from the array's own Length (MirrorStaticLocked),
+            // so a longer buffer would publish a stale tail as if it were
+            // data. Reallocation therefore keys on the length CHANGING,
+            // not on it being too small -- and a spectrum's length is the
+            // FFT size, which is stable frame to frame, so the steady
+            // state allocates nothing and only a resolution change pays
+            // once.
+            double[] src = _staticSource[line];
+            if (src == null || src.Length != samples.Length)
             {
-                // EXACT length, not capacity with headroom: the mirror
-                // takes its count from the array's own Length
-                // (MirrorStaticLocked), so a longer buffer would publish a
-                // stale tail as if it were data. Reallocation therefore
-                // keys on the length CHANGING, not on it being too small --
-                // and a spectrum's length is the FFT size, which is stable
-                // frame to frame, so the steady state allocates nothing and
-                // only a resolution change pays once.
-                double[] src = _staticSource[line];
-                if (src == null || src.Length != samples.Length)
-                {
-                    src = new double[samples.Length];
-                    _staticSource[line] = src;
-                }
-                Array.Copy(samples, src, samples.Length);
-                MirrorStatic(line, src, t0Seconds, 1.0 / sampleRateHz);
+                src = new double[samples.Length];
+                _staticSource[line] = src;
             }
-            else
-            {
-                MirrorStatic(line, y, t0Seconds, 1.0 / sampleRateHz);
-            }
+            Array.Copy(samples, src, samples.Length);
+            MirrorStatic(line, src, t0Seconds, 1.0 / sampleRateHz);
             UpdateNavRegion();
         }
 
@@ -2354,6 +2459,7 @@ namespace Enf.OcsFFT.Charting.Views
             CheckLine(line);
             RestoreCaptureTraceMode(line);
             if (_parametricSeries != null) _parametricSeries[line] = null;   // R234
+            DropStaticCache(line);                                           // R685
             _lines[line].DataSeries = null;
             InvalidateMirror(line);
             UpdateNavRegion();
@@ -2408,6 +2514,7 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 RestoreCaptureTraceMode(i);
                 if (_parametricSeries != null) _parametricSeries[i] = null;  // R234
+                DropStaticCache(i);                                          // R685
                 _lines[i].DataSeries = null;
                 _streamPosition[i] = 0;
                 InvalidateMirror(i);
@@ -4658,6 +4765,39 @@ namespace Enf.OcsFFT.Charting.Views
         // the cursor readout does not inherit the drawing budget. Owned by
         // the chart and reused; see the mirror call in SetLineData.
         private readonly double[][] _staticSource = new double[LineCount][];
+        // R685: the reused static payload and the series it is appended
+        // to, so a refresh at an unchanged shape allocates nothing. The
+        // four geometry fields are what decides whether X still holds:
+        // X is a function of exactly these and the payload length, so if
+        // none has moved, recomputing it would write the numbers already
+        // there. Seeded to values no real call can produce, so the FIRST
+        // call always computes X.
+        private readonly double[][] _staticX = new double[LineCount][];
+        private readonly double[][] _staticY = new double[LineCount][];
+        private readonly XyDataSeries<double, double>[] _staticSeries =
+            new XyDataSeries<double, double>[LineCount];
+        private readonly int[] _staticGeomCount = new int[LineCount];
+        private readonly int[] _staticGeomStride = new int[LineCount];
+        private readonly double[] _staticGeomT0 = new double[LineCount];
+        private readonly double[] _staticGeomRate = new double[LineCount];
+
+        /// <summary>R685: release one line's reused static payload.
+        /// ClearLine/ClearAll mean "nothing is retained", and a cached
+        /// series holding the last trace's points is retention -- the
+        /// next SetLineData would re-attach the very series the clear was
+        /// asked to drop. The geometry stamp is reset with it so the
+        /// following call rebuilds X instead of trusting a stamp whose
+        /// array is gone. Mirrors the _parametricSeries resets (R234).</summary>
+        private void DropStaticCache(int line)
+        {
+            _staticSeries[line] = null;
+            _staticX[line] = null;
+            _staticY[line] = null;
+            _staticGeomCount[line] = 0;
+            _staticGeomStride[line] = 0;
+            _staticGeomT0[line] = 0.0;
+            _staticGeomRate[line] = 0.0;
+        }
         private readonly double[][] _bucketMin = new double[LineCount][];
         private readonly double[][] _bucketMax = new double[LineCount][];
         private readonly double[] _lastDrawnCoverage = new double[LineCount];   // R282at-B27: cov= — the filled-bucket fraction of the last fold (the thin-trace meter: "a tenth of the signal" reads cov=10%)
