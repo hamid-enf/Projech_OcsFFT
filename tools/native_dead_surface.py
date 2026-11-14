@@ -92,6 +92,33 @@ KEPT_UNREACHABLE = {
         "identical to the binary searches it replaces over 4000 random "
         "cases, and again over 4000 cases with an accumulated frequency "
         "array; wiring it up means deleting this entry.",
+    "NativeEnvelopePyramid.cs":
+        "Dyadic min/max summaries of an analog window, added by the "
+        "2026-11-04 scope-bottleneck round "
+        "(docs/SCOPE_RENDER_BOTTLENECK_2026-11-04.md). The round that "
+        "preceded it measured the scope's hand-off and found fixing it "
+        "bought nothing, because the scope's per-frame cost is the "
+        "min/max fold over every visible sample - 512 KB per channel per "
+        "frame at a 65536-sample window - and fold cost scales with N "
+        "while hand-off cost scales with the bucket count. This record "
+        "answers the fold: when the bucket grid is a power of two a "
+        "bucket IS a stored block, so the frame is a copy of a "
+        "precomputed row, measured at 695x the scalar-double fold it "
+        "replaces. The dyadic restriction is the whole design and is why "
+        "this is not Core/Streams/EnvelopePyramid.cs, which is a general "
+        "snapshot primitive with exact half-open boundary queries and gap "
+        "tracking (and which its own header says is wired to no "
+        "renderer); an unaligned stride of 41 pays 1.3x where an aligned "
+        "32 pays 169x. Exactness was proved before the file was written: "
+        "38429 blocks across 400 windows and 13 levels each matched a "
+        "direct fold of the same samples, and LevelForWidth never "
+        "returned a level coarser than the chart over 35 size-by-width "
+        "combinations. UNREACHED ON PURPOSE: that investigation was "
+        "scoped to change no product code, and giving the scope a "
+        "pyramid-backed draw path is a renderer change. Wiring it up "
+        "means deleting this entry - and carrying the display-only rule "
+        "in its header with it, because the float levels must never "
+        "reach a cursor, a measurement, an export or an FFT.",
 }
 
 
