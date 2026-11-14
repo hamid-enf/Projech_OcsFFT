@@ -75,6 +75,23 @@ KEPT_UNREACHABLE = {
         "would be the wrong direction. Wiring it needs a uniform twin of "
         "NativeDenseView plus a render path, which is a renderer change "
         "and not a dead-code round.",
+    "NativeUniformSpectrum.cs":
+        "The frequency-domain twin of NativeUniformAnalog, added by the "
+        "2026-11-04 render-cost investigation "
+        "(docs/RENDER_COST_INVESTIGATION_2026-11-04.md). Same finding, "
+        "measured again on the spectrum side: NativeSpectrumSlice takes an "
+        "explicit frequencyHz[] array, locates the visible span with two "
+        "binary searches and allocates two arrays to return it, while an "
+        "FFT spectrum is uniform (f[k] = f0 + k*df) so all three are "
+        "avoidable. Its FoldToDevice hands over (buffer, count) instead of "
+        "the exact-length array SciChart's IEnumerable Append forces, which "
+        "is what puts a 262144-byte pair on the Large Object Heap every "
+        "frame per line. UNREACHED ON PURPOSE: that investigation was "
+        "scoped to change no product code, and wiring a spectrum record "
+        "into the renderer is a renderer change. VisibleBounds was proved "
+        "identical to the binary searches it replaces over 4000 random "
+        "cases, and again over 4000 cases with an accumulated frequency "
+        "array; wiring it up means deleting this entry.",
 }
 
 
