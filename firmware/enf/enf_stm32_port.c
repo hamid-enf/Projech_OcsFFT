@@ -3656,11 +3656,75 @@ typedef struct {
     uint32_t dropped;   /* samples the ring can no longer prove it holds */
 } la_overrun_plan;
 
+/* R688 (LA audit C-3, second term): pull the clock's estimate onto the
+ * residue the DMA cursor actually measures.
+ *
+ * est_samples = rate x elapsed is a guess at how many samples were produced
+ * while nobody was reading. The audit measured it wrong by +8 and +24
+ * samples on two instrumented events, and that error lands directly in
+ * Header.First, so every timestamp after an overrun is shifted and the seam
+ * the host inserts is the wrong length. The error never self-corrects: it
+ * accumulates once per event, forever.
+ *
+ * The audit concluded this needs a lap counter, i.e. a DMA interrupt the LA
+ * path does not have. It does not. THE RING IS ALREADY A MODULO COUNTER:
+ *
+ *     raw_avail = (wpos - rpos) mod depth
+ *     true_unread = produced_abs - rpos_abs
+ *     produced_abs = wpos (mod depth),  rpos_abs = rpos (mod depth)
+ *  => true_unread = raw_avail (mod depth)        -- exactly, by construction
+ *
+ * So the cursor already knows WHERE in the lap we are, to the sample, in
+ * hardware. The only thing missing is WHICH lap, and that is a coarse
+ * question the clock answers easily. Snapping the estimate to the nearest
+ * value congruent to raw_avail therefore removes the whole residue error.
+ *
+ * Checked against the audit's own instrumented events (depth 65472, implied
+ * by its safe_cap of 65216): true_unread - raw_avail was 2 x depth and
+ * 1 x depth EXACTLY, and snapping makes both events land on the true index
+ * with zero error instead of +24 and +40.
+ *
+ * The margin is the half-period: the snap is exact while the clock error
+ * stays under depth/2, which at depth 65472 is 32736 samples against a
+ * measured worst case of 24 -- a factor of 1363. But a shallow ring has no
+ * such luxury (at the 64-sample minimum the half-period is 32, and 24 is
+ * already most of it), so the correction is refused when it is larger than
+ * depth/8. A refusal leaves the old estimate in place: no worse than today,
+ * and never a confidently wrong lap. */
+static uint64_t la_snap_to_ring(uint64_t est_samples, uint32_t raw_avail,
+                                uint32_t depth)
+{
+    uint64_t d;
+    uint64_t res;
+    uint64_t num;
+    uint64_t k;
+    uint64_t snapped;
+    uint64_t delta;
+
+    if (depth == 0u) {
+        return est_samples;
+    }
+    d = (uint64_t)depth;
+    res = (uint64_t)(raw_avail % depth);
+    /* the nearest value >= 0 that is congruent to res, ties rounding up */
+    num = est_samples + (d / 2u);
+    k = (num >= res) ? ((num - res) / d) : 0ull;
+    snapped = res + k * d;
+    delta = (snapped > est_samples) ? (snapped - est_samples)
+                                    : (est_samples - snapped);
+    /* Refuse a correction the ring is too shallow to make unambiguous. */
+    if (delta > (d / 8u)) {
+        return est_samples;
+    }
+    return snapped;
+}
+
 static la_overrun_plan la_overrun_decide(uint32_t raw_avail,
                                          uint64_t est_samples,
                                          uint32_t safe_cap,
                                          uint32_t want,
-                                         uint32_t hold)
+                                         uint32_t hold,
+                                         uint32_t depth)
 {
     la_overrun_plan plan;
     uint32_t clean_tail = (safe_cap > want + hold) ? (want + hold) : safe_cap;
@@ -3681,13 +3745,43 @@ static la_overrun_plan la_overrun_decide(uint32_t raw_avail,
     if (raw_avail == 0u) {
         clean_tail = 0u;
     }
-    clean_win = (clean_tail > hold) ? (clean_tail - hold) : 0u;
+    /* R688 (LA audit C-3, first term): this was `clean_tail - hold`, and
+     * that one subtraction is a systematic +hold error in Header.First on
+     * EVERY overrun event, for the life of the capture.
+     *
+     * plan.keep is clean_tail: the cursor jumps to wpos - keep, so ALL
+     * clean_tail samples survive in the ring. The caller then reads only
+     * keep - hold of them this round, because the last `hold` may still be
+     * sitting in the DMA FIFO rather than in memory -- but those held
+     * samples are not lost, they are read on the NEXT round as ordinary
+     * data. Crediting only keep - hold therefore counted them as dropped
+     * AND delivered them, once per event, with nothing on the wire able to
+     * notice.
+     *
+     * The audit confirmed the diagnosis the cleanest way there is: with the
+     * bias in place the reported-loss error over 10 overruns was +161, i.e.
+     * 10 x 16 + 1 -- exactly la_fifo_hold per event. */
+    clean_win = clean_tail;
     plan.keep = clean_tail;
+    /* Now that the loss is measured against the samples that really
+     * survive, remove the clock's residue error too (la_snap_to_ring).
+     * Both terms of the drift are addressed here; what remains is only a
+     * whole-lap ambiguity, which needs a witness the hardware does not
+     * provide. */
+    est_samples = la_snap_to_ring(est_samples, raw_avail, depth);
     /* At least one sample is always reported lost: reaching this branch
-     * IS the loss, even when the estimate cannot put a number on it. */
-    plan.dropped = (est_samples > (uint64_t)clean_win)
-                 ? (uint32_t)(est_samples - (uint64_t)clean_win)
-                 : 1u;
+     * IS the loss, even when the estimate cannot put a number on it.
+     *
+     * R688: saturate rather than truncate on the way down to u32. A stall
+     * long enough to produce more than 2^32 samples would otherwise wrap
+     * and report a SMALL loss for an enormous one -- the same class of
+     * under-report this round exists to end. */
+    if (est_samples > (uint64_t)clean_win) {
+        uint64_t loss = est_samples - (uint64_t)clean_win;
+        plan.dropped = (loss > 0xFFFFFFFFull) ? 0xFFFFFFFFu : (uint32_t)loss;
+    } else {
+        plan.dropped = 1u;
+    }
     return plan;
 }
 
@@ -3735,7 +3829,7 @@ static uint16_t port_logic_stream_read(void *ctx, uint16_t *out,
         /* R670: the shared decision -- see la_overrun_decide. */
         la_overrun_plan plan = la_overrun_decide(raw_avail, est_samples,
                                                  safe_cap, (uint32_t)cap,
-                                                 la_fifo_hold);
+                                                 la_fifo_hold, la_depth);
         la_stream_rpos = (wpos + la_depth - plan.keep) % la_depth;
         raw_avail = plan.keep;
         if (dropped_out != NULL) {
@@ -3963,7 +4057,7 @@ static void la_rle_pump_from_dbm(void)
             want = (uint32_t)(sizeof scratch / sizeof scratch[0]);
         }
         plan = la_overrun_decide(raw_avail, est_samples, safe_cap,
-                                 want, la_fifo_hold);
+                                 want, la_fifo_hold, la_depth);
         la_rle_note_drop(plan.dropped);
         /* the gap goes in BEFORE the salvaged suffix, so a host that
          * reads it knows everything after it is newer */

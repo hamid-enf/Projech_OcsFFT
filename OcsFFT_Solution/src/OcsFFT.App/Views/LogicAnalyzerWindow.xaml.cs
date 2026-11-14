@@ -1063,6 +1063,29 @@ namespace Enf.OcsFFT.App.Views
             {
                 profile = _edgePyramid.DensityProfile(columns);
                 _navProfileFromPyramidR682e = profile != null;
+                if (profile == null)
+                {
+                    // R688 (LA audit C2): the strict path above wants a
+                    // column count that divides the sample count into whole
+                    // 256-sample buckets, and `columns` is a pixel width, so
+                    // the two almost never agree. The audit searched the
+                    // whole range: at 2 000 000 and 5 000 000 samples NOT ONE
+                    // value in [64, 4096] is accepted, which means the fast
+                    // path never ran on any capture deeper than the board's
+                    // single-shot depth. Every deep record paid the full
+                    // per-sample fold instead.
+                    //
+                    // The aligned path keeps the exactness and gives up only
+                    // the insistence that a column be exactly 1/columns of
+                    // the record: it puts the column boundaries on bucket
+                    // boundaries, so no bucket is ever split. The bars are
+                    // still an exact count of the edges inside each column.
+                    int alignedColumns;
+                    long alignedSpan;
+                    profile = _edgePyramid.DensityProfileAligned(
+                        columns, out alignedColumns, out alignedSpan);
+                    _navProfileFromPyramidR682e = profile != null;
+                }
             }
             if (profile == null)
             {

@@ -1,4 +1,4 @@
-﻿// ENF OcsFFT — R681 (B18): the edge PYRAMID and the single-pass renderer.
+// ENF OcsFFT — R681 (B18): the edge PYRAMID and the single-pass renderer.
 // ---------------------------------------------------------------------------
 // THE PROBLEM THIS SOLVES. Drawing a 10-second, 10 MS/s logic capture into a
 // 1200-pixel strip means asking "what did lane 3 do between sample 814,221
@@ -297,6 +297,101 @@ namespace Enf.OcsFFT.Core.Capture
                     // read is the thing BucketReads has to count, and a
                     // second way to reach the same array is how an
                     // accounting law quietly stops being true.
+                    total += Transitions(level, at);
+                }
+                profile[c] = total;
+            }
+            return profile;
+        }
+
+        /// <summary>R688 (LA audit C2): the same exact profile, for a column
+        /// count the pyramid gets to choose.
+        ///
+        /// <para>WHY THIS EXISTS. <see cref="DensityProfile"/> refuses unless
+        /// <c>samples % columns == 0</c> and the quotient is a whole number of
+        /// base buckets. The refusal is right — a bucket straddling a column
+        /// boundary has no positions left inside it, so splitting one would be
+        /// a guess — but the two conditions together are satisfiable only when
+        /// the sample count is a multiple of <c>256 * columns</c>, and
+        /// <c>columns</c> comes from a PIXEL WIDTH, which has no arithmetic
+        /// relationship to how many samples were captured. The audit searched
+        /// the whole range: at 2 000 000 and at 5 000 000 samples, NO column
+        /// count in [64, 4096] is accepted. The gate passes at 262 144 and
+        /// 524 288 — the board's single-shot depth and its double — and fails
+        /// at every capture that actually reaches streaming, freezing or
+        /// loading. So the fast path existed and never ran.</para>
+        ///
+        /// <para>THE ACTUAL MISTAKE was asking a question about SAMPLES of
+        /// data that is stored in BUCKETS. Nothing requires a column to be an
+        /// exact 1/columns slice of the record; what exactness requires is
+        /// that no bucket is split. So this method keeps the bucket boundaries
+        /// and moves the column boundaries onto them: it picks the level whose
+        /// buckets are closest to one column wide, gives every column the same
+        /// whole number of those buckets, and reports how many columns that
+        /// came to. The caller asks for at most <paramref name="maxColumns"/>
+        /// and is told what it got.</para>
+        ///
+        /// <para>The result is exact in the only sense that matters: every
+        /// edge is counted exactly once, in the column that contains it, and
+        /// every column boundary is a real sample position
+        /// (<paramref name="samplesPerColumn"/> apart). The final column is
+        /// short whenever the record does not end on a bucket boundary —
+        /// which is also true of the record.</para>
+        ///
+        /// <para>Cost is bounded by twice the column count in bucket reads,
+        /// never by the sample count: the level is chosen so the level has at
+        /// least <paramref name="maxColumns"/> buckets and fewer than twice
+        /// that.</para>
+        ///
+        /// <para>Returns null only when there is nothing to profile.</para>
+        /// </summary>
+        public int[] DensityProfileAligned(int maxColumns, out int columnsUsed,
+                                           out long samplesPerColumn)
+        {
+            columnsUsed = 0;
+            samplesPerColumn = 0;
+            if (_counts == null || maxColumns < 1 || _samples <= 0) return null;
+
+            int baseBuckets = _counts[0].Length;
+            if (baseBuckets < 1) return null;
+
+            // The coarsest level that still has at least maxColumns buckets.
+            // One level finer than this would read twice as many buckets for
+            // no extra columns; one coarser could not fill the request.
+            int level = 0;
+            while (level + 1 < _counts.Length
+                   && _counts[level + 1] != null
+                   && _counts[level + 1].Length >= maxColumns)
+            {
+                level++;
+            }
+            int bucketsHere = _counts[level].Length;
+            if (bucketsHere < 1) return null;
+
+            // Whole buckets per column: 1 when the level already has about the
+            // right number, 2 when it has up to twice too many, and so on for
+            // a record too short to have reached the requested width.
+            long perColumn = (bucketsHere + (long)maxColumns - 1) / maxColumns;
+            if (perColumn < 1) perColumn = 1;
+
+            int columns = (int)((bucketsHere + perColumn - 1) / perColumn);
+            if (columns < 1) return null;
+
+            long bucketSpan = (long)BaseBucketSamples << level;
+            samplesPerColumn = perColumn * bucketSpan;
+            columnsUsed = columns;
+
+            var profile = new int[columns];
+            int at = 0;
+            for (int c = 0; c < columns; c++)
+            {
+                int total = 0;
+                for (long k = 0; k < perColumn && at < bucketsHere; k++, at++)
+                {
+                    // Through Transitions(), not into _counts: the bucket read
+                    // is the thing BucketReads has to count, and a second way
+                    // to reach the same array is how an accounting law quietly
+                    // stops being true.
                     total += Transitions(level, at);
                 }
                 profile[c] = total;

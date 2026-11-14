@@ -66,9 +66,16 @@ RUN_SH = os.path.join(TESTS, "run.sh")
 GLUE_FLOOR = 47
 
 EXPECTED = (
-    ("firmware/enf host tests", 2, 655),        # plain -O2, then ASan/UBSan
-    ("firmware/enf FFTA parity tests", 2, 34),  # portable fallback, then CMSIS
-    ("firmware/enf port stub tests", 2, 252),   # plain -O2, then ASan/UBSan
+    ("firmware/enf host tests", 2, 700),        # plain -O2, then ASan/UBSan
+    # R688: three runs now. The FFTA parity battery had NO sanitizer build
+    # at all -- test_host had been sanitized since R282a and the library
+    # never was -- and that gap is why the audit's FFT C-1 stack overflow
+    # survived: at plain -O2 the old code passes the N=8192 regression
+    # 44/44, because the out-of-frame write lands in stack padding. Only
+    # ASan fails it. So the order is now portable fallback, ASan/UBSan,
+    # then the CMSIS backend, and this gate counts all three.
+    ("firmware/enf FFTA parity tests", 3, 44),
+    ("firmware/enf port stub tests", 2, 258),   # plain -O2, then ASan/UBSan
 )
 
 

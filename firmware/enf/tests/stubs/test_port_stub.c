@@ -2267,6 +2267,125 @@ int main(void)
         port->logic_stop(NULL);
     }
 
+    /* ------------------------------------------------------------------
+     * R688 (LA audit C-3): after an overrun the absolute sample index must
+     * not drift. The audit measured two additive terms and both are fixed:
+     *
+     *   drift = (est_samples - true_unread)  +  (keep - clean_win)
+     *            clock residue error             la_fifo_hold bias
+     *
+     * The second is a flat +16 per event, forever (confirmed by the audit's
+     * +161 over 10 events = 10 x 16 + 1). The first is the clock guessing
+     * at something the DMA cursor already knows.
+     *
+     * THE EXACT PROPERTY. The cursor measures the unread span modulo the
+     * ring depth, in hardware, by construction:
+     *
+     *     true_unread = raw_avail   (mod depth)
+     *
+     * The plan keeps `keep` samples and declares `dropped` lost, so the two
+     * together must span exactly what was unread:
+     *
+     *     dropped + keep = raw_avail   (mod depth)
+     *
+     * That is an equality, not a tolerance, and it is what these tests
+     * assert. With the hold bias present the left side is 16 too big; with
+     * the raw clock estimate it is off by the residue error. Both show up
+     * here as a failed congruence.
+     *
+     * Each case arms a FRESH stream so the read cursor is at zero and
+     * raw_avail is just the write position -- no hidden state in the
+     * expected value.
+     * ------------------------------------------------------------------ */
+    {
+        struct { uint32_t depth; uint32_t rate; uint32_t wpos; uint32_t laps; }
+            cases[4];
+        uint32_t ci;
+        cases[0].depth = 4096u;  cases[0].rate = 5000000u;
+        cases[0].wpos = 1234u;   cases[0].laps = 3u;
+        cases[1].depth = 16384u; cases[1].rate = 8000000u;
+        cases[1].wpos = 777u;    cases[1].laps = 2u;
+        cases[2].depth = 8192u;  cases[2].rate = 4000000u;
+        cases[2].wpos = 4095u;   cases[2].laps = 5u;
+        cases[3].depth = 2048u;  cases[3].rate = 10000000u;
+        cases[3].wpos = 100u;    cases[3].laps = 9u;
+
+        for (ci = 0u; ci < 4u; ci++) {
+            uint16_t out[64];
+            uint32_t dropped = 0u, k;
+            uint8_t *ring;
+            uint32_t depth = cases[ci].depth;
+            uint32_t rate = cases[ci].rate;
+            uint32_t wpos = cases[ci].wpos;
+            uint32_t per_us = rate / 1000000u;      /* samples per microsecond */
+            uint32_t safe_cap = depth - 256u;
+            uint32_t hold = 16u;                    /* every rate here is > 2 MS/s */
+            uint32_t keep = (safe_cap > 64u + hold) ? (64u + hold) : safe_cap;
+            uint32_t stall_us;
+
+            reset_stubs();
+            (void)ENF_STM32_Init();
+            stub_invalidate_calls = 0;
+            port->logic_stop(NULL);
+            if (port->logic_stream_start(NULL, rate, depth,
+                                         ENF_LOGIC_GROUP_H) != 0) {
+                check("r688 c3: the overrun fixture arms", 0);
+                continue;
+            }
+            ring = (uint8_t *)stub_invalidate_hist[0];
+            for (k = 0u; k < depth; k++) ring[k] = (uint8_t)(k & 0x03u);
+
+            /* Stall for whole laps plus the residue the cursor will show.
+             * Computed in microseconds to keep every product inside u32 --
+             * (laps*depth + wpos) * 1000000 would overflow. */
+            stall_us = (cases[ci].laps * depth + wpos) / per_us;
+            stub_dwt.CYCCNT += stall_us * 480u;
+            stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+            stub_dma2_stream4.NDTR = (depth / 2u) - wpos;
+
+            (void)port->logic_stream_read(NULL, out, 64u, &dropped);
+
+            check("r688 c3: a multi-lap stall is reported as loss",
+                  dropped > 0u);
+            /* THE CONTRACT. dropped + keep must land exactly on the residue
+             * the hardware cursor proves. */
+            check("r688 c3: dropped + keep lands exactly on the cursor's "
+                  "residue -- no hold bias, no clock residue error",
+                  ((dropped + keep) % depth) == (wpos % depth));
+            /* And the loss must be in the right lap, not merely congruent:
+             * it has to be close to what really elapsed. */
+            check("r688 c3: and in the correct lap, not just congruent",
+                  dropped + keep >= (cases[ci].laps * depth + wpos) - depth
+                  && dropped + keep <= (cases[ci].laps * depth + wpos) + depth);
+            port->logic_stop(NULL);
+        }
+    }
+
+    /* A shallow ring has no margin for the snap -- at the 64-sample minimum
+     * the half-period is 32 and the measured clock error was already 24, so
+     * a confident lap guess would be a coin toss. The correction refuses
+     * itself there rather than inventing a lap. */
+    {
+        uint16_t out[64];
+        uint32_t dropped = 0u;
+        reset_stubs();
+        (void)ENF_STM32_Init();
+        port->logic_stop(NULL);
+        if (port->logic_stream_start(NULL, 5000000u, 64u,
+                                     ENF_LOGIC_GROUP_H) == 0) {
+            stub_dwt.CYCCNT += 400u * 480u;
+            stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+            stub_dma2_stream4.NDTR = 32u - 11u;
+            (void)port->logic_stream_read(NULL, out, 64u, &dropped);
+            check("r688 c3: a shallow ring still reports the overrun "
+                  "(the refusal is of the correction, not of the loss)",
+                  dropped > 0u);
+            port->logic_stop(NULL);
+        } else {
+            check("r688 c3: the shallow fixture arms", 0);
+        }
+    }
+
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
 }
