@@ -23,7 +23,7 @@ They are absences and unknowns.
 
 | ID | Item | Class | Size |
 |---|---|---|---|
-| U-1 | ARM cross-compilation never run | CANNOT VERIFY | M |
+| U-1 | ARM: compiles clean; link/HIL/cycles still unrun | PARTIAL | M |
 | U-2 | No hardware-in-the-loop test | CANNOT VERIFY | L |
 | U-3 | Fixed-point path thinly tested | NOT BUILT | M |
 | U-22 | STFT sample counter is 64-bit but frameIndex-to-time is still the caller's job | DELIBERATE | S |
@@ -52,46 +52,60 @@ S = under a day · M = a few days · L = a project.
 
 ## CANNOT VERIFY HERE
 
-### U-1 — ARM cross-compilation has never been run
-**This is the most important line in this document.** The library is
-written for Cortex-M and has only ever been compiled and run on x86-64
-Linux. `arm-none-eabi-gcc` cannot be installed in the sandbox: GitHub
-release assets redirect to a blocked host and `curl` fails with exit 35.
+### U-1 — ARM: the library now compiles for the target; link, HIL and cycles do not
 
-Consequences nobody has checked:
-- code size in Thumb-2 (the figures in `MEMORY.md` are x86-64)
-- float ABI behaviour, `-mfloat-abi=hard` vs soft
-- unaligned access in the packed complex arrays
-- whether `double` intermediates (used deliberately for precision in
-  `ffta_octave`, `ffta_features`, `ffta_detect`) are acceptable on a
-  part with no double-precision FPU — **on an M4F every `double` is a
-  software call**, and several hot loops use them
+**This used to say the library had never been built for the chip it was
+written for. As of R692 it has been.** All 41 sources compile and
+assemble for Cortex-M4F at `-Wall -Wextra -Werror -Os`, and the results
+are in `MEMORY.md` section 4b.
 
-**One external data point now exists, and it does not close this.**
-The 2026-11-14 audit had a cross-compiler and reported ARM `-Os` text
-77 892 B with a worst single frame of 664 B. R691 recorded it in
-`MEMORY.md` with its date attached and nothing more, because it
-measured a tree that no longer exists: its ">= 1328 B recursive path"
-is the IIR designer that R690 made iterative, and `ffta_iir` has
-grown 9 475 -> 12 753 B on the host since. A number you cannot
-re-derive is a quote, not a measurement.
+The route matters, because "no ARM toolchain is installable here" was
+true of every route tried before and is still true of the obvious ones:
+the usual packages ship their binaries as GitHub *release assets*,
+which redirect off the network allowlist, and nothing suitable exists
+on PyPI. What works is a WASM build of GCC whose binaries live inside
+the npm tarball itself:
 
-**Retried in R691, still blocked.** `@xpack-dev-tools/arm-none-eabi-gcc`
-installs from the npm registry, but the package is only a manifest:
-the toolchain itself is a GitHub *release asset*, and those redirect
-to `release-assets.githubusercontent.com`, which is off the network
-allowlist (`curl` exit 35). No ARM toolchain is published on PyPI
-either. The blocker is network policy, not effort — when this moves,
-it will move because CI gained a toolchain, not because someone tried
-harder locally.
+```sh
+npm install romdev-platform-gba@0.14.1     # cc1-arm 14.2 + binutils 2.42
+node libs/FFT_lib/tools/arm_build.mjs build/arm
+python libs/FFT_lib/tools/arm_measure.py build/arm
+python tools/ffta_stack_budget.py --arm-dir build/arm
+```
 
-**Done when:** `arm-none-eabi-gcc -mcpu=cortex-m4 -mfpu=fpv4-sp-d16
--mfloat-abi=hard -std=c99 -Wall -Wextra -Werror -Os` compiles all 41
-sources clean, `MEMORY.md` carries a real Thumb-2 size column, and
-`tools/ffta_stack_budget.py` is run with that toolchain — the 1 KB
-budget has only ever been checked against x86-64 frames, and Thumb-2
-frames are not merely smaller: fewer callee-saved registers and
-different alignment can move a path either way.
+It is a GBA SDK; only its compiler and assembler are used, with our own
+Cortex-M4F flags and none of its runtime.
+
+**Settled by that build:**
+- Thumb-2 code size: **82 986 B**, with `.data` and `.bss` both zero.
+- The 1 KB stack law and the no-recursion law hold **on target**:
+  worst path 952 B, zero cycles.
+- `-Werror` has teeth there (verified with a deliberate sign-compare).
+- The `double` cost is now a number instead of a worry: **2 142**
+  software double-helper call sites, 526 of them in `ffta_iir`.
+
+**Still open, and these are the real U-1:**
+- **No link.** `arm-none-eabi-ld` is available in the same package but
+  the library has no linker script, startup code or libc selection
+  here. Section sizes are per-object; a real image may differ.
+- **No execution.** Zero cycle counts, zero hardware. Everything above
+  is static.
+- **Float ABI in practice.** The objects are hard-float EABI5, but no
+  call has crossed a real ABI boundary.
+- **Unaligned access** in the packed complex arrays, and big-endian,
+  remain untested — static inspection found no endian casts.
+- The helper frames libgcc adds are **not** in the 952 B figure.
+
+For the record, the external audit of 2026-11-14 reported ARM text
+77 892 B and a worst frame of 664 B. Our 82 986 B and 816 B are not a
+contradiction: that audit measured the tree before R690 rewrote the
+IIR designer and R691/R692 added to it. `ffta_iir.o` alone is 14 604 B
+on ARM now. The two measurements agree on everything structural, which
+is the useful part.
+
+**Done when:** the library links into a real image with a startup file
+and a linker script, and something executes on hardware or a
+cycle-accurate model. Compile-and-measure is done; run is not.
 
 ### U-2 — No hardware-in-the-loop test
 Everything is verified against synthetic signals and analytic oracles.

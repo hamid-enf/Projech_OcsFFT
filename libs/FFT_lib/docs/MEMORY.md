@@ -7,7 +7,8 @@ sh libs/FFT_lib/tools/measure_memory.sh
 ```
 
 If this document and that script disagree, the script is right and this
-page is stale. Measured 2026-11-14 with gcc 12 on x86-64.
+page is stale. Measured 2026-11-04 with gcc 12 on x86-64, and (section
+4b) with GCC 14.2 for Cortex-M4F.
 
 ---
 
@@ -147,30 +148,70 @@ raise `FFTA_MEL_MAX_FILTERS` you raise that frame directly.
 
 ## 4. Flash, by module
 
-Relative weight at `-Os`, host x86-64. Thumb-2 figures will differ.
-**This repo has never measured them and still cannot** — see
-`UNFINISHED.md` U-1.
+Relative weight at `-Os`, host x86-64. See section 4b for the same
+library measured on the target.
 
-One external ARM measurement exists and is worth recording, with its
-provenance, because it is the only one anybody has: the 2026-11-14
-audit cross-built the library at `-Os` for Cortex-M and reported
-**text 77 892 B, worst single frame 664 B, deepest path >= 1328 B**.
+## 4b. The same library on Cortex-M4F
 
-Read that as a dated data point, not as this library's current ARM
-size. It was taken *before* R690 and R691, and both moved exactly the
-numbers it quotes: the >= 1328 B path is the recursive IIR designer
-that R690 deleted, and `ffta_iir` alone has since grown 9 475 ->
-12 753 B on the host. The ARM text figure is therefore certainly low
-by a few kilobytes and the stack figures describe code that no longer
-exists.
+**R692 built it.** U-1 had said since the beginning that the library
+had never been compiled for the chip it was written for. It has now
+been, and the numbers below are this repo's own measurements, not a
+quotation:
 
-It cannot be refreshed here. No ARM cross-compiler is reachable from
-this environment: the packaged toolchains publish their actual
-binaries as GitHub *release assets*, which redirect to a host outside
-the network allowlist, so the install resolves and then fails at the
-download. Until CI gets a toolchain, every ARM number in this project
-is somebody else's measurement of some older tree, and `ARM` figures
-should be requoted only with the date they were taken.
+```sh
+npm install romdev-platform-gba@0.14.1
+node libs/FFT_lib/tools/arm_build.mjs build/arm
+python libs/FFT_lib/tools/arm_measure.py build/arm
+python tools/ffta_stack_budget.py --arm-dir build/arm
+```
+
+| | host x86-64 | **Cortex-M4F** |
+|---|---:|---:|
+| `.text` (41 units) | 96 943 B | **82 986 B** |
+| `.data` | 1 520 B | **0 B** |
+| `.bss` | 0 B | **0 B** |
+| worst single frame | 800 B (`FFTA_IirDesign`) | **816 B** (same) |
+| worst call path | 960 B | **952 B** |
+| recursion | none | **none** |
+
+All 41 sources compile and assemble at `-mcpu=cortex-m4 -mthumb
+-mfpu=fpv4-sp-d16 -mfloat-abi=hard -std=c99 -Wall -Wextra -Werror -Os`
+with zero diagnostics. Three things worth saying plainly:
+
+- **The 1 KB stack law holds on the target, with 72 B of margin** —
+  and that margin does *not* include libc or `__aeabi_*` helper
+  frames, which GCC's `.su` files do not cover. It is a tight pass,
+  not a comfortable one. Had R691 not moved `FFTA_EasyFilter`'s 248 B
+  cascade off the stack, this path would be over budget on ARM too.
+- **`.bss` is zero on the target as well**, so the no-mutable-globals
+  law is a property of the code and not of the host toolchain. This is
+  why R692 put the profiler's wrap epoch in a caller-owned struct
+  instead of a static.
+- **Thumb-2 is about 14 KB smaller than x86-64**, which is the
+  expected direction and a useful sanity check on both measurements.
+
+### The cost of `double` on a single-precision FPU
+
+An M4F's FPU is single precision. Every `double` operation is a call
+into libgcc. Measured across the 41 units:
+
+| helper | sites | | helper | sites |
+|---|---:|---|---|---:|
+| `__aeabi_dmul` | 583 | | `__aeabi_d2f` | 225 |
+| `__aeabi_f2d` | 324 | | `__aeabi_dsub` | 128 |
+| `__aeabi_dadd` | 317 | | `__aeabi_ui2d` | 110 |
+| `__aeabi_ddiv` | 254 | | `__aeabi_dcmpgt` | 92 |
+
+**2 142 call sites in total**, concentrated in `ffta_iir` (526),
+`ffta_grid` (254), `ffta_features` (192), `ffta_power` (131). The
+`__aeabi_f2d`/`__aeabi_d2f` pairs are float values being widened for a
+double intermediate and narrowed again.
+
+This is a cost, not a defect — those intermediates are deliberate, and
+R690 showed what happens to filter accuracy without them. But it is
+the number to look at before claiming any of these paths is fast on a
+board, and it is why `FFTA_IirDesign` belongs in a setup thread rather
+than an audio callback.
 
 | Module | text | Module | text |
 |---|---:|---|---:|

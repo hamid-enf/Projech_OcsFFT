@@ -100,7 +100,9 @@ EXPECTED = (
     # the MINIMUM across the three builds on purpose: the CMSIS build runs
     # 194 because three of the N-1 checks only exist there, and a floor
     # that demanded 194 everywhere would fail the reference builds.
-    ("firmware/enf FFTA parity tests", 3, 191),
+    # R693: 191 -> 205. The IIR family/response enum guard (the audit's
+    # last open FFT finding) adds 14 checks to every build.
+    ("firmware/enf FFTA parity tests", 3, 205),
     ("firmware/enf port stub tests", 2, 258),   # plain -O2, then ASan/UBSan
 )
 

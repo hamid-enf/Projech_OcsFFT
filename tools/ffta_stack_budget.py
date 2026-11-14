@@ -165,7 +165,66 @@ def main():
                     edges[current].add(pending)
                 pending = None
 
-    # ---- 3. deepest path, with cycles as a hard failure ----------------
+    return analyse(frames, edges, dynamic, bounded,
+                   "deepest paths measured at -O2 on the host compiler:")
+
+
+def collect_arm(objdir):
+    """Front-end for a pre-built ARM tree (.su + .s from cc1-arm).
+
+    The host front-end has to recover call edges from objdump relocations
+    because an unlinked x86 object prints a call to an external symbol as
+    the ENCLOSING symbol. ARM assembly straight out of cc1 carries the
+    real symbol on every `bl`, so this graph is read directly and needs
+    none of that reconstruction.
+
+    Produce the directory with tools/ffta_arm_build.mjs.
+    """
+    frames, dynamic, bounded = {}, [], []
+    for name in sorted(os.listdir(objdir)):
+        if not name.endswith(".su"):
+            continue
+        with open(os.path.join(objdir, name), "r", encoding="utf-8") as fh:
+            for line in fh:
+                m = SU_LINE.match(line.rstrip("\n"))
+                if not m:
+                    continue
+                func = m.group("loc").split(":")[-1]
+                size = int(m.group("size"))
+                if "dynamic" in m.group("kind"):
+                    (bounded if "bounded" in m.group("kind")
+                     else dynamic).append(func)
+                if size > frames.get(func, -1):
+                    frames[func] = size
+
+    edges = {}
+    func_decl = re.compile(r"^\s*\.type\s+([A-Za-z_][\w.]*),\s*%function")
+    label = re.compile(r"^([A-Za-z_][\w.]*):")
+    bl = re.compile(r"^\s*bl(?:\.w|\.n)?\s+([A-Za-z_][\w.]*)")
+    for name in sorted(os.listdir(objdir)):
+        if not name.endswith(".s"):
+            continue
+        current = None
+        declared = set()
+        with open(os.path.join(objdir, name), "r", encoding="utf-8") as fh:
+            for line in fh:
+                m = func_decl.match(line)
+                if m:
+                    declared.add(m.group(1))
+                    continue
+                m = label.match(line)
+                if m and m.group(1) in declared:
+                    current = m.group(1)
+                    edges.setdefault(current, set())
+                    frames.setdefault(current, 0)
+                    continue
+                m = bl.match(line)
+                if m and current:
+                    edges[current].add(m.group(1))
+    return frames, edges, dynamic, bounded
+
+
+def analyse(frames, edges, dynamic, bounded, heading):
     best = {}
     trail = {}
     state = {}
@@ -200,7 +259,7 @@ def main():
     print("=" * 70)
     print("FFTA stack budget: %d B per call path (docs/MEMORY.md)" % BUDGET)
     print("=" * 70)
-    print("deepest paths measured at -O2 on the host compiler:\n")
+    print(heading + "\n")
     for total, fn, path in ranked[:8]:
         if total == 0:
             continue
@@ -243,5 +302,28 @@ def main():
     return 0
 
 
+def arm_main(objdir):
+    if not os.path.isdir(objdir):
+        return fail("no ARM object directory at " + objdir)
+    have = [f for f in os.listdir(objdir) if f.endswith(".su")]
+    if not have:
+        return fail("no .su files in " + objdir +
+                    " -- run tools/ffta_arm_build.mjs first")
+    frames, edges, dynamic, bounded = collect_arm(objdir)
+    print("ARM front-end: %d units, %d functions with a measured frame"
+          % (len(have), len(frames)))
+    rc = analyse(frames, edges, dynamic, bounded,
+                 "deepest paths measured at -Os for Cortex-M4F:")
+    print("\nNote: libc and __aeabi_* helper frames are NOT included -- "
+          "GCC's .su covers this library only. The margin below the budget "
+          "has to absorb them.")
+    return rc
+
+
 if __name__ == "__main__":
+    if "--arm-dir" in sys.argv:
+        i = sys.argv.index("--arm-dir")
+        if i + 1 >= len(sys.argv):
+            sys.exit(fail("--arm-dir needs a directory"))
+        sys.exit(arm_main(sys.argv[i + 1]))
     sys.exit(main())

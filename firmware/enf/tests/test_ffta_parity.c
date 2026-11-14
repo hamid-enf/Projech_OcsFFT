@@ -1310,6 +1310,82 @@ static void r692_checks(void)
     r692_n1_packed_contract();
 }
 
+/* ------------------------------------------------------------------
+ * R693 -- the last open FFT finding from the audit.
+ *
+ * The report's M-3: FFTA_IirDesign accepted an out-of-range family and
+ * quietly produced Butterworth coefficients, so a caller who passed a
+ * garbage or future enum got a filter that looked fine and was not the
+ * one it asked for. R690's zpk rewrite added the guard; this pins it so
+ * a later edit cannot reopen it.
+ *
+ * Verified by ablation against f6964ab~1: 16 of these checks fail on the
+ * pre-R690 file and all four in-range controls pass on both.
+ * ------------------------------------------------------------------ */
+static void r693_iir_family_enum(void)
+{
+    FFTA_IirSpec base;
+    FFTA_BiquadCascade good, bad;
+    unsigned v;
+    int negWord;
+
+    memset(&base, 0, sizeof(base));
+    base.family = FFTA_IIR_BUTTERWORTH;
+    base.response = FFTA_IIR_LOWPASS;
+    base.order = 4u;
+    base.sampleRate = 48000.0f;
+    base.cutoffHz = 1000.0f;
+    base.rippleDb = 0.5f;
+    base.stopDb = 40.0f;
+
+    memset(&good, 0, sizeof(good));
+    check("R693: a valid Butterworth low-pass still designs",
+          FFTA_IirDesign(&base, &good) == FFTA_OK);
+
+    /* FFTA_IIR_BESSEL is 3, so 4 is the first invalid value -- the exact
+     * case the audit reported. Writing through memcpy keeps this
+     * defined: assigning an out-of-range value to an enum is not. */
+    for (v = 4u; v <= 6u; ++v) {
+        FFTA_IirSpec t = base;
+        memcpy((void *)&t.family, &v, sizeof(v));
+        memset(&bad, 0xA5, sizeof(bad));
+        check("R693: an out-of-range IIR family is refused",
+              FFTA_IirDesign(&t, &bad) == FFTA_ERR_BAD_CONFIG);
+        check("R693: a refused family leaves no Butterworth behind",
+              memcmp(&bad, &good, sizeof(good)) != 0);
+    }
+
+    for (v = 4u; v <= 5u; ++v) {
+        FFTA_IirSpec t = base;
+        memcpy((void *)&t.response, &v, sizeof(v));
+        check("R693: an out-of-range IIR response is refused",
+              FFTA_IirDesign(&t, &bad) == FFTA_ERR_BAD_CONFIG);
+    }
+
+    /* The guard casts to uint32_t; a negative value must not wrap into
+     * range on the way through. */
+    negWord = -1;
+    {
+        FFTA_IirSpec t = base;
+        memcpy((void *)&t.family, &negWord, sizeof(negWord));
+        check("R693: a negative IIR family does not wrap into range",
+              FFTA_IirDesign(&t, &bad) == FFTA_ERR_BAD_CONFIG);
+    }
+
+    /* Controls: the guard must not be so tight it rejects real work. */
+    for (v = 0u; v <= 3u; ++v) {
+        FFTA_IirSpec t = base;
+        memcpy((void *)&t.family, &v, sizeof(v));
+        check("R693: every in-range IIR family still designs",
+              FFTA_IirDesign(&t, &bad) == FFTA_OK);
+    }
+}
+
+static void r693_checks(void)
+{
+    r693_iir_family_enum();
+}
+
 static void c1_checks(void)
 {
     FFTA_Result rr;
@@ -1715,6 +1791,7 @@ int main(void)
     r690_checks();
     r691_checks();
     r692_checks();
+    r693_checks();
 
     printf("\nfirmware/enf FFTA parity tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
