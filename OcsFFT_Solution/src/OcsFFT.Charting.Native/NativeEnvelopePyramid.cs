@@ -76,10 +76,16 @@ namespace Enf.OcsFFT.Charting.Native
         private readonly float[][] _lo;
         private readonly float[][] _hi;
         private readonly int[] _count;
-        private readonly int _sourceCount;
+        private readonly int _capacity;
+        private int _sourceCount;
 
         public int Levels { get { return _lo.Length; } }
         public int SourceCount { get { return _sourceCount; } }
+
+        /// <summary>The largest sample count this pyramid's tables can hold.
+        /// Equal to the sample count when built without headroom; larger
+        /// when built for a growing window.</summary>
+        public int Capacity { get { return _capacity; } }
 
         /// <summary>Samples per block at the given level.</summary>
         public int BlockSize(int level) { return 1 << (BaseBlockLog + level); }
@@ -91,18 +97,33 @@ namespace Enf.OcsFFT.Charting.Native
         /// folds the source; each later level combines two blocks of the one
         /// below, which is exact because min and max are associative.</summary>
         public NativeEnvelopePyramid(float[] samples)
+            : this(samples, samples == null ? 0 : samples.Length) { }
+
+        /// <summary>Build over the first <paramref name="capacity"/> samples'
+        /// worth of tables but summarise only the ones present, so a live
+        /// window can grow into it through <see cref="AppendTail"/> without
+        /// reallocating. Capacity is a table size, not a promise about the
+        /// data: only the samples actually supplied are summarised.</summary>
+        public NativeEnvelopePyramid(float[] samples, int capacity)
         {
             if (samples == null) throw new ArgumentNullException("samples");
             if (samples.Length < 2)
                 throw new ArgumentException("A window needs at least two samples.");
             if (samples.Length > MaxSamples)
                 throw new ArgumentException("At most " + MaxSamples + " samples.");
+            if (capacity < samples.Length) capacity = samples.Length;
+            if (capacity > MaxSamples)
+                throw new ArgumentException("At most " + MaxSamples + " samples.");
             _sourceCount = samples.Length;
+            _capacity = capacity;
 
+            // Levels are sized from the CAPACITY so a grown window never
+            // needs a level that does not exist, and counted from the data
+            // so a query can never read a block nothing filled.
             int levels = 0;
             for (int log = BaseBlockLog; ; log++)
             {
-                int blocks = (samples.Length + (1 << log) - 1) >> log;
+                int blocks = (capacity + (1 << log) - 1) >> log;
                 if (blocks < 2) break;
                 levels++;
             }
@@ -116,9 +137,10 @@ namespace Enf.OcsFFT.Charting.Native
             {
                 int bs = 1 << (BaseBlockLog + l);
                 int blocks = (samples.Length + bs - 1) / bs;
+                int cap = (capacity + bs - 1) / bs;
                 _count[l] = blocks;
-                _lo[l] = new float[blocks];
-                _hi[l] = new float[blocks];
+                _lo[l] = new float[cap];
+                _hi[l] = new float[cap];
 
                 if (l == 0)
                 {
@@ -233,6 +255,235 @@ namespace Enf.OcsFFT.Charting.Native
                 throw new ArgumentOutOfRangeException("block");
             minimum = _lo[level][block];
             maximum = _hi[level][block];
+        }
+
+        /// <summary>Fold an ARBITRARY half-open sample window into an
+        /// ARBITRARY number of buckets, exactly, and write device
+        /// coordinates into caller-owned buffers. Returns the bucket count
+        /// written, or 0 when the window is empty.
+        ///
+        /// WHY THIS EXISTS AND WHY IT IS NOT THE DYADIC READ. The dyadic
+        /// read above is 695x but only answers when the caller's grid
+        /// happens to be a stored level. A renderer's grid is whatever the
+        /// window and the control width make it, and demanding that it be
+        /// dyadic is how a fast path becomes dead code: the 2026-11-14
+        /// audit found exactly that failure one layer over, where
+        /// LogicEdgePyramid.DensityProfile refuses unless
+        /// samples % columns == 0 AND span % 256 == 0, which no realistic
+        /// deep capture satisfies - 2 000 000 and 5 000 000 samples accept
+        /// NO column count at all, so the pyramid is built on every publish
+        /// and then never read. A fast path with a divisibility gate is a
+        /// fast path nobody takes.
+        ///
+        /// So this one never refuses. Each bucket covers a half-open sample
+        /// range; the range is reduced by taking the LARGEST ALIGNED STORED
+        /// BLOCKS that fit strictly inside it and folding only the ragged
+        /// samples at the two ends from the source. A bucket wider than a
+        /// block costs O(ragged ends + blocks consumed) instead of O(width).
+        /// A bucket narrower than a block falls back to the source for all
+        /// of it, which is the correct answer and still cheap, because a
+        /// bucket narrower than 16 samples means the caller is zoomed in.
+        ///
+        /// EXACTNESS. The result is the true min and max of the samples in
+        /// each bucket, bit for bit, because every stored block is the
+        /// exact extremum of its own samples and min/max is associative.
+        /// There is no tolerance and no interpolation. The pyramid is a
+        /// way of not re-reading samples, never a way of approximating
+        /// them.
+        ///
+        /// A HIGH value is a LOW pixel: the value axis descends.</summary>
+        public int FoldWindowToDevice(float[] samples, int startIndex, int endExclusive,
+                                      int bucketCount,
+                                      double valueTop, double valueBottom,
+                                      double pixelLeft, double pixelWidth,
+                                      double pixelTop, double pixelHeight,
+                                      float[] xOut, float[] yLowOut, float[] yHighOut)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (xOut == null) throw new ArgumentNullException("xOut");
+            if (yLowOut == null) throw new ArgumentNullException("yLowOut");
+            if (yHighOut == null) throw new ArgumentNullException("yHighOut");
+            if (samples.Length < _sourceCount)
+                throw new ArgumentException("The source is shorter than the pyramid that summarises it.");
+            if (bucketCount < 1) throw new ArgumentException("At least one bucket.");
+            if (xOut.Length < bucketCount || yLowOut.Length < bucketCount
+                || yHighOut.Length < bucketCount)
+                throw new ArgumentException("Output buffers are shorter than bucketCount.");
+            if (!(valueTop > valueBottom))
+                throw new ArgumentException("The value axis must descend.");
+            if (!(pixelWidth > 0.0) || !(pixelHeight > 0.0))
+                throw new ArgumentException("The pixel rectangle must be positive.");
+
+            if (startIndex < 0) startIndex = 0;
+            if (endExclusive > _sourceCount) endExclusive = _sourceCount;
+            if (endExclusive <= startIndex) return 0;
+
+            long span = (long)endExclusive - startIndex;
+            double xScale = pixelWidth / bucketCount;
+            double yScale = pixelHeight / (valueTop - valueBottom);
+
+            for (int b = 0; b < bucketCount; b++)
+            {
+                // Half-open, computed from the span so the LAST bucket ends
+                // exactly at endExclusive and no sample is counted twice or
+                // dropped between two buckets.
+                int a = startIndex + (int)(span * b / bucketCount);
+                int e = startIndex + (int)(span * (b + 1) / bucketCount);
+                if (e <= a) e = a + 1;
+                if (e > endExclusive) e = endExclusive;
+
+                float mn, mx;
+                ReduceRange(samples, a, e, out mn, out mx);
+
+                xOut[b] = (float)(pixelLeft + b * xScale);
+                yLowOut[b] = (float)(pixelTop + (valueTop - mx) * yScale);
+                yHighOut[b] = (float)(pixelTop + (valueTop - mn) * yScale);
+            }
+            return bucketCount;
+        }
+
+        /// <summary>The exact extrema of [start, end), taking the largest
+        /// aligned stored blocks that fit and reading the source only for
+        /// the ragged ends. Public so a test can check it directly against
+        /// a plain fold - which is the only way the claim above means
+        /// anything.</summary>
+        public void ReduceRange(float[] samples, int start, int endExclusive,
+                                out float minimum, out float maximum)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (endExclusive <= start)
+                throw new ArgumentException("An empty range has no extrema.");
+            if (start < 0 || endExclusive > _sourceCount)
+                throw new ArgumentOutOfRangeException("start");
+
+            // Seed from the first sample, then advance a cursor that takes
+            // the biggest aligned block available at each step.
+            int cursor = start;
+            float mn = samples[cursor];
+            float mx = mn;
+            cursor++;
+
+            while (cursor < endExclusive)
+            {
+                // The largest level whose block starts exactly at the
+                // cursor and ends at or before the range end. Walking DOWN
+                // from the top is what makes a wide bucket cheap: one
+                // level-11 block replaces 32768 samples.
+                int used = -1;
+                for (int l = _lo.Length - 1; l >= 0; l--)
+                {
+                    int bs = 1 << (BaseBlockLog + l);
+                    if ((cursor & (bs - 1)) != 0) continue;          // not aligned here
+                    if (cursor + bs > endExclusive) continue;        // would overshoot
+                    int blk = cursor >> (BaseBlockLog + l);
+                    if (blk >= _count[l]) continue;                  // past the stored table
+                    // A trailing partial block at the top of a level is
+                    // stored but does NOT cover bs samples; only take it
+                    // when the whole block is inside the source.
+                    if (cursor + bs > _sourceCount) continue;
+                    float lo = _lo[l][blk], hi = _hi[l][blk];
+                    if (lo < mn) mn = lo;
+                    if (hi > mx) mx = hi;
+                    cursor += bs;
+                    used = l;
+                    break;
+                }
+                if (used < 0)
+                {
+                    float v = samples[cursor];
+                    if (v < mn) mn = v;
+                    if (v > mx) mx = v;
+                    cursor++;
+                }
+            }
+            minimum = mn;
+            maximum = mx;
+        }
+
+        /// <summary>Rebuild only the blocks a newly appended tail touches.
+        ///
+        /// WHY INCREMENTAL AT ALL. A live window is 65536 samples and
+        /// receives a few hundred to a few thousand new ones per frame.
+        /// Rebuilding every level every frame throws away the 99% of the
+        /// pyramid that did not change. This rebuilds the blocks covering
+        /// [fromIndex, newCount) at level 0 and then only the ancestors of
+        /// those blocks, which is O(changed + log n).
+        ///
+        /// THE STATEFULNESS WARNING, because it is the one real risk in
+        /// this file. An incremental structure is only as correct as the
+        /// caller's claim about what changed. If a frame is missed, if the
+        /// source is rewritten behind the pyramid's back, or if the
+        /// acquisition epoch changes so that old samples no longer mean
+        /// what they meant, the stale blocks are silently wrong and the
+        /// picture is confidently incorrect - which is worse than slow.
+        /// The caller must therefore rebuild from scratch on any epoch or
+        /// rate change, and this method refuses outright when the claimed
+        /// tail does not extend the count it already holds.</summary>
+        public void AppendTail(float[] samples, int fromIndex, int newCount)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (newCount > samples.Length)
+                throw new ArgumentException("The claimed count exceeds the source.");
+            if (newCount > _capacity)
+                throw new ArgumentException(
+                    "The tail outgrows the capacity this pyramid was built for; rebuild instead.");
+            if (fromIndex < 0 || fromIndex > _sourceCount)
+                throw new ArgumentOutOfRangeException("fromIndex");
+            if (newCount < _sourceCount)
+                throw new ArgumentException(
+                    "An append may not shrink the window; rebuild instead.");
+            if (_lo.Length == 0) return;
+
+            int levels = _lo.Length;
+            // Level 0 from the first block the tail touches.
+            int bs0 = 1 << BaseBlockLog;
+            int firstBlock = fromIndex >> BaseBlockLog;
+            int blocks0 = (newCount + bs0 - 1) / bs0;
+            if (blocks0 > _lo[0].Length)
+                throw new ArgumentException(
+                    "The tail outgrows the table this pyramid was built for; rebuild instead.");
+            _count[0] = blocks0;
+            for (int b = firstBlock; b < blocks0; b++)
+            {
+                int a = b * bs0, e = a + bs0;
+                if (e > newCount) e = newCount;
+                if (a >= e) continue;
+                float mn = samples[a], mx = mn;
+                for (int i = a + 1; i < e; i++)
+                {
+                    float v = samples[i];
+                    if (v < mn) mn = v;
+                    if (v > mx) mx = v;
+                }
+                _lo[0][b] = mn; _hi[0][b] = mx;
+            }
+            // Only the ancestors of the rebuilt blocks.
+            int childFirst = firstBlock;
+            for (int l = 1; l < levels; l++)
+            {
+                int pc = _count[l - 1];
+                int blocks = (pc + 1) / 2;
+                if (blocks > _lo[l].Length)
+                    throw new ArgumentException(
+                        "The tail outgrows the table this pyramid was built for; rebuild instead.");
+                _count[l] = blocks;
+                int from = childFirst >> 1;
+                float[] plo = _lo[l - 1], phi = _hi[l - 1];
+                for (int b = from; b < blocks; b++)
+                {
+                    int a = b * 2, e = a + 2;
+                    if (e > pc) e = pc;
+                    float mn = plo[a], mx = phi[a];
+                    for (int i = a + 1; i < e; i++)
+                    {
+                        if (plo[i] < mn) mn = plo[i];
+                        if (phi[i] > mx) mx = phi[i];
+                    }
+                    _lo[l][b] = mn; _hi[l][b] = mx;
+                }
+                childFirst = from;
+            }
+            _sourceCount = newCount;
         }
     }
 }

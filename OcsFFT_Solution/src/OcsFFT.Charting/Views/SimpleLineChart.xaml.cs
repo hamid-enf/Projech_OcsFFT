@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Charting / Views / SimpleLineChart.xaml.cs
 // ---------------------------------------------------------------------------
 // Reusable chart façade. Consumers (Signal Lab, scope views) never touch
@@ -85,8 +85,30 @@ namespace Enf.OcsFFT.Charting.Views
         // change a pixel -- which is the point. The first disagreement
         // trips the index off for the rest of the run and is counted, so a
         // soak answers the only question that matters before LEI may draw:
-        // does it ever differ? Drawing from the index is a later round and
-        // needs the bench the row asks for.
+        // does it ever differ?
+        //
+        // ---- R683: THAT LATER ROUND IS THIS ONE -------------------------
+        // The shadow's question has an answer, so the index may now draw --
+        // under OCSFFT_LEI=draw, and never before it has earned it IN THIS
+        // SESSION. LeiModeDraw does not switch the fold on at startup; it
+        // runs the ordinary shadow until the index has agreed
+        // LeiProvingFrames consecutive times on this run's own data, and
+        // only then stops folding per sample.
+        //
+        // Why self-proving rather than a flag that trusts yesterday's soak:
+        // a mismatch is a property of the DATA, not of the build. A rate
+        // change, an epoch seam, a window the previous soak never visited
+        // -- any of those could be the first disagreement, and a flag set
+        // from a bench that never saw them would draw from an index nobody
+        // checked against this signal. The proving phase costs the shadow's
+        // double fold for about two seconds of frames and then stops.
+        //
+        // Nothing about the fallback changes: a refusal falls to the legacy
+        // loop for that frame, a mismatch trips the index off for the whole
+        // run, and the legacy fold is still the only thing that draws when
+        // either happens. The drawn pixels are therefore either the legacy
+        // fold's or a fold already proved bit-identical to it -- never a
+        // third answer.
         private readonly LiveEnvelopeIndex[] _lei = new LiveEnvelopeIndex[LineCount];
         private LiveEnvelopeIndex Lei(int line)
         {
@@ -102,9 +124,15 @@ namespace Enf.OcsFFT.Charting.Views
         // the absence of the variable, leave it in shadow. There is no
         // value that makes it DRAW this round -- that switch arrives with
         // the bench that earns it.
+        // R683: "draw" adds the third value. It still starts in the shadow
+        // -- see LeiMayDraw -- so the variable selects an INTENT, not an
+        // immediate behaviour.
         private static readonly int LeiModeDefault =
             string.Equals(Environment.GetEnvironmentVariable("OCSFFT_LEI"), "off",
-                StringComparison.OrdinalIgnoreCase) ? LeiModeOff : LeiModeShadow;
+                StringComparison.OrdinalIgnoreCase) ? LeiModeOff
+            : string.Equals(Environment.GetEnvironmentVariable("OCSFFT_LEI"), "draw",
+                StringComparison.OrdinalIgnoreCase) ? LeiModeDraw
+            : LeiModeShadow;
         private int _leiMode = LeiModeDefault;
         // volatile: the render thread trips it, the ingest thread reads
         // it at every append -- a cached false would keep feeding an index
@@ -142,6 +170,14 @@ namespace Enf.OcsFFT.Charting.Views
 
         internal const int LeiModeOff = 0;
         internal const int LeiModeShadow = 1;
+        /// <summary>R683: fold from the index instead of per sample, once
+        /// it has proved itself on this run. Until then it behaves exactly
+        /// as <see cref="LeiModeShadow"/>.</summary>
+        internal const int LeiModeDraw = 2;
+        // R683: frames the index actually drew, and frames it was asked to
+        // draw and refused (window edges it could not answer for). Separate
+        // from _leiFallbacks, which counts refusals during PROVING.
+        private long _leiDrawn, _leiDrawRefused;
 
         /// <summary>R682: the window below which the index is not worth
         /// querying -- the straddler work it hands back to the legacy loop
@@ -1311,6 +1347,45 @@ namespace Enf.OcsFFT.Charting.Views
                 _bucketHas[line] = bHas;
             }
             for (int b = 0; b < buckets; b++) bHas[b] = false;
+            // R683: hoisted out of the legacy block below so the index
+            // path and the legacy path write the SAME two locals. The
+            // value is unchanged -- the ladder's double stride, the
+            // window covered exactly whole (R4-3).
+            double bucketSpan = strideR * foldDx;
+            bool any = false;
+            // ---- R683: the index draws, if it has earned it ------------
+            // Eligibility is the SAME test the shadow uses below, because
+            // drawing from a window the shadow never compared would be
+            // drawing from an unproved path. If the index answers, the
+            // per-sample loop underneath is skipped entirely -- that skip
+            // IS the optimisation; running both would cost more than
+            // either. A refusal may already have written some buckets --
+            // FoldEpoch folds epoch by epoch and can give up on the third
+            // one -- so the else arm below blanks the grid and resets
+            // `any` before the legacy loop runs. That reset is the whole
+            // safety of the refusal path: the legacy fold must start from
+            // exactly the state it would have started from if the index
+            // had never been asked.
+            bool leiDrew = false;
+            if (LeiMayDraw() && effSinc == 1
+                && windowSamplesForLei >= LeiMinWindowSamples
+                && windowSamplesForLei >= 4.0 * buckets * LiveEnvelopeIndex.BlockSize)
+            {
+                leiDrew = FoldWithLei(line, pool, view, left, right,
+                    bucketSpan, buckets, bMin, bMax, bHas, ref any);
+                if (leiDrew) Interlocked.Increment(ref _leiDrawn);
+                else
+                {
+                    Interlocked.Increment(ref _leiDrawRefused);
+                    // The refusal may have written buckets before it gave
+                    // up. Clear them so the legacy fold starts from the
+                    // same blank grid it always has.
+                    for (int b = 0; b < buckets; b++) bHas[b] = false;
+                    any = false;
+                }
+            }
+            if (!leiDrew)
+            {
             // R682e (F1): the legacy fold's own clock. Read unconditionally
             // -- a timestamp is two instructions and branching on whether
             // this frame will be sampled would make the measured path
@@ -1322,10 +1397,8 @@ namespace Enf.OcsFFT.Charting.Views
             // locals the gate filled above. The UI-owned scratch (buckets,
             // the run and sinc buffers, the window arrays) lives here
             // alone.
-            double bucketSpan = strideR * foldDx;   // R4-3: the ladder's double stride — the window covered exactly whole
             long[] eLoArr = view.ELo;
             long[] eHiArr = view.EHi;
-            bool any = false;
             // walk the epochs newest-first; every epoch that intersects the
             // window folds into the SAME bucket grid at its own true xs
             for (int ei = view.EpochCount - 1; ei >= 0; ei--)
@@ -1466,6 +1539,7 @@ namespace Enf.OcsFFT.Charting.Views
                     Interlocked.Increment(ref _leiSkipped);
                 }
             }
+            }   // R683: end of the legacy-fold branch (if (!leiDrew))
             if (!any) return;   // nothing in the window — the last drawn frame stands (the m<2 law)
             int w = 0;
             int filled = 0;
@@ -4850,6 +4924,108 @@ namespace Enf.OcsFFT.Charting.Views
         }
 
         /// <summary>
+        /// R683: may the index draw this frame?
+        ///
+        /// <para>Three conditions, and all of them are about THIS run.
+        /// The build must have asked for it (<c>OCSFFT_LEI=draw</c>); the
+        /// index must not have tripped; and it must have agreed with the
+        /// legacy fold <see cref="LeiProvingFrames"/> times on this run's
+        /// own data.</para>
+        ///
+        /// <para>The third condition is the one that matters. A mismatch
+        /// would be a property of the samples, not of the binary -- a rate
+        /// change, an epoch seam, a window shape no previous soak
+        /// visited. Trusting a flag set by yesterday's bench would draw
+        /// from an index nobody has checked against today's signal. So the
+        /// shadow runs first, at full rate, and the switch happens by
+        /// itself once the evidence exists. Two seconds of frames at sixty
+        /// hertz is the whole price.</para>
+        ///
+        /// <para>There is no way back to drawing after a trip, by design:
+        /// <c>_leiTripped</c> is never cleared except by a Reset, and a
+        /// reset index starts proving again from zero.</para>
+        /// </summary>
+        private bool LeiMayDraw()
+        {
+            return _leiMode == LeiModeDraw
+                && !_leiTripped
+                && Volatile.Read(ref _leiHits) >= LeiProvingFrames;
+        }
+
+        /// <summary>
+        /// R683: fold the window from the index straight into the arrays
+        /// that will be drawn.
+        ///
+        /// <para>This is <see cref="ShadowCompareLei"/> with the second
+        /// fold and the comparison removed. It is deliberately NOT a
+        /// refactor of that method into a shared helper: the shadow's
+        /// contract is that it cannot touch a drawn array, and the two
+        /// would stop being independently readable the moment they shared
+        /// a body. The arithmetic below is the same arithmetic, and the
+        /// mirror checks both against one oracle.</para>
+        ///
+        /// <para>Returns false if the index refused any epoch. A refusal
+        /// is not an error and not a mismatch -- it is the index saying it
+        /// cannot be sure for this window, which happens when eviction has
+        /// moved the ring's start past the window's own first sample. The
+        /// caller then clears the grid and runs the legacy fold, so a
+        /// refusal costs one wasted pass over the block table and changes
+        /// no pixel.</para>
+        ///
+        /// <para>The gate discipline is the shadow's, unchanged and for
+        /// the same reason: the block table is read under the line's leaf
+        /// gate because the ingest thread appends to it, while the raw
+        /// straddler fold runs outside the gate on the snapshot the gate
+        /// already took. A concurrent eviction can only make the table
+        /// start after the window and is answered with a refusal; a
+        /// concurrent append only extends it past the window's end, which
+        /// is never read.</para>
+        /// </summary>
+        private bool FoldWithLei(int line, MirrorEpoch[] pool, MirrorView view,
+            double left, double right, double bucketSpan, int buckets,
+            double[] bMin, double[] bMax, bool[] bHas, ref bool any)
+        {
+            double[] snap = view.Samples;
+            if (snap == null) return false;
+
+            LeiRawRanges raw = _leiRaw[line] ?? (_leiRaw[line] = new LeiRawRanges());
+            raw.Clear();
+            bool ok = true;
+            long gLo = view.gLo;
+            long[] eLo = view.ELo;
+            long[] eHi = view.EHi;
+
+            lock (_mirrorGates[line])
+            {
+                LiveEnvelopeIndex lei = Lei(line);
+                for (int ei = view.EpochCount - 1; ei >= 0 && ok; ei--)
+                {
+                    if (eHi[ei] < eLo[ei]) continue;   // dead, evicted, Dx<=0, or missed
+                    MirrorEpoch ep = pool[ei];
+                    raw.CurrentTag = ei;
+                    int interior;
+                    ok = lei.FoldEpoch(eLo[ei], eHi[ei], ep.Start, ep.X0, ep.Dx, left,
+                        bucketSpan, buckets, bMin, bMax, bHas, raw, ref any, out interior);
+                }
+            }
+            if (!ok) return false;
+
+            // The blocks the index refused -- window-edge and bucket-
+            // straddling -- fold raw from the same snapshot, exactly as
+            // the legacy loop would have folded them. Every range lies
+            // inside [eLo, eHi] and therefore inside [gLo, gHi], so the
+            // offset is always in bounds.
+            for (int k = 0; k < raw.N; k++)
+            {
+                MirrorEpoch ep = pool[raw.Tag[k]];
+                LiveEnvelopeIndex.FoldRawRange(snap, (int)(raw.Start[k] - gLo),
+                    raw.Start[k], raw.Count[k], ep.Start, ep.X0, ep.Dx,
+                    left, right, bucketSpan, buckets, bMin, bMax, bHas, ref any);
+            }
+            return true;
+        }
+
+        /// <summary>
         /// R682e (F1): the performance answer, in the units the question
         /// was asked in. Microseconds per fold for each path over the same
         /// window, and the speed-up as a ratio. NaN before anything has
@@ -5006,6 +5182,15 @@ namespace Enf.OcsFFT.Charting.Views
                 + " mismatch=" + Volatile.Read(ref _leiMismatch).ToString(CultureInfo.InvariantCulture)
                 + (_leiTripped ? " TRIPPED" : "")
                 + " paced-out=" + Volatile.Read(ref _leiSkipped).ToString(CultureInfo.InvariantCulture)
+                // R683: the two numbers that say whether the index is
+                // actually carrying frames. drew=0 with mode=draw means it
+                // never finished proving; refused climbing with drew flat
+                // means the window keeps outrunning the ring.
+                + " mode=" + (_leiMode == LeiModeOff ? "off"
+                    : _leiMode == LeiModeDraw ? (LeiMayDraw() ? "draw" : "draw(proving)")
+                    : "shadow")
+                + " drew=" + Volatile.Read(ref _leiDrawn).ToString(CultureInfo.InvariantCulture)
+                + " draw-refused=" + Volatile.Read(ref _leiDrawRefused).ToString(CultureInfo.InvariantCulture)
                 + LeiIndexCensusR682()
                 + " | " + LeiPerfLine();
         }
