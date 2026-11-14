@@ -384,6 +384,82 @@ namespace Enf.OcsFFT.Charting.Views
         // ------------------------------------------------------------------
         // Static mode
         // ------------------------------------------------------------------
+
+        /// <summary>
+        /// R684: the point budget this chart can actually show, derived from
+        /// its own width instead of a constant chosen once for every window.
+        ///
+        /// <para>WHY A CONSTANT WAS THE WRONG SHAPE. The analyzer asked for
+        /// 16384 points at every size. On a 1600-pixel chart that is 10.2
+        /// BUCKETS per pixel, and each bucket becomes a (min, max) pair, so
+        /// 20.5 points land on every pixel column. Nineteen of them cannot
+        /// change a single pixel: the column already spans the full
+        /// excursion of its samples after the first pair. The cost of the
+        /// other nineteen is paid in full - the fold, the array, the
+        /// hand-off, and 262144 bytes per line per frame on the Large
+        /// Object Heap.</para>
+        ///
+        /// <para>TWO BUCKETS PER DEVICE-INDEPENDENT PIXEL, and the factor is
+        /// argued rather than tuned. One bucket per pixel is the
+        /// information ceiling of the display: the min/max pair draws the
+        /// column's whole excursion as one vertical segment, and a second
+        /// bucket in the same column can only draw over it. The factor of
+        /// two is headroom for DPI, because ActualWidth is in DIPs and a
+        /// 200% display has two physical pixels per DIP - at that scaling
+        /// this budget is still exactly one bucket per physical pixel, and
+        /// below it there is slack. The plot area is also narrower than the
+        /// control, by the axis and the legend, so measuring the control
+        /// over-estimates in the safe direction.</para>
+        ///
+        /// <para>NOTHING IS LOST, and that is a property of the envelope
+        /// rather than a hope. Decimation here is min/max, not sampling: a
+        /// one-bin spike inside a bucket sets that bucket's max and is
+        /// drawn at full height. Reducing the bucket count cannot hide a
+        /// feature; it can only stop drawing several columns' worth of
+        /// detail into one column. What a smaller budget DOES coarsen is
+        /// the cursor readout, because the readout reads the mirror - and
+        /// SetLineData now mirrors the SOURCE at full resolution rather
+        /// than the drawn envelope, so that regression is paid for before
+        /// it is caused. See the mirror call at the end of SetLineData.</para>
+        ///
+        /// <para>Before layout, ActualWidth is zero and the fallback is the
+        /// old constant: a chart that has never been measured must not be
+        /// starved on the first frame. The floor of 512 protects a pane
+        /// collapsed to a sliver, where a budget of twenty points would
+        /// make the trace a staircase the moment it is expanded again.</para>
+        /// </summary>
+        public int PointBudget
+        {
+            get
+            {
+                // The same width resolution the overview uses (line 2432):
+                // the surface first, the control second, and a stated
+                // default when neither has been laid out.
+                double w = Chart != null && Chart.ActualWidth > 50 ? Chart.ActualWidth
+                    : ActualWidth > 50 ? ActualWidth
+                    : 0.0;
+                if (!(w > 0.0)) return DefaultPointBudget;
+                int budget = (int)(w * BucketsPerPixel);
+                if (budget < MinPointBudget) budget = MinPointBudget;
+                if (budget > DefaultPointBudget) budget = DefaultPointBudget;
+                return budget;
+            }
+        }
+
+        /// <summary>R684: buckets per device-independent pixel. See
+        /// <see cref="PointBudget"/> for why it is two.</summary>
+        public const double BucketsPerPixel = 2.0;
+
+        /// <summary>R684: the budget before layout, and the ceiling. It is
+        /// the constant the analyzer used at every size, so a chart that
+        /// has not been measured behaves exactly as it did before this
+        /// change, and no chart can ever ask for MORE than it used to.</summary>
+        public const int DefaultPointBudget = 16384;
+
+        /// <summary>R684: the floor. A collapsed pane must not publish a
+        /// staircase that survives being expanded again.</summary>
+        public const int MinPointBudget = 512;
+
         /// <summary>
         /// Replace the data of one line (static view). Samples are spaced at
         /// 1 / sampleRateHz seconds starting at t=0; decimated to maxPoints.
@@ -456,17 +532,59 @@ namespace Enf.OcsFFT.Charting.Views
             }
             AppendCapped(series, x, y, false, "static");   // GPT-F13: the boundary (the envelope re-fold keeps every extremum)
             _lines[line].DataSeries = series;
-            // S10-02 (the V2 audit's static-mirror item): the stride>1
-            // handoff above is a (min,max) PAIR per bucket — TWO grid
-            // elements per stride — so the mirror's dx is HALF the bucket
-            // width, not the bucket width. The full-width dx doubled the
-            // static record's time axis (_gridTotal = 2*drawn at
-            // stride/fs): JumpEnd landed at twice the true end, the nav
-            // region and the overview envelope rode the doubled span (the
-            // right half of the nav was empty). stride == 1 is the raw
-            // array — dx = 1/fs, exact.
-            MirrorStatic(line, y, t0Seconds,
-                stride > 1 ? stride / (2.0 * sampleRateHz) : 1.0 / sampleRateHz);
+            // ---- R684: the mirror carries the SOURCE, not the picture ---
+            // The mirror is what the cursor readout reads
+            // (TryGetDrawnValueAt). Before R684 it was handed `y`, the
+            // DECIMATED envelope, which tied the readout's resolution to
+            // the drawing budget: cut the budget to fit the screen and the
+            // readout got coarse with it. That is the regression a
+            // width-derived budget would otherwise cause, and it is the
+            // one thing about this change that could have cost accuracy.
+            //
+            // So the mirror now gets the samples themselves at their own
+            // spacing. The readout becomes EXACT instead of merely
+            // finer-than-before -- it reports the value of the bin the
+            // cursor is on, not the extremum of the bucket that bin fell
+            // into -- and it stops moving when the window is resized.
+            //
+            // The copy is into a chart-owned buffer that is grown on
+            // demand and reused, never a fresh array: the caller's array
+            // may be a pooled frame buffer it overwrites two frames later
+            // (the analyzer's _livePool alternates two slots), so a
+            // reference would alias, and a fresh copy per call would put
+            // the very 262144-byte object on the Large Object Heap that
+            // this round exists to remove. Steady state allocates nothing.
+            //
+            // S10-02 is thereby retired rather than worked around. Its
+            // half-width dx existed because the mirror held (min, max)
+            // PAIRS -- two grid elements per stride -- so the static
+            // record's time axis doubled unless dx was halved. A
+            // full-resolution mirror has one element per sample and dx is
+            // 1/fs, which is what the span always meant. stride == 1 is
+            // unchanged in every respect.
+            if (stride > 1)
+            {
+                // EXACT length, not capacity with headroom: the mirror
+                // takes its count from the array's own Length
+                // (MirrorStaticLocked), so a longer buffer would publish a
+                // stale tail as if it were data. Reallocation therefore
+                // keys on the length CHANGING, not on it being too small --
+                // and a spectrum's length is the FFT size, which is stable
+                // frame to frame, so the steady state allocates nothing and
+                // only a resolution change pays once.
+                double[] src = _staticSource[line];
+                if (src == null || src.Length != samples.Length)
+                {
+                    src = new double[samples.Length];
+                    _staticSource[line] = src;
+                }
+                Array.Copy(samples, src, samples.Length);
+                MirrorStatic(line, src, t0Seconds, 1.0 / sampleRateHz);
+            }
+            else
+            {
+                MirrorStatic(line, y, t0Seconds, 1.0 / sampleRateHz);
+            }
             UpdateNavRegion();
         }
 
@@ -518,6 +636,23 @@ namespace Enf.OcsFFT.Charting.Views
             var series = new XyDataSeries<double, double>();
             AppendCapped(series, x, values, false, "static");
             _lines[line].DataSeries = series;
+            // R684 DELIBERATELY DID NOT TOUCH THIS LINE. SetLineData now
+            // mirrors the source at full resolution and so uses dx = 1/fs;
+            // this method keeps S10-02's half-width dx, and the difference
+            // is not an inconsistency to be tidied away. The argument
+            // handed to SetLineData is the SOURCE, which the chart can
+            // copy and mirror. The argument handed to THIS method is
+            // already the prepared (min, max) envelope -- the caller
+            // folded it off the UI thread and the source never arrives
+            // here at all. With two grid elements per stride and no
+            // samples to fall back on, halving dx remains the only way the
+            // static record's time axis comes out the right length.
+            //
+            // The cost is that a cursor on a prepared trace reads the
+            // envelope, not the samples. That is inherent to handing over
+            // a projection instead of data, and it is the caller's choice
+            // to make; the 40000-point admission above keeps the
+            // coarseness bounded.
             MirrorStatic(line, values, t0Seconds,
                 stride > 1 ? stride / (2.0 * sampleRateHz) : 1.0 / sampleRateHz);
             UpdateNavRegion();
@@ -4519,6 +4654,10 @@ namespace Enf.OcsFFT.Charting.Views
 
         private const int MirrorEpochCap = 64;   // the table's bound — eviction below
         private readonly List<MirrorEpoch>[] _mirrorEpochs = new List<MirrorEpoch>[LineCount];
+        // R684: the full-resolution copy of the static source, per line, so
+        // the cursor readout does not inherit the drawing budget. Owned by
+        // the chart and reused; see the mirror call in SetLineData.
+        private readonly double[][] _staticSource = new double[LineCount][];
         private readonly double[][] _bucketMin = new double[LineCount][];
         private readonly double[][] _bucketMax = new double[LineCount][];
         private readonly double[] _lastDrawnCoverage = new double[LineCount];   // R282at-B27: cov= — the filled-bucket fraction of the last fold (the thin-trace meter: "a tenth of the signal" reads cov=10%)

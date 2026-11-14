@@ -37,11 +37,22 @@ namespace Enf.OcsFFT.App.Views
     {
         private readonly PerformanceProfile _profile;
 
-        // R71: pixel-plausible budget for the analyzer charts. The chart now
-        // decimates to a MIN/MAX ENVELOPE (2 points per bucket), so a bucket
-        // can never hide a narrow bin spike — 16384 buckets (~32k points a
-        // line) is far beyond one-point-per-pixel and renders light.
-        private const int AnalyzerPointBudget = 16384;
+        // R71 held a flat AnalyzerPointBudget = 16384 here, described as
+        // "far beyond one-point-per-pixel". R684 removed it, because that
+        // description was the defect rather than the reassurance it reads
+        // as: on a 1600-pixel chart it is 10.2 buckets — 20.5 points — per
+        // pixel column, and after the first (min, max) pair the column
+        // already spans its samples' whole excursion, so the other
+        // nineteen cannot change a pixel. They were paid for anyway, in
+        // the fold, the arrays, and 262144 bytes per line per frame on the
+        // Large Object Heap.
+        //
+        // Every call site now asks the CHART, which is the only object
+        // that knows how wide it is: SpectrumChart.PointBudget and
+        // WaveformChart.PointBudget. The factor, the DPI headroom, the
+        // ceiling (still 16384, so nothing can ask for more than it used
+        // to) and the argument that no feature can be lost all live on
+        // SimpleLineChart.PointBudget, beside the code that applies them.
 
         private CaptureData _loadedCapture;
         private string _loadedFileName;
@@ -2065,7 +2076,7 @@ namespace Enf.OcsFFT.App.Views
                 double[] levels = SpectrumAnalyzer.BarLevels(m.Db, fromBin, toBin, DisplayBarCount);
                 double[] barYs = SpectrumAnalyzer.BarStaircase(levels, yMin);
                 double barRate = 4.0 * DisplayBarCount / Math.Max(1e-9, (toBin - fromBin) * binHz);
-                SpectrumChart.SetLineData(0, barYs, barRate, AnalyzerPointBudget);
+                SpectrumChart.SetLineData(0, barYs, barRate, SpectrumChart.PointBudget);
                 if (_displayMode == 2)
                 {
                     // the peak hold: per-bar max, re-seeded when the span,
@@ -2094,7 +2105,7 @@ namespace Enf.OcsFFT.App.Views
                         }
                     }
                     double[] peakYs = SpectrumAnalyzer.BarStaircase(_barPeakDb, yMin);
-                    SpectrumChart.SetLineData(1, peakYs, barRate, AnalyzerPointBudget);
+                    SpectrumChart.SetLineData(1, peakYs, barRate, SpectrumChart.PointBudget);
                     // R268: line 1 is the PEAK HOLD here, not the before —
                     // the palette's solid pink (the trace-mode dashed-cyan
                     // styling must not leak into the caps).
@@ -2150,7 +2161,7 @@ namespace Enf.OcsFFT.App.Views
                         }
                     }
                     double combRate = pitch / f0;   // samples per Hz
-                    SpectrumChart.SetLineData(0, ys, combRate, AnalyzerPointBudget);
+                    SpectrumChart.SetLineData(0, ys, combRate, SpectrumChart.PointBudget);
                     SpectrumChart.ClearLine(1);
                     if (!_spectrumSpanManual)
                     {
@@ -2162,16 +2173,16 @@ namespace Enf.OcsFFT.App.Views
                 {
                     // no fundamental found (or it sits past fs/4): the honest
                     // trace — bars at a phantom f0 would be a lie.
-                    SpectrumChart.SetLineData(0, m.Db, m.Length / _analysisFs, AnalyzerPointBudget);
+                    SpectrumChart.SetLineData(0, m.Db, m.Length / _analysisFs, SpectrumChart.PointBudget);
                     SpectrumChart.ClearLine(1);
                 }
             }
             else
             {
-                SpectrumChart.SetLineData(0, m.Db, m.Length / _analysisFs, AnalyzerPointBudget);
+                SpectrumChart.SetLineData(0, m.Db, m.Length / _analysisFs, SpectrumChart.PointBudget);
                 if (_editor.IsModified)
                 {
-                    SpectrumChart.SetLineData(1, _originalDb, m.Length / _analysisFs, AnalyzerPointBudget);
+                    SpectrumChart.SetLineData(1, _originalDb, m.Length / _analysisFs, SpectrumChart.PointBudget);
                     // R268 (his «همون سیگنال خودشو فقط رنگش رو عوض می‌کنه …
                     // همه‌ی سیگنالی که روی چارت FFT میاد رنگش آبی می‌شه»):
                     // BOTH traces were always drawn — but the before (cyan,
@@ -2201,7 +2212,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_editor.IsModified && _originalDb != null
                     && _originalDb.Length == m.Db.Length)
                 {
-                    SpectrumChart.SetLineData(4, _originalDb, m.Length / _analysisFs, AnalyzerPointBudget);
+                    SpectrumChart.SetLineData(4, _originalDb, m.Length / _analysisFs, SpectrumChart.PointBudget);
                 }
                 else
                 {
@@ -2216,7 +2227,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_maxHold == null) _maxHold = new SpectrumHold(SpectrumHoldKind.Max);
                 bool holdLive = _maxHold.Feed(m);
-                SpectrumChart.SetLineData(3, _maxHold.TraceDb, m.Length / _analysisFs, AnalyzerPointBudget);
+                SpectrumChart.SetLineData(3, _maxHold.TraceDb, m.Length / _analysisFs, SpectrumChart.PointBudget);
                 if (!holdLive)
                 {
                     HintText.Text = "Max hold restarted - the block length changed (bins changed meaning).";
@@ -2226,7 +2237,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_minHold == null) _minHold = new SpectrumHold(SpectrumHoldKind.Min);
                 bool holdLive = _minHold.Feed(m);
-                SpectrumChart.SetLineData(3, _minHold.TraceDb, m.Length / _analysisFs, AnalyzerPointBudget);
+                SpectrumChart.SetLineData(3, _minHold.TraceDb, m.Length / _analysisFs, SpectrumChart.PointBudget);
                 if (!holdLive)
                 {
                     HintText.Text = "Min hold restarted - the block length changed (bins changed meaning).";
@@ -2240,7 +2251,7 @@ namespace Enf.OcsFFT.App.Views
                 // detector's job, two entries below).
                 if (_avgTraceHold == null) _avgTraceHold = new SpectrumHold(SpectrumHoldKind.Average);
                 bool holdLive = _avgTraceHold.Feed(m);
-                SpectrumChart.SetLineData(3, _avgTraceHold.TraceDb, m.Length / _analysisFs, AnalyzerPointBudget);
+                SpectrumChart.SetLineData(3, _avgTraceHold.TraceDb, m.Length / _analysisFs, SpectrumChart.PointBudget);
                 if (!holdLive)
                 {
                     HintText.Text = "Average hold restarted - the block length changed (bins changed meaning).";
@@ -2257,7 +2268,7 @@ namespace Enf.OcsFFT.App.Views
                 // R90 (S15-05): the detector rides the REAL step between
                 // feeds (the wall clock), never the block's own duration.
                 bool detLive = _qpHold.FeedDb(m.Db, RealDetectorStepSeconds(frameSec));
-                SpectrumChart.SetLineData(3, _qpHold.TraceDb, frameSec, AnalyzerPointBudget);
+                SpectrumChart.SetLineData(3, _qpHold.TraceDb, frameSec, SpectrumChart.PointBudget);
                 if (!detLive)
                 {
                     HintText.Text = "Quasi-peak detector restarted - the block length changed (bins changed meaning).";
@@ -2273,7 +2284,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 // R90 (S15-05): the same law on the average detector.
                 bool detLive = _avgHold.FeedDb(m.Db, RealDetectorStepSeconds(frameSec));
-                SpectrumChart.SetLineData(3, _avgHold.TraceDb, frameSec, AnalyzerPointBudget);
+                SpectrumChart.SetLineData(3, _avgHold.TraceDb, frameSec, SpectrumChart.PointBudget);
                 if (!detLive)
                 {
                     HintText.Text = "Average detector restarted - the block length changed (bins changed meaning).";
@@ -2287,7 +2298,7 @@ namespace Enf.OcsFFT.App.Views
                 // stay: THE spectrum analyzer's average.
                 bool holdLive = FeedFftaPowerHold(ref _rmsPowerAverager, m,
                     AveragingMethod.Rms, 0.0);
-                SpectrumChart.SetLineData(3, _rmsPowerHoldDb, m.Length / _analysisFs, AnalyzerPointBudget);
+                SpectrumChart.SetLineData(3, _rmsPowerHoldDb, m.Length / _analysisFs, SpectrumChart.PointBudget);
                 if (!holdLive)
                 {
                     HintText.Text = "RMS power hold restarted - the block length changed (bins changed meaning).";
@@ -2310,7 +2321,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 bool holdLive2 = FeedFftaPowerHold(ref _expHoldAverager, m,
                     AveragingMethod.Exponential, alpha);
-                SpectrumChart.SetLineData(3, _rmsPowerHoldDb, m.Length / _analysisFs, AnalyzerPointBudget);
+                SpectrumChart.SetLineData(3, _rmsPowerHoldDb, m.Length / _analysisFs, SpectrumChart.PointBudget);
                 if (!holdLive2)
                 {
                     HintText.Text = "Exponential hold restarted - the block length changed (bins changed meaning).";
@@ -2386,10 +2397,10 @@ namespace Enf.OcsFFT.App.Views
                 WaveformChart.SetYRange(_lastSpectrumYMin, _lastSpectrumYMax);
                 WaveformChart.SetLineData(1,
                     _editor.IsModified && _originalDb != null ? _originalDb : m.Db,
-                    m.Length / _analysisFs, AnalyzerPointBudget);
+                    m.Length / _analysisFs, WaveformChart.PointBudget);
                 if (_editor.IsModified)
                 {
-                    WaveformChart.SetLineData(0, m.Db, m.Length / _analysisFs, AnalyzerPointBudget);
+                    WaveformChart.SetLineData(0, m.Db, m.Length / _analysisFs, WaveformChart.PointBudget);
                 }
                 else
                 {
@@ -2402,7 +2413,7 @@ namespace Enf.OcsFFT.App.Views
                     AxisTickStyle.Si, AxisTickStyle.Plain);
                 WaveformChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.0, null);   // R269: solid again (the analyzed signal, not a reference)
                 WaveformChart.SetAxisAutoRange(true, true);
-                WaveformChart.SetLineData(1, _rawBlock, _analysisFs, AnalyzerPointBudget);
+                WaveformChart.SetLineData(1, _rawBlock, _analysisFs, WaveformChart.PointBudget);
                 // R265 belt: a modified editor with a null frame must never
                 // kill the render again — the commit is the LAST thing that
                 // runs; an exception here leaves _analyzing true and freezes
@@ -2412,7 +2423,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     double[] reconstructed = WindowFunctions.Compensate(
                         _analysisWindow, _editedFrame, DisplayWindowGuard, _analysisWindowParams);
-                    WaveformChart.SetLineData(0, reconstructed, _analysisFs, AnalyzerPointBudget);
+                    WaveformChart.SetLineData(0, reconstructed, _analysisFs, WaveformChart.PointBudget);
                 }
                 else
                 {
@@ -4239,14 +4250,14 @@ namespace Enf.OcsFFT.App.Views
                 _maxHold = new SpectrumHold(SpectrumHoldKind.Max);
                 _maxHold.Feed(_lastMeasure);
                 SpectrumChart.SetLineData(3, _maxHold.TraceDb,
-                    _lastMeasure.Length / _analysisFs, AnalyzerPointBudget);
+                    _lastMeasure.Length / _analysisFs, SpectrumChart.PointBudget);
             }
             else if (HoldCombo.SelectedIndex == 2)
             {
                 _minHold = new SpectrumHold(SpectrumHoldKind.Min);
                 _minHold.Feed(_lastMeasure);
                 SpectrumChart.SetLineData(3, _minHold.TraceDb,
-                    _lastMeasure.Length / _analysisFs, AnalyzerPointBudget);
+                    _lastMeasure.Length / _analysisFs, SpectrumChart.PointBudget);
             }
             else if (HoldCombo.SelectedIndex == 6)
             {
@@ -4254,7 +4265,7 @@ namespace Enf.OcsFFT.App.Views
                 _rmsPowerAverager = null;
                 FeedFftaPowerHold(ref _rmsPowerAverager, _lastMeasure, AveragingMethod.Rms, 0.0);
                 SpectrumChart.SetLineData(3, _rmsPowerHoldDb,
-                    _lastMeasure.Length / _analysisFs, AnalyzerPointBudget);
+                    _lastMeasure.Length / _analysisFs, SpectrumChart.PointBudget);
             }
             else if (HoldCombo.SelectedIndex == 7)
             {
@@ -4272,14 +4283,14 @@ namespace Enf.OcsFFT.App.Views
                 _expHoldAverager = null;
                 FeedFftaPowerHold(ref _expHoldAverager, _lastMeasure, AveragingMethod.Exponential, alpha);
                 SpectrumChart.SetLineData(3, _rmsPowerHoldDb,
-                    _lastMeasure.Length / _analysisFs, AnalyzerPointBudget);
+                    _lastMeasure.Length / _analysisFs, SpectrumChart.PointBudget);
             }
             else if (HoldCombo.SelectedIndex == 3)
             {
                 _avgTraceHold = new SpectrumHold(SpectrumHoldKind.Average);   // R174
                 _avgTraceHold.Feed(_lastMeasure);
                 SpectrumChart.SetLineData(3, _avgTraceHold.TraceDb,
-                    _lastMeasure.Length / _analysisFs, AnalyzerPointBudget);
+                    _lastMeasure.Length / _analysisFs, SpectrumChart.PointBudget);
             }
             else if (HoldCombo.SelectedIndex == 4)
             {
@@ -4287,7 +4298,7 @@ namespace Enf.OcsFFT.App.Views
                 _qpHold = new SpectrumCisprDetector(CisprDetectorKind.QuasiPeak, frameSec);
                 _detectorFeedTick = 0;   // R90 (S15-05): a newborn detector has no previous feed
                 _qpHold.Feed(_lastMeasure);
-                SpectrumChart.SetLineData(3, _qpHold.TraceDb, frameSec, AnalyzerPointBudget);
+                SpectrumChart.SetLineData(3, _qpHold.TraceDb, frameSec, SpectrumChart.PointBudget);
             }
             else if (HoldCombo.SelectedIndex == 5)
             {
@@ -4295,7 +4306,7 @@ namespace Enf.OcsFFT.App.Views
                 _avgHold = new SpectrumCisprDetector(CisprDetectorKind.Average, frameSec);
                 _detectorFeedTick = 0;   // R90 (S15-05): a newborn detector has no previous feed
                 _avgHold.Feed(_lastMeasure);
-                SpectrumChart.SetLineData(3, _avgHold.TraceDb, frameSec, AnalyzerPointBudget);
+                SpectrumChart.SetLineData(3, _avgHold.TraceDb, frameSec, SpectrumChart.PointBudget);
             }
             else
             {
