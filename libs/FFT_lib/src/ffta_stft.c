@@ -23,6 +23,36 @@
 
 /* ------------------------------------------------------------------ */
 
+/* R689 (FFT audit M-7): is this engine safe to process through?
+ *
+ * STFT_Init memsets the engine BEFORE it validates, so an init that
+ * fails -- a bad hop size, a window the build does not carry, a
+ * backend that would not start -- leaves the caller holding a fully
+ * zeroed engine. A zeroed engine has bufs.ring == NULL and
+ * cfg.fft_size == 0, and the processing entry points used to check
+ * only `engine != NULL`. The first store was through a null pointer
+ * and the next operation was a modulo by zero.
+ *
+ * That is not a theoretical path. examples/firmware/app_live_waterfall.c
+ * discards the init status outright and starts feeding samples, which
+ * is precisely the sequence above.
+ *
+ * Checking the buffers rather than a flag is deliberate: a flag can be
+ * set and the buffers still wrong, and a caller is free to build an
+ * STFT_Engine by hand. These are the fields every entry point is about
+ * to dereference, so these are the fields worth testing. */
+static bool stft_ready(const STFT_Engine* e)
+{
+    return e != NULL
+        && e->cfg.fft_size >= 8u
+        && e->cfg.hop_size > 0u
+        && e->cfg.historyFrames > 0u
+        && e->bufs.ring != NULL
+        && e->bufs.frame != NULL
+        && e->bufs.window != NULL
+        && e->bufs.spectrogram != NULL;
+}
+
 static FFTA_Status stft_validate(const STFT_Config* cfg, const STFT_Buffers* b)
 {
     if (!cfg || !b) return FFTA_ERR_NULL;
@@ -110,7 +140,7 @@ FFTA_Status STFT_Init(STFT_Engine* engine, const STFT_Config* cfg,
 
 void STFT_Reset(STFT_Engine* engine)
 {
-    if (!engine) return;
+    if (!stft_ready(engine)) return;   /* R689 M-7: was memset(NULL, 0, 0) */
     memset(engine->bufs.ring, 0, engine->cfg.fft_size * sizeof(float));
     engine->writePos = 0u;
     engine->samplesBuffered = 0u;
@@ -172,6 +202,9 @@ static FFTA_Status stft_compute_frame(STFT_Engine* e)
 FFTA_Status STFT_ProcessSample(STFT_Engine* engine, float sample)
 {
     if (!engine) return FFTA_ERR_NULL;
+    /* R689 M-7: a zeroed engine stored through a null ring here and
+     * then took a modulo by zero on the next line. */
+    if (!stft_ready(engine)) return FFTA_ERR_NOT_INITIALIZED;
     const uint32_t N = engine->cfg.fft_size;
 
     engine->bufs.ring[engine->writePos] = sample;
@@ -192,6 +225,9 @@ FFTA_Status STFT_ProcessBlock(STFT_Engine* engine, const float* samples,
                               uint32_t length)
 {
     if (!engine || !samples) return FFTA_ERR_NULL;
+    /* R689 M-7: checked here as well as per sample, so a zero-length
+     * block on a dead engine still reports the truth rather than OK. */
+    if (!stft_ready(engine)) return FFTA_ERR_NOT_INITIALIZED;
     FFTA_Status st = FFTA_OK;
     bool anyFrame = false;
     for (uint32_t i = 0u; i < length; ++i) {
@@ -210,6 +246,7 @@ FFTA_Status STFT_ProcessBlock(STFT_Engine* engine, const float* samples,
 FFTA_Status STFT_ProcessFrame(STFT_Engine* engine, const float* frame)
 {
     if (!engine || !frame) return FFTA_ERR_NULL;
+    if (!stft_ready(engine)) return FFTA_ERR_NOT_INITIALIZED;  /* R689 M-7 */
     memcpy(engine->bufs.frame, frame, engine->cfg.fft_size * sizeof(float));
     engine->samplesBuffered += engine->cfg.hop_size;
     return stft_compute_frame(engine);

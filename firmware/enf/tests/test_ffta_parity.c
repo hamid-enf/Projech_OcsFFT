@@ -44,6 +44,10 @@
 #include "ffta_types.h"
 #include "ffta_config.h"
 #include "fft_analyzer.h"
+/* R689 — the audit batteries below. */
+#include "ffta_emc.h"
+#include "ffta_memory.h"
+#include "ffta_stft.h"
 
 /* ---- harness ------------------------------------------------------------ */
 
@@ -239,6 +243,272 @@ static int c1_run(uint32_t exclusionBins, FFTA_Result *rr)
     if (FFTA_InitF32(&ctx, &fc, &work) != FFTA_OK) return 0;
     memcpy(c1_time, c1_x, C1_N * sizeof(float));
     return FFTA_ProcessF32(&ctx, c1_time, C1_N, rr) == FFTA_OK;
+}
+
+/* ------------------------------------------------------------------ *
+ * R689 — the FFT audit's M-4, M-5, M-7 and M-8.
+ *
+ * These run in all three parity builds, two of them under ASan and
+ * UBSan with -fno-sanitize-recover=all, which is the point: the M-7
+ * case is a store through a null pointer and the pre-fix code does
+ * not fail these checks, it TERMINATES the process.
+ *
+ * Every assertion here was run against the pre-fix sources first and
+ * every one of them failed there. A check that cannot fail is not a
+ * check.
+ * ------------------------------------------------------------------ */
+
+/* Decay a precharged single-bin detector through `ms` ms of silence. */
+static float r689_decay(FFTA_CisprBand band, int ms, FFTA_Status* initSt)
+{
+    FFTA_CisprDetector d;
+    static float q[1], a[1], p[1];
+    float e;
+    int i;
+
+    *initSt = FFTA_CisprInit(&d, band, q, a, p, 1u);
+    if (*initSt != FFTA_OK) return -1.0f;
+    e = 1.0f;
+    (void)FFTA_CisprFeedLinear(&d, &e, 1u, 0.001f);
+    e = 0.0f;
+    for (i = 0; i < ms; ++i) (void)FFTA_CisprFeedLinear(&d, &e, 1u, 0.001f);
+    return q[0];
+}
+
+static void r689_m4_bands(void)
+{
+    FFTA_Status st;
+    float qB, qCD, qA, qAlias;
+    float charge, discharge;
+
+    /* CISPR 16-1-1 Table 1. Band B and bands C/D share a 1 ms charge
+     * and do NOT share a discharge: 160 ms against 550 ms. Merging
+     * them read 6.16 dB LOW on a 160 ms decay, which is the unsafe
+     * direction for an emissions measurement. */
+    qB = r689_decay(FFTA_CISPR_BAND_B, 160, &st);
+    check("M-4: band B discharges over 160 ms",
+          st == FFTA_OK && near((double)qB, exp(-1.0), 2e-3));
+
+    qCD = r689_decay(FFTA_CISPR_BAND_CD, 160, &st);
+    check("M-4: bands C/D discharge over 550 ms, not 160",
+          st == FFTA_OK && near((double)qCD, exp(-0.160 / 0.550), 2e-3));
+
+    qA = r689_decay(FFTA_CISPR_BAND_A, 500, &st);
+    check("M-4: band A is unchanged at 45/500",
+          st == FFTA_OK && near((double)qA, exp(-1.0), 2e-3));
+
+    /* The deprecated spelling must keep BOTH its value and its numbers,
+     * or this fix silently moves every existing conducted measurement. */
+    qAlias = r689_decay(FFTA_CISPR_BAND_BCD, 160, &st);
+    check("M-4: the deprecated BAND_BCD is still band B, bit for bit",
+          st == FFTA_OK && qAlias == qB
+          && (int)FFTA_CISPR_BAND_BCD == (int)FFTA_CISPR_BAND_B);
+
+    check("M-4: the band table is public and correct for C/D",
+          FFTA_CisprBandTimes(FFTA_CISPR_BAND_CD, &charge, &discharge) == FFTA_OK
+          && charge == 1.0f && discharge == 550.0f);
+    check("M-4: and for B",
+          FFTA_CisprBandTimes(FFTA_CISPR_BAND_B, &charge, &discharge) == FFTA_OK
+          && charge == 1.0f && discharge == 160.0f);
+
+    /* An unknown band used to collect band B's constants and return OK. */
+    {
+        FFTA_CisprDetector d;
+        float q[1], a[1], p[1];
+        check("M-4: an unrecognised band is refused, not defaulted",
+              FFTA_CisprInit(&d, (FFTA_CisprBand)77, q, a, p, 1u) != FFTA_OK);
+    }
+}
+
+static void r689_m5_fail_open(void)
+{
+    FFTA_CisprDetector d;
+    FFTA_LimitLine line;
+    FFTA_LimitVerdict v;
+    float q[1], a[1], p[1], tr[1];
+    float nanv = (float)NAN;
+    float inf = (float)INFINITY;
+    float neg = -1.0f;
+    float good = 0.5f;
+    float f = 200000.0f;
+    FFTA_Status st;
+
+    check("M-5: the class B QP limit line loads",
+          FFTA_LimitLineCispr32ClassBQp(&line) == FFTA_OK);
+
+    /* (a) refuse the bad sample before it can reach the state */
+    FFTA_CisprInit(&d, FFTA_CISPR_BAND_B, q, a, p, 1u);
+    st = FFTA_CisprFeedLinear(&d, &nanv, 1u, 0.001f);
+    check("M-5: a NaN envelope is refused", st == FFTA_ERR_NUMERIC);
+    check("M-5: and the detector state is untouched", q[0] == 0.0f);
+    check("M-5: an infinite envelope is refused",
+          FFTA_CisprFeedLinear(&d, &inf, 1u, 0.001f) == FFTA_ERR_NUMERIC);
+    check("M-5: a negative envelope is refused",
+          FFTA_CisprFeedLinear(&d, &neg, 1u, 0.001f) == FFTA_ERR_NUMERIC);
+    check("M-5: a NaN dB trace is refused",
+          FFTA_CisprFeedDb(&d, &nanv, 1u, 0.001f) == FFTA_ERR_NUMERIC);
+
+    /* (b) a detector nobody fed must not hand out a clean sweep */
+    check("M-5: a never-fed detector refuses to produce a trace",
+          FFTA_CisprTraceDb(&d, 0, tr, 1u, -240.0f) == FFTA_ERR_NOT_INITIALIZED);
+
+    /* (c) if NaN ever does reach the state, it must reach the verdict */
+    check("M-5: a good frame is still accepted",
+          FFTA_CisprFeedLinear(&d, &good, 1u, 0.001f) == FFTA_OK);
+    q[0] = (float)NAN;
+    check("M-5: TraceDb reports a NaN state rather than flooring it",
+          FFTA_CisprTraceDb(&d, 0, tr, 1u, -240.0f) == FFTA_OK
+          && tr[0] != tr[0]);
+
+    memset(&v, 0, sizeof v);
+    FFTA_LimitLineEvaluate(&line, &f, tr, 1u, &v);
+    check("M-5: an unmeasurable bin FAILS the limit instead of passing",
+          !v.pass && v.binsViolating == 1u);
+
+    /* (d) the useful behaviour survives: a real dead bin still floors */
+    q[0] = 0.0f;
+    check("M-5: a genuine zero bin still floors for the chart",
+          FFTA_CisprTraceDb(&d, 0, tr, 1u, -240.0f) == FFTA_OK
+          && tr[0] == -240.0f);
+}
+
+static void r689_m7_stft(void)
+{
+    STFT_Engine e;
+    float one = 1.0f;
+
+    /* STFT_Init memsets before it validates, so a failed init hands the
+     * caller exactly this. Under UBSan the pre-fix code died here with
+     * "store to null pointer of type 'float'" at ffta_stft.c:177. */
+    memset(&e, 0, sizeof e);
+    check("M-7: ProcessSample refuses a zeroed engine",
+          STFT_ProcessSample(&e, 0.1f) == FFTA_ERR_NOT_INITIALIZED);
+
+    memset(&e, 0, sizeof e);
+    check("M-7: ProcessBlock refuses a zeroed engine",
+          STFT_ProcessBlock(&e, &one, 1u) == FFTA_ERR_NOT_INITIALIZED);
+
+    memset(&e, 0, sizeof e);
+    check("M-7: ProcessBlock refuses it even for a zero-length block",
+          STFT_ProcessBlock(&e, &one, 0u) == FFTA_ERR_NOT_INITIALIZED);
+
+    memset(&e, 0, sizeof e);
+    check("M-7: ProcessFrame refuses a zeroed engine",
+          STFT_ProcessFrame(&e, &one) == FFTA_ERR_NOT_INITIALIZED);
+
+    memset(&e, 0, sizeof e);
+    STFT_Reset(&e);     /* was memset(NULL, 0, 0) */
+    check("M-7: Reset survives a zeroed engine", 1);
+
+    check("M-7: a NULL engine is still FFTA_ERR_NULL",
+          STFT_ProcessSample(NULL, 0.1f) == FFTA_ERR_NULL);
+
+    /* The shape a partly-copied config leaves: plausible sizes, no
+     * buffers. Checking the buffers, not a flag, is what catches it. */
+    memset(&e, 0, sizeof e);
+    e.cfg.fft_size = 256u;
+    e.cfg.hop_size = 128u;
+    e.cfg.historyFrames = 4u;
+    check("M-7: a sized engine with no buffers is still refused",
+          STFT_ProcessSample(&e, 0.1f) == FFTA_ERR_NOT_INITIALIZED);
+}
+
+static void r689_m8_config(void)
+{
+    FFTA_Config c;
+    const float nanf_ = (float)NAN;
+    const float inff_ = (float)INFINITY;
+
+    /* An ordered comparison against NaN is false both ways, so every
+     * `x <= 0` / `x < 0` range check waved NaN straight through. */
+    c = FFTA_DefaultConfig(1024u, 48000.0f);
+    check("M-8: the default config still validates",
+          FFTA_ValidateConfig(&c) == FFTA_OK);
+
+    c = FFTA_DefaultConfig(1024u, 48000.0f); c.samplingFrequency = nanf_;
+    check("M-8: a NaN sample rate is refused", FFTA_ValidateConfig(&c) != FFTA_OK);
+    c = FFTA_DefaultConfig(1024u, 48000.0f); c.samplingFrequency = inff_;
+    check("M-8: an infinite sample rate is refused", FFTA_ValidateConfig(&c) != FFTA_OK);
+
+    c = FFTA_DefaultConfig(1024u, 48000.0f);
+    c.window.type = FFTA_WINDOW_KAISER; c.window.kaiserBeta = nanf_;
+    check("M-8: a NaN Kaiser beta is refused", FFTA_ValidateConfig(&c) != FFTA_OK);
+
+    c = FFTA_DefaultConfig(1024u, 48000.0f);
+    c.window.type = FFTA_WINDOW_TUKEY; c.window.tukeyAlpha = nanf_;
+    check("M-8: a NaN Tukey alpha is refused", FFTA_ValidateConfig(&c) != FFTA_OK);
+
+    c = FFTA_DefaultConfig(1024u, 48000.0f);
+    c.window.type = FFTA_WINDOW_PLANCK_TAPER; c.window.planckEpsilon = nanf_;
+    check("M-8: a NaN Planck epsilon is refused", FFTA_ValidateConfig(&c) != FFTA_OK);
+
+    c = FFTA_DefaultConfig(1024u, 48000.0f);
+    c.window.type = FFTA_WINDOW_GAUSSIAN; c.window.gaussianSigma = nanf_;
+    check("M-8: a NaN Gaussian sigma is refused", FFTA_ValidateConfig(&c) != FFTA_OK);
+
+    c = FFTA_DefaultConfig(1024u, 48000.0f); c.averaging.alpha = nanf_;
+    check("M-8: a NaN averaging alpha is refused", FFTA_ValidateConfig(&c) != FFTA_OK);
+
+    c = FFTA_DefaultConfig(1024u, 48000.0f); c.peak.thresholdRelativeToMax = nanf_;
+    check("M-8: a NaN peak threshold is refused", FFTA_ValidateConfig(&c) != FFTA_OK);
+
+    /* The boundaries must NOT have been swept up with the NaN. */
+    c = FFTA_DefaultConfig(1024u, 48000.0f);
+    c.window.type = FFTA_WINDOW_TUKEY; c.window.tukeyAlpha = 0.0f;
+    check("M-8: Tukey alpha 0 is still valid", FFTA_ValidateConfig(&c) == FFTA_OK);
+    c.window.tukeyAlpha = 1.0f;
+    check("M-8: Tukey alpha 1 is still valid", FFTA_ValidateConfig(&c) == FFTA_OK);
+    c = FFTA_DefaultConfig(1024u, 48000.0f);
+    c.window.type = FFTA_WINDOW_KAISER; c.window.kaiserBeta = 0.0f;
+    check("M-8: Kaiser beta 0 is still valid", FFTA_ValidateConfig(&c) == FFTA_OK);
+}
+
+static void r689_m8_memory(void)
+{
+    FFTA_MemoryPlanF32 p;
+    uint32_t n;
+    int consistent = 1;
+
+    memset(&p, 0, sizeof p);
+    check("M-8: an ordinary 1024-point plan still works",
+          FFTA_GetMemoryPlanF32(1024u, 1u, &p) == FFTA_OK && p.timeBytes == 4096u);
+
+    /* 2^30 * 4 bytes is exactly 2^32: the old plan reported timeBytes 0
+     * for a four-gigabyte buffer and a caller that believed it would
+     * have written a gigabyte past its allocation. */
+    memset(&p, 0, sizeof p);
+    check("M-8: 2^30 is refused rather than wrapped to zero bytes",
+          FFTA_GetMemoryPlanF32(0x40000000u, 1u, &p) != FFTA_OK);
+
+    check("M-8: a non-power-of-two length is refused",
+          FFTA_GetMemoryPlanF32(3u, 0u, &p) != FFTA_OK);
+    check("M-8: zero is still refused",
+          FFTA_GetMemoryPlanF32(0u, 0u, &p) != FFTA_OK);
+    check("M-8: a NULL plan is still FFTA_ERR_NULL",
+          FFTA_GetMemoryPlanF32(1024u, 0u, NULL) == FFTA_ERR_NULL);
+    check("M-8: the 2^26 cap itself is accepted",
+          FFTA_GetMemoryPlanF32(67108864u, 1u, &p) == FFTA_OK);
+    check("M-8: 2^27 is past the cap and refused",
+          FFTA_GetMemoryPlanF32(134217728u, 1u, &p) != FFTA_OK);
+
+    for (n = 8u; n <= 67108864u; n <<= 1) {
+        FFTA_MemoryPlanF32 q;
+        if (FFTA_GetMemoryPlanF32(n, 1u, &q) != FFTA_OK) { consistent = 0; break; }
+        if ((uint64_t)q.timeBytes + q.windowBytes + q.spectrumBytes
+            + q.magnitudeBytes + q.phaseBytes + q.maskBytes
+            != (uint64_t)q.totalBytes) { consistent = 0; break; }
+        if ((uint64_t)q.timeBytes != (uint64_t)n * 4u) { consistent = 0; break; }
+    }
+    check("M-8: every accepted power of two plans without wrapping", consistent);
+}
+
+static void r689_checks(void)
+{
+    r689_m4_bands();
+    r689_m5_fail_open();
+    r689_m7_stft();
+    r689_m8_config();
+    r689_m8_memory();
 }
 
 static void c1_checks(void)
@@ -642,6 +912,7 @@ int main(void)
     }
 
     c1_checks();
+    r689_checks();
 
     printf("\nfirmware/enf FFTA parity tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;

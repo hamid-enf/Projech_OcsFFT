@@ -1038,7 +1038,9 @@ FFTA_GLUE_API float FftaCs_DbuVRmsFromAmplitude(float amplitudePeak, float corre
 }
 
 /* The detector is stateful, so the C# side holds the three state
- * arrays and passes them in. band: 0 = A, 1 = B/C/D. `frames` carries
+ * arrays and passes them in. band: 0 = A, 1 = B (150 kHz-30 MHz),
+ * 2 = C/D (30 MHz-1 GHz, R689). 1 keeps its old meaning and its old
+ * constants, so existing managed callers are unaffected. `frames` carries
  * the feed count in and out so the precharge rule survives the
  * boundary without a native handle. */
 FFTA_GLUE_API int FftaCs_CisprFeed(const float* envelopeLinear, const float* db,
@@ -1054,12 +1056,14 @@ FFTA_GLUE_API int FftaCs_CisprFeed(const float* envelopeLinear, const float* db,
     d.qp = qpState; d.avg = avgState; d.peak = peakState;
     d.bins = (uint32_t)bins;
     d.frames = (uint32_t)(*frames);
-    if (band == 0) {
-        d.chargeMs = FFTA_CISPR_A_CHARGE_MS;
-        d.dischargeMs = FFTA_CISPR_A_DISCHARGE_MS;
-    } else {
-        d.chargeMs = FFTA_CISPR_BCD_CHARGE_MS;
-        d.dischargeMs = FFTA_CISPR_BCD_DISCHARGE_MS;
+    /* R689 (FFT audit M-4): ask the library for the band's constants
+     * instead of keeping a second copy of the table here. This copy
+     * is exactly how band C/D would have stayed wrong on the managed
+     * side after the core was fixed. band: 0 = A, 1 = B, 2 = C/D;
+     * anything else is refused rather than silently treated as B. */
+    if (FFTA_CisprBandTimes((FFTA_CisprBand)band, &d.chargeMs,
+                            &d.dischargeMs) != FFTA_OK) {
+        return -1;
     }
     d.averageMs = FFTA_CISPR_AVERAGE_MS;
     if (chargeMs > 0.0f && dischargeMs > 0.0f && averageMs > 0.0f) {

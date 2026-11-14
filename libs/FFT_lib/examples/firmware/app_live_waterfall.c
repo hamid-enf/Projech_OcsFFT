@@ -66,6 +66,7 @@ static FFTA_WorkBuffersF32 lwWork;
 
 static LW_AnalysisSnapshot lwSnap;
 static uint32_t lwFrameCounter;
+static bool lwStftReady;        /* R689 M-7: did STFT_Init succeed? */
 static bool lwWaterfallReady;
 static bool lwAnalysisReady;
 
@@ -105,7 +106,14 @@ void LW_Init(void)
     lwStftBufs.spectrogramRows = LW_HISTORY;
     lwStftBufs.spectrogramCols = LW_N / 2u + 1u;
 
-    (void)STFT_Init(&lwStft, &lwStftCfg, &lwStftBufs);
+    /* R689 (FFT audit M-7): the init status is CHECKED, not discarded.
+     * This used to be `(void)STFT_Init(...)`. On a part where the
+     * CMSIS backend refuses to start, or with a window this build does
+     * not carry, Init fails having already zeroed the engine — and the
+     * sample feed below would then have stored through a null ring.
+     * An example is read as the recommended shape, so it has to show
+     * the right one. */
+    lwStftReady = (STFT_Init(&lwStft, &lwStftCfg, &lwStftBufs) == FFTA_OK);
 
     /* ---- مسیر B: تحلیل کامل ---- */
     lwCfg = FFTA_DefaultConfig(LW_N, (float)LW_FS);
@@ -157,6 +165,7 @@ bool LW_OnAdcHalfComplete(const volatile uint16_t* adcBuf, uint32_t nSamples)
         lwTmpFloat[i] = (float)adcBuf[i] * LW_ADC_SCALE;
 
     /* ۳) مسیر A: STFT — waterfall */
+    if (!lwStftReady) return false;     /* R689 M-7 */
     FFTA_Status st = STFT_ProcessBlock(&lwStft, lwTmpFloat, nSamples);
     if (st == STFT_FRAME_READY) {
         /* ردیف جدید در دسترس — تبدیل به u8 (آماده ارسال) */

@@ -34,6 +34,51 @@ float FFTA_DbuVRmsFromAmplitude(float amplitudePeak, float correctionDb)
 
 /* ---- CISPR detectors ---------------------------------------------- */
 
+FFTA_Status FFTA_CisprBandTimes(FFTA_CisprBand band, float* chargeMs,
+                                float* dischargeMs)
+{
+    if (chargeMs == NULL || dischargeMs == NULL) return FFTA_ERR_NULL;
+    switch (band) {
+    case FFTA_CISPR_BAND_A:
+        *chargeMs = FFTA_CISPR_A_CHARGE_MS;
+        *dischargeMs = FFTA_CISPR_A_DISCHARGE_MS;
+        return FFTA_OK;
+    case FFTA_CISPR_BAND_B:          /* == FFTA_CISPR_BAND_BCD */
+        *chargeMs = FFTA_CISPR_B_CHARGE_MS;
+        *dischargeMs = FFTA_CISPR_B_DISCHARGE_MS;
+        return FFTA_OK;
+    case FFTA_CISPR_BAND_CD:
+        *chargeMs = FFTA_CISPR_CD_CHARGE_MS;
+        *dischargeMs = FFTA_CISPR_CD_DISCHARGE_MS;
+        return FFTA_OK;
+    default:
+        /* A band this table does not know must not quietly become a
+         * band it does. The old `else` arm gave every unrecognised
+         * value band B's constants and returned OK. */
+        return FFTA_ERR_BAD_CONFIG;
+    }
+}
+
+/* R689 (FFT audit M-5): is this envelope sample usable?
+ *
+ * A linear envelope is an amplitude: finite and not negative. NaN is
+ * the one that matters. An ordered comparison against NaN is false, so
+ * `e < 0.0f` would wave it straight through, and once NaN is in the
+ * detector state every later frame inherits it -- `q + (e-q)*a` is NaN
+ * for any a. FFTA_CisprTraceDb then turned that NaN into the caller's
+ * display floor, and a limit evaluator that is careful about NaN never
+ * got the chance to see one. See the comment on TraceDb. */
+static bool emc_envelope_ok(float e)
+{
+    return (e >= 0.0f) && (e < 1.0e30f);
+}
+
+static bool emc_db_ok(float db)
+{
+    /* A dB figure may be negative; it may not be NaN or infinite. */
+    return (db > -1.0e30f) && (db < 1.0e30f);
+}
+
 FFTA_Status FFTA_CisprInit(FFTA_CisprDetector* d, FFTA_CisprBand band,
                            float* qpStorage, float* avgStorage,
                            float* peakStorage, uint32_t bins)
@@ -49,12 +94,11 @@ FFTA_Status FFTA_CisprInit(FFTA_CisprDetector* d, FFTA_CisprBand band,
     d->peak = peakStorage;
     d->bins = bins;
     d->frames = 0u;
-    if (band == FFTA_CISPR_BAND_A) {
-        d->chargeMs = FFTA_CISPR_A_CHARGE_MS;
-        d->dischargeMs = FFTA_CISPR_A_DISCHARGE_MS;
-    } else {
-        d->chargeMs = FFTA_CISPR_BCD_CHARGE_MS;
-        d->dischargeMs = FFTA_CISPR_BCD_DISCHARGE_MS;
+    {
+        /* R689 M-4: one table, consulted — not a second copy. */
+        const FFTA_Status bandSt =
+            FFTA_CisprBandTimes(band, &d->chargeMs, &d->dischargeMs);
+        if (bandSt != FFTA_OK) return bandSt;
     }
     d->averageMs = FFTA_CISPR_AVERAGE_MS;
     memset(d->qp, 0, (size_t)bins * sizeof(float));
@@ -100,6 +144,12 @@ FFTA_Status FFTA_CisprFeedLinear(FFTA_CisprDetector* d, const float* envelope,
     if (!(dtSeconds > 0.0f) || !(dtSeconds < 1.0e30f)) {
         return FFTA_ERR_BAD_CONFIG;
     }
+    /* R689 M-5: validate the WHOLE frame before touching any state.
+     * Rejecting half way would leave the detector holding a mix of
+     * this frame and the last one, which is worse than either. */
+    for (uint32_t i = 0u; i < bins; ++i) {
+        if (!emc_envelope_ok(envelope[i])) return FFTA_ERR_NUMERIC;
+    }
 
     if (d->frames == 0u) {
         /* PRECHARGE: the first frame sets the state rather than ramping
@@ -143,6 +193,10 @@ FFTA_Status FFTA_CisprFeedDb(FFTA_CisprDetector* d, const float* db,
     if (!(dtSeconds > 0.0f) || !(dtSeconds < 1.0e30f)) {
         return FFTA_ERR_BAD_CONFIG;
     }
+    /* R689 M-5: same whole-frame check, in dB terms. */
+    for (uint32_t i = 0u; i < bins; ++i) {
+        if (!emc_db_ok(db[i])) return FFTA_ERR_NUMERIC;
+    }
 
     /* Converted in place against the state, one bin at a time, so no
      * scratch buffer is needed (this is a no-heap library and the
@@ -180,6 +234,14 @@ FFTA_Status FFTA_CisprTraceDb(const FFTA_CisprDetector* d, int kind,
     if (d == NULL || outDb == NULL) return FFTA_ERR_NULL;
     if (d->qp == NULL) return FFTA_ERR_NOT_INITIALIZED;
     if (bins != d->bins) return FFTA_ERR_SIZE;
+    /* R689 (found while fixing M-5): a detector that has never been fed
+     * holds all-zero state, and zero floors to the display floor. The
+     * caller would get a complete, finite, beautifully clean trace off
+     * a measurement that never happened -- and a limit check on it
+     * PASSES. "No data" and "no emission" must not be the same answer.
+     * The audit did not raise this; it is the same fail-open as M-5
+     * reached from the other side. */
+    if (d->frames == 0u) return FFTA_ERR_NOT_INITIALIZED;
 
     const float* src;
     switch (kind) {
@@ -189,10 +251,28 @@ FFTA_Status FFTA_CisprTraceDb(const FFTA_CisprDetector* d, int kind,
     default: return FFTA_ERR_BAD_CONFIG;
     }
     for (uint32_t i = 0u; i < bins; ++i) {
-        /* A dead bin is a TRUE zero here, not a phantom floor: it gets
-         * the caller's display floor on the way out rather than -inf,
-         * and the stored state stays honest. */
-        outDb[i] = (src[i] > 0.0f) ? (20.0f * log10f(src[i])) : floorDb;
+        const float v = src[i];
+        /* R689 (FFT audit M-5): a dead bin and an UNMEASURABLE bin are
+         * not the same thing, and the old single test conflated them.
+         *
+         * `(v > 0.0f) ? 20*log10(v) : floorDb` is false for NaN, so a
+         * NaN state became the caller's display floor -- typically
+         * -240 dBuV, the cleanest reading in the sweep. The limit
+         * evaluator downstream is written to treat a non-finite bin as
+         * a VIOLATION, on the explicit grounds that failing open is a
+         * bug; this line defeated that by laundering the NaN into a
+         * finite number before the evaluator ever saw it. A detector
+         * fed one NaN frame reported PASS with 303 dB of margin.
+         *
+         * So: a true zero still floors, because a dead bin really is
+         * an absence of signal and a chart needs a number for it. A
+         * non-finite state propagates as NaN and the evaluator does
+         * its job. */
+        if (v != v) {                   /* NaN: the only self-unequal value */
+            outDb[i] = v;
+        } else {
+            outDb[i] = (v > 0.0f) ? (20.0f * log10f(v)) : floorDb;
+        }
     }
     return FFTA_OK;
 }

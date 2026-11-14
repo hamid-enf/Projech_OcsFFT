@@ -74,7 +74,13 @@ EXPECTED = (
     # 44/44, because the out-of-frame write lands in stack padding. Only
     # ASan fails it. So the order is now portable fallback, ASan/UBSan,
     # then the CMSIS backend, and this gate counts all three.
-    ("firmware/enf FFTA parity tests", 3, 44),
+    # R689 raised the floor from 44 to 89: the audit's M-4 (CISPR band
+    # C/D constants), M-5 (a NaN envelope laundered into a passing
+    # limit check), M-7 (a zeroed STFT engine stored through NULL) and
+    # M-8 (NaN config, a memory plan wrapping uint32) all landed here,
+    # and ffta_stft.c joined the three parity source lists so M-7 has
+    # something to run against.
+    ("firmware/enf FFTA parity tests", 3, 89),
     ("firmware/enf port stub tests", 2, 258),   # plain -O2, then ASan/UBSan
 )
 

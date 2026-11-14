@@ -28,8 +28,9 @@
  * THE MODEL, STATED HONESTLY. This is the switched charge/discharge
  * ENGINEERING MODEL of the CISPR 16-1-1 detector, not a certified
  * receiver. The charge/discharge constants are the standard's
- * (band B/C/D 1 ms / 160 ms, band A 45 ms / 500 ms) and the dynamics
- * they produce are the right ones, but a formal measurement also
+ * (band A 45 ms / 500 ms, band B 1 ms / 160 ms, bands C/D 1 ms /
+ * 550 ms — CISPR 16-1-1 Table 1) and the dynamics they produce are
+ * the right ones, but a formal measurement also
  * specifies the IF bandwidth (9 kHz above 150 kHz, 200 Hz below),
  * the dwell per step and the detector's own pre/post filters. Use
  * this to FIND problems and to track fixes; use an accredited lab to
@@ -71,19 +72,59 @@ float FFTA_DbuVRmsFromAmplitude(float amplitudePeak, float correctionDb);
 
 /* ---- CISPR detectors ---------------------------------------------- */
 
+/* R689 (FFT audit M-4): B and C/D are DIFFERENT detectors.
+ *
+ * CISPR 16-1-1 Table 1 gives three sets of quasi-peak constants, not
+ * two. Bands C (30-300 MHz) and D (300 MHz-1 GHz) share band B's 1 ms
+ * charge but discharge over 550 ms, not 160 ms. Merging them cost
+ * 6.16 dB on a 160 ms decay -- the detector read -8.69 dB where the
+ * standard wants -2.53 dB, i.e. far too LOW, which is the dangerous
+ * direction for an emissions measurement.
+ *
+ * FFTA_CISPR_BAND_BCD is kept as an alias of BAND_B so existing code
+ * keeps compiling AND keeps its exact previous numbers: 1 ms / 160 ms
+ * was always right for band B, it was only wrong when applied above
+ * 30 MHz. Radiated work must move to FFTA_CISPR_BAND_CD. */
 typedef enum {
-    FFTA_CISPR_BAND_A = 0,   /* 9 kHz .. 150 kHz : 45 ms / 500 ms  */
-    FFTA_CISPR_BAND_BCD      /* 150 kHz .. 1 GHz: 1 ms / 160 ms    */
+    FFTA_CISPR_BAND_A  = 0,  /* 9 kHz  .. 150 kHz : 45 ms / 500 ms */
+    FFTA_CISPR_BAND_B  = 1,  /* 150 kHz .. 30 MHz :  1 ms / 160 ms */
+    FFTA_CISPR_BAND_CD = 2,  /* 30 MHz  ..  1 GHz :  1 ms / 550 ms */
+    /* Deprecated spelling of BAND_B; same value, same constants. */
+    FFTA_CISPR_BAND_BCD = 1
 } FFTA_CisprBand;
 
 /* Band A (9-150 kHz) charge/discharge, milliseconds. */
 #define FFTA_CISPR_A_CHARGE_MS      45.0f
 #define FFTA_CISPR_A_DISCHARGE_MS  500.0f
-/* Band B/C/D (150 kHz-1 GHz). */
-#define FFTA_CISPR_BCD_CHARGE_MS     1.0f
-#define FFTA_CISPR_BCD_DISCHARGE_MS 160.0f
-/* The average detector's default one-pole constant. */
+/* Band B (150 kHz-30 MHz) — conducted. */
+#define FFTA_CISPR_B_CHARGE_MS       1.0f
+#define FFTA_CISPR_B_DISCHARGE_MS  160.0f
+/* Bands C/D (30 MHz-1 GHz) — radiated. */
+#define FFTA_CISPR_CD_CHARGE_MS      1.0f
+#define FFTA_CISPR_CD_DISCHARGE_MS 550.0f
+/* Deprecated names: these were band B's values all along. */
+#define FFTA_CISPR_BCD_CHARGE_MS    FFTA_CISPR_B_CHARGE_MS
+#define FFTA_CISPR_BCD_DISCHARGE_MS FFTA_CISPR_B_DISCHARGE_MS
+/* The average detector's default one-pole constant.
+ *
+ * DELIBERATELY NOT PER-BAND. The audit that found the discharge bug
+ * also proposed making this 160 ms for bands A/B and 100 ms for C/D,
+ * from the standard's METER time constant. That is a different
+ * quantity: the meter constant belongs to the indicating instrument
+ * that follows the quasi-peak detector, while this is the constant of
+ * this library's own one-pole AVERAGE detector, which the header above
+ * describes as such and which CISPR specifies by measurement bandwidth
+ * rather than by a fixed figure. Changing a documented default on the
+ * strength of a conflation would silently move every existing average
+ * trace, so it is left alone. FFTA_CisprSetTimes remains the override.
+ */
 #define FFTA_CISPR_AVERAGE_MS      100.0f
+
+/* The band's quasi-peak constants, in milliseconds. The single place
+ * the mapping lives — callers that build a detector by hand (the C#
+ * glue does) must use this rather than repeat the table. */
+FFTA_Status FFTA_CisprBandTimes(FFTA_CisprBand band, float* chargeMs,
+                                float* dischargeMs);
 
 /* The per-bin detector state. qp/avg/peak point at caller-owned
  * storage of `bins` floats each; the struct never allocates. */
