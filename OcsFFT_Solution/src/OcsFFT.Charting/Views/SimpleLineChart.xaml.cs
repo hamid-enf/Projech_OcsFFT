@@ -89,8 +89,9 @@ namespace Enf.OcsFFT.Charting.Views
         //
         // ---- R683: THAT LATER ROUND IS THIS ONE -------------------------
         // The shadow's question has an answer, so the index may now draw --
-        // under OCSFFT_LEI=draw, and never before it has earned it IN THIS
-        // SESSION. LeiModeDraw does not switch the fold on at startup; it
+        // and never before it has earned it IN THIS SESSION. (R687 made
+        // that the default; OCSFFT_LEI=shadow restores this round's
+        // behaviour.) LeiModeDraw does not switch the fold on at startup; it
         // runs the ordinary shadow until the index has agreed
         // LeiProvingFrames consecutive times on this run's own data, and
         // only then stops folding per sample.
@@ -120,19 +121,43 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly bool[][] _leiShadowHas = new bool[LineCount][];
         // OCSFFT_LEI=off kills the index outright (the escape hatch: a
         // field build that must not pay the shadow's cost, or a bisect
-        // that needs the index out of the picture). Any other value, and
-        // the absence of the variable, leave it in shadow. There is no
-        // value that makes it DRAW this round -- that switch arrives with
-        // the bench that earns it.
-        // R683: "draw" adds the third value. It still starts in the shadow
-        // -- see LeiMayDraw -- so the variable selects an INTENT, not an
-        // immediate behaviour.
+        // that needs the index out of the picture).
+        //
+        // ---- R687: DRAW IS NOW THE DEFAULT -----------------------------
+        // R682 wrote "there is no value that makes it DRAW this round --
+        // that switch arrives with the bench that earns it", and R683 then
+        // added the switch while leaving shadow as the default. The effect
+        // was that a default build paid the index's upkeep and the
+        // shadow's sampled double fold and drew from the legacy loop
+        // regardless: strictly more work than before the index existed,
+        // for no benefit. An optimisation nobody runs is not an
+        // optimisation, and leaving it opt-in forever is the one outcome
+        // the shadow was never meant to produce.
+        //
+        // The bench R682 asked for is not what makes this safe, and R683
+        // already said why: a mismatch is a property of the DATA, not of
+        // the build, so a soak on yesterday's signal proves nothing about
+        // today's. What makes it safe is that the gate is per-session and
+        // self-proving, and NONE of that changes here --
+        //   * the index still starts every run in the shadow and must
+        //     agree LeiProvingFrames (120) consecutive times on this run's
+        //     own samples before it may draw a single pixel;
+        //   * the first disagreement still trips it off for the whole run;
+        //   * a per-frame refusal still falls back to the legacy loop.
+        // Flipping the default changes WHO RUNS THE PROOF -- everyone,
+        // instead of whoever set a variable -- not what is required to
+        // pass it. The drawn pixels are still either the legacy fold's or
+        // a fold already proved bit-identical to it on this very data.
+        //
+        // Both earlier behaviours stay reachable BY NAME: "off" as before,
+        // and "shadow" for the R682/R683 default, so a bisect or a field
+        // build can still ask for compare-but-never-draw.
         private static readonly int LeiModeDefault =
             string.Equals(Environment.GetEnvironmentVariable("OCSFFT_LEI"), "off",
                 StringComparison.OrdinalIgnoreCase) ? LeiModeOff
-            : string.Equals(Environment.GetEnvironmentVariable("OCSFFT_LEI"), "draw",
-                StringComparison.OrdinalIgnoreCase) ? LeiModeDraw
-            : LeiModeShadow;
+            : string.Equals(Environment.GetEnvironmentVariable("OCSFFT_LEI"), "shadow",
+                StringComparison.OrdinalIgnoreCase) ? LeiModeShadow
+            : LeiModeDraw;
         private int _leiMode = LeiModeDefault;
         // volatile: the render thread trips it, the ingest thread reads
         // it at every append -- a cached false would keep feeding an index
@@ -169,10 +194,14 @@ namespace Enf.OcsFFT.Charting.Views
         private long _leiNsIndex, _leiNsLegacy, _leiTimedFrames;
 
         internal const int LeiModeOff = 0;
+        /// <summary>Maintain and query the index, compare it against the
+        /// legacy fold, and NEVER draw from it. The R682/R683 default;
+        /// since R687 it must be asked for by name
+        /// (<c>OCSFFT_LEI=shadow</c>).</summary>
         internal const int LeiModeShadow = 1;
         /// <summary>R683: fold from the index instead of per sample, once
         /// it has proved itself on this run. Until then it behaves exactly
-        /// as <see cref="LeiModeShadow"/>.</summary>
+        /// as <see cref="LeiModeShadow"/>. R687: the default.</summary>
         internal const int LeiModeDraw = 2;
         // R683: frames the index actually drew, and frames it was asked to
         // draw and refused (window edges it could not answer for). Separate
@@ -5206,10 +5235,11 @@ namespace Enf.OcsFFT.Charting.Views
         /// R683: may the index draw this frame?
         ///
         /// <para>Three conditions, and all of them are about THIS run.
-        /// The build must have asked for it (<c>OCSFFT_LEI=draw</c>); the
-        /// index must not have tripped; and it must have agreed with the
-        /// legacy fold <see cref="LeiProvingFrames"/> times on this run's
-        /// own data.</para>
+        /// The build must not have opted out (<c>OCSFFT_LEI=shadow</c> or
+        /// <c>=off</c>; R687 made drawing the default); the index must not
+        /// have tripped; and it must have agreed with the legacy fold
+        /// <see cref="LeiProvingFrames"/> times on this run's own
+        /// data.</para>
         ///
         /// <para>The third condition is the one that matters. A mismatch
         /// would be a property of the samples, not of the binary -- a rate
