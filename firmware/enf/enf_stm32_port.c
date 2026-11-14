@@ -3101,6 +3101,16 @@ static uint64_t la_q_last_us;
 static uint64_t la_q_rem_num;
 static uint64_t la_stream_rem_num;
 static uint32_t la_fifo_hold;
+/* R694 (LA audit M-3): set once the DMA has been halted but the ring is
+ * still readable. la_fifo_hold exists to hide the newest samples while a
+ * writer might still have them in the DMA FIFO; once there is no writer
+ * that protection has nothing left to protect against, and holding on to
+ * it threw the last 16 samples of every capture above 2 MS/s away. While
+ * quiesced the write cursor can no longer be read from NDTR (the stream
+ * is disabled and the register is not meaningful), so the final position
+ * is latched here instead. */
+static uint32_t la_quiesced;
+static uint32_t la_final_wpos;
 static uint8_t  la_tones_paused_by_maxperf;
 static uint16_t la_lane_mask = (1u << ENF_BOARD_LA_LANES) - 1u; /* physical RLE mask */
 
@@ -3369,6 +3379,8 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     la_fifo_hold = (circular != 0u && solved_rate > LA_DIRECT_MAX_RATE && depth >= 64u)
                  ? 16u
                  : 0u;
+    la_quiesced = 0u;
+    la_final_wpos = 0u;
     la_stream_rpos = 0u;
     la_actual_rate = solved_rate;
     la_stream_last_us = port_now_us(NULL);
@@ -3405,6 +3417,13 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
         return ENF_LOGIC_ERR_TIMER_START;
     }
     return 0;
+}
+
+static uint32_t la_dbm_wpos(const DMA_HandleTypeDef *h);
+
+static uint32_t la_wpos_now(const DMA_HandleTypeDef *h)
+{
+    return (la_quiesced != 0u) ? la_final_wpos : la_dbm_wpos(h);
 }
 
 static void la_disarm(void)
@@ -3460,6 +3479,8 @@ static void la_disarm(void)
     la_running = 0u;
     la_circular_mode = 0u;
     la_fifo_hold = 0u;
+    la_quiesced = 0u;
+    la_final_wpos = 0u;
 }
 
 /* R163 / R183: the port's own record budget, asked by ENF_LogicDepthMax */
@@ -3482,6 +3503,59 @@ static int port_logic_start(void *ctx, uint32_t rate_hz, uint32_t depth,
     (void)trigger_value;
     (void)pre_samples;
     return la_arm(rate_hz, depth, groups);
+}
+
+/* R694 (LA audit M-3): halt the capture but leave the ring readable.
+ *
+ * Above LA_DIRECT_MAX_RATE the streaming readers hold back la_fifo_hold
+ * (16) samples, because the DMA FIFO may not have flushed its newest
+ * words to memory yet and reading them would return stale SDRAM. That is
+ * right while the capture runs. It was also never undone: at STOP the
+ * ring was torn down with those 16 samples still in it, so EVERY capture
+ * above 2 MS/s lost its last 16 samples -- deterministically, and with
+ * the board reporting zero loss, because they were never "dropped", just
+ * never collected.
+ *
+ * Stopping the writer first is what makes them safe to read: with the
+ * stream disabled and a DSB behind it, what is in the ring is all there
+ * is, and the hold has nothing left to protect against.
+ *
+ * This deliberately does NOT clear la_running or la_circular_mode -- both
+ * readers check them, and clearing them here would close the door this
+ * function exists to open. port_logic_stop still does the real teardown.
+ */
+static void port_logic_quiesce(void *ctx)
+{
+    (void)ctx;
+    if (la_running == 0u || la_circular_mode == 0u || la_quiesced != 0u) {
+        return;
+    }
+    /* Latch the cursor BEFORE disabling the stream: afterwards NDTR no
+     * longer describes a live transfer. */
+    la_final_wpos = la_dbm_wpos(&la_dma_h);
+    if (la_dma_d_on != 0u) {
+        uint32_t wpos_d = la_dbm_wpos(&la_dma_d);
+        uint32_t avail_h = (la_final_wpos >= la_stream_rpos)
+                         ? (la_final_wpos - la_stream_rpos)
+                         : (la_depth - la_stream_rpos + la_final_wpos);
+        uint32_t avail_d = (wpos_d >= la_stream_rpos)
+                         ? (wpos_d - la_stream_rpos)
+                         : (la_depth - la_stream_rpos + wpos_d);
+        if (avail_d < avail_h) {
+            la_final_wpos = wpos_d;      /* the slower of the two groups */
+        }
+    }
+    if (la_dma_h.Instance != NULL) {
+        (void)HAL_DMA_Abort(&la_dma_h);
+        la_stream_clear_enable(&la_dma_h);
+    }
+    if (la_dma_d_on != 0u && la_dma_d.Instance != NULL) {
+        (void)HAL_DMA_Abort(&la_dma_d);
+        la_stream_clear_enable(&la_dma_d);
+    }
+    __DSB();
+    la_quiesced = 1u;
+    la_fifo_hold = 0u;
 }
 
 static void port_logic_stop(void *ctx)
@@ -3570,6 +3644,12 @@ static int port_logic_stream_start(void *ctx, uint32_t rate_hz,
     la_init_circular = 1u;
     return la_arm(rate_hz, depth, groups);
 }
+
+/* R694: the write cursor, valid both while the DMA runs and after
+ * port_logic_quiesce has stopped it. Everything that used la_dbm_wpos to
+ * find out how much data the ring holds must go through this, or it will
+ * read a disabled stream's NDTR and conclude the ring is empty. */
+static uint32_t la_wpos_now(const DMA_HandleTypeDef *h);
 
 static uint32_t la_dbm_wpos(const DMA_HandleTypeDef *h)
 {
@@ -3802,12 +3882,12 @@ static uint16_t port_logic_stream_read(void *ctx, uint16_t *out,
         return 0u;
     }
 
-    wpos = la_dbm_wpos(&la_dma_h);
+    wpos = la_wpos_now(&la_dma_h);
     raw_avail = (wpos >= la_stream_rpos)
               ? (wpos - la_stream_rpos)
               : (la_depth - la_stream_rpos + wpos);
     if (la_dma_d_on != 0u) {
-        uint32_t wpos_d = la_dbm_wpos(&la_dma_d);
+        uint32_t wpos_d = la_wpos_now(&la_dma_d);
         uint32_t avail_d = (wpos_d >= la_stream_rpos)
                          ? (wpos_d - la_stream_rpos)
                          : (la_depth - la_stream_rpos + wpos_d);
@@ -3825,8 +3905,14 @@ static uint16_t port_logic_stream_read(void *ctx, uint16_t *out,
                 ? ((dt_us * (uint64_t)la_actual_rate + la_stream_rem_num) / 1000000ull)
                 : 0ull;
 
-    if (est_samples >= (uint64_t)safe_cap || raw_avail > safe_cap) {
-        /* R670: the shared decision -- see la_overrun_decide. */
+    if (la_quiesced == 0u
+        && (est_samples >= (uint64_t)safe_cap || raw_avail > safe_cap)) {
+        /* R670: the shared decision -- see la_overrun_decide.
+         * R694: not while quiesced. est_samples is rate x elapsed, and
+         * once the DMA is stopped nothing is being produced, so that
+         * number keeps climbing and would trigger a recovery from an
+         * overrun that cannot be happening -- discarding the tail this
+         * path was just opened to deliver. */
         la_overrun_plan plan = la_overrun_decide(raw_avail, est_samples,
                                                  safe_cap, (uint32_t)cap,
                                                  la_fifo_hold, la_depth);
@@ -4005,12 +4091,12 @@ static void la_rle_pump_from_dbm(void)
     if (!la_running || !la_circular_mode || la_depth == 0u) {
         return;
     }
-    wpos = la_dbm_wpos(&la_dma_h);
+    wpos = la_wpos_now(&la_dma_h);
     raw_avail = (wpos >= la_q_rpos)
               ? (wpos - la_q_rpos)
               : (la_depth - la_q_rpos + wpos);
     if (la_dma_d_on != 0u) {
-        uint32_t wpos_d = la_dbm_wpos(&la_dma_d);
+        uint32_t wpos_d = la_wpos_now(&la_dma_d);
         uint32_t avail_d = (wpos_d >= la_q_rpos)
                          ? (wpos_d - la_q_rpos)
                          : (la_depth - la_q_rpos + wpos_d);
@@ -4028,8 +4114,13 @@ static void la_rle_pump_from_dbm(void)
                 ? ((dt_us * (uint64_t)la_actual_rate + la_q_rem_num) / 1000000ull)
                 : 0ull;
 
-    if (est_samples >= (uint64_t)safe_cap || raw_avail > safe_cap) {
-        /* NDTR/time cannot prove the number of laps. Preserve already
+    if (la_quiesced == 0u
+        && (est_samples >= (uint64_t)safe_cap || raw_avail > safe_cap)) {
+        /* R694: see the matching guard in port_logic_stream_peek_rle --
+         * a stopped DMA produces nothing, so the clock estimate must not
+         * be allowed to declare an overrun here either.
+         *
+         * NDTR/time cannot prove the number of laps. Preserve already
          * queued runs, mark the estimated loss AFTER that prefix, and
          * then -- R670 (A-FW-03, B03, B04) -- keep the newest span the
          * ring CAN still prove it holds, instead of discarding the lot.
@@ -4381,7 +4472,8 @@ static const ENF_Port stm32_port = {
     port_engine_status64,
     port_engine_sample64,
     port_engine_freeze64,
-    port_logic_stream_queued      /* R688: honest stop-time loss (audit C-4) */
+    port_logic_stream_queued,     /* R688: honest stop-time loss (audit C-4) */
+    port_logic_quiesce            /* R694: deliver the held-back tail (M-3) */
 };
 
 const ENF_Port *ENF_STM32_Port(void)

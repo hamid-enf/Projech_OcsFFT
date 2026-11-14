@@ -70,7 +70,8 @@ RUN_SH = os.path.join(TESTS, "run.sh")
 GLUE_FLOOR = 56
 
 EXPECTED = (
-    ("firmware/enf host tests", 2, 700),        # plain -O2, then ASan/UBSan
+    # R694: 700 -> 709. The stop-path quiesce ordering (LA audit M-3).
+    ("firmware/enf host tests", 2, 709),        # plain -O2, then ASan/UBSan
     # R688: three runs now. The FFTA parity battery had NO sanitizer build
     # at all -- test_host had been sanitized since R282a and the library
     # never was -- and that gap is why the audit's FFT C-1 stack overflow
@@ -103,7 +104,8 @@ EXPECTED = (
     # R693: 191 -> 205. The IIR family/response enum guard (the audit's
     # last open FFT finding) adds 14 checks to every build.
     ("firmware/enf FFTA parity tests", 3, 205),
-    ("firmware/enf port stub tests", 2, 258),   # plain -O2, then ASan/UBSan
+    # R694: 258 -> 279. The FIFO hold-back release at stop (LA audit M-3).
+    ("firmware/enf port stub tests", 2, 279),   # plain -O2, then ASan/UBSan
 )
 
 

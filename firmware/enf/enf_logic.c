@@ -472,10 +472,29 @@ uint8_t ENF_LogicStop(ENF_Device *dev)
     if (dev == NULL) {
         return ENF_ST_PARAM;
     }
+    port = dev->port;
+    /* R694 (LA audit M-3): stop the DMA before the final flush, not after.
+     *
+     * Above 2 MS/s the port hides the newest 16 samples from every read --
+     * the DMA FIFO may not have flushed them to memory yet, so reading
+     * them would return stale SDRAM. Correct while the capture runs, and
+     * never undone: the ring was then torn down with those 16 samples
+     * still in it. Every capture above 2 MS/s ended 16 samples short, the
+     * same 16 every time, and the board reported zero loss because they
+     * were never dropped -- just never collected. Measured at 0 lost below
+     * 2 MS/s and exactly 16 above it, in all eight rows of the audit's
+     * sweep, which is what pins it to the hold-back and not to the link.
+     *
+     * Quiescing first removes the writer, which is what makes the tail
+     * safe to read, and the flush below then collects it. The order
+     * matters: the other way round the flush runs while the hold is still
+     * in force and the samples die with the ring a moment later. */
+    if (dev->logic_armed && port != NULL && port->logic_quiesce != NULL) {
+        port->logic_quiesce(port->ctx);
+    }
     if (dev->logic_armed && dev->logic_push_mode) {
         ENF_LogicStreamPoll(dev, 1u);
     }
-    port = dev->port;
     /* R688 (LA audit C-4): whatever is STILL queued now is about to die with
      * the ring below. It was never "dropped" on the board -- it was captured,
      * encoded, and then left behind because the link would not take it in

@@ -319,7 +319,8 @@ static ENF_Port mock_port = {
     NULL,                         /* no optional ADC START failure evidence */
     NULL, NULL,                   /* optional long-session engine hooks */
     NULL,                         /* optional observed STOP freeze */
-    NULL                          /* R688: optional staged-sample count */
+    NULL,                         /* R688: optional staged-sample count */
+    NULL                          /* R694: optional quiesce (M-3) */
 };
 
 static uint32_t mock_vref_uv_ret = 3284000u;
@@ -398,6 +399,13 @@ static void mock_logic_stream_consume(void *ctx, uint16_t count)
     (void)ctx;
     mock_stream_rpos += count;
 }
+/* R694 (LA audit M-3) ordering witnesses -- see mock_logic_quiesce. */
+static int mock_quiesce_calls;
+static int mock_quiesce_seq;        /* value of mock_event_clock when it ran */
+static int mock_peek_after_quiesce; /* peeks that happened once quiesced */
+static int mock_event_clock;
+static int mock_quiesced_now;
+
 static uint16_t mock_logic_stream_peek_rle(void *ctx, uint16_t *out_index,
                                            uint16_t *out_word, uint16_t max_pairs,
                                            uint32_t *out_samples,
@@ -409,6 +417,10 @@ static uint16_t mock_logic_stream_peek_rle(void *ctx, uint16_t *out_index,
     uint32_t compacted = 1u;
     uint16_t pairs = 0u;
     (void)ctx;
+    mock_event_clock++;
+    if (mock_quiesced_now != 0) {
+        mock_peek_after_quiesce++;
+    }
     if (out_dropped != NULL) {
         *out_dropped = mock_stream_dropped_next;
     }
@@ -442,6 +454,19 @@ static uint32_t mock_logic_stream_queued(void *ctx)
     (void)ctx;
     mock_stream_queued_calls++;
     return mock_stream_queued_samples;
+}
+
+/* R694 (LA audit M-3): the stop path must stop the capture BEFORE its final
+ * flush, so the flush can collect the samples the port's FIFO hold-back was
+ * still hiding. Order is the whole point -- the other way round the flush
+ * runs with the hold still in force and the tail dies with the ring a
+ * moment later -- so the mock records a sequence, not just a count. */
+static void mock_logic_quiesce(void *ctx)
+{
+    (void)ctx;
+    mock_quiesce_calls++;
+    mock_quiesce_seq = ++mock_event_clock;
+    mock_quiesced_now = 1;
 }
 
 /* ---- the mock engine (P1, R246) ----------------------------------------- */
@@ -7902,7 +7927,8 @@ int main(void)
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL   /* R688: + logic_stream_queued */
+                NULL, NULL,  /* R688: + logic_stream_queued */
+                NULL         /* R694: + logic_quiesce */
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -8063,7 +8089,8 @@ int main(void)
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL   /* R688: + logic_stream_queued */
+                NULL, NULL,  /* R688: + logic_stream_queued */
+                NULL         /* R694: + logic_quiesce */
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -8090,7 +8117,8 @@ int main(void)
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL   /* R688: + logic_stream_queued */
+                NULL, NULL,  /* R688: + logic_stream_queued */
+                NULL         /* R694: + logic_quiesce */
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;
@@ -9038,6 +9066,76 @@ int main(void)
         ENF_LogicStop(&dev);
         check("r688 c4: a drained queue stays silent -- no empty loss report",
               dg_count == 0);
+
+        /* ---- R694 (LA audit M-3) ----------------------------------
+         * Above 2 MS/s the port withholds the newest 16 samples from
+         * every read, because the DMA FIFO may not have flushed them
+         * yet. Nothing ever went back for them: STOP tore the ring down
+         * with those samples still in it, so every capture above 2 MS/s
+         * ended exactly 16 samples short while reporting zero loss.
+         *
+         * The device-side half of the fix is an ordering guarantee, and
+         * that is what is checked here: logic_quiesce must run, and must
+         * run BEFORE the final flush poll reads the port. */
+        dev_reset();
+        r688_port.logic_stream_queued = mock_logic_stream_queued;
+        r688_port.logic_quiesce = mock_logic_quiesce;
+        dev.port = &r688_port;
+        mock_logic_count = 512u;
+        mock_stream_rpos = 0u;
+        mock_stream_dropped_next = 0u;
+        mock_stream_queued_samples = 0u;
+        mock_quiesce_calls = 0;
+        mock_quiesce_seq = 0;
+        mock_peek_after_quiesce = 0;
+        mock_event_clock = 0;
+        mock_quiesced_now = 0;
+        mock_now_us = 1000ull;
+        {
+            uint8_t lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                               ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x20u, 0x00u, 0x00u,
+                               ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+            uint8_t push1[] = { 1u };
+            feed_cmd(ENF_CMD_SET_LOGIC, 246, lcfg, (uint16_t)sizeof(lcfg));
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 247, push1, (uint16_t)sizeof(push1));
+        }
+        ENF_Poll(&dev);
+        capture_reset();
+        mock_quiesce_calls = 0;
+        mock_event_clock = 0;
+        mock_quiesced_now = 0;
+        mock_peek_after_quiesce = 0;
+        ENF_LogicStop(&dev);
+        check("R694/M-3: stopping a push capture quiesces the port exactly once",
+              mock_quiesce_calls == 1);
+        check("R694/M-3: the quiesce happens BEFORE the final flush reads the "
+              "port, so the held-back tail is still collectable",
+              mock_quiesce_seq == 1 && mock_peek_after_quiesce > 0);
+
+        /* A port that cannot quiesce must behave exactly as it did
+         * before -- the hook is optional, not a new requirement. */
+        dev_reset();
+        r688_port.logic_quiesce = NULL;
+        dev.port = &r688_port;
+        mock_logic_count = 512u;
+        mock_stream_rpos = 0u;
+        mock_stream_dropped_next = 0u;
+        mock_stream_queued_samples = 0u;
+        mock_quiesce_calls = 0;
+        mock_now_us = 1000ull;
+        {
+            uint8_t lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                               ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x20u, 0x00u, 0x00u,
+                               ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+            uint8_t push1[] = { 1u };
+            feed_cmd(ENF_CMD_SET_LOGIC, 248, lcfg, (uint16_t)sizeof(lcfg));
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 249, push1, (uint16_t)sizeof(push1));
+        }
+        ENF_Poll(&dev);
+        capture_reset();
+        check("R694/M-3: a port with no quiesce hook still stops cleanly",
+              ENF_LogicStop(&dev) == ENF_ST_OK && mock_quiesce_calls == 0);
+        r688_port.logic_quiesce = NULL;
     }
 
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);

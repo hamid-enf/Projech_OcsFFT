@@ -1779,6 +1779,25 @@ typedef struct ENF_Port {
      * Optional: NULL means the port cannot say, and the stop path reports
      * nothing rather than guessing. Appended LAST (the R118 law). */
     uint32_t (*logic_stream_queued)(void *ctx);
+
+    /* R694 (LA audit M-3): halt the capture but leave the ring readable,
+     * so the stop path can collect the samples the streaming hold-back
+     * was still hiding.
+     *
+     * Above 2 MS/s the port keeps the newest 16 samples out of every read
+     * because the DMA FIFO may not have flushed them to memory yet. That
+     * is correct while a writer exists. Nothing ever undid it, so every
+     * capture above 2 MS/s ended 16 samples short -- deterministically,
+     * and reported as a perfect capture, because those samples were never
+     * dropped, merely never collected.
+     *
+     * A port implementing this must stop the DMA, make the final write
+     * position readable, and release its hold-back, WITHOUT tearing the
+     * ring down -- logic_stop still does that afterwards.
+     *
+     * Optional: NULL means the port cannot quiesce, and the stop path
+     * behaves exactly as it did before. Appended LAST (the R118 law). */
+    void     (*logic_quiesce)(void *ctx);
 } ENF_Port;
 #define ENF_HAS_ENGINE_FREEZE64 1
 

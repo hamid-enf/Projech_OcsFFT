@@ -1816,6 +1816,130 @@ int main(void)
                   && (stub_dac1.CR & (DAC_CR_EN1 | (DAC_CR_EN1 << 16))) == (DAC_CR_EN1 | (DAC_CR_EN1 << 16)));
         }
 
+        /* R694 (LA audit M-3): the other half of that hold-back.
+         *
+         * The case above is correct behaviour -- while the DMA is running
+         * the newest 16 bytes may still be in its FIFO and must not be
+         * read. The bug was that nothing ever went back for them: STOP
+         * tore the ring down with those 16 samples still in it, so every
+         * capture above 2 MS/s lost exactly its last 16 samples, every
+         * time, while the board reported a perfect capture.
+         *
+         * logic_quiesce stops the writer and releases the hold, which is
+         * what makes the tail readable. Re-run the identical scenario and
+         * then quiesce: the 16 bytes the first peek refused must now come
+         * out, and they must be the real values (0x80), not a repeat of
+         * the committed 0x01 run. */
+        reset_stubs();
+        (void)ENF_DAC_TestTones();
+        port->logic_maxperf(NULL, 1u);
+        stub_invalidate_calls = 0;
+        (void)port->logic_stream_start(NULL, 20000000u, 128u, ENF_LOGIC_GROUP_H);
+        {
+            uint8_t *m0 = (uint8_t *)stub_invalidate_hist[0];
+            uint16_t tail_pairs;
+            uint32_t tail_samples = 0u, tail_dropped = 0u;
+            int aborts_before;
+            for (k = 0u; k < 24u; k++) {
+                m0[k] = 0x01u;
+            }
+            for (k = 24u; k < 40u; k++) {
+                m0[k] = 0x80u;      /* the held-back tail */
+            }
+            stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+            stub_dma2_stream4.NDTR = 64u - 40u;
+
+            pairs = port->logic_stream_peek_rle(NULL, rle_idx, rle_wrd, 16u,
+                                                &rle_samples, &rle_dropped);
+            port->logic_stream_commit_rle(NULL, rle_samples);
+            check("R694/M-3: while running, the newest 16 samples are still "
+                  "correctly withheld",
+                  pairs == 1u && rle_samples == 24u && rle_wrd[0] == 0x01u);
+
+            aborts_before = stub_dma_aborts;
+            check("R694/M-3: the port exposes a quiesce hook",
+                  port->logic_quiesce != NULL);
+            port->logic_quiesce(NULL);
+            check("R694/M-3: quiesce stops the DMA before reading the tail",
+                  stub_dma_aborts > aborts_before);
+
+            tail_pairs = port->logic_stream_peek_rle(NULL, rle_idx, rle_wrd, 16u,
+                                                     &tail_samples, &tail_dropped);
+            /* 0x40, not 0x80: the port strips PH10, so the eight port-H
+             * bits compact onto seven lanes and PH15 arrives as lane 6.
+             * What matters is that it is the TAIL's value and not a
+             * repeat of the committed 0x01 run. */
+            check("R694/M-3: after quiesce the held-back tail is delivered, "
+                  "with its real values",
+                  tail_pairs == 1u && tail_samples == 16u
+                  && rle_wrd[0] == 0x40u && tail_dropped == 0u);
+            port->logic_stream_commit_rle(NULL, tail_samples);
+
+            /* Nothing may be invented once the ring is genuinely empty,
+             * and the clock-driven overrun estimator must stay quiet now
+             * that no samples are being produced -- otherwise it would
+             * "recover" from an overrun that cannot happen. */
+            tail_samples = 0u;
+            tail_dropped = 0u;
+            tail_pairs = port->logic_stream_peek_rle(NULL, rle_idx, rle_wrd, 16u,
+                                                     &tail_samples, &tail_dropped);
+            check("R694/M-3: a drained quiesced ring reports empty, not an overrun",
+                  tail_pairs == 0u && tail_samples == 0u && tail_dropped == 0u);
+
+            port->logic_quiesce(NULL);     /* idempotent */
+            check("R694/M-3: quiesce twice is harmless",
+                  port->logic_stream_peek_rle(NULL, rle_idx, rle_wrd, 16u,
+                                              &tail_samples, &tail_dropped) == 0u);
+            port->logic_stop(NULL);
+
+            /* And a fresh capture must behave like a fresh capture: the
+             * hold is back on, so the same ring contents withhold 16
+             * again. A quiesce flag left set would silently disable the
+             * FIFO protection for every capture after the first. */
+            stub_invalidate_calls = 0;
+            (void)port->logic_stream_start(NULL, 20000000u, 128u, ENF_LOGIC_GROUP_H);
+            m0 = (uint8_t *)stub_invalidate_hist[0];
+            for (k = 0u; k < 24u; k++) {
+                m0[k] = 0x01u;
+            }
+            for (k = 24u; k < 40u; k++) {
+                m0[k] = 0x80u;
+            }
+            stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+            stub_dma2_stream4.NDTR = 64u - 40u;
+            pairs = port->logic_stream_peek_rle(NULL, rle_idx, rle_wrd, 16u,
+                                                &rle_samples, &rle_dropped);
+            check("R694/M-3: restarting re-arms the hold-back for the next capture",
+                  pairs == 1u && rle_samples == 24u);
+            port->logic_stop(NULL);
+            port->logic_maxperf(NULL, 0u);
+        }
+
+        /* Below LA_DIRECT_MAX_RATE there is no hold, so quiesce must be a
+         * no-op rather than a second way to change the sample count. */
+        reset_stubs();
+        (void)port->logic_stream_start(NULL, 200000u, 128u, ENF_LOGIC_GROUP_H);
+        {
+            uint8_t *m0 = (uint8_t *)stub_invalidate_hist[0];
+            uint32_t s_run = 0u, s_q = 0u, d_tmp = 0u;
+            uint16_t p_run, p_q;
+            for (k = 0u; k < 40u; k++) {
+                m0[k] = 0x01u;
+            }
+            stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+            stub_dma2_stream4.NDTR = 64u - 40u;
+            p_run = port->logic_stream_peek_rle(NULL, rle_idx, rle_wrd, 16u,
+                                                &s_run, &d_tmp);
+            port->logic_stream_commit_rle(NULL, s_run);
+            port->logic_quiesce(NULL);
+            p_q = port->logic_stream_peek_rle(NULL, rle_idx, rle_wrd, 16u,
+                                              &s_q, &d_tmp);
+            check("R694/M-3: at 200 kS/s all 40 samples already came out while "
+                  "running and quiesce adds nothing",
+                  p_run == 1u && s_run == 40u && p_q == 0u && s_q == 0u);
+            port->logic_stop(NULL);
+        }
+
         /* R189: port-level active LA lane_mask RLE compaction + DMA_NORMAL finite burst + 2-timer sync start */
         reset_stubs();
         port->logic_set_lane_mask(NULL, 0x0001u); /* D0 only; D1..D6 noisy toggles ignored */
