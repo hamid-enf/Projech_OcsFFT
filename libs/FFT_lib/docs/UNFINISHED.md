@@ -1,0 +1,222 @@
+# Unfinished work and deliberate limits
+
+You asked the right question about the "what this library does not give
+you" list: **is each item a choice, or is it just not built yet?**
+They were never separated. They are now.
+
+Every item is classified:
+
+- **NOT BUILT** — nobody has done it. It is a task. It has an effort
+  estimate and a definition of done.
+- **DELIBERATE** — it was considered and rejected, with a reason. Do
+  not "fix" these without overturning the reason first.
+- **CANNOT VERIFY HERE** — the code may be fine; this environment
+  cannot prove it. Needs hardware or a toolchain we do not have.
+
+Status as of 2026-11-14. **Nothing in this file is a known wrong
+answer** — no item says the library computes something incorrectly.
+They are absences and unknowns.
+
+---
+
+## Summary
+
+| ID | Item | Class | Size |
+|---|---|---|---|
+| U-1 | ARM cross-compilation never run | CANNOT VERIFY | M |
+| U-2 | No hardware-in-the-loop test | CANNOT VERIFY | L |
+| U-3 | Fixed-point path thinly tested | NOT BUILT | M |
+| U-4 | CMSIS backend template unimplemented | NOT BUILT | S |
+| U-5 | No real 2-D FFT (real-input optimisation) | DELIBERATE | M |
+| U-6 | Power-of-two sizes only | DELIBERATE | L |
+| U-7 | `STFT_` prefix inconsistency | NOT BUILT | S |
+| U-8 | Octave bands are FFT summation, not a filter bank | DELIBERATE | L |
+| U-9 | No modal parameter extraction | DELIBERATE | L |
+| U-10 | No radar tracking or angle estimation | DELIBERATE | L |
+| U-11 | Order tracking / tacho resampling | NOT BUILT | M |
+| U-12 | Time-synchronous averaging | NOT BUILT | S |
+| U-13 | Supraharmonics 2–150 kHz | NOT BUILT | M |
+| U-14 | Gear-mesh sideband analysis | NOT BUILT | M |
+| U-15 | DM/CM split for EMC | NOT BUILT | M |
+| U-16 | 9 kHz RBW emulation | NOT BUILT | S |
+| U-17 | DC arc-fault detection | NOT BUILT | M |
+| U-18 | Capability ledger not updated for 6 new modules | NOT BUILT | S |
+| U-19 | No single-call build script for the library | NOT BUILT | S |
+| U-20 | Examples are not run by any CI gate | NOT BUILT | S |
+
+S = under a day · M = a few days · L = a project.
+
+---
+
+## CANNOT VERIFY HERE
+
+### U-1 — ARM cross-compilation has never been run
+**This is the most important line in this document.** The library is
+written for Cortex-M and has only ever been compiled and run on x86-64
+Linux. `arm-none-eabi-gcc` cannot be installed in the sandbox: GitHub
+release assets redirect to a blocked host and `curl` fails with exit 35.
+
+Consequences nobody has checked:
+- code size in Thumb-2 (the figures in `MEMORY.md` are x86-64)
+- float ABI behaviour, `-mfloat-abi=hard` vs soft
+- unaligned access in the packed complex arrays
+- whether `double` intermediates (used deliberately for precision in
+  `ffta_octave`, `ffta_features`, `ffta_detect`) are acceptable on a
+  part with no double-precision FPU — **on an M4F every `double` is a
+  software call**, and several hot loops use them
+
+**Done when:** `arm-none-eabi-gcc -mcpu=cortex-m4 -mfpu=fpv4-sp-d16
+-mfloat-abi=hard -std=c99 -Wall -Wextra -Werror -Os` compiles all 41
+sources clean, and `MEMORY.md` carries a real Thumb-2 size column.
+
+### U-2 — No hardware-in-the-loop test
+Everything is verified against synthetic signals and analytic oracles.
+No test has ever fed real ADC data from the board through the library
+and compared against an instrument.
+
+**Done when:** one capture from the real hardware is processed by
+`ffta_psd` and the result is compared against a bench analyser, with
+the discrepancy explained.
+
+---
+
+## NOT BUILT — real tasks, in priority order
+
+### U-3 — The fixed-point path is thinly tested
+`ffta_fft_fixed` and `ffta_fixed_point` exist (Q15/Q31) and carry 18
+public functions between them, but the oracle harnesses of the last
+four rounds covered the float path almost exclusively. Saturation
+behaviour and the scaling schedule are largely unexercised.
+
+**Done when:** a harness compares Q15 and Q31 transforms against the
+float transform across amplitude decades, with a stated error bound,
+and deliberately drives saturation to confirm it clamps rather than
+wraps.
+
+### U-4 — The CMSIS backend template is a stub
+`backends/cmsis/ffta_backend_cmsis_cfft_f32.template.c` is an
+unimplemented template. The CMSIS fast path is instead wired directly
+into `ffta_fft_complex.c` under `FFTA_USE_CMSIS_DSP`, so the template
+is dead weight that reads like a supported extension point.
+
+**Decide and act:** either implement it as a real function-pointer
+backend, or delete it. Leaving a file that looks like a backend and is
+not costs the next agent an hour.
+
+### U-7 — `ffta_stft` uses the `STFT_` prefix
+Every other module is `FFTA_`. A `grep -r FFTA_` misses the entire STFT
+surface, and `(FFTA_Status)100` for a ready frame is outside the
+8-value enum.
+
+**Done when:** either renamed to `FFTA_Stft*` with compatibility
+macros, or documented as permanent in the header's first paragraph.
+Renaming touches the firmware and the C# glue — check both before
+starting.
+
+### U-11 — Order tracking / tacho resampling
+Researched, never built. Variable-speed machinery smears its own
+harmonics across bins; resampling to constant *angle* instead of
+constant *time* fixes it. This is the single biggest gap in the
+machinery story, because `ffta_machine` currently assumes steady speed
+and says so.
+
+### U-12 — Time-synchronous averaging
+Averaging in the angle domain to extract the periodic component buried
+in noise. Small and well-defined once U-11 exists; they are usually
+built together.
+
+### U-13 — Supraharmonics, 2–150 kHz
+IEC 61000-4-30 Ed.3 territory. `ffta_grid` stops at harmonic 50.
+
+### U-14 — Gear-mesh sidebands
+`ffta_machine` covers bearings and cepstrum but not gear mesh and its
+sideband families.
+
+### U-15 — DM/CM split for EMC
+`ffta_emc` measures total emission. Separating differential-mode from
+common-mode is what actually tells you where to put the filter.
+
+### U-16 — 9 kHz RBW emulation
+CISPR Band B uses a 9 kHz resolution bandwidth. The detectors exist;
+the RBW shaping does not.
+
+### U-17 — DC arc-fault detection, 1–100 kHz
+Researched for PV and battery systems. Not started.
+
+### U-18 — The capability ledger is stale
+`OcsFFT_Solution/src/OcsFFT.Core/Fft/FftaCapabilities.cs` lists **54**
+capabilities. Six modules were added since (`xspectrum`, `tone`,
+`octave`, `features`, `detect`, `fft2`) and none is listed. The ledger
+gate still passes because it only checks internal consistency
+(enum == All[] == Describe()), not coverage of the C library.
+
+**Done when:** the six are added, or the ledger's scope is documented
+as "C# surface only" so the next reader is not misled.
+
+### U-19 — There is no build script for the library alone
+To build it you either compile `src/*.c` by hand or go through
+`firmware/enf/tests/run.sh`, which builds the firmware. There is no
+`make`, no `CMakeLists.txt`, no `build.sh`.
+
+**Done when:** one script builds a static library and the 17 examples,
+and fails loudly if a source in `src/` is missing from `run.sh`'s two
+lists — which would have caught the rebase that silently dropped six
+sources from the battery.
+
+### U-20 — Examples are not run by any gate
+The 17 examples are the most effective bug-finder this library has:
+the distortion defects in an earlier round were found by an example
+*after* static analysis and unit tests had both passed. Nothing runs
+them automatically. They rot silently.
+
+---
+
+## DELIBERATE — decided, with reasons
+
+### U-5 — No real-input 2-D FFT
+A real-input 2-D transform saves about half the work. It needs a
+packed output layout, which makes every downstream function take a
+"which layout is this?" flag. Rejected: the complexity lands on every
+caller to save time for the few doing large images.
+**Overturn if:** 2-D becomes a hot path on a real target.
+
+### U-6 — Power-of-two lengths only
+Bluestein's algorithm (already implemented inside `ffta_tone` for the
+chirp-Z zoom) would give arbitrary lengths. Rejected for the general
+transform: it costs three transforms plus scratch, and silently making
+`FFTA_FftComplexF32(data, 1000)` work would hide a 3× cost behind an
+innocent call. `ffta_tone` exposes it where the caller is explicitly
+asking for a non-grid transform.
+
+### U-8 — Octave bands sum FFT bins; they are not a filter bank
+IEC 61260-1 class 1/2 tolerances constrain a **filter's skirts**. Bin
+summation does not inherit that conformance, so `ffta_octave` cannot
+certify an instrument and the header says so. A real Butterworth SOS
+bank (order ≥ 6 per band) is the alternative.
+**This is a documentation boundary, not a defect.** Reclassify to NOT
+BUILT if certification is ever required.
+
+### U-9 — No modal parameter extraction
+`ffta_xspectrum` gives FRF and coherence — the *measurement*. Pole
+extraction, mode shapes and curve fitting are a different discipline
+(LSCF, stabilisation diagrams) and a far larger project.
+
+### U-10 — No radar tracking, clustering or angle estimation
+`ffta_detect` takes a map in and gives a cell list out. Tracking
+(Kalman/JPDA) and angle-of-arrival need multiple antennas and state
+across frames — a different kind of module with a different lifetime.
+
+---
+
+## How to pick up an item
+
+1. Read [`README.md`](README.md) §4 — the five rules that bite.
+2. Read [`DECISIONS.md`](DECISIONS.md) — several items were shaped by
+   a standing ruling; breaking one silently is worse than not doing
+   the work.
+3. Write the oracle harness **before** the module. Every round that
+   found a real bug found it with an independent oracle or a runnable
+   example, never with unit tests alone.
+4. Add the `.c` to **both** lists in `firmware/enf/tests/run.sh`.
+5. Re-run `build_library_graph.py` and `measure_memory.sh`, and update
+   this file.
