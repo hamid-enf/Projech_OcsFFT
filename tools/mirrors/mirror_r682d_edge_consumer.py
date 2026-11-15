@@ -113,7 +113,11 @@ def consumer_laws(text):
                   and body.find("_edgeStore.Reset()")
                   < body.find("_edgeStore.Append(")),
         # The pyramid is built from the store that just read this record.
-        "pyramid": "_edgePyramid.Build(_edgeStore)" in body,
+        # R696 (LA storage M2) moved the publish path onto BuildCounts, which
+        # skips the high/low masks no product code reads; the law is that the
+        # pyramid IS built here, not which of the two entry points does it.
+        "pyramid": ("_edgePyramid.Build(_edgeStore)" in body
+                    or "_edgePyramid.BuildCounts(_edgeStore)" in body),
         # The cross-check compares against the lane column's own numbers.
         "crosscheck": "_lastLaneEdgeCounts" in body and "_edgeStore.LaneEdges(" in body,
         # ... and only where the two are counting the same thing.
@@ -169,7 +173,7 @@ def part_one():
          mutate(text, "                _edgeStore.Reset();\n", ""),
          "reset"),
         ("pyramid never built",
-         mutate(text, "_edgePyramid.Build(_edgeStore);", ""),
+         mutate(text, "_edgePyramid.BuildCounts(_edgeStore);", ""),
          "pyramid"),
         ("cross-check deleted",
          mutate(text, "_edgeStore.LaneEdges(lane)", "0L"),

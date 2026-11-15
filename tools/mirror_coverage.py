@@ -77,6 +77,54 @@ SELF_MIRROR = "mirror_r640_mirror_coverage.py"
 # round; the rest are recorded honestly as era-superseded and NOT
 # individually adjudicated, which is a smaller claim and a true one.
 # --------------------------------------------------------------------
+# R696. Mirrors that static_checks.py NAMES and that nevertheless fail.
+#
+# Until this round the census executed only the mirrors the battery
+# never runs, trusting that a NAMED mirror is covered by the battery.
+# In practice it is not: static_checks.py takes longer than any timeout
+# anyone waits on, so a wired mirror that breaks is silent. Measuring
+# the wired set for the first time found twelve, two of them regressions
+# introduced while that blind spot was open (mirror_r282w.py, a property
+# added with no reader, and mirror_r606_decode_transport.py, three laws
+# left behind by R688's C-2 change) plus a dead INTEGRITY term R688 left
+# wired up. Those are fixed. What is listed here is the residue: all of
+# them were already failing before the current audit task began, which
+# was checked by running each one at 89a314d~1, not assumed.
+#
+# This list is a debt register, not an excuse. An entry says: measured,
+# failing, understood well enough to name, and NOT adjudicated. Anything
+# that starts failing and is not listed here fails the census.
+WIRED_FAILING = {
+    "mirror_r281.py":
+        "22/23. H3 wants SFDR in the QUALITY block; the engine has "
+        "computed it since R241 and the complaint was about the panel. "
+        "Pre-dates this task (verified failing at 89a314d~1).",
+    "mirror_r282ai.py":
+        "1 failure, M7 'the wiring': expects the tick to pass true and "
+        "the composition hook false with the parameterless call retired. "
+        "Pre-dates this task (verified at 89a314d~1).",
+    "mirror_r282an.py":
+        "1 failure, M2 'the crash anatomy' -- the 12:24:07 silent death "
+        "narrative. Pre-dates this task (verified at 89a314d~1).",
+    "mirror_r282ao.py":
+        "2 failures, M1 the staging-growth fence and M2 the death "
+        "anatomy (the ladder to 133.55 M and the 2 GiB-in-one-object "
+        "wall). Pre-dates this task (verified at 89a314d~1).",
+    "mirror_r282ap.py":
+        "1 failure, M5 'the untouched laws' -- the skew-shrink, the "
+        "parachutes, the census stuck=, the growth ladder, the segment "
+        "pulls. Pre-dates this task (verified at 89a314d~1).",
+    "mirror_r282at.py":
+        "9 failures (M4, M6, M10b and the B48 instrument stamps). The "
+        "largest single debt in this list. Pre-dates this task "
+        "(verified at 89a314d~1).",
+    "mirror_r282v.py":
+        "Does not fail -- it does not FINISH, exceeding the 300 s "
+        "per-mirror timeout here and at 89a314d~1. Whether it passes is "
+        "genuinely unknown, which is worse than a known failure and is "
+        "recorded as such rather than as a pass.",
+}
+
 RETIRED = {
     "mirror_r193_acquisition_quality_and_la_chart.py":
         "adjudicated: asserts LatestContiguousWithGapContext("
@@ -141,20 +189,40 @@ def named_by_battery():
     return set(f for f in mirror_files() if f in text)
 
 
+# R696. Not everything under tools/mirrors/ is a self-checking mirror.
+# mirror_hw_proto.py is the firmware protocol TWIN: a CLI that needs a
+# mode, and argparse exits 2 when it does not get one. static_checks.py
+# calls it as `selftest` and `vectors --check`; running it bare and
+# calling the usage message a failure says nothing about the twin. The
+# census invokes a harness the way its own check does.
+HARNESS_ARGV = {
+    "mirror_hw_proto.py": ["selftest"],
+}
+
+
 def run_mirror(name):
     """True when the mirror passes. A mirror may report failure either by
     exit code or by printing a failure marker while exiting 0, which is
     how several of the older ones behave."""
     path = os.path.join(MIRRORS, name)
+    argv = [sys.executable, path] + HARNESS_ARGV.get(name, [])
     try:
-        done = subprocess.run([sys.executable, path], capture_output=True,
+        done = subprocess.run(argv, capture_output=True,
                               text=True, timeout=TIMEOUT, cwd=ROOT)
     except subprocess.TimeoutExpired:
         return False, "timed out after %d s" % TIMEOUT
     out = (done.stdout or "") + (done.stderr or "")
+    # R696: these markers must be STRUCTURE, not prose. The unanchored
+    # r"FAILURES?:" matched the sentence "FAILURE: exit 4 with the reason
+    # in the LOG" inside mirror_r109_ui_fault_gate, which passes and exits
+    # 0 -- the census called a green mirror red because the mirror
+    # happened to discuss a failure. That is the sixth time one of these
+    # gates has cried wolf at the prose describing the thing it checks, so
+    # the marker is anchored to the start of a line AND required to carry
+    # a count.
     bad = ("[FAIL]" in out or "FAILURES PRESENT" in out
            or re.search(r"^FAILED:", out, re.M) is not None
-           or re.search(r"FAILURES?:", out) is not None
+           or re.search(r"^\s*FAILURES?:\s*\d", out, re.M) is not None
            or re.search(r"\b(\d+) FAILURE\(S\)", out) is not None)
     if done.returncode != 0:
         return False, "exit %d" % done.returncode
@@ -200,6 +268,43 @@ def main():
     retired_now_passing = []
     unwired_now_failing = []
     unrecorded = []
+
+    # R696. For 695 rounds this census executed only the mirrors the
+    # battery never runs, on the reasonable assumption that a mirror NAMED
+    # by static_checks.py is covered by static_checks.py. It is not,
+    # practically speaking: that battery takes longer than any timeout I
+    # can wait on, so in practice nobody runs it to the end, and a wired
+    # mirror that breaks is louder nowhere.
+    #
+    # That is not hypothetical. R695b deleted a "break" from the census
+    # loop and left mirror_r682e_consumers.py anchoring a mutation on the
+    # deleted line; it had been failing ever since, through an entire
+    # shipped round, while this census printed OK. The hole was exactly
+    # the set this function skipped.
+    #
+    # So the wired ones are executed here too. They are independent
+    # read-only processes and the pool already exists.
+    # The self-mirror is excluded on purpose: running it here re-enters
+    # this census, which is why it was the one entry that "failed" by
+    # timing out. The battery is what proves it runs, which is the law
+    # a few lines below.
+    wired_to_run = sorted(n for n in run if n != SELF_MIRROR)
+    print()
+    print("  executing the %d the battery DOES name:" % len(wired_to_run))
+    wired_results = run_many(wired_to_run)
+    measured_bad = [(n, why) for n in wired_to_run
+                    for ok, why in [wired_results[n]] if not ok]
+    wired_failing = [(n, why) for n, why in measured_bad
+                     if n not in WIRED_FAILING]
+    wired_recorded = [n for n, _ in measured_bad if n in WIRED_FAILING]
+    wired_fixed = [n for n in WIRED_FAILING
+                   if n in wired_results and wired_results[n][0]]
+    print("    WIRED    (named, and green here)      : %d"
+          % (len(wired_to_run) - len(measured_bad)))
+    print("    WIRED    (named, failing, recorded)   : %d" % len(wired_recorded))
+    if wired_failing:
+        print("    WIRED    (named, failing, UNRECORDED) : %d"
+              % len(wired_failing))
 
     print()
     print("  executing the %d the battery never runs:" % len(unnamed))
@@ -247,6 +352,17 @@ def main():
     for name, why in unwired_now_failing:
         problems.append("%s was passing while unwired and now fails (%s)"
                         % (name, why))
+    for name, why in wired_failing:
+        problems.append("%s is NAMED by static_checks.py and FAILS (%s) - a "
+                        "wired mirror is the battery's evidence for a closed "
+                        "finding, so a failing one means that finding is "
+                        "unproven, not merely untested. Fix it, or record it "
+                        "in WIRED_FAILING with what you measured"
+                        % (name, why))
+    for name in wired_fixed:
+        problems.append("%s is recorded in WIRED_FAILING but now PASSES - "
+                        "delete the entry; a debt register that keeps paid "
+                        "debts on it stops being read" % name)
 
     if as_json:
         print("JSON " + json.dumps({
@@ -254,6 +370,8 @@ def main():
             "unwired": sorted(unwired),
             "retired": sorted(f for f in unnamed if f in RETIRED),
             "measured_fail": sorted(n for n in unnamed if not results[n][0]),
+            "wired_fail": sorted(n for n, _ in wired_failing),
+            "wired_recorded": sorted(wired_recorded),
             "problems": problems}))
     print()
     print("=" * 70)
@@ -262,9 +380,11 @@ def main():
             print("FAIL: %s" % p)
         print("=" * 70)
         return 1
-    print("OK: %d run by the battery, %d unwired but executed here, %d "
-          "retired with a written reason." % (len(run), len(unwired),
-                                              len(RETIRED)))
+    print("OK: %d run by the battery (%d green here, %d failing and "
+          "recorded), %d unwired but executed here, %d retired with a "
+          "written reason."
+          % (len(run), len(wired_to_run) - len(measured_bad),
+             len(wired_recorded), len(unwired), len(RETIRED)))
     print("=" * 70)
     return 0
 

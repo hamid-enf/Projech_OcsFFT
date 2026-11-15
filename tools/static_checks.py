@@ -20277,6 +20277,55 @@ def check_r695c_window_index_mirror():
     return problems
 
 
+def check_r696_pyramid_counts_only_mirror():
+    """RUN the counts-only pyramid mirror (LA storage audit M2).
+
+    LogicEdgePyramid built a per-bucket transition count and two masks
+    saying which lanes were ever high and ever low. A caller census
+    found no product caller for RenderLane, High, Low, Changed,
+    Transitions or LevelForWindow -- the renderer the masks exist for
+    was never wired up -- while DensityProfile, the one consumer there
+    is, reads the counts alone.
+
+    The masks are also the expensive half, which is the part that is
+    easy to get backwards: counts cost one increment per EDGE, while
+    the masks go through PaintRun, which ORs two words into every
+    bucket of every constant RUN. In C over the audit's geometry that
+    is 47.45 ms against 18.87 ms at 5 M samples and 90 % density, on
+    the UI thread, every publish.
+
+    The fix is not amputation -- nothing reads the masks YET. Build
+    still makes them, BuildCounts skips them, and the three readers
+    name the other entry point instead of dereferencing null. So the
+    mirror's first duty is the safety argument: a counts reader must
+    not be able to tell which build ran.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r696_pyramid_counts_only.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r696_pyramid_counts_only.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def fold_per_sample" not in body:
+        problems.append("the counts-only mirror lost its independent "
+                        "per-sample fold, so 'the two builds agree' would "
+                        "only prove they are wrong the same way")
+    if "IDENTICAL[0] == 40" not in body:
+        problems.append("the counts-only mirror no longer requires EVERY "
+                        "trial to produce identical counts, which is the "
+                        "entire safety argument for the switch")
+    if "guard_render" not in body:
+        problems.append("the counts-only mirror stopped checking that "
+                        "RenderLane is guarded -- it reads _high after a "
+                        "_changed null check, so it NREs on a lean pyramid")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r696_pyramid_counts_only must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -53007,6 +53056,8 @@ CHECKS.extend([
      check_r681_encoder_wire_mirror),
     ("R695c (LA M12): the window edge-index mirror and its oracle",
      check_r695c_window_index_mirror),
+    ("R696 (LA M2): the counts-only pyramid mirror and its fold",
+     check_r696_pyramid_counts_only_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

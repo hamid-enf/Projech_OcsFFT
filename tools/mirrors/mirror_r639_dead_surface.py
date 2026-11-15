@@ -156,12 +156,22 @@ check("L7 only reachability may say 'dead', and it is not the same "
       "unreachable" % (len(C["roots"]), len(C["reached"]) - len(C["roots"]),
                        len(C["unreachable"]), len(C["files"])))
 
-dead_file = C["unreachable"][0] if C["unreachable"] else None
+# R696: this used to pin C["unreachable"][0] to the single file R639
+# found. The inventory has legitimately grown since -- the render-cost
+# investigation added NativeUniformSpectrum.cs and NativeEnvelopePyramid.cs,
+# each recorded in KEPT_UNREACHABLE with its own argument -- so indexing
+# [0] made the law depend on sort order and fail against a census the
+# real gate (tools/native_dead_surface.py) calls clean. The law that was
+# ever meant is that the MEASURED dead set and the RECORDED one are the
+# same set, which is L12; L8 keeps the part L12 does not cover, that the
+# original island is still an island and still declares both its types.
+dead_file = "NativeUniformAnalog.cs"
 owned = sorted(t for t in C["owner"] if C["owner"][t] == dead_file)
 check("L8 and it is exactly the file the inventory row named",
-      dead_file == "NativeUniformAnalog.cs"
+      dead_file in C["unreachable"]
       and owned == ["NativeUniformAnalog", "NativeUniformProjection"],
-      "%s declares %s" % (dead_file, ", ".join(owned)))
+      "%s declares %s (dead set: %s)"
+      % (dead_file, ", ".join(owned), ", ".join(C["unreachable"])))
 
 # ---------------------------------------------------------------- L9
 check("L9 it is an ISLAND, not a loose leaf: the record's only "
@@ -210,9 +220,14 @@ synthetic = nds.unreachable_with_synthetic(
     ROOT, "NativeOrphanProbe.cs",
     "namespace Enf.OcsFFT.Charting.Native {\n"
     "    public sealed class NativeOrphanProbe { public int N; }\n}\n")
+# R696: len(synthetic) == 2 was "the one real dead file plus the probe".
+# The recorded dead set is 3 now, so the count is derived instead of
+# remembered -- the law is that the probe is ADDED to whatever the
+# census already finds, not that the census finds one thing.
 check("L13 the fence bites: a new engine file nothing reaches is "
       "found, not absorbed",
-      "NativeOrphanProbe.cs" in synthetic and len(synthetic) == 2,
+      "NativeOrphanProbe.cs" in synthetic
+      and len(synthetic) == len(C["unreachable"]) + 1,
       "unreachable becomes %s" % ", ".join(synthetic))
 
 # --------------------------------------------------------------- L14

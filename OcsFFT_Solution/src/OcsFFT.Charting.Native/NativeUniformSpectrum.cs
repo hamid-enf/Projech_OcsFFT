@@ -86,8 +86,6 @@ namespace Enf.OcsFFT.Charting.Native
         /// point of the record.</summary>
         public double FrequencyAt(int bin) { return F0 + bin * Df; }
 
-        /// <summary>Frequency of the last bin.</summary>
-        public double NyquistEdgeHz { get { return F0 + (_db.Length - 1) * Df; } }
 
         /// <summary>Copy the supplied levels. The array is copied, not
         /// aliased: a live analyzer refills its spectrum buffer on the next

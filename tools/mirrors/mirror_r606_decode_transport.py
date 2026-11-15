@@ -573,8 +573,15 @@ check("L50 the pass is measured, never estimated from sample count",
       "_liveClock.ElapsedMilliseconds - decodeStartMs" in LA,
       "an estimate is wrong on every machine but the one guessed for")
 
+# R696: this pinned the exact line "if (now < _liveDecodeNextAllowedMs)
+# return;". R621 (§25.4 item 4) extended it to record that a refresh the
+# data had already asked for was being withheld --
+# "{ _liveDecodePending = true; return; }" -- so the law has been failing
+# ever since against code that does strictly more of what it wanted. Pin
+# the gate, not one revision's punctuation.
 check("L51 the gate blocks on measured cost, not only the 500 ms floor",
-      "if (now < _liveDecodeNextAllowedMs) return;" in LA)
+      "if (now < _liveDecodeNextAllowedMs)" in LA
+      and "_liveDecodeNextAllowedMs = _liveClock.ElapsedMilliseconds + quiet;" in LA)
 
 check("L52 a throttled decode admits it and names the control that fixes it",
       "_liveDecodeThrottled" in LA and "narrow the decode span" in LA,
@@ -635,12 +642,27 @@ XAML = read("OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml")
 check("L56 the push path consults the loss policy instead of always throwing",
       "if (_stopLiveOnOverflow)" in LA and "_livePushGapSamples" in LA)
 
-check("L57 continuing marks a SEAM, so no decoder reads across the hole",
-      "firstSlice = true;   // the NEXT accepted slice opens a new burst" in LA,
-      "this is the whole reason continuing is safe")
+# R696. L57 and L58 were written when the overrun branch threw the
+# arriving payload away and let only the RUN survive. R688 (LA audit
+# C-2) changed that deliberately: the firmware cannot put a gap INSIDE
+# an RLE payload -- a gap is emitted as its own run==0 marker pair and
+# the port BREAKS at a later marker -- so the slice is the salvaged
+# suffix at a position the host knows exactly. On the audit's 4 MS/s
+# run, refusing it destroyed 863 380 of 2 380 652 delivered samples.
+#
+# So the law is no longer "the payload is refused". It is that the
+# payload is KEPT and the seam is still declared, which is the part
+# that was ever load-bearing: a seam stops any decoder reading across
+# the hole. L57 keeps that, pinned to behaviour rather than to one
+# comment's wording, and L58 now holds the opposite of what it used to.
+check("L57 the hole is marked as a SEAM, so no decoder reads across it",
+      "firstSlice = true;" in LA and "isSeam" in LA,
+      "this is the whole reason keeping the payload is safe")
 
-check("L58 the lossy payload is still refused, only the RUN survives",
-      "continue;            // this payload is still refused" in LA)
+check("L58 the salvaged payload is KEPT, not refused (R688 C-2)",
+      "continue;            // this payload is still refused" not in LA
+      and "fall through: the normal write below stores the" in LA,
+      "refusing it threw away 36.3% of the delivered samples")
 
 check("L59 'stop - lose nothing' still stops, unchanged",
       "an older board may hide a gap inside it" in LA)
@@ -741,12 +763,21 @@ check("L76 integrity counts the loss BOTH legs report, not just the push leg",
       "long missing = System.Threading.Interlocked.Read(ref _liveStreamOverruns)" in LA,
       "_livePushGapSamples is the push leg only; the poll leg was invisible")
 
-check("L77 a payload the host itself refused is counted as loss",
-      "_liveRefusedPayloadSamples" in LA
-      and "ref _liveRefusedPayloadSamples, (long)span.Length);" in LA)
+# R696. L77/L78 guarded a counter for payloads the host refused. R688
+# stopped refusing them and deleted the only writer, but left the READ
+# inside the INTEGRITY sum -- a term that could never be anything but
+# zero, under a comment still claiming it accounted for discarded
+# samples. The counter is gone; the law is now that it STAYS gone,
+# because a loss term with no writer is worse than no term at all: it
+# reads like coverage that is not there.
+check("L77 INTEGRITY has no loss term that nothing can ever write",
+      "ref _liveRefusedPayloadSamples)" not in LA
+      and "private long _liveRefusedPayloadSamples;" not in LA,
+      "R688 removed the writer; R696 removed the read")
 
-check("L78 that counter is reset per run, like its siblings",
-      "_liveRefusedPayloadSamples = 0L;" in LA)
+check("L78 the loss terms that remain all have writers",
+      "Interlocked.Add(ref _livePushGapSamples" in LA
+      and "ref _liveIngestRefused" in LA)
 
 check("L79 one loss is no longer printed twice under two names",
       "board reported " in LA and "stream drops " not in LA)

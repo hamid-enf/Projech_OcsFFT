@@ -425,11 +425,6 @@ namespace Enf.OcsFFT.App.Views
         // scrolled", the other is "the link could not keep up and there is
         // a real hole in the stream".
         private long _livePushGapSamples;
-        // R613: the samples in a payload the host itself REFUSED because the
-        // board reported a gap inside it. The board's own `dropped` figure
-        // does not include them -- they arrived intact and we threw them
-        // away -- so without this they were loss that no counter held.
-        private long _liveRefusedPayloadSamples;
         private long _livePushGapEvents;
 
         /// <summary>R603/C42 — the live CHART's tail ceiling, named at last.
@@ -973,7 +968,20 @@ namespace Enf.OcsFFT.App.Views
             {
                 _edgeStore.Reset();
                 _edgeStore.Append(words, 0, words.Length);
-                _edgePyramid.Build(_edgeStore);
+                // R696 (LA storage audit M2): counts only. The pyramid's
+                // high/low masks are read by RenderLane, High and Low, and
+                // none of the three has a caller in the product -- the
+                // renderer they exist for was never wired up. DensityProfile,
+                // the one consumer there is, reads the counts alone.
+                //
+                // They are also the expensive half: PaintRun ORs two words
+                // into every bucket of every constant run, O(buckets x runs)
+                // rather than O(edges). Transcribed to C over the audit's own
+                // geometry, skipping them takes the build from 47.45 ms to
+                // 18.87 ms at 5 M samples and 90 % edge density -- 2.52x --
+                // and halves the pyramid's allocation, on a path that runs
+                // on the UI thread for every publish.
+                _edgePyramid.BuildCounts(_edgeStore);
 
                 // R682e (B-2): the edge FIFO, fed by the product. The
                 // scheduler's queue is bounded on purpose -- the board's
@@ -4153,7 +4161,6 @@ namespace Enf.OcsFFT.App.Views
             _liveLaneEdgeSummary = "";
             _lastLiveDecodeScheduleMs = -500;
             _livePushGapSamples = 0L;           // R610: per-run, like the overrun counter
-            _liveRefusedPayloadSamples = 0L;    // R613: same lifetime
             _livePushGapEvents = 0L;
             _lastDecodeMs = 0L;                 // R609: a new run, no history yet
             _liveDecodeNextAllowedMs = 0L;
@@ -5044,11 +5051,19 @@ namespace Enf.OcsFFT.App.Views
             // _livePushGapSamples covers only the PUSH leg, so every loss the
             // R185 poll leg reported was missing from the one number that is
             // supposed to account for loss. _liveStreamOverruns is the figure
-            // that both legs feed, so it is the honest board-reported total --
-            // and the refused payloads have to be added, because the board
-            // cannot know about samples that only this host discarded.
+            // that both legs feed, so it is the honest board-reported total.
+            //
+            // R696: the third term used to be _liveRefusedPayloadSamples, the
+            // host's own refusals. R688 stopped refusing those payloads -- it
+            // keeps the salvaged suffix and marks a seam instead, which is
+            // where 36.3 % of the audit run's delivered samples came back --
+            // and removed the only Interlocked.Add that fed the counter. The
+            // read stayed. A counter with no writer contributes a constant
+            // zero, so INTEGRITY was not WRONG, but it was carrying a term
+            // that could never be anything but zero and a comment claiming it
+            // accounted for discarded samples that no longer exist. Removed
+            // rather than left to read as if it still measured something.
             long missing = System.Threading.Interlocked.Read(ref _liveStreamOverruns)
-                + System.Threading.Interlocked.Read(ref _liveRefusedPayloadSamples)
                 + System.Threading.Interlocked.Read(ref _liveIngestRefused);
             long offered = totalReceived + missing;
             double integrity = offered > 0L ? (100.0 * totalReceived / offered) : 100.0;

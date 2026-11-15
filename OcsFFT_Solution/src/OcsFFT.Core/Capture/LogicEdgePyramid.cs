@@ -72,6 +72,10 @@ namespace Enf.OcsFFT.Core.Capture
         // a transition belongs to exactly one base bucket, so summing a
         // pair of children double-counts nothing.
         private int[][] _counts;
+        /// <summary>True when <see cref="High"/>, <see cref="Low"/> and
+        /// <see cref="RenderLane"/> have data to read. False after
+        /// <see cref="BuildCounts"/> -- see the comment there.</summary>
+        private bool _masksBuilt;
         private long _samples;
         private long _reads;         // the performance oracle's counter
 
@@ -142,10 +146,22 @@ namespace Enf.OcsFFT.Core.Capture
             return _changed[level][bucket];
         }
 
+        private void RequireMasks(string member)
+        {
+            if (!_masksBuilt)
+            {
+                throw new InvalidOperationException(
+                    member + " needs the high/low masks, and this pyramid was "
+                    + "built with BuildCounts, which skips them. Call Build "
+                    + "instead when a renderer actually reads them.");
+            }
+        }
+
         /// <summary>Lanes that were high at any point inside a bucket.</summary>
         public uint High(int level, int bucket)
         {
             RequireLevel(level);
+            RequireMasks("High");
             _reads++;
             return _high[level][bucket];
         }
@@ -154,6 +170,7 @@ namespace Enf.OcsFFT.Core.Capture
         public uint Low(int level, int bucket)
         {
             RequireLevel(level);
+            RequireMasks("Low");
             _reads++;
             return _low[level][bucket];
         }
@@ -166,7 +183,48 @@ namespace Enf.OcsFFT.Core.Capture
         /// the sample count.</summary>
         public void Build(LogicEdgeStore store)
         {
+            BuildCore(store, true);
+        }
+
+        /// <summary>Build the transition COUNTS only, skipping the high and
+        /// low masks.
+        ///
+        /// <para>R696 (LA storage audit M2). The masks are read by
+        /// <see cref="RenderLane"/>, <see cref="High"/> and
+        /// <see cref="Low"/>, and none of those three has a caller in the
+        /// product -- the renderer they were built for was never wired up.
+        /// <c>DensityProfile</c>, the only consumer the product does have,
+        /// reads <c>_counts</c> alone. On the publish path the masks were
+        /// therefore pure overhead, and they are the EXPENSIVE part:
+        /// PaintRun ORs two words into every bucket of every constant run,
+        /// so the work is O(buckets x runs), not O(edges).</para>
+        ///
+        /// <para>Measured over the audit's own geometry -- the level-0 pass
+        /// plus the pairwise merge, transcribed into optimised C:</para>
+        /// <code>
+        ///   5 000 000 samples, 90% density   47.45 ms -> 18.87 ms  (2.52x)
+        ///   5 000 000 samples, 20% density   10.38 ms ->  4.16 ms  (2.49x)
+        ///   2 000 000 samples, 90% density   18.32 ms ->  7.38 ms  (2.48x)
+        ///     262 144 samples, 90% density    2.42 ms ->  0.93 ms  (2.59x)
+        /// </code>
+        /// <para>plus the two jagged mask arrays, half the pyramid's whole
+        /// allocation, freshly allocated on every publish and never
+        /// reused.</para>
+        ///
+        /// <para>This is not a claim that the masks are useless -- it is
+        /// that nothing reads them yet. <see cref="Build"/> still produces
+        /// them, and the three readers say plainly which build they need
+        /// rather than dereferencing null.</para>
+        /// </summary>
+        public void BuildCounts(LogicEdgeStore store)
+        {
+            BuildCore(store, false);
+        }
+
+        private void BuildCore(LogicEdgeStore store, bool withMasks)
+        {
             if (store == null) throw new ArgumentNullException("store");
+            _masksBuilt = withMasks;
             _samples = store.Samples;
             _reads = 0;
             if (_samples <= 0)
@@ -175,6 +233,7 @@ namespace Enf.OcsFFT.Core.Capture
                 _high = null;
                 _low = null;
                 _counts = null;
+                _masksBuilt = false;
                 return;
             }
 
@@ -185,13 +244,21 @@ namespace Enf.OcsFFT.Core.Capture
             for (int n = baseBuckets; n > MinBucketsPerLevel; n = (n + 1) / 2) levels++;
 
             _changed = new uint[levels][];
-            _high = new uint[levels][];
-            _low = new uint[levels][];
             _counts = new int[levels][];
             _changed[0] = new uint[baseBuckets];
-            _high[0] = new uint[baseBuckets];
-            _low[0] = new uint[baseBuckets];
             _counts[0] = new int[baseBuckets];
+            if (withMasks)
+            {
+                _high = new uint[levels][];
+                _low = new uint[levels][];
+                _high[0] = new uint[baseBuckets];
+                _low[0] = new uint[baseBuckets];
+            }
+            else
+            {
+                _high = null;
+                _low = null;
+            }
 
             // Level 0: walk the edges once. Between two edges the word is
             // CONSTANT, so a run paints the same high/low bits into every
@@ -200,7 +267,7 @@ namespace Enf.OcsFFT.Core.Capture
             long cursor = 0;
             foreach (LogicEdge edge in store.ReadEdges())
             {
-                PaintRun(cursor, edge.Sample, word, baseBuckets);
+                if (withMasks) PaintRun(cursor, edge.Sample, word, baseBuckets);
                 int b = (int)(edge.Sample / BaseBucketSamples);
                 if (b >= baseBuckets) b = baseBuckets - 1;
                 _changed[0][b] |= edge.ChangedMask;
@@ -208,7 +275,7 @@ namespace Enf.OcsFFT.Core.Capture
                 word = edge.Word;
                 cursor = edge.Sample;
             }
-            PaintRun(cursor, _samples, word, baseBuckets);
+            if (withMasks) PaintRun(cursor, _samples, word, baseBuckets);
 
             // Higher levels: pairwise OR. Exact, because OR is associative
             // and idempotent — a merged bucket is the same set of bits the
@@ -218,28 +285,37 @@ namespace Enf.OcsFFT.Core.Capture
                 int below = _changed[level - 1].Length;
                 int here = (below + 1) / 2;
                 _changed[level] = new uint[here];
-                _high[level] = new uint[here];
-                _low[level] = new uint[here];
                 _counts[level] = new int[here];
+                if (withMasks)
+                {
+                    _high[level] = new uint[here];
+                    _low[level] = new uint[here];
+                }
                 for (int i = 0; i < here; i++)
                 {
                     int a = i * 2;
                     int b = a + 1;
                     uint c = _changed[level - 1][a];
-                    uint h = _high[level - 1][a];
-                    uint l = _low[level - 1][a];
                     int n2 = _counts[level - 1][a];
                     if (b < below)
                     {
                         c |= _changed[level - 1][b];
-                        h |= _high[level - 1][b];
-                        l |= _low[level - 1][b];
                         n2 += _counts[level - 1][b];
                     }
                     _changed[level][i] = c;
-                    _high[level][i] = h;
-                    _low[level][i] = l;
                     _counts[level][i] = n2;
+                    if (withMasks)
+                    {
+                        uint h = _high[level - 1][a];
+                        uint l = _low[level - 1][a];
+                        if (b < below)
+                        {
+                            h |= _high[level - 1][b];
+                            l |= _low[level - 1][b];
+                        }
+                        _high[level][i] = h;
+                        _low[level][i] = l;
+                    }
                 }
             }
         }
@@ -449,6 +525,7 @@ namespace Enf.OcsFFT.Core.Capture
             if (pixels < 1) throw new ArgumentOutOfRangeException("pixels");
             var columns = new LaneColumn[pixels];
             if (_changed == null || toSample <= fromSample) return columns;
+            RequireMasks("RenderLane");
 
             int level = LevelForWindow(fromSample, toSample, pixels);
             long span = BucketSamples(level);
