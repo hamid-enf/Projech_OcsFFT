@@ -3948,8 +3948,12 @@ static uint16_t port_logic_stream_read(void *ctx, uint16_t *out,
     /* B02/B-9: the logic capture drain, measured where the work is. Only
      * the path that actually moves samples is sampled -- an early return
      * that moved nothing is not a cost, and counting it would drag every
-     * average toward zero and hide the real worst case. */
-    ENF_PROF_END(t0, ENF_PROF_LOGIC_ISR);
+     * average toward zero and hide the real worst case.
+     *
+     * R705c (M-4c): spelled ENF_PROF_LOGIC_DRAIN because that is what it
+     * is. This runs in THREAD context, not an ISR -- see the slot's
+     * comment in enf.h. The index is unchanged; only the word is. */
+    ENF_PROF_END(t0, ENF_PROF_LOGIC_DRAIN);
     return take;
 }
 

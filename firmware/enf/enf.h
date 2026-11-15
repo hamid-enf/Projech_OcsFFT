@@ -153,7 +153,30 @@ extern "C" {
 #define ENF_PROF_FFT           3u   /* B30: one FFT frame                 */
 #define ENF_PROF_DAC_REFILL    4u   /* B30: DAC buffer refill             */
 #define ENF_PROF_PWM_UPDATE    5u   /* B30: PWM/pattern update            */
-#define ENF_PROF_LOGIC_ISR     6u   /* B02: the LA capture ISR            */
+/* R705c (LA acquisition audit M-4c): THIS SLOT IS A MISNOMER, AND THE
+ * NAME CANNOT CHANGE.
+ *
+ * It is decoded BY INDEX on the host and pinned as an ABI by
+ * mirror_r682_profile_wire.py, so renaming it would break a wire to fix
+ * a word. The word is wrong all the same: there is NO LA capture ISR in
+ * this tree. An exhaustive grep over firmware/ finds zero hits for
+ * HAL_DMA_RegisterCallback, XferCpltCallback, DMA2_Stream4_IRQHandler
+ * and MultiBufferStart_IT -- the logic DMA runs free in circular mode
+ * and nothing interrupts on it.
+ *
+ * What this slot actually brackets is port_logic_stream_read(), the RLE
+ * drain, running in THREAD context from the main while(1) via the
+ * control plane. So it cannot show LA interrupt latency, because there
+ * is none to show, and a reader who budgets "the ISR" against it is
+ * measuring the wrong thing: the drain's cost is bounded by how often
+ * the main loop gets to it, not by an interrupt's deadline.
+ *
+ * Read it as ENF_PROF_LOGIC_DRAIN. The alias below says so in code. */
+#define ENF_PROF_LOGIC_ISR     6u   /* B02: the LA drain, THREAD context  */
+/* R705c: the honest name for slot 6. Same index -- this is a second
+ * spelling, not a second site -- so new code can say what it means
+ * without touching the host's by-index decode. */
+#define ENF_PROF_LOGIC_DRAIN   ENF_PROF_LOGIC_ISR
 #define ENF_PROF_CTL_DISPATCH  7u   /* B30: one control frame, end to end */
 /* The bracket measuring ITSELF. Every number above includes the cost of
  * the two CYCCNT reads and the ENF_ProfAdd around it; this site is an

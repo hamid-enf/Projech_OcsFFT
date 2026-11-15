@@ -122,9 +122,14 @@ it" is.
 - `ENF_TAG_LOGIC_RATE` (`0x50`, u32 S/s) and `ENF_TAG_LOGIC_DEPTH`
   (`0x51`, u32 samples) — is depth validated on the firmware side
   against what the board can actually hold, or trusted from the host?
-- The capture ISR is profiled as `ENF_PROF_LOGIC_ISR` (slot 6). At
-  20 MS/s (`MaxPerfRateHz`), what is the ISR budget and does it hold?
-  An ISR that overruns drops samples silently.
+- Slot 6 is named `ENF_PROF_LOGIC_ISR`, and **the name is wrong** —
+  corrected here after the audit's own M-4 established it. There is no
+  LA capture ISR: the logic DMA runs free in circular mode and nothing
+  interrupts on it. The slot brackets `port_logic_stream_read()`, the
+  RLE drain, in **thread** context. Ask the right question of it: the
+  drain is bounded by how often the main loop reaches it, not by an
+  interrupt deadline, so at 20 MS/s compare the drain's period against
+  the ring's 3.28 ms of depth — not against an ISR budget.
 - Rate presets claim to divide the 240 MHz TIM4 clock with **zero
   remainder** (`LogicLaws.cs:29-33`). Verify every preset in the
   ladder. A non-integer divisor means the real sample rate differs

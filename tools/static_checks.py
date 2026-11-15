@@ -21039,6 +21039,56 @@ def check_r705b_pair_ceiling_mirror():
     return problems
 
 
+def check_r705c_prof_slot6_mirror():
+    """RUN the slot-6 mirror (LA acquisition M-4c).
+
+    M-4(c): "ENF_PROF_LOGIC_ISR (profiler slot 6) is a MISNOMER: it
+    measures the RLE pump running in the main while(1), so the profiler
+    cannot show LA interrupt latency, because there is none." True. The
+    mirror reproduces the absence (zero hits across firmware/ for
+    HAL_DMA_RegisterCallback, XferCpltCallback, DMA2_Stream4_IRQHandler
+    and MultiBufferStart_IT) and the placement (the one ENF_PROF_END for
+    slot 6 sits inside port_logic_stream_read, thread context).
+
+    The name itself cannot change: slot names are decoded by INDEX on the
+    host and pinned as an ABI by mirror_r682_profile_wire. So R705c adds
+    ENF_PROF_LOGIC_DRAIN as a second SPELLING of the same index, uses it
+    at the bracket, and corrects the slot comment and the audit prompt
+    that asked for an ISR budget which cannot exist.
+
+    Two things make this mirror worth running rather than reading. Its
+    absence grep must strip comments, because R705c's own enf.h comment
+    names all four ISR symbols in order to say they are absent -- the
+    mirror asserts that trap is live. And section E holds the regression
+    this round caused: the pre-existing R682 bracket check grepped for
+    "ENF_PROF_LOGIC_ISR)" and went red when the bracket was respelled. It
+    now accepts either spelling, and the mirror checks that loosening it
+    did not blind it to a DELETED bracket.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r705c_prof_slot6.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r705c_prof_slot6.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "ISR_SYMBOLS" not in body or "strip_c_comments(read(path))" not in body:
+        problems.append("the slot-6 mirror stopped stripping comments before "
+                        "its absence grep, which would make R705c's own "
+                        "explanatory comment disprove the absence it records")
+    if "def enclosing_function" not in body:
+        problems.append("the slot-6 mirror stopped proving WHICH function "
+                        "the bracket sits in, which is the whole of M-4c")
+    if "if not any(" not in body:
+        problems.append("the slot-6 mirror stopped checking that the "
+                        "loosened R682 bracket gate can still fail")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r705c_prof_slot6 must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -21232,11 +21282,18 @@ def check_r682_the_bracket_measures_itself():
     if "ENF_PROF_END(t0, ENF_PROF_BRACKET_OVERHEAD)" not in p:
         problems.append("the empty bracket is no longer sampled, so every "
                         "number silently carries an unsubtractable overhead")
-    for site, why in (("ENF_PROF_STREAM_SEND", "the UDP hand-off (B30)"),
-                      ("ENF_PROF_STREAM_COPY", "the payload copy (A-FW-06)"),
-                      ("ENF_PROF_FFT", "the FFT frame (B30)"),
-                      ("ENF_PROF_LOGIC_ISR", "the logic drain (B02/B-9)")):
-        if ("%s)" % site) not in p:
+    # R705c (M-4c): slot 6 has two spellings for ONE index. The ABI name
+    # ENF_PROF_LOGIC_ISR is pinned by the wire mirror and cannot change;
+    # ENF_PROF_LOGIC_DRAIN is the honest alias the port now uses, because
+    # that bracket runs in thread context and there is no LA ISR at all.
+    # Either spelling proves the site is still measured; neither being
+    # present means the drain went unbracketed.
+    for sites, why in (((("ENF_PROF_STREAM_SEND",)), "the UDP hand-off (B30)"),
+                       ((("ENF_PROF_STREAM_COPY",)), "the payload copy (A-FW-06)"),
+                       ((("ENF_PROF_FFT",)), "the FFT frame (B30)"),
+                       ((("ENF_PROF_LOGIC_DRAIN", "ENF_PROF_LOGIC_ISR")),
+                        "the logic drain (B02/B-9, slot 6)")):
+        if not any(("%s)" % site) in p for site in sites):
             problems.append("%s is no longer measured" % why)
     return problems
 
@@ -53793,6 +53850,8 @@ CHECKS.extend([
      check_r705_block_samples_mirror),
     ("R705b (LA m-6): one asserted name for the STREAM_READ pair ceiling",
      check_r705b_pair_ceiling_mirror),
+    ("R705c (LA M-4c): profiler slot 6 is a drain, not an ISR",
+     check_r705c_prof_slot6_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),
