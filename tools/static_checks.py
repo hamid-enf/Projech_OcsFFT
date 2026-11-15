@@ -21715,6 +21715,65 @@ def check_r706_prefix_read_equals_prefix_kept():
     return problems
 
 
+def check_r707_hint_wall_mirror():
+    """RUN the status-line mirror (his catch: the LIVE text wall).
+
+    He sent seven stacked "Decoded 1 instance(s) ... sweep: 2 of 2 windows
+    this pass" blocks behind one live-capture caveat, and said they "become
+    so many that they take over the whole page".
+
+    Those seven were seven successive decode passes, not seven messages.
+    RunDecodersCore snapshotted HintBase from HintText.Text; ApplyDecodePass
+    wrote HintBase + the pass summary back into that same control; the
+    auto-decode timer ran every 200 ms. So from the second pass onward the
+    base WAS the previous pass's output, and the line grew without bound --
+    3 575 characters a second, about 215 000 characters and 1 950 wrapped
+    lines after one minute of Live, re-measured by WPF on the UI thread at
+    5 Hz. The chart was pushed off the bottom of the window by a string.
+
+    D-3 banned this class once, when the wall was BuildInfo.Tag; check #256
+    still holds the line against the static form. It came back dynamic,
+    which is why the mirror EXECUTES 300 passes of both the old control
+    flow and the new one rather than reading the source and agreeing with
+    it, and why it keeps a truncating 'fix' as a counter-case: capping the
+    tail would leave the reader mid-sentence and still re-flow four
+    thousand characters five times a second. The growth was the bug.
+
+    The mirror also holds the part that is easy to get wrong in the other
+    direction. The caveats are not deleted -- a decoder that qualifies its
+    own answer is doing the one thing this product insists on. They move to
+    a drawer that is shut by default, folded only where identical, with the
+    standing hint labelled as what it is, and the COUNT in the headline
+    where it cannot be scrolled away. An error is not a caveat and stays on
+    the line.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r707_hint_wall.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r707_hint_wall.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def shipped_before_r707" not in body or "def shipped_after_r707" not in body:
+        problems.append("the status-line mirror must EXECUTE both control "
+                        "flows; reading the source and agreeing with it "
+                        "would not have caught a growth that is invisible "
+                        "in any single pass")
+    if "def naive_cap" not in body:
+        problems.append("the status-line mirror lost its counter-case; "
+                        "without it, section B proves only that a constant "
+                        "is constant")
+    if "SUMMARY_BEFORE" not in body or "SUMMARY_AFTER" not in body:
+        problems.append("the two models must not share a summary string -- "
+                        "the advisories WERE the status line before this "
+                        "round and are in the drawer after it, and a mirror "
+                        "that uses one string for both hides half the fix")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=300)
+    if run.returncode != 0:
+        problems.append("mirror_r707_hint_wall must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -54517,6 +54576,8 @@ CHECKS.extend([
      check_r705m_publish_census_split_mirror),
     ("R706 (his self-test): a stream prefix read == kept == resume",
      check_r706_prefix_read_equals_prefix_kept),
+    ("R707 (his catch): the LA status line stops growing; caveats get a drawer",
+     check_r707_hint_wall_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

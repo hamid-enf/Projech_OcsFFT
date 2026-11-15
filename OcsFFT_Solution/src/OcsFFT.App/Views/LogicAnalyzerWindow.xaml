@@ -377,8 +377,43 @@
              carries the round Id; the thousand-word Tag paragraph lives in the
              session provenance and the self-test header, never in a UI hint
              (nine windows carried the wall; check #256 bans the class). -->
-        <TextBlock x:Name="HintText" DockPanel.Dock="Top" Margin="0,3,0,0" FontSize="11" TextWrapping="Wrap"
-                   Foreground="{DynamicResource Brush.TextDim}" />
+        <!-- R707 (his catch, the SECOND kind of wall): D-3 killed a STATIC
+             wall and the status line then grew a LIVE one. RunDecodersCore
+             snapshots HintBase from HintText.Text, ApplyDecodePass writes
+             HintBase + the pass summary back into it, and the auto-decode
+             timer runs every 200 ms — so each pass re-read the previous
+             pass's output as its own preamble and the line grew by about
+             3 575 characters a second, forever. One minute of Live is
+             ~215 000 characters and ~1 950 wrapped lines, re-measured by
+             WPF on the UI thread at 5 Hz: the chart gets pushed off the
+             window and the duty gate R609 exists to protect is spent on
+             text layout.
+
+             Three things changed. The accumulation is cut at the root (the
+             applier's own output is never mistaken for a base again). The
+             caveats move into a drawer that is SHUT by default, keeping a
+             visible count in the headline — they are not deleted, because
+             a decoder that qualifies its answer is doing the one thing this
+             product insists on. And HintText gains a CEILING: whatever any
+             of the 147 assignments in this window puts there, the layout
+             below it cannot move again. -->
+        <DockPanel DockPanel.Dock="Top" Margin="0,3,0,0">
+            <Button x:Name="HintNotesButton" DockPanel.Dock="Right" Margin="6,0,0,0"
+                    Padding="7,0" FontSize="10" MinWidth="86" VerticalAlignment="Top"
+                    Visibility="Collapsed" Click="OnToggleHintNotesR707"
+                    ToolTip="Show or hide the notes for the most recent decode pass — the decoders' own caveats, the capture-state note and the spike census. Nothing here is discarded or shortened; it is kept out of the status line so it cannot push the chart down the window." />
+            <ScrollViewer x:Name="HintScroll" MaxHeight="32" Focusable="False"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <TextBlock x:Name="HintText" FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextDim}" />
+            </ScrollViewer>
+        </DockPanel>
+        <ScrollViewer x:Name="HintNotesScroll" DockPanel.Dock="Top" Margin="0,2,0,0"
+                      MaxHeight="128" Visibility="Collapsed" Focusable="False"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <TextBlock x:Name="HintNotesText" FontSize="11" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Brush.TextDim}" />
+        </ScrollViewer>
 
         <!-- D-3 (his order: «دیکودر رو بیاریم سمت راست صفحه» — the scope's right-dock pattern):
              the toolbar keeps only the row that READS the chart (the A/B

@@ -353,6 +353,34 @@ namespace Enf.OcsFFT.App.Views
         private int _decodeGeneration;
         private bool _decodeInFlight;
         private long _decodeDroppedPasses;
+        /// <summary>R707 (his catch): the standing hint a decode pass
+        /// prefixes itself to \u2014 and the exact text this window last
+        /// wrote into HintText itself.
+        ///
+        /// RunDecodersCore used to take the base straight from
+        /// HintText.Text. ApplyDecodePass writes its own output back into
+        /// HintText, and the auto-decode timer fires every 200 ms, so from
+        /// the second pass onward the "base" WAS the previous pass's
+        /// output: the line grew by about 3 575 characters a second for as
+        /// long as Live ran (one minute is ~215 000 characters and ~1 950
+        /// wrapped lines), with WPF re-measuring all of it on the UI thread
+        /// at 5 Hz. That is what pushed the chart off the bottom of his
+        /// window \u2014 the seven stacked "Decoded 1 instance(s)" blocks
+        /// in his report are seven successive passes, not seven messages.
+        ///
+        /// The fix is to know our OWN handwriting. If HintText still holds
+        /// exactly what the last pass put there, nothing else has spoken
+        /// and the base is the one we already had; if the text differs,
+        /// some other call site set it and THAT is the new base. No other
+        /// call site had to learn a new rule, which matters when 147 of
+        /// them assign HintText.Text.</summary>
+        private string _hintBaseR707 = string.Empty;
+        private string _hintWrittenByPassR707;
+        /// <summary>R707: whether the notes drawer is open. Remembered
+        /// across passes \u2014 a reader who opened it is reading it, and a
+        /// live decode that slammed it shut every 200 ms would be worse
+        /// than the wall it replaced.</summary>
+        private bool _hintNotesOpenR707;
         /// <summary>R666 (A-PC-03): where the resumable sweep continues —
         /// DeepDecodePlanner.BuildSweep's cursor, so successive passes
         /// decode the WHOLE record instead of one bounded window over and
@@ -7834,7 +7862,9 @@ namespace Enf.OcsFFT.App.Views
                 Plan = decodePlan,
                 LiveTimeOffset = liveTimeOffset,
                 LiveSnapshot = liveSnapshot,
-                HintBase = HintText.Text
+                // R707: the standing hint, never this window's own echo of
+                // the pass before it. See _hintBaseR707.
+                HintBase = CurrentHintBaseR707()
             };
             int instanceSlot = 0;
             foreach (DecoderInstanceCfg inst in _instances)
@@ -7967,6 +7997,13 @@ namespace Enf.OcsFFT.App.Views
             var bitBands = new List<LaneBand>();
             var timeline = new List<KeyValuePair<string, DecoderResult>>();
             var summary = new StringBuilder();
+            // R707: the ADVISORY half of a pass has its own home now. A
+            // decoder that qualifies its own answer is doing the thing this
+            // product insists on, so every one of these strings is kept
+            // verbatim and in full \u2014 what changes is that they stop
+            // being concatenated into a status line two lines tall. An
+            // ERROR is not an advisory and stays in the headline below.
+            var notes = new List<string>();
             int okCount = 0;
             int failCount = 0;
             int colorIndex = 0;
@@ -8100,8 +8137,7 @@ namespace Enf.OcsFFT.App.Views
                 // silent garbage decode and never a failed instance).
                 foreach (string warning in result.Warnings)
                 {
-                    summary.Append(decoder.Name).Append(" (!) ").Append(warning)
-                        .Append(" · ");
+                    notes.Add(decoder.Name + " (!) " + warning);
                 }
                 Color color = InstancePalette[colorIndex % InstancePalette.Length];
                 colorIndex++;
@@ -8137,7 +8173,7 @@ namespace Enf.OcsFFT.App.Views
                         true, bandTrack));
                 }
                 if (result.Annotations.Count > perInstanceBudget || result.BitAnnotations.Count > perInstanceBudget)
-                    summary.Append(decoder.Name).Append(" (!) chart guides capped per instance; decoded rows are intact · ");
+                    notes.Add(decoder.Name + " (!) chart guides capped per instance; decoded rows are intact");
                 summary.Append(decoder.Name).Append(' ')
                     .Append(result.Rows.Count.ToString("N0", CultureInfo.InvariantCulture))
                     .Append(" rows · ");
@@ -8207,14 +8243,21 @@ namespace Enf.OcsFFT.App.Views
                     decodeCapture.LaneCount, LogicSpikeCensus.DefaultMaxSpikeSamples);
                 if (spikes.TotalSpikes > 0)
                 {
-                    summary.Append(LogicSpikeCensus.Describe(
-                        spikes, LogicSpikeCensus.DefaultMaxSpikeSamples)).Append(" \u00b7 ");
+                    notes.Add(LogicSpikeCensus.Describe(
+                        spikes, LogicSpikeCensus.DefaultMaxSpikeSamples));
                 }
             }
             ApplyDecoderGuideOptions();
             LaneChart.SetDecoderBands(allBands);
             RebuildTimeline(timeline, liveSnapshot ? decodeCapture : null);
             RefreshPageSummary();   // R123: the selected page's summary re-reads its own result
+            // R707: fold the duplicates (several instances of one decoder
+            // raise the same caveat) and park them in the drawer. The count
+            // comes back so the headline can carry it where it cannot be
+            // missed: a caveat the reader cannot SEE is a caveat this
+            // product is not allowed to have, and the count is the part
+            // that is never folded, never trimmed and never scrolled away.
+            int noteCount = PublishHintNotesR707(pass.HintBase, notes);
             string passSummary = "Decoded " + okCount.ToString(CultureInfo.InvariantCulture)
                 + " instance(s)" + (failCount > 0 ? " · " + failCount.ToString(CultureInfo.InvariantCulture) + " error(s)" : "")
                 + (offLaneSkips > 0
@@ -8228,13 +8271,21 @@ namespace Enf.OcsFFT.App.Views
                       + " samples at " + FormatRate((int)decodeCapture.SampleRateHz)
                     : "")
                 + " (one band colour per instance; errors stay red)"
-                + DescribeDecodeSweep(pass);
+                + DescribeDecodeSweep(pass)
+                + (noteCount > 0
+                    ? "  \u00b7  \u26a0 " + noteCount.ToString(CultureInfo.InvariantCulture)
+                      + (noteCount == 1 ? " note" : " notes") + " \u2014 button at right"
+                    : "");
             // R666 (A-PC-03): the pass that just landed owns the hint. The
             // callers used to print the return value; an answer that
             // arrives later has to print itself.
-            HintText.Text = string.IsNullOrEmpty(pass.HintBase)
-                ? passSummary
-                : pass.HintBase + "  \u00b7  " + passSummary;
+            // R707: the headline is the ANSWER. The standing capture
+            // caveat used to be concatenated in front of it, so on a live
+            // run the reader's first lines were a paragraph that had not
+            // changed since the capture began and the answer sat below the
+            // fold; it is the drawer's first entry now, and labelled.
+            HintText.Text = passSummary;
+            RememberHintWrittenByPassR707();
             // R609's duty gate measured the wrong thing the moment the
             // decode left this thread. What it must bound is UI-THREAD
             // occupancy, and that is exactly this method.
@@ -8247,6 +8298,106 @@ namespace Enf.OcsFFT.App.Views
                 _lastDecodeCompletedMs = _liveClock.ElapsedMilliseconds;
             }
             _liveDecodePending = false;
+        }
+
+        /// <summary>R707: the standing hint a pass prefixes itself to.
+        ///
+        /// If HintText still holds exactly what the last pass wrote then
+        /// nothing else has spoken since, and the base is the one we
+        /// already had. Otherwise some other call site has set the hint
+        /// \u2014 a rate change, a refusal, a Fit \u2014 and that text is
+        /// the new base.</summary>
+        private string CurrentHintBaseR707()
+        {
+            if (HintText == null) return string.Empty;
+            string shown = HintText.Text ?? string.Empty;
+            if (_hintWrittenByPassR707 != null
+                && string.Equals(shown, _hintWrittenByPassR707, StringComparison.Ordinal))
+            {
+                return _hintBaseR707;
+            }
+            _hintBaseR707 = shown;
+            return shown;
+        }
+
+        /// <summary>R707: record what WE put on screen, so the next pass
+        /// can tell our handwriting from somebody else's.</summary>
+        private void RememberHintWrittenByPassR707()
+        {
+            _hintWrittenByPassR707 = HintText == null ? null : HintText.Text;
+        }
+
+        /// <summary>R707: publish the pass's notes into the drawer, and
+        /// return how many distinct ones there are.
+        ///
+        /// Nothing is dropped, truncated or paraphrased. Identical notes
+        /// \u2014 the same caveat raised by several instances of one
+        /// decoder \u2014 are folded with a count rather than repeated,
+        /// and that is the only reduction performed here.
+        ///
+        /// The drawer says what it belongs to. Other call sites go on
+        /// writing the status line whenever they like, so the headline can
+        /// move on to a Fit or a rate change while these notes are still
+        /// the last decode's; labelling them is cheaper than clearing them
+        /// from 147 places, and more honest than leaving them
+        /// unattributed.</summary>
+        private int PublishHintNotesR707(string captureNote, List<string> notes)
+        {
+            if (HintNotesText == null || HintNotesButton == null || HintNotesScroll == null)
+            {
+                return 0;   // InitializeComponent has not built the tree yet
+            }
+            var distinct = new List<string>();
+            var repeats = new List<int>();
+            if (!string.IsNullOrEmpty(captureNote))
+            {
+                distinct.Add("before this decode \u2014 " + captureNote);
+                repeats.Add(1);
+            }
+            if (notes != null)
+            {
+                foreach (string note in notes)
+                {
+                    if (string.IsNullOrEmpty(note)) continue;
+                    int at = distinct.IndexOf(note);
+                    if (at >= 0) repeats[at]++;
+                    else { distinct.Add(note); repeats.Add(1); }
+                }
+            }
+            var text = new StringBuilder();
+            if (distinct.Count > 0)
+            {
+                text.Append("notes from the most recent decode pass:");
+                for (int i = 0; i < distinct.Count; i++)
+                {
+                    text.Append('\n').Append("\u2022 ").Append(distinct[i]);
+                    if (repeats[i] > 1)
+                    {
+                        text.Append("   (\u00d7")
+                            .Append(repeats[i].ToString(CultureInfo.InvariantCulture))
+                            .Append(')');
+                    }
+                }
+            }
+            HintNotesText.Text = text.ToString();
+            HintNotesButton.Content = distinct.Count == 1
+                ? "1 note"
+                : distinct.Count.ToString(CultureInfo.InvariantCulture) + " notes";
+            HintNotesButton.Visibility = distinct.Count > 0
+                ? Visibility.Visible : Visibility.Collapsed;
+            HintNotesScroll.Visibility = distinct.Count > 0 && _hintNotesOpenR707
+                ? Visibility.Visible : Visibility.Collapsed;
+            return distinct.Count;
+        }
+
+        /// <summary>R707: the drawer's latch.</summary>
+        private void OnToggleHintNotesR707(object sender, RoutedEventArgs e)
+        {
+            _hintNotesOpenR707 = !_hintNotesOpenR707;
+            if (HintNotesScroll == null || HintNotesText == null) return;
+            HintNotesScroll.Visibility =
+                _hintNotesOpenR707 && !string.IsNullOrEmpty(HintNotesText.Text)
+                    ? Visibility.Visible : Visibility.Collapsed;
         }
 
         /// <summary>R666 (A-PC-03): the sweep sentence — how much of the

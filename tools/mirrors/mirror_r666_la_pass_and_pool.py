@@ -119,8 +119,21 @@ check("3k", "offLaneSkips++" in applier and "skipped (its pins are switched off 
       "R174.2's off-lane skip survived the move")
 check("3l", "_lastDecodeMs = Math.Max(0L, _liveClock.ElapsedMilliseconds - applyStartMs);" in applier,
       "R609's duty gate now measures the UI-thread half, which is the thing it exists to bound")
-check("3m", "HintText.Text = string.IsNullOrEmpty(pass.HintBase)" in applier,
-      "an answer that arrives later prints itself instead of being returned to a caller that is gone")
+# R707 re-point. This law is "an answer that arrives later PRINTS ITSELF" --
+# ApplyDecodePass owns the hint, rather than returning a string to a caller
+# that has already gone. R707 did not touch that; it changed WHAT is
+# printed. The old spelling concatenated pass.HintBase in front of the
+# summary, and because RunDecodersCore took HintBase from HintText.Text --
+# the very control this line overwrites -- each pass re-read the previous
+# pass's output as its own preamble and the status line grew about 3 575
+# characters a second for as long as Live ran. The base now comes from
+# CurrentHintBaseR707() and goes to the notes drawer; the headline is the
+# answer. Both halves are pinned below, so the law cannot be satisfied by a
+# method that prints nothing, and the growth cannot come back unnoticed.
+check("3m", "HintText.Text = passSummary;" in applier
+      and "PublishHintNotesR707(pass.HintBase, notes)" in applier
+      and "HintBase = HintText.Text" not in runner,
+      "an answer that arrives later prints itself instead of being returned to a caller that is gone -- and it prints its OWN answer, not its own answer appended to the last one (R707)")
 
 check("3n", "public static DeepDecodePlan BuildSweep(" in plan,
       "the planner can resume")
