@@ -266,8 +266,16 @@ check(buffered_loader(payload, 300, 0) != forgot_carry,
 # ---------------------------------------------------------------- F
 print("\n--- F. what M9 also worried about, and what is left ---")
 
-check("if (wordsCount <= 0 || wordsCount > MaxLaWords)" in src,
-      "wordsCount is refused outside the ceiling BEFORE any allocation")
+ceiling_check_at = code.find("if (wordsCount <= 0 || wordsCount > MaxLaWords)")
+words_alloc_at = code.find("var words = new uint[wordsCount];")
+check(ceiling_check_at > 0 and words_alloc_at > 0
+      and ceiling_check_at < words_alloc_at,
+      "wordsCount is refused outside the ceiling BEFORE the uint[] is "
+      "allocated -- asserted by position, because §8.1 names the reorder "
+      "as the way this turns Critical: 'reordering :205 after them turns "
+      "both into silent negative-length BlockCopy arguments with no "
+      "other guard in the path'",
+      "ceiling at %d, allocation at %d" % (ceiling_check_at, words_alloc_at))
 m = re.search(r"public const long MaxLaWords = (\d+) \* (\d+) \* (\d+);", src)
 ceiling = (int(m.group(1)) * int(m.group(2)) * int(m.group(3))) if m else 0
 check(ceiling == 50000000, "MaxLaWords is 50 000 000", repr(ceiling))
