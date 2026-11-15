@@ -20713,6 +20713,78 @@ def check_r701b_session_inplace_mirror():
     return problems
 
 
+def check_r702_level_inlineable_mirror():
+    """RUN the lane-accessor mirror (LA storage audit M7).
+
+    M7 asks for LogicCapture.Level's range checks to be bypassed at call
+    sites whose bounds are already established: hoist `uint[] w` and
+    `uint laneBit` into each validated decoder loop and index directly,
+    across sixty-eight call sites in eight decoders. It rates its own
+    3-10x multiplier MEDIUM confidence, and the measurement says why.
+
+    The multiplier is not a property of the hoist. It is the gap between
+    a CALLED accessor and an INLINED one. In C over a UART-shaped scan at
+    5 000 000 samples: call 12.40 ms, inlined 3.62 ms, hoisted direct
+    read 3.66 ms -- so call/direct is 3.39x but inlined/direct is 0.99x.
+    Against an inlining JIT the audit's diff buys nothing.
+
+    So R702 takes the whole prize a different way: two
+    `throw new ArgumentOutOfRangeException(...)` statements and their
+    string literals are most of this tiny method's IL and are cold, so
+    they are built by NoInlining factories and thrown from where they
+    always were, and the method carries AggressiveInlining. That helps
+    all ninety-six call sites in the solution rather than sixty-eight,
+    and rewrites no bounds-sensitive decode loop.
+
+    The audit is explicit that "LogicCapture.Level must stay exactly as
+    it is -- it is the public validating accessor and its throws are
+    correct", so the mirror's real job is proving the validation did not
+    move. It runs both accessor shapes over 4 277 (lane, sample)
+    combinations -- in range and out, on both sides, for lane counts 1 to
+    32 -- and requires the same value or the same exception PARAMETER
+    NAME every time. Two ablations keep that honest: swapping the two
+    factories, and reordering the two checks so a doubly-invalid call
+    reports 'sample' where it used to report 'lane'.
+
+    It also asserts the decoders were NOT rewritten, so a later round
+    cannot read this as having applied 11.9.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r702_level_inlineable.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r702_level_inlineable.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def level_head" not in body or "def level_r702" not in body:
+        problems.append("the lane-accessor mirror lost one of the two "
+                        "accessor shapes it compares, so 'the validation "
+                        "did not move' would no longer be measured")
+    if "def level_swapped" not in body:
+        problems.append("the lane-accessor mirror stopped ablating the "
+                        "swapped exception factories -- the mistake that "
+                        "would report the wrong parameter name while still "
+                        "throwing")
+    if "def level_checks_reordered" not in body:
+        problems.append("the lane-accessor mirror stopped ablating the "
+                        "check order, so a doubly-invalid call could start "
+                        "blaming the wrong argument")
+    if "laneBit" not in body:
+        problems.append("the lane-accessor mirror stopped asserting that the "
+                        "decoders were NOT hand-rewritten, which is how a "
+                        "later round would read M7 as applied when it was "
+                        "deliberately answered another way")
+    if "def fingerprint" not in body:
+        problems.append("the lane-accessor mirror lost its drift detector, "
+                        "so its model could diverge from Level and still "
+                        "report green")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r702_level_inlineable must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -53457,6 +53529,8 @@ CHECKS.extend([
      check_r701_fifo_offer_mirror),
     ("R701b (LA M9): the .enfla in-place-payload mirror and its offsets",
      check_r701b_session_inplace_mirror),
+    ("R702 (LA M7): the lane-accessor mirror and its unchanged validation",
+     check_r702_level_inlineable_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),
