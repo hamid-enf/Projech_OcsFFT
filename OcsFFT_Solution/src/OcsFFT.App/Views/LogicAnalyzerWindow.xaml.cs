@@ -6378,7 +6378,8 @@ namespace Enf.OcsFFT.App.Views
         /// slice can never disagree with the plan that produced it. An
         /// explicit empty seam array is the honest statement "this slice is
         /// contiguous" — null would mean "fall back to uniform seams".</summary>
-        private static LogicCapture SliceCapture(LogicCapture source, long start, long end)
+        private static LogicCapture SliceCapture(LogicCapture source, long start, long end,
+            SliceBuffers buffers)
         {
             if (source == null) return null;
             if (start < 0L) start = 0L;
@@ -6386,7 +6387,14 @@ namespace Enf.OcsFFT.App.Views
             long length = end - start;
             if (length < 2L) return null;
             if (start == 0L && length == source.SampleCount) return source;
-            var words = new uint[length];
+            // R699 (M5): the window's samples go into a buffer this pass has
+            // already paid for. Take() returns an array of EXACTLY this
+            // length, so Words.Length still equals SampleCount and nothing
+            // downstream can observe the reuse. A null cache means "allocate",
+            // which keeps every other caller and the tests unchanged.
+            uint[] words = buffers != null
+                ? buffers.Take((int)length)
+                : new uint[length];
             Array.Copy(source.Words, (int)start, words, 0, (int)length);
             int[] absolute = LogicFilter.BuildSeamIndexArray(source.SampleCount,
                 source.SegmentLength, source.SegmentOffset, source.SegmentStarts);
@@ -6421,7 +6429,8 @@ namespace Enf.OcsFFT.App.Views
         private DecoderResult DecodePlanned(IDecoder decoder, ParallelBusDecoder parallel,
             SpiDecoder liveSpi, LogicCapture capture, DecoderConfig config,
             bool[] availableLanes, DeepDecodePlan plan,
-            out int windowsRun, out int guardLengthFrames)
+            out int windowsRun, out int guardLengthFrames,
+            SliceBuffers buffers)
         {
             windowsRun = 1;
             guardLengthFrames = 0;
@@ -6466,7 +6475,7 @@ namespace Enf.OcsFFT.App.Views
                 // A window that owns nothing can only duplicate a neighbour's
                 // rows; the planner never emits one, and this says so.
                 if (win.OwnedLength <= 0L) continue;
-                LogicCapture slice = SliceCapture(capture, win.Start, win.End);
+                LogicCapture slice = SliceCapture(capture, win.Start, win.End, buffers);
                 if (slice == null) continue;
                 DecoderResult part = InvokeDecoder(decoder, parallel, liveSpi, slice,
                     config, availableLanes);
@@ -7342,6 +7351,72 @@ namespace Enf.OcsFFT.App.Views
         /// the UI. Every field is read from a control or an instance on the
         /// UI thread and is plain data by the time the worker sees it —
         /// that is the worker-purity rule, written as a type.</summary>
+        /// <summary>R699 (LA storage audit M5): the decode pass's slice
+        /// buffers.
+        ///
+        /// <para>SliceCapture copied each planner window into a freshly
+        /// allocated uint[]. At the shipped constants that array is 4 MiB --
+        /// DefaultWindowSamples is 1&lt;&lt;20 and a sample is four bytes --
+        /// which is far above the 85 000-byte threshold, so every one of them
+        /// is a Large Object Heap allocation. A 5 000 000-sample record plans
+        /// six windows, and the pass runs one job per configured decoder
+        /// instance, so the garbage scales as instances x windows: eighteen
+        /// instances is 108 LOH objects, about 432 MiB, for a single decode
+        /// pass. Gen-2 collections suspend every thread, including the
+        /// capture drain -- the exact failure this file's R666 comment was
+        /// written to prevent for the live tail buffer.</para>
+        ///
+        /// <para>WHY TWO SLOTS AND NOT A POOL. The planner's windows are one
+        /// length, except the last, which is the remainder. Two slots
+        /// therefore hold the whole working set, and -- unlike a general
+        /// pool -- the memory this can retain is provably two arrays, so the
+        /// fix cannot itself become a leak.</para>
+        ///
+        /// <para>WHY EXACT LENGTHS. LogicCapture derives SampleCount from
+        /// Words.Length, so a buffer longer than its window would silently
+        /// add samples to the capture. Take() therefore matches on exact
+        /// length and never hands back an oversized array: the capture's
+        /// contract is unchanged, and no caller, export or decoder can tell
+        /// a reused buffer from a fresh one.</para>
+        ///
+        /// <para>WHY THIS IS SAFE. A reused buffer is only sound if the
+        /// capture built on it does not outlive the next Take(). It cannot:
+        /// jobs run sequentially in one Task.Run, DecodePlanned uses each
+        /// slice inside a single loop iteration, DecoderResult carries rows
+        /// and strings but no sample array, and no decoder has a field that
+        /// could hold one -- IDecoder.cs states it outright, "a decoder is a
+        /// pure function of (LogicCapture, DecoderConfig)". That sentence is
+        /// what this change spends, so static_checks enforces it rather than
+        /// trusting it.</para></summary>
+        private sealed class SliceBuffers
+        {
+            private uint[] _recent;
+            private uint[] _older;
+            public int Allocated;
+            public int Reused;
+
+            public uint[] Take(int length)
+            {
+                if (_recent != null && _recent.Length == length)
+                {
+                    Reused++;
+                    return _recent;
+                }
+                if (_older != null && _older.Length == length)
+                {
+                    uint[] hit = _older;
+                    _older = _recent;
+                    _recent = hit;
+                    Reused++;
+                    return hit;
+                }
+                _older = _recent;
+                _recent = new uint[length];
+                Allocated++;
+                return _recent;
+            }
+        }
+
         private sealed class DecodePassJob
         {
             public DecoderInstanceCfg Instance;
@@ -7629,6 +7704,11 @@ namespace Enf.OcsFFT.App.Views
             _decodeInFlight = true;
             System.Threading.Tasks.Task.Run(delegate
             {
+                // R699 (M5): ONE set of slice buffers for the whole pass, not
+                // per job. The jobs run one after another on this thread, so
+                // the eighteenth decoder reuses the same two arrays the first
+                // one did: the pass allocates twice instead of 108 times.
+                var sliceBuffers = new SliceBuffers();
                 for (int ji = 0; ji < pass.Jobs.Count; ji++)
                 {
                     DecodePassJob job = pass.Jobs[ji];
@@ -7647,7 +7727,7 @@ namespace Enf.OcsFFT.App.Views
                             job.Result = DecodePlanned(job.Decoder, job.Parallel, job.LiveSpi,
                                 job.Target, job.Config, job.AvailableLanes,
                                 job.ActivityBounded ? null : pass.Plan,
-                                out windowsRun, out guardFrames);
+                                out windowsRun, out guardFrames, sliceBuffers);
                             job.WindowsRun = windowsRun;
                             job.GuardFrames = guardFrames;
                         }

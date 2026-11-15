@@ -20430,6 +20430,65 @@ def check_r698_uart_idle_run_mirror():
     return problems
 
 
+def check_r699_slice_buffers_mirror():
+    """RUN the slice-buffer mirror (LA storage audit M5).
+
+    SliceCapture allocated a fresh uint[] for every planner window of
+    every decoder instance. At the shipped constants that is a 4 MiB
+    Large Object Heap array, 108 of them -- about 432 MiB -- for one
+    decode pass over a 5 000 000-sample record. R699 gives the pass a
+    two-slot, exact-length buffer cache: two allocations instead of 108,
+    with at most two arrays retained.
+
+    The exactness is the part worth guarding. LogicCapture derives
+    SampleCount from Words.Length, so a buffer reused merely because it
+    is BIG ENOUGH would silently lengthen the capture. The cache matches
+    on exact length, which is why nothing else in the product -- decoder,
+    export or test -- can tell a reused buffer from a fresh one.
+
+    The reuse also spends a contract: a decoder is a pure function of
+    (LogicCapture, DecoderConfig), so no slice outlives its window. That
+    sentence is in IDecoder.cs, and this check makes the mirror prove it
+    against all 28 decoder sources instead of quoting it.
+
+    The mirror also records two things the audit got wrong, so neither
+    is inherited by a later round: its "13 decoder files index Words
+    directly" is zero files (eleven hoist the array into a local), and
+    its "zero-risk interim mitigation" of a smaller maxWindows is a
+    coverage cut -- SelectFirst keeps a contiguous RUN and sets
+    plan.Complete accordingly, so a smaller budget decodes less of the
+    record, which is the C40 regression R603 exists to prevent.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r699_slice_buffers.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r699_slice_buffers.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def plan_windows" not in body:
+        problems.append("the slice-buffer mirror lost its planner geometry "
+                        "model, so the allocation count it reports is no "
+                        "longer derived from the real window stride")
+    if "live_arrays() <= 2" not in body:
+        problems.append("the slice-buffer mirror stopped bounding the "
+                        "retained arrays -- a cache that can grow is a leak, "
+                        "not a fix")
+    if "plan.Complete = take == all.Count;" not in body:
+        problems.append("the slice-buffer mirror no longer records that a "
+                        "reduced window budget cuts coverage, so a later "
+                        "round could adopt the audit's suggestion")
+    if r"(uint\[\]|LogicCapture)" not in body:
+        problems.append("the slice-buffer mirror stopped checking that no "
+                        "decoder retains the capture, which is the law the "
+                        "buffer reuse depends on")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r699_slice_buffers must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -53166,6 +53225,8 @@ CHECKS.extend([
      check_r697_hover_truncation_mirror),
     ("R698 (LA M6): the UART idle-gate mirror and its jump witness",
      check_r698_uart_idle_run_mirror),
+    ("R699 (LA M5): the slice-buffer mirror and its purity law",
+     check_r699_slice_buffers_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),
