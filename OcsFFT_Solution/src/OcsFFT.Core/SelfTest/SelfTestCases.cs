@@ -45057,4 +45057,169 @@ steps:
         }
     }
 
+    /// <summary>R711 (queue item 3 of docs/AUDIT_V2_ADJUDICATION.md §6;
+    /// audit v2-5's C1): the board's FFT readout refuses when its
+    /// "fundamental" is the channel's own DC pedestal.
+    ///
+    /// THE FIXTURE IS A MEASUREMENT, NOT AN OPINION. The 24 rows below
+    /// are the REAL FFTA engine's output under the board's own config,
+    /// produced by tools/probes/ffta_dc_pedestal_probe.c (N = 4096,
+    /// fs = 48 kHz, NATIVE_FAST, amplitudeUnit PEAK, exclusionBins =
+    /// (unsigned)(enbw+0.999f)+4, enableDcRemoval = 0) against a tone on
+    /// the 1.65 V pedestal the wire's volts law produces. Twelve of them
+    /// report the pedestal as the fundamental; twelve are sound. The
+    /// guard must separate exactly those two sets — no row judged by a
+    /// human.</summary>
+    internal static class BoardFftDcPocketTests
+    {
+        private sealed class ProbeRow
+        {
+            public string Case;
+            public WindowKind Window;
+            public int PeakBin;
+            public double Enob;
+            public bool EngineWasWrong;   // the probe's own "<<< WRONG" verdict
+        }
+
+        private static ProbeRow Row(string c, WindowKind w, int bin, double enob, bool wrong)
+        {
+            return new ProbeRow { Case = c, Window = w, PeakBin = bin, Enob = enob, EngineWasWrong = wrong };
+        }
+
+        public static void Run()
+        {
+            SelfTest.Section("The board FFT readout guard (R711 / audit v2-5 C1)");
+
+            const int N = 4096;
+
+            // --- the probe's 24 measured rows (peak bin + ENOB as the
+            // real engine reported them; "wrong" is the probe's own test,
+            // f0 < 0.9 x the tone it was fed).
+            var rows = new List<ProbeRow>
+            {
+                // A) bin-centred 750 Hz (bin 64.0), 1.00 V on 1.65 V
+                Row("A", WindowKind.Hann, 64, 16.48, false),
+                Row("A", WindowKind.FlatTop, 1, -0.73, true),
+                Row("A", WindowKind.BlackmanHarris, 1, -0.91, true),
+                Row("A", WindowKind.Hamming, 64, 16.54, false),
+                Row("A", WindowKind.Blackman, 1, -0.87, true),
+                Row("A", WindowKind.Rect, 64, 16.41, false),
+                // B) OFF-bin 755 Hz (bin 64.43), same signal
+                Row("B", WindowKind.Hann, 1, -1.04, true),
+                Row("B", WindowKind.FlatTop, 1, -0.73, true),
+                Row("B", WindowKind.BlackmanHarris, 1, -0.91, true),
+                Row("B", WindowKind.Hamming, 64, 4.98, false),
+                Row("B", WindowKind.Blackman, 1, -0.87, true),
+                Row("B", WindowKind.Rect, 64, 1.73, false),
+                // C) the app's own comment scenario: 1.42 V on 1.93 V, off bin
+                Row("C", WindowKind.Hann, 1, -1.09, true),
+                Row("C", WindowKind.FlatTop, 1, -0.80, true),
+                Row("C", WindowKind.BlackmanHarris, 1, -0.96, true),
+                Row("C", WindowKind.Hamming, 64, 4.98, false),
+                Row("C", WindowKind.Blackman, 1, -0.93, true),
+                Row("C", WindowKind.Rect, 64, 1.73, false),
+                // D) the tone LARGER than the pedestal: 2.50 V on 1.65 V
+                Row("D", WindowKind.Hann, 64, 8.68, false),
+                Row("D", WindowKind.FlatTop, 1, -1.25, true),
+                Row("D", WindowKind.BlackmanHarris, 64, 14.06, false),
+                Row("D", WindowKind.Hamming, 64, 4.98, false),
+                Row("D", WindowKind.Blackman, 64, 10.08, false),
+                Row("D", WindowKind.Rect, 64, 1.73, false)
+            };
+
+            int refused = 0, stood = 0, disagreements = 0;
+            string firstDisagreement = null;
+            foreach (ProbeRow row in rows)
+            {
+                double enbw = WindowFunctions.EnbwBins(row.Window, N, null);
+                BoardFftVerdict v = BoardFftReadoutGuard.Judge(
+                    row.PeakBin, false, enbw, row.Enob, row.Window.ToString());
+                if (v.Refused) refused++; else stood++;
+                if (v.Refused != row.EngineWasWrong)
+                {
+                    disagreements++;
+                    if (firstDisagreement == null)
+                    {
+                        firstDisagreement = row.Case + "/" + row.Window
+                            + " bin=" + row.PeakBin.ToString(CultureInfo.InvariantCulture)
+                            + " refused=" + (v.Refused ? "1" : "0");
+                    }
+                }
+            }
+            SelfTest.Check(
+                disagreements == 0 && refused == 12 && stood == 12,
+                "R711 (audit v2-5 C1): on the 24 rows the REAL engine produced for a tone on the wire's 1.65 V pedestal, the guard refuses exactly the twelve that reported the pedestal as the fundamental (every one of them peaked in bin 1) and prints the twelve that did not (every one of them peaked in bin 64) — the separation is the engine's own measurement, not a judgement call",
+                "refused=" + refused.ToString(CultureInfo.InvariantCulture)
+                    + " stood=" + stood.ToString(CultureInfo.InvariantCulture)
+                    + " disagreements=" + disagreements.ToString(CultureInfo.InvariantCulture)
+                    + (firstDisagreement == null ? "" : " first=" + firstDisagreement));
+
+            // THE POCKET IS THE WINDOW'S, NOT A CONSTANT: the same
+            // expression the firmware computes from FFTA's own enbwBins
+            // (enf_fft_engine.c: (unsigned)(enbw + 0.999f) + 4u, cap 63).
+            int pRect = BoardFftReadoutGuard.DcPocketBins(WindowFunctions.EnbwBins(WindowKind.Rect, N, null));
+            int pHann = BoardFftReadoutGuard.DcPocketBins(WindowFunctions.EnbwBins(WindowKind.Hann, N, null));
+            int pHamming = BoardFftReadoutGuard.DcPocketBins(WindowFunctions.EnbwBins(WindowKind.Hamming, N, null));
+            int pBlackman = BoardFftReadoutGuard.DcPocketBins(WindowFunctions.EnbwBins(WindowKind.Blackman, N, null));
+            int pBh = BoardFftReadoutGuard.DcPocketBins(WindowFunctions.EnbwBins(WindowKind.BlackmanHarris, N, null));
+            int pFlat = BoardFftReadoutGuard.DcPocketBins(WindowFunctions.EnbwBins(WindowKind.FlatTop, N, null));
+            SelfTest.Check(
+                pRect == 5 && pHann == 6 && pHamming == 6 && pBlackman == 6 && pBh == 7 && pFlat == 8,
+                "R711 the pocket is MEASURED, not a constant: Rect 5, Hann 6, Hamming 6, Blackman 6, Blackman-Harris 7, FlatTop 8 — the flat-top's lobe really is wider, which is why it is the window that fails even when the tone is 1.5x the pedestal",
+                "rect=" + pRect.ToString(CultureInfo.InvariantCulture)
+                    + " hann=" + pHann.ToString(CultureInfo.InvariantCulture)
+                    + " flattop=" + pFlat.ToString(CultureInfo.InvariantCulture));
+
+            // THE CONDITION IS "DC KEPT". With Remove DC on, a low bin is
+            // a low tone: at 48 kS/s and N = 4096 a 50 Hz line IS bin 4.3.
+            double hann = WindowFunctions.EnbwBins(WindowKind.Hann, N, null);
+            BoardFftVerdict lineKept = BoardFftReadoutGuard.Judge(4, false, hann, 11.2, "Hann");
+            BoardFftVerdict lineRemoved = BoardFftReadoutGuard.Judge(4, true, hann, 11.2, "Hann");
+            SelfTest.Check(
+                lineKept.Refused && !lineRemoved.Refused,
+                "R711 the guard is conditional on DC KEPT: a 50 Hz line at 48 kS/s sits in bin 4.3, inside Hann's DC pocket — refused while the pedestal is still in the record (the engine cannot tell the line from the offset) and printed once Remove DC is on, which is exactly the one-click cure the refusal names",
+                "kept=" + (lineKept.Refused ? "refused" : "printed")
+                    + " removed=" + (lineRemoved.Refused ? "refused" : "printed"));
+
+            // THE UNKNOWN WINDOW. The board's catalogue is 44 wide and
+            // this host can push eight; for the rest the pocket falls back
+            // to bin 1, which is true of every window ever built (even
+            // Rect's half-lobe is one bin).
+            BoardFftVerdict unknownBin1 = BoardFftReadoutGuard.Judge(1, false, 0.0, 5.0, null);
+            BoardFftVerdict unknownBin2 = BoardFftReadoutGuard.Judge(2, false, 0.0, 5.0, null);
+            SelfTest.Check(
+                unknownBin1.Refused && unknownBin1.DcPocketBins == 1 && !unknownBin1.PocketMeasured
+                && !unknownBin2.Refused,
+                "R711 an unnameable window still gets the universal floor: with no ENBW the pocket is bin 1 — every window's DC lobe covers it — so bin 1 is still refused and bin 2 is still printed; the guard never invents a width it cannot measure, and says so in the sentence",
+                "pocket=" + unknownBin1.DcPocketBins.ToString(CultureInfo.InvariantCulture)
+                    + " measured=" + (unknownBin1.PocketMeasured ? "1" : "0"));
+
+            // THE OTHER TWO REFUSALS: no peak at all, and a metric set
+            // that cannot be one.
+            BoardFftVerdict noPeak = BoardFftReadoutGuard.Judge(0, true, hann, 12.0, "Hann");
+            BoardFftVerdict negEnob = BoardFftReadoutGuard.Judge(64, true, hann, -0.31, "Hann");
+            BoardFftVerdict nanEnob = BoardFftReadoutGuard.Judge(64, true, hann, double.NaN, "Hann");
+            BoardFftVerdict good = BoardFftReadoutGuard.Judge(64, false, hann, 16.48, "Hann");
+            SelfTest.Check(
+                noPeak.Refused && negEnob.Refused && nanEnob.Refused
+                && !good.Refused && good.Reason == null,
+                "R711 the other two refusals ride the same guard: bin 0 means the engine found NO peak (the wire's own zero) and every metric below it was divided by a fundamental that does not exist; a negative or NaN ENOB says the crowned fundamental carries less power than what it is divided by. A sound row (bin 64, ENOB 16.48, DC kept) is printed untouched — the guard refuses, it never rewrites",
+                "noPeak=" + (noPeak.Refused ? "1" : "0")
+                    + " negEnob=" + (negEnob.Refused ? "1" : "0")
+                    + " nan=" + (nanEnob.Refused ? "1" : "0")
+                    + " good=" + (good.Refused ? "1" : "0"));
+
+            // THE SENTENCE NAMES THE CURE. A refusal the user cannot act
+            // on is just a blank panel.
+            BoardFftVerdict pedestal = BoardFftReadoutGuard.Judge(1, false, hann, -1.04, "Hann");
+            SelfTest.Check(
+                pedestal.Refused
+                && pedestal.Reason.IndexOf("Remove DC", StringComparison.Ordinal) >= 0
+                && pedestal.Reason.IndexOf("bin 1", StringComparison.Ordinal) >= 0
+                && pedestal.Reason.IndexOf("6 bins", StringComparison.Ordinal) >= 0,
+                "R711 the refusal names the cause AND the cure: which bin won, how wide the window's own DC pocket is, and the one click (Remove DC) that brings the readout back — the C1 row that reads f0 = 5.859 Hz / ENOB = -1.04 today",
+                pedestal.Reason);
+        }
+    }
+
 }

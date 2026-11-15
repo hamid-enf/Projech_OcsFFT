@@ -21989,6 +21989,83 @@ def check_r710_latched_clock_and_pump_site():
     return problems
 
 
+def check_r711_board_fft_dc_pocket_refusal():
+    """RUN the R711 mirror: the board's FFT readout refuses the pedestal.
+
+    Queue item 3 of docs/AUDIT_V2_ADJUDICATION.md, audit v2-5's Critical.
+    Three shipped decisions meet: the wire's volts law puts 0 V at
+    vref/2 (enf_fft_engine.c:110), so a silent channel arrives as a
+    1.65 V rail; FFTA's peak detector rejects only bin 0 (ffta_peak.c:8),
+    so the pedestal's windowed lobe wins at bin 1; and DC removal
+    defaults to off by a deliberate law ("DC is reported, never silently
+    removed"). Each is defensible alone. Together the parity panel
+    printed f0 = 5.859 Hz, A1 = 1.8563 V, ENOB = -1.04 for a 1.00 V tone
+    at 755 Hz, with no warning.
+
+    The cure is a refusal, not a new default: flipping Remove DC on would
+    break the R95 law and silently change every number the panel has ever
+    printed. Core's BoardFftReadoutGuard judges each event and the panel
+    prints the metric block only if the judgement survives -- the RMS
+    stays, because enf_fft_engine.c accumulates it from the RAW window
+    before the window and the DC removal touch the buffer.
+
+    The mirror is worth RUNNING: it builds tools/probes/ffta_dc_pedestal_
+    probe.c against the real FFT library, takes the 24 rows the engine
+    actually produces as its fixture, derives each window's DC pocket
+    from the cosine coefficients READ OUT of WindowFunctions.cs, and
+    checks that the re-implemented guard refuses exactly the twelve rows
+    the engine got wrong. It also re-measures the self-test card's own
+    table against that run, so a fixture nobody re-measures cannot
+    quietly become a rumour.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r711_board_fft_dc_pocket.py")
+    guard = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Fft",
+                         "BoardFftReadoutGuard.cs")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r711_board_fft_dc_pocket.py is missing"]
+    if not os.path.exists(guard):
+        return ["OcsFFT.Core/Fft/BoardFftReadoutGuard.cs is missing -- the "
+                "board's FFT readout is unguarded again (audit v2-5 C1)"]
+
+    body = read_text(mirror).decode("utf-8-sig")
+    if "subprocess" not in body or "ffta_dc_pedestal_probe.c" not in body:
+        problems.append("the R711 mirror stopped BUILDING the probe; a "
+                        "guard judged against a hand-typed table proves "
+                        "nothing about the engine")
+    if "def enbw_bins" not in body:
+        problems.append("the R711 mirror stopped integrating ENBW itself -- "
+                        "reading the pocket out of the C# it is checking "
+                        "would be a tautology")
+
+    code = read_text(guard).decode("utf-8-sig")
+    if "int pocket = (int)(enbwBins + 0.999) + 4;" not in code:
+        problems.append("Core's DC pocket is no longer the firmware's own "
+                        "exclusion expression ((unsigned)(enbw+0.999f)+4u), "
+                        "so the refusal boundary and the engine's own "
+                        "definition of DC leakage have drifted apart")
+    if "if (!dcRemoved && peakBin <= verdict.DcPocketBins)" not in code:
+        problems.append("the DC-pocket refusal lost its 'DC kept' condition: "
+                        "with Remove DC on, a low bin is a low tone (a 50 Hz "
+                        "line at 48 kS/s IS bin 4.3) and refusing it would "
+                        "be a second defect")
+
+    panel = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                   "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    if "BoardFftReadoutGuard.Judge(" not in panel:
+        problems.append("the hardware parity panel no longer judges its "
+                        "events -- the board's metric block is printed "
+                        "unguarded again")
+
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=900)
+    if run.returncode != 0:
+        problems.append("mirror_r711_board_fft_dc_pocket must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -54799,6 +54876,8 @@ CHECKS.extend([
      check_r709_audit_adjudication),
     ("R710 (v2-1 C-2/M-2): the capture clock is latched, the pump is measured",
      check_r710_latched_clock_and_pump_site),
+    ("R711 (v2-5 C1): the board's FFT readout refuses the DC pedestal",
+     check_r711_board_fft_dc_pocket_refusal),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

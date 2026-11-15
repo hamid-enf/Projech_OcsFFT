@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 619,
-      "text_files": 611,
-      "lines": 308723,
+      "files": 620,
+      "text_files": 612,
+      "lines": 309137,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 546
+          "files": 547
         },
         {
           "ext": "xaml",
@@ -142,14 +142,14 @@
     {
       "id": "tools",
       "label": "Verification tooling (Python + probes)",
-      "files": 1431,
-      "text_files": 1430,
-      "lines": 327873,
+      "files": 1432,
+      "text_files": 1431,
+      "lines": 328459,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "py",
-          "files": 868
+          "files": 869
         },
         {
           "ext": "cs",
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 376,
       "text_files": 344,
-      "lines": 102119,
+      "lines": 102218,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -307,7 +307,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 77,
-        "cs_lines": 82391,
+        "cs_lines": 82470,
         "xaml_files": 48,
         "xaml_lines": 11881,
         "namespaces": [
@@ -693,7 +693,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs",
-            "lines": 5009,
+            "lines": 5088,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -1605,8 +1605,8 @@
           "System.Web.Extensions"
         ],
         "binary_references": [],
-        "cs_files": 390,
-        "cs_lines": 170450,
+        "cs_files": 391,
+        "cs_lines": 170785,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -1631,7 +1631,7 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 925,
+          "class": 928,
           "enum": 93,
           "interface": 14,
           "struct": 23
@@ -2398,6 +2398,15 @@
             "public_types": [
               "ErrorMapper",
               "UserError"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Fft/BoardFftReadoutGuard.cs",
+            "lines": 169,
+            "namespace": "Enf.OcsFFT.Core.Fft",
+            "public_types": [
+              "BoardFftReadoutGuard",
+              "BoardFftVerdict"
             ]
           },
           {
@@ -3478,7 +3487,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
-            "lines": 776,
+            "lines": 777,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "SelfTest",
@@ -3488,7 +3497,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-            "lines": 45060,
+            "lines": 45225,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "AccuracyTests",
@@ -3499,6 +3508,7 @@
               "ArbWaveTests",
               "AudioTests",
               "AverageHoldTests",
+              "BoardFftDcPocketTests",
               "BufferTests",
               "CanEventBridgeTests",
               "CanFdWireDecoderTests",
@@ -7472,17 +7482,17 @@
     ]
   },
   "verification": {
-    "mirror_files": 434,
+    "mirror_files": 435,
     "static_checks_file": "tools/static_checks.py",
-    "static_check_functions": 735,
-    "mirrors_named_by_battery": 377,
+    "static_check_functions": 736,
+    "mirrors_named_by_battery": 378,
     "mirrors_named_by_nothing": 57,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-    "self_test_lines": 45061,
-    "self_test_classes": 164,
-    "self_test_entry_points": 160,
-    "self_test_assertions": 2912,
+    "self_test_lines": 45226,
+    "self_test_classes": 165,
+    "self_test_entry_points": 161,
+    "self_test_assertions": 2918,
     "firmware_batteries": [
       "firmware/enf/tests/run.sh",
       "firmware/enf/tests/stubs/stub_impl.c",
@@ -8659,7 +8669,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 77,
-        "cs_lines": 82391,
+        "cs_lines": 82470,
         "lang_version": [
           "7.3"
         ],
@@ -8706,8 +8716,8 @@
         "id": "asm.OcsFFT.Core",
         "kind": "assembly",
         "label": "OcsFFT.Core",
-        "cs_files": 390,
-        "cs_lines": 170450,
+        "cs_files": 391,
+        "cs_lines": 170785,
         "lang_version": [
           "7.3"
         ],
@@ -8853,9 +8863,9 @@
         "id": "sub.OcsFFT.Core.Fft",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Fft",
-        "files": 27,
-        "lines": 9762,
-        "public_types": 79
+        "files": 28,
+        "lines": 9931,
+        "public_types": 81
       },
       {
         "id": "sub.OcsFFT.Core.Motion",
@@ -8886,8 +8896,8 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 85,
-        "lines": 61286,
-        "public_types": 252
+        "lines": 61452,
+        "public_types": 253
       },
       {
         "id": "sub.OcsFFT.Core.Signals",
@@ -8942,7 +8952,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 52,
-        "lines": 72918,
+        "lines": 72997,
         "public_types": 60
       },
       {
@@ -9002,15 +9012,15 @@
         "id": "gate.mirrors",
         "kind": "gate",
         "label": "mirror corpus",
-        "files": 434,
+        "files": 435,
         "unwired": 57,
-        "wired": 377
+        "wired": 378
       },
       {
         "id": "gate.static_battery",
         "kind": "gate",
         "label": "static battery",
-        "checks": 735,
+        "checks": 736,
         "path": "tools/static_checks.py"
       },
       {
@@ -9906,9 +9916,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3453,
+    "tracked_files": 3455,
     "nodes": 129,
     "edges": 146
   },
-  "content_hash": "3399a188ddc9b4616dfd954f3f6a2f887aac6f21c3ffb6061712b9fcd0bce0fb"
+  "content_hash": "a82fe017adbf2b61238ac39f0ec5d2095083b9a0e2fc26542be82acaa1a294bd"
 }

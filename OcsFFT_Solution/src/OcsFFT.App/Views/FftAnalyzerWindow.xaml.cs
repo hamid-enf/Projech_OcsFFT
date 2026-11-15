@@ -624,6 +624,50 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        /// <summary>R711 (queue item 3): the INVERSE of TryHwWindowCode —
+        /// the host's own ENBW for the window code the BOARD echoed, which
+        /// is not always the one the panel currently shows (a config change
+        /// is in flight for one or two events). The DC pocket must describe
+        /// the window the numbers were computed under, so the judgement
+        /// rides the echo, never the combo box. False when this host cannot
+        /// name the code: the board's catalogue is 44 windows wide and the
+        /// panel can push eight of them.</summary>
+        private static bool TryHostEnbwForBoardWindow(byte code, int blockLength,
+            out double enbwBins, out string windowName)
+        {
+            enbwBins = 0;
+            windowName = null;
+            if (blockLength < 1) return false;
+            WindowKind kind;
+            var wp = new WindowParams();
+            switch (code)
+            {
+                case 0: kind = WindowKind.Rect; break;
+                case 1: kind = WindowKind.Hann; break;
+                case 2: kind = WindowKind.Hamming; break;
+                case 3: kind = WindowKind.Blackman; break;
+                case 4: kind = WindowKind.FlatTop; break;
+                // the two parametric codes ride FFTA's OWN parameters —
+                // the wire carries the window TYPE, not beta/sigma, which
+                // is exactly why TryHwWindowCode refuses to push any other
+                // beta or sigma.
+                case 5: kind = WindowKind.Kaiser; wp.KaiserBeta = 8.6; break;
+                case 6: kind = WindowKind.Gaussian; wp.GaussianSigma = 0.4; break;
+                case 18: kind = WindowKind.BlackmanHarris; break;
+                default: return false;
+            }
+            try
+            {
+                enbwBins = WindowFunctions.EnbwBins(kind, blockLength, wp);
+            }
+            catch (Exception)
+            {
+                return false;   // a window that integrates to zero has no ENBW
+            }
+            windowName = kind.ToString();
+            return enbwBins > 0;
+        }
+
         /// <summary>Translate THIS window's analyzer settings onto the
         /// board's engine — or refuse, naming the reason on the status
         /// line. Called on toggle-on and on every setting change while
@@ -773,6 +817,41 @@ namespace Enf.OcsFFT.App.Views
               .Append(" pts · ").Append((r.Flags & 1) != 0 ? "DC removed" : "DC kept")
               .Append(" · ").Append("bin ").Append(r.PeakBin.ToString(CultureInfo.InvariantCulture))
               .AppendLine();
+            // R711 (queue item 3 of the v2 adjudication; audit v2-5's C1):
+            // the board's metric block is printed only if its fundamental
+            // can be one. The wire's volts law puts 0 V at vref/2, FFTA's
+            // peak detector rejects only bin 0, and DC removal is off by
+            // default — so a SILENT channel reads f0 = 5.859 Hz / ENOB =
+            // -1.04 with no warning. Core owns the law (one guard, both
+            // halves: the DC pocket and the impossible ENOB); this window
+            // only supplies the ENBW of the window the board ECHOED and
+            // prints the sentence.
+            double hwEnbw;
+            string hwWindowKindName;
+            if (!TryHostEnbwForBoardWindow(r.Window, 1 << r.SizeLog2, out hwEnbw, out hwWindowKindName))
+            {
+                hwEnbw = 0;   // the pocket falls back to bin 1 — true of every window
+            }
+            BoardFftVerdict hwVerdict = BoardFftReadoutGuard.Judge(
+                r.PeakBin, (r.Flags & 1) != 0, hwEnbw, r.Enob,
+                hwWindowKindName ?? windowName);
+            if (hwVerdict.Refused)
+            {
+                // RMS survives the refusal: it is the time-domain RMS of
+                // the raw pulled window (enf_fft_engine.c accumulates it
+                // BEFORE the window and the DC removal touch the buffer),
+                // so it is the one number here that does not depend on the
+                // engine having found the right fundamental.
+                sb.Append("  RMS     ").Append(FormatHw(r.RmsV, 4)).Append(" V")
+                  .Append("     (the raw window's own RMS, DC included — unaffected)").AppendLine();
+                sb.Append("REFUSED — ").Append(hwVerdict.Reason).AppendLine();
+                sb.Append("The board's f0/A1/SNR/SINAD/ENOB/THD/SFDR for this event are NOT printed: " +
+                    "they were all computed from that peak. The software analyzer beside this panel " +
+                    "cleans the DC pocket before its own peak search (Core's SpectrumQualityPreprocess), " +
+                    "which is why only the board's column goes quiet.");
+                HwParityText.Text = sb.ToString();
+                return;
+            }
             sb.Append("  f0      ").Append(FormatHw(r.F0Hz, 3)).Append(" Hz")
               .Append("     A1     ").Append(FormatHw(r.AmplitudeV, 4)).Append(" V (peak-bin)").AppendLine();
             sb.Append("  RMS     ").Append(FormatHw(r.RmsV, 4)).Append(" V")

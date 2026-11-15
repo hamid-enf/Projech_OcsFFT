@@ -89,14 +89,14 @@ Environment: gcc 12.2.0, Python 3.11, no .NET, no display, no board.
 
 | ID | Claim | Verdict |
 |---|---|---|
-| **E/C1** | with the shipped defaults the board's FFT reports the **DC pedestal as the fundamental** | **CONFIRMED by independent re-run + CORRECTED** (§4.1, §5.2) |
+| **E/C1** | with the shipped defaults the board's FFT reports the **DC pedestal as the fundamental** | **CONFIRMED by independent re-run + CORRECTED** (§4.1, §5.2) → **REFUSED-AT-THE-READOUT in R711** (§10) — the engine is unchanged; the panel no longer prints a measurement it cannot stand behind |
 | **E/M1** | the two "parity" engines do not analyse the same signal | **ACCEPTED** |
 | **E/M2** | "Jacobsen (complex)" silently runs Window-matched — `case 2` is missing from `SelectedInterpolation()` | **CONFIRMED → FIXED this round**, and their proposed patch had a trap (§4.3) |
 | **E/M3** | QUALITY SNR/ENOB collapse for Rect and Hamming on an off-bin tone | **ACCEPTED** — and visible in my own sweep: Rect ENOB 1.73, Hamming 4.98 at 755 Hz vs 16.4/16.5 bin-centred (§5.2 table B) |
 | **E/M4** | THD reads 3.5 % higher on the board | **ACCEPTED** |
 | **E/M5** | FlatTop is a different window on the two engines (13.32 dB apart) | **ACCEPTED** |
 | **E/M6** | Gaussian σ: C# default 0.5, FFTA's `DefaultConfig` 0.4, FFTA's own window fallback 0.5 | **CONFIRMED** (`WindowFunctions.cs:71` = 0.5; `ffta_config.c:33` = 0.4f; `ffta_window.c:229` fallback 0.5f) |
-| **E/M7** | ENOB has no upper sanity bound (52 bit from a 12-bit signal) | **ACCEPTED** — and the floor is as bad: my re-run prints **ENOB = −1.04 bit**, which is not a number any ADC can produce |
+| **E/M7** | ENOB has no upper sanity bound (52 bit from a 12-bit signal) | **ACCEPTED** — and the floor is as bad: my re-run prints **ENOB = −1.04 bit**, which is not a number any ADC can produce. R711 closes the FLOOR half on the board's readout only (a negative or NaN ENOB is refused there); the ceiling and the software path are still open |
 | **E/M8** | the hardware-parity mode is unreachable at the shipped default block | **CONFIRMED** (`BlockSizes = {4096,16384,65536,262144}`, `_blockIndex = 2` → 65536; refusal at `block > 16384`) |
 
 ### F — render bottlenecks
@@ -270,7 +270,8 @@ deliberate law ("DC is reported, never silently removed" — the tooltip at
 `ENOB = −1.04` with a straight face.
 
 **Cheapest honest fix** (and the one I recommend over defaulting the checkbox
-on, which would break the R95 law): refuse the readout. The C# path already has
+on, which would break the R95 law): refuse the readout. **Shipped in R711 — §10.**
+The C# path already has
 this guard — `SpectrumQualityPreprocess.Clean` clears the DC pocket before the
 peak search — so the board's numbers are the only unguarded ones. A negative
 ENOB, or a peak bin inside the window's own main lobe of DC, is a refusal
@@ -305,15 +306,15 @@ Ranked by (damage × certainty) ÷ cost. "Proves it" is the test that closes it.
 |---|---|---|---|---|---|
 | **1** | **Bracket the pump** (A/M-2) — `ENF_PROF_BEGIN/END` around `la_rle_pump_from_dbm`'s drain | firmware, ~4 lines | XS | `GET_PROFILE` on the bench at 2 and 5 MS/s: cycles/sample × rate ≷ 1 decides C-1 and §5.3 together | **DONE R710** — on its own site, not slot 6 (§10) |
 | **2** | **Latch the clock at quiesce** (A/C-2 Fix A) — measure against the latch instead of exempting quiesced reads | firmware | S | the port battery (285/285) + the R694 tests; their model says every wrong-sample count goes to 0 | **DONE R710** — battery 295/295 (§10) |
-| **3** | **Refuse the board's FFT readout when the peak sits in the DC pocket** (E/C1) | App, one guard | S | the probe in §11: the four failing windows must refuse, the three good ones must not |
-| **4** | **Say `min(span, run)` on screen** (C/C1 stopgap) — name the run as a run before touching the clamp | App, strings | S | the coverage line stops contradicting itself |
-| **5** | **Anchor counted warnings to a sample** (B/M-1) — keep only owned anchors in the merge | Core, moderate | M | a synthetic transaction straddling the overlap must merge to 1, not 2 |
-| **6** | **Count the UART guard drop** (B/M-2) — the silent `continue` becomes a counted warning | Core, small | S | the dropped frame appears in the warning drawer instead of vanishing |
-| **7** | **Publish the band budget** (C/M1) — `chart shows 240 of N bands` | Charting + App | S | the headline stops implying the decoder found 1/N of the traffic |
-| **8** | **Relabel `ms/pass`** (C/M3) as UI assembly, and fix its remedy | App, strings | XS | — |
-| **9** | **Delete `_laneEdges` or fill it in the pooled path** (C/M4) | Charting | S | the safety comment stops citing a field with no reader |
-| **10** | **Clamp or explain the parity block** (E/M8) | App, one string | XS | the parity checkbox stops refusing at its own default |
-| **11** | Take the SDRAM traffic out of the pump (A §11 Fix C/D) | firmware, large | L | only worth doing **after** #1 says the pump is the problem |
+| **3** | **Refuse the board's FFT readout when the peak sits in the DC pocket** (E/C1) | App, one guard | S | the probe of §5.2: every window that reported the pedestal must refuse, every sound one must not | **DONE R711** — 12 of the probe's 24 rows refuse, the other 12 print (§10) |
+| **4** | **Say `min(span, run)` on screen** (C/C1 stopgap) — name the run as a run before touching the clamp | App, strings | S | the coverage line stops contradicting itself | |
+| **5** | **Anchor counted warnings to a sample** (B/M-1) — keep only owned anchors in the merge | Core, moderate | M | a synthetic transaction straddling the overlap must merge to 1, not 2 | |
+| **6** | **Count the UART guard drop** (B/M-2) — the silent `continue` becomes a counted warning | Core, small | S | the dropped frame appears in the warning drawer instead of vanishing | |
+| **7** | **Publish the band budget** (C/M1) — `chart shows 240 of N bands` | Charting + App | S | the headline stops implying the decoder found 1/N of the traffic | |
+| **8** | **Relabel `ms/pass`** (C/M3) as UI assembly, and fix its remedy | App, strings | XS | — | |
+| **9** | **Delete `_laneEdges` or fill it in the pooled path** (C/M4) | Charting | S | the safety comment stops citing a field with no reader | |
+| **10** | **Clamp or explain the parity block** (E/M8) | App, one string | XS | the parity checkbox stops refusing at its own default | |
+| **11** | Take the SDRAM traffic out of the pump (A §11 Fix C/D) | firmware, large | L | only worth doing **after** #1 says the pump is the problem | |
 
 Items 1–2 and 11 are the only ones that can change what the hardware delivers.
 Everything else changes what the product *says* — which is most of what the
@@ -423,3 +424,66 @@ pass at a synthetic 42 cycles/sample + 120 cycles/chunk: including the
 once and the drain loop still never looks again (Fix B is not applied). Item 1
 makes C-1 *decidable on the bench*; it does not make it false. Item 11 (the
 SDRAM traffic) still waits on what the bench says.
+
+### R711 — item 3 (the App, and one new law in Core)
+
+**E/C1 — the board's FFT readout refuses when its "fundamental" is the
+pedestal.** The engine is untouched: it still computes exactly what it
+computed yesterday. What changed is that the parity panel no longer prints a
+metric block whose fundamental cannot be one.
+
+**Why a refusal and not a default.** Ticking `remove_dc` on by default would
+break the R95 law (*DC is reported, never silently removed*) and would quietly
+move every number this panel has ever printed. A refusal changes nothing
+anybody measured; it only stops the product asserting what it cannot know —
+and it names the one-click cure.
+
+**The law** (`OcsFFT.Core/Fft/BoardFftReadoutGuard.cs`, pure Core):
+
+* the DC pocket is **the window's own lobe**, computed with the firmware's own
+  expression — `(int)(enbw + 0.999) + 4`, capped 63, the transliteration of
+  `enf_fft_engine.c`'s `metrics.exclusionBins`. So the refusal boundary *is*
+  the engine's own definition of DC leakage: a peak the engine would have
+  excluded as skirt anywhere else cannot also be the signal;
+* it applies **only while DC is kept**. With Remove DC on, a low bin is a low
+  tone — at 48 kS/s and N = 4096 a 50 Hz line *is* bin 4.3 — and the readout
+  stands. The ambiguity this guard refuses exists only while the pedestal is
+  still in the record, which is the board's shipped default;
+* two more refusals ride the same guard: **bin 0** (the wire's "no peak
+  found" — every metric below it was divided by a fundamental that does not
+  exist) and a **negative or NaN ENOB** (E/M7's floor half);
+* the **RMS survives** the refusal, because `enf_fft_engine.c` accumulates it
+  from the raw window *before* the window and the DC removal touch the buffer.
+  It is the one number here that does not depend on the peak.
+
+**The pocket is measured, not chosen** (integrated from the coefficient table
+in `WindowFunctions.cs`): Rect 5, Hann 6, Hamming 6, Blackman 6,
+Blackman-Harris 7, **FlatTop 8** — the flat-top's lobe really is the widest,
+which is why it is the one window that fails in all four scenarios, including
+the one where the tone is 1.5× the pedestal.
+
+**Proof, against the engine rather than against an opinion.** The mirror builds
+`tools/probes/ffta_dc_pedestal_probe.c` with the real library, runs it, and
+takes the 24 rows it produces as the fixture:
+
+| | rows | peak bin | ENOB | the guard |
+|---|---:|---:|---:|---|
+| the engine reported the pedestal | **12** | all `1` | all < 0 | **refuses all 12** |
+| the engine was sound | **12** | all `64` | all ≥ 0 | **prints all 12** |
+
+No row was judged by hand: the separation is the engine's own output, and the
+self-test card's copy of that table is re-measured against the live run on
+every mirror pass.
+
+**Gates.** Mirror `mirror_r711_board_fft_dc_pocket.py` **54/0**; ablation
+**15/15** (a constant pocket, the lost "DC kept" condition, the dropped
+early-return, a re-typed card row, an unregistered card, a mistyped window
+coefficient, the flat-top's sign). Static battery **735 → 736**. Core self-test
+gains `BoardFftDcPocketTests` (6 cards), registered in `SelfTest.cs`.
+
+**Still open on this finding:** the firmware's own defaults are unchanged
+(`enf_device.c:37-39`), `RemoveDcCheck` still ships with no `IsChecked`
+(`FftAnalyzerWindow.xaml:225`), and the software analyzer's ENOB ceiling
+(E/M7's other half) is untouched. R711 refuses a wrong readout; it does not
+make the board measure a pedestalled channel correctly — only Remove DC or an
+offset-free input does that.

@@ -360,7 +360,11 @@ at("OcsFFT_Solution/src/OcsFFT.Core/Fft/WindowFunctions.cs", 71, "GaussianSigma 
    "E/M6 the C# default sigma is 0.5")
 at(FFTWIN, 363, "BlockSizes = { 4096, 16384, 65536, 262144 }", "E/M8 the block ladder")
 at(FFTWIN, 367, "_blockIndex = 2", "E/M8 the default block index is 2 (65536)")
-at(FFTWIN, 644, "if (block < 256 || block > 16384)", "E/M8 the parity refusal")
+at(FFTWIN, 688, "if (block < 256 || block > 16384)", "E/M8 the parity refusal")
+# R711 moved this line (TryHostEnbwForBoardWindow was inserted above
+# HwParityPushConfig): the CLAIM is unchanged -- the parity push still
+# refuses any block outside 256..16384, which is why E/M8 stands and is
+# still queue item 10.
 
 # F - render anchors
 at("OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleHeatmapChart.xaml.cs", 104,
