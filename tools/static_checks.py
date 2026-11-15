@@ -21145,6 +21145,57 @@ def check_r705d_edge_bandwidth_mirror():
     return problems
 
 
+def check_r705e_lane_mask_change_mirror():
+    """RUN the lane-mask-change mirror (LA acquisition m-5).
+
+    m-5: "ENF_LogicCommit's R189 in-place lane_mask fast path does not
+    reset logic_written, logic_block_seq or logic_push_seq." The reading
+    is right; the verdict is backwards. Not resetting them is what R189
+    is FOR -- the fast path exists so toggling channel visibility
+    mid-Live drops zero samples, and an index that restarted would tell
+    the host a new capture had begun. The accumulators count samples,
+    and the mask does not change how many samples the timer produced.
+
+    The mirror runs the contrast that settles it: the fast path requires
+    rate, depth, trigger, pre-samples, groups and maxperf to be
+    unchanged, with lane_mask the one field allowed to differ, while the
+    slow path disarms and clears everything. If m-5 were right the two
+    would behave alike. The ablation is recorded and was executed:
+    applying the requested reset drops the host suite from 713 to 711,
+    failing exactly the two continuity checks.
+
+    It also pins the exposure m-5 walked past. A mid-capture mask change
+    IS a hazard, through the wire rather than the counters: the 17-byte
+    RLE header carries no lane mask, while R604's 20-byte packed header
+    does, so the RLE leg cannot say which mask built a block. Closing
+    that means changing an ABI header, so it is recorded, not attempted.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r705e_lane_mask_change.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r705e_lane_mask_change.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "ABLATION" not in body or "with_m5_reset" not in body:
+        problems.append("the lane-mask mirror lost the recorded ablation, so "
+                        "the refusal of m-5's requested reset would rest on "
+                        "argument rather than on a measured suite drop")
+    if "def function_body" not in body:
+        problems.append("the lane-mask mirror stopped splitting ENF_LogicCommit "
+                        "into its fast and slow paths, which is how the "
+                        "contrast is drawn")
+    if "ENF_LOGIC_BLOCK_HEADER" not in body or "PackedHeaderBytes" not in body:
+        problems.append("the lane-mask mirror stopped recording the RLE/packed "
+                        "header asymmetry, which is m-5's real exposure and "
+                        "the thing a future round must start from")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r705e_lane_mask_change must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -53910,6 +53961,8 @@ CHECKS.extend([
      check_r705c_prof_slot6_mirror),
     ("R705d (LA M-5): the honest bound is edges per second",
      check_r705d_edge_bandwidth_mirror),
+    ("R705e (LA m-5): the mask fast path's silence is the feature",
+     check_r705e_lane_mask_change_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

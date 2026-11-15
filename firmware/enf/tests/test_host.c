@@ -8927,6 +8927,81 @@ int main(void)
                   dev.pwm.pat[0].running == 0u);
             dev_reset();
         }
+
+        {   /* -----------------------------------------------------------
+             * R705e (LA acquisition audit m-5): "Mid-capture lane-mask
+             * change does not reset the index accumulators (suspected)."
+             *
+             * The reading is right and the verdict is BACKWARDS. Not
+             * resetting them is what R189 is FOR: the fast path exists so
+             * toggling channel visibility mid-Live drops zero samples, and
+             * a sample index that restarted at zero would tell the host a
+             * new capture had begun when none had. The accumulators count
+             * SAMPLES, which the mask does not change -- it changes which
+             * lanes are compacted into each word, not how many words the
+             * timer produced.
+             *
+             * These checks pin the invariant in the direction that is
+             * actually correct, so a future round cannot "fix" m-5 by
+             * adding the reset it asks for.
+             * ----------------------------------------------------------- */
+            ENF_Port m5_port = mock_port;
+            uint8_t cfg_mask_a[] = {
+                ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
+                ENF_TAG_LOGIC_LANE_MASK, 2u, 0x01u, 0x00u
+            };
+            uint8_t cfg_mask_b[] = {
+                ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
+                ENF_TAG_LOGIC_LANE_MASK, 2u, 0x03u, 0x00u
+            };
+            uint8_t cfg_rate_change[] = {
+                ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
+                ENF_TAG_LOGIC_RATE, 4u, 0x80u, 0x84u, 0x1Eu, 0x00u, /* 2 MS/s, NOT the 1 MS/s default */
+                ENF_TAG_LOGIC_LANE_MASK, 2u, 0x03u, 0x00u
+            };
+            uint32_t written_mark;
+            uint16_t blkseq_mark;
+            uint16_t pushseq_mark;
+
+            m5_port.logic_set_lane_mask = mock_logic_set_lane_mask;
+            m5_port.logic_stream_start = mock_logic_stream_start;
+            dev_reset();
+            dev.port = &m5_port;
+
+            feed_cmd(ENF_CMD_SET_LOGIC, 240, cfg_mask_a, (uint16_t)sizeof cfg_mask_a);
+            dev.logic_armed = 1u;
+            dev.logic_written = 12345u;
+            dev.logic_block_seq = 7u;
+            dev.logic_push_seq = 9u;
+            written_mark = dev.logic_written;
+            blkseq_mark = dev.logic_block_seq;
+            pushseq_mark = dev.logic_push_seq;
+
+            feed_cmd(ENF_CMD_SET_LOGIC, 241, cfg_mask_b, (uint16_t)sizeof cfg_mask_b);
+            check("r705e m-5: a mask-only change while armed keeps the capture ARMED "
+                  "-- this is R189's fast path, the one m-5 is about",
+                  dev.logic_armed == 1u && dev.logic.lane_mask == 0x0003u);
+            check("r705e m-5: ...and the sample index does NOT restart, because no "
+                  "samples were lost and a restart would be a lie to the host",
+                  dev.logic_written == written_mark);
+            check("r705e m-5: ...nor do the block and push sequences, which number "
+                  "a continuing series",
+                  dev.logic_block_seq == blkseq_mark
+                  && dev.logic_push_seq == pushseq_mark);
+
+            /* The contrast that proves the fast path is selective: change
+             * something that genuinely restarts the capture, and every
+             * accumulator DOES clear. m-5 would be a real finding if the
+             * two cases behaved alike; they do not. */
+            feed_cmd(ENF_CMD_SET_LOGIC, 242, cfg_rate_change,
+                     (uint16_t)sizeof cfg_rate_change);
+            check("r705e m-5: a RATE change takes the slow path, disarms, and clears "
+                  "the accumulators -- so the fast path is a deliberate exception, "
+                  "not an omission",
+                  dev.logic_armed == 0u && dev.logic_written == 0u
+                  && dev.logic_first == 0u && dev.logic_triggered == 0u);
+            dev_reset();
+        }
     }
 
     r614_poll_slice_tests();

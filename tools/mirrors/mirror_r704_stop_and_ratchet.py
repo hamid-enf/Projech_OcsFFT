@@ -285,8 +285,13 @@ table = m.group(1) if m else ""
 declared = re.findall(r'\("([^"]+)",\s*\(([0-9,\s]+)\)\)', table)
 check(len(declared) == 3,
       "three suites are declared (%d found)" % len(declared))
+# R705e raised the host floor from 709 to 713 by adding four checks.
+# A floor never HAS to be raised when checks are added -- that is the
+# whole point of declaring floors -- but ratcheting it up is strictly
+# better protection, so when a round does raise one, this pin moves with
+# it. A pin that drifted DOWN would mean checks were deleted.
 want = {
-    "firmware/enf host tests": (709, 709),
+    "firmware/enf host tests": (713, 713),
     "firmware/enf FFTA parity tests": (205, 205, 208),
     "firmware/enf port stub tests": (285, 285),
 }

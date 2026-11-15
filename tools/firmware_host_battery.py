@@ -85,7 +85,7 @@ GLUE_FLOOR = 56
 # to stay green, but a round that REMOVES any is caught.
 EXPECTED = (
     # R694: 700 -> 709. The stop-path quiesce ordering (LA audit M-3).
-    ("firmware/enf host tests", (709, 709)),    # plain -O2, then ASan/UBSan
+    ("firmware/enf host tests", (713, 713)),    # plain -O2, then ASan/UBSan
     # R688: three runs now. The FFTA parity battery had NO sanitizer build
     # at all -- test_host had been sanitized since R282a and the library
     # never was -- and that gap is why the audit's FFT C-1 stack overflow
