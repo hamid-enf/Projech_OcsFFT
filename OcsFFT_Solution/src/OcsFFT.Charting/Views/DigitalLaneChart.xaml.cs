@@ -3079,6 +3079,42 @@ namespace Enf.OcsFFT.Charting.Views
             bool seamClipped = (segStart > 0 && sLeft == segStart)
                 || (segEnd < totalN && (sRight == segEnd || sNextEnd == segEnd));
             bool cycleIncomplete = sLeft == leftBound || sRight == rightBound || sNextEnd == rightBound;
+            // R697 (LA rendering audit M3). A walk that stopped because it
+            // ran out of BUDGET is a different statement from one that
+            // stopped at a seam or at a real edge, and until now only the
+            // seam said so. leftBound is max(segStart, i - MaxHoverWalk), so
+            // the budget is the binding constraint exactly when the bound
+            // sits strictly inside the segment; same on the right.
+            //
+            // It matters because the number printed is wrong by an unbounded
+            // factor, not by a rounding error. At 10 MS/s a 500 000 sample
+            // budget is 50 ms, so a 200 ms constant run reads as 50 ms --
+            // 25% of the truth -- and at 20 MS/s a 150 ms run reads as
+            // 25 ms, 17%. Period, frequency and duty are already suppressed
+            // when the cycle is incomplete; T1 and T0 were not, and they
+            // were printed in the same type and format as a figure the walk
+            // had measured end to end.
+            // Stopping ON the bound is not enough: the run may simply have
+            // ended there. The walk is only truncated if the level CONTINUES
+            // past the bound, which is one more read at an index the bound
+            // test has already proved valid (leftBound > segStart >= 0, and
+            // rightBound < segEnd <= totalN). Without this the readout says
+            // "at least 100 ms" about a run that is exactly 100 ms -- true,
+            // but a hedge where an answer was available, and a hedge that
+            // never resolves teaches users to ignore it.
+            bool leftBudgetClipped = sLeft == leftBound && leftBound > segStart
+                && LevelOf(_retainedWords[leftBound - 1], lane) == level;
+            bool rightBudgetClipped = sRight == rightBound && rightBound < segEnd
+                && LevelOf(_retainedWords[rightBound], lane) == level;
+            bool nextBudgetClipped = sNextEnd == rightBound && rightBound < segEnd
+                && LevelOf(_retainedWords[rightBound], lane) == nextLevel;
+            // tCur spans sLeft..sRight, so either end clips it; tNext spans
+            // sRight..sNextEnd and only the far end can.
+            bool curIsBound = leftBudgetClipped || rightBudgetClipped;
+            bool nextIsBound = nextBudgetClipped;
+            bool highIsBound = level == 1 ? curIsBound : nextIsBound;
+            bool lowIsBound = level == 1 ? nextIsBound : curIsBound;
+            bool searchTruncated = curIsBound || nextIsBound;
             double runStart = _retainedT0 + sLeft * dt;
             double runEnd = _retainedT0 + sRight * dt;
             double edge = _retainedT0 + sNextEnd * dt;
@@ -3112,7 +3148,11 @@ namespace Enf.OcsFFT.Charting.Views
             string decoderText = DecoderTextAt(lane, xSec);
             _hoverText.Text = "D" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 + " · " + level
-                + "\nT₁ " + SiSeconds(tHigh) + " · T₀ " + SiSeconds(tLow)
+                // R697: a clipped run is a LOWER BOUND and is written as one,
+                // in the same "≥ value" form the marker delta readout
+                // already uses for an unmeasured gap.
+                + "\nT₁ " + (highIsBound ? "≥ " : "") + SiSeconds(tHigh)
+                + " · T₀ " + (lowIsBound ? "≥ " : "") + SiSeconds(tLow)
                 + (period > 0 ? " · T(single) " + SiSeconds(period) : "")
                 + (avgPeriod > 0 ? " · f avg " + SiHz(1.0 / avgPeriod)
                     + " (" + avgCycles.ToString(System.Globalization.CultureInfo.InvariantCulture) + " cyc)"
@@ -3121,6 +3161,11 @@ namespace Enf.OcsFFT.Charting.Views
                     + avgDuty.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " %" : "")
                 + (oneSampleStepPercent > 0 ? " · avg span bin ~" + oneSampleStepPercent.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "%" : "")
                 + (seamClipped ? " · [burst seam]" : "")
+                + (searchTruncated
+                    ? " · [run exceeds the "
+                      + MaxHoverWalk.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
+                      + "-sample search — zoom in or use markers]"
+                    : "")
                 + (decoderText.Length > 0 ? "\nDecode: " + decoderText : "")
                 + "\nt " + SiSeconds(Math.Max(0, xSec - _retainedT0)) + " from capture start";
             _hoverBox.Visibility = Visibility.Visible;

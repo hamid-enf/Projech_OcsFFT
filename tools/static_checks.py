@@ -20326,6 +20326,54 @@ def check_r696_pyramid_counts_only_mirror():
     return problems
 
 
+def check_r697_hover_truncation_mirror():
+    """RUN the hover-truncation mirror (LA rendering audit M3).
+
+    DigitalLaneChart's hover walks out from the sample under the pointer
+    to find the edges bracketing the current level. The walk is bounded
+    at 500 000 samples a side, which is right -- a pointer move must not
+    scan millions of retained samples -- and the code already suppressed
+    the period, frequency and duty when the cycle came back incomplete.
+
+    It did not suppress, qualify or mark T1 and T0, which come off the
+    same clipped walk. The number saturates at the budget: at 10 MS/s a
+    200 ms constant run reads as 50 ms, and at 20 MS/s a 150 ms run
+    reads as 25 ms, printed exactly like a figure measured end to end. A
+    slow lane -- a reset line, an idle bus, a long chip select -- is
+    where a user hovers to ask "how long was this?", and is the case the
+    budget clips.
+
+    The fix separates a walk stopped by the BUDGET from one stopped by a
+    seam or by the data ending, since only the first is a lower bound,
+    and prints the lower-bound form the marker readout already uses. The
+    mirror's own corpus caught the first attempt flagging a run whose
+    true edge happened to land on the bound, which is why the product
+    now also checks that the level CONTINUES past it.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r697_hover_truncation.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r697_hover_truncation.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def true_run_at" not in body:
+        problems.append("the hover mirror lost its unbounded reference walk, "
+                        "so a clipped reading has nothing to be wrong against")
+    if "BAD_OVER[0] == 0" not in body:
+        problems.append("the hover mirror stopped requiring that a printed "
+                        "run never EXCEEDS the truth -- a lower bound that "
+                        "can read high is not a lower bound")
+    if "CLIPS[0] > 20" not in body:
+        problems.append("the hover mirror no longer proves its corpus "
+                        "actually clips, so D2 could pass by never testing")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r697_hover_truncation must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -53058,6 +53106,8 @@ CHECKS.extend([
      check_r695c_window_index_mirror),
     ("R696 (LA M2): the counts-only pyramid mirror and its fold",
      check_r696_pyramid_counts_only_mirror),
+    ("R697 (LA M3): the hover-truncation mirror and its reference walk",
+     check_r697_hover_truncation_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),
