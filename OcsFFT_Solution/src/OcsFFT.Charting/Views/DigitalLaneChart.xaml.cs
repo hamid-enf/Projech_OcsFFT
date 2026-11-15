@@ -187,6 +187,18 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly double[] _lanePitch = new double[LaneCount];
         private readonly bool[] _laneVisible = new bool[LaneCount];
 
+        // R703 (rendering audit M2): the range EmitLanesForRange last put on
+        // the series, and the gate that says the record may be trusted.
+        // ShowCapture arms it only across its own UpdateNavRegion/SetDataEnd/
+        // refine tail, where nothing else can write the series, and clears it
+        // in a finally -- so a remap, an AppendStream or a second capture can
+        // never be answered from a stale record.
+        private bool _emitRangeMemoArmed;
+        private int _emitRangeMemoW0 = -1;
+        private int _emitRangeMemoW1 = -1;
+        private int _emitRangeMemoWidthPx = -1;
+        private uint _emitRangeMemoVisible;
+
         /// <summary>R189: when true, hidden lanes collapse to zero vertical
         /// pitch on both the waveform field and the left rail so enabled
         /// channels expand cleanly to fill the chart without empty gaps.</summary>
@@ -1173,21 +1185,66 @@ namespace Enf.OcsFFT.Charting.Views
             }
             // R170b: the WHOLE capture, never the stale view — see
             // EmitLanesForRange's note (the triangle at the right edge).
-            EmitLanesForRange(0, words.Length);
-            UpdateNavRegion();
-            // R153: the capture's own end is the data's end (the law's
-            // single source of truth — no caller can forget it).
-            SetDataEnd(t0 + words.Length / sampleRateHz, null);
-            // R180 / R181: when XAxis is already zoomed into an overlapping sub-window
-            // (e.g. StopLive freezing a 5M-sample ring while viewing the newest 33 ms),
-            // refine the active viewport immediately; NEVER clobber a Live tail whose t0
-            // has advanced past the previous viewport before SetViewWindow(..., false)!
-            if (((NumericAxis)Chart.XAxis).AutoRange == AutoRange.Never
-                && _axisXMax > _axisXMin
-                && _axisXMax > t0 + 1e-12
-                && _axisXMin < _maxTimeSeconds - 1e-12)
+            //
+            // R703 (rendering audit M2) narrows WHEN that whole-capture pass is
+            // needed. The tail below has always re-emitted the viewport when the
+            // axis was already zoomed into a sub-window, and EmitLanesForRange
+            // CLEARS and rebuilds everything it owns -- each lane's series, each
+            // lane's edge list, the last-level cache -- so in that case every
+            // output of the whole-capture pass is overwritten by the refine
+            // before anyone can observe it. The nav region is the one thing
+            // computed in between, and it is invariant: the left flank is
+            // emitted at t0 whenever w0 > 0 and the right flank at the record's
+            // last sample whenever w1 < n, so the series spans the whole capture
+            // for ANY range (R170b's "the axis never lies"). Measured on the
+            // block scan these two passes share, at 5 000 000 samples viewed
+            // 33 ms wide: 2.866 ms + 0.020 ms becomes 0.020 ms.
+            //
+            // The condition is NOT hoisted. _axisXMin/_axisXMax are written by
+            // the axis' own VisibleRangeChanged handler, so UpdateNavRegion --
+            // which writes VisibleRangeLimit -- may move the view under us. The
+            // pre-check only chooses which range to emit FIRST; the decision
+            // below is the original one, unmoved, and if the two disagree the
+            // whole-capture pass still happens.
+            int preW0 = 0, preW1 = words.Length;
+            bool refineExpected = AxisAlreadyZoomedInto(t0)
+                && TryComputeViewRange(out preW0, out preW1);
+            if (refineExpected)
             {
-                FlushViewportLanesNow();
+                EmitLanesForRange(preW0, preW1);
+            }
+            else
+            {
+                EmitLanesForRange(0, words.Length);
+            }
+            _emitRangeMemoArmed = true;
+            try
+            {
+                UpdateNavRegion();
+                // R153: the capture's own end is the data's end (the law's
+                // single source of truth — no caller can forget it).
+                SetDataEnd(t0 + words.Length / sampleRateHz, null);
+                // R180 / R181: when XAxis is already zoomed into an overlapping sub-window
+                // (e.g. StopLive freezing a 5M-sample ring while viewing the newest 33 ms),
+                // refine the active viewport immediately; NEVER clobber a Live tail whose t0
+                // has advanced past the previous viewport before SetViewWindow(..., false)!
+                if (AxisAlreadyZoomedInto(t0))
+                {
+                    FlushViewportLanesNow();
+                }
+                else if (refineExpected)
+                {
+                    // The axis moved between the pre-check and this one, so the
+                    // refine that would have replaced the viewport pass is not
+                    // going to run. Put the whole capture on the series, exactly
+                    // as this method did before R703.
+                    _emitRangeMemoArmed = false;
+                    EmitLanesForRange(0, words.Length);
+                }
+            }
+            finally
+            {
+                _emitRangeMemoArmed = false;
             }
         }
 
@@ -1352,9 +1409,16 @@ namespace Enf.OcsFFT.Charting.Views
         /// DATA, never the pixels); the two-pass count guard survives
         /// (R237); the payload rides the SAME reused series (Clear +
         /// Append — a new series only when the capacity must grow).</summary>
-        private void EmitLanesForView()
+        /// <summary>R703: the view-clipping arithmetic, lifted out of
+        /// <see cref="EmitLanesForView"/> unchanged so that ShowCapture can ask
+        /// for the SAME range the refine will ask for. One definition, two
+        /// callers -- two copies of this clipping would be two chances to
+        /// disagree about which samples the viewport covers.</summary>
+        private bool TryComputeViewRange(out int w0, out int w1)
         {
-            if (_retainedWords == null || _retainedWords.Length == 0 || !(_retainedRate > 0)) return;
+            w0 = 0;
+            w1 = 0;
+            if (_retainedWords == null || _retainedWords.Length == 0 || !(_retainedRate > 0)) return false;
             uint[] words = _retainedWords;
             int n = words.Length;
             double dt = 1.0 / _retainedRate;
@@ -1363,7 +1427,7 @@ namespace Enf.OcsFFT.Charting.Views
 
             // the window: the current X view clipped to the capture; the
             // whole span before a view exists (the first render).
-            int w0 = 0, w1 = n;
+            w1 = n;
             if (_axisXMax > _axisXMin)
             {
                 if (_axisXMin > t0)
@@ -1379,6 +1443,25 @@ namespace Enf.OcsFFT.Charting.Views
                     if (w1 <= w0) w1 = w0 + 1;
                 }
             }
+            return true;
+        }
+
+        /// <summary>R703: the condition ShowCapture has always used to decide
+        /// that the axis is already zoomed into an overlapping sub-window of
+        /// the capture being published. Lifted into one predicate so the
+        /// pre-check and the post-check cannot drift apart.</summary>
+        private bool AxisAlreadyZoomedInto(double t0)
+        {
+            return ((NumericAxis)Chart.XAxis).AutoRange == AutoRange.Never
+                && _axisXMax > _axisXMin
+                && _axisXMax > t0 + 1e-12
+                && _axisXMin < _maxTimeSeconds - 1e-12;
+        }
+
+        private void EmitLanesForView()
+        {
+            int w0, w1;
+            if (!TryComputeViewRange(out w0, out w1)) return;
             EmitLanesForRange(w0, w1);
         }
 
@@ -1451,6 +1534,33 @@ namespace Enf.OcsFFT.Charting.Views
             if (w1 <= w0) return;
             int widthPx = (int)Math.Max(100.0, Chart.ActualWidth);
             int budget = PixelPayloadFactor * widthPx;
+            // R703 (rendering audit M2): ShowCapture still runs its refine
+            // unchanged -- that call also flushes the pending BAND LOD, so it
+            // must not be skipped -- but when the geometry it asks for is the
+            // geometry already on the series, re-deriving it is pure waste.
+            // The inputs that decide this pass's output are the range, the
+            // pixel width, the visible lanes and the retained words; the first
+            // three are compared here and the fourth cannot change inside the
+            // armed window. UpdateNavRegion still runs, so the early return is
+            // indistinguishable from doing the whole pass again.
+            uint visibleMask = 0u;
+            for (int maskLane = 0; maskLane < LaneCount; maskLane++)
+            {
+                if (_laneVisible[maskLane]) visibleMask |= (1u << maskLane);
+            }
+            if (_emitRangeMemoArmed
+                && w0 == _emitRangeMemoW0
+                && w1 == _emitRangeMemoW1
+                && widthPx == _emitRangeMemoWidthPx
+                && visibleMask == _emitRangeMemoVisible)
+            {
+                UpdateNavRegion();
+                return;
+            }
+            _emitRangeMemoW0 = w0;
+            _emitRangeMemoW1 = w1;
+            _emitRangeMemoWidthPx = widthPx;
+            _emitRangeMemoVisible = visibleMask;
             int[] seams = BuildChartSeams(n);
             int seamStartIdx = FindFirstSeamAtOrAbove(seams, w0 + 1);
             bool w0IsSeam = w0 > 0

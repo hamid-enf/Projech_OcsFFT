@@ -20785,6 +20785,85 @@ def check_r702_level_inlineable_mirror():
     return problems
 
 
+def check_r703_publish_emit_mirror():
+    """RUN the publish-emit mirror (LA rendering audit M2).
+
+    M2: "ShowCapture can do a full-record lane emission and immediately
+    do another viewport emission." Confirmed at HEAD. EmitLanesForRange
+    CLEARS and rebuilds everything it owns -- each lane's series, each
+    lane's edge list, the last-level cache -- so when the refine runs,
+    nothing the whole-record pass produced survives to be observed.
+
+    The nav region is the one thing computed between the two passes, and
+    it is invariant: a left flank is emitted at t0 whenever w0 > 0 and a
+    right flank at the record's last sample whenever w1 < n, so the
+    series spans the whole capture for ANY range. That is R170b's "the
+    axis never lies", and section D executes it rather than trusting it.
+
+    So ShowCapture now emits the viewport directly when the axis is
+    already zoomed into a sub-window. Measured on the block scan the two
+    passes share: at 5 000 000 samples viewed 33 ms wide, 2.866 ms +
+    0.020 ms becomes 0.020 ms; at 20 000 000 the saving is 14.018 ms.
+
+    Two things were deliberately NOT done, and the mirror pins both.
+    The condition is not hoisted above UpdateNavRegion -- that method
+    writes VisibleRangeLimit, and _axisXMin/_axisXMax are written by the
+    axis' own VisibleRangeChanged handler, so the view can move under the
+    method; the original check still decides, and when the two disagree
+    the whole-record pass still runs. And the refine is not skipped,
+    because FlushViewportLanesNow also flushes pending band LOD; it is
+    made cheap by a memo armed only across that tail.
+
+    The mirror runs both shapes of ShowCapture over 42 scenarios and
+    compares series, lane edges, nav region and band-LOD flush count,
+    including a model of UpdateNavRegion clamping the view. Three
+    ablations keep it honest: the naive skip that lets UpdateNavRegion
+    read the previous capture's series, the hoisted condition, and a memo
+    that is never released.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r703_publish_emit.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r703_publish_emit.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def show_capture_head" not in body or "def show_capture_r703" not in body:
+        problems.append("the publish-emit mirror lost one of the two "
+                        "ShowCapture shapes it compares, so the equivalence "
+                        "claim would no longer be executed")
+    if "def show_capture_naive_skip" not in body:
+        problems.append("the publish-emit mirror stopped ablating the naive "
+                        "skip -- the fix that drops the first pass and lets "
+                        "UpdateNavRegion read the PREVIOUS capture's series")
+    if "def show_capture_hoisted" not in body:
+        problems.append("the publish-emit mirror stopped ablating the hoisted "
+                        "condition, which takes the wrong branch when the "
+                        "axis moves under the method")
+    if "def clamper" not in body:
+        problems.append("the publish-emit mirror stopped modelling "
+                        "UpdateNavRegion clamping the view through "
+                        "VisibleRangeLimit, which is the only reason a stale "
+                        "nav region is observable at all")
+    if "def show_capture_memo_unarmed" not in body:
+        problems.append("the publish-emit mirror stopped ablating an "
+                        "unreleased range memo, so a second publish could be "
+                        "answered from the first")
+    if "flushes" not in body:
+        problems.append("the publish-emit mirror stopped comparing the "
+                        "band-LOD flush count, so the refine could be skipped "
+                        "and its band work lost without any law noticing")
+    if "def fingerprint" not in body:
+        problems.append("the publish-emit mirror lost its drift detector, so "
+                        "its model could diverge from the chart and still "
+                        "report green")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=300)
+    if run.returncode != 0:
+        problems.append("mirror_r703_publish_emit must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -53531,6 +53610,8 @@ CHECKS.extend([
      check_r701b_session_inplace_mirror),
     ("R702 (LA M7): the lane-accessor mirror and its unchanged validation",
      check_r702_level_inlineable_mirror),
+    ("R703 (LA rendering M2): the publish-emit mirror and its flank law",
+     check_r703_publish_emit_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),
