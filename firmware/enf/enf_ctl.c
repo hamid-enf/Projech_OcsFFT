@@ -1103,7 +1103,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
     }
 
     case ENF_CMD_LOGIC_STREAM_READ: {
-        uint16_t pairs_wanted = 236u;
+        uint16_t pairs_wanted = ENF_LOGIC_STREAM_READ_MAX_PAIRS;
         uint16_t words_read;
         uint32_t dropped_samples = 0u;
         uint16_t idx[ENF_LOGIC_BLOCK_MAX_PAIRS];
@@ -1120,8 +1120,11 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (payload != NULL && len == 2u) {
             pairs_wanted = (uint16_t)((uint16_t)payload[0] | ((uint16_t)payload[1] << 8));
         }
-        if (pairs_wanted == 0u || pairs_wanted > 236u) {
-            pairs_wanted = 236u;
+        /* R705b (m-6): one name, asserted against the reply budget in
+         * enf.h -- not a bare number repeated at two sites. */
+        if (pairs_wanted == 0u
+            || pairs_wanted > ENF_LOGIC_STREAM_READ_MAX_PAIRS) {
+            pairs_wanted = ENF_LOGIC_STREAM_READ_MAX_PAIRS;
         }
         if (dev->port == NULL || dev->port->logic_stream_read == NULL) {
             return ENF_ST_UNSUPPORTED;

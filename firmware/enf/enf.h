@@ -818,6 +818,23 @@ typedef struct enf_device ENF_Device;   /* forward: the laws below take it */
 #define ENF_LOGIC_BLOCK_MAX_PAIRS 240u    /* 17 + 240*4 = 977 B < the 1024
                                            * payload — the block's own ceiling */
 #define ENF_LOGIC_STREAM_MAX_PAIRS 340u   /* R186: 12+3+7+17 + 340*4 = 1399 B <= 1440 MTU */
+/* R705b (LA acquisition audit m-6): ONE name for the STREAM_READ ceiling.
+ *
+ * Three different numbers used to govern one path: this reply was capped
+ * at a bare 236 written twice in enf_ctl.c, the block's own ceiling is
+ * 240, the UDP stream's is 340, and the host clamped its request to 238.
+ * None of them disagreed in a way that could corrupt a block -- the
+ * firmware clamps whatever it is asked for -- but four numbers for one
+ * limit is how an off-by-two eventually ships.
+ *
+ * The STREAM_READ reply is NOT a bare block: it carries a 4-byte dropped-
+ * sample count first, and the framing adds 3 more bytes around the body.
+ * So the budget is ENF_CACHE_BUF - 3 (frame) - 4 (dropped) and the block
+ * must fit in what is left. The value stays 236 -- this round renames,
+ * it does not re-tune a wire -- and ENF_STATIC_ASSERT below proves it
+ * fits with room to spare, so the next person to change it finds out at
+ * COMPILE time rather than by overrunning a response buffer. */
+#define ENF_LOGIC_STREAM_READ_MAX_PAIRS 236u
 /* R614: THE POLL IS BOUNDED BY TIME, NOT BY A BLOCK COUNT.
  *
  * The push loop used to emit at most 4 datagrams per ENF_Poll. That
@@ -1913,6 +1930,21 @@ typedef struct {
 #define ENF_ECHO_BUF     96     /* canonical config echo (67 B) */
 #define ENF_RESP_BUF     1024   /* R179: fits 17 + 240*4 = 977 B LOGIC_BLOCK payload */
 #define ENF_FW_LEN       24
+
+/* R705b (m-6): the STREAM_READ ceiling must fit the reply it rides in.
+ * 4 bytes of dropped-sample count, then the block; the frame adds 3. If
+ * anyone raises ENF_LOGIC_STREAM_READ_MAX_PAIRS past what the buffers
+ * hold, this fails to COMPILE instead of overrunning at run time. */
+ENF_STATIC_ASSERT(4u + ENF_LOGIC_BLOCK_HEADER
+                  + (ENF_LOGIC_STREAM_READ_MAX_PAIRS * 4u) <= ENF_RESP_BUF,
+                  logic_stream_read_pairs_fit_resp);
+ENF_STATIC_ASSERT(3u + 4u + ENF_LOGIC_BLOCK_HEADER
+                  + (ENF_LOGIC_STREAM_READ_MAX_PAIRS * 4u) <= ENF_CACHE_BUF,
+                  logic_stream_read_pairs_fit_frame);
+/* ...and it must not ask for more pairs than the idx/wrd arrays hold,
+ * which are sized ENF_LOGIC_BLOCK_MAX_PAIRS at the call site. */
+ENF_STATIC_ASSERT(ENF_LOGIC_STREAM_READ_MAX_PAIRS <= ENF_LOGIC_BLOCK_MAX_PAIRS,
+                  logic_stream_read_pairs_fit_arrays);
 
 typedef struct {
     uint8_t  buf[ENF_CTL_RX_BUF];

@@ -20987,6 +20987,58 @@ def check_r705_block_samples_mirror():
     return problems
 
 
+def check_r705b_pair_ceiling_mirror():
+    """RUN the STREAM_READ pair-ceiling mirror (LA acquisition m-6).
+
+    m-6 counted three numbers governing one path -- a bare 236 written
+    twice in enf_ctl.c, the block's 240, the UDP stream's 340 -- and
+    undercounted: the host clamped to 238, making four. It is right that
+    nothing is corrupt today, because the firmware clamps whatever it is
+    asked for. So this round removes the room for the off-by-two rather
+    than changing a wire: one name per side, both 236, and three
+    ENF_STATIC_ASSERTs tying the ceiling to the response buffer, the
+    framed reply and the idx/wrd arrays at the call site.
+
+    The mirror executes the budget arithmetic those asserts encode and
+    shows the binding constraint is the arrays at 240, not the buffers at
+    250 -- so the three are not redundant. Its positive controls are
+    COMPILE-time and were run against the real toolchain: ceiling 300
+    fires all three asserts, 250 fires only fit_arrays although it fits
+    both buffers, and 236 compiles with 709/205/208/285 green.
+
+    It also executes every request 1..399 through the old and new clamps
+    to show the pairs the board actually uses are identical, which is the
+    claim that makes this safe to ship as a rename.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r705b_pair_ceiling.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r705b_pair_ceiling.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "ABLATION" not in body or "fit_arrays" not in body:
+        problems.append("the pair-ceiling mirror lost its recorded "
+                        "compile-time controls, so a reader could not tell "
+                        "whether the static asserts can fail at all")
+    if "def predict" not in body:
+        problems.append("the pair-ceiling mirror stopped predicting which "
+                        "assert fires, which is what ties its arithmetic to "
+                        "the observed compiler behaviour")
+    if "def firmware_clamp" not in body:
+        problems.append("the pair-ceiling mirror stopped executing the old "
+                        "and new clamps over every request, so the "
+                        "behaviour-unchanged claim would be unproven")
+    if "ENF_LOGIC_STREAM_READ_MAX_PAIRS" not in body:
+        problems.append("the pair-ceiling mirror stopped reading the one "
+                        "name m-6's fix introduced")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r705b_pair_ceiling must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -53739,6 +53791,8 @@ CHECKS.extend([
      check_r704_stop_and_ratchet_mirror),
     ("R705 (LA m-1/m-2): the dead tail and the block's wire ceiling",
      check_r705_block_samples_mirror),
+    ("R705b (LA m-6): one asserted name for the STREAM_READ pair ceiling",
+     check_r705b_pair_ceiling_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

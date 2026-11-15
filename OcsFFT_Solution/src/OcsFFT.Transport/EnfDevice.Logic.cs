@@ -780,6 +780,20 @@ namespace Enf.OcsFFT.Transport
             return blk.Expand();
         }
 
+        /// <summary>R705b (LA acquisition audit m-6): the firmware's STREAM_READ
+        /// pair ceiling, ENF_LOGIC_STREAM_READ_MAX_PAIRS in enf.h.
+        ///
+        /// m-6 counted three numbers governing one path -- a bare 236 twice in
+        /// enf_ctl.c, the block's own 240, the UDP stream's 340 -- and this
+        /// host clamp of 238 was the fourth. None of them could corrupt a
+        /// block, because the firmware clamps whatever it is asked for; the
+        /// risk m-6 named is that four numbers for one limit is how an
+        /// off-by-two eventually ships. There is now one name on each side,
+        /// and the firmware's is checked against its reply budget by
+        /// ENF_STATIC_ASSERT, so raising it fails to compile rather than
+        /// overrunning a response buffer.</summary>
+        public const int StreamReadMaxPairs = 236;
+
         /// <summary>R185: drain unread samples from the running circular-DMA logic ring without
         /// stopping TIM4 or DMA2 (CmdLogicStreamRead = 0x22). Payload is [maxPairs u16 LE];
         /// reply body is [droppedSamples u32 LE] followed by an optional LogicBlock when > 0 unread
@@ -789,7 +803,14 @@ namespace Enf.OcsFFT.Transport
             droppedSamples = 0;
             actualRateHz = 0;
             if (maxPairs < 1) maxPairs = 1;
-            if (maxPairs > 238) maxPairs = 238;
+            // R705b (LA acquisition audit m-6): ask for what the firmware can
+            // actually give. This clamped to 238 while the firmware's own
+            // ceiling is ENF_LOGIC_STREAM_READ_MAX_PAIRS = 236, so a request
+            // for 237 or 238 was silently clamped on the far side -- harmless,
+            // and exactly the off-by-two m-6 warned a fourth number invites.
+            // Behaviour is unchanged (the firmware clamped those two values
+            // already); what changes is that host and board now say 236.
+            if (maxPairs > StreamReadMaxPairs) maxPairs = StreamReadMaxPairs;
             byte[] payload = new byte[]
             {
                 (byte)(maxPairs & 0xFF),
