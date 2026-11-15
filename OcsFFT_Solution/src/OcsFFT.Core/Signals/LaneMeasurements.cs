@@ -199,6 +199,228 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 return MeasureSegmented(capture, lane, seams);
             }
+            // R700 (LA audit M10): the unsegmented record is measured in a
+            // single streaming pass -- see MeasureStreaming below for why
+            // that is the same report, not a near one. The segmented path
+            // above keeps the edge-list form: seams are rare and the
+            // bookkeeping is not worth duplicating.
+            return MeasureStreaming(capture, lane);
+        }
+
+        /// <summary>R700: the unsegmented body of Measure, in ONE pass over
+        /// the words, allocating nothing.
+        ///
+        /// What it replaces, for a 5 M-sample record and sixteen visible
+        /// lanes (the audit's M10, measured at 95 ms inside a 407 ms
+        /// synchronous publish):
+        ///
+        ///   * LogicAnalyzer.Edges walked the record TWICE per lane -- once
+        ///     to count the transitions and once to fill the exact arrays
+        ///     (R688's allocation fix, which is right for callers that WANT
+        ///     the edge list);
+        ///   * the R149 duty then walked the samples a THIRD time, between
+        ///     the first and last rising edge;
+        ///   * and three List&lt;double&gt; of pulse widths grew by doubling,
+        ///     then were walked four more times each (min, max, mean, std).
+        ///
+        /// Sixteen lanes is up to 48 full passes over the record plus the
+        /// edge arrays and the width lists as garbage. The panel never
+        /// looks at an individual edge: it renders counts, extrema, means,
+        /// standard deviations, a frequency and a duty. All of those are
+        /// accumulable, so none of that memory has to exist.
+        ///
+        /// THE DUTY IS NOT APPROXIMATED. R149 defines it over the span
+        /// [firstRising, lastRising), and that span is by construction a
+        /// whole number of alternating high and low runs, so the high
+        /// sample total is exactly the sum of the complete high pulse
+        /// widths that START inside it -- the same samples the old loop
+        /// counted one word at a time, added in the same order. The only
+        /// high run that can start inside the span and still be the wrong
+        /// one is the run opening at lastRising itself, which is not known
+        /// to be last until the walk ends; it is tracked and subtracted.
+        ///
+        /// The moments are Welford's, not sum-of-squares: the old code took
+        /// a mean and then re-walked the list accumulating (value - mean)^2,
+        /// which is the numerically stable form, and a naive Sum(x^2) would
+        /// have been a quiet accuracy regression on a long record. Welford
+        /// keeps that stability in one pass. A perfect square wave still
+        /// reports a standard deviation of exactly zero.</summary>
+        private static LaneMeasurementReport MeasureStreaming(LogicCapture capture, int lane)
+        {
+            if (lane < 0 || lane >= capture.LaneCount)
+            {
+                throw new ArgumentOutOfRangeException("lane");
+            }
+            uint[] words = capture.Words;
+            double fs = capture.SampleRateHz;
+            // words[0] below is unconditional, exactly as LogicAnalyzer
+            // .Edges reads it: LogicCapture.Words is readonly and the
+            // constructor refuses an empty record, so a zero-length
+            // capture cannot reach here. No guard is added for it --
+            // an unreachable branch is a lie about what can happen.
+            var report = new LaneMeasurementReport();
+            uint mask = 1u << lane;
+            var high = new RunningMoments();
+            var low = new RunningMoments();
+            var period = new RunningMoments();
+
+            long firstEdge = -1;
+            long lastEdge = -1;
+            long firstRising = -1;
+            long lastRising = -1;
+            long prevEdge = -1;
+            long prevRising = -1;
+            bool prevEdgeWasRising = false;
+            // The high run that most recently CLOSED, so that the one
+            // opening at lastRising can be taken back out of the span.
+            long lastHighStart = -1;
+            long lastHighWidth = 0;
+            long highSamples = 0;
+
+            bool prev = (words[0] & mask) != 0u;
+            for (int i = 1; i < words.Length; i++)
+            {
+                bool level = (words[i] & mask) != 0u;
+                if (level == prev)
+                {
+                    continue;
+                }
+                report.EdgeCount++;
+                if (level) report.RisingCount++;
+                if (firstEdge < 0) firstEdge = i;
+                lastEdge = i;
+
+                if (prevEdge >= 0)
+                {
+                    long widthSamples = i - prevEdge;
+                    double width = widthSamples / fs;
+                    if (prevEdgeWasRising)
+                    {
+                        high.Add(width);
+                        highSamples += widthSamples;
+                        lastHighStart = prevEdge;
+                        lastHighWidth = widthSamples;
+                    }
+                    else
+                    {
+                        low.Add(width);
+                    }
+                }
+                if (level)
+                {
+                    if (firstRising < 0) firstRising = i;
+                    if (prevRising >= 0)
+                    {
+                        period.Add((i - prevRising) / fs);
+                    }
+                    prevRising = i;
+                    lastRising = i;
+                }
+                prevEdge = i;
+                prevEdgeWasRising = level;
+                prev = level;
+            }
+
+            report.FallingCount = report.EdgeCount - report.RisingCount;
+            report.HighCount = high.Count;
+            report.LowCount = low.Count;
+            report.PeriodCount = period.Count;
+            report.HighMinSeconds = high.Min;
+            report.HighMaxSeconds = high.Max;
+            report.HighMeanSeconds = high.Mean;
+            report.HighStdSeconds = high.Std;
+            report.LowMinSeconds = low.Min;
+            report.LowMaxSeconds = low.Max;
+            report.LowMeanSeconds = low.Mean;
+            report.LowStdSeconds = low.Std;
+            report.PeriodMinSeconds = period.Min;
+            report.PeriodMaxSeconds = period.Max;
+            report.PeriodMeanSeconds = period.Mean;
+            report.PeriodStdSeconds = period.Std;
+            report.FrequencyHz = report.RisingCount >= 2 && lastRising > firstRising
+                ? (report.RisingCount - 1)
+                    / ((double)(lastRising - firstRising) / fs)
+                : 0.0;
+            if (report.RisingCount >= 2 && lastRising > firstRising)
+            {
+                // Exactly the samples the R149 span covers: drop the run
+                // that opens ON lastRising, which lies outside it.
+                if (lastHighStart == lastRising)
+                {
+                    highSamples -= lastHighWidth;
+                }
+                long spanSamples = lastRising - firstRising;
+                report.DutyCyclePercent = 100.0 * highSamples / spanSamples;
+                report.DutyResolutionPercent = 100.0 / spanSamples;
+            }
+            else
+            {
+                report.DutyCyclePercent = double.NaN;
+                report.DutyResolutionPercent = double.NaN;
+            }
+            report.FirstEdgeSeconds = report.EdgeCount > 0
+                ? firstEdge / fs : double.NaN;
+            report.LastEdgeSeconds = report.EdgeCount > 0
+                ? lastEdge / fs : double.NaN;
+            return report;
+        }
+
+        /// <summary>R700: count, extrema, mean and population standard
+        /// deviation of a stream of pulse widths, with no list behind it.
+        /// Welford's recurrence, so this matches the two-pass
+        /// mean-then-(value - mean)^2 form the lists used, including
+        /// reporting exactly zero for a constant stream. Empty = NaN
+        /// everywhere, which is the "not measurable" law.</summary>
+        private struct RunningMoments
+        {
+            public int Count;
+            private double _min;
+            private double _max;
+            private double _mean;
+            private double _m2;
+
+            public void Add(double value)
+            {
+                if (Count == 0)
+                {
+                    _min = value;
+                    _max = value;
+                }
+                else
+                {
+                    if (value < _min) _min = value;
+                    if (value > _max) _max = value;
+                }
+                Count++;
+                double delta = value - _mean;
+                _mean += delta / Count;
+                _m2 += delta * (value - _mean);
+            }
+
+            public double Min { get { return Count == 0 ? double.NaN : _min; } }
+            public double Max { get { return Count == 0 ? double.NaN : _max; } }
+            public double Mean { get { return Count == 0 ? double.NaN : _mean; } }
+            public double Std
+            {
+                get
+                {
+                    if (Count == 0) return double.NaN;
+                    double variance = _m2 / Count;
+                    return variance <= 0.0 ? 0.0 : Math.Sqrt(variance);
+                }
+            }
+        }
+
+        /// <summary>R700: the pre-streaming implementation, kept and kept
+        /// REACHABLE as the equivalence oracle for MeasureStreaming. It is
+        /// the edge-list form -- LogicAnalyzer.Edges, three List&lt;double&gt;
+        /// of widths, and the R149 duty counted one sample at a time -- and
+        /// the self-test cross-checks the two field by field on randomised
+        /// records, so the fast path can never quietly drift away from the
+        /// arithmetic that was reviewed. Internal, not private: the only
+        /// caller is the self-test, in this same assembly.</summary>
+        internal static LaneMeasurementReport MeasureEdgeList(LogicCapture capture, int lane)
+        {
             EdgeList edges = LogicAnalyzer.Edges(capture, lane);
             double fs = capture.SampleRateHz;
 

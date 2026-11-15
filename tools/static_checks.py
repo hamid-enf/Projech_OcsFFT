@@ -20489,6 +20489,93 @@ def check_r699_slice_buffers_mirror():
     return problems
 
 
+def check_r700_lane_streaming_mirror():
+    """RUN the lane-statistics mirror (LA storage audit M10).
+
+    Publishing a 5 M-sample record spent 95 ms inside FillLaneStatistics,
+    because each visible lane was measured by LogicAnalyzer.Edges -- which
+    since R688 walks the whole record twice, counting then filling exact
+    arrays -- and the R149 duty then walked the samples a third time.
+    Sixteen lanes is up to 48 full-record passes, two edge arrays and
+    three List<double> of pulse widths per lane, all on the UI thread and
+    all well past the Large Object Heap threshold at that size.
+
+    R700 measures an unsegmented record in ONE streaming pass that
+    allocates nothing. The panel never looks at an individual edge, so
+    none of that memory had to exist: counts, extrema, Welford moments, a
+    frequency and a duty are all accumulable. A segmented record still
+    takes the edge-list path -- seams are rare and not worth duplicating.
+
+    Welford rather than Sum(x^2) is deliberate, and is pinned here. The
+    width lists used the numerically stable two-pass form (mean, then a
+    re-walk accumulating (value - mean)^2); swapping that for a naive
+    sum-of-squares would have been a quiet accuracy regression on a long
+    record, and the self-test asserts that a perfect square wave has a
+    standard deviation of exactly zero.
+
+    The audit's own fix conceded that "the high fraction still needs a
+    sample walk". It does not, and that is the part most worth guarding:
+    [firstRising, lastRising) is by construction a whole number of
+    alternating high and low runs, so the high-sample total is exactly
+    the sum of the complete high runs that START inside the span. The one
+    hazard is the run opening ON the last rising edge, which lies outside
+    the span and must be subtracted. The mirror ablates that subtraction
+    as a positive control, so its agreement cannot be vacuous.
+
+    Equivalence is EXECUTED, not asserted: the mirror transliterates both
+    the new streaming body and the retained MeasureEdgeList oracle and
+    compares all 23 report fields over a shaped corpus and a randomised
+    fuzz. It is also anchored to the literal values the product's own
+    self-test has asserted since Stage 6.1, so a shared misreading in the
+    two transliterations would still be caught.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r700_lane_streaming.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r700_lane_streaming.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def measure_edge_list" not in body:
+        problems.append("the lane-statistics mirror lost its edge-list "
+                        "oracle, so 'the streaming form is equivalent' "
+                        "would no longer be compared against anything")
+    if "def measure_streaming" not in body:
+        problems.append("the lane-statistics mirror lost its transliteration "
+                        "of the shipped streaming body, so it would check "
+                        "the source text without executing the arithmetic")
+    if "lastHighStart == lastRising" not in body:
+        problems.append("the lane-statistics mirror stopped checking that "
+                        "the high run opening on the last rising edge is "
+                        "subtracted from the R149 duty span")
+    if "_m2 += delta * (value - _mean);" not in body:
+        problems.append("the lane-statistics mirror stopped pinning Welford's "
+                        "recurrence, so a naive Sum(x^2) could replace the "
+                        "numerically stable form without anything noticing")
+    if "POSITIVE CONTROL" not in body:
+        problems.append("the lane-statistics mirror lost its ablation, so an "
+                        "equivalence the corpus never actually exercises "
+                        "would still report green")
+    if "ANCHOR (R149, shipped test)" not in body:
+        problems.append("the lane-statistics mirror stopped anchoring its "
+                        "model to the self-test's own shipped numbers, "
+                        "leaving two transliterations to agree with each "
+                        "other and with nothing else")
+    if "def fingerprint" not in body:
+        problems.append("the lane-statistics mirror lost its drift detector. "
+                        "Its equivalence sections execute a Python "
+                        "TRANSLITERATION of the C#, so without a fingerprint "
+                        "over the shipped statements the model can diverge "
+                        "from the method it claims to mirror and still "
+                        "report green -- which it demonstrably did before "
+                        "the fingerprint was added")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r700_lane_streaming must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -53227,6 +53314,8 @@ CHECKS.extend([
      check_r698_uart_idle_run_mirror),
     ("R699 (LA M5): the slice-buffer mirror and its purity law",
      check_r699_slice_buffers_mirror),
+    ("R700 (LA M10): the lane-statistics streaming mirror and its oracle",
+     check_r700_lane_streaming_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

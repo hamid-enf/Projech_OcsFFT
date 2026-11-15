@@ -23132,6 +23132,95 @@ VAL_ 300 Bbb 0 ""x"" ;
                     "duty=" + trail.DutyCyclePercent.ToString("F3", CultureInfo.InvariantCulture));
             }
 
+            // ---- R700: the streaming measurement IS the edge-list one ----------
+            //
+            // Measure(capture, lane) walks the record once and allocates
+            // nothing (LA audit M10: 95 ms of a 407 ms publish). The old
+            // edge-list implementation is kept as LaneMeasurements
+            // .MeasureEdgeList and cross-checked here field by field, so
+            // "equivalent" is a test result and not a claim in a comment.
+            //
+            // The corpus is deliberately adversarial about the places the
+            // two forms could differ: the duty span's end (a high run that
+            // opens ON the last rising edge is outside [firstRising,
+            // lastRising) and must not be counted), lanes that never
+            // toggle, lanes that toggle on every sample, a single lone
+            // edge, and pseudo-random traffic at several densities.
+            {
+                int equivalentLanes = 0;
+                int mismatchField = -1;
+                string mismatchWhere = "";
+                uint seed = 0x5EED700Du;
+                for (int shape = 0; shape < 7 && mismatchField < 0; shape++)
+                {
+                    var probeWords = new uint[shape == 6 ? 4096 : 1500];
+                    uint carry = 0u;
+                    for (int i = 0; i < probeWords.Length; i++)
+                    {
+                        for (int l = 0; l < 8; l++)
+                        {
+                            seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+                            bool toggle;
+                            switch (shape)
+                            {
+                                case 0: toggle = (i % (3 + l)) == 0; break;          // periodic
+                                case 1: toggle = false; break;                       // never
+                                case 2: toggle = true; break;                        // every sample
+                                case 3: toggle = i == 700 + l; break;                // one lone edge
+                                case 4: toggle = (seed & 0x3Fu) == 0u; break;        // sparse random
+                                case 5: toggle = (seed & 1u) == 0u; break;           // dense random
+                                default: toggle = (i % (2 + (l & 3))) == 0           // mixed + long tail
+                                             || (i > 3000 && (seed & 0xFu) == 0u); break;
+                            }
+                            if (toggle) carry ^= (1u << l);
+                        }
+                        probeWords[i] = carry;
+                    }
+                    var probe = new LogicCapture(probeWords, fs, 8);
+                    for (int l = 0; l < 8 && mismatchField < 0; l++)
+                    {
+                        LaneMeasurementReport fast = LaneMeasurements.Measure(probe, l);
+                        LaneMeasurementReport slow = LaneMeasurements.MeasureEdgeList(probe, l);
+                        int bad = FirstReportDifference(fast, slow);
+                        if (bad >= 0)
+                        {
+                            mismatchField = bad;
+                            mismatchWhere = "shape " + shape + " lane " + l;
+                        }
+                        else
+                        {
+                            equivalentLanes++;
+                        }
+                    }
+                }
+                SelfTest.Check(mismatchField < 0 && equivalentLanes == 56,
+                    "R700 M10: the one-pass streaming measurement equals the edge-list oracle on all 20 report fields, over 56 lane/shape cases (periodic, dead, every-sample, lone-edge, sparse and dense random, long tail)",
+                    mismatchField < 0
+                        ? equivalentLanes + " lane cases identical"
+                        : "field #" + mismatchField + " differs at " + mismatchWhere);
+            }
+            {
+                // The specific hazard the one-pass duty had to solve: the
+                // record's LAST rising edge opens a complete high run that
+                // is closed before the end. It lies outside the R149 span
+                // and must be subtracted, or the duty reads high.
+                var lastRiseWords = new uint[200];
+                for (int i = 0; i < lastRiseWords.Length; i++)
+                {
+                    bool hi = (i >= 20 && i < 40) || (i >= 60 && i < 80)
+                        || (i >= 100 && i < 180);
+                    lastRiseWords[i] = hi ? (1u << 6) : 0u;
+                }
+                var lastRise = new LogicCapture(lastRiseWords, fs, 8);
+                LaneMeasurementReport fastLr = LaneMeasurements.Measure(lastRise, 6);
+                LaneMeasurementReport slowLr = LaneMeasurements.MeasureEdgeList(lastRise, 6);
+                SelfTest.Check(Near(fastLr.DutyCyclePercent, 50.0)
+                    && fastLr.DutyCyclePercent == slowLr.DutyCyclePercent
+                    && fastLr.HighCount == 3 && FirstReportDifference(fastLr, slowLr) < 0,
+                    "R700 M10: the high run opening ON the last rising edge is outside [firstRising, lastRising) — the streaming duty subtracts it and reads 50.000 %, bit-identical to the oracle",
+                    "duty=" + fastLr.DutyCyclePercent.ToString("F3", CultureInfo.InvariantCulture));
+            }
+
             // ---- refusals ------------------------------------------------------
             SelfTest.CheckThrows<ArgumentException>(
                 delegate { LaneRules.Extract(new uint[0], lanes, 3, 0, 0); },
@@ -23249,6 +23338,52 @@ VAL_ 300 Bbb 0 ""x"" ;
                 sumSquares += delta * delta;
             }
             return Math.Sqrt(sumSquares / values.Length);
+        }
+
+        /// <summary>R700: the index of the first LaneMeasurementReport field
+        /// on which two reports disagree, or -1 when every one of the
+        /// twenty agrees. Returning the INDEX rather than a bool is what
+        /// makes a failure diagnosable: the self-test prints which field
+        /// drifted, not merely that something did.
+        ///
+        /// Equality is exact for the counts and NaN-aware for the doubles
+        /// (NaN is a VALUE here -- "not measurable" -- so two NaNs agree
+        /// and a NaN against a number does not). The doubles are compared
+        /// with Near rather than ==: the streaming form accumulates in a
+        /// different order, which is free to differ in the last bits.</summary>
+        private static int FirstReportDifference(LaneMeasurementReport a, LaneMeasurementReport b)
+        {
+            if (a.EdgeCount != b.EdgeCount) return 0;
+            if (a.RisingCount != b.RisingCount) return 1;
+            if (a.FallingCount != b.FallingCount) return 2;
+            if (a.HighCount != b.HighCount) return 3;
+            if (a.LowCount != b.LowCount) return 4;
+            if (a.PeriodCount != b.PeriodCount) return 5;
+            if (!SameDouble(a.HighMinSeconds, b.HighMinSeconds)) return 6;
+            if (!SameDouble(a.HighMaxSeconds, b.HighMaxSeconds)) return 7;
+            if (!SameDouble(a.HighMeanSeconds, b.HighMeanSeconds)) return 8;
+            if (!SameDouble(a.HighStdSeconds, b.HighStdSeconds)) return 9;
+            if (!SameDouble(a.LowMinSeconds, b.LowMinSeconds)) return 10;
+            if (!SameDouble(a.LowMaxSeconds, b.LowMaxSeconds)) return 11;
+            if (!SameDouble(a.LowMeanSeconds, b.LowMeanSeconds)) return 12;
+            if (!SameDouble(a.LowStdSeconds, b.LowStdSeconds)) return 13;
+            if (!SameDouble(a.PeriodMinSeconds, b.PeriodMinSeconds)) return 14;
+            if (!SameDouble(a.PeriodMaxSeconds, b.PeriodMaxSeconds)) return 15;
+            if (!SameDouble(a.PeriodMeanSeconds, b.PeriodMeanSeconds)) return 16;
+            if (!SameDouble(a.PeriodStdSeconds, b.PeriodStdSeconds)) return 17;
+            if (!SameDouble(a.FrequencyHz, b.FrequencyHz)) return 18;
+            if (!SameDouble(a.DutyCyclePercent, b.DutyCyclePercent)) return 19;
+            if (!SameDouble(a.DutyResolutionPercent, b.DutyResolutionPercent)) return 20;
+            if (!SameDouble(a.FirstEdgeSeconds, b.FirstEdgeSeconds)) return 21;
+            if (!SameDouble(a.LastEdgeSeconds, b.LastEdgeSeconds)) return 22;
+            return -1;
+        }
+
+        private static bool SameDouble(double a, double b)
+        {
+            bool na = double.IsNaN(a), nb = double.IsNaN(b);
+            if (na || nb) return na && nb;
+            return Math.Abs(a - b) <= 1e-12 * Math.Max(1.0, Math.Abs(b));
         }
     }
 
