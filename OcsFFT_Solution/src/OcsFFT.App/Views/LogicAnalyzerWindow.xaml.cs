@@ -125,6 +125,29 @@ namespace Enf.OcsFFT.App.Views
         private long _lastLiveDiagTotal;
         private double _liveMeasuredRxRate;
         private string _liveLaneEdgeSummary = "";
+        // R705f (LA acquisition audit m-7): THE DIVISOR IS FROZEN BEFORE
+        // THE FIRST SAMPLE EXISTS. m-7 suspects "_rawSegmentLength takes a
+        // modulus over a ring length that can change", pointing at the two
+        // writes below and the two `% _liveChunk` sites.
+        //
+        // The two writes are real, and they are both in LiveLoop's SETUP:
+        // once from LogicLaws.LiveChunk, then refined by session.Depth from
+        // the board's echo. Both complete before ConfigureLogicLive arms the
+        // capture, so no sample can exist that was produced under a
+        // different divisor than the one a later modulus will use.
+        //
+        // Two independent orderings keep it that way. StartLive REFUSES to
+        // arm while the previous worker thread is alive (it names the reason
+        // rather than silently starting a second producer), and StopLive
+        // JOINS that thread before it computes _rawSegmentOffset. The other
+        // modulus, in OnFitRecord, needs all.Length > 1 -- it cannot run
+        // before data exists, and data cannot exist before both writes.
+        //
+        // So m-7's hazard needs a write that lands between a sample and its
+        // modulus, and there is no such write. Do not "fix" this by caching
+        // the divisor at first sample: that would hide the ordering instead
+        // of relying on it, and the ordering is what the refusal and the
+        // join are for.
         private int _liveChunk = 24576;
         private int _liveGroups = LogicLaws.GroupH; // R187: STM32H743 captures Port H only (Port D retired/disabled)
         private int _liveLaneExtent = LogicLaws.GroupHLanes; // snapshot the selected board profile at Live start
@@ -2832,6 +2855,9 @@ namespace Enf.OcsFFT.App.Views
                     all = LogicFilter.Apply(all, ChannelCatalog.DigitalInputCount,
                         _laneMinSamples, _liveChunk, 0, fitBurstStarts, out _laneSuppressed);
                     long droppedPlusSkipped = wrapped + (held - all.Length);
+                    // R705f (m-7): safe because this branch requires
+                    // all.Length > 1, and a sample cannot exist before
+                    // LiveLoop's setup has finished writing _liveChunk.
                     int segOff = _liveChunk > 1 ? (int)(droppedPlusSkipped % _liveChunk) : 0;
                     LaneChart.SetCaptureSegments(_liveChunk, segOff, fitBurstStarts);
                     // R603/D2: Fit used to draw this window starting at 0.0 —
@@ -5430,6 +5456,9 @@ namespace Enf.OcsFFT.App.Views
             // burstStarts records reported discontinuities; undetected loss remains unknown.
             _captureRate = _liveRate;
             long droppedPlusSkipped = wrapped + (held - words.Length);
+            // R705f (m-7): safe because the worker has been JOINED above --
+            // see the invariant on _liveChunk. The divisor here is the one
+            // every sample in `words` was produced under.
             _rawSegmentLength = _liveStreamGapless ? 0 : _liveChunk;
             _rawSegmentOffset = (!_liveStreamGapless && _liveChunk > 1) ? (int)(droppedPlusSkipped % _liveChunk) : 0;
             _rawSegmentStarts = burstStarts;

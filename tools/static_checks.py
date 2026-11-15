@@ -21196,6 +21196,54 @@ def check_r705e_lane_mask_change_mirror():
     return problems
 
 
+def check_r705f_live_chunk_divisor_mirror():
+    """RUN the live-chunk divisor mirror (LA acquisition m-7).
+
+    m-7 suspects "_rawSegmentOffset takes a modulus over a ring length
+    that can change", pointing at the two writes to _liveChunk and the
+    two `% _liveChunk` sites. The instinct is good and the writes are
+    real; the hazard needs one more thing that is not there -- a write
+    landing BETWEEN a sample and that sample's modulus.
+
+    Both writes are in LiveLoop's setup and complete at the arm, so no
+    sample can exist that was produced under a different divisor. Two
+    orderings hold it: StartLive refuses to arm while the previous
+    worker is alive (by name, the R588 single-producer law), StopLive
+    joins that worker before computing the offset, and the Fit modulus
+    is inside `all.Length > 1`.
+
+    The mirror extracts real line numbers from the real file and checks
+    the ORDER, with a positive control showing a write placed after the
+    arm would fail it -- so a future edit that breaks the ordering is
+    caught here rather than suspected again. It also pins the refusal of
+    the patch m-7 invites: snapshotting the divisor at first sample
+    would HIDE the ordering instead of relying on it.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r705f_live_chunk_divisor.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r705f_live_chunk_divisor.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def enclosing_method" not in body or "def lines_matching" not in body:
+        problems.append("the divisor mirror lost the helpers that locate the "
+                        "writes and moduli by real line number, so its "
+                        "ordering claim would be prose again")
+    if "def order_holds" not in body:
+        problems.append("the divisor mirror lost the positive control that "
+                        "proves its ordering test can fail")
+    if "ConfigureLogicLive" not in body:
+        problems.append("the divisor mirror stopped checking the writes "
+                        "against the ARM, which is the event that separates "
+                        "'before any sample' from 'during the record'")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r705f_live_chunk_divisor must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -53963,6 +54011,8 @@ CHECKS.extend([
      check_r705d_edge_bandwidth_mirror),
     ("R705e (LA m-5): the mask fast path's silence is the feature",
      check_r705e_lane_mask_change_mirror),
+    ("R705f (LA m-7): the modulus divisor is frozen before the data",
+     check_r705f_live_chunk_divisor_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),
