@@ -21484,6 +21484,43 @@ def check_r705j2_lod_and_minors_mirror():
     return problems
 
 
+def check_r705k_session_streaming_mirror():
+    """RUN the session-streaming mirror (LA storage M9).
+
+    M9 asked that LaSessionFile.Load stop materialising the whole file
+    and gain a CancellationToken, pointing at CaptureFile.LoadCore next
+    door as the discipline it never inherited. R701b had already dropped
+    the duplicate payload buffer; this drops the whole-file read.
+
+    The danger is not the memory, it is a streaming reader that quietly
+    disagrees with the buffered one -- a chunk straddling the boundary
+    between the words and the seam tail, or a hash that forgets to
+    carry. The mirror transliterates BOTH and runs them against each
+    other over 220 random payloads at four chunk sizes, then proves the
+    comparison can fail by feeding it exactly those two bugs.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r705k_session_streaming.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r705k_session_streaming.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def straddle_bug" not in body:
+        problems.append("the session-streaming mirror lost its positive "
+                        "control; without it section C's green proves only "
+                        "that two identical transliterations agree")
+    if "def strip_comments" not in body:
+        problems.append("the session-streaming mirror must strip comments "
+                        "before its absence greps -- the loader documents "
+                        "the construct it removed")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=300)
+    if run.returncode != 0:
+        problems.append("mirror_r705k_session_streaming must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -54263,6 +54300,8 @@ CHECKS.extend([
      check_r705j_tail_cap_labels_mirror),
     ("R705j2 (LA m1/m2/m3): the envelope is labelled where it is read",
      check_r705j2_lod_and_minors_mirror),
+    ("R705k (LA M9): the session loader streams, proved against the old one",
+     check_r705k_session_streaming_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

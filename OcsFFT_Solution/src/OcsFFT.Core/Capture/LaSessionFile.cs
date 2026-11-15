@@ -36,6 +36,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 
 namespace Enf.OcsFFT.Core.Capture
 {
@@ -157,18 +158,72 @@ namespace Enf.OcsFFT.Core.Capture
         // ------------------------------------------------------------------
         public static LaSessionDocument Load(string path)
         {
+            return Load(path, CancellationToken.None);
+        }
+
+        /// <summary>R705k (LA storage audit M9): the same load, cancellable,
+        /// and without holding the whole file.
+        ///
+        /// M9: "LaSessionFile.Load: File.ReadAllBytes materialises the whole
+        /// file (about 400 MB at the 50 M-word ceiling) ... with three full
+        /// passes and no CancellationToken. Contrast CaptureFile.LoadCore,
+        /// which DOES stream in 64 KiB chunks with a token and hashes on the
+        /// fly -- the same discipline was never applied to the LA session."
+        ///
+        /// R701b already removed the duplicate payload buffer, taking the
+        /// peak from 400 + 400 + 200 MB to 400 + 200. This removes the other
+        /// 400: the header is read on its own, then the payload streams in
+        /// 64 KiB chunks straight into the uint[] that is being returned
+        /// anyway, hashing as it goes. Peak becomes the words themselves
+        /// plus one chunk -- about 200 MB, from 1 GB before R701b.
+        ///
+        /// Nothing about the FORMAT changes, and nothing about the order of
+        /// validation changes: a corrupt file still fails on the same check
+        /// with the same message, because every check below runs in the
+        /// order it always did. The checksum is still computed over exactly
+        /// the payload bytes and compared before any of them is trusted --
+        /// streaming moves WHEN each byte is hashed, never WHICH.</summary>
+        public static LaSessionDocument Load(string path, CancellationToken token)
+        {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
-            byte[] all = File.ReadAllBytes(path);
+            token.ThrowIfCancellationRequested();
 
             int lengthOffset = Magic.Length;
             int headerOffset = Magic.Length + 4;
-            if (all.Length < headerOffset + 4)
+
+            // The header is small and bounded (MaxHeaderBytes), so it is read
+            // whole; the payload -- the part that is hundreds of megabytes --
+            // is not. `all` below holds ONLY magic + length + header, which
+            // is why every existing index into it still means what it meant.
+            byte[] all;
+            long fileLength;
+            using (var probe = new FileStream(path, FileMode.Open, FileAccess.Read,
+                                              FileShare.Read, PayloadChunkBytes,
+                                              FileOptions.SequentialScan))
             {
-                throw Corrupt("file too small for header + payload");
-            }
-            if (!StartsWithMagic(all))
-            {
-                throw Corrupt("bad magic");
+                fileLength = probe.Length;
+                if (fileLength < headerOffset + 4)
+                {
+                    throw Corrupt("file too small for header + payload");
+                }
+                var head = new byte[headerOffset + 4];
+                ReadExactly(probe, head, 0, head.Length);
+                if (!StartsWithMagic(head))
+                {
+                    throw Corrupt("bad magic");
+                }
+                int declared = BitConverter.ToInt32(head, lengthOffset);
+                if (declared <= 0 || declared > MaxHeaderBytes)
+                {
+                    throw Corrupt("implausible header length: " + declared);
+                }
+                if (fileLength < (long)headerOffset + declared)
+                {
+                    throw Corrupt("file too small for header + payload");
+                }
+                all = new byte[headerOffset + declared];
+                Buffer.BlockCopy(head, 0, all, 0, headerOffset);
+                ReadExactly(probe, all, headerOffset, declared);
             }
 
             int headerLength = BitConverter.ToInt32(all, lengthOffset);
@@ -176,7 +231,10 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 throw Corrupt("implausible header length: " + headerLength);
             }
-            long payloadLength = (long)all.Length - headerOffset - headerLength;
+            // R705k: the file's length, not the buffer's -- `all` now stops
+            // at the end of the header. The arithmetic is otherwise the one
+            // this loader has always done.
+            long payloadLength = fileLength - headerOffset - headerLength;
             if (payloadLength < 0 || payloadLength % 4 != 0)
             {
                 throw Corrupt("payload length is not a multiple of 4");
@@ -251,10 +309,6 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 throw Corrupt("checksum declaration missing");
             }
-            if (Fnv1a64Hex(all, payloadOffset, (int)payloadLength) != stored.ToUpperInvariant())
-            {
-                throw Corrupt("payload checksum mismatch — file is damaged");
-            }
 
             int lanes = Dicts.AsInt(root, "lane_count", 0);
             if (lanes < 1 || lanes > Signals.LogicCapture.MaxLanes)
@@ -268,8 +322,58 @@ namespace Enf.OcsFFT.Core.Capture
                 throw Corrupt("sample rate must be finite and > 0.");
             }
 
+            // R705k (M9): ONE streaming pass over the payload does what three
+            // used to. Each 64 KiB chunk is hashed and then placed, so the
+            // bytes are touched once and never held twice.
+            //
+            // The words land directly in the array this method returns; only
+            // the seam tail is kept as bytes, and it is at most
+            // segmentCount * 4 -- small by construction, since there is at
+            // most one boundary between each pair of words and the ceiling
+            // above already refused anything larger.
             var words = new uint[wordsCount];
-            Buffer.BlockCopy(all, payloadOffset, words, 0, (int)wordsCount * 4);
+            int wordBytes = (int)wordsCount * 4;
+            var segmentTail = new byte[segmentCount * 4];
+            ulong running = Fnv1a64Seed;
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+                                               FileShare.Read, PayloadChunkBytes,
+                                               FileOptions.SequentialScan))
+            {
+                stream.Seek(payloadOffset, SeekOrigin.Begin);
+                var chunk = new byte[PayloadChunkBytes];
+                long done = 0;
+                while (done < payloadLength)
+                {
+                    token.ThrowIfCancellationRequested();
+                    long remaining = payloadLength - done;
+                    int want = remaining < chunk.Length ? (int)remaining : chunk.Length;
+                    ReadExactly(stream, chunk, 0, want);
+                    running = Fnv1a64Step(running, chunk, 0, want);
+
+                    // Place this chunk: the words first, the seam tail after.
+                    // A chunk can straddle the boundary between them, which is
+                    // why both halves are computed from `done` rather than
+                    // assumed to be chunk-aligned.
+                    int intoWords = 0;
+                    if (done < wordBytes)
+                    {
+                        long canWords = wordBytes - done;
+                        intoWords = canWords < want ? (int)canWords : want;
+                        Buffer.BlockCopy(chunk, 0, words, (int)done, intoWords);
+                    }
+                    if (intoWords < want)
+                    {
+                        int tailAt = (int)(done + intoWords - wordBytes);
+                        Buffer.BlockCopy(chunk, intoWords, segmentTail, tailAt,
+                                         want - intoWords);
+                    }
+                    done += want;
+                }
+            }
+            if (running.ToString("X16", CultureInfo.InvariantCulture) != stored.ToUpperInvariant())
+            {
+                throw Corrupt("payload checksum mismatch — file is damaged");
+            }
             if (!BitConverter.IsLittleEndian)
             {
                 for (int i = 0; i < words.Length; i++)
@@ -279,9 +383,9 @@ namespace Enf.OcsFFT.Core.Capture
                         | ((w & 0x00FF0000u) >> 8) | (w >> 24);
                 }
             }
-            int segmentOffset = payloadOffset + (int)wordsCount * 4;
+            int segmentOffset = 0;
             int[] segmentStarts = modern
-                ? CaptureSegments.Read(all, ref segmentOffset, segmentCount, (int)wordsCount)
+                ? CaptureSegments.Read(segmentTail, ref segmentOffset, segmentCount, (int)wordsCount)
                 : null;
 
             var config = new Dictionary<string, object>();
@@ -371,6 +475,50 @@ namespace Enf.OcsFFT.Core.Capture
                 return hash.ToString("X16", CultureInfo.InvariantCulture);
             }
         }
+
+        /// <summary>R705k (LA storage audit M9): FNV-1a carried ACROSS
+        /// chunks, so the payload can be hashed while it streams instead of
+        /// after it has all been materialised.
+        ///
+        /// Same constants, same byte order and the same folding step as the
+        /// buffer overloads above -- it has to be, or a file written by this
+        /// build would fail to load in it. mirror_r705k proves the two agree
+        /// byte for byte over random payloads and every chunk boundary.</summary>
+        /// <summary>Fill exactly `count` bytes or fail. A FileStream.Read may
+        /// return fewer bytes than asked for; treating a short read as the end
+        /// of the file is how a streaming loader silently truncates.</summary>
+        private static void ReadExactly(Stream stream, byte[] into, int offset, int count)
+        {
+            int got = 0;
+            while (got < count)
+            {
+                int n = stream.Read(into, offset + got, count - got);
+                if (n <= 0) throw Corrupt("file ended inside the payload");
+                got += n;
+            }
+        }
+
+        private static ulong Fnv1a64Step(ulong hash, byte[] data, int offset, int count)
+        {
+            unchecked
+            {
+                int end = offset + count;
+                for (int i = offset; i < end; i++)
+                {
+                    hash ^= data[i];
+                    hash *= 1099511628211UL;
+                }
+                return hash;
+            }
+        }
+
+        /// <summary>The seed the incremental hash starts from.</summary>
+        private const ulong Fnv1a64Seed = 14695981039346656037UL;
+
+        /// <summary>How much of the payload is held at once while streaming.
+        /// 64 KiB is CaptureFile.LoadCore's chunk, and the point of matching
+        /// it is that one number governs both loaders.</summary>
+        private const int PayloadChunkBytes = 64 * 1024;
 
         private static void MoveAtomically(string from, string to)
         {

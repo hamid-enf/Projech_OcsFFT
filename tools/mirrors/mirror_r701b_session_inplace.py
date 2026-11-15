@@ -197,31 +197,50 @@ check(round(words_mb * 2 + words_mb * 2 + words_mb) == 1000,
       "+ %.0f MB words = about 1 GB for one load"
       % (words_mb * 2, words_mb * 2, words_mb))
 
-load_body = body_of(la, "public static LaSessionDocument Load(string path)")
-check(bool(load_body), "LaSessionFile.Load located")
-check("File.ReadAllBytes(path)" in load_body,
-      "the whole-file read is still there -- this round removes the COPY, not "
-      "the read (see section F for what is left)")
+# R705k SUPERSEDED the shape this section used to grep. R701b removed
+# the duplicate payload BUFFER and said, in section F below, that the
+# whole-file READ remained and was deliberately left for a later round.
+# That round happened, so the loader is now the streaming one and the
+# work lives in the token overload. The checks are rewritten to the new
+# reality rather than deleted: what R701b proved -- that the offset
+# arithmetic and the windowed hash are right -- is exactly what the
+# streaming version inherited, and sections C, D and E still execute it.
+load_body = body_of(la, "public static LaSessionDocument Load(string path, CancellationToken token)")
+check(bool(load_body), "LaSessionFile.Load(path, token) located")
+forward = body_of(la, "public static LaSessionDocument Load(string path)")
+check("return Load(path, CancellationToken.None);" in forward,
+      "the one-argument Load survives as a forwarder, so R701b's callers "
+      "still compile unchanged")
+check("File.ReadAllBytes" not in load_body,
+      "the whole-file read is GONE -- R705k closed what section F recorded "
+      "as open")
 
 # ---------------------------------------------------------------- B
 print("\n--- B. the copy is gone and every consumer took an offset ---")
 
 check("var payload = new byte[payloadLength];" not in load_body,
-      "the second payload buffer is no longer allocated")
+      "the second payload buffer R701b removed has not come back")
 check("Buffer.BlockCopy(all, headerOffset + headerLength, payload" not in load_body,
-      "...and the 400 MB copy that filled it is gone")
+      "...and neither has the 400 MB copy that filled it")
 check("int payloadOffset = headerOffset + headerLength;" in load_body,
-      "a single payloadOffset now names where the payload starts")
-check("Fnv1a64Hex(all, payloadOffset, (int)payloadLength)" in load_body,
-      "the checksum hashes the bytes in place")
-check("Buffer.BlockCopy(all, payloadOffset, words, 0, (int)wordsCount * 4)" in load_body,
-      "the words are copied straight out of the file buffer")
-check("CaptureSegments.Read(all, ref segmentOffset, segmentCount, (int)wordsCount)" in load_body,
-      "the segment reader is pointed at the file buffer too")
-check("int segmentOffset = payloadOffset + (int)wordsCount * 4;" in load_body,
-      "...with the segment offset rebased past the header. Forgetting this "
-      "rebase is THE bug this change could have introduced: it would read "
-      "words as segment starts and usually still parse")
+      "a single payloadOffset still names where the payload starts -- now "
+      "it is where the stream SEEKS to")
+check("stream.Seek(payloadOffset, SeekOrigin.Begin);" in load_body,
+      "...and that is exactly what it is used for")
+check("running = Fnv1a64Step(running, chunk, 0, want);" in load_body,
+      "the checksum is still computed over the payload where it lies, now "
+      "carried across chunks instead of taken over one window")
+check("Buffer.BlockCopy(chunk, 0, words, (int)done, intoWords)" in load_body,
+      "the words are filled straight from the chunk, so they are never "
+      "held twice")
+check("CaptureSegments.Read(segmentTail, ref segmentOffset, segmentCount, (int)wordsCount)" in load_body,
+      "the segment reader is pointed at the small seam tail")
+check("int tailAt = (int)(done + intoWords - wordBytes);" in load_body,
+      "...with the tail index rebased past the words. This is the SAME "
+      "class of bug R701b guarded against -- getting the rebase wrong "
+      "reads words as segment starts and usually still parses -- only now "
+      "the offset is into the chunk, which is why mirror_r705k walks the "
+      "boundary across a chunk edge")
 
 seg_read = body_of(seg, "public static int[] Read(byte[] payload, ref int offset, int count, int sampleCount)")
 check("payload[offset]" in seg_read and "offset += 4;" in seg_read,
@@ -365,25 +384,38 @@ check(not model_vs_shipped,
 # ---------------------------------------------------------------- F
 print("\n--- F. what is NOT fixed, stated rather than implied ---")
 
-check("File.ReadAllBytes(path)" in load_body,
-      "the whole-file read REMAINS: peak is now about 600 MB at the ceiling, "
-      "not 200 MB. Streaming it in 64 KiB chunks the way CaptureFile.LoadCore "
-      "does would need the header read first and the words filled while "
-      "hashing -- a larger rewrite of a strict validator, deliberately not "
-      "attempted in the same round as the copy removal")
-check("CancellationToken" not in load_body,
-      "...and the load still takes no CancellationToken, so M9's "
-      "uncancellable half is open. Recorded, not quietly dropped")
+# What this section used to assert, kept verbatim so the record reads
+# straight: "the whole-file read REMAINS: peak is now about 600 MB at
+# the ceiling, not 200 MB ... a larger rewrite of a strict validator,
+# deliberately not attempted in the same round as the copy removal",
+# and "the load still takes no CancellationToken, so M9's uncancellable
+# half is open. Recorded, not quietly dropped."
+#
+# R705k did that rewrite. The point of leaving these two checks here,
+# inverted, is that a recorded gap should be visibly CLOSED by the round
+# that closes it rather than silently disappearing from the mirror that
+# admitted it.
+check("File.ReadAllBytes" not in load_body,
+      "the whole-file read is gone: the header is read alone, the payload "
+      "streams in 64 KiB chunks, and peak at the ceiling is the words plus "
+      "one chunk -- about 200 MB, down from the 600 MB this section "
+      "recorded and the 1 GB before R701b")
+check("CancellationToken token" in load_body
+      or "token.ThrowIfCancellationRequested();" in load_body,
+      "...and the load takes a CancellationToken, so M9's uncancellable "
+      "half is closed too. The equivalence is proved in "
+      "mirror_r705k_session_streaming, section C")
 
 drift = {}
-for name, sig in (("Load", "public static LaSessionDocument Load(string path)"),
+for name, sig in (("Load",
+                   "public static LaSessionDocument Load(string path, CancellationToken token)"),
                   ("Fnv1a64HexWindow",
                    "private static string Fnv1a64Hex(byte[] data, int offset, int count)")):
     body = body_of(la, sig)
     drift[name] = (fingerprint(body), len(statements(body)))
 
 EXPECTED = {
-    "Load": ("6dfaeeca613c654f", 73),
+    "Load": ("0456ecccd9b7e07f", 108),   # R705k: streaming rewrite
     "Fnv1a64HexWindow": ("2ab19614dd5f0f62", 9),
 }
 for name in ("Load", "Fnv1a64HexWindow"):
