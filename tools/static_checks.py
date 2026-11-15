@@ -21521,6 +21521,41 @@ def check_r705k_session_streaming_mirror():
     return problems
 
 
+def check_r705l_unified_streaming_mirror():
+    """RUN the unified-streaming mirror (LA storage M9, second half).
+
+    M9 named CaptureFile.LoadUnifiedCore alongside LaSessionFile. R705k
+    did the session loader; R705l does this one: the header is read
+    alone, the checksum streams in 64 KiB chunks, and each channel block
+    is read when it is needed instead of being a window into a resident
+    copy of the file.
+
+    Two passes over the payload, deliberately. Hashing while extracting
+    would save one but would move the checksum comparison after the
+    descriptor validation, changing which error a file that is both
+    damaged and mis-declared reports. The order of validation is law.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r705l_unified_streaming.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r705l_unified_streaming.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def seam_rebase_bug" not in body:
+        problems.append("the unified-streaming mirror lost its positive "
+                        "control; section C would then prove only that two "
+                        "identical transliterations agree")
+    if "def strip_comments" not in body:
+        problems.append("the unified-streaming mirror must strip comments "
+                        "before its absence greps")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=300)
+    if run.returncode != 0:
+        problems.append("mirror_r705l_unified_streaming must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -54302,6 +54337,8 @@ CHECKS.extend([
      check_r705j2_lod_and_minors_mirror),
     ("R705k (LA M9): the session loader streams, proved against the old one",
      check_r705k_session_streaming_mirror),
+    ("R705l (LA M9): the unified loader streams, order of validation intact",
+     check_r705l_unified_streaming_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

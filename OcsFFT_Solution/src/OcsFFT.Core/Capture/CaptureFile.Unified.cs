@@ -28,6 +28,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 
 namespace Enf.OcsFFT.Core.Capture
 {
@@ -235,24 +236,79 @@ namespace Enf.OcsFFT.Core.Capture
 
         private static UnifiedCapture LoadUnifiedCore(string path, bool strictMsoAnalogDescriptors)
         {
+            return LoadUnifiedCore(path, strictMsoAnalogDescriptors, CancellationToken.None);
+        }
+
+        /// <summary>R705l (LA storage audit M9, second half): the unified
+        /// loader streams too.
+        ///
+        /// M9 named this file alongside LaSessionFile: "CaptureFile.
+        /// LoadUnifiedCore: File.ReadAllBytes at :239 loads up to
+        /// MaxUnifiedPayloadBytes = 1 GiB plus the header in one shot, then
+        /// per-channel/per-group Extract allocations on top." R705k did the
+        /// session loader; this is the other half.
+        ///
+        /// It also makes an older comment TRUE. R81 wrote, of the load
+        /// ceiling, that "a file past it refuses BEFORE the checksum walk,
+        /// never in the allocator" -- but File.ReadAllBytes had already
+        /// allocated the whole file by then, so an oversized file was fully
+        /// materialised and only then refused. Now only the header is read
+        /// before that check, so the refusal really does happen outside the
+        /// allocator, at exactly the same point in the sequence.
+        ///
+        /// The payload is walked TWICE, not once, and that is deliberate.
+        /// Hashing while extracting would save a pass but would move the
+        /// checksum comparison after the descriptor validation, so a file
+        /// that is both damaged and mis-declared would start reporting a
+        /// different error than it reports today. The order of validation
+        /// is law here: every check fires where it always did, with the
+        /// message it always had. Two sequential passes over a file the OS
+        /// has just cached is a cheap price for that, and for a peak that
+        /// drops by the whole payload.</summary>
+        private static UnifiedCapture LoadUnifiedCore(string path, bool strictMsoAnalogDescriptors,
+            CancellationToken token)
+        {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
-            byte[] all = File.ReadAllBytes(path);
+            token.ThrowIfCancellationRequested();
 
             int lengthOffset = Magic.Length;
             int headerOffset = Magic.Length + 4;
-            if (all.Length < headerOffset) throw Corrupt("file too small for header");
-            if (!StartsWithMagic(all)) throw Corrupt("bad magic");
+
+            // `all` holds magic + length + header ONLY. Every index into it
+            // below still means what it meant; what is gone is the payload
+            // that used to sit behind them.
+            byte[] all;
+            long fileLength;
+            using (FileStream probe = OpenSharedRead(path))
+            {
+                fileLength = probe.Length;
+                if (fileLength < headerOffset) throw Corrupt("file too small for header");
+                var head = new byte[headerOffset];
+                if (ReadFill(probe, head, 0, headerOffset, token) != headerOffset)
+                {
+                    throw Corrupt("file too small for header");
+                }
+                if (!StartsWithMagic(head)) throw Corrupt("bad magic");
+
+                int declared = BitConverter.ToInt32(head, lengthOffset);
+                if (declared <= 0 || declared > 1024 * 1024)
+                {
+                    throw Corrupt("implausible header length: " + declared);
+                }
+                if (fileLength - headerOffset - declared < 0)
+                {
+                    throw Corrupt("file is shorter than its header declares");
+                }
+                all = new byte[headerOffset + declared];
+                Buffer.BlockCopy(head, 0, all, 0, headerOffset);
+                if (ReadFill(probe, all, headerOffset, declared, token) != declared)
+                {
+                    throw Corrupt("file is shorter than its header declares");
+                }
+            }
 
             int headerLength = BitConverter.ToInt32(all, lengthOffset);
-            if (headerLength <= 0 || headerLength > 1024 * 1024)
-            {
-                throw Corrupt("implausible header length: " + headerLength);
-            }
-            long payloadLength = (long)all.Length - headerOffset - headerLength;
-            if (payloadLength < 0)
-            {
-                throw Corrupt("file is shorter than its header declares");
-            }
+            long payloadLength = fileLength - headerOffset - headerLength;
 
             string headerJson = new UTF8Encoding(false).GetString(all, headerOffset, headerLength);
             object parsed = Json.Read(headerJson);
@@ -285,7 +341,13 @@ namespace Enf.OcsFFT.Core.Capture
             // R81 (S17a4-02): the checksum runs over the FILE BYTES IN
             // PLACE — the whole-payload Extract copy is gone (~4x peak
             // -> ~2x + a transient per-channel block).
-            if (Fnv1a64Hex(all, headerOffset + headerLength, (int)payloadLength)
+            //
+            // R705l: "in place" now means "where they lie ON DISK". This is
+            // pass 1 of two; it holds one 64 KiB chunk, not the payload, and
+            // it fires at the same point in the sequence as before, so a
+            // damaged file still reports a damaged file before any
+            // descriptor is believed.
+            if (Fnv1a64HexStreamed(path, headerOffset + headerLength, payloadLength, token)
                 != storedChecksum.ToUpperInvariant())
             {
                 throw Corrupt("payload checksum mismatch — file is damaged");
@@ -367,47 +429,78 @@ namespace Enf.OcsFFT.Core.Capture
 
             // Pass 2: the extraction — the counts are validated against
             // the ceiling now, so the int block lengths cannot overflow.
+            //
+            // R705l: the payload is consumed STRICTLY IN ORDER -- analog
+            // channels, then digital groups, then the segment tails, with
+            // `offset` only ever advancing. That is exactly the shape a
+            // single sequential stream serves, so each block is now read
+            // from the file at the point it is needed and released when the
+            // channel that owns it has been built, instead of every block
+            // being a window into one resident copy of the file.
             int payloadBase = headerOffset + headerLength;
             int offset = 0;
-            foreach (IDictionary<string, object> entry in analogEntries)
+            using (FileStream payload = OpenSharedRead(path))
             {
-                int count = Dicts.AsInt(entry, "sample_count", -1);
-                var channel = new AnalogChannel
+                payload.Seek(payloadBase, SeekOrigin.Begin);
+                foreach (IDictionary<string, object> entry in analogEntries)
                 {
-                    Name = Dicts.AsString(entry, "name", ""),
-                    SampleRateHz = Dicts.AsDouble(entry, "sample_rate", 0.0),
-                    ProbeScale = Dicts.AsDouble(entry, "probe_scale", 1.0),
-                    Unit = Dicts.AsString(entry, "unit", "V")
-                };
-                byte[] block = Extract(all, payloadBase + offset, 8 * count);
-                channel.Samples = FromLittleEndianBytes(block, count);
-                capture.Analog.Add(channel);
-                offset += 8 * count;
-            }
-            foreach (IDictionary<string, object> entry in digitalEntries)
-            {
-                int count = Dicts.AsInt(entry, "sample_count", -1);
-                var group = new DigitalGroup
+                    int count = Dicts.AsInt(entry, "sample_count", -1);
+                    var channel = new AnalogChannel
+                    {
+                        Name = Dicts.AsString(entry, "name", ""),
+                        SampleRateHz = Dicts.AsDouble(entry, "sample_rate", 0.0),
+                        ProbeScale = Dicts.AsDouble(entry, "probe_scale", 1.0),
+                        Unit = Dicts.AsString(entry, "unit", "V")
+                    };
+                    byte[] block = ReadPayloadBlock(payload, 8 * count, token);
+                    channel.Samples = FromLittleEndianBytes(block, count);
+                    capture.Analog.Add(channel);
+                    offset += 8 * count;
+                }
+                foreach (IDictionary<string, object> entry in digitalEntries)
                 {
-                    Name = Dicts.AsString(entry, "name", ""),
-                    LaneCount = Dicts.AsInt(entry, "lane_count", 0),
-                    SampleRateHz = Dicts.AsDouble(entry, "sample_rate", 0.0)
-                };
-                byte[] block = Extract(all, payloadBase + offset, 4 * count);
-                group.Words = WordsFromLittleEndianBytes(block, count);
-                capture.Digital.Add(group);
-                offset += 4 * count;
-            }
-            if (segmented)
-            {
-                for (int i = 0; i < digitalEntries.Count; i++)
-                {
-                    DigitalGroup group = capture.Digital[i];
-                    int count = CaptureSegments.RequiredCount(digitalEntries[i], group.Words.Length);
-                    // Read from the full file at the checksum-verified payload offset.
-                    int absolute = payloadBase + offset;
-                    group.SegmentStarts = CaptureSegments.Read(all, ref absolute, count, group.Words.Length);
+                    int count = Dicts.AsInt(entry, "sample_count", -1);
+                    var group = new DigitalGroup
+                    {
+                        Name = Dicts.AsString(entry, "name", ""),
+                        LaneCount = Dicts.AsInt(entry, "lane_count", 0),
+                        SampleRateHz = Dicts.AsDouble(entry, "sample_rate", 0.0)
+                    };
+                    byte[] block = ReadPayloadBlock(payload, 4 * count, token);
+                    group.Words = WordsFromLittleEndianBytes(block, count);
+                    capture.Digital.Add(group);
                     offset += 4 * count;
+                }
+                if (segmented)
+                {
+                    for (int i = 0; i < digitalEntries.Count; i++)
+                    {
+                        DigitalGroup group = capture.Digital[i];
+                        int count = CaptureSegments.RequiredCount(digitalEntries[i], group.Words.Length);
+                        // Read from the checksum-verified payload, in the
+                        // same order and at the same place as before -- the
+                        // stream is already sitting at payloadBase + offset,
+                        // so the seam block is rebased to its own start.
+                        byte[] block = ReadPayloadBlock(payload, 4 * count, token);
+                        int absolute = 0;
+                        group.SegmentStarts = CaptureSegments.Read(block, ref absolute, count, group.Words.Length);
+                        offset += 4 * count;
+                    }
+                }
+
+                // R705l: `offset` used to be the index that located every
+                // block inside the resident file. Streaming made the stream
+                // position do that job, which would have left this variable
+                // written and never read -- dead surface. It is kept as the
+                // invariant it can now prove instead: the sequential reads
+                // must have consumed EXACTLY the bytes the descriptors
+                // declared and the checksum covered. The buffered version
+                // got this for free by indexing; a streaming one can drift,
+                // so it says so.
+                if (offset != payloadLength || payload.Position != payloadBase + payloadLength)
+                {
+                    throw Corrupt("payload walk ended at " + offset + " of " + payloadLength
+                        + " bytes — the descriptors and the stream disagree");
                 }
             }
 
@@ -460,6 +553,60 @@ namespace Enf.OcsFFT.Core.Capture
             }
             return hash.ToString("X16", CultureInfo.InvariantCulture);
         }
+
+        /// <summary>R705l: FNV-1a over a window of the FILE, read in 64 KiB
+        /// chunks. Same basis, same prime, same byte order as the in-memory
+        /// overload -- it has to be, or a file this build wrote would fail
+        /// to load in it, which is what mirror_r705l proves over every
+        /// built file.</summary>
+        private static string Fnv1a64HexStreamed(string path, long start, long length,
+            CancellationToken token)
+        {
+            unchecked
+            {
+                ulong hash = 14695981039346656037UL;
+                using (FileStream stream = OpenSharedRead(path))
+                {
+                    stream.Seek(start, SeekOrigin.Begin);
+                    var chunk = new byte[UnifiedChunkBytes];
+                    long done = 0;
+                    while (done < length)
+                    {
+                        long remaining = length - done;
+                        int want = remaining < chunk.Length ? (int)remaining : chunk.Length;
+                        if (ReadFill(stream, chunk, 0, want, token) != want)
+                        {
+                            throw Corrupt("file ended inside the payload");
+                        }
+                        for (int i = 0; i < want; i++)
+                        {
+                            hash ^= chunk[i];
+                            hash *= 1099511628211UL;
+                        }
+                        done += want;
+                    }
+                }
+                return hash.ToString("X16", CultureInfo.InvariantCulture);
+            }
+        }
+
+        /// <summary>Read exactly one block, or refuse. A short read treated
+        /// as end-of-file is how a streaming loader silently truncates a
+        /// channel, so it throws the same corruption this file throws for
+        /// any other truncation.</summary>
+        private static byte[] ReadPayloadBlock(Stream stream, int length, CancellationToken token)
+        {
+            var block = new byte[length];
+            if (ReadFill(stream, block, 0, length, token) != length)
+            {
+                throw Corrupt("file ended inside the payload");
+            }
+            return block;
+        }
+
+        /// <summary>64 KiB, the chunk CaptureFile.LoadCore and
+        /// LaSessionFile already stream in.</summary>
+        private const int UnifiedChunkBytes = 64 * 1024;
 
         private static uint[] WordsFromLittleEndianBytes(byte[] bytes, int count)
         {

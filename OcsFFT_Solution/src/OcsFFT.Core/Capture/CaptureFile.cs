@@ -1315,13 +1315,6 @@ namespace Enf.OcsFFT.Core.Capture
             return true;
         }
 
-        private static byte[] Extract(byte[] source, int offset, int length)
-        {
-            byte[] result = new byte[length];
-            Buffer.BlockCopy(source, offset, result, 0, length);
-            return result;
-        }
-
         private static byte[] ToLittleEndianBytes(double[] samples)
         {
             byte[] bytes = new byte[samples.Length * 8];

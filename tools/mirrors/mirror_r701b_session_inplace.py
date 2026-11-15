@@ -246,9 +246,10 @@ seg_read = body_of(seg, "public static int[] Read(byte[] payload, ref int offset
 check("payload[offset]" in seg_read and "offset += 4;" in seg_read,
       "CaptureSegments.Read was already offset-based -- it needed no change")
 
-check("Fnv1a64Hex(all, headerOffset + headerLength" in uni,
-      "the unified loader next door already hashed in place, which is where "
-      "this discipline came from")
+check("Fnv1a64HexStreamed(path, headerOffset + headerLength" in uni,
+      "the unified loader next door is where this discipline came from, and "
+      "R705l has since carried it further than R701b did: it hashes the "
+      "payload where it lies ON DISK. Both loaders now stream")
 
 # ---------------------------------------------------------------- C
 print("\n--- C. EXECUTED: the two loaders agree, byte for byte ---")
