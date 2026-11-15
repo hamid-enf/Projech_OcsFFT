@@ -21906,6 +21906,89 @@ def check_r709_audit_adjudication():
     return problems
 
 
+def check_r710_latched_clock_and_pump_site():
+    """RUN the R710 mirror: the latched capture clock and the pump's site.
+
+    Queue items 1 and 2 of docs/AUDIT_V2_ADJUDICATION.md, both from audit
+    v2-1, both in the one file that really ships to silicon.
+
+    C-2 (Critical): port_logic_quiesce stops the DMA but the capture
+    clock kept running, so the overrun estimate -- rate x elapsed -- kept
+    inventing samples nobody produced. R694 answered by EXEMPTING the
+    decision while quiesced, which cured the invented overrun by
+    silencing the real one: an overrun that happened just BEFORE the stop
+    was reported as dropped = 0. R710 latches the clock with the cursor
+    (la_quiesce_us, read only through la_now_us_latched) and re-arms the
+    branch, so the estimate stops because time stopped.
+
+    M-2 (Major): the RLE pump -- the leg Live runs -- carried no profiler
+    bracket, so GET_PROFILE could not report the one number that decides
+    C-1. The audit asked for the existing slot 6 ("same slot, same index,
+    no rename"); that is the one instruction in its fix menu this tree
+    cannot follow, because R705c's own gate requires slot 6 to be ended
+    in exactly ONE place inside port_logic_stream_read, and because a
+    236-pair poll copy and a 512-sample compress-and-queue pass are not
+    the same unit of work. The site list is append-only, so the pump got
+    index 10 and ENF_PROF_SITES went to 11.
+
+    The mirror is worth RUNNING rather than reading because it does not
+    read the C and agree with it: it re-implements the overrun decision
+    and the three possible clock disciplines, computes the true loss for
+    a scripted stall from first principles, and scores the disciplines
+    against it -- the 1936 and 1876 the port battery asserts fall out of
+    the model. It also measures what the unit law is worth (28 % error in
+    cycles-per-sample if a short tail chunk is averaged in), and it keeps
+    asserting that C-1 is STILL LIVE, so a later round cannot quietly fix
+    the Critical without updating the adjudication that ranks it.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r710_latched_clock_and_pump_site.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r710_latched_clock_and_pump_site.py "
+                "is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "class Capture" not in body or "def overrun_decide" not in body:
+        problems.append("the R710 mirror stopped modelling the overrun "
+                        "decision independently -- a mirror that only greps "
+                        "the port cannot tell a latched clock from a "
+                        "disarmed check")
+    if "def strip_c_comments" not in body:
+        problems.append("the R710 mirror stopped stripping comments before "
+                        "its absence grep, and BOTH replacement comments "
+                        "quote the guard they removed -- the check would be "
+                        "unprovable")
+    if "C-1 is STILL LIVE" not in body:
+        problems.append("the R710 mirror stopped recording that C-1 is open; "
+                        "silence there would let the Critical look closed")
+
+    # The port must carry both halves. These are cheap and they fail loudly
+    # if someone reverts the firmware without touching the mirror.
+    port = read_text(os.path.join(ROOT, "firmware", "enf",
+                                  "enf_stm32_port.c")).decode("utf-8-sig")
+    code = re.sub(r"/\*.*?\*/", "", port, flags=re.S)
+    if "la_quiesced == 0u" in code:
+        problems.append("the `la_quiesced == 0u &&` exemption is back in "
+                        "enf_stm32_port.c: a real overrun before LOGIC_STOP "
+                        "is being reported as a clean capture again (v2-1 "
+                        "C-2)")
+    if "static uint64_t la_now_us_latched(void)" not in code:
+        problems.append("la_now_us_latched is gone -- removing the exemption "
+                        "without latching the clock makes C-2 worse, not "
+                        "better")
+    if "ENF_PROF_END(tp, ENF_PROF_LOGIC_PUMP);" not in code:
+        problems.append("the RLE pump lost its profiler bracket, so "
+                        "GET_PROFILE can no longer report the cost that "
+                        "decides C-1 (v2-1 M-2)")
+
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=300)
+    if run.returncode != 0:
+        problems.append("mirror_r710_latched_clock_and_pump_site must run "
+                        "clean:\n" + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -54714,6 +54797,8 @@ CHECKS.extend([
      check_r708_project_graph_fresh),
     ("R709 (the six v2 audits): every verdict's anchor still resolves",
      check_r709_audit_adjudication),
+    ("R710 (v2-1 C-2/M-2): the capture clock is latched, the pump is measured",
+     check_r710_latched_clock_and_pump_site),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

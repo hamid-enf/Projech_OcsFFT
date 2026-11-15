@@ -45,10 +45,10 @@ Environment: gcc 12.2.0, Python 3.11, no .NET, no display, no board.
 
 | ID | Claim | Verdict |
 |---|---|---|
-| **A/C-1** | `la_rle_pump_from_dbm` reads the DMA write cursor **once** (`enf_stm32_port.c:4098`) and then drains up to `safe_cap` samples without looking again; if the pump is slower than the sample clock the free-running DMA laps the reader *inside the call* and one ring's worth of wrong-lap samples ships as contiguous data with no seam | **CONFIRMED-IN-SOURCE** |
-| **A/C-2** | `port_logic_quiesce` (`:3527`) sets `la_quiesced`, and the overrun test at `:4121` is gated on `la_quiesced == 0u`, so a stall just before `LOGIC_STOP` delivers a wrong-lap tail and reports `dropped = 0` | **CONFIRMED-IN-SOURCE** |
+| **A/C-1** | `la_rle_pump_from_dbm` reads the DMA write cursor **once** (`enf_stm32_port.c:4153`) and then drains up to `safe_cap` samples without looking again; if the pump is slower than the sample clock the free-running DMA laps the reader *inside the call* and one ring's worth of wrong-lap samples ships as contiguous data with no seam | **CONFIRMED-IN-SOURCE** |
+| **A/C-2** | `port_logic_quiesce` (`:3561`) sets `la_quiesced`, and the overrun test at `:4176` was gated on `la_quiesced == 0u`, so a stall just before `LOGIC_STOP` delivers a wrong-lap tail and reports `dropped = 0` | **CONFIRMED-IN-SOURCE → FIXED in R710** (§10) |
 | **A/M-1** | past the cliff the pump eats the whole R614 slice (`enf_logic.c:593` peek → pump, slice test `:610-612`), one datagram per pass, loss reported late | **CONFIRMED-IN-SOURCE** |
-| **A/M-2** | the profiler brackets the **poll-leg** reader (`:3875`/`:3956` around `port_logic_stream_read`) and the **push leg Live uses** carries no bracket, so `GET_PROFILE` cannot report the number that decides C-1 | **CONFIRMED** |
+| **A/M-2** | the profiler brackets the **poll-leg** reader (`:3915`/`:4005` around `port_logic_stream_read`) and the **push leg Live uses** carries no bracket, so `GET_PROFILE` cannot report the number that decides C-1 | **CONFIRMED → FIXED in R710** (§10) |
 | **A/m-6** | `enf_sdram.ld`'s comment that SDRAM "is outside every region the Cube MPU_Config declares" is wrong | **CONFIRMED + sharpened** (§4.2) |
 | **A/§5.3** | the board is saturated at 5 MS/s because the SDRAM is Shareable and therefore effectively non-cached | **PLAUSIBLE / UNPROVEN** (§5.1) |
 
@@ -195,14 +195,19 @@ This is the most serious thing in the six reports, and the part of it that lives
 in the repository is **not in doubt**:
 
 ```
-enf_stm32_port.c:4089  static void la_rle_pump_from_dbm(void)
-                :4098      wpos = la_wpos_now(&la_dma_h);   <-- the only read
-                :4113      safe_cap = (la_depth > 256u) ? (la_depth - 256u) : ...
-                :4121      if (la_quiesced == 0u && (est_samples >= safe_cap || raw_avail > safe_cap))
-                :4179      while (avail > 0u) { ... la_copy_contig_span ... }   <-- never re-reads
+enf_stm32_port.c:4144  static void la_rle_pump_from_dbm(void)
+                :4153      wpos = la_wpos_now(&la_dma_h);   <-- the only read
+                :4168      safe_cap = (la_depth > 256u) ? (la_depth - 256u) : ...
+                :4176      if (est_samples >= safe_cap || raw_avail > safe_cap)
+                :4239      while (avail > 0u) { ... la_copy_contig_span ... }   <-- never re-reads
 ```
 
-I verified by reading the whole function: between `:4098` and the end of the
+(Line numbers re-anchored after R710; `:4176` read
+`if (la_quiesced == 0u && (...))` when this was written, which is the C-2
+half — see §10. **C-1 itself is untouched:** the cursor is still read once
+and the drain loop still never looks again.)
+
+I verified by reading the whole function: between `:4153` and the end of the
 drain loop there is **no second `la_wpos_now`** and no second clock read. The
 barrier is therefore a statement about the instant it was taken, and the loop
 that follows it is unbounded in time. If the pump is slower than the sample
@@ -218,6 +223,9 @@ at `SDClockPeriod 2` (`:175`, `:189`) — and a conclusion nobody has measured.
 others decidable: the pump is the reader Live uses, and it carries no profiler
 bracket, so `GET_PROFILE` *cannot* report its cost. One bracket turns a
 two-month argument into a number.
+
+**Done in R710** — and the bracket cost one more decision than the report
+allowed for; see §10.
 
 ### 5.2 E/C1 — the board's FFT, re-measured here
 
@@ -293,10 +301,10 @@ half.
 
 Ranked by (damage × certainty) ÷ cost. "Proves it" is the test that closes it.
 
-| # | Work | Where | Cost | Proves it |
-|---|---|---|---|---|
-| **1** | **Bracket the pump** (A/M-2) — `ENF_PROF_BEGIN/END(…, ENF_PROF_LOGIC_DRAIN)` around `la_rle_pump_from_dbm`; no new slot, no rename | firmware, ~4 lines | XS | `GET_PROFILE` on the bench at 2 and 5 MS/s: cycles/sample × rate ≷ 1 decides C-1 and §5.3 together |
-| **2** | **Latch the clock at quiesce** (A/C-2 Fix A) — measure against the latch instead of exempting quiesced reads | firmware | S | the port battery (285/285) + the R694 tests; their model says every wrong-sample count goes to 0 |
+| # | Work | Where | Cost | Proves it | Status |
+|---|---|---|---|---|---|
+| **1** | **Bracket the pump** (A/M-2) — `ENF_PROF_BEGIN/END` around `la_rle_pump_from_dbm`'s drain | firmware, ~4 lines | XS | `GET_PROFILE` on the bench at 2 and 5 MS/s: cycles/sample × rate ≷ 1 decides C-1 and §5.3 together | **DONE R710** — on its own site, not slot 6 (§10) |
+| **2** | **Latch the clock at quiesce** (A/C-2 Fix A) — measure against the latch instead of exempting quiesced reads | firmware | S | the port battery (285/285) + the R694 tests; their model says every wrong-sample count goes to 0 | **DONE R710** — battery 295/295 (§10) |
 | **3** | **Refuse the board's FFT readout when the peak sits in the DC pocket** (E/C1) | App, one guard | S | the probe in §11: the four failing windows must refuse, the three good ones must not |
 | **4** | **Say `min(span, run)` on screen** (C/C1 stopgap) — name the run as a run before touching the clamp | App, strings | S | the coverage line stops contradicting itself |
 | **5** | **Anchor counted warnings to a sample** (B/M-1) — keep only owned anchors in the merge | Core, moderate | M | a synthetic transaction straddling the overlap must merge to 1, not 2 |
@@ -350,3 +358,68 @@ re-checks every anchor this document cites.
 * What I did **not** do: re-run report F's C transliterations, report B's
   planner/merge harness, or report A's `h_ship` model. Those verdicts say
   ACCEPTED, and the reports carry their own harnesses.
+
+---
+
+## 10. Queue progress
+
+### R710 — items 1 and 2 (firmware)
+
+**Item 2, A/C-2 — the clock is latched with the cursor.** `port_logic_quiesce`
+now stores `la_quiesce_us = port_now_us(NULL)` *before* it latches
+`la_final_wpos` (time first is the conservative order: the estimate it feeds
+can then only be smaller than what the cursor already proves). Every LA clock
+read goes through `la_now_us_latched()` — the twin of the existing
+`la_wpos_now()` — and the `la_quiesced == 0u &&` exemption is gone from both
+readers. The estimate now stops because time stopped, not because the check
+was turned off.
+
+The audit's Fix A names two readers. There is a **third**: 
+`port_logic_stream_consume` clamps `la_stream_last_us` against the wall clock,
+and clamping against a clock that keeps running after the writer stopped lets
+the sample clock claim production time that never happened. It is latched too.
+
+Measured in the port battery (`firmware/enf/tests/run.sh`, **295/295**, plain
+and ASan):
+
+| Scenario (20 MS/s, 128-sample ring, 100 µs stall, then STOP) | before | after |
+|---|---:|---:|
+| poll leg, first read after quiesce — loss reported | `0` | **1936** |
+| RLE leg, same stall — loss reported | `0` | **1876** |
+| either leg, 6 ms of wall time later — loss reported | `0` | **0** |
+| the same read with the guard armed but the clock *not* latched | — | `120000` (fabricated) |
+
+1936 is the truth for that timeline: 100 µs at 20 MS/s is 2 000 samples
+produced, of which 64 can still be proven present in the ring. The third row
+is the half R694 was protecting and the fourth is what it cost to protect it
+that way.
+
+**Item 1, A/M-2 — the pump is measured, on a site of its own.** The report
+asked for the existing slot 6: *"same slot, same index, no rename."* That is
+the one instruction in the fix menu I did not follow, for two reasons.
+
+1. Slot 6 brackets `port_logic_stream_read`. A 236-pair poll copy and a
+   512-sample compress-and-queue pass are not the same unit of work, and one
+   accumulator holding both reports a mean that describes neither.
+2. This repository's own R705c gate requires slot 6 to be ENDed in **exactly
+   one** place and that place to be `port_logic_stream_read`. The proposed
+   edit turns a shipped mirror red — correctly.
+
+The site list in `enf.h` is append-only forever, which is precisely the
+sanctioned operation: `ENF_PROF_LOGIC_PUMP = 10`, `ENF_PROF_SITES` 10 → 11.
+Nothing is renumbered and no host decode changes (no C# file references a
+profile site by name; the wire carries the index).
+
+**The unit law.** One observation is exactly `LA_PUMP_CHUNK_WORDS` (512) raw
+samples — the copy out of the ring *and* the RLE push — and a partial tail
+chunk is not sampled. That is what makes the site answer the question it was
+added for: `mean / 512` is cycles per raw sample, with no second counter to
+drift. Cost of getting that wrong, from the mirror's model of a 1 100-sample
+pass at a synthetic 42 cycles/sample + 120 cycles/chunk: including the
+76-sample tail drags the derived figure from 42.2 to **30.3 cycles/sample, a
+28 % under-report** — of exactly the quantity C-1 turns on.
+
+**What this does not do.** C-1 is still live: the pump still reads the cursor
+once and the drain loop still never looks again (Fix B is not applied). Item 1
+makes C-1 *decidable on the bench*; it does not make it false. Item 11 (the
+SDRAM traffic) still waits on what the bench says.

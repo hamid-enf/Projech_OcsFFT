@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 43,
       "text_files": 41,
-      "lines": 32082,
+      "lines": 32390,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -142,14 +142,14 @@
     {
       "id": "tools",
       "label": "Verification tooling (Python + probes)",
-      "files": 1430,
-      "text_files": 1429,
-      "lines": 327027,
+      "files": 1431,
+      "text_files": 1430,
+      "lines": 327873,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "py",
-          "files": 867
+          "files": 868
         },
         {
           "ext": "cs",
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 376,
       "text_files": 344,
-      "lines": 102001,
+      "lines": 102119,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -6718,7 +6718,7 @@
     "units": [
       {
         "path": "firmware/enf/enf.h",
-        "lines": 2317,
+        "lines": 2352,
         "kind": "header",
         "is_test": false,
         "functions": 1,
@@ -6830,10 +6830,10 @@
       },
       {
         "path": "firmware/enf/enf_stm32_port.c",
-        "lines": 4565,
+        "lines": 4643,
         "kind": "translation unit",
         "is_test": false,
-        "functions": 104,
+        "functions": 105,
         "summary": "enf_stm32_port.c — STM32H743 (EWB-STM32H743-NANO FULL V6.0) + lwIP adapter."
       },
       {
@@ -6942,7 +6942,7 @@
       },
       {
         "path": "firmware/enf/tests/stubs/test_port_stub.c",
-        "lines": 2607,
+        "lines": 2802,
         "kind": "translation unit",
         "is_test": true,
         "functions": 5,
@@ -7037,31 +7037,31 @@
       {
         "name": "ENF_CMD_SET_DAC",
         "opcode": "0x17",
-        "line": 407,
+        "line": 442,
         "note": "---- R282m: the AWG (his «هر دو دک» order) — SET_DAC 0x17 ------------ The HOST plans the integers (the C# Core DacClock: N points, PSC, ARR — the exactness lives in the clock, never in bent samples);"
       },
       {
         "name": "ENF_CMD_SET_DAC_DATA",
         "opcode": "0x18",
-        "line": 412,
+        "line": 447,
         "note": "the DATA plane: the wire's TLV length is ONE byte (255 max), so the table rides a BINARY frame, not a TLV — [channel u8][pad u8 = 0] [count u16 LE][count x u16 LE codes], count 1..510 (the 1024-byte p"
       },
       {
         "name": "ENF_CMD_SET_PWM",
         "opcode": "0x19",
-        "line": 451,
+        "line": 486,
         "note": "---- R148: the PWM outputs (his «اول بریم روی بخش خروجی ها») ---------- SET_PWM is DAC-shaped by law: the HOST solves the integers (the C# Core PwmClockSolver — the DacClock exact-divide law with the "
       },
       {
         "name": "ENF_CMD_SET_PWM_PATTERN",
         "opcode": "0x1A",
-        "line": 493,
+        "line": 528,
         "note": "---- R151: SET_PWM_PATTERN (docs/PWM_PATTERN_DESIGN.md) ---------------- Variable-duty PWM: a per-period CCR table the timer's update-DMA plays forever (zero CPU). The two-command idiom of SET_DAC / S"
       },
       {
         "name": "ENF_CMD_SET_PWM_PATTERN_DATA",
         "opcode": "0x1B",
-        "line": 494,
+        "line": 529,
         "note": ""
       },
       {
@@ -7194,8 +7194,12 @@
         "index": 9
       },
       {
-        "name": "ENF_PROF_SITES",
+        "name": "ENF_PROF_LOGIC_PUMP",
         "index": 10
+      },
+      {
+        "name": "ENF_PROF_SITES",
+        "index": 11
       },
       {
         "name": "ENF_PROF_REC_BYTES",
@@ -7216,7 +7220,7 @@
       "label": "ENF_LOGIC_STREAM_MAX_PAIRS",
       "value": "340u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:843",
+      "site": "firmware/enf/enf.h:878",
       "status": "ok",
       "governs": "LA stream slice, firmware side"
     },
@@ -7224,7 +7228,7 @@
       "label": "ENF_LOGIC_BLOCK_MAX_PAIRS",
       "value": "240u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:841",
+      "site": "firmware/enf/enf.h:876",
       "status": "ok",
       "governs": "LA block reply"
     },
@@ -7232,7 +7236,7 @@
       "label": "ENF_LOGIC_STREAM_READ_MAX_PAIRS",
       "value": "236u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:860",
+      "site": "firmware/enf/enf.h:895",
       "status": "ok",
       "governs": "LA stream read reply"
     },
@@ -7240,7 +7244,7 @@
       "label": "ENF_LOGIC_BLOCK_SCAN_MAX",
       "value": "8192u",
       "unit": "samples",
-      "site": "firmware/enf/enf.h:888",
+      "site": "firmware/enf/enf.h:923",
       "status": "ok",
       "governs": "bounded scan inside one block"
     },
@@ -7248,7 +7252,7 @@
       "label": "ENF_LOGIC_POLL_MAX_BLOCKS",
       "value": "64u",
       "unit": "blocks",
-      "site": "firmware/enf/enf.h:887",
+      "site": "firmware/enf/enf.h:922",
       "status": "ok",
       "governs": "poll-mode drain budget"
     },
@@ -7256,7 +7260,7 @@
       "label": "LA_DIRECT_MAX_RATE",
       "value": "2000000u",
       "unit": "samples/second",
-      "site": "firmware/enf/enf_stm32_port.c:3095",
+      "site": "firmware/enf/enf_stm32_port.c:3102",
       "status": "ok",
       "governs": "MODE SWITCH: at or below -> direct path; strictly above -> FIFO path + hold-back"
     },
@@ -7468,10 +7472,10 @@
     ]
   },
   "verification": {
-    "mirror_files": 433,
+    "mirror_files": 434,
     "static_checks_file": "tools/static_checks.py",
-    "static_check_functions": 734,
-    "mirrors_named_by_battery": 376,
+    "static_check_functions": 735,
+    "mirrors_named_by_battery": 377,
     "mirrors_named_by_nothing": 57,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
@@ -8351,7 +8355,7 @@
         "kind": "firmware_unit",
         "label": "enf.h",
         "functions": 1,
-        "lines": 2317,
+        "lines": 2352,
         "path": "firmware/enf/enf.h"
       },
       {
@@ -8462,8 +8466,8 @@
         "id": "fw.enf_stm32_port_c",
         "kind": "firmware_unit",
         "label": "enf_stm32_port.c",
-        "functions": 104,
-        "lines": 4565,
+        "functions": 105,
+        "lines": 4643,
         "path": "firmware/enf/enf_stm32_port.c"
       },
       {
@@ -8998,15 +9002,15 @@
         "id": "gate.mirrors",
         "kind": "gate",
         "label": "mirror corpus",
-        "files": 433,
+        "files": 434,
         "unwired": 57,
-        "wired": 376
+        "wired": 377
       },
       {
         "id": "gate.static_battery",
         "kind": "gate",
         "label": "static battery",
-        "checks": 734,
+        "checks": 735,
         "path": "tools/static_checks.py"
       },
       {
@@ -9902,9 +9906,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3452,
+    "tracked_files": 3453,
     "nodes": 129,
     "edges": 146
   },
-  "content_hash": "afd079580bb5534d543a21c65b93e1871bbbe674bd648cc4ade0edbe2370bc37"
+  "content_hash": "3399a188ddc9b4616dfd954f3f6a2f887aac6f21c3ffb6061712b9fcd0bce0fb"
 }

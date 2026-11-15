@@ -12,8 +12,8 @@ What proves this product works, and how to run each part.
 
 | Gate | Command | Size |
 |---|---|---|
-| Static battery | `python3 tools/static_checks.py` | 734 checks |
-| Mirror corpus | `python3 tools/mirrors/<name>.py` | 433 files |
+| Static battery | `python3 tools/static_checks.py` | 735 checks |
+| Mirror corpus | `python3 tools/mirrors/<name>.py` | 434 files |
 | Mirror census | `python3 tools/mirror_coverage.py` | runs the unwired ones too |
 | Mirror integrity | `python3 tools/mirror_integrity.py` | hunts checks that cannot fail |
 | Firmware batteries | `sh firmware/enf/tests/run.sh` | 5 files |
@@ -24,8 +24,8 @@ What proves this product works, and how to run each part.
 
 ## 2. Mirror corpus
 
-- files on disk: **433**
-- named somewhere in `tools/static_checks.py`: **376**
+- files on disk: **434**
+- named somewhere in `tools/static_checks.py`: **377**
 - named by nothing in it: **57**
 
 That split is a **textual** measure taken by this generator. The

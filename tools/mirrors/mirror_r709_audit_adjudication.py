@@ -190,19 +190,54 @@ FFTXAML = "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml"
 MEASWIN = "OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs"
 
 # A/C-1 and A/C-2 - the firmware criticals
-at(PORT, 4089, "static void la_rle_pump_from_dbm(void)", "A/C-1 the pump is at :4089")
-at(PORT, 4098, "wpos = la_wpos_now(&la_dma_h);", "A/C-1 the cursor read is at :4098")
-at(PORT, 4113, "safe_cap = (la_depth > 256u)", "A/C-1 the pump's safe_cap is at :4113")
-at(PORT, 4121, "if (la_quiesced == 0u", "A/C-2 the quiesce-gated overrun test is at :4121")
-at(PORT, 4179, "while (avail > 0u)", "A/C-1 the drain loop is at :4179")
-at(PORT, 3527, "static void port_logic_quiesce(void *ctx)", "A/C-2 quiesce is at :3527")
+# R710 moved these: the two firmware findings were acted on, so the anchors
+# are the POST-FIX ones and three of the checks below now assert the fix
+# instead of the defect. A mirror that kept asserting the defect would pin
+# the bug in place the day it was repaired.
+at(PORT, 4144, "static void la_rle_pump_from_dbm(void)", "A/C-1 the pump is at :4144")
+at(PORT, 4153, "wpos = la_wpos_now(&la_dma_h);", "A/C-1 the cursor read is at :4153")
+at(PORT, 4168, "safe_cap = (la_depth > 256u)", "A/C-1 the pump's safe_cap is at :4168")
+at(PORT, 4176, "if (est_samples >= (uint64_t)safe_cap || raw_avail > safe_cap) {",
+   "A/C-2 the pump's overrun test is at :4176 and is no longer quiesce-gated")
+at(PORT, 4239, "while (avail > 0u)", "A/C-1 the drain loop is at :4239")
+at(PORT, 3561, "static void port_logic_quiesce(void *ctx)", "A/C-2 quiesce is at :3561")
+def _strip_c_comments(src):
+    """R705c's lesson, second outing: both R710 comments QUOTE the guard
+    they removed, so an absence grep over the raw text can never pass.
+    Strip comments first or the law is unprovable."""
+    out, i, nn = [], 0, len(src)
+    while i < nn:
+        if src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            i = nn if j < 0 else j + 2
+        elif src.startswith("//", i):
+            j = src.find("\n", i)
+            i = nn if j < 0 else j
+        else:
+            out.append(src[i])
+            i += 1
+    return "".join(out)
+
+
+_port_code = _strip_c_comments(read(PORT))
+check("A/C-2 the quiesced exemption is gone from the port's CODE (R710)",
+      "la_quiesced == 0u" not in _port_code,
+      "the `la_quiesced == 0u &&` guard is back -- A/C-2 is live again")
+check("control: both R710 comments still QUOTE the removed guard, so the "
+      "absence check above is only provable after stripping comments",
+      read(PORT).count("la_quiesced == 0u") == 2,
+      "the trap this strip exists for is gone -- re-read the check above")
+check("A/C-2 ...and it was replaced by a latch, not by deleting the check",
+      "static uint64_t la_now_us_latched(void)" in read(PORT)
+      and "la_quiesce_us = port_now_us(NULL);" in read(PORT),
+      "the clock is not latched -- removing the exemption alone makes C-2 WORSE")
 at(LOGIC, 493, "port->logic_quiesce(port->ctx);", "A/C-2 LogicStop quiesces at :493")
 at(LOGIC, 496, "ENF_LogicStreamPoll(dev, 1u);", "A/C-2 the final flush is at :496")
 at(LOGIC, 593, "logic_stream_peek_rle", "A/M-1 every loop step peeks at :593")
 
 # the load-bearing claim of A/C-1: the cursor is read ONCE in the pump body
 body = lines(PORT)
-pump = "\n".join(body[4088:4214])          # :4089 .. :4214, the whole function
+pump = "\n".join(body[4143:4280])          # :4144 .. :4280, the whole function
 check("A/C-1 the pump reads the write cursor exactly once",
       pump.count("la_wpos_now(&la_dma_h)") == 1,
       "found %d reads of the H-group cursor in the pump body"
@@ -214,15 +249,20 @@ check("A/C-1 the drain loop never re-reads the clock",
       "port_now_us" not in drain, "the loop does re-read the clock")
 
 # A/M-2 - the profiler brackets the wrong reader
-at(PORT, 3875, "ENF_PROF_BEGIN(t0);", "A/M-2 the bracket opens at :3875")
-at(PORT, 3956, "ENF_PROF_END(t0, ENF_PROF_LOGIC_DRAIN);", "A/M-2 it closes at :3956")
-check("A/M-2 the bracketed reader is the POLL leg, not the pump",
-      3875 > body.index([l for l in body if "static" in l
-                         and "port_logic_stream_read" in l][0]),
-      "port_logic_stream_read is not above the bracket")
-check("A/M-2 the pump carries no profiler bracket",
-      "ENF_PROF_" not in pump, "the pump is already bracketed - the finding is fixed, "
-                               "update the adjudication")
+at(PORT, 3915, "ENF_PROF_BEGIN(t0);", "A/M-2 the slot-6 bracket opens at :3915")
+at(PORT, 4005, "ENF_PROF_END(t0, ENF_PROF_LOGIC_DRAIN);", "A/M-2 it closes at :4005")
+check("A/M-2 slot 6 is still the POLL leg, and only the poll leg",
+      3915 > body.index([l for l in body if "static" in l
+                         and "port_logic_stream_read" in l][0])
+      and read(PORT).count("ENF_PROF_LOGIC_DRAIN)") == 1,
+      "slot 6 no longer brackets exactly port_logic_stream_read")
+check("A/M-2 the pump IS bracketed now (R710), on a site of its own",
+      "ENF_PROF_END(tp, ENF_PROF_LOGIC_PUMP);" in pump,
+      "the pump lost its bracket - A/M-2 is live again and C-1 undecidable")
+check("A/M-2 ...and the new site is an APPEND, so no row is renumbered",
+      "#define ENF_PROF_LOGIC_PUMP   10u" in read("firmware/enf/enf.h")
+      and "#define ENF_PROF_SITES        11u" in read("firmware/enf/enf.h"),
+      "the pump site is not where the ABI says it is")
 
 # A/m-6 - the linker comment against the project's own Cube file
 at(IOC, 37, "Region1_Settings_S=0xc0000000", "A/m-6 Cube region 1 is the SDRAM")
@@ -408,12 +448,12 @@ check("the engine still derives exclusionBins from FFTA's own ENBW",
 print("\n[F] positive controls - these checks must be able to fail")
 # ---------------------------------------------------------------------------
 check("control: the anchor checker rejects a wrong line",
-      not at_quiet(PORT, 4098, "this text is not on that line"),
+      not at_quiet(PORT, 4153, "this text is not on that line"),
       "the anchor checker passes anything")
 check("control: the anchor checker rejects an out-of-range line",
       not at_quiet(PORT, 10 ** 7, "wpos"), "no bounds test")
 check("control: the anchor checker accepts the real line",
-      at_quiet(PORT, 4098, "la_wpos_now"), "the checker cannot see a true anchor")
+      at_quiet(PORT, 4153, "la_wpos_now"), "the checker cannot see a true anchor")
 check("control: the absence checker can see a present string",
       "StatusText" in read(MEASWIN), "the file is not being read")
 check("control: the document is not empty boilerplate",

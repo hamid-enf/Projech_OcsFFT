@@ -3057,6 +3057,13 @@ static uint64_t la_stream_last_us;
 #define LA_RLE_Q_CAP   65536u
 #define LA_RLE_Q_MASK  (LA_RLE_Q_CAP - 1u)
 #define LA_RLE_Q_BYTES (LA_RLE_Q_CAP * 4u)
+/* R710 (v2-1 M-2): the pump's drain unit. One scratch chunk is one
+ * copy-plus-push, and it is also the UNIT the ENF_PROF_LOGIC_PUMP
+ * profile site counts -- see the unit law beside that site in enf.h.
+ * It used to be a bare 512 in three places; a measurement whose
+ * denominator is a literal repeated three times is one edit away from
+ * reporting cycles per sample that are not cycles per sample. */
+#define LA_PUMP_CHUNK_WORDS 512u
 static uint16_t la_rle_word[LA_RLE_Q_CAP] ENF_SECTION_SDRAM;
 static uint16_t la_rle_run[LA_RLE_Q_CAP]  ENF_SECTION_SDRAM;
 /* ---- B12 (R662): the bank's whole tenancy, bound to the real objects.
@@ -3111,6 +3118,21 @@ static uint32_t la_fifo_hold;
  * is latched here instead. */
 static uint32_t la_quiesced;
 static uint32_t la_final_wpos;
+/* R710 (v2-1 C-2): the clock, latched with the cursor.
+ *
+ * la_final_wpos exists because NDTR stops describing a live transfer
+ * once the stream is disabled. The sample CLOCK has exactly the same
+ * problem and had no equivalent: the overrun estimate is rate x
+ * elapsed, so after the writer stops, wall time keeps running and the
+ * estimate keeps inventing samples nobody produced. R694 worked around
+ * that by exempting the whole decision while quiesced, which cured the
+ * false overrun by also silencing the true one -- a real overrun that
+ * happened just BEFORE the stop was reported as zero loss.
+ *
+ * Latching the instant the writer was halted stops the estimate because
+ * time stopped, not because the check was turned off. Read it through
+ * la_now_us_latched(), never directly. */
+static uint64_t la_quiesce_us;
 static uint8_t  la_tones_paused_by_maxperf;
 static uint16_t la_lane_mask = (1u << ENF_BOARD_LA_LANES) - 1u; /* physical RLE mask */
 
@@ -3381,6 +3403,7 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
                  : 0u;
     la_quiesced = 0u;
     la_final_wpos = 0u;
+    la_quiesce_us = 0ull;
     la_stream_rpos = 0u;
     la_actual_rate = solved_rate;
     la_stream_last_us = port_now_us(NULL);
@@ -3424,6 +3447,16 @@ static uint32_t la_dbm_wpos(const DMA_HandleTypeDef *h);
 static uint32_t la_wpos_now(const DMA_HandleTypeDef *h)
 {
     return (la_quiesced != 0u) ? la_final_wpos : la_dbm_wpos(h);
+}
+
+/* R710 (v2-1 C-2): the clock twin of la_wpos_now, and the only clock
+ * any LA reader may use. The pair must move together -- a latched
+ * cursor read against a live clock is the exact shape of C-2: the
+ * cursor says "nothing new", the clock says "a ring and a half went
+ * by", and the estimate wins. */
+static uint64_t la_now_us_latched(void)
+{
+    return (la_quiesced != 0u) ? la_quiesce_us : port_now_us(NULL);
 }
 
 static void la_disarm(void)
@@ -3481,6 +3514,7 @@ static void la_disarm(void)
     la_fifo_hold = 0u;
     la_quiesced = 0u;
     la_final_wpos = 0u;
+    la_quiesce_us = 0ull;
 }
 
 /* R163 / R183: the port's own record budget, asked by ENF_LogicDepthMax */
@@ -3530,8 +3564,14 @@ static void port_logic_quiesce(void *ctx)
     if (la_running == 0u || la_circular_mode == 0u || la_quiesced != 0u) {
         return;
     }
-    /* Latch the cursor BEFORE disabling the stream: afterwards NDTR no
-     * longer describes a live transfer. */
+    /* R710 (v2-1 C-2): latch the CLOCK first, then the cursor. Both
+     * must be taken before the stream is disabled -- afterwards NDTR no
+     * longer describes a live transfer and wall time no longer
+     * describes production. Time first is the conservative order: the
+     * estimate it feeds (rate x elapsed) can then only be smaller than
+     * what the cursor already proves, so the pair can fail to notice an
+     * overrun but can never invent one. */
+    la_quiesce_us = port_now_us(NULL);
     la_final_wpos = la_dbm_wpos(&la_dma_h);
     if (la_dma_d_on != 0u) {
         uint32_t wpos_d = la_dbm_wpos(&la_dma_d);
@@ -3899,20 +3939,29 @@ static uint16_t port_logic_stream_read(void *ctx, uint16_t *out,
 
     safe_cap = (la_depth > 256u) ? (la_depth - 256u)
              : ((la_depth > 4u) ? (la_depth - 4u) : la_depth);
-    now_us = port_now_us(NULL);
+    now_us = la_now_us_latched();
     dt_us = (now_us >= la_stream_last_us) ? (now_us - la_stream_last_us) : 0ull;
     est_samples = (la_actual_rate > 0u)
                 ? ((dt_us * (uint64_t)la_actual_rate + la_stream_rem_num) / 1000000ull)
                 : 0ull;
 
-    if (la_quiesced == 0u
-        && (est_samples >= (uint64_t)safe_cap || raw_avail > safe_cap)) {
+    if (est_samples >= (uint64_t)safe_cap || raw_avail > safe_cap) {
         /* R670: the shared decision -- see la_overrun_decide.
-         * R694: not while quiesced. est_samples is rate x elapsed, and
-         * once the DMA is stopped nothing is being produced, so that
-         * number keeps climbing and would trigger a recovery from an
-         * overrun that cannot be happening -- discarding the tail this
-         * path was just opened to deliver. */
+         *
+         * R694 used to exempt this branch while quiesced (the guard read
+         * `la_quiesced == 0u &&`), because est_samples is rate x elapsed
+         * and a stopped DMA keeps producing in that arithmetic for as
+         * long as the host takes to collect the tail -- so the recovery
+         * would discard the very tail the quiesce was opened to deliver.
+         *
+         * R710 (v2-1 C-2) removes the exemption and stops the CLOCK
+         * instead: now_us comes from la_now_us_latched(), which freezes
+         * at the instant the writer was halted. Elapsed stops growing
+         * because time stopped. The first read after the latch therefore
+         * still decides a REAL overrun -- the one that happened before
+         * the stop, which the exemption used to report as zero loss --
+         * and no later read can invent one, because dt_us cannot grow
+         * once both terms are fixed. */
         la_overrun_plan plan = la_overrun_decide(raw_avail, est_samples,
                                                  safe_cap, (uint32_t)cap,
                                                  la_fifo_hold, la_depth);
@@ -3986,7 +4035,13 @@ static void port_logic_stream_consume(void *ctx, uint16_t count)
         la_stream_last_us += num / (uint64_t)la_actual_rate;
         la_stream_rem_num = num % (uint64_t)la_actual_rate;
     }
-    now_us = port_now_us(NULL);
+    /* R710 (v2-1 C-2): the latched clock here too. This clamp says
+     * "the sample clock may not run ahead of real time"; while quiesced
+     * the production clock IS la_quiesce_us, and clamping against a wall
+     * clock that keeps ticking after the writer stopped lets the sample
+     * clock claim production time that never happened -- which is
+     * exactly what the next read's estimate then spends. */
+    now_us = la_now_us_latched();
     if (la_stream_last_us > now_us) {
         la_stream_last_us = now_us;
         la_stream_rem_num = 0ull;
@@ -4090,7 +4145,7 @@ static void la_rle_pump_from_dbm(void)
 {
     uint32_t wpos, raw_avail, avail, safe_cap;
     uint64_t now_us, dt_us, est_samples;
-    uint16_t scratch[512];
+    uint16_t scratch[LA_PUMP_CHUNK_WORDS];
 
     if (!la_running || !la_circular_mode || la_depth == 0u) {
         return;
@@ -4112,17 +4167,21 @@ static void la_rle_pump_from_dbm(void)
 
     safe_cap = (la_depth > 256u) ? (la_depth - 256u)
              : ((la_depth > 4u) ? (la_depth - 4u) : la_depth);
-    now_us = port_now_us(NULL);
+    now_us = la_now_us_latched();
     dt_us = (now_us >= la_q_last_us) ? (now_us - la_q_last_us) : 0ull;
     est_samples = (la_actual_rate > 0u)
                 ? ((dt_us * (uint64_t)la_actual_rate + la_q_rem_num) / 1000000ull)
                 : 0ull;
 
-    if (la_quiesced == 0u
-        && (est_samples >= (uint64_t)safe_cap || raw_avail > safe_cap)) {
-        /* R694: see the matching guard in port_logic_stream_peek_rle --
-         * a stopped DMA produces nothing, so the clock estimate must not
-         * be allowed to declare an overrun here either.
+    if (est_samples >= (uint64_t)safe_cap || raw_avail > safe_cap) {
+        /* R710 (v2-1 C-2): this guard used to read `la_quiesced == 0u &&`
+         * for the reason spelled out at the matching branch in
+         * port_logic_stream_read -- a stopped DMA produces nothing, so a
+         * rate x elapsed estimate must not be allowed to declare an
+         * overrun. The clock is latched now (la_now_us_latched), so the
+         * estimate stops on its own and the branch can stay armed: a
+         * real overrun from before the stop is still declared here, in
+         * the right place, with its gap marker.
          *
          * NDTR/time cannot prove the number of laps. Preserve already
          * queued runs, mark the estimated loss AFTER that prefix, and
@@ -4144,8 +4203,9 @@ static void la_rle_pump_from_dbm(void)
         /* Two bounds, both real: what the queue can hold (less the two
          * entries the gap marker itself needs), and what this pass can
          * move without turning a recovery into a latency spike -- the
-         * scratch chunk below is 512 words, and a 65280-sample memcpy
-         * inside one poll would simply relocate the overrun. */
+         * scratch chunk below is LA_PUMP_CHUNK_WORDS words, and a
+         * 65280-sample memcpy inside one poll would simply relocate the
+         * overrun. */
         uint32_t want = (q_free > 2u) ? (q_free - 2u) : 0u;
         la_overrun_plan plan;
         if (want > (uint32_t)(sizeof scratch / sizeof scratch[0])) {
@@ -4177,16 +4237,34 @@ static void la_rle_pump_from_dbm(void)
     avail = raw_avail - la_fifo_hold;
 
     while (avail > 0u) {
-        uint16_t take = (avail > 512u) ? 512u : (uint16_t)avail;
+        uint16_t take = (avail > LA_PUMP_CHUNK_WORDS)
+                      ? (uint16_t)LA_PUMP_CHUNK_WORDS
+                      : (uint16_t)avail;
         uint16_t first_part = (la_q_rpos + (uint32_t)take <= la_depth)
                             ? take
                             : (uint16_t)(la_depth - la_q_rpos);
+        ENF_PROF_BEGIN(tp);
         la_copy_contig_span(la_q_rpos, first_part, scratch);
         if (take > first_part) {
             la_copy_contig_span(0u, (uint16_t)(take - first_part),
                                 scratch + first_part);
         }
         la_rle_push_words(scratch, take);
+        /* R710 (v2-1 M-2): the pump's cost, measured where the work is.
+         * The span covers the copy out of the ring AND the RLE push,
+         * because together they are the per-sample cost 5.3 argues
+         * about; measuring only the copy would charge half the price.
+         *
+         * FULL CHUNKS ONLY -- the unit law in enf.h. Every observation
+         * on this site is exactly LA_PUMP_CHUNK_WORDS samples, so
+         * mean / LA_PUMP_CHUNK_WORDS is cycles per raw sample with no
+         * second counter to keep in step. A short tail chunk is not the
+         * same unit of work and would drag the mean toward a pass that
+         * never happens at rate. The same reasoning the poll leg uses
+         * to skip an early return that moved nothing. */
+        if (take == (uint16_t)LA_PUMP_CHUNK_WORDS) {
+            ENF_PROF_END(tp, ENF_PROF_LOGIC_PUMP);
+        }
         la_q_rpos = (la_q_rpos + (uint32_t)take) % la_depth;
         if (la_actual_rate > 0u) {
             uint64_t num = (uint64_t)take * 1000000ull + la_q_rem_num;

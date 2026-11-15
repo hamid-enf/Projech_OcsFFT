@@ -191,7 +191,42 @@ extern "C" {
  * difference is the ceiling on what zero-copy could ever recover, and a
  * board that reports it turns the row from an opinion into arithmetic. */
 #define ENF_PROF_STREAM_COPY   9u
-#define ENF_PROF_SITES        10u
+/* R710 (v2-1 M-2, queue item 1 of the v2 adjudication): the RLE pump's
+ * own drain -- la_rle_pump_from_dbm, which is the leg a Live logic
+ * session actually runs. Until now it was the one hot path in the LA
+ * plane with no bracket at all, and that absence is why v2-1's C-1
+ * ("the pump copies a span it validated once and may be lapped
+ * mid-copy") could be argued but not decided: nobody could say what one
+ * pass costs on the silicon.
+ *
+ * WHY A NEW SITE AND NOT SLOT 6. The audit proposed reusing
+ * ENF_PROF_LOGIC_DRAIN -- "same slot, same index, no rename". Two
+ * reasons not to. First, slot 6 brackets port_logic_stream_read, the
+ * raw-word poll leg: a 236-pair poll copy and a 512-sample
+ * compress-and-queue pass are not the same unit of work, and one
+ * accumulator holding both reports a mean that describes neither.
+ * Second, this repository's own R705c gate requires slot 6 to be ENDed
+ * in exactly ONE place and requires that place to be
+ * port_logic_stream_read -- so the proposed edit turns a shipped mirror
+ * red, which is the gate doing its job. The site list is append-only
+ * forever; appending is precisely the sanctioned operation here.
+ *
+ * THE UNIT LAW. One observation is exactly LA_PUMP_CHUNK_WORDS (512)
+ * raw samples -- the copy out of the ring plus the RLE push, i.e. the
+ * whole per-sample cost of the pump. Partial tail chunks are NOT
+ * sampled: a 7-sample chunk is a different unit, and averaging it with
+ * full ones yields a cost per pass that belongs to no pass. So the
+ * denominator is the unit itself,
+ *
+ *     cycles per raw sample = mean / 512
+ *
+ * with no companion counter to drift out of step, and count * 512 is
+ * how many samples the number was measured over. That quotient times
+ * the sample rate, against the core clock, is what decides whether the
+ * pump can keep up at all -- the question C-1 and 5.3 both turn on and
+ * that no host-side estimate can answer. */
+#define ENF_PROF_LOGIC_PUMP   10u
+#define ENF_PROF_SITES        11u
 
 #define ENF_PROF_REC_BYTES    18u   /* one encoded row */
 #define ENF_PROF_HDR_BYTES     6u   /* [ver][sites][cyc_per_us u32] */

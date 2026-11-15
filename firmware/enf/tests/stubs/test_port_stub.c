@@ -2602,6 +2602,201 @@ int main(void)
         port->logic_stop(NULL);
     }
 
+    /* == R710 (v2-1 C-2 and M-2): the latched capture clock, and the RLE
+     *    pump measured on a site of its own ============================
+     *
+     * C-2 is a two-sided defect and this section pins both sides.
+     *
+     * The capture clock is wall time: the overrun estimate is rate x
+     * elapsed. port_logic_quiesce stops the writer, so after it nothing
+     * is produced -- but wall time keeps running, so the estimate kept
+     * climbing and would "recover" from an overrun that could not be
+     * happening. R694 answered that by exempting the whole decision
+     * while quiesced (`la_quiesced == 0u &&`), which cured the invented
+     * overrun by also silencing the REAL one: a genuine overrun that
+     * happened just BEFORE the stop was then reported as zero loss.
+     *
+     * R710 latches the clock with the cursor instead. Both sides must
+     * now hold at once: the pre-stop loss is declared on the first read
+     * after the quiesce, and no later read invents a second one however
+     * long the host takes to collect the tail. Delete the latch and the
+     * second check fails; restore the exemption and the first one does.
+     */
+    {
+        uint16_t out710[64];
+        uint16_t idx710[32], wrd710[32];
+        uint32_t dropped710 = 99u;
+        uint32_t samples710 = 0u, drop_rle710 = 99u;
+        uint32_t cyc_us710;
+        uint32_t k710;
+        uint16_t take710;
+        uint16_t pairs710;
+        uint32_t pump_before, pump_mid, pump_after, drain_before;
+
+        reset_stubs();
+        netif_list = &stub_netif;
+        (void)ENF_STM32_Init();              /* re-cache the cycle divisor */
+        port = ENF_STM32_Port();
+        cyc_us710 = ENF_DeviceInstance.prof_cyc_per_us;
+        if (cyc_us710 == 0u) {
+            cyc_us710 = 1u;
+        }
+
+        /* ---- the poll leg ---------------------------------------------
+         * 20 MS/s into a 128-sample ring: the ring laps every 6.4 us.
+         * 100 us pass with nobody reading -- about fifteen laps -- and
+         * THEN the user stops. The loss is real, it happened before the
+         * stop, and it is the quiesced reader's job to say so. */
+        (void)ENF_DAC_TestTones();
+        port->logic_maxperf(NULL, 1u);
+        stub_invalidate_calls = 0;
+        check("R710/C-2: a 20 MS/s circular capture arms",
+              port->logic_stream_start(NULL, 20000000u, 128u,
+                                       ENF_LOGIC_GROUP_H) == 0);
+        {
+            uint8_t *m0 = (uint8_t *)stub_invalidate_hist[0];
+            uint8_t *m1 = m0 + 64u;
+            for (k710 = 0u; k710 < 64u; k710++) {
+                m0[k710] = 0x01u;
+            }
+            /* the WHOLE bank, not just the live prefix: a salvaged
+             * window can reach behind the cursor, and leftovers from an
+             * earlier section would turn 3 runs into 20 and silently
+             * truncate the peek at max_pairs. */
+            for (k710 = 0u; k710 < 64u; k710++) {
+                m1[k710] = 0x02u;
+            }
+            stub_dma2_stream4.CR |= DMA_SxCR_CT;
+            stub_dma2_stream4.NDTR = 64u - 36u;    /* wpos = 64 + 36 = 100 */
+        }
+        stub_dwt.CYCCNT += 100u * cyc_us710;       /* the stall: 2000 samples */
+        port->logic_quiesce(NULL);                 /* latches cursor AND clock */
+        stub_dwt.CYCCNT += 1000u * cyc_us710;      /* the host takes its time */
+
+        take710 = port->logic_stream_read(NULL, out710, 64u, &dropped710);
+        /* 2000 produced, 64 provably still in the ring: the arithmetic is
+         * la_overrun_decide's, and the only new thing is that it is
+         * allowed to run at all. Before R710 this read returned
+         * dropped == 0 and handed over the stale window as if nothing
+         * had been lost. */
+        check("R710/C-2: the overrun that happened BEFORE the stop is "
+              "declared on the first read after the quiesce, not reported "
+              "as a clean capture",
+              take710 == 64u && dropped710 == 1936u);
+
+        port->logic_stream_consume(NULL, take710);
+        stub_dwt.CYCCNT += 5000u * cyc_us710;      /* 5 ms more of wall time */
+        dropped710 = 99u;
+        take710 = port->logic_stream_read(NULL, out710, 64u, &dropped710);
+        /* The clock is latched, so elapsed cannot grow after the stop:
+         * 5 ms of wall time buys zero estimated samples. Unlatch it and
+         * this read fabricates a 120000-sample loss out of an empty
+         * quiesced ring -- which is exactly why R694 had to disarm the
+         * branch before the clock could be stopped properly. */
+        check("R710/C-2: and the latched clock cannot invent a second "
+              "overrun however long the host dawdles over the tail",
+              take710 == 0u && dropped710 == 0u);
+        port->logic_stop(NULL);
+
+        /* ---- the RLE leg, same stall, same two sides ------------------ */
+        stub_invalidate_calls = 0;
+        (void)port->logic_stream_start(NULL, 20000000u, 128u,
+                                       ENF_LOGIC_GROUP_H);
+        {
+            uint8_t *m0 = (uint8_t *)stub_invalidate_hist[0];
+            uint8_t *m1 = m0 + 64u;
+            for (k710 = 0u; k710 < 64u; k710++) {
+                m0[k710] = 0x01u;
+            }
+            /* the WHOLE bank, not just the live prefix: a salvaged
+             * window can reach behind the cursor, and leftovers from an
+             * earlier section would turn 3 runs into 20 and silently
+             * truncate the peek at max_pairs. */
+            for (k710 = 0u; k710 < 64u; k710++) {
+                m1[k710] = 0x02u;
+            }
+            stub_dma2_stream4.CR |= DMA_SxCR_CT;
+            stub_dma2_stream4.NDTR = 64u - 36u;
+        }
+        stub_dwt.CYCCNT += 100u * cyc_us710;
+        port->logic_quiesce(NULL);
+        stub_dwt.CYCCNT += 1000u * cyc_us710;
+        pairs710 = port->logic_stream_peek_rle(NULL, idx710, wrd710, 16u,
+                                               &samples710, &drop_rle710);
+        /* The pump asks for more room than the poll leg did (its scratch
+         * chunk, not a 64-sample cap), so it keeps 124 of the 2000 and
+         * reports the rest. Same law, different ceiling. */
+        check("R710/C-2: the RLE pump declares the same pre-stop loss "
+              "instead of handing Live a silent gap",
+              pairs710 > 0u && drop_rle710 == 1876u);
+        port->logic_stream_commit_rle(NULL, samples710);
+        stub_dwt.CYCCNT += 5000u * cyc_us710;
+        samples710 = 0u;
+        drop_rle710 = 99u;
+        pairs710 = port->logic_stream_peek_rle(NULL, idx710, wrd710, 16u,
+                                               &samples710, &drop_rle710);
+        check("R710/C-2: and the drained quiesced queue stays quiet, with "
+              "the wall clock 6 ms past the stop",
+              pairs710 == 0u && samples710 == 0u && drop_rle710 == 0u);
+        port->logic_stop(NULL);
+
+        /* ---- M-2: the pump's own profile site -------------------------
+         * The one hot path in the LA plane that had no bracket. Slot 6
+         * measures the poll leg and must keep measuring only that; the
+         * pump gets ENF_PROF_LOGIC_PUMP, whose UNIT is one full
+         * LA_PUMP_CHUNK_WORDS chunk -- that is what makes mean / 512 a
+         * cycles-per-sample figure instead of an uninterpretable
+         * cost-per-pass. */
+        check("R710/M-2: the pump's site is its own index, inside the "
+              "declared table",
+              ENF_PROF_LOGIC_PUMP != ENF_PROF_LOGIC_DRAIN
+              && ENF_PROF_LOGIC_PUMP < ENF_PROF_SITES);
+
+        port->logic_maxperf(NULL, 0u);
+        stub_invalidate_calls = 0;
+        check("R710/M-2: a 2 MS/s capture into a 2048-sample ring arms",
+              port->logic_stream_start(NULL, 2000000u, 2048u,
+                                       ENF_LOGIC_GROUP_H) == 0);
+        {
+            uint8_t *m0 = (uint8_t *)stub_invalidate_hist[0];
+            uint8_t *m1 = m0 + 1024u;
+            for (k710 = 0u; k710 < 1024u; k710++) {
+                m0[k710] = 0x01u;
+            }
+            for (k710 = 0u; k710 < 1024u; k710++) {
+                m1[k710] = 0x02u;
+            }
+            stub_dma2_stream4.CR |= DMA_SxCR_CT;
+            stub_dma2_stream4.NDTR = 1024u - 76u;  /* wpos = 1024 + 76 = 1100 */
+        }
+        pump_before = ENF_DeviceInstance.prof.site[ENF_PROF_LOGIC_PUMP].count;
+        drain_before = ENF_DeviceInstance.prof.site[ENF_PROF_LOGIC_DRAIN].count;
+        pairs710 = port->logic_stream_peek_rle(NULL, idx710, wrd710, 16u,
+                                               &samples710, &drop_rle710);
+        pump_mid = ENF_DeviceInstance.prof.site[ENF_PROF_LOGIC_PUMP].count;
+        check("R710/M-2: 1100 samples drain as two full 512-sample chunks "
+              "and one short tail, and the site counts the two -- the unit "
+              "is the chunk, so mean / 512 is cycles per raw sample",
+              samples710 == 1100u && drop_rle710 == 0u
+              && (pump_mid - pump_before) == 2u);
+        check("R710/M-2: the poll leg's slot 6 is untouched by a pump pass "
+              "-- two legs, two populations, two sites",
+              ENF_DeviceInstance.prof.site[ENF_PROF_LOGIC_DRAIN].count
+              == drain_before);
+
+        port->logic_stream_commit_rle(NULL, samples710);
+        stub_dma2_stream4.NDTR = 1024u - 376u;     /* wpos = 1400: +300 */
+        pairs710 = port->logic_stream_peek_rle(NULL, idx710, wrd710, 16u,
+                                               &samples710, &drop_rle710);
+        pump_after = ENF_DeviceInstance.prof.site[ENF_PROF_LOGIC_PUMP].count;
+        check("R710/M-2: a 300-sample pass is one short chunk and is NOT an "
+              "observation -- a partial chunk is a different unit of work "
+              "and averaging it in would report a cost no pass ever paid",
+              samples710 == 300u && pump_after == pump_mid);
+        (void)pairs710;
+        port->logic_stop(NULL);
+    }
+
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
 }
