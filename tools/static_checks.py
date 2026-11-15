@@ -21295,6 +21295,53 @@ def check_r705g_maxperf_direction_mirror():
     return problems
 
 
+def check_r705h_poll_serial_ceiling_mirror():
+    """RUN the poll serial-ceiling mirror (LA acquisition M-2, arithmetic).
+
+    M-2 costs a 12-byte LOGIC_STREAM_READ request and concludes the poll
+    leg's serial ceiling is ~7.9 MS/s at 115 200 baud and ~68 MS/s at
+    1 Mbaud, so "a correctly-configured host is fine". The 12 bytes are
+    right; they are the ASK, and the ask carries no samples. A full
+    reply is 983 bytes (12 datagram + 3 channel/length + 3 ruling + 4
+    dropped + 17 block header + 4 x 236 pairs), so a round trip is 995:
+    86.4 ms at 115 200 baud, 9.95 ms at 1 Mbaud. The honest ceilings are
+    ~95 kS/s and ~823 kS/s -- 83x below M-2 on both links -- and at
+    1 Mbaud the poll leg misses the 1 MS/s DEFAULT unless the signal is
+    quieter than one edge per ~43 samples.
+
+    The mirror derives all of it from the FIRMWARE's own constants
+    rather than from LogicLaws, because two transliterations sharing one
+    misreading is this project's recurring failure, and only then
+    compares against the C#. It also guards the three copies of 236
+    (enf.h, Transport, Core) that exist because Core cannot reference
+    Transport, and derives the preset split itself.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r705h_poll_serial_ceiling.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r705h_poll_serial_ceiling.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def c_const" not in body or "ENF_LOGIC_STREAM_READ_MAX_PAIRS" not in body:
+        problems.append("the poll-ceiling mirror stopped deriving its numbers "
+                        "from the firmware headers, which is the only thing "
+                        "that keeps it from sharing a misreading with the C# "
+                        "it checks")
+    if "cs_transport" not in body:
+        problems.append("the poll-ceiling mirror lost the cross-layer check "
+                        "that firmware, Core and Transport all say 236")
+    if "PresetRatesHz" not in body:
+        problems.append("the poll-ceiling mirror stopped deriving the preset "
+                        "split; an earlier draft asserted it from memory of a "
+                        "five-entry array that really has twelve")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r705h_poll_serial_ceiling must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -54066,6 +54113,8 @@ CHECKS.extend([
      check_r705f_live_chunk_divisor_mirror),
     ("R705g (LA m-4): entering Max-Perf costs the outputs, leaving does not",
      check_r705g_maxperf_direction_mirror),
+    ("R705h (LA M-2): the poll ceiling is set by the reply, not the request",
+     check_r705h_poll_serial_ceiling_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

@@ -43497,6 +43497,91 @@ steps:
                     + "and an enormous one stays bounded",
                     "huge=" + LogicLaws.PollDrainReadsFor(1 << 30, 20000000).ToString(CultureInfo.InvariantCulture));
 
+                // ---- R705h (LA audit M-2, arithmetic half) ------------------
+                // M-2 costs the 12-byte REQUEST and concludes the poll leg's
+                // serial ceiling is ~7.9 MS/s at 115 200 baud and ~68 MS/s at
+                // 1 Mbaud. The request carries no samples. The reply does, and
+                // a full one is 983 bytes -- so a round trip is 995, not 12.
+                SelfTest.Check(LogicLaws.PollRequestBytes == 12
+                    && LogicLaws.PollReplyOverheadBytes == 39
+                    && LogicLaws.PollRoundTripBytes(LogicLaws.StreamReadMaxPairs) == 995
+                    && LogicLaws.PollRoundTripBytes(LogicLaws.StreamReadMaxPairs)
+                       - LogicLaws.PollRequestBytes == 983,
+                    "R705h M-2: M-2's 12-byte request is right, and it is 1.2 % "
+                    + "of the 995-byte round trip that actually moves the data",
+                    "rt=" + LogicLaws.PollRoundTripBytes(LogicLaws.StreamReadMaxPairs).ToString(CultureInfo.InvariantCulture));
+
+                // The pair ceiling and the scan ceiling trade places with
+                // density: a dense signal runs out of pairs, a quiet one hits
+                // the scan limit. 8192/236 = 34.7 samples per edge is the
+                // crossover.
+                SelfTest.Check(LogicLaws.PollSamplesPerRoundTrip(1.0) == 236.0
+                    && LogicLaws.PollSamplesPerRoundTrip(8.0) == 1888.0
+                    && LogicLaws.PollSamplesPerRoundTrip(64.0)
+                       == LogicLaws.StreamSliceMaxSamples
+                    && LogicLaws.PollSamplesPerRoundTrip(0.0) == 236.0,
+                    "R705h M-2: which ceiling binds depends on edge density, "
+                    + "and below one edge per 34.7 samples it is the pairs",
+                    "dense=" + LogicLaws.PollSamplesPerRoundTrip(1.0).ToString("F0", CultureInfo.InvariantCulture));
+
+                // The headline correction: 83x, on both links.
+                {
+                    double at115k = LogicLaws.MaxPollRateForBaud(34.7, 115200L);
+                    double at1m = LogicLaws.MaxPollRateForBaud(34.7, 1000000L);
+                    SelfTest.Check(at115k > 94000.0 && at115k < 96000.0
+                        && at1m > 820000.0 && at1m < 826000.0,
+                        "R705h M-2: the honest poll ceiling is ~95 kS/s at "
+                        + "115 200 baud and ~823 kS/s at 1 Mbaud, not the 7.9 "
+                        + "and 68 MS/s M-2 computes -- 83x in both cases",
+                        "115k=" + at115k.ToString("F0", CultureInfo.InvariantCulture)
+                        + " 1m=" + at1m.ToString("F0", CultureInfo.InvariantCulture));
+
+                    // And therefore: the poll leg cannot sustain even the
+                    // DEFAULT rate at the board's own baud unless the signal
+                    // is quiet. This is why the ring and `dropped` exist.
+                    SelfTest.Check(!LogicLaws.PollKeepsUp(LogicLaws.DefaultRateHz, 34.7, 1000000L)
+                        && !LogicLaws.PollKeepsUp(LogicLaws.DefaultRateHz, 1.0, 1000000L)
+                        && LogicLaws.PollKeepsUp(LogicLaws.DefaultRateHz, 64.0, 1000000L),
+                        "R705h M-2: at 1 Mbaud the poll leg misses the 1 MS/s "
+                        + "default for a dense signal and makes it only for a "
+                        + "quiet one -- the bound is edges/second, as in M-5",
+                        "quiet=" + LogicLaws.MaxPollRateForBaud(64.0, 1000000L).ToString("F0", CultureInfo.InvariantCulture));
+
+                    // Which presets survive a fully-toggling signal at the
+                    // board's own 1 Mbaud? Counted, not assumed: the dense
+                    // ceiling is 23 718 S/s, so the three slowest presets fit
+                    // and the other nine -- everything from 50 kS/s up,
+                    // including the 1 MS/s default -- do not.
+                    int denseFits = 0, denseMisses = 0;
+                    for (int pr = 0; pr < LogicLaws.PresetRatesHz.Length; pr++)
+                    {
+                        if (LogicLaws.PollKeepsUp(LogicLaws.PresetRatesHz[pr], 1.0, 1000000L))
+                            denseFits++;
+                        else
+                            denseMisses++;
+                    }
+                    SelfTest.Check(denseFits == 3 && denseMisses == 9
+                        && LogicLaws.PollKeepsUp(20000, 1.0, 1000000L)
+                        && !LogicLaws.PollKeepsUp(50000, 1.0, 1000000L),
+                        "R705h M-2: for a fully-toggling signal at 1 Mbaud only "
+                        + "the three slowest presets are sustainable on the poll "
+                        + "leg; everything from 50 kS/s up, the default included, "
+                        + "is catch-up",
+                        "fits=" + denseFits.ToString(CultureInfo.InvariantCulture)
+                        + " misses=" + denseMisses.ToString(CultureInfo.InvariantCulture)
+                        + " ceiling=" + LogicLaws.MaxPollRateForBaud(1.0, 1000000L).ToString("F0", CultureInfo.InvariantCulture));
+                }
+
+                // Degenerate inputs stay sane rather than dividing by zero.
+                SelfTest.Check(LogicLaws.MaxPollRateForBaud(8.0, 0L) == 0.0
+                    && LogicLaws.MaxPollRateForBaud(8.0, -1L) == 0.0
+                    && LogicLaws.PollRoundTripBytes(-5) == 51
+                    && LogicLaws.PollRoundTripBytes(100000)
+                       == LogicLaws.PollRoundTripBytes(LogicLaws.StreamReadMaxPairs),
+                    "R705h M-2: a zero baud yields no throughput rather than an "
+                    + "infinity, and the pair count is clamped at both ends",
+                    "neg=" + LogicLaws.PollRoundTripBytes(-5).ToString(CultureInfo.InvariantCulture));
+
                 // ---- R171: the preview's sample grid ------------------------
                 // His second bench report: a repeat looked right on the left
                 // and RAMPEED toward 0/1 on the right, and lowering the

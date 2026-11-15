@@ -446,6 +446,141 @@ namespace Enf.OcsFFT.Core.Signals
                 <= linkBitsPerSecond;
         }
 
+        // -----------------------------------------------------------------
+        // R705h (LA acquisition M-2, the arithmetic half): the POLL leg's
+        // serial ceiling, which is set by the REPLY and not by the request.
+        //
+        // M-2 computes: "12 bytes at 8N1 = 120 bits -> 1.042 ms at 115 200
+        // baud, 120 us at 1 Mbaud. Against M-1's budget of 8192/rate, the
+        // poll leg's serial-time ceiling is ~7.9 MS/s at 115 200 baud and
+        // ~68 MS/s at 1 Mbaud."
+        //
+        // The 12 bytes are right -- BuildFrame is 3 + 5 + payload + 2, so a
+        // 2-byte LOGIC_STREAM_READ really is 12 bytes on the wire. But that
+        // is the REQUEST. The request carries no samples. Everything the
+        // poll leg exists to move comes back in the REPLY, and the reply is
+        // roughly eighty times bigger:
+        //
+        //     12   ENF datagram header       (dgram_header, enf_stream.c)
+        //    + 3   channel byte + length16   (ENF_EmitCtlResponse)
+        //    + 3   cmd|0x80, seq, status     (the cached response ruling)
+        //    + 4   the `dropped` u32 prefix  (enf_ctl.c, STREAM_READ)
+        //    + 17  the logic block header    (ENF_LOGIC_BLOCK_HEADER)
+        //    + 4 x pairs                     (up to 236, R705b)
+        //
+        // A full reply is 983 bytes and a round trip is 995. At 8N1 that is
+        // 9 950 bits: 86.4 ms at 115 200 baud, 9.95 ms at 1 Mbaud. Not
+        // 1.042 ms and not 120 us.
+        //
+        // The conclusion moves with it, and it moves a long way. One round
+        // trip returns at most StreamSliceMaxSamples (8 192) and only when
+        // the signal is quiet enough for 8 192 samples to compact into 236
+        // pairs; a fully-toggling signal gets 236. So the honest poll
+        // ceiling is about 95 kS/s at 115 200 baud and about 823 kS/s at
+        // 1 Mbaud -- BELOW the 1 MS/s default, not above the 10 MS/s preset.
+        //
+        // That is not a worse version of M-2; it is a different statement.
+        // The poll leg is not a real-time transport that happens to be slow.
+        // It cannot sustain even the default rate, which is exactly why the
+        // board keeps a circular ring and reports `dropped`: the poll leg is
+        // a CATCH-UP leg, and the push leg is the one that keeps up. It also
+        // bounds M-1 from the other side -- R695 made the host come back
+        // inside one ring lap, and that is necessary but not sufficient,
+        // because the wire, not the sleep, is what binds here.
+        //
+        // These are pure functions so the self-test can check them, and they
+        // deliberately mirror R705d's Ethernet trio (StreamBytesPerSecond /
+        // MaxRateForLink / StreamFitsLink) so the two legs are compared on
+        // the same axis: demand against a link, never a sample rate against
+        // a constant.
+
+        /// <summary>Bits on the wire per byte at 8N1: one start bit, eight
+        /// data, one stop. M-2's own convention.</summary>
+        public const int SerialBitsPerByte = 10;
+
+        /// <summary>Most RLE pairs one STREAM_READ reply can carry.
+        ///
+        /// The AUTHORITY is the firmware: ENF_LOGIC_STREAM_READ_MAX_PAIRS in
+        /// enf.h, where R705b made it a named constant and bolted three
+        /// static asserts to it. EnfDevice.Logic.StreamReadMaxPairs is the
+        /// host's copy on the Transport side. This third copy exists only
+        /// because OcsFFT.Core cannot reference OcsFFT.Transport -- the
+        /// dependency runs the other way -- and a law that needs the number
+        /// must not reach across that line to get it.
+        ///
+        /// Three copies of a wire constant is two too many to leave
+        /// unguarded, so mirror_r705h_poll_serial_ceiling.py reads all
+        /// three files and fails if they ever disagree.</summary>
+        public const int StreamReadMaxPairs = 236;
+
+        /// <summary>The ENF-CTL request frame for a 2-byte
+        /// LOGIC_STREAM_READ: 3 sync + 5 header + 2 payload + 2 CRC. This is
+        /// the number M-2 costs -- correctly, but it is only the ask.</summary>
+        public const int PollRequestBytes = 3 + 5 + 2 + 2;
+
+        /// <summary>Everything in a STREAM_READ reply that is not pair data:
+        /// 12 datagram header + 3 channel/length + 3 response ruling + 4 for
+        /// the `dropped` u32 + 17 for the logic block header.</summary>
+        public const int PollReplyOverheadBytes = 12 + 3 + 3 + 4 + 17;
+
+        /// <summary>Bytes one poll round trip puts on the wire when the
+        /// reply carries <paramref name="pairs"/> RLE pairs.</summary>
+        public static int PollRoundTripBytes(int pairs)
+        {
+            if (pairs < 0) pairs = 0;
+            if (pairs > StreamReadMaxPairs) pairs = StreamReadMaxPairs;
+            return PollRequestBytes + PollReplyOverheadBytes
+                 + pairs * RlePairBytes;
+        }
+
+        /// <summary>Samples one round trip can actually return for a signal
+        /// that changes once every <paramref name="samplesPerEdge"/>
+        /// samples.
+        ///
+        /// Two ceilings bind, and which one binds depends on the signal.
+        /// The firmware scans at most StreamSliceMaxSamples of ring per
+        /// read, and it can only send back StreamReadMaxPairs pairs. A quiet
+        /// signal hits the scan ceiling; a dense one runs out of pairs
+        /// first.</summary>
+        public static double PollSamplesPerRoundTrip(double samplesPerEdge)
+        {
+            if (samplesPerEdge < 1.0) samplesPerEdge = 1.0;
+            double byPairs = StreamReadMaxPairs * samplesPerEdge;
+            return byPairs < StreamSliceMaxSamples
+                 ? byPairs : (double)StreamSliceMaxSamples;
+        }
+
+        /// <summary>Highest sample rate the poll leg can sustain in real
+        /// time over a serial link of <paramref name="baud"/> bits per
+        /// second, at the given edge density.
+        ///
+        /// Compare with MaxRateForLink, which answers the same question for
+        /// the push leg over Ethernet. The gap between the two numbers is
+        /// the real reason the push leg exists.</summary>
+        public static double MaxPollRateForBaud(double samplesPerEdge, long baud)
+        {
+            if (baud <= 0L) return 0.0;
+            if (samplesPerEdge < 1.0) samplesPerEdge = 1.0;
+            double samples = PollSamplesPerRoundTrip(samplesPerEdge);
+            int pairs = (int)Math.Ceiling(samples / samplesPerEdge);
+            if (pairs > StreamReadMaxPairs) pairs = StreamReadMaxPairs;
+            double bits = PollRoundTripBytes(pairs) * (double)SerialBitsPerByte;
+            if (bits <= 0.0) return 0.0;
+            double roundTripsPerSecond = baud / bits;
+            return roundTripsPerSecond * samples;
+        }
+
+        /// <summary>Can the poll leg keep up, or is it a catch-up leg for
+        /// this configuration? For every rate the UI offers at any baud it
+        /// offers, the answer is no -- which is a fact about the transport,
+        /// not a defect, and is why `dropped` is reported rather than
+        /// prevented.</summary>
+        public static bool PollKeepsUp(double rateHz, double samplesPerEdge,
+            long baud)
+        {
+            return rateHz <= MaxPollRateForBaud(samplesPerEdge, baud);
+        }
+
         /// <summary>R174.1 (his bench: «چه عمق ۱۰۰۰۰ بذارم چه هر چی، باز همون
         /// ۳۲ میلی‌ثانیه»): the LIVE loop armed the board's whole budget and
         /// ignored the depth combo, so every run lasted the same
