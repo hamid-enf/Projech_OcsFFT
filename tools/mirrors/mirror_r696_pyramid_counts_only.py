@@ -360,8 +360,13 @@ def pyramid_laws(text):
         "guard_high": "RequireMasks(\"High\")" in body,
         "guard_low": "RequireMasks(\"Low\")" in body,
         "guard_render": "RequireMasks(\"RenderLane\")" in body,
-        # A reset must not leave the flag claiming masks exist.
-        "reset": "_masksBuilt = false;" in body,
+        # A reset must not leave the flag claiming masks exist. Scoped to
+        # BuildCore, because R705m's Invalidate() legitimately clears the
+        # same flag and an unscoped search would let a BuildCore that
+        # forgot to clear it hide behind Invalidate's statement.
+        "reset": "_masksBuilt = false;" in (
+            body.split("private void BuildCore(LogicEdgeStore store, bool withMasks)")[1]
+            if "private void BuildCore(LogicEdgeStore store, bool withMasks)" in body else ""),
     }
 
 
@@ -415,7 +420,7 @@ for title, mutant, expect in [
             "PaintRun(cursor, _samples, word, baseBuckets);"),
      "gate_paint"),
     ("a reset leaves the flag set",
-     mutate(src, "_masksBuilt = false;", ""),
+     mutate(src, "\n                _masksBuilt = false;", ""),   # BuildCore's, not Invalidate's
      "reset"),
 ]:
     broke = pyramid_laws(mutant)

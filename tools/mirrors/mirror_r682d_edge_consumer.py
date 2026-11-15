@@ -92,10 +92,18 @@ def consumer_laws(text):
     """Every law, as a dict name -> bool, so a mutant can be judged too."""
     body = body_of(text, DECL)
     publish = body_of(text, "private void PublishRecordToNavigator(uint[] words, double recordRateHz)")
+    # R705m (C1) moved the census out of the synchronous publish and into
+    # a Background-priority callback. Every law below still says what it
+    # said -- the store must be CALLED by the product, built before it is
+    # read, and what it computes must reach the user -- so they are read
+    # against the method that now owns that work. The one thing that did
+    # change is WHEN, and that is the whole point of the round.
+    deferred = body_of(text, "private void ScheduleEdgeStoreCensusR705m(uint[] words, double recordRateHz,")
+    consumer = publish + deferred
     lane = body_of(text, "private void UpdateLaneEdgeCounts(uint[] words, int segLen, int segOff, int[] segStarts,")
     return {
         # The store has to be CALLED by the product, not merely mentioned.
-        "called": CALL in publish,
+        "called": CALL in deferred,
         # Once per published record. The live tail repaints at frame rate;
         # an O(samples) walk there would be a performance bug wearing a
         # diagnostic's clothes.
@@ -133,10 +141,10 @@ def consumer_laws(text):
         # from that pyramid. The hoist out of the header string is not
         # cosmetic; it is the dependency.
         "built_before_read": (
-            0 < publish.find("string census = " + CALL + ";")
-            < publish.find("_edgePyramid.DensityProfile(")),
+            0 < deferred.find("string census = " + CALL + ";")
+            < deferred.find("_edgePyramid.DensityProfile(")),
         # ...and what it computed still reaches the user.
-        "published": "+ census" in publish,
+        "published": "+ census" in deferred,
     }
 
 
@@ -163,7 +171,7 @@ def part_one():
          mutate(text, "string census = " + CALL + ";", "string census = \"\";"),
          "called"),
         ("census computed but never shown",
-         mutate(text, "\n                    + census", ""),
+         mutate(text, "\n                        + census", ""),
          "published"),
         ("store rebuilt per record (pooling can never hit)",
          mutate(text, "private readonly LogicEdgeStore _edgeStore",

@@ -21556,6 +21556,44 @@ def check_r705l_unified_streaming_mirror():
     return problems
 
 
+def check_r705m_publish_census_split_mirror():
+    """RUN the publish/census split mirror (LA storage C1).
+
+    C1 asked for the census to leave the publish path. R682e had
+    answered that it could not, because the navigator profile may be
+    rendered from the pyramid the census builds. Re-timed, that build
+    is 190.1 ms against the 10.5 ms per-sample fold it replaces, on a
+    path walked once per publish with no other reader -- so the order
+    is inverted instead: paint the fold, build at Background priority,
+    then let R682e's renderer redraw the bars and append the census.
+
+    The hazard the split introduces is a superseded publish stamping
+    its census onto the record that replaced it. The mirror executes
+    that interleaving against the generation guard, and against a copy
+    with the guard removed.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r705m_publish_census_split.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r705m_publish_census_split.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "class Unguarded" not in body:
+        problems.append("the publish-split mirror lost the unguarded "
+                        "control; section D would then prove only that a "
+                        "guard agrees with itself")
+    if "described_a_stale_record" not in body:
+        problems.append("the publish-split mirror must assert the actual "
+                        "defect -- a callback describing a record that is "
+                        "no longer on screen -- not merely a final string")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=300)
+    if run.returncode != 0:
+        problems.append("mirror_r705m_publish_census_split must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -54339,6 +54377,8 @@ CHECKS.extend([
      check_r705k_session_streaming_mirror),
     ("R705l (LA M9): the unified loader streams, order of validation intact",
      check_r705l_unified_streaming_mirror),
+    ("R705m (LA C1): the census leaves the publish path, guarded",
+     check_r705m_publish_census_split_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

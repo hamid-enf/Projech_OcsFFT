@@ -221,6 +221,31 @@ namespace Enf.OcsFFT.Core.Capture
             BuildCore(store, false);
         }
 
+        /// <summary>R705m (LA storage C1): forget the record, keeping the
+        /// instance.
+        ///
+        /// Callers gate the pyramid on Samples matching the record they
+        /// are about to draw. That test is sound only while the pyramid
+        /// is rebuilt synchronously with every publish; once the build is
+        /// deferred, a pyramid left over from a PREVIOUS record of the
+        /// same length satisfies it and the wrong bars are drawn from
+        /// stale buckets.
+        ///
+        /// The deferring caller therefore says this first. It is the same
+        /// state BuildCore reaches for an empty store -- expressed as
+        /// what it means, rather than by building from nothing, which
+        /// read as a build and counted as one.</summary>
+        public void Invalidate()
+        {
+            _samples = 0;
+            _reads = 0;
+            _changed = null;
+            _high = null;
+            _low = null;
+            _counts = null;
+            _masksBuilt = false;
+        }
+
         private void BuildCore(LogicEdgeStore store, bool withMasks)
         {
             if (store == null) throw new ArgumentNullException("store");

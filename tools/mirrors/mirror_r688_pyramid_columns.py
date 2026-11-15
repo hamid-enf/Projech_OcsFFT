@@ -336,10 +336,16 @@ check("tree: the aligned path reads through Transitions(), so BucketReads "
       pyr.split("DensityProfileAligned")[1])
 
 law = read(LAW)
-check("tree: the caller falls back to the aligned path before the O(n) fold",
-      "DensityProfileAligned(" in law
-      and law.index("DensityProfileAligned(")
-      < law.index("RecordNavigator.DensityProfile("))
+deferred = law.split("private void ScheduleEdgeStoreCensusR705m(")[1] \
+    if "private void ScheduleEdgeStoreCensusR705m(" in law else ""
+check("tree: the aligned path is what finally draws the bars",
+      "DensityProfileAligned(" in deferred
+      and "RecordNav.SetRecord(words.Length / recordRateHz, fromPyramid);" in deferred)
+check("tree: the O(n) fold is what draws them FIRST, so the window is not "
+      "held for the pyramid (R705m, C1: 10.5 ms against 190.1 ms)",
+      "RecordNavigator.DensityProfile(" in law
+      and law.index("RecordNavigator.DensityProfile(")
+      < law.index("DensityProfileAligned("))
 
 
 def main():

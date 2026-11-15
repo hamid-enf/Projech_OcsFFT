@@ -975,6 +975,18 @@ namespace Enf.OcsFFT.App.Views
         private readonly LogicEdgePyramid _edgePyramid = new LogicEdgePyramid();
         private bool _navProfileFromPyramidR682e;
 
+        /// <summary>R705m (C1): which publish the deferred census belongs to.
+        /// Bumped by every publish; the callback compares and gives up if it
+        /// has been superseded.</summary>
+        private long _navCensusGenerationR705m;
+
+        /// <summary>R705m (C1): the exact array the last navigator publish
+        /// was given. The deferred census checks REFERENCE identity against
+        /// it, so a second publish of a different array with the same length
+        /// -- the case a length comparison would wave through -- still
+        /// cancels the stale callback.</summary>
+        private uint[] _lastNavWordsR705m;
+
         /// <summary>
         /// R682d: what the store and the pyramid saw in this record, as the
         /// navigator header's own tail. Reporting the ratio is the point of
@@ -1126,81 +1138,144 @@ namespace Enf.OcsFFT.App.Views
                 RecordNav.SetRecord(0, null);
                 return;
             }
-            // R682e: the census builds the store and the pyramid, and the
-            // profile below may be rendered FROM that pyramid, so it has
-            // to run first. It was the header's tail last round; the order
-            // is now load-bearing and says so.
-            string census = BuildEdgeStoreCensusR682d(words);
+            // R705m (LA storage audit C1): the census does NOT run here
+            // any more, and the first profile is the per-sample fold.
+            //
+            // C1: "The whole record is re-walked ~20x on the UI thread
+            // inside one synchronous publish ... during that window
+            // nothing repaints and no input is handled", with the fix
+            // "move the census off the publish path entirely (it is a
+            // status string)". R682e had answered that it could not move,
+            // because "the census builds the store and the pyramid, and
+            // the profile below may be rendered FROM that pyramid, so it
+            // has to run first".
+            //
+            // That answer was true and still made the wrong trade. Timed
+            // at the audit's own geometry -- 5 M samples, 90 % edge
+            // density, optimised C -- building the store and the pyramid
+            // costs 190.1 ms, and the per-sample fold that renders the
+            // SAME picture without them costs 10.5 ms. The pyramid is
+            // 18.1x the thing it exists to replace. It earns that back
+            // across repeated renders, but PublishRecordToNavigator has
+            // exactly one caller and the pyramid has no reader outside
+            // this method, so on a publish it was built once, read once,
+            // and never consulted again.
+            //
+            // So the order is inverted rather than the structure thrown
+            // away: paint from the fold now, build the store and the
+            // pyramid at Background priority once the frame is up, then
+            // re-render the bars from the pyramid and append the census.
+            // The user gets the navigator 190 ms sooner, R682e's pyramid
+            // path stays live and is still what finally draws the bars,
+            // and the census is a diagnostic again -- which is all §11.1
+            // ever asked for.
+            //
+            // The store and the pyramid are emptied first. The gate below
+            // admits the pyramid when _edgePyramid.Samples == words.Length,
+            // and a stale pyramid from a PREVIOUS record of the same
+            // length would satisfy it; an empty store makes Samples 0, so
+            // it cannot.
+            _edgeStore.Reset();
+            _edgePyramid.Invalidate();
+            _lastNavWordsR705m = words;
+            _navProfileFromPyramidR682e = false;
             int columns = RecordNav.ActualWidth > 8
                 ? (int)Math.Max(64, Math.Min(4096, RecordNav.ActualWidth))
                 : 1024;
-            // R682e (B18): the pyramid renders this profile when it can
-            // do so EXACTLY, and the per-sample fold renders it when it
-            // cannot. The three preconditions are the three ways the two
-            // definitions can diverge: a seam (the per-sample fold skips
-            // burst boundaries, the pyramid walked straight through), a
-            // partial lane mask (the pyramid counted every lane), and a
-            // column that is not a whole number of buckets (a bucket's
-            // transitions have no positions left to split). Where they
-            // hold, the two produce the identical array -- so this is a
-            // faster renderer, not a different picture.
+            // R705m: the pyramid gate that used to stand here has moved
+            // into ScheduleEdgeStoreCensusR705m, together with R688's
+            // aligned fallback and R682e's reasoning about when the two
+            // definitions may diverge. It is NOT deleted and it is still
+            // what finally draws the bars; it simply draws them after the
+            // frame is up. Leaving a copy here would have been dead code:
+            // the store is empty two lines above, so Samples is 0 and the
+            // gate could never open on this pass.
+            //
+            // What renders first is the per-sample fold -- the exact
+            // definition the pyramid paths are measured against, and at
+            // 10.5 ms against 190.1 ms the cheapest way to get a correct
+            // picture in front of the user.
             uint laneMask = ActiveLaneMask32();
-            uint allLanes = ChannelCatalog.DigitalInputCount >= 32
-                ? uint.MaxValue
-                : ((1u << ChannelCatalog.DigitalInputCount) - 1u);
-            int[] profile = null;
-            _navProfileFromPyramidR682e = false;
-            if (_rawSegmentStarts == null && _rawSegmentLength == 0
-                && (laneMask & allLanes) == allLanes
-                && _edgePyramid.Samples == words.Length)
-            {
-                profile = _edgePyramid.DensityProfile(columns);
-                _navProfileFromPyramidR682e = profile != null;
-                if (profile == null)
-                {
-                    // R688 (LA audit C2): the strict path above wants a
-                    // column count that divides the sample count into whole
-                    // 256-sample buckets, and `columns` is a pixel width, so
-                    // the two almost never agree. The audit searched the
-                    // whole range: at 2 000 000 and 5 000 000 samples NOT ONE
-                    // value in [64, 4096] is accepted, which means the fast
-                    // path never ran on any capture deeper than the board's
-                    // single-shot depth. Every deep record paid the full
-                    // per-sample fold instead.
-                    //
-                    // The aligned path keeps the exactness and gives up only
-                    // the insistence that a column be exactly 1/columns of
-                    // the record: it puts the column boundaries on bucket
-                    // boundaries, so no bucket is ever split. The bars are
-                    // still an exact count of the edges inside each column.
-                    int alignedColumns;
-                    long alignedSpan;
-                    profile = _edgePyramid.DensityProfileAligned(
-                        columns, out alignedColumns, out alignedSpan);
-                    _navProfileFromPyramidR682e = profile != null;
-                }
-            }
-            if (profile == null)
-            {
-                profile = RecordNavigator.DensityProfile(
-                    words, ChannelCatalog.DigitalInputCount, columns,
-                    _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts, laneMask);
-            }
+            int[] profile = RecordNavigator.DensityProfile(
+                words, ChannelCatalog.DigitalInputCount, columns,
+                _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts, laneMask);
             RecordNav.SetRecord(words.Length / recordRateHz, profile);
             RecordNav.SetView(0, words.Length / recordRateHz);
+            string headerPrefix = "RECORD NAVIGATOR — " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples · " + (words.Length / recordRateHz * 1e3).ToString("0.###", CultureInfo.InvariantCulture)
+                + " ms · the whole record, drag to move / edges to zoom / double-click to fit";
             if (RecordNavHeader != null)
             {
-                RecordNavHeader.Text = "RECORD NAVIGATOR — " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples · " + (words.Length / recordRateHz * 1e3).ToString("0.###", CultureInfo.InvariantCulture)
-                    + " ms · the whole record, drag to move / edges to zoom / double-click to fit"
-                    + census
-                    + (_navProfileFromPyramidR682e
-                        ? " · bars rendered from the pyramid ("
-                          + _edgePyramid.BucketReads.ToString("N0", CultureInfo.InvariantCulture)
-                          + " bucket reads, not " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
-                          + " samples)"
-                        : string.Empty);
+                RecordNavHeader.Text = headerPrefix;
             }
+            ScheduleEdgeStoreCensusR705m(words, recordRateHz, columns, headerPrefix);
+        }
+
+        /// <summary>R705m (C1): build the edge store and the pyramid AFTER
+        /// the navigator is on screen, then let them redraw the bars and
+        /// report themselves.
+        ///
+        /// Background priority is the point: WPF runs Render and Input
+        /// before it, so the frame this publish produced is presented and
+        /// the window answers the mouse before any of this starts. The
+        /// work is identical to what used to run inline -- same store,
+        /// same pyramid, same census text -- it simply stops being the
+        /// reason the window is frozen.
+        ///
+        /// _navCensusGenerationR705m is why a superseded publish cannot
+        /// stamp its census onto the record that replaced it. Every
+        /// publish takes the next number; the callback re-reads it and
+        /// returns if it is no longer the one it was queued for. Without
+        /// that, loading two captures quickly would leave the second
+        /// record wearing the first record's edge counts.</summary>
+        private void ScheduleEdgeStoreCensusR705m(uint[] words, double recordRateHz,
+            int columns, string headerPrefix)
+        {
+            long generation = unchecked(++_navCensusGenerationR705m);
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_analyzerClosed) return;
+                if (generation != _navCensusGenerationR705m) return;
+                if (RecordNav == null || words == null || words.Length == 0) return;
+                if (!object.ReferenceEquals(words, _lastNavWordsR705m)) return;
+
+                string census = BuildEdgeStoreCensusR682d(words);
+
+                // R682e's renderer, now running where it costs nothing: the
+                // bars are redrawn from the pyramid that was just built, so
+                // that path is still the one the user ends up looking at.
+                uint laneMask = ActiveLaneMask32();
+                uint allLanes = ChannelCatalog.DigitalInputCount >= 32
+                    ? uint.MaxValue
+                    : ((1u << ChannelCatalog.DigitalInputCount) - 1u);
+                if (_rawSegmentStarts == null && _rawSegmentLength == 0
+                    && (laneMask & allLanes) == allLanes
+                    && _edgePyramid.Samples == words.Length)
+                {
+                    int alignedColumns;
+                    long alignedSpan;
+                    int[] fromPyramid = _edgePyramid.DensityProfile(columns)
+                        ?? _edgePyramid.DensityProfileAligned(columns, out alignedColumns, out alignedSpan);
+                    if (fromPyramid != null)
+                    {
+                        _navProfileFromPyramidR682e = true;
+                        RecordNav.SetRecord(words.Length / recordRateHz, fromPyramid);
+                        RecordNav.SetView(0, words.Length / recordRateHz);
+                    }
+                }
+
+                if (RecordNavHeader != null)
+                {
+                    RecordNavHeader.Text = headerPrefix
+                        + census
+                        + (_navProfileFromPyramidR682e
+                            ? " · bars rendered from the pyramid ("
+                              + _edgePyramid.BucketReads.ToString("N0", CultureInfo.InvariantCulture)
+                              + " bucket reads, not " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
+                              + " samples)"
+                            : string.Empty);
+                }
+            }), System.Windows.Threading.DispatcherPriority.Background);
         }
 
         /// <summary>R174.2: the Lanes page — one row per lane with its MCU pin,

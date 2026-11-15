@@ -443,14 +443,23 @@ def part_b18():
         "profile = RecordNavigator.DensityProfile(" in la,
         "a null means 'ask the per-sample fold', not 'draw nothing'")
     publish = body_after(la, "private void PublishRecordToNavigator(uint[] words, double recordRateHz)")
+    deferred = body_after(la, "private void ScheduleEdgeStoreCensusR705m(uint[] words, double recordRateHz,")
     law("B18.preconditions_enforced_in_the_product",
-        "_rawSegmentStarts == null" in publish
-        and "(laneMask & allLanes) == allLanes" in publish,
-        "a seam and a partial mask are the other two ways to diverge")
+        "_rawSegmentStarts == null" in deferred
+        and "(laneMask & allLanes) == allLanes" in deferred,
+        "a seam and a partial mask are the other two ways to diverge. "
+        "R705m moved the gate into the deferred build; it still gates")
     law("B18.pyramid_built_before_it_is_read",
-        0 < publish.find("BuildEdgeStoreCensusR682d(words)")
-        < publish.find("_edgePyramid.DensityProfile(columns)"),
-        "the order is load-bearing")
+        0 < deferred.find("BuildEdgeStoreCensusR682d(words)")
+        < deferred.find("_edgePyramid.DensityProfile(columns)"),
+        "the order is load-bearing -- and it is still the order, now "
+        "inside the callback that owns both halves")
+    law("B18.publish_does_not_read_an_unbuilt_pyramid",
+        "_edgePyramid.DensityProfile" not in publish
+        and "_edgeStore.Reset();" in publish,
+        "R705m: the publish empties the store and never reads the "
+        "pyramid, so there is no window in which the gate could open on "
+        "a pyramid belonging to the previous record")
 
     # ---- the DATA oracle ------------------------------------------------
     words, state = [], 0
