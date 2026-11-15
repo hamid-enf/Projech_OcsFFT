@@ -69,9 +69,23 @@ RUN_SH = os.path.join(TESTS, "run.sh")
 # cannot carry.
 GLUE_FLOOR = 56
 
+# R704 (LA acquisition audit m-9): "Test ratchet floors sit below the
+# actual counts." The numbers m-9 quoted (655 / 34 / 252 against 700 run)
+# were already raised by R688..R694, but the SHAPE it criticised survived:
+# one scalar floor for a suite whose builds legitimately run DIFFERENT
+# counts. The FFTA parity suite runs 205, 205 and 208 -- the CMSIS build
+# has three checks the reference builds cannot have -- so a floor of 205
+# let those three be deleted in silence, which is precisely m-9's defect
+# with a smaller number on it.
+#
+# Each suite now declares ONE FLOOR PER RUN. The observed totals are
+# sorted and compared elementwise, so the CMSIS build's extra checks are
+# ratcheted at 208 while the reference builds stay at 205. Floors, not
+# exact counts: a round that ADDS checks must not have to edit this table
+# to stay green, but a round that REMOVES any is caught.
 EXPECTED = (
     # R694: 700 -> 709. The stop-path quiesce ordering (LA audit M-3).
-    ("firmware/enf host tests", 2, 709),        # plain -O2, then ASan/UBSan
+    ("firmware/enf host tests", (709, 709)),    # plain -O2, then ASan/UBSan
     # R688: three runs now. The FFTA parity battery had NO sanitizer build
     # at all -- test_host had been sanitized since R282a and the library
     # never was -- and that gap is why the audit's FFT C-1 stack overflow
@@ -103,9 +117,12 @@ EXPECTED = (
     # that demanded 194 everywhere would fail the reference builds.
     # R693: 191 -> 205. The IIR family/response enum guard (the audit's
     # last open FFT finding) adds 14 checks to every build.
-    ("firmware/enf FFTA parity tests", 3, 205),
+    # R704: the third entry is the CMSIS backend's 208. It was the one
+    # build whose extra checks no floor covered.
+    ("firmware/enf FFTA parity tests", (205, 205, 208)),
     # R694: 258 -> 279. The FIFO hold-back release at stop (LA audit M-3).
-    ("firmware/enf port stub tests", 2, 279),   # plain -O2, then ASan/UBSan
+    # R704: 279 -> 285. The poll-mode stop witness that disproves m-8.
+    ("firmware/enf port stub tests", (285, 285)),   # plain -O2, then ASan/UBSan
 )
 
 
@@ -143,7 +160,8 @@ def main():
             if line.startswith("== SKIP:"):
                 problems.append("a battery was SKIPPED: " + line.strip())
 
-    for label, want_runs, floor in EXPECTED:
+    for label, floors in EXPECTED:
+        want_runs = len(floors)
         hits = re.findall(re.escape(label) + r": (\d+)/(\d+)", out)
         if len(hits) != want_runs:
             problems.append("%s ran %d time(s), expected %d (the second run "
@@ -152,11 +170,21 @@ def main():
         for passed, total in hits:
             if passed != total or total == "0":
                 problems.append("%s reported %s/%s" % (label, passed, total))
-            elif int(total) < floor:
-                problems.append("%s ran only %s assertions, below the %d "
-                                "this suite is known to contain -- tests "
-                                "were removed, not fixed"
-                                % (label, total, floor))
+        # R704 (m-9): one floor per run, matched smallest-to-largest. A
+        # single scalar floor could only ever hold the SMALLEST build, so
+        # every check a richer build adds on top of it was unratcheted.
+        if len(hits) == want_runs:
+            seen = sorted(int(total) for _passed, total in hits)
+            want = sorted(floors)
+            for got, floor in zip(seen, want):
+                if got < floor:
+                    problems.append(
+                        "%s ran a build with only %d assertions, below the "
+                        "%d that build is known to contain (runs seen: %s; "
+                        "floors: %s) -- tests were removed, not fixed"
+                        % (label, got, floor,
+                           ", ".join(str(x) for x in seen),
+                           ", ".join(str(x) for x in want)))
         if hits:
             print("  OK  %-34s %s" % (label, " and ".join(
                 "%s/%s" % h for h in hits)))

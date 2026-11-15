@@ -20864,6 +20864,75 @@ def check_r703_publish_emit_mirror():
     return problems
 
 
+def check_r704_stop_and_ratchet_mirror():
+    """RUN the stop-path/ratchet mirror (LA acquisition m-8 and m-9).
+
+    m-8 "No final drain in poll mode" is DISPROVED, for two independent
+    reasons, and the mirror walks both in the real sources.
+
+    First, poll mode never fills the streaming queue. The chain is closed
+    and single-caller at every link: la_q_dropped and the RLE arrays are
+    written only by la_rle_note_drop/la_rle_push_words, called only by
+    la_rle_pump_from_dbm, called only by port_logic_stream_peek_rle,
+    called only by ENF_LogicStreamPoll -- which returns at its first line
+    unless dev->logic_push_mode. So port_logic_stream_queued() has
+    nothing to report in poll mode and the push-mode guard on the
+    R688/C-4 stranded-count datagram hides no loss.
+
+    Second, the poll-mode record is not a queue. la_disarm() FINALISES it
+    -- la_filled is computed there from the DMA's own NDTR, and is zeroed
+    in exactly one place, the ARM. Neither port_logic_read nor the
+    control-plane read handler consults logic_armed, so collecting the
+    samples after the stop is the normal order.
+
+    Six checks in the port stub witness that behaviour against the real
+    port. The positive control is recorded: making la_disarm destroy the
+    record -- m-8's own premise -- takes the suite from 285 to 280.
+
+    The warning this leaves behind is the point of keeping it: do NOT add
+    a poll-mode flush. It would drain an empty queue, and the thing it
+    appears to rescue is already safe.
+
+    m-9 "Test ratchet floors sit below the actual counts" was real in
+    SHAPE after its numbers were overtaken. One scalar floor cannot hold
+    a suite whose builds legitimately run different counts: the FFTA
+    parity suite runs 205, 205 and 208, so the CMSIS build's three extra
+    checks sat above a floor of 205 and could be deleted in silence. Each
+    suite now declares one floor per run, compared smallest-to-largest.
+    Section E executes the old and new ratchets over that exact
+    regression, and over three growth cases, because a ratchet that has
+    to be edited whenever checks are ADDED gets widened instead.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r704_stop_and_ratchet.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r704_stop_and_ratchet.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def callers_of" not in body:
+        problems.append("the stop-path mirror lost the caller walk that "
+                        "proves the streaming queue is unreachable in poll "
+                        "mode -- m-8's disproof rests on it")
+    if "def ratchet_old" not in body or "def ratchet_new" not in body:
+        problems.append("the stop-path mirror stopped comparing the old and "
+                        "new ratchets, so m-9's regression would no longer "
+                        "be executed")
+    if "la_filled" not in body:
+        problems.append("the stop-path mirror stopped checking that the "
+                        "disarm FINALISES the record rather than clearing "
+                        "it, which is the other half of m-8's disproof")
+    if "ABLATION" not in body:
+        problems.append("the stop-path mirror lost the recorded positive "
+                        "control, so a reader could not tell whether the "
+                        "witness can fail at all")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r704_stop_and_ratchet must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -53612,6 +53681,8 @@ CHECKS.extend([
      check_r702_level_inlineable_mirror),
     ("R703 (LA rendering M2): the publish-emit mirror and its flank law",
      check_r703_publish_emit_mirror),
+    ("R704 (LA m-8/m-9): the poll-mode stop witness and the per-run ratchet",
+     check_r704_stop_and_ratchet_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

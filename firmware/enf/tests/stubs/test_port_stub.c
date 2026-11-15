@@ -2510,6 +2510,98 @@ int main(void)
         }
     }
 
+    /* ---- R704 (LA acquisition audit m-8): "No final drain in poll mode" ----
+     *
+     * m-8 reads enf_logic.c's stop path, sees
+     *
+     *     if (dev->logic_armed && dev->logic_push_mode) ENF_LogicStreamPoll(dev, 1u);
+     *
+     * and concludes: "Only push mode gets a stop-time flush. In poll mode,
+     * logic_armed = 0 three lines later makes the ring unreachable."
+     * It rates the firmware behaviour high-confidence and leaves the
+     * consequence open as "a C# question I could not execute."
+     *
+     * THE PREMISE IS FALSE, and this block is the witness. Poll mode has
+     * no ring to drain and nothing becomes unreachable, for two separate
+     * reasons that are easy to re-break and so are pinned here.
+     *
+     * ONE: the streaming queue is not even filled in poll mode. The only
+     * writer of la_rle_* and la_q_dropped is la_rle_pump_from_dbm (plus
+     * la_rle_push_words, which only it calls); its only caller is
+     * port_logic_stream_peek_rle; whose only caller is ENF_LogicStreamPoll;
+     * which returns at its first line unless dev->logic_push_mode. So in
+     * poll mode port_logic_stream_queued() has nothing to report, and the
+     * push-mode guard on the R688/C-4 stranded-count datagram hides no
+     * loss -- it is correct, not an oversight.
+     *
+     * TWO: the poll-mode record is not a queue at all. It is a finite
+     * buffer the host reads by absolute index, and la_disarm() FINALISES
+     * it: la_filled is computed there from the DMA's own NDTR ("the record
+     * ends where the FURTHEST stream got to") and is zeroed only at ARM.
+     * The control-plane reader never consults logic_armed. So the samples
+     * are collected AFTER the stop, which is the normal order, and a
+     * "final drain" before it would have nothing to do.
+     *
+     * The warning this leaves behind: do NOT add a poll-mode flush. It
+     * would drain an empty queue, and the thing it looks like it is
+     * rescuing is already safe. */
+    {
+        uint16_t out[8];
+        uint32_t queued_in_poll;
+
+        reset_stubs();
+        (void)ENF_STM32_Init();
+        port->logic_stop(NULL);
+
+        /* Arm the POLL-mode capture: logic_start, never logic_stream_start. */
+        check("r704 m-8: the poll-mode capture arms",
+              port->logic_start(NULL, 1000000u, 64u, 0u, 0u, 0u,
+                                ENF_LOGIC_GROUP_H) == 0);
+
+        /* Nothing is staged in the streaming queue, because nothing in poll
+         * mode ever writes to it. */
+        queued_in_poll = (port->logic_stream_queued != NULL)
+                       ? port->logic_stream_queued(NULL) : 0u;
+        check("r704 m-8: a poll-mode capture stages NOTHING in the streaming "
+              "queue, so there is no stop-time flush to miss",
+              queued_in_poll == 0u);
+
+        /* Five samples land, then the user stops. */
+        {
+            uint16_t *buf = (uint16_t *)stub_invalidate_hist[0];
+            if (buf != NULL) {
+                buf[0] = 0x0101u; buf[1] = 0x0202u; buf[2] = 0x0303u;
+                buf[3] = 0x0404u; buf[4] = 0x0505u;
+            }
+            stub_dma2_stream4.NDTR = 64u - 5u;      /* 5 captured of 64 */
+            port->logic_stop(NULL);
+        }
+
+        /* The stop FINALISED the record rather than destroying it. */
+        check("r704 m-8: after the stop the record is still readable -- the "
+              "disarm RECORDS how many samples landed, it does not drop them",
+              port->logic_read(NULL, 0u, out, 8u) == 5u);
+        check("r704 m-8: and the length is the honest one the DMA reached, "
+              "not the depth that was asked for",
+              port->logic_read(NULL, 4u, out, 8u) == 1u
+              && port->logic_read(NULL, 5u, out, 8u) == 0u);
+
+        /* Still nothing staged: the stop did not strand anything either. */
+        check("r704 m-8: the poll-mode stop strands nothing, so the push-only "
+              "guard on the C-4 stranded-count datagram hides no loss",
+              (port->logic_stream_queued != NULL)
+              ? port->logic_stream_queued(NULL) == 0u : 1);
+
+        /* A SECOND arm is what clears the record -- not the stop. If this
+         * ever inverts, the read-after-stop above becomes a read of the
+         * next capture's empty buffer. */
+        check("r704 m-8: only a new ARM clears the record",
+              port->logic_start(NULL, 1000000u, 64u, 0u, 0u, 0u,
+                                ENF_LOGIC_GROUP_H) == 0
+              && port->logic_read(NULL, 0u, out, 8u) == 0u);
+        port->logic_stop(NULL);
+    }
+
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
 }
