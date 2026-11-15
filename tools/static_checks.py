@@ -40133,6 +40133,14 @@ def r457_spi_row_lane_problems(spi):
     return []
 
 
+def strip_cs_comments(text):
+    """Absence greps must run on CODE. CaptureFile.Unified.cs documents
+    the File.ReadAllBytes that R705l removed, by quoting M9; a raw search
+    finds the comment explaining the absence."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+
+
 def check_r81_row_lane_and_validate_first_round():
     """R81 (S17a4-01 + S17a4-02 from his V2 line-by-line report).
     ROOT 1 (S17a4-01): FromDecoderResult built its laneByStart map
@@ -40191,18 +40199,25 @@ def check_r81_row_lane_and_validate_first_round():
         problems.append('the ACTUAL payload length must face the 1 GiB load ceiling too (the load-side refusal, before the checksum walk)')
     if 'Extract(all, headerOffset + headerLength, (int)payloadLength)' in cu:
         problems.append('the whole-payload Extract copy must be GONE (the checksum reads the file bytes in place)')
-    if cu.count('Fnv1a64Hex(all, headerOffset + headerLength, (int)payloadLength)') != 1:
-        problems.append('the checksum must run over the file bytes IN PLACE (the range overload)')
-    if 'Extract(payload,' in cu:
-        problems.append('the whole-payload extraction must be GONE (pass 2 extracts from the file bytes)')
-    if cu.count('byte[] block = Extract(all, payloadBase + offset, 8 * count);') != 1:
-        problems.append('pass 2 must extract the analog blocks straight from the file bytes (payloadBase + offset)')
+    if cu.count('Fnv1a64HexStreamed(path, headerOffset + headerLength, payloadLength, token)') != 1:
+        problems.append('the checksum must run over the payload bytes IN PLACE -- R705l: in place ON DISK, in 64 KiB chunks, so not one copy of the payload is resident')
+    if 'File.ReadAllBytes' in strip_cs_comments(cu):
+        problems.append('the whole-FILE read must be GONE too (R705l): R81 removed the payload copy, R705l removed the read that still held the payload behind it')
+    if 'Extract(payload,' in cu or 'Extract(all,' in cu:
+        problems.append('the whole-payload extraction must be GONE (pass 2 reads each block from the file)')
+    if cu.count('byte[] block = ReadPayloadBlock(payload, 8 * count, token);') != 1:
+        problems.append('pass 2 must read the analog blocks straight from the file, one block at a time')
     # the R63 ordering lesson: the refusal must PRECEDE the extraction
     ix_mismatch = cu.find('if (expectedLength != payloadLength)')
     ix_extract = cu.find('foreach (IDictionary<string, object> entry in analogEntries)')
-    ix_blockcopy = cu.find('byte[] block = Extract(all, payloadBase + offset, 8 * count);')
+    ix_blockcopy = cu.find('byte[] block = ReadPayloadBlock(payload, 8 * count, token);')
     if not (0 <= ix_mismatch < ix_extract < ix_blockcopy):
         problems.append('the order is the law: mismatch refusal BEFORE the pass-2 walk BEFORE the first extraction (validate before allocate)')
+    # R705l: and the checksum still precedes the descriptor pass, which is
+    # what keeps a damaged file reporting damage rather than a mismatch.
+    ix_checksum = cu.find('Fnv1a64HexStreamed(path,')
+    if not (0 <= ix_checksum < ix_extract):
+        problems.append('the checksum must still run BEFORE pass 2, or a file that is both damaged and mis-declared changes which error it reports')
 
     # ---- the console cards ----
     with open(os.path.join(core, 'SelfTest', 'SelfTestCases.cs'), 'r', encoding='utf-8-sig') as f:
