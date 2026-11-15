@@ -20647,6 +20647,72 @@ def check_r701_fifo_offer_mirror():
     return problems
 
 
+def check_r701b_session_inplace_mirror():
+    """RUN the .enfla in-place-payload mirror (LA storage audit M9).
+
+    LaSessionFile.Load read the whole file, then copied the payload out of
+    that buffer into a second byte[] of the same size, then allocated the
+    uint[] on top. At the shipped ceiling -- MaxLaWords = 50 000 000 --
+    that is roughly 400 + 400 + 200 MB live for one load, and three full
+    passes over the bytes. The middle buffer bought nothing but a zero
+    base index: the checksum has an (offset, count) form, Buffer.BlockCopy
+    takes a source offset, and CaptureSegments.Read already threads
+    `ref int offset`. The unified loader next door has hashed in place
+    since it was written; the LA session loader never inherited it.
+
+    A memory fix that changes a loaded byte is not a fix, so the mirror
+    builds real .enfla-shaped files and runs BOTH loader shapes over them,
+    comparing checksum, words and segment starts -- across header paddings
+    that shift the payload, zero to sixty-four segments, and one to four
+    thousand words.
+
+    The dangerous mistake is not the copy removal itself but the segment
+    offset: pointing the reader at the whole file while leaving the offset
+    payload-relative reads words as segment starts and usually still
+    parses. The ablation does exactly that and must be caught. A second
+    ablation hashes the whole buffer instead of the window, which would
+    reject every .enfla ever written.
+
+    What the round did NOT do is pinned too, so it cannot be quietly
+    forgotten: the whole-file read remains (peak about 600 MB, not 200)
+    and Load still takes no CancellationToken. Streaming it the way
+    CaptureFile.LoadCore does is a larger rewrite of a strict validator
+    and was deliberately not attempted alongside the copy removal.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r701b_session_inplace.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r701b_session_inplace.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def load_copying" not in body or "def load_in_place" not in body:
+        problems.append("the session-loader mirror lost one of the two "
+                        "loader shapes it compares, so 'the same bytes come "
+                        "out' would no longer be measured against anything")
+    if "def load_forgot_rebase" not in body:
+        problems.append("the session-loader mirror stopped ablating the "
+                        "segment-offset rebase -- the one mistake this "
+                        "change could make that still parses")
+    if "def build_file" not in body:
+        problems.append("the session-loader mirror stopped constructing real "
+                        ".enfla-shaped files, so its agreement would no "
+                        "longer involve a header, a payload or an offset")
+    if "CancellationToken" not in body:
+        problems.append("the session-loader mirror stopped recording that "
+                        "M9's uncancellable half is still open, which is how "
+                        "a partial fix gets remembered as a whole one")
+    if "def fingerprint" not in body:
+        problems.append("the session-loader mirror lost its drift detector, "
+                        "so its model could diverge from Load and still "
+                        "report green")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r701b_session_inplace must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -53389,6 +53455,8 @@ CHECKS.extend([
      check_r700_lane_streaming_mirror),
     ("R701 (LA C1): the publish-path FIFO offer mirror and its accounting",
      check_r701_fifo_offer_mirror),
+    ("R701b (LA M9): the .enfla in-place-payload mirror and its offsets",
+     check_r701b_session_inplace_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

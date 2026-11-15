@@ -223,15 +223,35 @@ namespace Enf.OcsFFT.Core.Capture
                 wordsAreUnfiltered = (string)kindRaw == "unfiltered";
             }
 
-            var payload = new byte[payloadLength];
-            Buffer.BlockCopy(all, headerOffset + headerLength, payload, 0, (int)payloadLength);
+            // R701b (LA storage audit M9): the payload is READ IN PLACE.
+            //
+            // This used to copy the payload out of `all` into a second
+            // byte[] of the same size, purely so the checksum and the two
+            // readers below could start from index 0. At the shipped
+            // ceiling -- MaxLaWords is 50 000 000 words, so the payload
+            // reaches about 400 MB -- that copy is 400 MB of duplicate
+            // bytes and a full extra pass, on top of the whole-file read
+            // that already holds them. Peak went 400 + 400 + 200 MB.
+            //
+            // Every consumer can take an offset instead: the checksum has
+            // an (offset, count) overload, Buffer.BlockCopy takes a source
+            // offset, and CaptureSegments.Read already threads `ref int
+            // offset` through the array it is given. The unified loader
+            // next door has worked this way since it was written
+            // (CaptureFile.Unified.cs hashes with
+            // Fnv1a64Hex(all, headerOffset + headerLength, ...)); the LA
+            // session loader simply never inherited the discipline.
+            //
+            // Validation order is deliberately unchanged -- a corrupt file
+            // still fails on the same check with the same message.
+            int payloadOffset = headerOffset + headerLength;
             string stored = Dicts.AsString(root, "payload_checksum", "");
             if (string.IsNullOrEmpty(stored)
                 || Dicts.AsString(root, "checksum_fn", "") != "fnv1a64")
             {
                 throw Corrupt("checksum declaration missing");
             }
-            if (Fnv1a64Hex(payload) != stored.ToUpperInvariant())
+            if (Fnv1a64Hex(all, payloadOffset, (int)payloadLength) != stored.ToUpperInvariant())
             {
                 throw Corrupt("payload checksum mismatch — file is damaged");
             }
@@ -249,7 +269,7 @@ namespace Enf.OcsFFT.Core.Capture
             }
 
             var words = new uint[wordsCount];
-            Buffer.BlockCopy(payload, 0, words, 0, (int)wordsCount * 4);
+            Buffer.BlockCopy(all, payloadOffset, words, 0, (int)wordsCount * 4);
             if (!BitConverter.IsLittleEndian)
             {
                 for (int i = 0; i < words.Length; i++)
@@ -259,9 +279,9 @@ namespace Enf.OcsFFT.Core.Capture
                         | ((w & 0x00FF0000u) >> 8) | (w >> 24);
                 }
             }
-            int segmentOffset = (int)wordsCount * 4;
+            int segmentOffset = payloadOffset + (int)wordsCount * 4;
             int[] segmentStarts = modern
-                ? CaptureSegments.Read(payload, ref segmentOffset, segmentCount, (int)wordsCount)
+                ? CaptureSegments.Read(all, ref segmentOffset, segmentCount, (int)wordsCount)
                 : null;
 
             var config = new Dictionary<string, object>();
@@ -327,10 +347,23 @@ namespace Enf.OcsFFT.Core.Capture
 
         private static string Fnv1a64Hex(byte[] data)
         {
+            return Fnv1a64Hex(data, 0, data.Length);
+        }
+
+        /// <summary>R701b: FNV-1a over a WINDOW of a buffer.
+        ///
+        /// Same function, same bytes, same order -- it exists so the loader
+        /// can hash the payload where it already lies instead of copying
+        /// it out first (LA storage audit M9). The whole-array overload
+        /// above now forwards here, so there is one implementation and the
+        /// two cannot drift apart.</summary>
+        private static string Fnv1a64Hex(byte[] data, int offset, int count)
+        {
             unchecked
             {
                 ulong hash = 14695981039346656037UL;
-                for (int i = 0; i < data.Length; i++)
+                int end = offset + count;
+                for (int i = offset; i < end; i++)
                 {
                     hash ^= data[i];
                     hash *= 1099511628211UL;
