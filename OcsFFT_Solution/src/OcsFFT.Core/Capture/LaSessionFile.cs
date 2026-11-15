@@ -206,7 +206,29 @@ namespace Enf.OcsFFT.Core.Capture
                 {
                     throw Corrupt("file too small for header + payload");
                 }
-                var head = new byte[headerOffset + 4];
+                // R706 (his self-test, 2 failures): EXACTLY headerOffset
+                // bytes -- the magic plus the 4-byte length and not one
+                // byte further. This asked for `headerOffset + 4`, which
+                // is the file's MINIMUM SIZE (header prefix + at least one
+                // payload word, checked just above), not the size of the
+                // prefix. The four extra bytes it swallowed were the first
+                // four of the header JSON -- '{', newline and two spaces,
+                // because Json.Write indents -- and they were then thrown
+                // away, since only `headerOffset` bytes are copied into
+                // `all` below, while the cursor that the next ReadExactly
+                // continues from had already passed them.
+                //
+                // So every .enfla written by any build reached Json.Read as
+                // `"schema_version": 2, ...` with no opening brace:
+                // "':' is invalid after a single JSON value. LineNumber: 0 |
+                // BytePositionInLine: 16" -- 16 being the colon after that
+                // 16-character key. Open session was dead for every file.
+                //
+                // THE LESSON, in one line: a stream read is not an index.
+                // R705k's proof compared buffers at offsets and never moved
+                // a cursor, so it could not see this; section G of the
+                // mirror now runs Save -> bytes -> Load with a real one.
+                var head = new byte[headerOffset];
                 ReadExactly(probe, head, 0, head.Length);
                 if (!StartsWithMagic(head))
                 {

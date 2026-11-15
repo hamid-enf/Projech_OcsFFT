@@ -29,10 +29,21 @@ Also recorded: M9's companion worry about (int)wordsCount * 4 is already
 guarded -- wordsCount is refused above MaxLaWords = 50 000 000, and
 200 000 000 fits an int with room to spare.
 
+R706 adds section G, and the reason it exists is worth stating plainly:
+sections C and D are a proof about the payload LOOP, handed a payload
+that was already sliced out of the file. They were green while the
+loader was unable to open a single session, because the defect was in
+the header read three lines earlier -- four bytes consumed past the
+prefix, a cursor left standing past them, and every header arriving
+without its opening brace. A streaming proof that never moves a cursor
+is not a proof about streaming. Section G writes a file with Save and
+reads it back with Load, and puts the defect back to show it binds.
+
 Run:  /tmp/venv/bin/python tools/mirrors/mirror_r705k_session_streaming.py
 """
 
 import io
+import json
 import os
 import random
 import re
@@ -287,6 +298,171 @@ check("CaptureFile.Unified" not in code,
       "the unified loader is a SEPARATE file and is NOT changed here: "
       "M9 names it too, and it deserves the same treatment, but a "
       "second format's load path is its own round with its own proof")
+
+# ---------------------------------------------------------------- G
+print("\n--- G. EXECUTED: Save -> bytes -> Load, with a real cursor ---")
+
+# R706. Sections C and D above are a proof about the PAYLOAD loop, and
+# they are a good one -- they caught every straddle a chunked copy can
+# get wrong. What they never did was read a header, because they were
+# handed `payload` already sliced out of the file. The defect they
+# therefore could not see lived three lines earlier: the loader read
+# `headerOffset + 4` bytes into `head`, copied only `headerOffset` of
+# them into `all`, and let the next read continue from a cursor that had
+# already passed the other four. Those four were '{', newline, and two
+# spaces -- the start of Json.Write's indented object -- so EVERY .enfla
+# arrived at Json.Read as `"schema_version": 2, ...` and threw
+# "':' is invalid after a single JSON value ... BytePositionInLine: 16".
+#
+# Two things are asserted from here down. First the general law, read
+# out of the shipped source: THE PREFIX READ MUST EQUAL THE PREFIX KEPT.
+# Second the executable round trip, with a cursor, so that the law is
+# not merely spelled correctly but behaves.
+
+head_alloc = re.search(r"var head = new byte\[([^\]]+)\];", code)
+head_copy = re.search(r"Buffer\.BlockCopy\(head, 0, all, 0, ([^)]+)\);", code)
+check(head_alloc is not None and head_copy is not None,
+      "the header prefix is read into `head` and copied into `all`")
+if head_alloc and head_copy:
+    read_expr = head_alloc.group(1).strip()
+    kept_expr = head_copy.group(1).strip()
+    check(read_expr == kept_expr,
+          "WHAT YOU READ, YOU MUST KEEP: the byte count read into `head` "
+          "(%r) is the same expression as the count copied out of it "
+          "(%r). A stream read is not an index -- every byte the probe "
+          "consumes past what it keeps is a byte the NEXT read will "
+          "never see, and the header loses its front." % (read_expr, kept_expr),
+          "read %r but kept %r" % (read_expr, kept_expr))
+
+# --- the transliteration -------------------------------------------------
+LA_MAGIC = b"ENFLAS01"
+
+
+def json_write(root, depth=0):
+    """Json.cs WriteDictionary: '{', then per pair newline + two-space
+    indent per level, '": "', value; closing newline + indent + '}'.
+    Json.Write appends one trailing newline at depth 0. The exact shape
+    matters here: it is what puts four bytes in front of the first key."""
+    if not root:
+        return "{}"
+    out = "{"
+    first = True
+    for key, value in root.items():
+        if not first:
+            out += ","
+        first = False
+        out += "\n" + "  " * (depth + 1) + '"' + key + '": '
+        if isinstance(value, dict):
+            out += json_write(value, depth + 1)
+        elif isinstance(value, bool):
+            out += "true" if value else "false"
+        elif isinstance(value, str):
+            out += '"' + value + '"'
+        else:
+            out += repr(value)
+    out += "\n" + "  " * depth + "}"
+    return out + ("\n" if depth == 0 else "")
+
+
+def la_save(words, segs, lane_count, rate, unfiltered):
+    """LaSessionFile.Save, in the shipped key order."""
+    modern = unfiltered or len(segs) > 0
+    payload = b"".join(struct.pack("<I", w) for w in words)
+    payload += b"".join(struct.pack("<i", s) for s in segs)
+    root = {
+        "schema_version": 2 if modern else 1,
+        "name": "",
+        "created_utc": "2026-11-04T00:00:00.0000000Z",
+        "app_tag": "",
+        "sample_rate": rate,
+        "lane_count": lane_count,
+        "words_count": len(words),
+        "config": {},
+        "checksum_fn": "fnv1a64",
+        "payload_checksum": fnv_window(payload, 0, len(payload)),
+    }
+    if modern:
+        root["segment_count"] = len(segs)
+        root["words_kind"] = "unfiltered" if unfiltered else "displayed"
+    header = json_write(root).encode("utf-8")
+    return LA_MAGIC + struct.pack("<i", len(header)) + header + payload
+
+
+def la_load_header(blob, over_read):
+    """LaSessionFile.Load's header prefix -- the part sections C and D
+    never exercised. `over_read` is how many bytes beyond the prefix the
+    first read asks for: 0 is the repair, 4 is what shipped in R705k."""
+    length_offset = len(LA_MAGIC)
+    header_offset = len(LA_MAGIC) + 4
+    probe = io.BytesIO(blob)                        # a CURSOR, not an index
+    if len(blob) < header_offset + 4:
+        raise ValueError("file too small for header + payload")
+    head = probe.read(header_offset + over_read)
+    if head[:len(LA_MAGIC)] != LA_MAGIC:
+        raise ValueError("bad magic")
+    declared = struct.unpack_from("<i", head, length_offset)[0]
+    if declared <= 0 or declared > 8 * 1024 * 1024:
+        raise ValueError("implausible header length")
+    buf = bytearray(header_offset + declared)
+    buf[0:header_offset] = head[0:header_offset]    # only the prefix is kept
+    buf[header_offset:] = probe.read(declared)      # ...from wherever we are
+    # new UTF8Encoding(false) replaces undecodable bytes, it does not throw.
+    return bytes(buf[header_offset:]).decode("utf-8", "replace")
+
+
+def parses_as_object(text):
+    try:
+        return isinstance(json.loads(text), dict)
+    except ValueError:
+        return False
+
+
+round_trips = 0
+cases = []
+for words, segs, unfiltered in (
+        ([0x00008080, 0x0000FFFF, 0x00000040], [2], True),
+        ([1], [], False),
+        ([0xDEADBEEF] * 17, [3, 9], True),
+        ([0] * 64, [1, 2, 3, 4, 5, 6, 7], True),
+        (list(range(1000)), [], True)):
+    blob = la_save(words, segs, 16, 1000000.0, unfiltered)
+    text = la_load_header(blob, 0)
+    cases.append(text)
+    if parses_as_object(text):
+        parsed = json.loads(text)
+        if (parsed["words_count"] == len(words)
+                and parsed["segment_count" if (unfiltered or segs) else "words_count"] is not None
+                and parsed["checksum_fn"] == "fnv1a64"):
+            round_trips += 1
+
+check(round_trips == 5,
+      "a session written by Save is read back by Load and its header "
+      "parses as an object in all 5 shapes (v1, v2, seams, 1000 words)",
+      "%d of 5 round-tripped" % round_trips)
+check(all(t.startswith("{") for t in cases),
+      "...and every header recovered still begins with its opening brace")
+
+# --- POSITIVE CONTROL: put the defect back, byte for byte ----------------
+blob = la_save([0x00008080, 0x0000FFFF, 0x00000040], [2], 16, 1000000.0, True)
+broken = la_load_header(blob, 4)
+check(not parses_as_object(broken),
+      "the shipped-in-R705k over-read (headerOffset + 4) is CAUGHT: the "
+      "recovered header does not parse")
+check(broken.startswith('"schema_version"'),
+      "...and it fails in exactly the observed way -- the brace, the "
+      "newline and the two indent spaces are missing, so the text opens "
+      "on the key itself", repr(broken[:24]))
+colon_at = -1
+try:
+    json.loads(broken)
+except ValueError as exc:
+    colon_at = broken.find(":")
+check(colon_at == 16,
+      "...with the offending colon at byte 16, the number his self-test "
+      "reported as BytePositionInLine", "colon at %d" % colon_at)
+check(la_load_header(blob, 1) != la_load_header(blob, 0),
+      "even a ONE-byte over-read changes the header, which is why the "
+      "law above compares expressions and not magnitudes")
 
 print("\n" + "=" * 70)
 print("PASSED: %d   FAILED: %d" % (PASS, FAIL))

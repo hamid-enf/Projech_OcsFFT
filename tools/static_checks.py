@@ -21513,6 +21513,13 @@ def check_r705k_session_streaming_mirror():
         problems.append("the session-streaming mirror must strip comments "
                         "before its absence greps -- the loader documents "
                         "the construct it removed")
+    if "def la_load_header" not in body or "def la_save" not in body:
+        problems.append("the session-streaming mirror must round-trip "
+                        "Save -> bytes -> Load with a real cursor "
+                        "(section G). Sections C and D were green while "
+                        "the loader could not open a single file, "
+                        "because they were handed a payload already "
+                        "sliced out and never read a header")
     run = subprocess.run([sys.executable, mirror], capture_output=True,
                          text=True, timeout=300)
     if run.returncode != 0:
@@ -21591,6 +21598,120 @@ def check_r705m_publish_census_split_mirror():
     if run.returncode != 0:
         problems.append("mirror_r705m_publish_census_split must run clean:\n"
                         + run.stdout.strip())
+    return problems
+
+
+def check_r706_prefix_read_equals_prefix_kept():
+    """R706 (his self-test: 2 UNCAUGHT failures, both JsonReaderException).
+
+    Three loaders in this tree open a capture file the same way. None of
+    them knows how long the header is until it has read the fixed prefix
+    -- the magic plus a 4-byte length -- so each reads exactly that much
+    from a STREAM, inspects it, and then reads the declared header into a
+    buffer that the prefix is first copied into, so that every index into
+    the result still means what it meant when the file was one byte[].
+
+    R705k got that sequence wrong in LaSessionFile.Load. The prefix read
+    asked for `headerOffset + 4` -- which is the file's MINIMUM SIZE,
+    checked two lines above, not the size of the prefix -- while the
+    copy-back and the resume offset both used `headerOffset`. The four
+    extra bytes were read, never copied, and the cursor the next read
+    continued from had already passed them. They were '{', a newline and
+    two spaces: Json.Write indents, so those four bytes are the opening
+    of every header this product writes. Every .enfla therefore reached
+    Json.Read as `"schema_version": 2, ...` and threw
+
+        ':' is invalid after a single JSON value. Expected end of data.
+        LineNumber: 0 | BytePositionInLine: 16
+
+    -- 16 being the colon after that 16-character key. Open session was
+    dead for every file, old and new, and two self-test cases said so.
+
+    THE LAW, stated so it cannot be satisfied by accident: for a prefix
+    read out of a stream, READ == KEPT == RESUME. The count read into the
+    prefix buffer, the count copied back out of it, and the offset the
+    next read lands at must be the SAME EXPRESSION. Not the same value --
+    the same expression, because a value can be made to agree by a second
+    mistake, and because `headerOffset` and `headerOffset + 4` differ by
+    a term that looks reasonable at every one of the three sites.
+
+    Why a static check and not only the mirror: the two loaders that were
+    always correct have no reason to grow a mirror of their own, and this
+    is the class of error that spreads by copy-paste between exactly such
+    neighbours. The mirror proves the repaired loader round-trips; this
+    proves no sibling can drift into the same shape.
+    """
+    problems = []
+    capture = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Capture")
+    # (file, prefix buffer, reader, does it rebase into a second buffer?)
+    loaders = (
+        ("LaSessionFile.cs", "head", "ReadExactly", True),
+        ("CaptureFile.Unified.cs", "head", "ReadFill", True),
+        ("CaptureFile.cs", "lead", "ReadFill", False),
+    )
+    for name, buf, reader, rebases in loaders:
+        path = os.path.join(capture, name)
+        if not os.path.exists(path):
+            problems.append("R706: %s is missing" % name)
+            continue
+        # Comments first: LaSessionFile.cs now QUOTES the defective
+        # `headerOffset + 4` in the comment that explains it, which is
+        # precisely the trap that has bitten three rounds of mirrors.
+        code = strip_cs_comments(read_text(path).decode("utf-8-sig"))
+
+        alloc = re.search(r"(?:var|byte\[\])\s+%s\s*=\s*new byte\[([^\]]+)\];" % buf, code)
+        if alloc is None:
+            problems.append("R706: %s no longer allocates a `%s` prefix "
+                            "buffer -- if the loader was restructured, this "
+                            "law must be re-pointed, never dropped"
+                            % (name, buf))
+            continue
+        allocated = alloc.group(1).strip()
+
+        read = re.search(r"%s\(\s*\w+,\s*%s,\s*0,\s*([^,)]+)" % (reader, buf), code)
+        if read is None:
+            problems.append("R706: %s does not read into `%s` via %s"
+                            % (name, buf, reader))
+            continue
+        requested = read.group(1).strip()
+        # `head.Length` IS the allocation expression, spelled indirectly.
+        if requested == buf + ".Length":
+            requested = allocated
+        if requested != allocated:
+            problems.append(
+                "R706 READ != KEPT in %s: the prefix buffer holds %r but the "
+                "read asks the stream for %r. Those extra bytes leave the "
+                "cursor past the header's first bytes and the header arrives "
+                "truncated at the front (this is the R705k defect verbatim)."
+                % (name, allocated, requested))
+
+        if not rebases:
+            continue
+        copy = re.search(r"Buffer\.BlockCopy\(\s*%s,\s*0,\s*(\w+),\s*0,\s*([^)]+)\);" % buf, code)
+        if copy is None:
+            problems.append("R706: %s rebases the prefix but the BlockCopy "
+                            "is gone" % name)
+            continue
+        dest, kept = copy.group(1), copy.group(2).strip()
+        if kept != allocated:
+            problems.append(
+                "R706 KEPT != READ in %s: %r bytes are read into `%s` but "
+                "only %r is copied out of it, so the remainder is consumed "
+                "from the stream and then discarded -- the next read can "
+                "never see those bytes again."
+                % (name, allocated, buf, kept))
+        resume = re.search(r"%s\(\s*\w+,\s*%s,\s*([^,]+),\s*([^,)]+)"
+                           % (reader, dest), code)
+        if resume is None:
+            problems.append("R706: %s never reads the declared header into "
+                            "`%s` after the rebase" % (name, dest))
+            continue
+        if resume.group(1).strip() != kept:
+            problems.append(
+                "R706 RESUME != KEPT in %s: the prefix copied into `%s` is %r "
+                "bytes long but the header read lands at %r. The second read "
+                "must continue exactly where the copied prefix ends."
+                % (name, dest, kept, resume.group(1).strip()))
     return problems
 
 
@@ -54394,6 +54515,8 @@ CHECKS.extend([
      check_r705l_unified_streaming_mirror),
     ("R705m (LA C1): the census leaves the publish path, guarded",
      check_r705m_publish_census_split_mirror),
+    ("R706 (his self-test): a stream prefix read == kept == resume",
+     check_r706_prefix_read_equals_prefix_kept),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

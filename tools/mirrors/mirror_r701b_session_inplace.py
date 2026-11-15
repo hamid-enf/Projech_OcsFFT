@@ -416,7 +416,17 @@ for name, sig in (("Load",
     drift[name] = (fingerprint(body), len(statements(body)))
 
 EXPECTED = {
-    "Load": ("0456ecccd9b7e07f", 108),   # R705k: streaming rewrite
+    # R706 re-pin. The statement COUNT is unchanged at 108: exactly one
+    # statement differs, `new byte[headerOffset + 4]` becoming
+    # `new byte[headerOffset]`. That read consumed four bytes it never
+    # copied back, so the cursor the header read continued from had
+    # already passed the opening `{`, newline and two indent spaces of
+    # every header Json.Write emits, and no .enfla would open.
+    # Section C above -- the two loaders agreeing byte for byte over
+    # 20 files -- was re-run before this line was touched, and still
+    # passes: this mirror models the PAYLOAD read, which the repair
+    # does not reach. The pin moves; the law it guards does not.
+    "Load": ("3ffab92933abf786", 108),   # R705k streaming, R706 prefix repair
     "Fnv1a64HexWindow": ("2ab19614dd5f0f62", 9),
 }
 for name in ("Load", "Fnv1a64HexWindow"):
