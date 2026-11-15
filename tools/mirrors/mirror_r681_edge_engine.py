@@ -696,16 +696,57 @@ def strip_comments(text):
 
 census = WINDOW_SRC[WINDOW_SRC.find("private string BuildEdgeStoreCensusR682d"):]
 census = census[:census.find("\n        private ")] if "\n        private " in census else census
-feed = strip_comments(census[census.find("fifo.Clear();"):])
-feed = feed[:feed.find("}", feed.find("TryEnqueue"))]
+
+
+def _offer_block(text):
+    """The WHOLE `foreach (... ReadEdges())` block, brace-balanced.
+
+    R701: this used to be `text[:text.find("}", text.find("TryEnqueue"))]`,
+    which stops at the brace closing the `if (fifo.TryEnqueue(edge))` --
+    so anything after that `if`, including a `break`, fell outside the
+    slice. The check below then passed because it could not see the code
+    it was written to judge. A SLICE THAT ENDS BEFORE THE STATEMENT IT
+    JUDGES IS A GREEN THAT MEANS NOTHING.
+    """
+    at = text.find("foreach (LogicEdge edge in _edgeStore.ReadEdges())")
+    if at < 0:
+        return ""
+    start = text.find("{", at)
+    if start < 0:
+        return ""
+    depth = 0
+    for i in range(start, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[at:i + 1]
+    return text[at:]
+
+
+feed_all = strip_comments(census[census.find("fifo.Clear();"):])
+feed = _offer_block(feed_all)
 check("TryEnqueue" in feed,
       "the census no longer feeds the edge FIFO at all, so the drop count "
       "it reports is measuring nothing")
-check("break" not in feed,
-      "the census still breaks out of the edge walk on the first refusal. "
-      "DroppedEdges then reports 1 however much was actually refused -- the "
-      "Fifo model above asserts accepted + dropped == offered, and a break "
-      "makes the product violate it (LA storage audit M1)")
+# R701 rewrote this from "no break" to the invariant the break threatened.
+# Leaving the walk early is fine; leaving the COUNT behind is not.
+# DroppedEdges must still end at offered - accepted, whichever way the
+# loop gets there.
+accounts_for_remainder = "CountRefused" in strip_comments(census)
+check("break" not in feed or accounts_for_remainder,
+      "the census breaks out of the edge walk on the first refusal and does "
+      "NOT account for the edges it never offered. DroppedEdges then reports "
+      "1 however much was actually refused -- the Fifo model above asserts "
+      "accepted + dropped == offered, and a bare break makes the product "
+      "violate it (LA storage audit M1, found again by R701)")
+if "break" in feed:
+    tail = strip_comments(census[census.find("foreach (LogicEdge edge in _edgeStore.ReadEdges())"):])
+    check("_edgeStore.EdgeCount - acceptedHere - 1" in tail,
+          "the census breaks early but its remainder arithmetic is not the "
+          "expected `EdgeCount - acceptedHere - 1`; an off-by-one here "
+          "silently corrupts the very number this walk exists to report")
 
 # The arithmetic the product must now satisfy, on the audit's own numbers.
 fifo2 = Fifo(340 * 4)      # LogicEdgeFifo.DefaultCapacity

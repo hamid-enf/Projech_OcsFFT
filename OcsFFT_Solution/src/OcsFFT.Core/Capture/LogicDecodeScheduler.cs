@@ -140,6 +140,46 @@ namespace Enf.OcsFFT.Core.Capture
             return true;
         }
 
+        /// <summary>R701: record that <paramref name="count"/> further edges
+        /// were refused, without offering them one at a time.
+        ///
+        /// This exists because of an asymmetry in TryEnqueue. While there is
+        /// room it does real work -- it stores the edge, advances the ring
+        /// and raises the peak. Once the queue is full it does exactly one
+        /// thing: it adds one to the drop count. Offering it a million more
+        /// edges therefore cannot change anything except that one number,
+        /// and cannot make the queue any fuller.
+        ///
+        /// The caller that needs this is the publish-path census, which
+        /// clears the queue and then offers it every edge in the record so
+        /// that DroppedEdges is REPORTED rather than inferred (R695b: an
+        /// earlier `break` left it reading 1 while four and a half million
+        /// edges went unoffered). That honesty is the point and is kept --
+        /// but reaching it by decoding two varints per edge, on the UI
+        /// thread, to increment a counter is not. The caller now stops at
+        /// the first refusal and states the remainder here.
+        ///
+        /// This is an accounting entry, not a queue operation: it moves no
+        /// data, and a caller that has not actually run out of room must
+        /// not use it.</summary>
+        public void CountRefused(long count)
+        {
+            if (count < 0)
+            {
+                throw new ArgumentOutOfRangeException("count",
+                    "A refusal count cannot be negative, got " + count + ".");
+            }
+            if (_count < _ring.Length && count > 0)
+            {
+                throw new InvalidOperationException(
+                    "CountRefused is only meaningful once the queue is full: it "
+                    + "stands in for refusals that TryEnqueue would have made, and "
+                    + "the queue still has room for " + (_ring.Length - _count)
+                    + " edge(s).");
+            }
+            _dropped += count;
+        }
+
         /// <summary>Drop the queued edges. Deliberately leaves
         /// <see cref="DroppedEdges"/> alone.</summary>
         public void Clear()

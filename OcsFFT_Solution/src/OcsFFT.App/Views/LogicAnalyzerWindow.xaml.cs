@@ -1007,13 +1007,45 @@ namespace Enf.OcsFFT.App.Views
                 // The mirror models the FIFO in isolation, so the product's
                 // `break` sat outside its coverage.
                 //
-                // Once the queue is full TryEnqueue is a compare and an
-                // increment, so finishing the walk costs one pass over edges
-                // the census has already materialised -- it does not add a
-                // scan, and it cannot make the queue any fuller.
+                // R701 (LA storage audit C1): the walk now STOPS at the
+                // first refusal and states the remainder as one number.
+                //
+                // R695b's sentence above -- "once the queue is full
+                // TryEnqueue is a compare and an increment ... it does not
+                // add a scan" -- was true about TryEnqueue and wrong about
+                // the loop. ReadEdges() is not a free iteration over a
+                // materialised array: it is a varint DECODER, two varints
+                // and an allocation-free yield per edge, over the pages the
+                // store just packed. A 5 M-sample record at 90 % density has
+                // 4 501 477 edges and the queue holds 1 360, so the shipped
+                // loop decoded 4 500 117 edges -- on the UI thread, inside a
+                // synchronous publish -- in order to add 4 500 117 to one
+                // counter. Transcribed to C over the same varint format that
+                // is 34.4 ms; stopping early is 0.010 ms, the same numbers.
+                //
+                // The honesty R695b bought is kept exactly. Clear() leaves
+                // DroppedEdges alone and a full queue never empties here, so
+                // every edge after the first refusal would have been refused
+                // too; CountRefused records precisely the ones not offered.
+                // The ring contents, AcceptedEdges, PeakCount and
+                // DroppedEdges all end identical -- the FIFO cannot tell the
+                // difference, which is why it is allowed to be told.
+                long acceptedHere = 0;
+                bool queueRefused = false;
                 foreach (LogicEdge edge in _edgeStore.ReadEdges())
                 {
-                    fifo.TryEnqueue(edge);   // refusals are counted inside
+                    if (fifo.TryEnqueue(edge))   // refusals are counted inside
+                    {
+                        acceptedHere++;
+                        continue;
+                    }
+                    queueRefused = true;   // TryEnqueue already counted THIS one
+                    break;
+                }
+                if (queueRefused)
+                {
+                    long unoffered = _edgeStore.EdgeCount - acceptedHere - 1;
+                    if (unoffered > 0) fifo.CountRefused(unoffered);
                 }
 
                 // LogicFilter.EdgesOfAll is SEAM-aware; the store walks the

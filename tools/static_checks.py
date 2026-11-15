@@ -20576,6 +20576,77 @@ def check_r700_lane_streaming_mirror():
     return problems
 
 
+def check_r701_fifo_offer_mirror():
+    """RUN the publish-path FIFO mirror (LA storage audit C1).
+
+    BuildEdgeStoreCensusR682d clears a 1360-deep edge FIFO and then offers
+    it every edge in the record. R695b made it do that on purpose: an
+    earlier `break` left DroppedEdges reading 1 no matter how much had
+    really been refused, which is the opposite of that counter's purpose.
+    The honesty was right; the cost was not.
+
+    The comment R695b left is where the cost hid -- "once the queue is
+    full TryEnqueue is a compare and an increment, so finishing the walk
+    ... does not add a scan". True of TryEnqueue, false of the loop:
+    LogicEdgeStore.ReadEdges() is a VARINT DECODER, two varints and a
+    yielded struct per edge. At the audit's 5 M / 0.90 case that is
+    4 501 477 edges decoded on the UI thread so that 4 500 117 of them can
+    each add one to a single counter.
+
+    R701 stops at the first refusal and states the remainder once through
+    LogicEdgeFifo.CountRefused. The fix is only legitimate because a full
+    queue stays full here -- Clear() precedes the walk, nothing dequeues
+    during it, and TryEnqueue cannot make room -- so every edge after the
+    first refusal would have been refused too. The mirror proves the
+    equivalence on the FIFO's whole observable state (ring contents, head,
+    count, accepted, dropped and peak) at every capacity boundary, across
+    successive publishes, and under a randomised fuzz.
+
+    The ablation restores the naive break. It is caught on every record
+    more than ONE edge past capacity -- and the mirror pins the single
+    case where it is not caught, n = capacity + 1, because that is exactly
+    why a small test never found the original defect.
+
+    This check also guards a repair R701 had to make to mirror_r681. Its
+    census law sliced the offer loop with a plain find("}") that stopped
+    at the brace closing `if (fifo.TryEnqueue(edge))`, so the shipped
+    `break` fell outside the slice and the law passed while blind to the
+    statement it judged. The slice is now brace-balanced and the law is
+    the invariant -- a break is permitted if, and only if, the remainder
+    is accounted for.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r701_fifo_offer.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r701_fifo_offer.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def offer_r701" not in body or "def offer_naive_break" not in body:
+        problems.append("the FIFO-offer mirror lost one of the two loop "
+                        "shapes it compares, so 'the queue cannot tell the "
+                        "difference' would no longer be measured against "
+                        "the defect it replaced")
+    if "CountRefused" not in body:
+        problems.append("the FIFO-offer mirror stopped exercising "
+                        "CountRefused, the accounting entry the early exit "
+                        "depends on for DroppedEdges to stay honest")
+    if "def _offer_block" not in body:
+        problems.append("the FIFO-offer mirror stopped checking that "
+                        "mirror_r681 slices the WHOLE offer block. That "
+                        "slice was once short enough to miss the statement "
+                        "its law judged, and passed because of it")
+    if "def fingerprint" not in body:
+        problems.append("the FIFO-offer mirror lost its drift detector, so "
+                        "its Python model of LogicEdgeFifo could diverge "
+                        "from the shipped class and still report green")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r701_fifo_offer must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -53316,6 +53387,8 @@ CHECKS.extend([
      check_r699_slice_buffers_mirror),
     ("R700 (LA M10): the lane-statistics streaming mirror and its oracle",
      check_r700_lane_streaming_mirror),
+    ("R701 (LA C1): the publish-path FIFO offer mirror and its accounting",
+     check_r701_fifo_offer_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

@@ -243,9 +243,13 @@ def part_b2():
          "release_keeps_fifo"),
         ("the FIFO is never fed",
          # R695b removed the "break" that stopped the census at the first
-         # refusal (it was reporting 1 drop against a real 4 500 117), so
-         # the mutant anchors on the bare call the census makes now.
-         mutate(src, "fifo.TryEnqueue(edge);", "continue;"),
+         # refusal (it was reporting 1 drop against a real 4 500 117).
+         # R701 put an early exit back -- legitimately this time, because
+         # the edges it no longer offers are accounted for in one step by
+         # CountRefused -- so the call is now the condition of an `if` and
+         # the mutant anchors on that. The law being probed is unchanged:
+         # remove the feed and "fifo_fed" must reject the result.
+         mutate(src, "if (fifo.TryEnqueue(edge))", "if (false)"),
          sched, "fifo_fed"),
     ]:
         broke = b2_laws(msrc, msched)
