@@ -331,6 +331,121 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>The 96 KB pool those two numbers come from.</summary>
         public const int PortPoolBytes = 98304;
 
+        // =================================================================
+        // R705d (LA acquisition audit M-5): THE WALL IS EDGES PER SECOND.
+        //
+        // M-5 measured the push leg at 20 MS/s against an `alternate`
+        // pattern -- one transition every sample, the case RLE cannot
+        // compress -- and got 78.56 MB/s = 628 Mbit/s, 3.4 bytes per
+        // sample. The same 20 MS/s with `quiet`/`uart`/`spi`/`busy`
+        // (one edge per eight samples) cost 2.08 MB for 4 M samples and
+        // ran clean.
+        //
+        // Its conclusion is the part worth keeping: "The wall is not a
+        // sample-rate limit. It is RLE's inability to compress a dense
+        // signal multiplied by the rate. Any user-facing guidance
+        // expressed as 'max sample rate' is wrong; the honest bound is
+        // edges per second."
+        //
+        // So this is not a new clamp. Nothing here limits anything --
+        // the limits that exist are the firmware's, and they already
+        // work. This is the arithmetic that lets a caller say the true
+        // thing instead of the false one, and it is a LAW rather than a
+        // comment because the false version ("max 20 MS/s") is what the
+        // UI would otherwise keep implying.
+        // =================================================================
+
+        /// <summary>M-5's measured cost of one RLE pair on the wire: a
+        /// 16-bit offset and a 16-bit value.</summary>
+        public const int RlePairBytes = 4;
+
+        /// <summary>The datagram payload a block must fit in (the
+        /// firmware's ENF_MTU_PAYLOAD, UDP without fragmentation).</summary>
+        public const int StreamMtuPayload = 1472;
+
+        /// <summary>The firmware's own pairs-per-datagram cap
+        /// (ENF_LOGIC_STREAM_MAX_PAIRS): 12+3+7+17 + 340*4 = 1399 B, sized
+        /// against a 1440-byte MTU rather than the 1472 above. It binds
+        /// before the MTU does, which is why M-5 measured ~340 samples per
+        /// datagram in the dense case and not the ~358 the MTU would
+        /// allow.</summary>
+        public const int StreamMaxPairsPerDatagram = 340;
+
+        /// <summary>Per-datagram overhead M-5's wire measurement attributes
+        /// to framing: 12 bytes of datagram header + 3 + 7 of event and
+        /// tag framing, plus the 17-byte logic block header.</summary>
+        public const int StreamDatagramOverheadBytes = 12 + 3 + 7 + 17;
+
+        /// <summary>100 Mbit/s Ethernet, the link M-5's cap is quoted
+        /// against. Bits, not bytes.</summary>
+        public const long FastEthernetBitsPerSecond = 100000000L;
+
+        /// <summary>R705d (M-5): bytes per second the push leg must move for
+        /// a capture at <paramref name="rateHz"/> whose signal changes once
+        /// every <paramref name="samplesPerEdge"/> samples.
+        ///
+        /// This is the honest axis. At one edge per sample it reproduces
+        /// M-5's dense case; at one edge per eight it reproduces the sparse
+        /// one. A caller that wants to warn a user should compare THIS
+        /// against the link, not the sample rate against a constant.</summary>
+        public static double StreamBytesPerSecond(double rateHz, double samplesPerEdge)
+        {
+            if (rateHz <= 0.0) return 0.0;
+            if (samplesPerEdge < 1.0) samplesPerEdge = 1.0;
+
+            // Pairs per second: one RLE pair per edge. A run of identical
+            // samples costs nothing beyond the pair that starts it, which
+            // is exactly why the density and not the rate sets the cost.
+            double pairsPerSecond = rateHz / samplesPerEdge;
+
+            // Each datagram carries as many pairs as fit beside the header,
+            // so the framing is amortised over that many pairs rather than
+            // charged per pair.
+            double pairsPerDatagram = (StreamMtuPayload - StreamDatagramOverheadBytes)
+                / (double)RlePairBytes;
+            if (pairsPerDatagram > StreamMaxPairsPerDatagram)
+                pairsPerDatagram = StreamMaxPairsPerDatagram;
+            if (pairsPerDatagram < 1.0) pairsPerDatagram = 1.0;
+
+            double datagramsPerSecond = pairsPerSecond / pairsPerDatagram;
+            return pairsPerSecond * RlePairBytes
+                + datagramsPerSecond * StreamDatagramOverheadBytes;
+        }
+
+        /// <summary>R705d (M-5): the highest sample rate a link of
+        /// <paramref name="linkBitsPerSecond"/> can carry at a given edge
+        /// density. THIS is the number user-facing guidance should quote,
+        /// and it is a function of the signal, not a constant.
+        ///
+        /// At one edge per sample on 100 Mbit this returns M-5's ~3.2 MS/s;
+        /// at one edge per eight samples it clears 20 MS/s, which is why the
+        /// same dial position is fine for UART and fatal for a toggling
+        /// clock.</summary>
+        public static double MaxRateForLink(double samplesPerEdge, long linkBitsPerSecond)
+        {
+            if (linkBitsPerSecond <= 0L) return 0.0;
+            if (samplesPerEdge < 1.0) samplesPerEdge = 1.0;
+
+            // StreamBytesPerSecond is linear in rateHz at a fixed density,
+            // so one probe gives the slope and the answer is exact -- no
+            // search, and no dependence on where the probe is taken.
+            double probeRate = 1000000.0;
+            double bytesAtProbe = StreamBytesPerSecond(probeRate, samplesPerEdge);
+            if (bytesAtProbe <= 0.0) return 0.0;
+
+            double bytesPerSecondAvailable = linkBitsPerSecond / 8.0;
+            return probeRate * (bytesPerSecondAvailable / bytesAtProbe);
+        }
+
+        /// <summary>R705d (M-5): does this capture fit the link? The
+        /// question "is 20 MS/s allowed" has no answer; this one does.</summary>
+        public static bool StreamFitsLink(double rateHz, double samplesPerEdge,
+            long linkBitsPerSecond)
+        {
+            return StreamBytesPerSecond(rateHz, samplesPerEdge) * 8.0
+                <= linkBitsPerSecond;
+        }
+
         /// <summary>R174.1 (his bench: «چه عمق ۱۰۰۰۰ بذارم چه هر چی، باز همون
         /// ۳۲ میلی‌ثانیه»): the LIVE loop armed the board's whole budget and
         /// ignored the depth combo, so every run lasted the same

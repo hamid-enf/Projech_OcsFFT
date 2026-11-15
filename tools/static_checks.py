@@ -21089,6 +21089,62 @@ def check_r705c_prof_slot6_mirror():
     return problems
 
 
+def check_r705d_edge_bandwidth_mirror():
+    """RUN the edge-bandwidth mirror (LA acquisition M-5).
+
+    M-5: "The wall is not a sample-rate limit. It is RLE's inability to
+    compress a dense signal multiplied by the rate. Any user-facing
+    guidance expressed as 'max sample rate' is wrong; the honest bound is
+    edges per second." LogicLaws.StreamBytesPerSecond / MaxRateForLink /
+    StreamFitsLink are that arithmetic. They clamp nothing -- the
+    firmware's limits already work -- they let a caller state the true
+    bound instead of the false one.
+
+    The mirror calibrates against BOTH of M-5's regimes and distinguishes
+    them, which is the part that makes it evidence. The sparse figure was
+    measured clean, so demand equals throughput and the law lands within
+    1.1 %. The dense figure was measured under refusal -- the same report
+    says 3 MS/s begins to refuse and 4 MS/s is catastrophic -- so demand
+    must EXCEED the 78.56 MB/s that survived, and the law does, by 4.7 %.
+    A model tuned to match a throughput measured under loss would be
+    tuned to the wrong quantity. It also notes that M-5's quoted
+    3.4 bytes/sample is below the 4 bytes one RLE pair costs, which is
+    independent evidence that figure is a survivor count.
+
+    It transliterates C#, so it carries statement fingerprints, and it
+    fails LOUDLY rather than crashing when the constants are missing --
+    an ablation that kills the interpreter reports nothing, which reads
+    exactly like a mirror that found no problem.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r705d_edge_bandwidth.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r705d_edge_bandwidth.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "M5_SPARSE_MB" not in body or "M5_DENSE_MBPS" not in body:
+        problems.append("the edge-bandwidth mirror stopped calibrating "
+                        "against M-5's measured figures, so its arithmetic "
+                        "would be unanchored")
+    if "_MISSING" not in body:
+        problems.append("the edge-bandwidth mirror lost the guard that makes "
+                        "a missing constant FAIL instead of crashing -- a "
+                        "crashing mirror reports nothing and reads as green")
+    if "def body_of" not in body or "hashlib" not in body:
+        problems.append("the edge-bandwidth mirror transliterates C# and has "
+                        "lost its drift fingerprints, so the law could "
+                        "change underneath it unnoticed")
+    if "def max_rate_for_link" not in body:
+        problems.append("the edge-bandwidth mirror stopped modelling the "
+                        "bound M-5 asks to be quoted")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r705d_edge_bandwidth must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -53852,6 +53908,8 @@ CHECKS.extend([
      check_r705b_pair_ceiling_mirror),
     ("R705c (LA M-4c): profiler slot 6 is a drain, not an ISR",
      check_r705c_prof_slot6_mirror),
+    ("R705d (LA M-5): the honest bound is edges per second",
+     check_r705d_edge_bandwidth_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),
