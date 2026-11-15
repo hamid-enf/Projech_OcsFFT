@@ -21846,6 +21846,66 @@ def check_r708_project_graph_fresh():
     return problems
 
 
+def check_r709_audit_adjudication():
+    """RUN the adjudication mirror for the six v2 audit reports.
+
+    Six agents audited this product against the six master-prompts and
+    handed back 4,805 lines (Agent_reports_v6.txt). An audit is a claim,
+    not a fact: docs/AUDIT_V2_ADJUDICATION.md re-derives every verdict
+    here and records where the reports are WRONG -- audit v2-5's C1
+    quoted a bin-centred 750 Hz tone that does not fail under Hann (its
+    numbers belong to an off-bin tone), and audit v2-5's M2 proposed a
+    three-token patch that would have silently moved the null-combo
+    fallback from WindowMatched to Jacobsen.
+
+    An adjudication is only worth as much as its anchors. Every file:line
+    it cites is re-checked by the mirror, so the day the code moves, the
+    battery says the judgement is stale rather than letting it be quoted
+    with confidence -- the lesson docs/REPO_MAP.md taught in R708.
+
+    It also pins the two fixes this round shipped (the measurement
+    suite's supersede note is rebuilt instead of appended; "Jacobsen
+    (complex)" runs Jacobsen) and the five source conditions that make
+    the FFT DC-pedestal Critical reachable, so closing any one of them
+    forces the verdict to be re-judged rather than quietly inherited.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r709_audit_adjudication.py")
+    doc = os.path.join(ROOT, "docs", "AUDIT_V2_ADJUDICATION.md")
+    probe = os.path.join(ROOT, "tools", "probes", "ffta_dc_pedestal_probe.c")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r709_audit_adjudication.py is missing"]
+    if not os.path.exists(doc):
+        return ["docs/AUDIT_V2_ADJUDICATION.md is missing"]
+    if not os.path.exists(probe):
+        return ["tools/probes/ffta_dc_pedestal_probe.c is missing -- the "
+                "DC-pedestal Critical was re-measured, not re-read, and the "
+                "probe is the measurement"]
+
+    body = read_text(mirror).decode("utf-8-sig")
+    if "positive controls" not in body:
+        problems.append("the adjudication mirror lost its positive controls; "
+                        "an anchor checker that cannot fail proves nothing")
+    text = read_text(doc).decode("utf-8-sig")
+    for grade in ("CONFIRMED", "ACCEPTED", "REFUTED"):
+        if grade not in text:
+            problems.append("the adjudication no longer declares the %s "
+                            "grade -- a verdict table without its grades is "
+                            "an opinion" % grade)
+    if "## 6. The work queue" not in text:
+        problems.append("the adjudication lost its ranked queue, which is "
+                        "the only part of it that tells the next round what "
+                        "to do first")
+
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=300)
+    if run.returncode != 0:
+        problems.append("mirror_r709_audit_adjudication must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -54652,6 +54712,8 @@ CHECKS.extend([
      check_r707_hint_wall_mirror),
     ("R708 (his order): the project graph is generated and still matches the tree",
      check_r708_project_graph_fresh),
+    ("R709 (the six v2 audits): every verdict's anchor still resolves",
+     check_r709_audit_adjudication),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

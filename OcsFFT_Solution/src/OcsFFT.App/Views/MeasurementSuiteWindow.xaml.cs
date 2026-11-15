@@ -108,6 +108,11 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Passes abandoned because a newer one started first.
         /// A dropped measurement is a fact the readout owes the operator.</summary>
         private long _measureDropped;
+        /// <summary>R709 (audit v2-3 M2): the exact text of the supersede
+        /// note this window last appended to StatusText. It is STRIPPED
+        /// before the note is written again, so the line is rebuilt and
+        /// never accumulated -- see ApplyMeasurementPass.</summary>
+        private string _measureDropNote = string.Empty;
         private bool _liveMeasuring;
 
         private double[] _rawSamples;
@@ -1392,10 +1397,29 @@ namespace Enf.OcsFFT.App.Views
             UpdateCaptureStatsCard();
             RefreshLogReadout();
             UpdateTrend();
-            if (_measureDropped > 0 && StatusText != null)
+            // R709 (audit v2-3, M2 -- R707's defect class in the window
+            // R707 did not audit): this note is REBUILT, never appended.
+            // Before R709 every applied pass concatenated it onto whatever
+            // StatusText already held, and ApplyMeasurementPass runs on
+            // every live tick (250 ms), so once a single pass had been
+            // superseded the line grew by ~110 characters a tick with no
+            // ceiling -- an unbounded TextBlock, and a sentence the reader
+            // sees repeated instead of counted. The previous note is
+            // remembered and removed first, so the base sentence stays
+            // whatever its real writer set.
+            if (StatusText != null)
             {
-                StatusText.Text = StatusText.Text + " \u00b7 " + _measureDropped.ToString("N0", CultureInfo.InvariantCulture)
-                    + " analysis pass(es) superseded before they finished (the live tick is faster than the analysis).";
+                string statusBase = StatusText.Text ?? string.Empty;
+                if (_measureDropNote.Length > 0
+                    && statusBase.EndsWith(_measureDropNote, StringComparison.Ordinal))
+                {
+                    statusBase = statusBase.Substring(0, statusBase.Length - _measureDropNote.Length);
+                }
+                _measureDropNote = _measureDropped > 0
+                    ? " \u00b7 " + _measureDropped.ToString("N0", CultureInfo.InvariantCulture)
+                        + " analysis pass(es) superseded before they finished (the live tick is faster than the analysis)."
+                    : string.Empty;
+                StatusText.Text = statusBase + _measureDropNote;
             }
         }
 

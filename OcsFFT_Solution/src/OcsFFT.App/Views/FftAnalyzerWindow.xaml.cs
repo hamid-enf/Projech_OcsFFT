@@ -1889,12 +1889,24 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>R240: the interpolation selector (FFTA's four).</summary>
         private InterpolationMethod SelectedInterpolation()
         {
-            switch (InterpCombo != null ? InterpCombo.SelectedIndex : 2)
+            // R709: the no-combo fallback was 2, which used to land on the
+            // default arm (WindowMatched). Now that index 2 is Jacobsen's own
+            // case, 2 would have QUIETLY changed the fallback estimator, so
+            // the fallback names the index it always meant: 4, WindowMatched.
+            switch (InterpCombo != null ? InterpCombo.SelectedIndex : 4)
             {
                 case 0: return InterpolationMethod.None;
                 case 1: return InterpolationMethod.Parabolic;
+                // R709 (audit v2-5, M2): index 2 is the combo's
+                // "Jacobsen (complex)" item and had no case, so it fell to
+                // default and silently ran WindowMatched -- including in the
+                // marker readout, whose tooltip promises the combo's own
+                // estimator. The label now describes the computation.
+                case 2: return InterpolationMethod.Jacobsen;
                 case 3: return InterpolationMethod.QuinnSecond;
                 case 4: return InterpolationMethod.WindowMatched;
+                // R709: default is now reached only by a null/unknown combo,
+                // never by a named item; WindowMatched stays the R270 default.
                 default: return InterpolationMethod.WindowMatched;   // R270: the window's own lobe — the default
             }
         }

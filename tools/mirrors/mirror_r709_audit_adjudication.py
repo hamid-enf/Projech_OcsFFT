@@ -1,0 +1,428 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""R709 - the executable half of docs/AUDIT_V2_ADJUDICATION.md.
+
+The adjudication of the six v2 audit reports states ~40 verdicts, and every
+verdict rests on a file:line in this tree. A document full of anchors rots the
+moment the code moves, and a rotted adjudication is worse than none: it is
+quoted with confidence (the same lesson docs/REPO_MAP.md taught in R708).
+
+So the anchors are re-checked here:
+
+  [A] the document exists, names all six reports, and carries the verdict
+      table, the corrections, the queue and the probe command;
+  [B] every file:line the document cites resolves to the text it is cited for;
+  [C] the arithmetic in the document is recomputed, not copied;
+  [D] the two fixes shipped in R709 are in place, including the fallback trap
+      the audit's own proposed patch would have introduced;
+  [E] the conditions that make audit v2-5's C1 reachable are all still true -
+      if any one of them changes, the Critical is stale and must be re-judged;
+  [F] positive controls: the anchor checker and the absence checker must both
+      be able to fail.
+
+Run:  python3 tools/mirrors/mirror_r709_audit_adjudication.py
+"""
+
+import io
+import os
+import re
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DOC = "docs/AUDIT_V2_ADJUDICATION.md"
+PROBE = "tools/probes/ffta_dc_pedestal_probe.c"
+REPORTS = "Agent_reports_v6.txt"
+
+PASSED = 0
+FAILED = 0
+_CACHE = {}
+
+
+def read(rel):
+    if rel not in _CACHE:
+        path = os.path.join(ROOT, rel)
+        if not os.path.exists(path):
+            _CACHE[rel] = None
+        else:
+            with io.open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
+                _CACHE[rel] = fh.read()
+    return _CACHE[rel]
+
+
+def lines(rel):
+    body = read(rel)
+    return body.split("\n") if body is not None else None
+
+
+def ok(label):
+    global PASSED
+    PASSED += 1
+    print("PASS  " + label)
+
+
+def bad(label, detail):
+    global FAILED
+    FAILED += 1
+    print("FAIL  " + label + "\n        " + str(detail))
+
+
+def check(label, condition, detail=""):
+    if condition:
+        ok(label)
+    else:
+        bad(label, detail or "condition is false")
+
+
+def at(rel, line_no, needle, label=None):
+    """The cited line must contain the cited text."""
+    label = label or ("%s:%d has %r" % (rel, line_no, needle[:48]))
+    src = lines(rel)
+    if src is None:
+        bad(label, "file missing: " + rel)
+        return False
+    if line_no < 1 or line_no > len(src):
+        bad(label, "%s has %d lines, the document cites %d" % (rel, len(src), line_no))
+        return False
+    if needle not in src[line_no - 1]:
+        bad(label, "line %d is: %s" % (line_no, src[line_no - 1].strip()[:120]))
+        return False
+    ok(label)
+    return True
+
+
+def at_quiet(rel, line_no, needle):
+    """Same test, no tally - for the positive controls."""
+    src = lines(rel)
+    if src is None or line_no < 1 or line_no > len(src):
+        return False
+    return needle in src[line_no - 1]
+
+
+def contains(rel, needle, label=None, count=None):
+    label = label or ("%s contains %r" % (rel, needle[:48]))
+    body = read(rel)
+    if body is None:
+        bad(label, "file missing: " + rel)
+        return
+    n = body.count(needle)
+    if count is None:
+        check(label, n > 0, "not found")
+    else:
+        check(label, n == count, "found %d, expected %d" % (n, count))
+
+
+def absent(rel, needle, label):
+    body = read(rel)
+    if body is None:
+        bad(label, "file missing: " + rel)
+        return
+    check(label, needle not in body, "still present in " + rel)
+
+
+# ---------------------------------------------------------------------------
+# pre-flight
+# ---------------------------------------------------------------------------
+_MISSING = [p for p in (DOC, PROBE, REPORTS) if read(p) is None]
+if _MISSING:
+    print("MISSING (nothing can be checked): " + ", ".join(_MISSING))
+    sys.exit(1)
+
+print("=" * 70)
+print("R709 - audit v2 adjudication mirror")
+print("=" * 70)
+
+# ---------------------------------------------------------------------------
+print("\n[A] the document itself")
+# ---------------------------------------------------------------------------
+doc = read(DOC)
+
+for token in ("Audit V2-1", "Audit V2-2", "Audit V2-3",
+              "Audit V2-4", "Audit V2-5", "Audit V2-6"):
+    contains(DOC, token, "the adjudication names " + token)
+
+contains(DOC, "Agent_reports_v6.txt", "the adjudication names its input")
+contains(DOC, "## 3. Master verdict table", "it has the verdict table")
+contains(DOC, "## 4. Corrections", "it has the corrections section")
+contains(DOC, "## 6. The work queue", "it has the ranked queue")
+contains(DOC, PROBE, "it names the probe it re-measured C1 with")
+
+# every verdict word used must be one of the declared grades
+declared = set(re.findall(r"\*\*([A-Z][A-Z \-+/]+)\*\*", doc.split("## 3.")[0]))
+used = set(re.findall(r"\*\*(CONFIRMED[A-Z \-+]*|ACCEPTED|REFUTED|PLAUSIBLE[A-Z /]*)\*\*",
+                      doc.split("## 3.")[1].split("## 4.")[0]))
+unknown = sorted(v.strip() for v in used
+                 if not any(v.strip().startswith(d.strip().split()[0]) for d in declared))
+check("every verdict in the table uses a grade declared in section 2",
+      not unknown, "undeclared: %r" % unknown)
+
+# the input really is the six reports, one header each
+HEADERS = (
+    "# Audit master-prompt 2 of 6",
+    "# AUDIT V2 \u00b7 3 of 6",
+    "# FFT library audit",
+    "# AUDIT V2 \u2014 FFT library *usage*",
+    "# Audit V2-6",
+    "# Audit V2-1",
+)
+missing = [h for h in HEADERS if h not in read(REPORTS)]
+check("Agent_reports_v6.txt holds all six report headers",
+      not missing, "missing: %r" % missing)
+
+# ---------------------------------------------------------------------------
+print("\n[B] the anchors the document cites")
+# ---------------------------------------------------------------------------
+PORT = "firmware/enf/enf_stm32_port.c"
+LOGIC = "firmware/enf/enf_logic.c"
+IOC = "firmware/cube/projeh_ocs_fft.ioc"
+ENGINE = "firmware/enf/enf_fft_engine.c"
+DEVICE = "firmware/enf/enf_device.c"
+LAW = "OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs"
+PLANNER = "OcsFFT_Solution/src/OcsFFT.Core/Signals/DeepDecodePlanner.cs"
+IDEC = "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/IDecoder.cs"
+UART = "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/UartBytes.cs"
+SPI = "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/SpiDecoder.cs"
+LAWIN = "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs"
+LIVEREC = "OcsFFT_Solution/src/OcsFFT.Core/Capture/LiveRecord.cs"
+LANECHART = "OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs"
+BANDPOL = "OcsFFT_Solution/src/OcsFFT.Charting/Views/DecoderBandPolicy.cs"
+FFTWIN = "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs"
+FFTXAML = "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml"
+MEASWIN = "OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs"
+
+# A/C-1 and A/C-2 - the firmware criticals
+at(PORT, 4089, "static void la_rle_pump_from_dbm(void)", "A/C-1 the pump is at :4089")
+at(PORT, 4098, "wpos = la_wpos_now(&la_dma_h);", "A/C-1 the cursor read is at :4098")
+at(PORT, 4113, "safe_cap = (la_depth > 256u)", "A/C-1 the pump's safe_cap is at :4113")
+at(PORT, 4121, "if (la_quiesced == 0u", "A/C-2 the quiesce-gated overrun test is at :4121")
+at(PORT, 4179, "while (avail > 0u)", "A/C-1 the drain loop is at :4179")
+at(PORT, 3527, "static void port_logic_quiesce(void *ctx)", "A/C-2 quiesce is at :3527")
+at(LOGIC, 493, "port->logic_quiesce(port->ctx);", "A/C-2 LogicStop quiesces at :493")
+at(LOGIC, 496, "ENF_LogicStreamPoll(dev, 1u);", "A/C-2 the final flush is at :496")
+at(LOGIC, 593, "logic_stream_peek_rle", "A/M-1 every loop step peeks at :593")
+
+# the load-bearing claim of A/C-1: the cursor is read ONCE in the pump body
+body = lines(PORT)
+pump = "\n".join(body[4088:4214])          # :4089 .. :4214, the whole function
+check("A/C-1 the pump reads the write cursor exactly once",
+      pump.count("la_wpos_now(&la_dma_h)") == 1,
+      "found %d reads of the H-group cursor in the pump body"
+      % pump.count("la_wpos_now(&la_dma_h)"))
+drain = pump.split("while (avail > 0u)")[-1]
+check("A/C-1 the drain loop never re-reads the cursor",
+      "la_wpos_now" not in drain, "the loop does re-read it")
+check("A/C-1 the drain loop never re-reads the clock",
+      "port_now_us" not in drain, "the loop does re-read the clock")
+
+# A/M-2 - the profiler brackets the wrong reader
+at(PORT, 3875, "ENF_PROF_BEGIN(t0);", "A/M-2 the bracket opens at :3875")
+at(PORT, 3956, "ENF_PROF_END(t0, ENF_PROF_LOGIC_DRAIN);", "A/M-2 it closes at :3956")
+check("A/M-2 the bracketed reader is the POLL leg, not the pump",
+      3875 > body.index([l for l in body if "static" in l
+                         and "port_logic_stream_read" in l][0]),
+      "port_logic_stream_read is not above the bracket")
+check("A/M-2 the pump carries no profiler bracket",
+      "ENF_PROF_" not in pump, "the pump is already bracketed - the finding is fixed, "
+                               "update the adjudication")
+
+# A/m-6 - the linker comment against the project's own Cube file
+at(IOC, 37, "Region1_Settings_S=0xc0000000", "A/m-6 Cube region 1 is the SDRAM")
+at(IOC, 39, "CPU_DCache=Enabled", "A/m-6 the D-cache is on")
+at(IOC, 46, "IsShareable_S-Cortex_Memory_Protection_Unit_Region1_Settings_S=MPU_ACCESS_SHAREABLE",
+   "A/m-6 region 1 is SHAREABLE")
+at(IOC, 48, "Region1_Settings_S=MPU_REGION_SIZE_32MB", "A/m-6 region 1 is 32 MB")
+contains("firmware/enf/enf_sdram.ld", "is CACHED by the default memory map",
+         "A/m-6 the linker comment still claims SDRAM is cached")
+contains("firmware/enf/enf_sdram.ld", "outside every region the Cube MPU_Config declares",
+         "A/m-6 ... and claims SDRAM is outside every declared region")
+# the contradiction is the finding: both statements must still be there while
+# the .ioc declares the region. If either side changes, re-judge.
+
+# B - decoders
+at(PLANNER, 286, "DefaultWindowSamples = 1 << 20", "B the window is 1<<20 at :286")
+at(PLANNER, 298, "DefaultGuardSamples = 1 << 16", "B the guard is 1<<16 at :298")
+at(PLANNER, 303, "DefaultMaxWindows = 4096", "B the window budget is 4096 at :303")
+contains(IDEC, "if (other == null || other.Counts.Length != Counts.Length) return this;",
+         "B/MIN-4 Plus() returns this on a shape mismatch")
+at(LAWIN, 6768, "if (!win.Owns(startSample)) continue;",
+   "B/M-1 rows ARE ownership-filtered at :6768")
+merge = "\n".join(lines(LAWIN)[6700:6724])
+check("B/M-1 the counted-warning merge has no ownership term",
+      "running.Plus(cw)" in merge and "Owns(" not in merge,
+      "the merge no longer matches the finding")
+at(UART, 271, "if (incomplete) { s = segmentEnd; idleRun = -1; continue; }",
+   "B/M-2 the data-bit drop is silent at :271")
+at(UART, 290, "if (!stopComplete) { s = segmentEnd; idleRun = -1; continue; }",
+   "B/M-2 the stop-bit drop is silent at :290")
+at(SPI, 369, "return periodCount < 4 ? 0.0 : shortestPeriod;",
+   "B the >=4-period floor is at :369")
+pyramid = 0
+sigdir = os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/Signals")
+for dirpath, _dirs, files in os.walk(sigdir):
+    for name in files:
+        if name.endswith(".cs"):
+            rel = os.path.relpath(os.path.join(dirpath, name), ROOT)
+            txt = read(rel) or ""
+            pyramid += len(re.findall(r"pyramid|edgestore", txt, re.I))
+check("B/section 5 no decoder reads the LOD pyramid", pyramid == 0,
+      "%d pyramid/edgestore mentions under Core/Signals" % pyramid)
+
+# C - display
+at(LIVEREC, 398, "Math.Min(maxSamples, _lastFrameSamples)",
+   "C/C1 the live decode clamp is at LiveRecord.cs:398")
+at(LAWIN, 6973, "widen the decode span to reach the rest",
+   "C/C1 remedy 1 names the span at :6973")
+at(LAWIN, 7023, "narrow the decode span for a faster live refresh",
+   "C/C1 remedy 2 names the span at :7023")
+at(LAWIN, 5476, "decode is NOT capped", "C/C1 claim 3 is at :5476")
+at(LANECHART, 303, "BandBoxBudget = 240", "C/M1 the band budget is 240 at :303")
+contains(BANDPOL, "limited.Add(bands[(int)((long)i * bands.Count / budget)]);",
+         "C/M1 Limit() is a uniform subsample")
+at(LAWIN, 8294, "applyStartMs", "C/M3 _lastDecodeMs is UI assembly time at :8294")
+at(LANECHART, 127, "FastPoolThreshold = 65536", "C/M4 the threshold is 65536 at :127")
+at(LANECHART, 1705, "_laneEdges[lane].Clear();", "C/M4 the edge list is cleared at :1705")
+chart = read(LANECHART)
+refs = [m.start() for m in re.finditer(r"_laneEdges", chart)]
+reads = re.findall(r"_laneEdges\[[^\]]+\]\s*(?!\.Clear|\.Add|;)", chart)
+check("C/M4 _laneEdges is still write-only (8 code references, no consumer)",
+      len(refs) == 10,   # 8 code + 2 comments
+      "found %d references" % len(refs))
+at(LAWIN, 9967, "AutoResumeMaxSamples = 2000000",
+   "C/section 1 AutoResumeMaxSamples is declared at :9967")
+check("C/section 1 AutoResumeMaxSamples is read exactly once",
+      read(LAWIN).count("AutoResumeMaxSamples") == 3,   # decl + read + message
+      "found %d mentions" % read(LAWIN).count("AutoResumeMaxSamples"))
+
+# E - FFT usage
+at(ENGINE, 110, "static float enf_fft_volts(int16_t raw, float vref)",
+   "E/C1 the volts law is enf_fft_volts at :110")
+contains(ENGINE, "return ((float)raw + 32768.0f) / 65535.0f * vref;",
+         "E/C1 ... and it maps raw 0 to the mid-scale pedestal")
+at(ENGINE, 156, "FFTA_BACKEND_NATIVE_FAST", "E/C1 the board runs the fast backend at :156")
+at(ENGINE, 161, "fc.enableDcRemoval = dev->fft.remove_dc", "E/C1 DC removal is the wire's flag")
+at(DEVICE, 37, "dev->fft.window = 1u", "E/C1 the board's default window is HANN")
+at(DEVICE, 38, "dev->fft.size = 4096u", "E/C1 the board's default size is 4096")
+at(DEVICE, 39, "dev->fft.remove_dc = 0u", "E/C1 the board keeps DC by default")
+at("libs/FFT_lib/src/ffta_peak.c", 8, "if (k == 0u || k + 1u >= length) return false;",
+   "E/C1 FFTA's peak detector excludes bin 0 ONLY")
+at(FFTXAML, 225, 'x:Name="RemoveDcCheck"', "E/C1 the checkbox is at XAML:225")
+xaml = read(FFTXAML)
+chk = xaml[xaml.index('x:Name="RemoveDcCheck"'):]
+chk = chk[:chk.index("/>")]
+check("E/C1 RemoveDcCheck still ships with no IsChecked (default off)",
+      "IsChecked" not in chk, "the checkbox now sets IsChecked - re-judge C1")
+at("libs/FFT_lib/src/ffta_config.c", 30, "FFTA_BACKEND_PORTABLE_REFERENCE",
+   "D/M-1a the library default backend is the reference DFT")
+at("libs/FFT_lib/src/ffta_config.c", 33, "gaussianSigma = 0.4f",
+   "E/M6 FFTA's DefaultConfig sigma is 0.4")
+at("libs/FFT_lib/src/ffta_window.c", 229, "cfg->gaussianSigma : 0.5f",
+   "E/M6 FFTA's own window fallback is 0.5")
+at("OcsFFT_Solution/src/OcsFFT.Core/Fft/WindowFunctions.cs", 71, "GaussianSigma = 0.5",
+   "E/M6 the C# default sigma is 0.5")
+at(FFTWIN, 363, "BlockSizes = { 4096, 16384, 65536, 262144 }", "E/M8 the block ladder")
+at(FFTWIN, 367, "_blockIndex = 2", "E/M8 the default block index is 2 (65536)")
+at(FFTWIN, 644, "if (block < 256 || block > 16384)", "E/M8 the parity refusal")
+
+# F - render anchors
+at("OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleHeatmapChart.xaml.cs", 104,
+   "DefaultCellBudget = 1000 * 1000", "F/B2 the cell budget is 1,000,000")
+
+# ---------------------------------------------------------------------------
+print("\n[C] the arithmetic, recomputed")
+# ---------------------------------------------------------------------------
+win = 1 << 20
+guard = 1 << 16
+check("B the guard overlap is 131,072 samples", 2 * guard == 131072,
+      2 * guard)
+check("B the owned stride is 917,504 samples", win - 2 * guard == 917504,
+      win - 2 * guard)
+check("E/C1 750 Hz at N=4096, fs=48000 is exactly bin 64 (so it is bin-CENTRED)",
+      abs(750.0 * 4096 / 48000.0 - 64.0) < 1e-12,
+      750.0 * 4096 / 48000.0)
+off = 755.0 * 4096 / 48000.0
+check("E/C1 the report's measured numbers belong to an OFF-bin tone",
+      abs(off - round(off)) > 0.4, off)
+# the pedestal: the volts law's zero point, from the law itself
+vref = 3.3
+check("E/C1 the wire's volts law puts 0 V at 1.65 V (vref/2)",
+      abs((0.0 + 32768.0) / 65535.0 * vref - 1.65) < 1e-4,
+      (0.0 + 32768.0) / 65535.0 * vref)
+
+# ---------------------------------------------------------------------------
+print("\n[D] the two fixes shipped in R709")
+# ---------------------------------------------------------------------------
+absent(MEASWIN, "StatusText.Text = StatusText.Text +",
+       "C/M2 the append-to-itself pattern is gone")
+contains(MEASWIN, "_measureDropNote", "C/M2 the note is remembered in a field")
+contains(MEASWIN, "statusBase.EndsWith(_measureDropNote, StringComparison.Ordinal)",
+         "C/M2 the previous note is stripped before the new one is written")
+meas = read(MEASWIN)
+apply_body = meas[meas.index("private void ApplyMeasurementPass"):]
+apply_body = apply_body[:apply_body.index("\n        }")]
+check("C/M2 the note is written exactly once per pass",
+      apply_body.count("StatusText.Text = statusBase + _measureDropNote;") == 1,
+      "found %d writes" % apply_body.count("StatusText.Text = statusBase + _measureDropNote;"))
+check("C/M2 the note is rebuilt, never concatenated onto itself",
+      "StatusText.Text + " not in apply_body, "concatenation is back")
+
+contains(FFTWIN, "case 2: return InterpolationMethod.Jacobsen;",
+         "E/M2 index 2 now returns Jacobsen")
+contains(FFTWIN, "InterpCombo != null ? InterpCombo.SelectedIndex : 4",
+         "E/M2 the null-combo fallback moved to 4 (section 4.3's trap)")
+sel = read(FFTWIN)
+sel = sel[sel.index("private InterpolationMethod SelectedInterpolation()"):]
+sel = sel[:sel.index("\n        }")]
+for idx, name in ((0, "None"), (1, "Parabolic"), (2, "Jacobsen"),
+                  (3, "QuinnSecond"), (4, "WindowMatched")):
+    check("E/M2 case %d returns %s" % (idx, name),
+          ("case %d: return InterpolationMethod.%s;" % (idx, name)) in sel,
+          "missing")
+check("E/M2 the default arm is still WindowMatched",
+      "default: return InterpolationMethod.WindowMatched;" in sel, "changed")
+check("E/M2 the fallback index names a real case",
+      re.search(r"SelectedIndex\s*:\s*(\d)", sel).group(1) in "01234", "out of range")
+
+# ---------------------------------------------------------------------------
+print("\n[E] the probe that re-measured C1")
+# ---------------------------------------------------------------------------
+probe = read(PROBE)
+for token in ("FFTA_BACKEND_NATIVE_FAST", "FFTA_AMPLITUDE_PEAK",
+              "enableDcRemoval = 0", "(unsigned)(enbw + 0.999f) + 4u"):
+    contains(PROBE, token, "the probe copies the engine's config: " + token)
+check("the probe runs 4096 points", "#define N 4096u" in probe, "N changed")
+check("the probe uses the 1.65 V pedestal", "1.65f" in probe, "pedestal changed")
+check("the probe covers the bin-centred AND the off-bin case",
+      "== A) bin-centred 750 Hz" in probe and "== B) OFF-bin 755 Hz" in probe
+      and probe.count("755.0f") >= 3 and probe.count("750.0f") >= 1,
+      "a case is missing: A=%s B=%s off=%d on=%d"
+      % ("== A) bin-centred 750 Hz" in probe, "== B) OFF-bin 755 Hz" in probe,
+         probe.count("755.0f"), probe.count("750.0f")))
+check("the probe marks a wrong reading",
+      "<<< WRONG" in probe, "the verdict string is gone")
+# the engine's own guard arithmetic must still be the one the probe copied
+eng = read(ENGINE)
+check("the engine still derives exclusionBins from FFTA's own ENBW",
+      "(uint32_t)(enbw + 0.999f) + 4u" in eng,
+      "the engine's guard changed - rebuild the probe")
+
+# ---------------------------------------------------------------------------
+print("\n[F] positive controls - these checks must be able to fail")
+# ---------------------------------------------------------------------------
+check("control: the anchor checker rejects a wrong line",
+      not at_quiet(PORT, 4098, "this text is not on that line"),
+      "the anchor checker passes anything")
+check("control: the anchor checker rejects an out-of-range line",
+      not at_quiet(PORT, 10 ** 7, "wpos"), "no bounds test")
+check("control: the anchor checker accepts the real line",
+      at_quiet(PORT, 4098, "la_wpos_now"), "the checker cannot see a true anchor")
+check("control: the absence checker can see a present string",
+      "StatusText" in read(MEASWIN), "the file is not being read")
+check("control: the document is not empty boilerplate",
+      len(doc) > 12000 and doc.count("|") > 200,
+      "the adjudication lost its tables (len=%d)" % len(doc))
+check("control: every section promised by the document's own index exists",
+      all(("## %d." % i) in doc for i in range(1, 10)), "a section is missing")
+
+print("\n" + "=" * 70)
+print("PASSED: %d   FAILED: %d" % (PASSED, FAILED))
+print("=" * 70)
+sys.exit(1 if FAILED else 0)
