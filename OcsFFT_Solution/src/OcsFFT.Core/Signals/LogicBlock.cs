@@ -60,6 +60,26 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>R186a: the firmware's autonomous UDP EvLogicStream pair ceiling
         /// (ENF_LOGIC_STREAM_MAX_PAIRS = 340; 7 + 17 + 340*4 = 1384 &lt; 1440-byte UDP payload).</summary>
         public const int MaxStreamPairs = 340;
+        /// <summary>R705 (LA acquisition audit m-1/m-2): the most samples one
+        /// block may claim.
+        ///
+        /// An RLE block's sample count is NOT coupled to its payload size the
+        /// way a packed block's is. A packed body must actually be present --
+        /// <c>ReadPackedBody</c> requires <c>PackedBytes(Samples, bits)</c>
+        /// bytes -- but run-length pairs are tiny and independent, so a
+        /// seventeen-byte header carrying ONE pair could claim any count up to
+        /// int.MaxValue and <c>Expand()</c> would allocate it: a four-gigabyte
+        /// ushort[] from twenty-one bytes on the wire.
+        ///
+        /// The board cannot produce that. Both firmware legs bound the count:
+        /// the push leg caps it with <c>room = 65535u - samples</c> in
+        /// port_logic_stream_peek_rle, and the poll leg at
+        /// ENF_LOGIC_BLOCK_SCAN_MAX = 8192. The audit's own observed maxima
+        /// were 36 000 (push) and 600 (poll). So the ceiling costs nothing a
+        /// real capture uses, and turns a corrupt or hostile sender from an
+        /// allocation into a refusal -- which is the residual exposure m-2
+        /// named and left open.</summary>
+        public const int MaxBlockSamples = 65535;
         public const int FlagRunLength = 0x01;
         public const int FlagPacked = 0x02;
 
@@ -165,6 +185,12 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException("A logic block needs a non-zero sample rate.");
             if (Header.Samples > int.MaxValue)
                 throw new ArgumentException("Logic block sample count exceeds the representable expansion length.");
+            // R705: and the transport's own ceiling, because nothing else
+            // bounds an RLE block's length against its payload.
+            if (Header.Samples > MaxBlockSamples)
+                throw new ArgumentException("A logic block claims " + Header.Samples
+                    + " samples; the wire carries at most " + MaxBlockSamples
+                    + " per block, so this header did not come from the board.");
             if (Header.Pairs != Pairs.Count)
                 throw new ArgumentException("Logic block pair count does not match its data.");
             if (Header.Samples == 0 && Pairs.Count == 0) return;
@@ -189,6 +215,13 @@ namespace Enf.OcsFFT.Core.Signals
                 throw new ArgumentException("A logic block needs a non-zero sample rate.");
             if (Header.Samples > int.MaxValue)
                 throw new ArgumentException("Logic block sample count exceeds the representable expansion length.");
+            // R705: the packed path was already bounded -- the body bytes must
+            // be present below -- but the two encodings come off the same emit
+            // path with the same ceiling, so they answer to the same law.
+            if (Header.Samples > MaxBlockSamples)
+                throw new ArgumentException("A logic block claims " + Header.Samples
+                    + " samples; the wire carries at most " + MaxBlockSamples
+                    + " per block, so this header did not come from the board.");
             if (Header.LaneMask == 0 || Header.PackedBits <= 0 || Header.PackedBits > 16)
                 throw new ArgumentException("A packed logic block needs a lane mask and a 1..16 bit width.");
             if (LogicLaws.LaneBits(Header.LaneMask) != Header.PackedBits)
@@ -270,12 +303,25 @@ namespace Enf.OcsFFT.Core.Signals
                 at = until;
                 if (at >= count) break;
             }
-            // the tail keeps the last pair's level (a partial block is the
-            // port's honest cut, not missing data)
-            for (int i = at; i < count; i++)
-            {
-                words[i] = value;
-            }
+            // R705 (LA acquisition audit m-1): there is no tail left to fill,
+            // and the loop that used to be here could never run.
+            //
+            // m-1 reads this method as "fills the tail with the last pair's
+            // level when the pairs do not cover Samples", and points at that
+            // loop. The stretch is real -- the last run DOES reach Samples
+            // however far the pairs describe -- but it happens above, in the
+            // final iteration: `until` is `count` when p is the last pair, so
+            // `at` is `count` before the loop exits. ValidateRle guarantees
+            // the rest (Pairs[0].Key == 0, offsets strictly increasing and all
+            // below Samples, and Samples == 0 only with no pairs), so the loop
+            // is entered with count >= 1 and leaves with at == count every
+            // time. Exhausting every valid block up to eight samples found 219
+            // of them and not one where the old tail loop executed.
+            //
+            // What actually made the stretch dangerous was that Samples had no
+            // ceiling: see MaxBlockSamples. The length is now bounded by the
+            // wire, so the run that reaches the end is one the board could
+            // have sent.
             return words;
         }
 

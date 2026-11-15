@@ -43343,6 +43343,51 @@ steps:
                 }
                 SelfTest.Check(logicRefused,
                     "R160: a cut block is refused by name (never a silent short capture)");
+
+                // -----------------------------------------------------
+                // R705 (LA acquisition audit m-1/m-2): an RLE block's
+                // sample count is not coupled to its payload the way a
+                // packed block's is, so a tiny header could claim a huge
+                // span and Expand() would allocate it. Build that header
+                // by hand -- BuildBlock cannot be asked for it -- and
+                // check the reader refuses before allocating.
+                // -----------------------------------------------------
+                byte[] hugeClaim = LogicBlock.BuildBlock(4, LogicBlock.FlagRunLength,
+                    0u, 64u, 1000000u,
+                    new[] { new KeyValuePair<ushort, ushort>(0, 1) });
+                uint overClaim = (uint)LogicBlock.MaxBlockSamples + 1u;
+                hugeClaim[7] = (byte)(overClaim & 0xFFu);
+                hugeClaim[8] = (byte)((overClaim >> 8) & 0xFFu);
+                hugeClaim[9] = (byte)((overClaim >> 16) & 0xFFu);
+                hugeClaim[10] = (byte)((overClaim >> 24) & 0xFFu);
+                bool hugeRefused = false;
+                try
+                {
+                    LogicBlock.Parse(hugeClaim).Expand();
+                }
+                catch (ArgumentException)
+                {
+                    hugeRefused = true;
+                }
+                SelfTest.Check(hugeRefused,
+                    "R705: a block claiming more than the wire's "
+                    + LogicBlock.MaxBlockSamples.ToString(CultureInfo.InvariantCulture)
+                    + " samples is refused, not allocated (m-2's hostile sender)");
+
+                // ...and the ceiling itself is not off by one: the
+                // largest count the push leg can emit must still pass.
+                byte[] atCeiling = LogicBlock.BuildBlock(5, LogicBlock.FlagRunLength,
+                    0u, (uint)LogicBlock.MaxBlockSamples, 1000000u,
+                    new[] { new KeyValuePair<ushort, ushort>(0, 3) });
+                LogicBlock ceilingBlock = LogicBlock.Parse(atCeiling);
+                ushort[] ceilingWords = ceilingBlock.Expand();
+                SelfTest.Check(ceilingWords.Length == LogicBlock.MaxBlockSamples
+                    && ceilingWords[0] == 3
+                    && ceilingWords[LogicBlock.MaxBlockSamples - 1] == 3,
+                    "R705: a block at the ceiling still expands, and ONE pair "
+                    + "legitimately stretches to the end -- the run reaches "
+                    + "Samples in the main loop, which is why the old tail "
+                    + "loop was dead code");
                 SelfTest.Check(!LogicLaws.AcceptRate(999) && LogicLaws.AcceptRate(1000000)
                     && !LogicLaws.AcceptDepth(15) && LogicLaws.AcceptDepth(262144)
                     && !LogicLaws.AcceptPre(16, 16) && LogicLaws.AcceptPre(15, 16)

@@ -20933,6 +20933,60 @@ def check_r704_stop_and_ratchet_mirror():
     return problems
 
 
+def check_r705_block_samples_mirror():
+    """RUN the block-ceiling mirror (LA acquisition m-1, and m-2's residual).
+
+    m-1 says LogicBlock.Expand() "fills the tail with the last pair's
+    level when the pairs do not cover Samples" and points at the loop
+    after the main one. TWO corrections, both executed in the mirror.
+
+    One: that loop could never run. ValidateRle requires Pairs[0].Key ==
+    0, strictly increasing offsets all below Samples, and Samples == 0
+    only with no pairs, so the main loop's last iteration sets until =
+    count and leaves at == count every time. Section B exhausts every
+    valid block up to eight samples -- 219 of them -- and the old tail
+    executes in none. Its positive control shows a main loop that stopped
+    at the last OFFSET would leave a tail on 119 of the same 219, so the
+    zero is a fact about this code rather than about a blind corpus.
+
+    Two: the stretch m-1 describes is real but happens in the main loop,
+    and what made it dangerous was that Samples had no ceiling. An RLE
+    block's count is not coupled to its payload the way a packed block's
+    is, so a 17-byte header with ONE pair could claim int.MaxValue and
+    Expand() would allocate a 4 GiB ushort[] from 21 bytes on the wire.
+    That is exactly the residual m-2 named -- "a corrupt or hostile
+    sender, not the board" -- and left open. MaxBlockSamples = 65535 is
+    the push leg's own cap (room = 65535u - samples), so section D proves
+    every count a real block can carry still validates.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r705_block_samples.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r705_block_samples.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def valid_blocks" not in body or "def expand_with_tail" not in body:
+        problems.append("the block-ceiling mirror lost the exhaustive corpus "
+                        "or the pre-R705 Expand, so m-1's tail loop would no "
+                        "longer be shown dead by execution")
+    if "def expand_broken_tail" not in body:
+        problems.append("the block-ceiling mirror lost the positive control "
+                        "that proves its corpus can reach a tail at all -- "
+                        "without it section B's zero means nothing")
+    if "def validate_offbyone" not in body:
+        problems.append("the block-ceiling mirror stopped checking that the "
+                        "ceiling's boundary is load-bearing")
+    if "MaxBlockSamples" not in body:
+        problems.append("the block-ceiling mirror stopped checking the wire "
+                        "ceiling that answers m-2's residual exposure")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r705_block_samples must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -53683,6 +53737,8 @@ CHECKS.extend([
      check_r703_publish_emit_mirror),
     ("R704 (LA m-8/m-9): the poll-mode stop witness and the per-run ratchet",
      check_r704_stop_and_ratchet_mirror),
+    ("R705 (LA m-1/m-2): the dead tail and the block's wire ceiling",
+     check_r705_block_samples_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),
