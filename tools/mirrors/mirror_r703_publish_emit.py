@@ -653,7 +653,7 @@ for sig, name, want_fp, want_n in (
     ("public void ShowCapture(uint[] words, double sampleRateHz, double t0Seconds)",
      "ShowCapture", "2e6248dd3f4d5c6f", 38),
     ("private void EmitLanesForRange(int w0, int w1)",
-     "EmitLanesForRange", "c97488de36506b63", 310),
+     "EmitLanesForRange", "813eb8526e7cd680", 314),   # R705j2: +4 counting stmts
     ("private bool TryComputeViewRange(out int w0, out int w1)",
      "TryComputeViewRange", "7cf717367df86fb5", 19),
 ):

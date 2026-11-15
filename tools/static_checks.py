@@ -21439,6 +21439,51 @@ def check_r705j_tail_cap_labels_mirror():
     return problems
 
 
+def check_r705j2_lod_and_minors_mirror():
+    """RUN the LOD/minors mirror (LA rendering m1, m2, m3).
+
+    m1 asks that the Native preview's 8 192-sample refusal stay
+    explicit and never silently crop; it already does, and says so in
+    its own message. Kept and pinned.
+
+    m2 asks to label the LOD state and never present block extrema as
+    exact transitions. The second half was already law -- _laneEdges is
+    rebuilt from the real words each pass and stays exact whether the
+    drawing pooled or not -- which is what reduced m2 to labelling.
+    What was missing is that nobody could ASK, so DigitalLaneChart now
+    publishes LastEmitWasPooled / LastEmitPooledLanes and the marker
+    readout READS them, saying what a mixed block means and that the
+    readings themselves are exact.
+
+    m3 asks for a palette chooser "only if product requirements call
+    for it" and states it is not a cause of sample loss. The condition
+    is unmet; declined, from the finding's own wording.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r705j2_lod_and_minors.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r705j2_lod_and_minors.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def marker_suffix" not in body:
+        problems.append("the LOD mirror lost the transliterated label, which "
+                        "is what proves the note appears at exactly one "
+                        "pooled lane and not before")
+    if "LaneChart.LastEmitWasPooled" not in body:
+        problems.append("the LOD mirror stopped checking that the window "
+                        "READS the pooled flag -- a property with a writer "
+                        "and no reader is dead surface")
+    if "True if" in body:
+        problems.append("the LOD mirror contains a `True if ... else False` "
+                        "tautology dressed as a check")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r705j2_lod_and_minors must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -54216,6 +54261,8 @@ CHECKS.extend([
      check_r705i_push_seq_arbitration_mirror),
     ("R705j (LA M1/M4): keep the tail caps, stop mis-describing them",
      check_r705j_tail_cap_labels_mirror),
+    ("R705j2 (LA m1/m2/m3): the envelope is labelled where it is read",
+     check_r705j2_lod_and_minors_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

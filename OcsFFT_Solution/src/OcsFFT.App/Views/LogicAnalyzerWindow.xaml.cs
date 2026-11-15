@@ -6229,8 +6229,32 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
             }
+            // R705j2 (LA rendering audit m2): "The pooled envelope reports
+            // level extrema, not their count or positions ... Proposed fix:
+            // Label the LOD state ... never present block extrema as exact
+            // transitions."
+            //
+            // This readout is exactly where a user would take block extrema
+            // for a transition, and it is exactly where that cannot happen:
+            // SnapToEdge runs over LaneEdges, which DigitalLaneChart rebuilds
+            // from the real words on every pass and keeps exact whether the
+            // drawing pooled or not. So the numbers above are already right.
+            //
+            // What the user could not tell is that the LINE is an envelope
+            // while these numbers are not. Saying so is the whole of m2's
+            // remedy, and it is worth saying in this readout rather than in
+            // a corner: a mixed block means "both levels occurred here", not
+            // "one transition here", and the cure is to zoom in.
             MarkerText.Text = "A @ " + aText + " · B @ " + bText
-                + " · Δt = " + deltaText + " · 1/Δt = " + rateText;
+                + " · Δt = " + deltaText + " · 1/Δt = " + rateText
+                + (LaneChart.LastEmitWasPooled
+                    ? " · TRACE IS AN ENVELOPE (" + LaneChart.LastEmitPooledLanes.ToString(
+                          CultureInfo.InvariantCulture)
+                        + " lane" + (LaneChart.LastEmitPooledLanes == 1 ? "" : "s")
+                        + " pooled): a mixed block means both levels occurred there, not one"
+                        + " transition — these readings snap to EXACT edges, the drawn line does"
+                        + " not resolve them. Zoom in to separate them."
+                    : string.Empty);
         }
 
         // ==================================================================

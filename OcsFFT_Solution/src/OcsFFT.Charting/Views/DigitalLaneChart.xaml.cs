@@ -1697,6 +1697,9 @@ namespace Enf.OcsFFT.Charting.Views
                 }
             }
 
+            // R705j2 (m2): zeroed before the pass, published after it, so the
+            // flag always describes the emission a reader just saw.
+            int pooledLanesThisEmit = 0;
             for (int lane = 0; lane < LaneCount; lane++)
             {
                 _laneEdges[lane].Clear();   // rebuilt from THIS pass — EXACT, pooled or not
@@ -1782,6 +1785,10 @@ namespace Enf.OcsFFT.Charting.Views
                 bool pooled = pointCount > budget;
                 if (pooled)
                 {
+                    // R705j2 (m2): counted here, where the decision is
+                    // actually made, rather than re-derived by a caller from
+                    // sample counts and budgets it would have to guess at.
+                    pooledLanesThisEmit++;
                     blocks = Math.Min(Math.Min(widthPx, w1 - w0), (budget - 1) / 3);
                     pointCount = 1;                                   // the end anchor
                     pointCount += blocks * 3;
@@ -1981,6 +1988,10 @@ namespace Enf.OcsFFT.Charting.Views
                     }
                 }
             }
+            // R705j2 (m2): published after the pass, so the flag describes
+            // the emission the caller just received.
+            LastEmitPooledLanes = pooledLanesThisEmit;
+            LastEmitWasPooled = pooledLanesThisEmit > 0;
             UpdateNavRegion();
         }
 
@@ -2745,6 +2756,32 @@ namespace Enf.OcsFFT.Charting.Views
         /// (which pauses Live follow), false when it came from a zoom gesture (wheel, right-drag zoom,
         /// Ctrl+drag zoom, ZoomIn/Out) so Live mode stays real-time at the user's chosen zoom window.</summary>
         public bool LastUserViewChangeWasPan { get; private set; }
+
+        // R705j2 (LA rendering audit m2): "The pooled envelope reports
+        // level extrema, not their count or positions; a pulse is visible as
+        // a mixed block but is not time-resolved. Proposed fix: LABEL the LOD
+        // state ... never present block extrema as exact transitions."
+        //
+        // The second half was already law and is worth saying plainly,
+        // because it is what makes the first half merely a labelling job:
+        // _laneEdges is rebuilt from the real words on every pass and is
+        // EXACT whether the drawing pooled or not (see EmitLanesForRange),
+        // so the cursor, the readouts and the measurements never read block
+        // extrema. Only the LINE is approximate.
+        //
+        // What was missing is that nobody could ASK. These two report the
+        // last emit, so a caller can tell the user that the trace is an
+        // envelope and that zooming in will resolve it.
+
+        /// <summary>True when the last lane emission had to pool at least one
+        /// lane into block extrema instead of drawing exact transitions. The
+        /// drawn line is then an envelope: a mixed block means "both levels
+        /// occurred here", not "one transition here".</summary>
+        public bool LastEmitWasPooled { get; private set; }
+
+        /// <summary>How many lanes pooled in the last emission (0 when every
+        /// lane drew exact transitions).</summary>
+        public int LastEmitPooledLanes { get; private set; }
 
         /// <summary>Fit was requested — live windows resume following their data.</summary>
         public event EventHandler ViewFit;
