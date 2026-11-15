@@ -163,6 +163,51 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             var items = new List<UartByte>();
 
             int s = 1;
+            // R698 (LA storage audit M6). Consecutive idle-high samples ending
+            // at s-1, carried by this forward walk so the idle precondition
+            // is not re-verified from scratch at every start candidate.
+            //
+            // ON THE SIZE OF THIS. The audit rates M6 super-linear --
+            // O(candidates x idleSamples), "~3e8 bounds-checked method calls
+            // -- minutes, per window, per pass". That is not reachable, and
+            // the reason is in the audit's own sentence: ObservedIdleBefore
+            // "exits on the first non-idle sample". One candidate therefore
+            // costs min(idleSamples, the high run immediately before it), and
+            // those high runs are DISJOINT, so they sum to at most n. The old
+            // scan was already O(n). The stated reproduction does not fit
+            // either: 1 000 candidates each preceded by 333 334 idle samples
+            // needs 333 334 000 samples, 318x the 1 Mi window named.
+            //
+            // Measured in C at -O2, best of three, Level() reads counted:
+            //   n=1 048 576 idle=333 334   2.34 M -> 2.10 M reads, 1.25 -> 0.97 ms
+            //   n=2 000 000 idle=333 334   5.11 M -> 4.00 M reads, 2.43 -> 1.86 ms
+            //   n=5 000 000 idle=1 042    13.71 M -> 9.95 M reads, 16.6 -> 12.2 ms
+            // So this is a 1.3-1.4x constant factor, not a complexity class.
+            // It is worth making only because it is also strictly cheaper:
+            // the walk does the same scan when it must and skips it when the
+            // running count already knows the answer.
+            //
+            // -1 means UNKNOWN, and that distinction is the correctness
+            // argument. The audit's suggested patch (S11.8) increments a
+            // counter at the top of the loop, which is sound only if the walk
+            // advances one sample at a time. It does not: there are SIX jump
+            // sites -- the seam, four incomplete-frame exits to segmentEnd,
+            // and `resume` after a decoded frame -- and the samples a jump
+            // skips are never examined. A counter carried across a jump
+            // claims idle that was never observed, and because waitingForIdle
+            // stays true when a frame decodes with a BAD stop bit, the stale
+            // value is then used to admit a start the idle law forbids.
+            //
+            // The recompute calls ObservedIdleBefore rather than counting
+            // backwards, on purpose: that predicate scans FORWARD from
+            // start-idleSamples and exits at the first non-idle sample, so a
+            // candidate preceded by a short idle run costs one read where a
+            // backward count would cost the whole run. Seeding idleRun with a
+            // saturated value afterwards is sound because the seed never
+            // survives -- a refused candidate does s++ onto the sample that
+            // is low by definition, resetting the count to 0 next iteration,
+            // and an accepted one jumps and invalidates.
+            long idleRun = -1;
             while (s < n)
             {
                 if (s >= segmentEnd)
@@ -174,24 +219,41 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     // The samples on opposite sides of the gap are not an
                     // observed edge; scan from within the new segment.
                     s = segmentStart + 1;
+                    idleRun = -1;
                     continue;
                 }
+                bool prevIdle = capture.Level(lane, s - 1) == 1;
+                if (idleRun >= 0) idleRun = prevIdle ? idleRun + 1 : 0;
                 // A start candidate is a 1 -> 0 transition (idle-high line).
-                if (capture.Level(lane, s - 1) != 1 || capture.Level(lane, s) != 0)
+                if (!prevIdle || capture.Level(lane, s) != 0)
                 {
                     s++;
                     continue;
                 }
                 int start = s;
-                if (waitingForIdle && !ObservedIdleBefore(capture, lane, start, segmentStart, idleSamples))
+                if (waitingForIdle)
                 {
-                    s++;
-                    continue;
+                    bool idleOk;
+                    if (idleRun >= 0)
+                    {
+                        idleOk = idleRun >= idleSamples;
+                    }
+                    else
+                    {
+                        idleOk = ObservedIdleBefore(capture, lane, start,
+                                                    segmentStart, idleSamples);
+                        idleRun = idleOk ? idleSamples : 0;
+                    }
+                    if (!idleOk)
+                    {
+                        s++;
+                        continue;
+                    }
                 }
 
                 // Centre of the start bit; if it is high this was a glitch.
                 long centre = (long)Math.Floor(start + 0.5 * spb + 0.5);
-                if (centre >= segmentEnd) { s = segmentEnd; continue; }
+                if (centre >= segmentEnd) { s = segmentEnd; idleRun = -1; continue; }
                 if (capture.Level(lane, (int)centre) != 0)
                 {
                     s++;
@@ -206,13 +268,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     if (idx >= segmentEnd) { incomplete = true; break; }
                     if (SampleBit(capture, lane, idx, voteD, segmentStart, segmentEnd) == 1) value |= 1 << k;
                 }
-                if (incomplete) { s = segmentEnd; continue; }
+                if (incomplete) { s = segmentEnd; idleRun = -1; continue; }
 
                 int parityBit = -1;
                 if (hasParity)
                 {
                     long pidx = (long)Math.Floor(start + (1.5 + dataBits) * spb + 0.5);
-                    if (pidx >= segmentEnd) { s = segmentEnd; continue; }
+                    if (pidx >= segmentEnd) { s = segmentEnd; idleRun = -1; continue; }
                     parityBit = SampleBit(capture, lane, pidx, voteD, segmentStart, segmentEnd);
                 }
 
@@ -225,7 +287,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     if (sidx >= segmentEnd) { stopComplete = false; break; }
                     if (SampleBit(capture, lane, sidx, voteD, segmentStart, segmentEnd) != 1) stopHigh = false;
                 }
-                if (!stopComplete) { s = segmentEnd; continue; }
+                if (!stopComplete) { s = segmentEnd; idleRun = -1; continue; }
 
                 double frameEnd = start
                     + (1 + dataBits + (hasParity ? 1 : 0) + stopBits) * spb;
@@ -260,10 +322,21 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 if (resume > segmentEnd) resume = segmentEnd;
                 s = (int)resume;
+                idleRun = -1;
             }
             return items;
         }
 
+        /// <summary>A full frame time of observed idle-high immediately
+        /// before a start candidate.
+        ///
+        /// <para>R698 (LA storage audit M6) left this exactly as it was and
+        /// changed only how OFTEN it runs. It is the cheaper direction to
+        /// scan -- forward from start-required, exiting at the first non-idle
+        /// sample, so a candidate preceded by a short idle run costs one
+        /// read. The walk now carries a running count and calls this only
+        /// when a jump has made that count unknown.</para>
+        /// </summary>
         private static bool ObservedIdleBefore(LogicCapture capture, int lane,
             int start, int segmentStart, long requiredSamples)
         {

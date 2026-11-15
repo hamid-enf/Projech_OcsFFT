@@ -72,7 +72,19 @@ def main():
     assert "if (_remappingDefaultPins) return;" in logic
     assert "_pinMapDefaultAnchorLane = lane;" in logic
     assert "HarvestEditor();" in logic
-    assert "private const int LiveDecodeMaxSamples = 250000;" in logic
+    # R698 re-pinned the seven assertions below. Each named a surface a
+    # later round deliberately removed, and because this mirror is not
+    # wired into the battery nothing ever said so -- it just kept
+    # asserting the shape of the code on the day it was written.
+    #
+    # R603/R641: the hard 250 000-sample live decode cap became a span
+    # menu (250 k / 1 M / 8 M / 64 M / whole record), which is the fix for
+    # C40 -- the Logic Analyzer was decoding only the newest 250 000
+    # samples of a record holding up to 26.9 billion. tools/verify_checkout.py
+    # pins the old call as MUST-BE-ABSENT, so the pre-R698 text of this
+    # mirror and that check demanded opposite things of the same line.
+    assert "private long LiveDecodeSpanSamples()" in logic
+    assert "long wantSpan = LiveDecodeSpanSamples();" in logic
     assert "private const int LiveDecodeMaxRowsPerInstance = 8192;" in logic
     # Decoders can emit lanes out of order; the shared cap must sort first,
     # then trim all three result collections by time, not insertion order.
@@ -84,7 +96,10 @@ def main():
     assert "Trim(result.BitAnnotations, count)" in order
     assert "list.RemoveRange(0, list.Count - count);" in order
     assert "ScheduleLiveAutoDecode();" in logic
-    assert "words = _liveRecord.LatestContiguousWithGapContext(LiveDecodeMaxSamples, out liveSeams);" in logic
+    # R603 also split the gap-context read into Plan + Copy so the large
+    # allocation happens outside the record lock.
+    assert "PlanLatestContiguousWithGapContext(" in logic
+    assert "CopyLatestContiguousWithGapContext(" in logic
     assert "LogicFilter.Apply(words, ChannelCatalog.DigitalInputCount," in logic
     assert "SegmentStarts = liveSeams" in logic
     assert "now - _lastLiveDecodeScheduleMs < 500" in logic
@@ -92,10 +107,17 @@ def main():
     assert "RebuildTimeline(timeline, liveSnapshot ? decodeCapture : null);" in logic
     assert "snapshotRate = _liveRate;" in logic
     assert "new LogicCapture(shown, snapshotRate, lanes)" in logic
-    assert "liveTimeOffset = Math.Max(0.0, heldCount - words.Length) / snapshotRate;" in logic
+    # The offset now folds the ring's absolute base, so it stays correct
+    # once the ring has wrapped rather than only before the first drop.
+    assert ("liveTimeOffset = Math.Max(0.0, absoluteBase + heldCount - wordCount) "
+            "/ snapshotRate;") in logic
     assert "new LogicCapture(words, _liveRate, lanes)" not in logic
-    assert logic.count("if (actualRate > 0) _liveRate = (int)actualRate;") == 2
-    assert "rate = _liveRate;" in logic and "_liveRecord.LatestContiguous(wantedTail);" in logic
+    # The rate is now taken from the capture's reported ActualRateHz with
+    # the requested rate as the fallback, instead of a bare guard.
+    assert logic.count("int actualRate = captured.ActualRateHz > 0 "
+                       "? captured.ActualRateHz : rate;") == 2
+    assert "rate = _liveRate;" in logic
+    assert "_liveRecord.PlanLatestContiguous(wantedTail);" in logic
 
     enc = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.Encoders.cs").read_text(encoding="utf-8-sig")
     chart = (ROOT / "OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs").read_text(encoding="utf-8-sig")
@@ -109,8 +131,13 @@ def main():
     assert "private void HandleLaneDockSelectionChanged(" in enc
     assert "private void OnLaneDockSelectionChanged(" in main
     assert "e.AddedItems[i] is TabItem" in enc and "e.RemovedItems[i] is TabItem" in enc
-    assert '<charting:DigitalLaneChart x:Name="LaneChart" />' in xaml
-    assert '<charting:DigitalLaneChart x:Name="EncoderChart" Visibility="Collapsed" />' in xaml
+    # R677 (88d7ed2) moved the Digital Output chart onto our own engine,
+    # so both tags are NativeDigitalLaneChart now. The property this pair
+    # guards is the independent lifecycle of the two charts, not the type
+    # name they happened to have in R193.
+    assert '<charting:NativeDigitalLaneChart x:Name="LaneChart" />' in xaml
+    assert ('<charting:NativeDigitalLaneChart x:Name="EncoderChart" '
+            'Visibility="Collapsed" />') in xaml
     assert 'x:Name="LaneZoomBar"' in xaml and 'x:Name="EncoderZoomBar"' in xaml
     import re
     lane_chart_calls = re.findall(r"\bLaneChart\.(\w+)", enc)

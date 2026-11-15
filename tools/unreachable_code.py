@@ -114,6 +114,19 @@ def scan_text(raw):
             continue
         m = TERMINATOR.match(code, max(0, i - 1)) or TERMINATOR.match(code, i)
         if m and m.start(1) >= i - 1:
+            # R698: a terminator that FOLLOWS a terminator is itself
+            # unreachable, and this branch used to swallow it -- it only
+            # ever re-armed `after`, so `return a; return b;` reported
+            # nothing while `return a; x = 1;` reported correctly. The
+            # dead statement this census exists to find is no less dead
+            # for being another return.
+            #
+            # Found by leaving exactly that shape behind while rewriting
+            # UartBytes.ObservedIdleBefore: the census walked 545 files,
+            # said zero, and the leftover `return true;` was still there.
+            if depth in after and after[depth] < m.start(1):
+                ln = code.count("\n", 0, m.start(1)) + 1
+                hits.append((ln, lines[ln - 1].strip()[:100]))
             after[depth] = m.end(1)
             i = m.end(1)
             continue

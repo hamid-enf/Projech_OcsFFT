@@ -64,8 +64,15 @@ def main():
     assert "halfPeriodSamples = 5" in tests
     assert "annotation.Track" in ui and "result.BitAnnotations" in ui
 
+    # R698: ": new DoubleCollection { 3.0, 2.0 }" used to appear here. R669
+    # (e470c99) hoisted those per-line allocations into shared FROZEN
+    # DoubleCollections and this mirror was never updated, so it had been
+    # dying on its first chart assertion ever since -- unnoticed, because
+    # it is not wired into the battery. Pinning the literal would now mean
+    # demanding the allocation back; pin the shared instance instead, which
+    # is both the current behaviour and the property R669 bought.
     for token in ("TryMeasureAverageCycles", "f avg ", "avg span bin ~", "public readonly int Track", "_decoderTrackSlots", "DrawDecoderBoundaries",
-                  ": new DoubleCollection { 3.0, 2.0 }", "labelMinPx", "rowPixels >= 11.0"):
+                  "DecoderBoundaryDash = MakeFrozenDash(3.0, 2.0)", "dash.Freeze();", "labelMinPx", "rowPixels >= 11.0"):
         assert token in chart, token
     # The old token-only check passed even when the UI inverted the TOTAL
     # multi-cycle duration. Pin the shared implementation wiring too; this
@@ -83,13 +90,31 @@ def main():
     assert "Replace all inline decoder bands" in chart
     assert "AddBitAnnotations" in uart_bytes and '"b" + bit.ToString(CultureInfo.InvariantCulture)' in uart_bytes
     assert "AddBitAnnotations" in i2c_bytes and "risingEdges[bit + 1]" in i2c_bytes
-    # This only checks that the WPF dispatch surfaces the limitation; it
-    # does not execute a decoder or prove its gap behavior.
-    assert "This decoder has not been verified for capture discontinuities" in ui
-    assert "decodeTarget.SegmentStarts).Length > 0" in ui
-    # Wiring only: a real pre-gap sample and seam reach the live decoder
-    # where available; a bounded start without context is explicitly uncertain.
-    assert "LatestContiguousWithGapContext(LiveDecodeMaxSamples, out liveSeams)" in ui
+    # R698 re-pinned the next three. All three named surfaces were removed
+    # by rounds this mirror predates, so it had been failing on them
+    # unnoticed -- it is not wired into the battery, and it dies at its
+    # first bad assert, so the FIRST stale token (the dash literal, R669)
+    # hid these three behind it.
+    #
+    # R646 (59d2a10) deleted the warning this used to look for, and was
+    # right to. What stood there was a hand-maintained list of seven
+    # "verified" decoders while eleven walked their segments, plus a
+    # sentence telling the user a row "may combine samples across a gap"
+    # before drawing it anyway. A row spanning a seam is not doubtful, it
+    # is a claim about two instants that were never adjacent on the wire.
+    # Demanding that sentence back would be demanding the weaker surface,
+    # so pin the universal filter that replaced it.
+    assert "SeamSafeRows.EnforceAndReport(decodeTarget, result)" in ui
+    # ... and that the seam array still reaches the decode path at all,
+    # which is what the old SegmentStarts token was really guarding.
+    assert "LogicFilter.BuildSeamIndexArray(" in ui
+    assert "decodeCapture.SegmentStarts == null || decodeCapture.SegmentStarts.Length == 0" in ui
+    # R603 (8ffa7ed) split the single gap-context call into a Plan/Copy
+    # pair so the 32 MB LOH allocation happens OUTSIDE the record lock.
+    # The property worth pinning is that both halves are still used and
+    # the seams still come back from the copy.
+    assert "PlanLatestContiguousWithGapContext(" in ui
+    assert "CopyLatestContiguousWithGapContext(" in ui
     assert "_laneMinSamples, 0, 0, liveSeams" in ui and "SegmentStarts = liveSeams" in ui
     assert "live decode window may begin mid-frame" in ui
     assert "LatestContiguousWithGapContext(int maxSamples, out int[] burstStarts)" in live

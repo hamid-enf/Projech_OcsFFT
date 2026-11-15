@@ -20374,6 +20374,62 @@ def check_r697_hover_truncation_mirror():
     return problems
 
 
+def check_r698_uart_idle_run_mirror():
+    """RUN the UART idle-gate mirror (LA storage audit M6).
+
+    UartBytes re-verified the whole idle precondition at every start
+    candidate. R698 carries the count forward instead, which is cheaper
+    and, more importantly, had to be done differently from the way the
+    audit proposed.
+
+    S11.8 suggests incrementing a counter once per loop iteration. That
+    is sound only if the scan advances one sample at a time, and it does
+    not: there are six jump sites, and the samples a jump skips are
+    never examined. Because waitingForIdle survives a frame whose stop
+    bit came back low, a counter carried across that jump is then used
+    to admit a start the idle law forbids. The mirror builds exactly
+    that lane and shows the audit's version accepting it.
+
+    This check also pins the corrected SEVERITY. The audit rates M6
+    super-linear, O(candidates x idleSamples). It is not: the predicate
+    exits at the first non-idle sample, so a candidate costs the high
+    run before it, and those runs are disjoint and sum to at most n. The
+    measured win is 1.3-1.4x fewer reads, not minutes. A mirror that let
+    the original claim stand would be defending a number this round
+    disproved.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r698_uart_idle_run.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r698_uart_idle_run.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def make_bursty_lane" not in body:
+        problems.append("the UART idle mirror lost its bursty lane "
+                        "generator, and an evenly spaced lane cannot reach "
+                        "the divergence -- it yields either a gate that "
+                        "never refuses or a frame that never decodes, so "
+                        "the walk never jumps")
+    if "B_REFUSALS[0] > 100" not in body:
+        problems.append("the UART idle mirror stopped proving its corpus "
+                        "actually drives the gate, so the equivalence "
+                        "sections could pass by never refusing anything")
+    if "NEW_AGREES[0] == NAIVE_TRIALS[0]" not in body:
+        problems.append("the UART idle mirror no longer checks the shipped "
+                        "gate on the SAME corpus that breaks the audit's "
+                        "patch, which is the comparison that matters")
+    if "w_naive == [1000, 1650]" not in body:
+        problems.append("the UART idle mirror lost its hand-built witness, "
+                        "leaving the divergence claim dependent on a "
+                        "random generator that once reported a clean zero")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r698_uart_idle_run must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -53108,6 +53164,8 @@ CHECKS.extend([
      check_r696_pyramid_counts_only_mirror),
     ("R697 (LA M3): the hover-truncation mirror and its reference walk",
      check_r697_hover_truncation_mirror),
+    ("R698 (LA M6): the UART idle-gate mirror and its jump witness",
+     check_r698_uart_idle_run_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

@@ -16,15 +16,31 @@ a design that has since been replaced - and because nothing runs it,
 nothing ever says so. Two measured examples, both verified by reading
 the current source:
 
-  * mirror_r193_* assert the literal call
+  * mirror_r193_* asserted the literal call
         words = _liveRecord.LatestContiguousWithGapContext(
                     LiveDecodeMaxSamples, out liveSeams);
     R603 deleted that call when it fixed C40 (the Logic Analyzer decoded
     only the newest 250,000 samples of a record holding up to 26.9
     billion). tools/verify_checkout.py:153 pins the same string as a
-    MUST-BE-ABSENT marker. The repository therefore asserts, in two of
+    MUST-BE-ABSENT marker. The repository therefore asserted, in two of
     its own artifacts, that one line must exist and must not exist. Only
-    the unrun one is wrong.
+    the unrun one was wrong.
+
+    R698 RESOLVED BOTH, and the resolution is the point of this tool.
+    Ten stale assertions across the two files were re-pinned to the
+    surfaces that replaced them -- the span menu for the 250 k cap, the
+    Plan/Copy pair for the single-pass read, SeamSafeRows.EnforceAndReport
+    for R646's deleted "unverified decoder" sentence, the frozen dash
+    collections for R669's hoisted literals, NativeDigitalLaneChart for
+    R677's engine move. Both mirrors now RUN and pass, and each new
+    assertion was checked by ablation to make sure it can still fail.
+    They are no longer retired, which is what a debt register is for:
+    the entries are meant to leave.
+
+    One detail is worth keeping. These two files had been failing for
+    many rounds, but each died on its FIRST bad assert, so a single
+    stale token hid every later one -- the dash literal alone masked
+    three more. A bare assert in a spec is a stop, not a report.
 
   * mirror_r282.py S5a asserts "_deviceTeardown.Wait(1500)" - the
     teardown bounded at 1.5 s. The current close path contains no wait
@@ -126,16 +142,6 @@ WIRED_FAILING = {
 }
 
 RETIRED = {
-    "mirror_r193_acquisition_quality_and_la_chart.py":
-        "adjudicated: asserts LatestContiguousWithGapContext("
-        "LiveDecodeMaxSamples, out liveSeams), the single-pass live decode "
-        "R603 removed to fix C40. verify_checkout.py pins the same string "
-        "as MUST-BE-ABSENT, so obeying this mirror would re-break a P0.",
-    "mirror_r193_lane_anchor_and_rack_restore.py":
-        "adjudicated: same superseded call, plus the declaration of the "
-        "250000 cap itself, which R641 deleted once R640 had proved no "
-        "live check named it. R603 replaced the cap with a span menu "
-        "(250 k / 1 M / 8 M / 64 M / whole record).",
     "mirror_r282.py":
         "adjudicated in part: S5a asserts _deviceTeardown.Wait(1500); R8-2 "
         "removed the bounded wait entirely so the close path never blocks "
