@@ -1587,6 +1587,86 @@ namespace Enf.OcsFFT.Transport
                     catch (InvalidOperationException ex) { missingRefused = ex.Message.Contains("sequence"); }
                     SelfTest.Check(missingRefused, "logic push: a missing event is not silently stitched");
 
+                    // ---- R705i (LA audit M-6) ---------------------------
+                    // M-6 is right that the LA data plane rides sid 0 and is
+                    // therefore outside the dseq ledger, and right that the
+                    // substitute law -- R613's half-range rule arbitrated by
+                    // Header.First -- "lives one layer up and is not
+                    // exercised by the parser's self-tests".
+                    //
+                    // It is exercised, but not all of it. Duplicate (delta 0),
+                    // late (delta 0xFFFF), overlap and a short hole all have
+                    // cases above. The branch with NO case is the one R613
+                    // exists for: a forward delta ABOVE 0x8000 whose block is
+                    // demonstrably ahead. Pre-R613 that whole range was
+                    // assumed "late" and swallowed WITHOUT advancing the
+                    // watermark, so the host went permanently deaf and then
+                    // spliced a 65536-event hole with no seam. Nothing here
+                    // would have caught a revert to that.
+                    //
+                    // State at this point: last accepted push_seq 8, expected
+                    // sample 380 (the 300-sample block that began at 80).
+                    // Neither of the two refusals above advanced either, since
+                    // both throw before the watermark is written.
+                    byte[] farAheadEv = (byte[])wideEv.Clone();
+                    farAheadEv[1] = 0x48; farAheadEv[2] = 0x9C;   // seq 40008 = 8 + 40000
+                    farAheadEv[7 + 3] = 0xE8; farAheadEv[7 + 4] = 0x03; // First = 1000, past 380
+                    fakeCal.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, 103),
+                        EnfProtocol.Chunk(EnfProtocol.ChEvent, farAheadEv)));
+                    bool farAheadRefused = false;
+                    string farAheadMessage = "no exception";
+                    try { devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate); }
+                    catch (InvalidOperationException ex)
+                    {
+                        farAheadMessage = ex.Message;
+                        farAheadRefused = ex.Message.Contains("jumped forward by 40000");
+                    }
+                    SelfTest.Check(farAheadRefused,
+                        "R705i M-6: a forward jump of 40000 events whose block is "
+                        + "AHEAD is declared, not swallowed -- this is the branch "
+                        + "R613 added and the one nothing else covers",
+                        farAheadMessage);
+
+                    // The mirror image must still be swallowed, or R613 would
+                    // have traded deafness for false alarms: same enormous
+                    // delta, but a block that repeats ground already covered.
+                    byte[] farBehindEv = (byte[])wideEv.Clone();
+                    farBehindEv[1] = 0x48; farBehindEv[2] = 0x9C;  // the same seq 40008
+                    farBehindEv[7 + 3] = 0x64; farBehindEv[7 + 4] = 0x00; // First = 100, behind 380
+                    fakeCal.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, 104),
+                        EnfProtocol.Chunk(EnfProtocol.ChEvent, farBehindEv)));
+                    bool farBehindSwallowed = false;
+                    try
+                    {
+                        farBehindSwallowed = devCal.WaitDequeueLogicStreamPush(
+                            0, out pushDropped, out pushRate).Length == 0;
+                    }
+                    catch (InvalidOperationException) { farBehindSwallowed = false; }
+                    SelfTest.Check(farBehindSwallowed,
+                        "R705i M-6: the SAME delta with a block behind the "
+                        + "watermark is a corroborated late arrival and is "
+                        + "swallowed -- Header.First, not the delta, decides");
+
+                    // And the watermark must be exactly where it was, or the
+                    // next good event would be misjudged. Proof: a contiguous
+                    // seq 9 at First=380 is still accepted after both of the
+                    // above, which can only be true if neither moved it.
+                    byte[] resumeEv = (byte[])wideEv.Clone();
+                    resumeEv[1] = 9; resumeEv[2] = 0;
+                    resumeEv[7 + 3] = 124; resumeEv[7 + 4] = 1;   // First = 380
+                    fakeCal.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, 105),
+                        EnfProtocol.Chunk(EnfProtocol.ChEvent, resumeEv)));
+                    ushort[] resumed = new ushort[0];
+                    bool resumeThrew = false;
+                    try { resumed = devCal.WaitDequeueLogicStreamPush(200, out pushDropped, out pushRate); }
+                    catch (InvalidOperationException) { resumeThrew = true; }
+                    SelfTest.Check(!resumeThrew && resumed.Length == widePairs,
+                        "R705i M-6: neither refusal moved the sequence or sample "
+                        + "watermark, so the stream resumes at seq 9 -- a swallow "
+                        + "that advanced it would make the host deaf, which is "
+                        + "the failure R613 was written to end",
+                        "resumed=" + resumed.Length.ToString(CultureInfo.InvariantCulture));
+
                     for (int queued = 0; queued < 16385; queued++) fakeCal.PushData(pushDg);
                     // These entries are duplicate seq 7, so the continuity
                     // ledger discards them; the queue itself must retain the

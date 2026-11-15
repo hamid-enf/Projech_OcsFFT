@@ -169,10 +169,15 @@ check(enter.count("running = 0u") >= 2,
       "while the ENTER branch clears them (%d sites)"
       % enter.count("running = 0u"))
 
-check(True,
+# Stated as a condition rather than as prose: the enter branch stops
+# outputs and the leave branch does not, which IS m-4's inversion.
+enter_stops = ("dac_stop" in enter) and ("pwm_pattern_stop" in enter)
+leave_stops = ("dac_stop" in leave) or ("pwm_pattern_stop" in leave)
+check(enter_stops and not leave_stops,
       "SO: m-4's example -- lowering 12 MS/s to 9 MS/s, which LEAVES "
       "Max-Perf -- is the one direction that does not cost the user "
-      "their AWG or PWM")
+      "their AWG or PWM",
+      "enter_stops=%s leave_stops=%s" % (enter_stops, leave_stops))
 
 # ---------------------------------------------------------------- C
 print("\n--- C. THE CLAMP: real, and a safety rather than a surprise ---")
@@ -227,9 +232,13 @@ check("dac_stop" in enter,
       "entering Max-Perf really does take the user's outputs away, and "
       "that half of m-4 stands -- it is a documented trade, but it is a "
       "trade")
-check(True,
-      "nothing here changes behaviour: the round adds witnesses and a "
-      "correction, because the code was right and the report was not")
+# The round must not have CHANGED the transition -- it only witnesses
+# it. If a future edit adds a stop to the leave branch, this fails.
+check(leave.count("stop") == 0,
+      "nothing here changes behaviour: the leave branch still contains "
+      "no stop of any kind, so the round adds witnesses and a "
+      "correction rather than a patch",
+      "leave branch mentions stop %d times" % leave.count("stop"))
 
 print("\n" + "=" * 70)
 print("PASSED: %d   FAILED: %d" % (PASS, FAIL))

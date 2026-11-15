@@ -21342,6 +21342,54 @@ def check_r705h_poll_serial_ceiling_mirror():
     return problems
 
 
+def check_r705i_push_seq_arbitration_mirror():
+    """RUN the push-sequence arbitration mirror (LA acquisition M-6).
+
+    M-6 is right that the LA data plane rides sid 0, outside the dseq
+    ledger, and right that the substitute law -- R613's half-range rule
+    arbitrated by Header.First -- "lives one layer up and is not
+    exercised by the parser's self-tests".
+
+    It is partly exercised: duplicate, late, overlap and a short hole
+    all have cases. The branch with none was a forward delta ABOVE
+    0x8000 whose block is demonstrably AHEAD, which is the branch R613
+    exists for. Before R613 that whole range was assumed late and
+    swallowed without advancing the watermark, so the host went deaf
+    and later spliced a 65 536-event hole with no seam -- and a revert
+    to that would have passed the suite unchanged.
+
+    The mirror transliterates the arbitration (there is no .NET here),
+    replays the fixture's exact state, executes the missing branch and
+    its mirror image, proves neither moves the watermark, and then runs
+    the PRE-R613 version over the same events as a positive control
+    showing the deafness the old suite could not see.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r705i_push_seq_arbitration.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r705i_push_seq_arbitration.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "class PreR613Ledger" not in body:
+        problems.append("the push-seq mirror lost its pre-R613 positive "
+                        "control, which is the only thing proving the new "
+                        "cases catch something the old suite could not")
+    if "def looks_genuinely_late" not in body:
+        problems.append("the push-seq mirror stopped transliterating the "
+                        "Header.First arbitration, which is what decides "
+                        "late from forward-hole")
+    if "or True" in body:
+        problems.append("the push-seq mirror contains an `or True`, which "
+                        "fabricates a pass -- this project has shipped one "
+                        "before")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r705i_push_seq_arbitration must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -54115,6 +54163,8 @@ CHECKS.extend([
      check_r705g_maxperf_direction_mirror),
     ("R705h (LA M-2): the poll ceiling is set by the reply, not the request",
      check_r705h_poll_serial_ceiling_mirror),
+    ("R705i (LA M-6): sid 0's substitute law, and its untested branch",
+     check_r705i_push_seq_arbitration_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),
