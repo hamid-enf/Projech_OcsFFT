@@ -21774,6 +21774,78 @@ def check_r707_hint_wall_mirror():
     return problems
 
 
+def check_r708_project_graph_fresh():
+    """The generated project graph still matches the tree.
+
+    His order: one complete, clean, standard graph of the project --
+    software AND hardware -- kept continuously up to date, so another agent
+    can start working without a conversation.
+
+    "Kept up to date" is the requirement a document cannot satisfy by being
+    well written. docs/REPO_MAP.md was accurate the day it was written and
+    is still quoted as though it is: it claims 269 .cs files and 260
+    mirrors; the tree holds 546 and 431. A hand-written map of a repository
+    this size has a half-life of about a month, and a map that drifts is
+    worse than no map, because it is quoted with confidence.
+
+    So docs/project_graph/ is GENERATED from the tree, and this check runs
+    the generator's own --check. Add a source file, change a constant, add
+    a mirror, rename an assembly, and the battery goes red until somebody
+    runs `python3 tools/build_project_graph.py`. Nobody has to remember.
+
+    The generated half is also where the two sides of this product are
+    compared against each other -- the host's LogicLaws.TimerClockHz
+    against the Cube project's timer clock, the firmware's stream slice
+    against the UDP payload ceiling -- which is the only place in the tree
+    that does so. That table is only worth having if it can report a
+    disagreement, so the mirror's positive control feeds it a host constant
+    that DISAGREES with the hardware and demands it say MISMATCH.
+
+    The curated half (MEMORY.md, GAPS_AND_DEBT.md) is deliberately NOT
+    generated: a generator cannot know that fusing thirteen loops measured
+    2.7x slower. This check enforces the separation in both directions --
+    the generator may not claim a curated file as its output, and the
+    generated files may not be hand-edited.
+    """
+    problems = []
+    gen = os.path.join(ROOT, "tools", "build_project_graph.py")
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r708_project_graph.py")
+    out_dir = os.path.join(ROOT, "docs", "project_graph")
+    if not os.path.exists(gen):
+        return ["tools/build_project_graph.py is missing"]
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r708_project_graph.py is missing"]
+
+    body = read_text(gen).decode("utf-8-sig")
+    if "GENERATED_FILES" not in body or "--check" not in body:
+        problems.append("the project-graph generator must expose "
+                        "GENERATED_FILES and a --check mode; without the "
+                        "second one nothing notices when the map goes stale")
+    for curated in ("MEMORY.md", "GAPS_AND_DEBT.md"):
+        if '"%s"' % curated in body.split("GENERATED_FILES", 1)[-1][:400]:
+            problems.append("%s is curated judgement and must never appear "
+                            "in GENERATED_FILES -- a generator would "
+                            "overwrite the one thing it cannot derive"
+                            % curated)
+    for required in ("README.md", "MEMORY.md", "GAPS_AND_DEBT.md"):
+        if not os.path.exists(os.path.join(out_dir, required)):
+            problems.append("docs/project_graph/%s is missing" % required)
+
+    run = subprocess.run([sys.executable, gen, "--check"],
+                         capture_output=True, text=True, timeout=300)
+    if run.returncode != 0:
+        problems.append("the project graph no longer matches the tree -- "
+                        "run `python3 tools/build_project_graph.py`:\n"
+                        + (run.stdout or run.stderr).strip())
+
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=300)
+    if run.returncode != 0:
+        problems.append("mirror_r708_project_graph must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -54578,6 +54650,8 @@ CHECKS.extend([
      check_r706_prefix_read_equals_prefix_kept),
     ("R707 (his catch): the LA status line stops growing; caveats get a drawer",
      check_r707_hint_wall_mirror),
+    ("R708 (his order): the project graph is generated and still matches the tree",
+     check_r708_project_graph_fresh),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

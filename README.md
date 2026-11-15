@@ -7,6 +7,29 @@
 
 ---
 
+## Start here — the project graph
+
+**[`docs/project_graph/`](docs/project_graph/)** is the living map of this
+repository: hardware, firmware, wire ABI, the C# solution, and every gate.
+Most of it is **generated** from the tree by
+[`tools/build_project_graph.py`](tools/build_project_graph.py), and the
+static battery fails the day it stops matching — so it cannot go stale.
+
+| Read | For |
+|---|---|
+| [`MEMORY.md`](docs/project_graph/MEMORY.md) | the laws, before changing anything |
+| [`01_SYSTEM_MAP.md`](docs/project_graph/01_SYSTEM_MAP.md) | where everything lives |
+| [`03_HARDWARE_GRAPH.md`](docs/project_graph/03_HARDWARE_GRAPH.md) | MCU, clocks, memory, pins |
+| [`04_INTERFACES_AND_FORMATS.md`](docs/project_graph/04_INTERFACES_AND_FORMATS.md) | the ENF-CTL ABI and the limits |
+| [`GAPS_AND_DEBT.md`](docs/project_graph/GAPS_AND_DEBT.md) | what the project does **not** have |
+
+```sh
+python3 tools/build_project_graph.py          # regenerate
+python3 tools/build_project_graph.py --check  # exit 1 if stale
+```
+
+---
+
 ## Status
 
 | Phase | Scope | State |

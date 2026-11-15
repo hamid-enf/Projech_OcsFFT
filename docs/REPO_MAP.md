@@ -1,5 +1,17 @@
 ﻿# ENF OcsFFT — Complete Repository Map (Files, Code & Data)
 
+> ## ⚠ THE NUMBERS ON THIS PAGE ARE A SNAPSHOT, NOT A MEASUREMENT
+> This file was hand-written and was accurate when it was written. It is
+> no longer. It claims 269 `.cs` files, 185,779 lines and 260 mirrors; the
+> tree holds **546**, **308,687** and **432**.
+>
+> **For any count, path, constant or dependency, use
+> [`docs/project_graph/`](project_graph/)** — it is generated from the tree
+> and the static battery fails the day it drifts.
+>
+> This page is kept for the **narrative and the history** the generated
+> graph does not carry. Where the two disagree on a number, the graph wins.
+
 > **Authoritative codebase, firmware, library, tooling, and data-format index**
 > **Current stamp:** `R174.11` (assembly version `0.1.288` == `BuildInfo.Id = "R282.288"`, 2026-10-24) on branch `arena/ffea5d39-projech-ocsfft`
 > **Living Master Campaign & Handoff Plan:** [`docs/CAMPAIGN_MASTER_PLAN.md`](CAMPAIGN_MASTER_PLAN.md)
