@@ -21390,6 +21390,55 @@ def check_r705i_push_seq_arbitration_mirror():
     return problems
 
 
+def check_r705j_tail_cap_labels_mirror():
+    """RUN the tail-cap labelling mirror (LA rendering M1 and M4).
+
+    Both findings ask for the same remedy and neither asks for the cap
+    to go: M1 wants the live chart's 1 048 576-sample tail made
+    explicit instead of "presenting it as the full zoom range", M4
+    wants Fit/Freeze's 5 000 000-sample tail "labelled conspicuously as
+    last 5M".
+
+    M1 was already answered three ways -- the axis clamps its span to
+    the tail actually drawn, the status line names both numbers, and it
+    states that decode is NOT capped. M4 was answered for Freeze and
+    not for Fit, whose hint said "the live record ... in view" on both
+    branches, so at 12M held the user was told the record was in view
+    while 7M of it was not. The axis there was already honest, which
+    left the sentence as the only thing lying.
+
+    R705j changed the words and not the caps. The mirror pins the three
+    M1 mechanisms so they cannot rot, checks that Fit now branches, and
+    transliterates the branch as a positive control across the cap
+    boundary -- including that exactly at 5 000 000 nothing is hidden,
+    so the boundary produces no false warning.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r705j_tail_cap_labels.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r705j_tail_cap_labels.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def fit_label" not in body:
+        problems.append("the tail-cap mirror lost the transliterated branch "
+                        "that proves the label tracks the cap at and either "
+                        "side of the boundary")
+    if "decode is NOT capped" not in body:
+        problems.append("the tail-cap mirror stopped checking that the chart "
+                        "cap message distinguishes itself from a decode cap, "
+                        "which is the part a user would otherwise read in the "
+                        "pessimistic direction")
+    if "no cap was raised" not in body:
+        problems.append("the tail-cap mirror lost the record that the caps "
+                        "were deliberately left alone")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r705j_tail_cap_labels must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -54165,6 +54214,8 @@ CHECKS.extend([
      check_r705h_poll_serial_ceiling_mirror),
     ("R705i (LA M-6): sid 0's substitute law, and its untested branch",
      check_r705i_push_seq_arbitration_mirror),
+    ("R705j (LA M1/M4): keep the tail caps, stop mis-describing them",
+     check_r705j_tail_cap_labels_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

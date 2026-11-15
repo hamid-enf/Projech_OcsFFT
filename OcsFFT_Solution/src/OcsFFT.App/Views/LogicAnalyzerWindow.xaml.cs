@@ -2870,9 +2870,34 @@ namespace Enf.OcsFFT.App.Views
                     LaneChart.SetViewWindow(fitT0, fitT0 + span, true);
                 }
                 SyncRecordNavigator();
-                HintText.Text = "Fit: the live record (" + FormatSeconds(span)
+                // R705j (LA rendering audit M4): "Hold more than 5M live
+                // samples, then Fit ... the relevant action uses Tail(5M) and
+                // displays the newest portion, with total held count retained
+                // only in the explanatory/status text."
+                //
+                // The cap stays -- it is a memory budget, and M4 agrees it
+                // should ("preserve the existing cap if memory is the
+                // constraint, but label the new capture and axis range
+                // conspicuously as last 5M"). What was wrong was the WORD.
+                // This line called it "the live record" whichever branch ran,
+                // so at 12M held the user was told the record was in view
+                // while 7M of it was not. The axis was already honest -- span
+                // is the tail's own span and fitT0 is where the tail really
+                // starts -- which made the sentence the only thing lying.
+                bool fitTruncated = held > FitMax;
+                HintText.Text = (fitTruncated
+                        ? "Fit: the NEWEST " + all.Length.ToString("N0", CultureInfo.InvariantCulture)
+                            + " of " + held.ToString("N0", CultureInfo.InvariantCulture)
+                            + " held samples ("
+                        : "Fit: the live record (")
+                    + FormatSeconds(span)
                     + (fitT0 > 0.0 ? ", starting " + FormatSeconds(fitT0) + " into the stream" : string.Empty)
-                    + ") in view. Live is paused; End returns to the newest sample.";
+                    + ") in view."
+                    + (fitTruncated
+                        ? " The earlier " + (held - all.Length).ToString("N0", CultureInfo.InvariantCulture)
+                            + " samples are still held and still export \u2014 they are outside this view, not lost."
+                        : string.Empty)
+                    + " Live is paused; End returns to the newest sample.";
                 return;
             }
             HintText.Text = "Fit: nothing captured yet \u2014 press Capture or Live first.";
