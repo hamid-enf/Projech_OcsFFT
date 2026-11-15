@@ -9002,6 +9002,104 @@ int main(void)
                   && dev.logic_first == 0u && dev.logic_triggered == 0u);
             dev_reset();
         }
+
+        {   /* -----------------------------------------------------------
+             * R705g (LA acquisition audit m-4): "Crossing the 10 MS/s
+             * boundary silently kills every other output ... A user who
+             * lowers the LA rate from 12 MS/s to 9 MS/s therefore loses
+             * their AWG and PWM outputs as a side effect."
+             *
+             * The cited code is read correctly and the consequence is
+             * BACKWARDS. logic_maxperf_transition stops the DACs and the
+             * PWM patterns inside `if (en != 0u)` -- that is ENTERING
+             * Max-Perf, which is the documented bargain ("quiesce
+             * ADC/DAC/PWM-Pattern and unlock 20 MS/s"). LEAVING it takes
+             * the else branch, which touches no output at all.
+             *
+             * So the 12 -> 9 MS/s example is the one direction that does
+             * NOT cost the user their outputs.
+             * ----------------------------------------------------------- */
+            ENF_Port m4_port = mock_port;
+            uint8_t enable_maxperf = 1u;
+            uint8_t disable_maxperf = 0u;
+
+            m4_port.logic_set_lane_mask = mock_logic_set_lane_mask;
+            dev_reset();
+            dev.port = &m4_port;
+
+            /* An output is running before either transition. */
+            dev.dac.ch[0].running = 1u;
+            dev.pwm.pat[0].running = 1u;
+            feed_cmd(ENF_CMD_LOGIC_MAXPERF, 250, &enable_maxperf, 1u);
+            check("r705g m-4: ENTERING Max-Perf stops the DAC and the PWM pattern "
+                  "-- this is the direction that costs outputs, and it is the "
+                  "documented bargain",
+                  dev.logic.maxperf == 1u && dev.dac.ch[0].running == 0u
+                  && dev.pwm.pat[0].running == 0u);
+
+            /* Now bring outputs back up and LEAVE Max-Perf: m-4's own
+             * example, the direction it says is destructive. */
+            dev.dac.ch[0].running = 1u;
+            dev.pwm.pat[0].running = 1u;
+            feed_cmd(ENF_CMD_LOGIC_MAXPERF, 251, &disable_maxperf, 1u);
+            check("r705g m-4: LEAVING Max-Perf leaves every output RUNNING -- the "
+                  "12 to 9 MS/s case m-4 describes does not cost the user their "
+                  "AWG or PWM",
+                  dev.logic.maxperf == 0u && dev.dac.ch[0].running == 1u
+                  && dev.pwm.pat[0].running == 1u);
+            dev_reset();
+        }
+
+        {   /* R705g (m-4, second half): the clamp m-4 quotes IS real, and
+             * it is a safety rather than a surprise. Leaving Max-Perf with
+             * a rate only Max-Perf can reach would leave an illegal rate
+             * behind, so the transition pulls it down. Via SET_LOGIC the
+             * commit that follows overwrites it with the rate the user
+             * actually asked for, which is why nobody has ever seen it. */
+            ENF_Port m4b_port = mock_port;
+            uint8_t enable_maxperf = 1u;
+            uint8_t disable_maxperf = 0u;
+            uint8_t cfg_20ms[] = {
+                ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
+                ENF_TAG_LOGIC_RATE, 4u, 0x00u, 0x2Du, 0x31u, 0x01u, /* 20 MS/s */
+                ENF_TAG_LOGIC_MAXPERF, 1u, 1u
+            };
+            uint8_t cfg_8ms[] = {
+                ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
+                ENF_TAG_LOGIC_RATE, 4u, 0x00u, 0x12u, 0x7Au, 0x00u, /* 8 MS/s:
+                    * m-4's example is 9 MS/s, which is not an exact TIM4
+                    * divisor (240/9 = 26.67) and would be quantized. 8 MS/s
+                    * is 240/30 exactly and is equally below the boundary. */
+                ENF_TAG_LOGIC_MAXPERF, 1u, 0u
+            };
+
+            m4b_port.logic_set_lane_mask = mock_logic_set_lane_mask;
+            dev_reset();
+            dev.port = &m4b_port;
+
+            feed_cmd(ENF_CMD_SET_LOGIC, 252, cfg_20ms, (uint16_t)sizeof cfg_20ms);
+            check("r705g m-4: a 20 MS/s Max-Perf config lands as asked",
+                  dev.logic.maxperf == 1u && dev.logic.rate_hz == 20000000u);
+
+            feed_cmd(ENF_CMD_SET_LOGIC, 253, cfg_8ms, (uint16_t)sizeof cfg_8ms);
+            check("r705g m-4: dropping below the boundary gives the user the rate "
+                  "they asked for, NOT the 1 MS/s the transition's clamp sets -- "
+                  "ENF_LogicCommit runs after the transition and overwrites it",
+                  dev.logic.maxperf == 0u && dev.logic.rate_hz == 8000000u);
+
+            /* The clamp is live on the STANDALONE command, where no commit
+             * follows -- and there it is doing its job. */
+            dev_reset();
+            dev.port = &m4b_port;
+            feed_cmd(ENF_CMD_SET_LOGIC, 254, cfg_20ms, (uint16_t)sizeof cfg_20ms);
+            feed_cmd(ENF_CMD_LOGIC_MAXPERF, 255, &disable_maxperf, 1u);
+            check("r705g m-4: via the standalone MAXPERF command the clamp IS "
+                  "live, and it must be -- leaving Max-Perf at 20 MS/s would "
+                  "otherwise strand a rate the normal mode cannot run",
+                  dev.logic.maxperf == 0u && dev.logic.rate_hz == 1000000u);
+            (void)enable_maxperf;
+            dev_reset();
+        }
     }
 
     r614_poll_slice_tests();

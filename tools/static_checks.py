@@ -21244,6 +21244,57 @@ def check_r705f_live_chunk_divisor_mirror():
     return problems
 
 
+def check_r705g_maxperf_direction_mirror():
+    """RUN the Max-Perf direction mirror (LA acquisition m-4).
+
+    m-4: "Crossing the 10 MS/s boundary silently kills every other
+    output ... A user who lowers the LA rate from 12 MS/s to 9 MS/s
+    therefore loses their AWG and PWM outputs as a side effect." Every
+    quoted fact is correct; the consequence is backwards twice.
+
+    The output-stopping loops are inside `if (en != 0u)` -- ENTERING
+    Max-Perf, the documented bargain. LEAVING it takes the else branch,
+    which stops nothing: m-4's own 12 -> 9 MS/s example is the one
+    direction that costs the user nothing. And the 1 MS/s clamp it
+    quotes is a safety: via SET_LOGIC the ENF_LogicCommit that follows
+    overwrites it with the rate the user asked for, so it is never
+    observed there, while on the standalone MAXPERF command no commit
+    follows and the clamp correctly prevents leaving Max-Perf with a
+    rate normal mode cannot run.
+
+    The mirror splits the real if/else and checks each branch's
+    contents, checks the transition-before-commit ORDER in SET_LOGIC and
+    its absence in the standalone command, and records the executed
+    ablation: making the else branch behave as m-4 describes drops the
+    host suite from 718 to 717, failing exactly the witness that denies
+    the consequence.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r705g_maxperf_direction.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r705g_maxperf_direction.py is missing"]
+    body = read_text(mirror).decode("utf-8-sig")
+    if "def split_branches" not in body:
+        problems.append("the Max-Perf mirror stopped splitting the enter and "
+                        "leave branches, which is the entire disproof -- m-4 "
+                        "is wrong about WHICH direction stops the outputs")
+    if "ABLATION" not in body:
+        problems.append("the Max-Perf mirror lost the recorded ablation, so "
+                        "the denial would rest on reading rather than on a "
+                        "measured suite drop")
+    if "ENF_LogicCommit" not in body:
+        problems.append("the Max-Perf mirror stopped checking that the commit "
+                        "follows the transition, which is why the 1 MS/s "
+                        "clamp is never seen on the SET_LOGIC path")
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=180)
+    if run.returncode != 0:
+        problems.append("mirror_r705g_maxperf_direction must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -54013,6 +54064,8 @@ CHECKS.extend([
      check_r705e_lane_mask_change_mirror),
     ("R705f (LA m-7): the modulus divisor is frozen before the data",
      check_r705f_live_chunk_divisor_mirror),
+    ("R705g (LA m-4): entering Max-Perf costs the outputs, leaving does not",
+     check_r705g_maxperf_direction_mirror),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

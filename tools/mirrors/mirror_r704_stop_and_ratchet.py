@@ -291,7 +291,7 @@ check(len(declared) == 3,
 # better protection, so when a round does raise one, this pin moves with
 # it. A pin that drifted DOWN would mean checks were deleted.
 want = {
-    "firmware/enf host tests": (713, 713),
+    "firmware/enf host tests": (718, 718),
     "firmware/enf FFTA parity tests": (205, 205, 208),
     "firmware/enf port stub tests": (285, 285),
 }
