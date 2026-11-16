@@ -109,6 +109,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (capture == null) throw new ArgumentNullException("capture");
             var result = new DecoderResult();
             if (config == null) config = new DecoderConfig();
+            // R713 (v2 audit B/M-1): count only what this window owns.
+            result.RestrictCountsTo(config.CountedOwnedStart, config.CountedOwnedEnd);
 
             int? rx = config.LaneOf(RxPin);
             if (rx == null)
@@ -235,6 +237,10 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 // keeping the configured rate loses nothing real.
                 if (m.SamplesPerBit < 2.0)
                 {
+                    // R713 (v2 audit B/M-1): the misread is anchored at the
+                    // break run that produced it. Two windows sharing the
+                    // guard both measure this sync field; one owns it.
+                    if (!result.CountsSample(runEnd)) continue;
                     // R677: the NUMBER stays out of the text on purpose.
                     // Under R603 window merging every window renders its
                     // own figure and nothing folds them, so a counted
@@ -316,8 +322,14 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             // A LIN BREAK supplies its own resynchronization anchor; the
             // frame loop below accepts only bytes after that observed break
             // and before the next break or seam in the same segment.
+            // R713 (v2 audit B/M-2): LIN's byte supply has the same silent
+            // refusal at a segment end, and a dropped frame here can cost a
+            // whole message its checksum.
+            UartFrameDrops drops;
             List<UartByte> items = UartBytes.ExtractForBreakDelimitedProtocol(
-                capture, rx.Value, (long)Math.Round(fs / samplesPerBit), 8, 1, "none");
+                capture, rx.Value, (long)Math.Round(fs / samplesPerBit), 8, 1, "none",
+                result, out drops);
+            UartBytes.AddFrameDropWarning(result, rx.Value, drops);
             UartBytes.AddDiscontinuityWarning(capture, result);
             bool enhanced = checksumMode == "enhanced";
 

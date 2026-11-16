@@ -135,6 +135,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (capture == null) throw new ArgumentNullException("capture");
             var result = new DecoderResult();
             if (config == null) config = new DecoderConfig();
+            // R713 (v2 audit B/M-1): count only what this window owns.
+            result.RestrictCountsTo(config.CountedOwnedStart, config.CountedOwnedEnd);
 
             int? rx = config.LaneOf(RxPin);
             if (rx == null)
@@ -232,7 +234,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             long baud, int dataBits, int stopBits, string parity, DecoderResult result)
         {
             double fs = capture.SampleRateHz;
-            List<UartByte> all = UartBytes.Extract(capture, lane, baud, dataBits, stopBits, parity);
+            // R713 (v2 audit B/M-2): a refused frame is a byte the CRC will
+            // never see, which matters more here than in the raw UART view.
+            UartFrameDrops drops;
+            List<UartByte> all = UartBytes.Extract(capture, lane, baud, dataBits,
+                stopBits, parity, result, out drops);
+            UartBytes.AddFrameDropWarning(result, lane, drops);
             UartBytes.AddBitAnnotations(capture, lane, baud, dataBits, stopBits,
                 parity, all, result);
             // Framing-error bytes (stop low) are excluded - unreliable;
@@ -445,7 +452,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             long baud, int dataBits, int stopBits, string parity, DecoderResult result)
         {
             double fs = capture.SampleRateHz;
-            List<UartByte> items = UartBytes.Extract(capture, lane, baud, dataBits, stopBits, parity);
+            // R713 (v2 audit B/M-2): same for the ASCII framing.
+            UartFrameDrops drops;
+            List<UartByte> items = UartBytes.Extract(capture, lane, baud, dataBits,
+                stopBits, parity, result, out drops);
+            UartBytes.AddFrameDropWarning(result, lane, drops);
             UartBytes.AddBitAnnotations(capture, lane, baud, dataBits, stopBits,
                 parity, items, result);
             int[] seams = LogicFilter.BuildSeamIndexArray(capture.SampleCount,

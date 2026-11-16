@@ -73,6 +73,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (capture == null) throw new ArgumentNullException("capture");
             var result = new DecoderResult();
             if (config == null) config = new DecoderConfig();
+            // R713 (v2 audit B/M-1): count only what this window owns.
+            result.RestrictCountsTo(config.CountedOwnedStart, config.CountedOwnedEnd);
 
             int? d0 = config.LaneOf(D0Pin);
             if (d0 == null)
@@ -236,7 +238,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         if (!ObservedClockBitGuide.TryAdd(capture, clk.Value,
                                 d0.Value + lane, i, edge == "rising",
                                 "D" + lane.ToString(CultureInfo.InvariantCulture),
-                                seams, result))
+                                seams, result)
+                            && result.CountsSample(i))   // R713
                         {
                             omittedGuides++;
                         }

@@ -287,6 +287,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The FFT full-parity closing set (R241)", FftFullParityTests.Run);
             RunCase("The board FFT readout guard (R711 / audit v2-5 C1)", BoardFftDcPocketTests.Run);
             RunCase("The live decode window bound (R712 / audit v2-3 C1)", LiveWindowBoundTests.Run);
+            RunCase("Counted-warning ownership and the UART frame drop (R713 / audit v2-2 M-1, M-2)", CountedOwnershipTests.Run);
             RunCase("FFT export", FftExportTests.Run);
             RunCase("Spectrum markers - prominence, deltas, hold (E4.7)", SpectrumMarkerTests.Run);
             RunCase("The EMC pack - CISPR detectors, limit lines, channel math (E4.7)", EmcPackTests.Run);

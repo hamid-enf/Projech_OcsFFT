@@ -98,6 +98,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (capture == null) throw new ArgumentNullException("capture");
             var result = new DecoderResult();
             if (config == null) config = new DecoderConfig();
+            // R713 (v2 audit B/M-1): count only what this window owns.
+            result.RestrictCountsTo(config.CountedOwnedStart, config.CountedOwnedEnd);
 
             int? rx = config.LaneOf(RxPin);
             if (rx == null)
@@ -149,9 +151,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int[] seams = LogicFilter.BuildSeamIndexArray(capture.SampleCount,
                 capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
             int firstSeam = seams.Length == 0 ? capture.SampleCount : seams[0];
-            if (seams.Length != 0)
+            // R713 (v2 audit B/M-1): a seam in the guard overlap belongs to
+            // one window. The decode still stops at the FIRST seam in the
+            // slice -- only the reported count is ownership-filtered.
+            long ownedSeams = 0;
+            for (int si = 0; si < seams.Length; si++)
             {
-                result.AddCountedWarning("Manchester capture has ", seams.Length,
+                if (result.CountsSample(seams[si])) ownedSeams++;
+            }
+            if (ownedSeams != 0)
+            {
+                result.AddCountedWarning("Manchester capture has ", ownedSeams,
                     " discontinuity boundary/boundaries. Only complete bytes before the first gap are decoded; "
                     + "after a gap neither bit phase nor byte alignment is known, so later data is withheld. "
                     + "Missing duration is not known.");

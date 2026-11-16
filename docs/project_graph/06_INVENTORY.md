@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (77 files, 82,501 lines)
+### OcsFFT.App (77 files, 82,551 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -65,7 +65,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 476 | ImpedanceAnalyzerWindow |
 | OcsFFT.App/Views/LabPlayerWindow.xaml.cs | 426 | LabPlayerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 57 | LogicAnalyzerWindow |
-| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 11,543 | DecodeRowItem, LogicAnalyzerWindow |
+| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 11,593 | DecodeRowItem, LogicAnalyzerWindow |
 | OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,536 | MeasurementSuiteWindow |
 | OcsFFT.App/Views/MixedSignalWindow.NativeTime.cs | 100 | MixedSignalWindow |
 | OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 3,893 | MixedSignalWindow |
@@ -160,7 +160,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (391 files, 170,901 lines)
+### OcsFFT.Core (391 files, 171,496 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -367,8 +367,8 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTest.cs | 778 | SelfTest, SelfTestResult, TestSectionMapTests |
-| OcsFFT.Core/SelfTest/SelfTestCases.cs | 45,319 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AggregatorTests, AppendPointCapTests, ArbWaveTests, ... |
+| OcsFFT.Core/SelfTest/SelfTest.cs | 779 | SelfTest, SelfTestResult, TestSectionMapTests |
+| OcsFFT.Core/SelfTest/SelfTestCases.cs | 45,591 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AggregatorTests, AppendPointCapTests, ArbWaveTests, ... |
 | OcsFFT.Core/SelfTest/SignalLabMathContractTests.cs | 74 | SignalLabMathContractTests |
 | OcsFFT.Core/SelfTest/SpectrumSynthesizerCoherenceTests.cs | 114 | SpectrumSynthesizerCoherenceTests |
 | OcsFFT.Core/SelfTest/StatsFormatTests.cs | 55 | StatsFormatTests |
@@ -410,24 +410,24 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/Decoders/I2cBytes.cs | 338 | I2cBytes, I2cItem |
 | OcsFFT.Core/Signals/Decoders/I2cDecoder.cs | 156 | I2cDecoder |
 | OcsFFT.Core/Signals/Decoders/I2sDecoder.cs | 288 | I2sDecoder |
-| OcsFFT.Core/Signals/Decoders/IDecoder.cs | 538 | ActivityDecoder, CountedWarning, DecoderAnnotation, DecoderConfig, DecoderPin, DecoderResult, ... |
-| OcsFFT.Core/Signals/Decoders/JtagDecoder.cs | 400 | JtagDecoder |
-| OcsFFT.Core/Signals/Decoders/LinDecoder.cs | 547 | Lin, LinDecoder |
+| OcsFFT.Core/Signals/Decoders/IDecoder.cs | 632 | ActivityDecoder, CountedWarning, DecoderAnnotation, DecoderConfig, DecoderPin, DecoderResult, ... |
+| OcsFFT.Core/Signals/Decoders/JtagDecoder.cs | 408 | JtagDecoder |
+| OcsFFT.Core/Signals/Decoders/LinDecoder.cs | 559 | Lin, LinDecoder |
 | OcsFFT.Core/Signals/Decoders/LinSyncBaud.cs | 296 | LinSyncBaud, Measurement |
-| OcsFFT.Core/Signals/Decoders/ManchesterDecoder.cs | 292 | ManchesterDecoder |
-| OcsFFT.Core/Signals/Decoders/ModbusDecoder.cs | 594 | Modbus, ModbusAsciiDecoder, ModbusRtuDecoder |
+| OcsFFT.Core/Signals/Decoders/ManchesterDecoder.cs | 302 | ManchesterDecoder |
+| OcsFFT.Core/Signals/Decoders/ModbusDecoder.cs | 605 | Modbus, ModbusAsciiDecoder, ModbusRtuDecoder |
 | OcsFFT.Core/Signals/Decoders/NecIrDecoder.cs | 349 | NecIrDecoder |
 | OcsFFT.Core/Signals/Decoders/ObservedClockBitGuide.cs | 66 | ObservedClockBitGuide |
 | OcsFFT.Core/Signals/Decoders/OneWireDecoder.cs | 298 | OneWire, OneWireDecoder |
-| OcsFFT.Core/Signals/Decoders/ParallelBusDecoder.cs | 325 | ParallelBusDecoder |
+| OcsFFT.Core/Signals/Decoders/ParallelBusDecoder.cs | 328 | ParallelBusDecoder |
 | OcsFFT.Core/Signals/Decoders/ProtocolTrigger.cs | 125 | ProtocolHit, ProtocolTrigger |
 | OcsFFT.Core/Signals/Decoders/Ps2Decoder.cs | 276 | Ps2Decoder |
 | OcsFFT.Core/Signals/Decoders/SeamRuns.cs | 112 | SeamRuns |
 | OcsFFT.Core/Signals/Decoders/SeamSafeRows.cs | 166 | SeamSafeRows, SeamSafeVerdict |
 | OcsFFT.Core/Signals/Decoders/SmbusDecoder.cs | 479 | SmbusDecoder |
-| OcsFFT.Core/Signals/Decoders/SpiDecoder.cs | 924 | SpiDecoder |
-| OcsFFT.Core/Signals/Decoders/UartBytes.cs | 461 | UartByte, UartBytes |
-| OcsFFT.Core/Signals/Decoders/UartDecoder.cs | 191 | UartDecoder |
+| OcsFFT.Core/Signals/Decoders/SpiDecoder.cs | 978 | SpiDecoder |
+| OcsFFT.Core/Signals/Decoders/UartBytes.cs | 585 | UartByte, UartBytes, UartFrameDrops |
+| OcsFFT.Core/Signals/Decoders/UartDecoder.cs | 197 | UartDecoder |
 | OcsFFT.Core/Signals/DeepDecodePlanner.cs | 556 | DecodeScope, DecodeWindow, DeepDecodePlan, DeepDecodePlanner |
 | OcsFFT.Core/Signals/DeepMeasure.cs | 725 | DeepCycle, DeepMeasure, DeepMeasureResult |
 | OcsFFT.Core/Signals/DigitalBusGenerator.cs | 181 | DigitalBusGenerator, DigitalBusPattern |

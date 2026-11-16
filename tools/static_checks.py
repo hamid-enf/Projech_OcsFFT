@@ -22150,6 +22150,88 @@ def check_r712_live_window_bound():
     return problems
 
 
+def check_r713_counted_warning_ownership():
+    """RUN the R713 mirror: a counted warning is owned by ONE window.
+
+    Queue items 5 and 6 of docs/AUDIT_V2_ADJUDICATION.md, audit v2-2's
+    M-1, M-2 and MIN-4.
+
+    DecodePlanned keeps a ROW only when the window owns the sample the
+    row starts on, because every window decodes the guard overlap and
+    would otherwise show the same transaction twice. COUNTED warnings
+    had no such filter: the merge summed every window's counts, so an
+    event inside the 131,072-sample overlap was counted TWICE and the
+    operator read a number the wire never produced.
+
+    A count arrives at the merge as a total with no sample attached, so
+    it cannot be filtered there. The ownership range therefore travels
+    the other way -- into the decoder -- and each counted event is
+    anchored to a sample. The interval is the SAME half-open
+    [OwnedStart, OwnedEnd) the row filter uses, so rows and counts
+    cannot disagree at a boundary.
+
+    The same round stops the shared UART walk from dropping a frame in
+    silence when its sampling points fall past a segment end, and makes
+    CountedWarning.Plus say so when it refuses a shape it cannot add.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r713_counted_ownership.py")
+    if not os.path.isfile(mirror):
+        return ["mirror_r713_counted_ownership.py is missing"]
+
+    idec = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                                  "Decoders", "IDecoder.cs")).decode("utf-8-sig")
+    if "public bool CountsSample(long sample)" not in idec:
+        problems.append("DecoderResult cannot answer 'do I count this "
+                        "sample?', so nothing can be anchored")
+    if "return sample >= _countedOwnedStart && sample < _countedOwnedEnd;" not in idec:
+        problems.append("the count filter is no longer the same half-open "
+                        "interval as DecodeWindow.Owns -- an event on a "
+                        "boundary would be counted twice or not at all")
+    if "PlusRefused = true;" not in idec:
+        problems.append("CountedWarning.Plus swallows a shape mismatch again "
+                        "(audit v2-2 MIN-4)")
+
+    panel = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                   "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    if ("config.RestrictCountsTo(win.OwnedStart - win.Start, "
+            "win.OwnedEnd - win.Start);") not in panel:
+        problems.append("the merge no longer tells the decoder which "
+                        "slice-local samples the window keeps, so the guard "
+                        "overlap is double-counted again")
+    if "config.CountEverySample();" not in panel:
+        problems.append("the merge never gives the config its range back; a "
+                        "later unwindowed decode would under-count silently")
+    if "if (sum.PlusRefused) countedShapeRefusals++;" not in panel:
+        problems.append("a refused Plus is invisible to the merge again")
+
+    for name in ("SpiDecoder.cs", "JtagDecoder.cs", "ParallelBusDecoder.cs",
+                 "ManchesterDecoder.cs", "LinDecoder.cs", "UartDecoder.cs",
+                 "ModbusDecoder.cs"):
+        src = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                                     "Decoders", name)).decode("utf-8-sig")
+        if ("result.RestrictCountsTo(config.CountedOwnedStart, "
+                "config.CountedOwnedEnd);") not in src:
+            problems.append(name + " no longer adopts the window's ownership "
+                            "range, so its counts ignore it")
+
+    uart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                                  "Decoders", "UartBytes.cs")).decode("utf-8-sig")
+    if uart.count("drops.Note(start);") != 4:
+        problems.append("the UART walk has a segment-end exit that drops a "
+                        "frame in silence again (audit v2-2 M-2)")
+    if "public sealed class UartFrameDrops" not in uart:
+        problems.append("the UART drop ledger is gone")
+
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=900)
+    if run.returncode != 0:
+        problems.append("mirror_r713_counted_ownership must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -54964,6 +55046,8 @@ CHECKS.extend([
      check_r711_board_fft_dc_pocket_refusal),
     ("R712 (v2-3 C1): the live decode window says min(span, run)",
      check_r712_live_window_bound),
+    ("R713 (v2-2 M-1/M-2/MIN-4): a counted warning is owned by ONE window",
+     check_r713_counted_warning_ownership),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

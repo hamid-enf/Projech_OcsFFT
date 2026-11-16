@@ -69,6 +69,51 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             _pinLane.Remove(role);
         }
 
+        // R713 (v2 audit B/M-1): WHICH SAMPLES OF THIS SLICE THE CALLER
+        // WILL KEEP. The windowed merge gives every decode window a guard
+        // overlap so a transaction that straddles a boundary is decoded
+        // whole; it then keeps the ROWS of exactly one window (the one that
+        // owns the sample a row starts on) and throws the duplicates away.
+        // Counted warnings had no such term: both windows decoded the
+        // overlap, both counted what they found there, and the merge summed
+        // them, so one event inside the 131,072-sample guard was reported
+        // twice. Rather than filter after the fact -- which would need every
+        // occurrence's anchor carried out of the decoder -- the window tells
+        // the decoder which samples it owns, and the decoder counts only
+        // those. The default counts everything, so an unmerged decode is
+        // byte-identical to what it was.
+        private long _countedOwnedStart = long.MinValue;
+        private long _countedOwnedEnd = long.MaxValue;
+
+        /// <summary>R713: count only events anchored in [start, end) of the
+        /// slice handed to the decoder. Both bounds are SLICE-LOCAL sample
+        /// indices, because that is the only coordinate a decoder has.</summary>
+        public void RestrictCountsTo(long ownedStartSample, long ownedEndSample)
+        {
+            _countedOwnedStart = ownedStartSample;
+            _countedOwnedEnd = ownedEndSample;
+        }
+
+        /// <summary>R713: back to counting every sample (the unmerged
+        /// default). The merge restores this when it is done, so a config
+        /// reused by the next pass cannot inherit a window's ownership.</summary>
+        public void CountEverySample()
+        {
+            _countedOwnedStart = long.MinValue;
+            _countedOwnedEnd = long.MaxValue;
+        }
+
+        /// <summary>R713: true when no window has claimed part of this slice.</summary>
+        public bool CountsEverySample
+        {
+            get { return _countedOwnedStart == long.MinValue && _countedOwnedEnd == long.MaxValue; }
+        }
+
+        /// <summary>R713: first slice-local sample whose events this window counts.</summary>
+        public long CountedOwnedStart { get { return _countedOwnedStart; } }
+        /// <summary>R713: one past the last slice-local sample this window counts.</summary>
+        public long CountedOwnedEnd { get { return _countedOwnedEnd; } }
+
         /// <summary>The mapped lane of a role; null when unmapped.</summary>
         public int? LaneOf(string role)
         {
@@ -256,6 +301,40 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             Warnings.Add(warning.Render());
         }
 
+        // R713 (v2 audit B/M-1): the ownership range for THIS decode, copied
+        // from the config once at the top of Decode so that the deep call
+        // stack below it does not have to carry the config around.
+        private long _countedOwnedStart = long.MinValue;
+        private long _countedOwnedEnd = long.MaxValue;
+
+        /// <summary>R713: adopt the caller's ownership range for this decode.
+        /// Called once, from the decoder's entry point.</summary>
+        public void RestrictCountsTo(long ownedStartSample, long ownedEndSample)
+        {
+            _countedOwnedStart = ownedStartSample;
+            _countedOwnedEnd = ownedEndSample;
+        }
+
+        /// <summary>R713: does an event at this SLICE-LOCAL sample belong to
+        /// the window that asked for this decode?
+        ///
+        /// <para>A decoder calls this immediately before it increments a
+        /// counter that will end up inside a <see cref="CountedWarning"/>.
+        /// Events in the guard overlap answer false in the window that will
+        /// discard their rows and true in the window that will keep them, so
+        /// the merge's sum is the capture's count -- once.</para></summary>
+        public bool CountsSample(long sample)
+        {
+            return sample >= _countedOwnedStart && sample < _countedOwnedEnd;
+        }
+
+        /// <summary>R713: true when nothing restricted this decode (the
+        /// single-window default).</summary>
+        public bool CountsEverySample
+        {
+            get { return _countedOwnedStart == long.MinValue && _countedOwnedEnd == long.MaxValue; }
+        }
+
         /// <summary>Record a warning whose only varying part is one count.
         /// Appends the rendered text to <see cref="Warnings"/> exactly as a
         /// plain Add would, so single-window decoding is unchanged.</summary>
@@ -441,10 +520,25 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             return sb.ToString();
         }
 
-        /// <summary>Add another window's counts for the same condition.</summary>
+        /// <summary>Add another window's counts for the same condition.
+        ///
+        /// <para>R713 (B/MIN-4): a shape mismatch here cannot happen through
+        /// Identity -- two warnings with the same invariant segments have the
+        /// same number of counts by construction -- so if it ever does, the
+        /// dictionary has been keyed wrongly and silently returning
+        /// <c>this</c> would hide a merge that dropped a window's counts.
+        /// It is still not thrown (a decode must not die of a warning), but
+        /// it is no longer invisible: <see cref="PlusRefused"/> says it
+        /// happened.</para></summary>
+        public bool PlusRefused { get; private set; }
+
         public CountedWarning Plus(CountedWarning other)
         {
-            if (other == null || other.Counts.Length != Counts.Length) return this;
+            if (other == null || other.Counts.Length != Counts.Length)
+            {
+                PlusRefused = true;
+                return this;
+            }
             long[] sum = new long[Counts.Length];
             for (int i = 0; i < Counts.Length; i++) sum[i] = Counts[i] + other.Counts[i];
             return new CountedWarning(Segments, sum);

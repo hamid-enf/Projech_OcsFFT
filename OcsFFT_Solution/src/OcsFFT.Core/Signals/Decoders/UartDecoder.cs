@@ -61,6 +61,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (capture == null) throw new ArgumentNullException("capture");
             var result = new DecoderResult();
             if (config == null) config = new DecoderConfig();
+            // R713 (v2 audit B/M-1): count only what this window owns.
+            result.RestrictCountsTo(config.CountedOwnedStart, config.CountedOwnedEnd);
 
             int? rx = config.LaneOf(RxPin);
             if (rx == null)
@@ -141,8 +143,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             long baud, int dataBits, int stopBits, string parity, DecoderResult result)
         {
             double fs = capture.SampleRateHz;
+            // R713 (v2 audit B/M-2): the frames the walk had to refuse at a
+            // segment end are no longer dropped in silence.
+            UartFrameDrops drops;
             List<UartByte> items = UartBytes.Extract(capture, lane,
-                baud, dataBits, stopBits, parity);
+                baud, dataBits, stopBits, parity, result, out drops);
+            UartBytes.AddFrameDropWarning(result, lane, drops);
             UartBytes.AddBitAnnotations(capture, lane, baud, dataBits, stopBits,
                 parity, items, result);
             foreach (UartByte item in items)

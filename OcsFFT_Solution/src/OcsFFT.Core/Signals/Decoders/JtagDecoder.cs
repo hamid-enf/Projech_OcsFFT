@@ -115,6 +115,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (capture == null) throw new ArgumentNullException("capture");
             var result = new DecoderResult();
             if (config == null) config = new DecoderConfig();
+            // R713 (v2 audit B/M-1): count only what this window owns.
+            result.RestrictCountsTo(config.CountedOwnedStart, config.CountedOwnedEnd);
 
             int? tck = config.LaneOf(TckPin);
             int? tms = config.LaneOf(TmsPin);
@@ -294,12 +296,18 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         // produced frame bands and no cells at all, so a
                         // shift of thirty-two bits was one coloured block
                         // on the chart with no way to point at bit 17.
+                        // R713: a refused cell is anchored at the clock
+                        // edge that would have bounded it, so the window
+                        // that keeps the surrounding guides is the one that
+                        // counts the gap in them.
                         if (haveTdi && !ObservedClockBitGuide.TryAdd(capture,
                                 tck.Value, tdi.Value, edge, true,
-                                "TDI", seams, result)) omittedGuides++;
+                                "TDI", seams, result)
+                            && result.CountsSample(edge)) omittedGuides++;
                         if (haveTdo && !ObservedClockBitGuide.TryAdd(capture,
                                 tck.Value, tdo.Value, edge, true,
-                                "TDO", seams, result)) omittedGuides++;
+                                "TDO", seams, result)
+                            && result.CountsSample(edge)) omittedGuides++;
                     }
                     int next = Next[state, tmsBit];
                     if (next != state)

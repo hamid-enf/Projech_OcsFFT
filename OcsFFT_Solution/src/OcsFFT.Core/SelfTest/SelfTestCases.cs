@@ -45316,4 +45316,276 @@ steps:
         }
     }
 
+    /// <summary>R713 (v2 audit B/M-1, B/M-2, B/MIN-4): a counted warning is
+    /// owned by exactly one decode window, and a UART frame refused at a
+    /// segment end is counted instead of vanishing.
+    ///
+    /// <para>The defect: the windowed merge keeps a ROW only when the window
+    /// owns the sample the row starts on, but it added every window's COUNTS
+    /// unconditionally. Both windows decode the guard overlap, so an event
+    /// inside it was counted twice and the operator read a number the wire
+    /// never produced.</para></summary>
+    internal static class CountedOwnershipTests
+    {
+        // A capture of `n` samples whose lane 0 carries `count` short low
+        // pulses at the given stride, starting at `first`. Nothing here needs
+        // a protocol: the laws under test are about WHO COUNTS, and a count
+        // is exercised most honestly by a predicate we can evaluate by hand.
+        private static uint[] Pulses(int n, int first, int stride, int count)
+        {
+            var w = new uint[n];
+            for (int i = 0; i < n; i++) w[i] = 1u;          // idle high
+            for (int k = 0; k < count; k++)
+            {
+                int at = first + k * stride;
+                if (at >= 0 && at < n) w[at] = 0u;
+            }
+            return w;
+        }
+
+        public static void Run()
+        {
+            // ---- 1. the two intervals are the SAME interval ----------------
+            // Everything below rests on this: rows are filtered by
+            // DecodeWindow.Owns and counts by DecoderResult.CountsSample. If
+            // the two disagreed at an endpoint, an event on that boundary
+            // would be counted by nobody or by both, which is the bug wearing
+            // a different hat.
+            var win = new DecodeWindow(1000L, 3000L, 1500L, 2500L, 0);
+            var probe = new DecoderResult();
+            probe.RestrictCountsTo(1500L - 1000L, 2500L - 1000L);   // slice-local
+            bool agree = true;
+            for (long abs = 1000L; abs < 3000L; abs++)
+            {
+                if (win.Owns(abs) != probe.CountsSample(abs - 1000L)) { agree = false; break; }
+            }
+            SelfTest.Check(agree,
+                "R713 the count filter and the row filter are the same half-open "
+                + "interval, sample for sample across the whole slice");
+            SelfTest.Check(win.Owns(1500L) && probe.CountsSample(500L)
+                && !win.Owns(2500L) && !probe.CountsSample(1500L),
+                "R713 [OwnedStart, OwnedEnd): the first owned sample is in and "
+                + "the first sample of the NEXT window is out, in both filters");
+
+            // ---- 2. an unrestricted decode counts everything ---------------
+            // The single-window path must be what it always was. A fresh
+            // result answers yes to every sample a capture can hold.
+            var open = new DecoderResult();
+            SelfTest.Check(open.CountsEverySample
+                && open.CountsSample(0L) && open.CountsSample(262143L)
+                && open.CountsSample(long.MaxValue - 1L),
+                "R713 an unrestricted result counts every sample, so a decode "
+                + "that was never windowed is unchanged");
+            var cfg = new DecoderConfig();
+            SelfTest.Check(cfg.CountsEverySample
+                && cfg.CountedOwnedStart == long.MinValue
+                && cfg.CountedOwnedEnd == long.MaxValue,
+                "R713 and so does a fresh config, which is what the "
+                + "plan.Count <= 1 short-circuit hands the decoder");
+            cfg.RestrictCountsTo(10L, 20L);
+            SelfTest.Check(!cfg.CountsEverySample && cfg.CountedOwnedStart == 10L,
+                "R713 a restricted config says so");
+            cfg.CountEverySample();
+            SelfTest.Check(cfg.CountsEverySample,
+                "R713 and the merge can give it back — a config outlives the "
+                + "merge, so an inherited range would under-count the next pass");
+
+            // ---- 3. THE DEFECT, on a real decoder --------------------------
+            // 4,000 samples, a seam at 2,000, two windows that overlap by 400
+            // samples around it. Window A owns [0, 2000), window B owns
+            // [2000, 4000) — the tiling the planner produces.
+            const int N = 4000;
+            uint[] words = Pulses(N, 100, 500, 8);
+            var whole = new LogicCapture(words, 1000000.0, 2)
+            {
+                SegmentLength = 0,
+                SegmentOffset = 0,
+                SegmentStarts = new int[] { 2000 }
+            };
+            var spi = new SpiDecoder();
+            var map = new DecoderConfig();
+            map.MapPin(SpiDecoder.SclkPin, 0);
+            map.MapPin(SpiDecoder.MosiPin, 1);
+
+            // The whole record, decoded once: the truth every window split
+            // must reproduce.
+            DecoderResult once = spi.Decode(whole, map);
+            long seamsOnce = CountOf(once, "discontinuity boundary");
+            SelfTest.Check(seamsOnce == 1L,
+                "R713 the undivided record reports its ONE seam once",
+                "seams " + seamsOnce);
+
+            // Now the same record as two overlapping windows. Both slices
+            // contain the seam at 2,000: A is [0, 2400) and B is [1600, 4000).
+            long a = SeamsSeenBy(spi, map, words, 0, 2400, 0, 2000);
+            long b = SeamsSeenBy(spi, map, words, 1600, 4000, 2000, 4000);
+            SelfTest.Check(a + b == 1L,
+                "R713 the seam inside the guard overlap is counted ONCE across "
+                + "the two windows that both decoded it — before this round the "
+                + "same two windows returned 1 + 1 and the merge printed 2",
+                "A " + a + " + B " + b);
+            SelfTest.Check(a == 0L && b == 1L,
+                "R713 and the counter is the window that OWNS the seam sample — "
+                + "window A sees sample 2,000 FIRST (its slice runs to 2,400) but "
+                + "owns [0, 2,000), so B counts it; first sight is not ownership",
+                "A " + a + " + B " + b);
+
+            // Unfiltered, the same two slices really do both see it — without
+            // this the law above could pass because the seam vanished.
+            long aRaw = SeamsSeenBy(spi, map, words, 0, 2400, long.MinValue, long.MaxValue);
+            long bRaw = SeamsSeenBy(spi, map, words, 1600, 4000, long.MinValue, long.MaxValue);
+            SelfTest.Check(aRaw == 1L && bRaw == 1L && aRaw + bRaw == 2L,
+                "R713 CONTROL: both windows DO decode the overlap, so the sum "
+                + "without ownership is 2 — the defect is real and the filter "
+                + "is what removes it, not a slice that stopped seeing the seam",
+                "A " + aRaw + " + B " + bRaw);
+
+            // ---- 4. B/MIN-4: a refused Plus is no longer invisible ---------
+            var two = new CountedWarning(new string[] { "x ", " y ", " z" },
+                new long[] { 1L, 2L });
+            var alsoTwo = new CountedWarning(new string[] { "x ", " y ", " z" },
+                new long[] { 10L, 20L });
+            CountedWarning good = two.Plus(alsoTwo);
+            SelfTest.Check(!good.PlusRefused && good.Counts[0] == 11L && good.Counts[1] == 22L,
+                "R713 a matching shape adds, element by element, and reports no refusal");
+            var one = new CountedWarning(new string[] { "x ", " z" }, new long[] { 5L });
+            CountedWarning bad = two.Plus(one);
+            SelfTest.Check(bad.PlusRefused && bad.Counts[0] == 1L && bad.Counts[1] == 2L,
+                "R713 a mismatched shape still refuses rather than throwing — a "
+                + "decode must not die of a warning — but it now SAYS it refused, "
+                + "so a merge cannot drop a window's counts and print a confident "
+                + "number anyway");
+            CountedWarning nulled = two.Plus(null);
+            SelfTest.Check(nulled.PlusRefused && nulled.Counts.Length == 2
+                && nulled.Counts[0] == 1L && nulled.Counts[1] == 2L,
+                "R713 a null addend is refused the same way, and the running "
+                + "total it was added to comes back untouched",
+                "counts " + nulled.Counts.Length);
+
+            // ---- 5. B/M-2: the UART frame refused at a segment end ---------
+            // 115,200 baud at 1 MS/s is 8.68 samples per bit; a 10-bit frame
+            // needs ~87. Put a start bit so close to the end of the record
+            // that its stop centre lies past it: the walk must refuse it (it
+            // always did) and now must also COUNT it.
+            int nU = 1200;
+            var u = new uint[nU];
+            for (int i = 0; i < nU; i++) u[i] = 1u;
+            MarkFrame(u, 100, 8.68, 0x41);          // a whole 'A', far from the end
+            MarkFrame(u, 1160, 8.68, 0x42);         // a 'B' the record cuts short
+            var uCap = new LogicCapture(u, 1000000.0, 1)
+            {
+                SegmentLength = 0,
+                SegmentOffset = 0,
+                SegmentStarts = new int[0]
+            };
+            UartFrameDrops drops;
+            System.Collections.Generic.List<UartByte> bytes =
+                UartBytes.Extract(uCap, 0, 115200, 8, 1, "none", null, out drops);
+            SelfTest.Check(drops.Count >= 1L,
+                "R713 the frame whose stop bit falls past the end of the record "
+                + "is COUNTED — before this round it took a silent `continue` and "
+                + "no channel in the window could see it",
+                "dropped " + drops.Count + ", decoded " + bytes.Count);
+            SelfTest.Check(drops.FirstStartSample >= 1100L && drops.FirstStartSample < 1200L,
+                "R713 the refusal is anchored at the frame's START BIT — the same "
+                + "sample the row merge would have used to decide who owns the "
+                + "byte it would have become",
+                "first at " + drops.FirstStartSample);
+            SelfTest.Check(bytes.Count >= 1,
+                "R713 and the complete frame earlier in the record still decodes: "
+                + "the refusal counts what was lost, it does not lose more",
+                "decoded " + bytes.Count);
+
+            // The sentence a reader actually sees, and its ownership filter.
+            var spoken = new DecoderResult();
+            UartBytes.AddFrameDropWarning(spoken, 3, drops);
+            SelfTest.Check(spoken.CountedWarnings.Count == 1
+                && spoken.Warnings.Count == 1
+                && spoken.Warnings[0].IndexOf("UART D3", StringComparison.Ordinal) >= 0
+                && spoken.Warnings[0].IndexOf("PAST the end", StringComparison.Ordinal) >= 0,
+                "R713 the drop is reported through the COUNTED channel, so two "
+                + "windows' refusals add instead of overwriting each other",
+                spoken.Warnings.Count > 0 ? spoken.Warnings[0].Substring(0,
+                    Math.Min(70, spoken.Warnings[0].Length)) : "(none)");
+            var quiet = new DecoderResult();
+            UartBytes.AddFrameDropWarning(quiet, 3, new UartFrameDrops());
+            SelfTest.Check(quiet.Warnings.Count == 0 && quiet.CountedWarnings.Count == 0,
+                "R713 a capture that refused nothing says nothing — the warning "
+                + "appears only when there is something to report");
+
+            // The owner filter on the drop itself: the same record, decoded as
+            // a window that does NOT own the tail, must not count the tail.
+            var disowner = new DecoderResult();
+            disowner.RestrictCountsTo(0L, 1000L);
+            UartFrameDrops notMine;
+            UartBytes.Extract(uCap, 0, 115200, 8, 1, "none", disowner, out notMine);
+            SelfTest.Check(notMine.Count == 0L,
+                "R713 a window that does not own the tail does not count the "
+                + "tail's refusal, so two windows sharing a guard report it once",
+                "counted " + notMine.Count);
+        }
+
+        /// <summary>Drive one planner window: slice [start, end), tell the
+        /// decoder it owns [ownedStart, ownedEnd) in ABSOLUTE samples, and
+        /// return how many seams it counted.</summary>
+        private static long SeamsSeenBy(SpiDecoder spi, DecoderConfig map, uint[] words,
+            int start, int end, long ownedStart, long ownedEnd)
+        {
+            var slice = new uint[end - start];
+            Array.Copy(words, start, slice, 0, end - start);
+            var seams = new System.Collections.Generic.List<int>();
+            if (2000 > start && 2000 < end) seams.Add(2000 - start);
+            var cap = new LogicCapture(slice, 1000000.0, 2)
+            {
+                SegmentLength = 0,
+                SegmentOffset = 0,
+                SegmentStarts = seams.ToArray()
+            };
+            if (ownedStart == long.MinValue) map.CountEverySample();
+            else map.RestrictCountsTo(ownedStart - start, ownedEnd - start);
+            DecoderResult r = spi.Decode(cap, map);
+            map.CountEverySample();
+            return CountOf(r, "discontinuity boundary");
+        }
+
+        /// <summary>The first count of the counted warning whose text contains
+        /// <paramref name="needle"/>, or 0 when it was not reported.</summary>
+        private static long CountOf(DecoderResult r, string needle)
+        {
+            if (r == null) return 0L;
+            for (int i = 0; i < r.CountedWarnings.Count; i++)
+            {
+                if (r.CountedWarnings[i].Render().IndexOf(needle,
+                        StringComparison.Ordinal) >= 0)
+                {
+                    return r.CountedWarnings[i].Counts[0];
+                }
+            }
+            return 0L;
+        }
+
+        /// <summary>Write one 8N1 frame, LSB first, at the given start sample.
+        /// Samples past the end of the buffer are simply not written — which
+        /// is exactly the condition under test.</summary>
+        private static void MarkFrame(uint[] w, int start, double spb, int value)
+        {
+            Put(w, start, spb, 0, 0u);                         // start bit
+            for (int b = 0; b < 8; b++)
+            {
+                Put(w, start, spb, 1 + b, ((value >> b) & 1) == 1 ? 1u : 0u);
+            }
+            Put(w, start, spb, 9, 1u);                         // stop bit
+        }
+
+        private static void Put(uint[] w, int start, double spb, int bit, uint level)
+        {
+            int from = start + (int)Math.Floor(bit * spb);
+            int to = start + (int)Math.Floor((bit + 1) * spb);
+            for (int i = from; i < to && i < w.Length; i++)
+            {
+                if (i >= 0) w[i] = level;
+            }
+        }
+    }
+
 }

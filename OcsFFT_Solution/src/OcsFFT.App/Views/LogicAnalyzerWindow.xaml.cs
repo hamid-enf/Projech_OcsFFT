@@ -6668,6 +6668,9 @@ namespace Enf.OcsFFT.App.Views
             var countedSlot = new Dictionary<string, int>(StringComparer.Ordinal);
             var countedOrder = new List<string>();
             var perWindowCounted = new Dictionary<string, bool>(StringComparer.Ordinal);
+            // R713 (B/MIN-4): refusals by CountedWarning.Plus, which used to
+            // be unobservable. Reported below rather than swallowed.
+            int countedShapeRefusals = 0;
             // R626: negative findings ("could not measure X") and the evidence
             // that withdraws them. Evidence from ANY window retracts the
             // complaint from EVERY window, because the measurement describes
@@ -6690,8 +6693,32 @@ namespace Enf.OcsFFT.App.Views
                 if (win.OwnedLength <= 0L) continue;
                 LogicCapture slice = SliceCapture(capture, win.Start, win.End, buffers);
                 if (slice == null) continue;
+                // R713 (v2 audit B/M-1): TELL THE DECODER WHICH SAMPLES THIS
+                // WINDOW WILL KEEP.
+                //
+                // Rows, annotations and bit guides below are filtered by
+                // win.Owns(startSample), so a transaction decoded twice --
+                // once by each window sharing the guard overlap -- is shown
+                // once. Counted warnings had no such filter: both windows
+                // counted what they found in the overlap and the sum below
+                // added them, so a capture with one 131,072-sample guard
+                // reported two sampling-edge collisions where the wire had
+                // one. Filtering here is impossible, because a count arrives
+                // as a total with no sample attached. So the ownership range
+                // travels the other way -- into the decoder, which anchors
+                // each event and counts only the ones this window owns.
+                //
+                // The range is SLICE-LOCAL: the decoder's sample 0 is
+                // win.Start. Owns() is [OwnedStart, OwnedEnd), the same
+                // half-open interval used for rows, so the two agree by
+                // construction and no event is owned twice or not at all.
+                config.RestrictCountsTo(win.OwnedStart - win.Start, win.OwnedEnd - win.Start);
                 DecoderResult part = InvokeDecoder(decoder, parallel, liveSpi, slice,
                     config, availableLanes);
+                // Restore immediately: this config object belongs to the
+                // caller and outlives the merge. A later unwindowed decode
+                // that inherited a window's range would under-count silently.
+                config.CountEverySample();
                 windowsRun++;
                 if (part == null) continue;
                 if (part.Error != null && merged.Error == null) merged.Error = part.Error;
@@ -6711,7 +6738,17 @@ namespace Enf.OcsFFT.App.Views
                     CountedWarning running;
                     if (countedTotals.TryGetValue(cw.Identity, out running))
                     {
-                        countedTotals[cw.Identity] = running.Plus(cw);
+                        CountedWarning sum = running.Plus(cw);
+                        // R713 (v2 audit B/MIN-4): Plus() refuses a shape it
+                        // cannot add and returns the running total unchanged.
+                        // Two warnings sharing an Identity have the same
+                        // count arity by construction, so this is
+                        // unreachable -- which is exactly why it must not
+                        // stay silent if it ever happens: the merge would be
+                        // dropping a window's counts and still printing a
+                        // confident number.
+                        if (sum.PlusRefused) countedShapeRefusals++;
+                        countedTotals[cw.Identity] = sum;
                     }
                     else
                     {
@@ -6797,6 +6834,19 @@ namespace Enf.OcsFFT.App.Views
                 CountedWarning total = countedTotals[countedOrder[i]];
                 merged.CountedWarnings.Add(total);
                 merged.Warnings[countedSlot[countedOrder[i]]] = total.Render();
+            }
+            // R713 (B/MIN-4): if the impossible happened, the totals above
+            // are under-counted and the reader is entitled to know which way
+            // the error runs.
+            if (countedShapeRefusals > 0)
+            {
+                merged.Warnings.Add("Decode merge: " + countedShapeRefusals.ToString(
+                        CultureInfo.InvariantCulture)
+                    + " counted warning(s) could not be added across windows because two "
+                    + "windows reported the same condition with a different number of "
+                    + "figures. The totals above are therefore LOW -- they omit those "
+                    + "windows' counts. This indicates a decoder bug, not a property of "
+                    + "the capture; please report it with the capture settings.");
             }
             for (int i = 0; i < measuredOrder.Count; i++)
             {

@@ -281,20 +281,56 @@ contains("firmware/enf/enf_sdram.ld", "outside every region the Cube MPU_Config 
 at(PLANNER, 286, "DefaultWindowSamples = 1 << 20", "B the window is 1<<20 at :286")
 at(PLANNER, 298, "DefaultGuardSamples = 1 << 16", "B the guard is 1<<16 at :298")
 at(PLANNER, 303, "DefaultMaxWindows = 4096", "B the window budget is 4096 at :303")
-contains(IDEC, "if (other == null || other.Counts.Length != Counts.Length) return this;",
-         "B/MIN-4 Plus() returns this on a shape mismatch")
-at(LAWIN, 6768, "if (!win.Owns(startSample)) continue;",
-   "B/M-1 rows ARE ownership-filtered at :6768")
-merge = "\n".join(lines(LAWIN)[6700:6724])
-check("B/M-1 the counted-warning merge has no ownership term",
-      "running.Plus(cw)" in merge and "Owns(" not in merge,
-      "the merge no longer matches the finding")
-at(UART, 271, "if (incomplete) { s = segmentEnd; idleRun = -1; continue; }",
-   "B/M-2 the data-bit drop is silent at :271")
-at(UART, 290, "if (!stopComplete) { s = segmentEnd; idleRun = -1; continue; }",
-   "B/M-2 the stop-bit drop is silent at :290")
-at(SPI, 369, "return periodCount < 4 ? 0.0 : shortestPeriod;",
-   "B the >=4-period floor is at :369")
+# R713 FLIPPED (was: `contains(IDEC, "if (other == null || other.Counts.Length
+# != Counts.Length) return this;")` asserting the DEFECT). The finding was
+# upheld and fixed: Plus() still refuses rather than throwing, but the refusal
+# is now observable through PlusRefused.
+contains(IDEC, "PlusRefused = true;",
+         "B/MIN-4 FIXED by R713: Plus() records the refusal")
+check("B/MIN-4 CONTROL: the silent early return is gone",
+      "if (other == null || other.Counts.Length != Counts.Length) return this;"
+      not in (read(IDEC) or ""),
+      "the one-line swallow is back in IDecoder.cs")
+at(LAWIN, 6805, "if (!win.Owns(startSample)) continue;",
+   "B/M-1 rows ARE ownership-filtered at :6805 (:6768 before R713)")
+# R713 FLIPPED (was: `"running.Plus(cw)" in merge and "Owns(" not in merge`
+# over lines 6700-6724, asserting the DEFECT -- the merge summed every
+# window's counts with no ownership term). Queue item 5 fixed it: a count
+# cannot be filtered at the merge because it arrives as a total with no
+# sample attached, so the ownership range travels INTO the decoder instead.
+_lawin = read(LAWIN) or ""
+check("B/M-1 FIXED by R713: the merge hands each window its ownership range",
+      "config.RestrictCountsTo(win.OwnedStart - win.Start, win.OwnedEnd - win.Start);"
+      in _lawin,
+      "the merge no longer scopes the decoder's counting")
+check("B/M-1 FIXED by R713: and takes it back, so no later pass inherits it",
+      "config.CountEverySample();" in _lawin)
+check("B/M-1 CONTROL: the sum is still a sum — the fix changed WHO counts, "
+      "not how counts combine",
+      "running.Plus(cw)" in _lawin or "Plus(cw)" in _lawin,
+      "the counted channel stopped adding altogether")
+# R713 FLIPPED (was: `at(UART, 271, "if (incomplete) { s = segmentEnd;
+# idleRun = -1; continue; }")` and `at(UART, 290, "if (!stopComplete) { ... }")`,
+# asserting the DEFECT -- both drops took a bare `continue` with no counter).
+# Queue item 6 fixed it. The REFUSAL is still correct and still happens; what
+# changed is that it is now counted and reported.
+_uart = read(UART) or ""
+check("B/M-2 FIXED by R713: every segment-end refusal is noted",
+      _uart.count("drops.Note(start);") == 4,
+      "found %d of the 4 noted refusals" % _uart.count("drops.Note(start);"))
+check("B/M-2 FIXED by R713: the data-bit drop (the report's :271) is counted",
+      "// R713 (B/M-2): a DATA bit would have to be sampled past" in _uart)
+check("B/M-2 FIXED by R713: the stop-bit drop (the report's :290) is counted",
+      "// is the report's :290 -- the one whose tail a sibling" in _uart)
+check("B/M-2 CONTROL: neither silent one-liner survives",
+      "if (incomplete) { s = segmentEnd; idleRun = -1; continue; }" not in _uart
+      and "if (!stopComplete) { s = segmentEnd; idleRun = -1; continue; }" not in _uart,
+      "a bare continue is back in the UART walk")
+check("B/M-2 CONTROL: and the refusal itself is unchanged — the walk still "
+      "jumps to the segment end rather than sampling across the boundary",
+      _uart.count("s = segmentEnd; idleRun = -1; continue;") == 4)
+at(SPI, 383, "return periodCount < 4 ? 0.0 : shortestPeriod;",
+   "B the >=4-period floor is at :383 (:369 before R713)")
 pyramid = 0
 sigdir = os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/Signals")
 for dirpath, _dirs, files in os.walk(sigdir):
@@ -324,16 +360,16 @@ check("C/C1 control: the inline clamp the report cited is gone",
       "_lastFrameSamples > 0" not in (read(LIVEREC) or "x"),
       "an inline re-spelling of the clamp is back, so the screen's copy "
       "can drift from the slice again")
-at(LAWIN, 7004, "widen the decode span to reach the rest",
-   "C/C1 remedy 1 names the span at :7004 (:6973 before R712)")
-at(LAWIN, 7054, "narrow the decode span for a faster live refresh",
-   "C/C1 remedy 2 names the span at :7054 (:7023 before R712)")
+at(LAWIN, 7054, "widen the decode span to reach the rest",
+   "C/C1 remedy 1 names the span at :7054 (:7004 before R713)")
+at(LAWIN, 7104, "narrow the decode span for a faster live refresh",
+   "C/C1 remedy 2 names the span at :7104 (:7054 before R713)")
 at(LAWIN, 5476, "decode is NOT capped", "C/C1 claim 3 is at :5476")
 at(LANECHART, 303, "BandBoxBudget = 240", "C/M1 the band budget is 240 at :303")
 contains(BANDPOL, "limited.Add(bands[(int)((long)i * bands.Count / budget)]);",
          "C/M1 Limit() is a uniform subsample")
-at(LAWIN, 8325, "applyStartMs",
-   "C/M3 _lastDecodeMs is UI assembly time at :8325 (:8294 before R712)")
+at(LAWIN, 8375, "applyStartMs",
+   "C/M3 _lastDecodeMs is UI assembly time at :8375 (:8325 before R713)")
 at(LANECHART, 127, "FastPoolThreshold = 65536", "C/M4 the threshold is 65536 at :127")
 at(LANECHART, 1705, "_laneEdges[lane].Clear();", "C/M4 the edge list is cleared at :1705")
 chart = read(LANECHART)
@@ -342,8 +378,8 @@ reads = re.findall(r"_laneEdges\[[^\]]+\]\s*(?!\.Clear|\.Add|;)", chart)
 check("C/M4 _laneEdges is still write-only (8 code references, no consumer)",
       len(refs) == 10,   # 8 code + 2 comments
       "found %d references" % len(refs))
-at(LAWIN, 9998, "AutoResumeMaxSamples = 2000000",
-   "C/section 1 AutoResumeMaxSamples is declared at :9998 (:9967 before R712)")
+at(LAWIN, 10048, "AutoResumeMaxSamples = 2000000",
+   "C/section 1 AutoResumeMaxSamples is declared at :10048 (:9998 before R713)")
 check("C/section 1 AutoResumeMaxSamples is read exactly once",
       read(LAWIN).count("AutoResumeMaxSamples") == 3,   # decl + read + message
       "found %d mentions" % read(LAWIN).count("AutoResumeMaxSamples"))

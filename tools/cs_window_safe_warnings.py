@@ -34,6 +34,16 @@ ALLOWED = {
             "in all of them",
         "LiveDecodeMaxRowsPerInstance":
             "a compile-time cap, identical in every window",
+        # R713 (v2 audit B/MIN-4)
+        "countedShapeRefusals":
+            "counted BY the merge loop and added to the MERGED result once, "
+            "after every window has been folded -- exactly the "
+            "guardLengthFrames shape above. There is no per-window rendering "
+            "of this sentence for a merge to distort, because DecodePlanned "
+            "is the outermost merge and its result is never itself a window. "
+            "It also cannot ride AddCountedWarning: it reports that the "
+            "counted channel REFUSED to add, so routing it through that same "
+            "channel would be the one case where it cannot be trusted",
     },
     "JtagDecoder.cs": {
         "MaxShiftBits":

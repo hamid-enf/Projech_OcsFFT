@@ -58,6 +58,50 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         }
     }
 
+    /// <summary>R713 (v2 audit B/M-2): the frames this extraction REFUSED
+    /// because their sampling points fall past the end of the segment they
+    /// started in.
+    ///
+    /// <para>The refusal itself is right and must stay: a stop centre on the
+    /// far side of a gap is not an observation, and sampling it would invent
+    /// a byte out of a discontinuity. What was wrong is that it happened in
+    /// silence -- no counter, no warning, and the R603 guard notice cannot
+    /// see it either, because that notice is fed only by owned, COMPLETED
+    /// rows. A frame that produced no row is invisible to every channel the
+    /// window has. Meanwhile the sibling decode window, whose slice extends
+    /// past this boundary, can re-frame the same tail into a byte that IS
+    /// owned and displayed -- so the same capture shows a different byte
+    /// count depending on where it was cut.</para></summary>
+    public sealed class UartFrameDrops
+    {
+        /// <summary>Frames that started inside a segment and needed a sample
+        /// past its end. Each is one byte the reader will never see here.</summary>
+        public long Count { get; private set; }
+        /// <summary>The start-bit sample of the first refused frame, or -1.</summary>
+        public long FirstStartSample { get; private set; }
+        /// <summary>The start-bit sample of the last refused frame, or -1.</summary>
+        public long LastStartSample { get; private set; }
+
+        public UartFrameDrops()
+        {
+            FirstStartSample = -1;
+            LastStartSample = -1;
+        }
+
+        /// <summary>Record one refusal, anchored at the frame's start bit --
+        /// the same sample the row merge would have used to decide which
+        /// window owns the byte this frame would have become.</summary>
+        public void Note(long startSample)
+        {
+            Count++;
+            if (FirstStartSample < 0) FirstStartSample = startSample;
+            LastStartSample = startSample;
+        }
+
+        /// <summary>True when at least one frame was refused.</summary>
+        public bool Any { get { return Count > 0; } }
+    }
+
     /// <summary>The shared UART extraction core (the UartDecoder algorithm,
     /// item-based).</summary>
     public static class UartBytes
@@ -100,7 +144,22 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         public static List<UartByte> Extract(LogicCapture capture, int lane,
             long baud, int dataBits, int stopBits, string parity)
         {
-            return ExtractCore(capture, lane, baud, dataBits, stopBits, parity, true);
+            UartFrameDrops ignored;
+            return ExtractCore(capture, lane, baud, dataBits, stopBits, parity, true,
+                null, out ignored);
+        }
+
+        /// <summary>R713 (v2 audit B/M-2): the same extraction, and the count
+        /// of frames it had to refuse at a segment end. <paramref name="owner"/>
+        /// may be null; when it is a decode result, only refusals the calling
+        /// window OWNS are counted, so the guard overlap is not counted
+        /// twice.</summary>
+        public static List<UartByte> Extract(LogicCapture capture, int lane,
+            long baud, int dataBits, int stopBits, string parity,
+            DecoderResult owner, out UartFrameDrops drops)
+        {
+            return ExtractCore(capture, lane, baud, dataBits, stopBits, parity, true,
+                owner, out drops);
         }
 
         // Only a caller that independently requires an observed break in the
@@ -109,12 +168,25 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         internal static List<UartByte> ExtractForBreakDelimitedProtocol(LogicCapture capture,
             int lane, long baud, int dataBits, int stopBits, string parity)
         {
-            return ExtractCore(capture, lane, baud, dataBits, stopBits, parity, false);
+            UartFrameDrops ignored;
+            return ExtractCore(capture, lane, baud, dataBits, stopBits, parity, false,
+                null, out ignored);
+        }
+
+        /// <summary>R713: the break-delimited door, with the refusal count.</summary>
+        internal static List<UartByte> ExtractForBreakDelimitedProtocol(LogicCapture capture,
+            int lane, long baud, int dataBits, int stopBits, string parity,
+            DecoderResult owner, out UartFrameDrops drops)
+        {
+            return ExtractCore(capture, lane, baud, dataBits, stopBits, parity, false,
+                owner, out drops);
         }
 
         private static List<UartByte> ExtractCore(LogicCapture capture, int lane,
-            long baud, int dataBits, int stopBits, string parity, bool requireIdleAfterGap)
+            long baud, int dataBits, int stopBits, string parity, bool requireIdleAfterGap,
+            DecoderResult owner, out UartFrameDrops drops)
         {
+            drops = new UartFrameDrops();
             if (capture == null) throw new ArgumentNullException("capture");
             if (lane < 0 || lane >= capture.LaneCount)
             {
@@ -253,7 +325,14 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
                 // Centre of the start bit; if it is high this was a glitch.
                 long centre = (long)Math.Floor(start + 0.5 * spb + 0.5);
-                if (centre >= segmentEnd) { s = segmentEnd; idleRun = -1; continue; }
+                // R713 (B/M-2): the start bit's own centre is past the end of
+                // this segment. The frame is refused -- rightly -- and now it
+                // is also COUNTED, anchored at its start bit.
+                if (centre >= segmentEnd)
+                {
+                    if (owner == null || owner.CountsSample(start)) drops.Note(start);
+                    s = segmentEnd; idleRun = -1; continue;
+                }
                 if (capture.Level(lane, (int)centre) != 0)
                 {
                     s++;
@@ -268,13 +347,24 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     if (idx >= segmentEnd) { incomplete = true; break; }
                     if (SampleBit(capture, lane, idx, voteD, segmentStart, segmentEnd) == 1) value |= 1 << k;
                 }
-                if (incomplete) { s = segmentEnd; idleRun = -1; continue; }
+                if (incomplete)
+                {
+                    // R713 (B/M-2): a DATA bit would have to be sampled past
+                    // the segment end. This is the report's :271.
+                    if (owner == null || owner.CountsSample(start)) drops.Note(start);
+                    s = segmentEnd; idleRun = -1; continue;
+                }
 
                 int parityBit = -1;
                 if (hasParity)
                 {
                     long pidx = (long)Math.Floor(start + (1.5 + dataBits) * spb + 0.5);
-                    if (pidx >= segmentEnd) { s = segmentEnd; idleRun = -1; continue; }
+                    if (pidx >= segmentEnd)
+                    {
+                        // R713 (B/M-2): the PARITY bit falls past the end.
+                        if (owner == null || owner.CountsSample(start)) drops.Note(start);
+                        s = segmentEnd; idleRun = -1; continue;
+                    }
                     parityBit = SampleBit(capture, lane, pidx, voteD, segmentStart, segmentEnd);
                 }
 
@@ -287,7 +377,14 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     if (sidx >= segmentEnd) { stopComplete = false; break; }
                     if (SampleBit(capture, lane, sidx, voteD, segmentStart, segmentEnd) != 1) stopHigh = false;
                 }
-                if (!stopComplete) { s = segmentEnd; idleRun = -1; continue; }
+                if (!stopComplete)
+                {
+                    // R713 (B/M-2): the STOP centre falls past the end. This
+                    // is the report's :290 -- the one whose tail a sibling
+                    // window can re-frame into a phantom byte.
+                    if (owner == null || owner.CountsSample(start)) drops.Note(start);
+                    s = segmentEnd; idleRun = -1; continue;
+                }
 
                 double frameEnd = start
                     + (1 + dataBits + (hasParity ? 1 : 0) + stopBits) * spb;
@@ -352,6 +449,33 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// <summary>Warn once per result when a UART-based protocol has
         /// missing samples. A later falling edge cannot by itself prove that
         /// the preceding line state was a real idle/stop bit.</summary>
+        /// <summary>R713 (v2 audit B/M-2): say what was refused.
+        ///
+        /// <para>A COUNTED warning, because the quantity adds across merged
+        /// decode windows -- and because each refusal is anchored at its
+        /// start bit, the window that would have owned the byte is the only
+        /// one that counts it.</para></summary>
+        internal static void AddFrameDropWarning(DecoderResult result, int lane,
+            UartFrameDrops drops)
+        {
+            if (result == null || drops == null || !drops.Any) return;
+            result.AddCountedWarning(
+                new string[]
+                {
+                    "UART D" + lane.ToString(CultureInfo.InvariantCulture) + ": ",
+                    " frame(s) began inside the capture but needed a sample PAST the end "
+                        + "of their segment (the record's end, or a gap), so they are not "
+                        + "decoded and produce no row. Sampling across that boundary would "
+                        + "invent a byte, so the refusal stands -- but the bytes are missing "
+                        + "from this listing, and a decode window cut elsewhere can re-frame "
+                        + "the same tail into a byte that IS shown. The first begins at "
+                        + "sample ",
+                    ". Widen the capture past the last frame, or compare the two windows "
+                        + "before trusting a byte at a boundary."
+                },
+                new long[] { drops.Count, drops.FirstStartSample });
+        }
+
         internal static void AddDiscontinuityWarning(LogicCapture capture, DecoderResult result)
         {
             if (capture == null || result == null) return;

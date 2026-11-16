@@ -109,6 +109,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (capture == null) throw new ArgumentNullException("capture");
             var result = new DecoderResult();
             if (config == null) config = new DecoderConfig();
+            // R713 (v2 audit B/M-1): the window that asked for this decode
+            // says which samples of the slice it will KEEP. Everything this
+            // decoder counts is anchored to a sample and counted only if
+            // that sample is owned, so the overlap two windows share is
+            // counted once. The default owns everything.
+            result.RestrictCountsTo(config.CountedOwnedStart, config.CountedOwnedEnd);
 
             int? sclk = config.LaneOf(SclkPin);
             if (sclk == null)
@@ -233,9 +239,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
             int[] seams = LogicFilter.BuildSeamIndexArray(n, capture.SegmentLength,
                 capture.SegmentOffset, capture.SegmentStarts);
-            if (seams.Length > 0)
+            // R713: a seam inside the guard overlap belongs to one window,
+            // not to both. The walk below still RESPECTS every seam in the
+            // slice -- only the reported count is ownership-filtered.
+            long ownedSeams = 0;
+            for (int si = 0; si < seams.Length; si++)
             {
-                result.AddCountedWarning("SPI capture has ", seams.Length,
+                if (result.CountsSample(seams[si])) ownedSeams++;
+            }
+            if (ownedSeams > 0)
+            {
+                result.AddCountedWarning("SPI capture has ", ownedSeams,
                     " discontinuity boundary/boundaries. Partial words are discarded; "
                     + (cs != null
                         ? "if CS is active after a gap, decoding waits for CS to go idle before the next transaction. "
@@ -463,7 +477,14 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 if (end <= start) return;
                 if (!_latest)
                 {
-                    if (_count >= MaxBitCellAnnotationsPerLane) { _omitted++; return; }
+                    // R713: the omission is a fact about THIS cell, so it is
+                    // anchored where the cell starts -- the same sample the
+                    // merge would use to decide who owns its guide.
+                    if (_count >= MaxBitCellAnnotationsPerLane)
+                    {
+                        if (_result.CountsSample(start)) _omitted++;
+                        return;
+                    }
                     Emit(new BitCell { Start = start, End = end, Index = index, Value = value, Uncertain = uncertain });
                     _count++;
                     return;
@@ -472,7 +493,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 _ring[_next] = new BitCell { Start = start, End = end, Index = index, Value = value, Uncertain = uncertain };
                 _next = (_next + 1) % MaxBitCellAnnotationsPerLane;
                 if (_count < MaxBitCellAnnotationsPerLane) _count++;
-                else _omitted++;
+                else if (_result.CountsSample(start)) _omitted++;   // R713
             }
 
             private void Emit(BitCell cell)
@@ -558,6 +579,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             long longestTransactionWords = 0; // the longest CS-framed chunk seen
             long transactionsSeen = 0;        // CS assertions that framed at least one word
             double? transactionStart = null;
+            // R713: the SAMPLE a transaction started on. transactionStart is
+            // seconds, for the row; ownership is decided in samples, and a
+            // transaction is owned by the window that owns its FIRST sample
+            // -- exactly the rule the row merge already uses.
+            long transactionStartSample = -1;
 
             for (int i = 1; i < n; i++)
             {
@@ -573,11 +599,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     value = 0;
                     wordUncertain = false;
                     wordAlignmentUncertain = false;
-                    if (pendingBit) omittedBitAnnotations++;
+                    if (pendingBit && result.CountsSample(i)) omittedBitAnnotations++;   // R713
                     pendingBit = false;
                     pendingBitStart = -1;
                     launchStart = -1;
                     transactionStart = null; // never carry a CS identity over a gap
+                    // transactionStartSample is NOT cleared here: the seam
+                    // destroys the CS identity for framing, but the chunk
+                    // being walked really did start where it started, and
+                    // that is the anchor its count is owned by.
                     // R621 (§25.4 item 3) -- THE SEAM THAT ENDED THE DECODE.
                     //
                     // This used to set a latch, `unalignedWithoutCs`, that was
@@ -622,7 +652,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         // So: the walk continues and the bit guides keep
                         // being drawn; WORDS stop until a framing point
                         // exists, which without CS means not again.
-                        gapResumesWithoutCs++;
+                        if (result.CountsSample(i)) gapResumesWithoutCs++;   // R713
                         wordsUnframed = true;
                         alignmentUncertain = true;
                     }
@@ -656,7 +686,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 // absent CS and post-gap active CS remain unidentified.
                 bool asserted = cs != null && capture.Level(cs.Value, i - 1) != csActive
                     && capture.Level(cs.Value, i) == csActive;
-                if (asserted) transactionStart = i / fs;
+                if (asserted) { transactionStart = i / fs; transactionStartSample = i; }
                 // An assertion simultaneous with a clock has unknown order;
                 // the frame identity does not make its data trustworthy.
                 if (asserted && (rising || falling))
@@ -678,11 +708,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         if (launchEdge && pendingBitStart >= 0)
                             bitCells.Add(pendingBitStart, i, pendingBitIndex, pendingBitValue,
                                 pendingBitUncertain || deselectWithClock);
-                        else omittedBitAnnotations++;
+                        else if (result.CountsSample(i)) omittedBitAnnotations++;   // R713
                         pendingBit = false;
                     }
                     launchStart = -1;
-                    if (bitCount > 0)
+                    if (bitCount > 0 && result.CountsSample(i))   // R713
                     {
                         droppedPartialWords++;
                         droppedPartialBits += bitCount;
@@ -697,8 +727,16 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     // deselection, which is the only place SPI says a
                     // transfer is over. Bank its length and start the
                     // next one empty.
-                    if (transactionWords > 0) transactionsSeen++;
+                    // R713: banked only by the window that owns where it
+                    // BEGAN. A transaction straddling the guard overlap is
+                    // decoded whole by both windows and counted by one.
+                    if (transactionWords > 0
+                        && result.CountsSample(transactionStartSample >= 0 ? transactionStartSample : i))
+                    {
+                        transactionsSeen++;
+                    }
                     transactionWords = 0;
+                    transactionStartSample = -1;
                     continue;
                 }
                 if (waitForCsIdle) continue;
@@ -714,7 +752,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     {
                         if (pendingBitStart >= 0)
                             bitCells.Add(pendingBitStart, i, pendingBitIndex, pendingBitValue, pendingBitUncertain);
-                        else omittedBitAnnotations++;
+                        else if (result.CountsSample(i)) omittedBitAnnotations++;   // R713
                         pendingBit = false;
                     }
                     launchStart = i;
@@ -726,7 +764,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 // and i. Their physical order cannot be recovered from the
                 // capture, even though the sampled level is retained.
                 bool transitionAtSample = capture.Level(lane, i - 1) != bit;
-                if (transitionAtSample) samplingTransitions++;
+                if (transitionAtSample && result.CountsSample(i)) samplingTransitions++;   // R713
                 wordUncertain |= transitionAtSample;
                 wordAlignmentUncertain |= alignmentUncertain;
                 if (bitCount == 0) start = i;
@@ -768,12 +806,18 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     // R621b: a word assembled from a phase the gap destroyed
                     // is not a hedged answer, it is a wrong one. Count it and
                     // say so; never show it as a byte.
-                    if (wordsUnframed) unframedWordsSuppressed++;
+                    // R713: a WORD's counts are anchored where the word
+                    // starts -- the same sample DecodeWindow.Owns() uses for
+                    // the row this word would have produced.
+                    if (wordsUnframed)
+                    {
+                        if (result.CountsSample(start)) unframedWordsSuppressed++;
+                    }
                     else if (wordsEmitted >= MaxDecodedWordsPerLane)
                     {
                         // R667 (A-PC-10): the budget is spent. Counted, not
                         // silently dropped and not sampled.
-                        wordsOverBudget++;
+                        if (result.CountsSample(start)) wordsOverBudget++;
                     }
                     else
                     {
@@ -800,11 +844,21 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     wordAlignmentUncertain = false;
                 }
             }
-            if (pendingBit) omittedBitAnnotations++;
+            // R713: the walk ended. A pending guide is anchored where its
+            // cell began; a chunk the capture cut short is anchored where
+            // the chunk began.
+            if (pendingBit && result.CountsSample(pendingBitStart >= 0 ? pendingBitStart : n - 1))
+            {
+                omittedBitAnnotations++;
+            }
             // R667 (A-PC-10): the last chunk has no deselection after it
             // when the capture simply ends mid-transfer. It still happened
             // and it still has a length.
-            if (transactionWords > 0) transactionsSeen++;
+            if (transactionWords > 0
+                && result.CountsSample(transactionStartSample >= 0 ? transactionStartSample : n - 1))
+            {
+                transactionsSeen++;
+            }
 
             // ---- R667 (A-PC-10): the long-chunk verdict ---------------
             if (wordsOverBudget > 0)

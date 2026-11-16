@@ -465,9 +465,20 @@ for title, old, new, expect in [
     ("the seam forgets to invalidate",
      "s = segmentStart + 1;\n                    idleRun = -1;",
      "s = segmentStart + 1;", "inval_seam"),
+    # R713 re-anchored. The mutation is unchanged in MEANING -- strip the
+    # invalidation from the incomplete-frame jump -- but queue item 6 expanded
+    # that one-liner into a block so the refusal could be counted, and
+    # `s = segmentEnd; idleRun = -1; continue;` is no longer unique on its own.
+    # Anchoring on the R713 comment above it keeps the mutant pointed at the
+    # DATA-BIT jump specifically.
+    # (was: "if (incomplete) { s = segmentEnd; idleRun = -1; continue; }")
     ("one incomplete-frame jump forgets",
-     "if (incomplete) { s = segmentEnd; idleRun = -1; continue; }",
-     "if (incomplete) { s = segmentEnd; continue; }", "inval_segend"),
+     "// the segment end. This is the report's :271.\n"
+     "                    if (owner == null || owner.CountsSample(start)) drops.Note(start);\n"
+     "                    s = segmentEnd; idleRun = -1; continue;",
+     "// the segment end. This is the report's :271.\n"
+     "                    if (owner == null || owner.CountsSample(start)) drops.Note(start);\n"
+     "                    s = segmentEnd; continue;", "inval_segend"),
     ("the counter starts KNOWN instead of unknown",
      "long idleRun = -1;", "long idleRun = 0;", "counter"),
     ("the recompute scans backwards, losing the early-out",

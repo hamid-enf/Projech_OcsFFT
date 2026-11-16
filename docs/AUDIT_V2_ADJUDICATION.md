@@ -56,9 +56,9 @@ Environment: gcc 12.2.0, Python 3.11, no .NET, no display, no board.
 
 | ID | Claim | Verdict |
 |---|---|---|
-| **B/M-1** | the windowed merge ownership-filters rows (`LogicAnalyzerWindow.xaml.cs:6768`) but sums **every** `CountedWarning` with no ownership term (`:6707-6723` → `CountedWarning.Plus`, `IDecoder.cs:445-451`), so anything counted inside the 131,072-sample guard overlap is counted twice | **CONFIRMED** |
-| **B/M-2** | a UART frame whose sampled stop-centre falls past its owner's slice is dropped with **no counter and no warning** (`UartBytes.cs:271`, `:290`), and the sibling window can re-frame the tail into a phantom byte that *is* owned and displayed | **CONFIRMED-IN-SOURCE** (both silent-drop paths verbatim; the phantom half is their harness, not re-run) |
-| **B/MIN-4** | `CountedWarning.Plus()` silently returns `this` on a shape mismatch | **CONFIRMED** |
+| **B/M-1** | the windowed merge ownership-filters rows (`LogicAnalyzerWindow.xaml.cs:6768` — *historical*, now `:6805`) but sums **every** `CountedWarning` with no ownership term (`:6707-6723` → `CountedWarning.Plus`, `IDecoder.cs:445-451` — both *historical*), so anything counted inside the 131,072-sample guard overlap is counted twice | **CONFIRMED — CLOSED BY R713** |
+| **B/M-2** | a UART frame whose sampled stop-centre falls past its owner's slice is dropped with **no counter and no warning** (`UartBytes.cs:271`, `:290` — both *historical*, now `:350` and `:380`), and the sibling window can re-frame the tail into a phantom byte that *is* owned and displayed | **CONFIRMED-IN-SOURCE — THE SILENCE CLOSED BY R713** (both silent-drop paths verbatim; the phantom half is their harness, not re-run) |
+| **B/MIN-4** | `CountedWarning.Plus()` silently returns `this` on a shape mismatch (`IDecoder.cs:445-451` — *historical*) | **CONFIRMED — CLOSED BY R713** (still refuses, no longer silent) |
 | **B/MIN-7** | `SeamSafeRows.EnforceAndReport` has exactly **one** production call site (`:8077`); the trigger paths are seam-safe only by an implicit decoder-walk invariant | **CONFIRMED** (4 other call sites are all self-test) |
 | **B/MIN-1,2,3,5,6** | retraction is capture-wide; the R603 notice sees only completed rows; `SamplesFor` quantises; the 8-samples/clock advisory is rate-dependent by construction; `transactionsSeen` also counts at record end | **ACCEPTED** |
 | **B §1.1** | decode is **rate-invariant on delivered samples** — identical rows at 2/5/10 MS/s | **ACCEPTED** (negative result; their strongest work) |
@@ -314,8 +314,8 @@ Ranked by (damage × certainty) ÷ cost. "Proves it" is the test that closes it.
 | **2** | **Latch the clock at quiesce** (A/C-2 Fix A) — measure against the latch instead of exempting quiesced reads | firmware | S | the port battery (285/285) + the R694 tests; their model says every wrong-sample count goes to 0 | **DONE R710** — battery 295/295 (§10) |
 | **3** | **Refuse the board's FFT readout when the peak sits in the DC pocket** (E/C1) | App, one guard | S | the probe of §5.2: every window that reported the pedestal must refuse, every sound one must not | **DONE R711** — 12 of the probe's 24 rows refuse, the other 12 print (§10) |
 | **4** | **Say `min(span, run)` on screen** (C/C1 stopgap) — name the run as a run before touching the clamp | App, strings | S | the coverage line stops contradicting itself | **DONE R712** — and the clamp is published from Core, not re-derived in the UI (§10) |
-| **5** | **Anchor counted warnings to a sample** (B/M-1) — keep only owned anchors in the merge | Core, moderate | M | a synthetic transaction straddling the overlap must merge to 1, not 2 | |
-| **6** | **Count the UART guard drop** (B/M-2) — the silent `continue` becomes a counted warning | Core, small | S | the dropped frame appears in the warning drawer instead of vanishing | |
+| **5** | **Anchor counted warnings to a sample** (B/M-1) — keep only owned anchors in the merge | Core, moderate | M | a synthetic transaction straddling the overlap must merge to 1, not 2 | **DONE R713** — the range travels into the decoder rather than being filtered at the merge; B/MIN-4 folded in (§10) |
+| **6** | **Count the UART guard drop** (B/M-2) — the silent `continue` becomes a counted warning | Core, small | S | the dropped frame appears in the warning drawer instead of vanishing | **DONE R713** — all four segment-end refusals, anchored at the start bit (§10) |
 | **7** | **Publish the band budget** (C/M1) — `chart shows 240 of N bands` | Charting + App | S | the headline stops implying the decoder found 1/N of the traffic | |
 | **8** | **Relabel `ms/pass`** (C/M3) as UI assembly, and fix its remedy | App, strings | XS | — | |
 | **9** | **Delete `_laneEdges` or fill it in the pooled path** (C/M4) | Charting | S | the safety comment stops citing a field with no reader | |
@@ -553,3 +553,98 @@ all closed — this round fixes the decode-coverage row; the `ms/pass` label is
 queue item 8 and the live-status line's own wording is untouched. The clamp
 still bites exactly as often as before: R712 makes it *visible*, not rarer.
 Making it rarer means stopping the seams, which is §5.1's A/C-1 — still open.
+
+### R713 — items 5 and 6 (Core, with one change in the App's merge)
+
+**B/M-1 — a counted warning is owned by exactly one window.** The merge already
+decided this question for rows: `if (!win.Owns(startSample)) continue;`. Every
+window decodes the guard overlap so a transaction straddling a boundary can be
+read whole, and exactly one window keeps the result. Counts had no such term,
+so an event inside the 131,072-sample overlap was added twice and the operator
+read a number the wire never produced.
+
+**Why the fix is not a filter at the merge.** A count arrives there as a total
+with no sample attached — `CountedWarning` carries invariant text and
+quantities, nothing positional — so the merge cannot tell an overlap event from
+an owned one. Carrying every occurrence's anchor out of the decoder would mean
+turning twelve counters into twelve lists. The cheaper and more honest shape is
+to send the question the other way: the window tells the decoder which samples
+it will keep, and the decoder — which *does* know where each event happened —
+counts only those.
+
+**What shipped:**
+
+* `DecoderConfig.RestrictCountsTo(start, end)` / `CountEverySample()` and
+  `DecoderResult.CountsSample(sample)`. The interval is the **same half-open
+  `[OwnedStart, OwnedEnd)`** `DecodeWindow.Owns` uses, so rows and counts cannot
+  disagree at a boundary. The default is "count everything", which is why the
+  `plan.Count <= 1` short-circuit is byte-identical to what it was — the law
+  R625 and R627 were held to, and held to again here;
+* the merge translates the window's range into **slice-local** coordinates
+  (`win.OwnedStart - win.Start`), hands it over, and **restores it immediately**
+  after the decode: the config belongs to the caller and outlives the merge, so
+  an inherited range would silently under-count a later pass;
+* every production producer of a counted warning adopts the range at its entry
+  point — SPI (8 of the 12 call sites), JTAG, Parallel bus, Manchester, LIN,
+  and now UART and Modbus. Each counted event is anchored at the sample the
+  merge would have used for the row it would have become: a word at its first
+  sample, a transaction at its CS assertion, a refused bit guide at its clock
+  edge, a seam at the seam.
+
+**B/M-2 — the UART guard drop is counted.** The shared walk refuses a frame
+whose sampling points fall past the end of its segment. *That refusal is
+right and is unchanged*: sampling across a gap would invent a byte out of
+readout dead time. What was wrong is that it happened in silence — no counter,
+no warning, and the R603 guard notice cannot see it either, because that notice
+is fed only by owned, completed rows. A frame that produced no row was
+invisible to every channel the window had.
+
+All four segment-end exits now record the refusal in a `UartFrameDrops` ledger,
+anchored at the **start bit** — the sample the row merge would have used to
+decide who owns the byte. It is reported through the *counted* channel, so two
+windows' refusals add rather than overwrite, and it is itself ownership-filtered
+so the overlap is not counted twice. UART, Modbus (RTU and ASCII) and LIN all
+ask for it; the old parameterless doors still exist for callers that do not.
+
+**B/MIN-4 — `Plus()` no longer refuses in silence.** Two warnings sharing an
+`Identity` have the same count arity by construction, so a shape mismatch is
+unreachable — which is exactly why it must not be invisible if it ever happens:
+the merge would be dropping a window's counts and still printing a confident
+number. It still does not throw (a decode must not die of a warning); it sets
+`PlusRefused`, and the merge says so and says which way the error runs — the
+totals are **low**.
+
+**The proof.** No .NET here, so `mirror_r713_counted_ownership.py` (A)
+transliterates the merge, the two ownership predicates, the SPI seam count and
+the UART frame geometry and runs them on the card's own fixtures; (B) reads the
+laws out of the real sources with comments stripped; and (C) **interprets the
+self-test card statement by statement** — it locates every `SelfTest.Check`,
+applies each mutation where it occurs, and evaluates all 19 conditions against
+the model. A condition it cannot parse is a failure, never a skip.
+
+Writing the card is what caught two errors in it: the window that owns sample
+2,000 is **B**, not the window that sees it first, and a `!x.Counts.Equals(null)`
+guard is a control that cannot fail.
+
+| the scenario | the model says |
+|---|---|
+| one seam at 2,000, windows `[0,2400)` owning `[0,2000)` and `[1600,4000)` owning `[2000,4000)` | both decode it — raw sum **2** (the defect) |
+| the same pair, ownership-filtered | **1** — and the counter is B |
+| every sample of the 400-sample overlap | owned exactly once: 0 double, 0 orphaned |
+| a 10-bit frame starting at 1,160 in a 1,200-sample record | refused, counted once, anchored at **1,160** |
+| a window owning `[0,1000)` | counts **0** of that refusal |
+
+**Gates.** Mirror **109/0** (17 source laws, 19 interpreted card assertions);
+ablation **20/20** — every mutation re-introducing a piece of the defect is
+caught *and named*; static battery **737 → 738**; 262 neighbour checks run,
+26 red, **all 26 red at HEAD too** (replayed by name in a detached worktree);
+`mirror_r709` re-anchored under the maintenance law — four anchors that pinned
+these very defects were **flipped** to assert the fix plus a control proving the
+old text is gone, six were honest line shifts — and is back at **121/0**;
+`mirror_r698`'s incomplete-frame mutant re-anchored (38/0).
+
+**Still open on these findings:** the *phantom byte* half of B/M-2 — that a
+sibling window re-frames the refused tail into a byte that **is** displayed —
+remains their harness's claim, not re-run here. R713 makes the loss visible on
+the window that suffers it; proving the phantom needs the two windows compared
+side by side, which is a bench observation.
