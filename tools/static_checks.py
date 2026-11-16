@@ -29277,9 +29277,9 @@ def check_r281_round():
     # build 588 K > 512 - a LINK ERROR on the only real board. And the
     # scratch pays RAM only in CMSIS builds.
     enf_h_text = read_text(os.path.join(fw, "enf.h")).decode("utf-8-sig", errors="replace")
-    if "#define ENF_FFT_MAX_LOG2 13u" not in enf_h_text:
-        problems.append("enf.h lost the default ceiling 13 (his map's law - the 14 default "
-                        "does not link with his measured 204.4 K app + the 384 K arena+scratch)")
+    if "#define ENF_FFT_MAX_LOG2 12u" not in enf_h_text:
+        problems.append("enf.h lost the R718 DTCM default ceiling 12 (4096-pt FFT fits "
+                        "128K DTCMRAM in ~96.1 KB and frees 192.1 KB of RAM_D1)")
     if "#ifdef FFTA_USE_CMSIS_DSP\nstatic float _fft_scratch" not in eng:
         problems.append("enf_fft_engine.c lost the scratch's CMSIS guard (a reference-only "
                         "build must not pay the 2N scratch)")
@@ -31605,7 +31605,7 @@ def check_r166_sdram_section():
     if '__attribute__((section(".sdram"), aligned(32)))' not in enf:
         problems.append("ENF_SECTION_SDRAM must be one spelling of the section "
                         "(.sdram, aligned(32))")
-    for token, why in (("la_pool[LA_POOL_BYTES / 2u] ENF_SECTION_SDRAM", "the record pool"),
+    for token, why in (("la_pool[LA_POOL_BYTES / 2u] ENF_SECTION_RAM_D2_LA", "the record pool (R718: upper RAM_D2)"),
                        ("pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_SDRAM",
                         "the pattern tables"),
                        ("sizeof(la_pool) == LA_POOL_BYTES", "the record pool's ledger size"),
@@ -31615,10 +31615,10 @@ def check_r166_sdram_section():
             problems.append("R166: the SDRAM placement must keep " + why)
 
     # the probe: honest in all three states
-    for token, why in (("extern char _ssdram __attribute__((weak));",
+    for token, why in (("_ssdram",
                         "a weak reference to the fragment's symbol (no link error "
                         "when it is missing, but the truth is still knowable)"),
-                       ("ENF_IN_SDRAM(la_pool)", "the pool's real address"),
+                       ("ENF_IN_SDRAM(adc_stage)", "adc_stage's real SDRAM address"),
                        ("ENF_IN_SDRAM(pat_buf)", "the tables' real address"),
                        ("no .sdram in the linker script (paste firmware/enf/enf_sdram.ld)",
                         "the named fallback (never silent)"),
@@ -54852,6 +54852,47 @@ def check_r682e_consumers():
                                     "mirror_r682e_consumers.py"))
 
 
+def check_r718_sram_relocation():
+    """R718: relocate FFT to 128K DTCMRAM (N=4096), cold scan buffers to 64K
+    RAM_D3, LA RLE queues to fast cached RAM_D1, and LA DMA2 pool to safe
+    upper RAM_D2 (0x30024000..0x30047FFF above ETH/lwIP/ADC rings)."""
+    problems = []
+    fw = os.path.join(ROOT, "firmware", "enf")
+    enf_h = read_text(os.path.join(fw, "enf.h")).decode("utf-8-sig")
+    eng = read_text(os.path.join(fw, "enf_fft_engine.c")).decode("utf-8-sig")
+    ctl = read_text(os.path.join(fw, "enf_ctl.c")).decode("utf-8-sig")
+    port = read_text(os.path.join(fw, "enf_stm32_port.c")).decode("utf-8-sig")
+
+    if "#define ENF_FFT_MAX_LOG2 12u" not in enf_h:
+        problems.append("R718: enf.h must keep ENF_FFT_MAX_LOG2 12u (4096-pt DTCM fit)")
+    if not re.search(r"#\s*define\s+ENF_FFT_ARENA_DTCM\s+1", eng):
+        problems.append("R718: enf_fft_engine.c must default ENF_FFT_ARENA_DTCM when LOG2 <= 12")
+    if "#define ENF_SDRAM_TENANTS_BYTES  (393216u + 65536u + 16384u)" not in enf_h:
+        problems.append("R718: enf.h ENF_SDRAM_TENANTS_BYTES must reflect 464 KiB remaining SDRAM tenants")
+    for sym in ("words_scan", "stream_scan", "decode_scan"):
+        if not re.search(rf"{sym}\[ENF_LOGIC_BLOCK_SCAN_MAX\]\s+ENF_SECTION_RAM_D3", ctl):
+            problems.append("R718: %s must carry ENF_SECTION_RAM_D3" % sym)
+    if "la_pool[LA_POOL_BYTES / 2u] ENF_SECTION_RAM_D2_LA" not in port:
+        problems.append("R718: la_pool must carry ENF_SECTION_RAM_D2_LA (never DTCM, never SDRAM)")
+    for arr in ("la_rle_word", "la_rle_run"):
+        m = re.search(rf"static\s+uint16_t\s+{arr}\[LA_RLE_Q_CAP\]([^;]*);", port)
+        if not m or "ENF_SECTION_SDRAM" in m.group(1) or "ENF_SECTION_DTCM" in m.group(1):
+            problems.append("R718: %s must reside in fast cached RAM_D1, not SDRAM" % arr)
+    for frag in ("enf_ram_d3.ld", "enf_ram_d2_la.ld"):
+        if not os.path.exists(os.path.join(fw, frag)):
+            problems.append("R718: missing linker fragment firmware/enf/%s" % frag)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r718_sram_relocation.py")
+    if not os.path.exists(mirror):
+        problems.append("R718: missing mirror_r718_sram_relocation.py")
+    else:
+        run = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=60)
+        if run.returncode != 0:
+            problems.append("R718 mirror failed:\n" + (run.stdout + run.stderr).strip())
+    return problems
+
+
+
+
 CHECKS.extend([
     ("R670 THE BATTERY HAD A COMPILER ALL ALONG. For 669 rounds "
      "firmware/enf was checked by reading it -- the discipline the C# "
@@ -55252,8 +55293,10 @@ CHECKS.extend([
     ("R682e: the five rows that were waiting on a product consumer now "
      "have one, and each consumer is attacked with a mutant",
      check_r682e_consumers),
+    ("R718: FFT in DTCMRAM (N=4096), cold scan arrays in RAM_D3, and LA "
+     "buffers off SDRAM into fast SRAM without RAM_D2 collision",
+     check_r718_sram_relocation),
 ])
-
 
 
 

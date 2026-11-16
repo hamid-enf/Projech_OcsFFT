@@ -1375,6 +1375,17 @@ int main(void)
               ENF_IN_SDRAM((void *)(uintptr_t)0x24000000u) == 0);
         check("r166: the macro never overflows on a real pointer",
               ENF_IN_SDRAM(fake_bank) == 0);
+        check("r718: upper RAM_D2 LA window starts at 0x30024000 (144 KiB) above ETH/lwIP/ADC rings",
+              ENF_IN_RAM_D2_LA((void *)(uintptr_t)0x30024000u) == 1
+              && ENF_IN_RAM_D2_LA((void *)(uintptr_t)0x30047FFFu) == 1
+              && ENF_IN_RAM_D2_LA((void *)(uintptr_t)0x30023FFFu) == 0
+              && ENF_IN_RAM_D2_LA((void *)(uintptr_t)0x30048000u) == 0);
+        check("r718: lower RAM_D2 (0x30000000..0x30023FFF) is reserved for ETH/lwIP/ADC",
+              ENF_IN_RAM_D2_RESERVED((void *)(uintptr_t)0x30000000u) == 1
+              && ENF_IN_RAM_D2_RESERVED((void *)(uintptr_t)0x30006000u) == 1
+              && ENF_IN_RAM_D2_RESERVED((void *)(uintptr_t)0x3000C000u) == 1
+              && ENF_IN_RAM_D2_RESERVED((void *)(uintptr_t)0x30023FFFu) == 1
+              && ENF_IN_RAM_D2_RESERVED((void *)(uintptr_t)0x30024000u) == 0);
     }
 
     /* ---- R184: silicon VREFINT measurement + non-intrusive streaming cache ---- */

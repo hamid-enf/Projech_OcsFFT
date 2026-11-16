@@ -3737,12 +3737,13 @@ static int16_t r662_counting_sample_fn(uint8_t ch, uint32_t n,
 static void r662_b12_pool_tests(void)
 {
     /* ---- 1. the pool total, and what it means --------------------- */
-    check("R662 B12: the five .sdram pools total 816 KiB of a 32 MiB bank - "
-          "a single sum, asserted at compile time against the real objects, "
-          "where before there were five separate asserts and no total",
-          ENF_SDRAM_TENANTS_BYTES == 835584u
-          && ENF_SDRAM_FREE_BYTES == 32718848u
-          && ENF_SDRAM_TENANTS_BYTES * 40u < ENF_SDRAM_BYTES);
+    check("R718 / R662 B12: the remaining .sdram pools (adc_stage + pat_buf + "
+          "awg_dma_buf) total 464 KiB of a 32 MiB bank after LA moved to SRAM",
+          ENF_SDRAM_TENANTS_BYTES == 475136u
+          && ENF_SDRAM_FREE_BYTES == 33079296u
+          && ENF_SDRAM_TENANTS_BYTES * 70u < ENF_SDRAM_BYTES);
+    check("R718: FFT ceiling is N=4096 (LOG2=12) so arena+scratch+state fit 128K DTCMRAM",
+          ENF_FFT_MAX_LOG2 == 12u && ENF_FFT_MAX_N == 4096u);
 
     /* ---- 1b. R1 region 6 (R682e): the width, and what it buys ------
      *

@@ -683,7 +683,10 @@ typedef struct {
  * Any future "we are out of memory" belongs to RAM_D1 or to the wire
  * (see A-FW-05), and a plan that proposes to buy headroom by trimming
  * these pools is solving a problem this firmware does not have. */
-#define ENF_SDRAM_TENANTS_BYTES  (393216u + 262144u + 98304u + 65536u + 16384u)
+/* R718: LA hot buffers left SDRAM (la_pool 96 KiB -> RAM_D2_LA / RAM_D1;
+ * la_rle_word + la_rle_run 256 KiB -> RAM_D1). Remaining SDRAM tenants:
+ * adc_stage (393,216 B) + pat_buf (65,536 B) + awg_dma_buf (16,384 B) = 475,136 B (464 KiB). */
+#define ENF_SDRAM_TENANTS_BYTES  (393216u + 65536u + 16384u)
 #define ENF_SDRAM_FREE_BYTES     (ENF_SDRAM_BYTES - ENF_SDRAM_TENANTS_BYTES)
 #define ENF_TIM_CLK          240000000u  /* APB1 timer clock (480/2 core) */
 
@@ -816,6 +819,25 @@ typedef struct {
 #  define ENF_SECTION_DTCM  /* no placement language: stays in .bss */
 #endif
 
+/* R718: RAM_D3 (64 KiB @ 0x38000000) and upper RAM_D2 (144 KiB @ 0x30024000).
+ *   - .ram_d3: CPU-only / cold command scan buffers (48 KiB) moved out of RAM_D1.
+ *   - .ram_d2_la: DMA2-written LA record pool (96 KiB) placed ABOVE the reserved
+ *     0x30000000..0x30023FFF region (ETH descriptors, 0x30006000 lwIP heap,
+ *     0x3000C000..0x30023FFF ENF_ADC_RING_PTR1..3). Never shares .dma_buffer.
+ *   Both fall back safely into RAM_D1 .bss if their .ld fragment is absent. */
+#if defined(__GNUC__) || defined(__clang__)
+#  define ENF_SECTION_RAM_D3     __attribute__((section(".ram_d3"), aligned(32)))
+#  define ENF_SECTION_RAM_D2_LA  __attribute__((section(".ram_d2_la"), aligned(32)))
+#else
+#  define ENF_SECTION_RAM_D3
+#  define ENF_SECTION_RAM_D2_LA
+#endif
+
+#define ENF_RAM_D2_BASE           0x30000000u
+#define ENF_RAM_D2_RESERVED_BYTES (144u * 1024u) /* 0x30000000..0x30023FFF: ETH + lwIP + ADC rings */
+#define ENF_RAM_D2_LA_BASE        0x30024000u
+#define ENF_RAM_D2_LA_BYTES       (144u * 1024u) /* 0x30024000..0x30047FFF: 144 KiB free D2 window */
+
 #ifndef ENF_DECODE_IN_ITCM
 #  define ENF_DECODE_IN_ITCM 0
 #endif
@@ -850,6 +872,14 @@ typedef struct {
 #define ENF_IN_SDRAM(p) \
     (((uintptr_t)(p) >= (uintptr_t)ENF_SDRAM_BASE) && \
      ((uintptr_t)(p) - (uintptr_t)ENF_SDRAM_BASE < (uintptr_t)ENF_SDRAM_BYTES))
+
+#define ENF_IN_RAM_D2_RESERVED(p) \
+    (((uintptr_t)(p) >= (uintptr_t)ENF_RAM_D2_BASE) && \
+     ((uintptr_t)(p) - (uintptr_t)ENF_RAM_D2_BASE < (uintptr_t)ENF_RAM_D2_RESERVED_BYTES))
+
+#define ENF_IN_RAM_D2_LA(p) \
+    (((uintptr_t)(p) >= (uintptr_t)ENF_RAM_D2_LA_BASE) && \
+     ((uintptr_t)(p) - (uintptr_t)ENF_RAM_D2_LA_BASE < (uintptr_t)ENF_RAM_D2_LA_BYTES))
 
 #define ENF_STATS_PERIOD_US  100000u     /* STATS chunk cadence */
 
@@ -2296,8 +2326,12 @@ typedef struct enf_device {
  * default is 13 (8192) now: arena 128.0 + scratch 64.0 + his app 204.4
  * = 396.4 KB (77%, ~116 KB free). A LOG2=14 override remains for
  * builds whose other .bss stays under ~128 KB. */
+/* R718: N=4096 ceiling by default so the entire FFT arena + CMSIS 2N scratch +
+ * state (~96.1 KiB) fits inside 128 KiB DTCMRAM, freeing 192.1 KiB of RAM_D1
+ * for the Logic Analyzer RLE queues. Override with -DENF_FFT_MAX_LOG2=13u
+ * (and -DENF_FFT_ARENA_NO_DTCM) only when DTCM is not used. */
 #ifndef ENF_FFT_MAX_LOG2
-#define ENF_FFT_MAX_LOG2 13u          /* 8192-point ceiling by default (his map's law) */
+#define ENF_FFT_MAX_LOG2 12u          /* 4096-point DTCM ceiling (R718) */
 #endif
 #define ENF_FFT_MAX_N   (1u << ENF_FFT_MAX_LOG2)
 

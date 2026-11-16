@@ -1029,7 +1029,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         uint16_t words_read;
         uint16_t idx[ENF_LOGIC_BLOCK_MAX_PAIRS];
         uint16_t wrd[ENF_LOGIC_BLOCK_MAX_PAIRS];
-        static uint16_t words_scan[ENF_LOGIC_BLOCK_SCAN_MAX];
+        static uint16_t words_scan[ENF_LOGIC_BLOCK_SCAN_MAX] ENF_SECTION_RAM_D3;
         uint16_t pairs;
         uint32_t samples = 0u;
         uint32_t compacted = 1u;
@@ -1108,7 +1108,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         uint32_t dropped_samples = 0u;
         uint16_t idx[ENF_LOGIC_BLOCK_MAX_PAIRS];
         uint16_t wrd[ENF_LOGIC_BLOCK_MAX_PAIRS];
-        static uint16_t stream_scan[ENF_LOGIC_BLOCK_SCAN_MAX];
+        static uint16_t stream_scan[ENF_LOGIC_BLOCK_SCAN_MAX] ENF_SECTION_RAM_D3;
         uint16_t pairs;
         uint32_t samples = 0u;
         uint32_t compacted = 1u;
@@ -1386,7 +1386,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         uint16_t want = 64u;
         uint16_t words_read;
         uint32_t dropped_samples = 0u;
-        static uint16_t decode_scan[ENF_LOGIC_BLOCK_SCAN_MAX];
+        static uint16_t decode_scan[ENF_LOGIC_BLOCK_SCAN_MAX] ENF_SECTION_RAM_D3;
         static ENF_DecodeFrame decode_frames[ENF_DEC_READ_FRAMES];
         uint16_t have = 0u;
         uint16_t w;

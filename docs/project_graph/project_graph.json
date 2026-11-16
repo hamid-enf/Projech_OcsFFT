@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 43,
       "text_files": 41,
-      "lines": 32919,
+      "lines": 32987,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1437,
       "text_files": 1436,
-      "lines": 331808,
+      "lines": 331899,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 377,
       "text_files": 345,
-      "lines": 102986,
+      "lines": 102999,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -242,18 +242,18 @@
     {
       "id": "root",
       "label": "Repository root",
-      "files": 31,
-      "text_files": 20,
-      "lines": 27881,
+      "files": 33,
+      "text_files": 21,
+      "lines": 28084,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "txt",
-          "files": 16
+          "files": 17
         },
         {
           "ext": "zip",
-          "files": 5
+          "files": 6
         },
         {
           "ext": "(none)",
@@ -6732,7 +6732,7 @@
     "units": [
       {
         "path": "firmware/enf/enf.h",
-        "lines": 2370,
+        "lines": 2404,
         "kind": "header",
         "is_test": false,
         "functions": 2,
@@ -6788,7 +6788,7 @@
       },
       {
         "path": "firmware/enf/enf_fft_engine.c",
-        "lines": 268,
+        "lines": 274,
         "kind": "translation unit",
         "is_test": false,
         "functions": 2,
@@ -6844,7 +6844,7 @@
       },
       {
         "path": "firmware/enf/enf_stm32_port.c",
-        "lines": 4878,
+        "lines": 4894,
         "kind": "translation unit",
         "is_test": false,
         "functions": 106,
@@ -6956,7 +6956,7 @@
       },
       {
         "path": "firmware/enf/tests/stubs/test_port_stub.c",
-        "lines": 3053,
+        "lines": 3064,
         "kind": "translation unit",
         "is_test": true,
         "functions": 5,
@@ -6980,7 +6980,7 @@
       },
       {
         "path": "firmware/enf/tests/test_host.c",
-        "lines": 9316,
+        "lines": 9317,
         "kind": "translation unit",
         "is_test": true,
         "functions": 107,
@@ -7234,7 +7234,7 @@
       "label": "ENF_LOGIC_STREAM_MAX_PAIRS",
       "value": "340u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:878",
+      "site": "firmware/enf/enf.h:908",
       "status": "ok",
       "governs": "LA stream slice, firmware side"
     },
@@ -7242,7 +7242,7 @@
       "label": "ENF_LOGIC_BLOCK_MAX_PAIRS",
       "value": "240u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:876",
+      "site": "firmware/enf/enf.h:906",
       "status": "ok",
       "governs": "LA block reply"
     },
@@ -7250,7 +7250,7 @@
       "label": "ENF_LOGIC_STREAM_READ_MAX_PAIRS",
       "value": "236u",
       "unit": "pairs",
-      "site": "firmware/enf/enf.h:895",
+      "site": "firmware/enf/enf.h:925",
       "status": "ok",
       "governs": "LA stream read reply"
     },
@@ -7258,7 +7258,7 @@
       "label": "ENF_LOGIC_BLOCK_SCAN_MAX",
       "value": "8192u",
       "unit": "samples",
-      "site": "firmware/enf/enf.h:923",
+      "site": "firmware/enf/enf.h:953",
       "status": "ok",
       "governs": "bounded scan inside one block"
     },
@@ -7266,7 +7266,7 @@
       "label": "ENF_LOGIC_POLL_MAX_BLOCKS",
       "value": "64u",
       "unit": "blocks",
-      "site": "firmware/enf/enf.h:922",
+      "site": "firmware/enf/enf.h:952",
       "status": "ok",
       "governs": "poll-mode drain budget"
     },
@@ -7274,7 +7274,7 @@
       "label": "LA_DIRECT_MAX_RATE",
       "value": "2000000u",
       "unit": "samples/second",
-      "site": "firmware/enf/enf_stm32_port.c:3102",
+      "site": "firmware/enf/enf_stm32_port.c:3118",
       "status": "ok",
       "governs": "MODE SWITCH: at or below -> direct path; strictly above -> FIFO path + hold-back"
     },
@@ -7488,7 +7488,7 @@
   "verification": {
     "mirror_files": 439,
     "static_checks_file": "tools/static_checks.py",
-    "static_check_functions": 740,
+    "static_check_functions": 741,
     "mirrors_named_by_battery": 382,
     "mirrors_named_by_nothing": 57,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
@@ -8369,7 +8369,7 @@
         "kind": "firmware_unit",
         "label": "enf.h",
         "functions": 2,
-        "lines": 2370,
+        "lines": 2404,
         "path": "firmware/enf/enf.h"
       },
       {
@@ -8425,7 +8425,7 @@
         "kind": "firmware_unit",
         "label": "enf_fft_engine.c",
         "functions": 2,
-        "lines": 268,
+        "lines": 274,
         "path": "firmware/enf/enf_fft_engine.c"
       },
       {
@@ -8481,7 +8481,7 @@
         "kind": "firmware_unit",
         "label": "enf_stm32_port.c",
         "functions": 106,
-        "lines": 4878,
+        "lines": 4894,
         "path": "firmware/enf/enf_stm32_port.c"
       },
       {
@@ -9024,7 +9024,7 @@
         "id": "gate.static_battery",
         "kind": "gate",
         "label": "static battery",
-        "checks": 740,
+        "checks": 741,
         "path": "tools/static_checks.py"
       },
       {
@@ -9920,9 +9920,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3461,
+    "tracked_files": 3463,
     "nodes": 129,
     "edges": 146
   },
-  "content_hash": "19208117aa66be7bcbe70e01c27523503b02e5d0ce343297d359c6cea5f61864"
+  "content_hash": "59906aa79b273b578903c42f487ae4027ea2edaee7722e7f9ca90ed7637ed27e"
 }

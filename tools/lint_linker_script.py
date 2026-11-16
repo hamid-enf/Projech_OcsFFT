@@ -50,6 +50,8 @@ def emitted_sections(hdr):
         ("ENF_SECTION_DTCM", r'define\s+ENF_SECTION_DTCM\s+__attribute__\(\(section\("([^"]+)"\)'),
         ("ENF_DECODE_HOT", r'define\s+ENF_DECODE_HOT\s+__attribute__\(\(section\("([^"]+)"\)'),
         ("ENF_SECTION_SDRAM", r'define\s+ENF_SECTION_SDRAM\s+__attribute__\(\(section\("([^"]+)"\)'),
+        ("ENF_SECTION_RAM_D3", r'define\s+ENF_SECTION_RAM_D3\s+__attribute__\(\(section\("([^"]+)"\)'),
+        ("ENF_SECTION_RAM_D2_LA", r'define\s+ENF_SECTION_RAM_D2_LA\s+__attribute__\(\(section\("([^"]+)"\)'),
     ):
         m = re.search(pat, hdr)
         if m:
@@ -247,6 +249,45 @@ def main():
             if not want_noload and not has_at:
                 err("   %s has no 'AT> FLASH' - there is no flash image to "
                     "copy from at startup." % h)
+
+    # R718 optional-fallback SRAM sections (.ram_d3 and .ram_d2_la)
+    for macro, want_regions, frag, what in (
+        ("ENF_SECTION_RAM_D3", ("RAM_D3",), "enf_ram_d3.ld",
+         "cold command scan arrays (48 KB out of RAM_D1)"),
+        ("ENF_SECTION_RAM_D2_LA", ("RAM_D2_LA",), "enf_ram_d2_la.ld",
+         "LA DMA2 pool (96 KB at 0x30024000..0x30047FFF, above ETH/lwIP/ADC rings)"),
+    ):
+        sect = emitted.get(macro)
+        if sect is None:
+            continue
+        hit = [s for s, v in secs.items()
+               if any(glob_matches(g, sect) for g in v[0])]
+        if not hit:
+            warn("%s emits \"%s\" (%s) which is not collected in this .ld; "
+                 "GNU ld falls back to RAM_D1 .bss (paste %s to move it)."
+                 % (macro, sect, what, frag))
+            continue
+        for h in hit:
+            globs, region, noload, has_at, _ = secs[h]
+            if region == "DTCMRAM":
+                err("%s -> %s is >DTCMRAM, but DMA2 CANNOT access DTCM!" % (macro, h))
+            elif macro == "ENF_SECTION_RAM_D2_LA" and region == "RAM_D2":
+                err("%s -> %s is >RAM_D2 without splitting at 0x30024000 (collides "
+                    "with lwIP heap 0x30006000 and ENF_ADC_RING_PTR1..3 0x3000C000)! "
+                    "Use >RAM_D2_LA from enf_ram_d2_la.ld." % (macro, h))
+            elif region not in want_regions:
+                err("%s -> section \"%s\" -> %s >%s, expected >%s"
+                    % (macro, sect, h, region, "/".join(want_regions)))
+            else:
+                if macro == "ENF_SECTION_RAM_D2_LA" and "RAM_D2_LA" in mem:
+                    o, n = mem["RAM_D2_LA"]
+                    if o < 0x30024000 or o + n > 0x30048000:
+                        err("RAM_D2_LA (0x%08X +%uK) overlaps reserved lower RAM_D2 "
+                            "(0x30000000..0x30023FFF) or exceeds 0x30048000"
+                            % (o, n // 1024))
+                print("  OK  %-18s -> \"%s\" -> %s >%s" % (macro, sect, h, region))
+            if not noload:
+                err("   %s should be (NOLOAD) scratch" % h)
 
     # ---- ITCM: the copy loop, and why the view says 0 % -----------------
     print()
