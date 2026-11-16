@@ -2,7 +2,8 @@
 // ENF OcsFFT — App / Views / LabExpansionHubWindow.xaml.cs
 // ---------------------------------------------------------------------
 // Thin WPF workbench exposing LX-01..LX-30 engines. Supports opening as
-// a unified Hub or as a focused standalone tool window per lab.
+// a unified Hub or as a focused standalone tool window per lab, with
+// live ScopeTapHub integration when enabled.
 // =====================================================================
 
 using System;
@@ -16,7 +17,9 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using Enf.OcsFFT.App.Robotics;
+using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Analytics;
 using Enf.OcsFFT.Core.Assistant;
 using Enf.OcsFFT.Core.Audio;
@@ -53,6 +56,14 @@ namespace Enf.OcsFFT.App.Views
         private string _pendingWireSourceId;
         private WiringCard _activeWiringCard = WiringCard.ShuntCurrentLab();
 
+        private ScopeTapHub.Tap _liveTap;
+        private readonly double[] _liveReadBuf = new double[16384];
+        private readonly double[] _liveAuxBuf = new double[16384];
+        private readonly DispatcherTimer _liveStatusTimer;
+        private readonly List<FeatureSet> _capturedGolden = new List<FeatureSet>();
+        private Baseline _customBaseline;
+        private string _lastExportedFilterCode = "";
+
         public LabExpansionHubWindow() : this(0, false) { }
 
         public LabExpansionHubWindow(int initialTabIndex, bool singleToolMode)
@@ -82,13 +93,126 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
+            _liveStatusTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(500)
+            };
+            _liveStatusTimer.Tick += delegate { UpdateLiveStatusBanner(); };
+
             UpdateWizardText();
             Loaded += delegate
             {
                 RenderWiringCardPreview(_activeWiringCard);
                 UpdateRobotPreview();
                 RedrawPipelineCanvas();
+                UpdateLiveStatusBanner();
             };
+            Closed += delegate
+            {
+                _liveStatusTimer.Stop();
+                if (_liveTap != null)
+                {
+                    _liveTap.Dispose();
+                    _liveTap = null;
+                }
+            };
+        }
+
+        private void EnsureTapSubscription(bool wantLive)
+        {
+            if (wantLive && _liveTap == null)
+            {
+                _liveTap = ScopeTapHub.Subscribe();
+                _liveStatusTimer.Start();
+            }
+            else if (!wantLive && _liveTap != null)
+            {
+                _liveStatusTimer.Stop();
+                _liveTap.Dispose();
+                _liveTap = null;
+            }
+        }
+
+        private int SelectedScopeChannelIndex()
+        {
+            int idx = LiveScopeChCombo != null ? LiveScopeChCombo.SelectedIndex : 0;
+            return (idx >= 0 && idx < ScopeTapHub.Channels.Length) ? idx : 0;
+        }
+
+        private bool TryReadLiveScope(int chIdx, out double[] samples, out double sampleRateHz, out string unit, out string note)
+        {
+            samples = null;
+            sampleRateHz = 0.0;
+            unit = "V";
+            note = "";
+            if (UseLiveScopeCheck == null || UseLiveScopeCheck.IsChecked != true)
+                return false;
+
+            EnsureTapSubscription(true);
+            ScopeTapRunHeader header = ScopeTapHub.Current;
+            if (header == null || chIdx < 0 || chIdx >= ScopeTapHub.Channels.Length)
+            {
+                note = "Live Scope: invalid channel.";
+                return false;
+            }
+            ScopeTapChannel ch = ScopeTapHub.Channels[chIdx];
+            if (ch == null || ch.Written <= 0)
+            {
+                note = "Live Scope CH" + (chIdx + 1) + " has no samples yet (start Oscilloscope Run/Single).";
+                return false;
+            }
+
+            int n = ch.SnapshotLatest(_liveReadBuf);
+            if (n <= 0)
+            {
+                note = "Live Scope CH" + (chIdx + 1) + " snapshot empty.";
+                return false;
+            }
+
+            samples = new double[n];
+            Array.Copy(_liveReadBuf, samples, n);
+            sampleRateHz = header.SampleRateHz > 0.0 ? header.SampleRateHz : 100000.0;
+            unit = header.UnitOf(chIdx);
+            note = "LIVE CH" + (chIdx + 1) + " (" + n + " smp @ "
+                + (sampleRateHz / 1000.0).ToString("0.##", CultureInfo.InvariantCulture) + " kS/s, " + unit + ")";
+            return true;
+        }
+
+        private void UpdateLiveStatusBanner()
+        {
+            if (GlobalStatusText == null) return;
+            bool wantLive = UseLiveScopeCheck != null && UseLiveScopeCheck.IsChecked == true;
+            if (!wantLive)
+            {
+                GlobalStatusText.Text = "Source: Synthetic demo (check 'Use Live Scope Stream' to tap hardware).";
+                return;
+            }
+            EnsureTapSubscription(true);
+            int chIdx = SelectedScopeChannelIndex();
+            ScopeTapRunHeader h = ScopeTapHub.Current;
+            ScopeTapChannel ch = (chIdx >= 0 && chIdx < ScopeTapHub.Channels.Length) ? ScopeTapHub.Channels[chIdx] : null;
+            if (h != null && ch != null)
+            {
+                GlobalStatusText.Text = "LIVE CH" + (chIdx + 1)
+                    + (h.Running ? " [RUNNING]" : " [HOLD]")
+                    + " | fs=" + (h.SampleRateHz / 1000.0).ToString("0.##", CultureInfo.InvariantCulture) + " kS/s"
+                    + " | Written=" + ch.Written.ToString("N0", CultureInfo.InvariantCulture);
+            }
+            else
+            {
+                GlobalStatusText.Text = "LIVE: Waiting for Oscilloscope session...";
+            }
+        }
+
+        private void OnLiveScopeToggled(object sender, RoutedEventArgs e)
+        {
+            EnsureTapSubscription(UseLiveScopeCheck.IsChecked == true);
+            UpdateLiveStatusBanner();
+        }
+
+        private void OnRefreshLiveScope(object sender, RoutedEventArgs e)
+        {
+            UpdateLiveStatusBanner();
         }
 
         private void OnMainTabChanged(object sender, SelectionChangedEventArgs e)
@@ -116,14 +240,46 @@ namespace Enf.OcsFFT.App.Views
                 battV = 3.7;
             bool hasDiv = DividerFuseCheck.IsChecked == true;
 
-            double fs = 10000.0;
-            var current = new double[2000];
-            var voltage = new double[2000];
-            for (int i = 0; i < current.Length; i++)
+            double fs;
+            double[] current;
+            double[] voltage;
+            string sourceLabel;
+            int chIdx = SelectedScopeChannelIndex();
+            double[] liveSamples;
+            string unit, liveNote;
+            if (TryReadLiveScope(chIdx, out liveSamples, out fs, out unit, out liveNote))
             {
-                double t = i / fs;
-                current[i] = t < 0.02 ? 0.05 : 0.25 + 1.5 * Math.Exp(-(t - 0.02) / 0.015);
-                voltage[i] = battV - 0.08 * current[i];
+                current = new double[liveSamples.Length];
+                for (int i = 0; i < liveSamples.Length; i++)
+                    current[i] = string.Equals(unit, "A", StringComparison.OrdinalIgnoreCase)
+                        ? liveSamples[i]
+                        : (liveSamples[i] / shuntOhm);
+
+                double[] busSamples;
+                double busFs;
+                string busUnit, busNote;
+                int busCh = chIdx == 0 ? 1 : 0;
+                if (TryReadLiveScope(busCh, out busSamples, out busFs, out busUnit, out busNote) && busSamples.Length == current.Length)
+                    voltage = busSamples;
+                else
+                {
+                    voltage = new double[current.Length];
+                    for (int i = 0; i < voltage.Length; i++) voltage[i] = battV;
+                }
+                sourceLabel = liveNote;
+            }
+            else
+            {
+                fs = 10000.0;
+                current = new double[2000];
+                voltage = new double[2000];
+                for (int i = 0; i < current.Length; i++)
+                {
+                    double t = i / fs;
+                    current[i] = t < 0.02 ? 0.05 : 0.25 + 1.5 * Math.Exp(-(t - 0.02) / 0.015);
+                    voltage[i] = battV - 0.08 * current[i];
+                }
+                sourceLabel = string.IsNullOrEmpty(liveNote) ? "Synthetic demo step (10 kS/s)" : (liveNote + " — fallback to synthetic");
             }
 
             CurrentAnalysisResult cr = CurrentAnalysis.Analyze(current, fs, voltage, new CurrentAnalysisOptions
@@ -135,6 +291,7 @@ namespace Enf.OcsFFT.App.Views
 
             var sb = new StringBuilder();
             sb.AppendLine("=== Current & Inrush Analysis (LX-10) ===");
+            sb.AppendLine("Source: " + sourceLabel);
             sb.AppendLine("Mean A: " + cr.MeanAmps.ToString("0.4", CultureInfo.InvariantCulture)
                 + " | RMS A: " + cr.RmsAmps.ToString("0.4", CultureInfo.InvariantCulture)
                 + " | Peak A: " + cr.PeakAmps.ToString("0.4", CultureInfo.InvariantCulture));
@@ -142,7 +299,7 @@ namespace Enf.OcsFFT.App.Views
                 + " | Energy (mWh): " + cr.EnergyMilliWattHours.ToString("0.5", CultureInfo.InvariantCulture));
             sb.AppendLine("Inrush Peak A: " + cr.Inrush.PeakAmps.ToString("0.4", CultureInfo.InvariantCulture)
                 + " | Steady A: " + cr.Inrush.SteadyStateAmps.ToString("0.4", CultureInfo.InvariantCulture)
-                + " | Tau (ms): " + (cr.Inrush.TauSeconds * 1000.0).ToString("0.2", CultureInfo.InvariantCulture));
+                + " | Tau (ms): " + (double.IsNaN(cr.Inrush.TauSeconds) ? "N/A" : (cr.Inrush.TauSeconds * 1000.0).ToString("0.2", CultureInfo.InvariantCulture)));
 
             if (battV > 3.3 && !hasDiv)
             {
@@ -161,27 +318,115 @@ namespace Enf.OcsFFT.App.Views
             CurrentHealthOutput.Text = sb.ToString();
         }
 
-        private void OnRunGoldenHealth(object sender, RoutedEventArgs e)
+        private void OnCaptureGoldenSample(object sender, RoutedEventArgs e)
         {
-            double fs = 20000.0;
-            var golden = new List<FeatureSet>();
-            var rng = new Random(11);
-            for (int r = 0; r < 6; r++)
+            double fs;
+            double[] samples;
+            string unit, liveNote;
+            if (TryReadLiveScope(SelectedScopeChannelIndex(), out samples, out fs, out unit, out liveNote))
             {
+                _capturedGolden.Add(FeatureExtractor.Compute(samples, fs));
+            }
+            else
+            {
+                fs = 20000.0;
                 var sig = new double[1024];
+                var rng = new Random(11 + _capturedGolden.Count);
                 for (int i = 0; i < sig.Length; i++)
                     sig[i] = 1.0 * Math.Sin(2.0 * Math.PI * 1000.0 * i / fs) + 0.01 * (rng.NextDouble() - 0.5);
-                golden.Add(FeatureExtractor.Compute(sig, fs));
+                _capturedGolden.Add(FeatureExtractor.Compute(sig, fs));
+                liveNote = "Synthetic 1 kHz golden sample";
             }
-            Baseline b = HealthEvaluator.BuildBaseline("1kHz-gold", "Bench-DUT", "Health", golden);
-            var faulty = new double[1024];
-            for (int i = 0; i < faulty.Length; i++)
-                faulty[i] = 1.0 * Math.Sin(2.0 * Math.PI * 1000.0 * i / fs) + 0.25 * Math.Sin(2.0 * Math.PI * 3000.0 * i / fs);
-            FeatureSet fsFault = FeatureExtractor.Compute(faulty, fs);
-            Verdict v = HealthEvaluator.Evaluate(b, fsFault);
+
+            if (_capturedGolden.Count >= 3)
+                _customBaseline = HealthEvaluator.BuildBaseline("user-golden", "Bench-DUT", "Health", _capturedGolden);
+
+            CurrentHealthOutput.Text = "Captured golden sample #" + _capturedGolden.Count
+                + " (" + liveNote + ").\n"
+                + (_capturedGolden.Count >= 3
+                    ? "Custom baseline updated and ready for Health Verdict!"
+                    : "Capture at least 3 golden runs (or click Run Golden Baseline Health Verdict for demo).");
+        }
+
+        private void OnSaveBaselineJson(object sender, RoutedEventArgs e)
+        {
+            Baseline b = _customBaseline;
+            if (b == null)
+            {
+                CurrentHealthOutput.Text = "No custom baseline built yet (capture >= 3 golden samples first).";
+                return;
+            }
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save Golden Baseline JSON",
+                Filter = "JSON (*.json)|*.json",
+                FileName = "golden_baseline.json"
+            };
+            if (dlg.ShowDialog(this) == true)
+            {
+                File.WriteAllText(dlg.FileName, BaselineJson.Serialize(b), Encoding.UTF8);
+                CurrentHealthOutput.Text = "Saved Baseline JSON to: " + dlg.FileName;
+            }
+        }
+
+        private void OnLoadBaselineJson(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Load Golden Baseline JSON",
+                Filter = "JSON (*.json)|*.json"
+            };
+            if (dlg.ShowDialog(this) == true)
+            {
+                _customBaseline = BaselineJson.Deserialize(File.ReadAllText(dlg.FileName, Encoding.UTF8));
+                CurrentHealthOutput.Text = "Loaded Baseline '" + _customBaseline.Id + "' ("
+                    + _customBaseline.GoldenRunCount + " golden runs, fs="
+                    + _customBaseline.Conditions.SampleRateHz.ToString("0.#", CultureInfo.InvariantCulture) + " Hz).";
+            }
+        }
+
+        private void OnRunGoldenHealth(object sender, RoutedEventArgs e)
+        {
+            Baseline b = _customBaseline;
+            double fs = 20000.0;
+            if (b == null)
+            {
+                var golden = new List<FeatureSet>();
+                var rng = new Random(11);
+                for (int r = 0; r < 6; r++)
+                {
+                    var sig = new double[1024];
+                    for (int i = 0; i < sig.Length; i++)
+                        sig[i] = 1.0 * Math.Sin(2.0 * Math.PI * 1000.0 * i / fs) + 0.01 * (rng.NextDouble() - 0.5);
+                    golden.Add(FeatureExtractor.Compute(sig, fs));
+                }
+                b = HealthEvaluator.BuildBaseline("1kHz-gold", "Bench-DUT", "Health", golden);
+            }
+
+            FeatureSet fsTarget;
+            string sourceLabel;
+            double[] liveSamples;
+            double liveFs;
+            string unit, liveNote;
+            if (TryReadLiveScope(SelectedScopeChannelIndex(), out liveSamples, out liveFs, out unit, out liveNote))
+            {
+                fsTarget = FeatureExtractor.Compute(liveSamples, liveFs);
+                sourceLabel = liveNote;
+            }
+            else
+            {
+                var faulty = new double[1024];
+                for (int i = 0; i < faulty.Length; i++)
+                    faulty[i] = 1.0 * Math.Sin(2.0 * Math.PI * 1000.0 * i / fs) + 0.25 * Math.Sin(2.0 * Math.PI * 3000.0 * i / fs);
+                fsTarget = FeatureExtractor.Compute(faulty, fs);
+                sourceLabel = "Synthetic 1kHz + 3kHz harmonic fault";
+            }
+
+            Verdict v = HealthEvaluator.Evaluate(b, fsTarget);
 
             var sb = new StringBuilder();
             sb.AppendLine("=== Health Verdict (LX-03 Advisory) ===");
+            sb.AppendLine("Baseline: " + b.Id + " | Target: " + sourceLabel);
             sb.AppendLine("Status: " + v.Status + " | Score: " + v.Score.ToString("0.2", CultureInfo.InvariantCulture));
             sb.AppendLine("Summary: " + v.Summary);
             sb.AppendLine("Top Evidence:");
@@ -192,6 +437,35 @@ namespace Enf.OcsFFT.App.Views
                     + " " + ev.Unit + " (base=" + ev.BaselineMedian.ToString("0.4", CultureInfo.InvariantCulture)
                     + ", z=" + ev.RobustZ.ToString("0.2", CultureInfo.InvariantCulture) + ", " + ev.FeatureStatus + ")");
             }
+            CurrentHealthOutput.Text = sb.ToString();
+        }
+
+        private void OnRunImpedanceFit(object sender, RoutedEventArgs e)
+        {
+            double rRef = ImpedanceMetrics.RecommendRref(10.0, 1000.0);
+            int nPts = 24;
+            var omega = new double[nPts];
+            var zSweep = new System.Numerics.Complex[nPts];
+            const double trueR = 4.2, trueL = 120e-6, trueC = 0.47e-6;
+            for (int i = 0; i < nPts; i++)
+            {
+                double f = 500.0 * Math.Pow(1.32, i);
+                double w = 2.0 * Math.PI * f;
+                omega[i] = w;
+                zSweep[i] = new System.Numerics.Complex(trueR, w * trueL - 1.0 / (w * trueC));
+            }
+            RlcFitResult fit = ImpedanceMetrics.FitRlcSeries(zSweep, omega);
+            double srf = ImpedanceMetrics.FindSrfHz(zSweep, omega);
+            double esr = ImpedanceMetrics.FindEsr(zSweep, omega);
+
+            var sb = new StringBuilder();
+            sb.AppendLine("=== Passive Impedance & Series RLC Fit (LX-11) ===");
+            sb.AppendLine("Recommended R_ref (10..1000 Ohm): " + rRef.ToString("0.1", CultureInfo.InvariantCulture) + " Ohm");
+            sb.AppendLine("Converged: " + fit.Converged + " | RelRMS Error: " + fit.RelativeRmsError.ToString("E2", CultureInfo.InvariantCulture));
+            sb.AppendLine("Fitted R (ESR): " + fit.R.ToString("0.3", CultureInfo.InvariantCulture) + " Ohm (min |Z| ESR=" + esr.ToString("0.3", CultureInfo.InvariantCulture) + ")");
+            sb.AppendLine("Fitted L:       " + (fit.L * 1e6).ToString("0.2", CultureInfo.InvariantCulture) + " uH");
+            sb.AppendLine("Fitted C:       " + (fit.C * 1e6).ToString("0.4", CultureInfo.InvariantCulture) + " uF");
+            sb.AppendLine("Series SRF:     " + (srf / 1000.0).ToString("0.2", CultureInfo.InvariantCulture) + " kHz");
             CurrentHealthOutput.Text = sb.ToString();
         }
 
@@ -318,18 +592,32 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunAudioAnalysis(object sender, RoutedEventArgs e)
         {
-            double fs = 48000.0;
-            var x = new double[48000];
-            for (int i = 0; i < x.Length; i++)
-                x[i] = 0.25 * Math.Sin(2.0 * Math.PI * 440.0 * i / fs);
+            double fs;
+            double[] x;
+            string sourceLabel;
+            double[] liveSamples;
+            string unit, liveNote;
+            if (TryReadLiveScope(SelectedScopeChannelIndex(), out liveSamples, out fs, out unit, out liveNote))
+            {
+                x = liveSamples;
+                sourceLabel = liveNote;
+            }
+            else
+            {
+                fs = 48000.0;
+                x = new double[48000];
+                for (int i = 0; i < x.Length; i++)
+                    x[i] = 0.25 * Math.Sin(2.0 * Math.PI * 440.0 * i / fs);
+                sourceLabel = "Synthetic 440 Hz @ 0.25 FS, 48 kHz";
+            }
 
             LoudnessResult lr = LoudnessMeter.AnalyzeMono(x, fs);
             double pitch = LoudnessMeter.EstimatePitchYinHz(x, fs);
             AudioRfOutput.Text = "=== Audio BS.1770 / YIN (LX-12) ===\n"
-                + "Test signal: 440 Hz @ 0.25 FS, 48 kHz\n"
+                + "Source:              " + sourceLabel + "\n"
                 + "Integrated Loudness: " + lr.IntegratedLufs.ToString("0.2", CultureInfo.InvariantCulture) + " LUFS\n"
                 + "True Peak (4x OS):   " + lr.TruePeakDbtp.ToString("0.2", CultureInfo.InvariantCulture) + " dBTP\n"
-                + "YIN Pitch Estimate:  " + pitch.ToString("0.3", CultureInfo.InvariantCulture) + " Hz\n";
+                + "YIN Pitch Estimate:  " + (double.IsNaN(pitch) ? "Unvoiced / N/A" : (pitch.ToString("0.3", CultureInfo.InvariantCulture) + " Hz")) + "\n";
         }
 
         private void OnRunRfTouchstone(object sender, RoutedEventArgs e)
@@ -338,9 +626,14 @@ namespace Enf.OcsFFT.App.Views
             double[] rl = RfMetrics.ReturnLossDb(net, 0);
             double[] vswr = RfMetrics.Vswr(net, 0);
             double[] il = net.Ports >= 2 ? RfMetrics.InsertionLossDb(net, 1, 0) : null;
+            bool passive = RfMetrics.CheckPassivity(net);
+            bool recip = RfMetrics.CheckReciprocity(net);
+            TdrResult tdr = RfMetrics.ComputeTdr(net, 0.66, WindowKind.Kaiser, 6.0, 2);
+
             var sb = new StringBuilder();
-            sb.AppendLine("=== Touchstone RF-Lite (LX-13) ===");
-            sb.AppendLine("Ports: " + net.Ports + " | Z0: " + (net.RefZ.Length > 0 ? net.RefZ[0] : 50.0) + " Ohm | Points: " + net.FreqHz.Length);
+            sb.AppendLine("=== Touchstone RF-Lite & TDR (LX-13) ===");
+            sb.AppendLine("Ports: " + net.Ports + " | Z0: " + (net.RefZ.Length > 0 ? net.RefZ[0] : 50.0)
+                + " Ohm | Points: " + net.FreqHz.Length + " | Passive=" + passive + " | Reciprocal=" + recip);
             for (int i = 0; i < net.FreqHz.Length; i++)
             {
                 sb.AppendLine("f=" + (net.FreqHz[i] / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " MHz | RL="
@@ -348,16 +641,42 @@ namespace Enf.OcsFFT.App.Views
                     + vswr[i].ToString("0.2", CultureInfo.InvariantCulture)
                     + (il != null ? (" | IL=" + il[i].ToString("0.2", CultureInfo.InvariantCulture) + " dB") : ""));
             }
+            if (tdr.ImpedanceOhms.Length > 0)
+            {
+                sb.AppendLine("\n=== TDR Profile (Kaiser beta=6, vf=0.66) ===");
+                int step = Math.Max(1, tdr.DistanceMeters.Length / 6);
+                for (int i = 0; i < tdr.DistanceMeters.Length && i < step * 6; i += step)
+                {
+                    sb.AppendLine("  d=" + tdr.DistanceMeters[i].ToString("0.2", CultureInfo.InvariantCulture)
+                        + " m -> Z=" + tdr.ImpedanceOhms[i].ToString("0.1", CultureInfo.InvariantCulture) + " Ohm");
+                }
+            }
             AudioRfOutput.Text = sb.ToString();
         }
 
         private void OnRunFilterVerify(object sender, RoutedEventArgs e)
         {
-            double fs = 20000.0;
-            SosFilter sos = ClassicFilterDesign.Butterworth(4, 2000.0, fs, FilterPassType.LowPass);
-            var x = new double[512];
-            for (int i = 0; i < x.Length; i++)
-                x[i] = Math.Sin(2.0 * Math.PI * 300.0 * i / fs) + 0.5 * Math.Sin(2.0 * Math.PI * 6000.0 * i / fs);
+            double fs;
+            double[] x;
+            string sourceLabel;
+            double[] liveSamples;
+            string unit, liveNote;
+            if (TryReadLiveScope(SelectedScopeChannelIndex(), out liveSamples, out fs, out unit, out liveNote))
+            {
+                x = liveSamples;
+                sourceLabel = liveNote;
+            }
+            else
+            {
+                fs = 20000.0;
+                x = new double[512];
+                for (int i = 0; i < x.Length; i++)
+                    x[i] = Math.Sin(2.0 * Math.PI * 300.0 * i / fs) + 0.5 * Math.Sin(2.0 * Math.PI * 6000.0 * i / fs);
+                sourceLabel = "Synthetic 300 Hz + 6 kHz @ 20 kS/s";
+            }
+
+            double fc = Math.Min(fs * 0.15, 2000.0);
+            SosFilter sos = ClassicFilterDesign.Butterworth(4, fc, fs, FilterPassType.LowPass);
             double[] yRef = FilterVerifier.RunReference(sos, x);
             double[] yDut = sos.Apply(x);
             FilterVerificationResult rep = FilterVerifier.Compare(yRef, yDut, fs);
@@ -366,18 +685,75 @@ namespace Enf.OcsFFT.App.Views
                 Target = ExportTarget.CHeaderPlain,
                 SymbolName = "lpf_4th"
             });
+            _lastExportedFilterCode = cCode;
             AudioRfOutput.Text = "=== Filter Verification (LX-05) ===\n"
+                + "Source: " + sourceLabel + " | fc=" + fc.ToString("0.#", CultureInfo.InvariantCulture) + " Hz\n"
                 + "Verdict: " + rep.Verdict + " | MaxAbsErr: " + rep.MaxAbsError.ToString("E2", CultureInfo.InvariantCulture)
                 + " | RMSE: " + rep.Rmse.ToString("E2", CultureInfo.InvariantCulture)
                 + "\n\n" + cCode;
         }
 
+        private void OnSaveFilterCode(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(_lastExportedFilterCode))
+                OnRunFilterVerify(sender, e);
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save Exported Filter Header",
+                Filter = "C Header (*.h)|*.h|Text (*.txt)|*.txt",
+                FileName = "lpf_4th.h"
+            };
+            if (dlg.ShowDialog(this) == true)
+            {
+                File.WriteAllText(dlg.FileName, _lastExportedFilterCode, Encoding.UTF8);
+                AudioRfOutput.Text += "\nSaved to: " + dlg.FileName;
+            }
+        }
+
         // ---------------- Tab 3: Offline AI ----------------
+
+        private void OnSampleLiveAiVector(object sender, RoutedEventArgs e)
+        {
+            double fs;
+            double[] liveSamples;
+            string unit, liveNote;
+            if (!TryReadLiveScope(SelectedScopeChannelIndex(), out liveSamples, out fs, out unit, out liveNote))
+            {
+                AiOutput.Text = "Enable 'Use Live Scope Stream' and acquire scope data first.\n" + liveNote;
+                return;
+            }
+            FeatureSet feat = FeatureExtractor.Compute(liveSamples, fs);
+            double rms = feat.GetValueOrNaN("rms");
+            double vpp = feat.GetValueOrNaN("vpp");
+            double thd = feat.GetValueOrNaN("thd");
+            if (double.IsNaN(thd)) thd = 0.0;
+            AiVectorBox.Text = rms.ToString("0.4", CultureInfo.InvariantCulture) + ", "
+                + vpp.ToString("0.4", CultureInfo.InvariantCulture) + ", "
+                + thd.ToString("0.4", CultureInfo.InvariantCulture);
+            AiOutput.Text = "Sampled " + liveNote + " -> Vector [" + AiVectorBox.Text + "]";
+        }
 
         private void OnRunOfflineAi(object sender, RoutedEventArgs e)
         {
             int nPer;
             if (!int.TryParse(AiTrainNBox.Text, out nPer) || nPer < 4) nPer = 15;
+            if (UseLiveScopeCheck.IsChecked == true)
+            {
+                double fs;
+                double[] liveSamples;
+                string unit, liveNote;
+                if (TryReadLiveScope(SelectedScopeChannelIndex(), out liveSamples, out fs, out unit, out liveNote))
+                {
+                    FeatureSet feat = FeatureExtractor.Compute(liveSamples, fs);
+                    double rms = feat.GetValueOrNaN("rms");
+                    double vpp = feat.GetValueOrNaN("vpp");
+                    double thd = feat.GetValueOrNaN("thd");
+                    if (double.IsNaN(thd)) thd = 0.0;
+                    AiVectorBox.Text = rms.ToString("0.4", CultureInfo.InvariantCulture) + ", "
+                        + vpp.ToString("0.4", CultureInfo.InvariantCulture) + ", "
+                        + thd.ToString("0.4", CultureInfo.InvariantCulture);
+                }
+            }
             double[] vec = ParseCsv3(AiVectorBox.Text);
 
             int n = nPer * 2;
@@ -416,6 +792,7 @@ namespace Enf.OcsFFT.App.Views
 
             var sb = new StringBuilder();
             sb.AppendLine("=== Offline AI Advisory Diagnostics (LX-20) ===");
+            sb.AppendLine("Input Vector: [" + AiVectorBox.Text + "]");
             sb.AppendLine("PCA SHA-256: " + pca.Card.DataFingerprintSha256);
             sb.AppendLine("LogReg 5-Fold CV Accuracy: " + (cv.MeanAccuracy * 100.0).ToString("0.1", CultureInfo.InvariantCulture)
                 + "% | AUC: " + cv.MeanAuc.ToString("0.3", CultureInfo.InvariantCulture));
@@ -447,7 +824,7 @@ namespace Enf.OcsFFT.App.Views
             return v;
         }
 
-        // ---------------- Tab 4: Lab Guide & Assistant (clean BiDi separation) ----------------
+        // ---------------- Tab 4: Lab Guide & Assistant (clean BiDi separation + Live ScopeState) ----------------
 
         private void OnAssistantLangChanged(object sender, RoutedEventArgs e)
         {
@@ -462,20 +839,64 @@ namespace Enf.OcsFFT.App.Views
                 AssistantPromptBox.Text = "Set CH1 V/div to 200 mV";
         }
 
-        private async void OnRunAssistant(object sender, RoutedEventArgs e)
+        private ScopeState BuildCurrentScopeState(out string stateSourceDesc)
         {
-            bool fa = LangFaRadio.IsChecked == true;
-            AssistantLanguage lang = fa ? AssistantLanguage.Persian : AssistantLanguage.English;
-            var state = new ScopeState
+            int chIdx = SelectedScopeChannelIndex();
+            double fs;
+            double[] liveSamples;
+            string unit, liveNote;
+            if (TryReadLiveScope(chIdx, out liveSamples, out fs, out unit, out liveNote))
+            {
+                ScopeTapRunHeader h = ScopeTapHub.Current;
+                ChannelFrontEndState fe = ScopeTapHub.FrontEndOf(chIdx);
+                FeatureSet feat = FeatureExtractor.Compute(liveSamples, fs);
+                double maxAbs = 0.0;
+                for (int i = 0; i < liveSamples.Length; i++)
+                    if (Math.Abs(liveSamples[i]) > maxAbs) maxAbs = Math.Abs(liveSamples[i]);
+                stateSourceDesc = liveNote;
+                return new ScopeState
+                {
+                    SampleRateHz = fs,
+                    CaptureSampleCount = liveSamples.Length,
+                    IsRunning = h != null && h.Running,
+                    LastFeatures = feat,
+                    Channels = new[]
+                    {
+                        new ScopeChannelState
+                        {
+                            ChannelNumber = chIdx + 1,
+                            Enabled = true,
+                            Coupling = fe != null ? fe.Coupling : ChannelCoupling.DC,
+                            ProbeAttenuation = fe != null && fe.Probe > 0.0 ? fe.Probe : 1.0,
+                            VDiv = Math.Max(0.05, maxAbs * 0.35),
+                            OffsetVolts = fe != null ? fe.Offset : 0.0,
+                            BwLimit20MHz = fe != null && fe.BwLimit,
+                            Inverted = fe != null && fe.Invert,
+                            Unit = unit
+                        }
+                    }
+                };
+            }
+
+            stateSourceDesc = "Synthetic diagnostic bench state (2 MS/s, 92% link, clipping 1%)";
+            return new ScopeState
             {
                 SampleRateHz = 2000000.0,
                 CaptureSampleCount = 1024,
                 LinkUtilizationFraction = 0.92,
                 Channels = new[] { new ScopeChannelState { ChannelNumber = 1, Enabled = true, VDiv = 0.5, ClippedFraction = 0.01 } }
             };
+        }
+
+        private async void OnRunAssistant(object sender, RoutedEventArgs e)
+        {
+            bool fa = LangFaRadio.IsChecked == true;
+            AssistantLanguage lang = fa ? AssistantLanguage.Persian : AssistantLanguage.English;
+            string stateDesc;
+            ScopeState state = BuildCurrentScopeState(out stateDesc);
             var req = new AssistantRequest
             {
-                LabContext = "Bench Diagnostic",
+                LabContext = stateDesc,
                 UserQuestion = AssistantPromptBox.Text,
                 UntrustedDeviceString = "DEV_ID_01",
                 Language = lang
@@ -491,7 +912,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 AssistantResponse resp = await provider.AskAsync(req, state, CancellationToken.None);
                 var sb = new StringBuilder();
-                sb.AppendLine(fa ? "وضعیت تحلیل آفلاین قوانین و دستورات:" : ("Provider: " + provider.Name + " | UsedFallback=" + resp.UsedFallback));
+                sb.AppendLine(fa ? ("منبع وضعیت اسکوپ: " + stateDesc) : ("Provider: " + provider.Name + " | Scope: " + stateDesc));
                 sb.AppendLine(resp.Text);
                 for (int i = 0; i < resp.Actions.Length; i++)
                 {
@@ -537,7 +958,7 @@ namespace Enf.OcsFFT.App.Views
                 : "Wizard complete.";
         }
 
-        // ---------------- Tab 5: Robotics 2D/3D & PID ----------------
+        // ---------------- Tab 5: Robotics 2D/3D & PID / Ziegler-Nichols ----------------
 
         private void OnRobotSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
@@ -604,7 +1025,6 @@ namespace Enf.OcsFFT.App.Views
             }
 
             double[] targetDeg = { ik.Solution.Theta1 * 180.0 / Math.PI, ik.Solution.Theta2 * 180.0 / Math.PI };
-            // For instant interactive target slider placement, validate soft joint limits + E-Stop (dt=0 skips jump velocity false alarm)
             SafetyCheckResult safe = _robotSafety.CheckJointCommand(targetDeg, null, 0.0);
             if (!safe.Allowed)
             {
@@ -667,6 +1087,25 @@ namespace Enf.OcsFFT.App.Views
                 + "  SS Error:   " + sr.SteadyStateError.ToString("0.4", CultureInfo.InvariantCulture);
         }
 
+        private void OnRunZieglerNichols(object sender, RoutedEventArgs e)
+        {
+            double dt = 0.01;
+            var yOpen = new double[400];
+            for (int i = 0; i < yOpen.Length; i++)
+            {
+                double t = i * dt;
+                yOpen[i] = t < 0.25 ? 0.0 : 2.0 * (1.0 - Math.Exp(-(t - 0.25) / 0.8));
+            }
+            ZnParams zn = ZieglerNichols.FitReactionCurve(yOpen, dt, 1.0);
+            PidGains gains = ZieglerNichols.PidTuning(zn.L, zn.T, zn.StaticGainK);
+            RobotOutput.Text = "=== Ziegler-Nichols Reaction Curve Fit ===\n"
+                + "L=" + zn.L.ToString("0.3", CultureInfo.InvariantCulture) + " s | T=" + zn.T.ToString("0.3", CultureInfo.InvariantCulture)
+                + " s | K=" + zn.StaticGainK.ToString("0.3", CultureInfo.InvariantCulture) + "\n"
+                + "PID Gains: Kp=" + gains.Kp.ToString("0.3", CultureInfo.InvariantCulture)
+                + ", Ki=" + gains.Ki.ToString("0.3", CultureInfo.InvariantCulture)
+                + ", Kd=" + gains.Kd.ToString("0.3", CultureInfo.InvariantCulture);
+        }
+
         private void OnRobotEStop(object sender, RoutedEventArgs e)
         {
             _robotSafety.TriggerEStop();
@@ -683,7 +1122,7 @@ namespace Enf.OcsFFT.App.Views
             UpdateRobotPreview();
         }
 
-        // ---------------- Tab 6: Pipeline Drag & Drop (LX-06 Dark Theme) ----------------
+        // ---------------- Tab 6: Pipeline Drag & Drop (LX-06 Dark Theme + Live Scope) ----------------
 
         private void OnPaletteMouseMove(object sender, MouseEventArgs e)
         {
@@ -705,6 +1144,24 @@ namespace Enf.OcsFFT.App.Views
             AddPipelineNode(kind, Math.Max(10, pos.X - 80), Math.Max(10, pos.Y - 24));
         }
 
+        private void PopulateSourceNodeSignal(SignalSourceNode s)
+        {
+            double fs;
+            double[] liveSamples;
+            string unit, liveNote;
+            if (TryReadLiveScope(SelectedScopeChannelIndex(), out liveSamples, out fs, out unit, out liveNote))
+            {
+                s.SampleRateHz = fs;
+                s.SignalSamples = liveSamples;
+                return;
+            }
+            s.SampleRateHz = 10000.0;
+            var sig = new double[512];
+            for (int i = 0; i < sig.Length; i++)
+                sig[i] = Math.Sin(2.0 * Math.PI * 100.0 * i / 10000.0) + 0.6 * Math.Sin(2.0 * Math.PI * 3500.0 * i / 10000.0);
+            s.SignalSamples = sig;
+        }
+
         private void AddPipelineNode(string kind, double x, double y)
         {
             _nodeSeq++;
@@ -712,11 +1169,8 @@ namespace Enf.OcsFFT.App.Views
             PipelineNode node;
             if (kind == "Source")
             {
-                var s = new SignalSourceNode { Id = id, Label = "Source #" + _nodeSeq, SampleRateHz = 10000.0 };
-                var sig = new double[512];
-                for (int i = 0; i < sig.Length; i++)
-                    sig[i] = Math.Sin(2.0 * Math.PI * 100.0 * i / 10000.0) + 0.6 * Math.Sin(2.0 * Math.PI * 3500.0 * i / 10000.0);
-                s.SignalSamples = sig;
+                var s = new SignalSourceNode { Id = id, Label = "Source #" + _nodeSeq };
+                PopulateSourceNodeSignal(s);
                 node = s;
             }
             else if (kind == "LowPassFilter")
@@ -858,6 +1312,11 @@ namespace Enf.OcsFFT.App.Views
                 AddPipelineNode("FeatureExtractor", 424, 50);
                 AddPipelineNode("ChartSink", 624, 50);
             }
+            for (int i = 0; i < _pipeline.Nodes.Count; i++)
+            {
+                if (_pipeline.Nodes[i] is SignalSourceNode src)
+                    PopulateSourceNodeSignal(src);
+            }
             if (_pipeline.Edges.Count == 0 && _pipeline.Nodes.Count > 1)
             {
                 for (int i = 0; i < _pipeline.Nodes.Count - 1; i++)
@@ -869,7 +1328,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 Dictionary<string, NodeData> res = await _pipeline.ExecuteAsync(CancellationToken.None);
                 var sb = new StringBuilder();
-                sb.AppendLine("Pipeline executed " + res.Count + " nodes.");
+                sb.AppendLine("Pipeline executed " + res.Count + " nodes ("
+                    + (UseLiveScopeCheck.IsChecked == true ? "Live Scope if active" : "Synthetic") + ").");
                 foreach (KeyValuePair<string, NodeData> kv in res)
                 {
                     sb.Append("  - ").Append(kv.Key).Append(": samples=").Append(kv.Value.Samples.Length);
