@@ -160,18 +160,20 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (391 files, 172,013 lines)
+### OcsFFT.Core (425 files, 180,473 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
 | OcsFFT.Core/AppPaths.cs | 147 | AppPaths |
 | OcsFFT.Core/Audio/AudioAnalysis.cs | 281 | AudioWeighting, OctaveAnalysis, OctaveBand, OctaveResult, SoundWeighting |
+| OcsFFT.Core/Audio/LoudnessMeter.cs | 438 | LoudnessMeter, LoudnessResult |
 | OcsFFT.Core/Audio/RoomAcoustics.cs | 196 | RoomAcoustics, RoomAcousticsResult |
 | OcsFFT.Core/Audio/RubAndBuzz.cs | 287 | RubAndBuzz, RubBuzzPoint |
 | OcsFFT.Core/Audio/SpeakerEngine.cs | 584 | SpeakerEngine |
 | OcsFFT.Core/Audio/SpeechIntelligibility.cs | 136 | SpeechIntelligibility, StiResult |
 | OcsFFT.Core/Audio/SteppedDistortion.cs | 271 | SteppedDistortion, SteppedPoint |
 | OcsFFT.Core/Audio/WavFile.cs | 346 | WavData, WavDepth, WavFile |
+| OcsFFT.Core/Audio/WaveInMicrophone.cs | 367 | WaveInMicrophone |
 | OcsFFT.Core/Audio/WaveOutSpeaker.cs | 328 | WaveOutSpeaker |
 | OcsFFT.Core/Automation/HtmlReport.cs | 189 | HtmlReport |
 | OcsFFT.Core/Automation/MaskRunCampaign.cs | 174 | MaskRunCampaign |
@@ -239,10 +241,16 @@ here it is not tracked by git.
 | OcsFFT.Core/Diagnostics/CrashWatch.cs | 179 | CrashWatch |
 | OcsFFT.Core/Diagnostics/FlightRecorder.cs | 303 | FlightRecord, FlightRecorder |
 | OcsFFT.Core/Diagnostics/ScopeDiag.cs | 239 | ScopeDiag |
+| OcsFFT.Core/Education/LabExpansion.cs | 404 | EducationalRecipes, LabAssistantWarning, LabCapabilityRequirement, LabGating, LabReportExtras, LabSafetyProfile, ... |
 | OcsFFT.Core/Education/LabReport.cs | 244 | LabReport |
 | OcsFFT.Core/Education/LabTemplate.cs | 553 | LabAnswer, LabGrade, LabGradeRow, LabGrader, LabStep, LabTemplate, ... |
 | OcsFFT.Core/Enums.cs | 496 | BaudRates, BufferPresets, DataBitsMode, DataBitsModeExtensions, Direction, DirectionExtensions, ... |
 | OcsFFT.Core/Errors.cs | 137 | ErrorMapper, UserError |
+| OcsFFT.Core/Features/FeatureExtractor.cs | 71 | FeatureExtractor |
+| OcsFFT.Core/Features/FeatureModels.cs | 120 | FeatureOptions, FeatureSet, FeatureValue |
+| OcsFFT.Core/Features/HilbertFeatures.cs | 133 | HilbertFeatures |
+| OcsFFT.Core/Features/SpectralFeatures.cs | 237 | SpectralFeatures |
+| OcsFFT.Core/Features/TimeDomainFeatures.cs | 393 | TimeDomainFeatures |
 | OcsFFT.Core/Fft/BoardFftReadoutGuard.cs | 169 | BoardFftReadoutGuard, BoardFftVerdict |
 | OcsFFT.Core/Fft/CwtAnalysis.cs | 203 | CwtAnalysis, CwtResult |
 | OcsFFT.Core/Fft/DistortionMetrics.cs | 322 | DistortionMetrics, ImdResult, SfdrResult, ThdPlusNResult |
@@ -272,6 +280,12 @@ here it is not tracked by git.
 | OcsFFT.Core/Fft/WelchPsdCaptureSnapshot.cs | 131 | WelchPsdCaptureSnapshot, WelchPsdCsv |
 | OcsFFT.Core/Fft/WindowFunctions.cs | 552 | WindowFunctions, WindowKind, WindowParams |
 | OcsFFT.Core/FrameDashboard.cs | 308 | FrameDashboard |
+| OcsFFT.Core/Health/BaselineJson.cs | 167 | BaselineJson |
+| OcsFFT.Core/Health/BatteryMetrics.cs | 92 | BatteryMetrics, OpenCircuitResult |
+| OcsFFT.Core/Health/DiodeMetrics.cs | 194 | DiodeIVCurve, DiodeMetrics |
+| OcsFFT.Core/Health/HealthEvaluator.cs | 411 | HealthEvaluator |
+| OcsFFT.Core/Health/HealthModels.cs | 127 | Baseline, BaselineConditions, Evidence, FeatureStat, HealthEvalOptions, HealthQualityContext, ... |
+| OcsFFT.Core/Health/ImpedanceMetrics.cs | 353 | ImpedanceMetrics, RlcFitResult |
 | OcsFFT.Core/History.cs | 96 | ISendHistory, SendHistory |
 | OcsFFT.Core/HostIdentity.cs | 79 | HostIdentity |
 | OcsFFT.Core/Json.cs | 448 | Json, JsonDict |
@@ -284,6 +298,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Motor/OrderWaterfall.cs | 186 | OrderWaterfall, OrderWaterfallResult, WaterfallBlock |
 | OcsFFT.Core/NumericGuard.cs | 61 | NumericGuard |
 | OcsFFT.Core/Performance.cs | 241 | HardwareCapabilities, PerformanceProfile, ProcessMemory |
+| OcsFFT.Core/Power/CurrentAnalysis.cs | 558 | CurrentAnalysis, CurrentAnalysisOptions, CurrentAnalysisResult, CurrentBurdenResult, CurrentInrushResult, CurrentStateSplitResult, ... |
 | OcsFFT.Core/Power/EfficiencyAnalysis.cs | 108 | EfficiencyAnalysis, EfficiencyResult |
 | OcsFFT.Core/Power/PolyPhaseAnalysis.cs | 269 | PolyPhaseAnalysis, PolyPhaseMetrics |
 | OcsFFT.Core/Power/PowerAnalysis.cs | 394 | PowerAnalysis, PowerHarmonicRow, PowerMetrics |
@@ -291,9 +306,14 @@ here it is not tracked by git.
 | OcsFFT.Core/Power/PowerCompliance.cs | 198 | PowerCompliance |
 | OcsFFT.Core/Power/PowerProfileTrace.cs | 89 | PowerProfileTrace, PowerProfileTraceBuilder |
 | OcsFFT.Core/Power/PowerProfiler.cs | 517 | BatteryLife, PowerBand, PowerCompare, PowerCompareResult, PowerCompareRow, PowerProfile, ... |
+| OcsFFT.Core/Power/RegulatorMetrics.cs | 124 | RegulatorMetrics, RegulatorStartupResult |
 | OcsFFT.Core/Power/SwitchingEventDetection.cs | 126 | SwitchingDetectedEvent, SwitchingDetectedPair, SwitchingEventDetection |
 | OcsFFT.Core/Power/SwitchingPowerAnalysis.cs | 279 | SwitchingPairResult, SwitchingPowerAnalysis, SwitchingSampleWindow, SwitchingWindowResult |
 | OcsFFT.Core/Profile.cs | 316 | Profile, ProfileManager |
+| OcsFFT.Core/Rf/Deembedding.cs | 110 | Deembedding |
+| OcsFFT.Core/Rf/RfMetrics.cs | 363 | RfMetrics, TdrResult |
+| OcsFFT.Core/Rf/SpectrumMetrics.cs | 133 | ObwResult, SpectrumMetrics |
+| OcsFFT.Core/Rf/TouchstoneFile.cs | 470 | SParameterSet, TouchstoneParseException, TouchstoneParser |
 | OcsFFT.Core/RxAggregator.cs | 164 | RxAggregator, RxBatch |
 | OcsFFT.Core/SelfTest/AcPowerCancellationTests.cs | 50 | AcPowerCancellationTests |
 | OcsFFT.Core/SelfTest/AmSidebandNyquistTests.cs | 100 | AmSidebandNyquistTests |
@@ -330,6 +350,9 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/FrameDecoderAccountingTests.cs | 61 | FrameDecoderAccountingTests |
 | OcsFFT.Core/SelfTest/GapAxisTests.cs | 245 | GapAxisTests |
 | OcsFFT.Core/SelfTest/ImpedanceDividerTests.cs | 105 | ImpedanceDividerTests |
+| OcsFFT.Core/SelfTest/LabExpansionPhaseATests.cs | 347 | LabExpansionPhaseATests |
+| OcsFFT.Core/SelfTest/LabExpansionPhaseBTests.cs | 192 | LabExpansionPhaseBTests |
+| OcsFFT.Core/SelfTest/LabExpansionPhaseCTests.cs | 289 | LabExpansionPhaseCTests |
 | OcsFFT.Core/SelfTest/LazyCaptureIntegrityTests.cs | 215 | LazyCaptureIntegrityTests |
 | OcsFFT.Core/SelfTest/LiveBudgetAndRateCeilingTests.cs | 88 | LiveBudgetAndRateCeilingTests |
 | OcsFFT.Core/SelfTest/LiveEnvelopeIndexTests.cs | 695 | LiveEnvelopeIndexTests |
@@ -377,6 +400,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SweepPhaseOriginTests.cs | 75 | SweepPhaseOriginTests |
 | OcsFFT.Core/SelfTest/SwitchingPowerTests.cs | 78 | SwitchingPowerTests |
 | OcsFFT.Core/SelfTest/TouchstoneOnePortTests.cs | 126 | TouchstoneOnePortTests |
+| OcsFFT.Core/SelfTest/TriggerFeasibilityTests.cs | 35 | TriggerFeasibilityTests |
 | OcsFFT.Core/SelfTest/TriggeredDecimationTests.cs | 222 | TriggeredDecimationTests |
 | OcsFFT.Core/SelfTest/WelchPsdTests.cs | 268 | WelchPsdTests |
 | OcsFFT.Core/SelfTest/ZoneTriggerSafetyTests.cs | 190 | ZoneTriggerSafetyTests |
@@ -392,6 +416,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/BitGuideCoverage.cs | 267 | BitGuideCoverage, EnfBitCellEvidence, EnfBitGuideEntry |
 | OcsFFT.Core/Signals/BpskLink.cs | 374 | BpskLink, BpskLinkResult |
 | OcsFFT.Core/Signals/CaptureToRecipe.cs | 91 | CaptureToRecipe |
+| OcsFFT.Core/Signals/ClassicFilterDesign.cs | 640 | ClassicFilterDesign, FilterPassType, SosFilter, SosFrequencyResponse |
 | OcsFFT.Core/Signals/ConditionedMetricFloor.cs | 232 | ConditionedMetricFloor, ConditionedMetricFloorReport |
 | OcsFFT.Core/Signals/CorrelationMath.cs | 268 | CoherenceResult, CorrelationMath, CorrelationResult |
 | OcsFFT.Core/Signals/CursorMath.cs | 81 | CursorMath |
@@ -440,7 +465,9 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/EresFilter.cs | 172 | EresFilter, EresResult, EresRun |
 | OcsFFT.Core/Signals/ExpressionEvaluator.cs | 712 | ExpressionEvaluator |
 | OcsFFT.Core/Signals/FaultInjection.cs | 209 | FaultInjectionSource |
+| OcsFFT.Core/Signals/FilterCoefficientExporter.cs | 239 | ExportTarget, FilterCoefficientExporter, FilterExportOptions, FixedPointFormat, FixedRoundMode |
 | OcsFFT.Core/Signals/FilterDesign.cs | 407 | BiquadDesign, FirDesign, RationalFilter |
+| OcsFFT.Core/Signals/FilterVerifier.cs | 216 | FilterVerificationOptions, FilterVerificationResult, FilterVerifier |
 | OcsFFT.Core/Signals/FilteredSource.cs | 136 | FilteredSource |
 | OcsFFT.Core/Signals/FiniteGuard.cs | 57 | FiniteGuard |
 | OcsFFT.Core/Signals/FraAnalyzer.cs | 230 | FraAnalyzer, FraPoint, FraResult, FraStep |
@@ -454,6 +481,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/LaneMeasurements.cs | 806 | LaneMeasurementReport, LaneMeasurements |
 | OcsFFT.Core/Signals/LaneRules.cs | 264 | LaneRules |
 | OcsFFT.Core/Signals/LazyTriggerScan.cs | 78 | LazyTriggerScan |
+| OcsFFT.Core/Signals/LinearSystemSim.cs | 212 | LinearSystem2, SystemMetrics |
 | OcsFFT.Core/Signals/ListSweepGenerator.cs | 129 | ListSweepGenerator |
 | OcsFFT.Core/Signals/LivePlayPump.cs | 314 | LivePlayBlock, LivePlayPump |
 | OcsFFT.Core/Signals/LogicAnalyzer.cs | 524 | EdgeList, LaneStats, LogicAnalyzer, LogicCapture |
@@ -488,6 +516,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/PatternTruth.cs | 118 | PatternFacts, PatternTruth |
 | OcsFFT.Core/Signals/PersistenceMap.cs | 218 | PersistenceMap, XyFrame |
 | OcsFFT.Core/Signals/PointWave.cs | 258 | PointInterpolation, PointWave, WavePoint |
+| OcsFFT.Core/Signals/PoleZeroSystem.cs | 84 | PoleZeroSystem |
 | OcsFFT.Core/Signals/PrbsGenerator.cs | 121 | PrbsGenerator |
 | OcsFFT.Core/Signals/PreviewDensity.cs | 138 | PreviewDensity |
 | OcsFFT.Core/Signals/ProtocolAutoDetect.cs | 482 | ProtocolAutoDetect, ProtocolGuess |
@@ -518,6 +547,8 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/SignalPresets.cs | 163 | SignalPreset, SignalPresets |
 | OcsFFT.Core/Signals/SignalRecipe.cs | 1,675 | LayeredSampleSource, SequenceAdvanceMode, SequenceAdvanceModeExtensions, SequenceStepRecipe, SignalFactory, SignalLayerRecipe, ... |
 | OcsFFT.Core/Signals/SignalTableParser.cs | 52 | SignalTableParser |
+| OcsFFT.Core/Signals/SimDataExporter.cs | 255 | SignalExportOptions, SimDataExporter, SimExportFileFormat, SimNumberFormat |
+| OcsFFT.Core/Signals/SimDataImporter.cs | 260 | SimDataImporter, SimImportOptions, SimImportResult |
 | OcsFFT.Core/Signals/SnrMath.cs | 34 | SnrMath |
 | OcsFFT.Core/Signals/SpectrumSynthesizer.cs | 75 | SpectrumSynthesizer |
 | OcsFFT.Core/Signals/SpiLoopbackAdvice.cs | 52 | SpiLoopbackAdvice |
@@ -528,6 +559,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/TimeAlignment.cs | 291 | TimeAlignment, TimeOriginRelation |
 | OcsFFT.Core/Signals/TouchstoneOnePort.cs | 135 | ImpedanceSweepOrigin, OnePortReflection, TouchstoneOnePort |
 | OcsFFT.Core/Signals/TriggerCombo.cs | 1,157 | EventCountTrigger, SequenceTrigger, WaveformRuleStream, ZoneCondition, ZoneTrigger |
+| OcsFFT.Core/Signals/TriggerFeasibility.cs | 152 | TriggerFeasibility |
 | OcsFFT.Core/Signals/TriggerProof.cs | 314 | TriggerProof, TriggerProofCase |
 | OcsFFT.Core/Signals/TriggeredAcquisition.cs | 665 | TriggeredAcquisition, TriggeredCaptureResult |
 | OcsFFT.Core/Signals/TriggeredDecimation.cs | 174 | TriggeredDecimation, TriggeredDecimationPlan |
@@ -552,6 +584,8 @@ here it is not tracked by git.
 | OcsFFT.Core/Ui/ZoomMath.cs | 36 | ZoomMath |
 | OcsFFT.Core/UiFreezeWatchdog.cs | 123 | UiFreezeEventArgs, UiFreezeWatchdog |
 | OcsFFT.Core/UiStallTrail.cs | 84 | UiStallTrail |
+| OcsFFT.Core/Units/ChannelQuantity.cs | 226 | ChannelQuantity, QuantityKind, ShuntWizardAssessment |
+| OcsFFT.Core/Units/ChannelUnits.cs | 48 | ChannelUnits |
 | OcsFFT.Core/Units/EngineeringFormat.cs | 169 | EngineeringFormat |
 | OcsFFT.Core/Workbench.cs | 467 | BusyChangedEventArgs, Instrument, Workbench, WorkbenchHub, WorkbenchInstrumentTier, WorkbenchInstruments, ... |
 | OcsFFT.Core/Xmodem.cs | 543 | IXmodemWire, Xmodem, XmodemResult, XmodemStatus |

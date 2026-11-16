@@ -15,7 +15,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 | OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 77 | 82,924 | 48 | 86 |
 | OcsFFT.Charting | Library | net10.0-windows, net472 | 7.3 | 16 | 16,358 | 7 | 23 |
 | OcsFFT.Charting.Native | Library | net10.0-windows, net472 | 7.3 | 41 | 11,378 | 0 | 102 |
-| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 391 | 172,013 | 0 | 1063 |
+| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 425 | 180,473 | 0 | 1148 |
 | OcsFFT.Core.Tests | Exe | net472 | 7.3 | 1 | 265 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0, net472 | 7.3 | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0, net472 | 7.3 | 17 | 14,420 | 0 | 49 |
@@ -104,7 +104,7 @@ One row per source folder, so a change can be located before it is made.
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
 | (root) | 26 | 6,359 | 85 |
-| Audio | 8 | 2,429 | 18 |
+| Audio | 10 | 3,234 | 21 |
 | Automation | 10 | 4,068 | 33 |
 | Calibration | 1 | 748 | 5 |
 | Can | 3 | 674 | 8 |
@@ -112,16 +112,19 @@ One row per source folder, so a change can be located before it is made.
 | Channels | 1 | 124 | 1 |
 | Devices | 7 | 2,831 | 19 |
 | Diagnostics | 3 | 721 | 4 |
-| Education | 2 | 797 | 8 |
+| Education | 3 | 1,201 | 18 |
+| Features | 5 | 954 | 7 |
 | Fft | 28 | 9,931 | 81 |
+| Health | 6 | 1,344 | 17 |
 | Motion | 3 | 1,105 | 12 |
 | Motor | 2 | 447 | 7 |
-| Power | 9 | 2,101 | 27 |
-| SelfTest | 85 | 62,008 | 256 |
-| Signals | 153 | 60,812 | 392 |
+| Power | 11 | 2,783 | 36 |
+| Rf | 4 | 1,076 | 8 |
+| SelfTest | 89 | 62,871 | 260 |
+| Signals | 161 | 62,870 | 415 |
 | Streams | 6 | 1,823 | 15 |
 | Ui | 6 | 935 | 11 |
-| Units | 1 | 169 | 1 |
+| Units | 3 | 443 | 5 |
 
 ### OcsFFT.Core.Tests
 
@@ -175,7 +178,7 @@ defects hid longest.
 - **OcsFFT.App** (5): `Enf.OcsFFT.App`, `Enf.OcsFFT.App.Controls`, `Enf.OcsFFT.App.Dialogs`, `Enf.OcsFFT.App.Services`, `Enf.OcsFFT.App.Views`
 - **OcsFFT.Charting** (2): `Enf.OcsFFT.Charting`, `Enf.OcsFFT.Charting.Views`
 - **OcsFFT.Charting.Native** (1): `Enf.OcsFFT.Charting.Native`
-- **OcsFFT.Core** (19): `Enf.OcsFFT.Core`, `Enf.OcsFFT.Core.Audio`, `Enf.OcsFFT.Core.Automation`, `Enf.OcsFFT.Core.Calibration`, `Enf.OcsFFT.Core.Can`, `Enf.OcsFFT.Core.Capture`, `Enf.OcsFFT.Core.Channels`, `Enf.OcsFFT.Core.Devices`, `Enf.OcsFFT.Core.Diagnostics`, `Enf.OcsFFT.Core.Education`, `Enf.OcsFFT.Core.Fft`, `Enf.OcsFFT.Core.Motion`, `Enf.OcsFFT.Core.Motor`, `Enf.OcsFFT.Core.Power`, ...`
+- **OcsFFT.Core** (22): `Enf.OcsFFT.Core`, `Enf.OcsFFT.Core.Audio`, `Enf.OcsFFT.Core.Automation`, `Enf.OcsFFT.Core.Calibration`, `Enf.OcsFFT.Core.Can`, `Enf.OcsFFT.Core.Capture`, `Enf.OcsFFT.Core.Channels`, `Enf.OcsFFT.Core.Devices`, `Enf.OcsFFT.Core.Diagnostics`, `Enf.OcsFFT.Core.Education`, `Enf.OcsFFT.Core.Features`, `Enf.OcsFFT.Core.Fft`, `Enf.OcsFFT.Core.Health`, `Enf.OcsFFT.Core.Motion`, ...`
 - **OcsFFT.Core.Tests** (1): `Enf.OcsFFT.Core.Tests`
 - **OcsFFT.Licensing** (1): `Enf.OcsFFT.Licensing`
 - **OcsFFT.Transport** (1): `Enf.OcsFFT.Transport`
