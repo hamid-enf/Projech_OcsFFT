@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT \u2014 Core / Education / LabTemplate.cs
 // ---------------------------------------------------------------------------
 // R144 (E4.4, the Education pack opens): the LAB TEMPLATE + GRADER \u2014
@@ -86,6 +86,12 @@ namespace Enf.OcsFFT.Core.Education
         /// additive-key rule).</summary>
         public bool Exam;
         public List<LabStep> Steps = new List<LabStep>();
+        /// <summary>LX-04: optional hardware capability requirements (null = no gate).</summary>
+        public LabCapabilityRequirement Capabilities;
+        /// <summary>LX-07: optional lab safety profile (null = default board gate).</summary>
+        public LabSafetyProfile SafetyProfile;
+        /// <summary>LX-04: optional schematic wiring diagram card.</summary>
+        public WiringCard Wiring;
 
         /// <summary>Validate the template; every rule speaks plainly.</summary>
         public void Validate()

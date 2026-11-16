@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (77 files, 82,764 lines)
+### OcsFFT.App (77 files, 82,924 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -34,7 +34,7 @@ here it is not tracked by git.
 | OcsFFT.App/Services/FirewallGate.cs | 222 | FirewallGate |
 | OcsFFT.App/Services/FirewallHelper.cs | 102 | FirewallHelper |
 | OcsFFT.App/Services/HardwareSweepRunner.cs | 207 | HardwareSweepCapture, HardwareSweepRunner |
-| OcsFFT.App/Services/ScopeTapHub.cs | 1,604 | ScopeTapChannel, ScopeTapHub, ScopeTapLockReport, ScopeTapProducer, ScopeTapRunHeader, Tap |
+| OcsFFT.App/Services/ScopeTapHub.cs | 1,655 | ScopeTapChannel, ScopeTapHub, ScopeTapLockReport, ScopeTapProducer, ScopeTapRunHeader, Tap |
 | OcsFFT.App/Services/SequenceWire.cs | 142 | SequenceWire, SequenceWireHost |
 | OcsFFT.App/Services/SerialService.cs | 441 | ConnectionState, SerialService |
 | OcsFFT.App/Services/SerialTapHub.cs | 65 | SerialTapHub |
@@ -59,7 +59,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/EresWindow.xaml.cs | 243 | EresWindow |
 | OcsFFT.App/Views/EyeJitterWindow.xaml.cs | 507 | EyeJitterWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs | 46 | FftAnalyzerWindow |
-| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 5,142 | FftAnalyzerWindow |
+| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 5,144 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 262 | FilterDesignerWindow |
 | OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 304 | FraAnalyzerWindow |
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 476 | ImpedanceAnalyzerWindow |
@@ -76,7 +76,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/NativeFilterPreviewWindow.cs | 249 | NativeFilterPreviewSource, NativeFilterPreviewWindow |
 | OcsFFT.App/Views/NativeSpectrumPreviewWindow.cs | 93 | NativeSpectrumPreviewWindow |
 | OcsFFT.App/Views/NativeTimePreviewWindow.cs | 132 | NativeTimePreviewWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 20,867 | OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 20,974 | OscilloscopeWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 424 | PatternOutWindow |
 | OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs | 292 | PolyPhaseAnalyzerWindow |
 | OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs | 891 | PowerAnalyzerWindow |
@@ -160,7 +160,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (393 files, 171,926 lines)
+### OcsFFT.Core (391 files, 171,877 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -177,7 +177,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Automation/MaskRunCampaign.cs | 174 | MaskRunCampaign |
 | OcsFFT.Core/Automation/PythonNotebook.cs | 323 | PythonNotebook |
 | OcsFFT.Core/Automation/RunUntil.cs | 237 | RunUntilCampaign, RunUntilConfig, RunUntilMode |
-| OcsFFT.Core/Automation/ScpiEngine.cs | 710 | IScpiInstrument, ScpiCommand, ScpiEngine, ScpiException, ScpiMeasurement, ScpiParser |
+| OcsFFT.Core/Automation/ScpiEngine.cs | 725 | IScpiInstrument, IScpiUnitProvider, ScpiCommand, ScpiEngine, ScpiException, ScpiMeasurement, ... |
 | OcsFFT.Core/Automation/ScpiTcpServer.cs | 355 | ScpiTcpServer |
 | OcsFFT.Core/Automation/ScriptHost.cs | 312 | IScriptApi, ScriptCancelledException, ScriptHost, ScriptOutcome, ScriptStatus |
 | OcsFFT.Core/Automation/TestSequence.cs | 1,279 | AcquireStep, AssertStep, ExpectStep, ISequenceWire, MaskStep, MeasureStep, ... |
@@ -239,8 +239,8 @@ here it is not tracked by git.
 | OcsFFT.Core/Diagnostics/CrashWatch.cs | 179 | CrashWatch |
 | OcsFFT.Core/Diagnostics/FlightRecorder.cs | 303 | FlightRecord, FlightRecorder |
 | OcsFFT.Core/Diagnostics/ScopeDiag.cs | 239 | ScopeDiag |
-| OcsFFT.Core/Education/LabReport.cs | 188 | LabReport |
-| OcsFFT.Core/Education/LabTemplate.cs | 547 | LabAnswer, LabGrade, LabGradeRow, LabGrader, LabStep, LabTemplate, ... |
+| OcsFFT.Core/Education/LabReport.cs | 244 | LabReport |
+| OcsFFT.Core/Education/LabTemplate.cs | 553 | LabAnswer, LabGrade, LabGradeRow, LabGrader, LabStep, LabTemplate, ... |
 | OcsFFT.Core/Enums.cs | 496 | BaudRates, BufferPresets, DataBitsMode, DataBitsModeExtensions, Direction, DirectionExtensions, ... |
 | OcsFFT.Core/Errors.cs | 137 | ErrorMapper, UserError |
 | OcsFFT.Core/Fft/BoardFftReadoutGuard.cs | 169 | BoardFftReadoutGuard, BoardFftVerdict |
@@ -367,7 +367,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTest.cs | 781 | SelfTest, SelfTestResult, TestSectionMapTests |
+| OcsFFT.Core/SelfTest/SelfTest.cs | 783 | SelfTest, SelfTestResult, TestSectionMapTests |
 | OcsFFT.Core/SelfTest/SelfTestCases.cs | 45,774 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AggregatorTests, AppendPointCapTests, ArbWaveTests, ... |
 | OcsFFT.Core/SelfTest/SignalLabMathContractTests.cs | 74 | SignalLabMathContractTests |
 | OcsFFT.Core/SelfTest/SpectrumSynthesizerCoherenceTests.cs | 114 | SpectrumSynthesizerCoherenceTests |
@@ -377,7 +377,6 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SweepPhaseOriginTests.cs | 75 | SweepPhaseOriginTests |
 | OcsFFT.Core/SelfTest/SwitchingPowerTests.cs | 78 | SwitchingPowerTests |
 | OcsFFT.Core/SelfTest/TouchstoneOnePortTests.cs | 126 | TouchstoneOnePortTests |
-| OcsFFT.Core/SelfTest/TriggerFeasibilityTests.cs | 35 | TriggerFeasibilityTests |
 | OcsFFT.Core/SelfTest/TriggeredDecimationTests.cs | 222 | TriggeredDecimationTests |
 | OcsFFT.Core/SelfTest/WelchPsdTests.cs | 268 | WelchPsdTests |
 | OcsFFT.Core/SelfTest/ZoneTriggerSafetyTests.cs | 190 | ZoneTriggerSafetyTests |
@@ -507,7 +506,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/SampleGridRatio.cs | 208 | Cursor, SampleGridRatio |
 | OcsFFT.Core/Signals/ScopeAcquisition.cs | 674 | AcquireMode, Averager, DeepRing, Envelope, ScopeAcquisition, StreamAverager, ... |
 | OcsFFT.Core/Signals/ScopeAnalysis.cs | 350 | AcquisitionStats, Histogram1D, SincReconstruct |
-| OcsFFT.Core/Signals/ScopeChannel.cs | 564 | ChannelCoupling, ChannelFrontEndState, FilterState, ScopeChannel |
+| OcsFFT.Core/Signals/ScopeChannel.cs | 623 | ChannelCoupling, ChannelFrontEndState, FilterState, ScopeChannel |
 | OcsFFT.Core/Signals/ScopeExport.cs | 274 | ScopeExport |
 | OcsFFT.Core/Signals/ScopeTriggerInput.cs | 41 | ScopeTriggerInput |
 | OcsFFT.Core/Signals/SegmentedTrigger.cs | 118 | SegmentedTrigger |
@@ -529,7 +528,6 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/TimeAlignment.cs | 291 | TimeAlignment, TimeOriginRelation |
 | OcsFFT.Core/Signals/TouchstoneOnePort.cs | 135 | ImpedanceSweepOrigin, OnePortReflection, TouchstoneOnePort |
 | OcsFFT.Core/Signals/TriggerCombo.cs | 1,157 | EventCountTrigger, SequenceTrigger, WaveformRuleStream, ZoneCondition, ZoneTrigger |
-| OcsFFT.Core/Signals/TriggerFeasibility.cs | 152 | TriggerFeasibility |
 | OcsFFT.Core/Signals/TriggerProof.cs | 314 | TriggerProof, TriggerProofCase |
 | OcsFFT.Core/Signals/TriggeredAcquisition.cs | 665 | TriggeredAcquisition, TriggeredCaptureResult |
 | OcsFFT.Core/Signals/TriggeredDecimation.cs | 174 | TriggeredDecimation, TriggeredDecimationPlan |

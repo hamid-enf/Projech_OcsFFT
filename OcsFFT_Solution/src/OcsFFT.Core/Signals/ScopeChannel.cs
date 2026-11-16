@@ -1,6 +1,7 @@
-﻿using System;
+using System;
 using System.Threading;
 using System.Globalization;   // GPT-F14: the provenance summary's numbers are culture-stable
+using Enf.OcsFFT.Core.Units;  // LX-01: live channel physical quantity / unit
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -190,6 +191,7 @@ namespace Enf.OcsFFT.Core.Signals
         private double _probe = 1.0;                    // 1, 10, 100, 1000
         private double _scale = 1.0;                     // R267: the external divider/amplifier recovery (any positive factor)
         private double _offset;                          // R267: the external bias recovery (volts, full precision)
+        private ChannelQuantity _quantity = ChannelQuantity.Voltage(); // LX-01: channel unit/quantity
         private ChannelCoupling _coupling = ChannelCoupling.DC;
         private bool _bwLimit;
         private bool _invert;
@@ -338,6 +340,63 @@ namespace Enf.OcsFFT.Core.Signals
 
         /// <summary>The invert stage's state.</summary>
         public bool Invert { get { return _invert; } }
+
+        /// <summary>LX-01: Active display engineering unit ("V", "A", ...).</summary>
+        public string Unit
+        {
+            get
+            {
+                ChannelQuantity q = _quantity;
+                return q != null ? ChannelUnits.Normalize(q.Unit) : "V";
+            }
+        }
+
+        /// <summary>LX-01: Snapshot copy of the channel quantity / shunt configuration.</summary>
+        public ChannelQuantity Quantity
+        {
+            get
+            {
+                lock (_frontEndConfigGate)
+                {
+                    return _quantity != null ? _quantity.Clone() : ChannelQuantity.Voltage(_scale, _offset);
+                }
+            }
+        }
+
+        /// <summary>LX-01: Configure the channel from a ChannelQuantity (Voltage,
+        /// Current via external shunt+amp, or Custom) without double-scaling
+        /// device pin volts.</summary>
+        public void ConfigureQuantity(ChannelQuantity quantity, double probe,
+            ChannelCoupling coupling, bool bwLimit, bool invert)
+        {
+            if (quantity == null) throw new ArgumentNullException("quantity");
+            double scale = quantity.ToScale();
+            double offset = quantity.ToDisplayOffset();
+            if (probe != 1.0 && probe != 10.0 && probe != 100.0 && probe != 1000.0)
+                throw new ArgumentOutOfRangeException("probe", "Probe attenuation must be 1, 10, 100 or 1000.");
+            if (double.IsNaN(scale) || double.IsInfinity(scale) || scale <= 0.0)
+                throw new ArgumentOutOfRangeException("scale", "Scale must be a positive number.");
+            if (double.IsNaN(offset) || double.IsInfinity(offset))
+                throw new ArgumentOutOfRangeException("offset", "Offset must be finite.");
+
+            ChannelQuantity copy = quantity.Clone();
+            copy.Unit = ChannelUnits.Normalize(copy.Unit);
+            lock (_frontEndConfigGate)
+            {
+                Interlocked.Increment(ref _frontEndRevision);
+                try
+                {
+                    _quantity = copy;
+                    _probe = probe;
+                    _scale = scale;
+                    _offset = offset;
+                    _coupling = coupling;
+                    _bwLimit = bwLimit;
+                    _invert = invert;
+                }
+                finally { Interlocked.Increment(ref _frontEndRevision); }
+            }
+        }
 
         /// <summary>Set the channel's configuration. The filter STATES
         /// survive (the capacitor keeps its charge across a coupling

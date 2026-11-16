@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.OscilloscopeWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.OscilloscopeWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
@@ -538,14 +538,20 @@
                                  offset the bias in recovered volts (e.g.
                                  −330). Full double precision — the
                                  milli-volt and milli-amp digits included. -->
+                            <ComboBox x:Name="Ch1QuantityCombo" Width="82" Margin="8,0,0,0" SelectedIndex="0"
+                                      SelectionChanged="OnChannelQuantityChanged"
+                                      ToolTip="LX-01: Channel physical quantity. Voltage (V) keeps pin volts/divider behavior unchanged; Current (A) configures shunt+amplifier scaling without double-scaling device pin volts.">
+                                <ComboBoxItem Content="V" />
+                                <ComboBoxItem Content="A (Shunt)" />
+                            </ComboBox>
                             <TextBlock Text="×" VerticalAlignment="Center" Margin="8,0,2,0" FontSize="11"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBox x:Name="Ch1ExtScale" Width="64" Text="1" TextChanged="OnChannelConfigChanged"
                                      ToolTip="The EXTERNAL scale (the divider / amplifier recovery, ×): the channel reports v = raw × probe × scale + offset. A ÷200 divider on a 1000 V rail: scale 200. Any positive number, full precision." />
-                            <TextBlock Text="off V" VerticalAlignment="Center" Margin="4,0,2,0" FontSize="11"
+                            <TextBlock x:Name="Ch1OffsetUnitLabel" Text="off V" VerticalAlignment="Center" Margin="4,0,2,0" FontSize="11"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBox x:Name="Ch1ExtOffset" Width="72" Text="0" TextChanged="OnChannelConfigChanged"
-                                     ToolTip="The EXTERNAL offset (the bias recovery, volts): subtract the front-end bias here. A +1.65 V bias at the ADC behind a ÷200 divider: offset −330 (the bias in recovered volts). Full precision — the milli-digits survive. The TRIGGER maps with it: the level box speaks displayed volts and the comparator sits on the raw pin, so the box's level is carried onto the pin's scale automatically (R269)." />
+                                     ToolTip="The EXTERNAL offset (the bias recovery, volts or amps): subtract the front-end bias here. Full precision — the milli-digits survive." />
                         </WrapPanel>
 
                         
@@ -556,7 +562,7 @@
                         
                         <DockPanel Margin="0,6,0,0">
                             <Grid DockPanel.Dock="Top">
-                                <TextBlock Text="V/div" FontSize="11"
+                                <TextBlock x:Name="Ch1VdivLabel" Text="V/div" FontSize="11"
                                            Foreground="{DynamicResource Brush.TextDim}" />
                                 <TextBlock x:Name="Ch1VdivReadout" Text="500 mV" FontSize="11"
                                            FontFamily="Consolas" HorizontalAlignment="Right"
@@ -654,14 +660,20 @@
                                  offset the bias in recovered volts (e.g.
                                  −330). Full double precision — the
                                  milli-volt and milli-amp digits included. -->
+                            <ComboBox x:Name="Ch2QuantityCombo" Width="82" Margin="8,0,0,0" SelectedIndex="0"
+                                      SelectionChanged="OnChannelQuantityChanged"
+                                      ToolTip="LX-01: Channel physical quantity. Voltage (V) keeps pin volts/divider behavior unchanged; Current (A) configures shunt+amplifier scaling without double-scaling device pin volts.">
+                                <ComboBoxItem Content="V" />
+                                <ComboBoxItem Content="A (Shunt)" />
+                            </ComboBox>
                             <TextBlock Text="×" VerticalAlignment="Center" Margin="8,0,2,0" FontSize="11"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBox x:Name="Ch2ExtScale" Width="64" Text="1" TextChanged="OnChannelConfigChanged"
                                      ToolTip="The EXTERNAL scale (the divider / amplifier recovery, ×): the channel reports v = raw × probe × scale + offset. A ÷200 divider on a 1000 V rail: scale 200. Any positive number, full precision." />
-                            <TextBlock Text="off V" VerticalAlignment="Center" Margin="4,0,2,0" FontSize="11"
+                            <TextBlock x:Name="Ch2OffsetUnitLabel" Text="off V" VerticalAlignment="Center" Margin="4,0,2,0" FontSize="11"
                                        Foreground="{DynamicResource Brush.TextDim}" />
                             <TextBox x:Name="Ch2ExtOffset" Width="72" Text="0" TextChanged="OnChannelConfigChanged"
-                                     ToolTip="The EXTERNAL offset (the bias recovery, volts): subtract the front-end bias here. A +1.65 V bias at the ADC behind a ÷200 divider: offset −330 (the bias in recovered volts). Full precision — the milli-digits survive. The TRIGGER maps with it: the level box speaks displayed volts and the comparator sits on the raw pin, so the box's level is carried onto the pin's scale automatically (R269)." />
+                                     ToolTip="The EXTERNAL offset (the bias recovery, volts or amps): subtract the front-end bias here. Full precision — the milli-digits survive." />
                         </WrapPanel>
 
                         
@@ -672,7 +684,7 @@
                         
                         <DockPanel Margin="0,6,0,0">
                             <Grid DockPanel.Dock="Top">
-                                <TextBlock Text="V/div" FontSize="11"
+                                <TextBlock x:Name="Ch2VdivLabel" Text="V/div" FontSize="11"
                                            Foreground="{DynamicResource Brush.TextDim}" />
                                 <TextBlock x:Name="Ch2VdivReadout" Text="500 mV" FontSize="11"
                                            FontFamily="Consolas" HorizontalAlignment="Right"
@@ -1217,7 +1229,7 @@
                     <TextBlock Text="Hysteresis:" VerticalAlignment="Center" Margin="12,0,6,0" />
                     <TextBox x:Name="TrigHystBox" Width="56" Text="0" TextChanged="OnAcquisitionConfigChanged"
                              ToolTip="The sticky band for the NON-edge trigger families (pulse, runt, glitch, timeout, Nth edge, rise/fall, window, sequence, setup and hold), in volts. A crossing must pass level+band to arm and level-band to re-arm, so a signal resting on the level stops minting one trigger per noise sample. 0 = the plain crossing, bit-identical to every pinned case. The Edge family states its own band through the coupling knob beside it." />
-                    <TextBlock Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
+                    <TextBlock x:Name="TrigHystUnit" Text="V" VerticalAlignment="Center" Margin="4,0,0,0" />
                 </WrapPanel>
                 <!-- Stage 4.3: per-type trigger controls (visibility set in code) -->
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">

@@ -1,0 +1,194 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Health / DiodeMetrics.cs
+// ---------------------------------------------------------------------
+// LX-11.2: Diode / LED / Zener I-V curve metrics:
+//   * ExtractIV from DAC ramp + series resistor R_series
+//   * ForwardVoltage(I_test) via linear interpolation
+//   * Shockley ideality factor n via ln(I) vs V linear regression
+//   * Dynamic resistance r_d = dV/dI at operating point
+//   * Reverse leakage mean & Zener breakdown knee detection
+// Hardware honesty: DAC sources <= ~5 mA without an external op-amp buffer.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+
+namespace Enf.OcsFFT.Core.Health
+{
+    public sealed class DiodeIVCurve
+    {
+        public double[] V;
+        public double[] I;
+        public bool RequiresExternalBuffer;
+        public string HardwareNote;
+    }
+
+    public static class DiodeMetrics
+    {
+        public const double ThermalVoltageAt25C = 0.02585199; // kT/q at 300 K
+        public const double DirectDacMaxSafeCurrentAmps = 0.005;
+
+        public static DiodeIVCurve ExtractIV(double[] vDac, double[] vCh1, double rSeries, double dacScale = 1.0, double[] vCh2Opt = null)
+        {
+            if (vDac == null) throw new ArgumentNullException("vDac");
+            if (vCh1 == null) throw new ArgumentNullException("vCh1");
+            if (vDac.Length != vCh1.Length) throw new ArgumentException("Array lengths must match.");
+            if (vCh2Opt != null && vCh2Opt.Length != vDac.Length) throw new ArgumentException("vCh2Opt length mismatch.");
+            if (!(rSeries > 0.0)) throw new ArgumentOutOfRangeException("rSeries");
+
+            int n = vDac.Length;
+            var vDut = new double[n];
+            var iDut = new double[n];
+            double maxAbsI = 0.0;
+
+            for (int k = 0; k < n; k++)
+            {
+                double vd = vDac[k] * dacScale;
+                double iVal = (vd - vCh1[k]) / rSeries;
+                double vVal = vCh2Opt != null ? (vCh1[k] - vCh2Opt[k]) : vCh1[k];
+                iDut[k] = iVal;
+                vDut[k] = vVal;
+                if (Math.Abs(iVal) > maxAbsI) maxAbsI = Math.Abs(iVal);
+            }
+
+            bool needsBuf = maxAbsI > DirectDacMaxSafeCurrentAmps;
+            return new DiodeIVCurve
+            {
+                V = vDut,
+                I = iDut,
+                RequiresExternalBuffer = needsBuf,
+                HardwareNote = needsBuf
+                    ? "Peak current exceeds 5 mA DAC direct limit; an external op-amp voltage follower is required."
+                    : "Within 5 mA direct DAC limit."
+            };
+        }
+
+        public static double ForwardVoltage(double[] v, double[] i, double iTest = 1e-3)
+        {
+            Validate(v, i);
+            for (int k = 0; k < v.Length - 1; k++)
+            {
+                double i0 = i[k];
+                double i1 = i[k + 1];
+                if ((i0 <= iTest && i1 >= iTest) || (i0 >= iTest && i1 <= iTest))
+                {
+                    double di = i1 - i0;
+                    if (Math.Abs(di) < 1e-18) return v[k];
+                    double frac = (iTest - i0) / di;
+                    return v[k] + frac * (v[k + 1] - v[k]);
+                }
+            }
+            return double.NaN;
+        }
+
+        public static double IdealityFactor(double[] v, double[] i, double thermalVolts = ThermalVoltageAt25C)
+        {
+            Validate(v, i);
+            if (!(thermalVolts > 0.0)) throw new ArgumentOutOfRangeException("thermalVolts");
+
+            // Select forward exponential region: positive V and I inside [1e-7 A, 0.25 * maxI]
+            double maxI = 0.0;
+            for (int k = 0; k < i.Length; k++)
+            {
+                if (i[k] > maxI) maxI = i[k];
+            }
+            if (maxI <= 1e-7) return double.NaN;
+
+            double loI = Math.Max(1e-7, maxI * 1e-4);
+            double hiI = Math.Max(loI * 10.0, maxI * 0.4);
+
+            var xs = new List<double>();
+            var ys = new List<double>();
+            for (int k = 0; k < v.Length; k++)
+            {
+                if (v[k] > 0.1 && i[k] >= loI && i[k] <= hiI)
+                {
+                    xs.Add(v[k]);
+                    ys.Add(Math.Log(i[k]));
+                }
+            }
+            if (xs.Count < 3) return double.NaN;
+
+            double sx = 0.0, sy = 0.0;
+            for (int k = 0; k < xs.Count; k++) { sx += xs[k]; sy += ys[k]; }
+            double mx = sx / xs.Count;
+            double my = sy / ys.Count;
+            double sxx = 0.0, sxy = 0.0;
+            for (int k = 0; k < xs.Count; k++)
+            {
+                double dx = xs[k] - mx;
+                sxx += dx * dx;
+                sxy += dx * (ys[k] - my);
+            }
+            if (sxx <= 1e-18 || sxy <= 0.0) return double.NaN;
+            double slope = sxy / sxx; // slope = 1 / (n * Vt)
+            return 1.0 / (slope * thermalVolts);
+        }
+
+        public static double DynamicResistance(double[] v, double[] i, double vOp)
+        {
+            Validate(v, i);
+            if (v.Length < 2) return double.NaN;
+
+            int bestIdx = 0;
+            double bestDist = double.PositiveInfinity;
+            for (int k = 0; k < v.Length - 1; k++)
+            {
+                double midV = 0.5 * (v[k] + v[k + 1]);
+                double d = Math.Abs(midV - vOp);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    bestIdx = k;
+                }
+            }
+            double di = i[bestIdx + 1] - i[bestIdx];
+            double dv = v[bestIdx + 1] - v[bestIdx];
+            if (Math.Abs(di) < 1e-18) return double.PositiveInfinity;
+            return dv / di;
+        }
+
+        public static double ReverseLeakageMean(double[] v, double[] i)
+        {
+            Validate(v, i);
+            double sum = 0.0;
+            int count = 0;
+            for (int k = 0; k < v.Length; k++)
+            {
+                if (v[k] < -0.05 && !double.IsNaN(i[k]))
+                {
+                    sum += i[k];
+                    count++;
+                }
+            }
+            return count > 0 ? sum / count : double.NaN;
+        }
+
+        /// <summary>Detect reverse-breakdown (Zener) knee |V| where |dI/dV| exceeds dIdVThreshold.</summary>
+        public static double? ZenerVoltage(double[] v, double[] i, double dIdVThreshold = 0.1)
+        {
+            Validate(v, i);
+            for (int k = 0; k < v.Length - 1; k++)
+            {
+                if (v[k] < -0.5 && v[k + 1] < -0.5)
+                {
+                    double dv = v[k + 1] - v[k];
+                    double di = i[k + 1] - i[k];
+                    if (Math.Abs(dv) > 1e-12 && Math.Abs(di / dv) >= dIdVThreshold)
+                    {
+                        return Math.Abs(0.5 * (v[k] + v[k + 1]));
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static void Validate(double[] v, double[] i)
+        {
+            if (v == null) throw new ArgumentNullException("v");
+            if (i == null) throw new ArgumentNullException("i");
+            if (v.Length != i.Length) throw new ArgumentException("V and I arrays must match.");
+            if (v.Length < 2) throw new ArgumentException("Need at least 2 I-V points.");
+        }
+    }
+}

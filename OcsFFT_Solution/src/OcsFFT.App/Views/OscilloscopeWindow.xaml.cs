@@ -47,6 +47,7 @@ using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Core.Streams;
+using Enf.OcsFFT.Core.Units;
 using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.Core.Ui;
 using Enf.OcsFFT.Charting;
@@ -1934,6 +1935,95 @@ namespace Enf.OcsFFT.App.Views
             SdivReadout.Text = text;
         }
 
+        private string ChannelUnit(int ch)
+        {
+            if (_chanCfg != null && ch >= 0 && ch < _chanCfg.Length && _chanCfg[ch] != null)
+            {
+                return ChannelUnits.Normalize(_chanCfg[ch].Unit);
+            }
+            return "V";
+        }
+
+        private string[] ActiveChannelUnits()
+        {
+            int count = _chanCfg != null && _chanCfg.Length > 0 ? _chanCfg.Length : 2;
+            var units = new string[count];
+            for (int i = 0; i < count; i++)
+            {
+                units[i] = ChannelUnit(i);
+            }
+            return units;
+        }
+
+        private void UpdateChannelUnitLabels()
+        {
+            string u0 = ChannelUnit(0);
+            string u1 = ChannelUnit(1);
+            if (Ch1VdivLabel != null) Ch1VdivLabel.Text = ChannelUnits.DivLabel(u0);
+            if (Ch2VdivLabel != null) Ch2VdivLabel.Text = ChannelUnits.DivLabel(u1);
+            if (Ch1OffsetUnitLabel != null) Ch1OffsetUnitLabel.Text = "off " + u0;
+            if (Ch2OffsetUnitLabel != null) Ch2OffsetUnitLabel.Text = "off " + u1;
+
+            int trigCh = Math.Max(0, Math.Min(1, _trigChannel));
+            string trigU = ChannelUnit(trigCh);
+            if (TrigLevelUnit != null) TrigLevelUnit.Text = trigU;
+            if (TrigHystUnit != null) TrigHystUnit.Text = trigU;
+            if (TrigRejectUnit != null && TrigCouplingCombo != null && TrigCouplingCombo.SelectedIndex == 2)
+            {
+                TrigRejectUnit.Text = trigU;
+            }
+        }
+
+        private void OnChannelQuantityChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_chanCfg == null) return;
+            int ch = ReferenceEquals(sender, Ch1QuantityCombo) ? 0
+                : (ReferenceEquals(sender, Ch2QuantityCombo) ? 1 : -1);
+            if (ch < 0 || ch >= _chanCfg.Length) return;
+
+            ComboBox combo = ch == 0 ? Ch1QuantityCombo : Ch2QuantityCombo;
+            bool isCurrent = combo != null && combo.SelectedIndex == 1;
+            TextBox scaleBox = ch == 0 ? Ch1ExtScale : Ch2ExtScale;
+            TextBox offsetBox = ch == 0 ? Ch1ExtOffset : Ch2ExtOffset;
+
+            if (isCurrent)
+            {
+                var q = ChannelQuantity.CurrentShunt(0.1, 50.0, 0.0);
+                ShuntWizardAssessment assess = q.EvaluateCurrentSetup(0.5);
+                if (scaleBox != null) scaleBox.Text = q.ToScale().ToString("0.######", CultureInfo.InvariantCulture);
+                if (offsetBox != null) offsetBox.Text = q.ToDisplayOffset().ToString("0.######", CultureInfo.InvariantCulture);
+                lock (_triggerOptionsGate)
+                {
+                    _chanCfg[ch].ConfigureQuantity(q, _chanCfg[ch].Probe, _chanCfg[ch].Coupling,
+                        _chanCfg[ch].BwLimit, _chanCfg[ch].Invert);
+                }
+                if (DisplayHint != null)
+                {
+                    DisplayHint.Text = "CH" + (ch + 1) + " Current (A): 0.1 Ω × 50 V/V (scale="
+                        + assess.Scale.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " A/V, 0.." + assess.MaxMeasurableAmps.ToString("0.##", CultureInfo.InvariantCulture)
+                        + " A @ 3.3 V; adjust external scale/offset for your shunt+amp).";
+                }
+            }
+            else
+            {
+                var q = ChannelQuantity.Voltage(1.0, 0.0);
+                if (scaleBox != null) scaleBox.Text = "1";
+                if (offsetBox != null) offsetBox.Text = "0";
+                lock (_triggerOptionsGate)
+                {
+                    _chanCfg[ch].ConfigureQuantity(q, _chanCfg[ch].Probe, _chanCfg[ch].Coupling,
+                        _chanCfg[ch].BwLimit, _chanCfg[ch].Invert);
+                }
+            }
+
+            UpdateChannelUnitLabels();
+            UpdateVerticalReadouts();
+            UpdateTriggerLevelMarker();
+            if (_tapProducer != null) ScopeTapHub.TrySetChannelUnits(_tapProducer, ActiveChannelUnits());
+            else ScopeTapHub.SetChannelUnits(ActiveChannelUnits());
+        }
+
         private void UpdateVerticalReadouts()
         {
             if (_vdiv == null || _vdiv.Length < 2 || _vdiv[0] == null) return;   // during InitializeComponent
@@ -1941,11 +2031,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 int index = (int)Math.Round(_vdiv[ch].Value);
                 double vdiv = (index >= 0 && index < VdivValues.Length) ? VdivValues[index] : 0.5;
-                SetReadout(_vdivReadouts[ch], KnobFormat.Engineering(vdiv, "V"));
-                // R268: the Y half of the pair — divisions + the volts it means
+                string u = ChannelUnit(ch);
+                SetReadout(_vdivReadouts[ch], KnobFormat.Engineering(vdiv, u));
+                // R268: the Y half of the pair — divisions + the engineering unit it means
                 SetReadout(_positionReadouts[ch],
                     _position[ch].Value.ToString("F2", CultureInfo.InvariantCulture)
-                    + " div  (" + KnobFormat.Engineering(_position[ch].Value * vdiv, "V") + ")");
+                    + " div  (" + KnobFormat.Engineering(_position[ch].Value * vdiv, u) + ")");
             }
         }
 
@@ -3060,9 +3151,24 @@ namespace Enf.OcsFFT.App.Views
             }
             lock (_triggerOptionsGate)
             {
-                _chanCfg[ch].Configure(probe, coupling, bwCheck.IsChecked == true, invertCheck.IsChecked == true,
-                    scale, offset);
+                ComboBox qCombo = ch == 0 ? Ch1QuantityCombo : Ch2QuantityCombo;
+                bool isCurrent = qCombo != null && qCombo.SelectedIndex == 1;
+                ChannelQuantity q = isCurrent
+                    ? new ChannelQuantity
+                    {
+                        Kind = QuantityKind.Current,
+                        Unit = "A",
+                        ShuntOhms = 0.1,
+                        AmpGain = scale > 0.0 ? 1.0 / (0.1 * scale) : 50.0,
+                        AmpOffsetVolts = scale > 0.0 ? -offset / scale : 0.0
+                    }
+                    : ChannelQuantity.Voltage(scale, offset);
+                _chanCfg[ch].ConfigureQuantity(q, probe, coupling, bwCheck.IsChecked == true, invertCheck.IsChecked == true);
             }
+            UpdateChannelUnitLabels();
+            UpdateVerticalReadouts();
+            if (_tapProducer != null) ScopeTapHub.TrySetChannelUnits(_tapProducer, ActiveChannelUnits());
+            else ScopeTapHub.SetChannelUnits(ActiveChannelUnits());
             if (DisplayHint != null)
             {
                 DisplayHint.Text = "CH" + (ch + 1) + ": coupling " + coupling
@@ -4856,7 +4962,7 @@ namespace Enf.OcsFFT.App.Views
                 _tapRawWireEnd[twi] = -1;
             }
             ScopeTapHub.RunStarted(_sources.Length, tapRate, "rolling", ArmRunResolutionBits(),
-                BuildTapProvenance(tapRate, _acquireMode, _decimFactor), out _tapProducer);   // provenance and producer lease start together
+                BuildTapProvenance(tapRate, _acquireMode, _decimFactor), out _tapProducer, ActiveChannelUnits());   // provenance and producer lease start together
             // R152: the tap hub's live-board handle is published by BoardSession
             // (the app's one board connection) — the FFT analyzer's
             // hardware-parity panel rides that session whether this run
@@ -5387,7 +5493,7 @@ namespace Enf.OcsFFT.App.Views
             // R257: the run is LIVE on the tap hub (the triggered side
             // feeds the captured windows; the header names the regime).
             ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered", ArmRunResolutionBits(),
-                BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, 1), out _tapProducer);   // triggered windows: no acquire-mode transform
+                BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, 1), out _tapProducer, ActiveChannelUnits());   // triggered windows: no acquire-mode transform
             // R152: BoardSession publishes the tap hub's live-board
             // handle (the app session) — the parity panel follows the
             // not this regime.
@@ -5654,9 +5760,10 @@ namespace Enf.OcsFFT.App.Views
             int ch = Math.Max(0, Math.Min(_vdiv.Length - 1, _trigChannel));
             double vdiv = VdivOf(ch);
             if (!(vdiv > 0)) return;
+            string trigUnit = ChannelUnit(ch);
             double levelDiv = (_trigLevel - PositionOf(ch)) / vdiv;
             string label = "TRIG CH" + (ch + 1).ToString(CultureInfo.InvariantCulture) + " "
-                + KnobFormat.Engineering(_trigLevel, "V");
+                + KnobFormat.Engineering(_trigLevel, trigUnit);
             if (Math.Abs(levelDiv) <= GraticuleHalfDivisions)
             {
                 ScopeChart.SetHorizontalGuides(new double[] { levelDiv },
@@ -5675,7 +5782,7 @@ namespace Enf.OcsFFT.App.Views
                 ScopeChart.SetHorizontalGuides(NoGuideValues, NoGuideLabels, NoGuideAbove);
                 _trigMarkerOn = false;
             }
-            string note = "Trigger level " + KnobFormat.Engineering(_trigLevel, "V")
+            string note = "Trigger level " + KnobFormat.Engineering(_trigLevel, trigUnit)
                 + " sits at " + levelDiv.ToString("0.0", CultureInfo.InvariantCulture)
                 + " div on CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
                 + " — OFF the ±" + GraticuleHalfDivisions.ToString(CultureInfo.InvariantCulture)
@@ -19431,7 +19538,7 @@ namespace Enf.OcsFFT.App.Views
             }
             bool used = couplingIndex == 2 || couplingIndex == 3;
             TrigRejectUnit.Text = couplingIndex == 3 ? "samples"
-                : couplingIndex == 2 ? "V" : "";
+                : couplingIndex == 2 ? ChannelUnit(Math.Max(0, Math.Min(1, _trigChannel))) : "";
             if (TrigRejectBox != null)
             {
                 // R664: DC and AC read nothing from this box — a live,

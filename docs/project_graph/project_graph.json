@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 622,
-      "text_files": 614,
-      "lines": 310792,
+      "files": 620,
+      "text_files": 612,
+      "lines": 310915,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 549
+          "files": 547
         },
         {
           "ext": "xaml",
@@ -40,9 +40,9 @@
     {
       "id": "firmware",
       "label": "Embedded firmware (C99)",
-      "files": 46,
-      "text_files": 44,
-      "lines": 33471,
+      "files": 43,
+      "text_files": 41,
+      "lines": 33183,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -55,7 +55,7 @@
         },
         {
           "ext": "ld",
-          "files": 7
+          "files": 4
         },
         {
           "ext": "md",
@@ -142,14 +142,14 @@
     {
       "id": "tools",
       "label": "Verification tooling (Python + probes)",
-      "files": 1439,
-      "text_files": 1438,
-      "lines": 332378,
+      "files": 1437,
+      "text_files": 1436,
+      "lines": 331917,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "py",
-          "files": 875
+          "files": 873
         },
         {
           "ext": "cs",
@@ -307,9 +307,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 77,
-        "cs_lines": 82764,
+        "cs_lines": 82924,
         "xaml_files": 48,
-        "xaml_lines": 11881,
+        "xaml_lines": 11893,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -478,7 +478,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs",
-            "lines": 1604,
+            "lines": 1655,
             "namespace": "Enf.OcsFFT.App.Services",
             "public_types": [
               "ScopeTapChannel",
@@ -693,7 +693,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs",
-            "lines": 5142,
+            "lines": 5144,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -831,7 +831,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 20867,
+            "lines": 20974,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "OscilloscopeWindow"
@@ -1605,8 +1605,8 @@
           "System.Web.Extensions"
         ],
         "binary_references": [],
-        "cs_files": 393,
-        "cs_lines": 171926,
+        "cs_files": 391,
+        "cs_lines": 171877,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -1631,9 +1631,9 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 934,
+          "class": 932,
           "enum": 93,
-          "interface": 14,
+          "interface": 15,
           "struct": 23
         },
         "files": [
@@ -1755,10 +1755,11 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Automation/ScpiEngine.cs",
-            "lines": 710,
+            "lines": 725,
             "namespace": "Enf.OcsFFT.Core.Automation",
             "public_types": [
               "IScpiInstrument",
+              "IScpiUnitProvider",
               "ScpiCommand",
               "ScpiEngine",
               "ScpiException",
@@ -2343,7 +2344,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Education/LabReport.cs",
-            "lines": 188,
+            "lines": 244,
             "namespace": "Enf.OcsFFT.Core.Education",
             "public_types": [
               "LabReport"
@@ -2351,7 +2352,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Education/LabTemplate.cs",
-            "lines": 547,
+            "lines": 553,
             "namespace": "Enf.OcsFFT.Core.Education",
             "public_types": [
               "LabAnswer",
@@ -3487,7 +3488,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
-            "lines": 781,
+            "lines": 783,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "SelfTest",
@@ -3734,14 +3735,6 @@
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "TouchstoneOnePortTests"
-            ]
-          },
-          {
-            "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/TriggerFeasibilityTests.cs",
-            "lines": 35,
-            "namespace": "Enf.OcsFFT.Core",
-            "public_types": [
-              "TriggerFeasibilityTests"
             ]
           },
           {
@@ -4977,7 +4970,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/ScopeChannel.cs",
-            "lines": 564,
+            "lines": 623,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "ChannelCoupling",
@@ -5187,14 +5180,6 @@
               "WaveformRuleStream",
               "ZoneCondition",
               "ZoneTrigger"
-            ]
-          },
-          {
-            "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/TriggerFeasibility.cs",
-            "lines": 152,
-            "namespace": "Enf.OcsFFT.Core.Signals",
-            "public_types": [
-              "TriggerFeasibility"
             ]
           },
           {
@@ -6692,62 +6677,6 @@
         "attrs": "rx",
         "origin": "0x08000000",
         "length": "2048K",
-        "declared_in": "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld"
-      },
-      {
-        "region": "DTCMRAM",
-        "attrs": "xrw",
-        "origin": "0x20000000",
-        "length": "128K",
-        "declared_in": "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld"
-      },
-      {
-        "region": "RAM_D1",
-        "attrs": "xrw",
-        "origin": "0x24000000",
-        "length": "512K",
-        "declared_in": "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld"
-      },
-      {
-        "region": "RAM_D2",
-        "attrs": "xrw",
-        "origin": "0x30000000",
-        "length": "144K",
-        "declared_in": "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld"
-      },
-      {
-        "region": "RAM_D2_LA",
-        "attrs": "xrw",
-        "origin": "0x30024000",
-        "length": "144K",
-        "declared_in": "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld"
-      },
-      {
-        "region": "RAM_D3",
-        "attrs": "xrw",
-        "origin": "0x38000000",
-        "length": "64K",
-        "declared_in": "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld"
-      },
-      {
-        "region": "ITCMRAM",
-        "attrs": "xrw",
-        "origin": "0x00000000",
-        "length": "64K",
-        "declared_in": "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld"
-      },
-      {
-        "region": "SDRAM",
-        "attrs": "xrw",
-        "origin": "0xC0000000",
-        "length": "32768K",
-        "declared_in": "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld"
-      },
-      {
-        "region": "FLASH",
-        "attrs": "rx",
-        "origin": "0x08000000",
-        "length": "2048K",
         "declared_in": "firmware/enf/reference/LinkerScript_H743_owner.ld"
       },
       {
@@ -6794,11 +6723,8 @@
       }
     ],
     "linker_fragments": [
-      "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld",
       "firmware/enf/enf_dtcm.ld",
       "firmware/enf/enf_itcm.ld",
-      "firmware/enf/enf_ram_d2_la.ld",
-      "firmware/enf/enf_ram_d3.ld",
       "firmware/enf/enf_sdram.ld",
       "libs/FFT_lib/platform/ffta_memory_sections.ld"
     ]
@@ -7561,10 +7487,10 @@
     ]
   },
   "verification": {
-    "mirror_files": 440,
+    "mirror_files": 439,
     "static_checks_file": "tools/static_checks.py",
     "static_check_functions": 741,
-    "mirrors_named_by_battery": 383,
+    "mirrors_named_by_battery": 382,
     "mirrors_named_by_nothing": 57,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
@@ -8024,7 +7950,6 @@
       "tools/ZoneTriggerProbe/compare_oracle.py",
       "tools/bench_triage.py",
       "tools/build_project_graph.py",
-      "tools/check_cs_guards.py",
       "tools/cs_definite_assignment.py",
       "tools/cs_member_model.py",
       "tools/cs_namespace_root.py",
@@ -8416,15 +8341,8 @@
         "id": "hw.mem.ram_d2",
         "kind": "memory",
         "label": "RAM_D2",
-        "length": "144K",
+        "length": "288K",
         "origin": "0x30000000"
-      },
-      {
-        "id": "hw.mem.ram_d2_la",
-        "kind": "memory",
-        "label": "RAM_D2_LA",
-        "length": "144K",
-        "origin": "0x30024000"
       },
       {
         "id": "hw.mem.ram_d3",
@@ -8756,7 +8674,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 77,
-        "cs_lines": 82764,
+        "cs_lines": 82924,
         "lang_version": [
           "7.3"
         ],
@@ -8803,8 +8721,8 @@
         "id": "asm.OcsFFT.Core",
         "kind": "assembly",
         "label": "OcsFFT.Core",
-        "cs_files": 393,
-        "cs_lines": 171926,
+        "cs_files": 391,
+        "cs_lines": 171877,
         "lang_version": [
           "7.3"
         ],
@@ -8903,8 +8821,8 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Automation",
         "files": 10,
-        "lines": 4053,
-        "public_types": 32
+        "lines": 4068,
+        "public_types": 33
       },
       {
         "id": "sub.OcsFFT.Core.Can",
@@ -8943,7 +8861,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Education",
         "files": 2,
-        "lines": 735,
+        "lines": 797,
         "public_types": 8
       },
       {
@@ -8982,17 +8900,17 @@
         "id": "sub.OcsFFT.Core.SelfTest",
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
-        "files": 86,
-        "lines": 62040,
-        "public_types": 257
+        "files": 85,
+        "lines": 62007,
+        "public_types": 256
       },
       {
         "id": "sub.OcsFFT.Core.Signals",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
-        "files": 154,
-        "lines": 60770,
-        "public_types": 393
+        "files": 153,
+        "lines": 60677,
+        "public_types": 392
       },
       {
         "id": "sub.OcsFFT.Core.Streams",
@@ -9031,7 +8949,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Services",
         "files": 10,
-        "lines": 3716,
+        "lines": 3767,
         "public_types": 20
       },
       {
@@ -9039,7 +8957,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 52,
-        "lines": 73257,
+        "lines": 73366,
         "public_types": 60
       },
       {
@@ -9099,9 +9017,9 @@
         "id": "gate.mirrors",
         "kind": "gate",
         "label": "mirror corpus",
-        "files": 440,
+        "files": 439,
         "unwired": 57,
-        "wired": 383
+        "wired": 382
       },
       {
         "id": "gate.static_battery",
@@ -9343,12 +9261,6 @@
       {
         "from": "hw.mcu",
         "to": "hw.mem.ram_d2",
-        "kind": "addresses",
-        "note": ""
-      },
-      {
-        "from": "hw.mcu",
-        "to": "hw.mem.ram_d2_la",
         "kind": "addresses",
         "note": ""
       },
@@ -10009,9 +9921,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3470,
-    "nodes": 130,
-    "edges": 147
+    "tracked_files": 3463,
+    "nodes": 129,
+    "edges": 146
   },
-  "content_hash": "12cdfb5a75b98336e895a0f71774516e276d58a40530f44a7854a77f1f46961d"
+  "content_hash": "7055d5c42012c3b257107cff7caac4761eeffdf1acef40cba3af46dd64270aff"
 }

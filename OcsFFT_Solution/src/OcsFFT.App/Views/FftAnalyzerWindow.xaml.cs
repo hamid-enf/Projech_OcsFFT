@@ -391,7 +391,8 @@ namespace Enf.OcsFFT.App.Views
             // the reference is 1 V — neither a full-scale claim (none
             // exists in the volt domain) nor the RMS dB-V convention (it
             // would lie by 3.01 dB on every sine)).
-            SpectrumChart.SetAxisStyle("Frequency (Hz)", "Level (dB re 1 V)",
+            string liveUnit = ScopeTapHub.Current.UnitOf(_liveChannel);
+            SpectrumChart.SetAxisStyle("Frequency (Hz)", "Level (dB re 1 " + liveUnit + ")",
                 AxisTickStyle.Si, AxisTickStyle.Plain);
             // R267 (his «روی Chart بالایی فقط یک سیگنال هست» verdict): line
             // 4 is the BEFORE overlay for the bar and comb display modes —
@@ -2534,7 +2535,8 @@ namespace Enf.OcsFFT.App.Views
                 // pinned END-TO-END 0..fs/2 (the spectrum's whole honest
                 // span — Nyquist is the edge, never beyond it), the Y axis
                 // reuses this render's both-traces dB fit.
-                WaveformChart.SetAxisStyle("Frequency (Hz)", "Level (dB re 1 V)",   // R72: the same stated reference on the lower spectrum view's own anchor
+                string liveUnit = ScopeTapHub.Current.UnitOf(_liveChannel);
+                WaveformChart.SetAxisStyle("Frequency (Hz)", "Level (dB re 1 " + liveUnit + ")",   // R72: the same stated reference on the lower spectrum view's own anchor
                     AxisTickStyle.Si, AxisTickStyle.Plain);
                 WaveformChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.0, new double[] { 4.0, 3.0 });   // R269: the before dashes (the top chart's pair language)
                 WaveformChart.SetAxisAutoRange(false, false);

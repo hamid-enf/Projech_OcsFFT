@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Automation / ScpiEngine.cs
 // ---------------------------------------------------------------------------
 // R116 (Epoch 2.4, SCPI v1): the platform as a scriptable instrument.
@@ -195,6 +195,13 @@ namespace Enf.OcsFFT.Core.Automation
             }
             return parts;
         }
+    }
+
+    /// <summary>LX-01: optional extension interface for instruments that
+    /// report per-channel engineering units ("V", "A", ...).</summary>
+    public interface IScpiUnitProvider
+    {
+        string GetChannelUnit(int channel1Based);
     }
 
     /// <summary>The SCPI engine: registration table, mnemonic matching and
@@ -465,6 +472,14 @@ namespace Enf.OcsFFT.Core.Automation
                 RequireNoParams(c.Params);
                 int channel = RequireSuffixChannel(c, _instrument.ChannelCount);
                 return _instrument.IsChannelEnabled(channel) ? "1" : "0";
+            });
+            Register("ACQuire:CHANnel#:UNIT?", delegate(ScpiCommand c)
+            {
+                RequireNoParams(c.Params);
+                int channel = RequireSuffixChannel(c, _instrument.ChannelCount);
+                var unitProvider = _instrument as IScpiUnitProvider;
+                string u = unitProvider != null ? unitProvider.GetChannelUnit(channel) : "V";
+                return Enf.OcsFFT.Core.Units.ChannelUnits.Normalize(u);
             });
         }
 

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Services / ScopeTapHub.cs
 // ---------------------------------------------------------------------------
 // R257 (the live FFT/STFT law, ENF's ruling: «بخش‌های fft and stft رو هم از
@@ -819,6 +819,17 @@ namespace Enf.OcsFFT.App.Services
         /// incompatible bin meaning retires with it — the report's own
         /// acceptance).</summary>
         public readonly Enf.OcsFFT.Core.Signals.AcquisitionProvenance Provenance;
+        /// <summary>LX-01: Per-channel display engineering units ("V", "A", ...).</summary>
+        public readonly string[] Units;
+
+        public string UnitOf(int channel)
+        {
+            if (Units != null && channel >= 0 && channel < Units.Length)
+            {
+                return Enf.OcsFFT.Core.Units.ChannelUnits.Normalize(Units[channel]);
+            }
+            return "V";
+        }
 
         // Internal MSO stamp changes on each meaningful metadata update,
         // even when an earlier value is later restored. It represents what
@@ -830,7 +841,7 @@ namespace Enf.OcsFFT.App.Services
         internal ScopeTapRunHeader(long runId, int channels, double sampleRateHz,
             string mode, bool running, int resolutionBits,
             Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance, object msoFeedEpoch = null,
-            ScopeTapProducer producer = null)
+            ScopeTapProducer producer = null, string[] units = null)
         {
             RunId = runId;
             Channels = channels;
@@ -841,6 +852,19 @@ namespace Enf.OcsFFT.App.Services
             Provenance = provenance ?? Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default;
             MsoFeedEpoch = msoFeedEpoch ?? new object();
             Producer = producer;
+            if (units != null && units.Length > 0)
+            {
+                var copy = new string[units.Length];
+                for (int i = 0; i < units.Length; i++)
+                {
+                    copy[i] = Enf.OcsFFT.Core.Units.ChannelUnits.Normalize(units[i]);
+                }
+                Units = copy;
+            }
+            else
+            {
+                Units = new[] { "V", "V", "V" };
+            }
         }
     }
 
@@ -1101,23 +1125,24 @@ namespace Enf.OcsFFT.App.Services
         // explicitly unguarded one. Real scope producers use the overload
         // returning a lease; unguarded updates/feeds/stops cannot mutate it.
         public static void RunStarted(int channels, double sampleRateHz, string mode,
-            int resolutionBits, AcquisitionProvenance provenance)
+            int resolutionBits, AcquisitionProvenance provenance, string[] units = null)
         {
             ScopeTapProducer ignored;
-            StartRun(channels, sampleRateHz, mode, resolutionBits, provenance, false, out ignored);
+            StartRun(channels, sampleRateHz, mode, resolutionBits, provenance, false, out ignored, units);
         }
 
         /// <summary>Start a lease-protected run; retain the returned producer
         /// on the worker or triggered callback that actually owns the data.</summary>
         public static void RunStarted(int channels, double sampleRateHz, string mode,
-            int resolutionBits, AcquisitionProvenance provenance, out ScopeTapProducer producer)
+            int resolutionBits, AcquisitionProvenance provenance, out ScopeTapProducer producer,
+            string[] units = null)
         {
-            StartRun(channels, sampleRateHz, mode, resolutionBits, provenance, true, out producer);
+            StartRun(channels, sampleRateHz, mode, resolutionBits, provenance, true, out producer, units);
         }
 
         private static void StartRun(int channels, double sampleRateHz, string mode,
             int resolutionBits, AcquisitionProvenance provenance, bool guarded,
-            out ScopeTapProducer producer)
+            out ScopeTapProducer producer, string[] units = null)
         {
             if (channels < 0) throw new ArgumentOutOfRangeException("channels");
             Enf.OcsFFT.Core.NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
@@ -1131,7 +1156,7 @@ namespace Enf.OcsFFT.App.Services
                 for (int ch = 0; ch < _channels.Length; ch++) _channels[ch].Clear(id);
                 Volatile.Write(ref _header,
                     new ScopeTapRunHeader(id, channels, sampleRateHz, mode, true, resolutionBits,
-                        (provenance ?? AcquisitionProvenance.Default).WithRunId(id), null, next));
+                        (provenance ?? AcquisitionProvenance.Default).WithRunId(id), null, next, units));
                 producer = next;
             }
         }
@@ -1167,7 +1192,33 @@ namespace Enf.OcsFFT.App.Services
                     ? now.MsoFeedEpoch : null;
                 if (guarded && epoch != null) return true;
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
-                    now.Mode, now.Running, resolutionBits, nextProvenance, epoch, now.Producer);
+                    now.Mode, now.Running, resolutionBits, nextProvenance, epoch, now.Producer, now.Units);
+            } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
+            return true;
+        }
+
+        /// <summary>LX-01: update per-channel display units ("V", "A", ...) on
+        /// the active run header atomically.</summary>
+        public static void SetChannelUnits(string[] units)
+        {
+            SetChannelUnitsCore(null, false, units);
+        }
+
+        public static bool TrySetChannelUnits(ScopeTapProducer producer, string[] units)
+        {
+            return SetChannelUnitsCore(producer, true, units);
+        }
+
+        private static bool SetChannelUnitsCore(ScopeTapProducer producer, bool guarded, string[] units)
+        {
+            ScopeTapRunHeader now, updated;
+            do
+            {
+                now = Volatile.Read(ref _header);
+                if (guarded ? producer == null || !object.ReferenceEquals(now.Producer, producer)
+                            : now.Producer != null) return false;
+                updated = new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
+                    now.Mode, now.Running, now.ResolutionBits, now.Provenance, null, now.Producer, units);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
             return true;
         }
@@ -1210,7 +1261,7 @@ namespace Enf.OcsFFT.App.Services
                 // read the new rate under the old epoch.
                 if (sampleRateHz != now.SampleRateHz) AdvanceRateEpoch();
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, sampleRateHz,
-                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch, now.Producer);
+                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch, now.Producer, now.Units);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
             return true;
         }
@@ -1257,7 +1308,7 @@ namespace Enf.OcsFFT.App.Services
                     ? now.MsoFeedEpoch : null;
                 if (guarded && epoch != null) return true;
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, provenance.EffectiveSampleRateHz,
-                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch, now.Producer);
+                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch, now.Producer, now.Units);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
             return true;
         }
@@ -1287,7 +1338,7 @@ namespace Enf.OcsFFT.App.Services
                 now = Volatile.Read(ref _header);
                 if (!CanMutate(now, producer, guarded)) return false;
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
-                    now.Mode, false, now.ResolutionBits, now.Provenance, now.MsoFeedEpoch, now.Producer);
+                    now.Mode, false, now.ResolutionBits, now.Provenance, now.MsoFeedEpoch, now.Producer, now.Units);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
             // Snapshot without waiting for channel locks. Logging can block
             // on I/O or the shared logger gate, so it also runs off the UI.
