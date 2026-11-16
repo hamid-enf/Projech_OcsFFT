@@ -97,10 +97,10 @@ def main():
           la_pool_bytes + 48 * 1024 == d2_la_size)
 
     # RAM_D1 net headroom: freed 192.1 KB FFT + 48 KB scans = +240.1 KB; took 256 KB RLE
-    # Remaining SDRAM tenants: adc_stage (384K) + pat_buf (64K) + awg_dma_buf (16K) = 464 KiB
-    sdram_rem = 393216 + 65536 + 16384
-    check("remaining SDRAM tenants sum to 464 KiB (475136 B)",
-          sdram_rem == 475136)
+    # Remaining SDRAM tenants: adc_stage (384K) + awg_dma_buf (16K) = 400 KiB (pat_buf moved to RAM_D1 in R719)
+    sdram_rem = 393216 + 16384
+    check("remaining SDRAM tenants sum to 400 KiB (409600 B)",
+          sdram_rem == 409600)
 
     print("\n== B. FIRMWARE SOURCES (COMMENTS STRIPPED) ==")
     enf_h = strip_c(read_utf8(os.path.join(FW, "enf.h")))
@@ -113,8 +113,8 @@ def main():
     check("enf_fft_engine.c auto-enables ENF_FFT_ARENA_DTCM when LOG2 <= 12",
           re.search(r"#\s*define\s+ENF_FFT_ARENA_DTCM\s+1", eng) is not None
           and "ENF_FFT_MAX_LOG2 > 12" in eng)
-    check("enf.h sets ENF_SDRAM_TENANTS_BYTES to adc_stage + pat_buf + awg_dma_buf (464 KiB)",
-          re.search(r"#define\s+ENF_SDRAM_TENANTS_BYTES\s+\(393216u\s*\+\s*65536u\s*\+\s*16384u\)", enf_h) is not None)
+    check("enf.h sets ENF_SDRAM_TENANTS_BYTES to adc_stage + awg_dma_buf (400 KiB)",
+          re.search(r"#define\s+ENF_SDRAM_TENANTS_BYTES\s+\(393216u\s*\+\s*16384u\)", enf_h) is not None)
     check("enf.h defines ENF_SECTION_RAM_D3 and ENF_SECTION_RAM_D2_LA + boundary macros",
           "#  define ENF_SECTION_RAM_D3" in enf_h
           and "#  define ENF_SECTION_RAM_D2_LA" in enf_h

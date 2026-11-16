@@ -1,4 +1,4 @@
-﻿# =====================================================================
+# =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
 # The repository static check suite. Re-established in run round 16 and
@@ -31606,8 +31606,8 @@ def check_r166_sdram_section():
         problems.append("ENF_SECTION_SDRAM must be one spelling of the section "
                         "(.sdram, aligned(32))")
     for token, why in (("la_pool[LA_POOL_BYTES / 2u] ENF_SECTION_RAM_D2_LA", "the record pool (R718: upper RAM_D2)"),
-                       ("pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_SDRAM",
-                        "the pattern tables"),
+                       ("pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_RAM_D1",
+                        "the pattern tables (R719: fast internal RAM_D1)"),
                        ("sizeof(la_pool) == LA_POOL_BYTES", "the record pool's ledger size"),
                        ("sizeof(pat_buf) == ENF_PAT_POOL_BYTES", "the pattern pool's ledger size"),
                        ("#define ENF_PAT_POOL_BYTES", "the pattern pool's named size")):
@@ -31619,7 +31619,7 @@ def check_r166_sdram_section():
                         "a weak reference to the fragment's symbol (no link error "
                         "when it is missing, but the truth is still knowable)"),
                        ("ENF_IN_SDRAM(adc_stage)", "adc_stage's real SDRAM address"),
-                       ("ENF_IN_SDRAM(pat_buf)", "the tables' real address"),
+                       ("ENF_IN_RAM_D1(pat_buf)", "the tables' real internal RAM_D1 address"),
                        ("no .sdram in the linker script (paste firmware/enf/enf_sdram.ld)",
                         "the named fallback (never silent)"),
                        ("la_pool_probe();", "the boot-time probe call")):
@@ -54867,8 +54867,10 @@ def check_r718_sram_relocation():
         problems.append("R718: enf.h must keep ENF_FFT_MAX_LOG2 12u (4096-pt DTCM fit)")
     if not re.search(r"#\s*define\s+ENF_FFT_ARENA_DTCM\s+1", eng):
         problems.append("R718: enf_fft_engine.c must default ENF_FFT_ARENA_DTCM when LOG2 <= 12")
-    if "#define ENF_SDRAM_TENANTS_BYTES  (393216u + 65536u + 16384u)" not in enf_h:
-        problems.append("R718: enf.h ENF_SDRAM_TENANTS_BYTES must reflect 464 KiB remaining SDRAM tenants")
+    if "#define ENF_SDRAM_TENANTS_BYTES  (393216u + 16384u)" not in enf_h:
+        problems.append("R718/R719: enf.h ENF_SDRAM_TENANTS_BYTES must reflect 400 KiB remaining SDRAM tenants (adc_stage + awg_dma_buf)")
+    if "pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_RAM_D1" not in port:
+        problems.append("R719: pat_buf must reside in internal zero-wait-state RAM_D1 (.dma_buffer_d1), not SDRAM")
     for sym in ("words_scan", "stream_scan", "decode_scan"):
         if not re.search(rf"{sym}\[ENF_LOGIC_BLOCK_SCAN_MAX\]\s+ENF_SECTION_RAM_D3", ctl):
             problems.append("R718: %s must carry ENF_SECTION_RAM_D3" % sym)

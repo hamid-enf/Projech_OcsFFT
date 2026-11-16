@@ -684,9 +684,13 @@ typedef struct {
  * (see A-FW-05), and a plan that proposes to buy headroom by trimming
  * these pools is solving a problem this firmware does not have. */
 /* R718: LA hot buffers left SDRAM (la_pool 96 KiB -> RAM_D2_LA / RAM_D1;
- * la_rle_word + la_rle_run 256 KiB -> RAM_D1). Remaining SDRAM tenants:
- * adc_stage (393,216 B) + pat_buf (65,536 B) + awg_dma_buf (16,384 B) = 475,136 B (464 KiB). */
-#define ENF_SDRAM_TENANTS_BYTES  (393216u + 65536u + 16384u)
+ * la_rle_word + la_rle_run 256 KiB -> RAM_D1).
+ * R719: pat_buf (64 KiB) moved from 120 MHz 16-bit SDRAM into 240 MHz AXI
+ * SRAM (RAM_D1 .dma_buffer_d1) so 3-wire 4 MHz pattern DMA2 streams (e.g.
+ * 1 MS/s SPI SCLK+MOSI+CS) never starve CS on FMC row-miss contention.
+ * Remaining SDRAM tenants: adc_stage (393,216 B) + awg_dma_buf (16,384 B)
+ * = 409,600 B (400 KiB). */
+#define ENF_SDRAM_TENANTS_BYTES  (393216u + 16384u)
 #define ENF_SDRAM_FREE_BYTES     (ENF_SDRAM_BYTES - ENF_SDRAM_TENANTS_BYTES)
 #define ENF_TIM_CLK          240000000u  /* APB1 timer clock (480/2 core) */
 
@@ -824,15 +828,22 @@ typedef struct {
  *   - .ram_d2_la: DMA2-written LA record pool (96 KiB) placed ABOVE the reserved
  *     0x30000000..0x30023FFF region (ETH descriptors, 0x30006000 lwIP heap,
  *     0x3000C000..0x30023FFF ENF_ADC_RING_PTR1..3). Never shares .dma_buffer.
- *   Both fall back safely into RAM_D1 .bss if their .ld fragment is absent. */
+ * R719: RAM_D1 (512 KiB @ 0x24000000, zero-wait-state 240 MHz AXI SRAM):
+ *   - .dma_buffer_d1: 3-wire/multi-wire pattern DMA2 pool (64 KiB pat_buf),
+ *     eliminating FMC SDRAM row-miss starvation on DMA2_Stream2 (CS) at >=1 MS/s SPI.
+ *   All fall back safely into RAM_D1 .bss if their .ld section is absent. */
 #if defined(__GNUC__) || defined(__clang__)
 #  define ENF_SECTION_RAM_D3     __attribute__((section(".ram_d3"), aligned(32)))
 #  define ENF_SECTION_RAM_D2_LA  __attribute__((section(".ram_d2_la"), aligned(32)))
+#  define ENF_SECTION_RAM_D1     __attribute__((section(".dma_buffer_d1"), aligned(32)))
 #else
 #  define ENF_SECTION_RAM_D3
 #  define ENF_SECTION_RAM_D2_LA
+#  define ENF_SECTION_RAM_D1
 #endif
 
+#define ENF_RAM_D1_BASE           0x24000000u
+#define ENF_RAM_D1_BYTES          (512u * 1024u) /* 0x24000000..0x2407FFFF: 512 KiB AXI SRAM */
 #define ENF_RAM_D2_BASE           0x30000000u
 #define ENF_RAM_D2_RESERVED_BYTES (144u * 1024u) /* 0x30000000..0x30023FFF: ETH + lwIP + ADC rings */
 #define ENF_RAM_D2_LA_BASE        0x30024000u
@@ -872,6 +883,10 @@ typedef struct {
 #define ENF_IN_SDRAM(p) \
     (((uintptr_t)(p) >= (uintptr_t)ENF_SDRAM_BASE) && \
      ((uintptr_t)(p) - (uintptr_t)ENF_SDRAM_BASE < (uintptr_t)ENF_SDRAM_BYTES))
+
+#define ENF_IN_RAM_D1(p) \
+    (((uintptr_t)(p) >= (uintptr_t)ENF_RAM_D1_BASE) && \
+     ((uintptr_t)(p) - (uintptr_t)ENF_RAM_D1_BASE < (uintptr_t)ENF_RAM_D1_BYTES))
 
 #define ENF_IN_RAM_D2_RESERVED(p) \
     (((uintptr_t)(p) >= (uintptr_t)ENF_RAM_D2_BASE) && \

@@ -52,6 +52,7 @@ def emitted_sections(hdr):
         ("ENF_SECTION_SDRAM", r'define\s+ENF_SECTION_SDRAM\s+__attribute__\(\(section\("([^"]+)"\)'),
         ("ENF_SECTION_RAM_D3", r'define\s+ENF_SECTION_RAM_D3\s+__attribute__\(\(section\("([^"]+)"\)'),
         ("ENF_SECTION_RAM_D2_LA", r'define\s+ENF_SECTION_RAM_D2_LA\s+__attribute__\(\(section\("([^"]+)"\)'),
+        ("ENF_SECTION_RAM_D1", r'define\s+ENF_SECTION_RAM_D1\s+__attribute__\(\(section\("([^"]+)"\)'),
     ):
         m = re.search(pat, hdr)
         if m:
@@ -256,6 +257,8 @@ def main():
          "cold command scan arrays (48 KB out of RAM_D1)"),
         ("ENF_SECTION_RAM_D2_LA", ("RAM_D2_LA",), "enf_ram_d2_la.ld",
          "LA DMA2 pool (96 KB at 0x30024000..0x30047FFF, above ETH/lwIP/ADC rings)"),
+        ("ENF_SECTION_RAM_D1", ("RAM_D1",), "CubeIDE .dma_buffer_d1",
+         "pattern DMA2 pool (64 KB zero-wait-state AXI SRAM, off slow FMC SDRAM)"),
     ):
         sect = emitted.get(macro)
         if sect is None:

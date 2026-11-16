@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # =====================================================================
 # mirror_r166_sdram_section.py — R166: SDRAM is a section, not a pointer
 # ---------------------------------------------------------------------------
@@ -100,8 +100,8 @@ def main():
     # ---- 3. the buffers that moved, and the ledger they moved
     check("the record pool carries the upper RAM_D2 LA section (R718, off slow SDRAM)",
           re.search(r"la_pool\[LA_POOL_BYTES / 2u\]\s+ENF_SECTION_RAM_D2_LA", port) is not None, True)
-    check("the pattern pool carries the section",
-          re.search(r"pat_buf\[PAT_POOL\]\[ENF_PAT_MAX_POINTS\]\s+ENF_SECTION_SDRAM", port) is not None, True)
+    check("the pattern pool carries internal RAM_D1 .dma_buffer_d1 (R719, zero-wait-state DMA2)",
+          re.search(r"pat_buf\[PAT_POOL\]\[ENF_PAT_MAX_POINTS\]\s+ENF_SECTION_RAM_D1", port) is not None, True)
     check("the record pool's size is asserted against the ledger",
           "sizeof(la_pool) == LA_POOL_BYTES" in port, True)
     check("the pattern pool's size is asserted against the ledger",
@@ -136,7 +136,7 @@ def main():
     check("the wrong-placement verdict exists too",
           "the .ld has .sdram but the buffers landed outside it" in port, True)
     check("the probe refuses to guess: it compares real addresses",
-          "ENF_IN_SDRAM(adc_stage)" in port and "ENF_IN_SDRAM(pat_buf)" in port, True)
+          "ENF_IN_SDRAM(adc_stage)" in port and "ENF_IN_RAM_D1(pat_buf)" in port, True)
     check("the probe writes/reads an SDRAM scratch tenant (a dead FMC cannot pass silently)",
           "adc_stage[0][offs[k]] = want[k];" in port and "ok ? \"OK\" : \"MISMATCH" in port, True)
     body = port[port.index("static void la_pool_probe(void)"):]

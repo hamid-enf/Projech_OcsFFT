@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # =====================================================================
 # verify_checkout.py — R168: is the tree you are BUILDING the tree that has
 # the fix?
@@ -923,8 +923,8 @@ MARKERS = [
      "tools/cs_member_model.py", "member_access_problems", None),
     ("R166", "the SDRAM section macro exists",
      "firmware/enf/enf.h", "ENF_SECTION_SDRAM", None),
-    ("R166", "the pattern tables ride the SDRAM section",
-     "firmware/enf/enf_stm32_port.c", "pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_SDRAM", None),
+    ("R719", "pattern tables ride internal RAM_D1 (.dma_buffer_d1) off slow FMC SDRAM",
+     "firmware/enf/enf_stm32_port.c", "pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_RAM_D1", None),
     ("R718", "FFT default ceiling is N=4096 (LOG2=12) in DTCMRAM",
      "firmware/enf/enf.h", "#define ENF_FFT_MAX_LOG2 12u", None),
     ("R718", "LA record pool moved off SDRAM into upper RAM_D2",

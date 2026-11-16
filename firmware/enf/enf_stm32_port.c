@@ -1539,11 +1539,13 @@ static PatSlot pat_slots[PAT_POOL];
 static uint8_t la_running;
 static DMA_Stream_TypeDef *la_stream_h;
 static DMA_Stream_TypeDef *la_stream_d;
-/* R166: 64 KB of pattern tables leave RAM_D1 for the SDRAM SECTION (his
- * order: the section, never a pointer). DMA reads these tables; the
- * CPU writes them and CLEANS the used span at apply (line ~1240) — the
- * same cache law as before, the bytes simply live further away now. */
-static uint32_t pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_SDRAM;
+/* R719: 64 KB pattern tables sit in internal zero-wait-state RAM_D1 AXI SRAM
+ * (.dma_buffer_d1, 240 MHz) instead of 120 MHz 16-bit external FMC SDRAM:
+ * at >= 1 MS/s SPI (4 MHz DMA2 word rate = 250 ns), 3 concurrent SDRAM
+ * streams hit Bank-0 row misses (~105 ns each), starving DMA2_Stream2 (CS)
+ * by ~40-50 us behind Stream0 (SCLK) and Stream1 (MOSI). DMA2 cleans/reads
+ * RAM_D1 with the same D-cache clean law at apply and zero FMC contention. */
+static uint32_t pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_RAM_D1;
 ENF_STATIC_ASSERT(sizeof(pat_buf) == ENF_PAT_POOL_BYTES,
                   pat_pool_is_the_ledgers_64k);
 static DMA_Stream_TypeDef *const pat_streams[PAT_POOL] = {
@@ -1710,10 +1712,15 @@ static int port_pwm_pattern_apply_ex(void *ctx, uint8_t output,
         hw->tim->CCMR2 |= (1u << (3u + 8u * (chIdx - 2u)));
     }
     /* deterministic start: active=T0 NOW (UG with the request still
-     * off consumes no DMA beat), preload peeking T1 */
+     * off consumes no DMA beat), preload peeking T1; clear UIF from
+     * the software UG so no stale update flag lingers when UDE arms. */
     hw->tim->DIER &= ~TIM_DIER_UDE;
     *ccr_reg = table[0];
     hw->tim->EGR = TIM_EGR_UG;
+    hw->tim->SR &= ~TIM_SR_UIF;
+    if (hold_start != 0u) {
+        hw->tim->CNT = 0u;
+    }
     *ccr_reg = table[1];
     if (repeat_count == 0u) {
         /* infinite loop: rotate-by-two buffer feeds T2..Tn-1,T0,T1 cyclically */
@@ -1808,13 +1815,16 @@ static uint8_t port_pwm_pattern_sync_start(void *ctx, uint8_t output_mask)
                 }
             }
             if (!seen && tim_count < PAT_POOL) {
+                t->CR1 &= ~TIM_CR1_CEN;
                 t->CNT = 0u;
+                t->SR &= ~TIM_SR_UIF;
                 tims[tim_count++] = t;
             }
             s->held = 0u;
             started_mask |= (uint8_t)(1u << s->output_idx);
         }
     }
+    __DSB();
     /* back-to-back register writes: starts 2-wire/3-wire timers within a
      * handful of 480 MHz core cycles (< 10 ns inter-wire phase skew). */
     for (k = 0; k < tim_count; k++) {
@@ -2937,7 +2947,8 @@ static void la_pool_probe(void)
     uint32_t pat_at  = (uint32_t)(uintptr_t)pat_buf;
     uint32_t awg_at  = (uint32_t)(uintptr_t)awg_dma_buf;
     int adc_here = ENF_IN_SDRAM(adc_stage) ? 1 : 0;
-    int pat_here = ENF_IN_SDRAM(pat_buf) ? 1 : 0;
+    int pat_d1   = ENF_IN_RAM_D1(pat_buf) ? 1 : 0;
+    int pat_sd   = ENF_IN_SDRAM(pat_buf) ? 1 : 0;
     int awg_here = ENF_IN_SDRAM(awg_dma_buf) ? 1 : 0;
     int pool_d2  = ENF_IN_RAM_D2_LA(la_pool) ? 1 : 0;
     int pool_bad = (ENF_IN_SDRAM(la_pool) || ENF_IN_RAM_D2_RESERVED(la_pool)) ? 1 : 0;
@@ -2950,18 +2961,20 @@ static void la_pool_probe(void)
     linked_d2 = ((const void *)&_sram_d2_la != (const void *)0) ? 1 : 0;
 #endif
 
-    printf("DBG mem: LA pool @%08lX (%s%s), RLE @%08lX/%08lX (%s)\r\n",
+    printf("DBG mem: LA pool @%08lX (%s%s), RLE @%08lX/%08lX (%s), pat @%08lX (%s)\r\n",
            (unsigned long)pool_at,
            pool_bad ? "COLLISION!" : (pool_d2 ? "RAM_D2_LA" : "RAM_D1"),
            (!pool_d2 && !linked_d2) ? " - paste enf_ram_d2_la.ld for +96 KB D1" : "",
            (unsigned long)rlew_at, (unsigned long)rler_at,
-           rle_sram ? "RAM_D1" : "SDRAM!");
+           rle_sram ? "RAM_D1" : "SDRAM!",
+           (unsigned long)pat_at,
+           pat_d1 ? "RAM_D1" : (pat_sd ? "SDRAM!" : "OTHER"));
 
     /* the probe runs at ENF_STM32_Init, i.e. AFTER the Cube's own MX_FMC /
      * MX_SDRAM init (main.c) — writing into an uninitialised bank would be a
      * bus fault, which is loud, never silent. adc_stage is scratch until START;
      * pat_buf is never written here. */
-    if (adc_here && pat_here && awg_here) {
+    if (adc_here && awg_here) {
         uint32_t offs[3];
         uint16_t want[3] = { 0xA55Au, 0x5AA5u, 0xC33Cu };
         int ok = 1;
@@ -2985,20 +2998,20 @@ static void la_pool_probe(void)
             adc_stage[0][offs[k]] = 0u;
         }
         SCB_CleanInvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&adc_stage[0][0], 32);
-        printf("DBG mem: adc_stage @%08lX + pat @%08lX + awg @%08lX = SDRAM "
+        printf("DBG mem: adc_stage @%08lX + awg @%08lX = SDRAM "
                "(%lu KB)  write/read %s\r\n",
-               (unsigned long)adc_at, (unsigned long)pat_at, (unsigned long)awg_at,
+               (unsigned long)adc_at, (unsigned long)awg_at,
                (unsigned long)(ENF_SDRAM_TENANTS_BYTES / 1024u),
                ok ? "OK" : "MISMATCH - the FMC bus or its init is the suspect");
         return;
     }
 
     /* the honest fallback: name what happened and what to paste */
-    printf("DBG mem: %s - adc_stage @%08lX (%s), pat @%08lX (%s)\r\n",
+    printf("DBG mem: %s - adc_stage @%08lX (%s), awg @%08lX (%s)\r\n",
            linked ? "the .ld has .sdram but the buffers landed outside it"
                   : "no .sdram in the linker script (paste firmware/enf/enf_sdram.ld)",
            (unsigned long)adc_at, adc_here ? "SDRAM" : "RAM_D1",
-           (unsigned long)pat_at, pat_here ? "SDRAM" : "RAM_D1");
+           (unsigned long)awg_at, awg_here ? "SDRAM" : "RAM_D1");
     printf("DBG mem: %lu KB still counted against RAM_D1 - the budget on the "
            "PC side is unaffected (the depth is the same), only where the "
            "bytes live\r\n",
@@ -3127,11 +3140,12 @@ static uint64_t la_stream_last_us;
  * denominator is a literal repeated three times is one edit away from
  * reporting cycles per sample that are not cycles per sample. */
 #define LA_PUMP_CHUNK_WORDS 512u
-/* ---- R718 / B12 (R662): the bank's whole tenancy, bound to the real objects.
- * Every .sdram resident in this file appears below. If a pool is added,
- * grown or removed without updating ENF_SDRAM_TENANTS_BYTES in enf.h,
- * this stops compiling - which is the point. */
-ENF_STATIC_ASSERT(sizeof(adc_stage) + sizeof(pat_buf) + sizeof(awg_dma_buf)
+/* ---- R719 / R718 / B12 (R662): the bank's whole tenancy, bound to the real
+ * objects. Every .sdram resident in this file appears below (pat_buf moved
+ * to internal RAM_D1 .dma_buffer_d1 in R719). If a pool is added, grown or
+ * removed without updating ENF_SDRAM_TENANTS_BYTES in enf.h, this stops
+ * compiling - which is the point. */
+ENF_STATIC_ASSERT(sizeof(adc_stage) + sizeof(awg_dma_buf)
                   == ENF_SDRAM_TENANTS_BYTES, sdram_tenancy_matches_objects);
 ENF_STATIC_ASSERT(ENF_SDRAM_TENANTS_BYTES < ENF_SDRAM_BYTES,
                   sdram_tenancy_fits_the_bank);
