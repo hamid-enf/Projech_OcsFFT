@@ -1,4 +1,4 @@
-﻿<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.LabPlayerWindow"
+<Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.LabPlayerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Lab Player — course mode"
@@ -21,6 +21,8 @@
             <StackPanel Orientation="Horizontal" Margin="4">
                 <Button Content="Load lab…" MinWidth="96" MinHeight="26" VerticalAlignment="Center" Click="OnLoadLab"
                         ToolTip="ENF lab (*.enflab). Plain JSON — for graded exams keep the file on the instructor's machine." />
+                <Button Content="Expansion Hub (AI / Robotics / RF / Current)…" MinHeight="26" Margin="8,0,0,0" VerticalAlignment="Center"
+                        Click="OnOpenExpansionHub" />
                 <TextBlock x:Name="LabNameText" Margin="10,0,0,0" VerticalAlignment="Center" FontWeight="Bold" Text="—" />
                 <TextBlock Text="student:" VerticalAlignment="Center" Margin="18,0,6,0" FontSize="11"
                            Foreground="{DynamicResource Brush.TextDim}" />

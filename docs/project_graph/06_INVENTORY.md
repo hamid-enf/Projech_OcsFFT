@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (77 files, 82,924 lines)
+### OcsFFT.App (77 files, 82,943 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -27,7 +27,7 @@ here it is not tracked by git.
 | OcsFFT.App/Dialogs/SettingsDialog.xaml.cs | 218 | SettingsDialog |
 | OcsFFT.App/LanguageHelper.cs | 46 | LanguageHelper |
 | OcsFFT.App/Loc.cs | 30 | Loc |
-| OcsFFT.App/MainWindow.xaml.cs | 1,845 | MainWindow |
+| OcsFFT.App/MainWindow.xaml.cs | 1,858 | MainWindow |
 | OcsFFT.App/SciChartRuntimeLicense.cs | 176 | SciChartRuntimeLicense |
 | OcsFFT.App/SelfTest/NativeChartingTests.cs | 1,915 | NativeChartingTests |
 | OcsFFT.App/Services/BoardSession.cs | 521 | BoardSession |
@@ -63,7 +63,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 262 | FilterDesignerWindow |
 | OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 304 | FraAnalyzerWindow |
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 476 | ImpedanceAnalyzerWindow |
-| OcsFFT.App/Views/LabPlayerWindow.xaml.cs | 426 | LabPlayerWindow |
+| OcsFFT.App/Views/LabPlayerWindow.xaml.cs | 432 | LabPlayerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 57 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 11,652 | DecodeRowItem, LogicAnalyzerWindow |
 | OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,536 | MeasurementSuiteWindow |
@@ -160,7 +160,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (425 files, 180,473 lines)
+### OcsFFT.Core (425 files, 180,475 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -390,7 +390,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTest.cs | 784 | SelfTest, SelfTestResult, TestSectionMapTests |
+| OcsFFT.Core/SelfTest/SelfTest.cs | 786 | SelfTest, SelfTestResult, TestSectionMapTests |
 | OcsFFT.Core/SelfTest/SelfTestCases.cs | 45,774 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AggregatorTests, AppendPointCapTests, ArbWaveTests, ... |
 | OcsFFT.Core/SelfTest/SignalLabMathContractTests.cs | 74 | SignalLabMathContractTests |
 | OcsFFT.Core/SelfTest/SpectrumSynthesizerCoherenceTests.cs | 114 | SpectrumSynthesizerCoherenceTests |

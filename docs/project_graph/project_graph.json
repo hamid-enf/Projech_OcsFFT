@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 654,
       "text_files": 646,
-      "lines": 319511,
+      "lines": 319537,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -307,9 +307,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 77,
-        "cs_lines": 82924,
+        "cs_lines": 82943,
         "xaml_files": 48,
-        "xaml_lines": 11893,
+        "xaml_lines": 11896,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -421,7 +421,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml.cs",
-            "lines": 1845,
+            "lines": 1858,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "MainWindow"
@@ -725,7 +725,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LabPlayerWindow.xaml.cs",
-            "lines": 426,
+            "lines": 432,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "LabPlayerWindow"
@@ -1602,11 +1602,12 @@
           "Microsoft.CSharp",
           "System.Management",
           "System.Numerics",
+          "System.Security",
           "System.Web.Extensions"
         ],
         "binary_references": [],
         "cs_files": 425,
-        "cs_lines": 180473,
+        "cs_lines": 180475,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -3709,7 +3710,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
-            "lines": 784,
+            "lines": 786,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "SelfTest",
@@ -9067,7 +9068,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 77,
-        "cs_lines": 82924,
+        "cs_lines": 82943,
         "lang_version": [
           "7.3"
         ],
@@ -9115,7 +9116,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 425,
-        "cs_lines": 180473,
+        "cs_lines": 180475,
         "lang_version": [
           "7.3"
         ],
@@ -9318,7 +9319,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 89,
-        "lines": 62871,
+        "lines": 62873,
         "public_types": 260
       },
       {
@@ -9358,7 +9359,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / (root)",
         "files": 5,
-        "lines": 2603,
+        "lines": 2616,
         "public_types": 5
       },
       {
@@ -9382,7 +9383,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 52,
-        "lines": 73366,
+        "lines": 73372,
         "public_types": 60
       },
       {
@@ -10380,5 +10381,5 @@
     "nodes": 134,
     "edges": 151
   },
-  "content_hash": "ea0dfb8446e7341b55b3dd669d6c28e43354c4b13ecfce1cbfe1760ebf00b7c6"
+  "content_hash": "733721515922030e6e2c156729b33705126a0a40d3853f4fc0206be1f56d35a3"
 }

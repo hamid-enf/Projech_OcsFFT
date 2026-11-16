@@ -12,10 +12,10 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 77 | 82,924 | 48 | 86 |
+| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 77 | 82,943 | 48 | 86 |
 | OcsFFT.Charting | Library | net10.0-windows, net472 | 7.3 | 16 | 16,358 | 7 | 23 |
 | OcsFFT.Charting.Native | Library | net10.0-windows, net472 | 7.3 | 41 | 11,378 | 0 | 102 |
-| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 425 | 180,473 | 0 | 1148 |
+| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 425 | 180,475 | 0 | 1148 |
 | OcsFFT.Core.Tests | Exe | net472 | 7.3 | 1 | 265 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0, net472 | 7.3 | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0, net472 | 7.3 | 17 | 14,420 | 0 | 49 |
@@ -48,7 +48,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 - project references: (none)
 - NuGet packages: System.Management 9.0.0
 - binary references: (none)
-- framework references: Microsoft.CSharp, System.Management, System.Numerics, System.Web.Extensions
+- framework references: Microsoft.CSharp, System.Management, System.Numerics, System.Security, System.Web.Extensions
 
 ### OcsFFT.Core.Tests
 
@@ -79,12 +79,12 @@ One row per source folder, so a change can be located before it is made.
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 5 | 2,603 | 5 |
+| (root) | 5 | 2,616 | 5 |
 | Controls | 1 | 237 | 1 |
 | Dialogs | 8 | 1,036 | 9 |
 | SelfTest | 1 | 1,915 | 1 |
 | Services | 10 | 3,767 | 20 |
-| Views | 52 | 73,366 | 60 |
+| Views | 52 | 73,372 | 60 |
 
 ### OcsFFT.Charting
 
@@ -120,7 +120,7 @@ One row per source folder, so a change can be located before it is made.
 | Motor | 2 | 447 | 7 |
 | Power | 11 | 2,783 | 36 |
 | Rf | 4 | 1,076 | 8 |
-| SelfTest | 89 | 62,871 | 260 |
+| SelfTest | 89 | 62,873 | 260 |
 | Signals | 161 | 62,870 | 415 |
 | Streams | 6 | 1,823 | 15 |
 | Ui | 6 | 935 | 11 |

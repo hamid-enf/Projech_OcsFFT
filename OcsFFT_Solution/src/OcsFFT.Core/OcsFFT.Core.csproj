@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <!-- R282at-B38 (migration stage A, default-OFF by design): the net10.0
@@ -36,6 +36,8 @@
          Script Lab uses (C# 5). Still zero NuGet: this is a framework
          assembly (GAC). -->
     <Reference Include="Microsoft.CSharp" Condition="'$(TargetFramework)' == 'net472'" />   <!-- net10: dynamic binding ships in the shared framework -->
+    <!-- LX-22: DPAPI ProtectedData for local API key encryption (in-box net472). -->
+    <Reference Include="System.Security" Condition="'$(TargetFramework)' == 'net472'" />
   </ItemGroup>
 
   <ItemGroup>

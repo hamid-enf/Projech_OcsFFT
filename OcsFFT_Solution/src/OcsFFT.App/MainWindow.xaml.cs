@@ -1534,6 +1534,19 @@ namespace Enf.OcsFFT.App
             ShowInstrument(WorkbenchInstruments.LabPlayer);
         }
 
+        private Views.LabExpansionHubWindow _labExpansionHub;
+
+        private void OnLabExpansionHub(object sender, RoutedEventArgs e)
+        {
+            if (_labExpansionHub == null || !_labExpansionHub.IsLoaded)
+            {
+                _labExpansionHub = new Views.LabExpansionHubWindow { Owner = this };
+                _labExpansionHub.Closed += delegate { _labExpansionHub = null; };
+            }
+            _labExpansionHub.Show();
+            _labExpansionHub.Activate();
+        }
+
         private void OnNativeChartLab(object sender, RoutedEventArgs e)
         {
             ShowInstrument(WorkbenchInstruments.NativeChartLab);

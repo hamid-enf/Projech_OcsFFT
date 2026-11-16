@@ -461,6 +461,8 @@ namespace Enf.OcsFFT.Core
             RunCase("Lab Expansion/Phase A (LX-01..04, LX-07)", LabExpansionPhaseATests.Run);
             RunCase("Lab Expansion/Phase B (LX-10..11)", LabExpansionPhaseBTests.Run);
             RunCase("Lab Expansion/Phase C (LX-12, LX-13, LX-05)", LabExpansionPhaseCTests.Run);
+            RunCase("Lab Expansion/Phase D (LX-20..22)", LabExpansionPhaseDTests.Run);
+            RunCase("Lab Expansion/Phase E & F (LX-30, LX-06, LX-14)", LabExpansionPhaseEFTests.Run);
             RunCase("The dock layout store (R180)", DockLayoutTests.Run);
             RunCase("The multi-monitor containment math (R181)", ScreenMathTests.Run);
             RunCase("The engineering unit formatter (R198)", EngineeringFormatTests.Run);

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT - App / Views / LabPlayerWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R145 (E4.4, the Education pack UI): the student workbench - load a lab
@@ -32,6 +32,12 @@ namespace Enf.OcsFFT.App.Views
         public LabPlayerWindow()
         {
             InitializeComponent();
+        }
+
+        private void OnOpenExpansionHub(object sender, RoutedEventArgs e)
+        {
+            var w = new LabExpansionHubWindow { Owner = this };
+            w.Show();
         }
 
         // ---- loading ------------------------------------------------------
