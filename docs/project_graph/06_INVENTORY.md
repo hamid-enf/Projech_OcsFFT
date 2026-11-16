@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (79 files, 84,709 lines)
+### OcsFFT.App (79 files, 85,992 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -64,7 +64,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 262 | FilterDesignerWindow |
 | OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 304 | FraAnalyzerWindow |
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 476 | ImpedanceAnalyzerWindow |
-| OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | 1,379 | LabExpansionHubWindow |
+| OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | 2,662 | LabExpansionHubWindow |
 | OcsFFT.App/Views/LabPlayerWindow.xaml.cs | 432 | LabPlayerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 57 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 11,655 | DecodeRowItem, LogicAnalyzerWindow |

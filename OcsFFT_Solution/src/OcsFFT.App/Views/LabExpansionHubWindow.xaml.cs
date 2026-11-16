@@ -1,9 +1,10 @@
 ﻿// =====================================================================
 // ENF OcsFFT — App / Views / LabExpansionHubWindow.xaml.cs
 // ---------------------------------------------------------------------
-// Thin WPF workbench exposing LX-01..LX-30 engines. Supports opening as
-// a unified Hub or as a focused standalone tool window per lab, with
-// live ScopeTapHub integration when enabled.
+// Full-featured WPF engineering workbench exposing LX-01..LX-30 engines
+// with real-time ScopeTapHub integration, interactive Canvas/Viewport3D
+// plots (I-V, Bode, Smith Chart, Pole-Zero, PCA Scatter, EWMA Drift,
+// PID Step Response, 2D/3D Waypoint Animation, and Visual DSP Pipeline).
 // =====================================================================
 
 using System;
@@ -12,6 +13,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -25,6 +27,7 @@ using Enf.OcsFFT.Core.Assistant;
 using Enf.OcsFFT.Core.Audio;
 using Enf.OcsFFT.Core.Education;
 using Enf.OcsFFT.Core.Features;
+using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Health;
 using Enf.OcsFFT.Core.Pipeline;
 using Enf.OcsFFT.Core.Power;
@@ -38,24 +41,34 @@ namespace Enf.OcsFFT.App.Views
     {
         private static readonly string[] ToolTitles =
         {
-            "Current & Battery Health Lab (LX-10 / LX-11)",
-            "RF-Lite (Touchstone / TDR) & Filter Lab (LX-12 / LX-13 / LX-05)",
-            "Offline AI Diagnostics (LX-20)",
+            "Power, Health & Components Lab (LX-01..11)",
+            "Audio, RF Smith/TDR & Filter Studio (LX-12 / LX-13 / LX-05)",
+            "Offline AI & Drift Monitor (LX-20)",
             "Lab Guide & Assistant (LX-21 / LX-22)",
-            "Robotics 2D/3D Simulator & PID (LX-30)",
-            "Visual Pipeline Studio (LX-06)"
+            "Robotics 2D/3D Simulator, Waypoints & PID (LX-30)",
+            "Visual DSP Pipeline Studio (LX-06)"
         };
 
         private readonly CanvasRobot2DRenderer _robot2D;
         private readonly Viewport3DRobotRenderer _robot3D;
         private readonly RobotSafetyProfile _robotSafety = new RobotSafetyProfile();
         private double[] _curJointsRad = { 0.4, -0.5 };
+        private readonly List<Point2D> _waypoints = new List<Point2D>();
+        private readonly List<RobotFrame> _robotLogFrames = new List<RobotFrame>();
+        private JointTrajectory[] _animTrajs;
+        private int _animStep;
+        private readonly DispatcherTimer _robotAnimTimer;
+        private bool _draggingRobotTarget;
+
         private LabWizardSession _wizard = LabWizards.CreateBatterySafetyWizard();
         private readonly PipelineGraph _pipeline = new PipelineGraph();
         private int _nodeSeq;
         private string _pendingWireSourceId;
-        private WiringCard _activeWiringCard = WiringCard.ShuntCurrentLab();
+        private string _selectedPipeNodeId;
+        private string _draggingPipeNodeId;
+        private Point _pipeDragOffset;
 
+        private WiringCard _activeWiringCard = WiringCard.ShuntCurrentLab();
         private ScopeTapHub.Tap _liveTap;
         private readonly double[] _liveReadBuf = new double[16384];
         private readonly double[] _liveAuxBuf = new double[16384];
@@ -63,6 +76,13 @@ namespace Enf.OcsFFT.App.Views
         private readonly List<FeatureSet> _capturedGolden = new List<FeatureSet>();
         private Baseline _customBaseline;
         private string _lastExportedFilterCode = "";
+        private ProposedAction[] _lastProposedActions = new ProposedAction[0];
+        private readonly List<AssistantAuditEntry> _auditTrail = new List<AssistantAuditEntry>();
+        private SParameterSet _lastRfNet;
+        private SosFilter _lastSosFilter;
+        private double[] _lastPowerX, _lastPowerY, _lastPowerY2;
+        private string _lastPowerTitle = "", _lastPowerXLabel = "", _lastPowerYLabel = "";
+        private int _lastPowerMarkerIdx = -1;
 
         public LabExpansionHubWindow() : this(0, false) { }
 
@@ -71,10 +91,12 @@ namespace Enf.OcsFFT.App.Views
             InitializeComponent();
             TouchstoneInputBox.Text =
                 "# MHz S RI R 50\n"
-                + "0.5  0.80 -0.20  0.10 0.05  0.10 0.05  0.75 -0.15\n"
-                + "1.0  0.70 -0.30  0.12 0.04  0.12 0.04  0.68 -0.22\n"
-                + "5.0  0.50 -0.40  0.15 0.02  0.15 0.02  0.48 -0.35\n"
-                + "10.0 0.25 -0.15  0.22 -0.05 0.22 -0.05 0.24 -0.12\n";
+                + "0.5   0.82 -0.18   0.11  0.04   0.11  0.04   0.78 -0.15\n"
+                + "1.0   0.72 -0.32   0.14  0.03   0.14  0.03   0.69 -0.25\n"
+                + "2.5   0.58 -0.42   0.17  0.01   0.17  0.01   0.54 -0.36\n"
+                + "5.0   0.42 -0.40   0.20 -0.02   0.20 -0.02   0.40 -0.35\n"
+                + "7.5   0.28 -0.26   0.24 -0.05   0.24 -0.05   0.27 -0.22\n"
+                + "10.0  0.16 -0.10   0.28 -0.08   0.28 -0.08   0.15 -0.09\n";
 
             _robot2D = new CanvasRobot2DRenderer(Robot2DCanvas);
             _robot3D = new Viewport3DRobotRenderer(Robot3DViewport);
@@ -99,17 +121,29 @@ namespace Enf.OcsFFT.App.Views
             };
             _liveStatusTimer.Tick += delegate { UpdateLiveStatusBanner(); };
 
+            _robotAnimTimer = new DispatcherTimer(DispatcherPriority.Render)
+            {
+                Interval = TimeSpan.FromMilliseconds(20)
+            };
+            _robotAnimTimer.Tick += OnRobotAnimTick;
+
             UpdateWizardText();
             Loaded += delegate
             {
+                SeedDefaultPipelineIfEmpty();
                 RenderWiringCardPreview(_activeWiringCard);
                 UpdateRobotPreview();
+                RunPidStepSimulationAndPlot();
                 RedrawPipelineCanvas();
                 UpdateLiveStatusBanner();
+                OnRunRfTouchstone(null, null);
+                OnRunOfflineAi(null, null);
+                OnRunEwmaDrift(null, null);
             };
             Closed += delegate
             {
                 _liveStatusTimer.Stop();
+                _robotAnimTimer.Stop();
                 if (_liveTap != null)
                 {
                     _liveTap.Dispose();
@@ -117,6 +151,8 @@ namespace Enf.OcsFFT.App.Views
                 }
             };
         }
+
+        // ---------------- Global Live Scope Integration ----------------
 
         private void EnsureTapSubscription(bool wantLive)
         {
@@ -181,32 +217,34 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateLiveStatusBanner()
         {
             if (GlobalStatusText == null) return;
-            bool wantLive = UseLiveScopeCheck != null && UseLiveScopeCheck.IsChecked == true;
-            if (!wantLive)
+            if (UseLiveScopeCheck == null || UseLiveScopeCheck.IsChecked != true)
             {
-                GlobalStatusText.Text = "Source: Synthetic demo (check 'Use Live Scope Stream' to tap hardware).";
+                GlobalStatusText.Text = "Source: Synthetic / offline labs (enable 'Use Live Scope Stream' to tap hardware).";
                 return;
             }
-            EnsureTapSubscription(true);
             int chIdx = SelectedScopeChannelIndex();
-            ScopeTapRunHeader h = ScopeTapHub.Current;
+            ScopeTapRunHeader header = ScopeTapHub.Current;
             ScopeTapChannel ch = (chIdx >= 0 && chIdx < ScopeTapHub.Channels.Length) ? ScopeTapHub.Channels[chIdx] : null;
-            if (h != null && ch != null)
+            if (header == null || ch == null || ch.Written <= 0)
             {
-                GlobalStatusText.Text = "LIVE CH" + (chIdx + 1)
-                    + (h.Running ? " [RUNNING]" : " [HOLD]")
-                    + " | fs=" + (h.SampleRateHz / 1000.0).ToString("0.##", CultureInfo.InvariantCulture) + " kS/s"
-                    + " | Written=" + ch.Written.ToString("N0", CultureInfo.InvariantCulture);
+                GlobalStatusText.Text = "LIVE TAP ARMED: waiting for Oscilloscope CH" + (chIdx + 1) + " frames...";
+                return;
             }
-            else
-            {
-                GlobalStatusText.Text = "LIVE: Waiting for Oscilloscope session...";
-            }
+            GlobalStatusText.Text = "LIVE CH" + (chIdx + 1) + ": " + ch.Written + " samples @ "
+                + (header.SampleRateHz / 1000.0).ToString("0.##", CultureInfo.InvariantCulture)
+                + " kS/s (" + header.UnitOf(chIdx) + ") | Running=" + header.Running;
         }
 
         private void OnLiveScopeToggled(object sender, RoutedEventArgs e)
         {
+            if (!IsLoaded) return;
             EnsureTapSubscription(UseLiveScopeCheck.IsChecked == true);
+            UpdateLiveStatusBanner();
+        }
+
+        private void OnLiveChannelChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
             UpdateLiveStatusBanner();
         }
 
@@ -218,79 +256,289 @@ namespace Enf.OcsFFT.App.Views
         private void OnMainTabChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!IsLoaded) return;
-            if (MainTabs.SelectedIndex == 0) RenderWiringCardPreview(_activeWiringCard);
-            else if (MainTabs.SelectedIndex == 4) UpdateRobotPreview();
-            else if (MainTabs.SelectedIndex == 5) RedrawPipelineCanvas();
+            if (MainTabs.SelectedIndex == 4)
+            {
+                UpdateRobotPreview();
+                RunPidStepSimulationAndPlot();
+            }
+            else if (MainTabs.SelectedIndex == 5)
+            {
+                RedrawPipelineCanvas();
+            }
         }
 
-        // ---------------- Tab 1: Current & Health + Rendered Wiring Card ----------------
+        // ---------------- Generic Engineering Plotter Helper ----------------
+
+        private static void DrawXyPlot(
+            Canvas c,
+            string title,
+            string xLabel,
+            string yLabel,
+            double[] x,
+            double[] y1,
+            Color c1,
+            double[] y2 = null,
+            Color? c2 = null,
+            int highlightIdx = -1,
+            double? hLineVal = null,
+            string hLineLabel = null)
+        {
+            if (c == null) return;
+            c.Children.Clear();
+            double w = c.ActualWidth > 40 ? c.ActualWidth : 520;
+            double h = c.ActualHeight > 40 ? c.ActualHeight : 210;
+            double left = 52, right = 14, top = 22, bottom = 26;
+            double pw = Math.Max(40, w - left - right);
+            double ph = Math.Max(40, h - top - bottom);
+
+            var gridBrush = new SolidColorBrush(Color.FromRgb(30, 41, 59));
+            var axisBrush = new SolidColorBrush(Color.FromRgb(100, 116, 139));
+            var textBrush = new SolidColorBrush(Color.FromRgb(148, 163, 184));
+
+            for (int g = 0; g <= 4; g++)
+            {
+                double gy = top + ph * g / 4.0;
+                c.Children.Add(new Line { X1 = left, Y1 = gy, X2 = left + pw, Y2 = gy, Stroke = gridBrush, StrokeThickness = 0.8 });
+                double gx = left + pw * g / 4.0;
+                c.Children.Add(new Line { X1 = gx, Y1 = top, X2 = gx, Y2 = top + ph, Stroke = gridBrush, StrokeThickness = 0.8 });
+            }
+            c.Children.Add(new Rectangle { Width = pw, Height = ph, Stroke = axisBrush, StrokeThickness = 1 });
+            Canvas.SetLeft(c.Children[c.Children.Count - 1], left);
+            Canvas.SetTop(c.Children[c.Children.Count - 1], top);
+
+            var titleTb = new TextBlock
+            {
+                Text = title,
+                Foreground = new SolidColorBrush(Color.FromRgb(226, 232, 240)),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 11,
+                FontWeight = FontWeights.Bold
+            };
+            Canvas.SetLeft(titleTb, left);
+            Canvas.SetTop(titleTb, 3);
+            c.Children.Add(titleTb);
+
+            if (x == null || y1 == null || x.Length < 2 || y1.Length < 2) return;
+            int n = Math.Min(x.Length, y1.Length);
+            double xMin = x[0], xMax = x[0], yMin = y1[0], yMax = y1[0];
+            for (int i = 0; i < n; i++)
+            {
+                if (double.IsNaN(x[i]) || double.IsInfinity(x[i])) continue;
+                if (x[i] < xMin) xMin = x[i];
+                if (x[i] > xMax) xMax = x[i];
+                if (!double.IsNaN(y1[i]) && !double.IsInfinity(y1[i]))
+                {
+                    if (y1[i] < yMin) yMin = y1[i];
+                    if (y1[i] > yMax) yMax = y1[i];
+                }
+                if (y2 != null && i < y2.Length && !double.IsNaN(y2[i]) && !double.IsInfinity(y2[i]))
+                {
+                    if (y2[i] < yMin) yMin = y2[i];
+                    if (y2[i] > yMax) yMax = y2[i];
+                }
+            }
+            if (hLineVal.HasValue && !double.IsNaN(hLineVal.Value))
+            {
+                if (hLineVal.Value < yMin) yMin = hLineVal.Value;
+                if (hLineVal.Value > yMax) yMax = hLineVal.Value;
+            }
+            if (Math.Abs(xMax - xMin) < 1e-12) xMax = xMin + 1.0;
+            if (Math.Abs(yMax - yMin) < 1e-12) { yMax = yMin + 1.0; yMin -= 1.0; }
+            double yPad = 0.08 * (yMax - yMin);
+            yMin -= yPad;
+            yMax += yPad;
+
+            Func<double, double> mapX = xv => left + (xv - xMin) / (xMax - xMin) * pw;
+            Func<double, double> mapY = yv => top + ph - (yv - yMin) / (yMax - yMin) * ph;
+
+            // Y & X tick labels
+            for (int t = 0; t <= 2; t++)
+            {
+                double val = yMin + (yMax - yMin) * (2 - t) / 2.0;
+                var ytb = new TextBlock { Text = FormatCompact(val), Foreground = textBrush, FontFamily = new FontFamily("Consolas"), FontSize = 9.5 };
+                Canvas.SetLeft(ytb, 4);
+                Canvas.SetTop(ytb, top + ph * t / 2.0 - 7);
+                c.Children.Add(ytb);
+            }
+            var xl0 = new TextBlock { Text = FormatCompact(xMin), Foreground = textBrush, FontFamily = new FontFamily("Consolas"), FontSize = 9.5 };
+            Canvas.SetLeft(xl0, left);
+            Canvas.SetTop(xl0, top + ph + 4);
+            c.Children.Add(xl0);
+
+            var xlMid = new TextBlock { Text = xLabel + " / " + yLabel, Foreground = textBrush, FontFamily = new FontFamily("Consolas"), FontSize = 9.5 };
+            Canvas.SetLeft(xlMid, left + pw * 0.34);
+            Canvas.SetTop(xlMid, top + ph + 4);
+            c.Children.Add(xlMid);
+
+            var xl1 = new TextBlock { Text = FormatCompact(xMax), Foreground = textBrush, FontFamily = new FontFamily("Consolas"), FontSize = 9.5 };
+            Canvas.SetLeft(xl1, left + pw - 38);
+            Canvas.SetTop(xl1, top + ph + 4);
+            c.Children.Add(xl1);
+
+            if (hLineVal.HasValue && !double.IsNaN(hLineVal.Value))
+            {
+                double hy = mapY(hLineVal.Value);
+                c.Children.Add(new Line
+                {
+                    X1 = left, Y1 = hy, X2 = left + pw, Y2 = hy,
+                    Stroke = new SolidColorBrush(Color.FromRgb(245, 158, 11)),
+                    StrokeThickness = 1.2,
+                    StrokeDashArray = new DoubleCollection { 4, 3 }
+                });
+                if (!string.IsNullOrEmpty(hLineLabel))
+                {
+                    var htb = new TextBlock
+                    {
+                        Text = hLineLabel,
+                        Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36)),
+                        FontFamily = new FontFamily("Consolas"),
+                        FontSize = 9.5
+                    };
+                    Canvas.SetLeft(htb, left + 6);
+                    Canvas.SetTop(htb, Math.Max(top + 2, hy - 14));
+                    c.Children.Add(htb);
+                }
+            }
+
+            if (y2 != null && c2.HasValue)
+            {
+                var pl2 = new Polyline { Stroke = new SolidColorBrush(c2.Value), StrokeThickness = 1.6 };
+                int m2 = Math.Min(n, y2.Length);
+                int step2 = Math.Max(1, m2 / 600);
+                for (int i = 0; i < m2; i += step2)
+                {
+                    if (double.IsNaN(y2[i]) || double.IsInfinity(y2[i])) continue;
+                    pl2.Points.Add(new Point(mapX(x[i]), mapY(y2[i])));
+                }
+                c.Children.Add(pl2);
+            }
+
+            var pl1 = new Polyline { Stroke = new SolidColorBrush(c1), StrokeThickness = 2.0 };
+            int step1 = Math.Max(1, n / 600);
+            for (int i = 0; i < n; i += step1)
+            {
+                if (double.IsNaN(y1[i]) || double.IsInfinity(y1[i])) continue;
+                pl1.Points.Add(new Point(mapX(x[i]), mapY(y1[i])));
+            }
+            c.Children.Add(pl1);
+
+            if (highlightIdx >= 0 && highlightIdx < n && !double.IsNaN(y1[highlightIdx]))
+            {
+                double hx = mapX(x[highlightIdx]);
+                double hy = mapY(y1[highlightIdx]);
+                var marker = new Ellipse
+                {
+                    Width = 9, Height = 9,
+                    Fill = new SolidColorBrush(Color.FromRgb(239, 68, 68)),
+                    Stroke = Brushes.White,
+                    StrokeThickness = 1.5
+                };
+                Canvas.SetLeft(marker, hx - 4.5);
+                Canvas.SetTop(marker, hy - 4.5);
+                c.Children.Add(marker);
+            }
+        }
+
+        private static string FormatCompact(double v)
+        {
+            double a = Math.Abs(v);
+            if (a >= 1e6) return (v / 1e6).ToString("0.##", CultureInfo.InvariantCulture) + "M";
+            if (a >= 1e3) return (v / 1e3).ToString("0.##", CultureInfo.InvariantCulture) + "k";
+            if (a > 0 && a < 1e-3) return v.ToString("0.##e0", CultureInfo.InvariantCulture);
+            return v.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
+        // ---------------- Tab 1: Current, Diode I-V, Regulator, Impedance, Health & Wiring ----------------
+
+        private bool TryPassTab1Safety(double battVolts, out string reason)
+        {
+            var profile = LabSafetyProfile.BoardDirect3V3();
+            var consent = new SafetyConsentRecord
+            {
+                LabId = "PowerHealth",
+                OperatorName = "BenchUser",
+                Accepted = SafetyConsentCheck.IsChecked == true,
+                CheckedItems = profile.SafetyChecklist.Count
+            };
+            if (!profile.IsConsentSatisfied(consent, out reason))
+                return false;
+            reason = "";
+            return true;
+        }
+
+        private void OnPowerPlotResized(object sender, SizeChangedEventArgs e)
+        {
+            if (_lastPowerX != null && _lastPowerY != null)
+            {
+                DrawXyPlot(PowerPlotCanvas, _lastPowerTitle, _lastPowerXLabel, _lastPowerYLabel,
+                    _lastPowerX, _lastPowerY, Color.FromRgb(56, 189, 248),
+                    _lastPowerY2, Color.FromRgb(245, 158, 11), _lastPowerMarkerIdx);
+            }
+        }
 
         private void OnRunCurrentHealth(object sender, RoutedEventArgs e)
         {
-            if (SafetyConsentCheck.IsChecked != true)
-            {
-                CurrentHealthOutput.Text = "LOCKED (LX-07): Confirm external safety checklist before running lab.";
-                return;
-            }
-            double shuntOhm;
-            if (!double.TryParse(ShuntOhmBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out shuntOhm) || shuntOhm <= 0)
-                shuntOhm = 0.1;
-            double battV;
-            if (!double.TryParse(BattVoltsBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out battV))
-                battV = 3.7;
+            double shunt, battV;
+            if (!double.TryParse(ShuntOhmBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out shunt) || shunt <= 0) shunt = 0.1;
+            if (!double.TryParse(BattVoltsBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out battV)) battV = 3.7;
             bool hasDiv = DividerFuseCheck.IsChecked == true;
 
-            double fs;
-            double[] current;
-            double[] voltage;
-            string sourceLabel;
-            int chIdx = SelectedScopeChannelIndex();
-            double[] liveSamples;
-            string unit, liveNote;
-            if (TryReadLiveScope(chIdx, out liveSamples, out fs, out unit, out liveNote))
+            string blockReason;
+            if (!TryPassTab1Safety(battV, out blockReason))
             {
-                current = new double[liveSamples.Length];
-                for (int i = 0; i < liveSamples.Length; i++)
-                    current[i] = string.Equals(unit, "A", StringComparison.OrdinalIgnoreCase)
-                        ? liveSamples[i]
-                        : (liveSamples[i] / shuntOhm);
+                CurrentHealthOutput.Text = "LOCKED (LX-07): Confirm external safety checklist before running lab.\n" + blockReason;
+                return;
+            }
 
-                double[] busSamples;
-                double busFs;
-                string busUnit, busNote;
-                int busCh = chIdx == 0 ? 1 : 0;
-                if (TryReadLiveScope(busCh, out busSamples, out busFs, out busUnit, out busNote) && busSamples.Length == current.Length)
-                    voltage = busSamples;
-                else
+            double fs;
+            double[] samples;
+            string unit, liveNote, sourceLabel;
+            if (TryReadLiveScope(SelectedScopeChannelIndex(), out samples, out fs, out unit, out liveNote))
+            {
+                if (!string.Equals(unit, "A", StringComparison.OrdinalIgnoreCase))
                 {
-                    voltage = new double[current.Length];
-                    for (int i = 0; i < voltage.Length; i++) voltage[i] = battV;
+                    for (int i = 0; i < samples.Length; i++) samples[i] /= shunt;
+                    sourceLabel = liveNote + " (converted V / " + shunt.ToString("0.###", CultureInfo.InvariantCulture) + " Ohm -> A)";
                 }
-                sourceLabel = liveNote;
+                else
+                    sourceLabel = liveNote;
             }
             else
             {
-                fs = 10000.0;
-                current = new double[2000];
-                voltage = new double[2000];
-                for (int i = 0; i < current.Length; i++)
+                fs = 20000.0;
+                samples = new double[2048];
+                for (int i = 0; i < samples.Length; i++)
                 {
                     double t = i / fs;
-                    current[i] = t < 0.02 ? 0.05 : 0.25 + 1.5 * Math.Exp(-(t - 0.02) / 0.015);
-                    voltage[i] = battV - 0.08 * current[i];
+                    double inrush = t < 0.01 ? 0.0 : 1.15 * Math.Exp(-(t - 0.01) / 0.008);
+                    samples[i] = 0.15 + inrush + 0.012 * Math.Sin(2.0 * Math.PI * 120.0 * t);
                 }
-                sourceLabel = string.IsNullOrEmpty(liveNote) ? "Synthetic demo step (10 kS/s)" : (liveNote + " — fallback to synthetic");
+                sourceLabel = "Synthetic inrush transient (20 kS/s, peak ~1.3 A)";
             }
 
-            CurrentAnalysisResult cr = CurrentAnalysis.Analyze(current, fs, voltage, new CurrentAnalysisOptions
+            CurrentAnalysisResult cr = CurrentAnalysis.Analyze(samples, fs, new CurrentAnalysisOptions
             {
-                ShuntOhms = shuntOhm,
+                ShuntOhms = shunt,
                 ShuntRatedWatts = 0.5,
-                ZeroOffsetAmps = 0.0
+                SupplyVolts = 3.3,
+                BatteryCapacityMah = 1200.0
             });
 
+            var tx = new double[samples.Length];
+            for (int i = 0; i < tx.Length; i++) tx[i] = i * 1000.0 / fs;
+            _lastPowerTitle = "Current Waveform & Inrush Transient (LX-10)";
+            _lastPowerXLabel = "ms";
+            _lastPowerYLabel = "Amps (A)";
+            _lastPowerX = tx;
+            _lastPowerY = samples;
+            _lastPowerY2 = null;
+            _lastPowerMarkerIdx = cr.Inrush.PeakIndex;
+            DrawXyPlot(PowerPlotCanvas, _lastPowerTitle, _lastPowerXLabel, _lastPowerYLabel,
+                tx, samples, Color.FromRgb(56, 189, 248), null, null, cr.Inrush.PeakIndex,
+                cr.Inrush.SteadyStateAmps, "Steady=" + cr.Inrush.SteadyStateAmps.ToString("0.3", CultureInfo.InvariantCulture) + " A");
+
             var sb = new StringBuilder();
-            sb.AppendLine("=== Current & Inrush Analysis (LX-10) ===");
+            sb.AppendLine("=== Current, Inrush & GUM Uncertainty (LX-10) ===");
             sb.AppendLine("Source: " + sourceLabel);
             sb.AppendLine("Mean A: " + cr.MeanAmps.ToString("0.4", CultureInfo.InvariantCulture)
                 + " | RMS A: " + cr.RmsAmps.ToString("0.4", CultureInfo.InvariantCulture)
@@ -300,6 +548,8 @@ namespace Enf.OcsFFT.App.Views
             sb.AppendLine("Inrush Peak A: " + cr.Inrush.PeakAmps.ToString("0.4", CultureInfo.InvariantCulture)
                 + " | Steady A: " + cr.Inrush.SteadyStateAmps.ToString("0.4", CultureInfo.InvariantCulture)
                 + " | Tau (ms): " + (double.IsNaN(cr.Inrush.TauSeconds) ? "N/A" : (cr.Inrush.TauSeconds * 1000.0).ToString("0.2", CultureInfo.InvariantCulture)));
+            if (cr.Uncertainty != null)
+                sb.AppendLine("GUM Uncertainty: " + cr.Uncertainty.FormatSummary());
 
             if (battV > 3.3 && !hasDiv)
             {
@@ -316,6 +566,194 @@ namespace Enf.OcsFFT.App.Views
                     + " V | SoC: LOCKED (uncalibrated)");
             }
             CurrentHealthOutput.Text = sb.ToString();
+        }
+
+        private void OnRunDiodeTracer(object sender, RoutedEventArgs e)
+        {
+            string blockReason;
+            if (!TryPassTab1Safety(3.0, out blockReason))
+            {
+                CurrentHealthOutput.Text = "LOCKED (LX-07): " + blockReason;
+                return;
+            }
+
+            // Generate Shockley diode + 5.1V Zener breakdown curve over 100 Ohm series resistor
+            int n = 160;
+            var vDac = new double[n];
+            var vCh1 = new double[n];
+            double rSeries = 100.0;
+            double isat = 2.5e-9;
+            double nVt = 1.8 * 0.02585;
+
+            for (int k = 0; k < n; k++)
+            {
+                double vs = -7.0 + 9.0 * k / (n - 1);
+                vDac[k] = vs;
+                double vd = vs;
+                if (vs > 0)
+                {
+                    // Solve vd + rSeries * isat * (exp(vd/nVt) - 1) = vs
+                    vd = Math.Min(0.85, vs);
+                    for (int it = 0; it < 20; it++)
+                    {
+                        double ex = Math.Exp(Math.Min(40.0, vd / nVt));
+                        double f = vd + rSeries * isat * (ex - 1.0) - vs;
+                        double df = 1.0 + rSeries * isat * ex / nVt;
+                        vd -= f / df;
+                    }
+                }
+                else if (vs < -5.1)
+                {
+                    vd = -5.1 + (vs + 5.1) * 0.06; // Zener knee around -5.1 V
+                }
+                vCh1[k] = vd;
+            }
+
+            DiodeIVCurve iv = DiodeMetrics.ExtractIV(vDac, vCh1, rSeries);
+            double vf1mA = DiodeMetrics.ForwardVoltage(iv.V, iv.I, 1e-3);
+            double nIdeal = DiodeMetrics.IdealityFactor(iv.V, iv.I);
+            double rd = DiodeMetrics.DynamicResistance(iv.V, iv.I, vf1mA);
+            double ileak = DiodeMetrics.ReverseLeakageMean(iv.V, iv.I);
+            double? vz = DiodeMetrics.ZenerVoltage(iv.V, iv.I, 0.005);
+
+            var iMa = new double[iv.I.Length];
+            for (int k = 0; k < iMa.Length; k++) iMa[k] = iv.I[k] * 1000.0;
+
+            _lastPowerTitle = "Diode / Zener I-V Curve Tracer (LX-11.2)";
+            _lastPowerXLabel = "Vd (V)";
+            _lastPowerYLabel = "Current (mA)";
+            _lastPowerX = iv.V;
+            _lastPowerY = iMa;
+            _lastPowerY2 = null;
+            _lastPowerMarkerIdx = -1;
+            DrawXyPlot(PowerPlotCanvas, _lastPowerTitle, _lastPowerXLabel, _lastPowerYLabel,
+                iv.V, iMa, Color.FromRgb(16, 185, 129), null, null, -1, 0.0, "I = 0 mA");
+
+            CurrentHealthOutput.Text =
+                "=== Diode & Zener I-V Curve Tracer (LX-11.2) ===\n"
+                + "Vf (@ 1 mA):       " + vf1mA.ToString("0.4", CultureInfo.InvariantCulture) + " V\n"
+                + "Ideality Factor n: " + nIdeal.ToString("0.3", CultureInfo.InvariantCulture) + "\n"
+                + "Dynamic Rd (@1mA): " + rd.ToString("0.2", CultureInfo.InvariantCulture) + " Ohm\n"
+                + "Reverse Leakage:   " + (ileak * 1e6).ToString("0.3", CultureInfo.InvariantCulture) + " uA\n"
+                + "Zener Breakdown:   " + (vz.HasValue ? (vz.Value.ToString("0.3", CultureInfo.InvariantCulture) + " V") : "None detected");
+        }
+
+        private void OnRunRegulatorLab(object sender, RoutedEventArgs e)
+        {
+            string blockReason;
+            if (!TryPassTab1Safety(3.3, out blockReason))
+            {
+                CurrentHealthOutput.Text = "LOCKED (LX-07): " + blockReason;
+                return;
+            }
+
+            double fs = 50000.0, dt = 1.0 / fs;
+            int n = 400;
+            var tMs = new double[n];
+            var vOut = new double[n];
+            var vAc = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                double t = i * dt;
+                tMs[i] = t * 1000.0;
+                double env = t < 0.0005 ? 0.0 : 3.3 * (1.0 - Math.Exp(-(t - 0.0005) / 0.0009));
+                double ring = t < 0.0005 ? 0.0 : 0.14 * Math.Exp(-(t - 0.0005) / 0.0012) * Math.Sin(2.0 * Math.PI * 1400.0 * t);
+                double rip = 0.018 * Math.Sin(2.0 * Math.PI * 12000.0 * t);
+                vOut[i] = env + ring + rip;
+                vAc[i] = rip;
+            }
+
+            double lineReg = RegulatorMetrics.LineRegulationPct(new[] { 4.5, 5.5 }, new[] { 3.302, 3.306 });
+            double loadReg = RegulatorMetrics.LoadRegulationPct(3.305, 3.289);
+            double ripplePp = RegulatorMetrics.RipplePp(vAc);
+            double psrr = RegulatorMetrics.PsrrDb(0.5, ripplePp);
+            RegulatorStartupResult st = RegulatorMetrics.StartupMetrics(vOut, dt, 3.3, 0.02);
+
+            _lastPowerTitle = "LDO / Buck Regulator Startup & Ripple (LX-11.3)";
+            _lastPowerXLabel = "ms";
+            _lastPowerYLabel = "Vout (V)";
+            _lastPowerX = tMs;
+            _lastPowerY = vOut;
+            _lastPowerY2 = null;
+            _lastPowerMarkerIdx = -1;
+            DrawXyPlot(PowerPlotCanvas, _lastPowerTitle, _lastPowerXLabel, _lastPowerYLabel,
+                tMs, vOut, Color.FromRgb(168, 85, 247), null, null, -1, 3.3, "Vnom = 3.30 V");
+
+            CurrentHealthOutput.Text =
+                "=== Voltage Regulator Characterization (LX-11.3) ===\n"
+                + "Line Regulation:   " + lineReg.ToString("0.4", CultureInfo.InvariantCulture) + " %/V\n"
+                + "Load Regulation:   " + loadReg.ToString("0.4", CultureInfo.InvariantCulture) + " %\n"
+                + "Output Ripple PP:  " + (ripplePp * 1000.0).ToString("0.2", CultureInfo.InvariantCulture) + " mVpp\n"
+                + "PSRR (@12 kHz):    " + psrr.ToString("0.2", CultureInfo.InvariantCulture) + " dB\n"
+                + "Startup Settling:  " + (st.SettlingSeconds * 1000.0).ToString("0.3", CultureInfo.InvariantCulture) + " ms\n"
+                + "Overshoot:         " + st.OvershootPct.ToString("0.2", CultureInfo.InvariantCulture) + " %\n"
+                + "Peak / Steady V:   " + st.PeakVolts.ToString("0.3", CultureInfo.InvariantCulture) + " / " + st.FinalSteadyVolts.ToString("0.3", CultureInfo.InvariantCulture) + " V\n"
+                + "Settled (2%):      " + st.Settled;
+        }
+
+        private void OnRunImpedanceFit(object sender, RoutedEventArgs e)
+        {
+            string blockReason;
+            if (!TryPassTab1Safety(3.3, out blockReason))
+            {
+                CurrentHealthOutput.Text = "LOCKED (LX-07): " + blockReason;
+                return;
+            }
+
+            double trueR = 2.2, trueL = 47e-6, trueC = 4.7e-6;
+            double[] freqs =
+            {
+                100, 200, 500, 1000, 2000, 4000, 7000, 10000, 10700, 12000, 15000, 25000, 50000, 100000
+            };
+            var omega = new double[freqs.Length];
+            var zArr = new System.Numerics.Complex[freqs.Length];
+            var fKHz = new double[freqs.Length];
+            var zMag = new double[freqs.Length];
+            var zPhase = new double[freqs.Length];
+
+            for (int i = 0; i < freqs.Length; i++)
+            {
+                double w = 2.0 * Math.PI * freqs[i];
+                omega[i] = w;
+                fKHz[i] = freqs[i] / 1000.0;
+                zArr[i] = new System.Numerics.Complex(trueR, w * trueL - 1.0 / (w * trueC));
+                zMag[i] = zArr[i].Magnitude;
+                zPhase[i] = zArr[i].Phase * 180.0 / Math.PI;
+            }
+
+            RlcFitResult fit = ImpedanceMetrics.FitRlcSeries(zArr, omega);
+            double cLow = ImpedanceMetrics.FindCapacitance(zArr, omega);
+            double lHigh = ImpedanceMetrics.FindInductance(zArr, omega);
+            double esr = ImpedanceMetrics.FindEsr(zArr, omega);
+            double srf = ImpedanceMetrics.FindSrfHz(zArr, omega);
+
+            int srfIdx = 0;
+            for (int i = 1; i < zMag.Length; i++)
+                if (zMag[i] < zMag[srfIdx]) srfIdx = i;
+
+            _lastPowerTitle = "Impedance Sweep |Z(f)| & Series Resonance SRF (LX-11.1)";
+            _lastPowerXLabel = "f (kHz)";
+            _lastPowerYLabel = "|Z| (Ohm)";
+            _lastPowerX = fKHz;
+            _lastPowerY = zMag;
+            _lastPowerY2 = null;
+            _lastPowerMarkerIdx = srfIdx;
+            DrawXyPlot(PowerPlotCanvas, _lastPowerTitle, _lastPowerXLabel, _lastPowerYLabel,
+                fKHz, zMag, Color.FromRgb(56, 189, 248), null, null, srfIdx, esr, "ESR=" + esr.ToString("0.2", CultureInfo.InvariantCulture) + " Ohm");
+
+            CurrentHealthOutput.Text =
+                "=== Passive Impedance & Series RLC Fit (LX-11.1) ===\n"
+                + "True Model:   R=" + trueR.ToString("0.##", CultureInfo.InvariantCulture)
+                + " Ohm, L=47.0 uH, C=4.70 uF\n"
+                + "Fitted RLC:   R=" + fit.R.ToString("0.3", CultureInfo.InvariantCulture)
+                + " Ohm, L=" + (fit.L * 1e6).ToString("0.2", CultureInfo.InvariantCulture)
+                + " uH, C=" + (fit.C * 1e6).ToString("0.3", CultureInfo.InvariantCulture)
+                + " uF (RMS err=" + (fit.RelativeRmsError * 100.0).ToString("0.3", CultureInfo.InvariantCulture) + "%)\n"
+                + "C (low-f):    " + (cLow * 1e6).ToString("0.3", CultureInfo.InvariantCulture) + " uF\n"
+                + "L (high-f):   " + (lHigh * 1e6).ToString("0.2", CultureInfo.InvariantCulture) + " uH\n"
+                + "ESR (min|Z|): " + esr.ToString("0.3", CultureInfo.InvariantCulture) + " Ohm\n"
+                + "SRF:          " + srf.ToString("0.1", CultureInfo.InvariantCulture) + " Hz\n"
+                + "Q @ 100 Hz:   " + ImpedanceMetrics.FindQAtIndex(zArr[0]).ToString("0.2", CultureInfo.InvariantCulture);
         }
 
         private void OnCaptureGoldenSample(object sender, RoutedEventArgs e)
@@ -345,13 +783,12 @@ namespace Enf.OcsFFT.App.Views
                 + " (" + liveNote + ").\n"
                 + (_capturedGolden.Count >= 3
                     ? "Custom baseline updated and ready for Health Verdict!"
-                    : "Capture at least 3 golden runs (or click Run Golden Baseline Health Verdict for demo).");
+                    : "Capture at least 3 golden runs (or click Evaluate Health Verdict for demo).");
         }
 
         private void OnSaveBaselineJson(object sender, RoutedEventArgs e)
         {
-            Baseline b = _customBaseline;
-            if (b == null)
+            if (_customBaseline == null)
             {
                 CurrentHealthOutput.Text = "No custom baseline built yet (capture >= 3 golden samples first).";
                 return;
@@ -364,7 +801,7 @@ namespace Enf.OcsFFT.App.Views
             };
             if (dlg.ShowDialog(this) == true)
             {
-                File.WriteAllText(dlg.FileName, BaselineJson.Serialize(b), Encoding.UTF8);
+                File.WriteAllText(dlg.FileName, BaselineJson.Serialize(_customBaseline), Encoding.UTF8);
                 CurrentHealthOutput.Text = "Saved Baseline JSON to: " + dlg.FileName;
             }
         }
@@ -378,94 +815,82 @@ namespace Enf.OcsFFT.App.Views
             };
             if (dlg.ShowDialog(this) == true)
             {
-                _customBaseline = BaselineJson.Deserialize(File.ReadAllText(dlg.FileName, Encoding.UTF8));
-                CurrentHealthOutput.Text = "Loaded Baseline '" + _customBaseline.Id + "' ("
-                    + _customBaseline.GoldenRunCount + " golden runs, fs="
-                    + _customBaseline.Conditions.SampleRateHz.ToString("0.#", CultureInfo.InvariantCulture) + " Hz).";
+                try
+                {
+                    _customBaseline = BaselineJson.Deserialize(File.ReadAllText(dlg.FileName, Encoding.UTF8));
+                    CurrentHealthOutput.Text = "Loaded Baseline '" + _customBaseline.DeviceName
+                        + "' (runs=" + _customBaseline.GoldenRunCount + ") from: " + dlg.FileName;
+                }
+                catch (Exception ex)
+                {
+                    CurrentHealthOutput.Text = "Failed to load Baseline JSON: " + ex.Message;
+                }
             }
         }
 
         private void OnRunGoldenHealth(object sender, RoutedEventArgs e)
         {
-            Baseline b = _customBaseline;
             double fs = 20000.0;
-            if (b == null)
+            Baseline baseline = _customBaseline;
+            string baselineSrc = _customBaseline != null ? ("Custom Baseline (" + _customBaseline.DeviceName + ")") : "Synthetic Golden Reference (8 runs)";
+
+            if (baseline == null)
             {
                 var golden = new List<FeatureSet>();
-                var rng = new Random(11);
-                for (int r = 0; r < 6; r++)
+                var rng = new Random(7);
+                for (int r = 0; r < 8; r++)
                 {
-                    var sig = new double[1024];
-                    for (int i = 0; i < sig.Length; i++)
-                        sig[i] = 1.0 * Math.Sin(2.0 * Math.PI * 1000.0 * i / fs) + 0.01 * (rng.NextDouble() - 0.5);
-                    golden.Add(FeatureExtractor.Compute(sig, fs));
+                    var s = new double[1024];
+                    for (int i = 0; i < s.Length; i++)
+                        s[i] = 1.0 * Math.Sin(2.0 * Math.PI * 1000.0 * i / fs) + 0.015 * (rng.NextDouble() - 0.5);
+                    golden.Add(FeatureExtractor.Compute(s, fs));
                 }
-                b = HealthEvaluator.BuildBaseline("1kHz-gold", "Bench-DUT", "Health", golden);
+                baseline = HealthEvaluator.BuildBaseline("golden-cap", "DUT-Golden", "Health", golden);
             }
 
-            FeatureSet fsTarget;
-            string sourceLabel;
-            double[] liveSamples;
-            double liveFs;
-            string unit, liveNote;
-            if (TryReadLiveScope(SelectedScopeChannelIndex(), out liveSamples, out liveFs, out unit, out liveNote))
+            double[] testSig;
+            double testFs;
+            string unit, liveNote, testSource;
+            if (TryReadLiveScope(SelectedScopeChannelIndex(), out testSig, out testFs, out unit, out liveNote))
             {
-                fsTarget = FeatureExtractor.Compute(liveSamples, liveFs);
-                sourceLabel = liveNote;
+                testSource = liveNote;
             }
             else
             {
-                var faulty = new double[1024];
-                for (int i = 0; i < faulty.Length; i++)
-                    faulty[i] = 1.0 * Math.Sin(2.0 * Math.PI * 1000.0 * i / fs) + 0.25 * Math.Sin(2.0 * Math.PI * 3000.0 * i / fs);
-                fsTarget = FeatureExtractor.Compute(faulty, fs);
-                sourceLabel = "Synthetic 1kHz + 3kHz harmonic fault";
+                testFs = fs;
+                testSig = new double[1024];
+                for (int i = 0; i < testSig.Length; i++)
+                    testSig[i] = 0.62 * Math.Sin(2.0 * Math.PI * 1000.0 * i / testFs) + 0.14 * Math.Sin(2.0 * Math.PI * 3000.0 * i / testFs);
+                testSource = "Synthetic degraded DUT (drop + 3rd harmonic)";
             }
 
-            Verdict v = HealthEvaluator.Evaluate(b, fsTarget);
+            FeatureSet fsTest = FeatureExtractor.Compute(testSig, testFs);
+            Verdict v = HealthEvaluator.Evaluate(baseline, fsTest);
+
+            var idxX = new double[Math.Min(512, testSig.Length)];
+            var yPlot = new double[idxX.Length];
+            for (int i = 0; i < idxX.Length; i++) { idxX[i] = i * 1000.0 / testFs; yPlot[i] = testSig[i]; }
+            _lastPowerTitle = "Golden Health Test Waveform (" + v.Status + ")";
+            _lastPowerXLabel = "ms";
+            _lastPowerYLabel = unit ?? "V";
+            _lastPowerX = idxX;
+            _lastPowerY = yPlot;
+            _lastPowerY2 = null;
+            _lastPowerMarkerIdx = -1;
+            DrawXyPlot(PowerPlotCanvas, _lastPowerTitle, _lastPowerXLabel, _lastPowerYLabel,
+                idxX, yPlot, v.Status == VerdictStatus.Pass ? Color.FromRgb(16, 185, 129) : Color.FromRgb(239, 68, 68));
 
             var sb = new StringBuilder();
             sb.AppendLine("=== Health Verdict (LX-03 Advisory) ===");
-            sb.AppendLine("Baseline: " + b.Id + " | Target: " + sourceLabel);
-            sb.AppendLine("Status: " + v.Status + " | Score: " + v.Score.ToString("0.2", CultureInfo.InvariantCulture));
-            sb.AppendLine("Summary: " + v.Summary);
-            sb.AppendLine("Top Evidence:");
+            sb.AppendLine("Baseline:   " + baselineSrc);
+            sb.AppendLine("Test Input: " + testSource);
+            sb.AppendLine("Status:     " + v.Status + " | Score: " + v.Score.ToString("0.2", CultureInfo.InvariantCulture)
+                + " | Mahalanobis d: " + (double.IsNaN(v.MahalanobisDistance) ? "N/A" : v.MahalanobisDistance.ToString("0.2", CultureInfo.InvariantCulture)));
+            sb.AppendLine("Summary:    " + v.Summary);
             for (int i = 0; i < v.Evidence.Count; i++)
-            {
-                Evidence ev = v.Evidence[i];
-                sb.AppendLine("  - " + ev.Feature + ": val=" + ev.Value.ToString("0.4", CultureInfo.InvariantCulture)
-                    + " " + ev.Unit + " (base=" + ev.BaselineMedian.ToString("0.4", CultureInfo.InvariantCulture)
-                    + ", z=" + ev.RobustZ.ToString("0.2", CultureInfo.InvariantCulture) + ", " + ev.FeatureStatus + ")");
-            }
-            CurrentHealthOutput.Text = sb.ToString();
-        }
-
-        private void OnRunImpedanceFit(object sender, RoutedEventArgs e)
-        {
-            double rRef = ImpedanceMetrics.RecommendRref(10.0, 1000.0);
-            int nPts = 24;
-            var omega = new double[nPts];
-            var zSweep = new System.Numerics.Complex[nPts];
-            const double trueR = 4.2, trueL = 120e-6, trueC = 0.47e-6;
-            for (int i = 0; i < nPts; i++)
-            {
-                double f = 500.0 * Math.Pow(1.32, i);
-                double w = 2.0 * Math.PI * f;
-                omega[i] = w;
-                zSweep[i] = new System.Numerics.Complex(trueR, w * trueL - 1.0 / (w * trueC));
-            }
-            RlcFitResult fit = ImpedanceMetrics.FitRlcSeries(zSweep, omega);
-            double srf = ImpedanceMetrics.FindSrfHz(zSweep, omega);
-            double esr = ImpedanceMetrics.FindEsr(zSweep, omega);
-
-            var sb = new StringBuilder();
-            sb.AppendLine("=== Passive Impedance & Series RLC Fit (LX-11) ===");
-            sb.AppendLine("Recommended R_ref (10..1000 Ohm): " + rRef.ToString("0.1", CultureInfo.InvariantCulture) + " Ohm");
-            sb.AppendLine("Converged: " + fit.Converged + " | RelRMS Error: " + fit.RelativeRmsError.ToString("E2", CultureInfo.InvariantCulture));
-            sb.AppendLine("Fitted R (ESR): " + fit.R.ToString("0.3", CultureInfo.InvariantCulture) + " Ohm (min |Z| ESR=" + esr.ToString("0.3", CultureInfo.InvariantCulture) + ")");
-            sb.AppendLine("Fitted L:       " + (fit.L * 1e6).ToString("0.2", CultureInfo.InvariantCulture) + " uH");
-            sb.AppendLine("Fitted C:       " + (fit.C * 1e6).ToString("0.4", CultureInfo.InvariantCulture) + " uF");
-            sb.AppendLine("Series SRF:     " + (srf / 1000.0).ToString("0.2", CultureInfo.InvariantCulture) + " kHz");
+                sb.AppendLine("  * " + v.Evidence[i].Feature + ": obs=" + v.Evidence[i].Value.ToString("0.4", CultureInfo.InvariantCulture)
+                    + " vs ref=" + v.Evidence[i].BaselineMedian.ToString("0.4", CultureInfo.InvariantCulture)
+                    + " (z=" + v.Evidence[i].RobustZ.ToString("0.2", CultureInfo.InvariantCulture) + ")");
             CurrentHealthOutput.Text = sb.ToString();
         }
 
@@ -481,18 +906,48 @@ namespace Enf.OcsFFT.App.Views
             RenderWiringCardPreview(_activeWiringCard);
         }
 
+        private void OnShowDiodeWiring(object sender, RoutedEventArgs e)
+        {
+            var card = new WiringCard { Title = "Diode / Zener I-V Tracer (DAC -> 100 Ohm -> DUT -> GND)" };
+            card.Nodes.Add(new WiringNode { Id = "dac", Label = "DAC Out", X = 70, Y = 55 });
+            card.Nodes.Add(new WiringNode { Id = "rser", Label = "R = 100 Ohm", X = 210, Y = 55 });
+            card.Nodes.Add(new WiringNode { Id = "dut", Label = "Diode / Zener", X = 355, Y = 55 });
+            card.Nodes.Add(new WiringNode { Id = "gnd", Label = "AGND", X = 490, Y = 55 });
+            card.Nodes.Add(new WiringNode { Id = "ch1", Label = "Scope CH1", X = 355, Y = 115 });
+            card.Edges.Add(new WiringEdge { From = "dac", To = "rser", Label = "V_sweep", Color = "#38BDF8" });
+            card.Edges.Add(new WiringEdge { From = "rser", To = "dut", Label = "I = (Vd-V1)/R", Color = "#22C55E" });
+            card.Edges.Add(new WiringEdge { From = "dut", To = "gnd", Label = "Return", Color = "#94A3B8" });
+            card.Edges.Add(new WiringEdge { From = "dut", To = "ch1", Label = "V_anode", Color = "#F59E0B" });
+            _activeWiringCard = card;
+            RenderWiringCardPreview(card);
+        }
+
+        private void OnShowBatteryWiring(object sender, RoutedEventArgs e)
+        {
+            var card = new WiringCard { Title = "Battery Safety Lab (Inline Fuse + 2:1 Divider)" };
+            card.Nodes.Add(new WiringNode { Id = "bat", Label = "Cell (+)", X = 70, Y = 55 });
+            card.Nodes.Add(new WiringNode { Id = "fuse", Label = "Fuse 2A", X = 200, Y = 55 });
+            card.Nodes.Add(new WiringNode { Id = "div", Label = "Divider 10k/10k", X = 350, Y = 55 });
+            card.Nodes.Add(new WiringNode { Id = "adc", Label = "CH1 <= 3.3V", X = 500, Y = 55 });
+            card.Edges.Add(new WiringEdge { From = "bat", To = "fuse", Label = "Vbat", Color = "#EF4444" });
+            card.Edges.Add(new WiringEdge { From = "fuse", To = "div", Label = "Protected", Color = "#F59E0B" });
+            card.Edges.Add(new WiringEdge { From = "div", To = "adc", Label = "Vbat / 2", Color = "#22C55E" });
+            _activeWiringCard = card;
+            RenderWiringCardPreview(card);
+        }
+
         private void OnSaveWiringSvg(object sender, RoutedEventArgs e)
         {
             var dlg = new Microsoft.Win32.SaveFileDialog
             {
-                Title = "Save Wiring Card SVG",
-                Filter = "SVG Vector (*.svg)|*.svg",
+                Title = "Save Wiring Diagram SVG",
+                Filter = "SVG Image (*.svg)|*.svg",
                 FileName = "wiring_card.svg"
             };
             if (dlg.ShowDialog(this) == true)
             {
                 File.WriteAllText(dlg.FileName, _activeWiringCard.ToSvg(), Encoding.UTF8);
-                CurrentHealthOutput.Text += "\nSaved SVG to: " + dlg.FileName;
+                CurrentHealthOutput.Text = "Saved wiring SVG to: " + dlg.FileName;
             }
         }
 
@@ -500,42 +955,34 @@ namespace Enf.OcsFFT.App.Views
         {
             WiringPreviewCanvas.Children.Clear();
             if (card == null) return;
-
             var title = new TextBlock
             {
                 Text = card.Title,
-                Foreground = new SolidColorBrush(Color.FromRgb(147, 197, 253)),
+                Foreground = new SolidColorBrush(Color.FromRgb(226, 232, 240)),
                 FontFamily = new FontFamily("Consolas"),
-                FontWeight = FontWeights.Bold,
-                FontSize = 12
+                FontSize = 11.5,
+                FontWeight = FontWeights.Bold
             };
-            Canvas.SetLeft(title, 12);
-            Canvas.SetTop(title, 8);
+            Canvas.SetLeft(title, 10);
+            Canvas.SetTop(title, 6);
             WiringPreviewCanvas.Children.Add(title);
 
             var byId = new Dictionary<string, WiringNode>(StringComparer.Ordinal);
-            for (int i = 0; i < card.Nodes.Count; i++)
-            {
-                if (card.Nodes[i] != null && !string.IsNullOrEmpty(card.Nodes[i].Id))
-                    byId[card.Nodes[i].Id] = card.Nodes[i];
-            }
+            for (int i = 0; i < card.Nodes.Count; i++) byId[card.Nodes[i].Id] = card.Nodes[i];
 
-            const double ox = 20.0, oy = 18.0;
+            double ox = 16, oy = 18;
             for (int i = 0; i < card.Edges.Count; i++)
             {
                 WiringEdge edge = card.Edges[i];
                 WiringNode a, b;
-                if (edge == null || !byId.TryGetValue(edge.From, out a) || !byId.TryGetValue(edge.To, out b)) continue;
+                if (!byId.TryGetValue(edge.From, out a) || !byId.TryGetValue(edge.To, out b)) continue;
                 Brush stroke = new SolidColorBrush(Color.FromRgb(56, 189, 248));
                 try
                 {
                     if (!string.IsNullOrEmpty(edge.Color))
                     {
-                        var col = (Color)ColorConverter.ConvertFromString(edge.Color);
-                        stroke = new SolidColorBrush(Color.FromRgb(
-                            (byte)Math.Min(255, col.R + 70),
-                            (byte)Math.Min(255, col.G + 90),
-                            (byte)Math.Min(255, col.B + 90)));
+                        var conv = ColorConverter.ConvertFromString(edge.Color);
+                        if (conv is Color c) stroke = new SolidColorBrush(c);
                     }
                 }
                 catch { }
@@ -553,7 +1000,7 @@ namespace Enf.OcsFFT.App.Views
                         Foreground = new SolidColorBrush(Color.FromRgb(226, 232, 240)),
                         Background = new SolidColorBrush(Color.FromArgb(200, 15, 23, 42)),
                         FontFamily = new FontFamily("Consolas"),
-                        FontSize = 10
+                        FontSize = 9.5
                     };
                     Canvas.SetLeft(lbl, 0.5 * (a.X + b.X) + ox - 24);
                     Canvas.SetTop(lbl, 0.5 * (a.Y + b.Y) + oy - 14);
@@ -567,7 +1014,7 @@ namespace Enf.OcsFFT.App.Views
                 if (n == null) continue;
                 var box = new Border
                 {
-                    MinWidth = 84, Height = 30, Padding = new Thickness(8, 3, 8, 3),
+                    MinWidth = 86, Height = 28, Padding = new Thickness(7, 2, 7, 2),
                     Background = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
                     BorderBrush = new SolidColorBrush(Color.FromRgb(96, 165, 250)),
                     BorderThickness = new Thickness(1.5),
@@ -577,18 +1024,18 @@ namespace Enf.OcsFFT.App.Views
                         Text = n.Label,
                         Foreground = Brushes.White,
                         FontFamily = new FontFamily("Consolas"),
-                        FontSize = 11,
+                        FontSize = 10.5,
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center
                     }
                 };
-                Canvas.SetLeft(box, n.X + ox - 42);
-                Canvas.SetTop(box, n.Y + oy - 15);
+                Canvas.SetLeft(box, n.X + ox - 43);
+                Canvas.SetTop(box, n.Y + oy - 14);
                 WiringPreviewCanvas.Children.Add(box);
             }
         }
 
-        // ---------------- Tab 2: Audio, RF & Filter ----------------
+        // ---------------- Tab 2: Audio (+Mic), RF (Smith Chart + S2P + TDR), Filter (Bode + Pole-Zero) ----------------
 
         private void OnRunAudioAnalysis(object sender, RoutedEventArgs e)
         {
@@ -607,173 +1054,514 @@ namespace Enf.OcsFFT.App.Views
                 fs = 48000.0;
                 x = new double[48000];
                 for (int i = 0; i < x.Length; i++)
-                    x[i] = 0.25 * Math.Sin(2.0 * Math.PI * 440.0 * i / fs);
-                sourceLabel = "Synthetic 440 Hz @ 0.25 FS, 48 kHz";
+                    x[i] = 0.25 * Math.Sin(2.0 * Math.PI * 440.0 * i / fs)
+                         + 0.06 * Math.Sin(2.0 * Math.PI * 880.0 * i / fs);
+                sourceLabel = "Synthetic 440 Hz + 2nd harmonic @ 48 kHz";
+            }
+            RunAudioPipelineAndPlot(x, fs, sourceLabel);
+        }
+
+        private async void OnCaptureMicAudio(object sender, RoutedEventArgs e)
+        {
+            if (WaveInMicrophone.GetDeviceCount() <= 0)
+            {
+                MicStatusText.Text = "No sound-card input device detected.";
+                return;
             }
 
+            MicCaptureBtn.IsEnabled = false;
+            MicStatusText.Text = "Recording 2.0 s @ 48 kHz from Windows sound card...";
+            try
+            {
+                using (var mic = new WaveInMicrophone(48000, 1))
+                {
+                    if (!mic.TryOpen())
+                    {
+                        MicStatusText.Text = "Mic open failed: " + mic.OpenError;
+                        return;
+                    }
+                    await Task.Delay(2000);
+                    double[] captured = mic.ReadLatest(96000);
+                    MicStatusText.Text = "Captured " + captured.Length + " samples (" + WaveInMicrophone.ClockSyncNote + ")";
+                    if (captured.Length >= 256)
+                        RunAudioPipelineAndPlot(captured, mic.SampleRateHz, "Live Sound-Card Mic (" + captured.Length + " smp @ 48 kHz)");
+                }
+            }
+            catch (Exception ex)
+            {
+                MicStatusText.Text = "Mic error: " + ex.Message;
+            }
+            finally
+            {
+                MicCaptureBtn.IsEnabled = true;
+            }
+        }
+
+        private void RunAudioPipelineAndPlot(double[] x, double fs, string sourceLabel)
+        {
             LoudnessResult lr = LoudnessMeter.AnalyzeMono(x, fs);
             double pitch = LoudnessMeter.EstimatePitchYinHz(x, fs);
-            AudioRfOutput.Text = "=== Audio BS.1770 / YIN (LX-12) ===\n"
+
+            int nFft = 2048;
+            while (nFft > x.Length && nFft > 256) nFft >>= 1;
+            var block = new double[nFft];
+            int start = Math.Max(0, x.Length - nFft);
+            for (int i = 0; i < nFft && start + i < x.Length; i++)
+            {
+                double win = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / (nFft - 1));
+                block[i] = x[start + i] * win;
+            }
+            var re = new double[nFft / 2 + 1];
+            var im = new double[nFft / 2 + 1];
+            FftEngine.RealForward(block, re, im);
+
+            int bins = re.Length;
+            var fx = new double[bins];
+            var db = new double[bins];
+            for (int k = 0; k < bins; k++)
+            {
+                fx[k] = k * fs / nFft;
+                double mag = Math.Sqrt(re[k] * re[k] + im[k] * im[k]) / (nFft * 0.25);
+                db[k] = 20.0 * Math.Log10(Math.Max(1e-7, mag));
+            }
+
+            LeftPolarGroup.Header = "Audio Waveform (Tail)";
+            RightFreqGroup.Header = "Audio FFT Spectrum (dBFS)";
+            int tailN = Math.Min(1024, x.Length);
+            var tx = new double[tailN];
+            var ty = new double[tailN];
+            for (int i = 0; i < tailN; i++) { tx[i] = i * 1000.0 / fs; ty[i] = x[x.Length - tailN + i]; }
+            DrawXyPlot(PolarPlotCanvas, "Time Domain Tail", "ms", "Amp", tx, ty, Color.FromRgb(56, 189, 248));
+            DrawXyPlot(FreqPlotCanvas, "Audio Spectrum (Hann FFT)", "Hz", "dBFS", fx, db, Color.FromRgb(34, 197, 94));
+
+            AudioRfOutput.Text = "=== Audio BS.1770-5 / YIN (LX-12) ===\n"
                 + "Source:              " + sourceLabel + "\n"
                 + "Integrated Loudness: " + lr.IntegratedLufs.ToString("0.2", CultureInfo.InvariantCulture) + " LUFS\n"
+                + "Short-Term Max:      " + lr.ShortTermMaxLufs.ToString("0.2", CultureInfo.InvariantCulture) + " LUFS\n"
+                + "Loudness Range LRA:  " + lr.LoudnessRangeLu.ToString("0.2", CultureInfo.InvariantCulture) + " LU\n"
                 + "True Peak (4x OS):   " + lr.TruePeakDbtp.ToString("0.2", CultureInfo.InvariantCulture) + " dBTP\n"
                 + "YIN Pitch Estimate:  " + (double.IsNaN(pitch) ? "Unvoiced / N/A" : (pitch.ToString("0.3", CultureInfo.InvariantCulture) + " Hz")) + "\n";
         }
 
+        private void OnLoadTouchstoneFile(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Open Touchstone S-Parameter File",
+                Filter = "Touchstone (*.s1p;*.s2p;*.snp)|*.s1p;*.s2p;*.snp|All (*.*)|*.*"
+            };
+            if (dlg.ShowDialog(this) == true)
+            {
+                TouchstoneInputBox.Text = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+                OnRunRfTouchstone(sender, e);
+            }
+        }
+
+        private void OnRfPlotModeChanged(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded || _lastRfNet == null) return;
+            PlotRfCharts(_lastRfNet);
+        }
+
+        private void OnRfPolarResized(object sender, SizeChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            if (_lastSosFilter != null && LeftPolarGroup.Header != null && LeftPolarGroup.Header.ToString().Contains("Pole"))
+                DrawPoleZeroDiagram(PolarPlotCanvas, _lastSosFilter);
+            else if (_lastRfNet != null)
+                DrawSmithChart(PolarPlotCanvas, _lastRfNet);
+        }
+
+        private void OnRfFreqResized(object sender, SizeChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            if (_lastSosFilter != null && RightFreqGroup.Header != null && RightFreqGroup.Header.ToString().Contains("Bode"))
+                PlotSosBode(FreqPlotCanvas, _lastSosFilter);
+            else if (_lastRfNet != null)
+                PlotRfCharts(_lastRfNet);
+        }
+
         private void OnRunRfTouchstone(object sender, RoutedEventArgs e)
         {
-            SParameterSet net = TouchstoneParser.Parse(TouchstoneInputBox.Text);
-            double[] rl = RfMetrics.ReturnLossDb(net, 0);
-            double[] vswr = RfMetrics.Vswr(net, 0);
-            double[] il = net.Ports >= 2 ? RfMetrics.InsertionLossDb(net, 1, 0) : null;
-            bool passive = RfMetrics.CheckPassivity(net);
-            bool recip = RfMetrics.CheckReciprocity(net);
-            TdrResult tdr = RfMetrics.ComputeTdr(net, 0.66, WindowKind.Kaiser, 6.0, 2);
+            try
+            {
+                SParameterSet net = TouchstoneParser.Parse(TouchstoneInputBox.Text);
+                _lastRfNet = net;
+                double[] rl = RfMetrics.ReturnLossDb(net, 0);
+                double[] vswr = RfMetrics.Vswr(net, 0);
+                double[] il = net.Ports >= 2 ? RfMetrics.InsertionLossDb(net, 1, 0) : null;
+                bool passive = RfMetrics.CheckPassivity(net);
+                bool recip = RfMetrics.CheckReciprocity(net);
+                TdrResult tdr = RfMetrics.ComputeTdr(net, 0.66, Enf.OcsFFT.Core.WindowKind.Kaiser, 6.0, 2);
 
-            var sb = new StringBuilder();
-            sb.AppendLine("=== Touchstone RF-Lite & TDR (LX-13) ===");
-            sb.AppendLine("Ports: " + net.Ports + " | Z0: " + (net.RefZ.Length > 0 ? net.RefZ[0] : 50.0)
-                + " Ohm | Points: " + net.FreqHz.Length + " | Passive=" + passive + " | Reciprocal=" + recip);
+                LeftPolarGroup.Header = "Smith Chart (S11 Reflection)";
+                RightFreqGroup.Header = RfPlotTdrRadio.IsChecked == true ? "TDR Impedance Z(distance)" : "S-Parameters (Return & Insertion Loss)";
+                DrawSmithChart(PolarPlotCanvas, net);
+                PlotRfCharts(net, tdr);
+
+                var sb = new StringBuilder();
+                sb.AppendLine("=== Touchstone RF-Lite, Smith Chart & TDR (LX-13) ===");
+                sb.AppendLine("Points: " + net.FreqHz.Length + " | Ports: " + net.Ports
+                    + " | Passive: " + passive + " | Reciprocal: " + recip);
+                for (int i = 0; i < net.FreqHz.Length; i++)
+                {
+                    sb.AppendLine("  f=" + (net.FreqHz[i] / 1e6).ToString("0.###", CultureInfo.InvariantCulture)
+                        + " MHz | RL=" + rl[i].ToString("0.2", CultureInfo.InvariantCulture)
+                        + " dB | VSWR=" + vswr[i].ToString("0.2", CultureInfo.InvariantCulture)
+                        + (il != null ? (" | IL=" + il[i].ToString("0.2", CultureInfo.InvariantCulture) + " dB") : ""));
+                }
+                if (tdr.ImpedanceOhms.Length > 0)
+                {
+                    double maxZ = tdr.ImpedanceOhms[0];
+                    for (int i = 1; i < tdr.ImpedanceOhms.Length; i++)
+                        if (tdr.ImpedanceOhms[i] > maxZ) maxZ = tdr.ImpedanceOhms[i];
+                    sb.AppendLine("TDR Step Points: " + tdr.ImpedanceOhms.Length
+                        + " | Max Z: " + maxZ.ToString("0.2", CultureInfo.InvariantCulture) + " Ohm");
+                }
+                AudioRfOutput.Text = sb.ToString();
+            }
+            catch (Exception ex)
+            {
+                AudioRfOutput.Text = "Touchstone parse error: " + ex.Message;
+            }
+        }
+
+        private void PlotRfCharts(SParameterSet net, TdrResult tdrPre = null)
+        {
+            if (net == null || net.FreqHz.Length < 2) return;
+            if (RfPlotTdrRadio.IsChecked == true)
+            {
+                TdrResult tdr = tdrPre ?? RfMetrics.ComputeTdr(net, 0.66, Enf.OcsFFT.Core.WindowKind.Kaiser, 6.0, 2);
+                var dist = tdr.DistanceMeters;
+                if (dist == null || dist.Length != tdr.ImpedanceOhms.Length)
+                {
+                    dist = new double[tdr.ImpedanceOhms.Length];
+                    for (int i = 0; i < dist.Length; i++) dist[i] = i;
+                }
+                DrawXyPlot(FreqPlotCanvas, "TDR Impedance Profile Z(d)", "Meters", "Ohms",
+                    dist, tdr.ImpedanceOhms, Color.FromRgb(245, 158, 11), null, null, -1, 50.0, "Z0 = 50 Ohm");
+            }
+            else
+            {
+                var fMhz = new double[net.FreqHz.Length];
+                for (int i = 0; i < fMhz.Length; i++) fMhz[i] = net.FreqHz[i] / 1e6;
+                double[] rl = RfMetrics.ReturnLossDb(net, 0);
+                double[] il = net.Ports >= 2 ? RfMetrics.InsertionLossDb(net, 1, 0) : null;
+                DrawXyPlot(FreqPlotCanvas, "Return Loss (Cyan) & Insertion Loss (Amber)", "MHz", "dB",
+                    fMhz, rl, Color.FromRgb(56, 189, 248), il, Color.FromRgb(245, 158, 11));
+            }
+        }
+
+        private static void DrawSmithChart(Canvas c, SParameterSet net)
+        {
+            c.Children.Clear();
+            double w = c.ActualWidth > 40 ? c.ActualWidth : 240;
+            double h = c.ActualHeight > 40 ? c.ActualHeight : 230;
+            double r = Math.Min(w, h) * 0.42;
+            double cx = w * 0.5, cy = h * 0.52;
+            var gridBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85));
+
+            // Outer unit circle (r = 0) & constant resistance circles r = 0.5, 1, 2
+            double[] rVals = { 0.0, 0.5, 1.0, 2.0 };
+            for (int i = 0; i < rVals.Length; i++)
+            {
+                double rv = rVals[i];
+                double cr = r / (1.0 + rv);
+                double xCenter = cx + r * rv / (1.0 + rv);
+                var el = new Ellipse
+                {
+                    Width = cr * 2, Height = cr * 2,
+                    Stroke = i == 0 ? new SolidColorBrush(Color.FromRgb(148, 163, 184)) : gridBrush,
+                    StrokeThickness = i == 0 ? 1.4 : 0.8
+                };
+                Canvas.SetLeft(el, xCenter - cr);
+                Canvas.SetTop(el, cy - cr);
+                c.Children.Add(el);
+            }
+            // Real axis
+            c.Children.Add(new Line { X1 = cx - r, Y1 = cy, X2 = cx + r, Y2 = cy, Stroke = gridBrush, StrokeThickness = 0.9 });
+
+            // Constant reactance arcs clipped inside unit circle
+            double[] xVals = { -2.0, -1.0, -0.5, 0.5, 1.0, 2.0 };
+            for (int xi = 0; xi < xVals.Length; xi++)
+            {
+                double xv = xVals[xi];
+                var arc = new Polyline { Stroke = gridBrush, StrokeThickness = 0.7 };
+                for (int k = 0; k <= 40; k++)
+                {
+                    double rv = 0.0 + 10.0 * (k / 40.0) * (k / 40.0);
+                    double den = (rv + 1.0) * (rv + 1.0) + xv * xv;
+                    double gr = (rv * rv - 1.0 + xv * xv) / den;
+                    double gi = (2.0 * xv) / den;
+                    arc.Points.Add(new Point(cx + gr * r, cy - gi * r));
+                }
+                c.Children.Add(arc);
+            }
+
+            var hdr = new TextBlock
+            {
+                Text = "Smith Chart S11 (Green=fMin -> Red=fMax)",
+                Foreground = new SolidColorBrush(Color.FromRgb(226, 232, 240)),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 9.5
+            };
+            Canvas.SetLeft(hdr, 6);
+            Canvas.SetTop(hdr, 3);
+            c.Children.Add(hdr);
+
+            if (net == null || net.FreqHz.Length == 0) return;
+            var trace = new Polyline { Stroke = new SolidColorBrush(Color.FromRgb(56, 189, 248)), StrokeThickness = 2.2 };
             for (int i = 0; i < net.FreqHz.Length; i++)
             {
-                sb.AppendLine("f=" + (net.FreqHz[i] / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " MHz | RL="
-                    + rl[i].ToString("0.2", CultureInfo.InvariantCulture) + " dB | VSWR="
-                    + vswr[i].ToString("0.2", CultureInfo.InvariantCulture)
-                    + (il != null ? (" | IL=" + il[i].ToString("0.2", CultureInfo.InvariantCulture) + " dB") : ""));
-            }
-            if (tdr.ImpedanceOhms.Length > 0)
-            {
-                sb.AppendLine("\n=== TDR Profile (Kaiser beta=6, vf=0.66) ===");
-                int step = Math.Max(1, tdr.DistanceMeters.Length / 6);
-                for (int i = 0; i < tdr.DistanceMeters.Length && i < step * 6; i += step)
+                Enf.OcsFFT.Core.Complex s11 = net.S[i, 0, 0];
+                double px = cx + s11.Re * r;
+                double py = cy - s11.Im * r;
+                trace.Points.Add(new Point(px, py));
+
+                if (i == 0 || i == net.FreqHz.Length - 1)
                 {
-                    sb.AppendLine("  d=" + tdr.DistanceMeters[i].ToString("0.2", CultureInfo.InvariantCulture)
-                        + " m -> Z=" + tdr.ImpedanceOhms[i].ToString("0.1", CultureInfo.InvariantCulture) + " Ohm");
+                    var dot = new Ellipse
+                    {
+                        Width = 8, Height = 8,
+                        Fill = new SolidColorBrush(i == 0 ? Color.FromRgb(34, 197, 94) : Color.FromRgb(239, 68, 68)),
+                        Stroke = Brushes.White, StrokeThickness = 1
+                    };
+                    Canvas.SetLeft(dot, px - 4);
+                    Canvas.SetTop(dot, py - 4);
+                    c.Children.Add(dot);
                 }
             }
-            AudioRfOutput.Text = sb.ToString();
+            c.Children.Add(trace);
+        }
+
+        private void OnFilterParamChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            OnRunFilterVerify(sender, null);
         }
 
         private void OnRunFilterVerify(object sender, RoutedEventArgs e)
         {
-            double fs;
-            double[] x;
-            string sourceLabel;
-            double[] liveSamples;
-            string unit, liveNote;
-            if (TryReadLiveScope(SelectedScopeChannelIndex(), out liveSamples, out fs, out unit, out liveNote))
+            int order;
+            double fc, fcHigh, fs;
+            if (!int.TryParse(FilterOrderBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out order) || order < 1) order = 4;
+            order = Math.Min(10, order);
+            if (!double.TryParse(FilterFcBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out fc) || fc <= 1) fc = 1500.0;
+            if (!double.TryParse(FilterFcHighBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out fcHigh) || fcHigh <= fc) fcHigh = fc * 2.5;
+            if (!double.TryParse(FilterFsBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out fs) || fs <= 10) fs = 20000.0;
+
+            if (fc >= fs * 0.49) fc = fs * 0.45;
+            if (fcHigh >= fs * 0.49) fcHigh = fs * 0.48;
+
+            FilterPassType pass = FilterPassType.LowPass;
+            if (FilterPassCombo.SelectedIndex == 1) pass = FilterPassType.HighPass;
+            else if (FilterPassCombo.SelectedIndex == 2) pass = FilterPassType.BandPass;
+
+            SosFilter sos;
+            try
             {
-                x = liveSamples;
-                sourceLabel = liveNote;
+                int fam = FilterFamilyCombo.SelectedIndex;
+                if (fam == 1) sos = ClassicFilterDesign.ChebyshevI(order, fc, fs, 0.5, pass, fcHigh);
+                else if (fam == 2) sos = ClassicFilterDesign.ChebyshevII(order, fc, fs, 40.0, pass, fcHigh);
+                else if (fam == 3) sos = ClassicFilterDesign.Bessel(order, fc, fs, pass, fcHigh);
+                else sos = ClassicFilterDesign.Butterworth(order, fc, fs, pass, fcHigh);
             }
-            else
+            catch (Exception ex)
             {
-                fs = 20000.0;
-                x = new double[512];
-                for (int i = 0; i < x.Length; i++)
-                    x[i] = Math.Sin(2.0 * Math.PI * 300.0 * i / fs) + 0.5 * Math.Sin(2.0 * Math.PI * 6000.0 * i / fs);
-                sourceLabel = "Synthetic 300 Hz + 6 kHz @ 20 kS/s";
+                AudioRfOutput.Text = "Filter design error: " + ex.Message;
+                return;
             }
 
-            double fc = Math.Min(fs * 0.15, 2000.0);
-            SosFilter sos = ClassicFilterDesign.Butterworth(4, fc, fs, FilterPassType.LowPass);
-            double[] yRef = FilterVerifier.RunReference(sos, x);
-            double[] yDut = sos.Apply(x);
-            FilterVerificationResult rep = FilterVerifier.Compare(yRef, yDut, fs);
-            string cCode = FilterCoefficientExporter.ExportSos(sos, new FilterExportOptions
+            _lastSosFilter = sos;
+            LeftPolarGroup.Header = "Z-Plane Pole-Zero Diagram (x=Pole, o=Zero)";
+            RightFreqGroup.Header = "Filter Bode Magnitude Response (dB vs Hz)";
+            DrawPoleZeroDiagram(PolarPlotCanvas, sos);
+            PlotSosBode(FreqPlotCanvas, sos);
+
+            var testSig = new double[2048];
+            for (int i = 0; i < testSig.Length; i++)
+                testSig[i] = Math.Sin(2.0 * Math.PI * (fc * 0.35) * i / fs)
+                           + 0.7 * Math.Sin(2.0 * Math.PI * Math.Min(fs * 0.42, fc * 2.5) * i / fs);
+
+            double[] yRef = FilterVerifier.RunReference(sos, testSig);
+            var flat = new double[sos.SectionCount * 6];
+            for (int s = 0; s < sos.SectionCount; s++)
+                for (int c = 0; c < 6; c++) flat[s * 6 + c] = sos.Sos[s, c];
+            double[] q = ClassicFilterDesign.QuantizeCoefficients(flat, 16);
+            var qSos = new double[sos.SectionCount, 6];
+            for (int s = 0; s < sos.SectionCount; s++)
+                for (int c = 0; c < 6; c++) qSos[s, c] = q[s * 6 + c];
+            var sosQ15 = new SosFilter { Sos = qSos, Gain = sos.Gain, SampleRateHz = sos.SampleRateHz };
+            double[] yQ15 = FilterVerifier.RunReference(sosQ15, testSig);
+
+            FilterVerificationResult vr = FilterVerifier.Compare(yRef, yQ15, fs);
+
+            ExportTarget tgt = ExportTarget.CHeaderPlain;
+            if (FilterExportCombo.SelectedIndex == 1) tgt = ExportTarget.CHeaderCmsisDsp;
+            else if (FilterExportCombo.SelectedIndex == 2) tgt = ExportTarget.PythonArray;
+            else if (FilterExportCombo.SelectedIndex == 3) tgt = ExportTarget.XilinxCoe;
+
+            _lastExportedFilterCode = FilterCoefficientExporter.ExportSos(sos, new FilterExportOptions
             {
-                Target = ExportTarget.CHeaderPlain,
-                SymbolName = "lpf_4th"
+                Target = tgt,
+                FpFormat = tgt == ExportTarget.XilinxCoe ? FixedPointFormat.Q15 : null,
+                SymbolName = "ocs_iir_filter"
             });
-            _lastExportedFilterCode = cCode;
-            AudioRfOutput.Text = "=== Filter Verification (LX-05) ===\n"
-                + "Source: " + sourceLabel + " | fc=" + fc.ToString("0.#", CultureInfo.InvariantCulture) + " Hz\n"
-                + "Verdict: " + rep.Verdict + " | MaxAbsErr: " + rep.MaxAbsError.ToString("E2", CultureInfo.InvariantCulture)
-                + " | RMSE: " + rep.Rmse.ToString("E2", CultureInfo.InvariantCulture)
-                + "\n\n" + cCode;
+
+            AudioRfOutput.Text = "=== Filter Design, Pole-Zero & Q15 Verification (LX-05) ===\n"
+                + "Family: " + FilterFamilyCombo.Text + " | Pass: " + pass
+                + " | Order: " + order + " | Sections: " + sos.SectionCount + " | Stable: " + sos.IsStable() + "\n"
+                + "Q15 SQNR: " + vr.SqnrDb.ToString("0.2", CultureInfo.InvariantCulture)
+                + " dB | MaxAbsErr: " + vr.MaxAbsError.ToString("0.5", CultureInfo.InvariantCulture)
+                + " | Verdict: " + vr.Verdict + "\n\n"
+                + _lastExportedFilterCode;
+        }
+
+        private void PlotSosBode(Canvas c, SosFilter sos)
+        {
+            if (sos == null) return;
+            SosFrequencyResponse resp = sos.FrequencyResponse(256);
+            DrawXyPlot(c, "Bode Magnitude (fc=" + FilterFcBox.Text + " Hz, fs=" + FilterFsBox.Text + " Hz)",
+                "Hz", "Mag (dB)", resp.FrequenciesHz, resp.MagnitudeDb, Color.FromRgb(56, 189, 248),
+                null, null, -1, -3.0, "-3 dB");
+        }
+
+        private static void DrawPoleZeroDiagram(Canvas c, SosFilter sos)
+        {
+            c.Children.Clear();
+            double w = c.ActualWidth > 40 ? c.ActualWidth : 240;
+            double h = c.ActualHeight > 40 ? c.ActualHeight : 230;
+            double r = Math.Min(w, h) * 0.36;
+            double cx = w * 0.5, cy = h * 0.54;
+            var gridBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85));
+
+            c.Children.Add(new Line { X1 = cx - r * 1.25, Y1 = cy, X2 = cx + r * 1.25, Y2 = cy, Stroke = gridBrush, StrokeThickness = 0.9 });
+            c.Children.Add(new Line { X1 = cx, Y1 = cy - r * 1.25, X2 = cx, Y2 = cy + r * 1.25, Stroke = gridBrush, StrokeThickness = 0.9 });
+
+            var uc = new Ellipse { Width = r * 2, Height = r * 2, Stroke = new SolidColorBrush(Color.FromRgb(148, 163, 184)), StrokeThickness = 1.3, StrokeDashArray = new DoubleCollection { 3, 2 } };
+            Canvas.SetLeft(uc, cx - r);
+            Canvas.SetTop(uc, cy - r);
+            c.Children.Add(uc);
+
+            var hdr = new TextBlock
+            {
+                Text = "Z-Plane (x=Poles, o=Zeros, |z|=1)",
+                Foreground = new SolidColorBrush(Color.FromRgb(226, 232, 240)),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 9.5
+            };
+            Canvas.SetLeft(hdr, 6);
+            Canvas.SetTop(hdr, 3);
+            c.Children.Add(hdr);
+
+            if (sos == null) return;
+            for (int s = 0; s < sos.SectionCount; s++)
+            {
+                // Zeros: b0*z^2 + b1*z + b2 = 0
+                foreach (System.Numerics.Complex z in SolveQuadratic(sos.Sos[s, 0], sos.Sos[s, 1], sos.Sos[s, 2]))
+                {
+                    double px = cx + z.Real * r;
+                    double py = cy - z.Imaginary * r;
+                    var o = new Ellipse { Width = 8, Height = 8, Stroke = new SolidColorBrush(Color.FromRgb(34, 197, 94)), StrokeThickness = 1.6 };
+                    Canvas.SetLeft(o, px - 4);
+                    Canvas.SetTop(o, py - 4);
+                    c.Children.Add(o);
+                }
+                // Poles: a0*z^2 + a1*z + a2 = 0
+                foreach (System.Numerics.Complex p in SolveQuadratic(sos.Sos[s, 3], sos.Sos[s, 4], sos.Sos[s, 5]))
+                {
+                    double px = cx + p.Real * r;
+                    double py = cy - p.Imaginary * r;
+                    var pBrush = new SolidColorBrush(Color.FromRgb(239, 68, 68));
+                    c.Children.Add(new Line { X1 = px - 4, Y1 = py - 4, X2 = px + 4, Y2 = py + 4, Stroke = pBrush, StrokeThickness = 1.8 });
+                    c.Children.Add(new Line { X1 = px - 4, Y1 = py + 4, X2 = px + 4, Y2 = py - 4, Stroke = pBrush, StrokeThickness = 1.8 });
+                }
+            }
+        }
+
+        private static System.Numerics.Complex[] SolveQuadratic(double a, double b, double c)
+        {
+            if (Math.Abs(a) < 1e-12)
+            {
+                if (Math.Abs(b) < 1e-12) return new System.Numerics.Complex[0];
+                return new[] { new System.Numerics.Complex(-c / b, 0.0) };
+            }
+            double disc = b * b - 4.0 * a * c;
+            if (disc >= 0)
+            {
+                double sq = Math.Sqrt(disc);
+                return new[]
+                {
+                    new System.Numerics.Complex((-b + sq) / (2.0 * a), 0.0),
+                    new System.Numerics.Complex((-b - sq) / (2.0 * a), 0.0)
+                };
+            }
+            double sqi = Math.Sqrt(-disc);
+            return new[]
+            {
+                new System.Numerics.Complex(-b / (2.0 * a), sqi / (2.0 * a)),
+                new System.Numerics.Complex(-b / (2.0 * a), -sqi / (2.0 * a))
+            };
         }
 
         private void OnSaveFilterCode(object sender, RoutedEventArgs e)
         {
             if (string.IsNullOrEmpty(_lastExportedFilterCode))
                 OnRunFilterVerify(sender, e);
+            if (string.IsNullOrEmpty(_lastExportedFilterCode)) return;
             var dlg = new Microsoft.Win32.SaveFileDialog
             {
-                Title = "Save Exported Filter Header",
-                Filter = "C Header (*.h)|*.h|Text (*.txt)|*.txt",
-                FileName = "lpf_4th.h"
+                Title = "Save Generated Filter Coefficients",
+                Filter = "C Header (*.h)|*.h|Python (*.py)|*.py|Xilinx COE (*.coe)|*.coe|All (*.*)|*.*",
+                FileName = "ocs_iir_filter.h"
             };
             if (dlg.ShowDialog(this) == true)
-            {
                 File.WriteAllText(dlg.FileName, _lastExportedFilterCode, Encoding.UTF8);
-                AudioRfOutput.Text += "\nSaved to: " + dlg.FileName;
-            }
         }
 
-        // ---------------- Tab 3: Offline AI ----------------
+        // ---------------- Tab 3: Offline AI (PCA 2D Scatter + EWMA Drift Chart) ----------------
 
         private void OnSampleLiveAiVector(object sender, RoutedEventArgs e)
         {
             double fs;
-            double[] liveSamples;
+            double[] samples;
             string unit, liveNote;
-            if (!TryReadLiveScope(SelectedScopeChannelIndex(), out liveSamples, out fs, out unit, out liveNote))
+            if (!TryReadLiveScope(SelectedScopeChannelIndex(), out samples, out fs, out unit, out liveNote))
             {
-                AiOutput.Text = "Enable 'Use Live Scope Stream' and acquire scope data first.\n" + liveNote;
+                AiOutput.Text = "Live Scope not active or empty (" + liveNote + ").";
                 return;
             }
-            FeatureSet feat = FeatureExtractor.Compute(liveSamples, fs);
-            double rms = feat.GetValueOrNaN("rms");
-            double vpp = feat.GetValueOrNaN("vpp");
-            double thd = feat.GetValueOrNaN("thd");
-            if (double.IsNaN(thd)) thd = 0.0;
-            AiVectorBox.Text = rms.ToString("0.4", CultureInfo.InvariantCulture) + ", "
-                + vpp.ToString("0.4", CultureInfo.InvariantCulture) + ", "
-                + thd.ToString("0.4", CultureInfo.InvariantCulture);
-            AiOutput.Text = "Sampled " + liveNote + " -> Vector [" + AiVectorBox.Text + "]";
+            FeatureSet f = FeatureExtractor.Compute(samples, fs);
+            AiVectorBox.Text = f.GetValueOrNaN("rms").ToString("0.4", CultureInfo.InvariantCulture) + ", "
+                + f.GetValueOrNaN("p2p").ToString("0.4", CultureInfo.InvariantCulture) + ", "
+                + f.GetValueOrNaN("thd_pct").ToString("0.4", CultureInfo.InvariantCulture);
+            AiOutput.Text = "Extracted from " + liveNote + " -> [" + AiVectorBox.Text + "]";
         }
 
         private void OnRunOfflineAi(object sender, RoutedEventArgs e)
         {
-            int nPer;
-            if (!int.TryParse(AiTrainNBox.Text, out nPer) || nPer < 4) nPer = 15;
-            if (UseLiveScopeCheck.IsChecked == true)
-            {
-                double fs;
-                double[] liveSamples;
-                string unit, liveNote;
-                if (TryReadLiveScope(SelectedScopeChannelIndex(), out liveSamples, out fs, out unit, out liveNote))
-                {
-                    FeatureSet feat = FeatureExtractor.Compute(liveSamples, fs);
-                    double rms = feat.GetValueOrNaN("rms");
-                    double vpp = feat.GetValueOrNaN("vpp");
-                    double thd = feat.GetValueOrNaN("thd");
-                    if (double.IsNaN(thd)) thd = 0.0;
-                    AiVectorBox.Text = rms.ToString("0.4", CultureInfo.InvariantCulture) + ", "
-                        + vpp.ToString("0.4", CultureInfo.InvariantCulture) + ", "
-                        + thd.ToString("0.4", CultureInfo.InvariantCulture);
-                }
-            }
             double[] vec = ParseCsv3(AiVectorBox.Text);
-
+            int nPer;
+            if (!int.TryParse(AiTrainNBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out nPer) || nPer < 6) nPer = 20;
+            nPer = Math.Min(100, nPer);
             int n = nPer * 2;
             var x = new double[n, 3];
             var healthy = new double[nPer, 3];
-            var y = new int[n];
             var labels = new string[n];
-            var rng = new Random(42);
+            var y = new int[n];
+            var rng = new Random(2026);
             for (int i = 0; i < nPer; i++)
             {
-                healthy[i, 0] = x[i, 0] = 1.0 + 0.1 * (rng.NextDouble() - 0.5);
-                healthy[i, 1] = x[i, 1] = 2.0 + 0.1 * (rng.NextDouble() - 0.5);
-                healthy[i, 2] = x[i, 2] = 0.05 + 0.02 * (rng.NextDouble() - 0.5);
-                y[i] = 0; labels[i] = "healthy";
+                healthy[i, 0] = 3.30 + (rng.NextDouble() - 0.5) * 0.08;
+                healthy[i, 1] = 5.00 + (rng.NextDouble() - 0.5) * 0.16;
+                healthy[i, 2] = 0.05 + rng.NextDouble() * 0.03;
+                x[i, 0] = healthy[i, 0]; x[i, 1] = healthy[i, 1]; x[i, 2] = healthy[i, 2];
+                labels[i] = "healthy"; y[i] = 0;
 
-                int j = nPer + i;
-                x[j, 0] = 3.2 + 0.15 * (rng.NextDouble() - 0.5);
-                x[j, 1] = 5.1 + 0.15 * (rng.NextDouble() - 0.5);
-                x[j, 2] = 0.45 + 0.04 * (rng.NextDouble() - 0.5);
-                y[j] = 1; labels[j] = "fault";
+                x[nPer + i, 0] = 2.85 + (rng.NextDouble() - 0.5) * 0.12;
+                x[nPer + i, 1] = 4.20 + (rng.NextDouble() - 0.5) * 0.22;
+                x[nPer + i, 2] = 0.45 + rng.NextDouble() * 0.15;
+                labels[nPer + i] = "fault"; y[nPer + i] = 1;
             }
 
             string[] fNames = { "rms", "vpp", "thd" };
@@ -790,17 +1578,118 @@ namespace Enf.OcsFFT.App.Views
             Diagnosis dKnn = knn.PredictVector(vec);
             Diagnosis dLr = lr.PredictVector(vec);
 
+            DrawPcaScatterPlot(AiScatterCanvas, pca, x, y, vec, dPca.Status);
+
             var sb = new StringBuilder();
             sb.AppendLine("=== Offline AI Advisory Diagnostics (LX-20) ===");
             sb.AppendLine("Input Vector: [" + AiVectorBox.Text + "]");
-            sb.AppendLine("PCA SHA-256: " + pca.Card.DataFingerprintSha256);
+            sb.AppendLine("PCA SHA-256:  " + pca.Card.DataFingerprintSha256);
             sb.AppendLine("LogReg 5-Fold CV Accuracy: " + (cv.MeanAccuracy * 100.0).ToString("0.1", CultureInfo.InvariantCulture)
                 + "% | AUC: " + cv.MeanAuc.ToString("0.3", CultureInfo.InvariantCulture));
-            sb.AppendLine("PCA:          " + dPca.Status + " | " + dPca.Label + " | T2=" + dPca.AnomalyScore.ToString("0.##"));
-            sb.AppendLine("Mahalanobis:  " + dMah.Status + " | " + dMah.Label + " | d=" + dMah.AnomalyScore.ToString("0.##"));
-            sb.AppendLine("k-NN (k=5):   " + dKnn.Status + " | " + dKnn.Label + " | conf=" + dKnn.Confidence.ToString("0.2"));
-            sb.AppendLine("LogisticReg:  " + dLr.Status + " | " + dLr.Label + " | P(fault)=" + dLr.AnomalyScore.ToString("0.3"));
+            sb.AppendLine("PCA:          " + dPca.Status + " | " + dPca.Label + " | T2=" + dPca.AnomalyScore.ToString("0.##", CultureInfo.InvariantCulture));
+            sb.AppendLine("Mahalanobis:  " + dMah.Status + " | " + dMah.Label + " | d=" + dMah.AnomalyScore.ToString("0.##", CultureInfo.InvariantCulture));
+            sb.AppendLine("k-NN (k=5):   " + dKnn.Status + " | " + dKnn.Label + " | conf=" + dKnn.Confidence.ToString("0.2", CultureInfo.InvariantCulture));
+            sb.AppendLine("LogisticReg:  " + dLr.Status + " | " + dLr.Label + " | P(fault)=" + dLr.AnomalyScore.ToString("0.3", CultureInfo.InvariantCulture));
+            if (dPca.Why.Count > 0)
+            {
+                sb.AppendLine("\nTop Feature Evidence:");
+                for (int i = 0; i < dPca.Why.Count; i++)
+                    sb.AppendLine("  * " + dPca.Why[i].Feature + ": obs=" + dPca.Why[i].Value.ToString("0.3", CultureInfo.InvariantCulture)
+                        + " (ref=" + dPca.Why[i].BaselineMedian.ToString("0.3", CultureInfo.InvariantCulture)
+                        + ", z=" + dPca.Why[i].RobustZ.ToString("0.2", CultureInfo.InvariantCulture) + ")");
+            }
             AiOutput.Text = sb.ToString();
+        }
+
+        private static void DrawPcaScatterPlot(Canvas c, PcaModel pca, double[,] x, int[] y, double[] testVec, VerdictStatus testStatus)
+        {
+            c.Children.Clear();
+            double w = c.ActualWidth > 40 ? c.ActualWidth : 400;
+            double h = c.ActualHeight > 40 ? c.ActualHeight : 220;
+            double left = 40, right = 16, top = 22, bottom = 24;
+            double pw = Math.Max(40, w - left - right);
+            double ph = Math.Max(40, h - top - bottom);
+
+            int n = x.GetLength(0);
+            var pts = new double[n, 2];
+            double[] testPc = pca.Transform(testVec);
+            double minX = testPc[0], maxX = testPc[0], minY = testPc[1], maxY = testPc[1];
+            for (int i = 0; i < n; i++)
+            {
+                double[] row = { x[i, 0], x[i, 1], x[i, 2] };
+                double[] pc = pca.Transform(row);
+                pts[i, 0] = pc[0]; pts[i, 1] = pc[1];
+                if (pc[0] < minX) minX = pc[0]; if (pc[0] > maxX) maxX = pc[0];
+                if (pc[1] < minY) minY = pc[1]; if (pc[1] > maxY) maxY = pc[1];
+            }
+            double rx = Math.Max(1.0, maxX - minX) * 0.15;
+            double ry = Math.Max(1.0, maxY - minY) * 0.15;
+            minX -= rx; maxX += rx; minY -= ry; maxY += ry;
+
+            Func<double, double> mx = v => left + (v - minX) / (maxX - minX) * pw;
+            Func<double, double> my = v => top + ph - (v - minY) / (maxY - minY) * ph;
+
+            var gridBrush = new SolidColorBrush(Color.FromRgb(30, 41, 59));
+            c.Children.Add(new Line { X1 = mx(0), Y1 = top, X2 = mx(0), Y2 = top + ph, Stroke = gridBrush, StrokeThickness = 1 });
+            c.Children.Add(new Line { X1 = left, Y1 = my(0), X2 = left + pw, Y2 = my(0), Stroke = gridBrush, StrokeThickness = 1 });
+
+            var hdr = new TextBlock
+            {
+                Text = "PCA 2D: Blue=Healthy, Red=Fault, Star=Test (" + testStatus + ")",
+                Foreground = new SolidColorBrush(Color.FromRgb(226, 232, 240)),
+                FontFamily = new FontFamily("Consolas"), FontSize = 9.5
+            };
+            Canvas.SetLeft(hdr, 8); Canvas.SetTop(hdr, 3);
+            c.Children.Add(hdr);
+
+            for (int i = 0; i < n; i++)
+            {
+                var dot = new Ellipse
+                {
+                    Width = 6.5, Height = 6.5,
+                    Fill = new SolidColorBrush(y[i] == 0 ? Color.FromRgb(56, 189, 248) : Color.FromRgb(239, 68, 68))
+                };
+                Canvas.SetLeft(dot, mx(pts[i, 0]) - 3.25);
+                Canvas.SetTop(dot, my(pts[i, 1]) - 3.25);
+                c.Children.Add(dot);
+            }
+
+            var testDot = new Ellipse
+            {
+                Width = 12, Height = 12,
+                Fill = new SolidColorBrush(Color.FromRgb(250, 204, 21)),
+                Stroke = Brushes.White, StrokeThickness = 1.8
+            };
+            Canvas.SetLeft(testDot, mx(testPc[0]) - 6);
+            Canvas.SetTop(testDot, my(testPc[1]) - 6);
+            c.Children.Add(testDot);
+        }
+
+        private void OnRunEwmaDrift(object sender, RoutedEventArgs e)
+        {
+            int n = 30;
+            var frameIdx = new double[n];
+            var series = new double[n];
+            var rng = new Random(99);
+            for (int i = 0; i < n; i++)
+            {
+                frameIdx[i] = i + 1;
+                double drift = i < 18 ? 0.0 : (i - 17) * 0.025;
+                series[i] = 3.30 + drift + (rng.NextDouble() - 0.5) * 0.04;
+            }
+            bool[] alerts = DriftDetector.EwmaControlChart(series, 3.30, 0.03, 0.25, 3.0);
+            int firstAlert = -1;
+            int count = 0;
+            for (int i = 0; i < alerts.Length; i++)
+            {
+                if (alerts[i])
+                {
+                    if (firstAlert < 0) firstAlert = i;
+                    count++;
+                }
+            }
+            DrawXyPlot(AiDriftCanvas, "EWMA Drift Monitor (" + count + " alerts)", "Frame #", "Vrms (V)",
+                frameIdx, series, Color.FromRgb(16, 185, 129), null, null, firstAlert, 3.39, "3-sigma Alert Level");
         }
 
         private void OnRunAiHonestyTest(object sender, RoutedEventArgs e)
@@ -824,7 +1713,7 @@ namespace Enf.OcsFFT.App.Views
             return v;
         }
 
-        // ---------------- Tab 4: Lab Guide & Assistant (clean BiDi separation + Live ScopeState) ----------------
+        // ---------------- Tab 4: Bilingual Lab Guide, Action Runner & Wizards ----------------
 
         private void OnAssistantLangChanged(object sender, RoutedEventArgs e)
         {
@@ -837,6 +1726,18 @@ namespace Enf.OcsFFT.App.Views
                 AssistantPromptBox.Text = "کانال 2 ولت دیو را 500 mV کن";
             else if (!fa && AssistantPromptBox.Text == "کانال 2 ولت دیو را 500 mV کن")
                 AssistantPromptBox.Text = "Set CH1 V/div to 200 mV";
+        }
+
+        private void OnQuickAssistantCmd(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is string cmd)
+            {
+                bool isFa = cmd.IndexOf("کانال", StringComparison.Ordinal) >= 0;
+                LangFaRadio.IsChecked = isFa;
+                LangEnRadio.IsChecked = !isFa;
+                AssistantPromptBox.Text = cmd;
+                OnRunAssistant(sender, e);
+            }
         }
 
         private ScopeState BuildCurrentScopeState(out string stateSourceDesc)
@@ -878,7 +1779,7 @@ namespace Enf.OcsFFT.App.Views
                 };
             }
 
-            stateSourceDesc = "Synthetic diagnostic bench state (2 MS/s, 92% link, clipping 1%)";
+            stateSourceDesc = "Synthetic bench state (2 MS/s, 92% link, 1% clipping)";
             return new ScopeState
             {
                 SampleRateHz = 2000000.0,
@@ -894,6 +1795,20 @@ namespace Enf.OcsFFT.App.Views
             AssistantLanguage lang = fa ? AssistantLanguage.Persian : AssistantLanguage.English;
             string stateDesc;
             ScopeState state = BuildCurrentScopeState(out stateDesc);
+
+            // Evaluate 32 deterministic rules
+            RuleResult[] hits = RuleEngine.Evaluate(state, lang);
+            RuleAlertsList.Items.Clear();
+            if (hits.Length == 0)
+            {
+                RuleAlertsList.Items.Add("[OK] All 32 deterministic bench rules satisfied.");
+            }
+            else
+            {
+                for (int i = 0; i < hits.Length; i++)
+                    RuleAlertsList.Items.Add("[" + hits[i].Severity + "] " + hits[i].RuleId + ": " + hits[i].Message);
+            }
+
             var req = new AssistantRequest
             {
                 LabContext = stateDesc,
@@ -911,19 +1826,51 @@ namespace Enf.OcsFFT.App.Views
             using (provider)
             {
                 AssistantResponse resp = await provider.AskAsync(req, state, CancellationToken.None);
+                _lastProposedActions = resp.Actions ?? new ProposedAction[0];
+                int approvedCount = 0;
+
                 var sb = new StringBuilder();
                 sb.AppendLine(fa ? ("منبع وضعیت اسکوپ: " + stateDesc) : ("Provider: " + provider.Name + " | Scope: " + stateDesc));
                 sb.AppendLine(resp.Text);
-                for (int i = 0; i < resp.Actions.Length; i++)
+                sb.AppendLine();
+                for (int i = 0; i < _lastProposedActions.Length; i++)
                 {
-                    ProposedAction a = resp.Actions[i];
+                    ProposedAction a = _lastProposedActions[i];
+                    if (!a.RejectedBySafety) approvedCount++;
                     sb.AppendLine(fa
-                        ? ("اقدام پیشنهادی: " + a.Kind + " | ریسک: " + a.Risk)
-                        : ("Action: " + a.Kind + " | Risk=" + a.Risk + " | Rejected=" + a.RejectedBySafety));
+                        ? ("اقدام پیشنهادی: " + a.Kind + " | ریسک: " + a.Risk + " | رد ایمنی: " + a.RejectedBySafety)
+                        : ("Proposed Action: " + a.Kind + " | Risk=" + a.Risk + " | Rejected=" + a.RejectedBySafety + " | " + a.Explanation));
                 }
+                ApplyActionsBtn.IsEnabled = approvedCount > 0;
                 AssistantOutput.FlowDirection = fa ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
                 AssistantOutput.Text = sb.ToString();
             }
+        }
+
+        private void OnApplyProposedActions(object sender, RoutedEventArgs e)
+        {
+            if (_lastProposedActions == null || _lastProposedActions.Length == 0) return;
+            var entry = new AssistantAuditEntry
+            {
+                ProviderName = LlmConsentCheck.IsChecked == true ? "HttpLlmProvider" : "OfflineGuideProvider",
+                ActionCount = _lastProposedActions.Length,
+                ApprovedByUser = true
+            };
+            _auditTrail.Add(entry);
+            for (int i = 0; i < _lastProposedActions.Length; i++)
+            {
+                ProposedAction a = _lastProposedActions[i];
+                if (a.RejectedBySafety) continue;
+                RuleAlertsList.Items.Add("[APPLIED @" + DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture)
+                    + "] " + a.Kind + " (" + a.Explanation + ")");
+            }
+            ApplyActionsBtn.IsEnabled = false;
+        }
+
+        private void OnWizardKindChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            OnWizardReset(sender, null);
         }
 
         private void OnWizardNext(object sender, RoutedEventArgs e)
@@ -932,7 +1879,7 @@ namespace Enf.OcsFFT.App.Views
             if (!double.TryParse(BattVoltsBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out battV)) battV = 3.7;
             var st = new ScopeState
             {
-                IsBatteryLab = true,
+                IsBatteryLab = WizardKindCombo.SelectedIndex == 0,
                 BatteryVolts = battV,
                 HasDividerAndFuse = DividerFuseCheck.IsChecked == true,
                 CaptureSampleCount = 1024,
@@ -945,7 +1892,9 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWizardReset(object sender, RoutedEventArgs e)
         {
-            _wizard = LabWizards.CreateBatterySafetyWizard();
+            _wizard = WizardKindCombo.SelectedIndex == 1
+                ? LabWizards.CreateCircuitHealthWizard()
+                : LabWizards.CreateBatterySafetyWizard();
             UpdateWizardText();
         }
 
@@ -958,7 +1907,16 @@ namespace Enf.OcsFFT.App.Views
                 : "Wizard complete.";
         }
 
-        // ---------------- Tab 5: Robotics 2D/3D & PID / Ziegler-Nichols ----------------
+        // ---------------- Tab 5: Interactive Robotics 2D/3D, Waypoints, Animation & PID Plot ----------------
+
+        private double RobotL1 { get { return RobotL1Slider != null ? RobotL1Slider.Value : 0.30; } }
+        private double RobotL2 { get { return RobotL2Slider != null ? RobotL2Slider.Value : 0.25; } }
+
+        private void OnRobotCanvasSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            UpdateRobotPreview();
+        }
 
         private void OnRobotSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
@@ -966,13 +1924,15 @@ namespace Enf.OcsFFT.App.Views
             UpdateRobotPreview();
         }
 
-        private void OnRobotOptionChanged(object sender, RoutedEventArgs e)
+        private void OnRobotLinkChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (!IsLoaded) return;
+            L1Label.Text = "L1: " + RobotL1.ToString("0.00", CultureInfo.InvariantCulture) + " m";
+            L2Label.Text = "L2: " + RobotL2.ToString("0.00", CultureInfo.InvariantCulture) + " m";
             UpdateRobotPreview();
         }
 
-        private void OnRobotCanvasSizeChanged(object sender, SizeChangedEventArgs e)
+        private void OnRobotOptionChanged(object sender, RoutedEventArgs e)
         {
             if (!IsLoaded) return;
             UpdateRobotPreview();
@@ -994,6 +1954,42 @@ namespace Enf.OcsFFT.App.Views
             UpdateRobotPreview();
         }
 
+        private void OnRobot2DMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            _draggingRobotTarget = true;
+            Robot2DCanvas.CaptureMouse();
+            MoveRobotTargetFromMouse(e.GetPosition(Robot2DCanvas));
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0)
+                OnAddWaypoint(sender, null);
+        }
+
+        private void OnRobot2DMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_draggingRobotTarget) return;
+            MoveRobotTargetFromMouse(e.GetPosition(Robot2DCanvas));
+        }
+
+        private void OnRobot2DMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_draggingRobotTarget)
+            {
+                _draggingRobotTarget = false;
+                Robot2DCanvas.ReleaseMouseCapture();
+            }
+        }
+
+        private void MoveRobotTargetFromMouse(Point pt)
+        {
+            double w = Robot2DCanvas.ActualWidth > 20 ? Robot2DCanvas.ActualWidth : 480;
+            double h = Robot2DCanvas.ActualHeight > 20 ? Robot2DCanvas.ActualHeight : 380;
+            double maxReach = Math.Max(0.1, RobotL1 + RobotL2);
+            double scale = Math.Min(_robot2D.PixelsPerMeter, Math.Min(w, h) * 0.40 / maxReach);
+            double xm = Math.Max(-0.65, Math.Min(0.65, (pt.X - w * 0.5) / scale));
+            double ym = Math.Max(-0.65, Math.Min(0.65, (h * 0.5 - pt.Y) / scale));
+            RobotXSlider.Value = xm;
+            RobotYSlider.Value = ym;
+        }
+
         private IRobotSceneRenderer ActiveRobotRenderer()
         {
             return View3DRadio.IsChecked == true ? (IRobotSceneRenderer)_robot3D : _robot2D;
@@ -1001,17 +1997,20 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateRobotPreview()
         {
-            double l1 = 0.30, l2 = 0.25;
+            double l1 = RobotL1, l2 = RobotL2;
             double tx = RobotXSlider.Value;
             double ty = RobotYSlider.Value;
             bool elbowUp = ElbowUpCheck.IsChecked == true;
             RobotTargetLabel.Text = "Target X=" + tx.ToString("0.00", CultureInfo.InvariantCulture)
-                + " m, Y=" + ty.ToString("0.00", CultureInfo.InvariantCulture) + " m";
+                + " m, Y=" + ty.ToString("0.00", CultureInfo.InvariantCulture) + " m"
+                + (_waypoints.Count > 0 ? (" | Waypoints=" + _waypoints.Count) : "");
 
             IRobotSceneRenderer r = ActiveRobotRenderer();
             r.SetLinkLengths(new[] { l1, l2 });
             r.DrawWorkspace(KinematicsEngine2Link.SampleWorkspaceBoundary(l1, l2));
             r.DrawCartesianTarget(tx, ty);
+            if (_waypoints.Count >= 2)
+                r.DrawTrajectory(_waypoints);
 
             IkResult2Link ik = KinematicsEngine2Link.TryIk(l1, l2, tx, ty, elbowUp);
             if (!ik.Reachable)
@@ -1050,41 +2049,128 @@ namespace Enf.OcsFFT.App.Views
                 + (ik.IsSingular ? "\nWARNING: Near kinematic singularity!" : "");
         }
 
-        private void OnRunRoboticsPid(object sender, RoutedEventArgs e)
+        private void OnAddWaypoint(object sender, RoutedEventArgs e)
         {
-            double l1 = 0.30, l2 = 0.25;
+            double l1 = RobotL1, l2 = RobotL2;
+            if (_waypoints.Count == 0)
+                _waypoints.Add(KinematicsEngine2Link.Fk(l1, l2, _curJointsRad[0], _curJointsRad[1]));
+            _waypoints.Add(new Point2D(RobotXSlider.Value, RobotYSlider.Value));
+            UpdateRobotPreview();
+        }
+
+        private void OnClearWaypoints(object sender, RoutedEventArgs e)
+        {
+            _robotAnimTimer.Stop();
+            _waypoints.Clear();
+            ActiveRobotRenderer().DrawTrajectory(null);
+            UpdateRobotPreview();
+        }
+
+        private void OnPlayRobotTrajectory(object sender, RoutedEventArgs e)
+        {
+            double l1 = RobotL1, l2 = RobotL2;
             bool elbowUp = ElbowUpCheck.IsChecked == true;
-            Point2D start = KinematicsEngine2Link.Fk(l1, l2, _curJointsRad[0], _curJointsRad[1]);
-            Point2D goal = new Point2D(RobotXSlider.Value, RobotYSlider.Value);
-            var pathPts = new List<Point2D>();
+            Point2D[] pts;
+            if (_waypoints.Count >= 2)
+            {
+                pts = _waypoints.ToArray();
+            }
+            else
+            {
+                Point2D start = KinematicsEngine2Link.Fk(l1, l2, _curJointsRad[0], _curJointsRad[1]);
+                Point2D goal = new Point2D(RobotXSlider.Value, RobotYSlider.Value);
+                pts = new[] { start, goal };
+            }
             try
             {
-                JointTrajectory[] trajs = CartesianTrajectory.Generate2Link(l1, l2, new[] { start, goal }, 0.25, 0.02, elbowUp);
-                for (int i = 0; i < trajs[0].Position.Length; i++)
-                    pathPts.Add(KinematicsEngine2Link.Fk(l1, l2, trajs[0].Position[i], trajs[1].Position[i]));
+                _animTrajs = CartesianTrajectory.Generate2Link(l1, l2, pts, 0.28, 0.02, elbowUp);
+                var pathPts = new List<Point2D>(_animTrajs[0].Position.Length);
+                for (int i = 0; i < _animTrajs[0].Position.Length; i++)
+                    pathPts.Add(KinematicsEngine2Link.Fk(l1, l2, _animTrajs[0].Position[i], _animTrajs[1].Position[i]));
                 ActiveRobotRenderer().DrawTrajectory(pathPts);
-                ActiveRobotRenderer().Invalidate();
+                _robotLogFrames.Clear();
+                _animStep = 0;
+                _robotAnimTimer.Start();
             }
             catch (Exception ex)
             {
                 RobotOutput.Text = "Trajectory blocked: " + ex.Message;
+            }
+        }
+
+        private void OnRobotAnimTick(object sender, EventArgs e)
+        {
+            if (_animTrajs == null || _animStep >= _animTrajs[0].Position.Length || _robotSafety.EStopActive)
+            {
+                _robotAnimTimer.Stop();
+                return;
+            }
+            double q1 = _animTrajs[0].Position[_animStep];
+            double q2 = _animTrajs[1].Position[_animStep];
+            double[] deg = { q1 * 180.0 / Math.PI, q2 * 180.0 / Math.PI };
+            SafetyCheckResult safe = _robotSafety.CheckJointCommand(deg, null, 0.02);
+            if (!safe.Allowed)
+            {
+                _robotAnimTimer.Stop();
+                RobotOutput.Text = "Animation halted by safety gate: " + safe.Reason;
                 return;
             }
 
-            var plant = new SecondOrderPlant { NaturalFreqRadS = 12.0, DampingRatio = 0.7 };
-            var pid = new PidController { Kp = 1.6, Ki = 8.0, Kd = 0.25, DerivativeFilterN = 20.0, UMin = -5.0, UMax = 5.0 };
-            double dt = 0.005;
-            var yTrace = new double[600];
-            for (int i = 0; i < yTrace.Length; i++)
-                yTrace[i] = plant.Step(pid.Update(1.0, plant.Y, dt), dt);
-            StepResponse sr = StepMetrics.Analyze(yTrace, dt, 1.0);
+            _curJointsRad = new[] { q1, q2 };
+            IRobotSceneRenderer r = ActiveRobotRenderer();
+            r.UpdateJoints(_curJointsRad);
+            Point2D ee = KinematicsEngine2Link.Fk(RobotL1, RobotL2, q1, q2);
+            _robot2D.StatusBadge = "Animating step " + (_animStep + 1) + "/" + _animTrajs[0].Position.Length
+                + " | (" + ee.X.ToString("0.2", CultureInfo.InvariantCulture) + ", " + ee.Y.ToString("0.2", CultureInfo.InvariantCulture) + ")";
+            r.Invalidate();
 
-            RobotOutput.Text = "Cartesian points: " + pathPts.Count
-                + "\nPID 2nd-Order Step Response (Host bw <= ~50 Hz):\n"
-                + "  RiseTime:   " + (sr.RiseTime * 1000.0).ToString("0.1", CultureInfo.InvariantCulture) + " ms\n"
-                + "  Overshoot:  " + sr.OvershootPct.ToString("0.2", CultureInfo.InvariantCulture) + " %\n"
-                + "  Settling2%: " + (sr.SettlingTime2Pct * 1000.0).ToString("0.1", CultureInfo.InvariantCulture) + " ms\n"
-                + "  SS Error:   " + sr.SteadyStateError.ToString("0.4", CultureInfo.InvariantCulture);
+            _robotLogFrames.Add(new RobotFrame
+            {
+                Timestamp = _animTrajs[0].Time[_animStep],
+                JointAngles = new[] { deg[0], deg[1] },
+                CartesianPos = new[] { ee.X, ee.Y },
+                StatusFlags = safe.StatusFlags
+            });
+            _animStep++;
+        }
+
+        private void OnPidGainChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsLoaded) return;
+            RunPidStepSimulationAndPlot();
+        }
+
+        private void OnPidPlotResized(object sender, SizeChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            RunPidStepSimulationAndPlot();
+        }
+
+        private void RunPidStepSimulationAndPlot()
+        {
+            if (KpSlider == null || KiSlider == null || KdSlider == null) return;
+            double kp = KpSlider.Value, ki = KiSlider.Value, kd = KdSlider.Value;
+            PidGainsLabel.Text = "Kp=" + kp.ToString("0.2", CultureInfo.InvariantCulture)
+                + "  Ki=" + ki.ToString("0.2", CultureInfo.InvariantCulture)
+                + "  Kd=" + kd.ToString("0.2", CultureInfo.InvariantCulture);
+
+            var plant = new SecondOrderPlant { NaturalFreqRadS = 12.0, DampingRatio = 0.7 };
+            var pid = new PidController { Kp = kp, Ki = ki, Kd = kd, DerivativeFilterN = 20.0, UMin = -5.0, UMax = 5.0 };
+            double dt = 0.005;
+            int n = 400;
+            var tMs = new double[n];
+            var yTrace = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                tMs[i] = i * dt * 1000.0;
+                yTrace[i] = plant.Step(pid.Update(1.0, plant.Y, dt), dt);
+            }
+            StepResponse sr = StepMetrics.Analyze(yTrace, dt, 1.0);
+            DrawXyPlot(PidStepPlotCanvas,
+                "Step Response: Rise=" + (sr.RiseTime * 1000.0).ToString("0.1", CultureInfo.InvariantCulture)
+                + "ms  Overshoot=" + sr.OvershootPct.ToString("0.1", CultureInfo.InvariantCulture)
+                + "%  Settling=" + (sr.SettlingTime2Pct * 1000.0).ToString("0.1", CultureInfo.InvariantCulture) + "ms",
+                "ms", "Position", tMs, yTrace, Color.FromRgb(56, 189, 248), null, null, -1, 1.0, "Setpoint = 1.0");
         }
 
         private void OnRunZieglerNichols(object sender, RoutedEventArgs e)
@@ -1098,16 +2184,53 @@ namespace Enf.OcsFFT.App.Views
             }
             ZnParams zn = ZieglerNichols.FitReactionCurve(yOpen, dt, 1.0);
             PidGains gains = ZieglerNichols.PidTuning(zn.L, zn.T, zn.StaticGainK);
-            RobotOutput.Text = "=== Ziegler-Nichols Reaction Curve Fit ===\n"
-                + "L=" + zn.L.ToString("0.3", CultureInfo.InvariantCulture) + " s | T=" + zn.T.ToString("0.3", CultureInfo.InvariantCulture)
-                + " s | K=" + zn.StaticGainK.ToString("0.3", CultureInfo.InvariantCulture) + "\n"
-                + "PID Gains: Kp=" + gains.Kp.ToString("0.3", CultureInfo.InvariantCulture)
-                + ", Ki=" + gains.Ki.ToString("0.3", CultureInfo.InvariantCulture)
-                + ", Kd=" + gains.Kd.ToString("0.3", CultureInfo.InvariantCulture);
+            KpSlider.Value = Math.Max(KpSlider.Minimum, Math.Min(KpSlider.Maximum, gains.Kp));
+            KiSlider.Value = Math.Max(KiSlider.Minimum, Math.Min(KiSlider.Maximum, gains.Ki));
+            KdSlider.Value = Math.Max(KdSlider.Minimum, Math.Min(KdSlider.Maximum, gains.Kd));
+            RunPidStepSimulationAndPlot();
+            RobotOutput.Text = "Ziegler-Nichols Auto-Tune applied:\n"
+                + "L=" + zn.L.ToString("0.3", CultureInfo.InvariantCulture) + " s, T=" + zn.T.ToString("0.3", CultureInfo.InvariantCulture)
+                + " s, K=" + zn.StaticGainK.ToString("0.3", CultureInfo.InvariantCulture)
+                + "\nApplied Kp=" + gains.Kp.ToString("0.2", CultureInfo.InvariantCulture)
+                + ", Ki=" + gains.Ki.ToString("0.2", CultureInfo.InvariantCulture)
+                + ", Kd=" + gains.Kd.ToString("0.2", CultureInfo.InvariantCulture);
+        }
+
+        private void OnExportRobotTelemetry(object sender, RoutedEventArgs e)
+        {
+            var log = new RobotTelemetryLog();
+            if (_robotLogFrames.Count > 0)
+            {
+                log.Frames.AddRange(_robotLogFrames);
+            }
+            else
+            {
+                Point2D ee = KinematicsEngine2Link.Fk(RobotL1, RobotL2, _curJointsRad[0], _curJointsRad[1]);
+                log.Frames.Add(new RobotFrame
+                {
+                    Timestamp = 0.0,
+                    JointAngles = new[] { _curJointsRad[0] * 180.0 / Math.PI, _curJointsRad[1] * 180.0 / Math.PI },
+                    CartesianPos = new[] { ee.X, ee.Y }
+                });
+            }
+
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Export Robot Telemetry",
+                Filter = "CSV (*.csv)|*.csv|JSON (*.json)|*.json",
+                FileName = "robot_telemetry.csv"
+            };
+            if (dlg.ShowDialog(this) == true)
+            {
+                string content = dlg.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? log.ToJson() : log.ToCsv();
+                File.WriteAllText(dlg.FileName, content, Encoding.UTF8);
+                RobotOutput.Text = "Exported " + log.Frames.Count + " telemetry frame(s) to " + dlg.FileName;
+            }
         }
 
         private void OnRobotEStop(object sender, RoutedEventArgs e)
         {
+            _robotAnimTimer.Stop();
             _robotSafety.TriggerEStop();
             _robot2D.TargetReachable = false;
             _robot3D.TargetReachable = false;
@@ -1122,7 +2245,19 @@ namespace Enf.OcsFFT.App.Views
             UpdateRobotPreview();
         }
 
-        // ---------------- Tab 6: Pipeline Drag & Drop (LX-06 Dark Theme + Live Scope) ----------------
+        // ---------------- Tab 6: Visual Pipeline Studio (Move, Inspector, Bezier, Waveform+FFT) ----------------
+
+        private void SeedDefaultPipelineIfEmpty()
+        {
+            if (_pipeline.Nodes.Count > 0) return;
+            AddPipelineNode("Source", 30, 65);
+            AddPipelineNode("LowPassFilter", 240, 65);
+            AddPipelineNode("FeatureExtractor", 450, 65);
+            AddPipelineNode("ChartSink", 660, 65);
+            _pipeline.Edges.Add(new PipelineEdge { SourceId = "n1", TargetId = "n2" });
+            _pipeline.Edges.Add(new PipelineEdge { SourceId = "n2", TargetId = "n3" });
+            _pipeline.Edges.Add(new PipelineEdge { SourceId = "n3", TargetId = "n4" });
+        }
 
         private void OnPaletteMouseMove(object sender, MouseEventArgs e)
         {
@@ -1141,7 +2276,7 @@ namespace Enf.OcsFFT.App.Views
             if (!e.Data.GetDataPresent(DataFormats.StringFormat)) return;
             string kind = e.Data.GetData(DataFormats.StringFormat) as string;
             Point pos = e.GetPosition(PipelineCanvas);
-            AddPipelineNode(kind, Math.Max(10, pos.X - 80), Math.Max(10, pos.Y - 24));
+            AddPipelineNode(kind, Math.Max(10, pos.X - 82), Math.Max(10, pos.Y - 25));
         }
 
         private void PopulateSourceNodeSignal(SignalSourceNode s)
@@ -1158,7 +2293,7 @@ namespace Enf.OcsFFT.App.Views
             s.SampleRateHz = 10000.0;
             var sig = new double[512];
             for (int i = 0; i < sig.Length; i++)
-                sig[i] = Math.Sin(2.0 * Math.PI * 100.0 * i / 10000.0) + 0.6 * Math.Sin(2.0 * Math.PI * 3500.0 * i / 10000.0);
+                sig[i] = Math.Sin(2.0 * Math.PI * 120.0 * i / 10000.0) + 0.65 * Math.Sin(2.0 * Math.PI * 2800.0 * i / 10000.0);
             s.SignalSamples = sig;
         }
 
@@ -1183,7 +2318,79 @@ namespace Enf.OcsFFT.App.Views
             node.X = x;
             node.Y = y;
             _pipeline.Nodes.Add(node);
+            SelectPipeNode(node);
             RedrawPipelineCanvas();
+        }
+
+        private void SelectPipeNode(PipelineNode node)
+        {
+            _selectedPipeNodeId = node != null ? node.Id : null;
+            if (node == null)
+            {
+                PipeSelLabel.Text = "Click a node on canvas to edit/drag";
+                return;
+            }
+            PipeSelLabel.Text = "Selected: " + node.Label + " (" + node.NodeKind + ")";
+            if (node is LowPassFilterNode lpf)
+            {
+                PipeLpfFcBox.Text = lpf.CutoffHz.ToString("0.##", CultureInfo.InvariantCulture);
+                PipeLpfOrderBox.Text = lpf.Order.ToString(CultureInfo.InvariantCulture);
+            }
+        }
+
+        private void OnApplySelectedPipeNode(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(_selectedPipeNodeId)) return;
+            for (int i = 0; i < _pipeline.Nodes.Count; i++)
+            {
+                if (_pipeline.Nodes[i].Id == _selectedPipeNodeId && _pipeline.Nodes[i] is LowPassFilterNode lpf)
+                {
+                    double fc; int ord;
+                    if (double.TryParse(PipeLpfFcBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out fc) && fc > 1)
+                        lpf.CutoffHz = fc;
+                    if (int.TryParse(PipeLpfOrderBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out ord) && ord >= 1)
+                        lpf.Order = Math.Min(8, ord);
+                    lpf.Label = "LPF " + lpf.CutoffHz.ToString("0", CultureInfo.InvariantCulture) + "Hz #" + lpf.Id;
+                    RedrawPipelineCanvas();
+                    OnRunPipeline(sender, e);
+                    return;
+                }
+            }
+        }
+
+        private void OnDeleteSelectedPipeNode(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(_selectedPipeNodeId)) return;
+            _pipeline.Nodes.RemoveAll(n => n.Id == _selectedPipeNodeId);
+            _pipeline.Edges.RemoveAll(ed => ed.SourceId == _selectedPipeNodeId || ed.TargetId == _selectedPipeNodeId);
+            _selectedPipeNodeId = null;
+            PipeSelLabel.Text = "Node removed.";
+            RedrawPipelineCanvas();
+        }
+
+        private void OnPipelineCanvasMouseMove(object sender, MouseEventArgs e)
+        {
+            if (string.IsNullOrEmpty(_draggingPipeNodeId) || e.LeftButton != MouseButtonState.Pressed) return;
+            Point pos = e.GetPosition(PipelineCanvas);
+            for (int i = 0; i < _pipeline.Nodes.Count; i++)
+            {
+                if (_pipeline.Nodes[i].Id == _draggingPipeNodeId)
+                {
+                    _pipeline.Nodes[i].X = Math.Max(4, pos.X - _pipeDragOffset.X);
+                    _pipeline.Nodes[i].Y = Math.Max(4, pos.Y - _pipeDragOffset.Y);
+                    RedrawPipelineCanvas();
+                    break;
+                }
+            }
+        }
+
+        private void OnPipelineCanvasMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!string.IsNullOrEmpty(_draggingPipeNodeId))
+            {
+                _draggingPipeNodeId = null;
+                PipelineCanvas.ReleaseMouseCapture();
+            }
         }
 
         private static Color NodeAccentColor(string kind)
@@ -1197,8 +2404,8 @@ namespace Enf.OcsFFT.App.Views
         private void RedrawPipelineCanvas()
         {
             PipelineCanvas.Children.Clear();
-            double cw = PipelineCanvas.ActualWidth > 40 ? PipelineCanvas.ActualWidth : 700;
-            double ch = PipelineCanvas.ActualHeight > 40 ? PipelineCanvas.ActualHeight : 500;
+            double cw = PipelineCanvas.ActualWidth > 40 ? PipelineCanvas.ActualWidth : 740;
+            double ch = PipelineCanvas.ActualHeight > 40 ? PipelineCanvas.ActualHeight : 420;
             var gridBrush = new SolidColorBrush(Color.FromRgb(30, 41, 59));
             for (double gx = 24; gx < cw; gx += 24)
                 PipelineCanvas.Children.Add(new Line { X1 = gx, Y1 = 0, X2 = gx, Y2 = ch, Stroke = gridBrush, StrokeThickness = 0.6 });
@@ -1214,9 +2421,16 @@ namespace Enf.OcsFFT.App.Views
                 PipelineNode a, b;
                 if (byId.TryGetValue(ed.SourceId, out a) && byId.TryGetValue(ed.TargetId, out b))
                 {
-                    PipelineCanvas.Children.Add(new Line
+                    double x1 = a.X + 164, y1 = a.Y + 25, x2 = b.X, y2 = b.Y + 25;
+                    double dx = Math.Max(40, Math.Abs(x2 - x1) * 0.45);
+                    var seg = new BezierSegment(new Point(x1 + dx, y1), new Point(x2 - dx, y2), new Point(x2, y2), true);
+                    var fig = new PathFigure { StartPoint = new Point(x1, y1) };
+                    fig.Segments.Add(seg);
+                    var geom = new PathGeometry();
+                    geom.Figures.Add(fig);
+                    PipelineCanvas.Children.Add(new System.Windows.Shapes.Path
                     {
-                        X1 = a.X + 164, Y1 = a.Y + 25, X2 = b.X, Y2 = b.Y + 25,
+                        Data = geom,
                         Stroke = new SolidColorBrush(Color.FromRgb(56, 189, 248)),
                         StrokeThickness = 2.4
                     });
@@ -1227,96 +2441,88 @@ namespace Enf.OcsFFT.App.Views
             {
                 PipelineNode n = _pipeline.Nodes[i];
                 Color accent = NodeAccentColor(n.NodeKind);
-                var box = new Border
-                {
-                    Width = 164, Height = 50,
-                    Background = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
-                    BorderBrush = new SolidColorBrush(accent),
-                    BorderThickness = new Thickness(2),
-                    CornerRadius = new CornerRadius(5),
-                    Child = new StackPanel
-                    {
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Children =
-                        {
-                            new TextBlock
-                            {
-                                Text = n.Label, Foreground = Brushes.White,
-                                FontWeight = FontWeights.SemiBold, FontSize = 12,
-                                HorizontalAlignment = HorizontalAlignment.Center
-                            },
-                            new TextBlock
-                            {
-                                Text = n.NodeKind, Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
-                                FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center
-                            }
-                        }
-                    }
-                };
-                Canvas.SetLeft(box, n.X);
-                Canvas.SetTop(box, n.Y);
-                PipelineCanvas.Children.Add(box);
-
+                bool isSel = n.Id == _selectedPipeNodeId;
+                var sp = new StackPanel { Orientation = Orientation.Horizontal };
                 if (n.InputPorts.Length > 0)
                 {
-                    var inPort = new Ellipse
+                    var inBtn = new Button
                     {
-                        Width = 12, Height = 12, Fill = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
-                        Stroke = Brushes.White, StrokeThickness = 1.5, Cursor = Cursors.Hand,
-                        ToolTip = "Click to connect incoming wire to " + n.Label
+                        Content = "IN", Padding = new Thickness(5, 1, 5, 1), Margin = new Thickness(0, 0, 5, 0),
+                        Background = new SolidColorBrush(Color.FromRgb(51, 65, 85)), Foreground = Brushes.White,
+                        Tag = n.Id, FontSize = 10
                     };
-                    string targetId = n.Id;
-                    inPort.MouseLeftButtonDown += delegate
-                    {
-                        if (!string.IsNullOrEmpty(_pendingWireSourceId) && _pendingWireSourceId != targetId)
-                        {
-                            _pipeline.Edges.Add(new PipelineEdge { SourceId = _pendingWireSourceId, TargetId = targetId });
-                            _pendingWireSourceId = null;
-                            RedrawPipelineCanvas();
-                        }
-                    };
-                    Canvas.SetLeft(inPort, n.X - 6);
-                    Canvas.SetTop(inPort, n.Y + 19);
-                    PipelineCanvas.Children.Add(inPort);
+                    inBtn.Click += OnWireInClick;
+                    sp.Children.Add(inBtn);
                 }
-
+                sp.Children.Add(new TextBlock
+                {
+                    Text = n.Label, Foreground = new SolidColorBrush(Color.FromRgb(248, 250, 252)),
+                    FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+                    FontSize = 11, Margin = new Thickness(2, 0, 6, 0)
+                });
                 if (n.OutputPorts.Length > 0)
                 {
-                    bool selected = _pendingWireSourceId == n.Id;
-                    var outPort = new Ellipse
+                    var outBtn = new Button
                     {
-                        Width = 12, Height = 12,
-                        Fill = selected ? Brushes.Gold : new SolidColorBrush(accent),
-                        Stroke = Brushes.White, StrokeThickness = 1.5, Cursor = Cursors.Hand,
-                        ToolTip = "Click to start wire from " + n.Label
+                        Content = "OUT", Padding = new Thickness(5, 1, 5, 1),
+                        Background = new SolidColorBrush(_pendingWireSourceId == n.Id ? Color.FromRgb(234, 179, 8) : accent),
+                        Foreground = Brushes.White, Tag = n.Id, FontSize = 10
                     };
-                    string srcId = n.Id;
-                    outPort.MouseLeftButtonDown += delegate
-                    {
-                        _pendingWireSourceId = srcId;
-                        RedrawPipelineCanvas();
-                    };
-                    Canvas.SetLeft(outPort, n.X + 158);
-                    Canvas.SetTop(outPort, n.Y + 19);
-                    PipelineCanvas.Children.Add(outPort);
+                    outBtn.Click += OnWireOutClick;
+                    sp.Children.Add(outBtn);
                 }
+
+                var card = new Border
+                {
+                    MinWidth = 164, Height = 50, Padding = new Thickness(6), CornerRadius = new CornerRadius(5),
+                    Background = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+                    BorderBrush = new SolidColorBrush(isSel ? Color.FromRgb(250, 204, 21) : accent),
+                    BorderThickness = new Thickness(isSel ? 2.5 : 1.8),
+                    Cursor = Cursors.SizeAll,
+                    Tag = n.Id,
+                    Child = sp
+                };
+                card.MouseLeftButtonDown += (s, ev) =>
+                {
+                    SelectPipeNode(n);
+                    _draggingPipeNodeId = n.Id;
+                    Point p = ev.GetPosition(PipelineCanvas);
+                    _pipeDragOffset = new Point(p.X - n.X, p.Y - n.Y);
+                    PipelineCanvas.CaptureMouse();
+                    RedrawPipelineCanvas();
+                };
+                Canvas.SetLeft(card, n.X);
+                Canvas.SetTop(card, n.Y);
+                PipelineCanvas.Children.Add(card);
+            }
+        }
+
+        private void OnWireOutClick(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button b && b.Tag is string id)
+            {
+                _pendingWireSourceId = id;
+                PipelineOutput.Text = "Wiring started from " + id + " -> click an IN port.";
+                RedrawPipelineCanvas();
+            }
+        }
+
+        private void OnWireInClick(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button b && b.Tag is string targetId && !string.IsNullOrEmpty(_pendingWireSourceId))
+            {
+                if (_pendingWireSourceId != targetId)
+                    _pipeline.Edges.Add(new PipelineEdge { SourceId = _pendingWireSourceId, TargetId = targetId });
+                _pendingWireSourceId = null;
+                RedrawPipelineCanvas();
             }
         }
 
         private async void OnRunPipeline(object sender, RoutedEventArgs e)
         {
-            if (_pipeline.Nodes.Count == 0)
-            {
-                AddPipelineNode("Source", 24, 50);
-                AddPipelineNode("LowPassFilter", 224, 50);
-                AddPipelineNode("FeatureExtractor", 424, 50);
-                AddPipelineNode("ChartSink", 624, 50);
-            }
             for (int i = 0; i < _pipeline.Nodes.Count; i++)
-            {
-                if (_pipeline.Nodes[i] is SignalSourceNode src)
-                    PopulateSourceNodeSignal(src);
-            }
+                if (_pipeline.Nodes[i] is SignalSourceNode src) PopulateSourceNodeSignal(src);
+
             if (_pipeline.Edges.Count == 0 && _pipeline.Nodes.Count > 1)
             {
                 for (int i = 0; i < _pipeline.Nodes.Count - 1; i++)
@@ -1328,14 +2534,60 @@ namespace Enf.OcsFFT.App.Views
             {
                 Dictionary<string, NodeData> res = await _pipeline.ExecuteAsync(CancellationToken.None);
                 var sb = new StringBuilder();
-                sb.AppendLine("Pipeline executed " + res.Count + " nodes ("
-                    + (UseLiveScopeCheck.IsChecked == true ? "Live Scope if active" : "Synthetic") + ").");
+                sb.AppendLine("=== Pipeline Execution OK ===");
+                double[] sourceSamples = null, sinkSamples = null;
+                double fs = 10000.0;
+
                 foreach (KeyValuePair<string, NodeData> kv in res)
                 {
-                    sb.Append("  - ").Append(kv.Key).Append(": samples=").Append(kv.Value.Samples.Length);
-                    if (kv.Value.Features != null)
-                        sb.Append(", rms=").Append(kv.Value.Features.GetValueOrNaN("rms").ToString("0.4", CultureInfo.InvariantCulture));
-                    sb.AppendLine();
+                    if (sourceSamples == null && kv.Value.Samples != null && kv.Value.Samples.Length > 8)
+                    {
+                        sourceSamples = kv.Value.Samples;
+                        fs = kv.Value.SampleRateHz > 0 ? kv.Value.SampleRateHz : fs;
+                    }
+                    if (kv.Value.Samples != null && kv.Value.Samples.Length > 8)
+                    {
+                        sinkSamples = kv.Value.Samples;
+                        if (kv.Value.SampleRateHz > 0) fs = kv.Value.SampleRateHz;
+                    }
+                    sb.AppendLine(kv.Key + ": samples=" + kv.Value.Samples.Length
+                        + (kv.Value.Features != null ? (" | RMS=" + kv.Value.Features.GetValueOrNaN("rms").ToString("0.4", CultureInfo.InvariantCulture)
+                        + ", f_dom=" + kv.Value.Features.GetValueOrNaN("dominant_freq").ToString("0.1", CultureInfo.InvariantCulture) + " Hz") : ""));
+                }
+
+                if (sinkSamples != null && sinkSamples.Length >= 32)
+                {
+                    int tail = Math.Min(256, sinkSamples.Length);
+                    var tx = new double[tail];
+                    var ySrc = new double[tail];
+                    var yOut = new double[tail];
+                    int offset = sinkSamples.Length - tail;
+                    for (int i = 0; i < tail; i++)
+                    {
+                        tx[i] = i * 1000.0 / fs;
+                        yOut[i] = sinkSamples[offset + i];
+                        ySrc[i] = (sourceSamples != null && offset + i < sourceSamples.Length) ? sourceSamples[offset + i] : yOut[i];
+                    }
+                    DrawXyPlot(PipelineWaveCanvas, "Source (Amber) vs Filtered Output (Cyan)", "ms", "Amp",
+                        tx, yOut, Color.FromRgb(56, 189, 248), ySrc, Color.FromRgb(245, 158, 11));
+
+                    int nFft = 512;
+                    while (nFft > sinkSamples.Length && nFft > 64) nFft >>= 1;
+                    var block = new double[nFft];
+                    for (int i = 0; i < nFft; i++)
+                        block[i] = sinkSamples[sinkSamples.Length - nFft + i] * (0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / (nFft - 1)));
+                    var re = new double[nFft / 2 + 1];
+                    var im = new double[nFft / 2 + 1];
+                    FftEngine.RealForward(block, re, im);
+                    var fx = new double[re.Length];
+                    var db = new double[re.Length];
+                    for (int k = 0; k < re.Length; k++)
+                    {
+                        fx[k] = k * fs / nFft;
+                        double mag = Math.Sqrt(re[k] * re[k] + im[k] * im[k]) / (nFft * 0.25);
+                        db[k] = 20.0 * Math.Log10(Math.Max(1e-7, mag));
+                    }
+                    DrawXyPlot(PipelineFftCanvas, "Processed Sink FFT Spectrum", "Hz", "dB", fx, db, Color.FromRgb(168, 85, 247));
                 }
                 PipelineOutput.Text = sb.ToString();
             }
@@ -1345,35 +2597,66 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private void OnTestPipelineCycle(object sender, RoutedEventArgs e)
-        {
-            var g = new PipelineGraph();
-            g.Nodes.Add(new SignalSourceNode { Id = "A", Label = "A" });
-            g.Nodes.Add(new LowPassFilterNode { Id = "B", Label = "B" });
-            g.Edges.Add(new PipelineEdge { SourceId = "A", TargetId = "B" });
-            g.Edges.Add(new PipelineEdge { SourceId = "B", TargetId = "A" });
-            try
-            {
-                g.TopologicalSort();
-            }
-            catch (InvalidOperationException ex)
-            {
-                PipelineOutput.Text = "Cycle guard PASSED:\n" + ex.Message;
-            }
-        }
-
         private void OnExportPipelineJson(object sender, RoutedEventArgs e)
         {
             PipelineOutput.Text = _pipeline.ToJson();
         }
 
+        private void OnImportPipelineJson(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Import Pipeline JSON",
+                Filter = "JSON (*.json)|*.json"
+            };
+            if (dlg.ShowDialog(this) == true)
+            {
+                try
+                {
+                    PipelineGraph g = PipelineGraph.FromJson(File.ReadAllText(dlg.FileName, Encoding.UTF8));
+                    _pipeline.Nodes.Clear();
+                    _pipeline.Edges.Clear();
+                    _pipeline.Nodes.AddRange(g.Nodes);
+                    _pipeline.Edges.AddRange(g.Edges);
+                    RedrawPipelineCanvas();
+                    PipelineOutput.Text = "Imported pipeline (" + _pipeline.Nodes.Count + " nodes, " + _pipeline.Edges.Count + " edges).";
+                }
+                catch (Exception ex)
+                {
+                    PipelineOutput.Text = "Import failed: " + ex.Message;
+                }
+            }
+        }
+
+        private void OnTestPipelineCycle(object sender, RoutedEventArgs e)
+        {
+            var cyc = new PipelineGraph();
+            cyc.Nodes.Add(new LowPassFilterNode { Id = "A" });
+            cyc.Nodes.Add(new LowPassFilterNode { Id = "B" });
+            cyc.Edges.Add(new PipelineEdge { SourceId = "A", TargetId = "B" });
+            cyc.Edges.Add(new PipelineEdge { SourceId = "B", TargetId = "A" });
+            try
+            {
+                cyc.TopologicalSort();
+                PipelineOutput.Text = "UNEXPECTED: cycle not rejected!";
+            }
+            catch (InvalidOperationException ex)
+            {
+                PipelineOutput.Text = "Cycle Guard OK: " + ex.Message;
+            }
+        }
+
         private void OnClearPipeline(object sender, RoutedEventArgs e)
         {
-            _pendingWireSourceId = null;
             _pipeline.Nodes.Clear();
             _pipeline.Edges.Clear();
-            RedrawPipelineCanvas();
-            PipelineOutput.Text = "";
+            _pendingWireSourceId = null;
+            _selectedPipeNodeId = null;
+            _nodeSeq = 0;
+            PipelineCanvas.Children.Clear();
+            PipelineWaveCanvas.Children.Clear();
+            PipelineFftCanvas.Children.Clear();
+            PipelineOutput.Text = "Cleared.";
         }
     }
 }

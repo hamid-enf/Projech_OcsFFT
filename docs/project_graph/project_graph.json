@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 675,
       "text_files": 667,
-      "lines": 326213,
+      "lines": 327829,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -307,9 +307,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 79,
-        "cs_lines": 84709,
+        "cs_lines": 85992,
         "xaml_files": 49,
-        "xaml_lines": 12191,
+        "xaml_lines": 12524,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -735,7 +735,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs",
-            "lines": 1379,
+            "lines": 2662,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "LabExpansionHubWindow"
@@ -9290,7 +9290,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 79,
-        "cs_lines": 84709,
+        "cs_lines": 85992,
         "lang_version": [
           "7.3"
         ],
@@ -9629,7 +9629,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 53,
-        "lines": 74754,
+        "lines": 76037,
         "public_types": 61
       },
       {
@@ -10645,5 +10645,5 @@
     "nodes": 137,
     "edges": 154
   },
-  "content_hash": "f625361d285f71ce978053ebd2b5539b6f95dccc2ba2b65aa783e31e3d28dba6"
+  "content_hash": "477dbf9580c8d330a686f09da4131389eba594c723085e378953b3f1a3b041ab"
 }
