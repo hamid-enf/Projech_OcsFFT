@@ -61,8 +61,8 @@ namespace Enf.OcsFFT.Core.Robotics
 
     public sealed class RobotSafetyProfile
     {
-        public double[] JointMinDeg = { -160.0, -150.0 };
-        public double[] JointMaxDeg = { 160.0, 150.0 };
+        public double[] JointMinDeg = { -180.0, -155.0 };
+        public double[] JointMaxDeg = { 180.0, 155.0 };
         public double[] MaxVelocityDegPerSec = { 180.0, 180.0 };
         public double MaxCurrentA = 0.0; // LOCKED until physical hardware driver exists
         public bool EStopActive;
@@ -120,7 +120,9 @@ namespace Enf.OcsFFT.Core.Robotics
                 }
                 if (currentDeg != null && j < currentDeg.Length && dt > 0.0 && j < MaxVelocityDegPerSec.Length)
                 {
-                    double vel = Math.Abs(targetDeg[j] - currentDeg[j]) / dt;
+                    double diff = Math.Abs(targetDeg[j] - currentDeg[j]) % 360.0;
+                    if (diff > 180.0) diff = 360.0 - diff;
+                    double vel = diff / dt;
                     if (vel > MaxVelocityDegPerSec[j] + 1e-6)
                     {
                         return new SafetyCheckResult

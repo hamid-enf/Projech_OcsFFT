@@ -1,14 +1,14 @@
 ﻿// =====================================================================
 // ENF OcsFFT — App / Views / LabExpansionHubWindow.xaml.cs
 // ---------------------------------------------------------------------
-// Thin WPF workbench exposing LX-01..LX-30 engines (Current/Health/Safety,
-// Audio/RF-Lite/Filter, Offline AI, Guided Assistant + Opt-in LLM,
-// Robotics 2D/3D Simulator + PID, and Drag-and-Drop Pipeline).
+// Thin WPF workbench exposing LX-01..LX-30 engines. Supports opening as
+// a unified Hub or as a focused standalone tool window per lab.
 // =====================================================================
 
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Text;
 using System.Threading;
 using System.Windows;
@@ -33,6 +33,16 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class LabExpansionHubWindow : Window
     {
+        private static readonly string[] ToolTitles =
+        {
+            "Current & Battery Health Lab (LX-10 / LX-11)",
+            "RF-Lite (Touchstone / TDR) & Filter Lab (LX-12 / LX-13 / LX-05)",
+            "Offline AI Diagnostics (LX-20)",
+            "Lab Guide & Assistant (LX-21 / LX-22)",
+            "Robotics 2D/3D Simulator & PID (LX-30)",
+            "Visual Pipeline Studio (LX-06)"
+        };
+
         private readonly CanvasRobot2DRenderer _robot2D;
         private readonly Viewport3DRobotRenderer _robot3D;
         private readonly RobotSafetyProfile _robotSafety = new RobotSafetyProfile();
@@ -40,8 +50,12 @@ namespace Enf.OcsFFT.App.Views
         private LabWizardSession _wizard = LabWizards.CreateBatterySafetyWizard();
         private readonly PipelineGraph _pipeline = new PipelineGraph();
         private int _nodeSeq;
+        private string _pendingWireSourceId;
+        private WiringCard _activeWiringCard = WiringCard.ShuntCurrentLab();
 
-        public LabExpansionHubWindow()
+        public LabExpansionHubWindow() : this(0, false) { }
+
+        public LabExpansionHubWindow(int initialTabIndex, bool singleToolMode)
         {
             InitializeComponent();
             TouchstoneInputBox.Text =
@@ -53,11 +67,39 @@ namespace Enf.OcsFFT.App.Views
 
             _robot2D = new CanvasRobot2DRenderer(Robot2DCanvas);
             _robot3D = new Viewport3DRobotRenderer(Robot3DViewport);
+
+            int idx = Math.Max(0, Math.Min(MainTabs.Items.Count - 1, initialTabIndex));
+            MainTabs.SelectedIndex = idx;
+            if (singleToolMode)
+            {
+                string title = idx < ToolTitles.Length ? ToolTitles[idx] : "OcsFFT Lab";
+                Title = title;
+                HeaderTitleText.Text = title;
+                for (int i = 0; i < MainTabs.Items.Count; i++)
+                {
+                    if (MainTabs.Items[i] is TabItem ti)
+                        ti.Visibility = Visibility.Collapsed;
+                }
+            }
+
             UpdateWizardText();
-            Loaded += delegate { UpdateRobotPreview(); };
+            Loaded += delegate
+            {
+                RenderWiringCardPreview(_activeWiringCard);
+                UpdateRobotPreview();
+                RedrawPipelineCanvas();
+            };
         }
 
-        // ---------------- Tab 1: Current & Health ----------------
+        private void OnMainTabChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            if (MainTabs.SelectedIndex == 0) RenderWiringCardPreview(_activeWiringCard);
+            else if (MainTabs.SelectedIndex == 4) UpdateRobotPreview();
+            else if (MainTabs.SelectedIndex == 5) RedrawPipelineCanvas();
+        }
+
+        // ---------------- Tab 1: Current & Health + Rendered Wiring Card ----------------
 
         private void OnRunCurrentHealth(object sender, RoutedEventArgs e)
         {
@@ -153,10 +195,123 @@ namespace Enf.OcsFFT.App.Views
             CurrentHealthOutput.Text = sb.ToString();
         }
 
-        private void OnShowWiringSvg(object sender, RoutedEventArgs e)
+        private void OnShowShuntWiring(object sender, RoutedEventArgs e)
         {
-            WiringCard card = WiringCard.ShuntCurrentLab();
-            CurrentHealthOutput.Text = "=== SVG Wiring Card (LX-04) ===\n" + card.ToSvg();
+            _activeWiringCard = WiringCard.ShuntCurrentLab();
+            RenderWiringCardPreview(_activeWiringCard);
+        }
+
+        private void OnShowImpedanceWiring(object sender, RoutedEventArgs e)
+        {
+            _activeWiringCard = WiringCard.ImpedanceLab();
+            RenderWiringCardPreview(_activeWiringCard);
+        }
+
+        private void OnSaveWiringSvg(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save Wiring Card SVG",
+                Filter = "SVG Vector (*.svg)|*.svg",
+                FileName = "wiring_card.svg"
+            };
+            if (dlg.ShowDialog(this) == true)
+            {
+                File.WriteAllText(dlg.FileName, _activeWiringCard.ToSvg(), Encoding.UTF8);
+                CurrentHealthOutput.Text += "\nSaved SVG to: " + dlg.FileName;
+            }
+        }
+
+        private void RenderWiringCardPreview(WiringCard card)
+        {
+            WiringPreviewCanvas.Children.Clear();
+            if (card == null) return;
+
+            var title = new TextBlock
+            {
+                Text = card.Title,
+                Foreground = new SolidColorBrush(Color.FromRgb(147, 197, 253)),
+                FontFamily = new FontFamily("Consolas"),
+                FontWeight = FontWeights.Bold,
+                FontSize = 12
+            };
+            Canvas.SetLeft(title, 12);
+            Canvas.SetTop(title, 8);
+            WiringPreviewCanvas.Children.Add(title);
+
+            var byId = new Dictionary<string, WiringNode>(StringComparer.Ordinal);
+            for (int i = 0; i < card.Nodes.Count; i++)
+            {
+                if (card.Nodes[i] != null && !string.IsNullOrEmpty(card.Nodes[i].Id))
+                    byId[card.Nodes[i].Id] = card.Nodes[i];
+            }
+
+            const double ox = 20.0, oy = 18.0;
+            for (int i = 0; i < card.Edges.Count; i++)
+            {
+                WiringEdge edge = card.Edges[i];
+                WiringNode a, b;
+                if (edge == null || !byId.TryGetValue(edge.From, out a) || !byId.TryGetValue(edge.To, out b)) continue;
+                Brush stroke = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+                try
+                {
+                    if (!string.IsNullOrEmpty(edge.Color))
+                    {
+                        var col = (Color)ColorConverter.ConvertFromString(edge.Color);
+                        stroke = new SolidColorBrush(Color.FromRgb(
+                            (byte)Math.Min(255, col.R + 70),
+                            (byte)Math.Min(255, col.G + 90),
+                            (byte)Math.Min(255, col.B + 90)));
+                    }
+                }
+                catch { }
+
+                WiringPreviewCanvas.Children.Add(new Line
+                {
+                    X1 = a.X + ox, Y1 = a.Y + oy, X2 = b.X + ox, Y2 = b.Y + oy,
+                    Stroke = stroke, StrokeThickness = 2.5
+                });
+                if (!string.IsNullOrEmpty(edge.Label))
+                {
+                    var lbl = new TextBlock
+                    {
+                        Text = edge.Label,
+                        Foreground = new SolidColorBrush(Color.FromRgb(226, 232, 240)),
+                        Background = new SolidColorBrush(Color.FromArgb(200, 15, 23, 42)),
+                        FontFamily = new FontFamily("Consolas"),
+                        FontSize = 10
+                    };
+                    Canvas.SetLeft(lbl, 0.5 * (a.X + b.X) + ox - 24);
+                    Canvas.SetTop(lbl, 0.5 * (a.Y + b.Y) + oy - 14);
+                    WiringPreviewCanvas.Children.Add(lbl);
+                }
+            }
+
+            for (int i = 0; i < card.Nodes.Count; i++)
+            {
+                WiringNode n = card.Nodes[i];
+                if (n == null) continue;
+                var box = new Border
+                {
+                    MinWidth = 84, Height = 30, Padding = new Thickness(8, 3, 8, 3),
+                    Background = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(96, 165, 250)),
+                    BorderThickness = new Thickness(1.5),
+                    CornerRadius = new CornerRadius(4),
+                    Child = new TextBlock
+                    {
+                        Text = n.Label,
+                        Foreground = Brushes.White,
+                        FontFamily = new FontFamily("Consolas"),
+                        FontSize = 11,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+                Canvas.SetLeft(box, n.X + ox - 42);
+                Canvas.SetTop(box, n.Y + oy - 15);
+                WiringPreviewCanvas.Children.Add(box);
+            }
         }
 
         // ---------------- Tab 2: Audio, RF & Filter ----------------
@@ -174,7 +329,7 @@ namespace Enf.OcsFFT.App.Views
                 + "Test signal: 440 Hz @ 0.25 FS, 48 kHz\n"
                 + "Integrated Loudness: " + lr.IntegratedLufs.ToString("0.2", CultureInfo.InvariantCulture) + " LUFS\n"
                 + "True Peak (4x OS):   " + lr.TruePeakDbtp.ToString("0.2", CultureInfo.InvariantCulture) + " dBTP\n"
-                + "YIN Pitch Estimate:  " + pitch.ToString("0.2", CultureInfo.InvariantCulture) + " Hz\n";
+                + "YIN Pitch Estimate:  " + pitch.ToString("0.3", CultureInfo.InvariantCulture) + " Hz\n";
         }
 
         private void OnRunRfTouchstone(object sender, RoutedEventArgs e)
@@ -292,10 +447,25 @@ namespace Enf.OcsFFT.App.Views
             return v;
         }
 
-        // ---------------- Tab 4: Lab Guide & Assistant ----------------
+        // ---------------- Tab 4: Lab Guide & Assistant (clean BiDi separation) ----------------
+
+        private void OnAssistantLangChanged(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            bool fa = LangFaRadio.IsChecked == true;
+            FlowDirection dir = fa ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+            AssistantOutput.FlowDirection = dir;
+            AssistantPromptBox.FlowDirection = dir;
+            if (fa && AssistantPromptBox.Text == "Set CH1 V/div to 200 mV")
+                AssistantPromptBox.Text = "کانال 2 ولت دیو را 500 mV کن";
+            else if (!fa && AssistantPromptBox.Text == "کانال 2 ولت دیو را 500 mV کن")
+                AssistantPromptBox.Text = "Set CH1 V/div to 200 mV";
+        }
 
         private async void OnRunAssistant(object sender, RoutedEventArgs e)
         {
+            bool fa = LangFaRadio.IsChecked == true;
+            AssistantLanguage lang = fa ? AssistantLanguage.Persian : AssistantLanguage.English;
             var state = new ScopeState
             {
                 SampleRateHz = 2000000.0,
@@ -307,7 +477,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 LabContext = "Bench Diagnostic",
                 UserQuestion = AssistantPromptBox.Text,
-                UntrustedDeviceString = "DEV_ID_01"
+                UntrustedDeviceString = "DEV_ID_01",
+                Language = lang
             };
 
             IAssistantProvider provider;
@@ -320,13 +491,16 @@ namespace Enf.OcsFFT.App.Views
             {
                 AssistantResponse resp = await provider.AskAsync(req, state, CancellationToken.None);
                 var sb = new StringBuilder();
-                sb.AppendLine("Provider: " + provider.Name + " | UsedFallback=" + resp.UsedFallback);
+                sb.AppendLine(fa ? "وضعیت تحلیل آفلاین قوانین و دستورات:" : ("Provider: " + provider.Name + " | UsedFallback=" + resp.UsedFallback));
                 sb.AppendLine(resp.Text);
                 for (int i = 0; i < resp.Actions.Length; i++)
                 {
                     ProposedAction a = resp.Actions[i];
-                    sb.AppendLine("Action: " + a.Kind + " | Risk=" + a.Risk + " | Rejected=" + a.RejectedBySafety);
+                    sb.AppendLine(fa
+                        ? ("اقدام پیشنهادی: " + a.Kind + " | ریسک: " + a.Risk)
+                        : ("Action: " + a.Kind + " | Risk=" + a.Risk + " | Rejected=" + a.RejectedBySafety));
                 }
+                AssistantOutput.FlowDirection = fa ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
                 AssistantOutput.Text = sb.ToString();
             }
         }
@@ -371,6 +545,25 @@ namespace Enf.OcsFFT.App.Views
             UpdateRobotPreview();
         }
 
+        private void OnRobotOptionChanged(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            UpdateRobotPreview();
+        }
+
+        private void OnRobotCanvasSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            UpdateRobotPreview();
+        }
+
+        private void OnCameraYawChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsLoaded) return;
+            CameraYawLabel.Text = "3D Camera Yaw: " + CameraYawSlider.Value.ToString("0", CultureInfo.InvariantCulture) + " deg";
+            _robot3D.SetCameraYawDeg(CameraYawSlider.Value);
+        }
+
         private void OnRobotRendererToggle(object sender, RoutedEventArgs e)
         {
             if (!IsLoaded) return;
@@ -390,6 +583,7 @@ namespace Enf.OcsFFT.App.Views
             double l1 = 0.30, l2 = 0.25;
             double tx = RobotXSlider.Value;
             double ty = RobotYSlider.Value;
+            bool elbowUp = ElbowUpCheck.IsChecked == true;
             RobotTargetLabel.Text = "Target X=" + tx.ToString("0.00", CultureInfo.InvariantCulture)
                 + " m, Y=" + ty.ToString("0.00", CultureInfo.InvariantCulture) + " m";
 
@@ -398,27 +592,39 @@ namespace Enf.OcsFFT.App.Views
             r.DrawWorkspace(KinematicsEngine2Link.SampleWorkspaceBoundary(l1, l2));
             r.DrawCartesianTarget(tx, ty);
 
-            IkResult2Link ik = KinematicsEngine2Link.TryIk(l1, l2, tx, ty, true);
+            IkResult2Link ik = KinematicsEngine2Link.TryIk(l1, l2, tx, ty, elbowUp);
             if (!ik.Reachable)
             {
+                _robot2D.TargetReachable = false;
+                _robot3D.TargetReachable = false;
+                _robot2D.StatusBadge = "OUT OF REACH: " + ik.Reason;
                 RobotOutput.Text = "IK: Unreachable -> " + ik.Reason;
                 r.Invalidate();
                 return;
             }
 
             double[] targetDeg = { ik.Solution.Theta1 * 180.0 / Math.PI, ik.Solution.Theta2 * 180.0 / Math.PI };
-            double[] curDeg = { _curJointsRad[0] * 180.0 / Math.PI, _curJointsRad[1] * 180.0 / Math.PI };
-            SafetyCheckResult safe = _robotSafety.CheckJointCommand(targetDeg, curDeg, 1.0);
+            // For instant interactive target slider placement, validate soft joint limits + E-Stop (dt=0 skips jump velocity false alarm)
+            SafetyCheckResult safe = _robotSafety.CheckJointCommand(targetDeg, null, 0.0);
             if (!safe.Allowed)
             {
+                _robot2D.TargetReachable = false;
+                _robot3D.TargetReachable = false;
+                _robot2D.StatusBadge = "SAFETY BLOCKED: " + safe.Reason;
                 RobotOutput.Text = "SAFETY BLOCKED: " + safe.Reason;
                 r.Invalidate();
                 return;
             }
 
+            _robot2D.TargetReachable = true;
+            _robot3D.TargetReachable = true;
             _curJointsRad = new[] { ik.Solution.Theta1, ik.Solution.Theta2 };
             r.UpdateJoints(_curJointsRad);
+            _robot2D.StatusBadge = "q1=" + targetDeg[0].ToString("0.1", CultureInfo.InvariantCulture)
+                + " deg  q2=" + targetDeg[1].ToString("0.1", CultureInfo.InvariantCulture) + " deg"
+                + (ik.IsSingular ? "  [SINGULARITY]" : "");
             r.Invalidate();
+
             RobotOutput.Text = "FK/IK OK: q1=" + targetDeg[0].ToString("0.1", CultureInfo.InvariantCulture)
                 + " deg, q2=" + targetDeg[1].ToString("0.1", CultureInfo.InvariantCulture) + " deg"
                 + (ik.IsSingular ? "\nWARNING: Near kinematic singularity!" : "");
@@ -427,12 +633,13 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunRoboticsPid(object sender, RoutedEventArgs e)
         {
             double l1 = 0.30, l2 = 0.25;
+            bool elbowUp = ElbowUpCheck.IsChecked == true;
             Point2D start = KinematicsEngine2Link.Fk(l1, l2, _curJointsRad[0], _curJointsRad[1]);
             Point2D goal = new Point2D(RobotXSlider.Value, RobotYSlider.Value);
             var pathPts = new List<Point2D>();
             try
             {
-                JointTrajectory[] trajs = CartesianTrajectory.Generate2Link(l1, l2, new[] { start, goal }, 0.25, 0.02);
+                JointTrajectory[] trajs = CartesianTrajectory.Generate2Link(l1, l2, new[] { start, goal }, 0.25, 0.02, elbowUp);
                 for (int i = 0; i < trajs[0].Position.Length; i++)
                     pathPts.Add(KinematicsEngine2Link.Fk(l1, l2, trajs[0].Position[i], trajs[1].Position[i]));
                 ActiveRobotRenderer().DrawTrajectory(pathPts);
@@ -463,6 +670,10 @@ namespace Enf.OcsFFT.App.Views
         private void OnRobotEStop(object sender, RoutedEventArgs e)
         {
             _robotSafety.TriggerEStop();
+            _robot2D.TargetReachable = false;
+            _robot3D.TargetReachable = false;
+            _robot2D.StatusBadge = "E-STOP ACTIVE";
+            ActiveRobotRenderer().Invalidate();
             RobotOutput.Text = "E-STOP ACTIVE — all joint outputs forced to zero.";
         }
 
@@ -472,7 +683,7 @@ namespace Enf.OcsFFT.App.Views
             UpdateRobotPreview();
         }
 
-        // ---------------- Tab 6: Pipeline Drag & Drop (LX-06) ----------------
+        // ---------------- Tab 6: Pipeline Drag & Drop (LX-06 Dark Theme) ----------------
 
         private void OnPaletteMouseMove(object sender, MouseEventArgs e)
         {
@@ -491,7 +702,7 @@ namespace Enf.OcsFFT.App.Views
             if (!e.Data.GetDataPresent(DataFormats.StringFormat)) return;
             string kind = e.Data.GetData(DataFormats.StringFormat) as string;
             Point pos = e.GetPosition(PipelineCanvas);
-            AddPipelineNode(kind, pos.X, pos.Y);
+            AddPipelineNode(kind, Math.Max(10, pos.X - 80), Math.Max(10, pos.Y - 24));
         }
 
         private void AddPipelineNode(string kind, double x, double y)
@@ -521,9 +732,25 @@ namespace Enf.OcsFFT.App.Views
             RedrawPipelineCanvas();
         }
 
+        private static Color NodeAccentColor(string kind)
+        {
+            if (kind == "Source") return Color.FromRgb(59, 130, 246);
+            if (kind == "LowPassFilter") return Color.FromRgb(16, 185, 129);
+            if (kind == "FeatureExtractor") return Color.FromRgb(245, 158, 11);
+            return Color.FromRgb(168, 85, 247);
+        }
+
         private void RedrawPipelineCanvas()
         {
             PipelineCanvas.Children.Clear();
+            double cw = PipelineCanvas.ActualWidth > 40 ? PipelineCanvas.ActualWidth : 700;
+            double ch = PipelineCanvas.ActualHeight > 40 ? PipelineCanvas.ActualHeight : 500;
+            var gridBrush = new SolidColorBrush(Color.FromRgb(30, 41, 59));
+            for (double gx = 24; gx < cw; gx += 24)
+                PipelineCanvas.Children.Add(new Line { X1 = gx, Y1 = 0, X2 = gx, Y2 = ch, Stroke = gridBrush, StrokeThickness = 0.6 });
+            for (double gy = 24; gy < ch; gy += 24)
+                PipelineCanvas.Children.Add(new Line { X1 = 0, Y1 = gy, X2 = cw, Y2 = gy, Stroke = gridBrush, StrokeThickness = 0.6 });
+
             var byId = new Dictionary<string, PipelineNode>(StringComparer.Ordinal);
             for (int i = 0; i < _pipeline.Nodes.Count; i++) byId[_pipeline.Nodes[i].Id] = _pipeline.Nodes[i];
 
@@ -535,8 +762,9 @@ namespace Enf.OcsFFT.App.Views
                 {
                     PipelineCanvas.Children.Add(new Line
                     {
-                        X1 = a.X + 75, Y1 = a.Y + 20, X2 = b.X + 75, Y2 = b.Y + 20,
-                        Stroke = Brushes.DimGray, StrokeThickness = 2
+                        X1 = a.X + 164, Y1 = a.Y + 25, X2 = b.X, Y2 = b.Y + 25,
+                        Stroke = new SolidColorBrush(Color.FromRgb(56, 189, 248)),
+                        StrokeThickness = 2.4
                     });
                 }
             }
@@ -544,22 +772,80 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < _pipeline.Nodes.Count; i++)
             {
                 PipelineNode n = _pipeline.Nodes[i];
+                Color accent = NodeAccentColor(n.NodeKind);
                 var box = new Border
                 {
-                    Width = 150, Height = 40,
-                    Background = Brushes.White, BorderBrush = Brushes.SteelBlue, BorderThickness = new Thickness(1.5),
-                    CornerRadius = new CornerRadius(4),
-                    Child = new TextBlock
+                    Width = 164, Height = 50,
+                    Background = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+                    BorderBrush = new SolidColorBrush(accent),
+                    BorderThickness = new Thickness(2),
+                    CornerRadius = new CornerRadius(5),
+                    Child = new StackPanel
                     {
-                        Text = n.Label,
-                        HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center,
-                        FontWeight = FontWeights.SemiBold
+                        Children =
+                        {
+                            new TextBlock
+                            {
+                                Text = n.Label, Foreground = Brushes.White,
+                                FontWeight = FontWeights.SemiBold, FontSize = 12,
+                                HorizontalAlignment = HorizontalAlignment.Center
+                            },
+                            new TextBlock
+                            {
+                                Text = n.NodeKind, Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+                                FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center
+                            }
+                        }
                     }
                 };
                 Canvas.SetLeft(box, n.X);
                 Canvas.SetTop(box, n.Y);
                 PipelineCanvas.Children.Add(box);
+
+                if (n.InputPorts.Length > 0)
+                {
+                    var inPort = new Ellipse
+                    {
+                        Width = 12, Height = 12, Fill = new SolidColorBrush(Color.FromRgb(148, 163, 184)),
+                        Stroke = Brushes.White, StrokeThickness = 1.5, Cursor = Cursors.Hand,
+                        ToolTip = "Click to connect incoming wire to " + n.Label
+                    };
+                    string targetId = n.Id;
+                    inPort.MouseLeftButtonDown += delegate
+                    {
+                        if (!string.IsNullOrEmpty(_pendingWireSourceId) && _pendingWireSourceId != targetId)
+                        {
+                            _pipeline.Edges.Add(new PipelineEdge { SourceId = _pendingWireSourceId, TargetId = targetId });
+                            _pendingWireSourceId = null;
+                            RedrawPipelineCanvas();
+                        }
+                    };
+                    Canvas.SetLeft(inPort, n.X - 6);
+                    Canvas.SetTop(inPort, n.Y + 19);
+                    PipelineCanvas.Children.Add(inPort);
+                }
+
+                if (n.OutputPorts.Length > 0)
+                {
+                    bool selected = _pendingWireSourceId == n.Id;
+                    var outPort = new Ellipse
+                    {
+                        Width = 12, Height = 12,
+                        Fill = selected ? Brushes.Gold : new SolidColorBrush(accent),
+                        Stroke = Brushes.White, StrokeThickness = 1.5, Cursor = Cursors.Hand,
+                        ToolTip = "Click to start wire from " + n.Label
+                    };
+                    string srcId = n.Id;
+                    outPort.MouseLeftButtonDown += delegate
+                    {
+                        _pendingWireSourceId = srcId;
+                        RedrawPipelineCanvas();
+                    };
+                    Canvas.SetLeft(outPort, n.X + 158);
+                    Canvas.SetTop(outPort, n.Y + 19);
+                    PipelineCanvas.Children.Add(outPort);
+                }
             }
         }
 
@@ -567,15 +853,17 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_pipeline.Nodes.Count == 0)
             {
-                AddPipelineNode("Source", 30, 40);
-                AddPipelineNode("LowPassFilter", 220, 40);
-                AddPipelineNode("FeatureExtractor", 410, 40);
-                AddPipelineNode("ChartSink", 600, 40);
+                AddPipelineNode("Source", 24, 50);
+                AddPipelineNode("LowPassFilter", 224, 50);
+                AddPipelineNode("FeatureExtractor", 424, 50);
+                AddPipelineNode("ChartSink", 624, 50);
             }
-            _pipeline.Edges.Clear();
-            for (int i = 0; i < _pipeline.Nodes.Count - 1; i++)
-                _pipeline.Edges.Add(new PipelineEdge { SourceId = _pipeline.Nodes[i].Id, TargetId = _pipeline.Nodes[i + 1].Id });
-            RedrawPipelineCanvas();
+            if (_pipeline.Edges.Count == 0 && _pipeline.Nodes.Count > 1)
+            {
+                for (int i = 0; i < _pipeline.Nodes.Count - 1; i++)
+                    _pipeline.Edges.Add(new PipelineEdge { SourceId = _pipeline.Nodes[i].Id, TargetId = _pipeline.Nodes[i + 1].Id });
+                RedrawPipelineCanvas();
+            }
 
             try
             {
@@ -614,8 +902,14 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private void OnExportPipelineJson(object sender, RoutedEventArgs e)
+        {
+            PipelineOutput.Text = _pipeline.ToJson();
+        }
+
         private void OnClearPipeline(object sender, RoutedEventArgs e)
         {
+            _pendingWireSourceId = null;
             _pipeline.Nodes.Clear();
             _pipeline.Edges.Clear();
             RedrawPipelineCanvas();

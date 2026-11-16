@@ -224,9 +224,9 @@ namespace Enf.OcsFFT.Core.Rf
 
             FftEngine.Inverse(re, im);
 
-            // Step response by cumulative sum of normalized impulse response
-            // Scaling: FftEngine.Inverse divides by N; multiplying by nFft / winSum preserves DC step gain
-            double scale = winSum > 0.0 ? ((double)nFft / winSum) : 1.0;
+            // Step response by cumulative sum of windowed impulse response.
+            // FftEngine.Inverse applies 1/N so sum(re) == weighted[0] / 2*...; starting from negative-time half-lobe [-nFft/4 .. -1]
+            // captures the first half of the zero-time reflection impulse without distorting step gain.
             double dfUniform = fMax / (nPos - 1);
             double dt = 1.0 / (nFft * dfUniform);
             double vp = velocityFactor * SpeedOfLight;
@@ -238,9 +238,14 @@ namespace Enf.OcsFFT.Core.Rf
             var zArr = new double[outLen];
 
             double cum = 0.0;
+            int preStart = Math.Max(outLen, nFft - (nFft / 4));
+            for (int i = preStart; i < nFft; i++)
+            {
+                cum += re[i];
+            }
             for (int i = 0; i < outLen; i++)
             {
-                cum += re[i] * scale;
+                cum += re[i];
                 double g = Math.Max(-0.999, Math.Min(0.999, cum));
                 tArr[i] = i * dt;
                 dArr[i] = 0.5 * tArr[i] * vp;

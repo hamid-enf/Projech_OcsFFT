@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (77 files, 82,943 lines)
+### OcsFFT.App (79 files, 84,249 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -27,7 +27,8 @@ here it is not tracked by git.
 | OcsFFT.App/Dialogs/SettingsDialog.xaml.cs | 218 | SettingsDialog |
 | OcsFFT.App/LanguageHelper.cs | 46 | LanguageHelper |
 | OcsFFT.App/Loc.cs | 30 | Loc |
-| OcsFFT.App/MainWindow.xaml.cs | 1,858 | MainWindow |
+| OcsFFT.App/MainWindow.xaml.cs | 1,881 | MainWindow |
+| OcsFFT.App/Robotics/WpfRobotRenderers.cs | 361 | CanvasRobot2DRenderer, Viewport3DRobotRenderer |
 | OcsFFT.App/SciChartRuntimeLicense.cs | 176 | SciChartRuntimeLicense |
 | OcsFFT.App/SelfTest/NativeChartingTests.cs | 1,915 | NativeChartingTests |
 | OcsFFT.App/Services/BoardSession.cs | 521 | BoardSession |
@@ -63,9 +64,10 @@ here it is not tracked by git.
 | OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 262 | FilterDesignerWindow |
 | OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 304 | FraAnalyzerWindow |
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 476 | ImpedanceAnalyzerWindow |
+| OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | 919 | LabExpansionHubWindow |
 | OcsFFT.App/Views/LabPlayerWindow.xaml.cs | 432 | LabPlayerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 57 | LogicAnalyzerWindow |
-| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 11,652 | DecodeRowItem, LogicAnalyzerWindow |
+| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 11,655 | DecodeRowItem, LogicAnalyzerWindow |
 | OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,536 | MeasurementSuiteWindow |
 | OcsFFT.App/Views/MixedSignalWindow.NativeTime.cs | 100 | MixedSignalWindow |
 | OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 3,893 | MixedSignalWindow |
@@ -160,11 +162,21 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (425 files, 180,475 lines)
+### OcsFFT.Core (443 files, 185,090 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
+| OcsFFT.Core/Analytics/AnalyticsModels.cs | 178 | AnalyticsHelpers, Diagnosis, IFaultModel, ModelCard, ModelMismatchException |
+| OcsFFT.Core/Analytics/KnnModel.cs | 189 | KnnModel |
+| OcsFFT.Core/Analytics/LogisticRegressionModel.cs | 239 | LogisticRegressionModel |
+| OcsFFT.Core/Analytics/MahalanobisModel.cs | 201 | MahalanobisModel |
+| OcsFFT.Core/Analytics/ModelEvaluator.cs | 234 | CvResult, DriftDetector, ModelEvaluator, RocCurve |
+| OcsFFT.Core/Analytics/PcaModel.cs | 289 | PcaModel |
 | OcsFFT.Core/AppPaths.cs | 147 | AppPaths |
+| OcsFFT.Core/Assistant/AssistantBridge.cs | 390 | ApiKeyVault, AssistantAuditEntry, AssistantRequest, AssistantResponse, HttpLlmProvider, IAssistantProvider, ... |
+| OcsFFT.Core/Assistant/IntentParser.cs | 224 | Intent, IntentKind, IntentParser |
+| OcsFFT.Core/Assistant/LabWizard.cs | 139 | LabWizardSession, LabWizards, WizardStep |
+| OcsFFT.Core/Assistant/RuleEngine.cs | 386 | AssistantLanguage, LabRule, RuleEngine, RuleResult, RuleSeverity, ScopeChannelState, ... |
 | OcsFFT.Core/Audio/AudioAnalysis.cs | 281 | AudioWeighting, OctaveAnalysis, OctaveBand, OctaveResult, SoundWeighting |
 | OcsFFT.Core/Audio/LoudnessMeter.cs | 438 | LoudnessMeter, LoudnessResult |
 | OcsFFT.Core/Audio/RoomAcoustics.cs | 196 | RoomAcoustics, RoomAcousticsResult |
@@ -282,6 +294,7 @@ here it is not tracked by git.
 | OcsFFT.Core/FrameDashboard.cs | 308 | FrameDashboard |
 | OcsFFT.Core/Health/BaselineJson.cs | 167 | BaselineJson |
 | OcsFFT.Core/Health/BatteryMetrics.cs | 92 | BatteryMetrics, OpenCircuitResult |
+| OcsFFT.Core/Health/BusHealthMetrics.cs | 115 | BusHealthMetrics, CanSessionStats, CrossWindowEventBus, NavigationRequest |
 | OcsFFT.Core/Health/DiodeMetrics.cs | 194 | DiodeIVCurve, DiodeMetrics |
 | OcsFFT.Core/Health/HealthEvaluator.cs | 411 | HealthEvaluator |
 | OcsFFT.Core/Health/HealthModels.cs | 127 | Baseline, BaselineConditions, Evidence, FeatureStat, HealthEvalOptions, HealthQualityContext, ... |
@@ -298,6 +311,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Motor/OrderWaterfall.cs | 186 | OrderWaterfall, OrderWaterfallResult, WaterfallBlock |
 | OcsFFT.Core/NumericGuard.cs | 61 | NumericGuard |
 | OcsFFT.Core/Performance.cs | 241 | HardwareCapabilities, PerformanceProfile, ProcessMemory |
+| OcsFFT.Core/Pipeline/PipelineGraph.cs | 371 | ChartSinkNode, FeatureExtractNode, LowPassFilterNode, NodeData, PipelineEdge, PipelineGraph, ... |
 | OcsFFT.Core/Power/CurrentAnalysis.cs | 558 | CurrentAnalysis, CurrentAnalysisOptions, CurrentAnalysisResult, CurrentBurdenResult, CurrentInrushResult, CurrentStateSplitResult, ... |
 | OcsFFT.Core/Power/EfficiencyAnalysis.cs | 108 | EfficiencyAnalysis, EfficiencyResult |
 | OcsFFT.Core/Power/PolyPhaseAnalysis.cs | 269 | PolyPhaseAnalysis, PolyPhaseMetrics |
@@ -311,9 +325,13 @@ here it is not tracked by git.
 | OcsFFT.Core/Power/SwitchingPowerAnalysis.cs | 279 | SwitchingPairResult, SwitchingPowerAnalysis, SwitchingSampleWindow, SwitchingWindowResult |
 | OcsFFT.Core/Profile.cs | 316 | Profile, ProfileManager |
 | OcsFFT.Core/Rf/Deembedding.cs | 110 | Deembedding |
-| OcsFFT.Core/Rf/RfMetrics.cs | 363 | RfMetrics, TdrResult |
+| OcsFFT.Core/Rf/RfMetrics.cs | 368 | RfMetrics, TdrResult |
 | OcsFFT.Core/Rf/SpectrumMetrics.cs | 133 | ObwResult, SpectrumMetrics |
 | OcsFFT.Core/Rf/TouchstoneFile.cs | 470 | SParameterSet, TouchstoneParseException, TouchstoneParser |
+| OcsFFT.Core/Robotics/KinematicsEngine.cs | 319 | DhLink, IkResult2Link, JointPair2Link, KinematicsEngine2Link, NLinkKinematics, Point2D |
+| OcsFFT.Core/Robotics/PidControlAndTuning.cs | 266 | PidController, PidGains, SecondOrderPlant, StepMetrics, StepResponse, ZieglerNichols, ... |
+| OcsFFT.Core/Robotics/RobotSafetyAndTelemetry.cs | 272 | IRobotSceneRenderer, NullRobotSceneRenderer, RobotFrame, RobotSafetyProfile, RobotStatusFlags, RobotTelemetryLog, ... |
+| OcsFFT.Core/Robotics/TrajectoryGenerator.cs | 297 | CartesianTrajectory, JointTrajectory, SCurveProfile, TrapezoidalProfile |
 | OcsFFT.Core/RxAggregator.cs | 164 | RxAggregator, RxBatch |
 | OcsFFT.Core/SelfTest/AcPowerCancellationTests.cs | 50 | AcPowerCancellationTests |
 | OcsFFT.Core/SelfTest/AmSidebandNyquistTests.cs | 100 | AmSidebandNyquistTests |
@@ -352,7 +370,9 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/ImpedanceDividerTests.cs | 105 | ImpedanceDividerTests |
 | OcsFFT.Core/SelfTest/LabExpansionPhaseATests.cs | 347 | LabExpansionPhaseATests |
 | OcsFFT.Core/SelfTest/LabExpansionPhaseBTests.cs | 192 | LabExpansionPhaseBTests |
-| OcsFFT.Core/SelfTest/LabExpansionPhaseCTests.cs | 289 | LabExpansionPhaseCTests |
+| OcsFFT.Core/SelfTest/LabExpansionPhaseCTests.cs | 301 | LabExpansionPhaseCTests |
+| OcsFFT.Core/SelfTest/LabExpansionPhaseDTests.cs | 242 | LabExpansionPhaseDTests |
+| OcsFFT.Core/SelfTest/LabExpansionPhaseEFTests.cs | 246 | LabExpansionPhaseEFTests |
 | OcsFFT.Core/SelfTest/LazyCaptureIntegrityTests.cs | 215 | LazyCaptureIntegrityTests |
 | OcsFFT.Core/SelfTest/LiveBudgetAndRateCeilingTests.cs | 88 | LiveBudgetAndRateCeilingTests |
 | OcsFFT.Core/SelfTest/LiveEnvelopeIndexTests.cs | 695 | LiveEnvelopeIndexTests |
@@ -467,7 +487,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/FaultInjection.cs | 209 | FaultInjectionSource |
 | OcsFFT.Core/Signals/FilterCoefficientExporter.cs | 239 | ExportTarget, FilterCoefficientExporter, FilterExportOptions, FixedPointFormat, FixedRoundMode |
 | OcsFFT.Core/Signals/FilterDesign.cs | 407 | BiquadDesign, FirDesign, RationalFilter |
-| OcsFFT.Core/Signals/FilterVerifier.cs | 216 | FilterVerificationOptions, FilterVerificationResult, FilterVerifier |
+| OcsFFT.Core/Signals/FilterVerifier.cs | 217 | FilterVerificationOptions, FilterVerificationResult, FilterVerifier |
 | OcsFFT.Core/Signals/FilteredSource.cs | 136 | FilteredSource |
 | OcsFFT.Core/Signals/FiniteGuard.cs | 57 | FiniteGuard |
 | OcsFFT.Core/Signals/FraAnalyzer.cs | 230 | FraAnalyzer, FraPoint, FraResult, FraStep |
@@ -631,7 +651,7 @@ here it is not tracked by git.
 
 | File | Kind | Lines | Functions | Summary |
 |---|---|---:|---:|---|
-| firmware/enf/enf.h | header | 2,427 | 2 | enf.h — the ENF acquisition library for STM32H743 (P0: the wire protocols). |
+| firmware/enf/enf.h | header | 2,434 | 2 | enf.h — the ENF acquisition library for STM32H743 (P0: the wire protocols). |
 | firmware/enf/enf_config.c | translation unit | 421 | 12 | enf_config.c — the effective-config model: defaults, atomic apply with |
 | firmware/enf/enf_crc.c | translation unit | 69 | 3 | enf_crc.c — CRC-16/MODBUS (poly 0x8005 reflected 0xA001, init 0xFFFF, |
 | firmware/enf/enf_ctl.c | translation unit | 1,558 | 13 | enf_ctl.c — the ENF-CTL v1.1 command plane: the buffer-scan parser and |
@@ -640,7 +660,7 @@ here it is not tracked by git.
 | firmware/enf/enf_fft.c | translation unit | 166 | 5 | enf_fft.c — R280: the on-board FFT channel's PROTOCOL layer. |
 | firmware/enf/enf_fft_engine.c | translation unit | 274 | 2 | enf_fft_engine.c — R280: the on-board FFT COMPUTE (the FFTA glue). |
 | firmware/enf/enf_internal.h | header | 152 | 1 | enf_internal.h — shared internals of the ENF library (not for users). |
-| firmware/enf/enf_logic.c | translation unit | 1,053 | 33 | enf_logic.c — the LOGIC CAPTURE engine's portable half (R160). |
+| firmware/enf/enf_logic.c | translation unit | 1,134 | 34 | enf_logic.c — the LOGIC CAPTURE engine's portable half (R160). |
 | firmware/enf/enf_logic_decode.c | translation unit | 1,959 | 40 | enf_logic_decode.c — R604: the decoders that run ON THE BOARD. |
 | firmware/enf/enf_pack.c | translation unit | 96 | 5 | enf_pack.c — window wire sizes + the P0 pattern source. |
 | firmware/enf/enf_prof.c | translation unit | 182 | 4 | enf_prof.c — R682 (B28 / B30): the board's OWN cycle table. |
@@ -662,7 +682,7 @@ here it is not tracked by git.
 | firmware/enf/tests/stubs/test_port_stub.c | translation unit (test) | 3,116 | 5 | test_port_stub.c — the HOST smoke tests for the STM32 adapter |
 | firmware/enf/tests/stubs/usart.h | header (test) | 12 | 0 | usart.h — HOST-TEST STUB for Cube's Core/Inc/usart.h. |
 | firmware/enf/tests/test_ffta_parity.c | translation unit (test) | 1,799 | 48 | test_ffta_parity.c — R280: the hardware-FFT parity battery. |
-| firmware/enf/tests/test_host.c | translation unit (test) | 9,345 | 107 | test_host.c — the host-side C unit tests for firmware/enf (P0). |
+| firmware/enf/tests/test_host.c | translation unit (test) | 9,398 | 107 | test_host.c — the host-side C unit tests for firmware/enf (P0). |
 
 ## 3. Libraries
 

@@ -7063,12 +7063,15 @@ namespace Enf.OcsFFT.App.Views
                 // the link could not keep up and the stream has a hole in it.
                 long gapSamples = System.Threading.Interlocked.Read(ref _livePushGapSamples);
                 long gapEvents = System.Threading.Interlocked.Read(ref _livePushGapEvents);
-                if (gapEvents > 0L)
+                long pollOverruns = System.Threading.Interlocked.Read(ref _liveStreamOverruns);
+                if (gapEvents > 0L || pollOverruns > 0L)
                 {
                     text += " \u00b7 (!) " + gapEvents.ToString("N0", CultureInfo.InvariantCulture)
                         + " link overrun(s), "
-                        + gapSamples.ToString("N0", CultureInfo.InvariantCulture)
-                        + " samples never arrived \u2014 seams marked, no decoder reads across them;"
+                        + pollOverruns.ToString("N0", CultureInfo.InvariantCulture)
+                        + " poll overrun(s), "
+                        + Math.Max(gapSamples, pollOverruns).ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples lost \u2014 seams marked, no decoder reads across them;"
                         + " lower the sample rate or fewer lanes to stop the link losing data";
                 }
             }

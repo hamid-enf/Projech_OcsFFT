@@ -78,7 +78,15 @@
                 <MenuItem Header="Motor _Analyzer — RPM · orders · probe…" Click="OnMotor" />
                 <MenuItem Header="CAN _Analyzer — DBC · decode · log…" Click="OnCan" />
                 <MenuItem Header="Lab _Player — course mode · graded labs…" Click="OnLabPlayer" />
-                <MenuItem Header="Lab E_xpansion Hub — Current · Health · RF · AI · Robotics · Pipeline…" Click="OnLabExpansionHub" />
+                <Separator />
+                <MenuItem Header="Current &amp; _Battery Health Lab — shunt · inrush · wiring…" Click="OnOpenCurrentHealthLab" />
+                <MenuItem Header="RF-Lite &amp; Filter Lab — Touchstone · TDR · IIR export…" Click="OnOpenRfFilterLab" />
+                <MenuItem Header="Offline _AI Diagnostics — PCA · k-NN · LogReg CV…" Click="OnOpenOfflineAiLab" />
+                <MenuItem Header="Lab _Guide &amp; Assistant — bilingual EN/FA · wizard…" Click="OnOpenAssistantLab" />
+                <MenuItem Header="R_obotics 2D/3D Simulator — kinematics · PID · E-Stop…" Click="OnOpenRoboticsLab" />
+                <MenuItem Header="Visual _Pipeline Studio — drag &amp; drop DSP graph…" Click="OnOpenPipelineLab" />
+                <MenuItem Header="Lab E_xpansion Hub (All-in-One)…" Click="OnLabExpansionHub" />
+                <Separator />
                 <MenuItem Header="Au_dio Analyzer — octave bands · A/C/Z…" Click="OnAudioAnalyzer" />
                 <MenuItem Header="ENF Chart Lab — experimental synthetic data…" Click="OnNativeChartLab" />
             </MenuItem>

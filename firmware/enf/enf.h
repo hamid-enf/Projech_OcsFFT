@@ -1079,6 +1079,13 @@ uint16_t ENF_LogicPackedBlock(uint16_t seq, uint32_t first, uint32_t samples,
                               const uint16_t *words,
                               uint8_t *out, uint16_t cap);
 
+/* Zero-scratch RLE-to-packed encoder for streaming poll path. */
+uint16_t ENF_LogicPackedBlockFromRle(uint16_t seq, uint32_t first, uint32_t samples,
+                                     uint32_t rate, uint16_t lane_mask,
+                                     const uint16_t *idx, const uint16_t *wrd,
+                                     uint16_t pairs,
+                                     uint8_t *out, uint16_t cap);
+
 /* ===================================================================== *
  * R604 - HARDWARE DECODE (his idea 1)
  * ---------------------------------------------------------------------

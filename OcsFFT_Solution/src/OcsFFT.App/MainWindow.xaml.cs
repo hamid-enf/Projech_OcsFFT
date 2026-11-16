@@ -1535,6 +1535,29 @@ namespace Enf.OcsFFT.App
         }
 
         private Views.LabExpansionHubWindow _labExpansionHub;
+        private readonly Views.LabExpansionHubWindow[] _standaloneLabs = new Views.LabExpansionHubWindow[6];
+
+        private void OpenStandaloneLab(int tabIndex)
+        {
+            if (tabIndex < 0 || tabIndex >= _standaloneLabs.Length) return;
+            Views.LabExpansionHubWindow win = _standaloneLabs[tabIndex];
+            if (win == null || !win.IsLoaded)
+            {
+                win = new Views.LabExpansionHubWindow(tabIndex, true) { Owner = this };
+                int captured = tabIndex;
+                win.Closed += delegate { _standaloneLabs[captured] = null; };
+                _standaloneLabs[tabIndex] = win;
+            }
+            win.Show();
+            win.Activate();
+        }
+
+        private void OnOpenCurrentHealthLab(object sender, RoutedEventArgs e) { OpenStandaloneLab(0); }
+        private void OnOpenRfFilterLab(object sender, RoutedEventArgs e) { OpenStandaloneLab(1); }
+        private void OnOpenOfflineAiLab(object sender, RoutedEventArgs e) { OpenStandaloneLab(2); }
+        private void OnOpenAssistantLab(object sender, RoutedEventArgs e) { OpenStandaloneLab(3); }
+        private void OnOpenRoboticsLab(object sender, RoutedEventArgs e) { OpenStandaloneLab(4); }
+        private void OnOpenPipelineLab(object sender, RoutedEventArgs e) { OpenStandaloneLab(5); }
 
         private void OnLabExpansionHub(object sender, RoutedEventArgs e)
         {

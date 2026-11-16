@@ -1998,6 +1998,59 @@ static void r604_packed_wire_tests(void)
         check("r604: a zero count has no packed length",
               ENF_LogicPackedBytes(0u, 4u) == 0u);
     }
+    /* Stream poll zero-scratch RLE-to-packed integration */
+    {
+        uint16_t rle_idx[4] = { 0u, 2u, 5u, 7u };
+        uint16_t rle_wrd[4] = { 0x01u, 0x05u, 0x04u, 0x07u };
+        uint16_t raw[8]     = { 0x01u, 0x01u, 0x05u, 0x05u, 0x05u, 0x04u, 0x04u, 0x07u };
+        uint8_t blk_ref[64], blk_rle[64];
+        uint16_t n_ref, n_rle;
+        n_ref = ENF_LogicPackedBlock(11u, 100u, 8u, 5000000u, 0x07u, raw, blk_ref, sizeof(blk_ref));
+        n_rle = ENF_LogicPackedBlockFromRle(11u, 100u, 8u, 5000000u, 0x07u, rle_idx, rle_wrd, 4u, blk_rle, sizeof(blk_rle));
+        check("r604: ENF_LogicPackedBlockFromRle matches ENF_LogicPackedBlock byte-for-byte",
+              n_ref > 0u && n_rle == n_ref && memcmp(blk_ref, blk_rle, n_ref) == 0);
+    }
+    {
+        /* Busy 3-lane toggling stream emits PACKED on ENF_LogicStreamPoll, while idle stays RLE */
+        ENF_Port poll_port = mock_port;
+        uint32_t i;
+        uint8_t lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x4Bu, 0x4Cu, 0x00u, /* 5 MS/s */
+                           ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x20u, 0x00u, 0x00u,
+                           ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
+                           ENF_TAG_LOGIC_LANE_MASK, 2u, 0x07u, 0x00u };
+        uint8_t push1[] = { 1u };
+        dev_reset();
+        poll_port.logic_stream_start = mock_logic_stream_start;
+        poll_port.logic_stream_read = mock_logic_stream_read;
+        poll_port.logic_stream_consume = mock_logic_stream_consume;
+        poll_port.logic_stream_peek_rle = mock_logic_stream_peek_rle;
+        poll_port.logic_stream_commit_rle = mock_logic_stream_commit_rle;
+        dev.port = &poll_port;
+
+        for (i = 0u; i < 200u; i++) mock_logic_words[i] = (uint16_t)(i & 0x07u);
+        mock_logic_count = 200u;
+        mock_stream_rpos = 0u;
+        mock_stream_dropped_next = 0u;
+        mock_now_us = 1000ull;
+
+        feed_cmd(ENF_CMD_SET_LOGIC, 245, lcfg, (uint16_t)sizeof(lcfg));
+        feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 246, push1, (uint16_t)sizeof(push1));
+        dg_count = 0;
+
+        ENF_LogicStreamPoll(&dev, 1u);
+        check("r604: busy stream poll emits PACKED wire block when smaller than RLE",
+              dg_count == 1 && dg_len[0] > 24u && dg_store[0][15] == ENF_EV_LOGIC_STREAM
+              && dg_store[0][24] == ENF_LOGIC_FLAG_PACKED);
+
+        /* Idle bus (1 pair across 500 samples) stays RLE */
+        for (i = 200u; i < 700u; i++) mock_logic_words[i] = 0x05u;
+        mock_logic_count = 700u;
+        dg_count = 0;
+        ENF_LogicStreamPoll(&dev, 1u);
+        check("r604: idle stream poll retains RLE wire block when smaller than PACKED",
+              dg_count == 1 && dg_len[0] > 24u && dg_store[0][15] == ENF_EV_LOGIC_STREAM
+              && dg_store[0][24] == ENF_LOGIC_FLAG_RLE);
+    }
 }
 
 static void r604_hardware_decode_tests(void)

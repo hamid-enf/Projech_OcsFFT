@@ -314,14 +314,14 @@ namespace Enf.OcsFFT.Core.Audio
                 if (minVal >= 0.45 || bestTau < 0) return double.NaN;
             }
 
-            // Parabolic interpolation around bestTau
+            // Parabolic interpolation around bestTau on raw difference function d[tau]
             double refinedTau = bestTau;
             if (bestTau > 1 && bestTau < maxTau)
             {
-                double y0 = cmnd[bestTau - 1];
-                double y1 = cmnd[bestTau];
-                double y2 = cmnd[bestTau + 1];
-                double denom = 2.0 * (2.0 * y1 - y0 - y2);
+                double y0 = d[bestTau - 1];
+                double y1 = d[bestTau];
+                double y2 = d[bestTau + 1];
+                double denom = 2.0 * (y0 + y2 - 2.0 * y1);
                 if (Math.Abs(denom) > 1e-12)
                 {
                     refinedTau = bestTau + (y0 - y2) / denom;

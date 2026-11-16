@@ -44,6 +44,7 @@ namespace Enf.OcsFFT.Core.Assistant
         public string PromptVersion = "v1.0";
         public bool AllowRawData = false;
         public string UntrustedDeviceString = "";
+        public AssistantLanguage Language = AssistantLanguage.English;
     }
 
     public sealed class AssistantResponse
@@ -218,10 +219,10 @@ namespace Enf.OcsFFT.Core.Assistant
             ScopeState st = state ?? new ScopeState();
 
             var sb = new StringBuilder();
-            RuleResult[] rules = RuleEngine.Evaluate(st);
+            RuleResult[] rules = RuleEngine.Evaluate(st, r.Language);
             if (rules.Length > 0)
             {
-                sb.AppendLine("Diagnostics:");
+                sb.AppendLine(r.Language == AssistantLanguage.Persian ? "تشخیص قوانین آزمایشگاه:" : "Diagnostics:");
                 for (int i = 0; i < rules.Length; i++)
                 {
                     sb.Append("- [").Append(rules[i].RuleId).Append("] ").AppendLine(rules[i].Message);
@@ -241,11 +242,13 @@ namespace Enf.OcsFFT.Core.Assistant
                         Explanation = "Parsed deterministic command: " + intent.Kind,
                         Risk = intent.Kind == IntentKind.SetSampleRate ? RiskLevel.High : RiskLevel.Low
                     });
-                    sb.Append("Proposed action: ").AppendLine(intent.Kind.ToString());
+                    sb.Append(r.Language == AssistantLanguage.Persian ? "اقدام پیشنهادی: " : "Proposed action: ").AppendLine(intent.Kind.ToString());
                 }
                 else if (rules.Length == 0)
                 {
-                    sb.Append("No deterministic action matched; current scope state shows no rule alerts.");
+                    sb.Append(r.Language == AssistantLanguage.Persian
+                        ? "دستور مشخصی شناسایی نشد؛ وضعیت فعلی اسکوپ هشداری ندارد."
+                        : "No deterministic action matched; current scope state shows no rule alerts.");
                 }
             }
 

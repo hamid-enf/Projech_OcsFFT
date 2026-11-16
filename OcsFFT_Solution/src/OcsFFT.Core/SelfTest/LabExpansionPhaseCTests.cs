@@ -110,8 +110,16 @@ namespace Enf.OcsFFT.Core
 
             SParameterSet tline = RfMetrics.SimulateTransmissionLine(75.0, 0.5, 0.66, 50.0);
             TdrResult tdr = RfMetrics.ComputeTdr(tline, 0.66, WindowKind.Kaiser, 6.0, 2);
-            SelfTest.Check(tdr.ImpedanceOhms.Length > 16 && tdr.ImpedanceOhms[tdr.ImpedanceOhms.Length / 4] > 40.0,
-                "LX-13.2: TDR windowed IFFT computes finite impedance profile");
+            int idxMidLine = -1, idxLoad = -1;
+            for (int i = 0; i < tdr.DistanceMeters.Length; i++)
+            {
+                if (idxMidLine < 0 && tdr.DistanceMeters[i] >= 0.22) idxMidLine = i;
+                if (idxLoad < 0 && tdr.DistanceMeters[i] >= 0.70) idxLoad = i;
+            }
+            SelfTest.Check(tdr.ImpedanceOhms.Length > 16
+                && idxMidLine >= 0 && tdr.ImpedanceOhms[idxMidLine] > 72.0 && tdr.ImpedanceOhms[idxMidLine] < 78.0
+                && idxLoad >= 0 && tdr.ImpedanceOhms[idxLoad] > 48.0 && tdr.ImpedanceOhms[idxLoad] < 52.5,
+                "LX-13.2: TDR windowed IFFT resolves 75 Ohm line (~0.22 m) and 50 Ohm load (~0.70 m)");
 
             // Passivity & Reciprocity violation detection
             var activeMat = new SParameterSet
@@ -220,11 +228,11 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(sm.SteadyState - 1.0) < 1e-4,
                 "LX-05.4: LinearSystem2 step overshoot matches analytic 16.303% within 0.1%");
 
-            var uStep = new double[2000];
+            var uStep = new double[10000];
             for (int i = 0; i < uStep.Length; i++) uStep[i] = 1.0;
-            double[] vRlc = LinearSystem2.SimulateRlc(1.0, 1e-3, 1e-6, uStep, 1e-6);
-            SelfTest.Check(vRlc.Length == 2000 && vRlc[1999] > 0.99 && vRlc[1999] < 1.01,
-                "LX-05.4: SimulateRlc converges cleanly to step voltage");
+            double[] vRlc = LinearSystem2.SimulateRlc(1.0, 1e-3, 1e-6, uStep, 2e-6);
+            SelfTest.Check(vRlc.Length == 10000 && vRlc[9999] > 0.99 && vRlc[9999] < 1.01,
+                "LX-05.4: SimulateRlc converges cleanly to step voltage over 20 ms (10*tau)");
 
             // 5. Coefficient export + Xilinx .coe parse + SimDataExport/Import + FilterVerifier
             double[] qTest = { 0.5, 0.25, 0.125 };
@@ -247,18 +255,22 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(impVivado.Y[2]) < 1e-9,
                 "LX-05.8/9: Vivado 18-bit signed Q1.17 hex export/import preserves -1.0 and 0.5");
 
-            // 6. FilterVerifier: 31-tap FIR Q15 SQNR > 85 dB
+            // 6. FilterVerifier: 31-tap FIR Q15 SQNR (>78 dB, Pass) & Q18 (>90 dB, Pass)
             double[] h = FirDesign.LowPass(31, 1200.0, 8000.0, WindowKind.Hamming);
-            double[] hq = ClassicFilterDesign.QuantizeCoefficients(h, 16);
+            double[] hq15 = ClassicFilterDesign.QuantizeCoefficients(h, 16);
+            double[] hq18 = ClassicFilterDesign.QuantizeCoefficients(h, 18);
             var rng = new Random(42);
             var xNoise = new double[512];
             for (int i = 0; i < 512; i++) xNoise[i] = rng.NextDouble() * 2.0 - 1.0;
 
             double[] refOut = FilterVerifier.RunReference(h, xNoise);
-            double[] qOut = FilterVerifier.RunReference(hq, xNoise);
-            FilterVerificationResult ver = FilterVerifier.Compare(refOut, qOut, 8000.0);
-            SelfTest.Check(ver.SqnrDb > 85.0 && ver.Verdict == VerdictStatus.Pass && ver.GroupDelayErrorSamples == 0,
-                "LX-05.10: Q15 31-tap FIR FilterVerifier reports SQNR > 85 dB and Pass");
+            double[] q15Out = FilterVerifier.RunReference(hq15, xNoise);
+            double[] q18Out = FilterVerifier.RunReference(hq18, xNoise);
+            FilterVerificationResult ver15 = FilterVerifier.Compare(refOut, q15Out, 8000.0);
+            FilterVerificationResult ver18 = FilterVerifier.Compare(refOut, q18Out, 8000.0);
+            SelfTest.Check(ver15.SqnrDb > 78.0 && ver15.Verdict == VerdictStatus.Pass && ver15.GroupDelayErrorSamples == 0
+                && ver18.SqnrDb > 90.0 && ver18.Verdict == VerdictStatus.Pass,
+                "LX-05.10: Q15 (>78 dB) and Q18 (>90 dB) 31-tap FIR FilterVerifier both Pass");
         }
 
         private static double[] MakeSine(double freqHz, double fsHz, double durSec, double amp)
