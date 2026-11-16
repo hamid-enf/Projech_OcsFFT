@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Health / HealthModels.cs
 // ---------------------------------------------------------------------
 // LX-03: Golden baseline + auditable verdict engine shared across
@@ -90,6 +90,7 @@ namespace Enf.OcsFFT.Core.Health
         public double DefaultSuspectZ = 3.0;
         public double DefaultFailZ = 5.0;
         public double DefaultScaleFloor = 1e-6;
+        public double DefaultRelativeScaleFloor = 1e-3;
         public int TopContributors = 5;
         public bool UseMahalanobisWhenEligible = false;
         public double MahalanobisShrinkage = 0.15;

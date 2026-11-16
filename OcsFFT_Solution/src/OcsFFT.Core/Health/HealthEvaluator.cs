@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Health / HealthEvaluator.cs
 // ---------------------------------------------------------------------
 // LX-03: Golden baseline builder + robust z / absolute-bound /
@@ -175,6 +175,8 @@ namespace Enf.OcsFFT.Core.Health
                 double failZ = rule != null ? rule.FailZ : opt.DefaultFailZ;
                 double floor = rule != null ? rule.ScaleFloor : opt.DefaultScaleFloor;
                 if (floor <= 0.0) floor = 1e-12;
+                double relFloor = Math.Abs(stat.Median) * opt.DefaultRelativeScaleFloor;
+                if (relFloor > floor) floor = relFloor;
 
                 double denom = stat.RobustScale > floor ? stat.RobustScale : floor;
                 double z = (fv.Value - stat.Median) / denom;

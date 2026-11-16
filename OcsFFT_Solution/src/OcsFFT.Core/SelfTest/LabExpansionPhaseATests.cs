@@ -201,15 +201,17 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(baseline.GoldenRunCount == 10 && baseline.Stats.ContainsKey("rms"),
                 "LX-03: Baseline built from 10 golden runs");
 
-            // Healthy test run
+            // Healthy test run from the same nominal distribution (different RNG seed)
+            var healthyRng = new Random(777);
             var healthy = new double[512];
             for (int i = 0; i < healthy.Length; i++)
-                healthy[i] = 1.0 * Math.Sin(2.0 * Math.PI * 50.0 * i / 1000.0);
+                healthy[i] = 1.0 * Math.Sin(2.0 * Math.PI * 50.0 * i / 1000.0)
+                    + (healthyRng.NextDouble() - 0.5) * 0.02;
             Verdict vPass = HealthEvaluator.Evaluate(baseline, FeatureExtractor.Compute(healthy, 1000.0),
                 new HealthQualityContext { MinSamples = 64 },
                 new HealthEvalOptions { UseMahalanobisWhenEligible = true });
             SelfTest.Check(vPass.Status == VerdictStatus.Pass && vPass.Evidence.Count > 0,
-                "LX-03: nominal signal evaluates to Pass with ranked Evidence");
+                "LX-03: nominal signal evaluates to Pass with ranked Evidence (" + vPass.Summary + ")");
 
             // Drifted / failed run (2x amplitude)
             var bad = new double[512];
