@@ -202,12 +202,17 @@ MEASWIN = "OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs"
 #   pump          :4144 -> :4344      cursor read   :4153 -> :4353
 #   safe_cap      :4168 -> :4368      overrun test  :4176 -> :4376
 #   drain loop    :4239 -> :4439
-at(PORT, 4344, "static void la_rle_pump_from_dbm(void)", "A/C-1 the pump is at :4344")
-at(PORT, 4353, "wpos = la_wpos_now(&la_dma_h);", "A/C-1 the cursor read is at :4353")
-at(PORT, 4368, "safe_cap = (la_depth > 256u)", "A/C-1 the pump's safe_cap is at :4368")
-at(PORT, 4376, "if (est_samples >= (uint64_t)safe_cap || raw_avail > safe_cap) {",
-   "A/C-2 the pump's overrun test is at :4376 and is no longer quiesce-gated")
-at(PORT, 4439, "while (avail > 0u)", "A/C-1 the drain loop is at :4439")
+# R717 added the barrier's explanation above all of them and shifted the
+# whole function again, by 23 lines:
+#   pump          :4344 -> :4367      cursor read   :4353 -> :4376
+#   safe_cap      :4368 -> :4391      overrun test  :4376 -> :4399
+#   drain loop    :4439 -> :4462      function end  :4491 -> :4514
+at(PORT, 4367, "static void la_rle_pump_from_dbm(void)", "A/C-1 the pump is at :4367")
+at(PORT, 4376, "wpos = la_wpos_now(&la_dma_h);", "A/C-1 the cursor read is at :4376")
+at(PORT, 4391, "safe_cap = (la_depth > 256u)", "A/C-1 the pump's safe_cap is at :4391")
+at(PORT, 4399, "if (est_samples >= (uint64_t)safe_cap || raw_avail > safe_cap) {",
+   "A/C-2 the pump's overrun test is at :4399 and is no longer quiesce-gated")
+at(PORT, 4462, "while (avail > 0u)", "A/C-1 the drain loop is at :4462")
 at(PORT, 3561, "static void port_logic_quiesce(void *ctx)", "A/C-2 quiesce is at :3561")
 def _strip_c_comments(src):
     """R705c's lesson, second outing: both R710 comments QUOTE the guard
@@ -245,7 +250,7 @@ at(LOGIC, 593, "logic_stream_peek_rle", "A/M-1 every loop step peeks at :593")
 
 # the load-bearing claim of A/C-1 -- and R716's answer to it.
 body = lines(PORT)
-pump = "\n".join(body[4343:4491])          # :4344 .. :4491, the whole function
+pump = "\n".join(body[4366:4514])          # :4367 .. :4514, the whole function
 drain = pump.split("while (avail > 0u)")[-1]
 
 # SUPERSEDED BY R716. These three read, verbatim:
@@ -289,10 +294,11 @@ check("control: the superseded pin is genuinely retired -- the pump body "
 
 # A/M-2 - the profiler brackets the wrong reader
 # R716 shifted these too: :3915 -> :4055, :4005 -> :4155
-at(PORT, 4055, "ENF_PROF_BEGIN(t0);", "A/M-2 the slot-6 bracket opens at :4055")
-at(PORT, 4155, "ENF_PROF_END(t0, ENF_PROF_LOGIC_DRAIN);", "A/M-2 it closes at :4155")
+# R717 shifted them again, by the same 23: :4055 -> :4078, :4155 -> :4178
+at(PORT, 4078, "ENF_PROF_BEGIN(t0);", "A/M-2 the slot-6 bracket opens at :4078")
+at(PORT, 4178, "ENF_PROF_END(t0, ENF_PROF_LOGIC_DRAIN);", "A/M-2 it closes at :4178")
 check("A/M-2 slot 6 is still the POLL leg, and only the poll leg",
-      4055 > body.index([l for l in body if "static" in l
+      4078 > body.index([l for l in body if "static" in l
                          and "port_logic_stream_read" in l][0])
       and read(PORT).count("ENF_PROF_LOGIC_DRAIN)") == 1,
       "slot 6 no longer brackets exactly port_logic_stream_read")
@@ -369,8 +375,11 @@ check("B/M-2 CONTROL: neither silent one-liner survives",
 check("B/M-2 CONTROL: and the refusal itself is unchanged — the walk still "
       "jumps to the segment end rather than sampling across the boundary",
       _uart.count("s = segmentEnd; idleRun = -1; continue;") == 4)
-at(SPI, 383, "return periodCount < 4 ? 0.0 : shortestPeriod;",
-   "B the >=4-period floor is at :383 (:369 before R713)")
+at(SPI, 422, "if (periodCount < 4) return 0.0;",
+   "B the >=4-period floor is at :422 (:383 after R713, :369 before it). "
+   "R717 re-stated it: the floor survives, but the `? 0.0 : shortestPeriod` "
+   "it used to share a line with does not -- the global minimum let one "
+   "wire spike set the sample-rate advice for a whole capture.")
 pyramid = 0
 sigdir = os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/Signals")
 for dirpath, _dirs, files in os.walk(sigdir):
@@ -615,7 +624,7 @@ check("control: the anchor checker rejects a wrong line",
 check("control: the anchor checker rejects an out-of-range line",
       not at_quiet(PORT, 10 ** 7, "wpos"), "no bounds test")
 check("control: the anchor checker accepts the real line",
-      at_quiet(PORT, 4353, "la_wpos_now"), "the checker cannot see a true anchor")
+      at_quiet(PORT, 4376, "la_wpos_now"), "the checker cannot see a true anchor")
 check("control: the absence checker can see a present string",
       "StatusText" in read(MEASWIN), "the file is not being read")
 check("control: the document is not empty boilerplate",

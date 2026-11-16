@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 620,
       "text_files": 612,
-      "lines": 310238,
+      "lines": 310346,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 43,
       "text_files": 41,
-      "lines": 32847,
+      "lines": 32919,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1437,
       "text_files": 1436,
-      "lines": 331773,
+      "lines": 331808,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -194,14 +194,14 @@
     {
       "id": "docs",
       "label": "Engineering documentation",
-      "files": 376,
-      "text_files": 344,
-      "lines": 102696,
+      "files": 377,
+      "text_files": 345,
+      "lines": 102986,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
           "ext": "md",
-          "files": 284
+          "files": 285
         },
         {
           "ext": "log",
@@ -1606,7 +1606,7 @@
         ],
         "binary_references": [],
         "cs_files": 391,
-        "cs_lines": 171630,
+        "cs_lines": 171738,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -3497,7 +3497,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-            "lines": 45724,
+            "lines": 45774,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "AccuracyTests",
@@ -4191,7 +4191,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/SpiDecoder.cs",
-            "lines": 978,
+            "lines": 1036,
             "namespace": "Enf.OcsFFT.Core.Signals.Decoders",
             "public_types": [
               "SpiDecoder"
@@ -6844,7 +6844,7 @@
       },
       {
         "path": "firmware/enf/enf_stm32_port.c",
-        "lines": 4855,
+        "lines": 4878,
         "kind": "translation unit",
         "is_test": false,
         "functions": 106,
@@ -6948,7 +6948,7 @@
       },
       {
         "path": "firmware/enf/tests/stubs/stub_impl.c",
-        "lines": 732,
+        "lines": 738,
         "kind": "translation unit",
         "is_test": true,
         "functions": 46,
@@ -6956,7 +6956,7 @@
       },
       {
         "path": "firmware/enf/tests/stubs/test_port_stub.c",
-        "lines": 3010,
+        "lines": 3053,
         "kind": "translation unit",
         "is_test": true,
         "functions": 5,
@@ -7493,10 +7493,10 @@
     "mirrors_named_by_nothing": 57,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-    "self_test_lines": 45725,
+    "self_test_lines": 45775,
     "self_test_classes": 168,
     "self_test_entry_points": 164,
-    "self_test_assertions": 2958,
+    "self_test_assertions": 2959,
     "firmware_batteries": [
       "firmware/enf/tests/run.sh",
       "firmware/enf/tests/stubs/stub_impl.c",
@@ -8044,7 +8044,7 @@
     ]
   },
   "docs": {
-    "total": 376,
+    "total": 377,
     "families": {
       "ledgers": [
         "docs/OPTIMIZATION_LEDGER.md",
@@ -8481,7 +8481,7 @@
         "kind": "firmware_unit",
         "label": "enf_stm32_port.c",
         "functions": 106,
-        "lines": 4855,
+        "lines": 4878,
         "path": "firmware/enf/enf_stm32_port.c"
       },
       {
@@ -8721,7 +8721,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 391,
-        "cs_lines": 171630,
+        "cs_lines": 171738,
         "lang_version": [
           "7.3"
         ],
@@ -8900,7 +8900,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 85,
-        "lines": 61954,
+        "lines": 62004,
         "public_types": 256
       },
       {
@@ -8908,7 +8908,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 153,
-        "lines": 60560,
+        "lines": 60618,
         "public_types": 392
       },
       {
@@ -9920,9 +9920,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3460,
+    "tracked_files": 3461,
     "nodes": 129,
     "edges": 146
   },
-  "content_hash": "9d05b26a696ef3a25b63ba01960d9a232b6c15f43a4df3d817a3dd1ddc07baf6"
+  "content_hash": "19208117aa66be7bcbe70e01c27523503b02e5d0ce343297d359c6cea5f61864"
 }

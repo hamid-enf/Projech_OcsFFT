@@ -20,6 +20,7 @@
 extern int32_t      stub_invalidate_calls;
 extern int32_t      stub_la_lap_samples;   /* R716: DMA laps mid-copy */
 extern uint32_t     stub_la_lap_bank;
+extern uint32_t     stub_la_copy_cycles;   /* R717: a copy costs time */
 extern int32_t      stub_invalidate_unaligned;
 /* R670 (A-FW-10, B07): the port's suppressed-diagnostic tally. */
 extern uint32_t     ENF_PortDiagSuppressed(void);
@@ -101,6 +102,7 @@ static void reset_stubs(void)
     memset(&stub_dwt, 0, sizeof(stub_dwt));
     stub_la_lap_samples = 0;      /* R716: the mid-copy DMA lap is opt-in */
     stub_la_lap_bank = 0u;
+    stub_la_copy_cycles = 0u;     /* R717: so is charging a copy for time */
     memset(&stub_netif, 0, sizeof(stub_netif));
     netif_list = NULL;
     netif_default = NULL;
@@ -1649,6 +1651,47 @@ int main(void)
                   "so a lap mid-drain queues nothing instead of a silent "
                   "wrong-lap run",
                   gp == 0u && gsamp == 0u && gdrop == 0u);
+            port->logic_stop(NULL);
+        }
+
+        /* R717: THE BARRIER MUST NOT FIRE ON A HEALTHY NEAR-MISS.
+         *
+         * The shared overrun branch tolerates est right up to safe_cap.
+         * R716's clock witness trips at (depth + safe_cap) / 2, which is
+         * 128 samples ABOVE safe_cap -- so a reader that arrives with est
+         * just under safe_cap needed only ~129 samples' worth of copy
+         * time to be refused, and the refusal pushed the NEXT call past
+         * safe_cap into a real, reported loss. A near-miss became an
+         * invented gap. This drives a reader to exactly that spot: a
+         * clock sitting just below the overrun line, with data waiting
+         * and the DMA behaving. It must read. */
+        {
+            uint32_t n_near;
+            reset_stubs();
+            (void)ENF_STM32_Init();
+            port = ENF_STM32_Port();
+            port->logic_set_lane_mask(NULL, 0xFFFFu);
+            (void)port->logic_stream_start(NULL, 1000000u, 1024u,
+                                           ENF_LOGIC_GROUP_H);
+            ring = (uint8_t *)stub_invalidate_hist[0];
+            for (i = 0u; i < 1024u; i++) ring[i] = (uint8_t)(i & 7u);
+            stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+            stub_dma2_stream4.NDTR = 512u - 200u;     /* 200 unread */
+            /* park the clock just under safe_cap (= depth - 256 = 768):
+             * 760 samples at 1 MS/s is 760 us. The overrun branch must
+             * NOT fire, so the read has to succeed. */
+            stub_dwt.CYCCNT += 760u * 480u;
+            /* ...and the copy itself costs 200 us, as a real one does.
+             * Measured from the DELIVERED sample's timestamp that lands
+             * at 960 > 896 and the barrier refuses; measured from this
+             * call's own cursor read it is 200, and it reads. */
+            stub_la_copy_cycles = 200u * 480u;
+            n_near = port->logic_stream_read(NULL, out, 200u, &dropped);
+            stub_la_copy_cycles = 0u;
+            check("r717 (v2-1 C-1): a healthy reader whose clock sits just "
+                  "under the overrun line still reads -- the barrier does "
+                  "not invent a gap out of a near-miss",
+                  n_near > 0u);
             port->logic_stop(NULL);
         }
 

@@ -549,11 +549,17 @@ int32_t   stub_invalidate_unaligned;
  * its barrier once at the top of the call gets lapped mid-flight. */
 int32_t   stub_la_lap_samples;
 uint32_t  stub_la_lap_bank;
+/* R717: a copy takes TIME on the board, and the battery otherwise charges
+ * none, so any law about what the clock says during a copy is untestable.
+ * This advances the cycle counter per copied span, the same hook and the
+ * same instant as the lap above. */
+uint32_t  stub_la_copy_cycles;
 
 void SCB_InvalidateDCache_by_Addr(uint32_t *addr, int32_t dsize)
 {
     stub_invalidate_hist[(uint32_t)stub_invalidate_calls & 7u] = addr;
     stub_invalidate_calls++;
+    stub_dwt.CYCCNT += stub_la_copy_cycles;
     if (stub_la_lap_samples > 0 && stub_la_lap_bank > 0u) {
         uint32_t bank = stub_la_lap_bank;
         uint32_t ndtr = stub_dma2_stream4.NDTR % bank;

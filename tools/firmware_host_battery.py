@@ -122,7 +122,10 @@ EXPECTED = (
     ("firmware/enf FFTA parity tests", (205, 205, 208)),
     # R694: 258 -> 279. The FIFO hold-back release at stop (LA audit M-3).
     # R704: 279 -> 285. The poll-mode stop witness that disproves m-8.
-    ("firmware/enf port stub tests", (285, 285)),   # plain -O2, then ASan/UBSan
+    # R716: 285 -> 304. The read barrier, the no-lap rewind, the RLE
+    # write-back and the word-at-a-time copy (audit V2-1 C-1 + m-1).
+    # R717: 304 -> 305. The barrier must not fire on a healthy near-miss.
+    ("firmware/enf port stub tests", (305, 305)),   # plain -O2, then ASan/UBSan
 )
 
 

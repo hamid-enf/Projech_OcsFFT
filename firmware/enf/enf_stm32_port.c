@@ -3901,8 +3901,31 @@ static uint64_t la_snap_to_ring(uint64_t est_samples, uint32_t raw_avail,
  *                 cursor has SHRUNK below what we still intend to read,
  *                 the cursor has come round past us.
  *   the clock  -- if most of a ring's worth of time has gone by since
- *                 the reader's own timestamp, the cursor's answer is
+ *                 THIS CALL read its cursor, the cursor's answer is
  *                 ambiguous even when it looks sane.
+ *
+ * R717 fixes the instant the clock witness measures from. It first
+ * measured elapsed time from la_q_last_us / la_stream_last_us -- the
+ * timestamp of the last sample actually DELIVERED. That is a different
+ * question, and it made the barrier fire on healthy readers: the shared
+ * overrun branch tolerates est up to safe_cap (depth - 256), while this
+ * witness trips at (depth + safe_cap) / 2 = depth - 128, so a reader that
+ * arrived with est anywhere in the last 128 samples below safe_cap had
+ * only to spend 129 samples' worth of time copying -- about 26 us at
+ * 5 MS/s, which any real copy exceeds -- and the barrier refused a read
+ * that was perfectly good. Refusing it loses nothing by itself, but it
+ * leaves the span unread, so the NEXT call arrives past safe_cap and
+ * takes the overrun branch: a near-miss is converted into real, reported
+ * loss. On a slow host poll that is a steady drip of invented gaps.
+ *
+ * The barrier's question was never "how long since the last delivered
+ * sample"; it is "has the world moved since I proved this barrier". So
+ * the reference is the clock reading taken WITH the top-of-call cursor,
+ * and the threshold keeps its meaning: a whole-ring slip inside one call
+ * still means a ring's worth of time passed inside that call. Detection
+ * is unchanged -- the lap is still caught -- and the false positive is
+ * gone by construction, because a healthy call spends far less than half
+ * a ring of time between reading its cursor and finishing a chunk.
  *
  * This is NOT a guard inside a per-sample hot loop (which 5.3 rejects
  * for cost): it is one cursor read and one division per 512 samples.
@@ -3919,7 +3942,7 @@ static uint64_t la_snap_to_ring(uint64_t est_samples, uint32_t raw_avail,
  * 128-sample ring, where safe_cap is most of the ring and an ordinary
  * healthy drain can legitimately straddle it. */
 static int la_read_barrier_holds(uint32_t rpos, uint32_t pending,
-                                 uint64_t last_us, uint32_t safe_cap)
+                                 uint64_t ref_us, uint32_t safe_cap)
 {
     uint32_t wpos2, raw2;
     uint64_t now2, dt2, est2;
@@ -3941,7 +3964,7 @@ static int la_read_barrier_holds(uint32_t rpos, uint32_t pending,
         return 0;
     }
     now2 = la_now_us_latched();
-    dt2 = (now2 >= last_us) ? (now2 - last_us) : 0ull;
+    dt2 = (now2 >= ref_us) ? (now2 - ref_us) : 0ull;
     est2 = (la_actual_rate > 0u)
          ? ((dt2 * (uint64_t)la_actual_rate) / 1000000ull)
          : 0ull;
@@ -4141,7 +4164,7 @@ static uint16_t port_logic_stream_read(void *ctx, uint16_t *out,
      * clock that has had time to grow -- the loss is declared there, not
      * papered over by delivering samples from the wrong lap. */
     if (!la_read_barrier_holds(la_stream_rpos, raw_avail,
-                               la_stream_last_us, safe_cap)) {
+                               now_us, safe_cap)) {
         return 0u;
     }
     /* B02/B-9: the logic capture drain, measured where the work is. Only
@@ -4458,7 +4481,7 @@ static void la_rle_pump_from_dbm(void)
          * clock -- exactly the state the shared overrun branch above is
          * written to resolve, which is where the gap belongs. */
         if (!la_read_barrier_holds(la_q_rpos, avail + la_fifo_hold,
-                                   la_q_last_us, safe_cap)) {
+                                   now_us, safe_cap)) {
             break;
         }
         la_rle_push_words(scratch, take);

@@ -68,8 +68,31 @@ law("if (!MeasurementEvidence.Contains(evidenceKey)) MeasurementEvidence.Add(evi
     "evidence is recorded once however often it is noted")
 
 # --- the estimator and why the finding is retractable at all ---
-law("periodCount < 4 ? 0.0 : shortestPeriod" in estimate,
+# R717 re-derived this law rather than re-pinning it. The literal it used
+# to test (`periodCount < 4 ? 0.0 : shortestPeriod`) is gone because the
+# estimator no longer returns the GLOBAL MINIMUM period -- one spurious
+# 1-sample spike anywhere in a multi-megasample capture set the answer for
+# the whole capture, and the advice derived from it (8*Fs/period) then told
+# the user to raise the sample rate, which is the one change that saturates
+# the capture pipeline. The LAW, though, is unchanged and still load-bearing:
+# below four periods there is no population to measure and the finding must
+# be retractable. So the four-period floor is re-stated against the new
+# body, and the robust statistic that replaced the minimum gets a law of its
+# own -- otherwise a silent return to the minimum would pass this mirror.
+law("if (periodCount < 4) return 0.0;" in estimate,
     "the estimator needs four complete periods and returns 0 below that")
+law("int rank = periodTotal / 20;" in estimate
+    and "if (seen > rank) return period;" in estimate,
+    "and above that floor it answers with the 5th percentile of the period "
+    "population, so a handful of wire spikes cannot set the verdict for a "
+    "whole capture")
+law("shortestPeriod" not in estimate,
+    "the global-minimum form is gone, not merely bypassed -- it is the form "
+    "that produced rate-independent advice on real hardware")
+law("int[] periodHistogram = new int[PeriodHistogramMax];" in estimate
+    and "private const int PeriodHistogramMax" in spi,
+    "and the percentile is taken over a BOUNDED histogram, so a deep capture "
+    "cannot turn the robust statistic into unbounded allocation")
 law("lastRise = -1;" in estimate,
     "and it restarts at every seam and CS deassertion, which is what makes a sparse window fail")
 law('public const string ObservedClockPeriodEvidence = "spi.observed-clock-period";' in spi,

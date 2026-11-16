@@ -293,7 +293,7 @@ check(len(declared) == 3,
 want = {
     "firmware/enf host tests": (718, 718),
     "firmware/enf FFTA parity tests": (205, 205, 208),
-    "firmware/enf port stub tests": (285, 285),
+    "firmware/enf port stub tests": (305, 305),
 }
 got = {}
 for label, nums in declared:

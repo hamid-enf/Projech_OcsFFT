@@ -1,4 +1,4 @@
-// =====================================================================
+﻿// =====================================================================
 // ENF OcsFFT — Core / SelfTest / SelfTestCases.cs
 // ---------------------------------------------------------------------------
 // The core test cases (pure Core coverage: codec, enums, history,
@@ -11998,6 +11998,56 @@ namespace Enf.OcsFFT.Core
                 "R194: SPI bit-cell bands carry bit index/value on a separate track with rate-invariant timing",
                 "1 MS/s=" + at1Ms.BitAnnotations.Count + " bit cells; 2 MS/s="
                     + at2Ms.BitAnnotations.Count + " bit cells");
+
+            // R717 (bench): A FEW NARROW SPIKES MUST NOT SET THE SAMPLE-RATE
+            // ADVICE FOR THE WHOLE CAPTURE. The estimate took the global
+            // minimum rise-to-rise period, so one spurious 1-sample spike
+            // anywhere decided the verdict -- and the firmware's own spike
+            // census reports that exact population on this hardware (runs of
+            // 1-3 samples, independent per lane). The damage is not a stray
+            // warning: the advice is 8*Fs/period, so a poisoned period tells
+            // the user to RAISE the sample rate, which is the one change that
+            // saturates the capture pipeline and costs real decoded rows.
+            //
+            // This capture is amply sampled at 20 samples/clock and must stay
+            // silent. Each spike is placed three samples before a rising edge,
+            // inside the low run, so it splits one 20-sample period into 17+3:
+            // the global minimum collapses to 3, which WOULD warn, while the
+            // 5th percentile still reads the real 20. The byte count is what
+            // gives the percentile a population to be robust over -- at eight
+            // bytes the rank is 3 and four spikes still own it, which is the
+            // honest limit of the statistic and the reason this uses 24.
+            var spikeBytes = new int[24];
+            for (int sb = 0; sb < spikeBytes.Length; sb++) spikeBytes[sb] = 0xA5;
+            uint[] ampleWire = BuildSpiStream(spikeBytes, spikeBytes, 0, 0, 10);
+            var spikedWire = (uint[])ampleWire.Clone();
+            int spikesPlaced = 0;
+            for (int i = 1; i + 3 < spikedWire.Length && spikesPlaced < 4; i++)
+            {
+                if ((spikedWire[i] & 8u) != 0u) continue;          // CS must be active
+                if ((spikedWire[i - 1] & 1u) != 0u) continue;      // low run already open
+                if ((spikedWire[i] & 1u) != 0u) continue;
+                if ((spikedWire[i + 1] & 1u) != 0u) continue;
+                if ((spikedWire[i + 2] & 1u) != 0u) continue;
+                if ((spikedWire[i + 3] & 1u) == 0u) continue;      // a real rise at i+3
+                spikedWire[i] ^= 1u;                               // one-sample SCLK spike
+                spikesPlaced++;
+                i += 80;                                           // spread them out
+            }
+            DecoderResult spiked = spi.Decode(new LogicCapture(spikedWire, Fs, 10), config);
+            DecoderResult unspiked = spi.Decode(new LogicCapture(ampleWire, Fs, 10), config);
+            bool spikedWarnedSparse = spiked.Warnings.Exists(delegate(string warning)
+            { return warning.IndexOf("SPI sampling is sparse", StringComparison.Ordinal) >= 0; });
+            bool unspikedWarnedSparse = unspiked.Warnings.Exists(delegate(string warning)
+            { return warning.IndexOf("SPI sampling is sparse", StringComparison.Ordinal) >= 0; });
+            SelfTest.Check(spikesPlaced == 4 && spiked.Error == null
+                && !spikedWarnedSparse && !unspikedWarnedSparse,
+                "R717: a few 1-sample SCLK spikes do not poison the samples/clock "
+                + "estimate, so an amply-sampled capture is not told to raise its rate",
+                "spikes placed=" + spikesPlaced.ToString(CultureInfo.InvariantCulture)
+                    + " \u00b7 rows=" + spiked.Rows.Count.ToString(CultureInfo.InvariantCulture)
+                    + " (unspiked " + unspiked.Rows.Count.ToString(CultureInfo.InvariantCulture)
+                    + ") \u00b7 warnings: " + string.Join(" \u00b7 ", spiked.Warnings.ToArray()));
 
             // The full-duplex decoder appends one whole lane then the other.
             // A Live display cap must select by time, not by insertion/lane.

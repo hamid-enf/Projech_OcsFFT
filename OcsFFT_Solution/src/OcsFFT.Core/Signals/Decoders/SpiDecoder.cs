@@ -334,8 +334,36 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
         /// <summary>Find the shortest observed full SCLK period inside active
         /// CS windows over the whole capture. At least four periods are needed
-        /// for a warning. A glitch can conservatively trigger a warning; an
-        /// aliased or unseen edge can never be ruled out by this estimate.</summary>
+        /// for a warning. An aliased or unseen edge can never be ruled out by
+        /// this estimate.
+        ///
+        /// R717 (bench): "a glitch can conservatively trigger a warning" was
+        /// written as if a false warning were the safe direction. It is not,
+        /// and on real hardware it was the expensive direction. This estimate
+        /// took the GLOBAL MINIMUM rise-to-rise period, so ONE spurious narrow
+        /// spike anywhere in a multi-megasample capture set the answer for the
+        /// whole capture -- and the firmware's own spike census reports exactly
+        /// that population (runs of 1-3 samples, independent per lane, i.e.
+        /// probing and ground return, not the capture path). Modelled on the
+        /// reported bench traces, seven 1-sample spikes make a perfectly
+        /// healthy 8-samples/clock capture measure 3, and a 20-samples/clock
+        /// capture measure 9. Two consequences, both observed on the bench:
+        /// the reported figure stops tracking the sample rate at all (the same
+        /// "about 7 samples per full clock" appears at 2 MS/s and at 5 MS/s,
+        /// which is impossible for one physical clock), and the advice derived
+        /// from it -- 8 * Fs / period -- tells the user to RAISE the sample
+        /// rate when the rate was never the problem. Raising it costs real
+        /// accuracy once the capture pipeline saturates, so the false warning
+        /// did not fail safe: it pointed at the one knob that makes the symptom
+        /// worse.
+        ///
+        /// The fix is to ask for the shortest period that the capture actually
+        /// SUPPORTS rather than the shortest it merely contains: the 5th
+        /// percentile of the period population. A handful of spikes cannot move
+        /// it, a genuinely fast burst (any real clock runs for many periods)
+        /// still does, and the recovered value is exact on clean traces at 4, 8
+        /// and 20 samples/clock. The histogram is bounded, so a deep capture
+        /// cannot turn this into unbounded allocation.</summary>
         /// <summary>R626: names the measurement EstimateSamplesPerClock makes, so
         /// a window that failed to make it can have its complaint withdrawn by a
         /// window that succeeded.</summary>
@@ -345,7 +373,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int? cs, int csActive, int[] seams)
         {
             if (capture == null || capture.SampleCount < 4) return 0.0;
-            int periodCount = 0, shortestPeriod = int.MaxValue;
+            // R717: a bounded period histogram, so the robust low-order
+            // statistic costs the same on a 5,000,000-sample capture as on a
+            // short one. Periods at or above the cap are already far past any
+            // density the warning cares about and only need to be counted.
+            int[] periodHistogram = new int[PeriodHistogramMax];
+            int periodTotal = 0, overCap = 0;
+            int periodCount = 0;
             int lastRise = -1;
             int previous = capture.Level(sclk, 0);
             int seamIndex = 0;
@@ -373,15 +407,39 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         if (period > 0)
                         {
                             if (periodCount < 4) periodCount++;
-                            if (period < shortestPeriod) shortestPeriod = period;
+                            if (period < PeriodHistogramMax) periodHistogram[period]++;
+                            else overCap++;
+                            periodTotal++;
                         }
                     }
                     lastRise = i;
                 }
                 previous = level;
             }
-            return periodCount < 4 ? 0.0 : shortestPeriod;
+            // The four-period floor is unchanged: below it there is no
+            // population to take a percentile of, and the caller already says
+            // so in its own sentence.
+            if (periodCount < 4) return 0.0;
+            // The 5th percentile, counted from the short end. At the four-
+            // period floor this is still the minimum, which keeps the old
+            // behaviour exactly where the old behaviour was all there was.
+            int rank = periodTotal / 20;
+            int seen = 0;
+            for (int period = 1; period < PeriodHistogramMax; period++)
+            {
+                seen += periodHistogram[period];
+                if (seen > rank) return period;
+            }
+            // Everything at or past the cap: the clock is far slower than the
+            // capture rate, which is the case this warning exists to NOT fire
+            // on. Report the cap rather than a fabricated period.
+            return overCap > 0 ? PeriodHistogramMax : 0.0;
         }
+
+        /// <summary>R717: the period histogram's bound. 4096 samples per SCLK
+        /// period is three orders of magnitude past the 8 the warning tests,
+        /// so a period that lands here can only mean "amply sampled".</summary>
+        private const int PeriodHistogramMax = 4096;
 
         private static string CheckLane(LogicCapture capture, string role, int? lane)
         {
