@@ -1670,18 +1670,296 @@ namespace Enf.OcsFFT.App.Views
             bool liveMaskWasWanted = liveMask != null;   // R260: for the retirement announcement
             System.Threading.Tasks.Task.Run(delegate
             {
-                SpectrumResult result;
                 try
                 {
-                    result = SpectrumAnalyzer.Analyze(samples, fs, window, 8,
+                    SpectrumResult result = SpectrumAnalyzer.Analyze(samples, fs, window, 8,
                         windowParams, interpolation, true, removeDc, detrend);
+
+                    string hint = "";
+                    if (samples.Length != result.Length)
+                    {
+                        hint = "Capture shorter than the selected block — analyzed the first "
+                            + result.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples (largest fitting power of two).";
+                    }
+                    // R60 (S13-03 — the audit's silent silence): a non-finite
+                    // block is INVALID, not quiet — the -240 dB floor must
+                    // never pass broken input off as silence. The counter is
+                    // the truth the floor can't say (one NaN sample poisons
+                    // every bin of the transform).
+                    if (result.NonFiniteSamples > 0)
+                    {
+                        hint += (hint.Length > 0 ? " — " : "")
+                            + result.NonFiniteSamples.ToString("N0", CultureInfo.InvariantCulture)
+                            + " non-finite samples — the spectrum is INVALID, not silent (check the source).";
+                    }
+                    // R282i (his detrend verdict — «کاربرد این تیک دترنر لینیر
+                    // بیفور آنالایز رو نمیبینم کار خاصی انجام بده»): the
+                    // preprocess knobs' effect, SAID WITH NUMBERS. On a
+                    // trend-free signal detrend honestly changes ~nothing —
+                    // and now the hint SAYS so with the measured slope; on a
+                    // drifted capture it names exactly what was removed.
+                    if (removeDc || detrend)
+                    {
+                        int pn = samples.Length;
+                        double pMean = 0;
+                        for (int pi = 0; pi < pn; pi++) pMean += samples[pi];
+                        pMean /= pn;
+                        string preNote = "";
+                        if (removeDc)
+                        {
+                            // R282k: sign-aware (the old text hard-coded a
+                            // minus — a NEGATIVE mean printed a double dash)
+                            // and COMPACT (one line): the R282i verbosity
+                            // wrapped to three lines and the hint's arrival
+                            // resized the whole options deck.
+                            preNote += "removeDC " + (-pMean).ToString("+0.####;-0.####", CultureInfo.InvariantCulture) + " V";
+                        }
+                        if (detrend)
+                        {
+                            // the least-squares slope the engine removes
+                            double num = 0, den = 0, mid = (pn - 1) / 2.0;
+                            for (int pi = 0; pi < pn; pi++)
+                            {
+                                num += (pi - mid) * (samples[pi] - pMean);
+                                den += (pi - mid) * (pi - mid);
+                            }
+                            double slope = den > 0 ? num / den : 0.0;
+                            preNote += (preNote.Length > 0 ? " · " : "") + "detrend "
+                                + (Math.Abs(slope) * pn > 1e-9
+                                    ? slope.ToString("0.###E0", CultureInfo.InvariantCulture)
+                                      + " V/s (Δ " + (slope * pn).ToString("0.###", CultureInfo.InvariantCulture) + " V)"
+                                    : "no measurable trend (< "
+                                      + (1e-9 / Math.Max(1e-12, pn * fs)).ToString("0.#", CultureInfo.InvariantCulture) + " V/s)");
+                        }
+                        hint += (hint.Length > 0 ? " — " : "") + preNote;
+                    }
+
+                    double rawMin = 0, rawMax = 0;
+                    for (int i = 0; i < samples.Length; i++)
+                    {
+                        if (i == 0 || samples[i] < rawMin) rawMin = samples[i];
+                        if (i == 0 || samples[i] > rawMax) rawMax = samples[i];
+                    }
+                    double rawVpp = rawMax - rawMin;
+                    // Stage 5.2: every analysis opens a fresh editor over the same
+                    // forward transform (editing the previous analysis is discarded).
+                    // R282aq (the analyzer GC-diet): the editor BORROWS the
+                    // frame's transform arrays as its originals — two N/2+1
+                    // copies per live frame stay out of the GC's way (the
+                    // originals are read-only by the editor's own law).
+                    SpectrumEditor editor = new SpectrumEditor(result.Re, result.Im, result.Length, fs, true);
+                    // R282as (agent C F-11): the alias, not the clone —
+                    // MeasureCore allocates Db fresh per analysis and never
+                    // writes it again, and _originalDb is only read for the
+                    // median floor / the reference line; the clone was 0.5N of
+                    // LOH per live frame for nothing.
+                    double[] originalDb = result.Db;
+                    // R260 (the real-time mask): the SAME gain array the editor
+                    // applied rides THIS frame too — applied on the worker,
+                    // before any consumer sees the spectrum. The editor opens
+                    // MODIFIED (the orange reconstruction, the regions and the
+                    // diff panel all work); originalDb stays the UNMASKED trace
+                    // (line 1 = the before, line 0 = the after, live).
+                    bool liveMaskApplied = false;
+                    double[] maskedFrame = null;
+                    double[] maskedOriginalFrame = null;
+                    double[] maskedMetroFrame = null;   // R146/B-01: the raw-domain filtered frame the MEASURE reads (maskedFrame stays the display's)
+                    // R265 (THE «یه لحظه میاد و می‌ره» ROOT — the ride has been
+                    // dead at this gate since R260, through every later fix):
+                    // the mask is ONE-SIDED (SpectrumMask builds N/2+1 gains —
+                    // the editor's own ApplyMask contract), but result.Re is
+                    // the FULL N-point transform. The old gate compared them
+                    // DIRECTLY (N/2+1 vs N — never equal at any real block), so
+                    // every live frame fell to the retire backstop and the
+                    // hint LIED («its bins changed meaning» — the grid never
+                    // changed): Apply rendered the mask once, then the very
+                    // next frame retired it. The gate now compares the mask
+                    // against the editor's ONE-SIDED length — the exact grid
+                    // ApplyMaskWithoutUndo below itself demands.
+                    if (liveMask != null && liveMask.Length == editor.Half + 1)
+                    {
+                        // R264: WithoutUndo — the ride re-applies every frame; a
+                        // per-frame PushUndo made the Undo button "undo" one
+                        // frame's mask (meaningless) and churned the stack.
+                        editor.ApplyMaskWithoutUndo(liveMask);
+                        liveMaskApplied = true;
+                        maskedFrame = editor.ToWaveform();   // the filtered signal, windowed domain (the display's compensated reconstruction)
+                        // R146 (Report V3 B-01): the measure must NOT read the
+                        // windowed frame — its RMS/DC are pre-scaled by the
+                        // window itself (Hann: x0.61 / x0.5), so the first
+                        // masked frame jumped the readings by the window,
+                        // not by the mask. The filtered RAW-domain twin is
+                        // one FFT + IFFT on the worker, same order as the
+                        // two already riding it.
+                        maskedMetroFrame = editor.ToFilteredWaveform(samples);
+                        // R264 (the ride's KILLER — found at last): the diff
+                        // panel reads _originalFrame, which the ride left NULL
+                        // (lazy) — _editor.Diff(null, ..) THREW on the UI thread
+                        // inside the commit, everything AFTER it died
+                        // (_analyzing never reset) and the live refresh stopped
+                        // FOREVER: exactly the «یک لحظه میاد و بعدش می‌ره،
+                        // اتفاقی نمی‌افته». The unmasked frame rides the worker
+                        // too (an IFFT on the UI thread is the R258 freeze class).
+                        maskedOriginalFrame = editor.OriginalWaveform();
+                    }
+                    else if (liveMask != null)
+                    {
+                        liveMask = null;   // the block changed — the bins changed meaning (the callback announces)
+                    }
+                    // R258 (ENF's freeze verdict — the scope's render law comes
+                    // to the FFT window): the MEASURE runs on the WORKER too.
+                    // RenderEdited used to recompute ToWaveform (an IFFT), two
+                    // spectrum copies and the full measure ON THE UI THREAD on
+                    // every 250 ms tick — that stack was the 1702/2007 ms
+                    // freezes with the analyzers open. The unmodified case
+                    // needs none of it: the fresh analysis IS the edited
+                    // spectrum, so the worker measures once and the UI thread
+                    // only PUSHES. The editor's frame/spectrum copies became
+                    // LAZY — an edit path pays for them exactly when it edits.
+                    // R282aq (the analyzer GC-diet — the duplicate measurement
+                    // died): the R258 law's own comment promised "the worker
+                    // measures once" — but the UNMASKED path still re-measured
+                    // the SAME re/im through MeasureFromSpectrum: a full second
+                    // metric pass (the F/A/D sqrt/log loop over every bin, the
+                    // coherent gain, the peaks, the harmonics, the SNR power
+                    // ratio) plus 3 x N/2+1 fresh arrays per live frame, for a
+                    // result IDENTICAL to the one Analyze already returned
+                    // (same inputs, deterministic engine). The unmasked frame
+                    // IS the fresh analysis — m aliases result; the masked
+                    // path still measures the EDITED spectrum as before.
+                    SpectrumResult m = liveMaskApplied
+                        ? SpectrumAnalyzer.MeasureFromSpectrum(
+                            editor.CopySpectrumRe(), editor.CopySpectrumIm(), maskedMetroFrame,
+                            fs, window, 8, windowParams, interpolation, true)
+                        : result;
+
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        // R667 (B10): THE GENERATION GUARD. A window that is
+                        // closed, or an analysis a newer one has overtaken,
+                        // commits NOTHING - and the fact that it happened is
+                        // counted rather than lost, because "it never
+                        // committed" and "it was never asked to" are
+                        // different things and only one of them is a bug.
+                        if (_analyzerClosed || analysisGen != _analysisGeneration)
+                        {
+                            _analysisSuperseded++;
+                            return;
+                        }
+                        try
+                        {
+                            _analysisFs = fs;
+                            _lastEligibility = eligibility;   // GPT-F05: the on-screen spectrum's own verdict — the presets and the report read THIS, never the live header
+                            _analysisWindow = window;
+                            _analysisWindowParams = windowParams;
+                            _rawBlock = samples;
+                            _lastSourceKind = lastSourceKind;
+                            _lastSourceName = lastSourceName;
+                            _rawVpp = rawVpp;
+                            _editor = editor;
+                            _originalDb = originalDb;
+                            _originalFrame = null;   // R258: lazy (the editor computes it on demand)
+                            _editedFrame = null;     // R258: lazy (unmodified renders never read them;
+                            _editedRe = null;        // the first edit re-derives them from the editor)
+                            _editedIm = null;
+                            if (liveMaskApplied && _liveMaskGain != null)
+                            {
+                                // R260: the ride continues — this frame's mask state
+                                // IS the live mask state.
+                                _lastMaskGain = _liveMaskGain;
+                                _lastMaskSummary = (_liveMaskSummary ?? "masked") + " · LIVE (re-applied to every frame)";
+                                _maskRegionStarts = _liveMaskRegionStarts;
+                                _maskRegionEnds = _liveMaskRegionEnds;
+                                _maskRegionLabels = _liveMaskRegionLabels;
+                                _editedFrame = maskedFrame;   // the filtered waveform (the lazy arrays skip the copy)
+                                _originalFrame = maskedOriginalFrame;   // R264: the diff panel's before (never null now)
+                                if (_liveMaskWaitAnnounced)
+                                {
+                                    hint = "The live mask reconnected — riding every frame again.";
+                                }
+                                _liveMaskWaitAnnounced = false;   // R261: the ride is live again
+                            }
+                            else if (liveMaskApplied)
+                            {
+                                // R265 (the mid-flight-off case — the R264 killer's
+                                // sibling, closed before it ever bit): the mask was
+                                // taken off WHILE this frame computed (Undo / Reset
+                                // / a bin edit cleared _liveMaskGain after the
+                                // snapshot). This frame's editor HAS the mask baked
+                                // in, so the arrays must match it — the old
+                                // fall-through left _editedFrame NULL under a
+                                // modified editor and the render threw
+                                // (Compensate(null)) inside the commit: _analyzing
+                                // stayed true and the live refresh died FOREVER.
+                                // The frame renders consistent with its own editor;
+                                // the ride is off — the next tick opens a fresh
+                                // unmasked frame.
+                                _editedFrame = maskedFrame;
+                                _originalFrame = maskedOriginalFrame;
+                            }
+                            else if (_liveMaskGain != null && liveMaskWasWanted)
+                            {
+                                // R261: a genuine grid change under the ride (the
+                                // backstop — the tick already catches the combo and
+                                // the rate changes): retire honestly.
+                                _liveMaskGain = null;
+                                _liveMaskWaitAnnounced = false;
+                                hint = "The live mask retired — its bins changed meaning (the block or the rate changed). Re-apply it on the new grid.";
+                                _lastMaskGain = null;
+                                _lastMaskSummary = null;
+                                _maskRegionStarts = null;
+                                _maskRegionEnds = null;
+                                _maskRegionLabels = null;
+                            }
+                            else if (_liveMaskGain == null)
+                            {
+                                _lastMaskGain = null;
+                                _lastMaskSummary = null;
+                                _maskRegionStarts = null;
+                                _maskRegionEnds = null;
+                                _maskRegionLabels = null;
+                            }
+                            // R261 (the last case): the ride started MID-FLIGHT —
+                            // Apply was pressed while this frame was already
+                            // computing, so this frame is pre-ride. OnApplyMask's
+                            // state stands untouched (the old code clobbered it
+                            // here — the mask "happened for a moment and went");
+                            // the very next frame rides.
+                            // R261 (the hint law): an ordinary live frame (empty hint)
+                            // never erases the standing message — the retirement and
+                            // holding announcements must survive the next refresh
+                            // (they used to vanish a quarter-second after appearing).
+                            if (hint.Length > 0)
+                            {
+                                HintText.Text = hint;
+                            }
+                            else if (!_liveRunning)
+                            {
+                                HintText.Text = "Analysis complete — the spectrum, the measurements and (if edited) the diff panel are fresh.";
+                            }
+                            ApplySpectrumRender(m);
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Error("FFT analysis UI commit fault", ex);
+                            HintText.Text = "Analysis render failed: " + ex.Message;
+                        }
+                        finally
+                        {
+                            _analyzing = false;
+                            AnalyzeButton.IsEnabled = true;
+                        }
+                    }));
                 }
                 catch (Exception ex)
                 {
+                    // B10-D1: EVERY worker failure (including post-Analyze mask,
+                    // IFFT, and measurement passes) must release _analyzing so
+                    // the analyzer cannot latch busy permanently.
+                    Log.Error("FFT analysis worker fault", ex);
                     string message = "Analysis failed: " + ex.Message;
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
-                        // R667 (B10): a failure report is still a commit.
                         if (_analyzerClosed || analysisGen != _analysisGeneration)
                         {
                             _analysisSuperseded++;
@@ -1691,273 +1969,7 @@ namespace Enf.OcsFFT.App.Views
                         _analyzing = false;
                         AnalyzeButton.IsEnabled = true;
                     }));
-                    return;
                 }
-
-                string hint = "";
-                if (samples.Length != result.Length)
-                {
-                    hint = "Capture shorter than the selected block — analyzed the first "
-                        + result.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples (largest fitting power of two).";
-                }
-                // R60 (S13-03 — the audit's silent silence): a non-finite
-                // block is INVALID, not quiet — the -240 dB floor must
-                // never pass broken input off as silence. The counter is
-                // the truth the floor can't say (one NaN sample poisons
-                // every bin of the transform).
-                if (result.NonFiniteSamples > 0)
-                {
-                    hint += (hint.Length > 0 ? " — " : "")
-                        + result.NonFiniteSamples.ToString("N0", CultureInfo.InvariantCulture)
-                        + " non-finite samples — the spectrum is INVALID, not silent (check the source).";
-                }
-                // R282i (his detrend verdict — «کاربرد این تیک دترنر لینیر
-                // بیفور آنالایز رو نمیبینم کار خاصی انجام بده»): the
-                // preprocess knobs' effect, SAID WITH NUMBERS. On a
-                // trend-free signal detrend honestly changes ~nothing —
-                // and now the hint SAYS so with the measured slope; on a
-                // drifted capture it names exactly what was removed.
-                if (removeDc || detrend)
-                {
-                    int pn = samples.Length;
-                    double pMean = 0;
-                    for (int pi = 0; pi < pn; pi++) pMean += samples[pi];
-                    pMean /= pn;
-                    string preNote = "";
-                    if (removeDc)
-                    {
-                        // R282k: sign-aware (the old text hard-coded a
-                        // minus — a NEGATIVE mean printed a double dash)
-                        // and COMPACT (one line): the R282i verbosity
-                        // wrapped to three lines and the hint's arrival
-                        // resized the whole options deck.
-                        preNote += "removeDC " + (-pMean).ToString("+0.####;-0.####", CultureInfo.InvariantCulture) + " V";
-                    }
-                    if (detrend)
-                    {
-                        // the least-squares slope the engine removes
-                        double num = 0, den = 0, mid = (pn - 1) / 2.0;
-                        for (int pi = 0; pi < pn; pi++)
-                        {
-                            num += (pi - mid) * (samples[pi] - pMean);
-                            den += (pi - mid) * (pi - mid);
-                        }
-                        double slope = den > 0 ? num / den : 0.0;
-                        preNote += (preNote.Length > 0 ? " · " : "") + "detrend "
-                            + (Math.Abs(slope) * pn > 1e-9
-                                ? slope.ToString("0.###E0", CultureInfo.InvariantCulture)
-                                  + " V/s (Δ " + (slope * pn).ToString("0.###", CultureInfo.InvariantCulture) + " V)"
-                                : "no measurable trend (< "
-                                  + (1e-9 / Math.Max(1e-12, pn * fs)).ToString("0.#", CultureInfo.InvariantCulture) + " V/s)");
-                    }
-                    hint += (hint.Length > 0 ? " — " : "") + preNote;
-                }
-
-                double rawMin = 0, rawMax = 0;
-                for (int i = 0; i < samples.Length; i++)
-                {
-                    if (i == 0 || samples[i] < rawMin) rawMin = samples[i];
-                    if (i == 0 || samples[i] > rawMax) rawMax = samples[i];
-                }
-                double rawVpp = rawMax - rawMin;
-                // Stage 5.2: every analysis opens a fresh editor over the same
-                // forward transform (editing the previous analysis is discarded).
-                // R282aq (the analyzer GC-diet): the editor BORROWS the
-                // frame's transform arrays as its originals — two N/2+1
-                // copies per live frame stay out of the GC's way (the
-                // originals are read-only by the editor's own law).
-                SpectrumEditor editor = new SpectrumEditor(result.Re, result.Im, result.Length, fs, true);
-                // R282as (agent C F-11): the alias, not the clone —
-                // MeasureCore allocates Db fresh per analysis and never
-                // writes it again, and _originalDb is only read for the
-                // median floor / the reference line; the clone was 0.5N of
-                // LOH per live frame for nothing.
-                double[] originalDb = result.Db;
-                // R260 (the real-time mask): the SAME gain array the editor
-                // applied rides THIS frame too — applied on the worker,
-                // before any consumer sees the spectrum. The editor opens
-                // MODIFIED (the orange reconstruction, the regions and the
-                // diff panel all work); originalDb stays the UNMASKED trace
-                // (line 1 = the before, line 0 = the after, live).
-                bool liveMaskApplied = false;
-                double[] maskedFrame = null;
-                double[] maskedOriginalFrame = null;
-                double[] maskedMetroFrame = null;   // R146/B-01: the raw-domain filtered frame the MEASURE reads (maskedFrame stays the display's)
-                // R265 (THE «یه لحظه میاد و می‌ره» ROOT — the ride has been
-                // dead at this gate since R260, through every later fix):
-                // the mask is ONE-SIDED (SpectrumMask builds N/2+1 gains —
-                // the editor's own ApplyMask contract), but result.Re is
-                // the FULL N-point transform. The old gate compared them
-                // DIRECTLY (N/2+1 vs N — never equal at any real block), so
-                // every live frame fell to the retire backstop and the
-                // hint LIED («its bins changed meaning» — the grid never
-                // changed): Apply rendered the mask once, then the very
-                // next frame retired it. The gate now compares the mask
-                // against the editor's ONE-SIDED length — the exact grid
-                // ApplyMaskWithoutUndo below itself demands.
-                if (liveMask != null && liveMask.Length == editor.Half + 1)
-                {
-                    // R264: WithoutUndo — the ride re-applies every frame; a
-                    // per-frame PushUndo made the Undo button "undo" one
-                    // frame's mask (meaningless) and churned the stack.
-                    editor.ApplyMaskWithoutUndo(liveMask);
-                    liveMaskApplied = true;
-                    maskedFrame = editor.ToWaveform();   // the filtered signal, windowed domain (the display's compensated reconstruction)
-                    // R146 (Report V3 B-01): the measure must NOT read the
-                    // windowed frame — its RMS/DC are pre-scaled by the
-                    // window itself (Hann: x0.61 / x0.5), so the first
-                    // masked frame jumped the readings by the window,
-                    // not by the mask. The filtered RAW-domain twin is
-                    // one FFT + IFFT on the worker, same order as the
-                    // two already riding it.
-                    maskedMetroFrame = editor.ToFilteredWaveform(samples);
-                    // R264 (the ride's KILLER — found at last): the diff
-                    // panel reads _originalFrame, which the ride left NULL
-                    // (lazy) — _editor.Diff(null, ..) THREW on the UI thread
-                    // inside the commit, everything AFTER it died
-                    // (_analyzing never reset) and the live refresh stopped
-                    // FOREVER: exactly the «یک لحظه میاد و بعدش می‌ره،
-                    // اتفاقی نمی‌افته». The unmasked frame rides the worker
-                    // too (an IFFT on the UI thread is the R258 freeze class).
-                    maskedOriginalFrame = editor.OriginalWaveform();
-                }
-                else if (liveMask != null)
-                {
-                    liveMask = null;   // the block changed — the bins changed meaning (the callback announces)
-                }
-                // R258 (ENF's freeze verdict — the scope's render law comes
-                // to the FFT window): the MEASURE runs on the WORKER too.
-                // RenderEdited used to recompute ToWaveform (an IFFT), two
-                // spectrum copies and the full measure ON THE UI THREAD on
-                // every 250 ms tick — that stack was the 1702/2007 ms
-                // freezes with the analyzers open. The unmodified case
-                // needs none of it: the fresh analysis IS the edited
-                // spectrum, so the worker measures once and the UI thread
-                // only PUSHES. The editor's frame/spectrum copies became
-                // LAZY — an edit path pays for them exactly when it edits.
-                // R282aq (the analyzer GC-diet — the duplicate measurement
-                // died): the R258 law's own comment promised "the worker
-                // measures once" — but the UNMASKED path still re-measured
-                // the SAME re/im through MeasureFromSpectrum: a full second
-                // metric pass (the F/A/D sqrt/log loop over every bin, the
-                // coherent gain, the peaks, the harmonics, the SNR power
-                // ratio) plus 3 x N/2+1 fresh arrays per live frame, for a
-                // result IDENTICAL to the one Analyze already returned
-                // (same inputs, deterministic engine). The unmasked frame
-                // IS the fresh analysis — m aliases result; the masked
-                // path still measures the EDITED spectrum as before.
-                SpectrumResult m = liveMaskApplied
-                    ? SpectrumAnalyzer.MeasureFromSpectrum(
-                        editor.CopySpectrumRe(), editor.CopySpectrumIm(), maskedMetroFrame,
-                        fs, window, 8, windowParams, interpolation, true)
-                    : result;
-
-                Dispatcher.BeginInvoke(new Action(delegate
-                {
-                    // R667 (B10): THE GENERATION GUARD. A window that is
-                    // closed, or an analysis a newer one has overtaken,
-                    // commits NOTHING - and the fact that it happened is
-                    // counted rather than lost, because "it never
-                    // committed" and "it was never asked to" are
-                    // different things and only one of them is a bug.
-                    if (_analyzerClosed || analysisGen != _analysisGeneration)
-                    {
-                        _analysisSuperseded++;
-                        return;
-                    }
-                    _analysisFs = fs;
-                    _lastEligibility = eligibility;   // GPT-F05: the on-screen spectrum's own verdict — the presets and the report read THIS, never the live header
-                    _analysisWindow = window;
-                    _analysisWindowParams = windowParams;
-                    _rawBlock = samples;
-                    _lastSourceKind = lastSourceKind;
-                    _lastSourceName = lastSourceName;
-                    _rawVpp = rawVpp;
-                    _editor = editor;
-                    _originalDb = originalDb;
-                    _originalFrame = null;   // R258: lazy (the editor computes it on demand)
-                    _editedFrame = null;     // R258: lazy (unmodified renders never read them;
-                    _editedRe = null;        // the first edit re-derives them from the editor)
-                    _editedIm = null;
-                    if (liveMaskApplied && _liveMaskGain != null)
-                    {
-                        // R260: the ride continues — this frame's mask state
-                        // IS the live mask state.
-                        _lastMaskGain = _liveMaskGain;
-                        _lastMaskSummary = (_liveMaskSummary ?? "masked") + " · LIVE (re-applied to every frame)";
-                        _maskRegionStarts = _liveMaskRegionStarts;
-                        _maskRegionEnds = _liveMaskRegionEnds;
-                        _maskRegionLabels = _liveMaskRegionLabels;
-                        _editedFrame = maskedFrame;   // the filtered waveform (the lazy arrays skip the copy)
-                        _originalFrame = maskedOriginalFrame;   // R264: the diff panel's before (never null now)
-                        if (_liveMaskWaitAnnounced)
-                        {
-                            hint = "The live mask reconnected — riding every frame again.";
-                        }
-                        _liveMaskWaitAnnounced = false;   // R261: the ride is live again
-                    }
-                    else if (liveMaskApplied)
-                    {
-                        // R265 (the mid-flight-off case — the R264 killer's
-                        // sibling, closed before it ever bit): the mask was
-                        // taken off WHILE this frame computed (Undo / Reset
-                        // / a bin edit cleared _liveMaskGain after the
-                        // snapshot). This frame's editor HAS the mask baked
-                        // in, so the arrays must match it — the old
-                        // fall-through left _editedFrame NULL under a
-                        // modified editor and the render threw
-                        // (Compensate(null)) inside the commit: _analyzing
-                        // stayed true and the live refresh died FOREVER.
-                        // The frame renders consistent with its own editor;
-                        // the ride is off — the next tick opens a fresh
-                        // unmasked frame.
-                        _editedFrame = maskedFrame;
-                        _originalFrame = maskedOriginalFrame;
-                    }
-                    else if (_liveMaskGain != null && liveMaskWasWanted)
-                    {
-                        // R261: a genuine grid change under the ride (the
-                        // backstop — the tick already catches the combo and
-                        // the rate changes): retire honestly.
-                        _liveMaskGain = null;
-                        _liveMaskWaitAnnounced = false;
-                        hint = "The live mask retired — its bins changed meaning (the block or the rate changed). Re-apply it on the new grid.";
-                        _lastMaskGain = null;
-                        _lastMaskSummary = null;
-                        _maskRegionStarts = null;
-                        _maskRegionEnds = null;
-                        _maskRegionLabels = null;
-                    }
-                    else if (_liveMaskGain == null)
-                    {
-                        _lastMaskGain = null;
-                        _lastMaskSummary = null;
-                        _maskRegionStarts = null;
-                        _maskRegionEnds = null;
-                        _maskRegionLabels = null;
-                    }
-                    // R261 (the last case): the ride started MID-FLIGHT —
-                    // Apply was pressed while this frame was already
-                    // computing, so this frame is pre-ride. OnApplyMask's
-                    // state stands untouched (the old code clobbered it
-                    // here — the mask "happened for a moment and went");
-                    // the very next frame rides.
-                    // R261 (the hint law): an ordinary live frame (empty hint)
-                    // never erases the standing message — the retirement and
-                    // holding announcements must survive the next refresh
-                    // (they used to vanish a quarter-second after appearing).
-                    if (hint.Length > 0)
-                    {
-                        HintText.Text = hint;
-                    }
-                    else if (!_liveRunning)
-                    {
-                        HintText.Text = "Analysis complete — the spectrum, the measurements and (if edited) the diff panel are fresh.";
-                    }
-                    ApplySpectrumRender(m);
-                    _analyzing = false;
-                    AnalyzeButton.IsEnabled = true;
-                }));
             });
         }
 

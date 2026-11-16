@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 620,
       "text_files": 612,
-      "lines": 310346,
+      "lines": 310603,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -40,9 +40,9 @@
     {
       "id": "firmware",
       "label": "Embedded firmware (C99)",
-      "files": 43,
-      "text_files": 41,
-      "lines": 32987,
+      "files": 45,
+      "text_files": 43,
+      "lines": 33181,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -55,7 +55,7 @@
         },
         {
           "ext": "ld",
-          "files": 4
+          "files": 6
         },
         {
           "ext": "md",
@@ -142,14 +142,14 @@
     {
       "id": "tools",
       "label": "Verification tooling (Python + probes)",
-      "files": 1437,
-      "text_files": 1436,
-      "lines": 331899,
+      "files": 1438,
+      "text_files": 1437,
+      "lines": 332088,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "py",
-          "files": 873
+          "files": 874
         },
         {
           "ext": "cs",
@@ -307,7 +307,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 77,
-        "cs_lines": 82652,
+        "cs_lines": 82762,
         "xaml_files": 48,
         "xaml_lines": 11881,
         "namespaces": [
@@ -324,7 +324,7 @@
         "files": [
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/App.xaml.cs",
-            "lines": 478,
+            "lines": 506,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "App"
@@ -421,7 +421,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml.cs",
-            "lines": 1839,
+            "lines": 1850,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "MainWindow"
@@ -693,7 +693,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs",
-            "lines": 5130,
+            "lines": 5142,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -831,7 +831,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 20801,
+            "lines": 20860,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "OscilloscopeWindow"
@@ -1606,7 +1606,7 @@
         ],
         "binary_references": [],
         "cs_files": 391,
-        "cs_lines": 171738,
+        "cs_lines": 171739,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -3487,7 +3487,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
-            "lines": 780,
+            "lines": 781,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "SelfTest",
@@ -5552,7 +5552,7 @@
         ],
         "binary_references": [],
         "cs_files": 17,
-        "cs_lines": 14274,
+        "cs_lines": 14420,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -5594,7 +5594,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs",
-            "lines": 3866,
+            "lines": 3907,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfDevice",
@@ -5611,7 +5611,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs",
-            "lines": 2910,
+            "lines": 2957,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "DirectDatagramSource",
@@ -5630,7 +5630,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs",
-            "lines": 2640,
+            "lines": 2698,
             "namespace": "Enf.OcsFFT.Transport",
             "public_types": [
               "EnfAcqConfig",
@@ -6724,6 +6724,8 @@
     "linker_fragments": [
       "firmware/enf/enf_dtcm.ld",
       "firmware/enf/enf_itcm.ld",
+      "firmware/enf/enf_ram_d2_la.ld",
+      "firmware/enf/enf_ram_d3.ld",
       "firmware/enf/enf_sdram.ld",
       "libs/FFT_lib/platform/ffta_memory_sections.ld"
     ]
@@ -6732,7 +6734,7 @@
     "units": [
       {
         "path": "firmware/enf/enf.h",
-        "lines": 2404,
+        "lines": 2412,
         "kind": "header",
         "is_test": false,
         "functions": 2,
@@ -6756,7 +6758,7 @@
       },
       {
         "path": "firmware/enf/enf_ctl.c",
-        "lines": 1555,
+        "lines": 1558,
         "kind": "translation unit",
         "is_test": false,
         "functions": 13,
@@ -6772,10 +6774,10 @@
       },
       {
         "path": "firmware/enf/enf_device.c",
-        "lines": 250,
+        "lines": 276,
         "kind": "translation unit",
         "is_test": false,
-        "functions": 5,
+        "functions": 7,
         "summary": "enf_device.c — ENF_Init + ENF_Poll: the main-loop heartbeat."
       },
       {
@@ -6844,15 +6846,15 @@
       },
       {
         "path": "firmware/enf/enf_stm32_port.c",
-        "lines": 4894,
+        "lines": 4938,
         "kind": "translation unit",
         "is_test": false,
-        "functions": 106,
+        "functions": 108,
         "summary": "enf_stm32_port.c — STM32H743 (EWB-STM32H743-NANO FULL V6.0) + lwIP adapter."
       },
       {
         "path": "firmware/enf/enf_stm32_port.h",
-        "lines": 80,
+        "lines": 85,
         "kind": "header",
         "is_test": false,
         "functions": 0,
@@ -6956,7 +6958,7 @@
       },
       {
         "path": "firmware/enf/tests/stubs/test_port_stub.c",
-        "lines": 3064,
+        "lines": 3080,
         "kind": "translation unit",
         "is_test": true,
         "functions": 5,
@@ -6980,7 +6982,7 @@
       },
       {
         "path": "firmware/enf/tests/test_host.c",
-        "lines": 9317,
+        "lines": 9345,
         "kind": "translation unit",
         "is_test": true,
         "functions": 107,
@@ -7274,7 +7276,7 @@
       "label": "LA_DIRECT_MAX_RATE",
       "value": "2000000u",
       "unit": "samples/second",
-      "site": "firmware/enf/enf_stm32_port.c:3118",
+      "site": "firmware/enf/enf_stm32_port.c:3162",
       "status": "ok",
       "governs": "MODE SWITCH: at or below -> direct path; strictly above -> FIFO path + hold-back"
     },
@@ -7486,10 +7488,10 @@
     ]
   },
   "verification": {
-    "mirror_files": 439,
+    "mirror_files": 440,
     "static_checks_file": "tools/static_checks.py",
     "static_check_functions": 741,
-    "mirrors_named_by_battery": 382,
+    "mirrors_named_by_battery": 383,
     "mirrors_named_by_nothing": 57,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
@@ -8369,7 +8371,7 @@
         "kind": "firmware_unit",
         "label": "enf.h",
         "functions": 2,
-        "lines": 2404,
+        "lines": 2412,
         "path": "firmware/enf/enf.h"
       },
       {
@@ -8393,7 +8395,7 @@
         "kind": "firmware_unit",
         "label": "enf_ctl.c",
         "functions": 13,
-        "lines": 1555,
+        "lines": 1558,
         "path": "firmware/enf/enf_ctl.c"
       },
       {
@@ -8408,8 +8410,8 @@
         "id": "fw.enf_device_c",
         "kind": "firmware_unit",
         "label": "enf_device.c",
-        "functions": 5,
-        "lines": 250,
+        "functions": 7,
+        "lines": 276,
         "path": "firmware/enf/enf_device.c"
       },
       {
@@ -8480,8 +8482,8 @@
         "id": "fw.enf_stm32_port_c",
         "kind": "firmware_unit",
         "label": "enf_stm32_port.c",
-        "functions": 106,
-        "lines": 4894,
+        "functions": 108,
+        "lines": 4938,
         "path": "firmware/enf/enf_stm32_port.c"
       },
       {
@@ -8489,7 +8491,7 @@
         "kind": "firmware_unit",
         "label": "enf_stm32_port.h",
         "functions": 0,
-        "lines": 80,
+        "lines": 85,
         "path": "firmware/enf/enf_stm32_port.h"
       },
       {
@@ -8673,7 +8675,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 77,
-        "cs_lines": 82652,
+        "cs_lines": 82762,
         "lang_version": [
           "7.3"
         ],
@@ -8721,7 +8723,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 391,
-        "cs_lines": 171738,
+        "cs_lines": 171739,
         "lang_version": [
           "7.3"
         ],
@@ -8753,7 +8755,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Transport",
         "cs_files": 17,
-        "cs_lines": 14274,
+        "cs_lines": 14420,
         "lang_version": [
           "7.3"
         ],
@@ -8900,7 +8902,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 85,
-        "lines": 62004,
+        "lines": 62005,
         "public_types": 256
       },
       {
@@ -8932,7 +8934,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / (root)",
         "files": 5,
-        "lines": 2569,
+        "lines": 2608,
         "public_types": 5
       },
       {
@@ -8956,7 +8958,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 52,
-        "lines": 73179,
+        "lines": 73250,
         "public_types": 60
       },
       {
@@ -8964,7 +8966,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Transport / (root)",
         "files": 17,
-        "lines": 14274,
+        "lines": 14420,
         "public_types": 52
       },
       {
@@ -9016,9 +9018,9 @@
         "id": "gate.mirrors",
         "kind": "gate",
         "label": "mirror corpus",
-        "files": 439,
+        "files": 440,
         "unwired": 57,
-        "wired": 382
+        "wired": 383
       },
       {
         "id": "gate.static_battery",
@@ -9920,9 +9922,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3463,
+    "tracked_files": 3466,
     "nodes": 129,
     "edges": 146
   },
-  "content_hash": "59906aa79b273b578903c42f487ae4027ea2edaee7722e7f9ca90ed7637ed27e"
+  "content_hash": "6d01a0dcedc67adfc034cf18179fa32743ec557a8e39e981c8767fe553a77163"
 }

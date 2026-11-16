@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest / SelfTest.cs
 // ---------------------------------------------------------------------------
 // The in-app self-test runner. The core test suite lives inside the Core
@@ -261,6 +261,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The measurement suite - thresholds, histograms, logging (E4.7)", MeasurementSuiteTests.Run);
             RunCase("The S1 completion - rise/fall-time + delay-by-events (E4.7)", S1CompletionTests.Run);
             RunCase("The trigger proof pack - the reference waveform + the golden fire table (E4.7)", TriggerProofTests.Run);
+            RunCase("Trigger feasibility diagnostics (F6)", TriggerFeasibilityTests.Run);
             RunCase("The trigger coupling - noise/HF reject (R180)", TriggerCouplingTests.Run);
             RunCase("The mask actions (R186)", MaskActionTests.Run);
             RunCase("The small debt ledger, closed - the mask log rides the session (R190)", DebtLedgerTests.Run);

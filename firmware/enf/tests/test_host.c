@@ -9312,6 +9312,34 @@ int main(void)
         r688_port.logic_quiesce = NULL;
     }
 
+    /* ---- B2: ADC poll-gap & stage-high-water telemetry ----------------- */
+    {
+        uint8_t acq_cfg[] = {
+            ENF_TAG_CHANNELS, 1u, 0x01u,
+            ENF_TAG_RATE,     4u, 0xA0u, 0x86u, 0x01u, 0x00u, /* 100 kHz */
+            ENF_TAG_RESOLUTION, 1u, 16u
+        };
+        dev_reset();
+        engine_attach_wide();
+        mock_now_us = 10000ull;
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 250, acq_cfg, (uint16_t)sizeof(acq_cfg));
+        feed_cmd(ENF_CMD_START, 251, NULL, 0u);
+        ENF_Poll(&dev);
+        check("B2 telemetry: START resets ADC poll gap and stage high-water",
+              ENF_AdcPollGapMaxUs(&dev) == 0u && ENF_AdcStageHighWater(&dev) == 0u);
+        mock_now_us += 1500ull;
+        eng_w64_val = 150u;
+        ENF_Poll(&dev);
+        mock_now_us += 4200ull;
+        eng_w64_val = 570u;
+        ENF_Poll(&dev);
+        check("B2 telemetry: ENF_Poll tracks worst poll gap (us) and stage high-water",
+              ENF_AdcPollGapMaxUs(&dev) == 4200u && ENF_AdcStageHighWater(&dev) >= 150u);
+        feed_cmd(ENF_CMD_STOP, 252, NULL, 0u);
+        ENF_Poll(&dev);
+        engine_detach_wide();
+    }
+
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
 }

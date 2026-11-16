@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / MainWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Controller: wires services, panels, menus, shortcuts, profiles and the
@@ -214,6 +214,17 @@ namespace Enf.OcsFFT.App
         {
             _configNotice = notice;
             BannerText.Text = notice;
+        }
+
+        public bool StopActiveRunOnFaultStorm()
+        {
+            Enf.OcsFFT.App.Views.OscilloscopeWindow scope = ActiveScopeWindow();
+            if (scope != null && scope.Automation != null && scope.Automation.IsRunning())
+            {
+                scope.Automation.Stop();
+                return true;
+            }
+            return false;
         }
 
         private void ApplyWindowGeometry()

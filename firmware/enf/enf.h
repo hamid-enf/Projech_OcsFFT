@@ -2224,6 +2224,10 @@ typedef struct enf_device {
     uint64_t   pack_pos;               /* R243k: packing cursor (held tail) */
     uint64_t   fft_last_cursor;         /* per-device, reset for every START */
     uint64_t   t0_us, last_stats_us;
+    /* B2: session-scoped ADC poll-gap & stage-backlog telemetry. */
+    uint64_t   adc_poll_last_us;
+    uint32_t   adc_poll_gap_max_us;
+    uint32_t   adc_stage_high_water;
     uint8_t    overflow_evented;
     uint8_t    eos_pending;
 
@@ -2389,6 +2393,10 @@ void ENF_Init(ENF_Device *dev, const ENF_Port *port, const char *fw_version);
 /* Call from the main loop (never IRQ context): drains the command plane,
  * then services the session (pattern source + STATS cadence). */
 void ENF_Poll(ENF_Device *dev);
+
+/* B2: session-scoped ADC poll-gap (us) and unread backlog high-water mark (samples). */
+uint32_t ENF_AdcPollGapMaxUs(const ENF_Device *dev);
+uint32_t ENF_AdcStageHighWater(const ENF_Device *dev);
 
 /* Feed command bytes directly (host tests; the device path is via the
  * port's uart_rx inside ENF_Poll). */

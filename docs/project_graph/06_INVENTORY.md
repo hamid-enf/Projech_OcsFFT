@@ -11,11 +11,11 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (77 files, 82,652 lines)
+### OcsFFT.App (77 files, 82,762 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
-| OcsFFT.App/App.xaml.cs | 478 | App |
+| OcsFFT.App/App.xaml.cs | 506 | App |
 | OcsFFT.App/Controls/DetachableHost.xaml.cs | 237 | DetachableHost |
 | OcsFFT.App/Dialogs/AboutDialog.xaml.cs | 34 | AboutDialog |
 | OcsFFT.App/Dialogs/CommandEditorDialog.xaml.cs | 149 | CommandEditorDialog |
@@ -27,7 +27,7 @@ here it is not tracked by git.
 | OcsFFT.App/Dialogs/SettingsDialog.xaml.cs | 218 | SettingsDialog |
 | OcsFFT.App/LanguageHelper.cs | 46 | LanguageHelper |
 | OcsFFT.App/Loc.cs | 30 | Loc |
-| OcsFFT.App/MainWindow.xaml.cs | 1,839 | MainWindow |
+| OcsFFT.App/MainWindow.xaml.cs | 1,850 | MainWindow |
 | OcsFFT.App/SciChartRuntimeLicense.cs | 176 | SciChartRuntimeLicense |
 | OcsFFT.App/SelfTest/NativeChartingTests.cs | 1,915 | NativeChartingTests |
 | OcsFFT.App/Services/BoardSession.cs | 521 | BoardSession |
@@ -59,7 +59,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/EresWindow.xaml.cs | 243 | EresWindow |
 | OcsFFT.App/Views/EyeJitterWindow.xaml.cs | 507 | EyeJitterWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs | 46 | FftAnalyzerWindow |
-| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 5,130 | FftAnalyzerWindow |
+| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 5,142 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 262 | FilterDesignerWindow |
 | OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 304 | FraAnalyzerWindow |
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 476 | ImpedanceAnalyzerWindow |
@@ -76,7 +76,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/NativeFilterPreviewWindow.cs | 249 | NativeFilterPreviewSource, NativeFilterPreviewWindow |
 | OcsFFT.App/Views/NativeSpectrumPreviewWindow.cs | 93 | NativeSpectrumPreviewWindow |
 | OcsFFT.App/Views/NativeTimePreviewWindow.cs | 132 | NativeTimePreviewWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 20,801 | OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 20,860 | OscilloscopeWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 424 | PatternOutWindow |
 | OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs | 292 | PolyPhaseAnalyzerWindow |
 | OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs | 891 | PowerAnalyzerWindow |
@@ -160,7 +160,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (391 files, 171,738 lines)
+### OcsFFT.Core (391 files, 171,739 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -367,7 +367,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTest.cs | 780 | SelfTest, SelfTestResult, TestSectionMapTests |
+| OcsFFT.Core/SelfTest/SelfTest.cs | 781 | SelfTest, SelfTestResult, TestSectionMapTests |
 | OcsFFT.Core/SelfTest/SelfTestCases.cs | 45,774 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AggregatorTests, AppendPointCapTests, ArbWaveTests, ... |
 | OcsFFT.Core/SelfTest/SignalLabMathContractTests.cs | 74 | SignalLabMathContractTests |
 | OcsFFT.Core/SelfTest/SpectrumSynthesizerCoherenceTests.cs | 114 | SpectrumSynthesizerCoherenceTests |
@@ -571,17 +571,17 @@ here it is not tracked by git.
 | OcsFFT.Licensing/LicenseManager.cs | 286 | DevLicenseProvider, FreeDefaultProvider, ILicenseProvider, LicenseInfo, LicenseManager |
 | OcsFFT.Licensing/LicensingSelfTest.cs | 198 | LicensingSelfTest |
 
-### OcsFFT.Transport (17 files, 14,274 lines)
+### OcsFFT.Transport (17 files, 14,420 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
 | OcsFFT.Transport/EnfDevice.Decode.cs | 465 | EnfDecodeBatch, EnfDecodeCaps, EnfDevice |
 | OcsFFT.Transport/EnfDevice.EncoderSync.cs | 215 | EnfDevice |
 | OcsFFT.Transport/EnfDevice.Logic.cs | 1,404 | EnfDevice, EnfLogicCapture, EnfLogicEcho |
-| OcsFFT.Transport/EnfDevice.cs | 3,866 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfSessionFinals, ... |
-| OcsFFT.Transport/EnfDeviceSelfTest.cs | 2,910 | DirectDatagramSource, EnfDeviceSelfTest, EnfTestBytes, FakeEnfBoard |
+| OcsFFT.Transport/EnfDevice.cs | 3,907 | EnfDevice, EnfDeviceOptions, EnfFaultCounters, EnfFftResultsEventArgs, EnfPackedWireObservation, EnfSessionFinals, ... |
+| OcsFFT.Transport/EnfDeviceSelfTest.cs | 2,957 | DirectDatagramSource, EnfDeviceSelfTest, EnfTestBytes, FakeEnfBoard |
 | OcsFFT.Transport/EnfPackedAdc.cs | 53 | EnfPackedAdc |
-| OcsFFT.Transport/EnfProtocol.cs | 2,640 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
+| OcsFFT.Transport/EnfProtocol.cs | 2,698 | EnfAcqConfig, EnfCtlResponse, EnfDacEcho, EnfDacWave, EnfDatagramInfo, EnfEncoderCaps, ... |
 | OcsFFT.Transport/EnfProtocolSelfTest.cs | 1,013 | EnfProtocolSelfTest |
 | OcsFFT.Transport/ITransport.cs | 64 | ITransport |
 | OcsFFT.Transport/LogicTriggerTransportTests.cs | 173 | LogicTriggerTransportTests |
@@ -597,12 +597,12 @@ here it is not tracked by git.
 
 | File | Kind | Lines | Functions | Summary |
 |---|---|---:|---:|---|
-| firmware/enf/enf.h | header | 2,404 | 2 | enf.h — the ENF acquisition library for STM32H743 (P0: the wire protocols). |
+| firmware/enf/enf.h | header | 2,412 | 2 | enf.h — the ENF acquisition library for STM32H743 (P0: the wire protocols). |
 | firmware/enf/enf_config.c | translation unit | 421 | 12 | enf_config.c — the effective-config model: defaults, atomic apply with |
 | firmware/enf/enf_crc.c | translation unit | 69 | 3 | enf_crc.c — CRC-16/MODBUS (poly 0x8005 reflected 0xA001, init 0xFFFF, |
-| firmware/enf/enf_ctl.c | translation unit | 1,555 | 13 | enf_ctl.c — the ENF-CTL v1.1 command plane: the buffer-scan parser and |
+| firmware/enf/enf_ctl.c | translation unit | 1,558 | 13 | enf_ctl.c — the ENF-CTL v1.1 command plane: the buffer-scan parser and |
 | firmware/enf/enf_dac.c | translation unit | 357 | 4 | enf_dac.c — R282m: the AWG command core (the portable half of his |
-| firmware/enf/enf_device.c | translation unit | 250 | 5 | enf_device.c — ENF_Init + ENF_Poll: the main-loop heartbeat. |
+| firmware/enf/enf_device.c | translation unit | 276 | 7 | enf_device.c — ENF_Init + ENF_Poll: the main-loop heartbeat. |
 | firmware/enf/enf_fft.c | translation unit | 166 | 5 | enf_fft.c — R280: the on-board FFT channel's PROTOCOL layer. |
 | firmware/enf/enf_fft_engine.c | translation unit | 274 | 2 | enf_fft_engine.c — R280: the on-board FFT COMPUTE (the FFTA glue). |
 | firmware/enf/enf_internal.h | header | 152 | 1 | enf_internal.h — shared internals of the ENF library (not for users). |
@@ -611,8 +611,8 @@ here it is not tracked by git.
 | firmware/enf/enf_pack.c | translation unit | 96 | 5 | enf_pack.c — window wire sizes + the P0 pattern source. |
 | firmware/enf/enf_prof.c | translation unit | 182 | 4 | enf_prof.c — R682 (B28 / B30): the board's OWN cycle table. |
 | firmware/enf/enf_pwm.c | translation unit | 689 | 8 | enf_pwm.c — R148: the PWM-output command core (the portable half of |
-| firmware/enf/enf_stm32_port.c | translation unit | 4,894 | 106 | enf_stm32_port.c — STM32H743 (EWB-STM32H743-NANO FULL V6.0) + lwIP adapter. |
-| firmware/enf/enf_stm32_port.h | header | 80 | 0 | enf_stm32_port.h — the STM32H743 + lwIP adapter for the ENF library. |
+| firmware/enf/enf_stm32_port.c | translation unit | 4,938 | 108 | enf_stm32_port.c — STM32H743 (EWB-STM32H743-NANO FULL V6.0) + lwIP adapter. |
+| firmware/enf/enf_stm32_port.h | header | 85 | 0 | enf_stm32_port.h — the STM32H743 + lwIP adapter for the ENF library. |
 | firmware/enf/enf_stream.c | translation unit | 630 | 28 | enf_stream.c — the ENF-STREAM v1.1 encoder (the UDP plane, device -> PC, |
 | firmware/enf/tests/enf_decode_goldens.h | header (test) | 99 | 0 | enf_decode_goldens.h - GENERATED by |
 | firmware/enf/tests/enf_goldens.h | header (test) | 100 | 0 | enf_goldens.h — GENERATED by tools/mirrors/mirror_hw_proto.py |
@@ -625,10 +625,10 @@ here it is not tracked by git.
 | firmware/enf/tests/stubs/lwip/udp.h | header (test) | 20 | 0 | lwip/udp.h — HOST-TEST STUB (lwIP 2.1 shapes). |
 | firmware/enf/tests/stubs/stm32h7xx_hal.h | header (test) | 530 | 1 | stm32h7xx_hal.h — HOST-TEST STUB, not the real HAL. |
 | firmware/enf/tests/stubs/stub_impl.c | translation unit (test) | 738 | 46 | stub_impl.c — the fake HAL/lwIP behaviours for the host adapter test. |
-| firmware/enf/tests/stubs/test_port_stub.c | translation unit (test) | 3,064 | 5 | test_port_stub.c — the HOST smoke tests for the STM32 adapter |
+| firmware/enf/tests/stubs/test_port_stub.c | translation unit (test) | 3,080 | 5 | test_port_stub.c — the HOST smoke tests for the STM32 adapter |
 | firmware/enf/tests/stubs/usart.h | header (test) | 12 | 0 | usart.h — HOST-TEST STUB for Cube's Core/Inc/usart.h. |
 | firmware/enf/tests/test_ffta_parity.c | translation unit (test) | 1,799 | 48 | test_ffta_parity.c — R280: the hardware-FFT parity battery. |
-| firmware/enf/tests/test_host.c | translation unit (test) | 9,317 | 107 | test_host.c — the host-side C unit tests for firmware/enf (P0). |
+| firmware/enf/tests/test_host.c | translation unit (test) | 9,345 | 107 | test_host.c — the host-side C unit tests for firmware/enf (P0). |
 
 ## 3. Libraries
 

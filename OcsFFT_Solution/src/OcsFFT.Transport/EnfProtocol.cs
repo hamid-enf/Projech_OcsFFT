@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Transport / EnfProtocol.cs
 // ---------------------------------------------------------------------------
 // R248 (P1 UI, phase 1): the ENF acquisition wire protocol v1.1 — the C#
@@ -2524,6 +2524,64 @@ namespace Enf.OcsFFT.Transport
                 : transferMode == EnfProtocol.TmMinmax ? 2.0 / k
                 : 1.0 / k;
             return sampleRateHz * perInput * channelCount;
+        }
+
+        /// <summary>B3: 100 Mbit Ethernet wire budget (80 Mbit/s = 10 MB/s),
+        /// matching firmware ENF_LINK_BUDGET_BPS in enf.h / enf_stream.c.</summary>
+        public const long MaxLinkBudgetBytesPerSecond = 10000000L;
+
+        private const int StreamMaxPayload = 1460;
+        private const int StreamHeaderBytes = 12;
+        private const int ChunkHeaderBytes = 3;
+
+        /// <summary>Host-side mirror of firmware ENF_StreamAggregateBps /
+        /// ENF_StreamWireBytes: exact wire bytes/second including UDP/ENF-STREAM
+        /// headers and per-channel chunk headers.</summary>
+        public static long StreamAggregateBytesPerSecond(double sampleRateHz, int channelCount,
+            byte transferMode, ushort decimK)
+        {
+            if (channelCount <= 0 || !(sampleRateHz > 0) || double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz))
+                return long.MaxValue;
+            ulong grid = (ulong)Math.Ceiling(sampleRateHz);
+            if (grid == 0ul) return 0L;
+            uint k = decimK < 1 ? 1u : (uint)decimK;
+            uint wbytes;
+            uint wgrid;
+            if (transferMode == EnfProtocol.TmRaw)
+            {
+                wbytes = 2u; wgrid = 1u;
+            }
+            else if (transferMode == EnfProtocol.TmMinmax)
+            {
+                wbytes = 4u; wgrid = k;
+            }
+            else if (transferMode == EnfProtocol.TmSum)
+            {
+                wbytes = 4u; wgrid = k;
+            }
+            else
+            {
+                wbytes = 2u; wgrid = k;
+            }
+            ulong perChanBudget = (ulong)((StreamMaxPayload - StreamHeaderBytes) / channelCount);
+            if (perChanBudget <= (ulong)ChunkHeaderBytes) return long.MaxValue;
+            ulong windowsPerDatagram = (perChanBudget - (ulong)ChunkHeaderBytes) / (ulong)wbytes;
+            if (windowsPerDatagram == 0ul) return long.MaxValue;
+            ulong gpd = windowsPerDatagram * (ulong)wgrid;
+            ulong dgrams = (grid + gpd - 1ul) / gpd;
+            ulong payload = (grid / (ulong)wgrid) * (ulong)wbytes * (ulong)channelCount;
+            ulong total = dgrams * (20ul + 3ul * (ulong)channelCount) + payload;
+            return total > (ulong)long.MaxValue ? long.MaxValue : (long)total;
+        }
+
+        /// <summary>B3: verifies that the stream fits the 100 Mbit Ethernet wire
+        /// budget (ENF_LINK_BUDGET_BPS = 10,000,000 B/s).</summary>
+        public static bool FitsLinkBudget(double sampleRateHz, int channelCount,
+            byte transferMode, ushort decimK)
+        {
+            if (channelCount <= 0 || !(sampleRateHz > 0)) return false;
+            return StreamAggregateBytesPerSecond(sampleRateHz, channelCount, transferMode, decimK)
+                <= MaxLinkBudgetBytesPerSecond;
         }
 
         /// <summary>The sender-ceiling question, transfer-mode aware.</summary>

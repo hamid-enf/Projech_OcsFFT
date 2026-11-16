@@ -2531,6 +2531,22 @@ int main(void)
               w64 == (uint64_t)total);
         check("r671 b2: and the loss is the part the ring could not hold",
               lost == (uint64_t)total - (uint64_t)ENF_ADC_RING);
+        check("b2: port records the 5 unobserved laps in ENF_STM32_AdcLapsSeen",
+              ENF_STM32_AdcLapsSeen() == 5u);
+        /* Verify hardware DMA Transfer-Complete ISR hook without double-counting
+         * when pos < prev_pos, and catching extra laps when pos >= prev_pos. */
+        ENF_STM32_OnAdcDmaTc(0);
+        ENF_STM32_OnAdcDmaTc(1);
+        ENF_STM32_OnAdcDmaTc(2);
+        ENF_STM32_OnAdcDmaTc(0);
+        ENF_STM32_OnAdcDmaTc(1);
+        ENF_STM32_OnAdcDmaTc(2);
+        stub_dma1_stream1.NDTR = ENF_ADC_RING - pos;
+        stub_dma1_stream4.NDTR = ENF_ADC_RING - pos;
+        stub_dma1_stream5.NDTR = ENF_ADC_RING - pos;
+        w64 = port->engine_status64(NULL, w64, &lost);
+        check("b2: hardware DMA TC hook adds 2 whole laps when cursor returned to same slot",
+              ENF_STM32_AdcLapsSeen() == 7u && w64 == (uint64_t)total + 2ull * (uint64_t)ENF_ADC_RING);
         port->engine_stop(NULL);
     }
 

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Transport / EnfDevice.cs
 // ---------------------------------------------------------------------------
 // R248 (P1 UI, phase 2): the STM32H7 ENF board as an IAcquisitionDevice.
@@ -1162,6 +1162,18 @@ namespace Enf.OcsFFT.Transport
             string problem = request.Validate(_caps);
             if (problem != null) throw new ArgumentException(problem);
 
+            if (!EnfStreamLimits.FitsLinkBudget(
+                    request.Channels[0].SampleRateHz, request.Channels.Count, transferMode, decimK))
+            {
+                long bps = EnfStreamLimits.StreamAggregateBytesPerSecond(
+                    request.Channels[0].SampleRateHz, request.Channels.Count, transferMode, decimK);
+                throw new ArgumentException(
+                    "Aggregate wire throughput (" + bps.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + " B/s across " + request.Channels.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + " channel(s)) exceeds the 100 Mbit Ethernet link budget ("
+                    + EnfStreamLimits.MaxLinkBudgetBytesPerSecond.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + " B/s). Lower the sample rate, drop a channel, or use an aggregate transfer mode.");
+            }
             // R251 (the R250 mask law): the board's START gate accepts any
             // mask subset of 0x07 (bits 0/1/2 = CH1/CH2/CH3, one ADC per
             // channel) — the request may select any non-empty subset of the
@@ -3405,17 +3417,46 @@ namespace Enf.OcsFFT.Transport
             RequireOk(response, "START");
         }
 
-        // Optional additive v1 error evidence from the STM32 port; legacy
-        // firmware and other ports send no body. Reject malformed/future
-        // bodies instead of asserting a diagnosis from status 0x03 alone.
-        private static string FormatStartFault(byte[] body)
+        // Optional additive v1 (ADC/HAL) or v2 (library start_refuse) error
+        // evidence from the STM32 port; legacy firmware and other ports send
+        // no body. Reject malformed/future bodies instead of asserting a
+        // diagnosis from status 0x03 alone.
+        internal static string FormatStartFault(byte[] body)
         {
             const string unknown = "The board's internal failure stage is unknown; "
                 + "check the rate/sample-time combination and the firmware ADC/DMA/timer path.";
             if (body == null || body.Length != 20 || body[0] != (byte)'A'
-                || body[1] != (byte)'S' || body[2] != 1 || body[7] != 0
-                || body[3] == 0 || body[4] > 3
-                || (body[6] > 3 && body[6] != 0xff)) return unknown;
+                || body[1] != (byte)'S' || body[7] != 0
+                || body[3] == 0) return unknown;
+
+            if (body[2] == 2)
+            {
+                string sub;
+                switch (body[3])
+                {
+                    case 0x81: sub = "invalid START payload length"; break;
+                    case 0x82: sub = "invalid packed-RAW magic or version"; break;
+                    case 0x83: sub = "SET_ACQ_CONFIG must be sent before START"; break;
+                    case 0x84: sub = "previous engine freeze failed (STOP fault)"; break;
+                    case 0x85: sub = "previous output quiesce failed"; break;
+                    case 0x86: sub = "LA Max-Perf owns the bus"; break;
+                    case 0x87: sub = "acquisition already streaming"; break;
+                    case 0x88: sub = "packed-RAW width or RAW-mode mismatch"; break;
+                    case 0x89: sub = "packed-RAW unsupported on this firmware/port"; break;
+                    case 0x8A: sub = "aggregate window K exceeds firmware 2048-sample poll budget"; break;
+                    case 0x8B: sub = "empty channel mask"; break;
+                    case 0x8C: sub = "unpaired 64-bit engine port callbacks"; break;
+                    case 0x8D: sub = "aggregate wire throughput exceeds the 100 Mbit Ethernet link budget (10 MB/s) — lower the sample rate, use fewer channels, or switch to an aggregate transfer mode"; break;
+                    case 0x8E: sub = "packed-RAW requires 10-, 12-, or 14-bit resolution"; break;
+                    default: sub = "unrecognized substage 0x" + body[3].ToString("X2",
+                        System.Globalization.CultureInfo.InvariantCulture); break;
+                }
+                return "board START diagnostic v2: " + sub
+                    + "; resolution=" + body[5].ToString(
+                        System.Globalization.CultureInfo.InvariantCulture) + "-bit.";
+            }
+
+            if (body[2] != 1 || body[4] > 3 || (body[6] > 3 && body[6] != 0xff)) return unknown;
 
             string stage;
             switch (body[3])

@@ -128,6 +128,8 @@ Paste-in linker fragments this repository owns (it never edits your Cube files):
 
 - `firmware/enf/enf_dtcm.ld`
 - `firmware/enf/enf_itcm.ld`
+- `firmware/enf/enf_ram_d2_la.ld`
+- `firmware/enf/enf_ram_d3.ld`
 - `firmware/enf/enf_sdram.ld`
 - `libs/FFT_lib/platform/ffta_memory_sections.ld`
 

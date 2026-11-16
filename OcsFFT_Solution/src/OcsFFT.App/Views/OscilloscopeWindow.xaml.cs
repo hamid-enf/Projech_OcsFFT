@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Views / OscilloscopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // Phase 4 analog instrument, stage 2: a real scope front-end.
@@ -641,6 +641,9 @@ namespace Enf.OcsFFT.App.Views
         private volatile bool _singleShot;   // R282at: volatile — the drain reads it
         private int _restartTicket;   // R282l: a queued teardown-waiting restart dies on any newer start
         private bool _startDeferArmed;   // R62 (S5-09): ONE auto-retry per Run — a second press gets the honest refusal
+        private int _teardownDeferCount; // B9-F3: bounded retry cap (~30 s) so a hung teardown never spins forever
+        private const int MaxTeardownDefers = 3;
+        private double[] _lastAutoSweepChunk; // F6: latest AUTO-sweep chunk on the trigger channel for feasibility diagnosis
         private bool _startBusyRefusal;   // R100: TryBuildSources' LAST refusal was the BUSY one (UI thread only — both callers are button paths); only that verdict re-asks the defer law
         // R654 (F5): DISPLAY HOLD — the display freezes, the acquisition
         // does not. Stop already froze the display and that is exactly why
@@ -4325,6 +4328,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_sources[ch] == null) continue;
                 double[] chunk = _sources[ch].Generate(n);
                 if (chunk == null || chunk.Length == 0) continue;
+                if (ch == _trigChannel) _lastAutoSweepChunk = chunk;
                 _chanCfg[ch].SetSampleRate(_activeSampleRate);
                 bool observeTapFrontEnd = ScopeTapHub.HasSubscribers;
                 long tapSubscriptionEpoch = observeTapFrontEnd ? ScopeTapHub.MsoSubscriptionEpoch : -1L;
@@ -4430,6 +4434,15 @@ namespace Enf.OcsFFT.App.Views
                 InvalidateSearchForNewWindow();   // R221: a new window invalidates the search marks over the old one
             }
             _lastTriggerStatus = "AUTO (free-run)";
+            string diag = Enf.OcsFFT.Core.Signals.TriggerFeasibility.Diagnose(
+                _lastAutoSweepChunk, _activeSampleRate, _trigType, RawTrigLevel(),
+                OrientedLevel(_trigLower), OrientedLevel(_trigUpper), _trigHyst,
+                _pulseMinSeconds, _pulseMaxSeconds, _trigChannel, _setupHoldDataChannel,
+                null, _setupHoldDataLevel);
+            if (!string.IsNullOrEmpty(diag))
+            {
+                ConfigHint.Text = "AUTO (free-run) — " + diag;
+            }
             UpdateTriggerLevelMarker();   // R664: AUTO is still waiting for that level — show it
             UpdateStatus();
         }
@@ -4590,10 +4603,21 @@ namespace Enf.OcsFFT.App.Views
         private bool DeferStartIfTeardownBusy(bool single, bool rolling)
         {
             Task teardown = _deviceTeardown;
-            if (teardown == null || teardown.IsCompleted) return false;
+            if (teardown == null || teardown.IsCompleted)
+            {
+                _teardownDeferCount = 0;
+                return false;
+            }
             Enf.OcsFFT.Core.Streams.TeardownChain faultChain = _teardownChain;
             if (faultChain != null && faultChain.FaultedStopping) return false;   // the honest error, never a defer
             if (_startDeferArmed) return false;   // already queued — the honest refusal (the arming bound)
+            if (_teardownDeferCount >= MaxTeardownDefers)
+            {
+                _teardownDeferCount = 0;
+                Log.Error("Teardown did not complete within 30 s — aborting deferred start.");
+                ConfigHint.Text = "The board did not release after 30 s — check power/cable; Stop and reconnect.";
+                return true;
+            }
             _startDeferArmed = true;
             int ticket = ++_restartTicket;
             ConfigHint.Text = (rolling ? "Run" : (single ? "Single" : "Re-arm"))
@@ -4606,8 +4630,23 @@ namespace Enf.OcsFFT.App.Views
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     if (ticket != _restartTicket) { _startDeferArmed = false; return; }   // a newer start owns the scope
-                    if (_running) { _startDeferArmed = false; return; }                    // someone started without us
+                    if (_running) { _startDeferArmed = false; _teardownDeferCount = 0; return; }                    // someone started without us
                     _startDeferArmed = false;
+                    if (teardown.IsCompleted)
+                    {
+                        _teardownDeferCount = 0;
+                    }
+                    else
+                    {
+                        _teardownDeferCount++;
+                        if (_teardownDeferCount >= MaxTeardownDefers)
+                        {
+                            _teardownDeferCount = 0;
+                            Log.Error("Teardown did not complete after " + MaxTeardownDefers.ToString(CultureInfo.InvariantCulture) + " waits (~30 s).");
+                            ConfigHint.Text = "The board did not release after 30 s — check power/cable; Stop and reconnect.";
+                            return;
+                        }
+                    }
                     if (rolling) StartRolling(); else StartTriggered(single);
                 }));
             });
@@ -5198,6 +5237,7 @@ namespace Enf.OcsFFT.App.Views
             System.Threading.Interlocked.Increment(ref _drainGeneration);   // R282at part B (law 8): the triggered path NEVER inherits the drain — the retire-first seam (belt: every start path funnels through Stop, this closes the mode-switch row forever)
             if (DeferStartIfTeardownBusy(single, false)) return;   // R62 (S5-09): zero UI wait — the start rides the teardown's completion
             System.Threading.Interlocked.Increment(ref _boardFaultGeneration);
+            _lastAutoSweepChunk = null;
             string error;
             if (!TryBuildSources(out error, true))
             {
@@ -5440,6 +5480,11 @@ namespace Enf.OcsFFT.App.Views
                     // R654 (F6): the same watchdog, speaking for a
                     // continuous triggered run.
                     if (!_triggerMode || _autoMode) return;
+                    string diag = Enf.OcsFFT.Core.Signals.TriggerFeasibility.Diagnose(
+                        _lastAutoSweepChunk, _activeSampleRate, _trigType, RawTrigLevel(),
+                        OrientedLevel(_trigLower), OrientedLevel(_trigUpper), _trigHyst,
+                        _pulseMinSeconds, _pulseMaxSeconds, _trigChannel, _setupHoldDataChannel,
+                        null, _setupHoldDataLevel);
                     ConfigHint.Text = "Triggered \u2014 still WAITING after 5 s: no capture yet ("
                         + TriggerTypeName() + " on CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
                         + " @ " + RawTrigLevel().ToString("+0.###;-0.###", CultureInfo.InvariantCulture)
@@ -5447,7 +5492,9 @@ namespace Enf.OcsFFT.App.Views
                         + (_trigHyst > 0
                             ? ", hysteresis " + _trigHyst.ToString("0.###", CultureInfo.InvariantCulture) + " V"
                             : "")
-                        + "). Check the level / edge / channel, widen the hysteresis if the signal is chattering, "
+                        + "). "
+                        + (!string.IsNullOrEmpty(diag) ? diag + " " : "")
+                        + "Check the level / edge / channel, widen the hysteresis if the signal is chattering, "
                         + "or switch Mode to Triggered (auto) to see the trace anyway.";
                     UpdateStatus();
                     return;
@@ -7761,6 +7808,18 @@ namespace Enf.OcsFFT.App.Views
                                   : "Drop to fewer channels or a lower rate rung, or lift it with the transfer family: ")
                               + "XFER MINMAX \u00f74 sends a minimum and maximum per window, not the intervening samples or their order."
                             : "Raising K reduces aggregate output values; it does not preserve the individual input samples.");
+                    return false;
+                }
+                if (!Enf.OcsFFT.Transport.EnfStreamLimits.FitsLinkBudget(
+                        fs, enfChannels.Count, xferMode, xferK))
+                {
+                    long wireBps = Enf.OcsFFT.Transport.EnfStreamLimits.StreamAggregateBytesPerSecond(
+                        fs, enfChannels.Count, xferMode, xferK);
+                    error = "ENF board: " + enfChannels.Count.ToString(CultureInfo.InvariantCulture)
+                        + " channel(s) at " + FormatRate(fs) + "S/s requires "
+                        + (wireBps / 1e6).ToString("0.##", CultureInfo.InvariantCulture)
+                        + " MB/s on the wire — above the 100 Mbit Ethernet link budget (10 MB/s). "
+                        + "Lower the rate, enable fewer channels, or raise aggregate decimation K.";
                     return false;
                 }
                 // R282am: freeze the run's acquisition law for the census

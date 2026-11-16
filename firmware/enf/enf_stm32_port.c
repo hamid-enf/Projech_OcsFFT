@@ -609,6 +609,24 @@ typedef struct {
 } enf_engine_t;
 
 static enf_engine_t enf_eng[3];
+/* B2: session-scoped unobserved-lap counter + optional DMA TC IRQ counters. */
+static uint32_t adc_laps_seen;
+static volatile uint32_t adc_tc_laps[3];
+
+void ENF_STM32_OnAdcDmaTc(int ch)
+{
+    if (ch >= 0 && ch < 3 && enf_eng[ch].running != 0u) {
+        if (adc_tc_laps[ch] != UINT32_MAX) {
+            adc_tc_laps[ch]++;
+        }
+    }
+}
+
+uint32_t ENF_STM32_AdcLapsSeen(void)
+{
+    return adc_laps_seen;
+}
+
 /* R185: 0u = Independent Per-ADC Pacers (TIM6/TIM8/TIM3); 1u = Synchronous
  * Shared TIM6_TRGO across ADC1+ADC2+ADC3 (0 ns inter-channel skew, freeing
  * TIM8 & TIM3 silicon timers; ENF_CMD_START selects 1u by default). */
@@ -1008,9 +1026,11 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
 
     arr = (ENF_TIM_CLK / rate) - 1u;        /* <= 65534 by the floor */
     adc_stage_on = (ENF_IN_SDRAM(adc_stage) || adc_stage_force != 0u) ? 1u : 0u;
+    adc_laps_seen = 0u;
     /* arm in index order — the arming lag this leaves between the rings
      * is the LAG the twin models; W = min(W_i) absorbs it honestly */
     for (i = 0; i < 3; i++) {
+        adc_tc_laps[i] = 0u;
         /* R671 (B2): the lap unwrap needs the pace and a time origin. */
         enf_eng[i].rate_hz = ENF_TIM_CLK / (arr + 1u);
         enf_eng[i].last_us = port_now_us(NULL);
@@ -1088,7 +1108,7 @@ static void port_engine_stop(void *ctx)
 static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                                      uint64_t *lost)
 {
-    uint64_t w_min = 0u, oldest_max = 0u;
+    uint64_t w_min = 0u, oldest_max = 0u, poll_max_laps = 0u;
     uint8_t any_running = 0;
     int i;
 
@@ -1123,6 +1143,22 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                 }
                 e->last_us = now;
             }
+            /* B2: fold any hardware DMA Transfer-Complete ISR laps without
+             * double-counting the single wrap already inside delta when
+             * pos < prev_pos. */
+            {
+                uint32_t tc = adc_tc_laps[i];
+                adc_tc_laps[i] = 0u;
+                if (tc != 0u) {
+                    uint64_t laps_tc = (pos >= e->prev_pos) ? (uint64_t)tc : (uint64_t)(tc - 1u);
+                    if (laps_tc > laps) {
+                        laps = laps_tc;
+                    }
+                }
+            }
+            if (laps > poll_max_laps) {
+                poll_max_laps = laps;
+            }
             if (delta != 0u || laps != 0u) {
                 adc_invalidate_span(enf_hw[i].ring, e->prev_pos,
                                     pos);   /* before ANY read (R243h) */
@@ -1150,6 +1186,10 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
         if (oldest > oldest_max) {
             oldest_max = oldest;            /* the fastest engine laps */
         }
+    }
+    if (poll_max_laps != 0u) {
+        uint64_t total_laps = (uint64_t)adc_laps_seen + poll_max_laps;
+        adc_laps_seen = (total_laps > UINT32_MAX) ? UINT32_MAX : (uint32_t)total_laps;
     }
     /* the lap law, once — and only while the engines RUN: frozen finals
      * (post-STOP) never re-report a loss the live pass already counted */
@@ -2728,6 +2768,10 @@ static void dac_diag_line(void)
                      : "within budget: the board was NOT starved; hunt elsewhere");
         }
     }
+    ENF_DIAG("DBG adc: worst poll gap %lu us, laps %lu, stage high-water %lu\n",
+             (unsigned long)ENF_DeviceInstance.adc_poll_gap_max_us,
+             (unsigned long)ENF_STM32_AdcLapsSeen(),
+             (unsigned long)ENF_DeviceInstance.adc_stage_high_water);
 }
 
 /* ---- the port ------------------------------------------------------------ */

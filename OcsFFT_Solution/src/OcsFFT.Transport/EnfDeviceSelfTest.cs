@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Transport / EnfDeviceSelfTest.cs
 // ---------------------------------------------------------------------------
 // R248 (P1 UI, phase 2): the ENF device backend, end-to-end against a
@@ -93,11 +93,56 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+        internal static void CheckB3LinkBudgetAndStartFault()
+        {
+            SelfTest.Check(EnfStreamLimits.FitsLinkBudget(2000000.0, 1, EnfProtocol.TmRaw, 1),
+                "B3 link budget: 1 ch x 2 MS/s RAW fits 10 MB/s Ethernet wire budget");
+            SelfTest.Check(!EnfStreamLimits.FitsLinkBudget(2000000.0, 3, EnfProtocol.TmRaw, 1),
+                "B3 link budget: 3 ch x 2 MS/s RAW exceeds 10 MB/s Ethernet wire budget");
+            SelfTest.Check(EnfStreamLimits.FitsLinkBudget(2000000.0, 3, EnfProtocol.TmMinmax, 4),
+                "B3 link budget: 3 ch x 2 MS/s MINMAX/4 fits 10 MB/s Ethernet wire budget");
+
+            byte[] v2Link = new byte[20];
+            v2Link[0] = (byte)'A'; v2Link[1] = (byte)'S'; v2Link[2] = 2; v2Link[3] = 0x8D;
+            v2Link[5] = 16; v2Link[6] = 0xFF;
+            string msg = EnfDevice.FormatStartFault(v2Link);
+            SelfTest.Check(msg.Contains("100 Mbit Ethernet link budget") && msg.Contains("16-bit"),
+                "B3 START fault v2: 0x8D decodes link-budget refusal explicitly", msg);
+        }
+
+        internal static void CheckB1StartupBuffering()
+        {
+            var fake = new FakeEnfBoard();
+            using (EnfDevice dev = new EnfDevice(fake, fake.Source, null))
+            {
+                dev.Open();
+                var req = new AcquisitionRequest { SampleRateHz = 1000000 };
+                req.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                dev.Configure(req);
+                var frames = new List<DeviceFrame>();
+                dev.DataAvailable += delegate(object s, DeviceDataEventArgs e) { lock (frames) frames.Add(e.Frame); };
+                fake.BeforeStartAck = delegate
+                {
+                    fake.PushData(MultiChannelDatagram(0, I16Data(new short[] { 100, 200, 300, 400 })));
+                };
+                dev.Start();
+                WaitFor(delegate { lock (frames) return frames.Count >= 1; }, 5000);
+                SelfTest.Check(dev.StartupBufferedDatagrams >= 1
+                    && frames.Count == 1
+                    && frames[0].Channels[0].Analog.Length == 4
+                    && dev.DseqGaps == 0,
+                    "B1 startup buffering: early dseq=0 datagram before START ACK is buffered and replayed cleanly");
+                dev.Stop();
+            }
+        }
+
         public static void Run()
         {
             SelfTest.Section("Transport/ENF device (R248)");
             LogicTriggerTransportTests.Run();
             CheckLaProfileDescriptors();
+            CheckB3LinkBudgetAndStartFault();
+            CheckB1StartupBuffering();
 
             var gridParser = new EnfStreamParser();
             gridParser.ConfigureLegacyGrid(1, 3);
@@ -1935,6 +1980,7 @@ namespace Enf.OcsFFT.Transport
         public bool PwmEchoLies;      // the echo reports a wrong CCR
         public bool PatternBadCmd;    // R151: a pre-R151 flash: 0x1A -> ST_BAD_CMD
         public bool PatternSumLies;   // R151: the echo's content sum is off by one
+        public Action BeforeStartAck; // B1: optional hook run right before START ACK
         private sealed class FakePwmOutput
         {
             public bool Running;
@@ -2135,6 +2181,7 @@ namespace Enf.OcsFFT.Transport
                     break;
                 }
                 case EnfProtocol.CmdStart:
+                    if (BeforeStartAck != null) BeforeStartAck();
                     Respond(cmd, seq, EnfProtocol.StOk, new byte[] { 1 });
                     lock (_gate) _dseq = 0;
                     break;
