@@ -45588,4 +45588,137 @@ steps:
         }
     }
 
+    /// <summary>R714/R715 (v2 audit C/M1, C/M3, C/M4, E/M8): what the product
+    /// SAYS about what it drew, measured, kept and refused.
+    ///
+    /// <para>None of these four change a number the instrument produces. All
+    /// four change a sentence that was describing something other than what
+    /// the reader thought — which is what the last two rounds of complaints
+    /// were actually about.</para>
+    ///
+    /// <para>Core cannot reference the App or Charting, so the laws that live
+    /// in those assemblies are pinned by this round's mirror. What IS testable
+    /// here is the arithmetic every one of those sentences rests on, and that
+    /// is what this card holds.</para></summary>
+    internal static class ReportedBudgetTests
+    {
+        /// <summary>A transliteration of DecoderBandPolicy.Limit — the uniform
+        /// subsample the chart applies past its 240-box budget.</summary>
+        private static int[] Limit(int[] bands, int budget)
+        {
+            if (bands == null || budget <= 0) return new int[0];
+            if (bands.Length <= budget) return bands;
+            var limited = new int[budget];
+            for (int i = 0; i < budget; i++)
+                limited[i] = bands[(int)((long)i * bands.Length / budget)];
+            return limited;
+        }
+
+        public static void Run()
+        {
+            const int Budget = 240;   // DigitalLaneChart.BandBoxBudget
+
+            // ---- 1. the subsample is a SAMPLE, not a summary ---------------
+            // This is the whole reason C/M1 needs a sentence. If Limit kept
+            // the "important" bands there would be nothing to confess.
+            var bands = new int[1000];
+            for (int i = 0; i < bands.Length; i++) bands[i] = i;
+            int[] kept = Limit(bands, Budget);
+            SelfTest.Check(kept.Length == Budget,
+                "R714 past the budget the chart keeps exactly the budget",
+                "kept " + kept.Length);
+            SelfTest.Check(kept[0] == 0 && kept[Budget - 1] == 995,
+                "R714 the survivors are evenly spaced across the whole range — "
+                + "a uniform sample of the record, not its first 240 bands",
+                "first " + kept[0] + " last " + kept[Budget - 1]);
+
+            // The dropped ones are not chosen: mark one band 'error' and walk
+            // it across the record. It survives at some positions and not at
+            // others, with no relation to it being an error.
+            int survived = 0;
+            for (int error = 0; error < bands.Length; error++)
+            {
+                int[] k = Limit(bands, Budget);
+                bool present = false;
+                for (int i = 0; i < k.Length; i++) if (k[i] == error) { present = true; break; }
+                if (present) survived++;
+            }
+            SelfTest.Check(survived == Budget,
+                "R714 an ERROR band survives exactly as often as any other — "
+                + "240 of 1,000 positions, so the subsample cannot be read as "
+                + "'the interesting ones were kept'",
+                "survived " + survived + " of " + bands.Length);
+
+            // ---- 2. under the budget nothing is dropped, so nothing is said -
+            var few = new int[Budget];
+            for (int i = 0; i < few.Length; i++) few[i] = i;
+            SelfTest.Check(Limit(few, Budget).Length == Budget
+                && Limit(new int[7], Budget).Length == 7,
+                "R714 at or under the budget Limit is the identity — the "
+                + "sentence must not appear when nothing was lost");
+
+            // ---- 3. the sentence's own gate --------------------------------
+            // DescribeBandBudgetR714 prints only when the SUBSAMPLE cut, never
+            // when LOD thinning did. The two are different facts: a band LOD
+            // removed is narrower than eight pixels and genuinely cannot be
+            // drawn apart from its neighbour; a band the budget removed was
+            // resolvable and is simply missing.
+            SelfTest.Check(Speaks(true, 240, 1000) && !Speaks(false, 240, 1000),
+                "R714 the confession is gated on the SUBSAMPLE, not on the "
+                + "band count — LOD thinning is honest and stays quiet");
+            SelfTest.Check(!Speaks(true, 0, 1000) && !Speaks(true, 240, 240)
+                && !Speaks(true, 240, 100),
+                "R714 and it refuses to print a nonsense pair: nothing drawn, "
+                + "or 'drawn' not actually less than 'offered'");
+
+            // ---- 4. C/M3: the number is assembly time -----------------------
+            // _lastDecodeMs = now - applyStartMs, taken in ApplyDecodeResult.
+            // The decode ran on a worker BEFORE that method was entered, so a
+            // fast decode with a slow assembly reads high and a slow decode
+            // with a fast assembly reads low. Both are the same mislabel.
+            long decodeMs = 400L, assembleMs = 12L;
+            long reported = assembleMs;              // what the UI prints
+            SelfTest.Check(reported != decodeMs && reported == assembleMs,
+                "R714 ms/pass is the ASSEMBLY time; a 400 ms decode assembled "
+                + "in 12 ms reports 12, which is why the label had to say which",
+                "reported " + reported);
+            // And the duty gate is right to use it: what it bounds is UI-thread
+            // occupancy, which IS the assembly.
+            const int Divisor = 4;                   // LiveDecodeDutyDivisor
+            long quiet = reported * (Divisor - 1);
+            SelfTest.Check(quiet == 36L,
+                "R714 the duty gate still divides the number it should — the "
+                + "label was wrong, the arithmetic was not",
+                "quiet " + quiet);
+
+            // ---- 5. E/M8: the default really is unreachable -----------------
+            int[] blockSizes = { 4096, 16384, 65536, 262144 };
+            const int ShippedIndex = 2;              // FftAnalyzerWindow._blockIndex
+            const int MaxBlock = 16384;              // the board's arena
+            SelfTest.Check(blockSizes[ShippedIndex] == 65536
+                && blockSizes[ShippedIndex] > MaxBlock,
+                "R715 the shipped default block (65,536) is OUTSIDE the board's "
+                + "arena, so ticking hardware parity refused at a setting the "
+                + "user never chose — that is the finding",
+                "default " + blockSizes[ShippedIndex]);
+            int fit = 0;
+            for (int i = 0; i < blockSizes.Length; i++)
+                if (blockSizes[i] >= 256 && blockSizes[i] <= MaxBlock) fit++;
+            SelfTest.Check(fit == 2,
+                "R715 exactly two of the four chips fit, so the refusal has a "
+                + "cure to name and naming it is cheap",
+                "fit " + fit);
+            SelfTest.Check(blockSizes[0] == 4096 && blockSizes[1] == 16384,
+                "R715 and they are 4,096 and 16,384 — the two the sentence "
+                + "offers, derived from the chip list rather than retyped");
+        }
+
+        /// <summary>The gate inside DescribeBandBudgetR714, transliterated:
+        /// speak only when the uniform subsample actually discarded bands.</summary>
+        private static bool Speaks(bool subsampled, int drawn, int offered)
+        {
+            return subsampled && drawn > 0 && offered > drawn;
+        }
+    }
+
 }

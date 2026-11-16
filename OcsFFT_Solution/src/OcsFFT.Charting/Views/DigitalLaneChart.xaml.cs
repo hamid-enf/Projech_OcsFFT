@@ -209,9 +209,24 @@ namespace Enf.OcsFFT.Charting.Views
         private uint[] _retainedWords;
         private double _retainedRate;
         private double _retainedT0;
-        // D-4: per-lane transition times inside the retained chunk (built by
-        // the emit pass — the hover readout binary-searches them).
-        private readonly List<double>[] _laneEdges = new List<double>[LaneCount];
+        // R715 (v2 audit C/M4): `_laneEdges` WAS HERE, and was deleted.
+        //
+        // It held per-lane transition times inside the retained chunk, and
+        // its comment said the hover readout binary-searched them. Nothing
+        // did. Across the whole solution it had one declaration, one
+        // initialisation, three Clear()s, two Add()s and one alias — and
+        // NOT ONE READ. Every pass filled sixteen growing lists that were
+        // then thrown away, and above FastPoolThreshold an overflowing
+        // lane's list stayed empty anyway, so even the write was not
+        // uniform.
+        //
+        // Filling it in the pooled path was the other way to close this,
+        // and it is the wrong one: pooling exists precisely so that a
+        // >65,536-sample lane is NOT walked sample by sample, and filling
+        // the list would reinstate that walk to feed a reader that does not
+        // exist. The readouts get their exactness from `_retainedWords`
+        // (see HoverLaneEdges and the cycle walk below), which is the real
+        // data and is re-walked per query.
         // D-4: the rail badges (decoder names on their mapped channels).
         private readonly string[] _laneBadges = new string[LaneCount];
         private readonly TextBlock[] _railBadge = new TextBlock[LaneCount];
@@ -301,6 +316,43 @@ namespace Enf.OcsFFT.Charting.Views
         private bool _decoderShowWordSpans = true;
         private readonly List<DecoderGuideOptions> _decoderInstanceOptions = new List<DecoderGuideOptions>();
         private const int BandBoxBudget = 240;
+
+        // R714 (v2 audit C/M1): WHAT THE LAST RENDER ACTUALLY DREW.
+        //
+        // The viewport render reduces bands twice. First honestly, by LOD:
+        // `minBandSeconds` doubles until the survivors fit, and a band that
+        // disappears that way is one the display cannot resolve -- it is
+        // narrower than eight pixels, so drawing it would be a lie about
+        // what the eye can separate. Then, if twelve doublings still have
+        // not fitted, DecoderBandPolicy.Limit SUBSAMPLES uniformly: it keeps
+        // every (n/240)th band and throws the rest away regardless of what
+        // they are.
+        //
+        // That second step is the one nothing said. A reader who sees 240
+        // boxes has no way to know whether the decoder found 240 things or
+        // 240,000, and the subsample is not a summary -- an error band is
+        // exactly as likely to be dropped as an ordinary one. These three
+        // numbers let the owner say so.
+        private int _bandsOffered;      // what SetDecoderBands was handed
+        private int _bandsDrawn;        // what the last viewport render drew
+        private bool _bandsSubsampled;  // Limit() threw some away, as opposed
+                                        // to LOD resolving them away
+
+        /// <summary>R714: the box budget, so the owner's sentence can quote
+        /// the same number the renderer enforces rather than repeating it.</summary>
+        public static int BandBoxBudgetPublic { get { return BandBoxBudget; } }
+
+        /// <summary>R714: bands handed to the chart by the last decode.</summary>
+        public int BandsOffered { get { return _bandsOffered; } }
+
+        /// <summary>R714: bands the last viewport render actually drew.</summary>
+        public int BandsDrawn { get { return _bandsDrawn; } }
+
+        /// <summary>R714: true when the uniform subsample discarded bands the
+        /// LOD pass had already decided were resolvable. LOD thinning is not
+        /// subsampling: a band too narrow to see is honestly absent, but a
+        /// band dropped to fit a fixed budget is a hole in the picture.</summary>
+        public bool BandsSubsampled { get { return _bandsSubsampled; } }
         private static readonly Color BandErrorColor = Color.FromRgb(0xE0, 0x5A, 0x5A);
 
         public DigitalLaneChart()
@@ -317,7 +369,6 @@ namespace Enf.OcsFFT.Charting.Views
                 _lanePitch[i] = LaneStep;
                 _laneVisible[i] = true;
                 _order[i] = i;
-                _laneEdges[i] = new List<double>();
                 _fastLaneEvents[i] = new List<int>();
             }
 
@@ -1284,8 +1335,6 @@ namespace Enf.OcsFFT.Charting.Views
 
             for (int lane = 0; lane < LaneCount; lane++)
             {
-                _laneEdges[lane].Clear();   // D-4: rebuilt from THIS chunk
-
                 var series = _lanes[lane].DataSeries as XyDataSeries<double, double>;
                 if (series == null)
                 {
@@ -1366,7 +1415,6 @@ namespace Enf.OcsFFT.Charting.Views
                         double x = t0 + i * dt;
                         EmitInto(xs, ys, ref pc, x, baseY + previous * ampY);
                         EmitInto(xs, ys, ref pc, x, baseY + level * ampY);
-                        _laneEdges[lane].Add(x);   // D-4: the transition time (hover readout)
                         previous = level;
                     }
                 }
@@ -1702,7 +1750,6 @@ namespace Enf.OcsFFT.Charting.Views
             int pooledLanesThisEmit = 0;
             for (int lane = 0; lane < LaneCount; lane++)
             {
-                _laneEdges[lane].Clear();   // rebuilt from THIS pass — EXACT, pooled or not
                 if (CompactHiddenLanes && !_laneVisible[lane])
                 {
                     var hiddenSeries = _lanes[lane].DataSeries as XyDataSeries<double, double>;
@@ -1733,7 +1780,6 @@ namespace Enf.OcsFFT.Charting.Views
                         previous = firstLevel;
                     }
                     List<int> evs = _fastLaneEvents[lane];
-                    List<double> laneEdgeOut = _laneEdges[lane];
                     for (int eIdx = 0; eIdx < evs.Count; eIdx++)
                     {
                         int ev = evs[eIdx];
@@ -1745,7 +1791,6 @@ namespace Enf.OcsFFT.Charting.Views
                         }
                         else
                         {
-                            laneEdgeOut.Add(t0 + ev * dt);
                             pointCount += 2;
                             previous = LevelOf(words[ev], lane);
                         }
@@ -1774,7 +1819,6 @@ namespace Enf.OcsFFT.Charting.Views
                         }
                         if (level != previous)
                         {
-                            _laneEdges[lane].Add(t0 + i * dt);
                             pointCount += 2;
                             previous = level;
                         }
@@ -2306,6 +2350,7 @@ namespace Enf.OcsFFT.Charting.Views
         public void SetDecoderBands(IList<LaneBand> bands)
         {
             _decoderBands = bands;
+            _bandsOffered = bands != null ? bands.Count : 0;   // R714 (C/M1)
             RebuildDecoderBandIndex(bands);
             RenderBandsForViewport();
         }
@@ -2482,6 +2527,9 @@ namespace Enf.OcsFFT.Charting.Views
 
         public void ClearDecoderBands()
         {
+            _bandsOffered = 0;              // R714 (C/M1)
+            _bandsDrawn = 0;
+            _bandsSubsampled = false;
             ClearBandAnnotations();
             _decoderBands = null;
             _decoderBandIndex.Clear();
@@ -2538,6 +2586,12 @@ namespace Enf.OcsFFT.Charting.Views
         {
             ClearBandAnnotations();
             if (_decoderGuideCanvas != null) _decoderGuideCanvas.Children.Clear();
+            // R714 (C/M1): this render draws nothing yet, so it must not let
+            // the previous render's counts stand. Both early returns below
+            // leave the canvas empty; a stale "shows 240 of 50,000" after one
+            // of them would be a worse lie than saying nothing at all.
+            _bandsDrawn = 0;
+            _bandsSubsampled = false;
             if (_decoderBands == null || _decoderBands.Count == 0) return;
             if (_axisXMax <= _axisXMin) return;   // no view yet — the first range change renders
             double widthPx = Math.Max(100.0, Chart.ActualWidth);
@@ -2554,7 +2608,15 @@ namespace Enf.OcsFFT.Charting.Views
             }
             // Never fill gaps merely to fit the display budget. Zoom/hover
             // still sees the full indexed result.
+            // R714 (C/M1): count before and after, so the owner can be told
+            // the difference between "LOD resolved them away" (honest: they
+            // are narrower than the eye can separate) and "the budget threw
+            // them away" (a uniform subsample, which keeps no particular
+            // band and drops errors as readily as anything else).
+            int beforeLimit = lod.Count;
             lod = DecoderBandPolicy.Limit(lod, BandBoxBudget);
+            _bandsSubsampled = lod.Count < beforeLimit;
+            _bandsDrawn = lod.Count;
             double secondsPerPx = viewSeconds / widthPx;
             foreach (LaneBand band in lod)
             {
@@ -2729,7 +2791,6 @@ namespace Enf.OcsFFT.Charting.Views
             _axisXMax = 0.0;
             _pushedXMin = double.NaN;
             _pushedXMax = double.NaN;
-            for (int lane = 0; lane < LaneCount; lane++) _laneEdges[lane].Clear();
             RemoveTimeMarkers();
             ClearDecoderBands();
             ClearMeasureRegions();   // D-6: no capture, no glass
@@ -2764,10 +2825,22 @@ namespace Enf.OcsFFT.Charting.Views
         //
         // The second half was already law and is worth saying plainly,
         // because it is what makes the first half merely a labelling job:
-        // _laneEdges is rebuilt from the real words on every pass and is
-        // EXACT whether the drawing pooled or not (see EmitLanesForRange),
-        // so the cursor, the readouts and the measurements never read block
+        // the cursor, the readouts and the measurements never read block
         // extrema. Only the LINE is approximate.
+        //
+        // R715 (v2 audit C/M4): THIS COMMENT USED TO CITE `_laneEdges` as
+        // the reason — "rebuilt from the real words on every pass and EXACT
+        // whether the drawing pooled or not". The claim was true; the
+        // evidence was not. Nothing ever read that list, and above
+        // FastPoolThreshold an overflowing lane's copy stayed empty, so it
+        // could not have supported the guarantee even if something had.
+        // The guarantee comes from `_retainedWords`: the hover walk, the
+        // cycle averager and the measurement paths all index the RETAINED
+        // SAMPLES directly and re-walk them per query, which is why pooling
+        // the drawn line cannot reach them. Citing a dead field as the
+        // reason a live guarantee holds is how a true comment becomes a
+        // false one — the field is gone and the reason is now the one that
+        // actually operates.
         //
         // What was missing is that nobody could ASK. These two report the
         // last emit, so a caller can tell the user that the trace is an
@@ -3352,8 +3425,9 @@ namespace Enf.OcsFFT.Charting.Views
 
         // THE ONE TRUE PIXEL MAP (R124 — his "still a few pixels
         // ahead, not lip-to-lip with the cycle" after D-7). The data
-        // geometry was always exact (the verticals land ON t0+i*dt and
-        // _laneEdges records the same x); the residue was THIS map:
+        // geometry was always exact (the verticals land ON t0+i*dt —
+        // R715 removed the trailing "and _laneEdges records the same x",
+        // which named a field nothing read); the residue was THIS map:
         // D-7 approximated the plot origin with the Y AXIS' own
         // ActualWidth and the width with the whole control — the real
         // series area starts at the surface's AxisArea (wider than the

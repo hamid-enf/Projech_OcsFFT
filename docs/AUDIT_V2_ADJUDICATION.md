@@ -70,10 +70,10 @@ Environment: gcc 12.2.0, Python 3.11, no .NET, no display, no board.
 | ID | Claim | Verdict |
 |---|---|---|
 | **C/C1** | the live decode window is silently clamped to the newest unbroken burst — `LiveRecord.cs:398` *(the line as the report cited it; R712 moved it)*, `cap = Min(maxSamples, _lastFrameSamples)` — so the decode-span control is inert whenever a seam lands in the span, while three on-screen sentences tell the reader to widen or narrow that span | **CONFIRMED → the clamp now has a name and the row prints it (R712, §10)**; the clamp itself is unchanged, because it is right |
-| **C/M1** | the chart draws at most **240** decoder bands (`DigitalLaneChart.xaml.cs:303`), chosen by uniform subsampling (`DecoderBandPolicy.Limit`), and never says so | **CONFIRMED** |
+| **C/M1** | the chart draws at most **240** decoder bands (`DigitalLaneChart.xaml.cs:303`), chosen by uniform subsampling (`DecoderBandPolicy.Limit`), and never says so | **CONFIRMED → FIXED R714** (the headline confesses when — and only when — the subsample cut) |
 | **C/M2** | `MeasurementSuiteWindow.ApplyMeasurementPass` appends to `StatusText` on every live pass with no reset — R707's defect class in an unaudited window | **CONFIRMED → FIXED this round** |
-| **C/M3** | `_lastDecodeMs` is overwritten in the apply path (`:8294`, `now − applyStartMs`) so `ms/pass` is UI-assembly time, not decode time; its remedy ("narrow the decode span") is inert for C/C1's reason | **CONFIRMED** (the inert-remedy half is closed by R712; the mislabelled *number* is still queue item 8) |
-| **C/M4** | above `FastPoolThreshold = 65536` an overflowing lane's `_laneEdges` list stays empty, contradicting the safety comment at `:2767`; the field has no reader | **CONFIRMED** (8 code references: 1 declaration, 1 init, 3 `Clear`, 2 `Add`, 1 alias — **no read**) |
+| **C/M3** | `_lastDecodeMs` is overwritten in the apply path (`:8294`, `now − applyStartMs`) so `ms/pass` is UI-assembly time, not decode time; its remedy ("narrow the decode span") is inert for C/C1's reason | **CONFIRMED → FIXED R714** (the label now names view assembly and says the decode is not in it; the throttle's remedy was repointed at assembly) |
+| **C/M4** | above `FastPoolThreshold = 65536` an overflowing lane's `_laneEdges` list stays empty, contradicting the safety comment at `:2767`; the field has no reader | **CONFIRMED → FIXED R715** (8 code references: 1 declaration, 1 init, 3 `Clear`, 2 `Add`, 1 alias — **no read**; deleted, and the comment re-grounded on `_retainedWords`) |
 | **C §1.1** | `AutoResumeMaxSamples` cannot produce "uncertain clock/data": it is read at exactly one place, the window-close courtesy save | **CONFIRMED** (`:9967` declaration, `:10000` sole read, `:10013` the message) — this also closes the project's long-standing "two 2-millions" question: the host constant touches **no** decode path |
 
 ### D — the FFT library
@@ -97,7 +97,7 @@ Environment: gcc 12.2.0, Python 3.11, no .NET, no display, no board.
 | **E/M5** | FlatTop is a different window on the two engines (13.32 dB apart) | **ACCEPTED** |
 | **E/M6** | Gaussian σ: C# default 0.5, FFTA's `DefaultConfig` 0.4, FFTA's own window fallback 0.5 | **CONFIRMED** (`WindowFunctions.cs:71` = 0.5; `ffta_config.c:33` = 0.4f; `ffta_window.c:229` fallback 0.5f) |
 | **E/M7** | ENOB has no upper sanity bound (52 bit from a 12-bit signal) | **ACCEPTED** — and the floor is as bad: my re-run prints **ENOB = −1.04 bit**, which is not a number any ADC can produce. R711 closes the FLOOR half on the board's readout only (a negative or NaN ENOB is refused there); the ceiling and the software path are still open |
-| **E/M8** | the hardware-parity mode is unreachable at the shipped default block | **CONFIRMED** (`BlockSizes = {4096,16384,65536,262144}`, `_blockIndex = 2` → 65536; refusal at `block > 16384`) |
+| **E/M8** | the hardware-parity mode is unreachable at the shipped default block | **CONFIRMED → FIXED R715** (`BlockSizes = {4096,16384,65536,262144}`, `_blockIndex = 2` → 65536; refusal at `block > 16384` — the refusal stays and now names the two blocks that fit) |
 
 ### F — render bottlenecks
 
@@ -316,10 +316,10 @@ Ranked by (damage × certainty) ÷ cost. "Proves it" is the test that closes it.
 | **4** | **Say `min(span, run)` on screen** (C/C1 stopgap) — name the run as a run before touching the clamp | App, strings | S | the coverage line stops contradicting itself | **DONE R712** — and the clamp is published from Core, not re-derived in the UI (§10) |
 | **5** | **Anchor counted warnings to a sample** (B/M-1) — keep only owned anchors in the merge | Core, moderate | M | a synthetic transaction straddling the overlap must merge to 1, not 2 | **DONE R713** — the range travels into the decoder rather than being filtered at the merge; B/MIN-4 folded in (§10) |
 | **6** | **Count the UART guard drop** (B/M-2) — the silent `continue` becomes a counted warning | Core, small | S | the dropped frame appears in the warning drawer instead of vanishing | **DONE R713** — all four segment-end refusals, anchored at the start bit (§10) |
-| **7** | **Publish the band budget** (C/M1) — `chart shows 240 of N bands` | Charting + App | S | the headline stops implying the decoder found 1/N of the traffic | |
-| **8** | **Relabel `ms/pass`** (C/M3) as UI assembly, and fix its remedy | App, strings | XS | — | |
-| **9** | **Delete `_laneEdges` or fill it in the pooled path** (C/M4) | Charting | S | the safety comment stops citing a field with no reader | |
-| **10** | **Clamp or explain the parity block** (E/M8) | App, one string | XS | the parity checkbox stops refusing at its own default | |
+| **7** | **Publish the band budget** (C/M1) — `chart shows 240 of N bands` | Charting + App | S | the headline stops implying the decoder found 1/N of the traffic | **DONE R714** — and it names the subsample as a subsample, gated so LOD thinning stays silent (§10) |
+| **8** | **Relabel `ms/pass`** (C/M3) as UI assembly, and fix its remedy | App, strings | XS | — | **DONE R714** — the label says what is *not* in the number; the remedy now acts on assembly (§10) |
+| **9** | **Delete `_laneEdges` or fill it in the pooled path** (C/M4) | Charting | S | the safety comment stops citing a field with no reader | **DONE R715** — deleted; the comment now cites `_retainedWords`, which is what actually backs the guarantee (§10) |
+| **10** | **Clamp or explain the parity block** (E/M8) | App, one string | XS | the parity checkbox stops refusing at its own default | **DONE R715** — explained, *not* clamped: a silent clamp would break the parity it claims (§10) |
 | **11** | Take the SDRAM traffic out of the pump (A §11 Fix C/D) | firmware, large | L | only worth doing **after** #1 says the pump is the problem | |
 
 Items 1–2 and 11 are the only ones that can change what the hardware delivers.
@@ -648,3 +648,91 @@ sibling window re-frames the refused tail into a byte that **is** displayed —
 remains their harness's claim, not re-run here. R713 makes the loss visible on
 the window that suffers it; proving the phantom needs the two windows compared
 side by side, which is a bench observation.
+
+### R714 / R715 — items 7, 8, 9, 10: four sentences that described something else
+
+Nothing in this pair changes a number the instrument produces. All four
+findings are about a **sentence** — a headline, a label, a comment, a refusal —
+that was describing something other than what its reader would take it for.
+That is why they were ranked low and why they are closed together: each is
+cheap, and left alone each quietly teaches the operator something false.
+
+**Item 7 — the chart confesses its budget (C/M1, R714).** The digital chart
+reduces decoder bands **twice**, and the two reductions deserve opposite
+treatment. The first is LOD thinning: `minBandSeconds` doubles (at most twelve
+times) until the surviving bands are wider than about eight pixels. A band
+thinner than that cannot be told from its neighbour on a screen, so dropping it
+costs the reader nothing and R714 leaves it **silent**. The second is
+`DecoderBandPolicy.Limit`, which past 240 boxes keeps `bands[i * n / 240]` for
+`i < 240`: a **uniform subsample**. It has no notion of an important band, so
+an error band is discarded exactly as readily as an idle one — the mirror pins
+this with the defect's own number: walking a marked band across a 1,000-band
+record, it survives at **240 positions and is dropped at 760**.
+
+So the chart now publishes what happened to it — `BandsOffered`, `BandsDrawn`,
+`BandsSubsampled` and `BandBoxBudgetPublic` — and the App's headline says:
+
+> `(!) chart shows 240 of 1,284 bands — past 240 boxes the chart keeps every
+> (n/240)th band and drops the rest, so what you see is a UNIFORM SAMPLE, not a
+> summary: an error band is as likely to be dropped as any other. Zoom in to
+> resolve them, or read the row table, which holds all 1,284.`
+
+The last clause is the useful part and it is true: the band index, the hover
+readout and the row table all retain **every** band; only the drawing is
+budgeted. The sentence is gated on `BandsSubsampled && drawn > 0 && offered >
+drawn`, so an empty render, an uncut render and LOD-only thinning all stay
+quiet, and the counters are reset at the **top** of `RenderBandsForViewport`,
+before either early return — a stale "shows 240 of 50,000" outliving the
+render that produced it would be worse than no count at all.
+
+**Item 8 — `ms/pass` says which pass (C/M3, R714).** `_lastDecodeMs` is
+`now - applyStartMs`, computed inside `ApplyDecodeResult`; the decode itself
+ran on a worker and finished before that method was entered. The number is
+**UI-thread view assembly**. A 400 ms decode whose results assemble in 12 ms
+reports 12. R609's duty gate was never wrong to use it — what the gate bounds
+is UI-thread occupancy, which is exactly this number — so only the label
+changed, to `ms/pass building the view (UI thread; the decode itself runs off
+it and is not in this number)`. The throttle's remedy changed too: it advised
+narrowing the decode span, which cannot move a number measured after the decode
+returned. It now points at the levers that do act on assembly — fewer decoder
+instances, fewer lanes.
+
+**Item 9 — a dead field stops vouching for a live guarantee (C/M4, R715).**
+`_laneEdges` had one declaration, one initialisation, three `Clear()`s, two
+`Add()`s, one alias and **no read**. Every pass filled sixteen growing lists
+that were then discarded, and above `FastPoolThreshold = 65536` an overflowing
+lane's list stayed empty, so even the write was not uniform. The queue offered
+two cures; filling it in the pooled path is the wrong one, because pooling
+exists precisely so that a large lane is **not** walked sample by sample, and
+filling the list would reinstate that walk to feed a reader that does not
+exist. The field is deleted.
+
+The reason this ranked above a simple tidy-up is the comment beside it. The
+pooling note claimed the cursor and the measurements never read block extrema
+*because* `_laneEdges` is rebuilt exactly on every pass. **The claim is true;
+the evidence was not.** The guarantee comes from `_retainedWords` — the hover
+walk and the cycle averager index the retained samples directly and re-walk
+them per query, which is why pooling the drawn line cannot reach them. Both
+citations (the pooling note and the pixel-map note) now name the mechanism that
+actually operates, with the withdrawn reason left visible so the next reader
+sees why it was withdrawn.
+
+**Item 10 — the parity refusal names its cure (E/M8, R715).** The board's FFT
+arena stops at 16,384 points; the analyzer ships with `_blockIndex = 2`, i.e.
+65,536. Ticking *hardware parity* therefore refused immediately, at a setting
+the user had never chosen. The queue allowed clamping or explaining, and
+**clamping is the wrong one**: running the board at a different block size from
+the window would make the two spectra disagree for a reason that has nothing to
+do with the hardware, and a parity view that silently breaks parity is the one
+thing this feature may not do. So the refusal stands and now says what to
+press — "pick 4096 or 16384 points and switch parity back on" — with the list
+derived from `BlockSizes` rather than retyped, and the bound named once as
+`HwParityMaxBlock` so the guard and its sentence cannot drift apart.
+
+**Gates.** Mirror `mirror_r714_reported_budget.py` **94/0** across four layers
+(the mechanism transliterated with controls, the C# read as *gates* with
+comments stripped, the card interpreted in source order, and C7 proving those
+assertions are two-sided); ablation **21/21** — every mutation that restores a
+piece of any of the four defects is caught *and named*; self-test card
+`ReportedBudgetTests` registered and run; static battery **738 → 739**.
+

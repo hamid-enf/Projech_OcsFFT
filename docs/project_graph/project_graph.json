@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 620,
       "text_files": 612,
-      "lines": 309929,
+      "lines": 310238,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -142,14 +142,14 @@
     {
       "id": "tools",
       "label": "Verification tooling (Python + probes)",
-      "files": 1434,
-      "text_files": 1433,
-      "lines": 330218,
+      "files": 1435,
+      "text_files": 1434,
+      "lines": 330904,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "py",
-          "files": 871
+          "files": 872
         },
         {
           "ext": "cs",
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 376,
       "text_files": 344,
-      "lines": 102450,
+      "lines": 102563,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -307,7 +307,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 77,
-        "cs_lines": 82551,
+        "cs_lines": 82652,
         "xaml_files": 48,
         "xaml_lines": 11881,
         "namespaces": [
@@ -693,7 +693,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs",
-            "lines": 5088,
+            "lines": 5130,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "FftAnalyzerWindow"
@@ -741,7 +741,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
-            "lines": 11593,
+            "lines": 11652,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DecodeRowItem",
@@ -1423,7 +1423,7 @@
           "../../../libs/SciChart/SciChart SDK/Lib/net6.0/SciChart.Drawing.dll"
         ],
         "cs_files": 16,
-        "cs_lines": 16284,
+        "cs_lines": 16358,
         "xaml_files": 7,
         "xaml_lines": 557,
         "namespaces": [
@@ -1463,7 +1463,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs",
-            "lines": 4536,
+            "lines": 4610,
             "namespace": "Enf.OcsFFT.Charting.Views",
             "public_types": [
               "DecoderGuideOptions",
@@ -1606,7 +1606,7 @@
         ],
         "binary_references": [],
         "cs_files": 391,
-        "cs_lines": 171496,
+        "cs_lines": 171630,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -1631,7 +1631,7 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 931,
+          "class": 932,
           "enum": 93,
           "interface": 14,
           "struct": 23
@@ -3487,7 +3487,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
-            "lines": 779,
+            "lines": 780,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "SelfTest",
@@ -3497,7 +3497,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-            "lines": 45591,
+            "lines": 45724,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "AccuracyTests",
@@ -3616,6 +3616,7 @@
               "RainflowTests",
               "RendererTests",
               "ReportTests",
+              "ReportedBudgetTests",
               "ResponsivenessTests",
               "RoomAcousticsTests",
               "RubAndBuzzTests",
@@ -7345,7 +7346,7 @@
       "label": "AutoResumeMaxSamples",
       "value": "2000000",
       "unit": "samples",
-      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:10048",
+      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:10107",
       "status": "ok",
       "governs": "a COUNT of samples - NOT the firmware's 2 MS/s rate switch"
     },
@@ -7485,17 +7486,17 @@
     ]
   },
   "verification": {
-    "mirror_files": 437,
+    "mirror_files": 438,
     "static_checks_file": "tools/static_checks.py",
-    "static_check_functions": 738,
-    "mirrors_named_by_battery": 380,
+    "static_check_functions": 739,
+    "mirrors_named_by_battery": 381,
     "mirrors_named_by_nothing": 57,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-    "self_test_lines": 45592,
-    "self_test_classes": 167,
-    "self_test_entry_points": 163,
-    "self_test_assertions": 2947,
+    "self_test_lines": 45725,
+    "self_test_classes": 168,
+    "self_test_entry_points": 164,
+    "self_test_assertions": 2958,
     "firmware_batteries": [
       "firmware/enf/tests/run.sh",
       "firmware/enf/tests/stubs/stub_impl.c",
@@ -8672,7 +8673,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 77,
-        "cs_lines": 82551,
+        "cs_lines": 82652,
         "lang_version": [
           "7.3"
         ],
@@ -8704,7 +8705,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Charting",
         "cs_files": 16,
-        "cs_lines": 16284,
+        "cs_lines": 16358,
         "lang_version": [
           "7.3"
         ],
@@ -8720,7 +8721,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 391,
-        "cs_lines": 171496,
+        "cs_lines": 171630,
         "lang_version": [
           "7.3"
         ],
@@ -8899,8 +8900,8 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 85,
-        "lines": 61820,
-        "public_types": 255
+        "lines": 61954,
+        "public_types": 256
       },
       {
         "id": "sub.OcsFFT.Core.Signals",
@@ -8955,7 +8956,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 52,
-        "lines": 73078,
+        "lines": 73179,
         "public_types": 60
       },
       {
@@ -8979,7 +8980,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Charting / Views",
         "files": 14,
-        "lines": 15781,
+        "lines": 15855,
         "public_types": 21
       },
       {
@@ -9015,15 +9016,15 @@
         "id": "gate.mirrors",
         "kind": "gate",
         "label": "mirror corpus",
-        "files": 437,
+        "files": 438,
         "unwired": 57,
-        "wired": 380
+        "wired": 381
       },
       {
         "id": "gate.static_battery",
         "kind": "gate",
         "label": "static battery",
-        "checks": 738,
+        "checks": 739,
         "path": "tools/static_checks.py"
       },
       {
@@ -9919,9 +9920,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3457,
+    "tracked_files": 3458,
     "nodes": 129,
     "edges": 146
   },
-  "content_hash": "ae259642ee4daa76372ff57b4532a90d69dfc5df30a487b7ff05592668b1b10d"
+  "content_hash": "54aae7053bb1fdb61a81c0c46440ff6aec8ea458ae1bb2106685393219b46889"
 }

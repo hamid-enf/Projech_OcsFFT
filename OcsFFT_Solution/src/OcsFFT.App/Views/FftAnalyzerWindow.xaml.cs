@@ -685,10 +685,31 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             int block = SelectedBlock();
-            if (block < 256 || block > 16384)
+            if (block < 256 || block > HwParityMaxBlock)
             {
-                HwParityRefuse("the hardware engine's arena runs 256..16384 — this block (" +
-                    block.ToString(CultureInfo.InvariantCulture) + ") is out of range");
+                // R715 (v2 audit E/M8): THE DEFAULT BLOCK IS OUT OF RANGE,
+                // so before this round the very first thing a user saw after
+                // ticking "hardware parity" was a refusal — at a setting they
+                // had not chosen. The refusal is correct (the board's arena
+                // really does stop at 16,384) and must stay, because the
+                // alternative is worse: silently clamping would run the board
+                // at a different block from the analyzer, and then the two
+                // spectra would differ for a reason that has nothing to do
+                // with the hardware. A parity mode that quietly breaks parity
+                // is the one thing this feature may not do.
+                //
+                // So it refuses, and now it says what to press. Naming the
+                // reachable blocks turns a dead end into an instruction.
+                HwParityRefuse("the hardware engine's arena runs 256.." +
+                    HwParityMaxBlock.ToString(CultureInfo.InvariantCulture) +
+                    " — this block (" + block.ToString(CultureInfo.InvariantCulture) +
+                    ") is out of range" +
+                    (block > HwParityMaxBlock
+                        ? ". " + DescribeHwParityBlocks() + ". The block is NOT clamped for you:"
+                          + " running the board at a different size than this window would"
+                          + " make the two spectra disagree for a reason that is not the"
+                          + " hardware, which is the one thing a parity view must not do"
+                        : string.Empty));
                 return;
             }
             int channel = Math.Max(0, LiveChannelCombo != null ? LiveChannelCombo.SelectedIndex : 0);
@@ -730,6 +751,27 @@ namespace Enf.OcsFFT.App.Views
                 (board.EchoedAcqSummary == null
                     ? "" : " · board: " + board.EchoedAcqSummary) +
                 " — waiting for the board's events…";
+        }
+
+        /// <summary>R715 (v2 audit E/M8): the largest block the board's FFT
+        /// arena holds. Named once so the guard and the sentence it prints
+        /// cannot drift apart.</summary>
+        private const int HwParityMaxBlock = 16384;
+
+        /// <summary>R715: which of this window's own block chips the board
+        /// can actually match, read from <see cref="BlockSizes"/> rather than
+        /// written out by hand — add a chip and this sentence follows.</summary>
+        private static string DescribeHwParityBlocks()
+        {
+            var fit = new List<string>();
+            for (int i = 0; i < BlockSizes.Length; i++)
+            {
+                if (BlockSizes[i] >= 256 && BlockSizes[i] <= HwParityMaxBlock)
+                    fit.Add(BlockSizes[i].ToString(CultureInfo.InvariantCulture));
+            }
+            if (fit.Count == 0) return "no block on this window fits the board's arena";
+            return "pick " + string.Join(" or ", fit.ToArray()) + " point"
+                + (fit.Count == 1 ? "" : "s") + " and switch parity back on";
         }
 
         private void HwParityRefuse(string reason)

@@ -22232,6 +22232,85 @@ def check_r713_counted_warning_ownership():
     return problems
 
 
+def check_r714_reported_budget():
+    """RUN the R714/R715 mirror: what the product SAYS it drew, measured,
+    kept and refused.
+
+    Queue items 7, 8, 9 and 10 of docs/AUDIT_V2_ADJUDICATION.md -- audit
+    v2's C/M1, C/M3, C/M4 and E/M8. None of the four changes a number the
+    instrument produces; all four change a sentence that described
+    something other than what its reader would take it for.
+
+    C/M1 the digital chart reduces bands twice. LOD thinning drops bands
+    narrower than ~8 px, which costs the reader nothing and stays silent.
+    DecoderBandPolicy.Limit then keeps every (n/240)th band -- a UNIFORM
+    subsample with no notion of an important band, so an error band is
+    discarded as readily as an idle one. That one is announced, and only
+    when it actually cut.
+
+    C/M3 ms/pass is now - applyStartMs taken inside ApplyDecodeResult,
+    which is UI-thread view assembly; the decode ran on a worker and had
+    already returned. The duty gate was right to use it (what it bounds
+    IS UI occupancy) so only the label changed -- and the remedy, which
+    had advised narrowing a span that cannot move the number.
+
+    C/M4 _laneEdges had eight references and no reader, while the pooling
+    comment cited it as the reason the readouts stay exact. The claim was
+    true and the evidence was not: _retainedWords is what the hover walk
+    and the cycle averager index. The field is deleted and the comment
+    re-grounded.
+
+    E/M8 hardware parity refused at the shipped default block (65,536 vs
+    the board's 16,384 arena). It still refuses -- clamping would run the
+    board at a different size than the window and break the parity it
+    claims -- but now names the two blocks that fit, derived from
+    BlockSizes rather than retyped.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r714_reported_budget.py")
+    if not os.path.isfile(mirror):
+        return ["mirror_r714_reported_budget.py is missing"]
+
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                   "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
+    if "public static int BandBoxBudgetPublic" not in chart:
+        problems.append("the chart no longer publishes its box budget, so the "
+                        "headline would have to repeat 240 and could drift")
+    for sym in ("BandsOffered", "BandsDrawn", "BandsSubsampled"):
+        if ("public int " + sym) not in chart and ("public bool " + sym) not in chart:
+            problems.append("the chart no longer publishes " + sym)
+    if chart.count("_laneEdges") > 3:
+        problems.append("_laneEdges is back: it had eight references and no "
+                        "reader, and its comment vouched for a guarantee it "
+                        "did not provide (audit v2 C/M4)")
+
+    panel = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                   "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    if "ms/pass building the view" not in panel:
+        problems.append("ms/pass no longer says it measures view assembly; "
+                        "the number is taken after the decode returned "
+                        "(audit v2 C/M3)")
+    if "DescribeBandBudgetR714()" not in panel:
+        problems.append("the headline no longer asks what the chart dropped")
+
+    fftw = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "FftAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    if "private const int HwParityMaxBlock = 16384;" not in fftw:
+        problems.append("the board's FFT arena bound is no longer named once, "
+                        "so the parity guard and its sentence can drift apart")
+    if "DescribeHwParityBlocks()" not in fftw:
+        problems.append("the parity refusal no longer names a reachable block, "
+                        "which is what made it a dead end (audit v2 E/M8)")
+
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=900)
+    if run.returncode != 0:
+        problems.append("mirror_r714_reported_budget must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -55048,6 +55127,8 @@ CHECKS.extend([
      check_r712_live_window_bound),
     ("R713 (v2-2 M-1/M-2/MIN-4): a counted warning is owned by ONE window",
      check_r713_counted_warning_ownership),
+    ("R714/R715 (v2 C/M1, C/M3, C/M4, E/M8): the product says what it drew, measured and refused",
+     check_r714_reported_budget),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

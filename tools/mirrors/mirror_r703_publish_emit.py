@@ -10,7 +10,8 @@ viewport only.
 
 WHY THE FIRST PASS IS PURE WASTE. EmitLanesForRange CLEARS and rebuilds
 everything it owns before writing it: each lane's series (Clear+Append
-under SuspendUpdates), each lane's edge list (`_laneEdges[lane].Clear()`
+under SuspendUpdates), each lane's edge list (deleted by R715 -- see
+below; it was write-only
 -- "rebuilt from THIS pass"), the last-level cache. Its only other field
 writes are the _fastBlock* scratch buffers. So when the refine runs, no
 output of the whole-record pass survives to be observed.
@@ -351,9 +352,17 @@ check(MEASURED[0][2] > 2.0,
 
 emit_body = body_of(src, "private void EmitLanesForRange(int w0, int w1)")
 check(bool(emit_body), "EmitLanesForRange located")
-check("_laneEdges[lane].Clear()" in emit_body,
-      "EmitLanesForRange CLEARS each lane's edge list -- the whole-record "
-      "pass's edges do not survive the refine")
+# R715 deleted _laneEdges (audit v2 C/M4: eight references, no reader).
+# Superseded assertion, kept for the record:
+#   check("_laneEdges[lane].Clear()" in emit_body,
+#         "EmitLanesForRange CLEARS each lane's edge list -- the
+#          whole-record pass's edges do not survive the refine")
+# The law it served is UNCHANGED and now holds more cheaply: there is no
+# edge list to survive the refine. Asserting its absence is the stronger
+# form, because a reinstated list would be unproven again.
+check("_laneEdges" not in emit_body,
+      "EmitLanesForRange keeps no per-lane edge list at all, so the "
+      "whole-record pass has nothing that could survive the refine")
 check("series.Clear()" in emit_body,
       "...and clears each lane's series before appending, so its points do "
       "not survive either")
@@ -361,7 +370,10 @@ check("series.Clear()" in emit_body,
 writes = set(re.findall(r"(_[A-Za-z0-9_]+)\s*(?:=[^=]|\+=|\|=|&=)", emit_body))
 survivors = sorted(w for w in writes
                    if not w.startswith("_fastBlock")
-                   and w not in ("_laneEdges", "_lastLevel", "_hasLastLevel",
+                   # R715: "_laneEdges" removed from this excuse list --
+                   # the field is gone, so a write to it must now be
+                   # reported rather than tolerated.
+                   and w not in ("_lastLevel", "_hasLastLevel",
                                  "_emitRangeMemoW0", "_emitRangeMemoW1",
                                  "_emitRangeMemoWidthPx", "_emitRangeMemoVisible"))
 check(not survivors,
@@ -653,7 +665,10 @@ for sig, name, want_fp, want_n in (
     ("public void ShowCapture(uint[] words, double sampleRateHz, double t0Seconds)",
      "ShowCapture", "2e6248dd3f4d5c6f", 38),
     ("private void EmitLanesForRange(int w0, int w1)",
-     "EmitLanesForRange", "813eb8526e7cd680", 314),   # R705j2: +4 counting stmts
+     # R715: 314 -> 310. Exactly the four statements that fed the deleted
+     # _laneEdges (one Clear, two Adds, one alias). Section C -- the model
+     # of this method -- re-ran clean before this pin was moved.
+     "EmitLanesForRange", "6147ac686f4494ee", 310),
     ("private bool TryComputeViewRange(out int w0, out int w1)",
      "TryComputeViewRange", "7cf717367df86fb5", 19),
 ):

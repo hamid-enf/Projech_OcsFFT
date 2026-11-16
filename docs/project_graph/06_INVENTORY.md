@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (77 files, 82,551 lines)
+### OcsFFT.App (77 files, 82,652 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -59,13 +59,13 @@ here it is not tracked by git.
 | OcsFFT.App/Views/EresWindow.xaml.cs | 243 | EresWindow |
 | OcsFFT.App/Views/EyeJitterWindow.xaml.cs | 507 | EyeJitterWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs | 46 | FftAnalyzerWindow |
-| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 5,088 | FftAnalyzerWindow |
+| OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | 5,130 | FftAnalyzerWindow |
 | OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 262 | FilterDesignerWindow |
 | OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 304 | FraAnalyzerWindow |
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 476 | ImpedanceAnalyzerWindow |
 | OcsFFT.App/Views/LabPlayerWindow.xaml.cs | 426 | LabPlayerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 57 | LogicAnalyzerWindow |
-| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 11,593 | DecodeRowItem, LogicAnalyzerWindow |
+| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 11,652 | DecodeRowItem, LogicAnalyzerWindow |
 | OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,536 | MeasurementSuiteWindow |
 | OcsFFT.App/Views/MixedSignalWindow.NativeTime.cs | 100 | MixedSignalWindow |
 | OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 3,893 | MixedSignalWindow |
@@ -93,14 +93,14 @@ here it is not tracked by git.
 | OcsFFT.App/Views/TestSequenceWindow.xaml.cs | 420 | TestSequenceWindow |
 | OcsFFT.App/Views/WelchPsdWindow.xaml.cs | 251 | WelchPsdWindow |
 
-### OcsFFT.Charting (16 files, 16,284 lines)
+### OcsFFT.Charting (16 files, 16,358 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
 | OcsFFT.Charting/ChartingBoot.cs | 259 | ChartingBoot |
 | OcsFFT.Charting/FpsMeter.cs | 244 | FpsMeter |
 | OcsFFT.Charting/Views/DecoderBandPolicy.cs | 152 | DecoderBandPolicy |
-| OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs | 4,536 | DecoderGuideOptions, DigitalLaneChart, LaneBand |
+| OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs | 4,610 | DecoderGuideOptions, DigitalLaneChart, LaneBand |
 | OcsFFT.Charting/Views/EngineeringLabelProvider.cs | 117 | AxisTickStyle, EngineeringLabelProvider |
 | OcsFFT.Charting/Views/IZoomableChart.cs | 38 | IVerticalPanChart, IZoomableChart |
 | OcsFFT.Charting/Views/MsoUnifiedChart.xaml.cs | 1,649 | MsoUnifiedChart |
@@ -160,7 +160,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (391 files, 171,496 lines)
+### OcsFFT.Core (391 files, 171,630 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -367,8 +367,8 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTest.cs | 779 | SelfTest, SelfTestResult, TestSectionMapTests |
-| OcsFFT.Core/SelfTest/SelfTestCases.cs | 45,591 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AggregatorTests, AppendPointCapTests, ArbWaveTests, ... |
+| OcsFFT.Core/SelfTest/SelfTest.cs | 780 | SelfTest, SelfTestResult, TestSectionMapTests |
+| OcsFFT.Core/SelfTest/SelfTestCases.cs | 45,724 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AggregatorTests, AppendPointCapTests, ArbWaveTests, ... |
 | OcsFFT.Core/SelfTest/SignalLabMathContractTests.cs | 74 | SignalLabMathContractTests |
 | OcsFFT.Core/SelfTest/SpectrumSynthesizerCoherenceTests.cs | 114 | SpectrumSynthesizerCoherenceTests |
 | OcsFFT.Core/SelfTest/StatsFormatTests.cs | 55 | StatsFormatTests |

@@ -7094,14 +7094,34 @@ namespace Enf.OcsFFT.App.Views
             }
             if (_liveRunning && _lastDecodeMs > 0L)
             {
+                // R714 (v2 audit C/M3): NAME WHAT THIS NUMBER MEASURES.
+                //
+                // _lastDecodeMs is written in ApplyDecodeResult, as
+                // `now - applyStartMs` -- the time this method spends
+                // building rows, bands and annotations on the UI thread.
+                // The decode itself ran on a worker before any of that. The
+                // label said "ms/pass", the reader read "the decoder takes
+                // this long", and the two are different numbers: a decode
+                // can be fast and its assembly slow, which is precisely the
+                // case the duty gate exists to bound. R609's gate measures
+                // the right thing -- UI-thread occupancy -- and only the
+                // label was wrong.
                 text += " \u00b7 " + _lastDecodeMs.ToString("N0", CultureInfo.InvariantCulture)
-                    + " ms/pass";
+                    + " ms/pass building the view (UI thread; the decode itself"
+                    + " runs off it and is not in this number)";
                 if (_liveDecodeThrottled)
                 {
                     text += " \u2014 (!) costs more than its own schedule, so live decode is"
                         + " held to 1/" + LiveDecodeDutyDivisor.ToString(CultureInfo.InvariantCulture)
-                        + " of the time to keep the window responsive;"
-                        + " narrow the decode span for a faster live refresh";
+                        + " of the time to keep the window responsive."
+                        // R714 (C/M3): the old remedy here was "narrow the
+                        // decode span", which is inert for C/C1's reason --
+                        // and worse, it points at the wrong cost. What this
+                        // number measures is view assembly, so the lever is
+                        // the number of ROWS and BANDS being built.
+                        + " What costs the time is the size of the VIEW, not the"
+                        + " span: fewer decoder instances, or fewer lanes on the"
+                        + " Lanes page, cut it directly";
                 }
             }
             DecodeCoverageText.Text = text;
@@ -8352,6 +8372,7 @@ namespace Enf.OcsFFT.App.Views
                       + " samples at " + FormatRate((int)decodeCapture.SampleRateHz)
                     : "")
                 + " (one band colour per instance; errors stay red)"
+                + DescribeBandBudgetR714()
                 + DescribeDecodeSweep(pass)
                 + (noteCount > 0
                     ? "  \u00b7  \u26a0 " + noteCount.ToString(CultureInfo.InvariantCulture)
@@ -8379,6 +8400,44 @@ namespace Enf.OcsFFT.App.Views
                 _lastDecodeCompletedMs = _liveClock.ElapsedMilliseconds;
             }
             _liveDecodePending = false;
+        }
+
+        /// <summary>R714 (v2 audit C/M1): say how many bands the chart drew
+        /// out of how many it was given.
+        ///
+        /// <para>The chart reduces bands twice. LOD thinning is honest and
+        /// silent on purpose: a band narrower than eight pixels cannot be
+        /// told apart from its neighbour, so drawing it would claim a
+        /// resolution the display does not have. The second reduction is
+        /// not: past the 240-box budget the chart keeps every (n/240)th
+        /// band and discards the rest, which is a uniform SUBSAMPLE. It
+        /// keeps no particular band, and an error band is exactly as likely
+        /// to be dropped as an ordinary one.</para>
+        ///
+        /// <para>So the sentence appears only when that second step actually
+        /// cut something, and it names the row table as the place the full
+        /// result still lives — because it does: the chart's index, hover
+        /// and the row list all see every band.</para></summary>
+        private string DescribeBandBudgetR714()
+        {
+            int drawn = LaneChart.BandsDrawn;
+            int offered = LaneChart.BandsOffered;
+            if (!LaneChart.BandsSubsampled || drawn <= 0 || offered <= drawn)
+            {
+                return string.Empty;
+            }
+            return "  \u00b7  (!) chart shows "
+                + drawn.ToString("N0", CultureInfo.InvariantCulture) + " of "
+                + offered.ToString("N0", CultureInfo.InvariantCulture)
+                + " bands — past " + DigitalLaneChart.BandBoxBudgetPublic.ToString(
+                    CultureInfo.InvariantCulture)
+                + " boxes the chart keeps every (n/"
+                + DigitalLaneChart.BandBoxBudgetPublic.ToString(CultureInfo.InvariantCulture)
+                + ")th band and drops the rest, so what you see is a UNIFORM"
+                + " SAMPLE, not a summary: an error band is as likely to be"
+                + " dropped as any other. Zoom in to resolve them, or read the"
+                + " row table, which holds all "
+                + offered.ToString("N0", CultureInfo.InvariantCulture) + ".";
         }
 
         /// <summary>R707: the standing hint a pass prefixes itself to.

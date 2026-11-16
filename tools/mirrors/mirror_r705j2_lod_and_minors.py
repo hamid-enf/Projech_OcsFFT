@@ -8,11 +8,18 @@ its message already says none are cropped. Kept, and pinned.
 
 m2 (LOD drops sub-block timing): "Label the LOD state or provide a
 'zoom for edges' affordance; NEVER PRESENT BLOCK EXTREMA AS EXACT
-TRANSITIONS." The second half was already law: _laneEdges is rebuilt
-from the real words on every pass and stays exact whether the drawing
-pooled or not, so the cursor, readouts and measurements never read
-block extrema -- only the LINE is approximate. That is what reduced m2
-to a labelling job. What was missing is that nobody could ASK whether
+TRANSITIONS." The second half was already law: the cursor, readouts and
+measurements never read block extrema -- only the LINE is approximate.
+That is what reduced m2 to a labelling job.
+
+R715 CORRECTED THE REASON GIVEN HERE. This mirror used to say the law
+held because `_laneEdges` is rebuilt from the real words every pass.
+The law was true and that evidence was not: nothing ever read that
+list, and above FastPoolThreshold an overflowing lane's copy stayed
+empty. What actually holds it up is `_retainedWords` -- the hover walk
+and the cycle averager index the retained SAMPLES and re-walk them per
+query, which is why pooling the drawn line cannot reach them. The
+field is deleted; the guarantee is not. What was missing is that nobody could ASK whether
 the last emission pooled, so this round added that surface AND a reader
 for it in the marker readout, which is precisely where a user would
 otherwise mistake an envelope for a transition.
@@ -99,11 +106,21 @@ check("Crop" not in preview and "Truncate" not in preview,
 # ---------------------------------------------------------------- B
 print("\n--- B. m2: block extrema are never presented as transitions ---")
 
-check("_laneEdges[lane].Clear();" in chart_code,
-      "the edge list is rebuilt every pass")
-check("EXACT, pooled or not" in chart,
-      "...and the code says it is exact whether the drawing pooled or "
-      "not, which is why m2 is a labelling job and not a correctness one")
+# Superseded assertions, kept for the record (see the header):
+#   check("_laneEdges[lane].Clear();" in chart_code,
+#         "the edge list is rebuilt every pass")
+#   check("EXACT, pooled or not" in chart,
+#         "...and the code says it is exact whether the drawing pooled")
+check("_laneEdges" not in chart_code,
+      "R715: the write-only edge list this round once cited is gone from "
+      "the code -- it never backed the guarantee it was credited with")
+check("index the RETAINED" in chart,
+      "...and the comment now credits _retainedWords, which the readouts "
+      "really do index per query -- so m2 stays a labelling job, for a "
+      "reason that is actually true")
+check("USED TO CITE" in chart,
+      "...with the withdrawn reason left visible, so the next reader is "
+      "not left to rediscover why it went")
 
 check("LogicAnalyzer.SnapToEdge(edges," in win_code,
       "the marker readout snaps to that exact edge list")

@@ -362,24 +362,74 @@ check("C/C1 control: the inline clamp the report cited is gone",
       "can drift from the slice again")
 at(LAWIN, 7054, "widen the decode span to reach the rest",
    "C/C1 remedy 1 names the span at :7054 (:7004 before R713)")
-at(LAWIN, 7104, "narrow the decode span for a faster live refresh",
-   "C/C1 remedy 2 names the span at :7104 (:7054 before R713)")
+# R714 REMOVED this remedy. Superseded assertion, kept for the record:
+#   at(LAWIN, 7104, "narrow the decode span for a faster live refresh",
+#      "C/C1 remedy 2 names the span")
+# It advised narrowing a span to move a number measured AFTER the decode
+# returned, so it could not work; C/M3 showed why. Remedy 1 (:7054) still
+# names the span and is still correct, because widening really does
+# reach more of the record.
+# The control is scoped to the literal R714 deleted, NOT to the phrase:
+# ":5463" still says "lower the rate, fewer lanes, or narrow the decode span"
+# about a capture too big to decode at all, and that advice is sound -- it is
+# only the THROTTLE's copy, about a number measured after the decode returned,
+# that could not work.
+check("C/C1 (R714) control: the inert narrow-the-span remedy is gone",
+      "narrow the decode span for a faster live refresh"
+      not in (read(LAWIN) or "narrow the decode span for a faster live refresh"),
+      "the throttle advises narrowing the span again, which cannot move "
+      "a view-assembly number")
+contains(LAWIN, "fewer decoder instances, or fewer lanes",
+         "C/C1 (R714) the throttle now names a lever that acts on assembly")
 at(LAWIN, 5476, "decode is NOT capped", "C/C1 claim 3 is at :5476")
-at(LANECHART, 303, "BandBoxBudget = 240", "C/M1 the band budget is 240 at :303")
+at(LANECHART, 318, "BandBoxBudget = 240",
+   "C/M1 the band budget is 240 at :318 (:303 before R714)")
 contains(BANDPOL, "limited.Add(bands[(int)((long)i * bands.Count / budget)]);",
          "C/M1 Limit() is a uniform subsample")
-at(LAWIN, 8375, "applyStartMs",
-   "C/M3 _lastDecodeMs is UI assembly time at :8375 (:8325 before R713)")
+# R714 CLOSED C/M1. The finding was never that subsampling is wrong -- it
+# is that nothing said so. The budget and the uniform rule above are
+# unchanged; what is new is that the chart publishes what it dropped and
+# the headline confesses when the SUBSAMPLE (not LOD) did the dropping.
+contains(LANECHART, "public static int BandBoxBudgetPublic",
+         "C/M1 (R714) the chart publishes the budget the headline quotes")
+contains(LAWIN, "DescribeBandBudgetR714()",
+         "C/M1 (R714) and the headline asks what was dropped")
+check("C/M1 (R714) control: the sentence does not restate 240",
+      "of 240 bands" not in (read(LAWIN) or "of 240 bands"),
+      "the headline hardcodes the budget again, so it can drift from the "
+      "renderer that enforces it")
+at(LAWIN, 8396, "applyStartMs",
+   "C/M3 _lastDecodeMs is UI assembly time at :8396 (:8375 before R714)")
+# R714 CLOSED C/M3. Superseded assertion, kept for the record:
+#   the label used to read "ms/pass decoding", which named the worker's
+#   work while measuring the UI thread's.
+contains(LAWIN, "ms/pass building the view",
+         "C/M3 (R714) the number says it measures view assembly")
+check("C/M3 (R714) control: the old decode label is gone",
+      "ms/pass decoding" not in (read(LAWIN) or "ms/pass decoding"),
+      "the label calls it decode time again")
+
 at(LANECHART, 127, "FastPoolThreshold = 65536", "C/M4 the threshold is 65536 at :127")
-at(LANECHART, 1705, "_laneEdges[lane].Clear();", "C/M4 the edge list is cleared at :1705")
+# R715 CLOSED C/M4. Superseded assertions, kept for the record:
+#   at(LANECHART, 1705, "_laneEdges[lane].Clear();", "the edge list is cleared")
+#   check("_laneEdges is still write-only (8 code references, no consumer)",
+#         len(refs) == 10)   # 8 code + 2 comments
+# The field was deleted rather than filled: pooling exists so that a lane
+# above FastPoolThreshold is NOT walked sample by sample, and filling the
+# list would reinstate that walk to feed a reader that never existed.
 chart = read(LANECHART)
 refs = [m.start() for m in re.finditer(r"_laneEdges", chart)]
-reads = re.findall(r"_laneEdges\[[^\]]+\]\s*(?!\.Clear|\.Add|;)", chart)
-check("C/M4 _laneEdges is still write-only (8 code references, no consumer)",
-      len(refs) == 10,   # 8 code + 2 comments
-      "found %d references" % len(refs))
-at(LAWIN, 10048, "AutoResumeMaxSamples = 2000000",
-   "C/section 1 AutoResumeMaxSamples is declared at :10048 (:9998 before R713)")
+check("C/M4 (R715) _laneEdges is gone -- its only remaining mentions are "
+      "the comments that record its removal",
+      len(refs) == 3, "found %d references" % len(refs))
+check("C/M4 (R715) control: no CODE reference survives",
+      not re.search(r"^\s*(?!//)[^\n/]*_laneEdges", chart, re.M),
+      "a live reference to the deleted field is back")
+contains(LANECHART, "index the RETAINED",
+         "C/M4 (R715) the pooling comment now cites _retainedWords, which "
+         "is what actually makes the readouts exact under pooling")
+at(LAWIN, 10107, "AutoResumeMaxSamples = 2000000",
+   "C/section 1 AutoResumeMaxSamples is declared at :10107 (:10048 before R714)")
 check("C/section 1 AutoResumeMaxSamples is read exactly once",
       read(LAWIN).count("AutoResumeMaxSamples") == 3,   # decl + read + message
       "found %d mentions" % read(LAWIN).count("AutoResumeMaxSamples"))
@@ -412,7 +462,23 @@ at("OcsFFT_Solution/src/OcsFFT.Core/Fft/WindowFunctions.cs", 71, "GaussianSigma 
    "E/M6 the C# default sigma is 0.5")
 at(FFTWIN, 363, "BlockSizes = { 4096, 16384, 65536, 262144 }", "E/M8 the block ladder")
 at(FFTWIN, 367, "_blockIndex = 2", "E/M8 the default block index is 2 (65536)")
-at(FFTWIN, 688, "if (block < 256 || block > 16384)", "E/M8 the parity refusal")
+# R715 CLOSED E/M8. Superseded assertion, kept for the record:
+#   at(FFTWIN, 688, "if (block < 256 || block > 16384)",
+#      "E/M8 the parity refusal")
+# The refusal STANDS -- clamping would run the board at a different block
+# than the window and break the parity the mode claims -- but the bound is
+# named once and the sentence now says which blocks fit.
+contains(FFTWIN, "private const int HwParityMaxBlock = 16384;",
+         "E/M8 (R715) the board's arena bound is named once")
+contains(FFTWIN, "if (block < 256 || block > HwParityMaxBlock)",
+         "E/M8 (R715) and the refusal reads that constant")
+contains(FFTWIN, "DescribeHwParityBlocks()",
+         "E/M8 (R715) the refusal names a reachable block instead of "
+         "leaving a dead end")
+check("E/M8 (R715) control: the block is still NOT clamped",
+      "block = Math.Min(block, HwParityMaxBlock)" not in (read(FFTWIN) or ""),
+      "a silent clamp is back, so the two spectra can differ for a reason "
+      "that is not the hardware")
 # R711 moved this line (TryHostEnbwForBoardWindow was inserted above
 # HwParityPushConfig): the CLAIM is unchanged -- the parity push still
 # refuses any block outside 256..16384, which is why E/M8 stands and is
