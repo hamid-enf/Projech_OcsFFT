@@ -1,0 +1,336 @@
+Already up to date.
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> git pull
+remote: Enumerating objects: 76, done.
+remote: Counting objects: 100% (76/76), done.
+remote: Compressing objects: 100% (4/4), done.
+remote: Total 39 (delta 34), reused 39 (delta 34), pack-reused 0 (from 0)
+Unpacking objects: 100% (39/39), 24.39 KiB | 110.00 KiB/s, done.
+From https://github.com/hamid-enf/Projech_OcsFFT
+   7b816122..1e2dfd50  arena/5dc8dd3f-projech-ocsfft -> origin/arena/5dc8dd3f-projech-ocsfft
+Auto-merging OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml
+CONFLICT (content): Merge conflict in OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml
+Auto-merging OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml.cs
+CONFLICT (content): Merge conflict in OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml.cs
+Auto-merging OcsFFT_Solution/src/OcsFFT.App/Robotics/WpfRobotRenderers.cs
+Auto-merging OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs
+CONFLICT (content): Merge conflict in OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs
+Auto-merging OcsFFT_Solution/src/OcsFFT.Core/Assistant/RuleEngine.cs
+CONFLICT (content): Merge conflict in OcsFFT_Solution/src/OcsFFT.Core/Assistant/RuleEngine.cs
+Auto-merging OcsFFT_Solution/src/OcsFFT.Core/Audio/LoudnessMeter.cs
+CONFLICT (content): Merge conflict in OcsFFT_Solution/src/OcsFFT.Core/Audio/LoudnessMeter.cs
+Auto-merging OcsFFT_Solution/src/OcsFFT.Core/Rf/RfMetrics.cs
+CONFLICT (content): Merge conflict in OcsFFT_Solution/src/OcsFFT.Core/Rf/RfMetrics.cs
+Auto-merging OcsFFT_Solution/src/OcsFFT.Core/SelfTest/LabExpansionPhaseCTests.cs
+CONFLICT (content): Merge conflict in OcsFFT_Solution/src/OcsFFT.Core/SelfTest/LabExpansionPhaseCTests.cs
+Auto-merging docs/project_graph/01_SYSTEM_MAP.md
+CONFLICT (content): Merge conflict in docs/project_graph/01_SYSTEM_MAP.md
+Auto-merging docs/project_graph/02_SOFTWARE_GRAPH.md
+CONFLICT (content): Merge conflict in docs/project_graph/02_SOFTWARE_GRAPH.md
+Auto-merging docs/project_graph/06_INVENTORY.md
+CONFLICT (content): Merge conflict in docs/project_graph/06_INVENTORY.md
+Auto-merging docs/project_graph/project_graph.json
+CONFLICT (content): Merge conflict in docs/project_graph/project_graph.json
+Auto-merging firmware/enf/enf.h
+CONFLICT (content): Merge conflict in firmware/enf/enf.h
+Auto-merging firmware/enf/enf_logic.c
+CONFLICT (content): Merge conflict in firmware/enf/enf_logic.c
+Auto-merging firmware/enf/tests/test_host.c
+CONFLICT (content): Merge conflict in firmware/enf/tests/test_host.c
+Automatic merge failed; fix conflicts and then commit the result.
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> git pull
+error: Pulling is not possible because you have unmerged files.
+hint: Fix them up in the work tree, and then use 'git add/rm <file>'
+hint: as appropriate to mark resolution and make a commit.
+fatal: Exiting because of an unresolved conflict.
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> git pullf
+fatal: ambiguous argument 'origin/arena/d8c5ae43-tutorial-fpga': unknown revision or path not in the working tree.
+Use '--' to separate paths from revisions, like this:
+'git <command> [<revision>...] -- [<file>...]'
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> git pull
+error: Pulling is not possible because you have unmerged files.
+hint: Fix them up in the work tree, and then use 'git add/rm <file>'
+hint: as appropriate to mark resolution and make a commit.
+fatal: Exiting because of an unresolved conflict.
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> dotnet build -c Debug -p:EnableNet10=true
+Restore complete (4.5s)
+  OcsFFT.Charting.Native net472 succeeded (0.9s) → src\OcsFFT.Charting.Native\bin\Debug\net472\Enf.OcsFFT.Charting.Native.dll
+  OcsFFT.Core net10.0 failed with 137 error(s) (9.4s)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(142,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(144,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(146,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(203,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(204,70): error CS1001: Identifier expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(204,70): error CS1026: ) expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(204,70): error CS1003: Syntax error, ',' expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(204,74): error CS1003: Syntax error, ',' expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(204,88): error CS1513: } expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(204,96): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(204,96): error CS1513: } expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(205,113): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(205,113): error CS1513: } expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(206,69): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(206,69): error CS1513: } expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(207,82): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(208,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(213,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(214,14): error CS1519: Invalid token ')' in a member declaration
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(216,21): error CS1519: Invalid token '(' in a member declaration
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(216,22): error CS1031: Type expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(216,22): error CS8124: Tuple must contain at least two elements.
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(216,22): error CS1026: ) expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(216,33): error CS1001: Identifier expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(218,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(218,20): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(219,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(219,29): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(220,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(220,26): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(220,28): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(220,40): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(220,41): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(220,46): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(221,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(221,27): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(221,29): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(221,85): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(221,85): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(222,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(223,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(223,32): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(223,34): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(223,61): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(223,61): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(224,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(224,34): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(224,36): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(224,124): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(224,124): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(225,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(225,29): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(225,31): error CS1513: } expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(225,34): error CS1031: Type expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(225,37): error CS1001: Identifier expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(225,39): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(226,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(230,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(231,14): error CS1022: Type or namespace definition, or end-of-file expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(233,18): error CS0116: A namespace cannot directly contain members such as fields, methods or statements
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(233,22): error CS1031: Type expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(233,22): error CS8124: Tuple must contain at least two elements.
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(233,22): error CS1026: ) expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(233,33): error CS1001: Identifier expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(235,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(235,20): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(236,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(236,29): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(237,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(237,26): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(237,28): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(237,40): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(237,41): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(237,46): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(238,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(238,27): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(238,29): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(238,54): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(238,54): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(239,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(240,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(240,32): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(240,34): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(240,69): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(240,69): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(241,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(241,34): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(241,36): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(241,78): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(241,78): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(242,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(245,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(246,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(246,29): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(246,31): error CS1513: } expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(246,34): error CS1031: Type expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(246,37): error CS1001: Identifier expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(246,39): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(247,14): error CS1022: Type or namespace definition, or end-of-file expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfMetrics.cs(224,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfMetrics.cs(227,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfMetrics.cs(231,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(247,15): error CS8803: Top-level statements must precede namespace and type declarations.
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfMetrics.cs(243,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(270,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfMetrics.cs(247,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(273,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfMetrics.cs(253,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(276,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(342,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(344,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(346,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(353,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(359,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(365,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(383,9): error CS1022: Type or namespace definition, or end-of-file expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(385,9): error CS0106: The modifier 'private' is not valid for this item
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(400,9): error CS0106: The modifier 'private' is not valid for this item
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(408,9): error CS0106: The modifier 'private' is not valid for this item
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(417,9): error CS0106: The modifier 'private' is not valid for this item
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(424,5): error CS1022: Type or namespace definition, or end-of-file expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(425,1): error CS1022: Type or namespace definition, or end-of-file expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(113,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Audio\LoudnessMeter.cs(318,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(122,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(133,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(242,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Audio\LoudnessMeter.cs(320,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Audio\LoudnessMeter.cs(321,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(249,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(255,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(278,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(280,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(282,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(297,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(299,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(301,1): error CS8300: Merge conflict marker encountered
+  OcsFFT.Charting.Native net10.0-windows succeeded (9.9s) → src\OcsFFT.Charting.Native\bin\Debug\net10.0-windows\Enf.OcsFFT.Charting.Native.dll
+  OcsFFT.Core net472 failed with 137 error(s) (9.9s)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(142,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(144,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(146,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(203,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(204,70): error CS1001: Identifier expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(204,70): error CS1026: ) expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(204,70): error CS1003: Syntax error, ',' expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(204,74): error CS1003: Syntax error, ',' expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(204,88): error CS1513: } expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(204,96): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(204,96): error CS1513: } expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(205,113): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(205,113): error CS1513: } expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(206,69): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(206,69): error CS1513: } expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(207,82): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(208,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(213,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(214,14): error CS1519: Invalid token ')' in a member declaration
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(216,21): error CS1519: Invalid token '(' in a member declaration
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(216,22): error CS1031: Type expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(216,22): error CS8124: Tuple must contain at least two elements.
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(216,22): error CS1026: ) expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(216,33): error CS1001: Identifier expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(218,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(218,20): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(219,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(219,29): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(220,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(220,26): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(220,28): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(220,40): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(220,41): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(220,46): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(221,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(221,27): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(221,29): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(221,85): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(221,85): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(222,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(223,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(223,32): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(223,34): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(223,61): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(223,61): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(224,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(224,34): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(224,36): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(224,124): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(224,124): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(225,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(225,29): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(225,31): error CS1513: } expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(225,34): error CS1031: Type expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(225,37): error CS1001: Identifier expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(225,39): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(226,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(230,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(231,14): error CS1022: Type or namespace definition, or end-of-file expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(233,18): error CS0116: A namespace cannot directly contain members such as fields, methods or statements
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(233,22): error CS1031: Type expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(233,22): error CS8124: Tuple must contain at least two elements.
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(233,22): error CS1026: ) expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(233,33): error CS1001: Identifier expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(235,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(235,20): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(236,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(236,29): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(237,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(237,26): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(237,28): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(237,40): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(237,41): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(237,46): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(238,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(238,27): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(238,29): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(238,54): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(238,54): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(239,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(240,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(240,32): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(240,34): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(240,69): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(240,69): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(241,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(241,34): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(241,36): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(241,78): error CS1002: ; expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(241,78): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(242,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(245,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(246,17): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(246,29): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(246,31): error CS1513: } expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(246,34): error CS1031: Type expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(246,37): error CS1001: Identifier expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(246,39): error CS1014: A get or set accessor expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(247,14): error CS1022: Type or namespace definition, or end-of-file expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(247,15): error CS8803: Top-level statements must precede namespace and type declarations.
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(270,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(273,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(276,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(342,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(344,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(346,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(353,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(359,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(365,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(383,9): error CS1022: Type or namespace definition, or end-of-file expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(385,9): error CS0106: The modifier 'private' is not valid for this item
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(400,9): error CS0106: The modifier 'private' is not valid for this item
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(408,9): error CS0106: The modifier 'private' is not valid for this item
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(417,9): error CS0106: The modifier 'private' is not valid for this item
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(424,5): error CS1022: Type or namespace definition, or end-of-file expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Assistant\RuleEngine.cs(425,1): error CS1022: Type or namespace definition, or end-of-file expected
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Audio\LoudnessMeter.cs(318,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Audio\LoudnessMeter.cs(320,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Audio\LoudnessMeter.cs(321,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfMetrics.cs(224,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfMetrics.cs(227,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfMetrics.cs(231,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfMetrics.cs(243,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfMetrics.cs(247,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Rf\RfMetrics.cs(253,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(113,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(122,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(133,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(242,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(249,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(255,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(278,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(280,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(282,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(297,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(299,1): error CS8300: Merge conflict marker encountered
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\SelfTest\LabExpansionPhaseCTests.cs(301,1): error CS8300: Merge conflict marker encountered
+
+Build failed with 274 error(s) in 16.4s
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution>
