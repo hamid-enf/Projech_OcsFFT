@@ -16,7 +16,7 @@ using Enf.OcsFFT.Core.Features;
 using Enf.OcsFFT.Core.Health;
 using Enf.OcsFFT.Core.Signals;
 
-namespace Enf.OcsFFT.Core.SelfTest
+namespace Enf.OcsFFT.Core
 {
     internal static class LabExpansionPhaseDTests
     {

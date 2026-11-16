@@ -15,7 +15,7 @@ using Enf.OcsFFT.Core.Health;
 using Enf.OcsFFT.Core.Pipeline;
 using Enf.OcsFFT.Core.Robotics;
 
-namespace Enf.OcsFFT.Core.SelfTest
+namespace Enf.OcsFFT.Core
 {
     internal static class LabExpansionPhaseEFTests
     {
