@@ -219,12 +219,7 @@ namespace Enf.OcsFFT.App
         public bool StopActiveRunOnFaultStorm()
         {
             Enf.OcsFFT.App.Views.OscilloscopeWindow scope = ActiveScopeWindow();
-            if (scope != null && scope.Automation != null && scope.Automation.IsRunning())
-            {
-                scope.Automation.Stop();
-                return true;
-            }
-            return false;
+            return scope != null && scope.StopIfRunningForFaultStorm();
         }
 
         private void ApplyWindowGeometry()

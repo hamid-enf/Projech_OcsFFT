@@ -65,10 +65,11 @@ individually, not by the battery.
 
 ## 6. Python tooling
 
-434 scripts outside `tools/mirrors/`:
+435 scripts outside `tools/mirrors/`:
 
 - `tools/bench_triage.py`
 - `tools/build_project_graph.py`
+- `tools/check_cs_guards.py`
 - `tools/cs_definite_assignment.py`
 - `tools/cs_member_model.py`
 - `tools/cs_namespace_root.py`

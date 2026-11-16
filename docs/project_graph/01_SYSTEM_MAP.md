@@ -42,17 +42,17 @@ repository. Every number on this page is read out of the tree by
 
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
-| Desktop solution (C# / WPF) | 622 | 310,790 | cs x549, xaml x55, csproj x7, enfcap x4 |
+| Desktop solution (C# / WPF) | 622 | 310,792 | cs x549, xaml x55, csproj x7, enfcap x4 |
 | Embedded firmware (C99) | 46 | 33,386 | c x18, h x14, ld x7, md x3 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
 | Vendored SDKs (CMSIS-DSP, CMSIS-Core, SciChart) | 806 | 490,494 | c x646, h x99, dll x33, xml x15 |
-| Verification tooling (Python + probes) | 1,438 | 332,088 | py x874, cs x342, md x97, csproj x51 |
+| Verification tooling (Python + probes) | 1,439 | 332,360 | py x875, cs x342, md x97, csproj x51 |
 | Python capture SDK | 5 | 1,544 | py x4, md x1 |
 | Engineering documentation | 377 | 102,999 | md x285, log x46, png x25, svg x9 |
 | Continuous integration | 1 | 290 | yml x1 |
 | Repository root | 33 | 28,084 | txt x17, zip x6, (none) x3, log x2 |
 
-**Total tracked files: 3,469.**
+**Total tracked files: 3,470.**
 
 > Line counts exclude the 10 files this generator writes into
 > `docs/project_graph/`. A map that measures its own output never

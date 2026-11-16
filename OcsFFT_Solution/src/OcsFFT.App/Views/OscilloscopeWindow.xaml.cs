@@ -4437,14 +4437,21 @@ namespace Enf.OcsFFT.App.Views
             string diag = Enf.OcsFFT.Core.Signals.TriggerFeasibility.Diagnose(
                 _lastAutoSweepChunk, _activeSampleRate, _trigType, RawTrigLevel(),
                 OrientedLevel(_trigLower), OrientedLevel(_trigUpper), _trigHyst,
-                _pulseMinSeconds, _pulseMaxSeconds, _trigChannel, _setupHoldDataChannel,
-                null, _setupHoldDataLevel);
+                _pulseMin, _pulseMax, _trigChannel, _setupHoldDataChannel,
+                null, _shDataLevel);
             if (!string.IsNullOrEmpty(diag))
             {
                 ConfigHint.Text = "AUTO (free-run) — " + diag;
             }
             UpdateTriggerLevelMarker();   // R664: AUTO is still waiting for that level — show it
             UpdateStatus();
+        }
+
+        public bool StopIfRunningForFaultStorm()
+        {
+            if (!_running) return false;
+            Stop("Stopped to halt UI fault storm.");
+            return true;
         }
 
         private void OnRunStop(object sender, RoutedEventArgs e)
@@ -5483,8 +5490,8 @@ namespace Enf.OcsFFT.App.Views
                     string diag = Enf.OcsFFT.Core.Signals.TriggerFeasibility.Diagnose(
                         _lastAutoSweepChunk, _activeSampleRate, _trigType, RawTrigLevel(),
                         OrientedLevel(_trigLower), OrientedLevel(_trigUpper), _trigHyst,
-                        _pulseMinSeconds, _pulseMaxSeconds, _trigChannel, _setupHoldDataChannel,
-                        null, _setupHoldDataLevel);
+                        _pulseMin, _pulseMax, _trigChannel, _setupHoldDataChannel,
+                        null, _shDataLevel);
                     ConfigHint.Text = "Triggered \u2014 still WAITING after 5 s: no capture yet ("
                         + TriggerTypeName() + " on CH" + (_trigChannel + 1).ToString(CultureInfo.InvariantCulture)
                         + " @ " + RawTrigLevel().ToString("+0.###;-0.###", CultureInfo.InvariantCulture)

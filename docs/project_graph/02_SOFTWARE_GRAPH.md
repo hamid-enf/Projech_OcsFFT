@@ -12,7 +12,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 77 | 82,762 | 48 | 86 |
+| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 77 | 82,764 | 48 | 86 |
 | OcsFFT.Charting | Library | net10.0-windows, net472 | 7.3 | 16 | 16,358 | 7 | 23 |
 | OcsFFT.Charting.Native | Library | net10.0-windows, net472 | 7.3 | 41 | 11,378 | 0 | 102 |
 | OcsFFT.Core | Library | net10.0, net472 | 7.3 | 393 | 171,926 | 0 | 1064 |
@@ -79,12 +79,12 @@ One row per source folder, so a change can be located before it is made.
 
 | Folder | Files | Lines | Public types |
 |---|---:|---:|---:|
-| (root) | 5 | 2,608 | 5 |
+| (root) | 5 | 2,603 | 5 |
 | Controls | 1 | 237 | 1 |
 | Dialogs | 8 | 1,036 | 9 |
 | SelfTest | 1 | 1,915 | 1 |
 | Services | 10 | 3,716 | 20 |
-| Views | 52 | 73,250 | 60 |
+| Views | 52 | 73,257 | 60 |
 
 ### OcsFFT.Charting
 
@@ -150,7 +150,7 @@ defects hid longest.
 | Lines | File | Assembly |
 |---:|---|---|
 | 45,774 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs | OcsFFT.Core |
-| 20,860 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
+| 20,867 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
 | 11,652 | OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | OcsFFT.App |
 | 5,751 | OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs | OcsFFT.Charting |
 | 5,142 | OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | OcsFFT.App |

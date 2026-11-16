@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 622,
       "text_files": 614,
-      "lines": 310790,
+      "lines": 310792,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -142,14 +142,14 @@
     {
       "id": "tools",
       "label": "Verification tooling (Python + probes)",
-      "files": 1438,
-      "text_files": 1437,
-      "lines": 332088,
+      "files": 1439,
+      "text_files": 1438,
+      "lines": 332360,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "py",
-          "files": 874
+          "files": 875
         },
         {
           "ext": "cs",
@@ -307,7 +307,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 77,
-        "cs_lines": 82762,
+        "cs_lines": 82764,
         "xaml_files": 48,
         "xaml_lines": 11881,
         "namespaces": [
@@ -421,7 +421,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml.cs",
-            "lines": 1850,
+            "lines": 1845,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "MainWindow"
@@ -831,7 +831,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 20860,
+            "lines": 20867,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "OscilloscopeWindow"
@@ -8024,6 +8024,7 @@
       "tools/ZoneTriggerProbe/compare_oracle.py",
       "tools/bench_triage.py",
       "tools/build_project_graph.py",
+      "tools/check_cs_guards.py",
       "tools/cs_definite_assignment.py",
       "tools/cs_member_model.py",
       "tools/cs_namespace_root.py",
@@ -8755,7 +8756,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 77,
-        "cs_lines": 82762,
+        "cs_lines": 82764,
         "lang_version": [
           "7.3"
         ],
@@ -9014,7 +9015,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / (root)",
         "files": 5,
-        "lines": 2608,
+        "lines": 2603,
         "public_types": 5
       },
       {
@@ -9038,7 +9039,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 52,
-        "lines": 73250,
+        "lines": 73257,
         "public_types": 60
       },
       {
@@ -10008,9 +10009,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3469,
+    "tracked_files": 3470,
     "nodes": 130,
     "edges": 147
   },
-  "content_hash": "5d7f843e48e7cb553ade29ee00e22c22bb4f7d266ddbf1c92d50690c26ede276"
+  "content_hash": "96830cf6586053c1a39a5d30d2b11aea51b6f843e5db59708a9a76819a09e0d2"
 }
