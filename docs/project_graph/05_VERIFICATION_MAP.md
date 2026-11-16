@@ -12,8 +12,8 @@ What proves this product works, and how to run each part.
 
 | Gate | Command | Size |
 |---|---|---|
-| Static battery | `python3 tools/static_checks.py` | 736 checks |
-| Mirror corpus | `python3 tools/mirrors/<name>.py` | 435 files |
+| Static battery | `python3 tools/static_checks.py` | 737 checks |
+| Mirror corpus | `python3 tools/mirrors/<name>.py` | 436 files |
 | Mirror census | `python3 tools/mirror_coverage.py` | runs the unwired ones too |
 | Mirror integrity | `python3 tools/mirror_integrity.py` | hunts checks that cannot fail |
 | Firmware batteries | `sh firmware/enf/tests/run.sh` | 5 files |
@@ -24,8 +24,8 @@ What proves this product works, and how to run each part.
 
 ## 2. Mirror corpus
 
-- files on disk: **435**
-- named somewhere in `tools/static_checks.py`: **378**
+- files on disk: **436**
+- named somewhere in `tools/static_checks.py`: **379**
 - named by nothing in it: **57**
 
 That split is a **textual** measure taken by this generator. The
@@ -41,8 +41,8 @@ was written, and nothing ever says so. That is why the census exists.
 
 ## 3. In-product self-test
 
-- file: `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs` (45,226 lines)
-- test classes: **165**, entry points (`Run()`): **161**, assertions (`Check(...)`): **2,918**
+- file: `OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs` (45,320 lines)
+- test classes: **166**, entry points (`Run()`): **162**, assertions (`Check(...)`): **2,928**
 
 This is the only gate that runs on the **real build**, with the real
 framework, against golden captures.

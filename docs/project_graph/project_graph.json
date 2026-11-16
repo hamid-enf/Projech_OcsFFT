@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 620,
       "text_files": 612,
-      "lines": 309137,
+      "lines": 309284,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -142,14 +142,14 @@
     {
       "id": "tools",
       "label": "Verification tooling (Python + probes)",
-      "files": 1432,
-      "text_files": 1431,
-      "lines": 328459,
+      "files": 1433,
+      "text_files": 1432,
+      "lines": 329205,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "py",
-          "files": 869
+          "files": 870
         },
         {
           "ext": "cs",
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 376,
       "text_files": 344,
-      "lines": 102218,
+      "lines": 102318,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -307,7 +307,7 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 77,
-        "cs_lines": 82470,
+        "cs_lines": 82501,
         "xaml_files": 48,
         "xaml_lines": 11881,
         "namespaces": [
@@ -741,7 +741,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
-            "lines": 11512,
+            "lines": 11543,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DecodeRowItem",
@@ -1606,7 +1606,7 @@
         ],
         "binary_references": [],
         "cs_files": 391,
-        "cs_lines": 170785,
+        "cs_lines": 170901,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -1631,7 +1631,7 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 928,
+          "class": 929,
           "enum": 93,
           "interface": 14,
           "struct": 23
@@ -2053,7 +2053,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Capture/LiveRecord.cs",
-            "lines": 650,
+            "lines": 671,
             "namespace": "Enf.OcsFFT.Core.Capture",
             "public_types": [
               "LiveRecord"
@@ -3487,7 +3487,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
-            "lines": 777,
+            "lines": 778,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "SelfTest",
@@ -3497,7 +3497,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-            "lines": 45225,
+            "lines": 45319,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "AccuracyTests",
@@ -3575,6 +3575,7 @@
               "LabReportTests",
               "LaneRulesTests",
               "LinOneWireTests",
+              "LiveWindowBoundTests",
               "LockMeterTests",
               "LogicAnalyzerTests",
               "LogicTriggerTests",
@@ -7342,7 +7343,7 @@
       "label": "AutoResumeMaxSamples",
       "value": "2000000",
       "unit": "samples",
-      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:9967",
+      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:9998",
       "status": "ok",
       "governs": "a COUNT of samples - NOT the firmware's 2 MS/s rate switch"
     },
@@ -7482,17 +7483,17 @@
     ]
   },
   "verification": {
-    "mirror_files": 435,
+    "mirror_files": 436,
     "static_checks_file": "tools/static_checks.py",
-    "static_check_functions": 736,
-    "mirrors_named_by_battery": 378,
+    "static_check_functions": 737,
+    "mirrors_named_by_battery": 379,
     "mirrors_named_by_nothing": 57,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
-    "self_test_lines": 45226,
-    "self_test_classes": 165,
-    "self_test_entry_points": 161,
-    "self_test_assertions": 2918,
+    "self_test_lines": 45320,
+    "self_test_classes": 166,
+    "self_test_entry_points": 162,
+    "self_test_assertions": 2928,
     "firmware_batteries": [
       "firmware/enf/tests/run.sh",
       "firmware/enf/tests/stubs/stub_impl.c",
@@ -8669,7 +8670,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 77,
-        "cs_lines": 82470,
+        "cs_lines": 82501,
         "lang_version": [
           "7.3"
         ],
@@ -8717,7 +8718,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 391,
-        "cs_lines": 170785,
+        "cs_lines": 170901,
         "lang_version": [
           "7.3"
         ],
@@ -8832,7 +8833,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Capture",
         "files": 37,
-        "lines": 13910,
+        "lines": 13931,
         "public_types": 81
       },
       {
@@ -8896,8 +8897,8 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 85,
-        "lines": 61452,
-        "public_types": 253
+        "lines": 61547,
+        "public_types": 254
       },
       {
         "id": "sub.OcsFFT.Core.Signals",
@@ -8952,7 +8953,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 52,
-        "lines": 72997,
+        "lines": 73028,
         "public_types": 60
       },
       {
@@ -9012,15 +9013,15 @@
         "id": "gate.mirrors",
         "kind": "gate",
         "label": "mirror corpus",
-        "files": 435,
+        "files": 436,
         "unwired": 57,
-        "wired": 378
+        "wired": 379
       },
       {
         "id": "gate.static_battery",
         "kind": "gate",
         "label": "static battery",
-        "checks": 736,
+        "checks": 737,
         "path": "tools/static_checks.py"
       },
       {
@@ -9916,9 +9917,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3455,
+    "tracked_files": 3456,
     "nodes": 129,
     "edges": 146
   },
-  "content_hash": "a82fe017adbf2b61238ac39f0ec5d2095083b9a0e2fc26542be82acaa1a294bd"
+  "content_hash": "1234e8e99a32208127bacadd2e7c9a1224616bf18693c1d4d10d9feab529782a"
 }

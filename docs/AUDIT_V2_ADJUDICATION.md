@@ -69,10 +69,10 @@ Environment: gcc 12.2.0, Python 3.11, no .NET, no display, no board.
 
 | ID | Claim | Verdict |
 |---|---|---|
-| **C/C1** | the live decode window is silently clamped to the newest unbroken burst — `LiveRecord.cs:398`, `cap = Min(maxSamples, _lastFrameSamples)` — so the decode-span control is inert whenever a seam lands in the span, while three on-screen sentences tell the reader to widen or narrow that span | **CONFIRMED** |
+| **C/C1** | the live decode window is silently clamped to the newest unbroken burst — `LiveRecord.cs:398` *(the line as the report cited it; R712 moved it)*, `cap = Min(maxSamples, _lastFrameSamples)` — so the decode-span control is inert whenever a seam lands in the span, while three on-screen sentences tell the reader to widen or narrow that span | **CONFIRMED → the clamp now has a name and the row prints it (R712, §10)**; the clamp itself is unchanged, because it is right |
 | **C/M1** | the chart draws at most **240** decoder bands (`DigitalLaneChart.xaml.cs:303`), chosen by uniform subsampling (`DecoderBandPolicy.Limit`), and never says so | **CONFIRMED** |
 | **C/M2** | `MeasurementSuiteWindow.ApplyMeasurementPass` appends to `StatusText` on every live pass with no reset — R707's defect class in an unaudited window | **CONFIRMED → FIXED this round** |
-| **C/M3** | `_lastDecodeMs` is overwritten in the apply path (`:8294`, `now − applyStartMs`) so `ms/pass` is UI-assembly time, not decode time; its remedy ("narrow the decode span") is inert for C/C1's reason | **CONFIRMED** |
+| **C/M3** | `_lastDecodeMs` is overwritten in the apply path (`:8294`, `now − applyStartMs`) so `ms/pass` is UI-assembly time, not decode time; its remedy ("narrow the decode span") is inert for C/C1's reason | **CONFIRMED** (the inert-remedy half is closed by R712; the mislabelled *number* is still queue item 8) |
 | **C/M4** | above `FastPoolThreshold = 65536` an overflowing lane's `_laneEdges` list stays empty, contradicting the safety comment at `:2767`; the field has no reader | **CONFIRMED** (8 code references: 1 declaration, 1 init, 3 `Clear`, 2 `Add`, 1 alias — **no read**) |
 | **C §1.1** | `AutoResumeMaxSamples` cannot produce "uncertain clock/data": it is read at exactly one place, the window-close courtesy save | **CONFIRMED** (`:9967` declaration, `:10000` sole read, `:10013` the message) — this also closes the project's long-standing "two 2-millions" question: the host constant touches **no** decode path |
 
@@ -279,7 +279,8 @@ condition, not a measurement.
 
 ### 5.3 C/C1 — the decode-span control the user cannot feel
 
-`LiveRecord.cs:398` is one line:
+`LiveRecord.cs:398` **as the reports found it** — the line has since moved and
+the spelling has gone, see R712 below — was one line:
 
 ```csharp
 int cap = _lastFrameSamples > 0 ? Math.Min(maxSamples, _lastFrameSamples) : maxSamples;
@@ -296,6 +297,11 @@ above 2 MS/s.** Report C explains why the user sees a 1,164-sample decode
 window; report A explains where the seam came from. Neither could see the other
 half.
 
+**Shipped in R712 — §10.** The clamp stays exactly as it is (loosening it would
+re-open R179's spliced bursts); what changed is that the record now *publishes*
+the run, and the coverage row prints `min(span, run)` with both numbers and
+stops recommending a wider span when no span can help.
+
 ---
 
 ## 6. The work queue
@@ -307,7 +313,7 @@ Ranked by (damage × certainty) ÷ cost. "Proves it" is the test that closes it.
 | **1** | **Bracket the pump** (A/M-2) — `ENF_PROF_BEGIN/END` around `la_rle_pump_from_dbm`'s drain | firmware, ~4 lines | XS | `GET_PROFILE` on the bench at 2 and 5 MS/s: cycles/sample × rate ≷ 1 decides C-1 and §5.3 together | **DONE R710** — on its own site, not slot 6 (§10) |
 | **2** | **Latch the clock at quiesce** (A/C-2 Fix A) — measure against the latch instead of exempting quiesced reads | firmware | S | the port battery (285/285) + the R694 tests; their model says every wrong-sample count goes to 0 | **DONE R710** — battery 295/295 (§10) |
 | **3** | **Refuse the board's FFT readout when the peak sits in the DC pocket** (E/C1) | App, one guard | S | the probe of §5.2: every window that reported the pedestal must refuse, every sound one must not | **DONE R711** — 12 of the probe's 24 rows refuse, the other 12 print (§10) |
-| **4** | **Say `min(span, run)` on screen** (C/C1 stopgap) — name the run as a run before touching the clamp | App, strings | S | the coverage line stops contradicting itself | |
+| **4** | **Say `min(span, run)` on screen** (C/C1 stopgap) — name the run as a run before touching the clamp | App, strings | S | the coverage line stops contradicting itself | **DONE R712** — and the clamp is published from Core, not re-derived in the UI (§10) |
 | **5** | **Anchor counted warnings to a sample** (B/M-1) — keep only owned anchors in the merge | Core, moderate | M | a synthetic transaction straddling the overlap must merge to 1, not 2 | |
 | **6** | **Count the UART guard drop** (B/M-2) — the silent `continue` becomes a counted warning | Core, small | S | the dropped frame appears in the warning drawer instead of vanishing | |
 | **7** | **Publish the band budget** (C/M1) — `chart shows 240 of N bands` | Charting + App | S | the headline stops implying the decoder found 1/N of the traffic | |
@@ -487,3 +493,63 @@ gains `BoardFftDcPocketTests` (6 cards), registered in `SelfTest.cs`.
 (E/M7's other half) is untouched. R711 refuses a wrong readout; it does not
 make the board measure a pedestalled channel correctly — only Remove DC or an
 offset-free input does that.
+
+### R712 — item 4 (the App, and one accessor in Core)
+
+**C/C1 — the decode window says which of its two bounds is binding.** Nothing
+about the slice changed. The window was always `min(span, run)`; only the span
+was ever on screen.
+
+**Why not simply loosen the clamp.** Because the clamp is right. It exists so
+that no decoder reads across a seam and invents edges out of readout dead time
+(R179), and the seams it defends against are the ones §5.1 shows the firmware
+emitting when the pump saturates. The defect here is a *reporting* defect, and
+the honest fix is to report.
+
+**What shipped:**
+
+* `LiveRecord.WindowCap(maxSamples, newestRunSamples)` — the clamp, once, as a
+  `public static` law. It was spelled out inline in four methods and nowhere
+  else, which is precisely why the UI had no way to say the same thing the
+  slicer does. All four call sites now route through it;
+* `LiveRecord.NewestUnbrokenRunSamples` — the number the record always knew and
+  never handed out;
+* the coverage row reads that bound **inside the same lock as the counts**
+  (otherwise the sentence would describe two different instants), calls Core's
+  clamp rather than re-deriving it, and prints:
+
+  > `(!) window is min(span, run) = 300: the newest unbroken run is 300 of the 8,000,000 asked for — a seam ends it, and no decoder may read across one, so a wider span cannot reach past it`
+
+* the old advice — *widen the decode span to reach the rest* — is now emitted
+  **only when the seam is not the bound**. Telling a user to widen a span that
+  cannot widen is the complaint, not the cure.
+
+**The proof.** There is no .NET in this workspace, so
+`mirror_r712_live_window_bound.py` **transliterates the ring** — append, trim,
+eviction, tail, seam projection — and pins all fourteen C# expressions it
+imitates back to `LiveRecord.cs` before it runs. It then replays the self-test
+card's scenario through that simulator and requires the card to contain the
+numbers the simulation *produced*:
+
+| the scenario | the simulator says |
+|---|---|
+| 1,000 appended | run 1,000 |
+| +500 gapless | run **1,500** — a continuation extends the run |
+| mark a seam, +300 | run **300**, held **1,800** |
+| ask for 8,000,000 | window **300**; gap-context 301 (one real lead-in), seam at index 1 |
+| ask for 100 | window **100** — the *span* binds, and the row must not then blame the seam |
+| 1,800 gapless into a 1,024-sample ring | run **1,024**, dropped 776 — a run cannot outgrow its ring |
+
+Not one constant in `LiveWindowBoundTests` was chosen by hand. Change the
+product's arithmetic and the pins fail; change a card's number and the
+comparison fails.
+
+**Gates.** Mirror **68/0**; static battery **736 → 737**; Core self-test gains
+`LiveWindowBoundTests` (8 cards) registered in `SelfTest.cs`; `mirror_integrity`
+and the project graph regenerated.
+
+**Still open on this finding:** the three sentences the report counted are not
+all closed — this round fixes the decode-coverage row; the `ms/pass` label is
+queue item 8 and the live-status line's own wording is untouched. The clamp
+still bites exactly as often as before: R712 makes it *visible*, not rarer.
+Making it rarer means stopping the seams, which is §5.1's A/C-1 — still open.

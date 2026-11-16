@@ -6961,12 +6961,43 @@ namespace Enf.OcsFFT.App.Views
             {
                 long held;
                 long dropped;
+                // R712 (v2 audit C/C1): read the OTHER bound in the same
+                // lock as the counts, so the sentence below describes one
+                // consistent instant of the record rather than two.
+                int newestRun;
                 lock (_liveGate)
                 {
                     held = _liveRecord.Count;
                     dropped = _liveRecord.DroppedSamples;
+                    newestRun = _liveRecord.NewestUnbrokenRunSamples;
                 }
-                if (held > plan.TotalSamples)
+                // R712 (v2 audit C/C1): the decode window is min(span, run),
+                // and until now only the span was ever on screen. Every live
+                // window method clamps to the newest unbroken hardware burst
+                // (R179) so that no decoder splices two DMA bursts separated
+                // by readout dead time -- the right slice, but an invisible
+                // one. The result was a span control that looks broken: the
+                // user picks 8,000,000, the window stays at 240,000, and the
+                // row answers "widen the decode span". Name the binding
+                // constraint instead, and only advise widening when widening
+                // is what would actually help.
+                long askedSpan = LiveDecodeSpanSamples();
+                if (askedSpan > int.MaxValue) askedSpan = int.MaxValue;
+                long window = LiveRecord.WindowCap((int)askedSpan, newestRun);
+                if (window > held) window = held;
+                bool runBinds = newestRun > 0 && (long)newestRun < askedSpan && held > (long)newestRun;
+                if (runBinds)
+                {
+                    text += " \u00b7 (!) window is min(span, run) = "
+                        + window.ToString("N0", CultureInfo.InvariantCulture)
+                        + ": the newest unbroken run is "
+                        + newestRun.ToString("N0", CultureInfo.InvariantCulture)
+                        + " of the "
+                        + askedSpan.ToString("N0", CultureInfo.InvariantCulture)
+                        + " asked for \u2014 a seam ends it, and no decoder may read"
+                        + " across one, so a wider span cannot reach past it";
+                }
+                if (held > plan.TotalSamples && !runBinds)
                 {
                     text += " \u00b7 live record holds "
                         + held.ToString("N0", CultureInfo.InvariantCulture)

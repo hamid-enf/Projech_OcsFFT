@@ -45222,4 +45222,98 @@ steps:
         }
     }
 
+    /// <summary>R712 (v2 audit C/C1 — adjudication queue item 4): the live
+    /// decode window is min(span, run), and the screen must be able to say
+    /// so. The slice has always been right; what was missing was the second
+    /// number. These cards pin the law itself, the accessor that publishes
+    /// it, and the agreement between the two — because a status line that
+    /// re-derives a clamp is only as true as its private copy of it.</summary>
+    internal static class LiveWindowBoundTests
+    {
+        private static uint[] Burst(int n, uint seed)
+        {
+            var w = new uint[n];
+            for (int i = 0; i < n; i++) w[i] = (seed + (uint)i) & 0xFFFFu;
+            return w;
+        }
+
+        public static void Run()
+        {
+            // ---- 1. the clamp, as a law instead of four copies of itself
+            SelfTest.Check(LiveRecord.WindowCap(8000000, 240000) == 240000
+                && LiveRecord.WindowCap(1000, 240000) == 1000
+                && LiveRecord.WindowCap(500, 500) == 500,
+                "R712 WindowCap is min(span, run): the smaller bound wins and an "
+                + "equal pair is not a special case");
+
+            // A run of 0 means nothing has been appended yet. The span must
+            // stand alone — clamping to 0 would make an empty record answer
+            // every question with an empty window, for ever.
+            SelfTest.Check(LiveRecord.WindowCap(4096, 0) == 4096
+                && LiveRecord.WindowCap(4096, -7) == 4096,
+                "R712 a run of zero (or a nonsense negative) leaves the span alone");
+
+            // ---- 2. the accessor tells the truth about appends and seams
+            // 4 KiB budget at 4 KiB chunks: 262,144 samples, deterministic.
+            var ring = new LiveRecord(1024 * 1024, 4096);
+            SelfTest.Check(ring.NewestUnbrokenRunSamples == 0,
+                "R712 a fresh record has no run yet");
+
+            ring.Append(Burst(1000, 1u), 1000);                 // first burst
+            SelfTest.Check(ring.NewestUnbrokenRunSamples == 1000,
+                "R712 the first append IS the newest run");
+
+            ring.Append(Burst(500, 2u), 500, false);            // gapless DMA continuation
+            SelfTest.Check(ring.NewestUnbrokenRunSamples == 1500,
+                "R712 a gapless append EXTENDS the run instead of replacing it");
+
+            ring.MarkNextAppendDiscontinuous();
+            ring.Append(Burst(300, 3u), 300, false);            // the mark wins anyway
+            SelfTest.Check(ring.NewestUnbrokenRunSamples == 300 && ring.Count == 1800,
+                "R712 a seam RESTARTS the run while the record keeps every sample: "
+                + "run 300, held 1800 — that gap between the two numbers IS the "
+                + "defect the user saw");
+
+            // ---- 3. the window really is the clamp, for every slicer
+            int[] seams;
+            const int AskedSpan = 8000000;
+            uint[] contiguous = ring.LatestContiguous(AskedSpan);
+            uint[] withContext = ring.LatestContiguousWithGapContext(AskedSpan, out seams);
+            int planned = ring.PlanLatestContiguousWithGapContext(AskedSpan);
+            int cap = LiveRecord.WindowCap(AskedSpan, ring.NewestUnbrokenRunSamples);
+            SelfTest.Check(cap == 300 && contiguous.Length == 300
+                && withContext.Length == 301 && planned == 301
+                && seams.Length == 1 && seams[0] == 1,
+                "R712 every live slicer honours WindowCap: asking for 8,000,000 past a "
+                + "seam yields 300, and the gap-context slice adds exactly its one "
+                + "REAL lead-in sample with the seam marked at index 1");
+
+            // The published number is what the status row prints, so it must
+            // EQUAL what the slice did — not merely resemble it.
+            SelfTest.Check(ring.NewestUnbrokenRunSamples == contiguous.Length
+                && ring.Count > contiguous.Length,
+                "R712 the accessor agrees with the slice it describes, and the record "
+                + "still holds more than the window shows");
+
+            // ---- 4. the span binds when the span is the smaller one
+            uint[] narrow = ring.LatestContiguous(100);
+            SelfTest.Check(narrow.Length == 100
+                && LiveRecord.WindowCap(100, ring.NewestUnbrokenRunSamples) == 100,
+                "R712 when the span is narrower than the run, the SPAN binds — the "
+                + "status row must not then blame the seam");
+
+            // ---- 5. a run cannot outgrow the ring that holds it
+            var small = new LiveRecord(4096, 256);              // exactly 1,024 samples
+            small.Append(Burst(900, 9u), 900);
+            small.Append(Burst(900, 11u), 900, false);          // one 1,800-sample run
+            SelfTest.Check(small.CapacitySamples == 1024
+                && small.Count == 1024 && small.DroppedSamples == 776
+                && small.NewestUnbrokenRunSamples == 1024
+                && small.LatestContiguous(int.MaxValue).Length == 1024,
+                "R712 the run saturates at the capacity: 1,800 gapless samples in a "
+                + "1,024-sample ring publish a bound of 1,024, so the printed window "
+                + "can never promise samples the record has already evicted");
+        }
+    }
+
 }

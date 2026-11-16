@@ -307,17 +307,33 @@ check("B/section 5 no decoder reads the LOD pyramid", pyramid == 0,
       "%d pyramid/edgestore mentions under Core/Signals" % pyramid)
 
 # C - display
-at(LIVEREC, 398, "Math.Min(maxSamples, _lastFrameSamples)",
-   "C/C1 the live decode clamp is at LiveRecord.cs:398")
-at(LAWIN, 6973, "widen the decode span to reach the rest",
-   "C/C1 remedy 1 names the span at :6973")
-at(LAWIN, 7023, "narrow the decode span for a faster live refresh",
-   "C/C1 remedy 2 names the span at :7023")
+# R712 CLOSED THIS ONE. The report cited LiveRecord.cs:398 for the
+# inline clamp `Math.Min(maxSamples, _lastFrameSamples)`; that spelling
+# existed four times and now exists nowhere, because R712 lifted it
+# into the single public law WindowCap(). Re-anchoring this check to a
+# new line number would pin the defect's shape back into the mirror,
+# which is precisely the failure mode the mirror-maintenance law warns
+# about. So the claim is flipped: the clamp still EXISTS (C/C1 was
+# never wrong about that), it is simply published once -- and the
+# control below proves the old inline shape is really gone.
+contains(LIVEREC, "return newestRunSamples > 0 ? Math.Min(maxSamples, newestRunSamples) : maxSamples;",
+         "C/C1 the live decode clamp survives, now as one published law (R712)")
+contains(LIVEREC, "public int NewestUnbrokenRunSamples { get { return _lastFrameSamples; } }",
+         "C/C1 the bound the report says is invisible is now published (R712)")
+check("C/C1 control: the inline clamp the report cited is gone",
+      "_lastFrameSamples > 0" not in (read(LIVEREC) or "x"),
+      "an inline re-spelling of the clamp is back, so the screen's copy "
+      "can drift from the slice again")
+at(LAWIN, 7004, "widen the decode span to reach the rest",
+   "C/C1 remedy 1 names the span at :7004 (:6973 before R712)")
+at(LAWIN, 7054, "narrow the decode span for a faster live refresh",
+   "C/C1 remedy 2 names the span at :7054 (:7023 before R712)")
 at(LAWIN, 5476, "decode is NOT capped", "C/C1 claim 3 is at :5476")
 at(LANECHART, 303, "BandBoxBudget = 240", "C/M1 the band budget is 240 at :303")
 contains(BANDPOL, "limited.Add(bands[(int)((long)i * bands.Count / budget)]);",
          "C/M1 Limit() is a uniform subsample")
-at(LAWIN, 8294, "applyStartMs", "C/M3 _lastDecodeMs is UI assembly time at :8294")
+at(LAWIN, 8325, "applyStartMs",
+   "C/M3 _lastDecodeMs is UI assembly time at :8325 (:8294 before R712)")
 at(LANECHART, 127, "FastPoolThreshold = 65536", "C/M4 the threshold is 65536 at :127")
 at(LANECHART, 1705, "_laneEdges[lane].Clear();", "C/M4 the edge list is cleared at :1705")
 chart = read(LANECHART)
@@ -326,8 +342,8 @@ reads = re.findall(r"_laneEdges\[[^\]]+\]\s*(?!\.Clear|\.Add|;)", chart)
 check("C/M4 _laneEdges is still write-only (8 code references, no consumer)",
       len(refs) == 10,   # 8 code + 2 comments
       "found %d references" % len(refs))
-at(LAWIN, 9967, "AutoResumeMaxSamples = 2000000",
-   "C/section 1 AutoResumeMaxSamples is declared at :9967")
+at(LAWIN, 9998, "AutoResumeMaxSamples = 2000000",
+   "C/section 1 AutoResumeMaxSamples is declared at :9998 (:9967 before R712)")
 check("C/section 1 AutoResumeMaxSamples is read exactly once",
       read(LAWIN).count("AutoResumeMaxSamples") == 3,   # decl + read + message
       "found %d mentions" % read(LAWIN).count("AutoResumeMaxSamples"))

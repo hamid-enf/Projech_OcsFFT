@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (77 files, 82,470 lines)
+### OcsFFT.App (77 files, 82,501 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -65,7 +65,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 476 | ImpedanceAnalyzerWindow |
 | OcsFFT.App/Views/LabPlayerWindow.xaml.cs | 426 | LabPlayerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 57 | LogicAnalyzerWindow |
-| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 11,512 | DecodeRowItem, LogicAnalyzerWindow |
+| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 11,543 | DecodeRowItem, LogicAnalyzerWindow |
 | OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,536 | MeasurementSuiteWindow |
 | OcsFFT.App/Views/MixedSignalWindow.NativeTime.cs | 100 | MixedSignalWindow |
 | OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 3,893 | MixedSignalWindow |
@@ -160,7 +160,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (391 files, 170,785 lines)
+### OcsFFT.Core (391 files, 170,901 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -208,7 +208,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Capture/LaSessionFile.cs | 568 | LaSessionDocument, LaSessionFile |
 | OcsFFT.Core/Capture/LaneMeasurementExport.cs | 150 | LaneMeasurementExport |
 | OcsFFT.Core/Capture/LiveIngestBuffer.cs | 702 | LiveIngestBlock, LiveIngestBuffer |
-| OcsFFT.Core/Capture/LiveRecord.cs | 650 | LiveRecord |
+| OcsFFT.Core/Capture/LiveRecord.cs | 671 | LiveRecord |
 | OcsFFT.Core/Capture/LogicCsvExport.cs | 276 | LogicCsvExport |
 | OcsFFT.Core/Capture/LogicDecodeScheduler.cs | 456 | LogicDecodeScheduler, LogicDecodeSlot, LogicEdgeFifo |
 | OcsFFT.Core/Capture/LogicEdgePyramid.cs | 607 | LaneColumn, LogicEdgePyramid |
@@ -367,8 +367,8 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTest.cs | 777 | SelfTest, SelfTestResult, TestSectionMapTests |
-| OcsFFT.Core/SelfTest/SelfTestCases.cs | 45,225 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AggregatorTests, AppendPointCapTests, ArbWaveTests, ... |
+| OcsFFT.Core/SelfTest/SelfTest.cs | 778 | SelfTest, SelfTestResult, TestSectionMapTests |
+| OcsFFT.Core/SelfTest/SelfTestCases.cs | 45,319 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AggregatorTests, AppendPointCapTests, ArbWaveTests, ... |
 | OcsFFT.Core/SelfTest/SignalLabMathContractTests.cs | 74 | SignalLabMathContractTests |
 | OcsFFT.Core/SelfTest/SpectrumSynthesizerCoherenceTests.cs | 114 | SpectrumSynthesizerCoherenceTests |
 | OcsFFT.Core/SelfTest/StatsFormatTests.cs | 55 | StatsFormatTests |

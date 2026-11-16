@@ -89,7 +89,7 @@ file named beside it every time this page is generated.
 | `LogicLaws.MaxDepth` | **262144** | samples | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:27` | above this the acquisition switches to streaming |
 | `LogicLaws.GroupLanes` | **13** | lanes | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:92` | lanes in one capture group |
 | `LogicLaws.StreamSliceMaxSamples` | **8192** | samples | `OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs:764` | host-side stream slice |
-| `AutoResumeMaxSamples` | **2000000** | samples | `OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:9967` | a COUNT of samples - NOT the firmware's 2 MS/s rate switch |
+| `AutoResumeMaxSamples` | **2000000** | samples | `OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:9998` | a COUNT of samples - NOT the firmware's 2 MS/s rate switch |
 | `LiveChartMaxTailSamples` | **1L << 20** | samples | `OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:488` | live chart tail window |
 | `LaSessionFile.MaxLaWords` | **50 * 1000 * 1000** | words | `OcsFFT_Solution/src/OcsFFT.Core/Capture/LaSessionFile.cs:73` | refusal ceiling for a session payload |
 | `LaSessionFile.MaxHeaderBytes` | **8L * 1024 * 1024** | bytes | `OcsFFT_Solution/src/OcsFFT.Core/Capture/LaSessionFile.cs:74` | refusal ceiling for a session header |

@@ -22066,6 +22066,90 @@ def check_r711_board_fft_dc_pocket_refusal():
     return problems
 
 
+def check_r712_live_window_bound():
+    """RUN the R712 mirror: the live decode window says min(span, run).
+
+    Queue item 4 of docs/AUDIT_V2_ADJUDICATION.md, audit v2-3's Critical.
+    Every live slice in LiveRecord is clamped to the newest unbroken
+    hardware burst, so that no decoder ever splices two DMA bursts
+    separated by readout dead time (R179). That clamp is RIGHT. The
+    defect was that it was invisible: the coverage row printed the span
+    the user asked for, and when a seam cut the window short its only
+    advice was "widen the decode span" -- which cannot work, because no
+    span reaches past a seam.
+
+    So R712 publishes the second bound (LiveRecord.WindowCap, one law
+    instead of four inline copies, plus NewestUnbrokenRunSamples) and
+    the row names whichever bound is binding.
+
+    The mirror is worth RUNNING rather than grepping: there is no .NET
+    here, so it transliterates the ring -- append, trim, eviction, tail,
+    seam projection -- pins the fifteen C# expressions it imitates back
+    to LiveRecord.cs, then INTERPRETS the self-test card: it replays the
+    card's own constructors, appends, seam marks and slice calls in
+    source order and checks every numeric assertion at the point the
+    card makes it. A card whose fixture drifts away from its own
+    constants cannot stay green, and neither can a constant that was
+    re-typed by hand.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r712_live_window_bound.py")
+    record = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Capture",
+                          "LiveRecord.cs")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r712_live_window_bound.py is missing"]
+
+    body = read_text(mirror).decode("utf-8-sig")
+    if "class Ring(object)" not in body or "def latest_with_gap_context" not in body:
+        problems.append("the R712 mirror stopped SIMULATING the ring; a card "
+                        "whose numbers nobody re-derives is a hand-typed "
+                        "table again")
+    if "STEP = re.compile(" not in body or "verified" not in body:
+        problems.append("the R712 mirror stopped interpreting the card's own "
+                        "program -- then it would only be checking the "
+                        "scenario it assumed, not the one that runs")
+
+    code = read_text(record).decode("utf-8-sig")
+    if ("public static int WindowCap(int maxSamples, int newestRunSamples)"
+            not in code):
+        problems.append("LiveRecord.WindowCap is gone: the clamp has no single "
+                        "spelling again, so the UI cannot ask the question the "
+                        "slicer answers")
+    if ("public int NewestUnbrokenRunSamples { get { return _lastFrameSamples; } }"
+            not in code):
+        problems.append("LiveRecord stopped publishing the newest unbroken "
+                        "run -- the decode-coverage row has nothing to print "
+                        "and audit v2-3's C1 is open again")
+    sites = code.count("int cap = WindowCap(maxSamples, _lastFrameSamples);")
+    if sites != 4:
+        problems.append("expected all 4 window methods to route through "
+                        "WindowCap, found %d -- a private copy of a clamp is a "
+                        "copy that can drift from the number on screen" % sites)
+    if "_lastFrameSamples > 0" in code:
+        problems.append("an inline re-spelling of the clamp is back in "
+                        "LiveRecord.cs")
+
+    panel = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                   "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    if "min(span, run)" not in panel:
+        problems.append("the decode-coverage row no longer names the binding "
+                        "constraint, so the span control looks inert again")
+    if "if (held > plan.TotalSamples && !runBinds)" not in panel:
+        problems.append("the row tells the user to widen a span that cannot "
+                        "widen: the old advice is unconditional again")
+    if "LiveRecord.WindowCap((int)askedSpan, newestRun)" not in panel:
+        problems.append("the UI re-derives the clamp instead of asking Core "
+                        "for it -- two copies, two chances to disagree")
+
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=900)
+    if run.returncode != 0:
+        problems.append("mirror_r712_live_window_bound must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -54878,6 +54962,8 @@ CHECKS.extend([
      check_r710_latched_clock_and_pump_site),
     ("R711 (v2-5 C1): the board's FFT readout refuses the DC pedestal",
      check_r711_board_fft_dc_pocket_refusal),
+    ("R712 (v2-3 C1): the live decode window says min(span, run)",
+     check_r712_live_window_bound),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

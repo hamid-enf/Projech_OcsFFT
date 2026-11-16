@@ -105,6 +105,31 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>True once the ring has wrapped at least once.</summary>
         public bool Overflowed { get { return _dropped > 0; } }
 
+        /// <summary>R712 (v2 audit C/C1): the newest unbroken hardware burst,
+        /// in samples — the quantity that silently decides how much of the
+        /// requested decode span the caller actually gets.
+        ///
+        /// <para>Every window method here returns
+        /// <c>min(maxSamples, this)</c>, because splicing two DMA bursts
+        /// separated by readout dead time would invent edges (R179). That is
+        /// the right slice and always has been; what was missing is that
+        /// nobody OUTSIDE could see it. A span control that is inert
+        /// whenever a seam lands in the span, beside three sentences telling
+        /// the reader to widen or narrow that span, is the whole of audit
+        /// v2-3's C1 — and it is a reporting defect, not a slicing one. The
+        /// record always knew this number; it just never handed it
+        /// out.</para></summary>
+        public int NewestUnbrokenRunSamples { get { return _lastFrameSamples; } }
+
+        /// <summary>R712: THE clamp, in one place. It was spelled out four
+        /// times in this file and nowhere else, so the screen had no way to
+        /// say the same thing the slice does. A run of 0 means nothing has
+        /// been appended yet and the span stands alone.</summary>
+        public static int WindowCap(int maxSamples, int newestRunSamples)
+        {
+            return newestRunSamples > 0 ? Math.Min(maxSamples, newestRunSamples) : maxSamples;
+        }
+
         /// <summary>R603: the ABSOLUTE index of the oldest sample still held.
         ///
         /// <para>The bug this closes: the live chart computed its time axis as
@@ -356,9 +381,7 @@ namespace Enf.OcsFFT.Core.Capture
         public uint[] LatestContiguous(int maxSamples)
         {
             if (maxSamples <= 0 || _count <= 0) return new uint[0];
-            int cap = _lastFrameSamples > 0
-                ? Math.Min(maxSamples, _lastFrameSamples)
-                : maxSamples;
+            int cap = WindowCap(maxSamples, _lastFrameSamples);
             return Tail(cap);
         }
 
@@ -372,7 +395,7 @@ namespace Enf.OcsFFT.Core.Capture
         {
             burstStarts = new int[0];
             if (maxSamples <= 0 || _count <= 0) return new uint[0];
-            int cap = _lastFrameSamples > 0 ? Math.Min(maxSamples, _lastFrameSamples) : maxSamples;
+            int cap = WindowCap(maxSamples, _lastFrameSamples);
             int want = (int)Math.Min((long)cap, _count);
             long sliceStart = _dropped + (_count - want);
             if (want < int.MaxValue && _count > want && _burstStartsAbs.Count > 0
@@ -395,7 +418,7 @@ namespace Enf.OcsFFT.Core.Capture
         public int PlanLatestContiguousWithGapContext(int maxSamples)
         {
             if (maxSamples <= 0 || _count <= 0) return 0;
-            int cap = _lastFrameSamples > 0 ? Math.Min(maxSamples, _lastFrameSamples) : maxSamples;
+            int cap = WindowCap(maxSamples, _lastFrameSamples);
             int want = (int)Math.Min((long)cap, _count);
             long sliceStart = _dropped + (_count - want);
             if (want < int.MaxValue && _count > want && _burstStartsAbs.Count > 0
@@ -500,9 +523,7 @@ namespace Enf.OcsFFT.Core.Capture
         public int PlanLatestContiguous(int maxSamples)
         {
             if (maxSamples <= 0 || _count <= 0) return 0;
-            int cap = _lastFrameSamples > 0
-                ? Math.Min(maxSamples, _lastFrameSamples)
-                : maxSamples;
+            int cap = WindowCap(maxSamples, _lastFrameSamples);
             return (int)Math.Min((long)cap, _count);
         }
 
