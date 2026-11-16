@@ -179,21 +179,19 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunRfTouchstone(object sender, RoutedEventArgs e)
         {
-            TouchstoneNetwork net = TouchstoneFile.ParseText(TouchstoneInputBox.Text, "ui.s2p");
+            SParameterSet net = TouchstoneParser.Parse(TouchstoneInputBox.Text);
+            double[] rl = RfMetrics.ReturnLossDb(net, 0);
+            double[] vswr = RfMetrics.Vswr(net, 0);
+            double[] il = net.Ports >= 2 ? RfMetrics.InsertionLossDb(net, 1, 0) : null;
             var sb = new StringBuilder();
             sb.AppendLine("=== Touchstone RF-Lite (LX-13) ===");
-            sb.AppendLine("Ports: " + net.PortCount + " | Z0: " + net.ReferenceOhms + " Ohm | Points: " + net.FreqHz.Length);
+            sb.AppendLine("Ports: " + net.Ports + " | Z0: " + (net.RefZ.Length > 0 ? net.RefZ[0] : 50.0) + " Ohm | Points: " + net.FreqHz.Length);
             for (int i = 0; i < net.FreqHz.Length; i++)
             {
-                Complex64 s11 = net.S[i, 0, 0];
-                Complex64 s21 = net.PortCount >= 2 ? net.S[i, 1, 0] : new Complex64(0, 0);
-                double rl = RfMetrics.ReturnLossDb(s11);
-                double vswr = RfMetrics.Vswr(s11);
-                double il = RfMetrics.InsertionLossDb(s21);
                 sb.AppendLine("f=" + (net.FreqHz[i] / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " MHz | RL="
-                    + rl.ToString("0.2", CultureInfo.InvariantCulture) + " dB | VSWR="
-                    + vswr.ToString("0.2", CultureInfo.InvariantCulture) + " | IL="
-                    + il.ToString("0.2", CultureInfo.InvariantCulture) + " dB");
+                    + rl[i].ToString("0.2", CultureInfo.InvariantCulture) + " dB | VSWR="
+                    + vswr[i].ToString("0.2", CultureInfo.InvariantCulture)
+                    + (il != null ? (" | IL=" + il[i].ToString("0.2", CultureInfo.InvariantCulture) + " dB") : ""));
             }
             AudioRfOutput.Text = sb.ToString();
         }
