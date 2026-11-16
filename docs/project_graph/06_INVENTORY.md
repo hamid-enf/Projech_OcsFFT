@@ -160,7 +160,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (391 files, 171,877 lines)
+### OcsFFT.Core (391 files, 172,013 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -367,7 +367,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SeamGridBatteryTests.cs | 106 | SeamGridBatteryTests |
 | OcsFFT.Core/SelfTest/SeamRunsTests.cs | 107 | SeamRunsTests |
 | OcsFFT.Core/SelfTest/SeamSafeRowsTests.cs | 130 | SeamSafeRowsTests |
-| OcsFFT.Core/SelfTest/SelfTest.cs | 783 | SelfTest, SelfTestResult, TestSectionMapTests |
+| OcsFFT.Core/SelfTest/SelfTest.cs | 784 | SelfTest, SelfTestResult, TestSectionMapTests |
 | OcsFFT.Core/SelfTest/SelfTestCases.cs | 45,774 | AccuracyTests, AdcSampleTimeTests, AdvancedTriggerTests, AggregatorTests, AppendPointCapTests, ArbWaveTests, ... |
 | OcsFFT.Core/SelfTest/SignalLabMathContractTests.cs | 74 | SignalLabMathContractTests |
 | OcsFFT.Core/SelfTest/SpectrumSynthesizerCoherenceTests.cs | 114 | SpectrumSynthesizerCoherenceTests |
@@ -440,7 +440,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/EresFilter.cs | 172 | EresFilter, EresResult, EresRun |
 | OcsFFT.Core/Signals/ExpressionEvaluator.cs | 712 | ExpressionEvaluator |
 | OcsFFT.Core/Signals/FaultInjection.cs | 209 | FaultInjectionSource |
-| OcsFFT.Core/Signals/FilterDesign.cs | 319 | BiquadDesign, FirDesign, RationalFilter |
+| OcsFFT.Core/Signals/FilterDesign.cs | 407 | BiquadDesign, FirDesign, RationalFilter |
 | OcsFFT.Core/Signals/FilteredSource.cs | 136 | FilteredSource |
 | OcsFFT.Core/Signals/FiniteGuard.cs | 57 | FiniteGuard |
 | OcsFFT.Core/Signals/FraAnalyzer.cs | 230 | FraAnalyzer, FraPoint, FraResult, FraStep |
@@ -472,7 +472,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/MeasurementSuite.cs | 864 | MeasurementDemo, MeasurementLog, MeasurementLogEntry, ThresholdMath, ThresholdSet, TrendSeries, ... |
 | OcsFFT.Core/Signals/MixedCapture.cs | 869 | MixedCapture, MixedCorrelationMath, MixedCorrelationReport, MixedDemo, MixedViewMath |
 | OcsFFT.Core/Signals/ModulatedSignal.cs | 335 | ModulatedSignal, ModulationMode |
-| OcsFFT.Core/Signals/ModulationMath.cs | 418 | ModulationMath, ModulationResult |
+| OcsFFT.Core/Signals/ModulationMath.cs | 465 | ModulationMath, ModulationResult |
 | OcsFFT.Core/Signals/MsoDepthPlanner.cs | 207 | MsoDepthPlanner |
 | OcsFFT.Core/Signals/MsoExportGuard.cs | 26 | MsoExportGuard |
 | OcsFFT.Core/Signals/MsoLiveAlignmentGuard.cs | 120 | MsoLiveAlignmentGuard |

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / ModulationMath.cs
 // ---------------------------------------------------------------------
 // R200 (the scan's B9): DIGITAL MODULATION ANALYSIS — the EVM / MER /
@@ -52,6 +52,7 @@
 
 using System;
 using System.Globalization;
+using System.Numerics;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -413,6 +414,52 @@ namespace Enf.OcsFFT.Core.Signals
                 v >>= 1;
             }
             return count;
+        }
+
+        /// <summary>LX-13.4: Estimate carrier frequency offset (Hz) from complex I/Q symbols.
+        /// Use phasePower=1 for unmodulated/CW/BPSK-diff, 2 for BPSK, or 4 for QPSK.</summary>
+        public static double CarrierFreqOffsetHz(Complex[] iq, double symbolRateHz, int phasePower = 1)
+        {
+            if (iq == null || iq.Length < 2)
+                throw new ArgumentException("Need at least 2 I/Q symbols for CFO estimation.", "iq");
+            if (!(symbolRateHz > 0.0) || double.IsNaN(symbolRateHz) || double.IsInfinity(symbolRateHz))
+                throw new ArgumentOutOfRangeException("symbolRateHz");
+            if (phasePower < 1) throw new ArgumentOutOfRangeException("phasePower");
+
+            Complex acc = Complex.Zero;
+            for (int k = 1; k < iq.Length; k++)
+            {
+                Complex diff = iq[k] * Complex.Conjugate(iq[k - 1]);
+                if (phasePower > 1)
+                {
+                    Complex p = Complex.One;
+                    for (int m = 0; m < phasePower; m++) p *= diff;
+                    diff = p;
+                }
+                acc += diff;
+            }
+            if (acc.Magnitude < 1e-18) return 0.0;
+            double angle = Math.Atan2(acc.Imaginary, acc.Real);
+            return angle * symbolRateHz / (2.0 * Math.PI * phasePower);
+        }
+
+        /// <summary>LX-13.4: Peak EVM fraction relative to RMS decided reference magnitude.</summary>
+        public static double EvmPeak(double[] i, double[] q, int order)
+        {
+            ModulationResult res = Analyze(i, q, order, null);
+            double[] gridI = IdealI(order);
+            double[] gridQ = IdealQ(order);
+            double maxErr = 0.0;
+            for (int k = 0; k < i.Length; k++)
+            {
+                int idx = res.DecidedIndices[k];
+                double di = i[k] - gridI[idx];
+                double dq = q[k] - gridQ[idx];
+                double mag = Math.Sqrt(di * di + dq * dq);
+                if (mag > maxErr) maxErr = mag;
+            }
+            double denom = res.ReferencePowerMean > 0.0 ? Math.Sqrt(res.ReferencePowerMean) : 1.0;
+            return maxErr / denom;
         }
     }
 }

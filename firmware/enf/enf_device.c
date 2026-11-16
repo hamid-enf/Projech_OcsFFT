@@ -116,16 +116,6 @@ static uint64_t p0_step(ENF_Device *dev, uint64_t now, uint8_t *fault)
     return units / 1000000ull;
 }
 
-uint32_t ENF_AdcPollGapMaxUs(const ENF_Device *dev)
-{
-    return (dev == NULL) ? 0u : dev->adc_poll_gap_max_us;
-}
-
-uint32_t ENF_AdcStageHighWater(const ENF_Device *dev)
-{
-    return (dev == NULL) ? 0u : dev->adc_stage_high_water;
-}
-
 void ENF_Poll(ENF_Device *dev)
 {
     uint8_t rbuf[512];
@@ -148,15 +138,6 @@ void ENF_Poll(ENF_Device *dev)
         }
         if (dev->port->engine_status64 != NULL || dev->port->engine_status != NULL) {
             uint64_t lost = 0u, w, common;
-            /* B2: track worst poll-to-poll gap during active ADC streaming. */
-            if (now != 0ull && dev->adc_poll_last_us != 0ull && now > dev->adc_poll_last_us) {
-                uint64_t gap = now - dev->adc_poll_last_us;
-                uint32_t gap32 = (gap > 0xFFFFFFFFull) ? 0xFFFFFFFFu : (uint32_t)gap;
-                if (gap32 > dev->adc_poll_gap_max_us) {
-                    dev->adc_poll_gap_max_us = gap32;
-                }
-            }
-            dev->adc_poll_last_us = now;
             if (dev->port->engine_status64 != NULL) {
                 w = dev->port->engine_status64(dev->port->ctx, dev->pack_pos, &lost);
                 /* A broken or stale port must not move an epoch backwards. */
@@ -191,13 +172,6 @@ void ENF_Poll(ENF_Device *dev)
                 }
             }
             dev->produced = w;
-            if (dev->produced > dev->pack_pos) {
-                uint64_t pending = dev->produced - dev->pack_pos;
-                uint32_t hw = (pending > 0xFFFFFFFFull) ? 0xFFFFFFFFu : (uint32_t)pending;
-                if (hw > dev->adc_stage_high_water) {
-                    dev->adc_stage_high_water = hw;
-                }
-            }
             {
                 uint16_t k = (dev->cfg.transfer != ENF_TM_RAW) ? dev->cfg.k : 1;
                 uint64_t avail;

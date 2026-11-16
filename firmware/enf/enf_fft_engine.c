@@ -74,12 +74,6 @@ typedef char enf_fft_window_count_matches_ffta[
  *     .bss (RAM_D1) with the 8192 ceiling (R281a, his map's law: his
  *     app's own 204.4 KB left no room for the 14 ceiling's 384 K) —
  *     one source, two recipes. */
-/* R718: default the FFT arena+scratch+state to DTCMRAM whenever LOG2 <= 12
- * (~96.1 KiB <= 128 KiB DTCMRAM). Define ENF_FFT_ARENA_NO_DTCM to keep .bss. */
-#if !defined(ENF_FFT_ARENA_DTCM) && !defined(ENF_FFT_ARENA_NO_DTCM) && (ENF_FFT_MAX_LOG2 <= 12)
-#  define ENF_FFT_ARENA_DTCM 1
-#endif
-
 #if defined(ENF_FFT_ARENA_DTCM)
 #  if ENF_FFT_MAX_LOG2 > 12
 #    error "ENF_FFT_ARENA_DTCM: the 128K DTCM holds arena+scratch only at ENF_FFT_MAX_LOG2 <= 12 (4096: 64K + 32K + state ~= 96K) - define ENF_FFT_MAX_LOG2=12 with the DTCM recipe"

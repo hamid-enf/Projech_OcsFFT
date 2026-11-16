@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 620,
       "text_files": 612,
-      "lines": 310915,
+      "lines": 311051,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -1606,7 +1606,7 @@
         ],
         "binary_references": [],
         "cs_files": 391,
-        "cs_lines": 171877,
+        "cs_lines": 172013,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -3488,7 +3488,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
-            "lines": 783,
+            "lines": 784,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "SelfTest",
@@ -4333,7 +4333,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/FilterDesign.cs",
-            "lines": 319,
+            "lines": 407,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "BiquadDesign",
@@ -4646,7 +4646,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/ModulationMath.cs",
-            "lines": 418,
+            "lines": 465,
             "namespace": "Enf.OcsFFT.Core.Signals",
             "public_types": [
               "ModulationMath",
@@ -8722,7 +8722,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 391,
-        "cs_lines": 171877,
+        "cs_lines": 172013,
         "lang_version": [
           "7.3"
         ],
@@ -8901,7 +8901,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 85,
-        "lines": 62007,
+        "lines": 62008,
         "public_types": 256
       },
       {
@@ -8909,7 +8909,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
         "files": 153,
-        "lines": 60677,
+        "lines": 60812,
         "public_types": 392
       },
       {
@@ -9925,5 +9925,5 @@
     "nodes": 129,
     "edges": 146
   },
-  "content_hash": "7055d5c42012c3b257107cff7caac4761eeffdf1acef40cba3af46dd64270aff"
+  "content_hash": "d902eca4e69651ecc3970c895619b72f52e8e71b8a573d1877c31dd8797ae9d4"
 }

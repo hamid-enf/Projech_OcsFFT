@@ -397,7 +397,6 @@ extern uint32_t stub_bdtr_dtg, stub_bdtr_osr;
 #define TIM_CR1_CEN                (0x1u << 0)    /* real: CR1 bit 0 */
 #define TIM_EGR_UG                 (0x1u << 0)    /* real: EGR bit 0 (R282m:
                                                    * force-load PSC + CNT=0) */
-#define TIM_SR_UIF                 (0x1u << 0)    /* real: SR update flag bit 0 */
 HAL_StatusTypeDef HAL_TIM_PWM_Init(TIM_HandleTypeDef *htim);
 HAL_StatusTypeDef HAL_TIM_PWM_ConfigChannel(TIM_HandleTypeDef *htim,
                                             TIM_OC_InitTypeDef *sConfig,

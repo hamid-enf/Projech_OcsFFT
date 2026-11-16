@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / FilterDesign.cs
 // ---------------------------------------------------------------------
 // R193 (batch 3 of the scan harvest, gap A6): USER-DEFINED FILTER
@@ -196,6 +196,94 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 (1.0 + c) / 2.0 / a0, -(1.0 + c) / a0, (1.0 + c) / 2.0 / a0,
                 -2.0 * c / a0, (1.0 - alpha) / a0
+            };
+        }
+
+        /// <summary>LX-05.1: RBJ constant-0-dB-peak Band-Pass biquad, a0-normalized.</summary>
+        public static double[] BandPass(double centerHz, double sampleRateHz, double q)
+        {
+            Validate(centerHz, sampleRateHz, q);
+            double w0 = 2.0 * Math.PI * centerHz / sampleRateHz;
+            double c = Math.Cos(w0);
+            double alpha = Math.Sin(w0) / (2.0 * q);
+            double a0 = 1.0 + alpha;
+            return new[]
+            {
+                alpha / a0, 0.0, -alpha / a0,
+                -2.0 * c / a0, (1.0 - alpha) / a0
+            };
+        }
+
+        /// <summary>LX-05.1: RBJ Band-Stop (Notch) biquad, a0-normalized.</summary>
+        public static double[] BandStop(double centerHz, double sampleRateHz, double q)
+        {
+            Validate(centerHz, sampleRateHz, q);
+            double w0 = 2.0 * Math.PI * centerHz / sampleRateHz;
+            double c = Math.Cos(w0);
+            double alpha = Math.Sin(w0) / (2.0 * q);
+            double a0 = 1.0 + alpha;
+            return new[]
+            {
+                1.0 / a0, -2.0 * c / a0, 1.0 / a0,
+                -2.0 * c / a0, (1.0 - alpha) / a0
+            };
+        }
+
+        /// <summary>LX-05.1: RBJ Peaking EQ biquad, a0-normalized.</summary>
+        public static double[] Peaking(double centerHz, double sampleRateHz, double q, double dBgain)
+        {
+            Validate(centerHz, sampleRateHz, q);
+            double a = Math.Pow(10.0, dBgain / 40.0);
+            double w0 = 2.0 * Math.PI * centerHz / sampleRateHz;
+            double c = Math.Cos(w0);
+            double alpha = Math.Sin(w0) / (2.0 * q);
+            double a0 = 1.0 + alpha / a;
+            return new[]
+            {
+                (1.0 + alpha * a) / a0, -2.0 * c / a0, (1.0 - alpha * a) / a0,
+                -2.0 * c / a0, (1.0 - alpha / a) / a0
+            };
+        }
+
+        /// <summary>LX-05.1: RBJ Low-Shelf biquad (slope S > 0), a0-normalized.</summary>
+        public static double[] LowShelf(double shelfHz, double sampleRateHz, double slopeS, double dBgain)
+        {
+            Validate(shelfHz, sampleRateHz, slopeS);
+            double a = Math.Pow(10.0, dBgain / 40.0);
+            double w0 = 2.0 * Math.PI * shelfHz / sampleRateHz;
+            double c = Math.Cos(w0);
+            double s = Math.Sin(w0);
+            double alpha = s / 2.0 * Math.Sqrt((a + 1.0 / a) * (1.0 / slopeS - 1.0) + 2.0);
+            double twoSqrtAAlpha = 2.0 * Math.Sqrt(a) * alpha;
+            double a0 = (a + 1.0) + (a - 1.0) * c + twoSqrtAAlpha;
+            return new[]
+            {
+                a * ((a + 1.0) - (a - 1.0) * c + twoSqrtAAlpha) / a0,
+                2.0 * a * ((a - 1.0) - (a + 1.0) * c) / a0,
+                a * ((a + 1.0) - (a - 1.0) * c - twoSqrtAAlpha) / a0,
+                -2.0 * ((a - 1.0) + (a + 1.0) * c) / a0,
+                ((a + 1.0) + (a - 1.0) * c - twoSqrtAAlpha) / a0
+            };
+        }
+
+        /// <summary>LX-05.1: RBJ High-Shelf biquad (slope S > 0), a0-normalized.</summary>
+        public static double[] HighShelf(double shelfHz, double sampleRateHz, double slopeS, double dBgain)
+        {
+            Validate(shelfHz, sampleRateHz, slopeS);
+            double a = Math.Pow(10.0, dBgain / 40.0);
+            double w0 = 2.0 * Math.PI * shelfHz / sampleRateHz;
+            double c = Math.Cos(w0);
+            double s = Math.Sin(w0);
+            double alpha = s / 2.0 * Math.Sqrt((a + 1.0 / a) * (1.0 / slopeS - 1.0) + 2.0);
+            double twoSqrtAAlpha = 2.0 * Math.Sqrt(a) * alpha;
+            double a0 = (a + 1.0) - (a - 1.0) * c + twoSqrtAAlpha;
+            return new[]
+            {
+                a * ((a + 1.0) + (a - 1.0) * c + twoSqrtAAlpha) / a0,
+                -2.0 * a * ((a - 1.0) + (a + 1.0) * c) / a0,
+                a * ((a + 1.0) + (a - 1.0) * c - twoSqrtAAlpha) / a0,
+                2.0 * ((a - 1.0) - (a + 1.0) * c) / a0,
+                ((a + 1.0) - (a - 1.0) * c - twoSqrtAAlpha) / a0
             };
         }
 

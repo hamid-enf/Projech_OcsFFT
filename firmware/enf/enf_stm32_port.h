@@ -70,11 +70,6 @@ void ENF_PWM_Stop(void);
 /* The port the library is wired to (valid after ENF_STM32_Init). */
 const ENF_Port *ENF_STM32_Port(void);
 
-/* B2: optional hardware DMA Transfer-Complete hook (call from
- * HAL_ADC_ConvCpltCallback for ch 0/1/2) + observed lap counter. */
-void     ENF_STM32_OnAdcDmaTc(int ch);
-uint32_t ENF_STM32_AdcLapsSeen(void);
-
 /* The one ENF_Device instance (ENF_Init fills it). */
 extern ENF_Device ENF_DeviceInstance;
 
