@@ -541,10 +541,29 @@ uint32_t *stub_invalidate_hist[8];
  * wherever it appears. */
 int32_t   stub_invalidate_unaligned;
 
+/* R716 (audit v2-1 C-1): the free-running DMA, modelled at the only
+ * moment a PC can model it. The port calls this invalidate once per
+ * copied span -- i.e. exactly where the real DMA keeps writing while the
+ * reader copies. Setting this makes the write cursor advance by the
+ * requested number of samples DURING the copy, so a reader that proved
+ * its barrier once at the top of the call gets lapped mid-flight. */
+int32_t   stub_la_lap_samples;
+uint32_t  stub_la_lap_bank;
+
 void SCB_InvalidateDCache_by_Addr(uint32_t *addr, int32_t dsize)
 {
     stub_invalidate_hist[(uint32_t)stub_invalidate_calls & 7u] = addr;
     stub_invalidate_calls++;
+    if (stub_la_lap_samples > 0 && stub_la_lap_bank > 0u) {
+        uint32_t bank = stub_la_lap_bank;
+        uint32_t ndtr = stub_dma2_stream4.NDTR % bank;
+        uint32_t adv = (uint32_t)stub_la_lap_samples;
+        uint32_t pos = (bank - ndtr) + adv;         /* walk the cursor on */
+        if (((pos / bank) & 1u) != 0u) {
+            stub_dma2_stream4.CR ^= DMA_SxCR_CT;    /* it crossed a bank */
+        }
+        stub_dma2_stream4.NDTR = bank - (pos % bank);
+    }
     stub_invalidate_addr = addr;
     stub_invalidate_size = dsize;
     if ((((uintptr_t)addr) & 31u) != 0u || (dsize & 31) != 0) {

@@ -1519,6 +1519,24 @@ int      ENF_LogicFindTrigger(const uint16_t *words, uint32_t count, uint16_t ma
 uint8_t  ENF_LogicGroupValid(uint16_t groups);
 uint8_t  ENF_LogicGroupLanes(uint16_t groups);
 uint16_t ENF_LogicPackWord(uint16_t port_h, uint16_t port_d, uint16_t groups);
+/* R716 (v2-1 5.3, Fix D): the Port-H BYTE-mode packing law, inline.
+ *
+ * Byte mode DMAs GPIOH->IDR[15:8] as one byte, so the 16-bit IDR word this
+ * board ever sees is `b << 8`. Specialising ENF_LogicPackWord for that shape
+ * lets the copy loop fold the pack into a register shuffle and read the ring
+ * four samples per bus access instead of one.
+ *
+ * It is here, beside ENF_LogicPackWord, because it is the SAME law and the
+ * two must never drift: with port_h = b << 8 and GROUP_H set,
+ *     h_low  = (port_h >> 8) & 0x03        = b & 0x03
+ *     h_high = ((port_h >> 11) & 0x1F) << 2 = ((b >> 3) & 0x1F) << 2
+ * The port battery proves the identity for all 256 bytes rather than
+ * asserting it in prose. */
+static inline uint16_t ENF_LogicPackH8(uint8_t b)
+{
+    return (uint16_t)(((uint16_t)b & 0x0003u)
+                    | (uint16_t)((((uint16_t)b >> 3) & 0x001Fu) << 2));
+}
 /* R163: the depth this build can actually hold for a group mask. Asks the
  * port's own capacity hook; falls back to the portable ceiling when the port
  * has none. The host reads the SAME number back in the SET_LOGIC echo — the

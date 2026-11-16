@@ -194,12 +194,20 @@ MEASWIN = "OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs"
 # are the POST-FIX ones and three of the checks below now assert the fix
 # instead of the defect. A mirror that kept asserting the defect would pin
 # the bug in place the day it was repaired.
-at(PORT, 4144, "static void la_rle_pump_from_dbm(void)", "A/C-1 the pump is at :4144")
-at(PORT, 4153, "wpos = la_wpos_now(&la_dma_h);", "A/C-1 the cursor read is at :4153")
-at(PORT, 4168, "safe_cap = (la_depth > 256u)", "A/C-1 the pump's safe_cap is at :4168")
-at(PORT, 4176, "if (est_samples >= (uint64_t)safe_cap || raw_avail > safe_cap) {",
-   "A/C-2 the pump's overrun test is at :4176 and is no longer quiesce-gated")
-at(PORT, 4239, "while (avail > 0u)", "A/C-1 the drain loop is at :4239")
+#
+# R716 moved them again, and for the same reason: it fixed A/C-1. The
+# barrier helper it added sits above the pump, so every anchor below
+# shifted. The old line is kept beside the new one so the shift stays
+# readable as a shift and not as a different claim:
+#   pump          :4144 -> :4344      cursor read   :4153 -> :4353
+#   safe_cap      :4168 -> :4368      overrun test  :4176 -> :4376
+#   drain loop    :4239 -> :4439
+at(PORT, 4344, "static void la_rle_pump_from_dbm(void)", "A/C-1 the pump is at :4344")
+at(PORT, 4353, "wpos = la_wpos_now(&la_dma_h);", "A/C-1 the cursor read is at :4353")
+at(PORT, 4368, "safe_cap = (la_depth > 256u)", "A/C-1 the pump's safe_cap is at :4368")
+at(PORT, 4376, "if (est_samples >= (uint64_t)safe_cap || raw_avail > safe_cap) {",
+   "A/C-2 the pump's overrun test is at :4376 and is no longer quiesce-gated")
+at(PORT, 4439, "while (avail > 0u)", "A/C-1 the drain loop is at :4439")
 at(PORT, 3561, "static void port_logic_quiesce(void *ctx)", "A/C-2 quiesce is at :3561")
 def _strip_c_comments(src):
     """R705c's lesson, second outing: both R710 comments QUOTE the guard
@@ -235,24 +243,56 @@ at(LOGIC, 493, "port->logic_quiesce(port->ctx);", "A/C-2 LogicStop quiesces at :
 at(LOGIC, 496, "ENF_LogicStreamPoll(dev, 1u);", "A/C-2 the final flush is at :496")
 at(LOGIC, 593, "logic_stream_peek_rle", "A/M-1 every loop step peeks at :593")
 
-# the load-bearing claim of A/C-1: the cursor is read ONCE in the pump body
+# the load-bearing claim of A/C-1 -- and R716's answer to it.
 body = lines(PORT)
-pump = "\n".join(body[4143:4280])          # :4144 .. :4280, the whole function
-check("A/C-1 the pump reads the write cursor exactly once",
-      pump.count("la_wpos_now(&la_dma_h)") == 1,
-      "found %d reads of the H-group cursor in the pump body"
-      % pump.count("la_wpos_now(&la_dma_h)"))
+pump = "\n".join(body[4343:4491])          # :4344 .. :4491, the whole function
 drain = pump.split("while (avail > 0u)")[-1]
-check("A/C-1 the drain loop never re-reads the cursor",
-      "la_wpos_now" not in drain, "the loop does re-read it")
-check("A/C-1 the drain loop never re-reads the clock",
-      "port_now_us" not in drain, "the loop does re-read the clock")
+
+# SUPERSEDED BY R716. These three read, verbatim:
+#
+#   check("A/C-1 the pump reads the write cursor exactly once",
+#         pump.count("la_wpos_now(&la_dma_h)") == 1, ...)
+#   check("A/C-1 the drain loop never re-reads the cursor",
+#         "la_wpos_now" not in drain, "the loop does re-read it")
+#   check("A/C-1 the drain loop never re-reads the clock",
+#         "port_now_us" not in drain, "the loop does re-read the clock")
+#
+# They pinned the SHAPE of the defect so that repairing it would have to
+# come through this file. R716 repaired it, so they are replaced by their
+# opposites rather than deleted -- a round that retires a law should have
+# to say which law it retired. The first of the three would in fact still
+# pass (the pump body still reads the cursor once; the re-reads happen in
+# the barrier helper it calls), which is exactly why it is no longer
+# evidence: it had stopped tracking the property it was named for.
+check("A/C-1 is FIXED (R716): the drain loop re-proves the read barrier "
+      "on every chunk",
+      "la_read_barrier_holds(" in drain,
+      "the chunk loop no longer re-validates -- A/C-1 is live again")
+check("A/C-1 ...and it does so between the copy and the push, which is the "
+      "only window where it can save the chunk",
+      "la_copy_contig_span" in drain and "la_rle_push_words(" in drain
+      and drain.index("la_copy_contig_span")
+          < drain.index("la_read_barrier_holds(")
+          < drain.index("la_rle_push_words("),
+      "the barrier is not between the copy and the push")
+check("A/C-1 ...and the barrier re-reads BOTH witnesses, the cursor and "
+      "the latched clock",
+      "la_wpos_now(&la_dma_h)" in read(PORT)[read(PORT).index(
+          "static int la_read_barrier_holds("):]
+      and "la_now_us_latched()" in read(PORT)[read(PORT).index(
+          "static int la_read_barrier_holds("):],
+      "the barrier does not re-read one of its two witnesses")
+check("control: the superseded pin is genuinely retired -- the pump body "
+      "alone would still satisfy it, so it proved nothing by R716",
+      pump.count("la_wpos_now(&la_dma_h)") == 1,
+      "the pump body changed shape too; re-read the three retired checks")
 
 # A/M-2 - the profiler brackets the wrong reader
-at(PORT, 3915, "ENF_PROF_BEGIN(t0);", "A/M-2 the slot-6 bracket opens at :3915")
-at(PORT, 4005, "ENF_PROF_END(t0, ENF_PROF_LOGIC_DRAIN);", "A/M-2 it closes at :4005")
+# R716 shifted these too: :3915 -> :4055, :4005 -> :4155
+at(PORT, 4055, "ENF_PROF_BEGIN(t0);", "A/M-2 the slot-6 bracket opens at :4055")
+at(PORT, 4155, "ENF_PROF_END(t0, ENF_PROF_LOGIC_DRAIN);", "A/M-2 it closes at :4155")
 check("A/M-2 slot 6 is still the POLL leg, and only the poll leg",
-      3915 > body.index([l for l in body if "static" in l
+      4055 > body.index([l for l in body if "static" in l
                          and "port_logic_stream_read" in l][0])
       and read(PORT).count("ENF_PROF_LOGIC_DRAIN)") == 1,
       "slot 6 no longer brackets exactly port_logic_stream_read")
@@ -575,7 +615,7 @@ check("control: the anchor checker rejects a wrong line",
 check("control: the anchor checker rejects an out-of-range line",
       not at_quiet(PORT, 10 ** 7, "wpos"), "no bounds test")
 check("control: the anchor checker accepts the real line",
-      at_quiet(PORT, 4153, "la_wpos_now"), "the checker cannot see a true anchor")
+      at_quiet(PORT, 4353, "la_wpos_now"), "the checker cannot see a true anchor")
 check("control: the absence checker can see a present string",
       "StatusText" in read(MEASWIN), "the file is not being read")
 check("control: the document is not empty boilerplate",

@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 43,
       "text_files": 41,
-      "lines": 32390,
+      "lines": 32847,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -142,14 +142,14 @@
     {
       "id": "tools",
       "label": "Verification tooling (Python + probes)",
-      "files": 1435,
-      "text_files": 1434,
-      "lines": 330904,
+      "files": 1437,
+      "text_files": 1436,
+      "lines": 331773,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "py",
-          "files": 872
+          "files": 873
         },
         {
           "ext": "cs",
@@ -169,7 +169,7 @@
         },
         {
           "ext": "c",
-          "files": 24
+          "files": 25
         }
       ]
     },
@@ -196,7 +196,7 @@
       "label": "Engineering documentation",
       "files": 376,
       "text_files": 344,
-      "lines": 102563,
+      "lines": 102696,
       "lines_excluded_self": 10,
       "top_extensions": [
         {
@@ -6732,10 +6732,10 @@
     "units": [
       {
         "path": "firmware/enf/enf.h",
-        "lines": 2352,
+        "lines": 2370,
         "kind": "header",
         "is_test": false,
-        "functions": 1,
+        "functions": 2,
         "summary": "enf.h — the ENF acquisition library for STM32H743 (P0: the wire protocols)."
       },
       {
@@ -6844,10 +6844,10 @@
       },
       {
         "path": "firmware/enf/enf_stm32_port.c",
-        "lines": 4643,
+        "lines": 4855,
         "kind": "translation unit",
         "is_test": false,
-        "functions": 105,
+        "functions": 106,
         "summary": "enf_stm32_port.c — STM32H743 (EWB-STM32H743-NANO FULL V6.0) + lwIP adapter."
       },
       {
@@ -6948,7 +6948,7 @@
       },
       {
         "path": "firmware/enf/tests/stubs/stub_impl.c",
-        "lines": 713,
+        "lines": 732,
         "kind": "translation unit",
         "is_test": true,
         "functions": 46,
@@ -6956,7 +6956,7 @@
       },
       {
         "path": "firmware/enf/tests/stubs/test_port_stub.c",
-        "lines": 2802,
+        "lines": 3010,
         "kind": "translation unit",
         "is_test": true,
         "functions": 5,
@@ -7486,10 +7486,10 @@
     ]
   },
   "verification": {
-    "mirror_files": 438,
+    "mirror_files": 439,
     "static_checks_file": "tools/static_checks.py",
-    "static_check_functions": 739,
-    "mirrors_named_by_battery": 381,
+    "static_check_functions": 740,
+    "mirrors_named_by_battery": 382,
     "mirrors_named_by_nothing": 57,
     "wiring_measure": "textual reference from tools/static_checks.py; the authoritative wired/unwired/retired split comes from running tools/mirror_coverage.py",
     "self_test_file": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
@@ -8368,8 +8368,8 @@
         "id": "fw.enf_h",
         "kind": "firmware_unit",
         "label": "enf.h",
-        "functions": 1,
-        "lines": 2352,
+        "functions": 2,
+        "lines": 2370,
         "path": "firmware/enf/enf.h"
       },
       {
@@ -8480,8 +8480,8 @@
         "id": "fw.enf_stm32_port_c",
         "kind": "firmware_unit",
         "label": "enf_stm32_port.c",
-        "functions": 105,
-        "lines": 4643,
+        "functions": 106,
+        "lines": 4855,
         "path": "firmware/enf/enf_stm32_port.c"
       },
       {
@@ -9016,15 +9016,15 @@
         "id": "gate.mirrors",
         "kind": "gate",
         "label": "mirror corpus",
-        "files": 438,
+        "files": 439,
         "unwired": 57,
-        "wired": 381
+        "wired": 382
       },
       {
         "id": "gate.static_battery",
         "kind": "gate",
         "label": "static battery",
-        "checks": 739,
+        "checks": 740,
         "path": "tools/static_checks.py"
       },
       {
@@ -9920,9 +9920,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3458,
+    "tracked_files": 3460,
     "nodes": 129,
     "edges": 146
   },
-  "content_hash": "54aae7053bb1fdb61a81c0c46440ff6aec8ea458ae1bb2106685393219b46889"
+  "content_hash": "9d05b26a696ef3a25b63ba01960d9a232b6c15f43a4df3d817a3dd1ddc07baf6"
 }

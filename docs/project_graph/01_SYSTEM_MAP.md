@@ -43,16 +43,16 @@ repository. Every number on this page is read out of the tree by
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
 | Desktop solution (C# / WPF) | 620 | 310,238 | cs x547, xaml x55, csproj x7, enfcap x4 |
-| Embedded firmware (C99) | 43 | 32,390 | c x18, h x14, ld x4, md x3 |
+| Embedded firmware (C99) | 43 | 32,847 | c x18, h x14, ld x4, md x3 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
 | Vendored SDKs (CMSIS-DSP, CMSIS-Core, SciChart) | 806 | 490,494 | c x646, h x99, dll x33, xml x15 |
-| Verification tooling (Python + probes) | 1,435 | 330,904 | py x872, cs x342, md x97, csproj x51 |
+| Verification tooling (Python + probes) | 1,437 | 331,773 | py x873, cs x342, md x97, csproj x51 |
 | Python capture SDK | 5 | 1,544 | py x4, md x1 |
-| Engineering documentation | 376 | 102,563 | md x284, log x46, png x25, svg x9 |
+| Engineering documentation | 376 | 102,696 | md x284, log x46, png x25, svg x9 |
 | Continuous integration | 1 | 290 | yml x1 |
 | Repository root | 31 | 27,881 | txt x16, zip x5, (none) x3, log x2 |
 
-**Total tracked files: 3,458.**
+**Total tracked files: 3,460.**
 
 > Line counts exclude the 10 files this generator writes into
 > `docs/project_graph/`. A map that measures its own output never
@@ -79,8 +79,8 @@ to depend on, and the layer that may depend on nobody.
 
 | Gate | Size | What it proves |
 |---|---|---|
-| mirror corpus (`tools/mirrors/`) | 438 files, 381 named by the battery | one executable spec per shipped round |
-| static battery (`tools/static_checks.py`) | 739 checks | structural laws over the tree; runs the wired mirrors |
+| mirror corpus (`tools/mirrors/`) | 439 files, 382 named by the battery | one executable spec per shipped round |
+| static battery (`tools/static_checks.py`) | 740 checks | structural laws over the tree; runs the wired mirrors |
 | in-product self-test | SelfTestCases.cs | runs on the real build, against golden captures |
 | firmware batteries (`firmware/enf/tests/`) | 5 files | the C core compiled and run on the host |
 

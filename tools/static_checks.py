@@ -22311,6 +22311,79 @@ def check_r714_reported_budget():
     return problems
 
 
+def check_r716_read_barrier():
+    """RUN the R716 mirror: the LA read barrier, re-proved mid-drain.
+
+    Audit v2-1's C-1, the finding the adjudication calls A/C-1. The pump
+    proves `raw_avail <= safe_cap` from a cursor read at the top of the
+    call and then drains up to 65,216 samples in 512-sample chunks
+    without looking at the cursor or the clock again. That proof expires
+    the instant it is made: the DMA is free-running, so a pump costing
+    more than one sample-period per sample overtakes the reader INSIDE
+    the call and copies bytes the DMA has already overwritten -- real
+    samples, wearing the labels of the samples they replaced.
+
+    Nothing on the wire can see it. Header.First stays continuous, so the
+    host's sequence arithmetic has no objection, and the gap the next
+    call queues lands AFTER the mislabelled stretch.
+
+    R716 re-proves the barrier after each chunk's copy and before its
+    push, against two witnesses -- the cursor (raw can only grow while
+    nothing is consumed) and the clock (a whole-ring slip leaves the
+    cursor looking identical, so time is the only witness left). On
+    failure the chunk is discarded and the loop exits without touching
+    the read cursor or the sample clock, which is what hands the next
+    call to the existing shared overrun branch, where the loss is
+    declared in the right place.
+
+    Three fixes the audit attached to the same finding ride with it:
+    F (no lap, no cursor rewind -- v2-1 m-1), C (the open RLE run held in
+    registers instead of three uncached SDRAM accesses per continuing
+    sample) and D (Port H byte mode read four samples per bus access).
+
+    The mirror is the proof, not this row: it transliterates the barrier
+    and sweeps two rings of DMA advance against an independently computed
+    ground truth, reads the shipped C as laws with comments stripped,
+    interprets the battery rows, and proves its own laws two-sided. This
+    row exists so the battery fails if the mirror stops running clean.
+    """
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors",
+                          "mirror_r716_read_barrier.py")
+    if not os.path.exists(mirror):
+        return ["tools/mirrors/mirror_r716_read_barrier.py is missing"]
+
+    port = read_text(os.path.join(FIRMWARE, "enf_stm32_port.c")).decode(
+        "utf-8-sig", errors="replace")
+    if "la_read_barrier_holds" not in port:
+        problems.append("the read barrier is gone from enf_stm32_port.c -- "
+                        "C-1 would be live again")
+    if "(la_depth + safe_cap) / 2u" not in port:
+        problems.append("the barrier's clock threshold is not "
+                        "(depth + safe_cap) / 2 -- the bare safe_cap form "
+                        "fails two R670 checks on a 128-sample ring")
+
+    stub = read_text(os.path.join(FIRMWARE, "tests", "stubs",
+                                  "test_port_stub.c")).decode(
+        "utf-8-sig", errors="replace")
+    rows = stub.count('"r716 (v2-1')
+    if rows < 7:
+        problems.append("the port battery carries %d r716 rows; R716 "
+                        "landed seven, and a row that quietly disappears "
+                        "takes its defect's only guard with it" % rows)
+    if "stub_la_lap_samples" not in stub:
+        problems.append("the mid-copy DMA lap hook is gone from the port "
+                        "battery -- the C-1 rows cannot reproduce the race "
+                        "without it")
+
+    run = subprocess.run([sys.executable, mirror], capture_output=True,
+                         text=True, timeout=900)
+    if run.returncode != 0:
+        problems.append("mirror_r716_read_barrier must run clean:\n"
+                        + run.stdout.strip())
+    return problems
+
+
 def check_r681_encoder_wire_mirror():
     """RUN the encoder-wire mirror (B-4, B14 and SL-31).
 
@@ -55129,6 +55202,8 @@ CHECKS.extend([
      check_r713_counted_warning_ownership),
     ("R714/R715 (v2 C/M1, C/M3, C/M4, E/M8): the product says what it drew, measured and refused",
      check_r714_reported_budget),
+    ("R716 (v2-1 C-1 + m-1 + 5.3): the LA read barrier is re-proved mid-drain",
+     check_r716_read_barrier),
 
     ("R682 (B28/B30): the profile table's site ids are an ABI",
      check_r682_profile_sites_are_abi_stable),

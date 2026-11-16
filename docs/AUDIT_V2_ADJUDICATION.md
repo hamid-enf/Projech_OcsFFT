@@ -45,7 +45,7 @@ Environment: gcc 12.2.0, Python 3.11, no .NET, no display, no board.
 
 | ID | Claim | Verdict |
 |---|---|---|
-| **A/C-1** | `la_rle_pump_from_dbm` reads the DMA write cursor **once** (`enf_stm32_port.c:4153`) and then drains up to `safe_cap` samples without looking again; if the pump is slower than the sample clock the free-running DMA laps the reader *inside the call* and one ring's worth of wrong-lap samples ships as contiguous data with no seam | **CONFIRMED-IN-SOURCE** |
+| **A/C-1** | `la_rle_pump_from_dbm` reads the DMA write cursor **once** (`enf_stm32_port.c:4153`) and then drains up to `safe_cap` samples without looking again; if the pump is slower than the sample clock the free-running DMA laps the reader *inside the call* and one ring's worth of wrong-lap samples ships as contiguous data with no seam | **CONFIRMED-IN-SOURCE → FIXED in R716** (§10) |
 | **A/C-2** | `port_logic_quiesce` (`:3561`) sets `la_quiesced`, and the overrun test at `:4176` was gated on `la_quiesced == 0u`, so a stall just before `LOGIC_STOP` delivers a wrong-lap tail and reports `dropped = 0` | **CONFIRMED-IN-SOURCE → FIXED in R710** (§10) |
 | **A/M-1** | past the cliff the pump eats the whole R614 slice (`enf_logic.c:593` peek → pump, slice test `:610-612`), one datagram per pass, loss reported late | **CONFIRMED-IN-SOURCE** |
 | **A/M-2** | the profiler brackets the **poll-leg** reader (`:3915`/`:4005` around `port_logic_stream_read`) and the **push leg Live uses** carries no bracket, so `GET_PROFILE` cannot report the number that decides C-1 | **CONFIRMED → FIXED in R710** (§10) |
@@ -426,10 +426,11 @@ pass at a synthetic 42 cycles/sample + 120 cycles/chunk: including the
 76-sample tail drags the derived figure from 42.2 to **30.3 cycles/sample, a
 28 % under-report** — of exactly the quantity C-1 turns on.
 
-**What this does not do.** C-1 is still live: the pump still reads the cursor
-once and the drain loop still never looks again (Fix B is not applied). Item 1
-makes C-1 *decidable on the bench*; it does not make it false. Item 11 (the
-SDRAM traffic) still waits on what the bench says.
+**What this does not do.** Item 1 makes C-1 *decidable on the bench*; it does
+not make it false. **C-1 is fixed in R716** (§10, below), which is a
+separate round with its own evidence. Item 11 (the SDRAM traffic) is addressed in the
+same round by fixes C and D, but what the bench says still decides whether
+that is enough to clear the cliff.
 
 ### R711 — item 3 (the App, and one new law in Core)
 
@@ -736,3 +737,101 @@ assertions are two-sided); ablation **21/21** — every mutation that restores a
 piece of any of the four defects is caught *and named*; self-test card
 `ReportedBudgetTests` registered and run; static battery **738 → 739**.
 
+
+### R716 — A/C-1, plus the three fixes the audit attached to it
+
+**A/C-1 — the pump proves its barrier once and then drains blind.** The
+reader establishes `raw_avail <= safe_cap` from a cursor read at the top of
+the call and then copies up to 65,216 samples in 512-sample chunks without
+looking at the cursor or the clock again. That proof is only true at the
+instant the cursor was read. The DMA is free-running, so when the pump costs
+more than one sample-period per sample it overtakes the reader *inside the
+call*; from that moment the loop copies bytes the DMA has already
+overwritten and pushes them **under the labels of the samples they
+replaced**. The next call notices that a ring's worth of time has gone by
+and queues a gap — but the gap lands *after* the mislabelled stretch, so the
+host is told the splice is somewhere it is not.
+
+Nothing on the wire can detect it. `Header.First` stays continuous, so the
+host's own sequence arithmetic has no objection; the samples are not
+corrupt, they are *real samples wearing the wrong timestamps*, each one the
+truth exactly one ring later.
+
+**The fix (Fix B).** The barrier is re-proved after each chunk's copy and
+before its push, against two witnesses: the **cursor** (`raw` can only grow
+while nothing is consumed, so a modulo distance that has *shrunk* below what
+we still intend to read means the writer came round past us) and the
+**clock** (if most of a ring's worth of time has passed since the reader's
+own timestamp, the cursor's answer is ambiguous even when it looks sane). On
+failure the chunk is discarded and the loop exits **without touching the
+read cursor or the sample clock**, which hands the next call exactly the
+state the existing shared overrun branch is written to resolve — so the loss
+is declared in the right place, with its gap marker before the salvaged
+suffix. The same barrier guards the poll leg's single copy.
+
+The clock threshold is `(depth + safe_cap) / 2`, not `safe_cap`: the
+stricter form fails two of this repo's own R670 checks on a 128-sample ring,
+where `safe_cap` is most of the ring and a healthy drain can legitimately
+straddle it.
+
+**Measured.** A harness compiles the real `enf_stm32_port.c` and models the
+only two things a PC lacks — a free-running DMA that writes the true sample
+for each absolute index, and a per-sample pump cost charged at the cache
+invalidate, which is where the reader actually spends its time. The metric
+is the audit's own: a sample is **wrong** when the value delivered at an
+absolute index disagrees with the truth at that index.
+
+| rate | ns/sample | cost x rate | delivered | wrong at HEAD | wrong after R716 |
+|---|---|---|---|---|---|
+| 2 MS/s | 347 | 0.69 | 3,000,123 | 0 | 0 |
+| 5 MS/s | 176 | 0.88 | 7,500,329 | 0 | 0 |
+| 5 MS/s | 233 | 1.17 | 2,091,409 | **60,507** | **0** |
+| 5 MS/s | 290 | 1.45 | 1,965,831 | **182,384** | **0** |
+| 5 MS/s | 347 | 1.74 | 1,730,974 | **119,923** | **0** |
+| 10 MS/s | 50 | 0.50 | 14,999,984 | 0 | 0 |
+| 10 MS/s | 119 | 1.19 | 4,629,098 | **83,184** | **0** |
+| 10 MS/s | 233 | 2.33 | 3,786,376 | **313,820** | **0** |
+
+The cliff sits at `cost x rate = 1` and is vertical, as the audit said. On
+every saturated row the board's reported loss now equals the samples that
+are truly missing, **exactly**; the healthy rows are byte-identical to HEAD.
+**R716 makes saturation honest — it does not make the board faster.**
+
+**Fix F (A/m-1) — a cursor that moves backwards.** When the overrun is
+decided by the clock alone, `keep` is bounded by `safe_cap`, which on a
+shallow ring is *more* than is unread: the cursor jumps behind the reader,
+those samples ship twice, and the always-report-one-lost clause adds a
+phantom loss on top, leaving `Header.First` permanently wrong. R716 refuses
+the rewind where no lap is possible — when the snapped estimate is shorter
+than the ring, nothing has been overwritten, `raw_avail` *is* the unread
+span, and the honest loss is what we choose not to carry, which may be zero.
+Where a lap really is evidenced, the salvage is **unchanged**: the two
+lapped rows in the harness are bit-identical to HEAD (`keep=960
+dropped=68`, `keep=960 dropped=3146`), while four no-lap rows that rewound
+by 104, 950, 3,936 and 65,116 samples no longer move the cursor at all.
+
+**Fixes C and D (§5.3) — the same traffic, fewer bus accesses.** These do
+not change a single delivered byte; they change what the pump costs, which
+is the axis C-1 turns on. **C**: the open RLE run was three uncached SDRAM
+accesses per *continuing* sample (load run, load word, store run) on a
+90 MHz CAS-3 part whose two arrays are 131,072 bytes apart — the same bank,
+different rows. It is now held in registers and written back when the run
+ends, so a continuing sample costs no SDRAM at all. The queue is handed back
+whole before anything that reads it, which is load-bearing: ablating that
+write-back produces wrong samples under saturation (3 and 14 across two
+rows), because an open run would otherwise grow straight across a gap
+marker. **D**: Port-H byte mode read the ring one byte at a time; it now
+reads aligned 32-bit words and folds the pack into a register shuffle, four
+samples per bus access, with the head and tail handled separately.
+
+**Gates.** Port battery **295 → 304**, green twice (plain `-O2` and
+ASan/UBSan); host 718/718 and FFTA parity 205/205 + 208/208 unchanged.
+Ablation **6/6**: every mutation that restores a piece of any of the four
+defects is caught and named — five by the battery, and the sixth (Fix C's
+write-back before a gap) by the saturation harness, which reaches a
+64K-entry queue state the battery does not. The HEAD build fails the new C-1
+row and passes everything else (301/302), which is what makes that row
+evidence rather than decoration. Mirror `mirror_r716_read_barrier.py`;
+`mirror_r710_latched_clock_and_pump_site.py` **83/1 → 88/0**, its three
+"C-1 is STILL LIVE" pins flipped to their opposites with the superseded
+assertions quoted in place.

@@ -515,15 +515,25 @@ check("the cursor twin it mirrors is still there",
       "(la_quiesced != 0u) ? la_final_wpos : la_dbm_wpos(h)" in port_code,
       "la_wpos_now changed shape -- the pair no longer moves together")
 
-READERS = ("port_logic_stream_read", "port_logic_stream_consume",
-           "la_rle_pump_from_dbm")
+# R716 added a FOURTH reader on purpose: la_read_barrier_holds re-proves
+# the read barrier mid-drain, and the whole point of R710's latch is that
+# the barrier's clock is the one paired with the cursor it just read. A
+# barrier reading port_now_us() directly would be the exact drift R710
+# exists to prevent, so it belongs in this roll call rather than beside it.
+READERS = ("la_read_barrier_holds", "la_rle_pump_from_dbm",
+           "port_logic_stream_consume", "port_logic_stream_read")
 latched_sites = [m.start() for m in re.finditer(r"la_now_us_latched\(\)",
                                                 port_code)]
 owners = sorted(set(enclosing_function(port_code, p) for p in latched_sites
                     if enclosing_function(port_code, p) != "la_now_us_latched"))
-check("exactly three LA readers take the latched clock, and they are the "
-      "three that exist",
+check("exactly four LA readers take the latched clock, and they are the "
+      "four that exist (R710's three plus R716's barrier)",
       owners == sorted(READERS), "owners: %r" % (owners,))
+check("control: the roll call still contains R710's original three, so the "
+      "count was widened for a named reason and not simply relaxed",
+      set(("port_logic_stream_read", "port_logic_stream_consume",
+           "la_rle_pump_from_dbm")).issubset(set(owners)),
+      "one of R710's own readers stopped using the latch: %r" % (owners,))
 for fn in READERS:
     start = port_code.index("\n" + fn) if ("\n" + fn) in port_code \
         else port_code.index(fn)
@@ -669,18 +679,57 @@ print("E. WHAT R710 DOES NOT CLAIM")
 print("=" * 70)
 
 drain = pump.split("while (avail > 0u)")[-1]
-check("C-1 is STILL LIVE: the pump reads the write cursor exactly once",
-      pump.count("la_wpos_now(&la_dma_h)") == 1,
-      "the cursor is read %d times -- if this is a fix, say so"
-      % pump.count("la_wpos_now(&la_dma_h)"))
-check("C-1 is STILL LIVE: the drain loop never re-reads the cursor",
-      "la_wpos_now" not in drain, "the loop re-reads it -- C-1 may be fixed")
-check("C-1 is STILL LIVE: the drain loop never re-reads the clock",
-      "la_now_us_latched" not in drain and "port_now_us" not in drain,
-      "the loop re-reads the clock -- C-1 may be fixed")
-check("the adjudication says item 1 made C-1 decidable, not false",
-      "C-1 is still live" in (read(DOC) or ""),
-      "the document now implies C-1 was fixed")
+
+# ---- SUPERSEDED BY R716 ----------------------------------------------
+# R710 pinned C-1's SHAPE, deliberately, so that fixing it would have to
+# come here first. Those three assertions read, verbatim:
+#
+#     check("C-1 is STILL LIVE: the pump reads the write cursor exactly
+#            once", pump.count("la_wpos_now(&la_dma_h)") == 1, ...)
+#     check("C-1 is STILL LIVE: the drain loop never re-reads the cursor",
+#           "la_wpos_now" not in drain, "the loop re-reads it -- C-1 may
+#            be fixed")
+#     check("C-1 is STILL LIVE: the drain loop never re-reads the clock",
+#           "la_now_us_latched" not in drain and "port_now_us" not in
+#            drain, "the loop re-reads the clock -- C-1 may be fixed")
+#
+# Their failure message said it outright -- "C-1 may be fixed" -- and in
+# R716 it is. They are replaced by their opposites rather than deleted,
+# because a round that removes a law should have to state the law it
+# removed. Note the first of the three would STILL pass today (the pump's
+# own body reads the cursor once; the re-reads happen inside the barrier
+# helper it calls), which is exactly why it is not evidence of anything
+# any more: it had stopped tracking the property it was named for.
+check("R716 superseded the pin above: the drain loop re-proves the read "
+      "barrier on every chunk",
+      "la_read_barrier_holds(" in drain,
+      "the chunk loop no longer calls the barrier -- C-1 is live again")
+check("...and the barrier is proved BEFORE the chunk is pushed, so a "
+      "lapped chunk is never given labels",
+      "la_read_barrier_holds(" in drain
+      and "la_rle_push_words(" in drain
+      and drain.index("la_read_barrier_holds(")
+          < drain.index("la_rle_push_words("),
+      "the barrier is proved after the push, which proves nothing")
+_bar = port_code[port_code.index("static int la_read_barrier_holds("):]
+_bar = _bar[:_bar.index("\n}") + 2]
+check("...and the barrier is what re-reads BOTH witnesses: the cursor and "
+      "the clock R710 latched to it",
+      "la_wpos_now(&la_dma_h)" in _bar and "la_now_us_latched()" in _bar,
+      "the barrier does not re-read one of the two witnesses")
+check("...and it reads the clock through R710's latch, never port_now_us",
+      "port_now_us(" not in _bar,
+      "the barrier takes a clock that is not paired with its cursor")
+check("control: the superseded shape is really gone -- the drain no longer "
+      "runs from copy straight to push with nothing in between",
+      "la_copy_contig_span" in drain
+      and drain.index("la_read_barrier_holds(")
+          > drain.index("la_copy_contig_span"),
+      "the barrier does not sit between the copy and the push")
+check("the adjudication records C-1 as fixed by R716, not still live",
+      "C-1 is fixed in R716" in (read(DOC) or "")
+      and "C-1 is still live" not in (read(DOC) or ""),
+      "the document and this mirror disagree about C-1")
 check("no cycles figure in this round came from silicon: the cost model "
       "above is synthetic and labelled as such",
       "The absolute numbers are invented" in cost.__doc__,

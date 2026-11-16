@@ -3660,10 +3660,44 @@ static void la_copy_contig_span(uint32_t from, uint16_t count, uint16_t *out)
         return;
     }
     if (la_byte_mode_h != 0u) {
-        la_dcache_invalidate_span(&la_buf_h_u8[from], (uint32_t)count);
-        for (k = 0u; k < count; k++) {
-            uint16_t raw_h = (uint16_t)(((uint16_t)la_buf_h_u8[from + k]) << 8);
-            out[k] = ENF_LogicPackWord(raw_h, 0u, la_groups);
+        /* R716 (v2-1 5.3, Fix D): FOUR SAMPLES PER BUS ACCESS.
+         *
+         * Byte mode is the only mode this board has, and the loop that read
+         * it took one uncached SDRAM access per raw sample to fetch a single
+         * byte -- the narrowest possible use of a 32-bit bus. The ring is a
+         * byte array, so four consecutive samples share one aligned word.
+         *
+         * ENF_LogicPackH8 is the same law as ENF_LogicPackWord specialised
+         * for port_h = b << 8 (see enf.h); the port battery proves the two
+         * agree on all 256 bytes rather than trusting this comment. An
+         * un-captured Port H still reads as zero, exactly as before. */
+        const uint8_t *src = &la_buf_h_u8[from];
+        la_dcache_invalidate_span(src, (uint32_t)count);
+        if ((la_groups & ENF_LOGIC_GROUP_H) == 0u) {
+            for (k = 0u; k < count; k++) {
+                out[k] = 0u;
+            }
+            return;
+        }
+        k = 0u;
+#if !defined(__BYTE_ORDER__) || (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+        while (k < (uint32_t)count
+               && ((((uintptr_t)src + k) & 3u) != 0u)) {
+            out[k] = ENF_LogicPackH8(src[k]);
+            k++;
+        }
+        while (k + 4u <= (uint32_t)count) {
+            uint32_t quad;
+            memcpy(&quad, src + k, sizeof quad);   /* aligned: one access */
+            out[k]      = ENF_LogicPackH8((uint8_t)(quad));
+            out[k + 1u] = ENF_LogicPackH8((uint8_t)(quad >> 8));
+            out[k + 2u] = ENF_LogicPackH8((uint8_t)(quad >> 16));
+            out[k + 3u] = ENF_LogicPackH8((uint8_t)(quad >> 24));
+            k += 4u;
+        }
+#endif
+        for (; k < (uint32_t)count; k++) {
+            out[k] = ENF_LogicPackH8(src[k]);
         }
         return;
     }
@@ -3839,6 +3873,84 @@ static uint64_t la_snap_to_ring(uint64_t est_samples, uint32_t raw_avail,
     return snapped;
 }
 
+/* ---- R716 (v2-1 C-1): THE READ BARRIER, RE-PROVED MID-DRAIN ---------
+ *
+ * Both readers prove `raw_avail <= safe_cap` once, from a cursor read at
+ * the top of the call, and then copy for as long as it takes. The proof
+ * is only true at the instant the cursor was read. The DMA is
+ * free-running and has `depth - raw_avail` samples of slack; if the
+ * pump costs more than one sample-period per sample it overtakes the
+ * reader INSIDE the call, and from that point the loop copies bytes the
+ * DMA has already overwritten -- data from one ring later -- and pushes
+ * them under the old labels. The next call sees that a ring's worth of
+ * time has passed and queues a gap, but the gap lands AFTER the
+ * mislabelled stretch, so the host is told the splice is somewhere it
+ * is not. Nothing on the wire can detect this: Header.First stays
+ * continuous, so the host's own sequence arithmetic has no objection.
+ *
+ * The audit measured it: at 5 MS/s with a 233 ns/sample pump, 40 938
+ * samples arrive wrong at their own index and every one of them equals
+ * the true sample exactly `depth` positions later. The cliff is at
+ * cost x rate = 1 and it is vertical -- 100% clean on one side, ~12%
+ * delivered and corrupt on the other.
+ *
+ * So the barrier is re-proved once per chunk, against two witnesses:
+ *
+ *   the cursor -- raw can only GROW while nothing is consumed, so if
+ *                 the modulo distance from the reader to the write
+ *                 cursor has SHRUNK below what we still intend to read,
+ *                 the cursor has come round past us.
+ *   the clock  -- if most of a ring's worth of time has gone by since
+ *                 the reader's own timestamp, the cursor's answer is
+ *                 ambiguous even when it looks sane.
+ *
+ * This is NOT a guard inside a per-sample hot loop (which 5.3 rejects
+ * for cost): it is one cursor read and one division per 512 samples.
+ *
+ * On failure the caller discards the chunk it just copied and leaves
+ * the loop WITHOUT advancing its read cursor or its sample clock. That
+ * is the whole point: the next call then takes the ordinary shared
+ * overrun branch above, which declares the loss in the right place,
+ * with its gap marker before the salvaged suffix. The fix makes
+ * saturation HONEST; it does not make the board faster (5.3, Fix C/D).
+ *
+ * The clock threshold is (depth + safe_cap) / 2 and not safe_cap: the
+ * stricter form fails two of this repo's own R670 checks on a
+ * 128-sample ring, where safe_cap is most of the ring and an ordinary
+ * healthy drain can legitimately straddle it. */
+static int la_read_barrier_holds(uint32_t rpos, uint32_t pending,
+                                 uint64_t last_us, uint32_t safe_cap)
+{
+    uint32_t wpos2, raw2;
+    uint64_t now2, dt2, est2;
+
+    if (la_depth == 0u) {
+        return 0;
+    }
+    wpos2 = la_wpos_now(&la_dma_h);
+    raw2 = (wpos2 >= rpos) ? (wpos2 - rpos) : (la_depth - rpos + wpos2);
+    if (la_dma_d_on != 0u) {
+        uint32_t wpos_d = la_wpos_now(&la_dma_d);
+        uint32_t raw_d = (wpos_d >= rpos) ? (wpos_d - rpos)
+                                          : (la_depth - rpos + wpos_d);
+        if (raw_d < raw2) {
+            raw2 = raw_d;
+        }
+    }
+    if (raw2 < pending) {
+        return 0;
+    }
+    now2 = la_now_us_latched();
+    dt2 = (now2 >= last_us) ? (now2 - last_us) : 0ull;
+    est2 = (la_actual_rate > 0u)
+         ? ((dt2 * (uint64_t)la_actual_rate) / 1000000ull)
+         : 0ull;
+    if (est2 >= (uint64_t)((la_depth + safe_cap) / 2u)) {
+        return 0;
+    }
+    return 1;
+}
+
 static la_overrun_plan la_overrun_decide(uint32_t raw_avail,
                                          uint64_t est_samples,
                                          uint32_t safe_cap,
@@ -3889,6 +4001,34 @@ static la_overrun_plan la_overrun_decide(uint32_t raw_avail,
      * whole-lap ambiguity, which needs a witness the hardware does not
      * provide. */
     est_samples = la_snap_to_ring(est_samples, raw_avail, depth);
+    /* R716 (v2-1 m-1): NO LAP, NO REWIND, NO INVENTED LOSS.
+     *
+     * clean_tail is bounded by safe_cap, which on a shallow ring is MORE
+     * than is unread. The cursor then jumps to wpos - keep, i.e. BACKWARDS
+     * past the reader: those samples are delivered twice and the "at least
+     * one" clause below adds a phantom loss on top, so Header.First is
+     * permanently wrong by the difference. The audit caught it on a
+     * 1024-sample ring -- `cursor moved -4 samples while Header.First moved
+     * +1`, and every later block wrong at its own index.
+     *
+     * When the estimate says fewer than `depth` samples were produced since
+     * the reader's own timestamp, no lap is possible: nothing has been
+     * overwritten, raw_avail IS the unread span, and it is the whole truth.
+     * So keep may never exceed it, and the loss is exactly the samples we
+     * are choosing not to carry this round -- which is 0 when we take them
+     * all. A zero needs no seam, and the callers already emit none:
+     * la_rle_note_drop(0) adds nothing and la_rle_flush_gap() returns at
+     * once while la_q_dropped is 0.
+     *
+     * The "at least one" floor below therefore applies only where it was
+     * ever justified: when a lap IS evidenced and the count is a guess. */
+    if (depth > 0u && est_samples < (uint64_t)depth) {
+        if (plan.keep > raw_avail) {
+            plan.keep = raw_avail;
+        }
+        plan.dropped = raw_avail - plan.keep;
+        return plan;
+    }
     /* At least one sample is always reported lost: reaching this branch
      * IS the loss, even when the estimate cannot put a number on it.
      *
@@ -3993,6 +4133,16 @@ static uint16_t port_logic_stream_read(void *ctx, uint16_t *out,
     la_copy_contig_span(la_stream_rpos, first_part, out);
     if (take > first_part) {
         la_copy_contig_span(0u, (uint16_t)(take - first_part), out + first_part);
+    }
+    /* R716 (v2-1 C-1): the same barrier the push pump re-proves per chunk.
+     * This leg copies once per call, so once is enough. Returning 0 leaves
+     * la_stream_rpos and la_stream_last_us untouched, so the caller
+     * consumes nothing and the next read reaches the overrun branch with a
+     * clock that has had time to grow -- the loss is declared there, not
+     * papered over by delivering samples from the wrong lap. */
+    if (!la_read_barrier_holds(la_stream_rpos, raw_avail,
+                               la_stream_last_us, safe_cap)) {
+        return 0u;
     }
     /* B02/B-9: the logic capture drain, measured where the work is. Only
      * the path that actually moves samples is sampled -- an early return
@@ -4109,25 +4259,69 @@ static void la_rle_flush_gap(void)
      * cannot be appended until it has a position; account for them below. */
 }
 
+/* R716 (v2-1 5.3, Fix C): the open run is counted in REGISTERS.
+ *
+ * la_rle_word and la_rle_run live in SDRAM (ENF_SECTION_SDRAM), and this
+ * board's SDRAM is not data-cached: the Cube project marks region 1
+ * Shareable, and a Cortex-M7 treats Normal Cacheable Shared locations as
+ * Non-cacheable unless CACR.SIWT says otherwise -- which nothing in this
+ * repository or the owner's project writes. So each access here was a bus
+ * transaction to a 90 MHz CAS-3 part, and the two arrays are 131 072 bytes
+ * apart, which puts the pair in different rows of the same internal bank.
+ *
+ * The common case -- a sample that CONTINUES the current run -- used to
+ * cost three of those: load la_rle_run[last], load la_rle_word[last],
+ * store la_rle_run[last]. Per raw sample. That is 25 instructions and 3
+ * SDRAM accesses for an operation whose entire state is two u16.
+ *
+ * Now the tail entry is adopted into locals on entry and written back only
+ * when the run ENDS or the call returns. Same entries, same order, same
+ * queue -- the byte stream is unchanged, which is what the port battery
+ * checks. A continuing sample costs no SDRAM at all.
+ *
+ * The queue is handed back WHOLE before either rare path that reads it
+ * (la_rle_flush_gap and la_rle_note_drop both touch the tail entry), so no
+ * observer ever sees an under-counted run. There is no concurrent reader:
+ * port_logic_stream_peek_rle pumps and then reads on the same thread. */
 static void la_rle_push_words(const uint16_t *words, uint16_t count)
 {
     uint16_t i;
     uint16_t mask = la_lane_mask;
+    uint32_t open_at = 0u;    /* queue slot the open run occupies */
+    uint16_t open_w = 0u;     /* its word  -- mirror of la_rle_word[open_at] */
+    uint16_t open_run = 0u;   /* its count -- 0 means "no run is open" */
+
+    /* Adopt the queue's current tail entry, if it is a run and not a gap
+     * marker, so a run continuing across two calls still compacts. */
+    if (la_q_head != la_q_tail) {
+        uint32_t last = (la_q_head - 1u) & LA_RLE_Q_MASK;
+        if (la_rle_run[last] != 0u) {
+            open_at = last;
+            open_w = la_rle_word[last];
+            open_run = la_rle_run[last];
+        }
+    }
+
     for (i = 0u; i < count; i++) {
         uint16_t w = (uint16_t)(words[i] & mask);
         if (la_q_dropped != 0u) {
+            if (open_run != 0u) {
+                la_rle_run[open_at] = open_run;
+                open_run = 0u;
+            }
             la_rle_flush_gap();
             if (la_q_dropped != 0u) {
                 la_rle_note_drop(1u);
                 continue;
             }
         }
-        if (la_q_head != la_q_tail) {
-            uint32_t last = (la_q_head - 1u) & LA_RLE_Q_MASK;
-            if (la_rle_run[last] != 0u && la_rle_word[last] == w && la_rle_run[last] < 65535u) {
-                la_rle_run[last] = (uint16_t)(la_rle_run[last] + 1u);
-                continue;
-            }
+        if (open_run != 0u && open_w == w && open_run < 65535u) {
+            open_run = (uint16_t)(open_run + 1u);
+            continue;
+        }
+        if (open_run != 0u) {
+            la_rle_run[open_at] = open_run;
+            open_run = 0u;
         }
         if ((la_q_head - la_q_tail) >= LA_RLE_Q_CAP) {
             /* Preserve already queued data. Bounded memory cannot preserve
@@ -4135,9 +4329,15 @@ static void la_rle_push_words(const uint16_t *words, uint16_t count)
             la_rle_note_drop(1u);
             continue;
         }
-        la_rle_word[la_q_head & LA_RLE_Q_MASK] = w;
-        la_rle_run[la_q_head & LA_RLE_Q_MASK] = 1u;
+        open_at = la_q_head & LA_RLE_Q_MASK;
+        la_rle_word[open_at] = w;
+        la_rle_run[open_at] = 1u;
+        open_w = w;
+        open_run = 1u;
         la_q_head++;
+    }
+    if (open_run != 0u) {
+        la_rle_run[open_at] = open_run;
     }
 }
 
@@ -4248,6 +4448,18 @@ static void la_rle_pump_from_dbm(void)
         if (take > first_part) {
             la_copy_contig_span(0u, (uint16_t)(take - first_part),
                                 scratch + first_part);
+        }
+        /* R716 (v2-1 C-1): the copy above took real time, and the DMA did
+         * not stop for it. Re-prove the barrier before these samples are
+         * given labels. `avail + la_fifo_hold` is what we still intend to
+         * read from la_q_rpos, so the cursor must still be at least that
+         * far ahead of us. Leaving WITHOUT touching la_q_rpos or
+         * la_q_last_us hands the next call an unread span and a stale
+         * clock -- exactly the state the shared overrun branch above is
+         * written to resolve, which is where the gap belongs. */
+        if (!la_read_barrier_holds(la_q_rpos, avail + la_fifo_hold,
+                                   la_q_last_us, safe_cap)) {
+            break;
         }
         la_rle_push_words(scratch, take);
         /* R710 (v2-1 M-2): the pump's cost, measured where the work is.

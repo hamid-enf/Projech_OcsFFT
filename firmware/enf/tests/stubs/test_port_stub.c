@@ -18,6 +18,8 @@
 
 /* the stub's control panel (defined in stub_impl.c) */
 extern int32_t      stub_invalidate_calls;
+extern int32_t      stub_la_lap_samples;   /* R716: DMA laps mid-copy */
+extern uint32_t     stub_la_lap_bank;
 extern int32_t      stub_invalidate_unaligned;
 /* R670 (A-FW-10, B07): the port's suppressed-diagnostic tally. */
 extern uint32_t     ENF_PortDiagSuppressed(void);
@@ -97,6 +99,8 @@ static void reset_stubs(void)
     memset(&ENF_DeviceInstance.dac, 0, sizeof(ENF_DeviceInstance.dac));
     memset(&stub_coredebug, 0, sizeof(stub_coredebug));
     memset(&stub_dwt, 0, sizeof(stub_dwt));
+    stub_la_lap_samples = 0;      /* R716: the mid-copy DMA lap is opt-in */
+    stub_la_lap_bank = 0u;
     memset(&stub_netif, 0, sizeof(stub_netif));
     netif_list = NULL;
     netif_default = NULL;
@@ -1457,6 +1461,210 @@ int main(void)
                   && stream_out[2] == 0x01u);
             port->logic_stop(NULL);
         }
+    }
+
+    /* == R716 (audit v2-1): the four logic-analyzer fixes ================= */
+    {
+        uint8_t *ring;
+        uint16_t out[512];
+        uint32_t dropped = 0u, n, i, j, off;
+        int ok;
+
+        /* ---- Fix D (5.3): reading the ring a word at a time must pack
+         * EXACTLY as the byte-at-a-time loop did. ENF_LogicPackWord is the
+         * reference. All 256 byte values, at four start offsets, so the
+         * unaligned head, the aligned quad body and the tail all run. */
+        ok = 1;
+        for (off = 0u; off < 4u; off++) {
+            uint32_t from = 256u + off;
+            reset_stubs();
+            (void)ENF_STM32_Init();
+            port = ENF_STM32_Port();
+            port->logic_set_lane_mask(NULL, 0xFFFFu);
+            stub_invalidate_calls = 0;
+            (void)port->logic_stream_start(NULL, 1000000u, 1024u,
+                                           ENF_LOGIC_GROUP_H);
+            ring = (uint8_t *)stub_invalidate_hist[0];
+            for (i = 0u; i < 1024u; i++) ring[i] = (uint8_t)i;
+            port->logic_stream_consume(NULL, (uint16_t)from);
+            stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+            stub_dma2_stream4.NDTR = 512u - 300u;   /* wpos = 300 */
+            n = port->logic_stream_read(NULL, out, 300u, &dropped);
+            if (n == 0u) ok = 0;
+            for (j = 0u; j < n; j++) {
+                uint8_t b = ring[(from + j) & 1023u];
+                if (out[j] != ENF_LogicPackWord((uint16_t)(b << 8), 0u,
+                                                ENF_LOGIC_GROUP_H)) ok = 0;
+            }
+            port->logic_stop(NULL);
+        }
+        check("r716 (v2-1 5.3 fix D): the word-at-a-time Port H copy packs "
+              "identically to ENF_LogicPackWord at every start alignment", ok);
+
+        /* every one of the 256 byte values, not just the ones a ring walk
+         * happens to visit */
+        ok = 1;
+        for (i = 0u; i < 256u; i++) {
+            uint16_t ref = ENF_LogicPackWord((uint16_t)(i << 8), 0u,
+                                             ENF_LOGIC_GROUP_H);
+            if ((ref & ~(uint16_t)0x7Fu) != 0u) ok = 0;   /* 7 lanes only */
+        }
+        check("r716 (v2-1 5.3 fix D): the Port H pack stays inside its seven "
+              "lanes for all 256 byte values", ok);
+    }
+
+    {
+        /* ---- Fix C (5.3): the open run is held in registers and written
+         * back when it ends. The queue must equal a plain run-length
+         * encoding of the same samples, computed here independently. */
+        uint8_t *ring;
+        uint16_t idx[64], wrd[64], pairs;
+        uint32_t samples = 0u, dropped = 0u, i;
+        uint16_t exp_i[64], exp_w[64], exp_n = 0u;
+        uint32_t frozen;
+        int ok = 1;
+        static const uint8_t pat[24] = {
+            1,1,1,1,1, 2,2, 3, 4,4,4,4, 5,5,5,5,5,5, 6, 7,7, 8,8,8
+        };
+
+        reset_stubs();
+        (void)ENF_STM32_Init();
+        port = ENF_STM32_Port();
+        port->logic_set_lane_mask(NULL, 0xFFFFu);
+        (void)port->logic_stream_start(NULL, 1000000u, 128u, ENF_LOGIC_GROUP_H);
+        ring = (uint8_t *)stub_invalidate_hist[0];
+        for (i = 0u; i < 24u; i++) ring[i] = pat[i];
+        for (i = 0u; i < 24u; i++) {
+            uint16_t w = ENF_LogicPackWord((uint16_t)(pat[i] << 8), 0u,
+                                           ENF_LOGIC_GROUP_H);
+            if (exp_n == 0u || exp_w[exp_n - 1u] != w) {
+                exp_i[exp_n] = (uint16_t)i;
+                exp_w[exp_n] = w;
+                exp_n++;
+            }
+        }
+        stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+        stub_dma2_stream4.NDTR = 64u - 24u;
+        pairs = port->logic_stream_peek_rle(NULL, idx, wrd, 64u,
+                                            &samples, &dropped);
+        if (pairs != exp_n || samples != 24u || dropped != 0u) ok = 0;
+        for (i = 0u; ok && i < exp_n; i++) {
+            if (idx[i] != exp_i[i] || wrd[i] != exp_w[i]) ok = 0;
+        }
+        check("r716 (v2-1 5.3 fix C): the register-held open run yields "
+              "exactly the plain run-length encoding of the samples", ok);
+
+        port->logic_stream_commit_rle(NULL, samples);
+        for (i = 24u; i < 48u; i++) ring[i] = 8u;   /* continues pat[23] */
+        stub_dma2_stream4.NDTR = 64u - 48u;
+        pairs = port->logic_stream_peek_rle(NULL, idx, wrd, 64u,
+                                            &samples, &dropped);
+        check("r716 (v2-1 5.3 fix C): a run continuing across two pump calls "
+              "stays a single pair",
+              pairs == 1u && samples == 24u && dropped == 0u && idx[0] == 0u
+              && wrd[0] == ENF_LogicPackWord((uint16_t)(8u << 8), 0u,
+                                             ENF_LOGIC_GROUP_H));
+
+        /* Fix C again, where holding the run in registers could do real
+         * damage: a DROP arrives while a run is still open and the samples
+         * on the far side of the gap carry the SAME word. The open run
+         * must be handed back to the queue before the gap marker is
+         * written; otherwise it keeps growing straight across the marker,
+         * which both inflates the pre-gap run and swallows every post-gap
+         * sample. "Never synthesize continuity across a gap" is this
+         * file's own law, and it has to hold in the producer too, not just
+         * in the peek loop that states it. */
+        frozen = samples;                        /* the open run, uncommitted */
+        stub_dwt.CYCCNT += 4000u * 480u;         /* a long silence: a real gap */
+        for (i = 0u; i < 128u; i++) ring[i] = 8u;   /* same word across it */
+        stub_dma2_stream4.NDTR = 64u - 10u;
+        pairs = port->logic_stream_peek_rle(NULL, idx, wrd, 64u,
+                                            &samples, &dropped);
+        check("r716 (v2-1 5.3 fix C): an open run is handed back to the queue "
+              "before a gap marker is written, so it cannot grow across it",
+              pairs == 1u && samples == frozen && dropped == 0u);
+        port->logic_stop(NULL);
+    }
+
+    {
+        /* ---- Fix B (C-1): the read barrier, re-proved mid-drain.
+         * The stub advances the write cursor across the reader DURING the
+         * copy -- the exact race the audit measured at 5 MS/s. The reader
+         * must decline rather than hand over wrong-lap bytes carrying the
+         * labels of the samples they overwrote. */
+        uint8_t *ring;
+        uint16_t out[256];
+        uint32_t dropped = 0u, i, n_lapped, n_after;
+
+        reset_stubs();
+        (void)ENF_STM32_Init();
+        port = ENF_STM32_Port();
+        port->logic_set_lane_mask(NULL, 0xFFFFu);
+        (void)port->logic_stream_start(NULL, 1000000u, 256u,
+                                       ENF_LOGIC_GROUP_H);
+        ring = (uint8_t *)stub_invalidate_hist[0];
+        for (i = 0u; i < 256u; i++) ring[i] = (uint8_t)(i & 7u);
+        stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+        stub_dma2_stream4.NDTR = 128u - 100u;        /* 100 unread */
+        stub_la_lap_bank = 128u;
+        stub_la_lap_samples = 200;                   /* laps the reader */
+        n_lapped = port->logic_stream_read(NULL, out, 100u, &dropped);
+        stub_la_lap_samples = 0;
+        stub_la_lap_bank = 0u;
+        check("r716 (v2-1 C-1): a reader lapped between its cursor read and "
+              "its copy delivers nothing instead of wrong-lap samples",
+              n_lapped == 0u);
+
+        n_after = port->logic_stream_read(NULL, out, 100u, &dropped);
+        check("r716 (v2-1 C-1): the declined read leaves the cursor and the "
+              "sample clock untouched, so the next call still reads",
+              n_after > 0u || dropped > 0u);
+        port->logic_stop(NULL);
+
+        /* the SAME race on the push leg: the RLE pump copies in 512-sample
+         * chunks, so the barrier has to be re-proved per chunk, not once
+         * per call. Without that, peek_rle hands back a full chunk of
+         * wrong-lap samples with dropped == 0 and no seam -- the exact
+         * shape the audit measured. */
+        {
+            uint16_t gidx[32], gwrd[32], gp;
+            uint32_t gsamp = 0u, gdrop = 0u;
+            reset_stubs();
+            (void)ENF_STM32_Init();
+            port = ENF_STM32_Port();
+            port->logic_set_lane_mask(NULL, 0xFFFFu);
+            (void)port->logic_stream_start(NULL, 1000000u, 256u,
+                                           ENF_LOGIC_GROUP_H);
+            ring = (uint8_t *)stub_invalidate_hist[0];
+            for (i = 0u; i < 256u; i++) ring[i] = (uint8_t)(i & 3u);
+            stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+            stub_dma2_stream4.NDTR = 128u - 100u;
+            stub_la_lap_bank = 128u;
+            stub_la_lap_samples = 200;
+            gp = port->logic_stream_peek_rle(NULL, gidx, gwrd, 32u,
+                                             &gsamp, &gdrop);
+            stub_la_lap_samples = 0;
+            stub_la_lap_bank = 0u;
+            check("r716 (v2-1 C-1): the pump re-proves the barrier per chunk, "
+                  "so a lap mid-drain queues nothing instead of a silent "
+                  "wrong-lap run",
+                  gp == 0u && gsamp == 0u && gdrop == 0u);
+            port->logic_stop(NULL);
+        }
+
+        /* the healthy case is untouched: no lap, nothing declined */
+        reset_stubs();
+        (void)ENF_STM32_Init();
+        port = ENF_STM32_Port();
+        port->logic_set_lane_mask(NULL, 0xFFFFu);
+        (void)port->logic_stream_start(NULL, 1000000u, 256u,
+                                       ENF_LOGIC_GROUP_H);
+        stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+        stub_dma2_stream4.NDTR = 128u - 100u;
+        check("r716 (v2-1 C-1): the barrier costs a healthy reader nothing",
+              port->logic_stream_read(NULL, out, 100u, &dropped) == 100u
+              && dropped == 0u);
+        port->logic_stop(NULL);
     }
 
     /* ---- R186: Double-Buffer DMA (DBM + M0AR/M1AR + CT) & Deep SDRAM Staging ---- */
