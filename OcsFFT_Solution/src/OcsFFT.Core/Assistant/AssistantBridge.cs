@@ -318,7 +318,9 @@ namespace Enf.OcsFFT.Core.Assistant
                 string payloadJson = BuildSafePayloadJson(r);
                 byte[] bodyBytes = Encoding.UTF8.GetBytes(payloadJson);
 
+#pragma warning disable SYSLIB0014 // Zero-NuGet net472 + net10 compatible WebRequest
                 var request = (HttpWebRequest)WebRequest.Create(EndpointUrl);
+#pragma warning restore SYSLIB0014
                 request.Method = "POST";
                 request.ContentType = "application/json";
                 request.Timeout = TimeoutMs;

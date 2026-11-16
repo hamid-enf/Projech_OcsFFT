@@ -118,9 +118,10 @@ namespace Enf.OcsFFT.Core.Signals
             var errBlock = new double[nFft];
             Array.Copy(err, 0, errBlock, 0, Math.Min(n, nFft));
             double[] winErr = WindowFunctions.Apply(WindowKind.Hann, errBlock);
-            double[] re, im;
-            FftEngine.RealForward(winErr, out re, out im);
             int half = nFft / 2 + 1;
+            var re = new double[half];
+            var im = new double[half];
+            FftEngine.RealForward(winErr, re, im);
             var errSpecDb = new double[half];
             double spurPeak = double.NegativeInfinity;
             double spurFreq = 0.0;
