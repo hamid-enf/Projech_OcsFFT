@@ -1375,6 +1375,22 @@ int main(void)
               ENF_IN_SDRAM((void *)(uintptr_t)0x24000000u) == 0);
         check("r166: the macro never overflows on a real pointer",
               ENF_IN_SDRAM(fake_bank) == 0);
+        check("r718: upper RAM_D2 LA window starts at 0x30024000 (144 KiB) above ETH/lwIP/ADC rings",
+              ENF_IN_RAM_D2_LA((void *)(uintptr_t)0x30024000u) == 1
+              && ENF_IN_RAM_D2_LA((void *)(uintptr_t)0x30047FFFu) == 1
+              && ENF_IN_RAM_D2_LA((void *)(uintptr_t)0x30023FFFu) == 0
+              && ENF_IN_RAM_D2_LA((void *)(uintptr_t)0x30048000u) == 0);
+        check("r718: lower RAM_D2 (0x30000000..0x30023FFF) is reserved for ETH/lwIP/ADC",
+              ENF_IN_RAM_D2_RESERVED((void *)(uintptr_t)0x30000000u) == 1
+              && ENF_IN_RAM_D2_RESERVED((void *)(uintptr_t)0x30006000u) == 1
+              && ENF_IN_RAM_D2_RESERVED((void *)(uintptr_t)0x3000C000u) == 1
+              && ENF_IN_RAM_D2_RESERVED((void *)(uintptr_t)0x30023FFFu) == 1
+              && ENF_IN_RAM_D2_RESERVED((void *)(uintptr_t)0x30024000u) == 0);
+        check("r719: RAM_D1 AXI SRAM window covers 0x24000000..0x2407FFFF (512 KiB)",
+              ENF_IN_RAM_D1((void *)(uintptr_t)0x24000000u) == 1
+              && ENF_IN_RAM_D1((void *)(uintptr_t)0x2407FFFFu) == 1
+              && ENF_IN_RAM_D1((void *)(uintptr_t)0x23FFFFFFu) == 0
+              && ENF_IN_RAM_D1((void *)(uintptr_t)0x24080000u) == 0);
     }
 
     /* ---- R184: silicon VREFINT measurement + non-intrusive streaming cache ---- */
@@ -2234,6 +2250,37 @@ int main(void)
                   && run_before_done == 1u
                   && run_after_done == 0u);
         }
+
+        reset_stubs();
+        {
+            /* R719: 3-wire 1 MS/s SPI (ARR=59 -> 4 MHz DMA word clock) on TIM1(PA8)+TIM16(PB8)+TIM17(PB9):
+             * stale SR_UIF from software EGR=UG must be cleared before sync_start,
+             * held counters stay stopped at CNT=0, and sync_start releases all 3 timers together. */
+            uint32_t sclk_tbl[8] = { 0u, 0u, 0u, 0u, 60u, 60u, 0u, 0u };
+            uint32_t mosi_tbl[8] = { 0u, 0u, 0u, 0u, 60u, 60u, 60u, 60u };
+            uint32_t cs_tbl[8]   = { 60u, 60u, 0u, 0u, 0u, 0u, 0u, 60u };
+            int rc0 = port->pwm_pattern_apply_ex(NULL, 0u, sclk_tbl, 8u, 0u, 59u, 0u, 0u, 1u, 1u);
+            int rc4 = port->pwm_pattern_apply_ex(NULL, 4u, mosi_tbl, 8u, 0u, 59u, 0u, 0u, 1u, 1u);
+            int rc5 = port->pwm_pattern_apply_ex(NULL, 5u, cs_tbl,   8u, 0u, 59u, 0u, 0u, 1u, 1u);
+            uint8_t pre_held = (uint8_t)(((TIM1->CR1 & TIM_CR1_CEN) == 0u)
+                                      && ((TIM16->CR1 & TIM_CR1_CEN) == 0u)
+                                      && ((TIM17->CR1 & TIM_CR1_CEN) == 0u));
+            uint8_t uif_clear = (uint8_t)(((TIM1->SR & TIM_SR_UIF) == 0u)
+                                       && ((TIM16->SR & TIM_SR_UIF) == 0u)
+                                       && ((TIM17->SR & TIM_SR_UIF) == 0u));
+            uint8_t started = port->pwm_pattern_sync_start(NULL, (uint8_t)((1u << 0) | (1u << 4) | (1u << 5)));
+            uint8_t post_cen = (uint8_t)(((TIM1->CR1 & TIM_CR1_CEN) != 0u)
+                                      && ((TIM16->CR1 & TIM_CR1_CEN) != 0u)
+                                      && ((TIM17->CR1 & TIM_CR1_CEN) != 0u));
+            (void)port->pwm_pattern_stop(NULL, 0u);
+            (void)port->pwm_pattern_stop(NULL, 4u);
+            (void)port->pwm_pattern_stop(NULL, 5u);
+            check("r719: 3-wire 1 MS/s SPI (ARR=59) holds TIM1/TIM16/TIM17 with UIF cleared and sync-starts all 3",
+                  rc0 == 0 && rc4 == 0 && rc5 == 0
+                  && pre_held == 1u && uif_clear == 1u
+                  && started == (uint8_t)((1u << 0) | (1u << 4) | (1u << 5))
+                  && post_cen == 1u);
+        }
     }
 
     /* ================= R671: the ten-row firmware round ================= */
@@ -2520,6 +2567,22 @@ int main(void)
               w64 == (uint64_t)total);
         check("r671 b2: and the loss is the part the ring could not hold",
               lost == (uint64_t)total - (uint64_t)ENF_ADC_RING);
+        check("b2: port records the 5 unobserved laps in ENF_STM32_AdcLapsSeen",
+              ENF_STM32_AdcLapsSeen() == 5u);
+        /* Verify hardware DMA Transfer-Complete ISR hook without double-counting
+         * when pos < prev_pos, and catching extra laps when pos >= prev_pos. */
+        ENF_STM32_OnAdcDmaTc(0);
+        ENF_STM32_OnAdcDmaTc(1);
+        ENF_STM32_OnAdcDmaTc(2);
+        ENF_STM32_OnAdcDmaTc(0);
+        ENF_STM32_OnAdcDmaTc(1);
+        ENF_STM32_OnAdcDmaTc(2);
+        stub_dma1_stream1.NDTR = ENF_ADC_RING - pos;
+        stub_dma1_stream4.NDTR = ENF_ADC_RING - pos;
+        stub_dma1_stream5.NDTR = ENF_ADC_RING - pos;
+        w64 = port->engine_status64(NULL, w64, &lost);
+        check("b2: hardware DMA TC hook adds 2 whole laps when cursor returned to same slot",
+              ENF_STM32_AdcLapsSeen() == 7u && w64 == (uint64_t)total + 2ull * (uint64_t)ENF_ADC_RING);
         port->engine_stop(NULL);
     }
 

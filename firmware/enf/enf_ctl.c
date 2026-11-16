@@ -633,6 +633,9 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         dev->overflow_evented = 0;
         dev->t0_us = dev->port->now_us(dev->port->ctx);
         dev->last_stats_us = dev->t0_us;
+        dev->adc_poll_last_us = dev->t0_us;
+        dev->adc_poll_gap_max_us = 0u;
+        dev->adc_stage_high_water = 0u;
         /* A-FW-04 (R661): the paced cursor is SESSION-SCOPED, like every
          * other counter above. STOP freezes it where it stood (nothing
          * here runs while streaming is 0); START re-bases it on this
@@ -1029,7 +1032,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         uint16_t words_read;
         uint16_t idx[ENF_LOGIC_BLOCK_MAX_PAIRS];
         uint16_t wrd[ENF_LOGIC_BLOCK_MAX_PAIRS];
-        static uint16_t words_scan[ENF_LOGIC_BLOCK_SCAN_MAX];
+        static uint16_t words_scan[ENF_LOGIC_BLOCK_SCAN_MAX] ENF_SECTION_RAM_D3;
         uint16_t pairs;
         uint32_t samples = 0u;
         uint32_t compacted = 1u;
@@ -1108,7 +1111,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         uint32_t dropped_samples = 0u;
         uint16_t idx[ENF_LOGIC_BLOCK_MAX_PAIRS];
         uint16_t wrd[ENF_LOGIC_BLOCK_MAX_PAIRS];
-        static uint16_t stream_scan[ENF_LOGIC_BLOCK_SCAN_MAX];
+        static uint16_t stream_scan[ENF_LOGIC_BLOCK_SCAN_MAX] ENF_SECTION_RAM_D3;
         uint16_t pairs;
         uint32_t samples = 0u;
         uint32_t compacted = 1u;
@@ -1386,7 +1389,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         uint16_t want = 64u;
         uint16_t words_read;
         uint32_t dropped_samples = 0u;
-        static uint16_t decode_scan[ENF_LOGIC_BLOCK_SCAN_MAX];
+        static uint16_t decode_scan[ENF_LOGIC_BLOCK_SCAN_MAX] ENF_SECTION_RAM_D3;
         static ENF_DecodeFrame decode_frames[ENF_DEC_READ_FRAMES];
         uint16_t have = 0u;
         uint16_t w;

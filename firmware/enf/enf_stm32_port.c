@@ -609,6 +609,24 @@ typedef struct {
 } enf_engine_t;
 
 static enf_engine_t enf_eng[3];
+/* B2: session-scoped unobserved-lap counter + optional DMA TC IRQ counters. */
+static uint32_t adc_laps_seen;
+static volatile uint32_t adc_tc_laps[3];
+
+void ENF_STM32_OnAdcDmaTc(int ch)
+{
+    if (ch >= 0 && ch < 3 && enf_eng[ch].running != 0u) {
+        if (adc_tc_laps[ch] != UINT32_MAX) {
+            adc_tc_laps[ch]++;
+        }
+    }
+}
+
+uint32_t ENF_STM32_AdcLapsSeen(void)
+{
+    return adc_laps_seen;
+}
+
 /* R185: 0u = Independent Per-ADC Pacers (TIM6/TIM8/TIM3); 1u = Synchronous
  * Shared TIM6_TRGO across ADC1+ADC2+ADC3 (0 ns inter-channel skew, freeing
  * TIM8 & TIM3 silicon timers; ENF_CMD_START selects 1u by default). */
@@ -1008,9 +1026,11 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
 
     arr = (ENF_TIM_CLK / rate) - 1u;        /* <= 65534 by the floor */
     adc_stage_on = (ENF_IN_SDRAM(adc_stage) || adc_stage_force != 0u) ? 1u : 0u;
+    adc_laps_seen = 0u;
     /* arm in index order — the arming lag this leaves between the rings
      * is the LAG the twin models; W = min(W_i) absorbs it honestly */
     for (i = 0; i < 3; i++) {
+        adc_tc_laps[i] = 0u;
         /* R671 (B2): the lap unwrap needs the pace and a time origin. */
         enf_eng[i].rate_hz = ENF_TIM_CLK / (arr + 1u);
         enf_eng[i].last_us = port_now_us(NULL);
@@ -1088,7 +1108,7 @@ static void port_engine_stop(void *ctx)
 static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                                      uint64_t *lost)
 {
-    uint64_t w_min = 0u, oldest_max = 0u;
+    uint64_t w_min = 0u, oldest_max = 0u, poll_max_laps = 0u;
     uint8_t any_running = 0;
     int i;
 
@@ -1123,6 +1143,22 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                 }
                 e->last_us = now;
             }
+            /* B2: fold any hardware DMA Transfer-Complete ISR laps without
+             * double-counting the single wrap already inside delta when
+             * pos < prev_pos. */
+            {
+                uint32_t tc = adc_tc_laps[i];
+                adc_tc_laps[i] = 0u;
+                if (tc != 0u) {
+                    uint64_t laps_tc = (pos >= e->prev_pos) ? (uint64_t)tc : (uint64_t)(tc - 1u);
+                    if (laps_tc > laps) {
+                        laps = laps_tc;
+                    }
+                }
+            }
+            if (laps > poll_max_laps) {
+                poll_max_laps = laps;
+            }
             if (delta != 0u || laps != 0u) {
                 adc_invalidate_span(enf_hw[i].ring, e->prev_pos,
                                     pos);   /* before ANY read (R243h) */
@@ -1150,6 +1186,10 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
         if (oldest > oldest_max) {
             oldest_max = oldest;            /* the fastest engine laps */
         }
+    }
+    if (poll_max_laps != 0u) {
+        uint64_t total_laps = (uint64_t)adc_laps_seen + poll_max_laps;
+        adc_laps_seen = (total_laps > UINT32_MAX) ? UINT32_MAX : (uint32_t)total_laps;
     }
     /* the lap law, once — and only while the engines RUN: frozen finals
      * (post-STOP) never re-report a loss the live pass already counted */
@@ -1499,11 +1539,13 @@ static PatSlot pat_slots[PAT_POOL];
 static uint8_t la_running;
 static DMA_Stream_TypeDef *la_stream_h;
 static DMA_Stream_TypeDef *la_stream_d;
-/* R166: 64 KB of pattern tables leave RAM_D1 for the SDRAM SECTION (his
- * order: the section, never a pointer). DMA reads these tables; the
- * CPU writes them and CLEANS the used span at apply (line ~1240) — the
- * same cache law as before, the bytes simply live further away now. */
-static uint32_t pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_SDRAM;
+/* R719: 64 KB pattern tables sit in internal zero-wait-state RAM_D1 AXI SRAM
+ * (.dma_buffer_d1, 240 MHz) instead of 120 MHz 16-bit external FMC SDRAM:
+ * at >= 1 MS/s SPI (4 MHz DMA2 word rate = 250 ns), 3 concurrent SDRAM
+ * streams hit Bank-0 row misses (~105 ns each), starving DMA2_Stream2 (CS)
+ * by ~40-50 us behind Stream0 (SCLK) and Stream1 (MOSI). DMA2 cleans/reads
+ * RAM_D1 with the same D-cache clean law at apply and zero FMC contention. */
+static uint32_t pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_RAM_D1;
 ENF_STATIC_ASSERT(sizeof(pat_buf) == ENF_PAT_POOL_BYTES,
                   pat_pool_is_the_ledgers_64k);
 static DMA_Stream_TypeDef *const pat_streams[PAT_POOL] = {
@@ -1670,10 +1712,15 @@ static int port_pwm_pattern_apply_ex(void *ctx, uint8_t output,
         hw->tim->CCMR2 |= (1u << (3u + 8u * (chIdx - 2u)));
     }
     /* deterministic start: active=T0 NOW (UG with the request still
-     * off consumes no DMA beat), preload peeking T1 */
+     * off consumes no DMA beat), preload peeking T1; clear UIF from
+     * the software UG so no stale update flag lingers when UDE arms. */
     hw->tim->DIER &= ~TIM_DIER_UDE;
     *ccr_reg = table[0];
     hw->tim->EGR = TIM_EGR_UG;
+    hw->tim->SR &= ~TIM_SR_UIF;
+    if (hold_start != 0u) {
+        hw->tim->CNT = 0u;
+    }
     *ccr_reg = table[1];
     if (repeat_count == 0u) {
         /* infinite loop: rotate-by-two buffer feeds T2..Tn-1,T0,T1 cyclically */
@@ -1768,13 +1815,16 @@ static uint8_t port_pwm_pattern_sync_start(void *ctx, uint8_t output_mask)
                 }
             }
             if (!seen && tim_count < PAT_POOL) {
+                t->CR1 &= ~TIM_CR1_CEN;
                 t->CNT = 0u;
+                t->SR &= ~TIM_SR_UIF;
                 tims[tim_count++] = t;
             }
             s->held = 0u;
             started_mask |= (uint8_t)(1u << s->output_idx);
         }
     }
+    __DSB();
     /* back-to-back register writes: starts 2-wire/3-wire timers within a
      * handful of 480 MHz core cycles (< 10 ns inter-wire phase skew). */
     for (k = 0; k < tim_count; k++) {
@@ -2728,6 +2778,10 @@ static void dac_diag_line(void)
                      : "within budget: the board was NOT starved; hunt elsewhere");
         }
     }
+    ENF_DIAG("DBG adc: worst poll gap %lu us, laps %lu, stage high-water %lu\n",
+             (unsigned long)ENF_DeviceInstance.adc_poll_gap_max_us,
+             (unsigned long)ENF_STM32_AdcLapsSeen(),
+             (unsigned long)ENF_DeviceInstance.adc_stage_high_water);
 }
 
 /* ---- the port ------------------------------------------------------------ */
@@ -2798,10 +2852,12 @@ static void port_fft_poll(void *ctx, ENF_Device *dev)
 /* ONE pool, two views: the H record always starts at 0, the D record follows
  * the half the caller may use — so a two-group capture never exceeds the
  * budget and a one-group capture may use the whole thing. */
-/* R166: 96 KB of record leaves RAM_D1 for the SDRAM SECTION. The DMA
- * WRITES this pool and the CPU reads it after an invalidate (line
- * ~2414) — the bytes moved, the cache law did not. */
-static uint16_t la_pool[LA_POOL_BYTES / 2u] ENF_SECTION_SDRAM;
+/* R718: 96 KB LA DMA2 ring moves out of slow SDRAM into upper RAM_D2
+ * (0x30024000..0x30047FFF, above ETH/lwIP/ENF_ADC_RING_PTR1..3), or
+ * falls back safely to RAM_D1 if .ram_d2_la is absent in the .ld.
+ * DMA2 cannot access DTCMRAM, and la_dcache_invalidate_span stays in
+ * place so both cached RAM_D1 fallback and non-cacheable RAM_D2 work. */
+static uint16_t la_pool[LA_POOL_BYTES / 2u] ENF_SECTION_RAM_D2_LA;
 ENF_STATIC_ASSERT(sizeof(la_pool) == LA_POOL_BYTES,
                   the_record_pool_is_the_ledgers_96k);
 #define la_buf_h    (la_pool)
@@ -2868,75 +2924,98 @@ static void la_dcache_invalidate_span(const void *ptr, uint32_t bytes)
  * The verdict prints once, at ENF_STM32_Init, in the same DBG idiom as the
  * CRC self-check above. It is a boot fact, not a promise.
  */
+#define LA_RLE_Q_CAP   65536u
+#define LA_RLE_Q_MASK  (LA_RLE_Q_CAP - 1u)
+#define LA_RLE_Q_BYTES (LA_RLE_Q_CAP * 4u)
+/* R718: CPU-only RLE queue (256 KiB) moved out of 90 MHz CAS-3 SDRAM into
+ * 240 MHz 64-bit cached RAM_D1 (.bss) — eliminates the 3 SDRAM accesses per
+ * sample that throttled captures above 5 MS/s. */
+static uint16_t la_rle_word[LA_RLE_Q_CAP] __attribute__((aligned(32)));
+static uint16_t la_rle_run[LA_RLE_Q_CAP]  __attribute__((aligned(32)));
+
 #if defined(__GNUC__) || defined(__clang__)
-extern char _ssdram __attribute__((weak));   /* the .ld fragment's start */
+extern char _ssdram    __attribute__((weak));   /* the .ld fragment's start */
+extern char _sram_d2_la __attribute__((weak));  /* enf_ram_d2_la.ld start */
 #endif
 
 static void la_pool_probe(void)
 {
     uint32_t pool_at = (uint32_t)(uintptr_t)la_pool;
+    uint32_t rlew_at = (uint32_t)(uintptr_t)la_rle_word;
+    uint32_t rler_at = (uint32_t)(uintptr_t)la_rle_run;
+    uint32_t adc_at  = (uint32_t)(uintptr_t)adc_stage;
     uint32_t pat_at  = (uint32_t)(uintptr_t)pat_buf;
-    int pool_here = ENF_IN_SDRAM(la_pool) ? 1 : 0;
-    int pat_here  = ENF_IN_SDRAM(pat_buf) ? 1 : 0;
+    uint32_t awg_at  = (uint32_t)(uintptr_t)awg_dma_buf;
+    int adc_here = ENF_IN_SDRAM(adc_stage) ? 1 : 0;
+    int pat_d1   = ENF_IN_RAM_D1(pat_buf) ? 1 : 0;
+    int pat_sd   = ENF_IN_SDRAM(pat_buf) ? 1 : 0;
+    int awg_here = ENF_IN_SDRAM(awg_dma_buf) ? 1 : 0;
+    int pool_d2  = ENF_IN_RAM_D2_LA(la_pool) ? 1 : 0;
+    int pool_bad = (ENF_IN_SDRAM(la_pool) || ENF_IN_RAM_D2_RESERVED(la_pool)) ? 1 : 0;
+    int rle_sram = (!ENF_IN_SDRAM(la_rle_word) && !ENF_IN_SDRAM(la_rle_run)) ? 1 : 0;
     int linked = 0;
+    int linked_d2 = 0;
 
 #if defined(__GNUC__) || defined(__clang__)
     linked = ((const void *)&_ssdram != (const void *)0) ? 1 : 0;
+    linked_d2 = ((const void *)&_sram_d2_la != (const void *)0) ? 1 : 0;
 #endif
+
+    printf("DBG mem: LA pool @%08lX (%s%s), RLE @%08lX/%08lX (%s), pat @%08lX (%s)\r\n",
+           (unsigned long)pool_at,
+           pool_bad ? "COLLISION!" : (pool_d2 ? "RAM_D2_LA" : "RAM_D1"),
+           (!pool_d2 && !linked_d2) ? " - paste enf_ram_d2_la.ld for +96 KB D1" : "",
+           (unsigned long)rlew_at, (unsigned long)rler_at,
+           rle_sram ? "RAM_D1" : "SDRAM!",
+           (unsigned long)pat_at,
+           pat_d1 ? "RAM_D1" : (pat_sd ? "SDRAM!" : "OTHER"));
 
     /* the probe runs at ENF_STM32_Init, i.e. AFTER the Cube's own MX_FMC /
      * MX_SDRAM init (main.c) — writing into an uninitialised bank would be a
-     * bus fault, which is loud, never silent. */
-    if (pool_here && pat_here) {
+     * bus fault, which is loud, never silent. adc_stage is scratch until START;
+     * pat_buf is never written here. */
+    if (adc_here && awg_here) {
         uint32_t offs[3];
         uint16_t want[3] = { 0xA55Au, 0x5AA5u, 0xC33Cu };
         int ok = 1;
         uint32_t k;
-        /* every probe word sits at a 32-byte boundary INSIDE the pool, so a
-         * cache-line maintenance call never reaches into a neighbour (the
-         * pattern tables follow the pool; discarding their lines here would
-         * be rude even at boot) */
-        offs[0] = 0u;                       /* the first sample */
-        offs[1] = LA_PORT_SAMPLES2;         /* the two-group boundary */
-        offs[2] = (uint32_t)(LA_POOL_BYTES / 2u) - 16u;   /* the last line */
+        offs[0] = 0u;
+        offs[1] = ENF_ADC_STAGE_RING / 2u;
+        offs[2] = ENF_ADC_STAGE_RING - 16u;
         for (k = 0u; k < 3u; k++) {
-            la_pool[offs[k]] = want[k];
+            adc_stage[0][offs[k]] = want[k];
         }
-        /* the CPU wrote: clean them out to the chip, and drop the lines so
-         * the read-back comes from SDRAM and not from the D-cache */
         for (k = 0u; k < 3u; k++) {
-            SCB_CleanInvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&la_pool[offs[k]],
+            SCB_CleanInvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&adc_stage[0][offs[k]],
                                               32);
         }
         for (k = 0u; k < 3u; k++) {
-            if (la_pool[offs[k]] != want[k]) {
+            if (adc_stage[0][offs[k]] != want[k]) {
                 ok = 0;
             }
         }
-        /* leave the record clean: the pool is scratch, but a captured record
-         * must never inherit a probe word */
         for (k = 0u; k < 3u; k++) {
-            la_pool[offs[k]] = 0u;
+            adc_stage[0][offs[k]] = 0u;
         }
-        SCB_CleanInvalidateDCache_by_Addr((uint32_t *)(uintptr_t)la_pool, 32);
-        printf("DBG mem: record pool @%08lX + pattern tables @%08lX  = SDRAM "
-               "(+%lu KB out of RAM_D1)  write/read %s\r\n",
-               (unsigned long)pool_at, (unsigned long)pat_at,
-               (unsigned long)((LA_POOL_BYTES + ENF_PAT_POOL_BYTES) / 1024u),
+        SCB_CleanInvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&adc_stage[0][0], 32);
+        printf("DBG mem: adc_stage @%08lX + awg @%08lX = SDRAM "
+               "(%lu KB)  write/read %s\r\n",
+               (unsigned long)adc_at, (unsigned long)awg_at,
+               (unsigned long)(ENF_SDRAM_TENANTS_BYTES / 1024u),
                ok ? "OK" : "MISMATCH - the FMC bus or its init is the suspect");
         return;
     }
 
     /* the honest fallback: name what happened and what to paste */
-    printf("DBG mem: %s - record pool @%08lX (%s), pattern tables @%08lX (%s)\r\n",
+    printf("DBG mem: %s - adc_stage @%08lX (%s), awg @%08lX (%s)\r\n",
            linked ? "the .ld has .sdram but the buffers landed outside it"
                   : "no .sdram in the linker script (paste firmware/enf/enf_sdram.ld)",
-           (unsigned long)pool_at, pool_here ? "SDRAM" : "RAM_D1",
-           (unsigned long)pat_at, pat_here ? "SDRAM" : "RAM_D1");
+           (unsigned long)adc_at, adc_here ? "SDRAM" : "RAM_D1",
+           (unsigned long)awg_at, awg_here ? "SDRAM" : "RAM_D1");
     printf("DBG mem: %lu KB still counted against RAM_D1 - the budget on the "
            "PC side is unaffected (the depth is the same), only where the "
            "bytes live\r\n",
-           (unsigned long)((LA_POOL_BYTES + ENF_PAT_POOL_BYTES) / 1024u));
+           (unsigned long)(ENF_SDRAM_TENANTS_BYTES / 1024u));
 }
 
 /* R671 (R-07): this refusal used to be UNREACHABLE and therefore was not
@@ -3054,9 +3133,6 @@ static uint64_t la_stream_last_us;
 /* R186: 256 KB SDRAM RLE staging queue (65,536 entries x 4 B) fed from
  * Hardware Double-Buffer DMA. Bounded storage absorbs bursts, not unlimited
  * backpressure. Gap markers keep queued pre-gap runs separate from later data. */
-#define LA_RLE_Q_CAP   65536u
-#define LA_RLE_Q_MASK  (LA_RLE_Q_CAP - 1u)
-#define LA_RLE_Q_BYTES (LA_RLE_Q_CAP * 4u)
 /* R710 (v2-1 M-2): the pump's drain unit. One scratch chunk is one
  * copy-plus-push, and it is also the UNIT the ENF_PROF_LOGIC_PUMP
  * profile site counts -- see the unit law beside that site in enf.h.
@@ -3064,14 +3140,12 @@ static uint64_t la_stream_last_us;
  * denominator is a literal repeated three times is one edit away from
  * reporting cycles per sample that are not cycles per sample. */
 #define LA_PUMP_CHUNK_WORDS 512u
-static uint16_t la_rle_word[LA_RLE_Q_CAP] ENF_SECTION_SDRAM;
-static uint16_t la_rle_run[LA_RLE_Q_CAP]  ENF_SECTION_SDRAM;
-/* ---- B12 (R662): the bank's whole tenancy, bound to the real objects.
- * Every .sdram resident in this file appears below. If a pool is added,
- * grown or removed without updating ENF_SDRAM_TENANTS_BYTES in enf.h,
- * this stops compiling - which is the point. */
-ENF_STATIC_ASSERT(sizeof(adc_stage) + sizeof(la_rle_word) + sizeof(la_rle_run)
-                  + sizeof(la_pool) + sizeof(pat_buf) + sizeof(awg_dma_buf)
+/* ---- R719 / R718 / B12 (R662): the bank's whole tenancy, bound to the real
+ * objects. Every .sdram resident in this file appears below (pat_buf moved
+ * to internal RAM_D1 .dma_buffer_d1 in R719). If a pool is added, grown or
+ * removed without updating ENF_SDRAM_TENANTS_BYTES in enf.h, this stops
+ * compiling - which is the point. */
+ENF_STATIC_ASSERT(sizeof(adc_stage) + sizeof(awg_dma_buf)
                   == ENF_SDRAM_TENANTS_BYTES, sdram_tenancy_matches_objects);
 ENF_STATIC_ASSERT(ENF_SDRAM_TENANTS_BYTES < ENF_SDRAM_BYTES,
                   sdram_tenancy_fits_the_bank);
@@ -3098,7 +3172,7 @@ ENF_STATIC_ASSERT(ENF_SDRAM_BASE + ENF_SDRAM_BYTES > ENF_SDRAM_BASE
                   sdram_window_fits_the_sdne0_aperture);
 
 ENF_STATIC_ASSERT(sizeof(la_rle_word) + sizeof(la_rle_run) == LA_RLE_Q_BYTES,
-                  la_rle_q_is_256k_in_sdram);
+                  la_rle_q_is_256k_in_sram);
 #define LA_DIRECT_MAX_RATE 2000000u
 static uint32_t la_q_head;
 static uint32_t la_q_tail;

@@ -3737,12 +3737,13 @@ static int16_t r662_counting_sample_fn(uint8_t ch, uint32_t n,
 static void r662_b12_pool_tests(void)
 {
     /* ---- 1. the pool total, and what it means --------------------- */
-    check("R662 B12: the five .sdram pools total 816 KiB of a 32 MiB bank - "
-          "a single sum, asserted at compile time against the real objects, "
-          "where before there were five separate asserts and no total",
-          ENF_SDRAM_TENANTS_BYTES == 835584u
-          && ENF_SDRAM_FREE_BYTES == 32718848u
-          && ENF_SDRAM_TENANTS_BYTES * 40u < ENF_SDRAM_BYTES);
+    check("R719 / R718 / R662 B12: the remaining .sdram pools (adc_stage + "
+          "awg_dma_buf) total 400 KiB of a 32 MiB bank after LA + pat_buf moved to SRAM",
+          ENF_SDRAM_TENANTS_BYTES == 409600u
+          && ENF_SDRAM_FREE_BYTES == 33144832u
+          && ENF_SDRAM_TENANTS_BYTES * 80u < ENF_SDRAM_BYTES);
+    check("R718: FFT ceiling is N=4096 (LOG2=12) so arena+scratch+state fit 128K DTCMRAM",
+          ENF_FFT_MAX_LOG2 == 12u && ENF_FFT_MAX_N == 4096u);
 
     /* ---- 1b. R1 region 6 (R682e): the width, and what it buys ------
      *
@@ -9309,6 +9310,34 @@ int main(void)
         check("R694/M-3: a port with no quiesce hook still stops cleanly",
               ENF_LogicStop(&dev) == ENF_ST_OK && mock_quiesce_calls == 0);
         r688_port.logic_quiesce = NULL;
+    }
+
+    /* ---- B2: ADC poll-gap & stage-high-water telemetry ----------------- */
+    {
+        uint8_t acq_cfg[] = {
+            ENF_TAG_CHANNELS, 1u, 0x01u,
+            ENF_TAG_RATE,     4u, 0xA0u, 0x86u, 0x01u, 0x00u, /* 100 kHz */
+            ENF_TAG_RESOLUTION, 1u, 16u
+        };
+        dev_reset();
+        engine_attach_wide();
+        mock_now_us = 10000ull;
+        feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 250, acq_cfg, (uint16_t)sizeof(acq_cfg));
+        feed_cmd(ENF_CMD_START, 251, NULL, 0u);
+        ENF_Poll(&dev);
+        check("B2 telemetry: START resets ADC poll gap and stage high-water",
+              ENF_AdcPollGapMaxUs(&dev) == 0u && ENF_AdcStageHighWater(&dev) == 0u);
+        mock_now_us += 1500ull;
+        eng_w64_val = 150u;
+        ENF_Poll(&dev);
+        mock_now_us += 4200ull;
+        eng_w64_val = 570u;
+        ENF_Poll(&dev);
+        check("B2 telemetry: ENF_Poll tracks worst poll gap (us) and stage high-water",
+              ENF_AdcPollGapMaxUs(&dev) == 4200u && ENF_AdcStageHighWater(&dev) >= 150u);
+        feed_cmd(ENF_CMD_STOP, 252, NULL, 0u);
+        ENF_Poll(&dev);
+        engine_detach_wide();
     }
 
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);
