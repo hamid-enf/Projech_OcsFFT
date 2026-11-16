@@ -160,7 +160,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (391 files, 171,739 lines)
+### OcsFFT.Core (393 files, 171,926 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -377,6 +377,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/SweepPhaseOriginTests.cs | 75 | SweepPhaseOriginTests |
 | OcsFFT.Core/SelfTest/SwitchingPowerTests.cs | 78 | SwitchingPowerTests |
 | OcsFFT.Core/SelfTest/TouchstoneOnePortTests.cs | 126 | TouchstoneOnePortTests |
+| OcsFFT.Core/SelfTest/TriggerFeasibilityTests.cs | 35 | TriggerFeasibilityTests |
 | OcsFFT.Core/SelfTest/TriggeredDecimationTests.cs | 222 | TriggeredDecimationTests |
 | OcsFFT.Core/SelfTest/WelchPsdTests.cs | 268 | WelchPsdTests |
 | OcsFFT.Core/SelfTest/ZoneTriggerSafetyTests.cs | 190 | ZoneTriggerSafetyTests |
@@ -528,6 +529,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Signals/TimeAlignment.cs | 291 | TimeAlignment, TimeOriginRelation |
 | OcsFFT.Core/Signals/TouchstoneOnePort.cs | 135 | ImpedanceSweepOrigin, OnePortReflection, TouchstoneOnePort |
 | OcsFFT.Core/Signals/TriggerCombo.cs | 1,157 | EventCountTrigger, SequenceTrigger, WaveformRuleStream, ZoneCondition, ZoneTrigger |
+| OcsFFT.Core/Signals/TriggerFeasibility.cs | 152 | TriggerFeasibility |
 | OcsFFT.Core/Signals/TriggerProof.cs | 314 | TriggerProof, TriggerProofCase |
 | OcsFFT.Core/Signals/TriggeredAcquisition.cs | 665 | TriggeredAcquisition, TriggeredCaptureResult |
 | OcsFFT.Core/Signals/TriggeredDecimation.cs | 174 | TriggeredDecimation, TriggeredDecimationPlan |

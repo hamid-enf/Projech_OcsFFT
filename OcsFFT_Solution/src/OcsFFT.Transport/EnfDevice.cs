@@ -1163,10 +1163,10 @@ namespace Enf.OcsFFT.Transport
             if (problem != null) throw new ArgumentException(problem);
 
             if (!EnfStreamLimits.FitsLinkBudget(
-                    request.Channels[0].SampleRateHz, request.Channels.Count, transferMode, decimK))
+                    request.SampleRateHz, request.Channels.Count, transferMode, decimK))
             {
                 long bps = EnfStreamLimits.StreamAggregateBytesPerSecond(
-                    request.Channels[0].SampleRateHz, request.Channels.Count, transferMode, decimK);
+                    request.SampleRateHz, request.Channels.Count, transferMode, decimK);
                 throw new ArgumentException(
                     "Aggregate wire throughput (" + bps.ToString(System.Globalization.CultureInfo.InvariantCulture)
                     + " B/s across " + request.Channels.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)

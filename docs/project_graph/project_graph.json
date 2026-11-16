@@ -6,14 +6,14 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 620,
-      "text_files": 612,
-      "lines": 310603,
+      "files": 622,
+      "text_files": 614,
+      "lines": 310790,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 547
+          "files": 549
         },
         {
           "ext": "xaml",
@@ -40,9 +40,9 @@
     {
       "id": "firmware",
       "label": "Embedded firmware (C99)",
-      "files": 45,
-      "text_files": 43,
-      "lines": 33181,
+      "files": 46,
+      "text_files": 44,
+      "lines": 33386,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -55,7 +55,7 @@
         },
         {
           "ext": "ld",
-          "files": 6
+          "files": 7
         },
         {
           "ext": "md",
@@ -1605,8 +1605,8 @@
           "System.Web.Extensions"
         ],
         "binary_references": [],
-        "cs_files": 391,
-        "cs_lines": 171739,
+        "cs_files": 393,
+        "cs_lines": 171926,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -1631,7 +1631,7 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 932,
+          "class": 934,
           "enum": 93,
           "interface": 14,
           "struct": 23
@@ -3737,6 +3737,14 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/TriggerFeasibilityTests.cs",
+            "lines": 35,
+            "namespace": "Enf.OcsFFT.Core",
+            "public_types": [
+              "TriggerFeasibilityTests"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/TriggeredDecimationTests.cs",
             "lines": 222,
             "namespace": "Enf.OcsFFT.Core",
@@ -5179,6 +5187,14 @@
               "WaveformRuleStream",
               "ZoneCondition",
               "ZoneTrigger"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Signals/TriggerFeasibility.cs",
+            "lines": 152,
+            "namespace": "Enf.OcsFFT.Core.Signals",
+            "public_types": [
+              "TriggerFeasibility"
             ]
           },
           {
@@ -6676,6 +6692,62 @@
         "attrs": "rx",
         "origin": "0x08000000",
         "length": "2048K",
+        "declared_in": "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld"
+      },
+      {
+        "region": "DTCMRAM",
+        "attrs": "xrw",
+        "origin": "0x20000000",
+        "length": "128K",
+        "declared_in": "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld"
+      },
+      {
+        "region": "RAM_D1",
+        "attrs": "xrw",
+        "origin": "0x24000000",
+        "length": "512K",
+        "declared_in": "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld"
+      },
+      {
+        "region": "RAM_D2",
+        "attrs": "xrw",
+        "origin": "0x30000000",
+        "length": "144K",
+        "declared_in": "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld"
+      },
+      {
+        "region": "RAM_D2_LA",
+        "attrs": "xrw",
+        "origin": "0x30024000",
+        "length": "144K",
+        "declared_in": "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld"
+      },
+      {
+        "region": "RAM_D3",
+        "attrs": "xrw",
+        "origin": "0x38000000",
+        "length": "64K",
+        "declared_in": "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld"
+      },
+      {
+        "region": "ITCMRAM",
+        "attrs": "xrw",
+        "origin": "0x00000000",
+        "length": "64K",
+        "declared_in": "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld"
+      },
+      {
+        "region": "SDRAM",
+        "attrs": "xrw",
+        "origin": "0xC0000000",
+        "length": "32768K",
+        "declared_in": "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld"
+      },
+      {
+        "region": "FLASH",
+        "attrs": "rx",
+        "origin": "0x08000000",
+        "length": "2048K",
         "declared_in": "firmware/enf/reference/LinkerScript_H743_owner.ld"
       },
       {
@@ -6722,6 +6794,7 @@
       }
     ],
     "linker_fragments": [
+      "firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld",
       "firmware/enf/enf_dtcm.ld",
       "firmware/enf/enf_itcm.ld",
       "firmware/enf/enf_ram_d2_la.ld",
@@ -8342,8 +8415,15 @@
         "id": "hw.mem.ram_d2",
         "kind": "memory",
         "label": "RAM_D2",
-        "length": "288K",
+        "length": "144K",
         "origin": "0x30000000"
+      },
+      {
+        "id": "hw.mem.ram_d2_la",
+        "kind": "memory",
+        "label": "RAM_D2_LA",
+        "length": "144K",
+        "origin": "0x30024000"
       },
       {
         "id": "hw.mem.ram_d3",
@@ -8722,8 +8802,8 @@
         "id": "asm.OcsFFT.Core",
         "kind": "assembly",
         "label": "OcsFFT.Core",
-        "cs_files": 391,
-        "cs_lines": 171739,
+        "cs_files": 393,
+        "cs_lines": 171926,
         "lang_version": [
           "7.3"
         ],
@@ -8901,17 +8981,17 @@
         "id": "sub.OcsFFT.Core.SelfTest",
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
-        "files": 85,
-        "lines": 62005,
-        "public_types": 256
+        "files": 86,
+        "lines": 62040,
+        "public_types": 257
       },
       {
         "id": "sub.OcsFFT.Core.Signals",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Signals",
-        "files": 153,
-        "lines": 60618,
-        "public_types": 392
+        "files": 154,
+        "lines": 60770,
+        "public_types": 393
       },
       {
         "id": "sub.OcsFFT.Core.Streams",
@@ -9262,6 +9342,12 @@
       {
         "from": "hw.mcu",
         "to": "hw.mem.ram_d2",
+        "kind": "addresses",
+        "note": ""
+      },
+      {
+        "from": "hw.mcu",
+        "to": "hw.mem.ram_d2_la",
         "kind": "addresses",
         "note": ""
       },
@@ -9922,9 +10008,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3466,
-    "nodes": 129,
-    "edges": 146
+    "tracked_files": 3469,
+    "nodes": 130,
+    "edges": 147
   },
-  "content_hash": "6d01a0dcedc67adfc034cf18179fa32743ec557a8e39e981c8767fe553a77163"
+  "content_hash": "5d7f843e48e7cb553ade29ee00e22c22bb4f7d266ddbf1c92d50690c26ede276"
 }
