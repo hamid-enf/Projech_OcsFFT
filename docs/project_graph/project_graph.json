@@ -42,7 +42,7 @@
       "label": "Embedded firmware (C99)",
       "files": 46,
       "text_files": 44,
-      "lines": 33386,
+      "lines": 33405,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -144,7 +144,7 @@
       "label": "Verification tooling (Python + probes)",
       "files": 1439,
       "text_files": 1438,
-      "lines": 332360,
+      "lines": 332373,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -10013,5 +10013,5 @@
     "nodes": 130,
     "edges": 147
   },
-  "content_hash": "96830cf6586053c1a39a5d30d2b11aea51b6f843e5db59708a9a76819a09e0d2"
+  "content_hash": "579572915516fd980078feee7d510990a5cd8058bb212348ccad5e74ffdde42f"
 }

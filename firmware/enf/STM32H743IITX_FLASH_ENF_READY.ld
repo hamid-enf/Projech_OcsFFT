@@ -158,6 +158,25 @@ SECTIONS
     _eram_d3 = .;
   } >RAM_D3
 
+  /* ETH / lwIP coherent-DMA descriptors and RX pool (must live in non-cacheable RAM_D2, NEVER cached RAM_D1) */
+  .RxDecripSection (NOLOAD) : {
+    . = ALIGN(32);
+    *(.RxDecripSection)
+    . = ALIGN(32);
+  } >RAM_D2
+
+  .TxDecripSection (NOLOAD) : {
+    . = ALIGN(32);
+    *(.TxDecripSection)
+    . = ALIGN(32);
+  } >RAM_D2
+
+  .Rx_PoolSection (NOLOAD) : {
+    . = ALIGN(32);
+    *(.Rx_PoolSection)
+    . = ALIGN(32);
+  } >RAM_D2
+
   /* RAM_D2_LA above ETH/lwIP/ADC fixed allocations (R718; 96 KB LA DMA2 pool) */
   .ram_d2_la (NOLOAD) : {
     . = ALIGN(32);

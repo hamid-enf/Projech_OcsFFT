@@ -289,6 +289,19 @@ def main():
             if not noload:
                 err("   %s should be (NOLOAD) scratch" % h)
 
+    # ---- ETH / lwIP descriptors & RX pool (must live in non-cacheable RAM_D2) ----
+    if "RAM_D2" in mem:
+        for eth_sec in (".RxDecripSection", ".TxDecripSection", ".Rx_PoolSection"):
+            if eth_sec not in secs:
+                err("missing '%s' (>RAM_D2) - GNU ld drops ETH/lwIP DMA buffers "
+                    "into cached RAM_D1 (pool=0x24xxxxxx), breaking Ethernet/UDP!" % eth_sec)
+            else:
+                _, eth_region, _, _, _ = secs[eth_sec]
+                if eth_region != "RAM_D2":
+                    err("%s is >%s, expected >RAM_D2 (non-cacheable MPU region)" % (eth_sec, eth_region))
+                else:
+                    print("  OK  %-18s -> >RAM_D2" % eth_sec)
+
     # ---- ITCM: the copy loop, and why the view says 0 % -----------------
     print()
     print("-- ITCM --")
