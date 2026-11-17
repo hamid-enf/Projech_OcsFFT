@@ -129,7 +129,10 @@ namespace Enf.OcsFFT.App.Views
             if (_audBufL != null && _audBufL.Length >= 256) return;
 
             int srcIdx = AudSrcCombo != null ? Math.Max(0, AudSrcCombo.SelectedIndex) : 0;
-            int n = (int)Math.Round(fs * 1.2);
+            int rawN = (int)Math.Round(fs * 1.2);
+            int n = 1024;
+            while ((n << 1) <= rawN) n <<= 1;
+            if (n < 65536 && rawN >= 48000) n = 65536; // clean 2^16 studio block (~1.365 s @ 48 kHz)
             var left = new double[n];
             var right = new double[n];
             var rng = new Random(2026);
@@ -222,7 +225,15 @@ namespace Enf.OcsFFT.App.Views
             if (!(mainsHz > 10.0 && mainsHz < 450.0)) mainsHz = 50.0;
 
             double fMax = Math.Min(20000.0, _audBufFs * 0.45);
-            _audOctResult = OctaveAnalysis.Analyze(_audBufL, _audBufFs, 20.0, fMax, frac, wt);
+            int octLen = 64;
+            while ((octLen << 1) <= _audBufL.Length && (octLen << 1) <= 65536) octLen <<= 1;
+            double[] octBuf = _audBufL;
+            if (octLen != _audBufL.Length)
+            {
+                octBuf = new double[octLen];
+                Array.Copy(_audBufL, 0, octBuf, 0, octLen);
+            }
+            _audOctResult = OctaveAnalysis.Analyze(octBuf, _audBufFs, 20.0, fMax, frac, wt);
             _audSigMetrics = AudioLabEngine.AnalyzeSignalMetrics(_audBufL, _audBufFs, 1.0);
             _audExtDiag = AudioLabAdvancedEngine.AnalyzeExtendedDiagnostics(_audBufL, _audBufFs, mainsHz, splCal);
             _audLufsResult = (_audBufR != null && _audBufR.Length == _audBufL.Length)
@@ -281,7 +292,9 @@ namespace Enf.OcsFFT.App.Views
 
             double totalP = _audOctResult.TotalInBandRms * _audOctResult.TotalInBandRms
                           + _audOctResult.OutOfBandRms * _audOctResult.OutOfBandRms;
-            double sigP = _audSigMetrics.RmsLinear * _audSigMetrics.RmsLinear;
+            double sigP = 0.0;
+            for (int i = 0; i < octBuf.Length; i++) sigP += octBuf[i] * octBuf[i];
+            sigP /= octBuf.Length;
             double parsevalErrPct = sigP > 1e-18 ? 100.0 * Math.Abs(totalP - sigP) / sigP : 0.0;
 
             var sb = new StringBuilder();
