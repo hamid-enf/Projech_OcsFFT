@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 675,
       "text_files": 667,
-      "lines": 327829,
+      "lines": 328374,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -307,9 +307,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 79,
-        "cs_lines": 85992,
+        "cs_lines": 86513,
         "xaml_files": 49,
-        "xaml_lines": 12524,
+        "xaml_lines": 12548,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -488,7 +488,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs",
-            "lines": 1655,
+            "lines": 1667,
             "namespace": "Enf.OcsFFT.App.Services",
             "public_types": [
               "ScopeTapChannel",
@@ -735,7 +735,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs",
-            "lines": 2662,
+            "lines": 3003,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "LabExpansionHubWindow"
@@ -743,7 +743,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LabPlayerWindow.xaml.cs",
-            "lines": 432,
+            "lines": 450,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "LabPlayerWindow"
@@ -759,7 +759,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
-            "lines": 11655,
+            "lines": 11686,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DecodeRowItem",
@@ -849,7 +849,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
-            "lines": 20974,
+            "lines": 21093,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "OscilloscopeWindow"
@@ -7955,7 +7955,7 @@
       "label": "AutoResumeMaxSamples",
       "value": "2000000",
       "unit": "samples",
-      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:10110",
+      "site": "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs:10111",
       "status": "ok",
       "governs": "a COUNT of samples - NOT the firmware's 2 MS/s rate switch"
     },
@@ -9290,7 +9290,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 79,
-        "cs_lines": 85992,
+        "cs_lines": 86513,
         "lang_version": [
           "7.3"
         ],
@@ -9621,7 +9621,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Services",
         "files": 10,
-        "lines": 3767,
+        "lines": 3779,
         "public_types": 20
       },
       {
@@ -9629,7 +9629,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 53,
-        "lines": 76037,
+        "lines": 76546,
         "public_types": 61
       },
       {
@@ -10645,5 +10645,5 @@
     "nodes": 137,
     "edges": 154
   },
-  "content_hash": "477dbf9580c8d330a686f09da4131389eba594c723085e378953b3f1a3b041ab"
+  "content_hash": "e3f45ee827badda22f21b836987b21c5cb12b55f326bef076674c7c3f31bc46c"
 }

@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (79 files, 85,992 lines)
+### OcsFFT.App (79 files, 86,513 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -35,7 +35,7 @@ here it is not tracked by git.
 | OcsFFT.App/Services/FirewallGate.cs | 222 | FirewallGate |
 | OcsFFT.App/Services/FirewallHelper.cs | 102 | FirewallHelper |
 | OcsFFT.App/Services/HardwareSweepRunner.cs | 207 | HardwareSweepCapture, HardwareSweepRunner |
-| OcsFFT.App/Services/ScopeTapHub.cs | 1,655 | ScopeTapChannel, ScopeTapHub, ScopeTapLockReport, ScopeTapProducer, ScopeTapRunHeader, Tap |
+| OcsFFT.App/Services/ScopeTapHub.cs | 1,667 | ScopeTapChannel, ScopeTapHub, ScopeTapLockReport, ScopeTapProducer, ScopeTapRunHeader, Tap |
 | OcsFFT.App/Services/SequenceWire.cs | 142 | SequenceWire, SequenceWireHost |
 | OcsFFT.App/Services/SerialService.cs | 441 | ConnectionState, SerialService |
 | OcsFFT.App/Services/SerialTapHub.cs | 65 | SerialTapHub |
@@ -64,10 +64,10 @@ here it is not tracked by git.
 | OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 262 | FilterDesignerWindow |
 | OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 304 | FraAnalyzerWindow |
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 476 | ImpedanceAnalyzerWindow |
-| OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | 2,662 | LabExpansionHubWindow |
-| OcsFFT.App/Views/LabPlayerWindow.xaml.cs | 432 | LabPlayerWindow |
+| OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | 3,003 | LabExpansionHubWindow |
+| OcsFFT.App/Views/LabPlayerWindow.xaml.cs | 450 | LabPlayerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 57 | LogicAnalyzerWindow |
-| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 11,655 | DecodeRowItem, LogicAnalyzerWindow |
+| OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 11,686 | DecodeRowItem, LogicAnalyzerWindow |
 | OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | 2,536 | MeasurementSuiteWindow |
 | OcsFFT.App/Views/MixedSignalWindow.NativeTime.cs | 100 | MixedSignalWindow |
 | OcsFFT.App/Views/MixedSignalWindow.xaml.cs | 3,893 | MixedSignalWindow |
@@ -78,7 +78,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/NativeFilterPreviewWindow.cs | 249 | NativeFilterPreviewSource, NativeFilterPreviewWindow |
 | OcsFFT.App/Views/NativeSpectrumPreviewWindow.cs | 93 | NativeSpectrumPreviewWindow |
 | OcsFFT.App/Views/NativeTimePreviewWindow.cs | 132 | NativeTimePreviewWindow |
-| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 20,974 | OscilloscopeWindow |
+| OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | 21,093 | OscilloscopeWindow |
 | OcsFFT.App/Views/PatternOutWindow.xaml.cs | 424 | PatternOutWindow |
 | OcsFFT.App/Views/PolyPhaseAnalyzerWindow.xaml.cs | 292 | PolyPhaseAnalyzerWindow |
 | OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs | 891 | PowerAnalyzerWindow |

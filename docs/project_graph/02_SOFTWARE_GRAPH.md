@@ -12,7 +12,7 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 79 | 85,992 | 49 | 89 |
+| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 79 | 86,513 | 49 | 89 |
 | OcsFFT.Charting | Library | net10.0-windows, net472 | 7.3 | 16 | 16,358 | 7 | 23 |
 | OcsFFT.Charting.Native | Library | net10.0-windows, net472 | 7.3 | 41 | 11,378 | 0 | 102 |
 | OcsFFT.Core | Library | net10.0, net472 | 7.3 | 443 | 185,090 | 0 | 1222 |
@@ -84,8 +84,8 @@ One row per source folder, so a change can be located before it is made.
 | Dialogs | 8 | 1,036 | 9 |
 | Robotics | 1 | 361 | 2 |
 | SelfTest | 1 | 1,915 | 1 |
-| Services | 10 | 3,767 | 20 |
-| Views | 53 | 76,037 | 61 |
+| Services | 10 | 3,779 | 20 |
+| Views | 53 | 76,546 | 61 |
 
 ### OcsFFT.Charting
 
@@ -158,8 +158,8 @@ defects hid longest.
 | Lines | File | Assembly |
 |---:|---|---|
 | 45,774 | OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs | OcsFFT.Core |
-| 20,974 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
-| 11,655 | OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | OcsFFT.App |
+| 21,093 | OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs | OcsFFT.App |
+| 11,686 | OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | OcsFFT.App |
 | 5,751 | OcsFFT_Solution/src/OcsFFT.Charting/Views/SimpleLineChart.xaml.cs | OcsFFT.Charting |
 | 5,144 | OcsFFT_Solution/src/OcsFFT.App/Views/FftAnalyzerWindow.xaml.cs | OcsFFT.App |
 | 4,695 | OcsFFT_Solution/src/OcsFFT.App/Views/SignalLabWindow.xaml.cs | OcsFFT.App |
@@ -168,9 +168,9 @@ defects hid longest.
 | 3,973 | OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoSignalPeeler.cs | OcsFFT.Core |
 | 3,907 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.cs | OcsFFT.Transport |
 | 3,893 | OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs | OcsFFT.App |
+| 3,003 | OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | OcsFFT.App |
 | 2,957 | OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs | OcsFFT.Transport |
 | 2,698 | OcsFFT_Solution/src/OcsFFT.Transport/EnfProtocol.cs | OcsFFT.Transport |
-| 2,662 | OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | OcsFFT.App |
 | 2,536 | OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs | OcsFFT.App |
 | 2,478 | OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs | OcsFFT.App |
 | 2,268 | OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.xaml.cs | OcsFFT.App |

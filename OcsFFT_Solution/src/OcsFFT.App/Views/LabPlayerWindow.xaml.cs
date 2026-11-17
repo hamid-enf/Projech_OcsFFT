@@ -81,7 +81,25 @@ namespace Enf.OcsFFT.App.Views
                 ? "Lab Player — EXAM MODE (locked until you submit)"
                 : "Lab Player — course mode";
             LabNameText.Text = lab.Name;
-            LabDescText.Text = lab.Description;
+            string desc = lab.Description ?? "";
+            string gateNote = "";
+            bool gated = false;
+            if (lab.Capabilities != null)
+            {
+                Enf.OcsFFT.Transport.DeviceCapabilities caps =
+                    Services.ScopeTapHub.LiveBoard != null ? Services.ScopeTapHub.LiveBoard.Capabilities : null;
+                string gateReason;
+                if (!LabGating.Check(lab.Capabilities, caps, false, null, out gateReason))
+                {
+                    gated = true;
+                    gateNote = "  [LAB GATED (LX-04): " + gateReason + "]";
+                }
+            }
+            if (lab.SafetyProfile != null && lab.SafetyProfile.MandatoryWarnings != null && lab.SafetyProfile.MandatoryWarnings.Count > 0)
+            {
+                desc += "\nSAFETY (LX-07): " + string.Join(" | ", lab.SafetyProfile.MandatoryWarnings);
+            }
+            LabDescText.Text = desc;
             StepList.Items.Clear();
             for (int i = 0; i < lab.Steps.Count; i++)
             {
@@ -95,8 +113,8 @@ namespace Enf.OcsFFT.App.Views
             }
             SetStatus("Lab loaded - " + lab.Steps.Count + " step(s). Work through them, "
                 + "then Submit answers."
-                + (lab.Exam ? "  EXAM MODE: the window stays open until you submit."
-                            : ""), lab.Exam ? FailBrush : PassBrush);
+                + (lab.Exam ? "  EXAM MODE: the window stays open until you submit." : "")
+                + gateNote, (lab.Exam || gated) ? FailBrush : PassBrush);
             _index = -1;
             SelectStep(0);
         }

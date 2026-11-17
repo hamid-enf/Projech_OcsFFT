@@ -616,6 +616,7 @@ namespace Enf.OcsFFT.App.Views
                 DecoderCombo.Items.Add(decoder.Name);
             }
 
+            Enf.OcsFFT.Core.Health.CrossWindowEventBus.NavigationRequested += OnCrossWindowNavigate;
             Closed += OnAnalyzerClosed;   // R159: the last capture survives the window
             RestoreLastSession();         // R159: and comes back on the next open
 
@@ -10120,8 +10121,38 @@ namespace Enf.OcsFFT.App.Views
         /// until after the constructor's build banner overwrites HintText.</summary>
         private string _pendingSkippedSessionNote;
 
+        private void OnCrossWindowNavigate(Enf.OcsFFT.Core.Health.NavigationRequest req)
+        {
+            if (req == null) return;
+            Dispatcher.BeginInvoke((Action)(() =>
+            {
+                try
+                {
+                    if (_capture != null && _capture.SampleRateHz > 0)
+                    {
+                        double span = _capture.SampleCount / _capture.SampleRateHz;
+                        double tCenter = req.TimeSeconds.HasValue
+                            ? req.TimeSeconds.Value
+                            : (req.SampleIndex / _capture.SampleRateHz);
+                        double from, to;
+                        if (!LaneChart.TryGetViewWindow(out from, out to)) { from = 0; to = span; }
+                        double window = Math.Max(span * 1e-6, to - from);
+                        double left = Math.Max(0.0, Math.Min(Math.Max(0.0, span - window), tCenter - 0.5 * window));
+                        LaneChart.SetViewWindow(left, left + window, false);
+                        SyncRecordNavigator();
+                        UpdateWindowStats();
+                    }
+                    if (HintText != null)
+                        HintText.Text = "CrossWindow Navigate (" + req.SourceWindow + "): sample=" + req.SampleIndex
+                            + (string.IsNullOrEmpty(req.Reason) ? "" : (" — " + req.Reason));
+                }
+                catch { }
+            }));
+        }
+
         private void OnAnalyzerClosed(object sender, EventArgs e)
         {
+            Enf.OcsFFT.Core.Health.CrossWindowEventBus.NavigationRequested -= OnCrossWindowNavigate;
             _analyzerClosed = true;
             _boardMonitorTimer.Stop();
             _boardMonitorTimer.Tick -= OnBoardMonitorTick;

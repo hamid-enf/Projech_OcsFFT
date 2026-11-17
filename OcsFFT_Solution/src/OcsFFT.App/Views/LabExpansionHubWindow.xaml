@@ -69,7 +69,25 @@
                                     <Button Content="Current, Inrush &amp; Battery DCIR (LX-10)" MinHeight="27" Click="OnRunCurrentHealth" Margin="0,0,0,5" />
                                     <Button Content="Diode / Zener I-V Curve Tracer (LX-11.2)" MinHeight="27" Click="OnRunDiodeTracer" Margin="0,0,0,5" />
                                     <Button Content="Regulator Startup, Ripple &amp; PSRR (LX-11.3)" MinHeight="27" Click="OnRunRegulatorLab" Margin="0,0,0,5" />
-                                    <Button Content="Impedance Sweep &amp; RLC Fit (LX-11.1)" MinHeight="27" Click="OnRunImpedanceFit" />
+                                    <Button Content="Impedance Sweep &amp; RLC Fit (LX-11.1)" MinHeight="27" Click="OnRunImpedanceFit" Margin="0,0,0,5" />
+                                    <Grid Margin="0,0,0,5">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="5" />
+                                            <ColumnDefinition Width="108" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button Grid.Column="0" Content="CAN Bus Health (LX-14)" MinHeight="26" Click="OnRunBusHealth" />
+                                        <Button Grid.Column="2" Content="Jump Scope/LA" MinHeight="26" Click="OnCrossWindowJump" />
+                                    </Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="5" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button Grid.Column="0" Content="Import LTspice/CSV…" MinHeight="25" Click="OnImportSimData" />
+                                        <Button Grid.Column="2" Content="Export Sim CSV…" MinHeight="25" Click="OnExportSimData" />
+                                    </Grid>
                                 </StackPanel>
                             </GroupBox>
 
@@ -156,11 +174,14 @@
                                     <Grid Margin="0,0,0,4">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="6" />
-                                            <ColumnDefinition Width="95" />
+                                            <ColumnDefinition Width="5" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="5" />
+                                            <ColumnDefinition Width="85" />
                                         </Grid.ColumnDefinitions>
-                                        <Button Grid.Column="0" Content="Plot Smith + S2P + TDR" MinHeight="27" Click="OnRunRfTouchstone" />
-                                        <Button Grid.Column="2" Content="Load .s2p/.s1p" MinHeight="27" Click="OnLoadTouchstoneFile" />
+                                        <Button Grid.Column="0" Content="Plot Smith + S2P/TDR" MinHeight="27" Click="OnRunRfTouchstone" />
+                                        <Button Grid.Column="2" Content="De-embed Fixture" MinHeight="27" Click="OnRunDeembedding" />
+                                        <Button Grid.Column="4" Content="Load .s2p…" MinHeight="27" Click="OnLoadTouchstoneFile" />
                                     </Grid>
                                     <StackPanel Orientation="Horizontal" Margin="0,2,0,4">
                                         <RadioButton x:Name="RfPlotSParamRadio" Content="S-Params (RL/IL)" IsChecked="True" Checked="OnRfPlotModeChanged" Margin="0,0,12,0" />
@@ -231,7 +252,7 @@
                                             </ComboBox>
                                         </StackPanel>
                                     </Grid>
-                                    <Grid>
+                                    <Grid Margin="0,0,0,4">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="6" />
@@ -240,6 +261,7 @@
                                         <Button Grid.Column="0" Content="Design, Bode + Pole-Zero + Verify" MinHeight="27" Click="OnRunFilterVerify" />
                                         <Button Grid.Column="2" Content="Save Code…" MinHeight="27" Click="OnSaveFilterCode" />
                                     </Grid>
+                                    <Button Content="RLC 2nd-Order Step + PoleZero Group Delay" MinHeight="25" Click="OnRunRlcAndGroupDelay" />
                                 </StackPanel>
                             </GroupBox>
                         </StackPanel>
@@ -354,7 +376,7 @@
                                             <ColumnDefinition Width="135" />
                                         </Grid.ColumnDefinitions>
                                         <Button Grid.Column="0" Content="Evaluate Rules &amp; Ask" MinHeight="28" Click="OnRunAssistant" />
-                                        <Button Grid.Column="2" x:Name="ApplyActionsBtn" Content="Approve &amp; Log Actions" MinHeight="28" IsEnabled="False" Click="OnApplyProposedActions" />
+                                        <Button Grid.Column="2" x:Name="ApplyActionsBtn" Content="Apply to Open Scope" MinHeight="28" IsEnabled="False" Click="OnApplyProposedActions" />
                                     </Grid>
                                 </StackPanel>
                             </GroupBox>
@@ -444,16 +466,18 @@
                                         </StackPanel>
                                     </Grid>
                                     <StackPanel Orientation="Horizontal" Margin="0,2,0,4">
-                                        <RadioButton x:Name="View2DRadio" Content="2D Canvas" IsChecked="True" Checked="OnRobotRendererToggle" Margin="0,0,10,0" />
-                                        <RadioButton x:Name="View3DRadio" Content="3D Viewport3D" Checked="OnRobotRendererToggle" Margin="0,0,10,0" />
-                                        <CheckBox x:Name="ElbowUpCheck" Content="Elbow Up" IsChecked="True" Checked="OnRobotOptionChanged" Unchecked="OnRobotOptionChanged" />
+                                        <RadioButton x:Name="View2DRadio" Content="2D" IsChecked="True" Checked="OnRobotRendererToggle" Margin="0,0,8,0" />
+                                        <RadioButton x:Name="View3DRadio" Content="3D" Checked="OnRobotRendererToggle" Margin="0,0,8,0" />
+                                        <CheckBox x:Name="ElbowUpCheck" Content="Elbow Up" IsChecked="True" Checked="OnRobotOptionChanged" Unchecked="OnRobotOptionChanged" Margin="0,0,8,0" />
+                                        <CheckBox x:Name="ThreeLinkDhCheck" Content="3-Link DH" Checked="OnRobotOptionChanged" Unchecked="OnRobotOptionChanged" />
                                     </StackPanel>
                                     <TextBlock x:Name="CameraYawLabel" Text="3D Camera Yaw: 0 deg" FontSize="10.5" />
                                     <Slider x:Name="CameraYawSlider" Minimum="-180" Maximum="180" Value="0" ValueChanged="OnCameraYawChanged" Margin="0,0,0,4" />
-                                    <UniformGrid Columns="3" Margin="0,0,0,4">
-                                        <Button Content="+ Waypoint" MinHeight="24" Margin="0,0,3,0" Click="OnAddWaypoint" />
-                                        <Button x:Name="PlayTrajBtn" Content="▶ Play Path" MinHeight="24" Margin="2,0" Click="OnPlayRobotTrajectory" />
-                                        <Button Content="Clear Path" MinHeight="24" Margin="3,0,0,0" Click="OnClearWaypoints" />
+                                    <UniformGrid Columns="4" Margin="0,0,0,4">
+                                        <Button Content="+ WP" MinHeight="24" Margin="0,0,2,0" Click="OnAddWaypoint" />
+                                        <Button x:Name="PlayTrajBtn" Content="▶ Path" MinHeight="24" Margin="2,0" Click="OnPlayRobotTrajectory" />
+                                        <Button Content="Trapz/SC" MinHeight="24" Margin="2,0" Click="OnCompareTrajProfiles" />
+                                        <Button Content="Clear" MinHeight="24" Margin="2,0,0,0" Click="OnClearWaypoints" />
                                     </UniformGrid>
                                 </StackPanel>
                             </GroupBox>

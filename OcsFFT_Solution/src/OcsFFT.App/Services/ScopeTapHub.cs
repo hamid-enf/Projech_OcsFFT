@@ -1651,5 +1651,17 @@ namespace Enf.OcsFFT.App.Services
             seq = System.Threading.Interlocked.Read(ref _awgLiveSeq);
             return true;
         }
+
+        /// <summary>LX-21/22: Live assistant command bus so user-approved
+        /// ProposedActions from LabExpansionHubWindow apply directly to an
+        /// open OscilloscopeWindow.</summary>
+        public static event Action<Enf.OcsFFT.Core.Assistant.ProposedAction> AssistantActionRequested;
+
+        public static void DispatchAssistantAction(Enf.OcsFFT.Core.Assistant.ProposedAction action)
+        {
+            if (action == null || action.RejectedBySafety) return;
+            Action<Enf.OcsFFT.Core.Assistant.ProposedAction> handler = AssistantActionRequested;
+            if (handler != null) handler(action);
+        }
     }
 }

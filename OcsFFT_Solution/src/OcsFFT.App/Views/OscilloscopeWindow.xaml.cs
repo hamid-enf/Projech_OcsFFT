@@ -1744,6 +1744,8 @@ namespace Enf.OcsFFT.App.Views
             }
             SyncScopeCalibrationUi();
             SyncExpertAdcPacingUi();
+            Enf.OcsFFT.App.Services.ScopeTapHub.AssistantActionRequested += OnAssistantActionRequested;
+            Enf.OcsFFT.Core.Health.CrossWindowEventBus.NavigationRequested += OnCrossWindowNavigate;
             Closed += OnWindowClosed;
             UpdateStatus();
         }
@@ -20068,8 +20070,125 @@ namespace Enf.OcsFFT.App.Views
             }));
         }
 
+        private void OnAssistantActionRequested(Enf.OcsFFT.Core.Assistant.ProposedAction action)
+        {
+            if (action == null || action.RejectedBySafety) return;
+            Dispatcher.BeginInvoke((Action)(() =>
+            {
+                try
+                {
+                    if (action.Kind == Enf.OcsFFT.Core.Assistant.IntentKind.SetChannelVDiv)
+                    {
+                        int ch = 0;
+                        object chObj, valObj;
+                        if (action.Params.TryGetValue("ch", out chObj))
+                            ch = Math.Max(0, Convert.ToInt32(chObj, CultureInfo.InvariantCulture) - 1);
+                        if (ch < _vdiv.Length && action.Params.TryGetValue("value", out valObj))
+                        {
+                            double target = Convert.ToDouble(valObj, CultureInfo.InvariantCulture);
+                            int best = 0;
+                            double bestDiff = double.MaxValue;
+                            for (int i = 0; i < VdivValues.Length; i++)
+                            {
+                                double diff = Math.Abs(VdivValues[i] - target);
+                                if (diff < bestDiff) { bestDiff = diff; best = i; }
+                            }
+                            _vdiv[ch].Value = best;
+                        }
+                    }
+                    else if (action.Kind == Enf.OcsFFT.Core.Assistant.IntentKind.SetSampleRate)
+                    {
+                        object valObj;
+                        if (action.Params.TryGetValue("value", out valObj))
+                        {
+                            double hz = Convert.ToDouble(valObj, CultureInfo.InvariantCulture);
+                            if (hz > 0 && RateDecadeSlider != null && RateMantissaSlider != null)
+                            {
+                                int dec = (int)Math.Floor(Math.Log10(hz));
+                                double man = hz / Math.Pow(10.0, dec);
+                                RateDecadeSlider.Value = Math.Max(RateDecadeSlider.Minimum, Math.Min(RateDecadeSlider.Maximum, dec));
+                                RateMantissaSlider.Value = Math.Max(RateMantissaSlider.Minimum, Math.Min(RateMantissaSlider.Maximum, man));
+                            }
+                        }
+                    }
+                    else if (action.Kind == Enf.OcsFFT.Core.Assistant.IntentKind.SetTriggerLevel)
+                    {
+                        object valObj;
+                        if (action.Params.TryGetValue("value", out valObj) && TrigLevelBox != null)
+                        {
+                            double v = Convert.ToDouble(valObj, CultureInfo.InvariantCulture);
+                            TrigLevelBox.Text = v.ToString("0.####", CultureInfo.InvariantCulture);
+                        }
+                    }
+                    else if (action.Kind == Enf.OcsFFT.Core.Assistant.IntentKind.SetTriggerEdge)
+                    {
+                        object edgeObj;
+                        if (action.Params.TryGetValue("edge", out edgeObj) && TrigEdgeCombo != null)
+                        {
+                            bool falling = string.Equals(Convert.ToString(edgeObj, CultureInfo.InvariantCulture), "Falling", StringComparison.OrdinalIgnoreCase);
+                            if (TrigEdgeCombo.Items.Count >= 2) TrigEdgeCombo.SelectedIndex = falling ? 1 : 0;
+                        }
+                    }
+                    else if (action.Kind == Enf.OcsFFT.Core.Assistant.IntentKind.SetCoupling)
+                    {
+                        int ch = 0;
+                        object chObj, cplObj;
+                        if (action.Params.TryGetValue("ch", out chObj))
+                            ch = Math.Max(0, Convert.ToInt32(chObj, CultureInfo.InvariantCulture) - 1);
+                        if (action.Params.TryGetValue("coupling", out cplObj))
+                        {
+                            ComboBox cb = ch == 1 ? Ch2Coupling : Ch1Coupling;
+                            bool isAc = string.Equals(Convert.ToString(cplObj, CultureInfo.InvariantCulture), "AC", StringComparison.OrdinalIgnoreCase);
+                            if (cb != null && cb.Items.Count >= 2) cb.SelectedIndex = isAc ? 1 : 0;
+                        }
+                    }
+                    else if (action.Kind == Enf.OcsFFT.Core.Assistant.IntentKind.StartRun)
+                    {
+                        if (!_running) OnRunStop(this, new RoutedEventArgs());
+                    }
+                    else if (action.Kind == Enf.OcsFFT.Core.Assistant.IntentKind.StopRun)
+                    {
+                        if (_running) Stop("Stopped by Lab Assistant.");
+                    }
+                    else if (action.Kind == Enf.OcsFFT.Core.Assistant.IntentKind.AutoSet)
+                    {
+                        OnAutoSet(this, new RoutedEventArgs());
+                    }
+                    if (ConfigHint != null)
+                        ConfigHint.Text = "Lab Assistant applied: " + action.Kind + " (" + action.Explanation + ")";
+                }
+                catch { }
+            }));
+        }
+
+        private void OnCrossWindowNavigate(Enf.OcsFFT.Core.Health.NavigationRequest req)
+        {
+            if (req == null) return;
+            Dispatcher.BeginInvoke((Action)(() =>
+            {
+                try
+                {
+                    double tCenter = req.TimeSeconds.HasValue
+                        ? req.TimeSeconds.Value
+                        : (_activeSampleRate > 0 ? req.SampleIndex / _activeSampleRate : 0.0);
+                    double a, b;
+                    double halfSpan = (ScopeChart != null && ScopeChart.TryGetVisibleXRange(out a, out b) && b > a)
+                        ? 0.5 * (b - a)
+                        : Math.Max(1e-4, 5.0 * TimebaseSeconds);
+                    if (ScopeChart != null)
+                        ScopeChart.SetXRange(tCenter - halfSpan, tCenter + halfSpan);
+                    if (ConfigHint != null)
+                        ConfigHint.Text = "Navigated from " + req.SourceWindow + " -> t="
+                            + tCenter.ToString("0.######", CultureInfo.InvariantCulture) + " s (" + req.Reason + ")";
+                }
+                catch { }
+            }));
+        }
+
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            Enf.OcsFFT.App.Services.ScopeTapHub.AssistantActionRequested -= OnAssistantActionRequested;
+            Enf.OcsFFT.Core.Health.CrossWindowEventBus.NavigationRequested -= OnCrossWindowNavigate;
             System.Threading.Interlocked.Increment(ref _boardFaultGeneration);
             Enf.OcsFFT.App.Services.BoardSession.Error -= OnBoardSessionError;   // R152: the session outlives this window
             Enf.OcsFFT.App.Services.BoardSession.CalibrationChanged -= OnBoardCalibrationChanged;

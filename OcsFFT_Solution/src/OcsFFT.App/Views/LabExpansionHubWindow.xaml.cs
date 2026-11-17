@@ -756,6 +756,122 @@ namespace Enf.OcsFFT.App.Views
                 + "Q @ 100 Hz:   " + ImpedanceMetrics.FindQAtIndex(zArr[0]).ToString("0.2", CultureInfo.InvariantCulture);
         }
 
+        private void OnRunBusHealth(object sender, RoutedEventArgs e)
+        {
+            var stats = new CanSessionStats
+            {
+                TotalFrames = 12000,
+                ErrorFrames = 144,
+                StuffErrors = 48,
+                AckMissingErrors = 72,
+                OverloadFrames = 24,
+                BusLoadPct = 68.5,
+                DominantIdRatio = 0.24,
+                InterFrameGapStdSeconds = 0.00018,
+                CaptureSeconds = 1.0
+            };
+            FeatureSet feats = BusHealthMetrics.ExtractBusFeatures(stats);
+            Verdict v = BusHealthMetrics.EvaluateBusHealth(stats, null);
+
+            var bx = new double[24];
+            var by = new double[24];
+            for (int i = 0; i < bx.Length; i++)
+            {
+                bx[i] = i * 40.0;
+                by[i] = i == 12 ? 12.0 : (1.2 + 0.4 * Math.Sin(i * 0.7));
+            }
+            _lastPowerTitle = "CAN Bus Frame Error Rate Burst (LX-14)";
+            _lastPowerXLabel = "ms";
+            _lastPowerYLabel = "Error %";
+            _lastPowerX = bx;
+            _lastPowerY = by;
+            _lastPowerY2 = null;
+            _lastPowerMarkerIdx = 12;
+            DrawXyPlot(PowerPlotCanvas, _lastPowerTitle, _lastPowerXLabel, _lastPowerYLabel,
+                bx, by, Color.FromRgb(239, 68, 68), null, null, 12, 5.0, "5% Fail Limit");
+
+            CurrentHealthOutput.Text =
+                "=== CAN / Protocol Bus Health Verdict (LX-14) ===\n"
+                + "Total Frames:   " + stats.TotalFrames + " (Load=" + stats.BusLoadPct.ToString("0.1", CultureInfo.InvariantCulture) + "%)\n"
+                + "Error Frames:   " + stats.ErrorFrames + " (Stuff=" + stats.StuffErrors + ", ACK=" + stats.AckMissingErrors + ")\n"
+                + "Error Rate:     " + (feats.GetValueOrNaN("error_rate") * 100.0).ToString("0.2", CultureInfo.InvariantCulture) + " %\n"
+                + "Bus Verdict:    " + v.Status + " | " + v.Summary + "\n"
+                + "Tip: Click 'Jump Scope/LA' to navigate open Scope / LA windows to the anomaly.";
+        }
+
+        private void OnCrossWindowJump(object sender, RoutedEventArgs e)
+        {
+            double tTarget = 0.0048;
+            long sampleIdx = 480;
+            CrossWindowEventBus.NavigateTo(sampleIdx, "LabExpansionHub", tTarget, "Anomaly Marker (t=4.80 ms)");
+            CurrentHealthOutput.Text =
+                "=== CrossWindowEventBus.NavigateTo Dispatched (LX-14) ===\n"
+                + "SampleIndex: " + sampleIdx + " | Time: " + (tTarget * 1000.0).ToString("0.2", CultureInfo.InvariantCulture) + " ms\n"
+                + "Any open OscilloscopeWindow or LogicAnalyzerWindow has been centered on this event.";
+        }
+
+        private void OnImportSimData(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Import LTspice / CSV Simulation Waveform",
+                Filter = "CSV/TXT (*.csv;*.txt)|*.csv;*.txt|All (*.*)|*.*"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            try
+            {
+                string txt = File.ReadAllText(dlg.FileName, Encoding.UTF8);
+                SimImportResult res = SimDataImporter.Import(txt);
+                if (res.Y.Length < 2)
+                {
+                    CurrentHealthOutput.Text = "Imported file has fewer than 2 samples.";
+                    return;
+                }
+                _lastPowerTitle = "Imported Simulation Waveform (" + res.LinesParsed + " pts)";
+                _lastPowerXLabel = "X / Time";
+                _lastPowerYLabel = "Y";
+                _lastPowerX = res.X;
+                _lastPowerY = res.Y;
+                _lastPowerY2 = null;
+                _lastPowerMarkerIdx = -1;
+                DrawXyPlot(PowerPlotCanvas, _lastPowerTitle, _lastPowerXLabel, _lastPowerYLabel,
+                    res.X, res.Y, Color.FromRgb(56, 189, 248));
+                CurrentHealthOutput.Text = "Imported " + res.LinesParsed + " samples from " + System.IO.Path.GetFileName(dlg.FileName);
+            }
+            catch (Exception ex)
+            {
+                CurrentHealthOutput.Text = "Sim import error: " + ex.Message;
+            }
+        }
+
+        private void OnExportSimData(object sender, RoutedEventArgs e)
+        {
+            double[] y = _lastPowerY;
+            if (y == null || y.Length < 2)
+            {
+                y = new double[256];
+                for (int i = 0; i < y.Length; i++) y[i] = Math.Sin(2.0 * Math.PI * 5.0 * i / 256.0);
+            }
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Export Simulation / Captured Waveform CSV",
+                Filter = "CSV (*.csv)|*.csv",
+                FileName = "ocsfft_waveform.csv"
+            };
+            if (dlg.ShowDialog(this) == true)
+            {
+                string csv = SimDataExporter.Export(y, new SignalExportOptions
+                {
+                    Format = SimExportFileFormat.CsvTwoColumn,
+                    UseTimeAxis = true,
+                    SampleRateHz = 20000.0,
+                    SymbolName = "ocs_wave"
+                });
+                File.WriteAllText(dlg.FileName, csv, Encoding.UTF8);
+                CurrentHealthOutput.Text = "Exported " + y.Length + " samples to: " + dlg.FileName;
+            }
+        }
+
         private void OnCaptureGoldenSample(object sender, RoutedEventArgs e)
         {
             double fs;
@@ -1118,12 +1234,18 @@ namespace Enf.OcsFFT.App.Views
             int bins = re.Length;
             var fx = new double[bins];
             var db = new double[bins];
+            var psd = new double[bins];
+            double df = fs / nFft;
             for (int k = 0; k < bins; k++)
             {
-                fx[k] = k * fs / nFft;
+                fx[k] = k * df;
                 double mag = Math.Sqrt(re[k] * re[k] + im[k] * im[k]) / (nFft * 0.25);
+                psd[k] = (mag * mag) / Math.Max(1e-9, df);
                 db[k] = 20.0 * Math.Log10(Math.Max(1e-7, mag));
             }
+            ObwResult obw = SpectrumMetrics.OccupiedBandwidth(psd, fx, 0.99);
+            double chPwrDbm = SpectrumMetrics.ChannelPowerDbm(psd, fx, 100.0, fs * 0.45, 50.0);
+            double acprDb = SpectrumMetrics.AcprDb(psd, fx, 440.0, 200.0, 200.0, 400.0);
 
             LeftPolarGroup.Header = "Audio Waveform (Tail)";
             RightFreqGroup.Header = "Audio FFT Spectrum (dBFS)";
@@ -1134,13 +1256,17 @@ namespace Enf.OcsFFT.App.Views
             DrawXyPlot(PolarPlotCanvas, "Time Domain Tail", "ms", "Amp", tx, ty, Color.FromRgb(56, 189, 248));
             DrawXyPlot(FreqPlotCanvas, "Audio Spectrum (Hann FFT)", "Hz", "dBFS", fx, db, Color.FromRgb(34, 197, 94));
 
-            AudioRfOutput.Text = "=== Audio BS.1770-5 / YIN (LX-12) ===\n"
+            AudioRfOutput.Text = "=== Audio BS.1770-5 / YIN & Spectrum Metrics (LX-12) ===\n"
                 + "Source:              " + sourceLabel + "\n"
                 + "Integrated Loudness: " + lr.IntegratedLufs.ToString("0.2", CultureInfo.InvariantCulture) + " LUFS\n"
                 + "Short-Term Max:      " + lr.ShortTermMaxLufs.ToString("0.2", CultureInfo.InvariantCulture) + " LUFS\n"
                 + "Loudness Range LRA:  " + lr.LoudnessRangeLu.ToString("0.2", CultureInfo.InvariantCulture) + " LU\n"
                 + "True Peak (4x OS):   " + lr.TruePeakDbtp.ToString("0.2", CultureInfo.InvariantCulture) + " dBTP\n"
-                + "YIN Pitch Estimate:  " + (double.IsNaN(pitch) ? "Unvoiced / N/A" : (pitch.ToString("0.3", CultureInfo.InvariantCulture) + " Hz")) + "\n";
+                + "YIN Pitch Estimate:  " + (double.IsNaN(pitch) ? "Unvoiced / N/A" : (pitch.ToString("0.3", CultureInfo.InvariantCulture) + " Hz")) + "\n"
+                + "99% OBW:             " + obw.BandwidthHz.ToString("0.1", CultureInfo.InvariantCulture) + " Hz ("
+                + obw.LowFreqHz.ToString("0.1", CultureInfo.InvariantCulture) + ".." + obw.HighFreqHz.ToString("0.1", CultureInfo.InvariantCulture) + " Hz)\n"
+                + "Channel Power (50Ω): " + chPwrDbm.ToString("0.2", CultureInfo.InvariantCulture) + " dBm | ACPR (@440±400Hz): "
+                + (double.IsNaN(acprDb) || double.IsInfinity(acprDb) ? "N/A" : (acprDb.ToString("0.2", CultureInfo.InvariantCulture) + " dBc")) + "\n";
         }
 
         private void OnLoadTouchstoneFile(object sender, RoutedEventArgs e)
@@ -1224,6 +1350,101 @@ namespace Enf.OcsFFT.App.Views
             {
                 AudioRfOutput.Text = "Touchstone parse error: " + ex.Message;
             }
+        }
+
+        private void OnRunDeembedding(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                SParameterSet net = TouchstoneParser.Parse(TouchstoneInputBox.Text);
+                if (net.Ports < 2 || net.FreqHz.Length == 0)
+                {
+                    AudioRfOutput.Text = "2-Port S-parameter Touchstone data required for ABCD fixture de-embedding.";
+                    return;
+                }
+                int nf = net.FreqHz.Length;
+                var fMhz = new double[nf];
+                var ilBefore = new double[nf];
+                var ilAfter = new double[nf];
+                var sb = new StringBuilder();
+                sb.AppendLine("=== 2-Port Fixture De-Embedding (ABCD Cascade, LX-13) ===");
+
+                for (int i = 0; i < nf; i++)
+                {
+                    fMhz[i] = net.FreqHz[i] / 1e6;
+                    var meas = new System.Numerics.Complex[2, 2]
+                    {
+                        { net.S[i, 0, 0], net.S[i, 0, 1] },
+                        { net.S[i, 1, 0], net.S[i, 1, 1] }
+                    };
+                    double theta = 0.08 * (net.FreqHz[i] / 1e6);
+                    var s21Fix = System.Numerics.Complex.FromPolarCoordinates(0.91, -theta);
+                    var s11Fix = System.Numerics.Complex.FromPolarCoordinates(0.06, -0.5 * theta);
+                    var fix = new System.Numerics.Complex[2, 2]
+                    {
+                        { s11Fix, s21Fix },
+                        { s21Fix, s11Fix }
+                    };
+                    System.Numerics.Complex[,] dut = Deembedding.RemoveFixtures(meas, fix, fix, 50.0);
+                    ilBefore[i] = -20.0 * Math.Log10(Math.Max(1e-6, meas[1, 0].Magnitude));
+                    ilAfter[i] = -20.0 * Math.Log10(Math.Max(1e-6, dut[1, 0].Magnitude));
+                    sb.AppendLine("  f=" + fMhz[i].ToString("0.##", CultureInfo.InvariantCulture)
+                        + " MHz | IL_meas=" + ilBefore[i].ToString("0.2", CultureInfo.InvariantCulture)
+                        + " dB -> IL_DUT=" + ilAfter[i].ToString("0.2", CultureInfo.InvariantCulture) + " dB");
+                }
+
+                LeftPolarGroup.Header = "Smith Chart (Measured S11)";
+                RightFreqGroup.Header = "Insertion Loss: Measured (Amber) vs De-embedded DUT (Cyan)";
+                DrawSmithChart(PolarPlotCanvas, net);
+                DrawXyPlot(FreqPlotCanvas, "Fixture De-Embedding: IL Before (Amber) vs DUT (Cyan)", "MHz", "Loss (dB)",
+                    fMhz, ilAfter, Color.FromRgb(56, 189, 248), ilBefore, Color.FromRgb(245, 158, 11));
+                AudioRfOutput.Text = sb.ToString();
+            }
+            catch (Exception ex)
+            {
+                AudioRfOutput.Text = "De-embedding error: " + ex.Message;
+            }
+        }
+
+        private void OnRunRlcAndGroupDelay(object sender, RoutedEventArgs e)
+        {
+            double fs = 20000.0;
+            double dt = 1.0 / fs;
+            int n = 400;
+            var uStep = new double[n];
+            var tMs = new double[n];
+            for (int i = 0; i < n; i++) { uStep[i] = 1.0; tMs[i] = i * dt * 1000.0; }
+
+            double[] rlcY = LinearSystem2.SimulateRlc(12.0, 1.5e-3, 2.2e-6, uStep, dt);
+            SystemMetrics sm = LinearSystem2.MeasureStep(rlcY, dt, 1.0);
+
+            var pz = new PoleZeroSystem { Gain = 0.28 };
+            pz.Poles.Add(new System.Numerics.Complex(0.76, 0.38));
+            pz.Poles.Add(new System.Numerics.Complex(0.76, -0.38));
+            pz.Zeros.Add(new System.Numerics.Complex(-0.9, 0.0));
+            SosFilter pzSos = pz.ToSos(fs);
+            double[] gd = pz.GroupDelay(256, fs);
+            _lastSosFilter = pzSos;
+
+            LeftPolarGroup.Header = "Z-Plane Pole-Zero (PoleZeroSystem)";
+            RightFreqGroup.Header = "2nd-Order Series RLC Step Response (LinearSystem2)";
+            DrawPoleZeroDiagram(PolarPlotCanvas, pzSos);
+            DrawXyPlot(FreqPlotCanvas,
+                "Series RLC (12Ω, 1.5mH, 2.2uF) | Rise=" + (sm.RiseTime10To90Seconds * 1000.0).ToString("0.2", CultureInfo.InvariantCulture)
+                + "ms | OS=" + sm.OvershootPct.ToString("0.1", CultureInfo.InvariantCulture) + "%",
+                "ms", "V_cap (V)", tMs, rlcY, Color.FromRgb(16, 185, 129), null, null, -1, 1.0, "Steady = 1.0 V");
+
+            double gdMax = 0.0;
+            for (int i = 0; i < gd.Length; i++) if (gd[i] > gdMax) gdMax = gd[i];
+            AudioRfOutput.Text =
+                "=== 2nd-Order LinearSystem2 RLC & PoleZeroSystem (LX-05) ===\n"
+                + "RLC Model:      R=12 Ohm, L=1.5 mH, C=2.2 uF @ 20 kS/s\n"
+                + "Rise Time:      " + (sm.RiseTime10To90Seconds * 1000.0).ToString("0.3", CultureInfo.InvariantCulture) + " ms\n"
+                + "Overshoot:      " + sm.OvershootPct.ToString("0.2", CultureInfo.InvariantCulture) + " %\n"
+                + "Settling (2%):  " + (sm.SettlingTime2PctSeconds * 1000.0).ToString("0.3", CultureInfo.InvariantCulture) + " ms\n"
+                + "Steady State:   " + sm.SteadyState.ToString("0.4", CultureInfo.InvariantCulture) + " V\n"
+                + "PoleZeroSystem: Stable=" + pz.IsStable() + " | MinPhase=" + pz.IsMinimumPhase()
+                + " | Peak GroupDelay=" + gdMax.ToString("0.2", CultureInfo.InvariantCulture) + " samples";
         }
 
         private void PlotRfCharts(SParameterSet net, TdrResult tdrPre = null)
@@ -1861,7 +2082,15 @@ namespace Enf.OcsFFT.App.Views
             {
                 ProposedAction a = _lastProposedActions[i];
                 if (a.RejectedBySafety) continue;
-                RuleAlertsList.Items.Add("[APPLIED @" + DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture)
+                ScopeTapHub.DispatchAssistantAction(a);
+                if (a.Kind == IntentKind.OpenLab && a.Params.TryGetValue("name", out object labObj))
+                {
+                    string ln = Convert.ToString(labObj, CultureInfo.InvariantCulture) ?? "";
+                    if (ln.Contains("Current")) MainTabs.SelectedIndex = 0;
+                    else if (ln.Contains("RF") || ln.Contains("Audio") || ln.Contains("Filter")) MainTabs.SelectedIndex = 1;
+                    else if (ln.Contains("Robotics")) MainTabs.SelectedIndex = 4;
+                }
+                RuleAlertsList.Items.Add("[SENT TO SCOPE @" + DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture)
                     + "] " + a.Kind + " (" + a.Explanation + ")");
             }
             ApplyActionsBtn.IsEnabled = false;
@@ -2001,9 +2230,17 @@ namespace Enf.OcsFFT.App.Views
             double tx = RobotXSlider.Value;
             double ty = RobotYSlider.Value;
             bool elbowUp = ElbowUpCheck.IsChecked == true;
+            bool threeLink = ThreeLinkDhCheck != null && ThreeLinkDhCheck.IsChecked == true;
             RobotTargetLabel.Text = "Target X=" + tx.ToString("0.00", CultureInfo.InvariantCulture)
                 + " m, Y=" + ty.ToString("0.00", CultureInfo.InvariantCulture) + " m"
+                + (threeLink ? " [3-Link DH]" : "")
                 + (_waypoints.Count > 0 ? (" | Waypoints=" + _waypoints.Count) : "");
+
+            if (threeLink && View2DRadio.IsChecked == true)
+            {
+                DrawThreeLinkDh2D(tx, ty);
+                return;
+            }
 
             IRobotSceneRenderer r = ActiveRobotRenderer();
             r.SetLinkLengths(new[] { l1, l2 });
@@ -2047,6 +2284,110 @@ namespace Enf.OcsFFT.App.Views
             RobotOutput.Text = "FK/IK OK: q1=" + targetDeg[0].ToString("0.1", CultureInfo.InvariantCulture)
                 + " deg, q2=" + targetDeg[1].ToString("0.1", CultureInfo.InvariantCulture) + " deg"
                 + (ik.IsSingular ? "\nWARNING: Near kinematic singularity!" : "");
+        }
+
+        private void DrawThreeLinkDh2D(double tx, double ty)
+        {
+            Robot2DCanvas.Children.Clear();
+            double w = Robot2DCanvas.ActualWidth > 20 ? Robot2DCanvas.ActualWidth : 480;
+            double h = Robot2DCanvas.ActualHeight > 20 ? Robot2DCanvas.ActualHeight : 380;
+            double l1 = RobotL1 * 0.85, l2 = RobotL2 * 0.85, l3 = 0.14;
+            double maxReach = l1 + l2 + l3;
+            double scale = Math.Min(_robot2D.PixelsPerMeter, Math.Min(w, h) * 0.40 / maxReach);
+            double cx = w * 0.5, cy = h * 0.5;
+
+            var axisBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85));
+            Robot2DCanvas.Children.Add(new Line { X1 = 10, Y1 = cy, X2 = w - 10, Y2 = cy, Stroke = axisBrush, StrokeThickness = 1 });
+            Robot2DCanvas.Children.Add(new Line { X1 = cx, Y1 = 10, X2 = cx, Y2 = h - 10, Stroke = axisBrush, StrokeThickness = 1 });
+
+            var ring = new Ellipse
+            {
+                Width = 2 * maxReach * scale, Height = 2 * maxReach * scale,
+                Stroke = new SolidColorBrush(Color.FromArgb(140, 56, 189, 248)),
+                StrokeThickness = 1.2, StrokeDashArray = new DoubleCollection { 4, 3 }
+            };
+            Canvas.SetLeft(ring, cx - maxReach * scale);
+            Canvas.SetTop(ring, cy - maxReach * scale);
+            Robot2DCanvas.Children.Add(ring);
+
+            if (_robotSafety.EStopActive)
+            {
+                RobotOutput.Text = "E-STOP ACTIVE — 3-Link DH motion blocked.";
+                return;
+            }
+
+            var links = new[]
+            {
+                new DhLink { A = l1, Alpha = 0, D = 0, Theta = 0.4 },
+                new DhLink { A = l2, Alpha = 0, D = 0, Theta = -0.3 },
+                new DhLink { A = l3, Alpha = 0, D = 0, Theta = -0.2 }
+            };
+            double[] q = NLinkKinematics.NumericalIk(links, new[] { tx, ty, 0.0 }, 0.01, 180, 1e-4);
+            if (q == null)
+            {
+                RobotOutput.Text = "3-Link DH Numerical IK failed.";
+                return;
+            }
+
+            double[] xs = new double[4], ys = new double[4];
+            double th = 0.0;
+            double[] lens = { l1, l2, l3 };
+            for (int i = 0; i < 3; i++)
+            {
+                th += q[i];
+                xs[i + 1] = xs[i] + lens[i] * Math.Cos(th);
+                ys[i + 1] = ys[i] + lens[i] * Math.Sin(th);
+            }
+
+            Color[] cols = { Color.FromRgb(56, 189, 248), Color.FromRgb(16, 185, 129), Color.FromRgb(245, 158, 11) };
+            for (int i = 0; i < 3; i++)
+            {
+                Robot2DCanvas.Children.Add(new Line
+                {
+                    X1 = cx + xs[i] * scale, Y1 = cy - ys[i] * scale,
+                    X2 = cx + xs[i + 1] * scale, Y2 = cy - ys[i + 1] * scale,
+                    Stroke = new SolidColorBrush(cols[i]), StrokeThickness = 6 - i,
+                    StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
+                });
+                var jDot = new Ellipse { Width = 10, Height = 10, Fill = Brushes.White, Stroke = new SolidColorBrush(cols[i]), StrokeThickness = 2 };
+                Canvas.SetLeft(jDot, cx + xs[i] * scale - 5);
+                Canvas.SetTop(jDot, cy - ys[i] * scale - 5);
+                Robot2DCanvas.Children.Add(jDot);
+            }
+
+            var tgtDot = new Ellipse { Width = 10, Height = 10, Fill = new SolidColorBrush(Color.FromRgb(239, 68, 68)), Stroke = Brushes.White, StrokeThickness = 1.5 };
+            Canvas.SetLeft(tgtDot, cx + tx * scale - 5);
+            Canvas.SetTop(tgtDot, cy - ty * scale - 5);
+            Robot2DCanvas.Children.Add(tgtDot);
+
+            double errMm = 1000.0 * Math.Sqrt((tx - xs[3]) * (tx - xs[3]) + (ty - ys[3]) * (ty - ys[3]));
+            RobotOutput.Text = "3-Link DH Numerical IK (DLS):\n"
+                + "q=[" + (q[0] * 180.0 / Math.PI).ToString("0.1", CultureInfo.InvariantCulture) + ", "
+                + (q[1] * 180.0 / Math.PI).ToString("0.1", CultureInfo.InvariantCulture) + ", "
+                + (q[2] * 180.0 / Math.PI).ToString("0.1", CultureInfo.InvariantCulture) + "] deg\n"
+                + "Residual End-Effector Error: " + errMm.ToString("0.2", CultureInfo.InvariantCulture) + " mm";
+        }
+
+        private void OnCompareTrajProfiles(object sender, RoutedEventArgs e)
+        {
+            JointTrajectory trap = TrapezoidalProfile.Generate(0.0, 1.0, 1.5, 4.0, 0.01);
+            JointTrajectory scurve = SCurveProfile.Generate(0.0, 1.0, 1.5, 4.0, 20.0, 0.01);
+            int n = Math.Max(trap.Time.Length, scurve.Time.Length);
+            var tAxis = new double[n];
+            var vTrap = new double[n];
+            var vScurve = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                tAxis[i] = i * 0.01;
+                vTrap[i] = i < trap.Velocity.Length ? trap.Velocity[i] : 0.0;
+                vScurve[i] = i < scurve.Velocity.Length ? scurve.Velocity[i] : 0.0;
+            }
+            DrawXyPlot(PidStepPlotCanvas,
+                "Velocity Profile: Trapezoidal (Amber) vs Jerk-Limited S-Curve (Cyan)",
+                "Time (s)", "Vel (rad/s)", tAxis, vScurve, Color.FromRgb(56, 189, 248), vTrap, Color.FromRgb(245, 158, 11));
+            RobotOutput.Text = "=== Trajectory Profile Comparison (LX-30) ===\n"
+                + "Trapezoidal: duration=" + (trap.Time.Length > 0 ? trap.Time[trap.Time.Length - 1].ToString("0.3", CultureInfo.InvariantCulture) : "0") + " s\n"
+                + "S-Curve:     duration=" + (scurve.Time.Length > 0 ? scurve.Time[scurve.Time.Length - 1].ToString("0.3", CultureInfo.InvariantCulture) : "0") + " s (jerk-limited)";
         }
 
         private void OnAddWaypoint(object sender, RoutedEventArgs e)
