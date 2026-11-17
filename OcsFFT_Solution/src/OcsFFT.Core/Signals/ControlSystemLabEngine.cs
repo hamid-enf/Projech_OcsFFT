@@ -234,12 +234,12 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     Complex clamped = l * (15.0 / nyqMag);
                     nyqRe[i] = clamped.Real;
-                    nyqIm[i] = clamped.Imag;
+                    nyqIm[i] = clamped.Imaginary;
                 }
                 else
                 {
                     nyqRe[i] = l.Real;
-                    nyqIm[i] = l.Imag;
+                    nyqIm[i] = l.Imaginary;
                 }
 
                 double dist = (l + Complex.One).Magnitude;
@@ -516,7 +516,7 @@ namespace Enf.OcsFFT.Core.Signals
                 for (int b = 0; b < deg && b < roots.Length; b++)
                 {
                     branchesRe[b][s] = roots[b].Real;
-                    branchesIm[b][s] = roots[b].Imag;
+                    branchesIm[b][s] = roots[b].Imaginary;
                 }
                 prevRoots = roots;
             }
@@ -663,7 +663,7 @@ namespace Enf.OcsFFT.Core.Signals
         private static double[] GetIm(Complex[] arr)
         {
             var r = new double[arr.Length];
-            for (int i = 0; i < arr.Length; i++) r[i] = arr[i].Imag;
+            for (int i = 0; i < arr.Length; i++) r[i] = arr[i].Imaginary;
             return r;
         }
 

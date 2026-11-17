@@ -770,7 +770,7 @@ namespace Enf.OcsFFT.Core.Signals
             Array.Copy(vinScope, vin, n);
             Array.Copy(voutScope, vout, n);
 
-            double[] theory = SimulateRaw(spec.Topology, spec.OutputNode, spec.ROhms, spec.LHenries, spec.CFarads, vin, sampleRateHz);
+            double[] theory = SimulateRaw(spec, vin, 1.0 / sampleRateHz);
 
             // Find rising edge on Vin to extract step metrics & drop initial state transient (skip first 25% if periodic)
             double vinMin = double.PositiveInfinity, vinMax = double.NegativeInfinity;
@@ -1020,7 +1020,8 @@ namespace Enf.OcsFFT.Core.Signals
 
             Func<double, double, double, double> evalRmse = delegate (double r, double l, double c)
             {
-                double[] sim = SimulateRaw(nominal.Topology, nominal.OutputNode, r, l, c, u, sampleRateHz);
+                CircuitSpec candSpec = Describe(nominal.Topology, nominal.OutputNode, r, l, c);
+                double[] sim = SimulateRaw(candSpec, u, 1.0 / sampleRateHz);
                 double s2 = 0.0;
                 int cnt = n - skip;
                 for (int i = skip; i < n; i++)

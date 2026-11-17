@@ -202,7 +202,6 @@ namespace Enf.OcsFFT.Core.Signals
             var rng = new Random(1241);
             var adcRecord = new double[nSamples];
             var histCounts = new int[nCodes];
-            double vFs = 1.0; // +/-1.0V full scale -> Vpp = 2.0V
             double lsbV = 2.0 / nCodes;
             double tjSec = Math.Max(0.0, apertureJitterPs) * 1e-12;
             double thermalSigmaV = 0.28 * lsbV;

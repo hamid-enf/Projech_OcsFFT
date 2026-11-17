@@ -705,7 +705,7 @@ namespace Enf.OcsFFT.Core.Signals
                 MagDb = magDb,
                 PhaseDeg = phaseDeg,
                 RealH = h.Real,
-                ImagH = h.Imag,
+                ImagH = h.Imaginary,
                 CoherenceSnrDb = snrDb
             };
         }
@@ -732,7 +732,7 @@ namespace Enf.OcsFFT.Core.Signals
                 magDb[i] = 20.0 * Math.Log10(Math.Max(1e-8, h.Magnitude));
                 phaseDeg[i] = h.Phase * 180.0 / Math.PI;
                 re[i] = h.Real;
-                im[i] = h.Imag;
+                im[i] = h.Imaginary;
             }
 
             const int circleN = 181;

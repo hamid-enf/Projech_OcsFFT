@@ -384,7 +384,7 @@ namespace Enf.OcsFFT.Core
                 "Complete Lab: CIC+Comp, Halfband, DDS SFDR, CORDIC & Vivado .v testbenches verified");
 
             // 4. IIR DF-I vs DF-II vs TDF-II + Mixed-Signal Aliasing + Histogram + STFT
-            SosFilter ellip = ClassicFilterDesign.Elliptic(6, FilterPassType.LowPass, 4000.0, 0.0, 0.5, 60.0, 48000.0);
+            SosFilter ellip = ClassicFilterDesign.Elliptic(6, 4000.0, 48000.0, 0.5, 60.0, FilterPassType.LowPass, 0.0);
             var iirStim = new double[512];
             for (int i = 0; i < iirStim.Length; i++) iirStim[i] = 0.75 * Math.Sin(2.0 * Math.PI * 2500.0 * i / 48000.0);
             IirStructureComparisonResult iirCmp = FpgaMixedSignalEngine.CompareIirFixedPointStructures(ellip, iirStim, 12, 16);

@@ -18,6 +18,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using Enf.OcsFFT.Core.Fft;
+using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Core.Audio
 {
