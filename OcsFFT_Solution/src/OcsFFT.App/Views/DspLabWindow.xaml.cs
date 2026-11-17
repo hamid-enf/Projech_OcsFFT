@@ -453,7 +453,7 @@ namespace Enf.OcsFFT.App.Views
                 recipe.SweepStartHz = Math.Max(10.0, spec.CutoffOrResonanceHz * 0.1);
                 recipe.SweepEndHz = Math.Min(recipe.SampleRateHz * 0.4, Math.Max(100.0, spec.CutoffOrResonanceHz * 5.0));
                 recipe.SweepPeriodSec = 1.0 / Math.Max(sqFreq, 1.0);
-                recipe.SweepMode = SweepMode.Log;
+                recipe.SweepMode = SweepMode.Exponential;
             }
 
             int dacCh = HilDacPinCombo != null ? HilDacPinCombo.SelectedIndex : 0;
