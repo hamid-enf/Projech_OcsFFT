@@ -133,9 +133,9 @@ namespace Enf.OcsFFT.Transport
                 // counters reset with the run — per-run accounting,
                 // EnfProtocol.Reset's own law.
                 _expectedIndex.Clear();
-                GapCount = 0;
-                GapSamples = 0;
-                DuplicateFramesSkipped = 0;
+                System.Threading.Interlocked.Exchange(ref _gapCount, 0);
+                System.Threading.Interlocked.Exchange(ref _gapSamples, 0L);
+                System.Threading.Interlocked.Exchange(ref _duplicateFramesSkipped, 0);
                 _pump = new Thread(delegate() { PumpLoop(request); });   // () list: unambiguous ThreadStart (catch #15)
                 _pump.IsBackground = true;
                 _pump.Name = "WireDevice pump";
