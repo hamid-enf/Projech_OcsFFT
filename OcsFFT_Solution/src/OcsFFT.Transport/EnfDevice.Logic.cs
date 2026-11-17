@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Transport / EnfDevice.Logic.cs (partial)
 // ---------------------------------------------------------------------------
 // R160 — the Logic Analyzer's REAL source. Four commands and one honest
@@ -1357,8 +1357,17 @@ namespace Enf.OcsFFT.Transport
         {
             var echo = new EnfLogicEcho();
             // the firmware prefixes every echo with its own CRC-16 (the
-            // SET_ACQ_CONFIG convention); the TLVs start after it
-            if (body == null || body.Length < 4) return echo;
+            // SET_ACQ_CONFIG convention); verify it before parsing TLVs.
+            if (body == null || body.Length < 4)
+                throw new InvalidOperationException("SET_LOGIC echo body too short.");
+            ushort ck = (ushort)(body[0] | (body[1] << 8));
+            ushort want = EnfProtocol.Crc16(body, 2, body.Length - 2);
+            if (ck != want)
+            {
+                throw new InvalidOperationException(
+                    "SET_LOGIC echo CRC-16 mismatch (expected 0x" + want.ToString("X4", CultureInfo.InvariantCulture)
+                    + ", got 0x" + ck.ToString("X4", CultureInfo.InvariantCulture) + ").");
+            }
             int at = 2;
             while (at + 2 <= body.Length)
             {

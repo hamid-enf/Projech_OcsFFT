@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Rf / RfMetrics.cs
 // ---------------------------------------------------------------------
 // LX-13.2: S-parameter derived RF metrics, Smith chart mapping, TDR
@@ -18,7 +18,9 @@ namespace Enf.OcsFFT.Core.Rf
         public double[] TimeSeconds = new double[0];
         public double[] DistanceMeters = new double[0];
         public double[] StepReflection = new double[0];
+        public double[] ImpulseReflection = new double[0];
         public double[] ImpedanceOhms = new double[0];
+        public bool StartHzWarning;
     }
 
     public static class RfMetrics
@@ -224,17 +226,17 @@ namespace Enf.OcsFFT.Core.Rf
 
             FftEngine.Inverse(re, im);
 
-            // Step response by cumulative sum of windowed impulse response.
-            // FftEngine.Inverse applies 1/N so sum(re) == weighted[0] / 2*...; starting from negative-time half-lobe [-nFft/4 .. -1]
-            // captures the first half of the zero-time reflection impulse without distorting step gain.
+            // Step response by cumulative sum of windowed impulse response; impulse amplitude normalized by nFft / winSum.
             double dfUniform = fMax / (nPos - 1);
             double dt = 1.0 / (nFft * dfUniform);
             double vp = velocityFactor * SpeedOfLight;
+            double impScale = winSum > 0.0 ? (nFft / winSum) : 1.0;
 
             int outLen = nFft / 2;
             var tArr = new double[outLen];
             var dArr = new double[outLen];
             var gammaStep = new double[outLen];
+            var gammaImp = new double[outLen];
             var zArr = new double[outLen];
 
             double cum = 0.0;
@@ -250,6 +252,7 @@ namespace Enf.OcsFFT.Core.Rf
                 tArr[i] = i * dt;
                 dArr[i] = 0.5 * tArr[i] * vp;
                 gammaStep[i] = g;
+                gammaImp[i] = re[i] * impScale;
                 zArr[i] = z0 * (1.0 + g) / (1.0 - g);
             }
 
@@ -258,7 +261,9 @@ namespace Enf.OcsFFT.Core.Rf
                 TimeSeconds = tArr,
                 DistanceMeters = dArr,
                 StepReflection = gammaStep,
-                ImpedanceOhms = zArr
+                ImpulseReflection = gammaImp,
+                ImpedanceOhms = zArr,
+                StartHzWarning = s.FreqHz[0] > 50000.0
             };
         }
 

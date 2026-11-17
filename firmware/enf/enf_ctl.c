@@ -1460,10 +1460,13 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                                                   (uint16_t)ENF_LOGIC_BLOCK_SCAN_MAX,
                                                   &dropped_samples);
         /* Samples the capture lost never reached the decoder, so the
-         * frames they would have produced are lost too. Saying nothing
-         * here would let the host read a gap as a quiet bus. */
+         * frames they would have produced are lost too. Reset partial
+         * slot state and advance the decoder timeline so pre-gap and
+         * post-gap bits are never stitched into phantom frames (FW-04). */
         if (dropped_samples != 0u) {
             dev->logic_written += dropped_samples;
+            dev->decode_dropped += dropped_samples;
+            ENF_DecodeNotifyGap(&dev->decode, dropped_samples);
         }
         for (w = 0u; w < words_read; w++) {
             ENF_DecodeFrame spill[ENF_DEC_SLOTS];

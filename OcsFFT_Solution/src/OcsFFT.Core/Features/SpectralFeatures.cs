@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Features / SpectralFeatures.cs
 // ---------------------------------------------------------------------
 // LX-02 §2.2: One-sided PSD spectral features reusing the repo's own
@@ -14,7 +14,7 @@ namespace Enf.OcsFFT.Core.Features
     {
         internal static void Compute(double[] x, int n, double fs, FeatureOptions opt, FeatureSet f)
         {
-            if (n < 128 || fs <= 0.0)
+            if (n < 128 || !(fs > 0.0) || double.IsInfinity(fs))
             {
                 AddInvalidAll(f);
                 return;
@@ -38,7 +38,10 @@ namespace Enf.OcsFFT.Core.Features
 
             var block = new double[fftN];
             int copyLen = Math.Min(n, fftN);
-            Array.Copy(x, 0, block, 0, copyLen);
+            double mean = 0.0;
+            for (int i = 0; i < copyLen; i++) mean += x[i];
+            mean /= copyLen;
+            for (int i = 0; i < copyLen; i++) block[i] = x[i] - mean;
 
             WindowKind wKind = opt != null ? opt.Window : WindowKind.Hann;
             double[] windowed = WindowFunctions.Apply(wKind, block);

@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / AcquisitionProvenance.cs
 // ---------------------------------------------------------------------------
 // GPT-F05 (the external audit's provenance item — its biggest remaining
@@ -112,24 +112,24 @@ namespace Enf.OcsFFT.Core.Signals
         /// the report's own acceptance: a mask with incompatible bin
         /// meaning must retire).</summary>
         public readonly string Signature;
+        public readonly string UnitsTag;
 
         /// <summary>The hub's initial header (before any run): raw,
         /// unknown, not running.</summary>
         public static readonly AcquisitionProvenance Default = new AcquisitionProvenance(
             0, 0.0, 0.0, WireFamily.None, 1, AcquireMode.Sample, 0, 1, 0);
 
-        // GPT build-fix 3 (his compiler, CS1729 from the App project): this
-        // ctor was 'internal' — invisible to OcsFFT.App, a SEPARATE assembly,
-        // so his compiler rightly reported "does not contain a constructor
-        // that takes 9 arguments" at the App's ONE build site
-        // (BuildTapProvenance — the design's own single builder: "the App
-        // maps the echoed EnfProtocol.Tm* byte to this at the ONE build
-        // site"). The DTO is immutable (all fields readonly); public is the
-        // honest contract, the internal was an F-05 authoring slip only a
-        // cross-assembly compile could catch.
         public AcquisitionProvenance(long runId, double requestedHz, double effectiveHz,
             WireFamily transfer, int transferK, AcquireMode acquireMode,
             int adcResolutionBits, int lowRateDecimFactor, int averageDepth)
+            : this(runId, requestedHz, effectiveHz, transfer, transferK, acquireMode,
+                   adcResolutionBits, lowRateDecimFactor, averageDepth, null)
+        {
+        }
+
+        public AcquisitionProvenance(long runId, double requestedHz, double effectiveHz,
+            WireFamily transfer, int transferK, AcquireMode acquireMode,
+            int adcResolutionBits, int lowRateDecimFactor, int averageDepth, string unitsTag)
         {
             RunId = runId;
             RequestedSampleRateHz = requestedHz;
@@ -142,7 +142,8 @@ namespace Enf.OcsFFT.Core.Signals
             LowRateDecimFactor = lowRateDecimFactor < 1 ? 1 : lowRateDecimFactor;
             AverageDepth = averageDepth < 0 ? 0 : averageDepth;
             ValidMetrologyBandHz = effectiveHz > 0 ? effectiveHz * 0.5 : 0.0;
-            Signature = runId.ToString(CultureInfo.InvariantCulture)
+            UnitsTag = string.IsNullOrEmpty(unitsTag) ? "V|V|V" : unitsTag;
+            string baseSig = runId.ToString(CultureInfo.InvariantCulture)
                 + "|" + requestedHz.ToString("R", CultureInfo.InvariantCulture)
                 + "|" + effectiveHz.ToString("R", CultureInfo.InvariantCulture)
                 + "|" + ((int)transfer).ToString(CultureInfo.InvariantCulture)
@@ -152,6 +153,9 @@ namespace Enf.OcsFFT.Core.Signals
                 + "|" + AdcResolutionBits.ToString(CultureInfo.InvariantCulture)
                 + "|" + LowRateDecimFactor.ToString(CultureInfo.InvariantCulture)
                 + "|" + AverageDepth.ToString(CultureInfo.InvariantCulture);
+            Signature = string.Equals(UnitsTag, "V|V|V", StringComparison.Ordinal)
+                ? baseSig
+                : (baseSig + "|U:" + UnitsTag);
         }
 
         /// <summary>An honest default for captures saved before this
@@ -211,32 +215,37 @@ namespace Enf.OcsFFT.Core.Signals
             return f < 1 ? 1 : f;
         }
 
-        /// <summary>The hub restamps the run on its atomic swaps (a
-        /// late announce from a retired worker can never plant a stale
-        /// run id on the new run's header).</summary>
         public AcquisitionProvenance WithRunId(long runId)
         {
             return new AcquisitionProvenance(runId, RequestedSampleRateHz, EffectiveSampleRateHz,
-                Transfer, TransferK, AcquireMode, AdcResolutionBits, LowRateDecimFactor, AverageDepth);
+                Transfer, TransferK, AcquireMode, AdcResolutionBits, LowRateDecimFactor, AverageDepth, UnitsTag);
         }
 
-        /// <summary>SetStreamRate/SetProvenance rebuild: the effective
-        /// rate follows the stream (HighRes halves it mid-announce) —
-        /// the signature changes with it (a rate change is a new
-        /// session for the block, the F-04 law).</summary>
         public AcquisitionProvenance WithRate(double effectiveHz)
         {
             if (effectiveHz <= 0) throw new ArgumentOutOfRangeException("effectiveHz");
             return new AcquisitionProvenance(RunId, RequestedSampleRateHz, effectiveHz,
-                Transfer, TransferK, AcquireMode, AdcResolutionBits, LowRateDecimFactor, AverageDepth);
+                Transfer, TransferK, AcquireMode, AdcResolutionBits, LowRateDecimFactor, AverageDepth, UnitsTag);
         }
 
-        /// <summary>SetResolution rebuild: the ADC bits ride the
-        /// signature (the quantization numbers change meaning).</summary>
         public AcquisitionProvenance WithBits(int adcResolutionBits)
         {
             return new AcquisitionProvenance(RunId, RequestedSampleRateHz, EffectiveSampleRateHz,
-                Transfer, TransferK, AcquireMode, adcResolutionBits, LowRateDecimFactor, AverageDepth);
+                Transfer, TransferK, AcquireMode, adcResolutionBits, LowRateDecimFactor, AverageDepth, UnitsTag);
+        }
+
+        public AcquisitionProvenance WithUnits(string[] units)
+        {
+            string tag = "V|V|V";
+            if (units != null && units.Length > 0)
+            {
+                string u0 = units.Length > 0 ? Enf.OcsFFT.Core.Units.ChannelUnits.Normalize(units[0]) : "V";
+                string u1 = units.Length > 1 ? Enf.OcsFFT.Core.Units.ChannelUnits.Normalize(units[1]) : "V";
+                string u2 = units.Length > 2 ? Enf.OcsFFT.Core.Units.ChannelUnits.Normalize(units[2]) : "V";
+                tag = u0 + "|" + u1 + "|" + u2;
+            }
+            return new AcquisitionProvenance(RunId, RequestedSampleRateHz, EffectiveSampleRateHz,
+                Transfer, TransferK, AcquireMode, AdcResolutionBits, LowRateDecimFactor, AverageDepth, tag);
         }
 
         /// <summary>The capture-file carry (the .enfcap header's

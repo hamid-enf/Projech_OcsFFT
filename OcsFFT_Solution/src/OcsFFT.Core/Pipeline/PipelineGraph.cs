@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Pipeline / PipelineGraph.cs
 // ---------------------------------------------------------------------
 // LX-06.1: Directed acyclic signal-processing pipeline model with DFS
@@ -307,6 +307,7 @@ namespace Enf.OcsFFT.Core.Pipeline
                 }
                 else if (kind == "FeatureExtractor") node = new FeatureExtractNode();
                 else if (kind == "ChartSink") node = new ChartSinkNode();
+                else throw new InvalidOperationException("Unsupported pipeline node kind '" + kind + "'.");
 
                 if (node != null)
                 {

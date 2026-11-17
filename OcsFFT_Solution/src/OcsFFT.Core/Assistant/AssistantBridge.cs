@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Assistant / AssistantBridge.cs
 // ---------------------------------------------------------------------
 // LX-22: OfflineGuideProvider (default), opt-in HttpLlmProvider (off by
@@ -145,6 +145,16 @@ namespace Enf.OcsFFT.Core.Assistant
                         copy.RejectionReason = "V/div out of range (0, 100].";
                     }
                     copy.Risk = RiskLevel.Medium;
+                }
+                else if (copy.Kind == IntentKind.SetTriggerLevel)
+                {
+                    double lvl = ReadDouble(copy.Params, "value", 0.0);
+                    if (double.IsNaN(lvl) || double.IsInfinity(lvl) || Math.Abs(lvl) > 1000.0)
+                    {
+                        copy.RejectedBySafety = true;
+                        copy.RejectionReason = "Trigger level out of safe range [-1000, 1000].";
+                    }
+                    copy.Risk = RiskLevel.Low;
                 }
                 else if (copy.Kind == IntentKind.SetTimeDivision)
                 {

@@ -2348,6 +2348,11 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
+            // Refresh SpectrumChart vertical axis engineering unit on every render
+            string topUnit = _loadedCapture != null ? "V" : ScopeTapHub.Current.UnitOf(_liveChannel);
+            SpectrumChart.SetAxisStyle("Frequency (Hz)", "Level (dB re 1 " + topUnit + ")",
+                AxisTickStyle.Si, AxisTickStyle.Plain);
+
             // R267 (the both-signals law): in the BAR and COMB display
             // modes the before/after pair must be as visible as it is in
             // trace mode and in the capture overview — the before rides
@@ -2556,7 +2561,8 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                WaveformChart.SetAxisStyle("Time (s)", "Amplitude",
+                string wfUnit = _loadedCapture != null ? "V" : ScopeTapHub.Current.UnitOf(_liveChannel);
+                WaveformChart.SetAxisStyle("Time (s)", "Amplitude (" + wfUnit + ")",
                     AxisTickStyle.Si, AxisTickStyle.Plain);
                 WaveformChart.SetLineStroke(1, 0x00, 0xC8, 0xD8, 1.0, null);   // R269: solid again (the analyzed signal, not a reference)
                 WaveformChart.SetAxisAutoRange(true, true);

@@ -1429,6 +1429,7 @@ typedef struct {
 } ENF_DecodeCtx;
 
 void     ENF_DecodeReset(ENF_DecodeCtx *ctx);
+void     ENF_DecodeNotifyGap(ENF_DecodeCtx *ctx, uint32_t dropped_samples);
 uint8_t  ENF_DecodeConfigure(ENF_DecodeCtx *ctx, const ENF_DecodeConfig *cfg);
 /* Feed ONE sample word. Emits at most one frame per slot into `out`;
  * returns how many frames were written. */

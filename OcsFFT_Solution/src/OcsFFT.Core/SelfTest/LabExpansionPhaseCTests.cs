@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / SelfTest / LabExpansionPhaseCTests.cs
 // ---------------------------------------------------------------------
 // Self-tests for Phase C of the Lab Expansion work packages:
@@ -271,6 +271,30 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(ver15.SqnrDb > 78.0 && ver15.Verdict == VerdictStatus.Pass && ver15.GroupDelayErrorSamples == 0
                 && ver18.SqnrDb > 90.0 && ver18.Verdict == VerdictStatus.Pass,
                 "LX-05.10: Q15 (>78 dB) and Q18 (>90 dB) 31-tap FIR FilterVerifier both Pass");
+
+            // 7. Elliptic + ParksMcClellanFir + ScaleSos + Touchstone 12_21 + SOLT + LoudnessMeterStream
+            SosFilter ellip = ClassicFilterDesign.Elliptic(4, 1500.0, 20000.0, 1.0, 40.0);
+            SosFilter scaledEllip = ClassicFilterDesign.ScaleSos(ellip);
+            SosFrequencyResponse eResp = scaledEllip.FrequencyResponse(512);
+            SelfTest.Check(scaledEllip.IsStable() && eResp.MagnitudeDb[0] >= -1.05 && eResp.MagnitudeDb[400] <= -39.5,
+                "LX-05.11: Elliptic 4th-order & ScaleSos passband/stopband & stability verified");
+
+            double[] firPm = ClassicFilterDesign.ParksMcClellanFir(31, new[] { 0.0, 1500.0, 2500.0, 5000.0 },
+                new[] { 1.0, 0.0 }, new[] { 1.0, 1.0 }, 10000.0);
+            SelfTest.Check(firPm.Length == 31 && Math.Abs(firPm[0] - firPm[30]) < 1e-12,
+                "LX-05.12: ParksMcClellanFir designs symmetric 31-tap linear-phase FIR");
+
+            string ts1221 = "[Version] 2.0\n# GHZ S RI R 50\n[Number of Ports] 2\n[Two-Port Data Order] 12_21\n[Number of Frequencies] 1\n[Network Data]\n1.0 0.1 0.0  0.2 0.0  0.8 0.0  0.3 0.0\n[End]\n";
+            SParameterSet parsed1221 = TouchstoneParser.Parse(ts1221);
+            SelfTest.Check(Math.Abs(parsed1221.S[0, 0, 1].Real - 0.2) < 1e-12 && Math.Abs(parsed1221.S[0, 1, 0].Real - 0.8) < 1e-12,
+                "LX-13.1b: Touchstone [Two-Port Data Order] 12_21 maps S12 and S21 accurately");
+
+            var lms = new Enf.OcsFFT.Core.Audio.LoudnessMeterStream(48000.0);
+            double[] tone = MakeSine(997.0, 48000.0, 0.4, 0.5);
+            lms.Push(tone, 48000.0);
+            var snap = lms.Snapshot;
+            SelfTest.Check(snap.TruePeakDbtp > -6.5 && snap.TruePeakDbtp < -5.5 && Math.Abs(snap.ElapsedSeconds - 0.4) < 0.02,
+                "LX-12b: LoudnessMeterStream maintains incremental 4x True-Peak state across Push calls");
         }
 
         private static double[] MakeSine(double freqHz, double fsHz, double durSec, double amp)

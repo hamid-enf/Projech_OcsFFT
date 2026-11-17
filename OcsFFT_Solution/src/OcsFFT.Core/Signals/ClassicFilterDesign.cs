@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / ClassicFilterDesign.cs
 // ---------------------------------------------------------------------
 // LX-05.2 & LX-05.5: Classic IIR filter design via analog ZPK prototype,
@@ -218,6 +218,292 @@ namespace Enf.OcsFFT.Core.Signals
 
             double kGain = (prodPoles / prodZeros).Real;
             return BuildFromAnalogPrototype(zeros, poles, kGain, stopHz, stopHighHz, fsHz, passType);
+        }
+
+        public static SosFilter Elliptic(int order, double fcHz, double fsHz, double rippleDb, double attenDb,
+            FilterPassType passType = FilterPassType.LowPass, double fcHighHz = 0.0)
+        {
+            ValidateCommon(order, fsHz);
+            if (!(rippleDb > 0.0)) throw new ArgumentOutOfRangeException("rippleDb");
+            if (!(attenDb > rippleDb)) throw new ArgumentOutOfRangeException("attenDb", "Stopband attenuation must exceed passband ripple.");
+
+            double ep = Math.Sqrt(Math.Pow(10.0, rippleDb / 10.0) - 1.0);
+            double es = Math.Sqrt(Math.Pow(10.0, attenDb / 10.0) - 1.0);
+            double k1 = ep / es;
+            double m1 = k1 * k1;
+            double K1 = CompleteEllipticK(m1);
+            double K1p = CompleteEllipticK(1.0 - m1);
+            double q1 = Math.Exp(-Math.PI * K1p / K1);
+            double q = Math.Pow(q1, 1.0 / order);
+
+            double t2 = 0.0, t3 = 1.0;
+            for (int m = 0; m < 12; m++)
+            {
+                t2 += 2.0 * Math.Pow(q, (m + 0.5) * (m + 0.5));
+                if (m >= 1) t3 += 2.0 * Math.Pow(q, m * m);
+            }
+            double k = (t2 / t3) * (t2 / t3);
+            if (k >= 1.0 - 1e-12) k = 1.0 - 1e-12;
+            double mk = k * k;
+            double K = CompleteEllipticK(mk);
+
+            double target = 1.0 / Math.Sqrt(1.0 + ep * ep);
+            double u = 0.5 * K1p;
+            for (int iter = 0; iter < 40; iter++)
+            {
+                double sn, cn, dn;
+                JacobiElliptic(u, 1.0 - m1, out sn, out cn, out dn);
+                double deriv = cn * dn;
+                if (Math.Abs(deriv) < 1e-15) break;
+                u -= (sn - target) / deriv;
+                if (u < 0.0) u = 0.0;
+                if (u > K1p) u = K1p;
+            }
+
+            double v0 = K * u / (order * K1);
+            double snv, cnv, dnv;
+            JacobiElliptic(v0, 1.0 - mk, out snv, out cnv, out dnv);
+
+            var zeros = new List<Complex>();
+            var poles = new List<Complex>(order);
+            int half = order / 2;
+            if ((order & 1) == 0)
+            {
+                for (int i = 1; i <= half; i++)
+                {
+                    double ui = (2 * i - 1) * K / order;
+                    double sni, cni, dni;
+                    JacobiElliptic(ui, mk, out sni, out cni, out dni);
+                    if (Math.Abs(sni) > 1e-12)
+                    {
+                        Complex z = new Complex(0.0, 1.0 / (k * sni));
+                        zeros.Add(z);
+                        zeros.Add(Complex.Conjugate(z));
+                    }
+                    double den = cnv * cnv + mk * (sni * snv) * (sni * snv);
+                    Complex p = new Complex(-(cni * dni * snv * cnv) / den, (sni * dnv) / den);
+                    poles.Add(p);
+                    poles.Add(Complex.Conjugate(p));
+                }
+            }
+            else
+            {
+                poles.Add(new Complex(-snv / cnv, 0.0));
+                for (int i = 1; i <= half; i++)
+                {
+                    double ui = (2.0 * i) * K / order;
+                    double sni, cni, dni;
+                    JacobiElliptic(ui, mk, out sni, out cni, out dni);
+                    if (Math.Abs(sni) > 1e-12)
+                    {
+                        Complex z = new Complex(0.0, 1.0 / (k * sni));
+                        zeros.Add(z);
+                        zeros.Add(Complex.Conjugate(z));
+                    }
+                    double den = cnv * cnv + mk * (sni * snv) * (sni * snv);
+                    Complex p = new Complex(-(cni * dni * snv * cnv) / den, (sni * dnv) / den);
+                    poles.Add(p);
+                    poles.Add(Complex.Conjugate(p));
+                }
+            }
+
+            Complex prodPoles = Complex.One, prodZeros = Complex.One;
+            for (int i = 0; i < poles.Count; i++) prodPoles *= (-poles[i]);
+            for (int i = 0; i < zeros.Count; i++) prodZeros *= (-zeros[i]);
+            double kGain = (prodPoles / prodZeros).Real;
+            if ((order & 1) == 0) kGain /= Math.Sqrt(1.0 + ep * ep);
+
+            return BuildFromAnalogPrototype(zeros, poles, kGain, fcHz, fcHighHz, fsHz, passType);
+        }
+
+        /// <summary>Parks-McClellan (Remez exchange) Type-I symmetric equiripple linear-phase FIR designer.</summary>
+        public static double[] ParksMcClellanFir(int numTaps, double[] bandEdgesHz, double[] desired, double[] weights, double fsHz)
+        {
+            if (numTaps < 3 || (numTaps & 1) == 0)
+                throw new ArgumentException("ParksMcClellanFir requires an odd number of taps >= 3.", "numTaps");
+            if (!(fsHz > 0.0)) throw new ArgumentOutOfRangeException("fsHz");
+            if (bandEdgesHz == null || desired == null || weights == null)
+                throw new ArgumentNullException("bandEdgesHz");
+            int nb = desired.Length;
+            if (nb < 1 || bandEdgesHz.Length != 2 * nb || weights.Length != nb)
+                throw new ArgumentException("bandEdgesHz must have length 2 * desired.Length matching weights.Length.");
+
+            int M = (numTaps - 1) / 2;
+            int r = M + 1;
+            int ptsPerBand = Math.Max(128, 32 * r);
+
+            var gridW = new List<double>();
+            var gridD = new List<double>();
+            var gridWt = new List<double>();
+            var bandId = new List<int>();
+
+            for (int b = 0; b < nb; b++)
+            {
+                double f0 = bandEdgesHz[2 * b];
+                double f1 = bandEdgesHz[2 * b + 1];
+                if (f0 < 0.0 || f1 > 0.5 * fsHz || f1 <= f0)
+                    throw new ArgumentException("Band edges must satisfy 0 <= f0 < f1 <= fs/2.");
+                double w0 = 2.0 * Math.PI * (f0 / fsHz);
+                double w1 = 2.0 * Math.PI * (f1 / fsHz);
+                int npts = Math.Max(16, (int)(ptsPerBand * (w1 - w0) / Math.PI));
+                for (int i = 0; i < npts; i++)
+                {
+                    double t = (double)i / (npts - 1);
+                    gridW.Add(w0 + t * (w1 - w0));
+                    gridD.Add(desired[b]);
+                    gridWt.Add(weights[b]);
+                    bandId.Add(b);
+                }
+            }
+
+            int ng = gridW.Count;
+            var ext = new int[r + 1];
+            for (int i = 0; i <= r; i++) ext[i] = (int)Math.Round(i * (ng - 1.0) / r);
+
+            var xGrid = new double[ng];
+            for (int i = 0; i < ng; i++) xGrid[i] = Math.Cos(gridW[i]);
+
+            double delta = 0.0;
+            var err = new double[ng];
+            for (int iter = 0; iter < 50; iter++)
+            {
+                var xExt = new double[r + 1];
+                for (int k = 0; k <= r; k++) xExt[k] = xGrid[ext[k]];
+                double[] bAll = BarycentricWeights(xExt, r + 1);
+                double num = 0.0, den = 0.0;
+                for (int k = 0; k <= r; k++)
+                {
+                    num += bAll[k] * gridD[ext[k]];
+                    double sgn = (k & 1) == 0 ? 1.0 : -1.0;
+                    den += bAll[k] * sgn / gridWt[ext[k]];
+                }
+                delta = Math.Abs(den) > 1e-30 ? (num / den) : 0.0;
+
+                var cVal = new double[r];
+                for (int k = 0; k < r; k++)
+                {
+                    double sgn = (k & 1) == 0 ? 1.0 : -1.0;
+                    cVal[k] = gridD[ext[k]] - sgn * delta / gridWt[ext[k]];
+                }
+                double[] br = BarycentricWeights(xExt, r);
+
+                for (int g = 0; g < ng; g++)
+                {
+                    double pval = EvalBarycentric(xGrid[g], xExt, br, cVal, r);
+                    err[g] = gridWt[g] * (pval - gridD[g]);
+                }
+
+                var cands = new List<int>();
+                for (int g = 0; g < ng; g++)
+                {
+                    bool sameL = g > 0 && bandId[g] == bandId[g - 1];
+                    bool sameR = g < ng - 1 && bandId[g] == bandId[g + 1];
+                    double el = sameL ? err[g - 1] : err[g];
+                    double er = sameR ? err[g + 1] : err[g];
+                    bool isMax = (!sameL || err[g] >= el) && (!sameR || err[g] >= er) && ((!sameL || err[g] > el) || (!sameR || err[g] > er));
+                    bool isMin = (!sameL || err[g] <= el) && (!sameR || err[g] <= er) && ((!sameL || err[g] < el) || (!sameR || err[g] < er));
+                    if (isMax || isMin) cands.Add(g);
+                }
+                if (cands.Count < r + 1) break;
+
+                var filtered = new List<int> { cands[0] };
+                for (int i = 1; i < cands.Count; i++)
+                {
+                    int idx = cands[i];
+                    int prev = filtered[filtered.Count - 1];
+                    if ((err[idx] >= 0.0) == (err[prev] >= 0.0))
+                    {
+                        if (Math.Abs(err[idx]) > Math.Abs(err[prev])) filtered[filtered.Count - 1] = idx;
+                    }
+                    else
+                    {
+                        filtered.Add(idx);
+                    }
+                }
+                while (filtered.Count > r + 1)
+                {
+                    if (Math.Abs(err[filtered[0]]) < Math.Abs(err[filtered[filtered.Count - 1]]))
+                        filtered.RemoveAt(0);
+                    else
+                        filtered.RemoveAt(filtered.Count - 1);
+                }
+                if (filtered.Count != r + 1) break;
+
+                bool unchanged = true;
+                for (int k = 0; k <= r; k++)
+                {
+                    if (filtered[k] != ext[k]) { unchanged = false; break; }
+                }
+                if (unchanged) break;
+                ext = filtered.ToArray();
+            }
+
+            var finalX = new double[r];
+            var finalC = new double[r];
+            for (int k = 0; k < r; k++)
+            {
+                finalX[k] = xGrid[ext[k]];
+                double sgn = (k & 1) == 0 ? 1.0 : -1.0;
+                finalC[k] = gridD[ext[k]] - sgn * delta / gridWt[ext[k]];
+            }
+            double[] finalB = BarycentricWeights(finalX, r);
+
+            var A = new double[numTaps];
+            for (int k = 0; k < numTaps; k++)
+            {
+                A[k] = EvalBarycentric(Math.Cos(2.0 * Math.PI * k / numTaps), finalX, finalB, finalC, r);
+            }
+            var h = new double[numTaps];
+            for (int n = 0; n < numTaps; n++)
+            {
+                int m = n - M;
+                double s = 0.0;
+                for (int k = 0; k < numTaps; k++) s += A[k] * Math.Cos(2.0 * Math.PI * k * m / numTaps);
+                h[n] = s / numTaps;
+            }
+            return h;
+        }
+
+        /// <summary>Balance per-section L-infinity peak gain across SOS sections for fixed-point headroom.</summary>
+        public static SosFilter ScaleSos(SosFilter filter)
+        {
+            if (filter == null || filter.Sos == null) throw new ArgumentNullException("filter");
+            int sec = filter.SectionCount;
+            var scaled = (double[,])filter.Sos.Clone();
+            double totalGain = filter.Gain;
+
+            const int nPts = 256;
+            for (int s = 0; s < sec; s++)
+            {
+                double b0 = scaled[s, 0], b1 = scaled[s, 1], b2 = scaled[s, 2];
+                double a0 = scaled[s, 3], a1 = scaled[s, 4], a2 = scaled[s, 5];
+                double peak = 0.0;
+                for (int k = 0; k < nPts; k++)
+                {
+                    double w = Math.PI * k / (nPts - 1);
+                    Complex zm1 = new Complex(Math.Cos(-w), Math.Sin(-w));
+                    Complex zm2 = zm1 * zm1;
+                    double mag = ((b0 + b1 * zm1 + b2 * zm2) / (a0 + a1 * zm1 + a2 * zm2)).Magnitude;
+                    if (mag > peak) peak = mag;
+                }
+                if (peak > 1e-12)
+                {
+                    scaled[s, 0] /= peak;
+                    scaled[s, 1] /= peak;
+                    scaled[s, 2] /= peak;
+                    totalGain *= peak;
+                }
+            }
+            double perSec = sec > 0 ? Math.Pow(Math.Abs(totalGain), 1.0 / sec) : 1.0;
+            double sign = totalGain < 0.0 ? -1.0 : 1.0;
+            for (int s = 0; s < sec; s++)
+            {
+                double g = (s == 0 ? sign : 1.0) * perSec;
+                scaled[s, 0] *= g;
+                scaled[s, 1] *= g;
+                scaled[s, 2] *= g;
+            }
+            return new SosFilter { Sos = scaled, Gain = 1.0, SampleRateHz = filter.SampleRateHz };
         }
 
         public static SosFilter Bessel(int order, double fcHz, double fsHz,
@@ -623,6 +909,78 @@ namespace Enf.OcsFFT.Core.Signals
             Complex r = c[0] * deg;
             for (int i = 1; i < deg; i++) r = r * z + c[i] * (deg - i);
             return r;
+        }
+
+        private static double CompleteEllipticK(double m)
+        {
+            double a = 1.0;
+            double b = Math.Sqrt(Math.Max(0.0, 1.0 - m));
+            for (int i = 0; i < 30; i++)
+            {
+                double an = 0.5 * (a + b);
+                double bn = Math.Sqrt(a * b);
+                a = an;
+                b = bn;
+                if (Math.Abs(a - b) < 1e-15) break;
+            }
+            return Math.PI / (2.0 * a);
+        }
+
+        private static void JacobiElliptic(double u, double m, out double sn, out double cn, out double dn)
+        {
+            if (m < 1e-15) { sn = Math.Sin(u); cn = Math.Cos(u); dn = 1.0; return; }
+            if (m > 1.0 - 1e-15) { double ch = Math.Cosh(u); sn = Math.Tanh(u); cn = 1.0 / ch; dn = cn; return; }
+            var a = new List<double> { 1.0 };
+            var b = new List<double> { Math.Sqrt(1.0 - m) };
+            var c = new List<double> { Math.Sqrt(m) };
+            for (int i = 0; i < 25; i++)
+            {
+                double al = a[a.Count - 1], bl = b[b.Count - 1];
+                double an = 0.5 * (al + bl), bn = Math.Sqrt(al * bl), cnStep = 0.5 * (al - bl);
+                a.Add(an); b.Add(bn); c.Add(cnStep);
+                if (Math.Abs(cnStep) < 1e-15) break;
+            }
+            int n = a.Count - 1;
+            double phi = Math.Pow(2.0, n) * a[n] * u;
+            for (int k = n; k >= 1; k--)
+            {
+                double ratio = Math.Max(-1.0, Math.Min(1.0, (c[k] / a[k]) * Math.Sin(phi)));
+                phi = 0.5 * (phi + Math.Asin(ratio));
+            }
+            sn = Math.Sin(phi);
+            cn = Math.Cos(phi);
+            dn = Math.Sqrt(Math.Max(0.0, 1.0 - m * sn * sn));
+        }
+
+        private static double[] BarycentricWeights(double[] x, int n)
+        {
+            var beta = new double[n];
+            for (int k = 0; k < n; k++)
+            {
+                double prod = 1.0;
+                for (int j = 0; j < n; j++)
+                {
+                    if (j != k) prod *= (x[k] - x[j]);
+                }
+                beta[k] = 1.0 / (Math.Abs(prod) > 1e-30 ? prod : 1e-30);
+            }
+            return beta;
+        }
+
+        private static double EvalBarycentric(double xg, double[] xExt, double[] b, double[] c, int n)
+        {
+            for (int k = 0; k < n; k++)
+            {
+                if (Math.Abs(xg - xExt[k]) < 1e-13) return c[k];
+            }
+            double sn = 0.0, sd = 0.0;
+            for (int k = 0; k < n; k++)
+            {
+                double t = b[k] / (xg - xExt[k]);
+                sn += t * c[k];
+                sd += t;
+            }
+            return Math.Abs(sd) > 1e-30 ? (sn / sd) : 0.0;
         }
 
         private static double Asinh(double x)

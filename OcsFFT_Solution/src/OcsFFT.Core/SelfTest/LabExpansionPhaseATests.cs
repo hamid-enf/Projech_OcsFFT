@@ -334,6 +334,25 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(r1 != null && r2 != null && r3 != null && r4 != null
                 && r4.Steps != null && r4.Steps.Count == 3,
                 "LX-04: EducationalRecipes construct valid SignalRecipe demos");
+
+            // LabTemplate round-trip of Capabilities, SafetyProfile, Wiring & LabReport unit XSS escape
+            lab.Capabilities = new LabCapabilityRequirement { MinAdcChannels = 2, RequiresCurrentModule = true };
+            lab.SafetyProfile = LabSafetyProfile.BoardDirect3V3();
+            lab.Wiring = WiringCard.ShuntCurrentLab();
+            lab.Steps.Add(new LabStep { Kind = "measurement", Prompt = "Check", Points = 5, ExpectedValue = 1.0, TolerancePercent = 5, Unit = "<script>x</script>" });
+            LabTemplate rtLab = LabTemplate.Load(lab.Save());
+            SelfTest.Check(rtLab.Capabilities != null && rtLab.Capabilities.RequiresCurrentModule
+                && rtLab.SafetyProfile != null && rtLab.Wiring != null,
+                "LX-04: LabTemplate JSON round-trip preserves Capabilities, SafetyProfile & Wiring");
+
+            var ans2 = new List<LabAnswer> { new LabAnswer(), new LabAnswer { MeasuredValue = 1.0 } };
+            LabGrade g2 = LabGrader.Grade(rtLab, ans2);
+            extras.Features = FeatureExtractor.Compute(new double[] { 0, 1, 0, -1, 0, 1, 0, -1 }, 1000.0);
+            string html2 = LabReport.BuildHtml(rtLab, g2, ans2, "Student", extras);
+            SelfTest.Check(html2.IndexOf("<script>x</script>", StringComparison.Ordinal) < 0
+                && html2.IndexOf("&lt;script&gt;", StringComparison.Ordinal) >= 0
+                && html2.IndexOf("Extracted Feature", StringComparison.Ordinal) >= 0,
+                "LX-04: LabReport escapes step.Unit XSS and renders extras.Features");
         }
 
         public static void Run()

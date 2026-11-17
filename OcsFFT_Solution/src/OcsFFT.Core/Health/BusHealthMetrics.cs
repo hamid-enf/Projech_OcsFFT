@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Health / BusHealthMetrics.cs
 // ---------------------------------------------------------------------
 // LX-14.2 & 14.3: Cross-window EventBus for synchronized timeline/sample
@@ -57,7 +57,12 @@ namespace Enf.OcsFFT.Core.Health
         public static FeatureSet ExtractBusFeatures(CanSessionStats stats)
         {
             if (stats == null) throw new ArgumentNullException("stats");
-            var fs = new FeatureSet();
+            var fs = new FeatureSet
+            {
+                SampleRateHz = stats.CaptureSeconds > 0.0 ? stats.TotalFrames / stats.CaptureSeconds : 0.0,
+                SamplesUsed = (int)Math.Min(int.MaxValue, Math.Max(0L, stats.TotalFrames)),
+                SignalUnit = ""
+            };
             double denom = Math.Max(1.0, stats.TotalFrames);
 
             fs.Add("error_rate", "ratio", stats.ErrorFrames / denom);
@@ -92,7 +97,7 @@ namespace Enf.OcsFFT.Core.Health
                 {
                     Status = VerdictStatus.Fail,
                     Score = errRate * 100.0,
-                    Summary = "Bus error rate (" + (errRate * 100.0).ToString("0.1") + "%) exceeds 5%."
+                    Summary = "Bus error rate (" + (errRate * 100.0).ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "%) exceeds 5%."
                 };
             }
             if (errRate > 0.005 || stats.BusLoadPct > 85.0)

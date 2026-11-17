@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Health / BaselineJson.cs
 // ---------------------------------------------------------------------
 // LX-03: Dependency-free JSON round-trip persistence for golden
@@ -51,6 +51,19 @@ namespace Enf.OcsFFT.Core.Health
                 ["tags"] = tagMap
             };
 
+            var vecList = new List<object>();
+            if (baseline.GoldenVectors != null)
+            {
+                for (int i = 0; i < baseline.GoldenVectors.Count; i++)
+                {
+                    var gv = baseline.GoldenVectors[i];
+                    if (gv == null) continue;
+                    var row = new Dictionary<string, object>(StringComparer.Ordinal);
+                    foreach (KeyValuePair<string, double> kv in gv) row[kv.Key] = kv.Value;
+                    vecList.Add(row);
+                }
+            }
+
             var root = new Dictionary<string, object>(StringComparer.Ordinal)
             {
                 ["schema_version"] = baseline.SchemaVersion,
@@ -60,7 +73,8 @@ namespace Enf.OcsFFT.Core.Health
                 ["created_utc"] = baseline.CreatedUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
                 ["golden_run_count"] = baseline.GoldenRunCount,
                 ["conditions"] = condMap,
-                ["stats"] = statsMap
+                ["stats"] = statsMap,
+                ["golden_vectors"] = vecList
             };
 
             return Json.Write(root);
@@ -128,6 +142,30 @@ namespace Enf.OcsFFT.Core.Health
                         Std = ReadDouble(row, "std", 0.0),
                         Count = ReadInt(row, "count", 0)
                     };
+                }
+            }
+
+            object vecsObj;
+            if (root.TryGetValue("golden_vectors", out vecsObj) && vecsObj != null)
+            {
+                var arr = vecsObj as object[];
+                var list = vecsObj as List<object>;
+                int count = arr != null ? arr.Length : (list != null ? list.Count : 0);
+                for (int i = 0; i < count; i++)
+                {
+                    var row = (arr != null ? arr[i] : list[i]) as Dictionary<string, object>;
+                    if (row == null) continue;
+                    var gv = new Dictionary<string, double>(StringComparer.Ordinal);
+                    foreach (KeyValuePair<string, object> kv in row)
+                    {
+                        double v;
+                        if (double.TryParse(Convert.ToString(kv.Value, CultureInfo.InvariantCulture),
+                            NumberStyles.Float, CultureInfo.InvariantCulture, out v) && !double.IsNaN(v))
+                        {
+                            gv[kv.Key] = v;
+                        }
+                    }
+                    baseline.GoldenVectors.Add(gv);
                 }
             }
 

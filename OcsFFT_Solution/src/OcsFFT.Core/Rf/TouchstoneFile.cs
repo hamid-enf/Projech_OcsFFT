@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Rf / TouchstoneFile.cs
 // ---------------------------------------------------------------------
 // LX-13.1: IBIS Touchstone 1.x & 2.0 S-parameter parser, writer, and
@@ -52,6 +52,9 @@ namespace Enf.OcsFFT.Core.Rf
             var refZ = new List<double> { 50.0 };
             int ports = portCountHint.HasValue ? portCountHint.Value : 0;
             string matrixFormat = "FULL";
+            string twoPortOrder = "21_12";
+            int declaredFreqCount = -1;
+            bool inInformationBlock = false;
             var comments = new StringBuilder();
             var tokens = new List<Token>();
             bool seenOption = false;
@@ -89,13 +92,52 @@ namespace Enf.OcsFFT.Core.Rf
                 if (trimmed[0] == '[')
                 {
                     string lower = trimmed.ToLowerInvariant();
-                    if (lower.StartsWith("[number of ports]", StringComparison.Ordinal))
+                    if (lower.StartsWith("[begin information]", StringComparison.Ordinal))
+                    {
+                        inInformationBlock = true;
+                        continue;
+                    }
+                    if (lower.StartsWith("[end information]", StringComparison.Ordinal))
+                    {
+                        inInformationBlock = false;
+                        continue;
+                    }
+                    if (inInformationBlock) continue;
+
+                    if (lower.StartsWith("[version]", StringComparison.Ordinal))
+                    {
+                        string ver = trimmed.Substring("[version]".Length).Trim();
+                        if (!string.Equals(ver, "2.0", StringComparison.Ordinal)
+                            && !string.Equals(ver, "1.0", StringComparison.Ordinal)
+                            && !string.Equals(ver, "1.1", StringComparison.Ordinal))
+                            throw new TouchstoneParseException(lineNo, "Unsupported Touchstone [Version] '" + ver + "'.");
+                    }
+                    else if (lower.StartsWith("[number of ports]", StringComparison.Ordinal))
                     {
                         string val = trimmed.Substring("[number of ports]".Length).Trim();
                         int p;
                         if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out p) || p < 1)
                             throw new TouchstoneParseException(lineNo, "Invalid [Number of Ports] value.");
                         ports = p;
+                    }
+                    else if (lower.StartsWith("[number of frequencies]", StringComparison.Ordinal))
+                    {
+                        string val = trimmed.Substring("[number of frequencies]".Length).Trim();
+                        int nf;
+                        if (!int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out nf) || nf < 1)
+                            throw new TouchstoneParseException(lineNo, "Invalid [Number of Frequencies] value.");
+                        declaredFreqCount = nf;
+                    }
+                    else if (lower.StartsWith("[two-port data order]", StringComparison.Ordinal))
+                    {
+                        string ord = trimmed.Substring("[two-port data order]".Length).Trim().ToUpperInvariant();
+                        if (ord != "12_21" && ord != "21_12")
+                            throw new TouchstoneParseException(lineNo, "Invalid [Two-Port Data Order] '" + ord + "' (expected 12_21 or 21_12).");
+                        twoPortOrder = ord;
+                    }
+                    else if (lower.StartsWith("[mixed-mode order]", StringComparison.Ordinal))
+                    {
+                        throw new TouchstoneParseException(lineNo, "[Mixed-Mode Order] Touchstone files are not supported in single-ended mode.");
                     }
                     else if (lower.StartsWith("[reference]", StringComparison.Ordinal))
                     {
@@ -120,6 +162,7 @@ namespace Enf.OcsFFT.Core.Rf
                     }
                     continue;
                 }
+                if (inInformationBlock) continue;
 
                 string[] partsLine = trimmed.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
                 for (int i = 0; i < partsLine.Length; i++)
@@ -165,6 +208,11 @@ namespace Enf.OcsFFT.Core.Rf
             }
 
             int freqCount = tokens.Count / valsPerFreq;
+            if (declaredFreqCount > 0 && freqCount != declaredFreqCount)
+            {
+                throw new TouchstoneParseException(tokens[0].Line,
+                    "[Number of Frequencies] declared " + declaredFreqCount + " points but parsed " + freqCount + ".");
+            }
             var freqs = new double[freqCount];
             var sMat = new Complex[freqCount, ports, ports];
 
@@ -176,11 +224,22 @@ namespace Enf.OcsFFT.Core.Rf
 
                 if (ports == 2 && matrixFormat == "FULL")
                 {
-                    // IBIS Touchstone 1.0/2.0 standard 2-port order: S11, S21, S12, S22
-                    sMat[f, 0, 0] = PairToComplex(ParseDouble(tokens[idx++]), ParseDouble(tokens[idx++]), format);
-                    sMat[f, 1, 0] = PairToComplex(ParseDouble(tokens[idx++]), ParseDouble(tokens[idx++]), format);
-                    sMat[f, 0, 1] = PairToComplex(ParseDouble(tokens[idx++]), ParseDouble(tokens[idx++]), format);
-                    sMat[f, 1, 1] = PairToComplex(ParseDouble(tokens[idx++]), ParseDouble(tokens[idx++]), format);
+                    Complex s11 = PairToComplex(ParseDouble(tokens[idx++]), ParseDouble(tokens[idx++]), format);
+                    Complex second = PairToComplex(ParseDouble(tokens[idx++]), ParseDouble(tokens[idx++]), format);
+                    Complex third = PairToComplex(ParseDouble(tokens[idx++]), ParseDouble(tokens[idx++]), format);
+                    Complex s22 = PairToComplex(ParseDouble(tokens[idx++]), ParseDouble(tokens[idx++]), format);
+                    sMat[f, 0, 0] = s11;
+                    if (twoPortOrder == "12_21")
+                    {
+                        sMat[f, 0, 1] = second; // S12
+                        sMat[f, 1, 0] = third;  // S21
+                    }
+                    else
+                    {
+                        sMat[f, 1, 0] = second; // S21
+                        sMat[f, 0, 1] = third;  // S12
+                    }
+                    sMat[f, 1, 1] = s22;
                 }
                 else if (matrixFormat == "LOWER")
                 {
@@ -251,6 +310,9 @@ namespace Enf.OcsFFT.Core.Rf
             sb.AppendLine("[Version] 2.0");
             sb.Append("# HZ S RI R ").AppendLine(z0.ToString("G17", CultureInfo.InvariantCulture));
             sb.Append("[Number of Ports] ").AppendLine(set.Ports.ToString(CultureInfo.InvariantCulture));
+            if (set.Ports == 2)
+                sb.AppendLine("[Two-Port Data Order] 21_12");
+            sb.Append("[Number of Frequencies] ").AppendLine(fCount.ToString(CultureInfo.InvariantCulture));
             if (set.RefZ != null && set.RefZ.Length > 0)
             {
                 sb.Append("[Reference]");

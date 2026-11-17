@@ -181,6 +181,19 @@ namespace Enf.OcsFFT.Core
                 && Math.Abs(soh - 90.0) < 1e-12
                 && ocvOk.IsRested && !ocvShort.IsRested,
                 "LX-11.4: Battery DCIR, SoH proxy, and OCV rest gating verified");
+
+            // High-side Rref impedance formula & CurrentAnalysis PeakToPeakAmps verification
+            var vCh1 = new[] { new System.Numerics.Complex(2.0, 0.0) };
+            var vCh2 = new[] { new System.Numerics.Complex(1.0, 0.0) };
+            var zHigh = ImpedanceMetrics.ComputeZHighSideRef(vCh1, vCh2, 100.0);
+            SelfTest.Check(Math.Abs(zHigh[0].Real - 100.0) < 1e-9,
+                "LX-11.1: ComputeZHighSideRef recovers Rref when Vch2 == Vch1/2");
+
+            var curSig = new double[256];
+            for (int i = 0; i < curSig.Length; i++) curSig[i] = 0.5 + 0.25 * Math.Sin(2.0 * Math.PI * 4 * i / 256.0);
+            CurrentAnalysisResult curRes = CurrentAnalysis.Analyze(curSig, 1000.0);
+            SelfTest.Check(curRes.PeakAmps > 0.7 && curRes.PeakToPeakAmps > 0.45 && curRes.MinAmps < 0.3,
+                "LX-10: CurrentAnalysis extracts valid PeakAmps, MinAmps and PeakToPeakAmps");
         }
 
         public static void Run()

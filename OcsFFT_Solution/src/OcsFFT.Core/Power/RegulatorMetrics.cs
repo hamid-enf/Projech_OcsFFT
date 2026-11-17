@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Power / RegulatorMetrics.cs
 // ---------------------------------------------------------------------
 // LX-11.3: Linear (LDO) & switching (DC-DC) voltage regulator characterization:
@@ -17,9 +17,11 @@ namespace Enf.OcsFFT.Core.Power
     public sealed class RegulatorStartupResult
     {
         public double OvershootPct;
+        public double UndershootPct;
         public double SettlingSeconds;
         public bool Settled;
         public double PeakVolts;
+        public double TroughVolts;
         public double FinalSteadyVolts;
     }
 
@@ -86,9 +88,11 @@ namespace Enf.OcsFFT.Core.Power
 
             int n = vOut.Length;
             double peak = double.NegativeInfinity;
+            double trough = double.PositiveInfinity;
             for (int i = 0; i < n; i++)
             {
                 if (vOut[i] > peak) peak = vOut[i];
+                if (vOut[i] < trough) trough = vOut[i];
             }
 
             // Final steady-state mean over tail 10%
@@ -97,8 +101,15 @@ namespace Enf.OcsFFT.Core.Power
             for (int i = tailStart; i < n; i++) tailSum += vOut[i];
             double vSteady = tailSum / (n - tailStart);
 
-            double refVolts = vNominal;
+            double refVolts = Math.Abs(vSteady) > 1e-6 ? vSteady : vNominal;
             double overshoot = Math.Max(0.0, (peak - refVolts) / refVolts * 100.0);
+            // Measure post-rise undershoot in the second half of startup
+            double postTrough = double.PositiveInfinity;
+            for (int i = n / 4; i < n; i++)
+            {
+                if (vOut[i] < postTrough) postTrough = vOut[i];
+            }
+            double undershoot = Math.Max(0.0, (refVolts - postTrough) / refVolts * 100.0);
             double band = Math.Abs(refVolts) * bandFraction;
 
             // Last index outside the settling band
@@ -108,15 +119,18 @@ namespace Enf.OcsFFT.Core.Power
                 if (Math.Abs(vOut[i] - refVolts) > band) lastOutIdx = i;
             }
 
-            bool settled = lastOutIdx < n - 1;
+            int dwell = Math.Max(2, n / 20);
+            bool settled = lastOutIdx >= 0 ? (n - 1 - lastOutIdx >= dwell) : true;
             int settleIdx = settled ? (lastOutIdx + 1) : (n - 1);
 
             return new RegulatorStartupResult
             {
                 OvershootPct = overshoot,
+                UndershootPct = undershoot,
                 SettlingSeconds = settleIdx * dt,
                 Settled = settled,
                 PeakVolts = peak,
+                TroughVolts = trough,
                 FinalSteadyVolts = vSteady
             };
         }

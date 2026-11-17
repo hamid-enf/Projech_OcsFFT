@@ -264,6 +264,52 @@ namespace Enf.OcsFFT.Core.Education
             {
                 root["exam"] = true;   // additive: written only when set
             }
+            if (Capabilities != null)
+            {
+                root["capabilities"] = new Dictionary<string, object>
+                {
+                    { "min_adc", Capabilities.MinAdcChannels },
+                    { "min_dac", Capabilities.MinDacChannels },
+                    { "min_rate_hz", Capabilities.MinSampleRateHz },
+                    { "requires_pwm", Capabilities.RequiresPwm },
+                    { "requires_current", Capabilities.RequiresCurrentModule },
+                    { "required_labs", Capabilities.RequiredLabs ?? new List<string>() }
+                };
+            }
+            if (SafetyProfile != null)
+            {
+                root["safety_profile"] = new Dictionary<string, object>
+                {
+                    { "max_v", SafetyProfile.MaxInputVoltage },
+                    { "max_ma", SafetyProfile.MaxInputCurrentMa },
+                    { "max_dac_vpp", SafetyProfile.MaxDacOutputVpp },
+                    { "max_pwm_duty", SafetyProfile.MaxPwmDutyCycle },
+                    { "requires_consent", SafetyProfile.RequiresExplicitConsent },
+                    { "warnings", SafetyProfile.MandatoryWarnings ?? new List<string>() },
+                    { "checklist", SafetyProfile.SafetyChecklist ?? new List<string>() }
+                };
+            }
+            if (Wiring != null)
+            {
+                var wNodes = new List<object>();
+                foreach (var wn in Wiring.Nodes)
+                {
+                    if (wn == null) continue;
+                    wNodes.Add(new Dictionary<string, object> { { "id", wn.Id }, { "label", wn.Label }, { "x", wn.X }, { "y", wn.Y } });
+                }
+                var wEdges = new List<object>();
+                foreach (var we in Wiring.Edges)
+                {
+                    if (we == null) continue;
+                    wEdges.Add(new Dictionary<string, object> { { "from", we.From }, { "to", we.To }, { "label", we.Label }, { "color", we.Color } });
+                }
+                root["wiring"] = new Dictionary<string, object>
+                {
+                    { "title", Wiring.Title ?? "" },
+                    { "nodes", wNodes },
+                    { "edges", wEdges }
+                };
+            }
             return root;
         }
 
@@ -351,6 +397,99 @@ namespace Enf.OcsFFT.Core.Education
                     step.Hint = Dicts.AsString(stepMap, "hint", "");
                 }
                 template.Steps.Add(step);
+            }
+            object capObj;
+            if (map.TryGetValue("capabilities", out capObj) && capObj is Dictionary<string, object>)
+            {
+                var cm = (Dictionary<string, object>)capObj;
+                var cap = new LabCapabilityRequirement
+                {
+                    MinAdcChannels = (int)Dicts.AsDouble(cm, "min_adc", 0),
+                    MinDacChannels = (int)Dicts.AsDouble(cm, "min_dac", 0),
+                    MinSampleRateHz = Dicts.AsDouble(cm, "min_rate_hz", 0.0),
+                    RequiresPwm = Dicts.AsBool(cm, "requires_pwm", false),
+                    RequiresCurrentModule = Dicts.AsBool(cm, "requires_current", false)
+                };
+                object rlObj;
+                if (cm.TryGetValue("required_labs", out rlObj))
+                {
+                    var rl = AsObjectList(rlObj);
+                    if (rl != null) foreach (var x in rl) if (x != null) cap.RequiredLabs.Add(Convert.ToString(x, CultureInfo.InvariantCulture));
+                }
+                template.Capabilities = cap;
+            }
+            object spObj;
+            if (map.TryGetValue("safety_profile", out spObj) && spObj is Dictionary<string, object>)
+            {
+                var sm = (Dictionary<string, object>)spObj;
+                var sp = new LabSafetyProfile
+                {
+                    MaxInputVoltage = Dicts.AsDouble(sm, "max_v", 3.3),
+                    MaxInputCurrentMa = Dicts.AsDouble(sm, "max_ma", 500.0),
+                    MaxDacOutputVpp = Dicts.AsDouble(sm, "max_dac_vpp", 2.81),
+                    MaxPwmDutyCycle = Dicts.AsDouble(sm, "max_pwm_duty", 1.0),
+                    RequiresExplicitConsent = Dicts.AsBool(sm, "requires_consent", true)
+                };
+                object wObj;
+                if (sm.TryGetValue("warnings", out wObj))
+                {
+                    var wl = AsObjectList(wObj);
+                    if (wl != null) foreach (var x in wl) if (x != null) sp.MandatoryWarnings.Add(Convert.ToString(x, CultureInfo.InvariantCulture));
+                }
+                object clObj;
+                if (sm.TryGetValue("checklist", out clObj))
+                {
+                    var cl = AsObjectList(clObj);
+                    if (cl != null) foreach (var x in cl) if (x != null) sp.SafetyChecklist.Add(Convert.ToString(x, CultureInfo.InvariantCulture));
+                }
+                template.SafetyProfile = sp;
+            }
+            object wirObj;
+            if (map.TryGetValue("wiring", out wirObj) && wirObj is Dictionary<string, object>)
+            {
+                var wm = (Dictionary<string, object>)wirObj;
+                var wc = new WiringCard { Title = Dicts.AsString(wm, "title", "") };
+                object nObj;
+                if (wm.TryGetValue("nodes", out nObj))
+                {
+                    var nl = AsObjectList(nObj);
+                    if (nl != null)
+                    {
+                        foreach (var item in nl)
+                        {
+                            var nm = item as Dictionary<string, object>;
+                            if (nm == null) continue;
+                            wc.Nodes.Add(new WiringNode
+                            {
+                                Id = Dicts.AsString(nm, "id", ""),
+                                Label = Dicts.AsString(nm, "label", ""),
+                                X = Dicts.AsDouble(nm, "x", 0.0),
+                                Y = Dicts.AsDouble(nm, "y", 0.0)
+                            });
+                        }
+                    }
+                }
+                object eObj;
+                if (wm.TryGetValue("edges", out eObj))
+                {
+                    var el = AsObjectList(eObj);
+                    if (el != null)
+                    {
+                        foreach (var item in el)
+                        {
+                            var em = item as Dictionary<string, object>;
+                            if (em == null) continue;
+                            wc.Edges.Add(new WiringEdge
+                            {
+                                From = Dicts.AsString(em, "from", ""),
+                                To = Dicts.AsString(em, "to", ""),
+                                Label = Dicts.AsString(em, "label", ""),
+                                Color = Dicts.AsString(em, "color", "#1f4e79")
+                            });
+                        }
+                    }
+                }
+                template.Wiring = wc;
             }
             return template;
         }

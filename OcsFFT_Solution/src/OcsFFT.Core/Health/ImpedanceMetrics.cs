@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Health / ImpedanceMetrics.cs
 // ---------------------------------------------------------------------
 // LX-11.1: Passive component metrology (R / L / C / ESR / SRF / Q / tan delta)
@@ -66,6 +66,25 @@ namespace Enf.OcsFFT.Core.Health
                 {
                     z[i] = rRef * ((vCh1[i] / vCh2[i]) - Complex.One);
                 }
+            }
+            return z;
+        }
+
+        /// <summary>Compute complex impedance for high-side Rref topology:
+        /// Vin(CH1) -- [Rref] -- Node(CH2) -- [DUT Z] -- GND: Z = Rref * Vch2 / (Vch1 - Vch2).</summary>
+        public static Complex[] ComputeZHighSideRef(Complex[] vCh1, Complex[] vCh2, double rRef)
+        {
+            if (vCh1 == null) throw new ArgumentNullException("vCh1");
+            if (vCh2 == null) throw new ArgumentNullException("vCh2");
+            if (vCh1.Length != vCh2.Length) throw new ArgumentException("Array lengths must match.");
+            if (!(rRef > 0.0)) throw new ArgumentOutOfRangeException("rRef");
+
+            var z = new Complex[vCh1.Length];
+            for (int i = 0; i < vCh1.Length; i++)
+            {
+                Complex diff = vCh1[i] - vCh2[i];
+                if (diff.Magnitude < 1e-18) z[i] = new Complex(double.NaN, double.NaN);
+                else z[i] = rRef * (vCh2[i] / diff);
             }
             return z;
         }

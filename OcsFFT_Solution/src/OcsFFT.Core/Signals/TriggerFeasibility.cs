@@ -100,7 +100,7 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             // Pulse(1), Glitch(4), Timeout(5), Rise/Fall(7, 8): sub-sample timing check
-            if ((triggerType == 1 || triggerType == 7 || triggerType == 8)
+            if ((triggerType == 1 || triggerType == 5 || triggerType == 7 || triggerType == 8)
                 && pulseMaxSec > 0.0 && pulseMaxSec < samplePeriod)
             {
                 return string.Format(CultureInfo.InvariantCulture,

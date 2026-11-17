@@ -84,12 +84,25 @@ namespace Enf.OcsFFT.App.Views
             string desc = lab.Description ?? "";
             string gateNote = "";
             bool gated = false;
+            bool hasCurrentModule = false;
+            var hdr = Services.ScopeTapHub.Current;
+            if (hdr != null && hdr.ChannelUnits != null)
+            {
+                for (int u = 0; u < hdr.ChannelUnits.Length; u++)
+                {
+                    if (string.Equals(hdr.ChannelUnits[u], "A", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasCurrentModule = true;
+                        break;
+                    }
+                }
+            }
             if (lab.Capabilities != null)
             {
                 Enf.OcsFFT.Core.Devices.DeviceCapabilities caps =
                     Services.ScopeTapHub.LiveBoard != null ? Services.ScopeTapHub.LiveBoard.Capabilities : null;
                 string gateReason;
-                if (!LabGating.Check(lab.Capabilities, caps, false, null, out gateReason))
+                if (!LabGating.Check(lab.Capabilities, caps, hasCurrentModule, null, out gateReason))
                 {
                     gated = true;
                     gateNote = "  [LAB GATED (LX-04): " + gateReason + "]";
@@ -98,6 +111,19 @@ namespace Enf.OcsFFT.App.Views
             if (lab.SafetyProfile != null && lab.SafetyProfile.MandatoryWarnings != null && lab.SafetyProfile.MandatoryWarnings.Count > 0)
             {
                 desc += "\nSAFETY (LX-07): " + string.Join(" | ", lab.SafetyProfile.MandatoryWarnings);
+                if (lab.SafetyProfile.RequiresExplicitConsent)
+                {
+                    var ans = MessageBox.Show(this,
+                        "Safety Confirmation Required for '" + lab.Name + "':\n\n"
+                        + string.Join("\n• ", lab.SafetyProfile.MandatoryWarnings)
+                        + "\n\nDo you confirm these safety checks before proceeding?",
+                        "Lab Safety Gate (LX-07)", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                    if (ans != MessageBoxResult.Yes)
+                    {
+                        SetStatus("Safety consent declined — lab cancelled.", FailBrush);
+                        return;
+                    }
+                }
             }
             LabDescText.Text = desc;
             StepList.Items.Clear();

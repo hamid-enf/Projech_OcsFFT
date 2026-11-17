@@ -162,7 +162,7 @@ namespace Enf.OcsFFT.Transport
 
         /// <summary>Transient receive errors the pump survived (ICMP
         /// resets and friends) — 0 on a healthy wire.</summary>
-        public int ReceiveErrors { get { return _receiveErrors; } }
+        public int ReceiveErrors { get { return Volatile.Read(ref _receiveErrors); } }
 
         // R86 (S17d-01, his V2 report: «جریان UDP از هر فرستنده‌ای پذیرفته
         // می‌شود»): FOREIGN datagrams — senders that are not the pinned
@@ -175,7 +175,7 @@ namespace Enf.OcsFFT.Transport
         /// not the pinned board (a flood, a spoofer, a mis-wired second
         /// board). They are dropped at the pump's door — the handler never
         /// sees them — and COUNTED here: the honest counter.</summary>
-        public long ForeignDatagrams { get { return _foreignDatagrams; } }
+        public long ForeignDatagrams { get { return Interlocked.Read(ref _foreignDatagrams); } }
 
         /// <summary>R86: the pinned board's ADDRESS (the pin is
         /// address-only — the firmware's source port is its own business,
@@ -289,7 +289,8 @@ namespace Enf.OcsFFT.Transport
         private bool HandleReceiveFailure(Exception ex)
         {
             if (_stopRequested) return false;
-            if (_receiveErrors < int.MaxValue) _receiveErrors++;
+            int prev = Volatile.Read(ref _receiveErrors);
+            if (prev < int.MaxValue) Interlocked.Increment(ref _receiveErrors);
             if (_consecutiveReceiveFaults < 100) _consecutiveReceiveFaults++;
             if (_consecutiveReceiveFaults >= 100)
             {
@@ -369,7 +370,7 @@ namespace Enf.OcsFFT.Transport
                 var from = _rxRemote as IPEndPoint;
                 if (from == null || !from.Address.Equals(_pinAddress))
                 {
-                    _foreignDatagrams++;   // counted and named, never silent
+                    Interlocked.Increment(ref _foreignDatagrams);   // counted and named, never silent
                     continue;
                 }
                 Action<byte[], int>[] handlers = _datagramHandlerSnapshot;
@@ -580,6 +581,9 @@ namespace Enf.OcsFFT.Transport
         private DeviceCapabilities _caps;
         private byte _packedRawWidths;
         private bool _packedRawActive;
+        private bool _lastPreferPackedRaw;
+        private byte _lastTransferMode = EnfProtocol.TmRaw;
+        private ushort _lastDecimK = 1;
         private long _packedNarrowSamples, _packedEscape16Samples;
         private DeviceState _state = DeviceState.Disconnected;
         private AcquisitionRequest _request;
@@ -832,36 +836,51 @@ namespace Enf.OcsFFT.Transport
         /// where ADC3 busy caused 0 uV during streaming, transparently pauses/queries/resumes.</summary>
         public double RefreshSiliconVref()
         {
-            EnfCtlResponse info = SendCommand(EnfProtocol.CmdGetInfo, null, _options.CommandTimeoutMs, 2);
-            RequireOk(info, "GET_INFO");
-            string fw;
-            bool wasStreaming;
-            lock (_gate)
+            using (BeginCommandBatch())
             {
-                fw = _caps != null ? _caps.Firmware : "";
-                wasStreaming = (_state == DeviceState.Streaming);
-            }
-            DeviceCapabilities refreshed = BuildCapabilities(info.Body, fw);
-            if (refreshed.MeasuredVrefVolts <= 0.0 && wasStreaming)
-            {
-                Stop();
-                try
+                EnfCtlResponse info = SendCommand(EnfProtocol.CmdGetInfo, null, _options.CommandTimeoutMs, 2);
+                RequireOk(info, "GET_INFO");
+                string fw;
+                bool wasStreaming;
+                AcquisitionRequest prevReq;
+                byte prevMode;
+                ushort prevDecim;
+                bool prevPacked;
+                lock (_gate)
                 {
-                    info = SendCommand(EnfProtocol.CmdGetInfo, null, _options.CommandTimeoutMs, 2);
-                    RequireOk(info, "GET_INFO");
-                    refreshed = BuildCapabilities(info.Body, fw);
+                    fw = _caps != null ? _caps.Firmware : "";
+                    wasStreaming = (_state == DeviceState.Streaming);
+                    prevReq = _request;
+                    prevMode = _lastTransferMode;
+                    prevDecim = _lastDecimK;
+                    prevPacked = _lastPreferPackedRaw;
                 }
-                finally
+                DeviceCapabilities refreshed = BuildCapabilities(info.Body, fw);
+                if (refreshed.MeasuredVrefVolts <= 0.0 && wasStreaming)
                 {
-                    Start();
+                    Stop();
+                    try
+                    {
+                        info = SendCommand(EnfProtocol.CmdGetInfo, null, _options.CommandTimeoutMs, 2);
+                        RequireOk(info, "GET_INFO");
+                        refreshed = BuildCapabilities(info.Body, fw);
+                    }
+                    finally
+                    {
+                        if (prevReq != null)
+                        {
+                            Configure(prevReq, prevMode, prevDecim);
+                            Start(prevPacked);
+                        }
+                    }
                 }
+                lock (_gate)
+                {
+                    if (_caps != null) _caps.MeasuredVrefVolts = refreshed.MeasuredVrefVolts;
+                    else _caps = refreshed;
+                }
+                return refreshed.MeasuredVrefVolts;
             }
-            lock (_gate)
-            {
-                if (_caps != null) _caps.MeasuredVrefVolts = refreshed.MeasuredVrefVolts;
-                else _caps = refreshed;
-            }
-            return refreshed.MeasuredVrefVolts;
         }
 
         // R185: false = synchronous Shared TIM6_TRGO across ADC1..ADC3 (default); true = Expert Independent TIM6/TIM8/TIM3.
@@ -1152,6 +1171,8 @@ namespace Enf.OcsFFT.Transport
                 }
                 _configuring = true;
                 _configurationCancelled = false;
+                _lastTransferMode = transferMode;
+                _lastDecimK = decimK;
             }
             try { ConfigureCore(request, transferMode, decimK); }
             finally { lock (_gate) { _configuring = false; } }
@@ -1521,35 +1542,32 @@ namespace Enf.OcsFFT.Transport
                 TargetHz = targetHz
             };
 
-            // 1) the config frame: arms the receiver (received = 0)
-            EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetDac,
-                wave.BuildConfigPayload(), _options.CommandTimeoutMs, 2);
-            RequireOk(response, "SET_DAC (config)");
-            EnfDacEcho echo = VerifyDacEcho(response, codes.Length, psc, arr, 0, false);
-
-            // 2) the chunks: 510 codes per frame (4 + 2x510 = 1024, the
-            // payload ceiling exact); the device appends at its own cursor
-            // and the echo must confirm the progress
-            int sent = 0;
-            while (sent < codes.Length)
+            using (BeginCommandBatch())
             {
-                int count = Math.Min(EnfDacWave.CodesPerChunk, codes.Length - sent);
-                response = SendCommand(EnfProtocol.CmdSetDacData,
-                    wave.BuildChunkPayload(codes, sent, count),
-                    _options.CommandTimeoutMs, 2);
-                RequireOk(response, "SET_DAC_DATA (chunk)");
-                sent += count;
-                // the STRICT progress law: a frame the board ACKed OK must
-                // have STORED (a response-loss resend rides the same seq and
-                // the board's (cmd,seq) cache answers without re-storing —
-                // enf_ctl.c's dispatch law; a received-count that disagrees
-                // is a firmware bug and is refused WITH THE NUMBERS, never
-                // silently accepted)
-                echo = VerifyDacEcho(response, codes.Length, psc, arr, sent,
-                    sent == codes.Length);
+                // 1) the config frame: arms the receiver (received = 0)
+                EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetDac,
+                    wave.BuildConfigPayload(), _options.CommandTimeoutMs, 2);
+                RequireOk(response, "SET_DAC (config)");
+                EnfDacEcho echo = VerifyDacEcho(response, codes.Length, psc, arr, 0, false);
+
+                // 2) the chunks: 510 codes per frame (4 + 2x510 = 1024, the
+                // payload ceiling exact); the device appends at its own cursor
+                // and the echo must confirm the progress
+                int sent = 0;
+                while (sent < codes.Length)
+                {
+                    int count = Math.Min(EnfDacWave.CodesPerChunk, codes.Length - sent);
+                    response = SendCommand(EnfProtocol.CmdSetDacData,
+                        wave.BuildChunkPayload(codes, sent, count),
+                        _options.CommandTimeoutMs, 2);
+                    RequireOk(response, "SET_DAC_DATA (chunk)");
+                    sent += count;
+                    echo = VerifyDacEcho(response, codes.Length, psc, arr, sent,
+                        sent == codes.Length);
+                }
+                RecordActiveDacSession(channel, codes, psc, arr, targetHz);
+                return echo;
             }
-            RecordActiveDacSession(channel, codes, psc, arr, targetHz);
-            return echo;
         }
 
         /// <summary>Stop a DAC channel (the pin parks; the table stays).</summary>
@@ -1945,6 +1963,7 @@ namespace Enf.OcsFFT.Transport
                 // Finals belong to one completed STOP only. Once a fresh
                 // START is attempted, an older response cannot describe it.
                 LastFinals = default(EnfSessionFinals); // START epoch
+                _lastPreferPackedRaw = preferPackedRaw;
                 _packedRawActive = false;
                 if (preferPackedRaw && _config != null && _config.Transfer == EnfProtocol.TmRaw)
                 {

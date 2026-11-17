@@ -125,7 +125,7 @@ namespace Enf.OcsFFT.Core.Education
                     detail = answer != null && answer.MeasuredValue.HasValue
                         ? "answered: " + answer.MeasuredValue.Value.ToString("0.###",
                               CultureInfo.InvariantCulture)
-                          + (string.IsNullOrEmpty(step.Unit) ? "" : " " + step.Unit)
+                          + (string.IsNullOrEmpty(step.Unit) ? "" : " " + Esc(step.Unit))
                         : "not answered";
                     if (row.Verdict == "Fail" && !string.IsNullOrEmpty(step.Hint))
                     {
@@ -184,6 +184,19 @@ namespace Enf.OcsFFT.Core.Education
                 if (extras.Wiring != null)
                 {
                     sb.Append("<div>").Append(extras.Wiring.ToSvg()).Append("</div>\n");
+                }
+                if (extras.Features != null && extras.Features.Items != null && extras.Features.Items.Count > 0)
+                {
+                    sb.Append("<table>\n<tr><th>Extracted Feature</th><th>Value</th><th>Unit</th></tr>\n");
+                    for (int i = 0; i < extras.Features.Items.Count; i++)
+                    {
+                        var fi = extras.Features.Items[i];
+                        if (!fi.IsValid) continue;
+                        sb.Append("<tr><td>").Append(Esc(fi.Name))
+                          .Append("</td><td>").Append(fi.Value.ToString("G6", CultureInfo.InvariantCulture))
+                          .Append("</td><td>").Append(Esc(fi.Unit ?? "")).Append("</td></tr>\n");
+                    }
+                    sb.Append("</table>\n");
                 }
             }
             sb.Append("<div class=\"footer\">ENF OcsFFT \u00b7 ")

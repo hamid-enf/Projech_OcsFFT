@@ -78,8 +78,11 @@ namespace Enf.OcsFFT.App.Views
         private string _lastExportedFilterCode = "";
         private ProposedAction[] _lastProposedActions = new ProposedAction[0];
         private readonly List<AssistantAuditEntry> _auditTrail = new List<AssistantAuditEntry>();
+        private enum Tab2PlotMode { None, Audio, Rf, Filter, Rlc }
+
         private SParameterSet _lastRfNet;
         private SosFilter _lastSosFilter;
+        private Tab2PlotMode _tab2Mode = Tab2PlotMode.None;
         private double[] _lastPowerX, _lastPowerY, _lastPowerY2;
         private string _lastPowerTitle = "", _lastPowerXLabel = "", _lastPowerYLabel = "";
         private int _lastPowerMarkerIdx = -1;
@@ -453,12 +456,15 @@ namespace Enf.OcsFFT.App.Views
         private bool TryPassTab1Safety(double battVolts, out string reason)
         {
             var profile = LabSafetyProfile.BoardDirect3V3();
+            int checkedCount = 0;
+            if (SafetyConsentCheck.IsChecked == true) checkedCount++;
+            if (battVolts <= 3.3 || (DividerFuseCheck != null && DividerFuseCheck.IsChecked == true)) checkedCount++;
             var consent = new SafetyConsentRecord
             {
                 LabId = "PowerHealth",
                 OperatorName = "BenchUser",
                 Accepted = SafetyConsentCheck.IsChecked == true,
-                CheckedItems = profile.SafetyChecklist.Count
+                CheckedItems = checkedCount
             };
             if (!profile.IsConsentSatisfied(consent, out reason))
                 return false;
@@ -535,19 +541,19 @@ namespace Enf.OcsFFT.App.Views
             _lastPowerMarkerIdx = cr.Inrush.PeakIndex;
             DrawXyPlot(PowerPlotCanvas, _lastPowerTitle, _lastPowerXLabel, _lastPowerYLabel,
                 tx, samples, Color.FromRgb(56, 189, 248), null, null, cr.Inrush.PeakIndex,
-                cr.Inrush.SteadyStateAmps, "Steady=" + cr.Inrush.SteadyStateAmps.ToString("0.3", CultureInfo.InvariantCulture) + " A");
+                cr.Inrush.SteadyStateAmps, "Steady=" + cr.Inrush.SteadyStateAmps.ToString("F3", CultureInfo.InvariantCulture) + " A");
 
             var sb = new StringBuilder();
             sb.AppendLine("=== Current, Inrush & GUM Uncertainty (LX-10) ===");
             sb.AppendLine("Source: " + sourceLabel);
-            sb.AppendLine("Mean A: " + cr.MeanAmps.ToString("0.4", CultureInfo.InvariantCulture)
-                + " | RMS A: " + cr.RmsAmps.ToString("0.4", CultureInfo.InvariantCulture)
-                + " | Peak A: " + cr.PeakAmps.ToString("0.4", CultureInfo.InvariantCulture));
-            sb.AppendLine("Charge (mAh): " + cr.ChargeMilliAmpHours.ToString("0.5", CultureInfo.InvariantCulture)
-                + " | Energy (mWh): " + cr.EnergyMilliWattHours.ToString("0.5", CultureInfo.InvariantCulture));
-            sb.AppendLine("Inrush Peak A: " + cr.Inrush.PeakAmps.ToString("0.4", CultureInfo.InvariantCulture)
-                + " | Steady A: " + cr.Inrush.SteadyStateAmps.ToString("0.4", CultureInfo.InvariantCulture)
-                + " | Tau (ms): " + (double.IsNaN(cr.Inrush.TauSeconds) ? "N/A" : (cr.Inrush.TauSeconds * 1000.0).ToString("0.2", CultureInfo.InvariantCulture)));
+            sb.AppendLine("Mean A: " + cr.MeanAmps.ToString("F4", CultureInfo.InvariantCulture)
+                + " | RMS A: " + cr.RmsAmps.ToString("F4", CultureInfo.InvariantCulture)
+                + " | Peak A: " + cr.PeakAmps.ToString("F4", CultureInfo.InvariantCulture));
+            sb.AppendLine("Charge (mAh): " + cr.ChargeMilliAmpHours.ToString("F5", CultureInfo.InvariantCulture)
+                + " | Energy (mWh): " + cr.EnergyMilliWattHours.ToString("F5", CultureInfo.InvariantCulture));
+            sb.AppendLine("Inrush Peak A: " + cr.Inrush.PeakAmps.ToString("F4", CultureInfo.InvariantCulture)
+                + " | Steady A: " + cr.Inrush.SteadyStateAmps.ToString("F4", CultureInfo.InvariantCulture)
+                + " | Tau (ms): " + (double.IsNaN(cr.Inrush.TauSeconds) ? "N/A" : (cr.Inrush.TauSeconds * 1000.0).ToString("F2", CultureInfo.InvariantCulture)));
             if (cr.Uncertainty != null)
                 sb.AppendLine("GUM Uncertainty: " + cr.Uncertainty.FormatSummary());
 
@@ -561,8 +567,8 @@ namespace Enf.OcsFFT.App.Views
                 double dcir = BatteryMetrics.DcirOhm(new[] { battV, battV }, new[] { battV - 0.12, battV - 0.12 }, 1.5);
                 OpenCircuitResult ocv = BatteryMetrics.OpenCircuitVoltage(new[] { battV, battV }, 1.0);
                 sb.AppendLine("\n=== Battery Pulse DCIR (LX-11.4) ===");
-                sb.AppendLine("DCIR (Ohm): " + dcir.ToString("0.4", CultureInfo.InvariantCulture)
-                    + " | OCV: " + ocv.OcvVolts.ToString("0.3", CultureInfo.InvariantCulture)
+                sb.AppendLine("DCIR (Ohm): " + dcir.ToString("F4", CultureInfo.InvariantCulture)
+                    + " | OCV: " + ocv.OcvVolts.ToString("F3", CultureInfo.InvariantCulture)
                     + " V | SoC: LOCKED (uncalibrated)");
             }
             CurrentHealthOutput.Text = sb.ToString();
@@ -631,11 +637,11 @@ namespace Enf.OcsFFT.App.Views
 
             CurrentHealthOutput.Text =
                 "=== Diode & Zener I-V Curve Tracer (LX-11.2) ===\n"
-                + "Vf (@ 1 mA):       " + vf1mA.ToString("0.4", CultureInfo.InvariantCulture) + " V\n"
-                + "Ideality Factor n: " + nIdeal.ToString("0.3", CultureInfo.InvariantCulture) + "\n"
-                + "Dynamic Rd (@1mA): " + rd.ToString("0.2", CultureInfo.InvariantCulture) + " Ohm\n"
-                + "Reverse Leakage:   " + (ileak * 1e6).ToString("0.3", CultureInfo.InvariantCulture) + " uA\n"
-                + "Zener Breakdown:   " + (vz.HasValue ? (vz.Value.ToString("0.3", CultureInfo.InvariantCulture) + " V") : "None detected");
+                + "Vf (@ 1 mA):       " + vf1mA.ToString("F4", CultureInfo.InvariantCulture) + " V\n"
+                + "Ideality Factor n: " + nIdeal.ToString("F3", CultureInfo.InvariantCulture) + "\n"
+                + "Dynamic Rd (@1mA): " + rd.ToString("F2", CultureInfo.InvariantCulture) + " Ohm\n"
+                + "Reverse Leakage:   " + (ileak * 1e6).ToString("F3", CultureInfo.InvariantCulture) + " uA\n"
+                + "Zener Breakdown:   " + (vz.HasValue ? (vz.Value.ToString("F3", CultureInfo.InvariantCulture) + " V") : "None detected");
         }
 
         private void OnRunRegulatorLab(object sender, RoutedEventArgs e)
@@ -681,13 +687,13 @@ namespace Enf.OcsFFT.App.Views
 
             CurrentHealthOutput.Text =
                 "=== Voltage Regulator Characterization (LX-11.3) ===\n"
-                + "Line Regulation:   " + lineReg.ToString("0.4", CultureInfo.InvariantCulture) + " %/V\n"
-                + "Load Regulation:   " + loadReg.ToString("0.4", CultureInfo.InvariantCulture) + " %\n"
-                + "Output Ripple PP:  " + (ripplePp * 1000.0).ToString("0.2", CultureInfo.InvariantCulture) + " mVpp\n"
-                + "PSRR (@12 kHz):    " + psrr.ToString("0.2", CultureInfo.InvariantCulture) + " dB\n"
-                + "Startup Settling:  " + (st.SettlingSeconds * 1000.0).ToString("0.3", CultureInfo.InvariantCulture) + " ms\n"
-                + "Overshoot:         " + st.OvershootPct.ToString("0.2", CultureInfo.InvariantCulture) + " %\n"
-                + "Peak / Steady V:   " + st.PeakVolts.ToString("0.3", CultureInfo.InvariantCulture) + " / " + st.FinalSteadyVolts.ToString("0.3", CultureInfo.InvariantCulture) + " V\n"
+                + "Line Regulation:   " + lineReg.ToString("F4", CultureInfo.InvariantCulture) + " %/V\n"
+                + "Load Regulation:   " + loadReg.ToString("F4", CultureInfo.InvariantCulture) + " %\n"
+                + "Output Ripple PP:  " + (ripplePp * 1000.0).ToString("F2", CultureInfo.InvariantCulture) + " mVpp\n"
+                + "PSRR (@12 kHz):    " + psrr.ToString("F2", CultureInfo.InvariantCulture) + " dB\n"
+                + "Startup Settling:  " + (st.SettlingSeconds * 1000.0).ToString("F3", CultureInfo.InvariantCulture) + " ms\n"
+                + "Overshoot:         " + st.OvershootPct.ToString("F2", CultureInfo.InvariantCulture) + " %\n"
+                + "Peak / Steady V:   " + st.PeakVolts.ToString("F3", CultureInfo.InvariantCulture) + " / " + st.FinalSteadyVolts.ToString("F3", CultureInfo.InvariantCulture) + " V\n"
                 + "Settled (2%):      " + st.Settled;
         }
 
@@ -739,21 +745,21 @@ namespace Enf.OcsFFT.App.Views
             _lastPowerY2 = null;
             _lastPowerMarkerIdx = srfIdx;
             DrawXyPlot(PowerPlotCanvas, _lastPowerTitle, _lastPowerXLabel, _lastPowerYLabel,
-                fKHz, zMag, Color.FromRgb(56, 189, 248), null, null, srfIdx, esr, "ESR=" + esr.ToString("0.2", CultureInfo.InvariantCulture) + " Ohm");
+                fKHz, zMag, Color.FromRgb(56, 189, 248), null, null, srfIdx, esr, "ESR=" + esr.ToString("F2", CultureInfo.InvariantCulture) + " Ohm");
 
             CurrentHealthOutput.Text =
                 "=== Passive Impedance & Series RLC Fit (LX-11.1) ===\n"
                 + "True Model:   R=" + trueR.ToString("0.##", CultureInfo.InvariantCulture)
                 + " Ohm, L=47.0 uH, C=4.70 uF\n"
-                + "Fitted RLC:   R=" + fit.R.ToString("0.3", CultureInfo.InvariantCulture)
-                + " Ohm, L=" + (fit.L * 1e6).ToString("0.2", CultureInfo.InvariantCulture)
-                + " uH, C=" + (fit.C * 1e6).ToString("0.3", CultureInfo.InvariantCulture)
-                + " uF (RMS err=" + (fit.RelativeRmsError * 100.0).ToString("0.3", CultureInfo.InvariantCulture) + "%)\n"
-                + "C (low-f):    " + (cLow * 1e6).ToString("0.3", CultureInfo.InvariantCulture) + " uF\n"
-                + "L (high-f):   " + (lHigh * 1e6).ToString("0.2", CultureInfo.InvariantCulture) + " uH\n"
-                + "ESR (min|Z|): " + esr.ToString("0.3", CultureInfo.InvariantCulture) + " Ohm\n"
-                + "SRF:          " + srf.ToString("0.1", CultureInfo.InvariantCulture) + " Hz\n"
-                + "Q @ 100 Hz:   " + ImpedanceMetrics.FindQAtIndex(zArr[0]).ToString("0.2", CultureInfo.InvariantCulture);
+                + "Fitted RLC:   R=" + fit.R.ToString("F3", CultureInfo.InvariantCulture)
+                + " Ohm, L=" + (fit.L * 1e6).ToString("F2", CultureInfo.InvariantCulture)
+                + " uH, C=" + (fit.C * 1e6).ToString("F3", CultureInfo.InvariantCulture)
+                + " uF (RMS err=" + (fit.RelativeRmsError * 100.0).ToString("F3", CultureInfo.InvariantCulture) + "%)\n"
+                + "C (low-f):    " + (cLow * 1e6).ToString("F3", CultureInfo.InvariantCulture) + " uF\n"
+                + "L (high-f):   " + (lHigh * 1e6).ToString("F2", CultureInfo.InvariantCulture) + " uH\n"
+                + "ESR (min|Z|): " + esr.ToString("F3", CultureInfo.InvariantCulture) + " Ohm\n"
+                + "SRF:          " + srf.ToString("F1", CultureInfo.InvariantCulture) + " Hz\n"
+                + "Q @ 100 Hz:   " + ImpedanceMetrics.FindQAtIndex(zArr[0]).ToString("F2", CultureInfo.InvariantCulture);
         }
 
         private void OnRunBusHealth(object sender, RoutedEventArgs e)
@@ -792,9 +798,9 @@ namespace Enf.OcsFFT.App.Views
 
             CurrentHealthOutput.Text =
                 "=== CAN / Protocol Bus Health Verdict (LX-14) ===\n"
-                + "Total Frames:   " + stats.TotalFrames + " (Load=" + stats.BusLoadPct.ToString("0.1", CultureInfo.InvariantCulture) + "%)\n"
+                + "Total Frames:   " + stats.TotalFrames + " (Load=" + stats.BusLoadPct.ToString("F1", CultureInfo.InvariantCulture) + "%)\n"
                 + "Error Frames:   " + stats.ErrorFrames + " (Stuff=" + stats.StuffErrors + ", ACK=" + stats.AckMissingErrors + ")\n"
-                + "Error Rate:     " + (feats.GetValueOrNaN("error_rate") * 100.0).ToString("0.2", CultureInfo.InvariantCulture) + " %\n"
+                + "Error Rate:     " + (feats.GetValueOrNaN("error_rate") * 100.0).ToString("F2", CultureInfo.InvariantCulture) + " %\n"
                 + "Bus Verdict:    " + v.Status + " | " + v.Summary + "\n"
                 + "Tip: Click 'Jump Scope/LA' to navigate open Scope / LA windows to the anomaly.";
         }
@@ -806,7 +812,7 @@ namespace Enf.OcsFFT.App.Views
             CrossWindowEventBus.NavigateTo(sampleIdx, "LabExpansionHub", tTarget, "Anomaly Marker (t=4.80 ms)");
             CurrentHealthOutput.Text =
                 "=== CrossWindowEventBus.NavigateTo Dispatched (LX-14) ===\n"
-                + "SampleIndex: " + sampleIdx + " | Time: " + (tTarget * 1000.0).ToString("0.2", CultureInfo.InvariantCulture) + " ms\n"
+                + "SampleIndex: " + sampleIdx + " | Time: " + (tTarget * 1000.0).ToString("F2", CultureInfo.InvariantCulture) + " ms\n"
                 + "Any open OscilloscopeWindow or LogicAnalyzerWindow has been centered on this event.";
         }
 
@@ -892,21 +898,23 @@ namespace Enf.OcsFFT.App.Views
                 liveNote = "Synthetic 1 kHz golden sample";
             }
 
-            if (_capturedGolden.Count >= 3)
+            int minRuns = HealthEvalOptions.Default.MinGoldenRuns;
+            if (_capturedGolden.Count >= minRuns)
                 _customBaseline = HealthEvaluator.BuildBaseline("user-golden", "Bench-DUT", "Health", _capturedGolden);
 
             CurrentHealthOutput.Text = "Captured golden sample #" + _capturedGolden.Count
                 + " (" + liveNote + ").\n"
-                + (_capturedGolden.Count >= 3
-                    ? "Custom baseline updated and ready for Health Verdict!"
-                    : "Capture at least 3 golden runs (or click Evaluate Health Verdict for demo).");
+                + (_capturedGolden.Count >= minRuns
+                    ? "Custom baseline updated (" + _capturedGolden.Count + " runs) and ready for Health Verdict!"
+                    : "Capture at least " + minRuns + " golden runs (or click Evaluate Health Verdict for demo).");
         }
 
         private void OnSaveBaselineJson(object sender, RoutedEventArgs e)
         {
             if (_customBaseline == null)
             {
-                CurrentHealthOutput.Text = "No custom baseline built yet (capture >= 3 golden samples first).";
+                CurrentHealthOutput.Text = "No custom baseline built yet (capture >= "
+                    + HealthEvalOptions.Default.MinGoldenRuns + " golden samples first).";
                 return;
             }
             var dlg = new Microsoft.Win32.SaveFileDialog
@@ -980,8 +988,18 @@ namespace Enf.OcsFFT.App.Views
                 testSource = "Synthetic degraded DUT (drop + 3rd harmonic)";
             }
 
-            FeatureSet fsTest = FeatureExtractor.Compute(testSig, testFs);
-            Verdict v = HealthEvaluator.Evaluate(baseline, fsTest);
+            FeatureSet fsTest = FeatureExtractor.Compute(testSig, testFs, null, unit ?? "V");
+            int clippedCount = 0;
+            for (int i = 0; i < testSig.Length; i++)
+            {
+                if (Math.Abs(testSig[i]) >= 3.29) clippedCount++;
+            }
+            var qCtx = new HealthQualityContext
+            {
+                ClippedFraction = testSig.Length > 0 ? (double)clippedCount / testSig.Length : 0.0,
+                MinSamples = 64
+            };
+            Verdict v = HealthEvaluator.Evaluate(baseline, fsTest, qCtx);
 
             var idxX = new double[Math.Min(512, testSig.Length)];
             var yPlot = new double[idxX.Length];
@@ -1000,13 +1018,13 @@ namespace Enf.OcsFFT.App.Views
             sb.AppendLine("=== Health Verdict (LX-03 Advisory) ===");
             sb.AppendLine("Baseline:   " + baselineSrc);
             sb.AppendLine("Test Input: " + testSource);
-            sb.AppendLine("Status:     " + v.Status + " | Score: " + v.Score.ToString("0.2", CultureInfo.InvariantCulture)
-                + " | Mahalanobis d: " + (double.IsNaN(v.MahalanobisDistance) ? "N/A" : v.MahalanobisDistance.ToString("0.2", CultureInfo.InvariantCulture)));
+            sb.AppendLine("Status:     " + v.Status + " | Score: " + v.Score.ToString("F2", CultureInfo.InvariantCulture)
+                + " | Mahalanobis d: " + (double.IsNaN(v.MahalanobisDistance) ? "N/A" : v.MahalanobisDistance.ToString("F2", CultureInfo.InvariantCulture)));
             sb.AppendLine("Summary:    " + v.Summary);
             for (int i = 0; i < v.Evidence.Count; i++)
-                sb.AppendLine("  * " + v.Evidence[i].Feature + ": obs=" + v.Evidence[i].Value.ToString("0.4", CultureInfo.InvariantCulture)
-                    + " vs ref=" + v.Evidence[i].BaselineMedian.ToString("0.4", CultureInfo.InvariantCulture)
-                    + " (z=" + v.Evidence[i].RobustZ.ToString("0.2", CultureInfo.InvariantCulture) + ")");
+                sb.AppendLine("  * " + v.Evidence[i].Feature + ": obs=" + v.Evidence[i].Value.ToString("F4", CultureInfo.InvariantCulture)
+                    + " vs ref=" + v.Evidence[i].BaselineMedian.ToString("F4", CultureInfo.InvariantCulture)
+                    + " (z=" + v.Evidence[i].RobustZ.ToString("F2", CultureInfo.InvariantCulture) + ")");
             CurrentHealthOutput.Text = sb.ToString();
         }
 
@@ -1186,7 +1204,9 @@ namespace Enf.OcsFFT.App.Views
             }
 
             MicCaptureBtn.IsEnabled = false;
-            MicStatusText.Text = "Recording 2.0 s @ 48 kHz from Windows sound card...";
+            string[] mics = WaveInMicrophone.EnumerateDeviceNames();
+            string micLabel = mics.Length > 0 ? mics[0] : "default sound card";
+            MicStatusText.Text = "Recording 2.0 s @ 48 kHz from '" + micLabel + "'...";
             try
             {
                 using (var mic = new WaveInMicrophone(48000, 1))
@@ -1198,9 +1218,11 @@ namespace Enf.OcsFFT.App.Views
                     }
                     await Task.Delay(2000);
                     double[] captured = mic.ReadLatest(96000);
-                    MicStatusText.Text = "Captured " + captured.Length + " samples (" + WaveInMicrophone.ClockSyncNote + ")";
+                    MicStatusText.Text = "Captured " + captured.Length + " samples from " + micLabel
+                        + (mic.OverrunEvents > 0 ? (" [overruns=" + mic.OverrunEvents + "]") : "")
+                        + " (" + WaveInMicrophone.ClockSyncNote + ")";
                     if (captured.Length >= 256)
-                        RunAudioPipelineAndPlot(captured, mic.SampleRateHz, "Live Sound-Card Mic (" + captured.Length + " smp @ 48 kHz)");
+                        RunAudioPipelineAndPlot(captured, mic.SampleRateHz, "Live Mic '" + micLabel + "' (" + captured.Length + " smp @ 48 kHz)");
                 }
             }
             catch (Exception ex)
@@ -1247,6 +1269,7 @@ namespace Enf.OcsFFT.App.Views
             double chPwrDbm = SpectrumMetrics.ChannelPowerDbm(psd, fx, 100.0, fs * 0.45, 50.0);
             double acprDb = SpectrumMetrics.AcprDb(psd, fx, 440.0, 200.0, 200.0, 400.0);
 
+            _tab2Mode = Tab2PlotMode.Audio;
             LeftPolarGroup.Header = "Audio Waveform (Tail)";
             RightFreqGroup.Header = "Audio FFT Spectrum (dBFS)";
             int tailN = Math.Min(1024, x.Length);
@@ -1258,15 +1281,15 @@ namespace Enf.OcsFFT.App.Views
 
             AudioRfOutput.Text = "=== Audio BS.1770-5 / YIN & Spectrum Metrics (LX-12) ===\n"
                 + "Source:              " + sourceLabel + "\n"
-                + "Integrated Loudness: " + lr.IntegratedLufs.ToString("0.2", CultureInfo.InvariantCulture) + " LUFS\n"
-                + "Short-Term Max:      " + lr.ShortTermMaxLufs.ToString("0.2", CultureInfo.InvariantCulture) + " LUFS\n"
-                + "Loudness Range LRA:  " + lr.LoudnessRangeLu.ToString("0.2", CultureInfo.InvariantCulture) + " LU\n"
-                + "True Peak (4x OS):   " + lr.TruePeakDbtp.ToString("0.2", CultureInfo.InvariantCulture) + " dBTP\n"
-                + "YIN Pitch Estimate:  " + (double.IsNaN(pitch) ? "Unvoiced / N/A" : (pitch.ToString("0.3", CultureInfo.InvariantCulture) + " Hz")) + "\n"
-                + "99% OBW:             " + obw.BandwidthHz.ToString("0.1", CultureInfo.InvariantCulture) + " Hz ("
-                + obw.LowFreqHz.ToString("0.1", CultureInfo.InvariantCulture) + ".." + obw.HighFreqHz.ToString("0.1", CultureInfo.InvariantCulture) + " Hz)\n"
-                + "Channel Power (50Ω): " + chPwrDbm.ToString("0.2", CultureInfo.InvariantCulture) + " dBm | ACPR (@440±400Hz): "
-                + (double.IsNaN(acprDb) || double.IsInfinity(acprDb) ? "N/A" : (acprDb.ToString("0.2", CultureInfo.InvariantCulture) + " dBc")) + "\n";
+                + "Integrated Loudness: " + lr.IntegratedLufs.ToString("F2", CultureInfo.InvariantCulture) + " LUFS\n"
+                + "Short-Term Max:      " + lr.ShortTermMaxLufs.ToString("F2", CultureInfo.InvariantCulture) + " LUFS\n"
+                + "Loudness Range LRA:  " + lr.LoudnessRangeLu.ToString("F2", CultureInfo.InvariantCulture) + " LU\n"
+                + "True Peak (4x OS):   " + lr.TruePeakDbtp.ToString("F2", CultureInfo.InvariantCulture) + " dBTP\n"
+                + "YIN Pitch Estimate:  " + (double.IsNaN(pitch) ? "Unvoiced / N/A" : (pitch.ToString("F3", CultureInfo.InvariantCulture) + " Hz")) + "\n"
+                + "99% OBW:             " + obw.BandwidthHz.ToString("F1", CultureInfo.InvariantCulture) + " Hz ("
+                + obw.LowFreqHz.ToString("F1", CultureInfo.InvariantCulture) + ".." + obw.HighFreqHz.ToString("F1", CultureInfo.InvariantCulture) + " Hz)\n"
+                + "Channel Power (50Ω): " + chPwrDbm.ToString("F2", CultureInfo.InvariantCulture) + " dBm | ACPR (@440±400Hz): "
+                + (double.IsNaN(acprDb) || double.IsInfinity(acprDb) ? "N/A" : (acprDb.ToString("F2", CultureInfo.InvariantCulture) + " dBc")) + "\n";
         }
 
         private void OnLoadTouchstoneFile(object sender, RoutedEventArgs e)
@@ -1292,18 +1315,18 @@ namespace Enf.OcsFFT.App.Views
         private void OnRfPolarResized(object sender, SizeChangedEventArgs e)
         {
             if (!IsLoaded) return;
-            if (_lastSosFilter != null && LeftPolarGroup.Header != null && LeftPolarGroup.Header.ToString().Contains("Pole"))
+            if (_lastSosFilter != null && (_tab2Mode == Tab2PlotMode.Filter || _tab2Mode == Tab2PlotMode.Rlc))
                 DrawPoleZeroDiagram(PolarPlotCanvas, _lastSosFilter);
-            else if (_lastRfNet != null)
+            else if (_lastRfNet != null && _tab2Mode == Tab2PlotMode.Rf)
                 DrawSmithChart(PolarPlotCanvas, _lastRfNet);
         }
 
         private void OnRfFreqResized(object sender, SizeChangedEventArgs e)
         {
             if (!IsLoaded) return;
-            if (_lastSosFilter != null && RightFreqGroup.Header != null && RightFreqGroup.Header.ToString().Contains("Bode"))
+            if (_lastSosFilter != null && _tab2Mode == Tab2PlotMode.Filter)
                 PlotSosBode(FreqPlotCanvas, _lastSosFilter);
-            else if (_lastRfNet != null)
+            else if (_lastRfNet != null && _tab2Mode == Tab2PlotMode.Rf)
                 PlotRfCharts(_lastRfNet);
         }
 
@@ -1313,6 +1336,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 SParameterSet net = TouchstoneParser.Parse(TouchstoneInputBox.Text);
                 _lastRfNet = net;
+                _tab2Mode = Tab2PlotMode.Rf;
                 double[] rl = RfMetrics.ReturnLossDb(net, 0);
                 double[] vswr = RfMetrics.Vswr(net, 0);
                 double[] il = net.Ports >= 2 ? RfMetrics.InsertionLossDb(net, 1, 0) : null;
@@ -1329,12 +1353,14 @@ namespace Enf.OcsFFT.App.Views
                 sb.AppendLine("=== Touchstone RF-Lite, Smith Chart & TDR (LX-13) ===");
                 sb.AppendLine("Points: " + net.FreqHz.Length + " | Ports: " + net.Ports
                     + " | Passive: " + passive + " | Reciprocal: " + recip);
+                if (tdr.StartHzWarning)
+                    sb.AppendLine("WARNING: Start frequency > 50 kHz; TDR step DC/low-f extrapolated.");
                 for (int i = 0; i < net.FreqHz.Length; i++)
                 {
                     sb.AppendLine("  f=" + (net.FreqHz[i] / 1e6).ToString("0.###", CultureInfo.InvariantCulture)
-                        + " MHz | RL=" + rl[i].ToString("0.2", CultureInfo.InvariantCulture)
-                        + " dB | VSWR=" + vswr[i].ToString("0.2", CultureInfo.InvariantCulture)
-                        + (il != null ? (" | IL=" + il[i].ToString("0.2", CultureInfo.InvariantCulture) + " dB") : ""));
+                        + " MHz | RL=" + rl[i].ToString("F2", CultureInfo.InvariantCulture)
+                        + " dB | VSWR=" + vswr[i].ToString("F2", CultureInfo.InvariantCulture)
+                        + (il != null ? (" | IL=" + il[i].ToString("F2", CultureInfo.InvariantCulture) + " dB") : ""));
                 }
                 if (tdr.ImpedanceOhms.Length > 0)
                 {
@@ -1342,7 +1368,7 @@ namespace Enf.OcsFFT.App.Views
                     for (int i = 1; i < tdr.ImpedanceOhms.Length; i++)
                         if (tdr.ImpedanceOhms[i] > maxZ) maxZ = tdr.ImpedanceOhms[i];
                     sb.AppendLine("TDR Step Points: " + tdr.ImpedanceOhms.Length
-                        + " | Max Z: " + maxZ.ToString("0.2", CultureInfo.InvariantCulture) + " Ohm");
+                        + " | Max Z: " + maxZ.ToString("F2", CultureInfo.InvariantCulture) + " Ohm");
                 }
                 AudioRfOutput.Text = sb.ToString();
             }
@@ -1363,36 +1389,45 @@ namespace Enf.OcsFFT.App.Views
                     return;
                 }
                 int nf = net.FreqHz.Length;
+                var fixS = new System.Numerics.Complex[nf, 2, 2];
+                for (int i = 0; i < nf; i++)
+                {
+                    double theta = 0.08 * (net.FreqHz[i] / 1e6);
+                    var s21Fix = System.Numerics.Complex.FromPolarCoordinates(0.91, -theta);
+                    var s11Fix = System.Numerics.Complex.FromPolarCoordinates(0.06, -0.5 * theta);
+                    fixS[i, 0, 0] = s11Fix;
+                    fixS[i, 0, 1] = s21Fix;
+                    fixS[i, 1, 0] = s21Fix;
+                    fixS[i, 1, 1] = s11Fix;
+                }
+                var fixSet = new SParameterSet
+                {
+                    Ports = 2,
+                    RefZ = net.RefZ,
+                    FreqHz = (double[])net.FreqHz.Clone(),
+                    S = fixS
+                };
+                DeembedSweepResult sweep = Deembedding.RemoveFixturesSweep(net, fixSet, fixSet);
                 var fMhz = new double[nf];
                 var ilBefore = new double[nf];
                 var ilAfter = new double[nf];
                 var sb = new StringBuilder();
                 sb.AppendLine("=== 2-Port Fixture De-Embedding (ABCD Cascade, LX-13) ===");
+                if (sweep.FailedIndices.Length > 0)
+                    sb.AppendLine("Singular/low-S21 bins skipped: " + sweep.FailedIndices.Length);
 
                 for (int i = 0; i < nf; i++)
                 {
                     fMhz[i] = net.FreqHz[i] / 1e6;
-                    var meas = new System.Numerics.Complex[2, 2]
-                    {
-                        { net.S[i, 0, 0], net.S[i, 0, 1] },
-                        { net.S[i, 1, 0], net.S[i, 1, 1] }
-                    };
-                    double theta = 0.08 * (net.FreqHz[i] / 1e6);
-                    var s21Fix = System.Numerics.Complex.FromPolarCoordinates(0.91, -theta);
-                    var s11Fix = System.Numerics.Complex.FromPolarCoordinates(0.06, -0.5 * theta);
-                    var fix = new System.Numerics.Complex[2, 2]
-                    {
-                        { s11Fix, s21Fix },
-                        { s21Fix, s11Fix }
-                    };
-                    System.Numerics.Complex[,] dut = Deembedding.RemoveFixtures(meas, fix, fix, 50.0);
-                    ilBefore[i] = -20.0 * Math.Log10(Math.Max(1e-6, meas[1, 0].Magnitude));
-                    ilAfter[i] = -20.0 * Math.Log10(Math.Max(1e-6, dut[1, 0].Magnitude));
-                    sb.AppendLine("  f=" + fMhz[i].ToString("0.##", CultureInfo.InvariantCulture)
-                        + " MHz | IL_meas=" + ilBefore[i].ToString("0.2", CultureInfo.InvariantCulture)
-                        + " dB -> IL_DUT=" + ilAfter[i].ToString("0.2", CultureInfo.InvariantCulture) + " dB");
+                    ilBefore[i] = -20.0 * Math.Log10(Math.Max(1e-6, net.S[i, 1, 0].Magnitude));
+                    ilAfter[i] = -20.0 * Math.Log10(Math.Max(1e-6, sweep.Dut.S[i, 1, 0].Magnitude));
+                    sb.AppendLine("  f=" + fMhz[i].ToString("F2", CultureInfo.InvariantCulture)
+                        + " MHz | IL_meas=" + ilBefore[i].ToString("F2", CultureInfo.InvariantCulture)
+                        + " dB -> IL_DUT=" + ilAfter[i].ToString("F2", CultureInfo.InvariantCulture) + " dB");
                 }
 
+                _lastRfNet = net;
+                _tab2Mode = Tab2PlotMode.Rf;
                 LeftPolarGroup.Header = "Smith Chart (Measured S11)";
                 RightFreqGroup.Header = "Insertion Loss: Measured (Amber) vs De-embedded DUT (Cyan)";
                 DrawSmithChart(PolarPlotCanvas, net);
@@ -1425,13 +1460,13 @@ namespace Enf.OcsFFT.App.Views
             SosFilter pzSos = pz.ToSos(fs);
             double[] gd = pz.GroupDelay(256, fs);
             _lastSosFilter = pzSos;
-
+            _tab2Mode = Tab2PlotMode.Rlc;
             LeftPolarGroup.Header = "Z-Plane Pole-Zero (PoleZeroSystem)";
             RightFreqGroup.Header = "2nd-Order Series RLC Step Response (LinearSystem2)";
             DrawPoleZeroDiagram(PolarPlotCanvas, pzSos);
             DrawXyPlot(FreqPlotCanvas,
-                "Series RLC (12Ω, 1.5mH, 2.2uF) | Rise=" + (sm.RiseTime10To90Seconds * 1000.0).ToString("0.2", CultureInfo.InvariantCulture)
-                + "ms | OS=" + sm.OvershootPct.ToString("0.1", CultureInfo.InvariantCulture) + "%",
+                "Series RLC (12Ω, 1.5mH, 2.2uF) | Rise=" + (sm.RiseTime10To90Seconds * 1000.0).ToString("F2", CultureInfo.InvariantCulture)
+                + "ms | OS=" + sm.OvershootPct.ToString("F1", CultureInfo.InvariantCulture) + "%",
                 "ms", "V_cap (V)", tMs, rlcY, Color.FromRgb(16, 185, 129), null, null, -1, 1.0, "Steady = 1.0 V");
 
             double gdMax = 0.0;
@@ -1439,12 +1474,12 @@ namespace Enf.OcsFFT.App.Views
             AudioRfOutput.Text =
                 "=== 2nd-Order LinearSystem2 RLC & PoleZeroSystem (LX-05) ===\n"
                 + "RLC Model:      R=12 Ohm, L=1.5 mH, C=2.2 uF @ 20 kS/s\n"
-                + "Rise Time:      " + (sm.RiseTime10To90Seconds * 1000.0).ToString("0.3", CultureInfo.InvariantCulture) + " ms\n"
-                + "Overshoot:      " + sm.OvershootPct.ToString("0.2", CultureInfo.InvariantCulture) + " %\n"
-                + "Settling (2%):  " + (sm.SettlingTime2PctSeconds * 1000.0).ToString("0.3", CultureInfo.InvariantCulture) + " ms\n"
-                + "Steady State:   " + sm.SteadyState.ToString("0.4", CultureInfo.InvariantCulture) + " V\n"
+                + "Rise Time:      " + (sm.RiseTime10To90Seconds * 1000.0).ToString("F3", CultureInfo.InvariantCulture) + " ms\n"
+                + "Overshoot:      " + sm.OvershootPct.ToString("F2", CultureInfo.InvariantCulture) + " %\n"
+                + "Settling (2%):  " + (sm.SettlingTime2PctSeconds * 1000.0).ToString("F3", CultureInfo.InvariantCulture) + " ms\n"
+                + "Steady State:   " + sm.SteadyState.ToString("F4", CultureInfo.InvariantCulture) + " V\n"
                 + "PoleZeroSystem: Stable=" + pz.IsStable() + " | MinPhase=" + pz.IsMinimumPhase()
-                + " | Peak GroupDelay=" + gdMax.ToString("0.2", CultureInfo.InvariantCulture) + " samples";
+                + " | Peak GroupDelay=" + gdMax.ToString("F2", CultureInfo.InvariantCulture) + " samples";
         }
 
         private void PlotRfCharts(SParameterSet net, TdrResult tdrPre = null)
@@ -1577,6 +1612,7 @@ namespace Enf.OcsFFT.App.Views
             FilterPassType pass = FilterPassType.LowPass;
             if (FilterPassCombo.SelectedIndex == 1) pass = FilterPassType.HighPass;
             else if (FilterPassCombo.SelectedIndex == 2) pass = FilterPassType.BandPass;
+            else if (FilterPassCombo.SelectedIndex == 3) pass = FilterPassType.BandStop;
 
             SosFilter sos;
             try
@@ -1585,6 +1621,7 @@ namespace Enf.OcsFFT.App.Views
                 if (fam == 1) sos = ClassicFilterDesign.ChebyshevI(order, fc, fs, 0.5, pass, fcHigh);
                 else if (fam == 2) sos = ClassicFilterDesign.ChebyshevII(order, fc, fs, 40.0, pass, fcHigh);
                 else if (fam == 3) sos = ClassicFilterDesign.Bessel(order, fc, fs, pass, fcHigh);
+                else if (fam == 4) sos = ClassicFilterDesign.Elliptic(order, fc, fs, 0.5, 40.0, pass, fcHigh);
                 else sos = ClassicFilterDesign.Butterworth(order, fc, fs, pass, fcHigh);
             }
             catch (Exception ex)
@@ -1594,6 +1631,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             _lastSosFilter = sos;
+            _tab2Mode = Tab2PlotMode.Filter;
             LeftPolarGroup.Header = "Z-Plane Pole-Zero Diagram (x=Pole, o=Zero)";
             RightFreqGroup.Header = "Filter Bode Magnitude Response (dB vs Hz)";
             DrawPoleZeroDiagram(PolarPlotCanvas, sos);
@@ -1632,8 +1670,8 @@ namespace Enf.OcsFFT.App.Views
             AudioRfOutput.Text = "=== Filter Design, Pole-Zero & Q15 Verification (LX-05) ===\n"
                 + "Family: " + FilterFamilyCombo.Text + " | Pass: " + pass
                 + " | Order: " + order + " | Sections: " + sos.SectionCount + " | Stable: " + sos.IsStable() + "\n"
-                + "Q15 SQNR: " + vr.SqnrDb.ToString("0.2", CultureInfo.InvariantCulture)
-                + " dB | MaxAbsErr: " + vr.MaxAbsError.ToString("0.5", CultureInfo.InvariantCulture)
+                + "Q15 SQNR: " + vr.SqnrDb.ToString("F2", CultureInfo.InvariantCulture)
+                + " dB | MaxAbsErr: " + vr.MaxAbsError.ToString("F5", CultureInfo.InvariantCulture)
                 + " | Verdict: " + vr.Verdict + "\n\n"
                 + _lastExportedFilterCode;
         }
@@ -1753,9 +1791,9 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             FeatureSet f = FeatureExtractor.Compute(samples, fs);
-            AiVectorBox.Text = f.GetValueOrNaN("rms").ToString("0.4", CultureInfo.InvariantCulture) + ", "
-                + f.GetValueOrNaN("p2p").ToString("0.4", CultureInfo.InvariantCulture) + ", "
-                + f.GetValueOrNaN("thd_pct").ToString("0.4", CultureInfo.InvariantCulture);
+            AiVectorBox.Text = f.GetValueOrNaN("rms").ToString("F4", CultureInfo.InvariantCulture) + ", "
+                + f.GetValueOrNaN("p2p").ToString("F4", CultureInfo.InvariantCulture) + ", "
+                + f.GetValueOrNaN("thd_pct").ToString("F4", CultureInfo.InvariantCulture);
             AiOutput.Text = "Extracted from " + liveNote + " -> [" + AiVectorBox.Text + "]";
         }
 
@@ -1805,19 +1843,19 @@ namespace Enf.OcsFFT.App.Views
             sb.AppendLine("=== Offline AI Advisory Diagnostics (LX-20) ===");
             sb.AppendLine("Input Vector: [" + AiVectorBox.Text + "]");
             sb.AppendLine("PCA SHA-256:  " + pca.Card.DataFingerprintSha256);
-            sb.AppendLine("LogReg 5-Fold CV Accuracy: " + (cv.MeanAccuracy * 100.0).ToString("0.1", CultureInfo.InvariantCulture)
-                + "% | AUC: " + cv.MeanAuc.ToString("0.3", CultureInfo.InvariantCulture));
+            sb.AppendLine("LogReg 5-Fold CV Accuracy: " + (cv.MeanAccuracy * 100.0).ToString("F1", CultureInfo.InvariantCulture)
+                + "% | AUC: " + cv.MeanAuc.ToString("F3", CultureInfo.InvariantCulture));
             sb.AppendLine("PCA:          " + dPca.Status + " | " + dPca.Label + " | T2=" + dPca.AnomalyScore.ToString("0.##", CultureInfo.InvariantCulture));
             sb.AppendLine("Mahalanobis:  " + dMah.Status + " | " + dMah.Label + " | d=" + dMah.AnomalyScore.ToString("0.##", CultureInfo.InvariantCulture));
-            sb.AppendLine("k-NN (k=5):   " + dKnn.Status + " | " + dKnn.Label + " | conf=" + dKnn.Confidence.ToString("0.2", CultureInfo.InvariantCulture));
-            sb.AppendLine("LogisticReg:  " + dLr.Status + " | " + dLr.Label + " | P(fault)=" + dLr.AnomalyScore.ToString("0.3", CultureInfo.InvariantCulture));
+            sb.AppendLine("k-NN (k=5):   " + dKnn.Status + " | " + dKnn.Label + " | conf=" + dKnn.Confidence.ToString("F2", CultureInfo.InvariantCulture));
+            sb.AppendLine("LogisticReg:  " + dLr.Status + " | " + dLr.Label + " | P(fault)=" + dLr.AnomalyScore.ToString("F3", CultureInfo.InvariantCulture));
             if (dPca.Why.Count > 0)
             {
                 sb.AppendLine("\nTop Feature Evidence:");
                 for (int i = 0; i < dPca.Why.Count; i++)
-                    sb.AppendLine("  * " + dPca.Why[i].Feature + ": obs=" + dPca.Why[i].Value.ToString("0.3", CultureInfo.InvariantCulture)
-                        + " (ref=" + dPca.Why[i].BaselineMedian.ToString("0.3", CultureInfo.InvariantCulture)
-                        + ", z=" + dPca.Why[i].RobustZ.ToString("0.2", CultureInfo.InvariantCulture) + ")");
+                    sb.AppendLine("  * " + dPca.Why[i].Feature + ": obs=" + dPca.Why[i].Value.ToString("F3", CultureInfo.InvariantCulture)
+                        + " (ref=" + dPca.Why[i].BaselineMedian.ToString("F3", CultureInfo.InvariantCulture)
+                        + ", z=" + dPca.Why[i].RobustZ.ToString("F2", CultureInfo.InvariantCulture) + ")");
             }
             AiOutput.Text = sb.ToString();
         }
@@ -2082,7 +2120,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 ProposedAction a = _lastProposedActions[i];
                 if (a.RejectedBySafety) continue;
-                ScopeTapHub.DispatchAssistantAction(a);
+                int delivered = ScopeTapHub.DispatchAssistantAction(a);
                 if (a.Kind == IntentKind.OpenLab && a.Params.TryGetValue("name", out object labObj))
                 {
                     string ln = Convert.ToString(labObj, CultureInfo.InvariantCulture) ?? "";
@@ -2090,7 +2128,10 @@ namespace Enf.OcsFFT.App.Views
                     else if (ln.Contains("RF") || ln.Contains("Audio") || ln.Contains("Filter")) MainTabs.SelectedIndex = 1;
                     else if (ln.Contains("Robotics")) MainTabs.SelectedIndex = 4;
                 }
-                RuleAlertsList.Items.Add("[SENT TO SCOPE @" + DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture)
+                string statusTag = delivered > 0
+                    ? ("SENT TO " + delivered + " SCOPE")
+                    : (a.Kind == IntentKind.OpenLab ? "OPENED IN HUB" : "NO OPEN SCOPE LISTENER");
+                RuleAlertsList.Items.Add("[" + statusTag + " @" + DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture)
                     + "] " + a.Kind + " (" + a.Explanation + ")");
             }
             ApplyActionsBtn.IsEnabled = false;
@@ -2172,6 +2213,14 @@ namespace Enf.OcsFFT.App.Views
             if (!IsLoaded) return;
             CameraYawLabel.Text = "3D Camera Yaw: " + CameraYawSlider.Value.ToString("0", CultureInfo.InvariantCulture) + " deg";
             _robot3D.SetCameraYawDeg(CameraYawSlider.Value);
+        }
+
+        private void OnRobotCameraPreset(object sender, RoutedEventArgs e)
+        {
+            var btn = sender as Button;
+            string preset = btn != null ? Convert.ToString(btn.Tag, CultureInfo.InvariantCulture) : "Isometric";
+            _robot3D.SetCameraPreset(preset);
+            CameraYawLabel.Text = "3D Camera Preset: " + preset;
         }
 
         private void OnRobotRendererToggle(object sender, RoutedEventArgs e)
@@ -2276,13 +2325,13 @@ namespace Enf.OcsFFT.App.Views
             _robot3D.TargetReachable = true;
             _curJointsRad = new[] { ik.Solution.Theta1, ik.Solution.Theta2 };
             r.UpdateJoints(_curJointsRad);
-            _robot2D.StatusBadge = "q1=" + targetDeg[0].ToString("0.1", CultureInfo.InvariantCulture)
-                + " deg  q2=" + targetDeg[1].ToString("0.1", CultureInfo.InvariantCulture) + " deg"
+            _robot2D.StatusBadge = "q1=" + targetDeg[0].ToString("F1", CultureInfo.InvariantCulture)
+                + " deg  q2=" + targetDeg[1].ToString("F1", CultureInfo.InvariantCulture) + " deg"
                 + (ik.IsSingular ? "  [SINGULARITY]" : "");
             r.Invalidate();
 
-            RobotOutput.Text = "FK/IK OK: q1=" + targetDeg[0].ToString("0.1", CultureInfo.InvariantCulture)
-                + " deg, q2=" + targetDeg[1].ToString("0.1", CultureInfo.InvariantCulture) + " deg"
+            RobotOutput.Text = "FK/IK OK: q1=" + targetDeg[0].ToString("F1", CultureInfo.InvariantCulture)
+                + " deg, q2=" + targetDeg[1].ToString("F1", CultureInfo.InvariantCulture) + " deg"
                 + (ik.IsSingular ? "\nWARNING: Near kinematic singularity!" : "");
         }
 
@@ -2362,10 +2411,10 @@ namespace Enf.OcsFFT.App.Views
 
             double errMm = 1000.0 * Math.Sqrt((tx - xs[3]) * (tx - xs[3]) + (ty - ys[3]) * (ty - ys[3]));
             RobotOutput.Text = "3-Link DH Numerical IK (DLS):\n"
-                + "q=[" + (q[0] * 180.0 / Math.PI).ToString("0.1", CultureInfo.InvariantCulture) + ", "
-                + (q[1] * 180.0 / Math.PI).ToString("0.1", CultureInfo.InvariantCulture) + ", "
-                + (q[2] * 180.0 / Math.PI).ToString("0.1", CultureInfo.InvariantCulture) + "] deg\n"
-                + "Residual End-Effector Error: " + errMm.ToString("0.2", CultureInfo.InvariantCulture) + " mm";
+                + "q=[" + (q[0] * 180.0 / Math.PI).ToString("F1", CultureInfo.InvariantCulture) + ", "
+                + (q[1] * 180.0 / Math.PI).ToString("F1", CultureInfo.InvariantCulture) + ", "
+                + (q[2] * 180.0 / Math.PI).ToString("F1", CultureInfo.InvariantCulture) + "] deg\n"
+                + "Residual End-Effector Error: " + errMm.ToString("F2", CultureInfo.InvariantCulture) + " mm";
         }
 
         private void OnCompareTrajProfiles(object sender, RoutedEventArgs e)
@@ -2386,8 +2435,8 @@ namespace Enf.OcsFFT.App.Views
                 "Velocity Profile: Trapezoidal (Amber) vs Jerk-Limited S-Curve (Cyan)",
                 "Time (s)", "Vel (rad/s)", tAxis, vScurve, Color.FromRgb(56, 189, 248), vTrap, Color.FromRgb(245, 158, 11));
             RobotOutput.Text = "=== Trajectory Profile Comparison (LX-30) ===\n"
-                + "Trapezoidal: duration=" + (trap.Time.Length > 0 ? trap.Time[trap.Time.Length - 1].ToString("0.3", CultureInfo.InvariantCulture) : "0") + " s\n"
-                + "S-Curve:     duration=" + (scurve.Time.Length > 0 ? scurve.Time[scurve.Time.Length - 1].ToString("0.3", CultureInfo.InvariantCulture) : "0") + " s (jerk-limited)";
+                + "Trapezoidal: duration=" + (trap.Time.Length > 0 ? trap.Time[trap.Time.Length - 1].ToString("F3", CultureInfo.InvariantCulture) : "0") + " s\n"
+                + "S-Curve:     duration=" + (scurve.Time.Length > 0 ? scurve.Time[scurve.Time.Length - 1].ToString("F3", CultureInfo.InvariantCulture) : "0") + " s (jerk-limited)";
         }
 
         private void OnAddWaypoint(object sender, RoutedEventArgs e)
@@ -2462,7 +2511,7 @@ namespace Enf.OcsFFT.App.Views
             r.UpdateJoints(_curJointsRad);
             Point2D ee = KinematicsEngine2Link.Fk(RobotL1, RobotL2, q1, q2);
             _robot2D.StatusBadge = "Animating step " + (_animStep + 1) + "/" + _animTrajs[0].Position.Length
-                + " | (" + ee.X.ToString("0.2", CultureInfo.InvariantCulture) + ", " + ee.Y.ToString("0.2", CultureInfo.InvariantCulture) + ")";
+                + " | (" + ee.X.ToString("F2", CultureInfo.InvariantCulture) + ", " + ee.Y.ToString("F2", CultureInfo.InvariantCulture) + ")";
             r.Invalidate();
 
             _robotLogFrames.Add(new RobotFrame
@@ -2491,9 +2540,9 @@ namespace Enf.OcsFFT.App.Views
         {
             if (KpSlider == null || KiSlider == null || KdSlider == null) return;
             double kp = KpSlider.Value, ki = KiSlider.Value, kd = KdSlider.Value;
-            PidGainsLabel.Text = "Kp=" + kp.ToString("0.2", CultureInfo.InvariantCulture)
-                + "  Ki=" + ki.ToString("0.2", CultureInfo.InvariantCulture)
-                + "  Kd=" + kd.ToString("0.2", CultureInfo.InvariantCulture);
+            PidGainsLabel.Text = "Kp=" + kp.ToString("F2", CultureInfo.InvariantCulture)
+                + "  Ki=" + ki.ToString("F2", CultureInfo.InvariantCulture)
+                + "  Kd=" + kd.ToString("F2", CultureInfo.InvariantCulture);
 
             var plant = new SecondOrderPlant { NaturalFreqRadS = 12.0, DampingRatio = 0.7 };
             var pid = new PidController { Kp = kp, Ki = ki, Kd = kd, DerivativeFilterN = 20.0, UMin = -5.0, UMax = 5.0 };
@@ -2508,9 +2557,9 @@ namespace Enf.OcsFFT.App.Views
             }
             StepResponse sr = StepMetrics.Analyze(yTrace, dt, 1.0);
             DrawXyPlot(PidStepPlotCanvas,
-                "Step Response: Rise=" + (sr.RiseTime * 1000.0).ToString("0.1", CultureInfo.InvariantCulture)
-                + "ms  Overshoot=" + sr.OvershootPct.ToString("0.1", CultureInfo.InvariantCulture)
-                + "%  Settling=" + (sr.SettlingTime2Pct * 1000.0).ToString("0.1", CultureInfo.InvariantCulture) + "ms",
+                "Step Response: Rise=" + (sr.RiseTime * 1000.0).ToString("F1", CultureInfo.InvariantCulture)
+                + "ms  Overshoot=" + sr.OvershootPct.ToString("F1", CultureInfo.InvariantCulture)
+                + "%  Settling=" + (sr.SettlingTime2Pct * 1000.0).ToString("F1", CultureInfo.InvariantCulture) + "ms",
                 "ms", "Position", tMs, yTrace, Color.FromRgb(56, 189, 248), null, null, -1, 1.0, "Setpoint = 1.0");
         }
 
@@ -2530,11 +2579,11 @@ namespace Enf.OcsFFT.App.Views
             KdSlider.Value = Math.Max(KdSlider.Minimum, Math.Min(KdSlider.Maximum, gains.Kd));
             RunPidStepSimulationAndPlot();
             RobotOutput.Text = "Ziegler-Nichols Auto-Tune applied:\n"
-                + "L=" + zn.L.ToString("0.3", CultureInfo.InvariantCulture) + " s, T=" + zn.T.ToString("0.3", CultureInfo.InvariantCulture)
-                + " s, K=" + zn.StaticGainK.ToString("0.3", CultureInfo.InvariantCulture)
-                + "\nApplied Kp=" + gains.Kp.ToString("0.2", CultureInfo.InvariantCulture)
-                + ", Ki=" + gains.Ki.ToString("0.2", CultureInfo.InvariantCulture)
-                + ", Kd=" + gains.Kd.ToString("0.2", CultureInfo.InvariantCulture);
+                + "L=" + zn.L.ToString("F3", CultureInfo.InvariantCulture) + " s, T=" + zn.T.ToString("F3", CultureInfo.InvariantCulture)
+                + " s, K=" + zn.StaticGainK.ToString("F3", CultureInfo.InvariantCulture)
+                + "\nApplied Kp=" + gains.Kp.ToString("F2", CultureInfo.InvariantCulture)
+                + ", Ki=" + gains.Ki.ToString("F2", CultureInfo.InvariantCulture)
+                + ", Kd=" + gains.Kd.ToString("F2", CultureInfo.InvariantCulture);
         }
 
         private void OnExportRobotTelemetry(object sender, RoutedEventArgs e)
@@ -2892,8 +2941,8 @@ namespace Enf.OcsFFT.App.Views
                         if (kv.Value.SampleRateHz > 0) fs = kv.Value.SampleRateHz;
                     }
                     sb.AppendLine(kv.Key + ": samples=" + kv.Value.Samples.Length
-                        + (kv.Value.Features != null ? (" | RMS=" + kv.Value.Features.GetValueOrNaN("rms").ToString("0.4", CultureInfo.InvariantCulture)
-                        + ", f_dom=" + kv.Value.Features.GetValueOrNaN("dominant_freq").ToString("0.1", CultureInfo.InvariantCulture) + " Hz") : ""));
+                        + (kv.Value.Features != null ? (" | RMS=" + kv.Value.Features.GetValueOrNaN("rms").ToString("F4", CultureInfo.InvariantCulture)
+                        + ", f_dom=" + kv.Value.Features.GetValueOrNaN("dominant_freq").ToString("F1", CultureInfo.InvariantCulture) + " Hz") : ""));
                 }
 
                 if (sinkSamples != null && sinkSamples.Length >= 32)

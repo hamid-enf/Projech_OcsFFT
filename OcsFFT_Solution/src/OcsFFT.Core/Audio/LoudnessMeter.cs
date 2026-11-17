@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Audio / LoudnessMeter.cs
 // ---------------------------------------------------------------------
 // LX-12: ITU-R BS.1770-5 / EBU R128 loudness & EBU Tech 3342 LRA engine:
@@ -39,10 +39,10 @@ namespace Enf.OcsFFT.Core.Audio
         // ITU-R BS.1770-5 Annex 2: 4-phase, 12-tap-per-phase 4x interpolating FIR
         private static readonly double[][] TruePeakPhases =
         {
-            new[] { 0.0017089843750, -0.0291748046875, -0.0189208984375, -0.0083007812500, 0.1301269531250, 0.9038085937500, 0.0974121093750, -0.1048583984375, 0.0566406250000, -0.0292968750000, 0.0144042968750, -0.0140380859375 },
-            new[] { 0.0040283203125, -0.0279541015625, 0.0225830078125, -0.0581054687500, 0.2709960937500, 0.8186035156250, -0.1180419921875, 0.0446777343750, -0.0170898437500, 0.0048828125000, -0.0004882812500, -0.0061035156250 },
-            new[] { 0.0000000000000, 0.0000000000000, 0.0000000000000, 0.0000000000000, 0.0000000000000, 1.0000000000000, 0.0000000000000, 0.0000000000000, 0.0000000000000, 0.0000000000000, 0.0000000000000, 0.0000000000000 },
-            new[] { -0.0061035156250, -0.0004882812500, 0.0048828125000, -0.0170898437500, 0.0446777343750, -0.1180419921875, 0.8186035156250, 0.2709960937500, -0.0581054687500, 0.0225830078125, -0.0279541015625, 0.0040283203125 }
+            new[] { 0.0017089843750, 0.0109863281250, -0.0196533203125, 0.0332031250000, -0.0594482421875, 0.1373291015625, 0.9721679687500, -0.1022949218750, 0.0476074218750, -0.0266113281250, 0.0148925781250, -0.0083007812500 },
+            new[] { -0.0291748046875, 0.0292968750000, -0.0517578125000, 0.0891113281250, -0.1665039062500, 0.4650878906250, 0.7797851562500, -0.2003173828125, 0.1015625000000, -0.0582275390625, 0.0330810546875, -0.0189208984375 },
+            new[] { -0.0189208984375, 0.0330810546875, -0.0582275390625, 0.1015625000000, -0.2003173828125, 0.7797851562500, 0.4650878906250, -0.1665039062500, 0.0891113281250, -0.0517578125000, 0.0292968750000, -0.0291748046875 },
+            new[] { -0.0083007812500, 0.0148925781250, -0.0266113281250, 0.0476074218750, -0.1022949218750, 0.9721679687500, 0.1373291015625, -0.0594482421875, 0.0332031250000, -0.0196533203125, 0.0109863281250, 0.0017089843750 }
         };
 
         public static LoudnessResult AnalyzeMono(double[] samples, double sampleRateHz)
@@ -377,6 +377,11 @@ namespace Enf.OcsFFT.Core.Audio
             return -0.691 + 10.0 * Math.Log10(z);
         }
 
+        internal static double[] GetTruePeakPhase(int phase)
+        {
+            return TruePeakPhases[phase];
+        }
+
         public static void GetKWeightingCoefficients(double fs,
             out double[] b1, out double[] a1, out double[] b2, out double[] a2)
         {
@@ -433,6 +438,293 @@ namespace Enf.OcsFFT.Core.Audio
                 y[i] = yi;
             }
             return y;
+        }
+    }
+
+    public sealed class LoudnessMeterSnapshot
+    {
+        public double MomentaryLufs = double.NegativeInfinity;
+        public double ShortTermLufs = double.NegativeInfinity;
+        public double IntegratedLufs = double.NegativeInfinity;
+        public double LoudnessRangeLu = 0.0;
+        public double TruePeakDbtp = double.NegativeInfinity;
+        public double TruePeakHoldDbtp = double.NegativeInfinity;
+        public bool TruePeakOverLatch;
+        public double ElapsedSeconds;
+        public bool ShortTermValid;
+        public bool LraValid;
+        public double[] MomentaryHistory = new double[0];
+        public double[] ShortTermHistory = new double[0];
+    }
+
+    /// <summary>Stateful block-fed ITU-R BS.1770-5 / EBU R128 streaming meter for >= 20 Hz UI updates.</summary>
+    public sealed class LoudnessMeterStream
+    {
+        private readonly object _gate = new object();
+        private double _fs;
+        private double[] _b1, _a1, _b2, _a2;
+        private double _z1a, _z2a, _z1b, _z2b;
+        private readonly double[] _tpRing = new double[12];
+        private int _tpPos;
+        private long _totalSamples;
+
+        private double[] _stepMeans = new double[0];
+        private int _stepSamples;
+        private double _stepAccumSq;
+        private int _stepFilled;
+        private readonly double[] _mRing = new double[4]; // 4 * 100ms = 400ms
+        private readonly double[] _sRing = new double[30]; // 30 * 100ms = 3s
+        private int _mCount, _sCount, _ringCursor;
+
+        private readonly System.Collections.Generic.List<double> _gatedBlockEnergies = new System.Collections.Generic.List<double>(2048);
+        private readonly System.Collections.Generic.List<double> _shortBlockEnergies = new System.Collections.Generic.List<double>(2048);
+        private readonly double[] _mHist = new double[600];
+        private readonly double[] _sHist = new double[600];
+        private int _histCount, _histHead;
+
+        private double _tpMaxLin;
+        private double _tpHoldDb = double.NegativeInfinity;
+        private bool _tpOver;
+        private LoudnessMeterSnapshot _snapshot = new LoudnessMeterSnapshot();
+
+        public LoudnessMeterStream(double sampleRateHz = 48000.0)
+        {
+            Configure(sampleRateHz);
+        }
+
+        public void Reset()
+        {
+            lock (_gate)
+            {
+                _z1a = _z2a = _z1b = _z2b = 0.0;
+                Array.Clear(_tpRing, 0, _tpRing.Length);
+                Array.Clear(_mRing, 0, _mRing.Length);
+                Array.Clear(_sRing, 0, _sRing.Length);
+                _tpPos = 0;
+                _totalSamples = 0;
+                _stepAccumSq = 0.0;
+                _stepFilled = 0;
+                _mCount = _sCount = _ringCursor = 0;
+                _gatedBlockEnergies.Clear();
+                _shortBlockEnergies.Clear();
+                _histCount = _histHead = 0;
+                _tpMaxLin = 0.0;
+                _tpHoldDb = double.NegativeInfinity;
+                _tpOver = false;
+                _snapshot = new LoudnessMeterSnapshot();
+            }
+        }
+
+        public void Configure(double sampleRateHz)
+        {
+            if (!(sampleRateHz >= 8000.0) || double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz))
+                throw new ArgumentOutOfRangeException("sampleRateHz");
+            lock (_gate)
+            {
+                _fs = sampleRateHz;
+                LoudnessMeter.GetKWeightingCoefficients(sampleRateHz, out _b1, out _a1, out _b2, out _a2);
+                _stepSamples = Math.Max(1, (int)Math.Round(0.100 * sampleRateHz));
+                Reset();
+            }
+        }
+
+        public LoudnessMeterSnapshot Snapshot
+        {
+            get { lock (_gate) { return _snapshot; } }
+        }
+
+        public void Push(double[] block, double sampleRateHz)
+        {
+            if (block == null || block.Length == 0) return;
+            lock (_gate)
+            {
+                if (Math.Abs(sampleRateHz - _fs) > 1.0 && sampleRateHz >= 8000.0)
+                {
+                    _fs = sampleRateHz;
+                    LoudnessMeter.GetKWeightingCoefficients(sampleRateHz, out _b1, out _a1, out _b2, out _a2);
+                    _stepSamples = Math.Max(1, (int)Math.Round(0.100 * sampleRateHz));
+                    Reset();
+                }
+
+                double b10 = _b1[0], b11 = _b1[1], b12 = _b1[2], a11 = _a1[1], a12 = _a1[2];
+                double b20 = _b2[0], b21 = _b2[1], b22 = _b2[2], a21 = _a2[1], a22 = _a2[2];
+                double blockTp = 0.0;
+
+                for (int i = 0; i < block.Length; i++)
+                {
+                    double x = double.IsNaN(block[i]) || double.IsInfinity(block[i]) ? 0.0 : block[i];
+                    double ax = Math.Abs(x);
+                    if (ax > blockTp) blockTp = ax;
+
+                    _tpRing[_tpPos] = x;
+                    _tpPos = (_tpPos + 1) % 12;
+                    for (int ph = 0; ph < 4; ph++)
+                    {
+                        double[] taps = LoudnessMeter.GetTruePeakPhase(ph);
+                        double acc = 0.0;
+                        for (int k = 0; k < 12; k++)
+                        {
+                            acc += _tpRing[(_tpPos + k) % 12] * taps[k];
+                        }
+                        double aa = Math.Abs(acc);
+                        if (aa > blockTp) blockTp = aa;
+                    }
+
+                    double y1 = b10 * x + _z1a;
+                    _z1a = b11 * x - a11 * y1 + _z2a;
+                    _z2a = b12 * x - a12 * y1;
+
+                    double y2 = b20 * y1 + _z1b;
+                    _z1b = b21 * y1 - a21 * y2 + _z2b;
+                    _z2b = b22 * y1 - a22 * y2;
+
+                    _stepAccumSq += y2 * y2;
+                    _stepFilled++;
+                    _totalSamples++;
+
+                    if (_stepFilled >= _stepSamples)
+                    {
+                        double meanSq = _stepAccumSq / _stepSamples;
+                        _stepAccumSq = 0.0;
+                        _stepFilled = 0;
+
+                        int mSlot = _ringCursor % 4;
+                        int sSlot = _ringCursor % 30;
+                        _mRing[mSlot] = meanSq;
+                        _sRing[sSlot] = meanSq;
+                        _ringCursor++;
+                        if (_mCount < 4) _mCount++;
+                        if (_sCount < 30) _sCount++;
+
+                        double mE = 0.0;
+                        for (int k = 0; k < _mCount; k++) mE += _mRing[k];
+                        mE /= _mCount;
+                        if (_mCount == 4) _gatedBlockEnergies.Add(mE);
+
+                        double sE = 0.0;
+                        for (int k = 0; k < _sCount; k++) sE += _sRing[k];
+                        sE /= _sCount;
+                        if (_sCount == 30) _shortBlockEnergies.Add(sE);
+
+                        double mLufs = mE > 0.0 ? (-0.691 + 10.0 * Math.Log10(mE)) : double.NegativeInfinity;
+                        double sLufs = sE > 0.0 ? (-0.691 + 10.0 * Math.Log10(sE)) : double.NegativeInfinity;
+
+                        _mHist[_histHead] = mLufs;
+                        _sHist[_histHead] = sLufs;
+                        _histHead = (_histHead + 1) % _mHist.Length;
+                        if (_histCount < _mHist.Length) _histCount++;
+                    }
+                }
+
+                if (blockTp > _tpMaxLin) _tpMaxLin = blockTp;
+                double blockTpDb = blockTp > 0.0 ? 20.0 * Math.Log10(blockTp) : double.NegativeInfinity;
+                double dtBlock = block.Length / _fs;
+                if (!double.IsNegativeInfinity(_tpHoldDb)) _tpHoldDb -= 20.0 * dtBlock;
+                if (blockTpDb > _tpHoldDb) _tpHoldDb = blockTpDb;
+                if (blockTpDb > -1.0) _tpOver = true;
+
+                UpdateSnapshotLocked();
+            }
+        }
+
+        private void UpdateSnapshotLocked()
+        {
+            double curM = _histCount > 0 ? _mHist[(_histHead - 1 + _mHist.Length) % _mHist.Length] : double.NegativeInfinity;
+            double curS = _histCount > 0 ? _sHist[(_histHead - 1 + _sHist.Length) % _sHist.Length] : double.NegativeInfinity;
+
+            // Dual gating over collected 400ms blocks
+            double integ = double.NegativeInfinity;
+            if (_gatedBlockEnergies.Count > 0)
+            {
+                double sumAbs = 0.0;
+                int cntAbs = 0;
+                for (int i = 0; i < _gatedBlockEnergies.Count; i++)
+                {
+                    double e = _gatedBlockEnergies[i];
+                    double l = e > 0.0 ? (-0.691 + 10.0 * Math.Log10(e)) : double.NegativeInfinity;
+                    if (l >= LoudnessMeter.AbsoluteGateLkfs)
+                    {
+                        sumAbs += e;
+                        cntAbs++;
+                    }
+                }
+                if (cntAbs > 0)
+                {
+                    double relThresh = -0.691 + 10.0 * Math.Log10(sumAbs / cntAbs) + LoudnessMeter.RelativeGateOffsetLu;
+                    double sumRel = 0.0;
+                    int cntRel = 0;
+                    for (int i = 0; i < _gatedBlockEnergies.Count; i++)
+                    {
+                        double e = _gatedBlockEnergies[i];
+                        double l = e > 0.0 ? (-0.691 + 10.0 * Math.Log10(e)) : double.NegativeInfinity;
+                        if (l >= LoudnessMeter.AbsoluteGateLkfs && l >= relThresh)
+                        {
+                            sumRel += e;
+                            cntRel++;
+                        }
+                    }
+                    if (cntRel > 0) integ = -0.691 + 10.0 * Math.Log10(sumRel / cntRel);
+                }
+            }
+
+            // LRA from 3s blocks
+            double lra = 0.0;
+            if (_shortBlockEnergies.Count >= 2)
+            {
+                double sumAbs = 0.0;
+                int cntAbs = 0;
+                for (int i = 0; i < _shortBlockEnergies.Count; i++)
+                {
+                    double e = _shortBlockEnergies[i];
+                    double l = e > 0.0 ? (-0.691 + 10.0 * Math.Log10(e)) : double.NegativeInfinity;
+                    if (l >= LoudnessMeter.AbsoluteGateLkfs) { sumAbs += e; cntAbs++; }
+                }
+                if (cntAbs > 0)
+                {
+                    double relThresh = -0.691 + 10.0 * Math.Log10(sumAbs / cntAbs) + LoudnessMeter.LraRelativeGateOffsetLu;
+                    var vals = new System.Collections.Generic.List<double>();
+                    for (int i = 0; i < _shortBlockEnergies.Count; i++)
+                    {
+                        double e = _shortBlockEnergies[i];
+                        double l = e > 0.0 ? (-0.691 + 10.0 * Math.Log10(e)) : double.NegativeInfinity;
+                        if (l >= LoudnessMeter.AbsoluteGateLkfs && l >= relThresh) vals.Add(l);
+                    }
+                    if (vals.Count >= 2)
+                    {
+                        vals.Sort();
+                        int i10 = (int)Math.Floor(0.10 * (vals.Count - 1));
+                        int i95 = (int)Math.Floor(0.95 * (vals.Count - 1));
+                        lra = Math.Max(0.0, vals[i95] - vals[i10]);
+                    }
+                }
+            }
+
+            var mh = new double[_histCount];
+            var sh = new double[_histCount];
+            int start = (_histHead - _histCount + _mHist.Length) % _mHist.Length;
+            for (int i = 0; i < _histCount; i++)
+            {
+                int idx = (start + i) % _mHist.Length;
+                mh[i] = _mHist[idx];
+                sh[i] = _sHist[idx];
+            }
+
+            double elapsed = _totalSamples / _fs;
+            _snapshot = new LoudnessMeterSnapshot
+            {
+                MomentaryLufs = curM,
+                ShortTermLufs = curS,
+                IntegratedLufs = integ,
+                LoudnessRangeLu = lra,
+                TruePeakDbtp = _tpMaxLin > 0.0 ? 20.0 * Math.Log10(_tpMaxLin) : double.NegativeInfinity,
+                TruePeakHoldDbtp = _tpHoldDb,
+                TruePeakOverLatch = _tpOver,
+                ElapsedSeconds = elapsed,
+                ShortTermValid = elapsed >= 3.0,
+                LraValid = elapsed >= 60.0,
+                MomentaryHistory = mh,
+                ShortTermHistory = sh
+            };
         }
     }
 }

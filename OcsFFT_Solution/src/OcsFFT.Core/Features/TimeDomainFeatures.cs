@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Features / TimeDomainFeatures.cs
 // ---------------------------------------------------------------------
 // LX-02 §2.1: Deterministic time-domain descriptors with documented
@@ -6,6 +6,7 @@
 // =====================================================================
 
 using System;
+using Enf.OcsFFT.Core.Fft;
 
 namespace Enf.OcsFFT.Core.Features
 {
@@ -303,17 +304,25 @@ namespace Enf.OcsFFT.Core.Features
             int maxLag = n / 2;
             if (maxLag < 4) return double.NaN;
 
+            // Wiener-Khinchin O(N log N) autocorrelation via FftEngine
+            int fftN = 1;
+            while (fftN < 2 * n) fftN <<= 1;
+            var bufRe = new double[fftN];
+            var bufIm = new double[fftN];
+            for (int i = 0; i < n; i++) bufRe[i] = x[i] - mean;
+            FftEngine.Forward(bufRe, bufIm);
+            for (int k = 0; k < fftN; k++)
+            {
+                bufRe[k] = bufRe[k] * bufRe[k] + bufIm[k] * bufIm[k];
+                bufIm[k] = 0.0;
+            }
+            FftEngine.Inverse(bufRe, bufIm);
+
             var r = new double[maxLag];
             r[0] = 1.0;
             for (int k = 1; k < maxLag; k++)
             {
-                double acc = 0.0;
-                int limit = n - k;
-                for (int i = 0; i < limit; i++)
-                {
-                    acc += (x[i] - mean) * (x[i + k] - mean);
-                }
-                r[k] = acc / r0;
+                r[k] = bufRe[k] / r0;
             }
 
             // Wait until normalized autocorr drops below 0.5 (leaving main lobe)

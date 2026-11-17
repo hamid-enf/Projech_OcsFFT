@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Analytics / ModelEvaluator.cs
 // ---------------------------------------------------------------------
 // LX-20.6 & 20.7: Deterministic stratified K-fold cross-validation,
@@ -155,6 +155,10 @@ namespace Enf.OcsFFT.Core.Analytics
         public static double Auc(RocCurve roc)
         {
             if (roc == null || roc.Fpr.Length < 2) return 0.5;
+            // Degenerate single-class fold where FPR or TPR never advances from 0
+            double maxFpr = roc.Fpr[roc.Fpr.Length - 1];
+            double maxTpr = roc.Tpr[roc.Tpr.Length - 1];
+            if (maxFpr <= 0.0 || maxTpr <= 0.0) return 0.5;
             double area = 0.0;
             for (int i = 1; i < roc.Fpr.Length; i++)
             {

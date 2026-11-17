@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Health / DiodeMetrics.cs
 // ---------------------------------------------------------------------
 // LX-11.2: Diode / LED / Zener I-V curve metrics:
@@ -153,30 +153,45 @@ namespace Enf.OcsFFT.Core.Health
             Validate(v, i);
             double sum = 0.0;
             int count = 0;
+            // Only integrate genuine reverse-bias pre-breakdown points (v < -0.05 V and non-forward current <= 1e-3 A)
             for (int k = 0; k < v.Length; k++)
             {
-                if (v[k] < -0.05 && !double.IsNaN(i[k]))
+                if (v[k] < -0.05 && !double.IsNaN(i[k]) && i[k] <= 1e-3)
                 {
-                    sum += i[k];
-                    count++;
+                    if (Math.Abs(i[k]) < 5e-4) // exclude deep avalanche/Zener breakdown tail
+                    {
+                        sum += i[k];
+                        count++;
+                    }
                 }
             }
             return count > 0 ? sum / count : double.NaN;
         }
 
-        /// <summary>Detect reverse-breakdown (Zener) knee |V| where |dI/dV| exceeds dIdVThreshold.</summary>
+        /// <summary>Detect reverse-breakdown (Zener) knee |V| walking outward from 0 V toward negative voltage
+        /// where |dI/dV| first exceeds dIdVThreshold.</summary>
         public static double? ZenerVoltage(double[] v, double[] i, double dIdVThreshold = 0.1)
         {
             Validate(v, i);
-            for (int k = 0; k < v.Length - 1; k++)
+            // Collect reverse-bias indices and sort by |V| ascending (0 V -> most negative) so we find the knee, not the far tail
+            var rev = new List<int>();
+            for (int k = 0; k < v.Length; k++)
             {
-                if (v[k] < -0.5 && v[k + 1] < -0.5)
+                if (v[k] < -0.2 && !double.IsNaN(i[k])) rev.Add(k);
+            }
+            if (rev.Count < 2) return null;
+            rev.Sort((a, b) => Math.Abs(v[a]).CompareTo(Math.Abs(v[b])));
+            for (int j = 0; j < rev.Count - 1; j++)
+            {
+                int k0 = rev[j];
+                int k1 = rev[j + 1];
+                if (v[k0] < -0.5 && v[k1] < -0.5)
                 {
-                    double dv = v[k + 1] - v[k];
-                    double di = i[k + 1] - i[k];
+                    double dv = v[k1] - v[k0];
+                    double di = i[k1] - i[k0];
                     if (Math.Abs(dv) > 1e-12 && Math.Abs(di / dv) >= dIdVThreshold)
                     {
-                        return Math.Abs(0.5 * (v[k] + v[k + 1]));
+                        return Math.Abs(0.5 * (v[k0] + v[k1]));
                     }
                 }
             }

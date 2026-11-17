@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Audio / WaveInMicrophone.cs
 // ---------------------------------------------------------------------
 // LX-12: Live sound-card input via winmm waveIn* (zero NuGet, same
@@ -57,6 +57,22 @@ namespace Enf.OcsFFT.Core.Audio
         [DllImport("winmm.dll")]
         private static extern int waveInGetNumDevs();
 
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct WaveInCapsW
+        {
+            public ushort Mid;
+            public ushort Pid;
+            public uint DriverVersion;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string Pname;
+            public uint Formats;
+            public ushort Channels;
+            public ushort Reserved1;
+        }
+
+        [DllImport("winmm.dll", CharSet = CharSet.Unicode)]
+        private static extern int waveInGetDevCapsW(UIntPtr uDeviceID, out WaveInCapsW pwic, int cbwic);
+
         [DllImport("winmm.dll")]
         private static extern int waveInOpen(out IntPtr phwi, uint uDeviceID, ref WaveFormatEx pwfx,
             WaveInProc dwCallback, IntPtr dwInstance, int fdwOpen);
@@ -81,8 +97,14 @@ namespace Enf.OcsFFT.Core.Audio
 
         private readonly object _ringGate = new object();
         private readonly double[] _ring;
+        private readonly double[] _ringRight;
         private int _ringHead;
         private int _ringCount;
+        private int _nextBufferIndex;
+        private bool _dcBlockInitialized;
+        private double _dcPrevX, _dcPrevY;
+        private double _dcPrevXR, _dcPrevYR;
+        private volatile bool _pumpExited;
 
         private readonly int _sampleRateHz;
         private readonly int _channels;
@@ -102,7 +124,10 @@ namespace Enf.OcsFFT.Core.Audio
         public string OpenError { get; private set; }
         public int SampleRateHz { get { return _sampleRateHz; } }
         public int Channels { get { return _channels; } }
+        public bool EnableDcBlock { get; set; }
         public long TotalFramesCaptured { get; private set; }
+        public long OverrunSamples { get; private set; }
+        public long OverrunEvents { get; private set; }
 
         public WaveInMicrophone(int sampleRateHz = 48000, int channels = 1, int framesPerBuffer = 480, int ringCapacitySamples = 480000)
         {
@@ -115,6 +140,32 @@ namespace Enf.OcsFFT.Core.Audio
             _channels = channels;
             _framesPerBuffer = framesPerBuffer;
             _ring = new double[ringCapacitySamples];
+            _ringRight = new double[ringCapacitySamples];
+            EnableDcBlock = true;
+        }
+
+        public static string[] EnumerateDeviceNames()
+        {
+            try
+            {
+                int n = waveInGetNumDevs();
+                if (n <= 0) return new string[0];
+                var names = new string[n];
+                int capSize = Marshal.SizeOf(typeof(WaveInCapsW));
+                for (int i = 0; i < n; i++)
+                {
+                    WaveInCapsW caps;
+                    int rc = waveInGetDevCapsW((UIntPtr)(uint)i, out caps, capSize);
+                    names[i] = rc == 0 && !string.IsNullOrWhiteSpace(caps.Pname)
+                        ? caps.Pname.Trim()
+                        : ("Audio Input #" + i.ToString(CultureInfo.InvariantCulture));
+                }
+                return names;
+            }
+            catch
+            {
+                return new string[0];
+            }
         }
 
         public static int GetDeviceCount()
@@ -180,10 +231,24 @@ namespace Enf.OcsFFT.Core.Audio
                     _headerPtrs[i] = Marshal.AllocHGlobal(hdrSize);
                     Marshal.StructureToPtr(hdr, _headerPtrs[i], false);
 
-                    waveInPrepareHeader(_hWaveIn, _headerPtrs[i], hdrSize);
-                    waveInAddBuffer(_hWaveIn, _headerPtrs[i], hdrSize);
+                    int prc = waveInPrepareHeader(_hWaveIn, _headerPtrs[i], hdrSize);
+                    if (prc != 0)
+                    {
+                        OpenError = "waveInPrepareHeader failed with MMRESULT " + prc.ToString(CultureInfo.InvariantCulture) + ".";
+                        CleanupNativeHandles();
+                        return false;
+                    }
+                    int arc = waveInAddBuffer(_hWaveIn, _headerPtrs[i], hdrSize);
+                    if (arc != 0)
+                    {
+                        OpenError = "waveInAddBuffer failed with MMRESULT " + arc.ToString(CultureInfo.InvariantCulture) + ".";
+                        CleanupNativeHandles();
+                        return false;
+                    }
                 }
 
+                _nextBufferIndex = 0;
+                _pumpExited = false;
                 _stopRequested = false;
                 _pumpThread = new Thread(PumpLoop)
                 {
@@ -212,6 +277,8 @@ namespace Enf.OcsFFT.Core.Audio
             }
         }
 
+        private long _readCursor;
+
         /// <summary>Software loopback / synthetic injection into the bounded ring
         /// for headless testing without a physical microphone.</summary>
         public void InjectNormalizedSamples(double[] monoSamples)
@@ -221,11 +288,32 @@ namespace Enf.OcsFFT.Core.Audio
             {
                 for (int i = 0; i < monoSamples.Length; i++)
                 {
+                    if (_ringCount == _ring.Length) OverrunSamples++;
+                    else _ringCount++;
                     _ring[_ringHead] = monoSamples[i];
+                    _ringRight[_ringHead] = monoSamples[i];
                     _ringHead = (_ringHead + 1) % _ring.Length;
-                    if (_ringCount < _ring.Length) _ringCount++;
                 }
                 TotalFramesCaptured += monoSamples.Length;
+            }
+        }
+
+        /// <summary>Read only newly captured samples since the previous ReadNew() call.</summary>
+        public double[] ReadNew()
+        {
+            lock (_ringGate)
+            {
+                long avail = TotalFramesCaptured - _readCursor;
+                if (avail <= 0) return new double[0];
+                int take = (int)Math.Min(avail, _ringCount);
+                var result = new double[take];
+                int start = (_ringHead - take + _ring.Length) % _ring.Length;
+                for (int i = 0; i < take; i++)
+                {
+                    result[i] = _ring[(start + i) % _ring.Length];
+                }
+                _readCursor = TotalFramesCaptured;
+                return result;
             }
         }
 
@@ -257,28 +345,42 @@ namespace Enf.OcsFFT.Core.Audio
         private void PumpLoop()
         {
             int hdrSize = Marshal.SizeOf(typeof(WaveHdr));
-            while (!_stopRequested)
+            try
             {
-                _dataReadyEvent.WaitOne(50);
-                if (_stopRequested || _hWaveIn == IntPtr.Zero) break;
-
-                for (int i = 0; i < BufferCount; i++)
+                while (!_stopRequested)
                 {
-                    if (_headerPtrs[i] == IntPtr.Zero) continue;
-                    var hdr = (WaveHdr)Marshal.PtrToStructure(_headerPtrs[i], typeof(WaveHdr));
-                    if ((hdr.Flags & WhdrDone) != 0)
+                    AutoResetEvent ev = _dataReadyEvent;
+                    if (ev != null) ev.WaitOne(50);
+                    if (_stopRequested || _hWaveIn == IntPtr.Zero || _headerPtrs == null) break;
+
+                    // F-10 / CR-12: advance circularly from _nextBufferIndex so wrapped buffers
+                    // are always ingested in strict chronological order.
+                    int processed = 0;
+                    while (processed < BufferCount && !_stopRequested)
                     {
+                        int idx = _nextBufferIndex;
+                        IntPtr ptr = _headerPtrs[idx];
+                        if (ptr == IntPtr.Zero) break;
+                        var hdr = (WaveHdr)Marshal.PtrToStructure(ptr, typeof(WaveHdr));
+                        if ((hdr.Flags & WhdrDone) == 0) break;
+
                         int recorded = (int)hdr.BytesRecorded;
                         if (recorded > 0)
                         {
-                            PushPcm16Bytes(_pcmBuffers[i], recorded);
+                            PushPcm16Bytes(_pcmBuffers[idx], recorded);
                         }
-                        if (!_stopRequested)
+                        _nextBufferIndex = (idx + 1) % BufferCount;
+                        processed++;
+                        if (!_stopRequested && _hWaveIn != IntPtr.Zero)
                         {
-                            waveInAddBuffer(_hWaveIn, _headerPtrs[i], hdrSize);
+                            waveInAddBuffer(_hWaveIn, ptr, hdrSize);
                         }
                     }
                 }
+            }
+            finally
+            {
+                _pumpExited = true;
             }
         }
 
@@ -290,24 +392,52 @@ namespace Enf.OcsFFT.Core.Audio
 
             lock (_ringGate)
             {
+                bool dc = EnableDcBlock;
                 for (int f = 0; f < frames; f++)
                 {
                     int off = f * frameBytes;
-                    double val;
+                    double lVal, rVal;
                     if (_channels == 1)
                     {
                         short s = (short)(bytes[off] | (bytes[off + 1] << 8));
-                        val = s / 32768.0;
+                        lVal = s / 32768.0;
+                        rVal = lVal;
                     }
                     else
                     {
                         short sl = (short)(bytes[off] | (bytes[off + 1] << 8));
                         short sr = (short)(bytes[off + 2] | (bytes[off + 3] << 8));
-                        val = 0.5 * (sl + sr) / 32768.0;
+                        lVal = sl / 32768.0;
+                        rVal = sr / 32768.0;
                     }
-                    _ring[_ringHead] = val;
+
+                    if (dc)
+                    {
+                        if (!_dcBlockInitialized)
+                        {
+                            _dcPrevX = lVal; _dcPrevY = 0.0;
+                            _dcPrevXR = rVal; _dcPrevYR = 0.0;
+                            _dcBlockInitialized = true;
+                        }
+                        double yl = lVal - _dcPrevX + 0.995 * _dcPrevY;
+                        _dcPrevX = lVal; _dcPrevY = yl; lVal = yl;
+                        double yr = rVal - _dcPrevXR + 0.995 * _dcPrevYR;
+                        _dcPrevXR = rVal; _dcPrevYR = yr; rVal = yr;
+                    }
+
+                    // Store energy-preserving channel 0 & channel 1 without destructive L+R phase cancellation
+                    if (_ringCount == _ring.Length)
+                    {
+                        OverrunSamples++;
+                        if (f == 0) OverrunEvents++;
+                    }
+                    else
+                    {
+                        _ringCount++;
+                    }
+                    _ring[_ringHead] = lVal;
+                    _ringRight[_ringHead] = rVal;
                     _ringHead = (_ringHead + 1) % _ring.Length;
-                    if (_ringCount < _ring.Length) _ringCount++;
                 }
                 TotalFramesCaptured += frames;
             }
@@ -317,15 +447,22 @@ namespace Enf.OcsFFT.Core.Audio
         {
             _stopRequested = true;
             IsOpen = false;
+            if (_hWaveIn != IntPtr.Zero)
+            {
+                try { waveInReset(_hWaveIn); } catch { }
+            }
             if (_dataReadyEvent != null)
             {
                 try { _dataReadyEvent.Set(); } catch { }
             }
             if (_pumpThread != null && _pumpThread.IsAlive)
             {
-                _pumpThread.Join(500);
+                _pumpThread.Join(2000);
             }
-            CleanupNativeHandles();
+            if (_pumpThread == null || !_pumpThread.IsAlive || _pumpExited)
+            {
+                CleanupNativeHandles();
+            }
         }
 
         private void CleanupNativeHandles()

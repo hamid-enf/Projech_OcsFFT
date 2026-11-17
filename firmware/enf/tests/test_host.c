@@ -9393,6 +9393,31 @@ int main(void)
         engine_detach_wide();
     }
 
+    /* ---- FW-04: ENF_DecodeNotifyGap resets partial slot state on dropped samples ---- */
+    {
+        ENF_DecodeCtx dctx;
+        ENF_DecodeConfig dcfg;
+        ENF_DecodeFrame dframe[ENF_DEC_SLOTS];
+        ENF_DecodeReset(&dctx);
+        memset(&dcfg, 0, sizeof(dcfg));
+        dcfg.slot = 0u;
+        dcfg.proto = ENF_DEC_PROTO_UART;
+        dcfg.data_lane = 0u;
+        dcfg.bits = 8u;
+        dcfg.cell_q16 = (10u << 16);
+        check("FW-04: UART decode slot configures cleanly",
+              ENF_DecodeConfigure(&dctx, &dcfg) == ENF_ST_OK);
+        /* Feed idle then start bit (low) + partial bits */
+        ENF_DecodeFeed(&dctx, 0x0001u, dframe, ENF_DEC_SLOTS);
+        ENF_DecodeFeed(&dctx, 0x0000u, dframe, ENF_DEC_SLOTS);
+        ENF_DecodeFeed(&dctx, 0x0000u, dframe, ENF_DEC_SLOTS);
+        ENF_DecodeNotifyGap(&dctx, 125u);
+        check("FW-04: ENF_DecodeNotifyGap advances index, logs drop, sets overrun_pending, clears partial rx_state",
+              dctx.index == 128u && dctx.dropped == 125u
+              && dctx.overrun_pending == 1u && dctx.slots[0].rx_state == 0u
+              && dctx.slots[0].cfg.proto == ENF_DEC_PROTO_UART);
+    }
+
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
 }

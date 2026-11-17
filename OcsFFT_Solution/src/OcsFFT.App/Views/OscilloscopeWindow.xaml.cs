@@ -4436,7 +4436,6 @@ namespace Enf.OcsFFT.App.Views
                 if (_sources[ch] == null) continue;
                 double[] chunk = _sources[ch].Generate(n);
                 if (chunk == null || chunk.Length == 0) continue;
-                if (ch == _trigChannel) _lastAutoSweepChunk = chunk;
                 _chanCfg[ch].SetSampleRate(_activeSampleRate);
                 bool observeTapFrontEnd = ScopeTapHub.HasSubscribers;
                 long tapSubscriptionEpoch = observeTapFrontEnd ? ScopeTapHub.MsoSubscriptionEpoch : -1L;
@@ -4449,6 +4448,7 @@ namespace Enf.OcsFFT.App.Views
                 else if (_acquireMode == AcquireMode.HighRes) chunk = ScopeAcquisition.HighRes(chunk);
                 else if (_acquireMode == AcquireMode.Average) chunk = _avgers[ch].Process(chunk);
                 else if (_acquireMode == AcquireMode.Envelope) chunk = _envelopes[ch].Process(chunk);
+                if (ch == _trigChannel && chunk != null && chunk.Length > 0) _lastAutoSweepChunk = chunk;
                 // R282as (the exactly-2x fix, the AUTO twin): the sweep's
                 // acquired stream rides its OWN clock — the meters, the
                 // tap header, and the window's drawn rate.
@@ -9052,13 +9052,19 @@ namespace Enf.OcsFFT.App.Views
             return new ScopeScpiInstrument(this);
         }
 
-        private sealed class ScopeScpiInstrument : IScpiInstrument
+        private sealed class ScopeScpiInstrument : IScpiInstrument, IScpiUnitProvider
         {
             private readonly OscilloscopeWindow _owner;
 
             public ScopeScpiInstrument(OscilloscopeWindow owner)
             {
                 _owner = owner;
+            }
+
+            public string GetChannelUnit(int channel1Based)
+            {
+                int idx = Math.Max(0, Math.Min(ChannelCatalog.AnalogInputCount - 1, channel1Based - 1));
+                return _owner.ChannelUnit(idx);
             }
 
             public string Identity()

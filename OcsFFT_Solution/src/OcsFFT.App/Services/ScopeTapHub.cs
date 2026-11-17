@@ -1211,14 +1211,27 @@ namespace Enf.OcsFFT.App.Services
 
         private static bool SetChannelUnitsCore(ScopeTapProducer producer, bool guarded, string[] units)
         {
+            bool changedAny = false;
             ScopeTapRunHeader now, updated;
             do
             {
                 now = Volatile.Read(ref _header);
                 if (guarded ? producer == null || !object.ReferenceEquals(now.Producer, producer)
                             : now.Producer != null) return false;
+                string[] nextUnits = new string[3];
+                changedAny = false;
+                for (int i = 0; i < 3; i++)
+                {
+                    string u = (units != null && i < units.Length)
+                        ? Enf.OcsFFT.Core.Units.ChannelUnits.Normalize(units[i]) : "V";
+                    nextUnits[i] = u;
+                    if (!string.Equals(now.UnitOf(i), u, StringComparison.Ordinal))
+                        changedAny = true;
+                }
+                if (!changedAny) return true;
+                var nextProvenance = now.Provenance.WithUnits(nextUnits);
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
-                    now.Mode, now.Running, now.ResolutionBits, now.Provenance, null, now.Producer, units);
+                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, null, now.Producer, nextUnits);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
             return true;
         }
@@ -1657,11 +1670,23 @@ namespace Enf.OcsFFT.App.Services
         /// open OscilloscopeWindow.</summary>
         public static event Action<Enf.OcsFFT.Core.Assistant.ProposedAction> AssistantActionRequested;
 
-        public static void DispatchAssistantAction(Enf.OcsFFT.Core.Assistant.ProposedAction action)
+        public static int DispatchAssistantAction(Enf.OcsFFT.Core.Assistant.ProposedAction action)
         {
-            if (action == null || action.RejectedBySafety) return;
+            if (action == null || action.RejectedBySafety) return 0;
             Action<Enf.OcsFFT.Core.Assistant.ProposedAction> handler = AssistantActionRequested;
-            if (handler != null) handler(action);
+            if (handler == null) return 0;
+            int delivered = 0;
+            Delegate[] list = handler.GetInvocationList();
+            for (int i = 0; i < list.Length; i++)
+            {
+                try
+                {
+                    ((Action<Enf.OcsFFT.Core.Assistant.ProposedAction>)list[i])(action);
+                    delivered++;
+                }
+                catch { }
+            }
+            return delivered;
         }
     }
 }

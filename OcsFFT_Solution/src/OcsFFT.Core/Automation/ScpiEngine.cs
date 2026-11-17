@@ -365,11 +365,11 @@ namespace Enf.OcsFFT.Core.Automation
             {
                 RequireNoParams(c.Params);
                 // a LIVE summary (clears nothing): EAV (bit 2 -> 4) while
-                // the queue holds errors, ESB (bit 5 -> 16) while any event
+                // the queue holds errors, ESB (bit 5 -> 32) while any event
                 // bit stands.
                 int stb = 0;
                 if (_errors.Count > 0) stb |= 4;
-                if (_esr != 0) stb |= 16;
+                if (_esr != 0) stb |= 32;
                 return stb.ToString(CultureInfo.InvariantCulture);
             });
             Register("*RST", delegate(ScpiCommand c)

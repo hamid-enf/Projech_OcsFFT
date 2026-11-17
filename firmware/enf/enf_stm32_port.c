@@ -609,9 +609,10 @@ typedef struct {
 } enf_engine_t;
 
 static enf_engine_t enf_eng[3];
-/* B2: session-scoped unobserved-lap counter + optional DMA TC IRQ counters. */
+/* B2: session-scoped unobserved-lap counter + lock-free DMA TC IRQ counters. */
 static uint32_t adc_laps_seen;
 static volatile uint32_t adc_tc_laps[3];
+static uint32_t adc_tc_laps_prev[3];
 
 void ENF_STM32_OnAdcDmaTc(int ch)
 {
@@ -658,6 +659,22 @@ static void enf_tim_clk_enable(TIM_TypeDef *tim)
     }
 }
 
+static void adc_invalidate_aligned(uintptr_t addr, uint32_t bytes)
+{
+    uintptr_t aligned_start;
+    uintptr_t aligned_end;
+    if (bytes == 0u) {
+        return;
+    }
+    /* FW-02 / ST AN4839: Cortex-M7 L1 D-Cache lines are 32 bytes wide;
+     * aligning both start and end to 32-byte boundaries prevents partial
+     * trailing-line staleness on arbitrary uint16_t ring offsets. */
+    aligned_start = addr & ~(uintptr_t)31u;
+    aligned_end   = (addr + (uintptr_t)bytes + 31u) & ~(uintptr_t)31u;
+    SCB_InvalidateDCache_by_Addr((uint32_t *)aligned_start,
+                                 (int32_t)(aligned_end - aligned_start));
+}
+
 static void adc_invalidate_span(volatile const uint16_t *ring,
                                  uint32_t from, uint32_t to)
 {
@@ -665,14 +682,11 @@ static void adc_invalidate_span(volatile const uint16_t *ring,
         return;
     }
     if (to > from) {
-        SCB_InvalidateDCache_by_Addr((uint32_t *)(ring + from),
-                                     (int32_t)(2u * (to - from)));
+        adc_invalidate_aligned((uintptr_t)(ring + from), 2u * (to - from));
     } else {                                /* wrapped: [from,RING) + [0,to) */
-        SCB_InvalidateDCache_by_Addr((uint32_t *)(ring + from),
-                                     (int32_t)(2u * (ENF_ADC_RING - from)));
+        adc_invalidate_aligned((uintptr_t)(ring + from), 2u * (ENF_ADC_RING - from));
         if (to != 0u) {
-            SCB_InvalidateDCache_by_Addr((uint32_t *)ring,
-                                         (int32_t)(2u * to));
+            adc_invalidate_aligned((uintptr_t)ring, 2u * to);
         }
     }
 }
@@ -1031,6 +1045,7 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
      * is the LAG the twin models; W = min(W_i) absorbs it honestly */
     for (i = 0; i < 3; i++) {
         adc_tc_laps[i] = 0u;
+        adc_tc_laps_prev[i] = 0u;
         /* R671 (B2): the lap unwrap needs the pace and a time origin. */
         enf_eng[i].rate_hz = ENF_TIM_CLK / (arr + 1u);
         enf_eng[i].last_us = port_now_us(NULL);
@@ -1143,12 +1158,12 @@ static uint64_t port_engine_status64(void *ctx, uint64_t read_pos,
                 }
                 e->last_us = now;
             }
-            /* B2: fold any hardware DMA Transfer-Complete ISR laps without
-             * double-counting the single wrap already inside delta when
-             * pos < prev_pos. */
+            /* B2 + FW-03: read monotonic DMA TC ISR counter via delta so an
+             * ISR firing between load and store never loses a wrap lap. */
             {
-                uint32_t tc = adc_tc_laps[i];
-                adc_tc_laps[i] = 0u;
+                uint32_t tc_now = adc_tc_laps[i];
+                uint32_t tc = tc_now - adc_tc_laps_prev[i];
+                adc_tc_laps_prev[i] = tc_now;
                 if (tc != 0u) {
                     uint64_t laps_tc = (pos >= e->prev_pos) ? (uint64_t)tc : (uint64_t)(tc - 1u);
                     if (laps_tc > laps) {
@@ -4786,10 +4801,12 @@ static uint32_t port_vref_measure_uv(void *ctx)
     h.Init.LeftBitShift             = ADC_LEFTBITSHIFT_NONE;
     h.Init.OversamplingMode         = DISABLE;
     if (HAL_ADC_Init(&h) != HAL_OK) {
+        ADC3_COMMON->CCR &= ~ADC_CCR_VREFEN;
         return vref_cached_uv;
     }
     if (HAL_ADCEx_Calibration_Start(&h, ADC_CALIB_OFFSET,
                                     ADC_SINGLE_ENDED) != HAL_OK) {
+        ADC3_COMMON->CCR &= ~ADC_CCR_VREFEN;
         return vref_cached_uv;
     }
 
@@ -4801,6 +4818,7 @@ static uint32_t port_vref_measure_uv(void *ctx)
     vref_cfg.OffsetNumber = ADC_OFFSET_NONE;
     vref_cfg.Offset       = 0;
     if (HAL_ADC_ConfigChannel(&h, &vref_cfg) != HAL_OK) {
+        ADC3_COMMON->CCR &= ~ADC_CCR_VREFEN;
         return vref_cached_uv;
     }
 
@@ -4814,6 +4832,7 @@ static uint32_t port_vref_measure_uv(void *ctx)
         }
     }
     if (got == 0u) {
+        ADC3_COMMON->CCR &= ~ADC_CCR_VREFEN;
         return vref_cached_uv;
     }
     uv = ENF_CalcVrefUv(cal, (uint16_t)((acc + (got / 2u)) / got));

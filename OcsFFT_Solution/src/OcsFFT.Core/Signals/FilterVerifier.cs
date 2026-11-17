@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Signals / FilterVerifier.cs
 // ---------------------------------------------------------------------
 // LX-05.10: Full filter verification loop (no MATLAB required):
@@ -165,15 +165,15 @@ namespace Enf.OcsFFT.Core.Signals
             if (!double.IsInfinity(sqnr) && sqnr < opt.SuspectSqnrDb)
             {
                 verdict = VerdictStatus.Fail;
-                findings.Add("SQNR=" + sqnr.ToString("0.1", CultureInfo.InvariantCulture)
-                    + " dB < " + opt.SuspectSqnrDb.ToString("0.0", CultureInfo.InvariantCulture)
+                findings.Add("SQNR=" + sqnr.ToString("F1", CultureInfo.InvariantCulture)
+                    + " dB < " + opt.SuspectSqnrDb.ToString("F0", CultureInfo.InvariantCulture)
                     + " dB — word length insufficient (e.g. upgrade Q12/Q15 -> Q18).");
             }
             else if (!double.IsInfinity(sqnr) && sqnr < opt.PassSqnrDb)
             {
                 verdict = VerdictStatus.Suspect;
-                findings.Add("SQNR=" + sqnr.ToString("0.1", CultureInfo.InvariantCulture)
-                    + " dB is marginal (< " + opt.PassSqnrDb.ToString("0.0", CultureInfo.InvariantCulture) + " dB).");
+                findings.Add("SQNR=" + sqnr.ToString("F1", CultureInfo.InvariantCulture)
+                    + " dB is marginal (< " + opt.PassSqnrDb.ToString("F0", CultureInfo.InvariantCulture) + " dB).");
             }
 
             if (Math.Abs(bestLag) > opt.MaxAcceptableDelayErrorSamples)
@@ -185,8 +185,8 @@ namespace Enf.OcsFFT.Core.Signals
             if (spurPeak > opt.SpuriousFailDbfs)
             {
                 if (verdict == VerdictStatus.Pass) verdict = VerdictStatus.Suspect;
-                findings.Add("Spurious peak at " + spurFreq.ToString("0.0", CultureInfo.InvariantCulture)
-                    + " Hz (" + spurPeak.ToString("0.1", CultureInfo.InvariantCulture)
+                findings.Add("Spurious peak at " + spurFreq.ToString("F0", CultureInfo.InvariantCulture)
+                    + " Hz (" + spurPeak.ToString("F1", CultureInfo.InvariantCulture)
                     + " dBFS) — check rounding mode (truncation vs round-to-nearest).");
             }
             if (corr < opt.MinCorrelation)

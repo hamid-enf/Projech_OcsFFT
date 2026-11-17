@@ -27,7 +27,7 @@ namespace Enf.OcsFFT.Core.Health
                 DeviceName = deviceName ?? "",
                 Lab = lab ?? "",
                 CreatedUtc = DateTime.UtcNow,
-                GoldenRunCount = goldenRuns.Count,
+                GoldenRunCount = 0,
                 Conditions = conditions ?? new BaselineConditions()
             };
 
@@ -36,10 +36,12 @@ namespace Enf.OcsFFT.Core.Health
             var valuesByFeature = new Dictionary<string, List<double>>(StringComparer.Ordinal);
             var unitsByFeature = new Dictionary<string, string>(StringComparer.Ordinal);
 
+            int validRunCount = 0;
             for (int r = 0; r < goldenRuns.Count; r++)
             {
                 FeatureSet fs = goldenRuns[r];
                 if (fs == null) continue;
+                validRunCount++;
                 var vec = new Dictionary<string, double>(StringComparer.Ordinal);
                 for (int i = 0; i < fs.Items.Count; i++)
                 {
@@ -57,6 +59,7 @@ namespace Enf.OcsFFT.Core.Health
                 }
                 baseline.GoldenVectors.Add(vec);
             }
+            baseline.GoldenRunCount = validRunCount;
 
             foreach (KeyValuePair<string, List<double>> kv in valuesByFeature)
             {
@@ -142,6 +145,14 @@ namespace Enf.OcsFFT.Core.Health
                 verdict.QualityFlags.Add("undersampled(fs="
                     + sample.SampleRateHz.ToString("0.#", CultureInfo.InvariantCulture)
                     + "<10x*" + domFreq.ToString("0.#", CultureInfo.InvariantCulture) + ")");
+            }
+
+            if (baseline != null && baseline.Conditions != null
+                && !string.IsNullOrEmpty(baseline.Conditions.ChannelUnit)
+                && !string.IsNullOrEmpty(sample.SignalUnit)
+                && !string.Equals(baseline.Conditions.ChannelUnit, sample.SignalUnit, StringComparison.OrdinalIgnoreCase))
+            {
+                verdict.QualityFlags.Add("unit-mismatch(" + sample.SignalUnit + "!=" + baseline.Conditions.ChannelUnit + ")");
             }
 
             if (verdict.QualityFlags.Count > 0)
@@ -237,6 +248,9 @@ namespace Enf.OcsFFT.Core.Health
 
             allEvidence.Sort(delegate(Evidence a, Evidence b)
             {
+                // Out-of-spec / Fail features rank before Suspect/Pass even when RobustZ is small
+                int sc = ((int)b.FeatureStatus).CompareTo((int)a.FeatureStatus);
+                if (sc != 0) return sc;
                 int cmp = Math.Abs(b.RobustZ).CompareTo(Math.Abs(a.RobustZ));
                 return cmp != 0 ? cmp : string.CompareOrdinal(a.Feature, b.Feature);
             });
@@ -303,20 +317,32 @@ namespace Enf.OcsFFT.Core.Health
             }
             for (int j = 0; j < d; j++) mean[j] /= rows.Count;
 
+            // Standardize dimensions before shrinkage so Hz (1e3..1e6) does not blind mV/mA (1e-4)
+            var std = new double[d];
+            double invN = 1.0 / (rows.Count - 1);
+            for (int j = 0; j < d; j++)
+            {
+                double v = 0.0;
+                for (int r = 0; r < rows.Count; r++)
+                {
+                    double dj = rows[r][j] - mean[j];
+                    v += dj * dj;
+                }
+                std[j] = Math.Max(1e-9, Math.Sqrt(v * invN));
+            }
+
             var cov = new double[d, d];
             for (int r = 0; r < rows.Count; r++)
             {
                 for (int i = 0; i < d; i++)
                 {
-                    double di = rows[r][i] - mean[i];
+                    double di = (rows[r][i] - mean[i]) / std[i];
                     for (int j = i; j < d; j++)
                     {
-                        cov[i, j] += di * (rows[r][j] - mean[j]);
+                        cov[i, j] += di * ((rows[r][j] - mean[j]) / std[j]);
                     }
                 }
             }
-            double invN = 1.0 / (rows.Count - 1);
-            double trace = 0.0;
             for (int i = 0; i < d; i++)
             {
                 for (int j = i; j < d; j++)
@@ -324,20 +350,18 @@ namespace Enf.OcsFFT.Core.Health
                     cov[i, j] *= invN;
                     cov[j, i] = cov[i, j];
                 }
-                trace += cov[i, i];
             }
             double alpha = Math.Max(0.01, Math.Min(0.99, shrinkage));
-            double avgDiag = Math.Max(1e-12, trace / d);
             for (int i = 0; i < d; i++)
             {
                 for (int j = 0; j < d; j++)
                 {
-                    cov[i, j] = (1.0 - alpha) * cov[i, j] + (i == j ? alpha * avgDiag : 0.0);
+                    cov[i, j] = (1.0 - alpha) * cov[i, j] + (i == j ? alpha : 0.0);
                 }
             }
 
             var diff = new double[d];
-            for (int j = 0; j < d; j++) diff[j] = xMap[cols[j]] - mean[j];
+            for (int j = 0; j < d; j++) diff[j] = (xMap[cols[j]] - mean[j]) / std[j];
 
             double[] sol = SolveLinearSystem(cov, diff, d);
             if (sol == null) return double.NaN;

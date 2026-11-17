@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — App / Robotics / WpfRobotRenderers.cs
 // ---------------------------------------------------------------------
 // LX-30.5: Zero-NuGet WPF implementations of IRobotSceneRenderer:
@@ -217,9 +217,12 @@ namespace Enf.OcsFFT.App.Robotics
         private readonly Model3DGroup _sceneGroup = new Model3DGroup();
         private double[] _lengths = { 0.30, 0.25 };
         private double[] _angles = { 0.4, -0.5 };
+        private Point2D[] _workspace = new Point2D[0];
+        private IReadOnlyList<Point2D> _path;
         private double? _targetX;
         private double? _targetY;
         private double _cameraYawDeg = 0.0;
+        private string _cameraPreset = "Isometric";
 
         public bool TargetReachable { get; set; } = true;
 
@@ -235,11 +238,36 @@ namespace Enf.OcsFFT.App.Robotics
         public void SetCameraYawDeg(double yawDeg)
         {
             _cameraYawDeg = yawDeg;
+            _cameraPreset = "Isometric";
+            UpdateCamera();
+        }
+
+        public void SetCameraPreset(string preset)
+        {
+            _cameraPreset = string.IsNullOrWhiteSpace(preset) ? "Isometric" : preset;
             UpdateCamera();
         }
 
         private void UpdateCamera()
         {
+            if (string.Equals(_cameraPreset, "Top", StringComparison.OrdinalIgnoreCase))
+            {
+                _viewport.Camera = new PerspectiveCamera(
+                    new Point3D(0.0, -0.001, 1.35),
+                    new Vector3D(0.0, 0.001, -1.32),
+                    new Vector3D(0, 1, 0),
+                    45);
+                return;
+            }
+            if (string.Equals(_cameraPreset, "Front", StringComparison.OrdinalIgnoreCase))
+            {
+                _viewport.Camera = new PerspectiveCamera(
+                    new Point3D(0.0, -1.25, 0.22),
+                    new Vector3D(0.0, 1.25, -0.18),
+                    new Vector3D(0, 0, 1),
+                    45);
+                return;
+            }
             double rad = (_cameraYawDeg - 90.0) * Math.PI / 180.0;
             double dist = 0.95;
             double camZ = 0.85;
@@ -264,8 +292,15 @@ namespace Enf.OcsFFT.App.Robotics
                 _angles = new[] { anglesRad[0], anglesRad[1] };
         }
 
-        public void DrawWorkspace(Point2D[] reachableBoundary) { }
-        public void DrawTrajectory(IReadOnlyList<Point2D> path) { }
+        public void DrawWorkspace(Point2D[] reachableBoundary)
+        {
+            _workspace = reachableBoundary ?? new Point2D[0];
+        }
+
+        public void DrawTrajectory(IReadOnlyList<Point2D> path)
+        {
+            _path = path;
+        }
 
         public void DrawCartesianTarget(double x, double y, double? z = null)
         {
@@ -290,6 +325,25 @@ namespace Enf.OcsFFT.App.Robotics
 
             // Coplanar arm links & joints at exact z = 0.04 so zero perspective parallax occurs vs target!
             const double armZ = 0.04;
+            if (_workspace != null && _workspace.Length >= 12)
+            {
+                bool hasInner = _workspace.Length >= 48 && Math.Abs(_lengths[0] - _lengths[1]) > 1e-6;
+                int half = hasInner ? _workspace.Length / 2 : _workspace.Length;
+                Add3DRing(_workspace, 0, half, 0.004, Color.FromRgb(56, 189, 248));
+                if (hasInner)
+                    Add3DRing(_workspace, half, _workspace.Length - half, 0.004, Color.FromRgb(245, 158, 11));
+            }
+            if (_path != null && _path.Count > 1)
+            {
+                int step = Math.Max(1, _path.Count / 64);
+                for (int i = 0; i + step < _path.Count; i += step)
+                {
+                    _sceneGroup.Children.Add(MakeLinkBox(
+                        new Point3D(_path[i].X, _path[i].Y, armZ + 0.004),
+                        new Point3D(_path[i + step].X, _path[i + step].Y, armZ + 0.004),
+                        0.006, Color.FromRgb(34, 197, 94)));
+                }
+            }
             double l1 = _lengths[0];
             double l2 = _lengths[1];
             double th1 = _angles[0];
@@ -356,6 +410,16 @@ namespace Enf.OcsFFT.App.Robotics
             };
             for (int i = 0; i < tris.Length; i++) mesh.TriangleIndices.Add(tris[i]);
             return new GeometryModel3D(mesh, new DiffuseMaterial(new SolidColorBrush(color)));
+        }
+
+        private void Add3DRing(Point2D[] pts, int offset, int count, double z, Color c)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                Point2D a = pts[offset + i];
+                Point2D b = pts[offset + ((i + 1) % count)];
+                _sceneGroup.Children.Add(MakeLinkBox(new Point3D(a.X, a.Y, z), new Point3D(b.X, b.Y, z), 0.004, c));
+            }
         }
     }
 }

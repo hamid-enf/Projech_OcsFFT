@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Features / HilbertFeatures.cs
 // ---------------------------------------------------------------------
 // LX-02 §2.3: Analytic signal via FftEngine.Forward/Inverse + Marple
@@ -18,7 +18,11 @@ namespace Enf.OcsFFT.Core.Features
             int fftN = FftEngine.NextPowerOfTwo(Math.Max(2, n));
             var re = new double[fftN];
             var im = new double[fftN];
-            Array.Copy(x, 0, re, 0, Math.Min(n, fftN));
+            int copyLen = Math.Min(n, fftN);
+            double mean = 0.0;
+            for (int i = 0; i < copyLen; i++) mean += x[i];
+            mean /= Math.Max(1, copyLen);
+            for (int i = 0; i < copyLen; i++) re[i] = x[i] - mean;
 
             FftEngine.Forward(re, im);
 
@@ -67,7 +71,7 @@ namespace Enf.OcsFFT.Core.Features
         internal static void Compute(double[] x, int n, double fs, string unit, FeatureSet f)
         {
             string u = unit ?? "";
-            if (n < 16 || fs <= 0.0)
+            if (n < 16 || !(fs > 0.0) || double.IsInfinity(fs))
             {
                 f.AddInvalid("hilbert_env_mean", u);
                 f.AddInvalid("hilbert_env_std", u);

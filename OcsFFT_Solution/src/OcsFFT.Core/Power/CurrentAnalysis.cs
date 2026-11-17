@@ -1,4 +1,4 @@
-﻿// =====================================================================
+// =====================================================================
 // ENF OcsFFT — Core / Power / CurrentAnalysis.cs
 // ---------------------------------------------------------------------
 // LX-10: Pure math engine for current waveform analysis over a shunt:
@@ -170,9 +170,13 @@ namespace Enf.OcsFFT.Core.Power
             double duration = (n - 1) * dt;
             double rms = feats.GetValueOrNaN("rms");
             double mean = feats.GetValueOrNaN("mean");
-            double peakAbs = feats.GetValueOrNaN("abs_peak");
-            double minVal = feats.GetValueOrNaN("min");
-            double p2p = feats.GetValueOrNaN("peak_to_peak");
+            double peakAbs = feats.GetValueOrNaN("peak");
+            double minVal = corrected[0];
+            for (int i = 1; i < n; i++)
+            {
+                if (corrected[i] < minVal) minVal = corrected[i];
+            }
+            double p2p = feats.GetValueOrNaN("p2p");
             double crest = feats.GetValueOrNaN("crest");
 
             CurrentInrushResult inrush = AnalyzeInrush(corrected, busVoltsOpt, sampleRateHz, opt);
@@ -395,10 +399,21 @@ namespace Enf.OcsFFT.Core.Power
                         bestSplit = s;
                     }
                 }
-                midThresh = minV + (bestSplit + 0.5) / bins * span;
+                midThresh = minV + (bestSplit - 0.5) / (bins - 1) * span;
             }
 
-            double hyst = 0.05 * span;
+            // Use bimodal cluster separation (fallback to span) for hysteresis
+            double lowMeanEst = 0.0, highMeanEst = 0.0;
+            int lowCntEst = 0, highCntEst = 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (correctedAmps[i] < midThresh) { lowMeanEst += correctedAmps[i]; lowCntEst++; }
+                else { highMeanEst += correctedAmps[i]; highCntEst++; }
+            }
+            double modeGap = (lowCntEst > 0 && highCntEst > 0)
+                ? Math.Abs((highMeanEst / highCntEst) - (lowMeanEst / lowCntEst))
+                : span;
+            double hyst = 0.05 * Math.Max(modeGap, 1e-12);
             double lowTh = midThresh - hyst;
             double highTh = midThresh + hyst;
 
@@ -469,7 +484,7 @@ namespace Enf.OcsFFT.Core.Power
             }
             if (dropPct > 5.0)
             {
-                res.Warnings.Add("Shunt burden drops " + dropPct.ToString("0.1", CultureInfo.InvariantCulture)
+                res.Warnings.Add("Shunt burden drops " + dropPct.ToString("F1", CultureInfo.InvariantCulture)
                     + "% of supply voltage at peak current.");
             }
             return res;
