@@ -2022,14 +2022,16 @@ namespace Enf.OcsFFT.App.Views
             if (_ancLastResult == null) return;
             var dlg = new SaveFileDialog
             {
-                Title = "Save ANC + Filtered Audio WAV (24-bit PCM)",
-                Filter = "WAV Audio (*.wav)|*.wav",
+                Title = "Save ANC + Filtered Audio WAV",
+                Filter = "24-bit Studio PCM WAV (*.wav)|*.wav|32-bit IEEE Float WAV (*.wav)|*.wav|16-bit PCM WAV (*.wav)|*.wav",
+                DefaultExt = ".wav",
                 FileName = "OcsFFT_ANC_Cleaned.wav"
             };
             if (dlg.ShowDialog(this) != true) return;
             try
             {
-                WavFile.Write(dlg.FileName, new[] { _ancLastResult.CleanedOutput }, (int)Math.Round(_ancLastResult.SampleRateHz), 24);
+                WavDepth depth = dlg.FilterIndex == 2 ? WavDepth.Float32 : (dlg.FilterIndex == 3 ? WavDepth.Pcm16 : WavDepth.Pcm24);
+                WavFile.Write(dlg.FileName, new[] { _ancLastResult.CleanedOutput }, _ancLastResult.SampleRateHz, depth);
                 GlobalHintText.Text = "Saved ANC cleaned audio: " + dlg.FileName;
             }
             catch (Exception ex) { GlobalHintText.Text = "Save ANC WAV failed: " + ex.Message; }
