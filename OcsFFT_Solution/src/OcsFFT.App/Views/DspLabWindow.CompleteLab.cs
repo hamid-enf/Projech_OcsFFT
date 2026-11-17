@@ -90,7 +90,7 @@ namespace Enf.OcsFFT.App.Views
         // ---- Tab 7 state (Mixed-Signal) ----
         private MixedSignalResult _mixResult;
 
-        private void InitializeCompleteLab()
+        private void InitializeCompleteLabCharts()
         {
             // Tab 2 charts
             SetupChart(ActTopChart, ActTopZoom, "Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Si);
@@ -124,17 +124,8 @@ namespace Enf.OcsFFT.App.Views
             MixTimeChart.CursorMoved += delegate { UpdateCursorReadout(MixTimeChart, MixCursorReadout, true); };
             SbxTimeChart.CursorMoved += delegate { UpdateCursorReadout(SbxTimeChart, SbxCursorReadout, true); };
 
-            // Initial default runs
-            DrawCircuitSchematic();
-            RunActiveLab();
-            RunControlLab();
-            RunCicCompDesign();
-            RunDdsSimulation();
-            RunCordicSimulation();
-            RunDdcChainSimulation();
-            RunMixedSignalLab();
-            InitializeAudioLab();
-            InitializeIeeeLab();
+            InitializeAudioLabCharts();
+            InitializeIeeeLabCharts();
         }
 
         // ==================================================================
@@ -249,81 +240,211 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void DrawCircuitSchematic()
         {
-            if (CircuitSchematicCanvas == null || _lastCircuitSpec == null) return;
+            if (CircuitSchematicCanvas == null) return;
             Canvas cv = CircuitSchematicCanvas;
             cv.Children.Clear();
 
-            CircuitSpec s = _lastCircuitSpec;
-            var stroke = new SolidColorBrush(Color.FromRgb(190, 205, 225));
-            var accent = new SolidColorBrush(Color.FromRgb(0, 200, 216));
-            var orange = new SolidColorBrush(Color.FromRgb(255, 138, 36));
-            var textBrush = new SolidColorBrush(Color.FromRgb(220, 226, 236));
+            var gridBrush = new SolidColorBrush(Color.FromArgb(26, 130, 160, 200));
+            for (int gx = 16; gx < 280; gx += 20)
+                AddSchematicLine(cv, gx, 8, gx, 250, gridBrush, 1);
+            for (int gy = 16; gy < 250; gy += 20)
+                AddSchematicLine(cv, 8, gy, 278, gy, gridBrush, 1);
 
-            double yMid = 34.0;
+            var stroke = new SolidColorBrush(Color.FromRgb(190, 205, 225));
+            var accent = new SolidColorBrush(Color.FromRgb(0, 210, 224));
+            var orange = new SolidColorBrush(Color.FromRgb(255, 148, 48));
+            var green = new SolidColorBrush(Color.FromRgb(64, 214, 134));
+            var textBrush = new SolidColorBrush(Color.FromRgb(226, 232, 242));
+
+            int activeTab = MainTabs != null ? MainTabs.SelectedIndex : 0;
+            if (activeTab == 1 && ActModeCombo != null)
+            {
+                int m = ActModeCombo.SelectedIndex;
+                if (m == 0)
+                {
+                    AddSchematicLabel(cv, 12, 12, "TAB 2 · ACTIVE OP-AMP / SALLEN-KEY", accent, 10.5);
+                    AddSchematicDot(cv, 26, 118, orange);
+                    AddSchematicLabel(cv, 10, 96, "Vin", orange, 10);
+                    AddSchematicLine(cv, 26, 118, 56, 118, stroke, 2);
+                    AddSchematicBox(cv, 56, 106, 54, 24, orange, "R1/C1");
+                    AddSchematicLine(cv, 110, 118, 138, 118, stroke, 2);
+                    // Op-Amp triangle
+                    var tri = new Polygon
+                    {
+                        Points = new PointCollection { new Point(138, 86), new Point(138, 158), new Point(208, 122) },
+                        Stroke = accent,
+                        StrokeThickness = 2,
+                        Fill = new SolidColorBrush(Color.FromRgb(22, 30, 42))
+                    };
+                    cv.Children.Add(tri);
+                    AddSchematicLabel(cv, 144, 108, "+", accent, 12);
+                    AddSchematicLabel(cv, 144, 129, "-", orange, 12);
+                    AddSchematicLine(cv, 120, 139, 138, 139, stroke, 2);
+                    AddSchematicLine(cv, 120, 139, 120, 186, stroke, 2);
+                    AddSchematicLine(cv, 120, 186, 228, 186, stroke, 2);
+                    AddSchematicBox(cv, 146, 174, 58, 22, green, "Rf/Cf");
+                    AddSchematicLine(cv, 208, 122, 250, 122, stroke, 2);
+                    AddSchematicLine(cv, 228, 122, 228, 186, stroke, 2);
+                    AddSchematicDot(cv, 250, 122, green);
+                    AddSchematicLabel(cv, 228, 100, "Vout", green, 10.5);
+                    if (SchematicFormulaText != null)
+                        SchematicFormulaText.Text = "Active Op-Amp Stage\r\nClosed-loop GBWP + Slew-Rate\r\ndVout/dt <= SR, |Vout| <= Vrail";
+                }
+                else if (m == 1)
+                {
+                    AddSchematicLabel(cv, 12, 12, "TAB 2 · DIODE / ZENER I-V TRACER", accent, 10.5);
+                    AddSchematicDot(cv, 28, 120, orange);
+                    AddSchematicLabel(cv, 12, 98, "Vsweep", orange, 10);
+                    AddSchematicLine(cv, 28, 120, 74, 120, stroke, 2);
+                    AddSchematicBox(cv, 74, 108, 52, 24, orange, "R_s");
+                    AddSchematicLine(cv, 126, 120, 172, 120, stroke, 2);
+                    var diode = new Polygon
+                    {
+                        Points = new PointCollection { new Point(172, 102), new Point(172, 138), new Point(204, 120) },
+                        Stroke = accent, StrokeThickness = 2, Fill = accent
+                    };
+                    cv.Children.Add(diode);
+                    AddSchematicLine(cv, 204, 100, 204, 140, accent, 2.5);
+                    AddSchematicLine(cv, 204, 120, 244, 120, stroke, 2);
+                    AddSchematicLine(cv, 244, 120, 244, 176, stroke, 2);
+                    AddSchematicLine(cv, 228, 176, 260, 176, stroke, 2);
+                    AddSchematicLabel(cv, 232, 182, "GND", textBrush, 9.5);
+                    if (SchematicFormulaText != null)
+                        SchematicFormulaText.Text = "Shockley + Zener Model\r\nI = Is·(exp(Vd / n·Vt) - 1)\r\nVt = kT/q ≈ 25.85 mV @ 25°C";
+                }
+                else if (m == 2)
+                {
+                    AddSchematicLabel(cv, 12, 12, "TAB 2 · PWM-TO-ANALOG RC DAC", accent, 10.5);
+                    AddSchematicBox(cv, 16, 104, 62, 32, orange, "STM32 PWM");
+                    AddSchematicLine(cv, 78, 120, 112, 120, stroke, 2);
+                    AddSchematicBox(cv, 112, 108, 52, 24, orange, "R_filt");
+                    AddSchematicLine(cv, 164, 120, 206, 120, stroke, 2);
+                    AddSchematicDot(cv, 206, 120, accent);
+                    AddSchematicLine(cv, 206, 120, 206, 148, stroke, 2);
+                    AddSchematicLine(cv, 190, 148, 222, 148, accent, 3);
+                    AddSchematicLine(cv, 190, 156, 222, 156, accent, 3);
+                    AddSchematicLine(cv, 206, 156, 206, 190, stroke, 2);
+                    AddSchematicLine(cv, 190, 190, 222, 190, stroke, 2);
+                    AddSchematicLabel(cv, 228, 144, "C_filt", accent, 10);
+                    AddSchematicLine(cv, 206, 120, 254, 120, stroke, 2);
+                    AddSchematicDot(cv, 254, 120, green);
+                    AddSchematicLabel(cv, 226, 98, "V_dac", green, 10.5);
+                    if (SchematicFormulaText != null)
+                        SchematicFormulaText.Text = "PWM-DAC Reconstruction\r\nV_dc = Duty · Vdd\r\nRipple ΔVpp ≈ Vdd / (8·f_pwm·R·C)";
+                }
+                else
+                {
+                    AddSchematicLabel(cv, 12, 12, "TAB 2 · BJT / MOSFET CURVE TRACER", accent, 10.5);
+                    AddSchematicCircle(cv, 120, 90, 32, accent);
+                    AddSchematicLine(cv, 120, 62, 120, 180, stroke, 2);
+                    AddSchematicLine(cv, 44, 120, 120, 120, orange, 2);
+                    AddSchematicLabel(cv, 20, 102, "Ib/Vgs", orange, 10);
+                    AddSchematicLine(cv, 152, 56, 152, 92, green, 2);
+                    AddSchematicLabel(cv, 160, 62, "Ic/Id -> Vce/Vds", green, 10);
+                    AddSchematicLine(cv, 152, 150, 152, 192, stroke, 2);
+                    AddSchematicLine(cv, 136, 192, 168, 192, stroke, 2);
+                    AddSchematicLabel(cv, 140, 196, "GND", textBrush, 9.5);
+                    if (SchematicFormulaText != null)
+                        SchematicFormulaText.Text = "Active Transistor Output\r\nBJT: Ic = β·Ib·(1 + Vce/Va)\r\nMOSFET: Id = ½μCox(W/L)(Vgs-Vth)²";
+                }
+                return;
+            }
+
+            if (_lastCircuitSpec == null) return;
+            CircuitSpec s = _lastCircuitSpec;
+
+            AddSchematicLabel(cv, 12, 12, "TAB 1 · " + s.Topology.ToString().ToUpperInvariant(), accent, 10.5);
+
+            double yMid = 104.0;
             // Vin node
-            AddSchematicLabel(cv, 8, yMid - 18, "DAC -> Vin (CH1)", orange, 10.5);
-            AddSchematicDot(cv, 72, yMid, orange);
-            AddSchematicLine(cv, 72, yMid, 120, yMid, stroke, 2);
+            AddSchematicLabel(cv, 12, yMid - 28, "DAC -> Vin (CH1)", orange, 10.5);
+            AddSchematicDot(cv, 24, yMid, orange);
+            AddSchematicLine(cv, 24, yMid, 58, yMid, stroke, 2);
 
             // Series R
-            AddSchematicBox(cv, 120, yMid - 11, 56, 22, orange, "R=" + FormatSiValue(s.ROhms, "Ω"));
-            AddSchematicLine(cv, 176, yMid, 225, yMid, stroke, 2);
+            AddSchematicBox(cv, 58, yMid - 13, 66, 26, orange, "R=" + FormatSiValue(s.ROhms, "Ω"));
+            AddSchematicLine(cv, 124, yMid, 160, yMid, stroke, 2);
 
             if (s.Topology == CircuitTopology.RcSeries)
             {
-                // Shunt C to GND
-                AddSchematicDot(cv, 225, yMid, accent);
-                AddSchematicLine(cv, 225, yMid, 225, yMid + 14, stroke, 2);
-                AddSchematicLine(cv, 212, yMid + 14, 238, yMid + 14, accent, 2.5);
-                AddSchematicLine(cv, 212, yMid + 20, 238, yMid + 20, accent, 2.5);
-                AddSchematicLine(cv, 225, yMid + 20, 225, 66, stroke, 2);
-                AddSchematicLabel(cv, 244, yMid + 8, "C=" + FormatSiValue(s.CFarads, "F"), accent, 10.5);
+                AddSchematicDot(cv, 160, yMid, accent);
+                AddSchematicLine(cv, 160, yMid, 160, yMid + 32, stroke, 2);
+                AddSchematicLine(cv, 142, yMid + 32, 178, yMid + 32, accent, 3);
+                AddSchematicLine(cv, 142, yMid + 41, 178, yMid + 41, accent, 3);
+                AddSchematicLine(cv, 160, yMid + 41, 160, 196, stroke, 2);
+                AddSchematicLine(cv, 144, 196, 176, 196, stroke, 2);
+                AddSchematicLabel(cv, 184, yMid + 28, "C=" + FormatSiValue(s.CFarads, "F"), accent, 10.5);
+                AddSchematicLabel(cv, 148, 202, "GND", textBrush, 9.5);
+                AddSchematicLine(cv, 160, yMid, 242, yMid, stroke, 2);
+                AddSchematicDot(cv, 242, yMid, green);
+                AddSchematicLabel(cv, 198, yMid - 28, "Vout (CH2)", green, 10.5);
+                AddSchematicLabel(cv, 198, yMid + 6, s.OutputNode.ToString(), textBrush, 9.5);
             }
             else if (s.Topology == CircuitTopology.RlSeries)
             {
-                AddSchematicDot(cv, 225, yMid, accent);
-                AddSchematicBox(cv, 205, yMid + 10, 40, 22, accent, "L=" + FormatSiValue(s.LHenries, "H"));
-                AddSchematicLine(cv, 225, yMid, 225, yMid + 10, stroke, 2);
-                AddSchematicLine(cv, 225, yMid + 32, 225, 66, stroke, 2);
+                AddSchematicDot(cv, 160, yMid, accent);
+                AddSchematicBox(cv, 130, yMid + 26, 62, 26, accent, "L=" + FormatSiValue(s.LHenries, "H"));
+                AddSchematicLine(cv, 160, yMid, 160, yMid + 26, stroke, 2);
+                AddSchematicLine(cv, 160, yMid + 52, 160, 196, stroke, 2);
+                AddSchematicLine(cv, 144, 196, 176, 196, stroke, 2);
+                AddSchematicLabel(cv, 148, 202, "GND", textBrush, 9.5);
+                AddSchematicLine(cv, 160, yMid, 242, yMid, stroke, 2);
+                AddSchematicDot(cv, 242, yMid, green);
+                AddSchematicLabel(cv, 198, yMid - 28, "Vout (CH2)", green, 10.5);
+                AddSchematicLabel(cv, 198, yMid + 6, s.OutputNode.ToString(), textBrush, 9.5);
             }
             else if (s.Topology == CircuitTopology.RlcSeries)
             {
-                AddSchematicBox(cv, 210, yMid - 11, 60, 22, accent, "L=" + FormatSiValue(s.LHenries, "H"));
-                AddSchematicLine(cv, 270, yMid, 310, yMid, stroke, 2);
-                AddSchematicDot(cv, 310, yMid, accent);
-                AddSchematicLine(cv, 310, yMid, 310, yMid + 14, stroke, 2);
-                AddSchematicLine(cv, 298, yMid + 14, 322, yMid + 14, accent, 2.5);
-                AddSchematicLine(cv, 298, yMid + 20, 322, yMid + 20, accent, 2.5);
-                AddSchematicLine(cv, 310, yMid + 20, 310, 66, stroke, 2);
-                AddSchematicLabel(cv, 328, yMid + 8, "C=" + FormatSiValue(s.CFarads, "F"), accent, 10.5);
-                AddSchematicLine(cv, 310, yMid, 370, yMid, stroke, 2);
-                AddSchematicDot(cv, 370, yMid, accent);
-                AddSchematicLabel(cv, 378, yMid - 9, "Vout (CH2) -> " + s.OutputNode, textBrush, 10.5);
-                AddSchematicLabel(cv, 195, 60, "GND", textBrush, 9);
-                return;
+                AddSchematicBox(cv, 144, yMid - 13, 66, 26, accent, "L=" + FormatSiValue(s.LHenries, "H"));
+                AddSchematicLine(cv, 210, yMid, 232, yMid, stroke, 2);
+                AddSchematicDot(cv, 232, yMid, accent);
+                AddSchematicLine(cv, 232, yMid, 232, yMid + 32, stroke, 2);
+                AddSchematicLine(cv, 216, yMid + 32, 248, yMid + 32, accent, 3);
+                AddSchematicLine(cv, 216, yMid + 41, 248, yMid + 41, accent, 3);
+                AddSchematicLine(cv, 232, yMid + 41, 232, 196, stroke, 2);
+                AddSchematicLine(cv, 216, 196, 248, 196, stroke, 2);
+                AddSchematicLabel(cv, 162, yMid + 28, "C=" + FormatSiValue(s.CFarads, "F"), accent, 10.5);
+                AddSchematicLabel(cv, 220, 202, "GND", textBrush, 9.5);
+                AddSchematicLine(cv, 232, yMid, 266, yMid, stroke, 2);
+                AddSchematicDot(cv, 266, yMid, green);
+                AddSchematicLabel(cv, 206, yMid - 34, "Vout (CH2)", green, 10.5);
             }
-            else // RLC Parallel
+            else
             {
-                AddSchematicDot(cv, 225, yMid, accent);
-                AddSchematicLine(cv, 225, yMid, 295, yMid, stroke, 2);
-                AddSchematicBox(cv, 206, yMid + 10, 44, 20, accent, "L=" + FormatSiValue(s.LHenries, "H"));
-                AddSchematicLine(cv, 225, yMid, 225, yMid + 10, stroke, 2);
-                AddSchematicLine(cv, 225, yMid + 30, 225, 66, stroke, 2);
-                AddSchematicLine(cv, 295, yMid, 295, yMid + 14, stroke, 2);
-                AddSchematicLine(cv, 283, yMid + 14, 307, yMid + 14, accent, 2.5);
-                AddSchematicLine(cv, 283, yMid + 20, 307, yMid + 20, accent, 2.5);
-                AddSchematicLine(cv, 295, yMid + 20, 295, 66, stroke, 2);
-                AddSchematicLabel(cv, 312, yMid + 8, "C=" + FormatSiValue(s.CFarads, "F"), accent, 10.5);
-                AddSchematicLine(cv, 295, yMid, 385, yMid, stroke, 2);
-                AddSchematicDot(cv, 385, yMid, accent);
-                AddSchematicLabel(cv, 393, yMid - 9, "Vout (CH2) -> " + s.OutputNode, textBrush, 10.5);
-                return;
+                AddSchematicDot(cv, 152, yMid, accent);
+                AddSchematicLine(cv, 152, yMid, 220, yMid, stroke, 2);
+                AddSchematicBox(cv, 124, yMid + 26, 58, 26, accent, "L=" + FormatSiValue(s.LHenries, "H"));
+                AddSchematicLine(cv, 152, yMid, 152, yMid + 26, stroke, 2);
+                AddSchematicLine(cv, 152, yMid + 52, 152, 196, stroke, 2);
+                AddSchematicLine(cv, 220, yMid, 220, yMid + 32, stroke, 2);
+                AddSchematicLine(cv, 204, yMid + 32, 236, yMid + 32, accent, 3);
+                AddSchematicLine(cv, 204, yMid + 41, 236, yMid + 41, accent, 3);
+                AddSchematicLine(cv, 220, yMid + 41, 220, 196, stroke, 2);
+                AddSchematicLine(cv, 138, 196, 236, 196, stroke, 2);
+                AddSchematicLabel(cv, 178, yMid + 62, "C=" + FormatSiValue(s.CFarads, "F"), accent, 10.5);
+                AddSchematicLabel(cv, 176, 202, "GND", textBrush, 9.5);
+                AddSchematicLine(cv, 220, yMid, 264, yMid, stroke, 2);
+                AddSchematicDot(cv, 264, yMid, green);
+                AddSchematicLabel(cv, 208, yMid - 30, "Vout (CH2)", green, 10.5);
             }
 
-            AddSchematicLine(cv, 225, yMid, 340, yMid, stroke, 2);
-            AddSchematicDot(cv, 340, yMid, accent);
-            AddSchematicLabel(cv, 348, yMid - 9, "Vout (CH2) -> " + s.OutputNode, textBrush, 10.5);
-            AddSchematicLabel(cv, 214, 58, "GND", textBrush, 9);
+            if (SchematicFormulaText != null)
+            {
+                SchematicFormulaText.Text = string.Format(CultureInfo.InvariantCulture,
+                    "fc / f0 = {0}\r\nτ = {1} | Q = {2:F3}\r\nOutput Node: {3}",
+                    FormatSiValue(s.CutoffOrResonanceHz, "Hz"),
+                    FormatSiValue(s.TauSeconds, "s"),
+                    s.QualityFactor,
+                    s.OutputNode);
+            }
+        }
+
+        private static void AddSchematicCircle(Canvas cv, double x, double y, double size, Brush stroke)
+        {
+            var e = new Ellipse { Width = size, Height = size, Stroke = stroke, StrokeThickness = 2 };
+            Canvas.SetLeft(e, x);
+            Canvas.SetTop(e, y);
+            cv.Children.Add(e);
         }
 
         private static void AddSchematicLine(Canvas cv, double x1, double y1, double x2, double y2, Brush b, double w)
@@ -602,6 +723,8 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunActiveLab(object sender, RoutedEventArgs e)
         {
             RunActiveLab();
+            DrawCircuitSchematic();
+            AnnounceSim("Tab 2 Active/Nonlinear Lab simulated (Mode " + (ActModeCombo != null ? ActModeCombo.SelectedIndex : 0) + ")");
         }
 
         private void RunActiveLab()
@@ -927,6 +1050,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunControlLab(object sender, RoutedEventArgs e)
         {
             RunControlLab();
+            AnnounceSim("Tab 3 Control System PID/Lead-Lag & Root Locus simulated");
         }
 
         private void RunControlLab()
@@ -1476,7 +1600,11 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // TAB 6: FPGA IP CORES (CIC + COMP FIR, HALFBAND, DDS, CORDIC)
         // ==================================================================
-        private void OnDesignCicComp(object sender, RoutedEventArgs e) { RunCicCompDesign(); }
+        private void OnDesignCicComp(object sender, RoutedEventArgs e)
+        {
+            RunCicCompDesign();
+            AnnounceSim("Tab 6A CIC + Compensation FIR + Halfband simulated");
+        }
 
         private void RunCicCompDesign()
         {
@@ -1562,7 +1690,11 @@ namespace Enf.OcsFFT.App.Views
             RunDdsSimulation();
         }
 
-        private void OnSimulateDds(object sender, RoutedEventArgs e) { RunDdsSimulation(); }
+        private void OnSimulateDds(object sender, RoutedEventArgs e)
+        {
+            RunDdsSimulation();
+            AnnounceSim("Tab 6C DDS/NCO SFDR simulated");
+        }
 
         private void RunDdsSimulation()
         {
@@ -1637,7 +1769,11 @@ namespace Enf.OcsFFT.App.Views
             RunCordicSimulation();
         }
 
-        private void OnRunCordic(object sender, RoutedEventArgs e) { RunCordicSimulation(); }
+        private void OnRunCordic(object sender, RoutedEventArgs e)
+        {
+            RunCordicSimulation();
+            AnnounceSim("Tab 6C Fixed-Point CORDIC vs Math.Sin/Cos simulated");
+        }
 
         private void RunCordicSimulation()
         {
@@ -1683,7 +1819,11 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ---- Sub-Tab 6E: Full DDC Receiver Chain (NCO + CIC + Comp + HB) ----
-        private void OnSimulateDdcChain(object sender, RoutedEventArgs e) { RunDdcChainSimulation(); }
+        private void OnSimulateDdcChain(object sender, RoutedEventArgs e)
+        {
+            RunDdcChainSimulation();
+            AnnounceSim("Tab 6E Full DDC Receiver Chain simulated");
+        }
 
         private void OnDdcSpecViewChanged(object sender, SelectionChangedEventArgs e)
         {
@@ -1776,7 +1916,11 @@ namespace Enf.OcsFFT.App.Views
             if (IsLoaded && !_suppressUiSync) RunMixedSignalLab();
         }
 
-        private void OnRunMixedSignal(object sender, RoutedEventArgs e) { RunMixedSignalLab(); }
+        private void OnRunMixedSignal(object sender, RoutedEventArgs e)
+        {
+            RunMixedSignalLab();
+            AnnounceSim("Tab 7 Mixed-Signal Aliasing/ZOH simulated");
+        }
 
         private void RunMixedSignalLab()
         {

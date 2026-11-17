@@ -28,6 +28,8 @@ using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Enf.OcsFFT.App.Services;
@@ -106,6 +108,14 @@ namespace Enf.OcsFFT.App.Views
         // ---- Tab 5 state (DSP Sandbox) ----
         private SandboxPipelineResult _sbxResult;
 
+        // ---- Lazy per-tab / per-subtab initialization + Collapsible docks ----
+        private readonly bool[] _tabInitialized = new bool[10];
+        private readonly bool[] _fpgaSubInitialized = new bool[5];
+        private readonly bool[] _audSubInitialized = new bool[6];
+        private readonly bool[] _ieeeSubInitialized = new bool[5];
+        private bool _paramsDockExpanded = true;
+        private bool _schematicDockExpanded = true;
+
         // ---- Signal Lab Bridge cache ----
         private DspLabStimulusPayload _bridgePayload;
 
@@ -115,6 +125,11 @@ namespace Enf.OcsFFT.App.Views
             InitializeComponent();
 
             InitializeCharts();
+            InitializeCompleteLabCharts();
+
+            // Route mouse-wheel smoothly across read-only metric TextBoxes so
+            // left-hand control ScrollViewers never lock up while scrolling.
+            MainTabs.AddHandler(UIElement.PreviewMouseWheelEvent, new MouseWheelEventHandler(OnWorkbenchPreviewMouseWheel), true);
 
             DspLabBridge.StimulusPublished += OnBridgeStimulusPublished;
             DspLabStimulusPayload existing = DspLabBridge.LatestStimulus;
@@ -136,13 +151,235 @@ namespace Enf.OcsFFT.App.Views
                 DspLabBridge.StimulusPublished -= OnBridgeStimulusPublished;
             };
 
-            // Initial default runs so every tab renders engineering data immediately
+            // Fast startup: initialize only the active Tab 1 immediately;
+            // Tabs 2..10 and heavy sweeps (Audio Stepped/RubBuzz, IEEE CWT/MUSIC)
+            // initialize lazily on first visit.
             RunCircuitSimulation();
-            RunFilterDesign();
-            BuildVerifyStimulus();
-            RunXfftReference();
-            RunSandboxPipeline();
-            InitializeCompleteLab();
+            DrawCircuitSchematic();
+            _tabInitialized[0] = true;
+            AnnounceSim("Tab 1 (Passive Analog) ready");
+        }
+
+        private void EnsureFilterDesigned()
+        {
+            if (_fltFirTaps == null && _fltSos == null && _fltCustomB == null)
+            {
+                RunFilterDesign();
+                _tabInitialized[3] = true;
+            }
+        }
+
+        private void AnnounceSim(string summary)
+        {
+            string stamp = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+            if (SimStatusBadgeText != null)
+                SimStatusBadgeText.Text = "Simulated @ " + stamp;
+            if (GlobalHintText != null && !string.IsNullOrEmpty(summary))
+                GlobalHintText.Text = "[" + stamp + "] " + summary;
+        }
+
+        private void OnWorkbenchPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            var dep = e.OriginalSource as DependencyObject;
+            TextBox tb = FindAncestor<TextBox>(dep);
+            if (tb != null && tb.IsReadOnly)
+            {
+                ScrollViewer parentSv = FindAncestor<ScrollViewer>(tb);
+                if (parentSv != null)
+                {
+                    bool atTop = tb.VerticalOffset <= 0.5 && e.Delta > 0;
+                    bool atBottom = (tb.VerticalOffset + tb.ViewportHeight >= tb.ExtentHeight - 0.5) && e.Delta < 0;
+                    bool noScroll = tb.ExtentHeight <= tb.ViewportHeight + 1.0;
+                    if (noScroll || atTop || atBottom)
+                    {
+                        parentSv.ScrollToVerticalOffset(parentSv.VerticalOffset - e.Delta * 0.45);
+                        e.Handled = true;
+                    }
+                }
+            }
+        }
+
+        private static T FindAncestor<T>(DependencyObject cur) where T : DependencyObject
+        {
+            while (cur != null)
+            {
+                if (cur is T typed) return typed;
+                cur = VisualTreeHelper.GetParent(cur);
+            }
+            return null;
+        }
+
+        private void OnMainTabSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || MainTabs == null || e.Source != MainTabs) return;
+            int idx = MainTabs.SelectedIndex;
+            if (idx < 0 || idx >= _tabInitialized.Length) return;
+
+            if (!_tabInitialized[idx])
+            {
+                _tabInitialized[idx] = true;
+                switch (idx)
+                {
+                    case 0: RunCircuitSimulation(); break;
+                    case 1: RunActiveLab(); break;
+                    case 2: RunControlLab(); break;
+                    case 3: RunFilterDesign(); break;
+                    case 4: EnsureFilterDesigned(); BuildVerifyStimulus(); break;
+                    case 5: EnsureSubTabFpgaInitialized(FpgaSubTabs != null ? FpgaSubTabs.SelectedIndex : 0); break;
+                    case 6: RunMixedSignalLab(); break;
+                    case 7: EnsureFilterDesigned(); RunSandboxPipeline(); break;
+                    case 8: EnsureSubTabAudioInitialized(AudioSubTabs != null ? AudioSubTabs.SelectedIndex : 0); break;
+                    case 9: EnsureSubTabIeeeInitialized(IeeeSubTabs != null ? IeeeSubTabs.SelectedIndex : 0); break;
+                }
+            }
+
+            if (idx == 0 || idx == 1) DrawCircuitSchematic();
+            ApplyParamsCollapseToCurrentVisuals();
+        }
+
+        private void OnFpgaSubTabChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || FpgaSubTabs == null || e.Source != FpgaSubTabs) return;
+            EnsureSubTabFpgaInitialized(FpgaSubTabs.SelectedIndex);
+            ApplyParamsCollapseToCurrentVisuals();
+        }
+
+        private void EnsureSubTabFpgaInitialized(int subIdx)
+        {
+            if (subIdx < 0 || subIdx >= _fpgaSubInitialized.Length) return;
+            if (_fpgaSubInitialized[subIdx]) return;
+            _fpgaSubInitialized[subIdx] = true;
+            switch (subIdx)
+            {
+                case 0: RunXfftReference(); break;
+                case 1: RunCicCompDesign(); break;
+                case 2: RunDdsSimulation(); break;
+                case 3: RunCordicSimulation(); break;
+                case 4: RunDdcChainSimulation(); break;
+            }
+        }
+
+        private void OnAudioSubTabChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || AudioSubTabs == null || e.Source != AudioSubTabs) return;
+            EnsureSubTabAudioInitialized(AudioSubTabs.SelectedIndex);
+            ApplyParamsCollapseToCurrentVisuals();
+        }
+
+        private void EnsureSubTabAudioInitialized(int subIdx)
+        {
+            if (subIdx < 0 || subIdx >= _audSubInitialized.Length) return;
+            if (_audSubInitialized[subIdx]) return;
+            _audSubInitialized[subIdx] = true;
+            switch (subIdx)
+            {
+                case 0: RunAudioSpectrumLab(); break;
+                case 1: RunAudioAnalogLab(); break;
+                case 2: RunAudioRoomLab(); break;
+                case 3: RunAudioSpeakerLab(); break;
+                case 4: RunAudioDigitalLab(); break;
+                case 5: RunDigitalMixerLab(); break;
+            }
+        }
+
+        private void OnIeeeSubTabChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || IeeeSubTabs == null || e.Source != IeeeSubTabs) return;
+            EnsureSubTabIeeeInitialized(IeeeSubTabs.SelectedIndex);
+            ApplyParamsCollapseToCurrentVisuals();
+        }
+
+        private void EnsureSubTabIeeeInitialized(int subIdx)
+        {
+            if (subIdx < 0 || subIdx >= _ieeeSubInitialized.Length) return;
+            if (_ieeeSubInitialized[subIdx]) return;
+            _ieeeSubInitialized[subIdx] = true;
+            switch (subIdx)
+            {
+                case 0: RunIeee1241Lab(); break;
+                case 1: RunIeee754Lab(); break;
+                case 2: RunIeeeSpectralLab(); break;
+                case 3: RunIeeeTfLab(); break;
+                case 4: RunIeee181Lab(); break;
+            }
+        }
+
+        // ---- Collapsible Left Parameter Panel + Right Schematic Dock ----
+        private void OnToggleParamsDock(object sender, RoutedEventArgs e)
+        {
+            _paramsDockExpanded = ToggleParamsDockBtn != null && ToggleParamsDockBtn.IsChecked == true;
+            if (ToggleParamsDockBtn != null)
+                ToggleParamsDockBtn.Content = _paramsDockExpanded ? "◀ Parameters" : "Parameters ▶";
+            ApplyParamsCollapseToCurrentVisuals();
+        }
+
+        private void ApplyParamsCollapseToCurrentVisuals()
+        {
+            if (MainTabs == null) return;
+            ApplyCollapseRecursive(MainTabs, _paramsDockExpanded);
+        }
+
+        private static void ApplyCollapseRecursive(DependencyObject root, bool expanded)
+        {
+            if (root == null) return;
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                DependencyObject child = VisualTreeHelper.GetChild(root, i);
+                if (child is Grid g && g.ColumnDefinitions.Count >= 2)
+                {
+                    ScrollViewer leftSv = null;
+                    foreach (UIElement el in g.Children)
+                    {
+                        if (el is ScrollViewer sv && Grid.GetColumn(sv) == 0)
+                        {
+                            leftSv = sv;
+                            break;
+                        }
+                    }
+                    if (leftSv != null)
+                    {
+                        ColumnDefinition col0 = g.ColumnDefinitions[0];
+                        if (!(col0.Tag is GridLength))
+                            col0.Tag = col0.Width;
+                        if (expanded)
+                        {
+                            col0.Width = (GridLength)col0.Tag;
+                            leftSv.Visibility = Visibility.Visible;
+                        }
+                        else
+                        {
+                            col0.Width = new GridLength(0.0);
+                            leftSv.Visibility = Visibility.Collapsed;
+                        }
+                    }
+                }
+                ApplyCollapseRecursive(child, expanded);
+            }
+        }
+
+        private void OnToggleSchematicDock(object sender, RoutedEventArgs e)
+        {
+            _schematicDockExpanded = ToggleSchematicDockBtn != null && ToggleSchematicDockBtn.IsChecked == true;
+            SetSchematicDockVisible(_schematicDockExpanded);
+        }
+
+        private void OnCloseSchematicDock(object sender, RoutedEventArgs e)
+        {
+            _schematicDockExpanded = false;
+            if (ToggleSchematicDockBtn != null) ToggleSchematicDockBtn.IsChecked = false;
+            SetSchematicDockVisible(false);
+        }
+
+        private void SetSchematicDockVisible(bool visible)
+        {
+            if (RightSchematicDock != null)
+                RightSchematicDock.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            if (SchematicDockSplitter != null)
+                SchematicDockSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            if (SchematicDockCol != null)
+                SchematicDockCol.Width = visible ? new GridLength(305.0) : new GridLength(0.0);
+            if (visible) DrawCircuitSchematic();
         }
 
         private void InitializeCharts()
@@ -317,6 +554,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunCircuitSim(object sender, RoutedEventArgs e)
         {
             RunCircuitSimulation();
+            AnnounceSim("Tab 1 Passive Circuit simulated (" + (_lastCircuitSpec != null ? _lastCircuitSpec.Topology.ToString() : "OK") + ")");
         }
 
         private bool TryReadCircuitSpec(out CircuitSpec spec)
@@ -1597,6 +1835,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnSimulateTargetFilter(object sender, RoutedEventArgs e)
         {
+            EnsureFilterDesigned();
             if (_vfyInput == null || _vfyInput.Length < 8) BuildVerifyStimulus();
             double[] ideal = ComputeReferenceFilterOutput(_vfyInput, false);
             if (ideal == null) return;
@@ -1612,6 +1851,7 @@ namespace Enf.OcsFFT.App.Views
             _vfySourceLabel = "Sim Q" + (fp.WordBits - fp.FractionalBits) + "." + fp.FractionalBits + " (lag=" + delay + ")";
             VfyFileStatusText.Text = "Simulated FPGA target output (" + _vfySourceLabel + ").";
             RunFilterVerification();
+            AnnounceSim("Tab 5 Vivado Filter Target simulated: " + _vfySourceLabel);
         }
 
         private void OnRunFilterVerification(object sender, RoutedEventArgs e)
@@ -2087,8 +2327,10 @@ namespace Enf.OcsFFT.App.Views
             }
             _xfftVivOutRe = re;
             _xfftVivOutIm = im;
-            XfftStatusText.Text = "Simulated Q" + (fp.WordBits - fp.FractionalBits) + "." + fp.FractionalBits + " XFFT target output.";
+            string qLbl = "Q" + (fp.WordBits - fp.FractionalBits) + "." + fp.FractionalBits;
+            XfftStatusText.Text = "Simulated " + qLbl + " XFFT quantized target output (N=" + nfft + ").";
             RunXfftReference();
+            AnnounceSim("Tab 6A XFFT Quantized Target simulated (" + qLbl + ", N=" + nfft + ")");
         }
 
         private void RenderXfftChartsAndReport(bool hasTarget)

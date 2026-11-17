@@ -16,9 +16,11 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Numerics;
 using Enf.OcsFFT.Core.Audio;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Health;
+using Enf.OcsFFT.Core.Rf;
 using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Core
@@ -36,6 +38,8 @@ namespace Enf.OcsFFT.Core
             TestAdvancedRnDCapabilities();
             TestCompleteAnalogDigitalLab();
             TestIeeeStandardsLab();
+            TestDigitalSignalMixer();
+            TestRfLabEngine();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -541,6 +545,115 @@ namespace Enf.OcsFFT.Core
                 && pe.RlsMseDb[pe.RlsMseDb.Length - 1] < -15.0
                 && pe.KalmanRmseGainDb > 2.0 && pe.FarrowDelayErrSamples < 0.05,
                 "IEEE 181/Eye/Adaptive: Pulse Histogram, RJ/PJ/TJ, RLS, Kalman & Farrow Fractional Delay");
+        }
+
+        private static void TestDigitalSignalMixer()
+        {
+            double fs = 48000.0;
+            int n = 4096;
+            double[] tone1k = DigitalSignalMixer.GenerateTestWave(MixerWaveShape.Sine, 1000.0, 2000.0, 0.5, fs, n, 1);
+            double[] tone2k = DigitalSignalMixer.GenerateTestWave(MixerWaveShape.DualTone, 440.0, 1320.0, 0.5, fs, n, 2);
+
+            // 1. Phase-invert cancellation check (CH1 + inverted identical CH2 -> near-zero output)
+            var cancelCfg = new[]
+            {
+                new MixerChannelConfig { Name = "CH1", Enabled = true, GainDb = 0.0, Pan = 0.0 },
+                new MixerChannelConfig { Name = "CH2", Enabled = true, GainDb = 0.0, Pan = 0.0, PhaseInvert = true }
+            };
+            var noFx = new MixerFxConfig { NormalizeMinus1Dbfs = false };
+            DigitalMixResult cancelRes = DigitalSignalMixer.ProcessMix(
+                new[] { tone1k, tone1k }, new double[][] { null, null }, cancelCfg, noFx, fs);
+            double maxCancel = 0.0;
+            for (int i = 0; i < cancelRes.OutLeft.Length; i++)
+                maxCancel = Math.Max(maxCancel, Math.Abs(cancelRes.OutLeft[i]) + Math.Abs(cancelRes.OutRight[i]));
+            SelfTest.Check(maxCancel < 1e-12,
+                "DigitalSignalMixer: phase-invert sum cancels identical channels to < 1e-12");
+
+            // 2. Solo + FX Bus (RingMod + 3-Band EQ + Crush + Echo) + -1 dBFS Limiter
+            var soloCfg = new[]
+            {
+                new MixerChannelConfig { Name = "CH1", Enabled = true, Solo = true, GainDb = 3.0, Pan = -0.8 },
+                new MixerChannelConfig { Name = "CH2", Enabled = true, Solo = false, GainDb = 0.0, Pan = 0.8 }
+            };
+            var fullFx = new MixerFxConfig
+            {
+                RingModEnabled = true, RingModFreqHz = 180.0, RingModDepth = 0.5,
+                EqEnabled = true, LowShelfDb = 3.0, MidPeakDb = -2.0, HighShelfDb = 2.5,
+                CrushEnabled = true, CrushBits = 8, DownsampleFactor = 2, SaturationDrive = 1.6,
+                EchoEnabled = true, EchoDelayMs = 20.0, EchoFeedback = 0.3, EchoMix = 0.25,
+                NormalizeMinus1Dbfs = true
+            };
+            DigitalMixResult fxRes = DigitalSignalMixer.ProcessMix(
+                new[] { tone1k, tone2k }, new double[][] { null, null }, soloCfg, fullFx, fs);
+            SelfTest.Check(fxRes.OutLeft.Length == n && fxRes.PeakDbfs <= -0.95 && fxRes.RmsLeftDbfs > fxRes.RmsRightDbfs
+                && fxRes.SpecFreqHz.Length > 100 && fxRes.PostSpecDb.Length == fxRes.SpecFreqHz.Length,
+                "DigitalSignalMixer: Solo isolation, Pan balance, FX Bus & -1 dBFS limiter");
+        }
+
+        private static void TestRfLabEngine()
+        {
+            // 1. Transmission Line & Smith Chart
+            TransmissionLineResult matched = RfLabEngine.AnalyzeTransmissionLine(50.0, 50.0, 0.0, 433.92e6, 0.25, 0.66, 0.0);
+            TransmissionLineResult mism = RfLabEngine.AnalyzeTransmissionLine(50.0, 75.0, 35.0, 433.92e6, 0.35, 0.66, 0.45);
+            SelfTest.Check(Math.Abs(matched.Vswr - 1.0) < 1e-6 && mism.Vswr > 1.5 && mism.ReturnLossDb > 2.0
+                && mism.SmithTrackRe.Length >= 32,
+                "RF Lab Engine [Diploma]: Tx-Line VSWR=1 on match & complex Z_in/Smith track on mismatch");
+
+            // 2. Impedance Matching (LC, Shunt Stub, Quarter-Wave)
+            ImpedanceMatchResult lc = RfLabEngine.DesignImpedanceMatch(0, 50.0, 18.0, -24.0, 915e6);
+            ImpedanceMatchResult stub = RfLabEngine.DesignImpedanceMatch(1, 50.0, 85.0, 30.0, 915e6);
+            ImpedanceMatchResult qw = RfLabEngine.DesignImpedanceMatch(2, 50.0, 100.0, 0.0, 915e6);
+            int midIdx = lc.S11Db.Length / 2;
+            SelfTest.Check(lc.S11Db[midIdx] < -15.0 && stub.S11Db[midIdx] < -15.0 && qw.S11Db[midIdx] < -15.0
+                && lc.Bandwidth10DbMhz > 0.0 && stub.Bandwidth10DbMhz > 0.0,
+                "RF Lab Engine [Diploma/BSc]: L-section, Shunt Stub & Quarter-Wave match < -15 dB at f0");
+
+            // 3. 2-Port Rollett Stability
+            var sp = new SParameterSet
+            {
+                Ports = 2, RefZ = 50.0, FreqHz = new[] { 1e9, 2e9 },
+                S = new Complex[2, 2, 2]
+            };
+            sp.S[0, 0, 0] = new Complex(0.2, -0.1); sp.S[0, 0, 1] = new Complex(0.05, 0.02);
+            sp.S[0, 1, 0] = new Complex(3.2, -1.1); sp.S[0, 1, 1] = new Complex(0.15, -0.1);
+            sp.S[1, 0, 0] = new Complex(0.25, 0.05); sp.S[1, 0, 1] = new Complex(0.06, -0.01);
+            sp.S[1, 1, 0] = new Complex(2.8, 0.9); sp.S[1, 1, 1] = new Complex(0.18, 0.05);
+            TwoPortStabilityResult stab = RfLabEngine.AnalyzeTwoPortStability(sp);
+            SelfTest.Check(stab.RollettK.Length == 2 && stab.RollettK[0] > 1.0 && stab.MaxGainDb[0] > 10.0,
+                "RF Lab Engine [BSc/MSc]: Rollett Stability K > 1 & MAG/MSG computation");
+
+            // 4. Link Budget & Cascade NF/OIP3
+            var stages = new[]
+            {
+                new RfStageSpec { Name = "LNA", GainDb = 18.0, NoiseFigureDb = 1.2, Oip3Dbm = 24.0 },
+                new RfStageSpec { Name = "Mixer", GainDb = -7.0, NoiseFigureDb = 7.5, Oip3Dbm = 18.0 }
+            };
+            LinkBudgetResult link = RfLabEngine.AnalyzeLinkAndCascade(20.0, 6.0, 6.0, 2.45e9, 5.0, 20e6, 290.0, 3.0,
+                RfPropagationModel.FriisFreeSpace, 15.0, 15.0, 2.7, stages);
+            SelfTest.Check(link.CascadeGainDb > 10.0 && link.CascadeNfDb > 1.2 && link.CascadeNfDb < 3.0
+                && link.SfdrDb > 50.0 && link.RxDbmVsDist.Length > 10,
+                "RF Lab Engine [BSc/MSc]: Friis Link Budget, Cascade NF/IIP3 & SFDR");
+
+            // 5. IQ Mod + Saleh PA + OBW/ACPR + CCDF
+            RfIqChainResult iqRes = RfLabEngine.SimulateRfIqChain(1, 256, 1e6, 22.0, 100.0, 1.0, 0.3, 2.0, 7.0, false);
+            SelfTest.Check(iqRes.EvmPercent > 0.0 && iqRes.EvmPercent < 25.0 && iqRes.Obw99Hz > 0.0
+                && iqRes.CcdfXDb.Length == 28 && iqRes.SpecFreqHz.Length > 100,
+                "RF Lab Engine [MSc/PhD]: 16-QAM IQ Chain + Saleh PA + OBW/ACPR + CCDF");
+
+            // 6. Phased Array & MIMO Waterfilling
+            PhasedArrayResult arr = RfLabEngine.SimulatePhasedArrayAndMimo(16, 0.5, 25.0, ArrayTaperKind.Hamming, 4, -1, 4, 4);
+            SelfTest.Check(arr.HpbwDeg > 3.0 && arr.HpbwDeg < 18.0 && arr.FirstSllDb < -20.0 && arr.DirectivityDbi > 10.0
+                && arr.MimoWaterfillCap[arr.MimoWaterfillCap.Length - 1] >= arr.MimoEqualCap[arr.MimoEqualCap.Length - 1]
+                && arr.MimoEqualCap[arr.MimoEqualCap.Length - 1] > arr.SisoCap[arr.SisoCap.Length - 1],
+                "RF Lab Engine [MSc/PhD]: ULA Beamforming HPBW/SLL & MIMO Waterfilling > SISO");
+
+            // 7. PhD/Postdoc: MUSIC DOA, LFM Radar Range-Doppler, Memory-Poly DPD
+            DoaMusicResult doa = RfLabEngine.SimulateArrayDoaMusic(10, new[] { -24.0, 12.0, 21.0 }, 16.0, 180);
+            RadarRangeDopplerResult rad = RfLabEngine.SimulateRadarRangeDoppler(10.0, 25.0, 6.0, 45.0, 24, 15.0);
+            DpdLinearizationResult dpd = RfLabEngine.SimulateMemoryPolynomialDpd(1.35, 5, 3);
+            SelfTest.Check(doa.EstimatedPeaksDeg.Length >= 2 && rad.HeatmapDb.GetLength(0) > 10
+                && dpd.AcprAfterDbc < dpd.AcprBeforeDbc && dpd.EvmAfterPct < dpd.EvmBeforePct,
+                "RF Lab Engine [PhD/Postdoc]: MUSIC DOA, LFM Radar Range-Doppler & Memory-Poly DPD");
         }
     }
 }

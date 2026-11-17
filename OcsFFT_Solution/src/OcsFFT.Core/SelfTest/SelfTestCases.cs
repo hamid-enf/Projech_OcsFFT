@@ -8070,7 +8070,7 @@ namespace Enf.OcsFFT.Core
             // The window, its board model and its self-test case are gone,
             // not hidden: a retired feature left in the tree is a feature
             // someone will wire back up by accident.
-            SelfTest.CheckEqual(27, WorkbenchInstruments.All.Length, "instrument catalogue has 27 entries after Static I/O is retired");
+            SelfTest.CheckEqual(28, WorkbenchInstruments.All.Length, "instrument catalogue has 28 entries including RF Lab");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -43872,7 +43872,7 @@ steps:
                     "R174.12: TIM4 quantization/rate window and legacy 7+6 protocol badges hold");
 
                 // ---- R175 / R176 / R177: Honest Workbench provenance & simulation quarantine
-                SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 8
+                SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 9
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.LiveTapOrSerial) == 5
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.FileAnalysis) == 9
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo) == 4

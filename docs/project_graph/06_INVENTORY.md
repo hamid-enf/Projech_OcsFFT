@@ -11,7 +11,7 @@ here it is not tracked by git.
 
 ## 1. Desktop solution
 
-### OcsFFT.App (84 files, 93,348 lines)
+### OcsFFT.App (84 files, 94,332 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -27,7 +27,7 @@ here it is not tracked by git.
 | OcsFFT.App/Dialogs/SettingsDialog.xaml.cs | 218 | SettingsDialog |
 | OcsFFT.App/LanguageHelper.cs | 46 | LanguageHelper |
 | OcsFFT.App/Loc.cs | 30 | Loc |
-| OcsFFT.App/MainWindow.xaml.cs | 1,888 | MainWindow |
+| OcsFFT.App/MainWindow.xaml.cs | 1,895 | MainWindow |
 | OcsFFT.App/Robotics/WpfRobotRenderers.cs | 469 | CanvasRobot2DRenderer, Viewport3DRobotRenderer |
 | OcsFFT.App/SciChartRuntimeLicense.cs | 176 | SciChartRuntimeLicense |
 | OcsFFT.App/SelfTest/NativeChartingTests.cs | 1,915 | NativeChartingTests |
@@ -58,10 +58,10 @@ here it is not tracked by git.
 | OcsFFT.App/Views/DigitalScopeWindow.RackFile.cs | 230 | DigitalScopeWindow |
 | OcsFFT.App/Views/DigitalScopeWindow.RackPlan.cs | 173 | DigitalScopeWindow |
 | OcsFFT.App/Views/DigitalScopeWindow.xaml.cs | 2,268 | DigitalScopeWindow |
-| OcsFFT.App/Views/DspLabWindow.AudioLab.cs | 1,212 | DspLabWindow |
-| OcsFFT.App/Views/DspLabWindow.CompleteLab.cs | 2,118 | DspLabWindow |
-| OcsFFT.App/Views/DspLabWindow.IeeeLab.cs | 415 | DspLabWindow |
-| OcsFFT.App/Views/DspLabWindow.xaml.cs | 2,366 | DspLabWindow |
+| OcsFFT.App/Views/DspLabWindow.AudioLab.cs | 1,799 | DspLabWindow |
+| OcsFFT.App/Views/DspLabWindow.CompleteLab.cs | 2,262 | DspLabWindow |
+| OcsFFT.App/Views/DspLabWindow.IeeeLab.cs | 414 | DspLabWindow |
+| OcsFFT.App/Views/DspLabWindow.xaml.cs | 2,608 | DspLabWindow |
 | OcsFFT.App/Views/EresWindow.xaml.cs | 243 | EresWindow |
 | OcsFFT.App/Views/EyeJitterWindow.xaml.cs | 507 | EyeJitterWindow |
 | OcsFFT.App/Views/FftAnalyzerWindow.NativeSpectrum.cs | 46 | FftAnalyzerWindow |
@@ -69,7 +69,7 @@ here it is not tracked by git.
 | OcsFFT.App/Views/FilterDesignerWindow.xaml.cs | 262 | FilterDesignerWindow |
 | OcsFFT.App/Views/FraAnalyzerWindow.xaml.cs | 304 | FraAnalyzerWindow |
 | OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs | 476 | ImpedanceAnalyzerWindow |
-| OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | 3,141 | LabExpansionHubWindow |
+| OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs | 3,146 | LabExpansionHubWindow |
 | OcsFFT.App/Views/LabPlayerWindow.xaml.cs | 514 | LabPlayerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.NativePreview.cs | 57 | LogicAnalyzerWindow |
 | OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs | 11,686 | DecodeRowItem, LogicAnalyzerWindow |
@@ -167,7 +167,7 @@ here it is not tracked by git.
 | OcsFFT.Charting.Native/NativeViewport.cs | 64 | NativeNavigation, NativeViewport |
 | OcsFFT.Charting.Native/NativeXy.cs | 203 | NativeXyAspect, NativeXyDensity, NativeXyFrameGeometry, NativeXyFrameSet, NativeXyGeometry, NativeXyHitTest, ... |
 
-### OcsFFT.Core (454 files, 199,200 lines)
+### OcsFFT.Core (454 files, 199,317 lines)
 
 | File | Lines | Public types |
 |---|---:|---|
@@ -363,7 +363,7 @@ here it is not tracked by git.
 | OcsFFT.Core/SelfTest/DeepRingLossTests.cs | 234 | DeepRingLossTests |
 | OcsFFT.Core/SelfTest/DerivedDomainAndTriggerIntegrityTests.cs | 79 | DerivedDomainAndTriggerIntegrityTests |
 | OcsFFT.Core/SelfTest/DigitalWireTests.cs | 456 | DigitalWireTests |
-| OcsFFT.Core/SelfTest/DspLabTests.cs | 546 | DspLabTests |
+| OcsFFT.Core/SelfTest/DspLabTests.cs | 659 | DspLabTests |
 | OcsFFT.Core/SelfTest/EnvelopePyramidTests.cs | 138 | EnvelopePyramidTests |
 | OcsFFT.Core/SelfTest/EresFilterTests.cs | 197 | EresFilterTests |
 | OcsFFT.Core/SelfTest/FileReplayIntegrityTests.cs | 287 | FileReplayIntegrityTests |
@@ -623,7 +623,7 @@ here it is not tracked by git.
 | OcsFFT.Core/Units/ChannelQuantity.cs | 226 | ChannelQuantity, QuantityKind, ShuntWizardAssessment |
 | OcsFFT.Core/Units/ChannelUnits.cs | 48 | ChannelUnits |
 | OcsFFT.Core/Units/EngineeringFormat.cs | 169 | EngineeringFormat |
-| OcsFFT.Core/Workbench.cs | 470 | BusyChangedEventArgs, Instrument, Workbench, WorkbenchHub, WorkbenchInstrumentTier, WorkbenchInstruments, ... |
+| OcsFFT.Core/Workbench.cs | 474 | BusyChangedEventArgs, Instrument, Workbench, WorkbenchHub, WorkbenchInstrumentTier, WorkbenchInstruments, ... |
 | OcsFFT.Core/Xmodem.cs | 543 | IXmodemWire, Xmodem, XmodemResult, XmodemStatus |
 
 ### OcsFFT.Core.Tests (1 files, 265 lines)

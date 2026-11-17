@@ -1308,6 +1308,11 @@ namespace Enf.OcsFFT.App.Views
                 + "Spectrum Reference:  dBFS (uncalibrated sound-card full-scale)\n";
         }
 
+        private void OnOpenFullRfLab(object sender, RoutedEventArgs e)
+        {
+            DspLabBridge.RequestOpenInstrument(Enf.OcsFFT.Core.WorkbenchInstruments.RfLab);
+        }
+
         private void OnLoadTouchstoneFile(object sender, RoutedEventArgs e)
         {
             var dlg = new Microsoft.Win32.OpenFileDialog

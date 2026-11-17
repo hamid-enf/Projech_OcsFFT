@@ -57,6 +57,7 @@
                 <MenuItem Header="E_ye &amp; Jitter — NRZ eye · TIE…" Click="OnEyeJitter" />
                 <MenuItem Header="FRA / _Bode — gain · phase…" Click="OnFraBode" />
                 <MenuItem Header="_DSP Lab — RC/RL/RLC HIL · filter design · Vivado verify…" Click="OnDspLab" />
+                <MenuItem Header="_RF Lab — Smith · Matching · S-Params · Link · Array · MUSIC/Radar/DPD…" Click="OnRfLab" />
                 <MenuItem Header="_Correlation — cross-corr · coherence · cepstrum…" Click="OnCorrelation" />
                 <MenuItem Header="_Modulation — EVM · MER · BER · CCDF…" Click="OnModulation" />
                 <MenuItem Header="_Impedance — |Z| · phase · LCR…" Click="OnImpedance" />

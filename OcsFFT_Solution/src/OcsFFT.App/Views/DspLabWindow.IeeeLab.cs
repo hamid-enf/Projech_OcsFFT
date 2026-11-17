@@ -30,7 +30,7 @@ namespace Enf.OcsFFT.App.Views
         private TimeFreqAdvancedResult _ieeeTfResult;
         private PulseEyeAdaptiveResult _ieee181Result;
 
-        private void InitializeIeeeLab()
+        private void InitializeIeeeLabCharts()
         {
             if (Ieee1241TopChart == null) return;
             SetupChart(Ieee1241TopChart, Ieee1241TopZoom, "ADC Code", "Error (LSB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
@@ -42,12 +42,6 @@ namespace Enf.OcsFFT.App.Views
             SetupChart(IeeeTfBotChart, IeeeTfBotZoom, "Time / Freq", "Value", AxisTickStyle.Plain, AxisTickStyle.Plain);
             SetupChart(Ieee181TopChart, Ieee181TopZoom, "Unit Interval (UI)", "Voltage (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
             SetupChart(Ieee181BotChart, Ieee181BotZoom, "Sample / UI", "Value", AxisTickStyle.Plain, AxisTickStyle.Plain);
-
-            RunIeee1241Lab();
-            RunIeee754Lab();
-            RunIeeeSpectralLab();
-            RunIeeeTfLab();
-            RunIeee181Lab();
         }
 
         // ==================================================================
@@ -61,6 +55,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunIeee1241Lab(object sender, RoutedEventArgs e)
         {
             RunIeee1241Lab();
+            AnnounceSim("Tab 10A IEEE 1241/1057 ADC & 4-Param Fit simulated");
         }
 
         private void RunIeee1241Lab()
@@ -137,6 +132,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunIeee754Lab(object sender, RoutedEventArgs e)
         {
             RunIeee754Lab();
+            AnnounceSim("Tab 10B IEEE 754 FP/BF16 & Kahan Precision simulated");
         }
 
         private void RunIeee754Lab()
@@ -177,6 +173,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunIeeeSpectralLab(object sender, RoutedEventArgs e)
         {
             RunIeeeSpectralLab();
+            AnnounceSim("Tab 10C Capon/MUSIC/Lomb-Scargle/Welch Spectral simulated");
         }
 
         private void RunIeeeSpectralLab()
@@ -249,6 +246,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunIeeeTfLab(object sender, RoutedEventArgs e)
         {
             RunIeeeTfLab();
+            AnnounceSim("Tab 10D Morlet CWT, Hilbert & Cepstrum simulated");
         }
 
         private void RunIeeeTfLab()
@@ -330,6 +328,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnRunIeee181Lab(object sender, RoutedEventArgs e)
         {
             RunIeee181Lab();
+            AnnounceSim("Tab 10E IEEE 181 Pulse & IEEE 2414 Jitter simulated");
         }
 
         private void RunIeee181Lab()

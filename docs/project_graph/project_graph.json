@@ -8,7 +8,7 @@
       "label": "Desktop solution (C# / WPF)",
       "files": 692,
       "text_files": 684,
-      "lines": 352843,
+      "lines": 354380,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
@@ -307,9 +307,9 @@
         "framework_references": [],
         "binary_references": [],
         "cs_files": 84,
-        "cs_lines": 93348,
+        "cs_lines": 94332,
         "xaml_files": 50,
-        "xaml_lines": 15999,
+        "xaml_lines": 16435,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -422,7 +422,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/MainWindow.xaml.cs",
-            "lines": 1888,
+            "lines": 1895,
             "namespace": "Enf.OcsFFT.App",
             "public_types": [
               "MainWindow"
@@ -688,7 +688,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.AudioLab.cs",
-            "lines": 1212,
+            "lines": 1799,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DspLabWindow"
@@ -696,7 +696,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.CompleteLab.cs",
-            "lines": 2118,
+            "lines": 2262,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DspLabWindow"
@@ -704,7 +704,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.IeeeLab.cs",
-            "lines": 415,
+            "lines": 414,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DspLabWindow"
@@ -712,7 +712,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.xaml.cs",
-            "lines": 2366,
+            "lines": 2608,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DspLabWindow"
@@ -776,7 +776,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/LabExpansionHubWindow.xaml.cs",
-            "lines": 3141,
+            "lines": 3146,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "LabExpansionHubWindow"
@@ -1666,7 +1666,7 @@
         ],
         "binary_references": [],
         "cs_files": 454,
-        "cs_lines": 199200,
+        "cs_lines": 199317,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -3584,7 +3584,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DspLabTests.cs",
-            "lines": 546,
+            "lines": 659,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "DspLabTests"
@@ -6174,7 +6174,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Workbench.cs",
-            "lines": 470,
+            "lines": 474,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "BusyChangedEventArgs",
@@ -9500,7 +9500,7 @@
         "kind": "assembly",
         "label": "OcsFFT.App",
         "cs_files": 84,
-        "cs_lines": 93348,
+        "cs_lines": 94332,
         "lang_version": [
           "7.3"
         ],
@@ -9548,7 +9548,7 @@
         "kind": "assembly",
         "label": "OcsFFT.Core",
         "cs_files": 454,
-        "cs_lines": 199200,
+        "cs_lines": 199317,
         "lang_version": [
           "7.3"
         ],
@@ -9631,7 +9631,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / (root)",
         "files": 26,
-        "lines": 6362,
+        "lines": 6366,
         "public_types": 85
       },
       {
@@ -9775,7 +9775,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 92,
-        "lines": 64061,
+        "lines": 64174,
         "public_types": 263
       },
       {
@@ -9815,7 +9815,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / (root)",
         "files": 5,
-        "lines": 2646,
+        "lines": 2653,
         "public_types": 5
       },
       {
@@ -9839,7 +9839,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
         "files": 57,
-        "lines": 83155,
+        "lines": 84132,
         "public_types": 65
       },
       {
@@ -10855,5 +10855,5 @@
     "nodes": 137,
     "edges": 154
   },
-  "content_hash": "339b500b464c46326be5e6b9043bcc695d67f3f365cf8e37dd4c69123cf2f1c7"
+  "content_hash": "7d238ee8c2df50198cf19f8f0d02736134ef4209afe04cae35d89bb8a8b773d6"
 }

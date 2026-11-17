@@ -1274,6 +1274,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.FraAnalyzerWindow();
                 case WorkbenchInstruments.DspLab:
                     return new Enf.OcsFFT.App.Views.DspLabWindow(profile);
+                case WorkbenchInstruments.RfLab:
+                    return new Enf.OcsFFT.App.Views.RfLabWindow();
                 case WorkbenchInstruments.Correlation:
                     return new Enf.OcsFFT.App.Views.CorrelationWindow();
                 case WorkbenchInstruments.Modulation:
@@ -1661,6 +1663,11 @@ namespace Enf.OcsFFT.App
         private void OnDspLab(object sender, RoutedEventArgs e)
         {
             ShowInstrument(WorkbenchInstruments.DspLab);
+        }
+
+        private void OnRfLab(object sender, RoutedEventArgs e)
+        {
+            ShowInstrument(WorkbenchInstruments.RfLab);
         }
 
         private void OnCorrelation(object sender, RoutedEventArgs e)
