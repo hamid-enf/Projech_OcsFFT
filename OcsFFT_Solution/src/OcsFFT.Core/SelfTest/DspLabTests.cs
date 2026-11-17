@@ -466,6 +466,40 @@ namespace Enf.OcsFFT.Core
                 && dith.ShapedAWeightedSnrDb > dith.TruncSnrDb
                 && comp.MaxGainReductionDb > 5.0,
                 "Audio Lab: Farina ESS harmonic separation, TPDF/Noise Shaping & Compressor ballistics");
+
+            // 5. Phase-2 Deep Audio Lab (CCIR-468, AES17/Hum, Hockey/Crosstalk/CMRR, Class-AB/D, Waterfall/Modes/AutoEQ, Full T/S+Box, J-Test/ASRC, NLMS, PDM+I2S)
+            double g1k = AudioLabAdvancedEngine.Ccir468GainDb(1000.0);
+            double g6k3 = AudioLabAdvancedEngine.Ccir468GainDb(6300.0);
+            double[] calPts = AudioLabAdvancedEngine.ParseAndInterpolateMicCal("100 -2.0\n1000 0.0\n10000 4.0", new[] { 316.227766, 1000.0, 5000.0 });
+            ExtendedAudioDiagnostics ext = AudioLabAdvancedEngine.AnalyzeExtendedDiagnostics(mono, fs, 50.0, 94.0);
+            SelfTest.Check(Math.Abs(g1k) < 0.3 && g6k3 > 11.0 && g6k3 < 13.0
+                && Math.Abs(calPts[1]) < 1e-6 && ext.Aes17DynamicRangeDb > 50.0,
+                "Audio Lab Phase-2: CCIR-468 weighting (+12.2dB @ 6.3k), Mic .cal interp & AES17/SPL");
+
+            ThdNLevelResult hock = AudioLabAdvancedEngine.AnalyzeThdNHockeyAndCrosstalk(fs, -94.0, 0.004, 0.015, 45.0, 0.25);
+            ClassAbVsClassDResult abcd = AudioLabAdvancedEngine.SimulateClassAbVsClassD(1000.0, 4.0, 0.28, 35.0, 300.0);
+            SelfTest.Check(hock.MinThdNPercent < 0.5 && hock.CrosstalkDb[0] < -80.0 && hock.CmrrDb[0] < -40.0
+                && abcd.ClassAbThdPercent > 0.2 && abcd.ClassDThdPercent > 0.02,
+                "Audio Lab Phase-2: THD+N Hockey curve, Crosstalk/CMRR & Class-AB vs Class-D PWM+LC");
+
+            var irSynth = new double[8192];
+            irSynth[0] = 1.0;
+            for (int i = 1; i < irSynth.Length; i++)
+                irSynth[i] = 0.08 * Math.Sin(i * 0.37) * Math.Exp(-i / (0.08 * fs));
+            AdvancedRoomResult advRm = AudioLabAdvancedEngine.AnalyzeAdvancedRoom(irSynth, fs, 5.2, 4.1, 2.8, 12.0);
+            FullThieleSmallResult fullTs = AudioLabAdvancedEngine.AnalyzeFullSpeakerAndBox(6.4, 42.0, 4.2, 0.48, 0.45, 20.0, 135.0, 22.0, 38.0, 5.0);
+            SelfTest.Check(advRm.Modes.Count > 5 && advRm.SchroederFreqHz > 50.0
+                && advRm.CsdWaterfallDb.GetLength(0) == 36 && advRm.AutoEqFreqHz.Length == 128
+                && fullTs.VasLiters > 5.0 && fullTs.BlTeslaMeters > 2.0 && fullTs.PortLengthCm > 2.0,
+                "Audio Lab Phase-2: 3D Waterfall CSD, Room Modes, Kirkeby Auto-EQ, Full T/S (Vas/Bl/Mms/Le) & Box");
+
+            JitterAsrcResult jit = AudioLabAdvancedEngine.SimulateJTestAndAsrc(120.0, 50.0);
+            AdaptiveFilterResult nlms = AudioLabAdvancedEngine.SimulateAdaptiveNlms(16000.0, 0.35, 32);
+            DigitalAudioBusResult bus = AudioLabAdvancedEngine.SimulatePdmAndI2sAudioBridge(true);
+            SelfTest.Check(jit.JitterSidebandPeakDbc < -20.0 && jit.AsrcImageSuppressionDb > 30.0
+                && nlms.CancellationDb > 12.0
+                && bus.PdmSnrDb > 30.0 && bus.I2sDecodedWords > 400 && bus.I2sSnrDb > 50.0,
+                "Audio Lab Phase-2: Dunn J-Test Jitter, ASRC 44.1->48k, NLMS ANC/AEC, PDM CIC4+HB & I2S Decoder");
         }
     }
 }

@@ -2321,6 +2321,7 @@
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
                                                 </Grid.RowDefinitions>
                                                 <TextBlock Grid.Row="0" Text="Sample Rate (Hz):" FontSize="11" VerticalAlignment="Center" />
                                                 <TextBox Grid.Row="0" Grid.Column="1" x:Name="AudFsBox" Text="48000" Margin="0,2" />
@@ -2330,19 +2331,26 @@
                                                     <ComboBoxItem Content="1/1 Octave (IEC 61260)" />
                                                     <ComboBoxItem Content="1/3 Octave (IEC 61260)" />
                                                 </ComboBox>
-                                                <TextBlock Grid.Row="2" Text="Weighting (IEC 61672):" FontSize="11" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Row="2" Text="Weighting (IEC/ITU):" FontSize="11" VerticalAlignment="Center" />
                                                 <ComboBox Grid.Row="2" Grid.Column="1" x:Name="AudWeightCombo" SelectedIndex="1" Margin="0,2"
                                                           SelectionChanged="OnAudSrcParamChanged">
                                                     <ComboBoxItem Content="Z (Flat / Unweighted)" />
                                                     <ComboBoxItem Content="A (dBA Human Ear)" />
                                                     <ComboBoxItem Content="C (dBC Peak/Bass)" />
+                                                    <ComboBoxItem Content="CCIR-468 (ITU-R 468 Broadcast)" />
                                                 </ComboBox>
+                                                <TextBlock Grid.Row="3" Text="Mains (Hz) / SPL Cal:" FontSize="11" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="AudMainsHzBox" Text="50" Width="62" Margin="0,0,6,0" />
+                                                    <TextBox x:Name="AudSplCalBox" Text="94.0" Width="75" />
+                                                </StackPanel>
                                             </Grid>
                                             <WrapPanel Margin="0,4,0,2">
                                                 <Button Content="Analyze Audio" Click="OnRunAudioSpectrumLab" Padding="9,5" Margin="0,0,5,4"
                                                         Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
                                                 <Button Content="Load WAV…" Click="OnLoadAudioWav" Padding="8,5" Margin="0,0,5,4" />
                                                 <Button Content="Save WAV…" Click="OnSaveAudioWav" Padding="8,5" Margin="0,0,5,4" />
+                                                <Button Content="Load .cal…" Click="OnLoadMicCal" Padding="8,5" Margin="0,0,5,4" />
                                                 <Button x:Name="AudMicBtn" Content="Capture Mic (1.5s)" Click="OnCaptureAudioMic" Padding="8,5" Margin="0,0,5,4" />
                                                 <Button Content="Play Sound" Click="OnPlayAudioBuffer" Padding="8,5" Margin="0,0,0,4" />
                                             </WrapPanel>
@@ -2425,6 +2433,8 @@
                                                 <ComboBoxItem Content="IMD Analyzer (SMPTE 60+7k / CCIF 19+20k)" />
                                                 <ComboBoxItem Content="RIAA Phono Preamp (+IEC Subsonic)" />
                                                 <ComboBoxItem Content="Linkwitz-Riley Crossover (LR2/LR4) &amp; EQ" />
+                                                <ComboBoxItem Content="THD+N Hockey Curve &amp; Crosstalk / CMRR" />
+                                                <ComboBoxItem Content="Class-AB Crossover vs Class-D (PWM+DeadTime)" />
                                             </ComboBox>
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
@@ -2432,6 +2442,8 @@
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
@@ -2475,7 +2487,17 @@
                                                     <TextBox x:Name="AudEqGainBox" Text="6.0" Width="80" Margin="0,0,6,0" />
                                                     <TextBox x:Name="AudEqQBox" Text="1.41" Width="80" />
                                                 </StackPanel>
-                                                <CheckBox Grid.Row="5" Grid.ColumnSpan="2" x:Name="AudRiaaIecCheck"
+                                                <TextBlock Grid.Row="5" Text="Noise (dBFS) / Stray (pF):" FontSize="11" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="5" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="AudNoiseFloorBox" Text="-94" Width="80" Margin="0,0,6,0" />
+                                                    <TextBox x:Name="AudStrayCapBox" Text="45" Width="80" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="6" Text="AB Dead(V) / D Dead(ns):" FontSize="11" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="6" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="AudAbDeadBox" Text="0.28" Width="80" Margin="0,0,6,0" />
+                                                    <TextBox x:Name="AudDDeadNsBox" Text="35" Width="80" />
+                                                </StackPanel>
+                                                <CheckBox Grid.Row="7" Grid.ColumnSpan="2" x:Name="AudRiaaIecCheck"
                                                           Content="RIAA: Include IEC 60098 20 Hz Subsonic Pole (7950 us)" IsChecked="False" Margin="0,4" />
                                             </Grid>
                                             <Button Content="Run Analog Audio Analysis" Click="OnRunAudioAnalogLab" Padding="10,5" Margin="0,4,0,0"
@@ -2552,27 +2574,36 @@
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
                                                 </Grid.RowDefinitions>
                                                 <TextBlock Grid.Row="0" Text="Target Room RT60 (s):" FontSize="11" VerticalAlignment="Center" />
                                                 <TextBox Grid.Row="0" Grid.Column="1" x:Name="AudRt60TargetBox" Text="0.45" Margin="0,2" />
-                                                <TextBlock Grid.Row="1" Text="ESS fStart / fEnd (Hz):" FontSize="11" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Row="1" Text="Room L / W / H (m):" FontSize="11" VerticalAlignment="Center" />
                                                 <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="AudRoomLBox" Text="5.2" Width="54" Margin="0,0,4,0" />
+                                                    <TextBox x:Name="AudRoomWBox" Text="4.1" Width="54" Margin="0,0,4,0" />
+                                                    <TextBox x:Name="AudRoomHBox" Text="2.8" Width="54" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="2" Text="ESS fStart / fEnd (Hz):" FontSize="11" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
                                                     <TextBox x:Name="AudEssF1Box" Text="50" Width="75" Margin="0,0,6,0" />
                                                     <TextBox x:Name="AudEssF2Box" Text="16000" Width="85" />
                                                 </StackPanel>
-                                                <TextBlock Grid.Row="2" Text="ESS Dur (s) / a2, a3:" FontSize="11" VerticalAlignment="Center" />
-                                                <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                <TextBlock Grid.Row="3" Text="ESS Dur (s) / a2, a3:" FontSize="11" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
                                                     <TextBox x:Name="AudEssDurBox" Text="0.65" Width="54" Margin="0,0,4,0" />
                                                     <TextBox x:Name="AudEssA2Box" Text="0.02" Width="54" Margin="0,0,4,0" />
                                                     <TextBox x:Name="AudEssA3Box" Text="0.015" Width="54" />
                                                 </StackPanel>
-                                                <TextBlock Grid.Row="3" Text="STI Channel SNR (dB):" FontSize="11" VerticalAlignment="Center" />
-                                                <TextBox Grid.Row="3" Grid.Column="1" x:Name="AudStiSnrBox" Text="12.0" Margin="0,2" />
-                                                <TextBlock Grid.Row="4" Text="Bottom View:" FontSize="11" VerticalAlignment="Center" />
-                                                <ComboBox Grid.Row="4" Grid.Column="1" x:Name="AudRoomViewCombo" SelectedIndex="0" Margin="0,2"
+                                                <TextBlock Grid.Row="4" Text="STI/STIPA SNR (dB):" FontSize="11" VerticalAlignment="Center" />
+                                                <TextBox Grid.Row="4" Grid.Column="1" x:Name="AudStiSnrBox" Text="12.0" Margin="0,2" />
+                                                <TextBlock Grid.Row="5" Text="Bottom View:" FontSize="11" VerticalAlignment="Center" />
+                                                <ComboBox Grid.Row="5" Grid.Column="1" x:Name="AudRoomViewCombo" SelectedIndex="0" Margin="0,2"
                                                           SelectionChanged="OnAudRoomParamChanged">
                                                     <ComboBoxItem Content="Farina ESS Deconvolved IR (Linear + H2/H3)" />
                                                     <ComboBoxItem Content="Impulse Response h(t)" />
+                                                    <ComboBoxItem Content="3D Waterfall / CSD Decay (Heatmap)" />
+                                                    <ComboBoxItem Content="Kirkeby Auto-EQ (Room vs Corrected)" />
                                                 </ComboBox>
                                             </Grid>
                                             <WrapPanel Margin="0,5,0,2">
@@ -2620,10 +2651,13 @@
                                         </Grid.RowDefinitions>
                                         <DockPanel Grid.Row="0" Margin="0,0,0,4">
                                             <charting:ZoomToolbar x:Name="AudRoomBotZoom" DockPanel.Dock="Right" />
-                                            <TextBlock Text="FARINA ESS DECONVOLVED IR (t&lt;0 Harmonics, t&gt;=0 Linear IR)" FontWeight="SemiBold" FontSize="11.5"
+                                            <TextBlock x:Name="AudRoomBotTitle" Text="FARINA ESS DECONVOLVED IR (t&lt;0 Harmonics, t&gt;=0 Linear IR)" FontWeight="SemiBold" FontSize="11.5"
                                                        Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
                                         </DockPanel>
-                                        <charting:SimpleLineChart x:Name="AudRoomBotChart" Grid.Row="1" />
+                                        <Grid Grid.Row="1">
+                                            <charting:SimpleLineChart x:Name="AudRoomBotChart" />
+                                            <charting:SimpleHeatmapChart x:Name="AudRoomHeatmapChart" Visibility="Collapsed" />
+                                        </Grid>
                                     </Grid>
                                 </Border>
                             </Grid>
@@ -2652,24 +2686,48 @@
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
                                                 </Grid.RowDefinitions>
-                                                <TextBlock Grid.Row="0" Text="Voice Coil Re (Ohm):" FontSize="11" VerticalAlignment="Center" />
-                                                <TextBox Grid.Row="0" Grid.Column="1" x:Name="AudTsReBox" Text="6.4" Margin="0,2" />
-                                                <TextBlock Grid.Row="1" Text="Resonance fs (Hz):" FontSize="11" VerticalAlignment="Center" />
-                                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="AudTsFsBox" Text="42.0" Margin="0,2" />
+                                                <TextBlock Grid.Row="0" Text="Voice Coil Re (Ohm) / Le (mH):" FontSize="11" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="AudTsReBox" Text="6.4" Width="80" Margin="0,0,6,0" />
+                                                    <TextBox x:Name="AudTsLeBox" Text="0.45" Width="80" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="1" Text="Resonance fs (Hz) / Sd (cm2):" FontSize="11" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="AudTsFsBox" Text="42.0" Width="80" Margin="0,0,6,0" />
+                                                    <TextBox x:Name="AudTsSdBox" Text="135" Width="80" />
+                                                </StackPanel>
                                                 <TextBlock Grid.Row="2" Text="Qms / Qes:" FontSize="11" VerticalAlignment="Center" />
                                                 <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
                                                     <TextBox x:Name="AudTsQmsBox" Text="4.2" Width="80" Margin="0,0,6,0" />
                                                     <TextBox x:Name="AudTsQesBox" Text="0.48" Width="80" />
                                                 </StackPanel>
-                                                <TextBlock Grid.Row="3" Text="Rub &amp; Buzz DUT:" FontSize="11" VerticalAlignment="Center" />
-                                                <ComboBox Grid.Row="3" Grid.Column="1" x:Name="AudRbDutCombo" SelectedIndex="0" Margin="0,2"
+                                                <TextBlock Grid.Row="3" Text="Added Mass (g) / Box Vb (L):" FontSize="11" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="AudTsMassBox" Text="20" Width="80" Margin="0,0,6,0" />
+                                                    <TextBox x:Name="AudBoxVbBox" Text="22" Width="80" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="4" Text="Port Fb (Hz) / Diam (cm):" FontSize="11" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="AudBoxFbBox" Text="38" Width="80" Margin="0,0,6,0" />
+                                                    <TextBox x:Name="AudBoxPortDiaBox" Text="5.0" Width="80" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="5" Text="Top Chart View:" FontSize="11" VerticalAlignment="Center" />
+                                                <ComboBox Grid.Row="5" Grid.Column="1" x:Name="AudSpkTopViewCombo" SelectedIndex="0" Margin="0,2"
+                                                          SelectionChanged="OnAudSpkParamChanged">
+                                                    <ComboBoxItem Content="|Z(f)| Impedance with Le (Ohm)" />
+                                                    <ComboBoxItem Content="Impedance Phase theta_Z (deg)" />
+                                                    <ComboBoxItem Content="Enclosure SPL (Sealed vs Bass-Reflex)" />
+                                                </ComboBox>
+                                                <TextBlock Grid.Row="6" Text="Rub &amp; Buzz DUT:" FontSize="11" VerticalAlignment="Center" />
+                                                <ComboBox Grid.Row="6" Grid.Column="1" x:Name="AudRbDutCombo" SelectedIndex="0" Margin="0,2"
                                                           SelectionChanged="OnAudSpkParamChanged">
                                                     <ComboBoxItem Content="Buzz — Loose Dustcap / Lead" />
                                                     <ComboBoxItem Content="Clean — Healthy Cubic" />
                                                     <ComboBoxItem Content="Rub — Voice Coil Scrape" />
                                                 </ComboBox>
-                                                <TextBlock Grid.Row="4" Text="" Height="2" />
                                             </Grid>
                                             <Button Content="Run T/S Identify &amp; Rub/Buzz QC" Click="OnRunAudioSpeakerLab" Padding="10,5" Margin="0,5,0,0"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
@@ -2739,6 +2797,9 @@
                                                 <ComboBoxItem Content="Truncation vs TPDF Dither vs Noise Shaping" />
                                                 <ComboBoxItem Content="Dynamic Range Compressor / Limiter" />
                                                 <ComboBoxItem Content="Stereo Goniometer &amp; M/S Phase Correlation" />
+                                                <ComboBoxItem Content="Dunn J-Test Jitter &amp; ASRC (44.1->48k) / Drift" />
+                                                <ComboBoxItem Content="NLMS Adaptive Noise / Echo Canceller (ANC/AEC)" />
+                                                <ComboBoxItem Content="PDM MEMS Mic (CIC4+HB) &amp; I2S Bus-to-Audio" />
                                             </ComboBox>
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
@@ -2746,6 +2807,8 @@
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
                                                     <RowDefinition Height="Auto" />
@@ -2772,8 +2835,22 @@
                                                     <TextBox x:Name="AudCompAttBox" Text="5.0" Width="75" Margin="0,0,6,0" />
                                                     <TextBox x:Name="AudCompRelBox" Text="80.0" Width="85" />
                                                 </StackPanel>
-                                                <TextBlock Grid.Row="4" Text="Stereo Phase Shift (deg):" FontSize="11" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Row="4" Text="Stereo Phase (deg):" FontSize="11" VerticalAlignment="Center" />
                                                 <TextBox Grid.Row="4" Grid.Column="1" x:Name="AudStereoPhaseBox" Text="45" Margin="0,2" />
+                                                <TextBlock Grid.Row="5" Text="Jitter (ps) / Drift (ppm):" FontSize="11" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="5" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="AudJitterPsBox" Text="120" Width="75" Margin="0,0,6,0" />
+                                                    <TextBox x:Name="AudDriftPpmBox" Text="50" Width="85" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="6" Text="NLMS mu / Taps | I2S:" FontSize="11" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="6" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="AudNlmsMuBox" Text="0.35" Width="52" Margin="0,0,4,0" />
+                                                    <TextBox x:Name="AudNlmsTapsBox" Text="32" Width="44" Margin="0,0,4,0" />
+                                                    <ComboBox x:Name="AudI2sFmtCombo" SelectedIndex="0" Width="62">
+                                                        <ComboBoxItem Content="I2S" />
+                                                        <ComboBoxItem Content="Left" />
+                                                    </ComboBox>
+                                                </StackPanel>
                                             </Grid>
                                             <Button Content="Run Digital Audio Lab" Click="OnRunAudioDigitalLab" Padding="10,5" Margin="0,5,0,0"
                                                     Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
