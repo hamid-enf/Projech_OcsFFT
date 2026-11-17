@@ -130,6 +130,7 @@ namespace Enf.OcsFFT.App.Views
 
             Closed += delegate
             {
+                StopControlHilPid();
                 _hwTimer.Stop();
                 DspLabBridge.StimulusPublished -= OnBridgeStimulusPublished;
             };
@@ -465,6 +466,38 @@ namespace Enf.OcsFFT.App.Views
                     CircuitBodeChart.SetParametricData(0, pol.PhaseDeg, pol.MagDb);
                     CircuitBodeLegendText.Text = "■ Nichols Chart (|H| dB vs Phase deg)";
                 }
+                CircuitBodeChart.ZoomExtents();
+                return;
+            }
+
+            if (mode == 4 || mode == 5)
+            {
+                double fMin = Math.Max(1.0, _lastCircuitSpec.CutoffOrResonanceHz / 50.0);
+                double fMax = Math.Min(1e8, Math.Max(200.0, _lastCircuitSpec.CutoffOrResonanceHz * 50.0));
+                bool hasMeas = _hilLastVinSlice != null && _hilLastVoutSlice != null && _hilLastSampleRateHz > 0.0
+                    && HilLiveScopeCheck != null && HilLiveScopeCheck.IsChecked == true;
+                ImpedanceAnalyzerResult imp = AnalogActiveLabEngine.ComputeComplexImpedance(
+                    _lastCircuitSpec, fMin, fMax, 240,
+                    hasMeas ? _hilLastVinSlice : null,
+                    hasMeas ? _hilLastVoutSlice : null,
+                    hasMeas ? _hilLastSampleRateHz : 0.0);
+
+                CircuitBodeChart.SetHorizontalGuides(new double[0], new string[0], new bool[0]);
+                bool showImpPhase = mode == 5;
+                CircuitBodeChart.SetAxisStyle("Frequency (Hz)", showImpPhase ? "Impedance Phase θ_Z (deg)" : "Impedance |Z(f)| (Ω)",
+                    AxisTickStyle.LogDecade, showImpPhase ? AxisTickStyle.Plain : AxisTickStyle.Si);
+
+                var impLogX = new double[imp.FreqHz.Length];
+                for (int i = 0; i < impLogX.Length; i++) impLogX[i] = Math.Log10(imp.FreqHz[i]);
+                CircuitBodeChart.SetParametricData(0, impLogX, showImpPhase ? imp.PhaseDeg : imp.MagOhms);
+
+                if (imp.MeasuredFreqHz.Length >= 2)
+                {
+                    var mLog = new double[imp.MeasuredFreqHz.Length];
+                    for (int i = 0; i < mLog.Length; i++) mLog[i] = Math.Log10(imp.MeasuredFreqHz[i]);
+                    CircuitBodeChart.SetParametricData(2, mLog, showImpPhase ? imp.MeasuredPhaseDeg : imp.MeasuredMagOhms);
+                }
+                CircuitBodeLegendText.Text = imp.Summary;
                 CircuitBodeChart.ZoomExtents();
                 return;
             }
@@ -1094,6 +1127,8 @@ namespace Enf.OcsFFT.App.Views
             }
             else if (_fltCustomB != null && _fltCustomA != null)
             {
+                var unwrappedRad = new double[nPts];
+                double prevRad = 0.0, accum = 0.0;
                 for (int i = 0; i < nPts; i++)
                 {
                     double f = (_fltFs * 0.5) * i / (nPts - 1);
@@ -1103,6 +1138,27 @@ namespace Enf.OcsFFT.App.Views
                     _fltMagFloat[i] = mag;
                     _fltMagQuant[i] = mag;
                     _fltPhaseDeg[i] = ph;
+                    double rad = ph * Math.PI / 180.0;
+                    if (i > 0)
+                    {
+                        double d = rad - prevRad;
+                        while (d > Math.PI) d -= 2.0 * Math.PI;
+                        while (d < -Math.PI) d += 2.0 * Math.PI;
+                        accum += d;
+                    }
+                    else
+                    {
+                        accum = rad;
+                    }
+                    prevRad = rad;
+                    unwrappedRad[i] = accum;
+                }
+                double dw = Math.PI / Math.Max(1, nPts - 1);
+                for (int i = 0; i < nPts; i++)
+                {
+                    int i0 = Math.Max(0, i - 1), i1 = Math.Min(nPts - 1, i + 1);
+                    double dPhi = unwrappedRad[i1] - unwrappedRad[i0];
+                    _fltGroupDelay[i] = -dPhi / ((i1 - i0) * dw);
                 }
                 var imp = new double[128]; imp[0] = 1.0;
                 var stp = new double[128]; for (int i = 0; i < 128; i++) stp[i] = 1.0;
@@ -2168,7 +2224,8 @@ namespace Enf.OcsFFT.App.Views
 
             SbxTimeChart.ClearAll();
             SbxTimeChart.SetParametricData(0, _sbxResult.TimeSeconds, _sbxResult.CleanSignal);
-            SbxTimeChart.SetParametricData(1, _sbxResult.TimeSeconds, _sbxResult.ProcessedSignal);
+            SbxTimeChart.SetParametricData(1, _sbxResult.TimeSeconds, _sbxResult.NoisyAdcSignal);
+            SbxTimeChart.SetParametricData(2, _sbxResult.TimeSeconds, _sbxResult.ProcessedSignal);
             if (_sbxTimeGhostX != null && _sbxTimeGhostY != null)
                 SbxTimeChart.SetParametricData(4, _sbxTimeGhostX, _sbxTimeGhostY);
             SbxTimeChart.ZoomExtents();

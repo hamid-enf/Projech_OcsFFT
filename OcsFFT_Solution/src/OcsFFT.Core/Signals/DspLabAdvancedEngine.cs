@@ -105,6 +105,7 @@ namespace Enf.OcsFFT.Core.Signals
     {
         public double[] TimeSeconds = new double[0];
         public double[] CleanSignal = new double[0];
+        public double[] NoisyAdcSignal = new double[0];
         public double[] ProcessedSignal = new double[0];
         public double[] FreqHz = new double[0];
         public double[] CleanSpectrumDb = new double[0];
@@ -555,6 +556,7 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 TimeSeconds = time,
                 CleanSignal = clean,
+                NoisyAdcSignal = qIn,
                 ProcessedSignal = proc,
                 FreqHz = freqHz,
                 CleanSpectrumDb = cleanSpecDb,

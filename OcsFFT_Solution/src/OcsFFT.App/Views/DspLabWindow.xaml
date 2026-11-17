@@ -61,6 +61,8 @@
                             Padding="8,4" Margin="0,0,5,0" FontSize="11.5" />
                     <Button x:Name="OpenScopeBtn" Content="Open Oscilloscope" Click="OnOpenOscilloscope"
                             Padding="8,4" Margin="0,0,5,0" FontSize="11.5" />
+                    <Button x:Name="ExportPngBtn" Content="Export PNG" Click="OnExportActiveTabPng"
+                            Padding="8,4" Margin="0,0,5,0" FontSize="11.5" />
                     <Button x:Name="ExportReportBtn" Content="Export Report (.html)" Click="OnExportLabReport"
                             Padding="9,4" FontSize="11.5"
                             Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
@@ -283,7 +285,8 @@
                                         <CheckBox x:Name="CircuitCursorsCheck" Content="Cursors A/B" Margin="0,0,8,0" VerticalAlignment="Center"
                                                   Checked="OnCircuitCursorsToggled" Unchecked="OnCircuitCursorsToggled" />
                                         <Button Content="Pin Ghost" Click="OnPinCircuitGhost" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
-                                        <Button Content="Export CSV" Click="OnExportCircuitCsv" Padding="7,2" FontSize="11" Margin="0,0,8,0" />
+                                        <Button Content="Export CSV" Click="OnExportCircuitCsv" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
+                                        <Button Content="PNG" Click="OnExportCircuitTimePng" Padding="7,2" FontSize="11" Margin="0,0,8,0" />
                                         <TextBlock x:Name="CircuitCursorReadout" Text="■ Vin  ■ Vout  ■ Hardware  --- Ghost"
                                                    FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
@@ -306,12 +309,14 @@
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="NETWORK RESPONSE:" FontWeight="SemiBold" FontSize="11.5"
                                                    Foreground="{DynamicResource Brush.Accent}" Margin="4,0,8,0" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="CircuitBodeModeCombo" SelectedIndex="0" Width="210"
+                                        <ComboBox x:Name="CircuitBodeModeCombo" SelectedIndex="0" Width="230"
                                                   SelectionChanged="OnCircuitBodeModeChanged">
                                             <ComboBoxItem Content="Bode Magnitude (dB vs Hz)" />
                                             <ComboBoxItem Content="Bode Phase (deg vs Hz)" />
                                             <ComboBoxItem Content="Nyquist Polar (Im vs Re)" />
                                             <ComboBoxItem Content="Nichols Chart (dB vs Phase)" />
+                                            <ComboBoxItem Content="Impedance |Z(f)| (Ω · ESR/SRF)" />
+                                            <ComboBoxItem Content="Impedance Phase θ_Z(f) (deg)" />
                                         </ComboBox>
                                         <TextBlock x:Name="CircuitBodeLegendText" Text="■ Theory  ■ Hardware Measured  --- Ghost"
                                                    FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="10,0,0,0" VerticalAlignment="Center" />
@@ -341,6 +346,7 @@
                                     <ComboBoxItem Content="A. Op-Amp Active Circuits (GBWP &amp; Slew)" />
                                     <ComboBoxItem Content="B. Diode / Zener / LED I-V Curve Tracer" />
                                     <ComboBoxItem Content="C. PWM-to-Analog DAC (STM32 Hardware)" />
+                                    <ComboBoxItem Content="D. BJT / MOSFET Curve Tracer + Load Line" />
                                 </ComboBox>
                             </GroupBox>
 
@@ -398,8 +404,16 @@
                                         <TextBox Grid.Row="3" Grid.Column="1" x:Name="ActGbwpBox" Text="1M" Margin="0,2" />
                                         <TextBlock Grid.Row="4" Grid.Column="0" Text="Slew Rate (V/µs):" VerticalAlignment="Center" Margin="0,2" />
                                         <TextBox Grid.Row="4" Grid.Column="1" x:Name="ActSlewBox" Text="0.5" Margin="0,2" />
-                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Rails ±V (V):" VerticalAlignment="Center" Margin="0,2" />
-                                        <TextBox Grid.Row="5" Grid.Column="1" x:Name="ActRailBox" Text="3.3" Margin="0,2" />
+                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Rails ±V / Hyst (V):" VerticalAlignment="Center" Margin="0,2" />
+                                        <Grid Grid.Row="5" Grid.Column="1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="6" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Grid.Column="0" x:Name="ActRailBox" Text="3.3" Margin="0,2" />
+                                            <TextBox Grid.Column="2" x:Name="ActHystBox" Text="0.25" Margin="0,2" />
+                                        </Grid>
                                         <TextBlock Grid.Row="6" Grid.Column="0" Text="Input Wave:" VerticalAlignment="Center" Margin="0,2" />
                                         <ComboBox Grid.Row="6" Grid.Column="1" x:Name="ActStimCombo" SelectedIndex="0" Margin="0,2">
                                             <ComboBoxItem Content="Sine Tone" />
@@ -517,6 +531,53 @@
                                 </StackPanel>
                             </GroupBox>
 
+                            <!-- Sub-panel D: BJT / MOSFET Curve Tracer -->
+                            <GroupBox x:Name="ActTransistorGroup" Header="BJT / MOSFET FAMILY CURVE TRACER + LOAD LINE" Visibility="Collapsed">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="125" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Transistor DUT:" VerticalAlignment="Center" Margin="0,2" />
+                                        <ComboBox Grid.Row="0" Grid.Column="1" x:Name="ActTrKindCombo" SelectedIndex="0" Margin="0,2"
+                                                  SelectionChanged="OnActTransistorKindChanged">
+                                            <ComboBoxItem Content="NPN BJT (2N2222, β≈160)" />
+                                            <ComboBoxItem Content="NPN BJT (2N3904, β≈210)" />
+                                            <ComboBoxItem Content="NMOS (2N7000, Vth≈1.8V)" />
+                                            <ComboBoxItem Content="Power Logic NMOS (Vth≈1.4V)" />
+                                        </ComboBox>
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Vcc (V) / RL (Ω):" VerticalAlignment="Center" Margin="0,2" />
+                                        <Grid Grid.Row="1" Grid.Column="1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="6" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Grid.Column="0" x:Name="ActTrVccBox" Text="10.0" Margin="0,2" />
+                                            <TextBox Grid.Column="2" x:Name="ActTrRloadBox" Text="470" Margin="0,2" />
+                                        </Grid>
+                                        <TextBlock Grid.Row="2" Grid.Column="0" x:Name="ActTrStepLabel" Text="Ib Min/Max (µA):" VerticalAlignment="Center" Margin="0,2" />
+                                        <Grid Grid.Row="2" Grid.Column="1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="6" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Grid.Column="0" x:Name="ActTrStepMinBox" Text="10" Margin="0,2" />
+                                            <TextBox Grid.Column="2" x:Name="ActTrStepMaxBox" Text="50" Margin="0,2" />
+                                        </Grid>
+                                    </Grid>
+                                    <Button Content="Trace Family Curves + Q-Point" Click="OnRunActiveLab" Padding="9,5" Margin="0,6,0,0"
+                                            Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </GroupBox>
+
                             <GroupBox Header="ACTIVE / NONLINEAR / PWM METRICS">
                                 <TextBox x:Name="ActMetricsBox" IsReadOnly="True" TextWrapping="Wrap"
                                          FontFamily="Consolas" FontSize="11.5" Height="220"
@@ -547,7 +608,8 @@
                                         <CheckBox x:Name="ActCursorsCheck" Content="Cursors A/B" Margin="0,0,8,0" VerticalAlignment="Center"
                                                   Checked="OnActCursorsToggled" Unchecked="OnActCursorsToggled" />
                                         <Button Content="Pin Ghost" Click="OnPinActGhost" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
-                                        <Button Content="Export CSV" Click="OnExportActCsv" Padding="7,2" FontSize="11" Margin="0,0,8,0" />
+                                        <Button Content="Export CSV" Click="OnExportActCsv" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
+                                        <Button Content="PNG" Click="OnExportActPng" Padding="7,2" FontSize="11" Margin="0,0,8,0" />
                                         <TextBlock x:Name="ActCursorReadout" Text="■ Input  ■ Ideal  ■ Real  --- Ghost"
                                                    FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
@@ -725,8 +787,59 @@
 
                             <GroupBox Header="STABILITY MARGINS &amp; STEP METRICS (s vs z)">
                                 <TextBox x:Name="CtrlMetricsBox" IsReadOnly="True" TextWrapping="Wrap"
-                                         FontFamily="Consolas" FontSize="11.5" Height="175"
+                                         FontFamily="Consolas" FontSize="11.5" Height="155"
                                          VerticalScrollBarVisibility="Auto" BorderThickness="0" />
+                            </GroupBox>
+
+                            <GroupBox Header="HARDWARE-IN-THE-LOOP STM32 PID (SCOPE + DAC)">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="125" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Setpoint / Vref (V):" VerticalAlignment="Center" Margin="0,2" />
+                                        <Grid Grid.Row="0" Grid.Column="1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="6" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Grid.Column="0" x:Name="CtrlHilSetpointBox" Text="1.65" Margin="0,2" />
+                                            <TextBox Grid.Column="2" x:Name="CtrlHilVrefBox" Text="3.30" Margin="0,2" />
+                                        </Grid>
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Loop dt (ms):" VerticalAlignment="Center" Margin="0,2" />
+                                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="CtrlHilDtBox" Text="25" Margin="0,2" />
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="DAC Ch / Scope Ch:" VerticalAlignment="Center" Margin="0,2" />
+                                        <Grid Grid.Row="2" Grid.Column="1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="6" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox Grid.Column="0" x:Name="CtrlHilDacCombo" SelectedIndex="0" Margin="0,2">
+                                                <ComboBoxItem Content="DAC 0 (CH1)" />
+                                                <ComboBoxItem Content="DAC 1 (CH2)" />
+                                            </ComboBox>
+                                            <ComboBox Grid.Column="2" x:Name="CtrlHilScopeCombo" SelectedIndex="0" Margin="0,2">
+                                                <ComboBoxItem Content="Scope CH1" />
+                                                <ComboBoxItem Content="Scope CH2" />
+                                            </ComboBox>
+                                        </Grid>
+                                    </Grid>
+                                    <WrapPanel Margin="0,5,0,2">
+                                        <Button x:Name="CtrlHilToggleBtn" Content="Start HIL PID" Click="OnToggleControlHilPid" Padding="9,5" Margin="0,0,6,0"
+                                                Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        <Button Content="Step +0.5V" Click="OnStepControlHilSetpoint" Padding="9,5" />
+                                    </WrapPanel>
+                                    <TextBlock x:Name="CtrlHilStatusText" Text="HIL PID: Idle (connect DAC→Plant→Scope CH)"
+                                               FontSize="10.5" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
+                                </StackPanel>
                             </GroupBox>
                         </StackPanel>
                     </ScrollViewer>
@@ -757,15 +870,20 @@
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="STEP RESPONSE (CONT vs ZOH)" FontWeight="SemiBold" FontSize="11"
                                                    Foreground="{DynamicResource Brush.Accent}" Margin="4,0,6,0" VerticalAlignment="Center" />
-                                        <CheckBox x:Name="CtrlStepCursorsCheck" Content="Cursors" VerticalAlignment="Center"
+                                        <CheckBox x:Name="CtrlShowUCheck" Content="u(t)" IsChecked="True" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                  Checked="OnCtrlLayerChanged" Unchecked="OnCtrlLayerChanged" />
+                                        <CheckBox x:Name="CtrlStepCursorsCheck" Content="Cursors" Margin="0,0,6,0" VerticalAlignment="Center"
                                                   Checked="OnCtrlCursorsToggled" Unchecked="OnCtrlCursorsToggled" />
+                                        <Button Content="PNG" Click="OnExportCtrlPng" Padding="6,1" FontSize="10.5" Margin="0,0,6,0" />
+                                        <TextBlock x:Name="CtrlStepCursorReadout" Text="" FontSize="10.5" FontFamily="Consolas"
+                                                   Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DockPanel>
                                 <charting:SimpleLineChart x:Name="CtrlStepChart" Grid.Row="1" />
                             </Grid>
                         </Border>
 
-                        <!-- Bode Margins -->
+                        <!-- Bode Margins / Phase / Nichols -->
                         <Border Grid.Row="0" Grid.Column="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
                                 BorderThickness="1" CornerRadius="4" Padding="6">
                             <Grid>
@@ -775,8 +893,16 @@
                                 </Grid.RowDefinitions>
                                 <DockPanel Grid.Row="0" Margin="0,0,0,4">
                                     <charting:ZoomToolbar x:Name="CtrlBodeZoom" DockPanel.Dock="Right" />
-                                    <TextBlock Text="BODE (OPEN L(jω) vs CLOSED T(jω))" FontWeight="SemiBold" FontSize="11"
-                                               Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="FREQ:" FontWeight="SemiBold" FontSize="11"
+                                                   Foreground="{DynamicResource Brush.Accent}" Margin="4,0,6,0" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="CtrlFreqViewCombo" SelectedIndex="0" Width="185" FontSize="11"
+                                                  SelectionChanged="OnCtrlFreqViewChanged">
+                                            <ComboBoxItem Content="Bode Mag |L|,|T| (dB)" />
+                                            <ComboBoxItem Content="Bode Phase ∠L(jω) (deg)" />
+                                            <ComboBoxItem Content="Nichols (|L| dB vs ∠L)" />
+                                        </ComboBox>
+                                    </StackPanel>
                                 </DockPanel>
                                 <charting:SimpleLineChart x:Name="CtrlBodeChart" Grid.Row="1" />
                             </Grid>
@@ -811,7 +937,7 @@
                                 </Grid.RowDefinitions>
                                 <DockPanel Grid.Row="0" Margin="0,0,0,4">
                                     <charting:ZoomToolbar x:Name="CtrlRootZoom" DockPanel.Dock="Right" />
-                                    <TextBlock Text="ROOT LOCUS (s-PLANE: ■ Branches  ■ CL Poles  ■ OL Poles)" FontWeight="SemiBold" FontSize="11"
+                                    <TextBlock Text="ROOT LOCUS (s-PLANE: ■ Branches  ■ CL Poles  ■ OL Poles  ■ OL Zeros  --- ζ Rays)" FontWeight="SemiBold" FontSize="11"
                                                Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
                                 </DockPanel>
                                 <charting:SimpleLineChart x:Name="CtrlRootLocusChart" Grid.Row="1" />
@@ -1027,7 +1153,8 @@
                                         <CheckBox x:Name="FltCursorsCheck" Content="Cursors A/B" Margin="0,0,6,0" VerticalAlignment="Center"
                                                   Checked="OnFilterCursorsToggled" Unchecked="OnFilterCursorsToggled" />
                                         <Button Content="Pin Ghost" Click="OnPinFilterGhost" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
-                                        <Button Content="Export CSV" Click="OnExportFilterCsv" Padding="7,2" FontSize="11" Margin="0,0,8,0" />
+                                        <Button Content="Export CSV" Click="OnExportFilterCsv" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
+                                        <Button Content="PNG" Click="OnExportFilterPng" Padding="7,2" FontSize="11" Margin="0,0,8,0" />
                                         <TextBlock x:Name="FltCursorReadout" Text="■ Float64  ■ Quantized  ■ Spec Mask  --- Ghost"
                                                    FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
@@ -1223,7 +1350,10 @@
                                                   Checked="OnVfyLayerToggle" Unchecked="OnVfyLayerToggle" />
                                         <CheckBox x:Name="VfyCursorsCheck" Content="Cursors" Margin="0,0,6,0"
                                                   Checked="OnVfyCursorsToggled" Unchecked="OnVfyCursorsToggled" />
-                                        <Button Content="Export CSV" Click="OnExportVfyCsv" Padding="7,2" FontSize="11" />
+                                        <Button Content="Export CSV" Click="OnExportVfyCsv" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
+                                        <Button Content="PNG" Click="OnExportVfyPng" Padding="7,2" FontSize="11" Margin="0,0,8,0" />
+                                        <TextBlock x:Name="VfyCursorReadout" Text="" FontSize="11" FontFamily="Consolas"
+                                                   Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DockPanel>
                                 <charting:SimpleLineChart x:Name="VfyTimeChart" Grid.Row="1" />
@@ -1749,6 +1879,114 @@
                             </Border>
                         </Grid>
                     </TabItem>
+
+                    <!-- Sub-Tab 6E: Complete DDC Receiver Chain -->
+                    <TabItem Header="E. DDC Chain (NCO + CIC + HB)">
+                        <Grid Margin="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="385" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                                <StackPanel>
+                                    <GroupBox Header="DIGITAL DOWN-CONVERTER (RF/IF → BASEBAND IQ)">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="150" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Grid.Row="0" Grid.Column="0" Text="ADC Fs_in (Hz):" VerticalAlignment="Center" Margin="0,2" />
+                                                <TextBox Grid.Row="0" Grid.Column="1" x:Name="DdcFsBox" Text="10000000" Margin="0,2" />
+                                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Desired RF Tone (Hz):" VerticalAlignment="Center" Margin="0,2" />
+                                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="DdcToneBox" Text="2490000" Margin="0,2" />
+                                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Blocker / Interferer (Hz):" VerticalAlignment="Center" Margin="0,2" />
+                                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="DdcInterfBox" Text="3250000" Margin="0,2" />
+                                                <TextBlock Grid.Row="3" Grid.Column="0" Text="NCO Tuning Freq (Hz):" VerticalAlignment="Center" Margin="0,2" />
+                                                <TextBox Grid.Row="3" Grid.Column="1" x:Name="DdcNcoBox" Text="2450000" Margin="0,2" />
+                                                <TextBlock Grid.Row="4" Grid.Column="0" Text="NCO LUT Addr Bits (P):" VerticalAlignment="Center" Margin="0,2" />
+                                                <TextBox Grid.Row="4" Grid.Column="1" x:Name="DdcLutBitsBox" Text="10" Margin="0,2" />
+                                                <TextBlock Grid.Row="5" Grid.Column="0" Text="CIC Stages (N):" VerticalAlignment="Center" Margin="0,2" />
+                                                <TextBox Grid.Row="5" Grid.Column="1" x:Name="DdcCicNBox" Text="3" Margin="0,2" />
+                                                <TextBlock Grid.Row="6" Grid.Column="0" Text="CIC Decimation (R):" VerticalAlignment="Center" Margin="0,2" />
+                                                <TextBox Grid.Row="6" Grid.Column="1" x:Name="DdcCicRBox" Text="16" Margin="0,2" />
+                                                <TextBlock Grid.Row="7" Grid.Column="0" Text="Comp FIR Taps:" VerticalAlignment="Center" Margin="0,2" />
+                                                <TextBox Grid.Row="7" Grid.Column="1" x:Name="DdcCompTapsBox" Text="21" Margin="0,2" />
+                                                <TextBlock Grid.Row="8" Grid.Column="0" Text="Halfband Order:" VerticalAlignment="Center" Margin="0,2" />
+                                                <TextBox Grid.Row="8" Grid.Column="1" x:Name="DdcHbOrderBox" Text="18" Margin="0,2" />
+                                            </Grid>
+                                            <Button Content="Simulate Full DDC Chain" Click="OnSimulateDdcChain" Padding="9,5" Margin="0,6,0,0"
+                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                    </GroupBox>
+
+                                    <GroupBox Header="DDC STAGE-BY-STAGE METRICS">
+                                        <TextBox x:Name="DdcSummaryBox" IsReadOnly="True" TextWrapping="Wrap"
+                                                 FontFamily="Consolas" FontSize="11.5" Height="230"
+                                                 VerticalScrollBarVisibility="Auto" BorderThickness="0" />
+                                    </GroupBox>
+                                </StackPanel>
+                            </ScrollViewer>
+
+                            <Grid Grid.Column="1">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                                        BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <charting:ZoomToolbar x:Name="DdcSpecZoom" DockPanel.Dock="Right" />
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="DDC SPECTRUM:" FontWeight="SemiBold" FontSize="11.5"
+                                                           Foreground="{DynamicResource Brush.Accent}" Margin="4,0,8,0" VerticalAlignment="Center" />
+                                                <ComboBox x:Name="DdcSpecViewCombo" SelectedIndex="0" Width="250"
+                                                          SelectionChanged="OnDdcSpecViewChanged">
+                                                    <ComboBoxItem Content="Baseband Complex IQ Spectrum (±fs_out/2)" />
+                                                    <ComboBoxItem Content="RF / IF Input Spectrum (0..fs_in/2)" />
+                                                </ComboBox>
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <charting:SimpleLineChart x:Name="DdcSpecChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                                <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                                <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                                        BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <charting:ZoomToolbar x:Name="DdcTimeZoom" DockPanel.Dock="Right" />
+                                            <TextBlock Text="DECIMATED BASEBAND TIME DOMAIN (■ I(t)  ■ Q(t))"
+                                                       FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" />
+                                        </DockPanel>
+                                        <charting:SimpleLineChart x:Name="DdcTimeChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </TabItem>
                 </TabControl>
             </TabItem>
 
@@ -1839,8 +2077,9 @@
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="TIME: ANALOG vs SAMPLED vs ZOH vs RECONSTRUCTED" FontWeight="SemiBold" FontSize="11.5"
                                                    Foreground="{DynamicResource Brush.Accent}" Margin="4,0,8,0" VerticalAlignment="Center" />
-                                        <CheckBox x:Name="MixCursorsCheck" Content="Cursors A/B" Margin="0,0,8,0" VerticalAlignment="Center"
+                                        <CheckBox x:Name="MixCursorsCheck" Content="Cursors A/B" Margin="0,0,6,0" VerticalAlignment="Center"
                                                   Checked="OnMixCursorsToggled" Unchecked="OnMixCursorsToggled" />
+                                        <Button Content="PNG" Click="OnExportMixedPng" Padding="6,2" FontSize="10.5" Margin="0,0,8,0" />
                                         <TextBlock x:Name="MixCursorReadout" Text="■ Analog  ■ ZOH  ■ Recon  ● Samples"
                                                    FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
@@ -1883,6 +2122,7 @@
                     <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
                         <StackPanel>
                             <GroupBox Header="END-TO-END DSP CHAIN PARAMETERS">
+                                <StackPanel>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="135" />
@@ -1945,6 +2185,12 @@
                                     <CheckBox Grid.Row="10" Grid.Column="0" Grid.ColumnSpan="2" x:Name="SbxSaturateCheck"
                                               Content="Saturate Fixed-Point Output (vs Wrap)" IsChecked="True" Margin="0,2,0,4" />
                                 </Grid>
+                                <TextBlock Text="Live Tune (f1 Hz / AWGN / ADC Bits):" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}" Margin="0,3,0,0" />
+                                <Slider x:Name="SbxF1Slider" Minimum="200" Maximum="20000" Value="2500" ValueChanged="OnSbxSliderChanged" />
+                                <Slider x:Name="SbxNoiseSlider" Minimum="0.0" Maximum="0.20" Value="0.002" ValueChanged="OnSbxSliderChanged" />
+                                <Slider x:Name="SbxAdcBitsSlider" Minimum="4" Maximum="16" Value="12" ValueChanged="OnSbxSliderChanged" />
+                                <CheckBox x:Name="SbxAutoLiveCheck" Content="Auto-recompute on slider drag" IsChecked="True" FontSize="11" Margin="0,2,0,0" />
+                                </StackPanel>
                             </GroupBox>
 
                             <Button Content="Run End-to-End DSP Pipeline" Click="OnRunSandboxPipeline" Padding="10,6" Margin="0,0,0,8"
@@ -1980,7 +2226,8 @@
                                         <CheckBox x:Name="SbxCursorsCheck" Content="Cursors A/B" Margin="0,0,6,0" VerticalAlignment="Center"
                                                   Checked="OnSbxCursorsToggled" Unchecked="OnSbxCursorsToggled" />
                                         <Button Content="Pin Ghost" Click="OnPinSbxGhost" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
-                                        <Button Content="Export CSV" Click="OnExportSbxCsv" Padding="7,2" FontSize="11" Margin="0,0,8,0" />
+                                        <Button Content="Export CSV" Click="OnExportSbxCsv" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
+                                        <Button Content="PNG" Click="OnExportSbxPng" Padding="7,2" FontSize="11" Margin="0,0,8,0" />
                                         <TextBlock x:Name="SbxCursorReadout" Text="■ Ideal  ■ Noisy+ADC  ■ Output  --- Ghost"
                                                    FontSize="11" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" VerticalAlignment="Center" />
                                     </StackPanel>
@@ -2003,13 +2250,27 @@
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <TextBlock Text="BOTTOM VIEW:" FontWeight="SemiBold" FontSize="11.5"
                                                    Foreground="{DynamicResource Brush.Accent}" Margin="4,0,8,0" VerticalAlignment="Center" />
-                                        <ComboBox x:Name="SbxBottomModeCombo" SelectedIndex="0" Width="240"
+                                        <ComboBox x:Name="SbxBottomModeCombo" SelectedIndex="0" Width="230"
                                                   SelectionChanged="OnSbxBottomModeChanged">
                                             <ComboBoxItem Content="FFT Spectrum (dBFS vs Hz)" />
                                             <ComboBoxItem Content="STFT Time-Frequency Waterfall (Heatmap)" />
                                         </ComboBox>
+                                        <TextBlock Text="NFFT:" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="8,0,3,0" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="SbxStftNfftCombo" SelectedIndex="1" Width="62" FontSize="11"
+                                                  SelectionChanged="OnSbxStftParamChanged">
+                                            <ComboBoxItem Content="128" />
+                                            <ComboBoxItem Content="256" />
+                                            <ComboBoxItem Content="512" />
+                                        </ComboBox>
+                                        <TextBlock Text="Hop:" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" Margin="6,0,3,0" VerticalAlignment="Center" />
+                                        <ComboBox x:Name="SbxStftHopCombo" SelectedIndex="1" Width="58" FontSize="11"
+                                                  SelectionChanged="OnSbxStftParamChanged">
+                                            <ComboBoxItem Content="32" />
+                                            <ComboBoxItem Content="64" />
+                                            <ComboBoxItem Content="128" />
+                                        </ComboBox>
                                         <TextBlock Text="■ Input  ■ Output  --- Ghost" FontSize="11"
-                                                   Foreground="{DynamicResource Brush.TextDim}" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                                   Foreground="{DynamicResource Brush.TextDim}" Margin="8,0,0,0" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DockPanel>
                                 <Grid Grid.Row="1">

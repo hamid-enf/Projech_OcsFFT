@@ -195,6 +195,41 @@ namespace Enf.OcsFFT.Core.Signals
         public int Bins;
     }
 
+    public sealed class DdcChainConfig
+    {
+        public double FsInHz = 10000000.0;
+        public double CarrierPlusToneHz = 2490000.0;
+        public double InterfererHz = 3250000.0;
+        public double NcoFreqHz = 2450000.0;
+        public int NcoLutBits = 10;
+        public int CicStagesN = 3;
+        public int CicRateR = 16;
+        public int CompFirTaps = 21;
+        public int HalfbandOrder = 18;
+        public int SampleCount = 4096;
+    }
+
+    public sealed class DdcChainResult
+    {
+        public double FsInHz;
+        public double OutputSampleRateHz;
+        public int TotalDecimation;
+        public double[] InputFreqHz = new double[0];
+        public double[] InputSpecDb = new double[0];
+        public double[] OutputFreqHz = new double[0];
+        public double[] OutputSpecDb = new double[0];
+        public double[] OutputTimeS = new double[0];
+        public double[] OutputI = new double[0];
+        public double[] OutputQ = new double[0];
+        public double BasebandToneMeasuredHz;
+        public double BasebandPeakDb;
+        public double InterfererRejectionDb;
+        public double BasebandSnrDb;
+        public CicDesignResult CicInfo;
+        public HalfbandFirResult HalfbandInfo;
+        public string Summary = string.Empty;
+    }
+
     public static class FpgaMixedSignalEngine
     {
         public static CicDesignResult DesignCicAndCompensation(CicDesignConfig cfg)
@@ -1147,6 +1182,228 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                 }
             }
+        }
+
+        public static DdcChainResult SimulateDdcChain(DdcChainConfig cfg)
+        {
+            if (cfg == null) throw new ArgumentNullException("cfg");
+
+            double fsIn = Math.Max(10000.0, cfg.FsInHz);
+            int rCic = Math.Max(2, Math.Min(64, cfg.CicRateR));
+            int nCic = Math.Max(1, Math.Min(6, cfg.CicStagesN));
+            int totalDecim = rCic * 2;
+            int minSamples = totalDecim * 64;
+            int nIn = NextPow2(Math.Max(minSamples, Math.Min(32768, cfg.SampleCount)));
+
+            double fTone = Math.Max(10.0, Math.Min(fsIn * 0.48, cfg.CarrierPlusToneHz));
+            double fInterf = Math.Max(10.0, Math.Min(fsIn * 0.48, cfg.InterfererHz));
+            double fNco = Math.Max(10.0, Math.Min(fsIn * 0.48, cfg.NcoFreqHz));
+            int lutBits = Math.Max(4, Math.Min(16, cfg.NcoLutBits));
+            long lutSize = 1L << lutBits;
+
+            // 1. RF/IF input signal (desired tone + strong out-of-band interferer)
+            var rf = new double[nIn];
+            var iMix = new double[nIn];
+            var qMix = new double[nIn];
+            const int accBits = 28;
+            double accScale = Math.Pow(2.0, accBits);
+            long accMask = (1L << accBits) - 1L;
+            long pinc = Math.Max(1L, (long)Math.Round(fNco * accScale / fsIn));
+            int truncShift = accBits - lutBits;
+            long phaseAcc = 0;
+
+            for (int n = 0; n < nIn; n++)
+            {
+                double t = n / fsIn;
+                double x = 0.65 * Math.Cos(2.0 * Math.PI * fTone * t)
+                         + 0.35 * Math.Cos(2.0 * Math.PI * fInterf * t);
+                rf[n] = x;
+
+                // 2. Quantized NCO + Complex Mixer (downconvert by -fNco)
+                long lutAddr = (phaseAcc >> truncShift) & (lutSize - 1);
+                double theta = 2.0 * Math.PI * lutAddr / lutSize;
+                iMix[n] = 2.0 * x * Math.Cos(theta);
+                qMix[n] = -2.0 * x * Math.Sin(theta);
+                phaseAcc = (phaseAcc + pinc) & accMask;
+            }
+
+            // Input RF spectrum (0 .. fsIn/2)
+            double[] inSpecDb = ComputeMagSpectrumDb(rf, fsIn);
+            var inFreq = new double[inSpecDb.Length];
+            for (int k = 0; k < inFreq.Length; k++)
+                inFreq[k] = k * fsIn / nIn;
+
+            // 3. CIC Decimator (rate R)
+            double[] iCic = RunCicDecimatorReal(iMix, nCic, rCic);
+            double[] qCic = RunCicDecimatorReal(qMix, nCic, rCic);
+
+            // 4. Compensation FIR at fsIn / R
+            double fsMid = fsIn / rCic;
+            double expectedBb = Math.Abs(fTone - fNco);
+            double passEdge = Math.Max(fsMid * 0.08, Math.Min(fsMid * 0.35, expectedBb * 1.4));
+            CicDesignResult cicInfo = DesignCicAndCompensation(new CicDesignConfig
+            {
+                StagesN = nCic,
+                RateChangeR = rCic,
+                DifferentialDelayM = 1,
+                InputBits = 16,
+                SampleRateHz = fsIn,
+                PassbandEdgeHz = passEdge,
+                CompFirTaps = Math.Max(7, Math.Min(63, cfg.CompFirTaps | 1))
+            });
+            double[] iComp = ApplyFirCausal(iCic, cicInfo.CompFirTaps);
+            double[] qComp = ApplyFirCausal(qCic, cicInfo.CompFirTaps);
+
+            // 5. Halfband FIR + Decimate by 2 -> fsOut = fsIn / (2 * R)
+            HalfbandFirResult hbInfo = DesignHalfbandFir(Math.Max(6, cfg.HalfbandOrder), WindowKind.Kaiser);
+            double[] iHb = ApplyFirCausal(iComp, hbInfo.Taps);
+            double[] qHb = ApplyFirCausal(qComp, hbInfo.Taps);
+
+            int nOut = iHb.Length / 2;
+            double fsOut = fsIn / totalDecim;
+            var outT = new double[nOut];
+            var outI = new double[nOut];
+            var outQ = new double[nOut];
+            for (int m = 0; m < nOut; m++)
+            {
+                outT[m] = m / fsOut;
+                outI[m] = iHb[m * 2];
+                outQ[m] = qHb[m * 2];
+            }
+
+            // 6. Complex Baseband Spectrum (fftshifted across [-fsOut/2, +fsOut/2))
+            int skip = Math.Min(nOut / 4, 16);
+            int fftLen = NextPow2(Math.Max(32, nOut - skip));
+            if (fftLen > nOut) fftLen = NextPow2(nOut) / 2;
+            fftLen = Math.Max(32, fftLen);
+            int start = Math.Max(0, nOut - fftLen);
+            int avail = Math.Min(fftLen, nOut - start);
+
+            var cRe = new double[fftLen];
+            var cIm = new double[fftLen];
+            double wSum = 0.0;
+            for (int i = 0; i < avail; i++)
+            {
+                double w = avail > 1 ? (0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / (avail - 1))) : 1.0;
+                cRe[i] = outI[start + i] * w;
+                cIm[i] = outQ[start + i] * w;
+                wSum += w;
+            }
+            FftInPlace(cRe, cIm);
+
+            var outFreq = new double[fftLen];
+            var outSpecDb = new double[fftLen];
+            int half = fftLen / 2;
+            double peakPow = 0.0;
+            int peakShiftIdx = half;
+            var shiftedPow = new double[fftLen];
+
+            for (int i = 0; i < fftLen; i++)
+            {
+                int rawBin = (i + half) % fftLen;
+                int signedBin = i - half;
+                outFreq[i] = signedBin * fsOut / fftLen;
+                double mag = Math.Sqrt(cRe[rawBin] * cRe[rawBin] + cIm[rawBin] * cIm[rawBin]) / Math.Max(1.0, wSum);
+                double p = mag * mag;
+                shiftedPow[i] = p;
+                outSpecDb[i] = 20.0 * Math.Log10(Math.Max(1e-8, mag));
+                if (p > peakPow)
+                {
+                    peakPow = p;
+                    peakShiftIdx = i;
+                }
+            }
+
+            double sigPow = 0.0, noisePow = 1e-18;
+            for (int i = 0; i < fftLen; i++)
+            {
+                if (Math.Abs(i - peakShiftIdx) <= 2) sigPow += shiftedPow[i];
+                else noisePow += shiftedPow[i];
+            }
+
+            double bbFreq = outFreq[peakShiftIdx];
+            double bbPeakDb = outSpecDb[peakShiftIdx];
+            double bbSnr = 10.0 * Math.Log10(Math.Max(1e-18, sigPow) / noisePow);
+
+            // Estimate interferer attenuation: input interferer ~ -9 dBFS (0.35 amp) vs residual spur floor
+            double interfInDb = 20.0 * Math.Log10(0.35);
+            double maxNonSigDb = -160.0;
+            for (int i = 0; i < fftLen; i++)
+            {
+                if (Math.Abs(i - peakShiftIdx) > 3 && outSpecDb[i] > maxNonSigDb)
+                    maxNonSigDb = outSpecDb[i];
+            }
+            double rejDb = Math.Max(0.0, interfInDb - maxNonSigDb);
+
+            return new DdcChainResult
+            {
+                FsInHz = fsIn,
+                OutputSampleRateHz = fsOut,
+                TotalDecimation = totalDecim,
+                InputFreqHz = inFreq,
+                InputSpecDb = inSpecDb,
+                OutputFreqHz = outFreq,
+                OutputSpecDb = outSpecDb,
+                OutputTimeS = outT,
+                OutputI = outI,
+                OutputQ = outQ,
+                BasebandToneMeasuredHz = bbFreq,
+                BasebandPeakDb = bbPeakDb,
+                InterfererRejectionDb = rejDb,
+                BasebandSnrDb = bbSnr,
+                CicInfo = cicInfo,
+                HalfbandInfo = hbInfo,
+                Summary = string.Format(CultureInfo.InvariantCulture,
+                    "DDC x{0} ({1:F2} MSps -> {2:F2} kSps) | BB Tone={3:F1} kHz ({4:F1} dBFS) | Interferer Rej={5:F1} dB | BB SNR={6:F1} dB",
+                    totalDecim, fsIn / 1e6, fsOut / 1e3, bbFreq / 1e3, bbPeakDb, rejDb, bbSnr)
+            };
+        }
+
+        private static double[] RunCicDecimatorReal(double[] x, int stages, int rateR)
+        {
+            var integ = new double[stages];
+            var combDelay = new double[stages];
+            int outLen = x.Length / rateR;
+            var y = new double[outLen];
+            double invGain = 1.0 / Math.Pow(rateR, stages);
+
+            int outIdx = 0;
+            for (int n = 0; n < x.Length; n++)
+            {
+                double v = x[n];
+                for (int s = 0; s < stages; s++)
+                {
+                    integ[s] += v;
+                    v = integ[s];
+                }
+
+                if ((n % rateR) == rateR - 1 && outIdx < outLen)
+                {
+                    double c = v;
+                    for (int s = 0; s < stages; s++)
+                    {
+                        double diff = c - combDelay[s];
+                        combDelay[s] = c;
+                        c = diff;
+                    }
+                    y[outIdx++] = c * invGain;
+                }
+            }
+            return y;
+        }
+
+        private static double[] ApplyFirCausal(double[] x, double[] taps)
+        {
+            var y = new double[x.Length];
+            for (int n = 0; n < x.Length; n++)
+            {
+                double acc = 0.0;
+                int limit = Math.Min(taps.Length, n + 1);
+                for (int k = 0; k < limit; k++)
+                    acc += taps[k] * x[n - k];
+                y[n] = acc;
+            }
+            return y;
         }
     }
 }

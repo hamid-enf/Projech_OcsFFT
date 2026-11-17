@@ -397,6 +397,29 @@ namespace Enf.OcsFFT.Core
                 && mixRes.IsAliased && Math.Abs(mixRes.AliasedFreqHz - 3500.0) < 1.0
                 && hist.BinCenters.Length == 25 && stft.Bins == 64 && stft.Frames > 1,
                 "Complete Lab: IIR DF-I/DF-II/TDF-II, Aliasing (6.5k@10k->3.5k), Error Histogram & STFT Waterfall");
+
+            // 5. BJT/MOSFET Curve Tracer, Complex Impedance Analyzer, Full DDC Receiver Chain & Schmitt Hysteresis
+            TransistorCurveTraceResult bjt = AnalogActiveLabEngine.SimulateTransistorCurves(TransistorKind.NpnBjt2N2222, 10.0, 470.0, 10.0, 50.0, 100);
+            TransistorCurveTraceResult mos = AnalogActiveLabEngine.SimulateTransistorCurves(TransistorKind.Nmos2N7000, 10.0, 470.0, 2.2, 4.2, 100);
+            SelfTest.Check(!bjt.IsMosfet && bjt.CurvesMa.Length == 5 && bjt.QPointV > 0.5 && bjt.QPointV < 10.0 && bjt.QPointIMa > 0.5
+                && mos.IsMosfet && mos.GainMetric > 1.0 && mos.QPointV > 0.2 && mos.QPointV < 10.0,
+                "Complete Lab: BJT 2N2222 & NMOS 2N7000 Curve Tracer + DC Load Line Q-Point");
+
+            CircuitSpec rlcSpec = CircuitLabEngine.Describe(CircuitTopology.RlcSeries, CircuitOutputNode.Primary, 12.0, 10e-3, 100e-9);
+            ImpedanceAnalyzerResult impRes = AnalogActiveLabEngine.ComputeComplexImpedance(rlcSpec, 500.0, 50000.0, 200);
+            SelfTest.Check(Math.Abs(impRes.EsrOhms - 12.0) < 1.5
+                && !double.IsNaN(impRes.SrfHz) && Math.Abs(impRes.SrfHz - rlcSpec.CutoffOrResonanceHz) < rlcSpec.CutoffOrResonanceHz * 0.12,
+                "Complete Lab: Complex Impedance |Z(f)| extracts ESR & Series Resonant Frequency");
+
+            DdcChainResult ddc = FpgaMixedSignalEngine.SimulateDdcChain(new DdcChainConfig
+            {
+                FsInHz = 10000000.0, CarrierPlusToneHz = 2490000.0, InterfererHz = 3250000.0, NcoFreqHz = 2450000.0,
+                CicStagesN = 3, CicRateR = 16, CompFirTaps = 21, HalfbandOrder = 18, SampleCount = 4096
+            });
+            SelfTest.Check(ddc.TotalDecimation == 32 && Math.Abs(ddc.OutputSampleRateHz - 312500.0) < 1.0
+                && Math.Abs(ddc.BasebandToneMeasuredHz - 40000.0) < 3500.0
+                && ddc.InterfererRejectionDb > 25.0 && ddc.BasebandSnrDb > 20.0,
+                "Complete Lab: Full DDC Receiver Chain (NCO + CIC + Comp + HB) tracks +40 kHz baseband tone & rejects blocker");
         }
     }
 }

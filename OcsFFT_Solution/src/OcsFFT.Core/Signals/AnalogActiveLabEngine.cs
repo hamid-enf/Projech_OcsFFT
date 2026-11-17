@@ -9,6 +9,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Numerics;
 using Enf.OcsFFT.Core.Health;
 
@@ -125,6 +126,50 @@ namespace Enf.OcsFFT.Core.Signals
         public double[] PwmSignalVolts = new double[0];
         public double[] FilteredOutputVolts = new double[0];
         public double[] IdealDcVolts = new double[0];
+        public string Summary = string.Empty;
+    }
+
+    public enum TransistorKind
+    {
+        NpnBjt2N2222 = 0,
+        NpnBjt2N3904 = 1,
+        Nmos2N7000 = 2,
+        NmosPowerLogic = 3
+    }
+
+    public sealed class TransistorCurveTraceResult
+    {
+        public TransistorKind Kind;
+        public bool IsMosfet;
+        public double VccVolts;
+        public double RLoadOhms;
+        public double[] VceOrVdsVolts = new double[0];
+        public double[] StepValues = new double[0]; // uA for BJT, V for MOSFET
+        public double[][] CurvesMa = new double[0][];
+        public double[] LoadLineMa = new double[0];
+        public double QPointV;
+        public double QPointIMa;
+        public double GainMetric;   // Beta_F or gm (mS)
+        public double OutputMetric; // Early V_A (V) or Rds(on) (Ohm)
+        public double[] TransferAxis = new double[0];
+        public double[] TransferCurrentMa = new double[0];
+        public string Summary = string.Empty;
+    }
+
+    public sealed class ImpedanceAnalyzerResult
+    {
+        public double[] FreqHz = new double[0];
+        public double[] MagOhms = new double[0];
+        public double[] PhaseDeg = new double[0];
+        public double[] MeasuredFreqHz = new double[0];
+        public double[] MeasuredMagOhms = new double[0];
+        public double[] MeasuredPhaseDeg = new double[0];
+        public double EsrOhms = double.NaN;
+        public double SrfHz = double.NaN;
+        public double EstimatedC = double.NaN;
+        public double EstimatedL = double.NaN;
+        public double QAtMid = double.NaN;
+        public RlcFitResult RlcFit;
         public string Summary = string.Empty;
     }
 
@@ -515,9 +560,6 @@ namespace Enf.OcsFFT.Core.Signals
             double vt = 1.380649e-23 * (tempC + 273.15) / 1.602176634e-19;
             var vin = new double[n];
             var vdOut = new double[n];
-            var iAmps = new double[n];
-            var iMa = new double[n];
-            var rdOhms = new double[n];
 
             double rTotal = rSer + rsBulk;
             for (int k = 0; k < n; k++)
@@ -553,9 +595,6 @@ namespace Enf.OcsFFT.Core.Signals
 
                 double iCalc = (vs - vd) / rSer;
                 vdOut[k] = vd;
-                iAmps[k] = iCalc;
-                iMa[k] = iCalc * 1e3;
-                rdOhms[k] = DiodeMetrics.DynamicResistance(vdOut, iAmps, vd);
             }
 
             return AnalyzeMeasuredDiodeIv(vin, vdOut, rSer, "Synthetic " + device);
@@ -796,6 +835,290 @@ namespace Enf.OcsFFT.Core.Signals
                 Summary = string.Format(
                     "PWM={0:F1} Hz (PSC={1}, ARR={2}, CCR={3}) | Duty={4:F1}% -> Vdc={5:F3} V | Ripple={6:F2} mVpp | 1% Settle={7:F2} ms",
                     fActual, psc, arr, ccr, actualDuty * 100.0, dcExpected, rippleMv, settlingMs)
+            };
+        }
+
+        public static TransistorCurveTraceResult SimulateTransistorCurves(
+            TransistorKind kind,
+            double vccVolts = 10.0,
+            double rLoadOhms = 470.0,
+            double stepMin = 0.0,
+            double stepMax = 0.0,
+            int points = 120)
+        {
+            double vcc = Math.Max(1.0, Math.Min(60.0, vccVolts));
+            double rl = Math.Max(1.0, rLoadOhms);
+            int n = Math.Max(40, points);
+            bool isMos = kind == TransistorKind.Nmos2N7000 || kind == TransistorKind.NmosPowerLogic;
+
+            // Default step ranges if <= 0
+            double sMin = stepMin;
+            double sMax = stepMax;
+            if (isMos)
+            {
+                if (sMin <= 0.0) sMin = (kind == TransistorKind.Nmos2N7000) ? 2.2 : 1.8;
+                if (sMax <= sMin) sMax = (kind == TransistorKind.Nmos2N7000) ? 4.2 : 3.4;
+            }
+            else
+            {
+                if (sMin <= 0.0) sMin = 10.0; // uA
+                if (sMax <= sMin) sMax = 50.0; // uA
+            }
+
+            const int numCurves = 5;
+            var steps = new double[numCurves];
+            for (int c = 0; c < numCurves; c++)
+                steps[c] = sMin + (sMax - sMin) * c / (numCurves - 1);
+
+            var vAxis = new double[n];
+            var loadLineMa = new double[n];
+            var curves = new double[numCurves][];
+            for (int c = 0; c < numCurves; c++) curves[c] = new double[n];
+
+            // Model parameters
+            double beta = (kind == TransistorKind.NpnBjt2N2222) ? 160.0 : 210.0;
+            double vEarly = (kind == TransistorKind.NpnBjt2N2222) ? 85.0 : 100.0;
+            double vKnee = 0.22;
+
+            double vTh = (kind == TransistorKind.Nmos2N7000) ? 1.8 : 1.4;
+            double kn = (kind == TransistorKind.Nmos2N7000) ? 0.018 : 0.065; // A/V^2
+            double lambda = (kind == TransistorKind.Nmos2N7000) ? 0.025 : 0.015;
+
+            for (int i = 0; i < n; i++)
+            {
+                double v = vcc * i / (n - 1);
+                vAxis[i] = v;
+                loadLineMa[i] = Math.Max(0.0, (vcc - v) / rl * 1e3);
+
+                for (int c = 0; c < numCurves; c++)
+                {
+                    double iMa;
+                    if (!isMos)
+                    {
+                        double ibAmps = steps[c] * 1e-6;
+                        double icSat = beta * ibAmps * Math.Tanh(v / vKnee) * (1.0 + v / vEarly);
+                        iMa = icSat * 1e3;
+                    }
+                    else
+                    {
+                        double vgs = steps[c];
+                        double vov = vgs - vTh;
+                        if (vov <= 0.0)
+                        {
+                            iMa = 1e-3 * Math.Exp(Math.Max(-20.0, vov / 0.08));
+                        }
+                        else if (v < vov)
+                        {
+                            iMa = kn * (vov * v - 0.5 * v * v) * (1.0 + lambda * v) * 1e3;
+                        }
+                        else
+                        {
+                            iMa = 0.5 * kn * vov * vov * (1.0 + lambda * v) * 1e3;
+                        }
+                    }
+                    curves[c][i] = iMa;
+                }
+            }
+
+            // Find Q-point on middle curve (index 2) intersecting load line
+            int midIdx = 2;
+            double qV = vcc * 0.5;
+            double qIMa = curves[midIdx][n / 2];
+            for (int i = 0; i < n - 1; i++)
+            {
+                double d0 = curves[midIdx][i] - loadLineMa[i];
+                double d1 = curves[midIdx][i + 1] - loadLineMa[i + 1];
+                if ((d0 <= 0.0 && d1 >= 0.0) || (d0 >= 0.0 && d1 <= 0.0))
+                {
+                    double frac = Math.Abs(d1 - d0) > 1e-12 ? (-d0 / (d1 - d0)) : 0.5;
+                    qV = vAxis[i] + frac * (vAxis[i + 1] - vAxis[i]);
+                    qIMa = loadLineMa[i] + frac * (loadLineMa[i + 1] - loadLineMa[i]);
+                    break;
+                }
+            }
+
+            // Transfer curve (Ic vs Ib or Id vs Vgs at V = Vcc/2)
+            const int tN = 80;
+            var tAxis = new double[tN];
+            var tCurr = new double[tN];
+            double vMid = vcc * 0.5;
+            for (int i = 0; i < tN; i++)
+            {
+                double s = sMin * 0.5 + (sMax * 1.1 - sMin * 0.5) * i / (tN - 1);
+                tAxis[i] = s;
+                if (!isMos)
+                {
+                    tCurr[i] = beta * (s * 1e-6) * Math.Tanh(vMid / vKnee) * (1.0 + vMid / vEarly) * 1e3;
+                }
+                else
+                {
+                    double vov = s - vTh;
+                    tCurr[i] = vov > 0.0 ? (0.5 * kn * vov * vov * (1.0 + lambda * vMid) * 1e3) : 0.0;
+                }
+            }
+
+            double gainMetric = beta;
+            double outMetric = vEarly;
+            if (isMos)
+            {
+                double vovMid = Math.Max(0.05, steps[midIdx] - vTh);
+                gainMetric = kn * vovMid * 1e3; // gm in mS
+                outMetric = 1.0 / Math.Max(1e-4, kn * vovMid); // Rds(on) in Ohms
+            }
+
+            string summary = isMos
+                ? string.Format("{0} | Vth={1:F2} V, Kn={2:F3} A/V^2 | Q-Point=({3:F2} V, {4:F2} mA) | gm={5:F1} mS | Rds(on)~{6:F2} Ohm",
+                    kind, vTh, kn, qV, qIMa, gainMetric, outMetric)
+                : string.Format("{0} | Beta_F={1:F0}, V_A={2:F0} V | Q-Point @ Ib={3:F0} uA: ({4:F2} V, {5:F2} mA) | RL={6:F0} Ohm",
+                    kind, beta, vEarly, steps[midIdx], qV, qIMa, rl);
+
+            return new TransistorCurveTraceResult
+            {
+                Kind = kind,
+                IsMosfet = isMos,
+                VccVolts = vcc,
+                RLoadOhms = rl,
+                VceOrVdsVolts = vAxis,
+                StepValues = steps,
+                CurvesMa = curves,
+                LoadLineMa = loadLineMa,
+                QPointV = qV,
+                QPointIMa = qIMa,
+                GainMetric = gainMetric,
+                OutputMetric = outMetric,
+                TransferAxis = tAxis,
+                TransferCurrentMa = tCurr,
+                Summary = summary
+            };
+        }
+
+        public static ImpedanceAnalyzerResult ComputeComplexImpedance(
+            CircuitSpec spec,
+            double fMinHz,
+            double fMaxHz,
+            int points = 240,
+            double[] measuredVin = null,
+            double[] measuredVout = null,
+            double measuredFsHz = 0.0)
+        {
+            if (spec == null) throw new ArgumentNullException("spec");
+            int n = Math.Max(32, points);
+            fMinHz = Math.Max(1.0, fMinHz);
+            fMaxHz = Math.Max(fMinHz * 2.0, fMaxHz);
+
+            var freq = new double[n];
+            var omega = new double[n];
+            var zArr = new Complex[n];
+            var magOhms = new double[n];
+            var phaseDeg = new double[n];
+
+            double r = Math.Max(1e-3, spec.ROhms);
+            double l = Math.Max(1e-12, spec.LHenries);
+            double c = Math.Max(1e-15, spec.CFarads);
+
+            for (int i = 0; i < n; i++)
+            {
+                double f = fMinHz * Math.Pow(fMaxHz / fMinHz, (double)i / (n - 1));
+                double w = 2.0 * Math.PI * f;
+                freq[i] = f;
+                omega[i] = w;
+
+                Complex z;
+                switch (spec.Topology)
+                {
+                    case CircuitTopology.RcSeries:
+                        z = new Complex(r, -1.0 / (w * c));
+                        break;
+                    case CircuitTopology.RlSeries:
+                        z = new Complex(r, w * l);
+                        break;
+                    case CircuitTopology.RlcParallel:
+                    {
+                        Complex y = new Complex(0.0, w * c - 1.0 / (w * l));
+                        z = y.Magnitude > 1e-12 ? (new Complex(r, 0.0) + Complex.One / y) : new Complex(1e9, 0.0);
+                        break;
+                    }
+                    default: // RlcSeries
+                        z = new Complex(r, w * l - 1.0 / (w * c));
+                        break;
+                }
+                zArr[i] = z;
+                magOhms[i] = z.Magnitude;
+                phaseDeg[i] = z.Phase * 180.0 / Math.PI;
+            }
+
+            double esr = ImpedanceMetrics.FindEsr(zArr, omega);
+            double srf = ImpedanceMetrics.FindSrfHz(zArr, omega);
+            double cEst = ImpedanceMetrics.FindCapacitance(zArr, omega);
+            double lEst = ImpedanceMetrics.FindInductance(zArr, omega);
+            double qMid = ImpedanceMetrics.FindQAtIndex(zArr[n / 2]);
+            RlcFitResult fit = null;
+            try
+            {
+                if (spec.Topology == CircuitTopology.RlcSeries)
+                    fit = ImpedanceMetrics.FitRlcSeries(zArr, omega);
+            }
+            catch { }
+
+            double[] mFreq = new double[0];
+            double[] mMag = new double[0];
+            double[] mPh = new double[0];
+            if (measuredVin != null && measuredVout != null && measuredFsHz > 0.0
+                && Math.Min(measuredVin.Length, measuredVout.Length) >= 128)
+            {
+                try
+                {
+                    MeasuredBodeResult mb = CircuitLabEngine.ComputeMeasuredBode(measuredVin, measuredVout, measuredFsHz, 1024);
+                    if (mb.FrequenciesHz.Length > 0)
+                    {
+                        int mn = mb.FrequenciesHz.Length;
+                        var v1 = new Complex[mn];
+                        var v2 = new Complex[mn];
+                        for (int i = 0; i < mn; i++)
+                        {
+                            double hMag = Math.Pow(10.0, mb.MagnitudeDb[i] / 20.0);
+                            double hRad = mb.PhaseDeg[i] * Math.PI / 180.0;
+                            v1[i] = Complex.One;
+                            v2[i] = new Complex(hMag * Math.Cos(hRad), hMag * Math.Sin(hRad));
+                        }
+                        Complex[] zMeas = ImpedanceMetrics.ComputeZHighSideRef(v1, v2, r);
+                        mFreq = mb.FrequenciesHz;
+                        mMag = new double[mn];
+                        mPh = new double[mn];
+                        for (int i = 0; i < mn; i++)
+                        {
+                            mMag[i] = double.IsNaN(zMeas[i].Magnitude) ? 0.0 : Math.Min(1e6, zMeas[i].Magnitude);
+                            mPh[i] = double.IsNaN(zMeas[i].Phase) ? 0.0 : zMeas[i].Phase * 180.0 / Math.PI;
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            string summary = string.Format(CultureInfo.InvariantCulture,
+                "Impedance {0} | ESR={1:F3} Ohm | SRF={2} | C_est={3} | L_est={4} | Q@mid={5}",
+                spec.Topology,
+                esr,
+                double.IsNaN(srf) ? "N/A" : srf.ToString("F1", CultureInfo.InvariantCulture) + " Hz",
+                double.IsNaN(cEst) ? "N/A" : (cEst * 1e9).ToString("F2", CultureInfo.InvariantCulture) + " nF",
+                double.IsNaN(lEst) ? "N/A" : (lEst * 1e3).ToString("F2", CultureInfo.InvariantCulture) + " mH",
+                double.IsNaN(qMid) ? "N/A" : qMid.ToString("F2", CultureInfo.InvariantCulture));
+
+            return new ImpedanceAnalyzerResult
+            {
+                FreqHz = freq,
+                MagOhms = magOhms,
+                PhaseDeg = phaseDeg,
+                MeasuredFreqHz = mFreq,
+                MeasuredMagOhms = mMag,
+                MeasuredPhaseDeg = mPh,
+                EsrOhms = esr,
+                SrfHz = srf,
+                EstimatedC = cEst,
+                EstimatedL = lEst,
+                QAtMid = qMid,
+                RlcFit = fit,
+                Summary = summary
             };
         }
     }
