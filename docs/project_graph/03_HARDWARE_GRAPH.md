@@ -116,6 +116,14 @@ solved against.** The host carries its own copy of it as
 
 | Region | Attributes | Origin | Length | Declared in |
 |---|---|---|---|---|
+| FLASH | rx | 0x08000000 | 2048K | firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld |
+| DTCMRAM | xrw | 0x20000000 | 128K | firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld |
+| RAM_D1 | xrw | 0x24000000 | 512K | firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld |
+| RAM_D2 | xrw | 0x30000000 | 144K | firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld |
+| RAM_D2_LA | xrw | 0x30024000 | 144K | firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld |
+| RAM_D3 | xrw | 0x38000000 | 64K | firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld |
+| ITCMRAM | xrw | 0x00000000 | 64K | firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld |
+| SDRAM | xrw | 0xC0000000 | 32768K | firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld |
 | FLASH | rx | 0x08000000 | 2048K | firmware/enf/reference/LinkerScript_H743_owner.ld |
 | DTCMRAM | xrw | 0x20000000 | 128K | firmware/enf/reference/LinkerScript_H743_owner.ld |
 | RAM_D1 | xrw | 0x24000000 | 512K | firmware/enf/reference/LinkerScript_H743_owner.ld |
@@ -126,8 +134,11 @@ solved against.** The host carries its own copy of it as
 
 Paste-in linker fragments this repository owns (it never edits your Cube files):
 
+- `firmware/enf/STM32H743IITX_FLASH_ENF_READY.ld`
 - `firmware/enf/enf_dtcm.ld`
 - `firmware/enf/enf_itcm.ld`
+- `firmware/enf/enf_ram_d2_la.ld`
+- `firmware/enf/enf_ram_d3.ld`
 - `firmware/enf/enf_sdram.ld`
 - `libs/FFT_lib/platform/ffta_memory_sections.ld`
 

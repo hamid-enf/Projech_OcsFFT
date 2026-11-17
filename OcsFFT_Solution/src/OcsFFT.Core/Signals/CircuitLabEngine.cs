@@ -523,11 +523,11 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
 
-            // Walk backward to locate the 5% start of the rising edge
+            // Walk backward to locate the 0.5% start of the rising edge
             int edgeStart = riseMidIdx >= 0 ? riseMidIdx : 0;
             if (riseMidIdx > 0)
             {
-                double loThresh = minV + 0.05 * swing;
+                double loThresh = minV + 0.005 * swing;
                 for (int i = riseMidIdx; i >= 1; i--)
                 {
                     edgeStart = i;

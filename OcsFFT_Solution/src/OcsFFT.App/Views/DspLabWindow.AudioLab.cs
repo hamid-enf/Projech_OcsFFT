@@ -49,7 +49,6 @@ namespace Enf.OcsFFT.App.Views
         private double _audRoomFs = 48000.0;
         private FullThieleSmallResult _audFullTsResult;
         private ThieleSmallResult _audTsResult;
-        private bool _audTsValid;
         private string _audRbSummary;
         private DitherNoiseShapingResult _audDithResult;
         private CompressorResult _audCompResult;
@@ -555,8 +554,8 @@ namespace Enf.OcsFFT.App.Views
 
             if (mode == 0)
             {
-                SteppedPoint[] freqPts = SteppedDistortion.SweepFrequency(48000.0, 1.0, 100.0, 20000.0, 35, a2, a3, 6000.0, 24000, 2400);
-                SteppedPoint[] lvlPts = SteppedDistortion.SweepLevel(48000.0, 1000.0, 0.1, 1.0, 10, a2, a3, 6000.0, 24000, 2400);
+                SteppedPoint[] freqPts = SteppedDistortion.SweepFrequency(48000.0, 1.0, 100.0, 20000.0, 35, a2, a3, 6000.0, 48000, 2400);
+                SteppedPoint[] lvlPts = SteppedDistortion.SweepLevel(48000.0, 1000.0, 0.1, 1.0, 10, a2, a3, 6000.0, 48000, 2400);
                 var fx = new List<double>(); var fy = new List<double>();
                 for (int i = 0; i < freqPts.Length; i++)
                 {
@@ -918,7 +917,6 @@ namespace Enf.OcsFFT.App.Views
                 zArr[i] = ThieleSmallMath.DriverMagnitudeOhms(re, fsDrv, qms, qes, f);
             }
             _audTsResult = ThieleSmallMath.Identify(fArr, zArr, re);
-            _audTsValid = true;
             _audFullTsResult = AudioLabAdvancedEngine.AnalyzeFullSpeakerAndBox(re, fsDrv, qms, qes, leMh, addMass, sdCm2, vbL, fbHz, portDia);
 
             var logFullF = new double[_audFullTsResult.FreqHz.Length];
@@ -952,8 +950,10 @@ namespace Enf.OcsFFT.App.Views
             }
             AudSpkTopChart.ZoomExtents();
 
-            int dut = AudRbDutCombo != null ? Math.Max(0, AudRbDutCombo.SelectedIndex) : 0;
-            RubBuzzPoint[] rbPts = RubAndBuzz.SweepFrequency(dut, 48000.0, 0.8, 100.0, 5000.0, 21, 24, 0.02, 10.0, 0.5, 0.2, 7, 24000, 1200);
+            int dutUi = AudRbDutCombo != null ? Math.Max(0, AudRbDutCombo.SelectedIndex) : 0;
+            // UI combo: 0=Buzz, 1=Clean, 2=Rub; RubAndBuzz core: 0=clean, 1=buzz, 2=rub
+            int dutCore = dutUi == 0 ? 1 : (dutUi == 1 ? 0 : 2);
+            RubBuzzPoint[] rbPts = RubAndBuzz.SweepFrequency(dutCore, 48000.0, 0.8, 100.0, 5000.0, 21, 24, 0.02, 10.0, 0.5, 0.2, 7, 48000, 1200);
             var rx = new List<double>();
             var ry = new List<double>();
             double worstDb = double.NegativeInfinity;
@@ -969,7 +969,7 @@ namespace Enf.OcsFFT.App.Views
             AudSpkBotChart.SetParametricData(6, rx.ToArray(), ry.ToArray());
             AudSpkBotChart.ZoomExtents();
 
-            string dutName = dut == 2 ? "Rub (Coil Scrape)" : (dut == 1 ? "Clean (Healthy Cubic)" : "Buzz (Loose Part)");
+            string dutName = dutUi == 2 ? "Rub (Coil Scrape)" : (dutUi == 1 ? "Clean (Healthy Cubic)" : "Buzz (Loose Part)");
             _audRbSummary = dutName + " worst >=7th harm = " + worstDb.ToString("F1", CultureInfo.InvariantCulture) + " dB re H1 @ " + worstHz.ToString("F0", CultureInfo.InvariantCulture) + " Hz";
 
             var sb = new StringBuilder();

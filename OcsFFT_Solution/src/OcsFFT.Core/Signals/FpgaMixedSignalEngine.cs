@@ -513,13 +513,14 @@ namespace Enf.OcsFFT.Core.Signals
                 phaseAcc = (phaseAcc + pinc) & accMask;
             }
 
-            // Compute windowed FFT spectrum (Blackman-Harris / Hann)
+            // Compute windowed FFT spectrum (4-term Blackman-Harris for >92 dB sidelobe suppression)
             var re = new double[n];
             var im = new double[n];
             double winSum = 0.0;
             for (int i = 0; i < n; i++)
             {
-                double w = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / (n - 1));
+                double ph = 2.0 * Math.PI * i / (n - 1);
+                double w = 0.35875 - 0.48829 * Math.Cos(ph) + 0.14128 * Math.Cos(2.0 * ph) - 0.01168 * Math.Cos(3.0 * ph);
                 re[i] = yDds[i] * w;
                 winSum += w;
             }

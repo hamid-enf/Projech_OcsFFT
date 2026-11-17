@@ -549,7 +549,7 @@ namespace Enf.OcsFFT.Core.Signals
             Array.Copy(procRe, oneSidedRe, bins);
             Array.Copy(procIm, oneSidedIm, bins);
             ThdPlusNResult thd = DistortionMetrics.ThdPlusNAnalyze(oneSidedRe, oneSidedIm, fs, cfg.FftWindow, null);
-            SfdrResult sfdr = DistortionMetrics.SfdrAnalyze(oneSidedRe, oneSidedIm, fs);
+            SfdrResult sfdr = DistortionMetrics.SfdrAnalyze(oneSidedRe, oneSidedIm, fs, cfg.FftWindow, null);
             double enob = (thd.SinadDb - 1.76) / 6.02;
 
             return new SandboxPipelineResult

@@ -564,14 +564,22 @@ namespace Enf.OcsFFT.Core.Signals
                 burgDb[k] = 10.0 * Math.Log10(Math.Max(1e-18, sigma2 / (fsHz * denMag2)));
             }
 
-            // 5. Subspace MUSIC Super-Resolution Pseudospectrum
-            int mSub = Math.Min(36, Math.Max(16, arOrder + 6));
+            // 5. Subspace MUSIC Super-Resolution Pseudospectrum (evaluate on fine grid for peak accuracy, downsample to freq for display)
+            int mSub = Math.Min(36, Math.Max(24, arOrder + 10));
             int nSignals = 6; // 3 real sinusoids = 6 complex exponentials
-            double[] musicDb = ComputeMusicPseudospectrum(x, 0, 256, mSub, nSignals, freq, fsHz);
+            double[] musicDb = ComputeMusicPseudospectrum(x, 0, 512, mSub, nSignals, freq, fsHz);
+
+            // Fine-grid MUSIC peak extraction (1 Hz resolution around passband) so closely-spaced tones don't merge on coarse FFT bins
+            double fineMin = Math.Max(10.0, tone1Hz * 0.5);
+            double fineMax = fsHz * 0.42;
+            int nFine = Math.Max(400, (int)Math.Round(fineMax - fineMin) + 1);
+            var fineFreq = new double[nFine];
+            for (int i = 0; i < nFine; i++) fineFreq[i] = fineMin + (fineMax - fineMin) * i / (nFine - 1);
+            double[] fineMusicDb = ComputeMusicPseudospectrum(x, 0, 512, mSub, nSignals, fineFreq, fsHz);
 
             double mp1, mp2, bp1, bp2;
-            FindTopTwoPeaks(freq, musicDb, tone1Hz * 0.5, fsHz * 0.42, out mp1, out mp2);
-            FindTopTwoPeaks(freq, burgDb, tone1Hz * 0.5, fsHz * 0.42, out bp1, out bp2);
+            FindTopTwoPeaks(fineFreq, fineMusicDb, fineMin, fineMax, out mp1, out mp2);
+            FindTopTwoPeaks(freq, burgDb, fineMin, fineMax, out bp1, out bp2);
 
             return new SpectralEstimationResult
             {
@@ -1297,7 +1305,7 @@ namespace Enf.OcsFFT.Core.Signals
             evecs = new double[n, n];
             for (int i = 0; i < n; i++) evecs[i, i] = 1.0;
 
-            for (int iter = 0; iter < 50 * n; iter++)
+            for (int iter = 0; iter < 20 * n * n; iter++)
             {
                 int p = 0, q = 1;
                 double maxOff = 0.0;

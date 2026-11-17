@@ -200,7 +200,8 @@ namespace Enf.OcsFFT.Core.Audio
             double winSqSum = 0.0;
             for (int i = 0; i < nfft; i++)
             {
-                double w = 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * i / (nfft - 1)));
+                double ph = 2.0 * Math.PI * i / (nfft - 1);
+                double w = 0.35875 - 0.48829 * Math.Cos(ph) + 0.14128 * Math.Cos(2.0 * ph) - 0.01168 * Math.Cos(3.0 * ph);
                 buf[i] = (samples[i] - mean) * w;
                 winSum += w;
                 winSqSum += w * w;
@@ -243,13 +244,13 @@ namespace Enf.OcsFFT.Core.Audio
                 }
             }
 
-            // Sum fundamental lobe (+/- 2 bins for Hann window) and total in-band power
+            // Sum fundamental lobe (+/- 4 bins for 4-term Blackman-Harris window) and total in-band power
             double fundPow = 0.0;
             double totalBandPow = 0.0;
             for (int k = minBin; k <= maxBin; k++)
             {
                 totalBandPow += pow[k];
-                if (Math.Abs(k - fundBin) <= 2)
+                if (Math.Abs(k - fundBin) <= 4)
                     fundPow += pow[k];
             }
 
@@ -257,9 +258,12 @@ namespace Enf.OcsFFT.Core.Audio
             for (int h = 2; h <= 10; h++)
             {
                 int hBin = (int)Math.Round(fundBin * (double)h);
-                if (hBin + 2 > maxBin) break;
-                for (int k = Math.Max(minBin, hBin - 2); k <= Math.Min(maxBin, hBin + 2); k++)
-                    harmPow += pow[k];
+                if (hBin + 3 > maxBin) break;
+                for (int k = Math.Max(minBin, hBin - 3); k <= Math.Min(maxBin, hBin + 3); k++)
+                {
+                    if (Math.Abs(k - fundBin) > 4)
+                        harmPow += pow[k];
+                }
             }
 
             double noiseDistPow = Math.Max(0.0, totalBandPow - fundPow);
@@ -521,15 +525,55 @@ namespace Enf.OcsFFT.Core.Audio
             double b1_1 = (1.0 - k * tau2) / (1.0 + k * tau1);
             double a1_1 = (1.0 - k * tau1) / (1.0 + k * tau1);
 
-            // Section 2: 1 / (1 + s*tau3)
-            double b0_2 = 1.0 / (1.0 + k * tau3);
-            double b1_2 = 1.0 / (1.0 + k * tau3);
-            double a1_2 = (1.0 - k * tau3) / (1.0 + k * tau3);
-
-            // Normalize digital response at 1 kHz
+            // Section 2: 1 / (1 + s*tau3) — matched pole-zero minimax refinement so 44.1/48k avoids bilinear Nyquist warping
+            double p3 = Math.Exp(-1.0 / (sampleRateHz * tau3));
+            double bz = 0.16;
             double w1k = 2.0 * Math.PI * 1000.0 / sampleRateHz;
             Complex z1k = Complex.Exp(new Complex(0.0, -w1k));
             Complex d1_1k = (b0_1 + b1_1 * z1k) / (1.0 + a1_1 * z1k);
+
+            const int fitPts = 48;
+            var fitZm = new Complex[fitPts];
+            var fitD1Mag = new double[fitPts];
+            var fitExDb = new double[fitPts];
+            for (int i = 0; i < fitPts; i++)
+            {
+                double f = 20.0 * Math.Pow(20000.0 / 20.0, (double)i / (fitPts - 1));
+                Complex s = new Complex(0.0, 2.0 * Math.PI * f);
+                fitExDb[i] = 20.0 * Math.Log10(Math.Max(1e-9, (EvaluateRiaaAnalog(s, tau1, tau2, tau3, tau4, false) /
+                    EvaluateRiaaAnalog(s1k, tau1, tau2, tau3, tau4, false)).Magnitude));
+                Complex zm = Complex.Exp(new Complex(0.0, -2.0 * Math.PI * f / sampleRateHz));
+                fitZm[i] = zm;
+                fitD1Mag[i] = ((b0_1 + b1_1 * zm) / (1.0 + a1_1 * zm)).Magnitude;
+            }
+            double bestErrFit = double.MaxValue;
+            double bestP3 = p3, bestBz = bz;
+            double[] spans = { 0.08, 0.015, 0.002 };
+            double[] steps = { 0.008, 0.0015, 0.0002 };
+            for (int st = 0; st < spans.Length; st++)
+            {
+                double pCenter = bestP3, bCenter = bestBz;
+                for (double pc = Math.Max(0.3, pCenter - spans[st]); pc <= Math.Min(0.995, pCenter + spans[st]); pc += steps[st])
+                {
+                    for (double bc = Math.Max(0.0, bCenter - spans[st]); bc <= Math.Min(0.75, bCenter + spans[st]); bc += steps[st])
+                    {
+                        double d1kMag = d1_1k.Magnitude * ((1.0 + bc * z1k) / (1.0 - pc * z1k)).Magnitude;
+                        double worst = 0.0;
+                        for (int i = 0; i < fitPts; i++)
+                        {
+                            double m = fitD1Mag[i] * ((1.0 + bc * fitZm[i]) / (1.0 - pc * fitZm[i])).Magnitude / d1kMag;
+                            double e = Math.Abs(20.0 * Math.Log10(Math.Max(1e-9, m)) - fitExDb[i]);
+                            if (e > worst) { worst = e; if (worst >= bestErrFit) break; }
+                        }
+                        if (worst < bestErrFit) { bestErrFit = worst; bestP3 = pc; bestBz = bc; }
+                    }
+                }
+            }
+            double b0_2 = 1.0;
+            double b1_2 = bestBz;
+            double a1_2 = -bestP3;
+
+            // Normalize digital response at 1 kHz
             Complex d2_1k = (b0_2 + b1_2 * z1k) / (1.0 + a1_2 * z1k);
             Complex dTotal1k = d1_1k * d2_1k;
             if (includeIecSubsonic)
@@ -904,7 +948,9 @@ namespace Enf.OcsFFT.Core.Audio
             var qShaped = new double[nfft];
 
             var rng = new Random(1337); // deterministic repeatable PRNG
-            double e1 = 0.0, e2 = 0.0;
+            // 5-tap Psychoacoustic Audio-Band Noise Shaper (Lipshitz-Vanderkooy style: pushes error above 16 kHz)
+            double[] nsCoeffs = { 1.2577, -1.2040, 0.8934, -0.5257, 0.1424 };
+            var nsHist = new double[5];
 
             for (int i = 0; i < nfft; i++)
             {
@@ -919,14 +965,19 @@ namespace Enf.OcsFFT.Core.Audio
                 double dither = (rng.NextDouble() + rng.NextDouble() - 1.0) * lsb;
                 qTpdf[i] = Math.Round((x + dither) / lsb) * lsb;
 
-                // 3) 2nd-order Psychoacoustic Noise Shaping (H_err(z) = 1 - 1.6 z^-1 + 0.8 z^-2)
-                double pred = 1.6 * e1 - 0.8 * e2;
+                // 3) 5th-order Psychoacoustic Noise Shaping
+                double pred = nsCoeffs[0] * nsHist[0] + nsCoeffs[1] * nsHist[1]
+                            + nsCoeffs[2] * nsHist[2] + nsCoeffs[3] * nsHist[3]
+                            + nsCoeffs[4] * nsHist[4];
                 double u = x - pred;
                 double dither2 = (rng.NextDouble() + rng.NextDouble() - 1.0) * lsb;
                 double yq = Math.Round((u + dither2) / lsb) * lsb;
                 double err = yq - u; // quantization + dither error fed back
-                e2 = e1;
-                e1 = err;
+                nsHist[4] = nsHist[3];
+                nsHist[3] = nsHist[2];
+                nsHist[2] = nsHist[1];
+                nsHist[1] = nsHist[0];
+                nsHist[0] = err;
                 qShaped[i] = yq;
             }
 
@@ -1019,6 +1070,7 @@ namespace Enf.OcsFFT.Core.Audio
             for (int k = 1; k < n / 2; k++)
             {
                 double f = k * binHz;
+                if (f < 20.0 || f > 16000.0) continue;
                 double wDb = AudioWeighting.AGainDb(f);
                 double wLin2 = Math.Pow(10.0, wDb / 10.0);
                 double binPow = 2.0 * (re[k] * re[k] + im[k] * im[k]) / ((double)n * n);

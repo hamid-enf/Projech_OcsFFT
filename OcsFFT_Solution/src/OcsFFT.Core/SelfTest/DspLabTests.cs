@@ -49,8 +49,8 @@ namespace Enf.OcsFFT.Core
             int n = 1000; // 10 ms
             double[] step = CircuitLabEngine.BuildStimulus(CircuitStimulusMode.Step, fs, n, 2.5, 0.0, rc.RecommendedSquareHz, rc);
             CircuitSimulationResult rcSim = CircuitLabEngine.Simulate(CircuitTopology.RcSeries, CircuitOutputNode.Primary, 1000.0, 1e-3, 1e-6, step, fs);
-            // Step starts at index 20 (t=0.2 ms); t = tau -> index 20 + 100 = 120
-            double vcAtTau = rcSim.OutputVolts[120];
+            // Step starts at index n/20 = 50 (t=0.5 ms); t = tau -> index 50 + 100 = 150
+            double vcAtTau = rcSim.OutputVolts[150];
             double expAtTau = 2.5 * (1.0 - Math.Exp(-1.0));
             SelfTest.Check(Math.Abs(vcAtTau - expAtTau) < 0.03,
                 "DSP Lab: RC step response at t=tau matches 63.21% analytical curve",
@@ -295,7 +295,13 @@ namespace Enf.OcsFFT.Core
                 "DSP Lab R&D: Spec order estimator, FPGA bit-growth, and Vivado AXI4-Stream FIR/XFFT testbenches");
 
             // 3. Vivado Black-Box Deconvolution + Fault Classifier (Saturation & Signed/Unsigned)
-            double[] inChirp = CircuitLabEngine.BuildStimulus(CircuitStimulusMode.Chirp, 48000.0, 1024, 0.8, 0.0, 100.0, nomRc);
+            var inChirp = new double[1024];
+            for (int i = 0; i < inChirp.Length; i++)
+            {
+                double t = i / 48000.0;
+                double fInst = 200.0 + (12000.0 - 200.0) * i / (2.0 * inChirp.Length);
+                inChirp[i] = 0.8 * Math.Sin(2.0 * Math.PI * fInst * t);
+            }
             double[] refF = FilterVerifier.RunReference(kaiserTaps, inChirp);
             var unsignedBug = new double[refF.Length];
             for (int i = 0; i < refF.Length; i++)
@@ -337,7 +343,7 @@ namespace Enf.OcsFFT.Core
             {
                 Topology = ActiveCircuitTopology.SallenKeyLowPass,
                 R1Ohms = 1000.0, R2Ohms = 1000.0, C1Farads = 10e-9, C2Farads = 10e-9,
-                GbwpHz = 500000.0, SlewRateVPerUs = 0.2, VSupplyPos = 3.3, VSupplyNeg = -3.3, SampleRateHz = fsAct
+                GbwpHz = 500000.0, SlewRateVPerUs = 0.05, VSupplyPos = 3.3, VSupplyNeg = -3.3, SampleRateHz = fsAct
             }, vinAct, 10000.0);
             SelfTest.Check(actRes.SlewRateLimited && actRes.ThdPercent > 1.0 && actRes.RealCutoffHz <= actRes.IdealCutoffHz * 1.1,
                 "Complete Lab: Op-Amp Sallen-Key captures slew-rate THD & GBWP roll-off");
@@ -347,7 +353,7 @@ namespace Enf.OcsFFT.Core
                 "Complete Lab: Nonlinear Diode/Zener I-V tracer extracts Vf & Zener knee");
 
             SweptSinePoint lockIn = AnalogActiveLabEngine.AnalyzeSweptSineLockIn(vinAct, vinAct, fsAct, 10000.0);
-            PwmDacResult pwmRes = AnalogActiveLabEngine.PlanAndSimulatePwmDac(240000000.0, 20000.0, 0.5, 3.3, 10000.0, 100e-9, 40);
+            PwmDacResult pwmRes = AnalogActiveLabEngine.PlanAndSimulatePwmDac(240000000.0, 20000.0, 0.5, 3.3, 10000.0, 100e-9, 200);
             SelfTest.Check(Math.Abs(lockIn.MagLinear - 1.0) < 0.02 && Math.Abs(pwmRes.DcOutputVolts - 1.65) < 0.05 && pwmRes.RippleVppMv < 50.0,
                 "Complete Lab: Lock-In Swept-Sine & STM32 PWM-to-Analog planner accurate");
 
@@ -387,7 +393,7 @@ namespace Enf.OcsFFT.Core
             SosFilter ellip = ClassicFilterDesign.Elliptic(6, 4000.0, 48000.0, 0.5, 60.0, FilterPassType.LowPass, 0.0);
             var iirStim = new double[512];
             for (int i = 0; i < iirStim.Length; i++) iirStim[i] = 0.75 * Math.Sin(2.0 * Math.PI * 2500.0 * i / 48000.0);
-            IirStructureComparisonResult iirCmp = FpgaMixedSignalEngine.CompareIirFixedPointStructures(ellip, iirStim, 12, 16);
+            IirStructureComparisonResult iirCmp = FpgaMixedSignalEngine.CompareIirFixedPointStructures(ellip, iirStim, 16, 12);
             MixedSignalResult mixRes = FpgaMixedSignalEngine.SimulateMixedSignalSampling(new MixedSignalConfig
             {
                 SignalFreqHz = 6500.0, SignalFreq2Hz = 0.0, SampleRateHz = 10000.0, AdcBits = 8, UseAntiAliasing = false

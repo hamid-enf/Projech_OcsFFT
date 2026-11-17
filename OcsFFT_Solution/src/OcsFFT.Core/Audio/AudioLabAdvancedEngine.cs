@@ -248,16 +248,37 @@ namespace Enf.OcsFFT.Core.Audio
             double flatPow = 0.0;
             double binHz = sampleRateHz / nfft;
             int half = nfft / 2;
+            var binPow = new double[half];
+            int peakBin = 1;
+            double maxBinP = 0.0;
             for (int k = 1; k < half; k++)
             {
                 double f = k * binHz;
                 if (f < 20.0 || f > 20000.0) continue;
                 double p = 2.0 * (re[k] * re[k] + im[k] * im[k]) / (nfft * wSqSum);
+                binPow[k] = p;
+                if (p > maxBinP) { maxBinP = p; peakBin = k; }
                 flatPow += p;
                 double g468 = Math.Pow(10.0, Ccir468GainDb(f) / 10.0);
                 ccirPow += p * g468;
             }
             double ccirDb = ccirPow > 1e-18 ? 10.0 * Math.Log10(ccirPow) : -140.0;
+
+            // Noise floor excluding the dominant test tone lobe (+/- 4 bins) & its low-order harmonics for AES17 DR
+            double noisePow = 0.0;
+            for (int k = 1; k < half; k++)
+            {
+                double f = k * binHz;
+                if (f < 20.0 || f > 20000.0) continue;
+                if (Math.Abs(k - peakBin) <= 4) continue;
+                bool isHarm = false;
+                for (int h = 2; h <= 5; h++)
+                {
+                    if (Math.Abs(k - h * peakBin) <= 2) { isHarm = true; break; }
+                }
+                if (!isHarm) noisePow += binPow[k];
+            }
+            double noiseDb = noisePow > 1e-18 ? 10.0 * Math.Log10(noisePow) : -140.0;
             double flatDb = flatPow > 1e-18 ? 10.0 * Math.Log10(flatPow) : -140.0;
 
             // Mains hum harmonics H1..H5
@@ -277,8 +298,8 @@ namespace Enf.OcsFFT.Core.Audio
                 }
             }
 
-            // AES17 Dynamic Range on a -60 dBFS 997 Hz reference frame matching buffer's noise floor
-            double aes17Dr = Math.Max(0.0, Math.Min(144.0, -flatDb));
+            // AES17 Dynamic Range relative to full scale (using residual noise floor outside carrier)
+            double aes17Dr = Math.Max(0.0, Math.Min(144.0, -noiseDb));
             double splDb = flatDb + splOffsetDb;
 
             return new ExtendedAudioDiagnostics
@@ -944,12 +965,13 @@ namespace Enf.OcsFFT.Core.Audio
             //    -> 4-stage CIC decimator (R=32) -> Halfband FIR (R=2) -> 48 kHz PCM
             const double pcmFs = 48000.0;
             const int pcmSamples = 1024;
+            const int specLen = 512;
             const int cicR = 32;
             const int hbR = 2;
             const int osr = cicR * hbR; // 64
             double pdmFs = pcmFs * osr; // 3.072 MHz
             int nPdm = pcmSamples * osr;
-            double fTonePdm = Math.Round(1000.0 * pcmSamples / pcmFs) * pcmFs / pcmSamples;
+            double fTonePdm = Math.Round(1000.0 * specLen / pcmFs) * pcmFs / specLen;
 
             // 2nd-order Sigma-Delta modulator
             double int1 = 0.0, int2 = 0.0, fb = 0.0;
@@ -1001,7 +1023,6 @@ namespace Enf.OcsFFT.Core.Audio
                 pcmOut[m] = acc;
             }
             // Trim initial filter transient (first 64 samples) for SNR & spectrum
-            int specLen = 512;
             var pdmTail = new double[specLen];
             Array.Copy(pcmOut, pcmSamples - specLen, pdmTail, 0, specLen);
             double[] pdmF;
