@@ -85,12 +85,12 @@ namespace Enf.OcsFFT.App.Views
             string gateNote = "";
             bool gated = false;
             bool hasCurrentModule = false;
-            var hdr = Services.ScopeTapHub.Current;
-            if (hdr != null && hdr.ChannelUnits != null)
+            Services.ScopeTapRunHeader hdr = Services.ScopeTapHub.Current;
+            if (hdr != null && hdr.Units != null)
             {
-                for (int u = 0; u < hdr.ChannelUnits.Length; u++)
+                for (int u = 0; u < hdr.Units.Length; u++)
                 {
-                    if (string.Equals(hdr.ChannelUnits[u], "A", StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(hdr.UnitOf(u), "A", StringComparison.OrdinalIgnoreCase))
                     {
                         hasCurrentModule = true;
                         break;
