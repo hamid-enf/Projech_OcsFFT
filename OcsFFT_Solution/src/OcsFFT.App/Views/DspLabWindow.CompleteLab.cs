@@ -1,0 +1,1580 @@
+// =====================================================================
+// ENF OcsFFT — App / Views / DspLabWindow.CompleteLab.cs
+// ---------------------------------------------------------------------
+// Partial extension of DspLabWindow turning DSP Lab into a full
+// Analog + Digital + Control + Mixed-Signal + FPGA IP Laboratory:
+//   - Tab 1 upgrades: Live SVG-style Canvas Schematic, R/L/C sliders,
+//     Swept-Sine Hardware Lock-In Bode, Nyquist/Nichols, Cursors, Ghost
+//   - Tab 2: Active Analog (Op-Amp GBWP/Slew/Clip), Diode/Zener I-V,
+//     and STM32 Hardware PWM-to-Analog DAC
+//   - Tab 3: Control Systems Lab (Bode GM/PM, Nyquist, Root Locus,
+//     Continuous vs Digital ZOH Step Response, Ziegler-Nichols)
+//   - Tab 4 upgrades: Spec Mask Polygon Overlay, Stem h[n], IIR DF-I vs
+//     DF-II vs TDF-II Fixed-Point Overflow Compare, Cursors, Ghost
+//   - Tab 5 upgrades: Quantization Error Histogram PDF, Cursors, CSV
+//   - Tab 6 upgrades: CIC + Comp FIR, Halfband, DDS/NCO SFDR, CORDIC
+//   - Tab 7: Mixed-Signal Lab (Sampling, Aliasing, ADC ENOB, ZOH Droop)
+//   - Tab 8 upgrades: STFT Time-Frequency Waterfall Heatmap + Cursors
+//   - Top Bar: 8 Guided Lab Presets + Extended HTML Report
+// Compatible with .NET Framework 4.7.2 (C# 7.3).
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Text;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using Enf.OcsFFT.App.Services;
+using Enf.OcsFFT.Charting.Views;
+using Enf.OcsFFT.Core.Calibration;
+using Enf.OcsFFT.Core.Fft;
+using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Transport;
+using Microsoft.Win32;
+
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class DspLabWindow
+    {
+        // ---- Suppress slider recursion while updating boxes programmatically ----
+        private bool _suppressUiSync;
+
+        // ---- Ghost trace caches (Pin Ghost Trace) ----
+        private double[] _circuitTimeGhostX, _circuitTimeGhostY;
+        private double[] _circuitBodeGhostX, _circuitBodeGhostY;
+        private double[] _actGhostX, _actGhostY;
+        private double[] _ctrlStepGhostX, _ctrlStepGhostY;
+        private double[] _fltMagGhostX, _fltMagGhostY;
+        private double[] _sbxTimeGhostX, _sbxTimeGhostY;
+        private double[] _sbxSpecGhostX, _sbxSpecGhostY;
+
+        // ---- Tab 1 Swept-Sine hardware Bode state ----
+        private volatile bool _sweptSineBusy;
+        private List<SweptSinePoint> _sweptSinePoints;
+
+        // ---- Tab 2 state (Active / Nonlinear I-V / PWM-DAC) ----
+        private ActiveCircuitResult _actResult;
+        private NonlinearIvResult _actIvResult;
+        private PwmDacResult _actPwmResult;
+
+        // ---- Tab 3 state (Control Systems) ----
+        private ControlLabResult _ctrlResult;
+
+        // ---- Tab 6 state (FPGA IPs: CIC, Halfband, DDS, CORDIC) ----
+        private CicDesignResult _cicResult;
+        private HalfbandFirResult _hbResult;
+        private DdsSimResult _ddsResult;
+        private CordicSimResult _cordicResult;
+
+        // ---- Tab 7 state (Mixed-Signal) ----
+        private MixedSignalResult _mixResult;
+
+        private void InitializeCompleteLab()
+        {
+            // Tab 2 charts
+            SetupChart(ActTopChart, ActTopZoom, "Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Si);
+            SetupChart(ActBottomChart, ActBottomZoom, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+
+            // Tab 3 charts (Control 2x2)
+            SetupChart(CtrlStepChart, CtrlStepZoom, "Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
+            SetupChart(CtrlBodeChart, CtrlBodeZoom, "Frequency (rad/s)", "Magnitude (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+            SetupChart(CtrlNyquistChart, CtrlNyquistZoom, "Re(L(jw))", "Im(L(jw))", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(CtrlRootLocusChart, CtrlRootZoom, "Real (sigma)", "Imag (j*omega)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+
+            // Tab 6 FPGA IP charts
+            SetupChart(CicMagChart, CicMagZoom, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(CicStemChart, CicStemZoom, "Tap (n)", "Coefficient h[n]", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(DdsSpecChart, DdsSpecZoom, "Frequency (Hz)", "Power (dBc)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(DdsTimeChart, DdsTimeZoom, "Sample (n)", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(CordicConvChart, CordicConvZoom, "Iteration (K)", "Error", AxisTickStyle.Plain, AxisTickStyle.Plain);
+
+            // Tab 7 Mixed-Signal charts
+            SetupChart(MixTimeChart, MixTimeZoom, "Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Si);
+            SetupChart(MixSpecChart, MixSpecZoom, "Frequency (Hz)", "Magnitude (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
+
+            // Wire cursor readouts
+            CircuitTimeChart.CursorMoved += delegate { UpdateCursorReadout(CircuitTimeChart, CircuitCursorReadout, true); };
+            ActTopChart.CursorMoved += delegate { UpdateCursorReadout(ActTopChart, ActCursorReadout, ActModeCombo.SelectedIndex != 1); };
+            CtrlStepChart.CursorMoved += delegate { UpdateCursorReadout(CtrlStepChart, null, true); };
+            FilterMagChart.CursorMoved += delegate { UpdateCursorReadout(FilterMagChart, FltCursorReadout, false); };
+            MixTimeChart.CursorMoved += delegate { UpdateCursorReadout(MixTimeChart, MixCursorReadout, true); };
+            SbxTimeChart.CursorMoved += delegate { UpdateCursorReadout(SbxTimeChart, SbxCursorReadout, true); };
+
+            // Initial default runs
+            DrawCircuitSchematic();
+            RunActiveLab();
+            RunControlLab();
+            RunCicCompDesign();
+            RunDdsSimulation();
+            RunCordicSimulation();
+            RunMixedSignalLab();
+        }
+
+        // ==================================================================
+        // CURSOR, GHOST, STEM, AND CSV EXPORT SHARED HELPERS
+        // ==================================================================
+        private static void ToggleChartCursors(SimpleLineChart chart, CheckBox check, double[] xs, double[] ys)
+        {
+            if (chart == null || check == null) return;
+            bool on = check.IsChecked == true;
+            if (!on)
+            {
+                chart.SetCursors(false, false, 0, 0, 0, 0);
+                return;
+            }
+            double x0 = 0.0, x1 = 1.0, y0 = -1.0, y1 = 1.0;
+            if (xs != null && xs.Length >= 4)
+            {
+                double minX = xs[0], maxX = xs[xs.Length - 1];
+                if (maxX < minX) { double tmp = minX; minX = maxX; maxX = tmp; }
+                double span = Math.Max(1e-9, maxX - minX);
+                x0 = minX + span * 0.25;
+                x1 = minX + span * 0.75;
+            }
+            if (ys != null && ys.Length >= 4)
+            {
+                double minY = ys[0], maxY = ys[0];
+                for (int i = 1; i < ys.Length; i++)
+                {
+                    if (double.IsNaN(ys[i]) || double.IsInfinity(ys[i])) continue;
+                    if (ys[i] < minY) minY = ys[i];
+                    if (ys[i] > maxY) maxY = ys[i];
+                }
+                double spanY = Math.Max(1e-6, maxY - minY);
+                y0 = minY + spanY * 0.25;
+                y1 = minY + spanY * 0.75;
+            }
+            chart.SetCursors(true, true, x0, x1, y0, y1);
+        }
+
+        private static void UpdateCursorReadout(SimpleLineChart chart, TextBlock label, bool xIsTime)
+        {
+            if (chart == null || label == null) return;
+            double a, b, c, d;
+            chart.GetCursorPositions(out a, out b, out c, out d);
+            double dx = b - a;
+            double dy = d - c;
+            if (xIsTime)
+            {
+                double freq = Math.Abs(dx) > 1e-12 ? (1.0 / Math.Abs(dx)) : 0.0;
+                label.Text = string.Format(CultureInfo.InvariantCulture,
+                    "A={0}  B={1}  Δt={2} ({3})  |  C={4:F3}  D={5:F3}  ΔY={6:F3}",
+                    FormatSiSec(a), FormatSiSec(b), FormatSiSec(dx), FormatSiHz(freq), c, d, dy);
+            }
+            else
+            {
+                label.Text = string.Format(CultureInfo.InvariantCulture,
+                    "A={0:G4}  B={1:G4}  ΔX={2:G4}  |  C={3:F2}  D={4:F2}  ΔY={5:F2}",
+                    a, b, dx, c, d, dy);
+            }
+        }
+
+        private static void PlotStemSeries(SimpleLineChart chart, int stemLine, int dotLine, double[] xs, double[] ys)
+        {
+            if (chart == null || xs == null || ys == null) return;
+            int n = Math.Min(xs.Length, ys.Length);
+            var sx = new double[n * 3];
+            var sy = new double[n * 3];
+            for (int i = 0; i < n; i++)
+            {
+                sx[i * 3] = xs[i];
+                sx[i * 3 + 1] = xs[i];
+                sx[i * 3 + 2] = double.NaN;
+                sy[i * 3] = 0.0;
+                sy[i * 3 + 1] = ys[i];
+                sy[i * 3 + 2] = double.NaN;
+            }
+            chart.SetGapMode(stemLine, true);
+            chart.SetParametricData(stemLine, sx, sy);
+            chart.SetParametricData(dotLine, xs, ys);
+            chart.SetScatterMode(dotLine, true);
+        }
+
+        private static void ExportTwoColumnsCsv(string defaultName, string headerLine, double[] xs, params double[][] cols)
+        {
+            if (xs == null || xs.Length == 0 || cols == null || cols.Length == 0) return;
+            var dlg = new SaveFileDialog
+            {
+                Title = "Export Chart Data CSV",
+                Filter = "CSV File (*.csv)|*.csv",
+                FileName = defaultName
+            };
+            if (dlg.ShowDialog() != true) return;
+
+            var sb = new StringBuilder();
+            sb.AppendLine(headerLine);
+            for (int i = 0; i < xs.Length; i++)
+            {
+                sb.Append(xs[i].ToString("G9", CultureInfo.InvariantCulture));
+                for (int c = 0; c < cols.Length; c++)
+                {
+                    double val = (cols[c] != null && i < cols[c].Length) ? cols[c][i] : 0.0;
+                    sb.Append(',');
+                    sb.Append(val.ToString("G9", CultureInfo.InvariantCulture));
+                }
+                sb.AppendLine();
+            }
+            File.WriteAllText(dlg.FileName, sb.ToString(), Encoding.UTF8);
+        }
+
+        // ==================================================================
+        // TAB 1 UPGRADES: SCHEMATIC, SLIDERS, SWEPT-SINE, NYQUIST/NICHOLS, GHOST
+        // ==================================================================
+        private void DrawCircuitSchematic()
+        {
+            if (CircuitSchematicCanvas == null || _lastCircuitSpec == null) return;
+            Canvas cv = CircuitSchematicCanvas;
+            cv.Children.Clear();
+
+            CircuitSpec s = _lastCircuitSpec;
+            var stroke = new SolidColorBrush(Color.FromRgb(190, 205, 225));
+            var accent = new SolidColorBrush(Color.FromRgb(0, 200, 216));
+            var orange = new SolidColorBrush(Color.FromRgb(255, 138, 36));
+            var textBrush = new SolidColorBrush(Color.FromRgb(220, 226, 236));
+
+            double yMid = 34.0;
+            // Vin node
+            AddSchematicLabel(cv, 8, yMid - 18, "DAC -> Vin (CH1)", orange, 10.5);
+            AddSchematicDot(cv, 72, yMid, orange);
+            AddSchematicLine(cv, 72, yMid, 120, yMid, stroke, 2);
+
+            // Series R
+            AddSchematicBox(cv, 120, yMid - 11, 56, 22, orange, "R=" + FormatSiValue(s.ROhms, "Ω"));
+            AddSchematicLine(cv, 176, yMid, 225, yMid, stroke, 2);
+
+            if (s.Topology == CircuitTopology.RcSeries)
+            {
+                // Shunt C to GND
+                AddSchematicDot(cv, 225, yMid, accent);
+                AddSchematicLine(cv, 225, yMid, 225, yMid + 14, stroke, 2);
+                AddSchematicLine(cv, 212, yMid + 14, 238, yMid + 14, accent, 2.5);
+                AddSchematicLine(cv, 212, yMid + 20, 238, yMid + 20, accent, 2.5);
+                AddSchematicLine(cv, 225, yMid + 20, 225, 66, stroke, 2);
+                AddSchematicLabel(cv, 244, yMid + 8, "C=" + FormatSiValue(s.CFarads, "F"), accent, 10.5);
+            }
+            else if (s.Topology == CircuitTopology.RlSeries)
+            {
+                AddSchematicDot(cv, 225, yMid, accent);
+                AddSchematicBox(cv, 205, yMid + 10, 40, 22, accent, "L=" + FormatSiValue(s.LHenries, "H"));
+                AddSchematicLine(cv, 225, yMid, 225, yMid + 10, stroke, 2);
+                AddSchematicLine(cv, 225, yMid + 32, 225, 66, stroke, 2);
+            }
+            else if (s.Topology == CircuitTopology.RlcSeries)
+            {
+                AddSchematicBox(cv, 210, yMid - 11, 60, 22, accent, "L=" + FormatSiValue(s.LHenries, "H"));
+                AddSchematicLine(cv, 270, yMid, 310, yMid, stroke, 2);
+                AddSchematicDot(cv, 310, yMid, accent);
+                AddSchematicLine(cv, 310, yMid, 310, yMid + 14, stroke, 2);
+                AddSchematicLine(cv, 298, yMid + 14, 322, yMid + 14, accent, 2.5);
+                AddSchematicLine(cv, 298, yMid + 20, 322, yMid + 20, accent, 2.5);
+                AddSchematicLine(cv, 310, yMid + 20, 310, 66, stroke, 2);
+                AddSchematicLabel(cv, 328, yMid + 8, "C=" + FormatSiValue(s.CFarads, "F"), accent, 10.5);
+                AddSchematicLine(cv, 310, yMid, 370, yMid, stroke, 2);
+                AddSchematicDot(cv, 370, yMid, accent);
+                AddSchematicLabel(cv, 378, yMid - 9, "Vout (CH2) -> " + s.OutputNode, textBrush, 10.5);
+                AddSchematicLabel(cv, 195, 60, "GND", textBrush, 9);
+                return;
+            }
+            else // RLC Parallel
+            {
+                AddSchematicDot(cv, 225, yMid, accent);
+                AddSchematicLine(cv, 225, yMid, 295, yMid, stroke, 2);
+                AddSchematicBox(cv, 206, yMid + 10, 44, 20, accent, "L=" + FormatSiValue(s.LHenries, "H"));
+                AddSchematicLine(cv, 225, yMid, 225, yMid + 10, stroke, 2);
+                AddSchematicLine(cv, 225, yMid + 30, 225, 66, stroke, 2);
+                AddSchematicLine(cv, 295, yMid, 295, yMid + 14, stroke, 2);
+                AddSchematicLine(cv, 283, yMid + 14, 307, yMid + 14, accent, 2.5);
+                AddSchematicLine(cv, 283, yMid + 20, 307, yMid + 20, accent, 2.5);
+                AddSchematicLine(cv, 295, yMid + 20, 295, 66, stroke, 2);
+                AddSchematicLabel(cv, 312, yMid + 8, "C=" + FormatSiValue(s.CFarads, "F"), accent, 10.5);
+                AddSchematicLine(cv, 295, yMid, 385, yMid, stroke, 2);
+                AddSchematicDot(cv, 385, yMid, accent);
+                AddSchematicLabel(cv, 393, yMid - 9, "Vout (CH2) -> " + s.OutputNode, textBrush, 10.5);
+                return;
+            }
+
+            AddSchematicLine(cv, 225, yMid, 340, yMid, stroke, 2);
+            AddSchematicDot(cv, 340, yMid, accent);
+            AddSchematicLabel(cv, 348, yMid - 9, "Vout (CH2) -> " + s.OutputNode, textBrush, 10.5);
+            AddSchematicLabel(cv, 214, 58, "GND", textBrush, 9);
+        }
+
+        private static void AddSchematicLine(Canvas cv, double x1, double y1, double x2, double y2, Brush b, double w)
+        {
+            cv.Children.Add(new Line { X1 = x1, Y1 = y1, X2 = x2, Y2 = y2, Stroke = b, StrokeThickness = w });
+        }
+
+        private static void AddSchematicDot(Canvas cv, double cx, double cy, Brush b)
+        {
+            var e = new Ellipse { Width = 7, Height = 7, Fill = b };
+            Canvas.SetLeft(e, cx - 3.5);
+            Canvas.SetTop(e, cy - 3.5);
+            cv.Children.Add(e);
+        }
+
+        private static void AddSchematicBox(Canvas cv, double x, double y, double w, double h, Brush border, string text)
+        {
+            var r = new Rectangle
+            {
+                Width = w,
+                Height = h,
+                Stroke = border,
+                StrokeThickness = 1.5,
+                RadiusX = 3,
+                RadiusY = 3,
+                Fill = new SolidColorBrush(Color.FromRgb(28, 32, 42))
+            };
+            Canvas.SetLeft(r, x);
+            Canvas.SetTop(r, y);
+            cv.Children.Add(r);
+            AddSchematicLabel(cv, x + 4, y + 3, text, border, 9.5);
+        }
+
+        private static void AddSchematicLabel(Canvas cv, double x, double y, string text, Brush b, double size)
+        {
+            var tb = new TextBlock { Text = text, Foreground = b, FontSize = size, FontFamily = new FontFamily("Consolas") };
+            Canvas.SetLeft(tb, x);
+            Canvas.SetTop(tb, y);
+            cv.Children.Add(tb);
+        }
+
+        private static string FormatSiValue(double v, string unit)
+        {
+            double a = Math.Abs(v);
+            if (a >= 1e3) return (v / 1e3).ToString("0.##", CultureInfo.InvariantCulture) + "k" + unit;
+            if (a >= 1.0) return v.ToString("0.##", CultureInfo.InvariantCulture) + unit;
+            if (a >= 1e-3) return (v * 1e3).ToString("0.##", CultureInfo.InvariantCulture) + "m" + unit;
+            if (a >= 1e-6) return (v * 1e6).ToString("0.##", CultureInfo.InvariantCulture) + "u" + unit;
+            if (a >= 1e-9) return (v * 1e9).ToString("0.##", CultureInfo.InvariantCulture) + "n" + unit;
+            return (v * 1e12).ToString("0.##", CultureInfo.InvariantCulture) + "p" + unit;
+        }
+
+        private void OnCircuitLiveSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsLoaded || _suppressUiSync) return;
+            _suppressUiSync = true;
+            try
+            {
+                if (ReferenceEquals(sender, CircuitRSlider))
+                    CircuitRBox.Text = FormatSiValue(CircuitRSlider.Value, "");
+                else if (ReferenceEquals(sender, CircuitLSlider))
+                    CircuitLBox.Text = FormatSiValue(CircuitLSlider.Value, "");
+                else if (ReferenceEquals(sender, CircuitCSlider))
+                    CircuitCBox.Text = FormatSiValue(CircuitCSlider.Value, "");
+            }
+            finally { _suppressUiSync = false; }
+
+            if (CircuitAutoLiveCheck != null && CircuitAutoLiveCheck.IsChecked == true)
+                RunCircuitSimulation();
+        }
+
+        private void OnCircuitCursorsToggled(object sender, RoutedEventArgs e)
+        {
+            if (_lastCircuitSim == null) return;
+            ToggleChartCursors(CircuitTimeChart, CircuitCursorsCheck, _lastCircuitSim.TimeSeconds, _lastCircuitSim.OutputVolts);
+            if (CircuitCursorsCheck.IsChecked == true)
+                UpdateCursorReadout(CircuitTimeChart, CircuitCursorReadout, true);
+            else
+                CircuitCursorReadout.Text = "■ Vin  ■ Vout  ■ Hardware  --- Ghost";
+        }
+
+        private void OnPinCircuitGhost(object sender, RoutedEventArgs e)
+        {
+            if (_lastCircuitSim == null || _lastCircuitBode == null) return;
+            _circuitTimeGhostX = (double[])_lastCircuitSim.TimeSeconds.Clone();
+            _circuitTimeGhostY = (double[])_lastCircuitSim.OutputVolts.Clone();
+
+            int n = _lastCircuitBode.FrequenciesHz.Length;
+            _circuitBodeGhostX = new double[n];
+            for (int i = 0; i < n; i++) _circuitBodeGhostX[i] = Math.Log10(_lastCircuitBode.FrequenciesHz[i]);
+            bool ph = CircuitBodeModeCombo != null && CircuitBodeModeCombo.SelectedIndex == 1;
+            _circuitBodeGhostY = (double[])(ph ? _lastCircuitBode.PhaseDeg : _lastCircuitBode.MagnitudeDb).Clone();
+
+            CircuitTimeChart.SetParametricData(4, _circuitTimeGhostX, _circuitTimeGhostY);
+            CircuitBodeChart.SetParametricData(4, _circuitBodeGhostX, _circuitBodeGhostY);
+            GlobalHintText.Text = "Tab 1 reference ghost trace pinned (dashed gray Line4).";
+        }
+
+        private void OnExportCircuitCsv(object sender, RoutedEventArgs e)
+        {
+            if (_lastCircuitSim == null) return;
+            ExportTwoColumnsCsv("circuit_sim.csv", "time_s,vin_v,vout_v",
+                _lastCircuitSim.TimeSeconds, _lastCircuitSim.InputVolts, _lastCircuitSim.OutputVolts);
+        }
+
+        private void OnRunHardwareSweptSine(object sender, RoutedEventArgs e)
+        {
+            if (_sweptSineBusy || _lastCircuitSpec == null) return;
+            EnfDevice board = BoardSession.Device;
+            if (board == null)
+            {
+                HilStatusText.Text = "Swept-Sine HW Bode requires a connected STM32 board + running 2-Ch Oscilloscope.";
+                return;
+            }
+            CircuitSpec spec = _lastCircuitSpec;
+            double vref = 3.3;
+            double.TryParse(HilVrefBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out vref);
+            if (vref < 0.5) vref = 3.3;
+            int dacCh = HilDacPinCombo != null ? HilDacPinCombo.SelectedIndex : 0;
+            int vinCh = HilVinChCombo != null ? HilVinChCombo.SelectedIndex : 0;
+            int voutCh = HilScopeChCombo != null ? HilScopeChCombo.SelectedIndex : 1;
+
+            _sweptSineBusy = true;
+            HilSweptSineBtn.IsEnabled = false;
+            HilStatusText.Text = "Running 12-point hardware Swept-Sine Lock-In Bode…";
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                var pts = new List<SweptSinePoint>();
+                string statusMsg = "Swept-Sine complete.";
+                try
+                {
+                    double fCenter = Math.Max(50.0, spec.CutoffOrResonanceHz);
+                    double fMin = Math.Max(20.0, fCenter * 0.1);
+                    double fMax = Math.Min(20000.0, fCenter * 6.0);
+                    CalTable cal = BoardSession.ActiveCalibration;
+                    const int steps = 12;
+
+                    for (int k = 0; k < steps; k++)
+                    {
+                        double f = fMin * Math.Pow(fMax / fMin, (double)k / (steps - 1));
+                        var recipe = new SignalRecipe
+                        {
+                            SampleRateHz = Math.Max(48000.0, Math.Min(500000.0, f * 64.0)),
+                            DcOffset = 1.4,
+                            Kind = SignalRecipeKind.Tones,
+                            Tones = new List<ToneRecipe> { new ToneRecipe { FrequencyHz = f, Amplitude = 1.0, Shape = WaveShape.Sine } }
+                        };
+                        SignalLabDacPlan plan = SignalLabDacPlanner.PlanWithMath(
+                            recipe, SignalLabDacRoute.ChannelA, SignalLabMathOp.Sum, 512, vref, false, true,
+                            SignalLabDacPlanner.DefaultTimclkHz, cal.FindDac(dacCh));
+                        if (!plan.Ok) continue;
+
+                        board.SetDacWaveform(dacCh, plan.Codes, plan.ClockPlan.Psc, plan.ClockPlan.Arr, plan.TargetLoopHz);
+                        Thread.Sleep(180);
+
+                        ScopeTapRunHeader hdr = ScopeTapHub.Current;
+                        if (hdr != null && hdr.SampleRateHz > 0.0)
+                        {
+                            var bufIn = new double[4096];
+                            var bufOut = new double[4096];
+                            int gotIn = ScopeTapHub.Channels[vinCh].SnapshotLatest(bufIn);
+                            int gotOut = ScopeTapHub.Channels[voutCh].SnapshotLatest(bufOut);
+                            int n = Math.Min(gotIn, gotOut);
+                            if (n >= 128)
+                            {
+                                var sIn = new double[n];
+                                var sOut = new double[n];
+                                Array.Copy(bufIn, gotIn - n, sIn, 0, n);
+                                Array.Copy(bufOut, gotOut - n, sOut, 0, n);
+                                pts.Add(AnalogActiveLabEngine.AnalyzeSweptSineLockIn(sIn, sOut, hdr.SampleRateHz, f));
+                            }
+                        }
+                    }
+                    try { board.SetDacStop(dacCh); } catch { }
+                    statusMsg = "HW Swept-Sine Lock-In complete (" + pts.Count + " points).";
+                }
+                catch (Exception ex)
+                {
+                    statusMsg = "Swept-Sine failed: " + ex.Message;
+                }
+
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _sweptSineBusy = false;
+                    HilSweptSineBtn.IsEnabled = true;
+                    _sweptSinePoints = pts;
+                    HilStatusText.Text = statusMsg;
+                    if (pts.Count >= 2)
+                    {
+                        var fArr = new double[pts.Count];
+                        var mArr = new double[pts.Count];
+                        var pArr = new double[pts.Count];
+                        for (int i = 0; i < pts.Count; i++)
+                        {
+                            fArr[i] = pts[i].FreqHz;
+                            mArr[i] = pts[i].MagDb;
+                            pArr[i] = pts[i].PhaseDeg;
+                        }
+                        _lastMeasuredBode = new MeasuredBodeResult
+                        {
+                            FrequenciesHz = fArr,
+                            MagnitudeDb = mArr,
+                            PhaseDeg = pArr,
+                            FramesAveraged = pts.Count
+                        };
+                        RenderCircuitBode();
+                    }
+                }));
+            });
+        }
+
+        // ==================================================================
+        // TAB 2: ACTIVE ANALOG (OP-AMP), DIODE I-V & PWM-TO-ANALOG
+        // ==================================================================
+        private void OnActModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || ActModeCombo == null) return;
+            int idx = ActModeCombo.SelectedIndex;
+            ActOpAmpGroup.Visibility = idx == 0 ? Visibility.Visible : Visibility.Collapsed;
+            ActDiodeGroup.Visibility = idx == 1 ? Visibility.Visible : Visibility.Collapsed;
+            ActPwmGroup.Visibility = idx == 2 ? Visibility.Visible : Visibility.Collapsed;
+            RunActiveLab();
+        }
+
+        private void OnActParamChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (IsLoaded && !_suppressUiSync) RunActiveLab();
+        }
+
+        private void OnActSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsLoaded || _suppressUiSync) return;
+            _suppressUiSync = true;
+            try
+            {
+                if (ReferenceEquals(sender, ActFreqSlider))
+                    ActFreqBox.Text = FormatSiValue(ActFreqSlider.Value, "");
+                else if (ReferenceEquals(sender, ActSlewSlider))
+                    ActSlewBox.Text = ActSlewSlider.Value.ToString("0.00", CultureInfo.InvariantCulture);
+            }
+            finally { _suppressUiSync = false; }
+            if (ActModeCombo.SelectedIndex == 0) RunActiveLab();
+        }
+
+        private void OnActPwmDutySliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsLoaded || _suppressUiSync) return;
+            _suppressUiSync = true;
+            try { ActPwmDutyBox.Text = ActPwmDutySlider.Value.ToString("0.#", CultureInfo.InvariantCulture); }
+            finally { _suppressUiSync = false; }
+            if (ActModeCombo.SelectedIndex == 2) RunActiveLab();
+        }
+
+        private void OnRunActiveLab(object sender, RoutedEventArgs e)
+        {
+            RunActiveLab();
+        }
+
+        private void RunActiveLab()
+        {
+            if (ActModeCombo == null) return;
+            int mode = ActModeCombo.SelectedIndex;
+            ActTopChart.ClearAll();
+            ActBottomChart.ClearAll();
+            ActTopChart.SetScatterMode(2, false);
+            ActTopChart.SetScatterMode(1, false);
+
+            if (mode == 0)
+            {
+                // Op-Amp Active Circuits
+                double r1 = 1000.0, r2 = 10000.0, c1 = 10e-9, c2 = 10e-9, gbwp = 1e6, slew = 0.5, rail = 3.3, f = 5000.0, amp = 1.2;
+                TryParseSi(ActR1Box.Text, out r1);
+                TryParseSi(ActR2Box.Text, out r2);
+                TryParseSi(ActC1Box.Text, out c1);
+                TryParseSi(ActC2Box.Text, out c2);
+                TryParseSi(ActGbwpBox.Text, out gbwp);
+                double.TryParse(ActSlewBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out slew);
+                double.TryParse(ActRailBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out rail);
+                TryParseSi(ActFreqBox.Text, out f);
+                double.TryParse(ActAmpBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out amp);
+
+                f = Math.Max(20.0, f);
+                double fs = Math.Max(48000.0, Math.Min(2000000.0, f * 64.0));
+                int n = 720;
+                var vin = new double[n];
+                int stim = ActStimCombo.SelectedIndex;
+                for (int i = 0; i < n; i++)
+                {
+                    double t = i / fs;
+                    double phase = (f * t) % 1.0;
+                    if (stim == 0) vin[i] = amp * Math.Sin(2.0 * Math.PI * f * t);
+                    else if (stim == 1) vin[i] = phase < 0.5 ? amp : -amp;
+                    else vin[i] = amp * (4.0 * Math.Abs(phase - 0.5) - 1.0);
+                }
+
+                var cfg = new ActiveCircuitConfig
+                {
+                    Topology = (ActiveCircuitTopology)Math.Max(0, ActTopoCombo.SelectedIndex),
+                    R1Ohms = Math.Max(10.0, r1),
+                    R2Ohms = Math.Max(10.0, r2),
+                    C1Farads = Math.Max(1e-12, c1),
+                    C2Farads = Math.Max(1e-12, c2),
+                    GbwpHz = Math.Max(1000.0, gbwp),
+                    SlewRateVPerUs = Math.Max(0.01, slew),
+                    VSupplyPos = Math.Abs(rail),
+                    VSupplyNeg = -Math.Abs(rail),
+                    SampleRateHz = fs
+                };
+
+                _actResult = AnalogActiveLabEngine.SimulateActiveCircuit(cfg, vin, f);
+
+                ActTopChart.SetAxisStyle("Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Si);
+                ActTopChart.SetParametricData(0, _actResult.TimeSeconds, _actResult.InputVolts);
+                ActTopChart.SetParametricData(1, _actResult.TimeSeconds, _actResult.IdealOutputVolts);
+                ActTopChart.SetParametricData(2, _actResult.TimeSeconds, _actResult.RealOpAmpOutputVolts);
+                if (_actGhostX != null && _actGhostY != null)
+                    ActTopChart.SetParametricData(4, _actGhostX, _actGhostY);
+                ActTopChart.ZoomExtents();
+
+                ActBottomChart.SetAxisStyle("Frequency (Hz)", "Gain |H(f)| (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+                var logF = new double[_actResult.FreqHz.Length];
+                for (int i = 0; i < logF.Length; i++) logF[i] = Math.Log10(_actResult.FreqHz[i]);
+                ActBottomChart.SetParametricData(1, logF, _actResult.IdealMagDb);
+                ActBottomChart.SetParametricData(2, logF, _actResult.RealMagDb);
+                ActBottomChart.ZoomExtents();
+
+                ActTopTitleText.Text = "OP-AMP TIME: ■ Input  ■ Ideal  ■ Real (GBWP/Slew/Rail)";
+                ActBottomTitleText.Text = "FREQUENCY RESPONSE: ■ Ideal TF  ■ Real Op-Amp (GBWP Roll-Off)";
+                ActMetricsBox.Text = _actResult.Summary + Environment.NewLine
+                    + "fs=" + FormatSiHz(fs) + " | Supply ±" + cfg.VSupplyPos.ToString("F2", CultureInfo.InvariantCulture) + " V";
+            }
+            else if (mode == 1)
+            {
+                // Diode / Zener I-V Curve Tracer
+                double rSer = 220.0, vMin = -6.0, vMax = 3.3, tempC = 25.0;
+                TryParseSi(ActDiodeRserBox.Text, out rSer);
+                double.TryParse(ActDiodeVminBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out vMin);
+                double.TryParse(ActDiodeVmaxBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out vMax);
+                double.TryParse(ActDiodeTempBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out tempC);
+
+                _actIvResult = AnalogActiveLabEngine.SimulateAndAnalyzeDiodeIv(
+                    (NonlinearDeviceKind)Math.Max(0, ActDiodeKindCombo.SelectedIndex),
+                    Math.Max(1.0, rSer), vMin, vMax, 240, tempC);
+                RenderDiodeIvCharts();
+            }
+            else
+            {
+                // PWM-to-Analog DAC
+                double fPwm = 20000.0, dutyPct = 45.0, vHigh = 3.3, r = 10000.0, c = 100e-9;
+                TryParseSi(ActPwmFreqBox.Text, out fPwm);
+                double.TryParse(ActPwmDutyBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out dutyPct);
+                double.TryParse(ActPwmVhighBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out vHigh);
+                TryParseSi(ActPwmRBox.Text, out r);
+                TryParseSi(ActPwmCBox.Text, out c);
+
+                _actPwmResult = AnalogActiveLabEngine.PlanAndSimulatePwmDac(
+                    SignalLabDacPlanner.DefaultTimclkHz, fPwm, dutyPct / 100.0, vHigh, r, c, 36);
+
+                ActTopChart.SetAxisStyle("Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Si);
+                ActTopChart.SetParametricData(0, _actPwmResult.TimeSeconds, _actPwmResult.PwmSignalVolts);
+                ActTopChart.SetParametricData(2, _actPwmResult.TimeSeconds, _actPwmResult.FilteredOutputVolts);
+                ActTopChart.SetParametricData(4, _actPwmResult.TimeSeconds, _actPwmResult.IdealDcVolts);
+                ActTopChart.ZoomExtents();
+
+                // Zoomed steady-state ripple in bottom chart
+                int half = _actPwmResult.TimeSeconds.Length / 2;
+                int rem = _actPwmResult.TimeSeconds.Length - half;
+                var tRip = new double[rem];
+                var vRip = new double[rem];
+                var vId = new double[rem];
+                Array.Copy(_actPwmResult.TimeSeconds, half, tRip, 0, rem);
+                Array.Copy(_actPwmResult.FilteredOutputVolts, half, vRip, 0, rem);
+                Array.Copy(_actPwmResult.IdealDcVolts, half, vId, 0, rem);
+                ActBottomChart.SetAxisStyle("Time (s)", "Filtered Vout (V)", AxisTickStyle.Time, AxisTickStyle.Si);
+                ActBottomChart.SetParametricData(2, tRip, vRip);
+                ActBottomChart.SetParametricData(4, tRip, vId);
+                ActBottomChart.ZoomExtents();
+
+                ActTopTitleText.Text = "PWM-TO-ANALOG: ■ Raw PWM  ■ RC Filtered Vout  --- Target Vdc";
+                ActBottomTitleText.Text = "STEADY-STATE RIPPLE ZOOM (mVpp)";
+                ActMetricsBox.Text = _actPwmResult.Summary;
+            }
+        }
+
+        private void RenderDiodeIvCharts()
+        {
+            if (_actIvResult == null) return;
+            ActTopChart.SetAxisStyle("Diode Voltage Vd (V)", "Current I (mA)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            ActTopChart.SetParametricData(2, _actIvResult.DiodeVolts, _actIvResult.CurrentMa);
+            ActTopChart.SetHorizontalGuides(new[] { 0.0 }, new[] { "0 mA" }, new[] { true });
+            ActTopChart.ZoomExtents();
+
+            ActBottomChart.SetAxisStyle("Diode Voltage Vd (V)", "Dynamic Resistance rd (Ohm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            ActBottomChart.SetParametricData(1, _actIvResult.DiodeVolts, _actIvResult.DynamicResistanceOhms);
+            ActBottomChart.ZoomExtents();
+
+            ActTopTitleText.Text = "DIODE / ZENER I-V CHARACTERISTIC CURVE (mA vs Vd)";
+            ActBottomTitleText.Text = "DYNAMIC DIFFERENTIAL RESISTANCE rd = dV/dI (Ohm)";
+            ActMetricsBox.Text = _actIvResult.Summary;
+        }
+
+        private void OnCaptureHardwareIv(object sender, RoutedEventArgs e)
+        {
+            ScopeTapRunHeader hdr = ScopeTapHub.Current;
+            if (hdr == null || hdr.RunId <= 0 || hdr.Channels < 2)
+            {
+                ActMetricsBox.Text = "Connect STM32 board, drive a triangle sweep on DAC1 -> Series R -> Diode -> GND, and run 2-Ch Oscilloscope (CH1=Vin, CH2=Vd).";
+                return;
+            }
+            var ch1 = new double[4096];
+            var ch2 = new double[4096];
+            int n1 = ScopeTapHub.Channels[0].SnapshotLatest(ch1);
+            int n2 = ScopeTapHub.Channels[1].SnapshotLatest(ch2);
+            int n = Math.Min(n1, n2);
+            if (n < 32) { ActMetricsBox.Text = "Insufficient scope samples (" + n + ")."; return; }
+
+            var vin = new double[n];
+            var vd = new double[n];
+            Array.Copy(ch1, n1 - n, vin, 0, n);
+            Array.Copy(ch2, n2 - n, vd, 0, n);
+            double rSer = 220.0;
+            TryParseSi(ActDiodeRserBox.Text, out rSer);
+            _actIvResult = AnalogActiveLabEngine.AnalyzeMeasuredDiodeIv(vin, vd, Math.Max(1.0, rSer), "HW Scope CH1/CH2");
+            RenderDiodeIvCharts();
+        }
+
+        private void OnDriveBoardPwm(object sender, RoutedEventArgs e)
+        {
+            RunActiveLab();
+            if (_actPwmResult == null) return;
+            EnfDevice board = BoardSession.Device;
+            if (board == null)
+            {
+                ActMetricsBox.Text += Environment.NewLine + "Board offline — simulated only. Connect STM32 board to drive physical PWM pin.";
+                return;
+            }
+            int output = ActPwmPinCombo != null ? ActPwmPinCombo.SelectedIndex : 0;
+            var req = new EnfPwmRequest
+            {
+                Output = output,
+                Psc = _actPwmResult.TimerPrescaler,
+                Arr = _actPwmResult.TimerArr,
+                Ccr = _actPwmResult.TimerCompare
+            };
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string msg;
+                try
+                {
+                    EnfPwmEcho echo = board.SetPwm(req);
+                    msg = "STM32 PWM#" + echo.Output + " LIVE (PSC=" + echo.Psc + ", ARR=" + echo.Arr + ", CCR=" + echo.Ccr + ")";
+                }
+                catch (Exception ex) { msg = "SetPwm failed: " + ex.Message; }
+                Dispatcher.BeginInvoke(new Action(delegate { ActMetricsBox.Text = _actPwmResult.Summary + Environment.NewLine + msg; }));
+            });
+        }
+
+        private void OnStopBoardPwm(object sender, RoutedEventArgs e)
+        {
+            EnfDevice board = BoardSession.Device;
+            if (board == null) return;
+            int output = ActPwmPinCombo != null ? ActPwmPinCombo.SelectedIndex : 0;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try { board.SetPwmStop(output); } catch { }
+                Dispatcher.BeginInvoke(new Action(delegate { ActMetricsBox.Text += Environment.NewLine + "PWM#" + output + " stopped."; }));
+            });
+        }
+
+        private void OnActCursorsToggled(object sender, RoutedEventArgs e)
+        {
+            if (ActModeCombo.SelectedIndex == 0 && _actResult != null)
+                ToggleChartCursors(ActTopChart, ActCursorsCheck, _actResult.TimeSeconds, _actResult.RealOpAmpOutputVolts);
+            else if (ActModeCombo.SelectedIndex == 1 && _actIvResult != null)
+                ToggleChartCursors(ActTopChart, ActCursorsCheck, _actIvResult.DiodeVolts, _actIvResult.CurrentMa);
+            else if (_actPwmResult != null)
+                ToggleChartCursors(ActTopChart, ActCursorsCheck, _actPwmResult.TimeSeconds, _actPwmResult.FilteredOutputVolts);
+        }
+
+        private void OnPinActGhost(object sender, RoutedEventArgs e)
+        {
+            if (ActModeCombo.SelectedIndex == 0 && _actResult != null)
+            {
+                _actGhostX = (double[])_actResult.TimeSeconds.Clone();
+                _actGhostY = (double[])_actResult.RealOpAmpOutputVolts.Clone();
+                ActTopChart.SetParametricData(4, _actGhostX, _actGhostY);
+            }
+        }
+
+        private void OnExportActCsv(object sender, RoutedEventArgs e)
+        {
+            if (ActModeCombo.SelectedIndex == 0 && _actResult != null)
+                ExportTwoColumnsCsv("active_circuit.csv", "time_s,vin_v,ideal_v,real_v", _actResult.TimeSeconds, _actResult.InputVolts, _actResult.IdealOutputVolts, _actResult.RealOpAmpOutputVolts);
+            else if (ActModeCombo.SelectedIndex == 1 && _actIvResult != null)
+                ExportTwoColumnsCsv("diode_iv.csv", "vd_v,id_ma,rd_ohm", _actIvResult.DiodeVolts, _actIvResult.CurrentMa, _actIvResult.DynamicResistanceOhms);
+            else if (_actPwmResult != null)
+                ExportTwoColumnsCsv("pwm_dac.csv", "time_s,pwm_v,filtered_v", _actPwmResult.TimeSeconds, _actPwmResult.PwmSignalVolts, _actPwmResult.FilteredOutputVolts);
+        }
+
+        // ==================================================================
+        // TAB 3: CONTROL SYSTEMS LAB (BODE · NYQUIST · ROOT LOCUS · ZOH)
+        // ==================================================================
+        private void OnCtrlParamChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (IsLoaded && !_suppressUiSync) RunControlLab();
+        }
+
+        private void OnCtrlSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsLoaded || _suppressUiSync) return;
+            _suppressUiSync = true;
+            try
+            {
+                if (ReferenceEquals(sender, CtrlKpSlider)) CtrlKpBox.Text = CtrlKpSlider.Value.ToString("0.00", CultureInfo.InvariantCulture);
+                else if (ReferenceEquals(sender, CtrlKiSlider)) CtrlKiBox.Text = CtrlKiSlider.Value.ToString("0.00", CultureInfo.InvariantCulture);
+                else if (ReferenceEquals(sender, CtrlKdSlider)) CtrlKdBox.Text = CtrlKdSlider.Value.ToString("0.000", CultureInfo.InvariantCulture);
+                else if (ReferenceEquals(sender, CtrlTsSlider)) CtrlTsMsBox.Text = CtrlTsSlider.Value.ToString("0.#", CultureInfo.InvariantCulture);
+            }
+            finally { _suppressUiSync = false; }
+
+            if (CtrlAutoCheck != null && CtrlAutoCheck.IsChecked == true) RunControlLab();
+        }
+
+        private void OnRunControlLab(object sender, RoutedEventArgs e)
+        {
+            RunControlLab();
+        }
+
+        private void RunControlLab()
+        {
+            if (CtrlPlantCombo == null) return;
+            double k = 1.0, wn = 12.0, zeta = 0.25, tau = 0.1;
+            double kp = 2.5, ki = 8.0, kd = 0.15, uLim = 10.0, leadT = 0.12, lagT = 0.02, tsMs = 15.0, dur = 2.5, kMax = 40.0;
+            double.TryParse(CtrlPlantKBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out k);
+            double.TryParse(CtrlWnBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out wn);
+            double.TryParse(CtrlZetaBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out zeta);
+            double.TryParse(CtrlTauBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out tau);
+            double.TryParse(CtrlKpBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out kp);
+            double.TryParse(CtrlKiBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out ki);
+            double.TryParse(CtrlKdBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out kd);
+            double.TryParse(CtrlUlimBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out uLim);
+            double.TryParse(CtrlLeadTauBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out leadT);
+            double.TryParse(CtrlLagTauBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out lagT);
+            double.TryParse(CtrlTsMsBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out tsMs);
+            double.TryParse(CtrlDurBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out dur);
+            double.TryParse(CtrlKmaxBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out kMax);
+
+            var cfg = new ControlLabConfig
+            {
+                PlantPreset = (ControlPlantPreset)Math.Max(0, CtrlPlantCombo.SelectedIndex),
+                ControllerKind = (ControlLoopKind)Math.Max(0, CtrlLoopKindCombo.SelectedIndex),
+                CustomNumDesc = ParseNumList(CtrlCustomNumBox.Text),
+                CustomDenDesc = ParseNumList(CtrlCustomDenBox.Text),
+                PlantGainK = k,
+                NaturalFreqRadS = wn,
+                DampingRatio = zeta,
+                TimeConstantSec = tau,
+                Kp = kp,
+                Ki = ki,
+                Kd = kd,
+                ActuatorLimit = Math.Max(0.5, uLim),
+                LeadTauSec = leadT,
+                LagTauSec = lagT,
+                DigitalSamplePeriodSec = Math.Max(0.0005, tsMs * 1e-3),
+                SimDurationSec = Math.Max(0.2, dur),
+                RootLocusMaxK = Math.Max(1.0, kMax)
+            };
+
+            _ctrlResult = ControlSystemLabEngine.AnalyzeAndSimulate(cfg);
+
+            // 1. Step Response
+            CtrlStepChart.ClearAll();
+            CtrlStepChart.SetParametricData(4, _ctrlResult.TimeSeconds, _ctrlResult.ReferenceStep);
+            CtrlStepChart.SetParametricData(0, _ctrlResult.TimeSeconds, _ctrlResult.OpenLoopStepY);
+            CtrlStepChart.SetParametricData(2, _ctrlResult.TimeSeconds, _ctrlResult.ContinuousClosedY);
+            CtrlStepChart.SetParametricData(1, _ctrlResult.TimeSeconds, _ctrlResult.DigitalZohClosedY);
+            if (_ctrlStepGhostX != null && _ctrlStepGhostY != null)
+                CtrlStepChart.SetParametricData(5, _ctrlStepGhostX, _ctrlStepGhostY);
+            CtrlStepChart.ZoomExtents();
+
+            // 2. Bode Open vs Closed
+            CtrlBodeChart.ClearAll();
+            var logW = new double[_ctrlResult.FreqRadPerSec.Length];
+            for (int i = 0; i < logW.Length; i++) logW[i] = Math.Log10(_ctrlResult.FreqRadPerSec[i]);
+            CtrlBodeChart.SetParametricData(0, logW, _ctrlResult.OpenLoopMagDb);
+            CtrlBodeChart.SetParametricData(2, logW, _ctrlResult.ClosedLoopMagDb);
+            CtrlBodeChart.SetHorizontalGuides(new[] { 0.0, -3.01 }, new[] { "0 dB", "-3 dB" }, new[] { true, false });
+            CtrlBodeChart.ZoomExtents();
+
+            // 3. Nyquist Polar + Unit Circle + Critical Point (-1, 0)
+            CtrlNyquistChart.ClearAll();
+            CtrlNyquistChart.SetParametricData(4, _ctrlResult.UnitCircleRe, _ctrlResult.UnitCircleIm);
+            CtrlNyquistChart.SetParametricData(1, _ctrlResult.NyquistRe, _ctrlResult.NyquistIm);
+            CtrlNyquistChart.SetParametricData(6, new[] { -1.0 }, new[] { 0.0 });
+            CtrlNyquistChart.SetScatterMode(6, true);
+            CtrlNyquistChart.ZoomExtents();
+
+            // 4. Root Locus (s-plane)
+            CtrlRootLocusChart.ClearAll();
+            CtrlRootLocusChart.SetGapMode(0, true);
+            CtrlRootLocusChart.SetParametricData(0, _ctrlResult.RootLocusRe, _ctrlResult.RootLocusIm);
+            // Imaginary axis stability boundary (Re = 0)
+            CtrlRootLocusChart.SetGapMode(4, true);
+            CtrlRootLocusChart.SetParametricData(4, new[] { 0.0, 0.0 }, new[] { -25.0, 25.0 });
+            if (_ctrlResult.OpenLoopPolesRe.Length > 0)
+            {
+                CtrlRootLocusChart.SetParametricData(1, _ctrlResult.OpenLoopPolesRe, _ctrlResult.OpenLoopPolesIm);
+                CtrlRootLocusChart.SetScatterMode(1, true);
+            }
+            if (_ctrlResult.ClosedLoopPolesRe.Length > 0)
+            {
+                CtrlRootLocusChart.SetParametricData(6, _ctrlResult.ClosedLoopPolesRe, _ctrlResult.ClosedLoopPolesIm);
+                CtrlRootLocusChart.SetScatterMode(6, true);
+            }
+            CtrlRootLocusChart.ZoomExtents();
+
+            var sb = new StringBuilder();
+            sb.AppendLine("Stability   : " + (_ctrlResult.ClosedLoopStable ? "CLOSED-LOOP STABLE" : "UNSTABLE (RHP POLES!)"));
+            sb.AppendLine("Gain Margin : " + (double.IsInfinity(_ctrlResult.GainMarginDb) ? "Inf dB" : _ctrlResult.GainMarginDb.ToString("F2", CultureInfo.InvariantCulture) + " dB")
+                + " @ wpc=" + (double.IsNaN(_ctrlResult.PhaseCrossoverRadS) ? "-" : _ctrlResult.PhaseCrossoverRadS.ToString("F2", CultureInfo.InvariantCulture) + " rad/s"));
+            sb.AppendLine("Phase Margin: " + (double.IsNaN(_ctrlResult.PhaseMarginDeg) ? "N/A" : _ctrlResult.PhaseMarginDeg.ToString("F1", CultureInfo.InvariantCulture) + " deg")
+                + " @ wgc=" + (double.IsNaN(_ctrlResult.GainCrossoverRadS) ? "-" : _ctrlResult.GainCrossoverRadS.ToString("F2", CultureInfo.InvariantCulture) + " rad/s"));
+            sb.AppendLine("Peak Sens Ms: " + _ctrlResult.PeakSensitivityMs.ToString("F2", CultureInfo.InvariantCulture));
+            sb.AppendLine("Continuous  : Tr=" + FormatSiSec(_ctrlResult.ContinuousMetrics.RiseTime)
+                + " | OS=" + _ctrlResult.ContinuousMetrics.OvershootPct.ToString("F1", CultureInfo.InvariantCulture)
+                + "% | Ts2%=" + FormatSiSec(_ctrlResult.ContinuousMetrics.SettlingTime2Pct)
+                + " | IAE=" + _ctrlResult.ContinuousMetrics.Iae.ToString("F3", CultureInfo.InvariantCulture));
+            sb.AppendLine("Digital ZOH : OS=" + _ctrlResult.DigitalMetrics.OvershootPct.ToString("F1", CultureInfo.InvariantCulture)
+                + "% | Ts2%=" + FormatSiSec(_ctrlResult.DigitalMetrics.SettlingTime2Pct)
+                + " | SSE=" + _ctrlResult.DigitalMetrics.SteadyStateError.ToString("F4", CultureInfo.InvariantCulture));
+            sb.AppendLine("ZN Auto-Tune: Kp=" + _ctrlResult.SuggestedZnGains.Kp.ToString("F2", CultureInfo.InvariantCulture)
+                + ", Ki=" + _ctrlResult.SuggestedZnGains.Ki.ToString("F2", CultureInfo.InvariantCulture)
+                + ", Kd=" + _ctrlResult.SuggestedZnGains.Kd.ToString("F3", CultureInfo.InvariantCulture));
+            CtrlMetricsBox.Text = sb.ToString();
+        }
+
+        private void OnControlZnTune(object sender, RoutedEventArgs e)
+        {
+            if (_ctrlResult == null) RunControlLab();
+            if (_ctrlResult == null) return;
+            _suppressUiSync = true;
+            try
+            {
+                CtrlLoopKindCombo.SelectedIndex = 3; // PID
+                CtrlKpBox.Text = Math.Max(0.05, _ctrlResult.SuggestedZnGains.Kp).ToString("F2", CultureInfo.InvariantCulture);
+                CtrlKiBox.Text = Math.Max(0.0, _ctrlResult.SuggestedZnGains.Ki).ToString("F2", CultureInfo.InvariantCulture);
+                CtrlKdBox.Text = Math.Max(0.0, _ctrlResult.SuggestedZnGains.Kd).ToString("F3", CultureInfo.InvariantCulture);
+            }
+            finally { _suppressUiSync = false; }
+            RunControlLab();
+        }
+
+        private void OnPinControlGhost(object sender, RoutedEventArgs e)
+        {
+            if (_ctrlResult == null) return;
+            _ctrlStepGhostX = (double[])_ctrlResult.TimeSeconds.Clone();
+            _ctrlStepGhostY = (double[])_ctrlResult.ContinuousClosedY.Clone();
+            CtrlStepChart.SetParametricData(5, _ctrlStepGhostX, _ctrlStepGhostY);
+        }
+
+        private void OnExportControlCsv(object sender, RoutedEventArgs e)
+        {
+            if (_ctrlResult == null) return;
+            ExportTwoColumnsCsv("control_step.csv", "time_s,ref,open_loop,cont_closed,digital_zoh_closed,u",
+                _ctrlResult.TimeSeconds, _ctrlResult.ReferenceStep, _ctrlResult.OpenLoopStepY,
+                _ctrlResult.ContinuousClosedY, _ctrlResult.DigitalZohClosedY, _ctrlResult.ControlEffortU);
+        }
+
+        private void OnCtrlCursorsToggled(object sender, RoutedEventArgs e)
+        {
+            if (_ctrlResult == null) return;
+            ToggleChartCursors(CtrlStepChart, CtrlStepCursorsCheck, _ctrlResult.TimeSeconds, _ctrlResult.ContinuousClosedY);
+        }
+
+        // ==================================================================
+        // TAB 4 EXTRAS: SPEC MASK, STEM h[n], IIR DF-I/II COMPARE, GHOST
+        // ==================================================================
+        private void OnFilterLiveSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsLoaded || _suppressUiSync) return;
+            _suppressUiSync = true;
+            try
+            {
+                if (ReferenceEquals(sender, FltFc1Slider))
+                    FltFc1Box.Text = Math.Round(FltFc1Slider.Value).ToString(CultureInfo.InvariantCulture);
+                else if (ReferenceEquals(sender, FltOrderSlider))
+                    FltOrderBox.Text = Math.Round(FltOrderSlider.Value).ToString(CultureInfo.InvariantCulture);
+            }
+            finally { _suppressUiSync = false; }
+
+            if (FltAutoLiveCheck != null && FltAutoLiveCheck.IsChecked == true)
+                RunFilterDesign();
+        }
+
+        private void OnFilterOverlayChanged(object sender, RoutedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            RenderFilterCharts();
+        }
+
+        private void OnFilterCursorsToggled(object sender, RoutedEventArgs e)
+        {
+            if (_fltFreqGrid == null || _fltMagFloat == null) return;
+            ToggleChartCursors(FilterMagChart, FltCursorsCheck, _fltFreqGrid, _fltMagFloat);
+            if (FltCursorsCheck.IsChecked == true)
+                UpdateCursorReadout(FilterMagChart, FltCursorReadout, false);
+            else
+                FltCursorReadout.Text = "■ Float64  ■ Quantized  ■ Spec Mask  --- Ghost";
+        }
+
+        private void OnPinFilterGhost(object sender, RoutedEventArgs e)
+        {
+            if (_fltFreqGrid == null || _fltMagFloat == null) return;
+            _fltMagGhostX = (double[])_fltFreqGrid.Clone();
+            _fltMagGhostY = (double[])_fltMagFloat.Clone();
+            FilterMagChart.SetParametricData(4, _fltMagGhostX, _fltMagGhostY);
+            GlobalHintText.Text = "Filter magnitude ghost trace pinned (dashed gray Line4).";
+        }
+
+        private void OnExportFilterCsv(object sender, RoutedEventArgs e)
+        {
+            if (_fltFreqGrid == null || _fltMagFloat == null) return;
+            ExportTwoColumnsCsv("filter_bode.csv", "freq_hz,mag_float_db,mag_quant_db,phase_deg",
+                _fltFreqGrid, _fltMagFloat, _fltMagQuant, _fltPhaseDeg);
+        }
+
+        private void OnCompareIirStructures(object sender, RoutedEventArgs e)
+        {
+            if (_fltSos == null || _fltSos.SectionCount == 0)
+            {
+                // Auto-switch to Butterworth IIR if currently FIR
+                FltFamilyCombo.SelectedIndex = 2;
+                FltOrderBox.Text = "6";
+                RunFilterDesign();
+            }
+            if (_fltSos == null || _fltSos.SectionCount == 0) return;
+
+            int wb = 16, fb = 12;
+            int.TryParse(FltWordBitsBox.Text.Trim(), out wb);
+            int.TryParse(FltFracBitsBox.Text.Trim(), out fb);
+            var stim = new double[512];
+            for (int i = 0; i < stim.Length; i++)
+            {
+                double t = i / _fltFs;
+                stim[i] = 0.65 * Math.Sin(2.0 * Math.PI * (_fltFc1 * 0.6) * t)
+                        + 0.30 * Math.Sin(2.0 * Math.PI * (_fltFc1 * 1.4) * t);
+            }
+            IirStructureComparisonResult cmp = FpgaMixedSignalEngine.CompareIirFixedPointStructures(_fltSos, stim, fb, wb);
+            FilterSummaryBox.Text = cmp.Summary + Environment.NewLine
+                + "DF-I  : SNR=" + cmp.DirectFormI.SnrDb.ToString("F2", CultureInfo.InvariantCulture) + " dB, MaxErr=" + cmp.DirectFormI.MaxAbsError.ToString("E2", CultureInfo.InvariantCulture) + ", Overflows=" + cmp.DirectFormI.InternalOverflows + Environment.NewLine
+                + "DF-II : SNR=" + cmp.DirectFormII.SnrDb.ToString("F2", CultureInfo.InvariantCulture) + " dB, MaxErr=" + cmp.DirectFormII.MaxAbsError.ToString("E2", CultureInfo.InvariantCulture) + ", Overflows=" + cmp.DirectFormII.InternalOverflows + Environment.NewLine
+                + "TDF-II: SNR=" + cmp.TransposedDirectFormII.SnrDb.ToString("F2", CultureInfo.InvariantCulture) + " dB, MaxErr=" + cmp.TransposedDirectFormII.MaxAbsError.ToString("E2", CultureInfo.InvariantCulture) + ", Overflows=" + cmp.TransposedDirectFormII.InternalOverflows + Environment.NewLine
+                + FilterSummaryBox.Text;
+        }
+
+        private void RenderFilterOverlaysHook()
+        {
+            if (FilterMagChart == null || _fltFreqGrid == null) return;
+            if (_fltMagGhostX != null && _fltMagGhostY != null)
+                FilterMagChart.SetParametricData(4, _fltMagGhostX, _fltMagGhostY);
+
+            if (FltMaskOverlayCheck != null && FltMaskOverlayCheck.IsChecked == true)
+            {
+                double rip = 0.5, atten = 60.0;
+                double.TryParse(FltParamBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out rip);
+                double.TryParse(FltAttenBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out atten);
+                rip = Math.Max(0.05, Math.Min(6.0, rip));
+                atten = Math.Max(15.0, Math.Min(120.0, atten));
+                double nyq = _fltFs * 0.5;
+                double f1 = Math.Min(nyq * 0.9, Math.Max(10.0, _fltFc1));
+                double f2 = Math.Min(nyq * 0.95, Math.Max(f1 * 1.2, _fltFc2));
+
+                double[] mx, my;
+                if (_fltPassType == FilterPassType.LowPass)
+                {
+                    mx = new[] { 0.0, f1, f1, double.NaN, f1, nyq, nyq };
+                    my = new[] { -rip, -rip, -atten, double.NaN, -atten, -atten, 0.0 };
+                }
+                else if (_fltPassType == FilterPassType.HighPass)
+                {
+                    mx = new[] { 0.0, f1, f1, double.NaN, f1, nyq };
+                    my = new[] { -atten, -atten, -rip, double.NaN, -rip, -rip };
+                }
+                else
+                {
+                    mx = new[] { 0.0, f1, f1, f2, f2, nyq };
+                    my = new[] { -atten, -atten, -rip, -rip, -atten, -atten };
+                }
+                FilterMagChart.SetGapMode(6, true);
+                FilterMagChart.SetParametricData(6, mx, my);
+            }
+        }
+
+        // ==================================================================
+        // TAB 5 EXTRAS: QUANTIZATION ERROR HISTOGRAM & CURSORS
+        // ==================================================================
+        private void RenderVerifyHistogram()
+        {
+            if (_vfyReport == null) return;
+            ErrorHistogramResult h = FpgaMixedSignalEngine.ComputeErrorHistogram(
+                _vfyReport.AlignedRef, _vfyReport.AlignedVivado, 31);
+            VfySpecChart.ClearAll();
+            VfySpecChart.SetAxisStyle("Error Bin (Vivado - Ref)", "Sample Count", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            PlotStemSeries(VfySpecChart, 3, 5, h.BinCenters, h.Counts);
+            VfySpecLegendText.Text = h.Summary;
+            VfySpecChart.ZoomExtents();
+        }
+
+        private void OnVfyCursorsToggled(object sender, RoutedEventArgs e)
+        {
+            if (_vfyReport == null) return;
+            ToggleChartCursors(VfyTimeChart, VfyCursorsCheck, _vfyReport.TimeSeconds, _vfyReport.AlignedVivado);
+        }
+
+        private void OnExportVfyCsv(object sender, RoutedEventArgs e)
+        {
+            if (_vfyReport == null) return;
+            ExportTwoColumnsCsv("vivado_verify.csv", "time_s,input,sw_ref,vivado,error",
+                _vfyReport.TimeSeconds, _vfyReport.AlignedInput, _vfyReport.AlignedRef, _vfyReport.AlignedVivado, _vfyReport.ResidualError);
+        }
+
+        // ==================================================================
+        // TAB 6: FPGA IP CORES (CIC + COMP FIR, HALFBAND, DDS, CORDIC)
+        // ==================================================================
+        private void OnDesignCicComp(object sender, RoutedEventArgs e) { RunCicCompDesign(); }
+
+        private void RunCicCompDesign()
+        {
+            if (CicStagesBox == null) return;
+            int n = 4, r = 16, inBits = 16, compTaps = 31;
+            double fs = 1000000.0, fEdge = 15000.0;
+            int.TryParse(CicStagesBox.Text.Trim(), out n);
+            int.TryParse(CicRateBox.Text.Trim(), out r);
+            int.TryParse(CicInBitsBox.Text.Trim(), out inBits);
+            int.TryParse(CicCompTapsBox.Text.Trim(), out compTaps);
+            TryParseSi(CicFsBox.Text, out fs);
+            TryParseSi(CicPassEdgeBox.Text, out fEdge);
+
+            var cfg = new CicDesignConfig
+            {
+                StagesN = n,
+                RateChangeR = r,
+                DifferentialDelayM = CicDelayMCombo.SelectedIndex == 1 ? 2 : 1,
+                InputBits = inBits,
+                SampleRateHz = Math.Max(1000.0, fs),
+                PassbandEdgeHz = Math.Max(10.0, fEdge),
+                CompFirTaps = compTaps,
+                IsInterpolator = CicInterpCheck != null && CicInterpCheck.IsChecked == true
+            };
+            _cicResult = FpgaMixedSignalEngine.DesignCicAndCompensation(cfg);
+
+            CicMagChart.ClearAll();
+            CicMagChart.SetParametricData(0, _cicResult.FreqHz, _cicResult.CicMagDb);
+            CicMagChart.SetParametricData(1, _cicResult.FreqHz, _cicResult.CompMagDb);
+            CicMagChart.SetParametricData(2, _cicResult.FreqHz, _cicResult.CascadeMagDb);
+            CicMagChart.ZoomExtents();
+
+            CicStemChart.ClearAll();
+            PlotStemSeries(CicStemChart, 2, 5, IndexAxis(_cicResult.CompFirTaps.Length), _cicResult.CompFirTaps);
+            CicStemChart.ZoomExtents();
+
+            CicSummaryBox.Text = _cicResult.Summary + Environment.NewLine + Environment.NewLine + _cicResult.CompCoeText;
+        }
+
+        private void OnDesignHalfband(object sender, RoutedEventArgs e)
+        {
+            int ord = 22;
+            int.TryParse(HbOrderBox.Text.Trim(), out ord);
+            _hbResult = FpgaMixedSignalEngine.DesignHalfbandFir(ord, WindowKind.Kaiser);
+
+            CicMagChart.ClearAll();
+            CicMagChart.SetAxisStyle("Normalized Freq (cycles/sample)", "Magnitude (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            CicMagChart.SetParametricData(2, _hbResult.FreqNorm, _hbResult.MagDb);
+            CicMagChart.ZoomExtents();
+
+            CicStemChart.ClearAll();
+            PlotStemSeries(CicStemChart, 2, 5, IndexAxis(_hbResult.Taps.Length), _hbResult.Taps);
+            CicStemChart.ZoomExtents();
+
+            CicSummaryBox.Text = _hbResult.Summary + Environment.NewLine
+                + "Notice every even tap away from center is EXACTLY 0.0 (saves ~50% DSP48 slices in Vivado FIR Compiler)!";
+        }
+
+        private void OnSaveCicCompCoe(object sender, RoutedEventArgs e)
+        {
+            if (_cicResult == null) RunCicCompDesign();
+            var dlg = new SaveFileDialog { Filter = "Vivado COE (*.coe)|*.coe", FileName = "cic_comp_fir.coe" };
+            if (dlg.ShowDialog() == true)
+                File.WriteAllText(dlg.FileName, _cicResult.CompCoeText, Encoding.UTF8);
+        }
+
+        private void OnGenerateCicTestbench(object sender, RoutedEventArgs e)
+        {
+            if (_cicResult == null) RunCicCompDesign();
+            string tb = VivadoTestbenchGenerator.GenerateCicTestbench(
+                "cic_compiler_0", _cicResult.InputBits, _cicResult.FullOutputBits, _cicResult.RateChangeR, 256);
+            var dlg = new SaveFileDialog { Filter = "Verilog Testbench (*.v)|*.v", FileName = "tb_cic_compiler_0.v" };
+            if (dlg.ShowDialog() == true)
+                File.WriteAllText(dlg.FileName, tb, Encoding.UTF8);
+        }
+
+        private void OnDdsSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsLoaded || _suppressUiSync) return;
+            _suppressUiSync = true;
+            try { DdsLutBitsBox.Text = Math.Round(DdsLutSlider.Value).ToString(CultureInfo.InvariantCulture); }
+            finally { _suppressUiSync = false; }
+            RunDdsSimulation();
+        }
+
+        private void OnSimulateDds(object sender, RoutedEventArgs e) { RunDdsSimulation(); }
+
+        private void RunDdsSimulation()
+        {
+            if (DdsClkBox == null) return;
+            double clk = 100e6, fOut = 7.1e6;
+            int accBits = 28, lutBits = 10, outBits = 14;
+            TryParseSi(DdsClkBox.Text, out clk);
+            TryParseSi(DdsFoutBox.Text, out fOut);
+            int.TryParse(DdsAccBitsBox.Text.Trim(), out accBits);
+            int.TryParse(DdsLutBitsBox.Text.Trim(), out lutBits);
+            int.TryParse(DdsOutBitsBox.Text.Trim(), out outBits);
+
+            var cfg = new DdsConfig
+            {
+                ClockHz = Math.Max(1000.0, clk),
+                OutputFreqHz = Math.Max(1.0, fOut),
+                PhaseAccBits = accBits,
+                LutAddrBits = lutBits,
+                OutputBits = outBits,
+                UsePhaseDither = DdsDitherCheck != null && DdsDitherCheck.IsChecked == true,
+                UseTaylorCorrection = DdsTaylorCheck != null && DdsTaylorCheck.IsChecked == true,
+                SampleCount = 2048
+            };
+            _ddsResult = FpgaMixedSignalEngine.SimulateDdsNco(cfg);
+
+            DdsSpecChart.ClearAll();
+            DdsSpecChart.SetParametricData(1, _ddsResult.FreqHz, _ddsResult.SpectrumDb);
+            DdsSpecChart.ZoomExtents();
+
+            int showN = Math.Min(256, _ddsResult.TimeSamples.Length);
+            var tShow = new double[showN];
+            var qShow = new double[showN];
+            var iShow = new double[showN];
+            for (int i = 0; i < showN; i++)
+            {
+                tShow[i] = i;
+                qShow[i] = _ddsResult.TimeSamples[i];
+                iShow[i] = _ddsResult.IdealSamples[i];
+            }
+            DdsTimeChart.ClearAll();
+            DdsTimeChart.SetParametricData(4, tShow, iShow);
+            DdsTimeChart.SetParametricData(2, tShow, qShow);
+            DdsTimeChart.ZoomExtents();
+
+            DdsSummaryBox.Text = _ddsResult.Summary + Environment.NewLine
+                + "Phase Increment Word (PINC): 0x" + _ddsResult.PhaseIncrementWord.ToString("X", CultureInfo.InvariantCulture)
+                + " (" + _ddsResult.PhaseIncrementWord + ")" + Environment.NewLine
+                + "Predicted Truncation SFDR: " + _ddsResult.PredictedSfdrDbc.ToString("F2", CultureInfo.InvariantCulture) + " dBc" + Environment.NewLine
+                + "Measured FFT SFDR        : " + _ddsResult.MeasuredSfdrDbc.ToString("F2", CultureInfo.InvariantCulture) + " dBc" + Environment.NewLine
+                + "Measured SNR / ENOB      : " + _ddsResult.SnrDb.ToString("F2", CultureInfo.InvariantCulture) + " dB / " + _ddsResult.EnobBits.ToString("F2", CultureInfo.InvariantCulture) + " bits";
+        }
+
+        private void OnGenerateDdsTestbench(object sender, RoutedEventArgs e)
+        {
+            if (_ddsResult == null) RunDdsSimulation();
+            int accBits = 28, outBits = 14;
+            int.TryParse(DdsAccBitsBox.Text.Trim(), out accBits);
+            int.TryParse(DdsOutBitsBox.Text.Trim(), out outBits);
+            string tb = VivadoTestbenchGenerator.GenerateDdsTestbench(
+                "dds_compiler_0", accBits, outBits, _ddsResult.PhaseIncrementWord, 1024);
+            var dlg = new SaveFileDialog { Filter = "Verilog Testbench (*.v)|*.v", FileName = "tb_dds_compiler_0.v" };
+            if (dlg.ShowDialog() == true)
+                File.WriteAllText(dlg.FileName, tb, Encoding.UTF8);
+        }
+
+        private void OnCordicSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsLoaded || _suppressUiSync) return;
+            _suppressUiSync = true;
+            try { CordicIterBox.Text = Math.Round(CordicIterSlider.Value).ToString(CultureInfo.InvariantCulture); }
+            finally { _suppressUiSync = false; }
+            RunCordicSimulation();
+        }
+
+        private void OnRunCordic(object sender, RoutedEventArgs e) { RunCordicSimulation(); }
+
+        private void RunCordicSimulation()
+        {
+            if (CordicIterBox == null) return;
+            int iters = 14, bits = 16;
+            double ang = 37.5, x = 0.75, y = 0.55;
+            int.TryParse(CordicIterBox.Text.Trim(), out iters);
+            int.TryParse(CordicBitsBox.Text.Trim(), out bits);
+            double.TryParse(CordicAngleBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out ang);
+            double.TryParse(CordicXBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out x);
+            double.TryParse(CordicYBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out y);
+
+            var cfg = new CordicConfig
+            {
+                IsVectoring = CordicModeCombo != null && CordicModeCombo.SelectedIndex == 1,
+                Iterations = iters,
+                DataBits = bits,
+                InputAngleDeg = ang,
+                InputX = x,
+                InputY = y
+            };
+            _cordicResult = FpgaMixedSignalEngine.SimulateCordic(cfg);
+
+            CordicConvChart.ClearAll();
+            CordicConvChart.SetParametricData(0, _cordicResult.IterAxis, _cordicResult.AngleErrorVsIterDeg);
+            CordicConvChart.SetParametricData(1, _cordicResult.IterAxis, _cordicResult.MagErrorVsIterPct);
+            CordicConvChart.ZoomExtents();
+
+            CordicSummaryBox.Text = _cordicResult.Summary + Environment.NewLine
+                + "True Target : (" + _cordicResult.TrueX.ToString("F6", CultureInfo.InvariantCulture) + ", " + _cordicResult.TrueY.ToString("F6", CultureInfo.InvariantCulture) + ") Ang=" + _cordicResult.TrueAngleDeg.ToString("F4", CultureInfo.InvariantCulture) + " deg" + Environment.NewLine
+                + "CORDIC Out  : (" + _cordicResult.OutX.ToString("F6", CultureInfo.InvariantCulture) + ", " + _cordicResult.OutY.ToString("F6", CultureInfo.InvariantCulture) + ") Ang=" + _cordicResult.OutAngleDeg.ToString("F4", CultureInfo.InvariantCulture) + " deg";
+        }
+
+        private void OnGenerateCordicTestbench(object sender, RoutedEventArgs e)
+        {
+            bool vec = CordicModeCombo != null && CordicModeCombo.SelectedIndex == 1;
+            int bits = 16;
+            int.TryParse(CordicBitsBox.Text.Trim(), out bits);
+            string tb = VivadoTestbenchGenerator.GenerateCordicTestbench("cordic_0", vec, bits);
+            var dlg = new SaveFileDialog { Filter = "Verilog Testbench (*.v)|*.v", FileName = "tb_cordic_0.v" };
+            if (dlg.ShowDialog() == true)
+                File.WriteAllText(dlg.FileName, tb, Encoding.UTF8);
+        }
+
+        // ==================================================================
+        // TAB 7: MIXED-SIGNAL LAB (SAMPLING · ALIASING · ADC · ZOH)
+        // ==================================================================
+        private void OnMixedSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!IsLoaded || _suppressUiSync) return;
+            _suppressUiSync = true;
+            try
+            {
+                if (ReferenceEquals(sender, MixF1Slider)) MixF1Box.Text = Math.Round(MixF1Slider.Value).ToString(CultureInfo.InvariantCulture);
+                else if (ReferenceEquals(sender, MixFsSlider)) MixFsBox.Text = Math.Round(MixFsSlider.Value).ToString(CultureInfo.InvariantCulture);
+                else if (ReferenceEquals(sender, MixBitsSlider)) MixBitsBox.Text = Math.Round(MixBitsSlider.Value).ToString(CultureInfo.InvariantCulture);
+            }
+            finally { _suppressUiSync = false; }
+
+            if (MixAutoCheck != null && MixAutoCheck.IsChecked == true) RunMixedSignalLab();
+        }
+
+        private void OnMixedCheckChanged(object sender, RoutedEventArgs e)
+        {
+            if (IsLoaded && !_suppressUiSync) RunMixedSignalLab();
+        }
+
+        private void OnRunMixedSignal(object sender, RoutedEventArgs e) { RunMixedSignalLab(); }
+
+        private void RunMixedSignalLab()
+        {
+            if (MixF1Box == null) return;
+            double f1 = 6500, f2 = 1200, fs = 10000, aaFc = 4500, recFc = 4500, durMs = 4.0;
+            int bits = 8;
+            TryParseSi(MixF1Box.Text, out f1);
+            TryParseSi(MixF2Box.Text, out f2);
+            TryParseSi(MixFsBox.Text, out fs);
+            int.TryParse(MixBitsBox.Text.Trim(), out bits);
+            TryParseSi(MixAaFcBox.Text, out aaFc);
+            TryParseSi(MixReconFcBox.Text, out recFc);
+            double.TryParse(MixDurBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out durMs);
+
+            var cfg = new MixedSignalConfig
+            {
+                SignalFreqHz = f1,
+                SignalFreq2Hz = f2,
+                SampleRateHz = fs,
+                AdcBits = bits,
+                UseAntiAliasing = MixAaCheck != null && MixAaCheck.IsChecked == true,
+                AntiAliasCutoffHz = aaFc,
+                UseReconFilter = MixReconCheck != null && MixReconCheck.IsChecked == true,
+                ReconCutoffHz = recFc,
+                DurationMs = durMs
+            };
+            _mixResult = FpgaMixedSignalEngine.SimulateMixedSignalSampling(cfg);
+
+            MixTimeChart.ClearAll();
+            MixTimeChart.SetParametricData(4, _mixResult.TimeAnalogS, _mixResult.AnalogInputV);
+            MixTimeChart.SetParametricData(0, _mixResult.TimeAnalogS, _mixResult.ZohWaveformV);
+            MixTimeChart.SetParametricData(2, _mixResult.TimeAnalogS, _mixResult.ReconstructedV);
+            MixTimeChart.SetParametricData(1, _mixResult.SampleTimeS, _mixResult.SampledQuantizedV);
+            MixTimeChart.SetScatterMode(1, true);
+            MixTimeChart.ZoomExtents();
+
+            MixSpecChart.ClearAll();
+            MixSpecChart.SetParametricData(4, _mixResult.SpecFreqHz, _mixResult.AnalogSpecDb);
+            MixSpecChart.SetParametricData(0, _mixResult.SpecFreqHz, _mixResult.SampledSpecDb);
+            MixSpecChart.SetParametricData(2, _mixResult.SpecFreqHz, _mixResult.ReconstructedSpecDb);
+            MixSpecChart.SetPointMarkers(new[] { fs * 0.5, _mixResult.AliasedFreqHz }, new[] { "Nyquist fs/2", "f_alias" });
+            MixSpecChart.ZoomExtents();
+
+            MixMetricsBox.Text = _mixResult.Summary + Environment.NewLine
+                + "Nyquist Limit fs/2 : " + FormatSiHz(fs * 0.5) + Environment.NewLine
+                + "Primary Alias Freq : " + FormatSiHz(_mixResult.AliasedFreqHz) + (_mixResult.IsAliased ? " (FOLDED BACK!)" : " (No Aliasing)") + Environment.NewLine
+                + "Ideal SQNR (6.02B) : " + _mixResult.TheoreticalSqnrDb.ToString("F2", CultureInfo.InvariantCulture) + " dB" + Environment.NewLine
+                + "Measured SINAD     : " + _mixResult.MeasuredSinadDb.ToString("F2", CultureInfo.InvariantCulture) + " dB (ENOB=" + _mixResult.EffectiveEnob.ToString("F2", CultureInfo.InvariantCulture) + " bits)" + Environment.NewLine
+                + "ZOH sinc(f/fs) Drop: " + _mixResult.ZohDroopAtSignalDb.ToString("F2", CultureInfo.InvariantCulture) + " dB";
+        }
+
+        private void OnMixCursorsToggled(object sender, RoutedEventArgs e)
+        {
+            if (_mixResult == null) return;
+            ToggleChartCursors(MixTimeChart, MixCursorsCheck, _mixResult.TimeAnalogS, _mixResult.ReconstructedV);
+            if (MixCursorsCheck.IsChecked == true)
+                UpdateCursorReadout(MixTimeChart, MixCursorReadout, true);
+            else
+                MixCursorReadout.Text = "■ Analog  ■ ZOH  ■ Recon  ● Samples";
+        }
+
+        private void OnExportMixedCsv(object sender, RoutedEventArgs e)
+        {
+            if (_mixResult == null) return;
+            ExportTwoColumnsCsv("mixed_signal.csv", "time_s,analog_v,zoh_v,reconstructed_v",
+                _mixResult.TimeAnalogS, _mixResult.AnalogInputV, _mixResult.ZohWaveformV, _mixResult.ReconstructedV);
+        }
+
+        // ==================================================================
+        // TAB 8 EXTRAS: SANDBOX STFT WATERFALL HEATMAP + CURSORS + GHOST
+        // ==================================================================
+        private void OnSbxBottomModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || SbxBottomModeCombo == null) return;
+            bool heatmap = SbxBottomModeCombo.SelectedIndex == 1;
+            SbxSpecChart.Visibility = heatmap ? Visibility.Collapsed : Visibility.Visible;
+            SbxHeatmapChart.Visibility = heatmap ? Visibility.Visible : Visibility.Collapsed;
+            if (heatmap) RenderSandboxHeatmap();
+        }
+
+        private void RenderSandboxHeatmap()
+        {
+            if (_sbxResult == null || SbxHeatmapChart == null) return;
+            double fs = 48000.0;
+            double.TryParse(SbxFsBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out fs);
+            if (!(fs > 0.0)) fs = 48000.0;
+
+            StftHeatmapResult stft = FpgaMixedSignalEngine.ComputeStftHeatmap(
+                _sbxResult.ProcessedSignal, fs, 256, 32);
+            SbxHeatmapChart.SetAxisTitles("Time (s)", "Frequency (Hz)");
+            SbxHeatmapChart.SetData(stft.PowerDb, 0.0, stft.TimeStepSeconds, 0.0, stft.FreqStepHz);
+            SbxHeatmapChart.SetColorRange(stft.MinDb, stft.MaxDb);
+            SbxHeatmapChart.ShowLegend(true);
+            SbxHeatmapChart.FitToHome();
+        }
+
+        private void OnSbxCursorsToggled(object sender, RoutedEventArgs e)
+        {
+            if (_sbxResult == null) return;
+            ToggleChartCursors(SbxTimeChart, SbxCursorsCheck, _sbxResult.TimeSeconds, _sbxResult.ProcessedSignal);
+            if (SbxCursorsCheck.IsChecked == true)
+                UpdateCursorReadout(SbxTimeChart, SbxCursorReadout, true);
+            else
+                SbxCursorReadout.Text = "■ Ideal  ■ Noisy+ADC  ■ Output  --- Ghost";
+        }
+
+        private void OnPinSbxGhost(object sender, RoutedEventArgs e)
+        {
+            if (_sbxResult == null) return;
+            _sbxTimeGhostX = (double[])_sbxResult.TimeSeconds.Clone();
+            _sbxTimeGhostY = (double[])_sbxResult.ProcessedSignal.Clone();
+            _sbxSpecGhostX = (double[])_sbxResult.FreqHz.Clone();
+            _sbxSpecGhostY = (double[])_sbxResult.ProcessedSpectrumDb.Clone();
+            SbxTimeChart.SetParametricData(4, _sbxTimeGhostX, _sbxTimeGhostY);
+            SbxSpecChart.SetParametricData(4, _sbxSpecGhostX, _sbxSpecGhostY);
+        }
+
+        private void OnExportSbxCsv(object sender, RoutedEventArgs e)
+        {
+            if (_sbxResult == null) return;
+            ExportTwoColumnsCsv("sandbox_pipeline.csv", "time_s,clean,processed",
+                _sbxResult.TimeSeconds, _sbxResult.CleanSignal, _sbxResult.ProcessedSignal);
+        }
+
+        // ==================================================================
+        // TOP BAR: GUIDED LAB PRESETS + EXTENDED HTML REPORT
+        // ==================================================================
+        private void OnLabPresetChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || LabPresetCombo == null) return;
+            int idx = LabPresetCombo.SelectedIndex;
+            if (idx <= 0) return;
+
+            _suppressUiSync = true;
+            try
+            {
+                if (idx == 1) // RC Low-Pass
+                {
+                    CircuitTopoCombo.SelectedIndex = 0; CircuitNodeCombo.SelectedIndex = 0;
+                    CircuitRBox.Text = "1k"; CircuitCBox.Text = "100n";
+                    CircuitStimCombo.SelectedIndex = 0; CircuitFreqBox.Text = "auto";
+                    MainTabs.SelectedItem = CircuitTabItem;
+                    RunCircuitSimulation();
+                }
+                else if (idx == 2) // Underdamped RLC
+                {
+                    CircuitTopoCombo.SelectedIndex = 2; CircuitNodeCombo.SelectedIndex = 0;
+                    CircuitRBox.Text = "120"; CircuitLBox.Text = "10m"; CircuitCBox.Text = "100n";
+                    CircuitStimCombo.SelectedIndex = 0; CircuitFreqBox.Text = "auto";
+                    MainTabs.SelectedItem = CircuitTabItem;
+                    RunCircuitSimulation();
+                }
+                else if (idx == 3) // Op-Amp Sallen-Key GBWP & Slew
+                {
+                    ActModeCombo.SelectedIndex = 0; ActTopoCombo.SelectedIndex = 2;
+                    ActR1Box.Text = "1k"; ActR2Box.Text = "1k"; ActC1Box.Text = "10n"; ActC2Box.Text = "10n";
+                    ActGbwpBox.Text = "500k"; ActSlewBox.Text = "0.25"; ActFreqBox.Text = "15k"; ActAmpBox.Text = "2.2";
+                    MainTabs.SelectedItem = ActiveTabItem;
+                    RunActiveLab();
+                }
+                else if (idx == 4) // PID Control Loop (Cont vs ZOH)
+                {
+                    CtrlPlantCombo.SelectedIndex = 1; CtrlLoopKindCombo.SelectedIndex = 3;
+                    CtrlWnBox.Text = "12"; CtrlZetaBox.Text = "0.2";
+                    CtrlKpBox.Text = "3.0"; CtrlKiBox.Text = "12.0"; CtrlKdBox.Text = "0.25"; CtrlTsMsBox.Text = "25";
+                    MainTabs.SelectedItem = ControlTabItem;
+                    RunControlLab();
+                }
+                else if (idx == 5) // Nyquist Aliasing
+                {
+                    MixF1Box.Text = "6500"; MixF2Box.Text = "1200"; MixFsBox.Text = "10000";
+                    MixBitsBox.Text = "6"; MixAaCheck.IsChecked = false; MixReconCheck.IsChecked = true;
+                    MainTabs.SelectedItem = MixedTabItem;
+                    RunMixedSignalLab();
+                }
+                else if (idx == 6) // CIC + Comp FIR
+                {
+                    CicStagesBox.Text = "4"; CicRateBox.Text = "16"; CicFsBox.Text = "1M"; CicPassEdgeBox.Text = "15k";
+                    MainTabs.SelectedItem = FpgaTabItem;
+                    FpgaSubTabs.SelectedIndex = 1;
+                    RunCicCompDesign();
+                }
+                else if (idx == 7) // DDS SFDR
+                {
+                    DdsClkBox.Text = "100M"; DdsFoutBox.Text = "7.1M"; DdsAccBitsBox.Text = "28";
+                    DdsLutBitsBox.Text = "8"; DdsOutBitsBox.Text = "14";
+                    DdsDitherCheck.IsChecked = false; DdsTaylorCheck.IsChecked = false;
+                    MainTabs.SelectedItem = FpgaTabItem;
+                    FpgaSubTabs.SelectedIndex = 2;
+                    RunDdsSimulation();
+                }
+                else if (idx == 8) // IIR Q12 DF-I vs DF-II Overflow
+                {
+                    FltFamilyCombo.SelectedIndex = 4; // Chebyshev II or Elliptic
+                    FltFamilyCombo.SelectedIndex = 5;
+                    FltOrderBox.Text = "6"; FltFc1Box.Text = "4000";
+                    FltWordBitsBox.Text = "16"; FltFracBitsBox.Text = "11";
+                    MainTabs.SelectedItem = FilterTabItem;
+                    RunFilterDesign();
+                    OnCompareIirStructures(null, null);
+                }
+            }
+            finally { _suppressUiSync = false; }
+        }
+
+        private void AppendCompleteLabHtmlSections(StringBuilder sb)
+        {
+            sb.AppendLine("<h2>Extended Analog, Control, FPGA IP &amp; Mixed-Signal Labs</h2><pre>");
+            if (_actResult != null) sb.AppendLine("[Active Op-Amp] " + WebUtility.HtmlEncode(_actResult.Summary));
+            if (_actIvResult != null) sb.AppendLine("[Diode I-V] " + WebUtility.HtmlEncode(_actIvResult.Summary));
+            if (_actPwmResult != null) sb.AppendLine("[PWM-DAC] " + WebUtility.HtmlEncode(_actPwmResult.Summary));
+            if (_ctrlResult != null) sb.AppendLine("[Control Loop] " + WebUtility.HtmlEncode(_ctrlResult.Summary));
+            if (_cicResult != null) sb.AppendLine("[FPGA CIC+Comp] " + WebUtility.HtmlEncode(_cicResult.Summary));
+            if (_ddsResult != null) sb.AppendLine("[FPGA DDS/NCO] " + WebUtility.HtmlEncode(_ddsResult.Summary));
+            if (_cordicResult != null) sb.AppendLine("[FPGA CORDIC] " + WebUtility.HtmlEncode(_cordicResult.Summary));
+            if (_mixResult != null) sb.AppendLine("[Mixed-Signal] " + WebUtility.HtmlEncode(_mixResult.Summary));
+            sb.AppendLine("</pre>");
+        }
+    }
+}

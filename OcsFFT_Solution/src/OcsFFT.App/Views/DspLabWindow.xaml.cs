@@ -140,6 +140,7 @@ namespace Enf.OcsFFT.App.Views
             BuildVerifyStimulus();
             RunXfftReference();
             RunSandboxPipeline();
+            InitializeCompleteLab();
         }
 
         private void InitializeCharts()
@@ -261,6 +262,9 @@ namespace Enf.OcsFFT.App.Views
                     XfftReportBox != null ? XfftReportBox.Text : "",
                     schText,
                     SbxMetricsBox != null ? SbxMetricsBox.Text : "");
+                var extSb = new StringBuilder();
+                AppendCompleteLabHtmlSections(extSb);
+                html = html.Replace("</body></html>", extSb.ToString() + "</body></html>");
                 File.WriteAllText(dlg.FileName, html, new UTF8Encoding(false));
                 GlobalHintText.Text = "Exported DSP Lab Engineering Report -> " + dlg.FileName;
             }
@@ -423,8 +427,11 @@ namespace Enf.OcsFFT.App.Views
                 CircuitTimeChart.SetParametricData(1, _lastCircuitSim.TimeSeconds, _lastCircuitSim.OutputVolts);
                 CircuitTimeChart.SetLineVisible(0, true);
             }
+            if (_circuitTimeGhostX != null && _circuitTimeGhostY != null)
+                CircuitTimeChart.SetParametricData(4, _circuitTimeGhostX, _circuitTimeGhostY);
             CircuitTimeChart.ZoomExtents();
 
+            DrawCircuitSchematic();
             RenderCircuitBode();
         }
 
@@ -435,26 +442,28 @@ namespace Enf.OcsFFT.App.Views
 
         private void RenderCircuitBode()
         {
-            if (_lastCircuitBode == null) return;
+            if (_lastCircuitBode == null || _lastCircuitSpec == null) return;
             int mode = CircuitBodeModeCombo != null ? CircuitBodeModeCombo.SelectedIndex : 0;
             CircuitBodeChart.ClearAll();
 
-            if (mode == 2)
+            if (mode == 2 || mode == 3)
             {
-                // Phase Portrait / Lissajous (Vin vs Vout)
-                CircuitBodeChart.SetAxisStyle("Vin (V)", "Vout (V)", AxisTickStyle.Si, AxisTickStyle.Si);
+                double fMin = Math.Max(0.1, _lastCircuitSpec.CutoffOrResonanceHz / 50.0);
+                double fMax = Math.Min(1e8, Math.Max(100.0, _lastCircuitSpec.CutoffOrResonanceHz * 50.0));
+                NetworkPolarResult pol = AnalogActiveLabEngine.ComputeNyquistNichols(_lastCircuitSpec, fMin, fMax, 240);
                 CircuitBodeChart.SetHorizontalGuides(new double[0], new string[0], new bool[0]);
-                CircuitBodeChart.SetParametricData(0, _lastCircuitSim.InputVolts, _lastCircuitSim.OutputVolts);
-                if (HilLiveScopeCheck != null && HilLiveScopeCheck.IsChecked == true
-                    && _hilLastVinSlice != null && _hilLastVoutSlice != null
-                    && _hilLastVinSlice.Length == _hilLastVoutSlice.Length && _hilLastVinSlice.Length > 8)
+                if (mode == 2)
                 {
-                    CircuitBodeChart.SetParametricData(2, _hilLastVinSlice, _hilLastVoutSlice);
-                    CircuitBodeLegendText.Text = "■ Theory Lissajous  ■ Live Scope Lissajous";
+                    CircuitBodeChart.SetAxisStyle("Re(H(jw))", "Im(H(jw))", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                    CircuitBodeChart.SetParametricData(4, pol.UnitCircleRe, pol.UnitCircleIm);
+                    CircuitBodeChart.SetParametricData(0, pol.NyquistRe, pol.NyquistIm);
+                    CircuitBodeLegendText.Text = "■ Nyquist Trajectory H(jw)  --- Unit Circle";
                 }
                 else
                 {
-                    CircuitBodeLegendText.Text = "■ Theory Lissajous (Vin vs Vout)";
+                    CircuitBodeChart.SetAxisStyle("Open/Net Phase (deg)", "Magnitude (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+                    CircuitBodeChart.SetParametricData(0, pol.PhaseDeg, pol.MagDb);
+                    CircuitBodeLegendText.Text = "■ Nichols Chart (|H| dB vs Phase deg)";
                 }
                 CircuitBodeChart.ZoomExtents();
                 return;
@@ -467,9 +476,11 @@ namespace Enf.OcsFFT.App.Views
             var logX = new double[n];
             for (int i = 0; i < n; i++) logX[i] = Math.Log10(_lastCircuitBode.FrequenciesHz[i]);
             CircuitBodeChart.SetParametricData(0, logX, showPhase ? _lastCircuitBode.PhaseDeg : _lastCircuitBode.MagnitudeDb);
+            if (_circuitBodeGhostX != null && _circuitBodeGhostY != null)
+                CircuitBodeChart.SetParametricData(4, _circuitBodeGhostX, _circuitBodeGhostY);
 
             if (_lastMeasuredBode != null && _lastMeasuredBode.FrequenciesHz.Length >= 2
-                && HilLiveScopeCheck != null && HilLiveScopeCheck.IsChecked == true)
+                && (HilLiveScopeCheck != null && HilLiveScopeCheck.IsChecked == true || (_sweptSinePoints != null && _sweptSinePoints.Count >= 2)))
             {
                 int mn = _lastMeasuredBode.FrequenciesHz.Length;
                 var mLogX = new double[mn];
@@ -479,7 +490,7 @@ namespace Enf.OcsFFT.App.Views
             }
             else
             {
-                CircuitBodeLegendText.Text = "■ Theory Bode";
+                CircuitBodeLegendText.Text = "■ Theory Bode  --- Ghost";
             }
 
             if (!showPhase)
@@ -1108,10 +1119,12 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_fltFreqGrid == null) return;
             FilterMagChart.ClearAll();
+            FilterMagChart.SetGapMode(6, false);
             FilterMagChart.SetParametricData(0, _fltFreqGrid, _fltMagFloat);
             bool quantOn = FltQuantEnableCheck != null && FltQuantEnableCheck.IsChecked == true;
             if (quantOn && _fltMagQuant != null)
                 FilterMagChart.SetParametricData(1, _fltFreqGrid, _fltMagQuant);
+            RenderFilterOverlaysHook();
             FilterMagChart.SetHorizontalGuides(new[] { -3.01 }, new[] { "-3 dB" }, new[] { true });
             FilterMagChart.ZoomExtents();
 
@@ -1128,15 +1141,20 @@ namespace Enf.OcsFFT.App.Views
             if (_fltFreqGrid == null) return;
             int mode = FilterAuxViewCombo != null ? FilterAuxViewCombo.SelectedIndex : 0;
             FilterAuxChart.ClearAll();
+            FilterAuxChart.SetGapMode(2, false);
             FilterAuxChart.SetScatterMode(0, false);
             FilterAuxChart.SetScatterMode(1, false);
             FilterAuxChart.SetScatterMode(2, false);
+            FilterAuxChart.SetScatterMode(5, false);
             FilterAuxChart.SetScatterMode(6, false);
 
             if (mode == 0 && _fltImpulse != null)
             {
                 FilterAuxChart.SetAxisStyle("Sample (n)", "h[n]", AxisTickStyle.Plain, AxisTickStyle.Plain);
-                FilterAuxChart.SetParametricData(2, IndexAxis(_fltImpulse.Length), _fltImpulse);
+                if (FltStemCheck != null && FltStemCheck.IsChecked == true)
+                    PlotStemSeries(FilterAuxChart, 2, 5, IndexAxis(_fltImpulse.Length), _fltImpulse);
+                else
+                    FilterAuxChart.SetParametricData(2, IndexAxis(_fltImpulse.Length), _fltImpulse);
                 FilterAuxLegendText.Text = "■ Impulse h[n]";
             }
             else if (mode == 1 && _fltStep != null)
@@ -1346,7 +1364,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnSendFilterToVerify(object sender, RoutedEventArgs e)
         {
             VfyFsBox.Text = _fltFs.ToString("0.###", CultureInfo.InvariantCulture);
-            MainTabs.SelectedIndex = 2;
+            MainTabs.SelectedItem = VfyTabItem;
             BuildVerifyStimulus();
             GlobalHintText.Text = "Active filter loaded into Verification tab. Export stimulus for Vivado or test with Sim Q15 Target.";
         }
@@ -1671,8 +1689,16 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_vfyReport == null) return;
             VivadoFilterVerificationReport r = _vfyReport;
-            bool transferMode = VfySpecModeCombo != null && VfySpecModeCombo.SelectedIndex == 1;
+            int mode = VfySpecModeCombo != null ? VfySpecModeCombo.SelectedIndex : 0;
+            if (mode == 2)
+            {
+                RenderVerifyHistogram();
+                return;
+            }
+            bool transferMode = mode == 1;
             VfySpecChart.ClearAll();
+            VfySpecChart.SetGapMode(3, false);
+            VfySpecChart.SetScatterMode(5, false);
             if (transferMode)
             {
                 VfySpecChart.SetAxisStyle("Frequency (Hz)", "Transfer |H(f)| (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
@@ -2143,12 +2169,18 @@ namespace Enf.OcsFFT.App.Views
             SbxTimeChart.ClearAll();
             SbxTimeChart.SetParametricData(0, _sbxResult.TimeSeconds, _sbxResult.CleanSignal);
             SbxTimeChart.SetParametricData(1, _sbxResult.TimeSeconds, _sbxResult.ProcessedSignal);
+            if (_sbxTimeGhostX != null && _sbxTimeGhostY != null)
+                SbxTimeChart.SetParametricData(4, _sbxTimeGhostX, _sbxTimeGhostY);
             SbxTimeChart.ZoomExtents();
 
             SbxSpecChart.ClearAll();
             SbxSpecChart.SetParametricData(0, _sbxResult.FreqHz, _sbxResult.CleanSpectrumDb);
             SbxSpecChart.SetParametricData(2, _sbxResult.FreqHz, _sbxResult.ProcessedSpectrumDb);
+            if (_sbxSpecGhostX != null && _sbxSpecGhostY != null)
+                SbxSpecChart.SetParametricData(4, _sbxSpecGhostX, _sbxSpecGhostY);
             SbxSpecChart.ZoomExtents();
+            if (SbxBottomModeCombo != null && SbxBottomModeCombo.SelectedIndex == 1)
+                RenderSandboxHeatmap();
 
             var sb = new StringBuilder();
             sb.AppendLine("Pipeline: " + cfg.InputAdcBits + "b ADC -> "

@@ -33,6 +33,7 @@ namespace Enf.OcsFFT.Core
             TestVivadoFilterVerification();
             TestVivadoFftAndIfftVerification();
             TestAdvancedRnDCapabilities();
+            TestCompleteAnalogDigitalLab();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -321,6 +322,81 @@ namespace Enf.OcsFFT.Core
             string html = DspLabAdvancedEngine.BuildHtmlLabReport("RC OK", "C +25%", "Kaiser", hw.Recommendation, "PASS", "PASS", sch.Summary, "ENOB 11.5");
             SelfTest.Check(sbx.EnobBits > 8.0 && sbx.SfdrDb > 40.0 && html.IndexOf("ENF OcsFFT", StringComparison.Ordinal) >= 0,
                 "DSP Lab R&D: End-to-end Sandbox Pipeline computes ENOB/SFDR and generates HTML Lab Report");
+        }
+
+        private static void TestCompleteAnalogDigitalLab()
+        {
+            // 1. Active Op-Amp (Sallen-Key + GBWP + Slew Limiting), Diode I-V, Swept-Sine Lock-In & PWM-DAC
+            double fsAct = 100000.0;
+            var vinAct = new double[600];
+            for (int i = 0; i < vinAct.Length; i++)
+                vinAct[i] = 2.0 * Math.Sin(2.0 * Math.PI * 10000.0 * i / fsAct);
+            ActiveCircuitResult actRes = AnalogActiveLabEngine.SimulateActiveCircuit(new ActiveCircuitConfig
+            {
+                Topology = ActiveCircuitTopology.SallenKeyLowPass,
+                R1Ohms = 1000.0, R2Ohms = 1000.0, C1Farads = 10e-9, C2Farads = 10e-9,
+                GbwpHz = 500000.0, SlewRateVPerUs = 0.2, VSupplyPos = 3.3, VSupplyNeg = -3.3, SampleRateHz = fsAct
+            }, vinAct, 10000.0);
+            SelfTest.Check(actRes.SlewRateLimited && actRes.ThdPercent > 1.0 && actRes.RealCutoffHz <= actRes.IdealCutoffHz * 1.1,
+                "Complete Lab: Op-Amp Sallen-Key captures slew-rate THD & GBWP roll-off");
+
+            NonlinearIvResult ivRes = AnalogActiveLabEngine.SimulateAndAnalyzeDiodeIv(NonlinearDeviceKind.Zener3V3, 220.0, -5.5, 3.0, 200);
+            SelfTest.Check(ivRes.DiodeVolts.Length == 200 && ivRes.ForwardVoltageAt1Ma > 0.45 && ivRes.ZenerKneeVolts.HasValue,
+                "Complete Lab: Nonlinear Diode/Zener I-V tracer extracts Vf & Zener knee");
+
+            SweptSinePoint lockIn = AnalogActiveLabEngine.AnalyzeSweptSineLockIn(vinAct, vinAct, fsAct, 10000.0);
+            PwmDacResult pwmRes = AnalogActiveLabEngine.PlanAndSimulatePwmDac(240000000.0, 20000.0, 0.5, 3.3, 10000.0, 100e-9, 40);
+            SelfTest.Check(Math.Abs(lockIn.MagLinear - 1.0) < 0.02 && Math.Abs(pwmRes.DcOutputVolts - 1.65) < 0.05 && pwmRes.RippleVppMv < 50.0,
+                "Complete Lab: Lock-In Swept-Sine & STM32 PWM-to-Analog planner accurate");
+
+            // 2. Control Systems Lab (Bode GM/PM, Nyquist, Root Locus, Continuous vs Digital ZOH Step, ZN)
+            ControlLabResult ctrlRes = ControlSystemLabEngine.AnalyzeAndSimulate(new ControlLabConfig
+            {
+                PlantPreset = ControlPlantPreset.SecondOrderRlc,
+                ControllerKind = ControlLoopKind.Pid,
+                NaturalFreqRadS = 12.0, DampingRatio = 0.25,
+                Kp = 2.5, Ki = 8.0, Kd = 0.15, DigitalSamplePeriodSec = 0.01, SimDurationSec = 2.5
+            });
+            SelfTest.Check(ctrlRes.ClosedLoopStable && ctrlRes.RootLocusRe.Length > 20
+                && ctrlRes.ContinuousMetrics.SettlingTime2Pct > 0.0 && ctrlRes.NyquistRe.Length > 50,
+                "Complete Lab: Control Lab computes GM/PM, Nyquist, Root Locus & Cont vs ZOH step");
+
+            // 3. FPGA IPs: CIC + Comp FIR, Halfband, DDS SFDR, CORDIC, IIR DF-I vs DF-II & Testbenches
+            CicDesignResult cicRes = FpgaMixedSignalEngine.DesignCicAndCompensation(new CicDesignConfig
+            {
+                StagesN = 4, RateChangeR = 16, DifferentialDelayM = 1, InputBits = 16, SampleRateHz = 1000000.0, PassbandEdgeHz = 15000.0
+            });
+            HalfbandFirResult hbRes = FpgaMixedSignalEngine.DesignHalfbandFir(22);
+            DdsSimResult ddsRes = FpgaMixedSignalEngine.SimulateDdsNco(new DdsConfig { PhaseAccBits = 28, LutAddrBits = 9, OutputBits = 14 });
+            CordicSimResult cordicRes = FpgaMixedSignalEngine.SimulateCordic(new CordicConfig { IsVectoring = false, Iterations = 16, InputAngleDeg = 37.5 });
+            string cicTb = VivadoTestbenchGenerator.GenerateCicTestbench("cic_compiler_0", 16, cicRes.FullOutputBits, 16, 256);
+            string ddsTb = VivadoTestbenchGenerator.GenerateDdsTestbench("dds_compiler_0", 28, 14, ddsRes.PhaseIncrementWord, 512);
+            string cordicTb = VivadoTestbenchGenerator.GenerateCordicTestbench("cordic_0", false, 16);
+            SelfTest.Check(cicRes.BitGrowth == 16 && cicRes.CompensatedRippleDb < Math.Abs(cicRes.DroopAtPassbandDb)
+                && hbRes.MultiplierSavingsPct > 40.0
+                && ddsRes.MeasuredSfdrDbc > 45.0
+                && cordicRes.AngleErrorDeg < 0.05
+                && cicTb.IndexOf("cic_compiler_0", StringComparison.Ordinal) >= 0
+                && ddsTb.IndexOf("s_axis_phase_tdata", StringComparison.Ordinal) >= 0
+                && cordicTb.IndexOf("s_axis_cartesian_tdata", StringComparison.Ordinal) >= 0,
+                "Complete Lab: CIC+Comp, Halfband, DDS SFDR, CORDIC & Vivado .v testbenches verified");
+
+            // 4. IIR DF-I vs DF-II vs TDF-II + Mixed-Signal Aliasing + Histogram + STFT
+            SosFilter ellip = ClassicFilterDesign.Elliptic(6, FilterPassType.LowPass, 4000.0, 0.0, 0.5, 60.0, 48000.0);
+            var iirStim = new double[512];
+            for (int i = 0; i < iirStim.Length; i++) iirStim[i] = 0.75 * Math.Sin(2.0 * Math.PI * 2500.0 * i / 48000.0);
+            IirStructureComparisonResult iirCmp = FpgaMixedSignalEngine.CompareIirFixedPointStructures(ellip, iirStim, 12, 16);
+            MixedSignalResult mixRes = FpgaMixedSignalEngine.SimulateMixedSignalSampling(new MixedSignalConfig
+            {
+                SignalFreqHz = 6500.0, SignalFreq2Hz = 0.0, SampleRateHz = 10000.0, AdcBits = 8, UseAntiAliasing = false
+            });
+            ErrorHistogramResult hist = FpgaMixedSignalEngine.ComputeErrorHistogram(iirCmp.FloatReference, iirCmp.DirectFormI.Output, 25);
+            StftHeatmapResult stft = FpgaMixedSignalEngine.ComputeStftHeatmap(iirStim, 48000.0, 128, 32);
+
+            SelfTest.Check(iirCmp.TransposedDirectFormII.SnrDb > 30.0
+                && mixRes.IsAliased && Math.Abs(mixRes.AliasedFreqHz - 3500.0) < 1.0
+                && hist.BinCenters.Length == 25 && stft.Bins == 64 && stft.Frames > 1,
+                "Complete Lab: IIR DF-I/DF-II/TDF-II, Aliasing (6.5k@10k->3.5k), Error Histogram & STFT Waterfall");
         }
     }
 }

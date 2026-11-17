@@ -35,24 +35,24 @@ repository. Every number on this page is read out of the tree by
   [ CHARTING ]      OcsFFT.Charting (+ .Native) - the sole chart-engine boundary
       |
       v
-  [ APP ]           OcsFFT.App - the WPF workbench, 50 views
+  [ APP ]           OcsFFT.App - the WPF workbench, 48 views
 ```
 
 ## 2. Scale, measured
 
 | Area | Tracked files | Lines | Largest extensions |
 |---|---:|---:|---|
-| Desktop solution (C# / WPF) | 681 | 338,095 | cs x606, xaml x57, csproj x7, enfcap x4 |
-| Embedded firmware (C99) | 46 | 33,808 | c x18, h x14, ld x7, md x3 |
+| Desktop solution (C# / WPF) | 620 | 312,395 | cs x547, xaml x55, csproj x7, enfcap x4 |
+| Embedded firmware (C99) | 43 | 33,505 | c x18, h x14, ld x4, md x3 |
 | FFTA DSP library (C99, first-party) | 141 | 27,449 | c x69, h x52, md x10, py x4 |
 | Vendored SDKs (CMSIS-DSP, CMSIS-Core, SciChart) | 806 | 490,494 | c x646, h x99, dll x33, xml x15 |
-| Verification tooling (Python + probes) | 1,444 | 332,964 | py x880, cs x342, md x97, csproj x51 |
+| Verification tooling (Python + probes) | 1,437 | 331,923 | py x873, cs x342, md x97, csproj x51 |
 | Python capture SDK | 5 | 1,544 | py x4, md x1 |
 | Engineering documentation | 377 | 102,999 | md x285, log x46, png x25, svg x9 |
 | Continuous integration | 1 | 290 | yml x1 |
-| Repository root | 36 | 34,316 | txt x20, zip x6, (none) x3, log x2 |
+| Repository root | 33 | 28,084 | txt x17, zip x6, (none) x3, log x2 |
 
-**Total tracked files: 3,537.**
+**Total tracked files: 3,463.**
 
 > Line counts exclude the 10 files this generator writes into
 > `docs/project_graph/`. A map that measures its own output never
@@ -79,7 +79,7 @@ to depend on, and the layer that may depend on nobody.
 
 | Gate | Size | What it proves |
 |---|---|---|
-| mirror corpus (`tools/mirrors/`) | 445 files, 383 named by the battery | one executable spec per shipped round |
+| mirror corpus (`tools/mirrors/`) | 439 files, 382 named by the battery | one executable spec per shipped round |
 | static battery (`tools/static_checks.py`) | 741 checks | structural laws over the tree; runs the wired mirrors |
 | in-product self-test | SelfTestCases.cs | runs on the real build, against golden captures |
 | firmware batteries (`firmware/enf/tests/`) | 5 files | the C core compiled and run on the host |
