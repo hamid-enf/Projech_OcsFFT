@@ -3,11 +3,13 @@
 // ---------------------------------------------------------------------
 // World-Class IEEE RAS & ISO 10218 / ISO TS 15066 Robotics Simulation:
 //   1. 2D Planar Yoshikawa Manipulability Ellipsoid & Singularity Metrics
-//   2. 3D 6-DOF Articulated Manipulator (Standard Denavit-Hartenberg +
-//      Damped Least-Squares Numerical Inverse Kinematics)
-//   3. AR/VR Spatial Digital Twin: 360-deg LiDAR Raycaster, AprilTag/AR
-//      Fiducials & ISO/TS 15066 Speed/Separation Safety Monitoring
-//   4. Differential-Drive Mobile Robot & Pure-Pursuit Path Tracker
+//   2. 3D 6-DOF Articulated Manipulator (UR5e / KUKA KR6 / Desktop Cobot
+//      Standard D-H Parameters + Radian-Scaled DLS Numerical IK)
+//   3. Gravity Joint Torques (N·m) & Link-Environment Collision Clearance
+//   4. 3D Pick-and-Place Waypoint Cycle Generator (Gripper + TCP Trail)
+//   5. AR/VR Spatial Digital Twin: 360-deg LiDAR Raycaster, AR Fiducials
+//      & ISO/TS 15066 Speed/Separation Safety Monitoring
+//   6. Differential-Drive Mobile Robot & Coulter Pure-Pursuit Path Tracker
 // Compatible with .NET Framework 4.7.2 & .NET 10 (C# 7.3).
 // =====================================================================
 
@@ -17,6 +19,13 @@ using System.Globalization;
 
 namespace Enf.OcsFFT.Core.Robotics
 {
+    public enum Robot6DofPreset
+    {
+        Ur5eCobot = 0,
+        KukaKr6 = 1,
+        DesktopArm = 2
+    }
+
     public sealed class Point3DInfo
     {
         public double X;
@@ -40,12 +49,15 @@ namespace Enf.OcsFFT.Core.Robotics
     {
         public Point3DInfo[] JointPositions = new Point3DInfo[7];
         public double[] JointAnglesDeg = new double[6];
+        public double[] JointTorquesNm = new double[6];
         public Point3DInfo TcpPos = new Point3DInfo();
         public Point3DInfo TcpAxisX = new Point3DInfo(1, 0, 0);
         public Point3DInfo TcpAxisY = new Point3DInfo(0, 1, 0);
         public Point3DInfo TcpAxisZ = new Point3DInfo(0, 0, 1);
         public bool IkConverged;
         public double IkErrorMeters;
+        public double MinCollisionClearanceM = 9.99;
+        public int CollidingLinkIndex = -1;
     }
 
     public sealed class SpatialObstacle
@@ -90,6 +102,14 @@ namespace Enf.OcsFFT.Core.Robotics
         public string Summary = "";
     }
 
+    public sealed class PickPlaceKeyframe
+    {
+        public double[] JointsDeg = new double[6];
+        public bool GripperClosed;
+        public bool CarryingWorkpiece;
+        public string PhaseLabel = "";
+    }
+
     public sealed class MobilePathResult
     {
         public double[] TimeSec = new double[0];
@@ -110,7 +130,6 @@ namespace Enf.OcsFFT.Core.Robotics
         public static PlanarManipulabilityResult ComputePlanarManipulability(double l1, double l2, double th1, double th2)
         {
             double[,] j = KinematicsEngine2Link.Jacobian(l1, l2, th1, th2);
-            // A = J * J^T (2x2 symmetric)
             double a00 = j[0, 0] * j[0, 0] + j[0, 1] * j[0, 1];
             double a01 = j[0, 0] * j[1, 0] + j[0, 1] * j[1, 1];
             double a11 = j[1, 0] * j[1, 0] + j[1, 1] * j[1, 1];
@@ -139,23 +158,38 @@ namespace Enf.OcsFFT.Core.Robotics
         // ==============================================================
         // 2. 3D 6-DOF ARTICULATED MANIPULATOR (STANDARD D-H + DLS IK)
         // ==============================================================
-        public static Arm6DofChainResult Compute6DofFk(double[] jointsDeg)
+        private static void GetPresetDh(Robot6DofPreset preset, out double[] aLen, out double[] dOff, out double[] linkMassKg)
+        {
+            if (preset == Robot6DofPreset.KukaKr6)
+            {
+                aLen = new[] { 0.025, 0.455, 0.420, 0.0, 0.0, 0.0 };
+                dOff = new[] { 0.400, 0.0,   0.0,   0.14, 0.11, 0.095 };
+                linkMassKg = new[] { 6.5, 5.5, 4.2, 2.0, 1.4, 0.8 };
+            }
+            else if (preset == Robot6DofPreset.DesktopArm)
+            {
+                aLen = new[] { 0.0, 0.28, 0.24, 0.0, 0.0, 0.0 };
+                dOff = new[] { 0.18, 0.0, 0.0, 0.09, 0.075, 0.065 };
+                linkMassKg = new[] { 2.0, 1.8, 1.4, 0.7, 0.5, 0.3 };
+            }
+            else
+            {
+                // UR5e Collaborative Robot (meters, kg)
+                aLen = new[] { 0.0, 0.425, 0.392, 0.0, 0.0, 0.0 };
+                dOff = new[] { 0.240, 0.0, 0.0, 0.133, 0.100, 0.095 };
+                linkMassKg = new[] { 3.7, 8.4, 2.3, 1.2, 1.2, 0.5 };
+            }
+        }
+
+        public static Arm6DofChainResult Compute6DofFk(double[] jointsDeg, Robot6DofPreset preset = Robot6DofPreset.Ur5eCobot, double payloadKg = 1.5)
         {
             var q = new double[6];
             if (jointsDeg != null)
                 for (int i = 0; i < Math.Min(6, jointsDeg.Length); i++) q[i] = jointsDeg[i];
 
-            // UR5 / Industrial 6-DOF anthropomorphic geometry (meters)
-            double d1 = 0.24;
-            double a2 = 0.42;
-            double a3 = 0.36;
-            double d4 = 0.12;
-            double d5 = 0.10;
-            double d6 = 0.09;
-
+            double[] aLen, dOff, linkMassKg;
+            GetPresetDh(preset, out aLen, out dOff, out linkMassKg);
             double[] alpha = { Math.PI * 0.5, 0.0, 0.0, Math.PI * 0.5, -Math.PI * 0.5, 0.0 };
-            double[] aLen = { 0.0, a2, a3, 0.0, 0.0, 0.0 };
-            double[] dOff = { d1, 0.0, 0.0, d4, d5, d6 };
             double[] thetaOffset = { 0.0, Math.PI * 0.5, 0.0, -Math.PI * 0.5, 0.0, 0.0 };
 
             double[,] t = Identity4();
@@ -163,8 +197,10 @@ namespace Enf.OcsFFT.Core.Robotics
             Array.Copy(q, res.JointAnglesDeg, 6);
             res.JointPositions[0] = new Point3DInfo(0.0, 0.0, 0.0);
 
+            var jointAxesZ = new Point3DInfo[6];
             for (int i = 0; i < 6; i++)
             {
+                jointAxesZ[i] = new Point3DInfo(t[0, 2], t[1, 2], t[2, 2]);
                 double th = q[i] * Math.PI / 180.0 + thetaOffset[i];
                 double[,] ti = DhMatrix(th, dOff[i], aLen[i], alpha[i]);
                 t = Mul4(t, ti);
@@ -177,51 +213,76 @@ namespace Enf.OcsFFT.Core.Robotics
             res.TcpAxisZ = new Point3DInfo(t[0, 2], t[1, 2], t[2, 2]);
             res.IkConverged = true;
             res.IkErrorMeters = 0.0;
+
+            // Static gravity compensation torque: tau_i = sum_{k>=i} (r_{i->k} x F_g,k) . z_i
+            const double g = 9.81;
+            for (int i = 0; i < 6; i++)
+            {
+                double tau = 0.0;
+                Point3DInfo pi = res.JointPositions[i];
+                Point3DInfo zi = jointAxesZ[i];
+                for (int k = i; k < 6; k++)
+                {
+                    double mk = linkMassKg[k] + (k == 5 ? Math.Max(0.0, payloadKg) : 0.0);
+                    Point3DInfo com = new Point3DInfo(
+                        0.5 * (res.JointPositions[k].X + res.JointPositions[k + 1].X),
+                        0.5 * (res.JointPositions[k].Y + res.JointPositions[k + 1].Y),
+                        0.5 * (res.JointPositions[k].Z + res.JointPositions[k + 1].Z));
+                    double rx = com.X - pi.X;
+                    double ry = com.Y - pi.Y;
+                    double fz = -mk * g;
+                    // r x (0, 0, fz) = (ry * fz, -rx * fz, 0)
+                    double mx = ry * fz;
+                    double my = -rx * fz;
+                    tau += mx * zi.X + my * zi.Y;
+                }
+                res.JointTorquesNm[i] = Math.Abs(tau);
+            }
             return res;
         }
 
-        public static Arm6DofChainResult Solve6DofPositionIk(double targetX, double targetY, double targetZ, double[] seedDeg)
+        public static Arm6DofChainResult Solve6DofPositionIk(
+            double targetX, double targetY, double targetZ, double[] seedDeg,
+            Robot6DofPreset preset = Robot6DofPreset.Ur5eCobot, double payloadKg = 1.5)
         {
             var q = new double[6];
             if (seedDeg != null)
                 for (int i = 0; i < Math.Min(6, seedDeg.Length); i++) q[i] = seedDeg[i];
 
             const double epsDeg = 0.25;
-            const double damping = 0.035;
-            double bestErr = double.PositiveInfinity;
+            double epsRad = epsDeg * Math.PI / 180.0;
+            const double damping = 0.03;
 
-            for (int iter = 0; iter < 60; iter++)
+            for (int iter = 0; iter < 75; iter++)
             {
-                Arm6DofChainResult cur = Compute6DofFk(q);
+                Arm6DofChainResult cur = Compute6DofFk(q, preset, payloadKg);
                 double ex = targetX - cur.TcpPos.X;
                 double ey = targetY - cur.TcpPos.Y;
                 double ez = targetZ - cur.TcpPos.Z;
                 double err = Math.Sqrt(ex * ex + ey * ey + ez * ez);
-                bestErr = err;
-                if (err < 0.004)
+                if (err < 0.002)
                 {
                     cur.IkConverged = true;
                     cur.IkErrorMeters = err;
                     return cur;
                 }
 
-                // 3x6 positional Jacobian by central finite difference
+                // 3x6 positional Jacobian in meters/radian (well-conditioned scaling!)
                 var jac = new double[3, 6];
                 for (int j = 0; j < 6; j++)
                 {
                     double orig = q[j];
                     q[j] = orig + epsDeg;
-                    Point3DInfo pPlus = Compute6DofFk(q).TcpPos;
+                    Point3DInfo pPlus = Compute6DofFk(q, preset, payloadKg).TcpPos;
                     q[j] = orig - epsDeg;
-                    Point3DInfo pMinus = Compute6DofFk(q).TcpPos;
+                    Point3DInfo pMinus = Compute6DofFk(q, preset, payloadKg).TcpPos;
                     q[j] = orig;
-                    double inv = 1.0 / (2.0 * epsDeg);
+                    double inv = 1.0 / (2.0 * epsRad);
                     jac[0, j] = (pPlus.X - pMinus.X) * inv;
                     jac[1, j] = (pPlus.Y - pMinus.Y) * inv;
                     jac[2, j] = (pPlus.Z - pMinus.Z) * inv;
                 }
 
-                // Damped Least Squares: dq = J^T * (J * J^T + lambda^2 I)^-1 * e
                 var jjt = new double[3, 3];
                 for (int r = 0; r < 3; r++)
                     for (int c = 0; c < 3; c++)
@@ -230,23 +291,98 @@ namespace Enf.OcsFFT.Core.Robotics
                         for (int k = 0; k < 6; k++) acc += jac[r, k] * jac[c, k];
                         jjt[r, c] = acc + (r == c ? damping * damping : 0.0);
                     }
-                var rhs = new[] { ex, ey, ez };
-                double[] v = Solve3x3(jjt, rhs);
+                double[] v = Solve3x3(jjt, new[] { ex, ey, ez });
                 for (int j = 0; j < 6; j++)
                 {
-                    double dq = jac[0, j] * v[0] + jac[1, j] * v[1] + jac[2, j] * v[2];
-                    dq = Math.Max(-12.0, Math.Min(12.0, dq));
-                    q[j] = Math.Max(-175.0, Math.Min(175.0, q[j] + dq * 0.75));
+                    double dqRad = jac[0, j] * v[0] + jac[1, j] * v[1] + jac[2, j] * v[2];
+                    double dqDeg = Math.Max(-18.0, Math.Min(18.0, dqRad * 180.0 / Math.PI));
+                    q[j] = Math.Max(-175.0, Math.Min(175.0, q[j] + dqDeg * 0.85));
                 }
             }
 
-            Arm6DofChainResult finalRes = Compute6DofFk(q);
+            Arm6DofChainResult finalRes = Compute6DofFk(q, preset, payloadKg);
             double fx = targetX - finalRes.TcpPos.X;
             double fy = targetY - finalRes.TcpPos.Y;
             double fz = targetZ - finalRes.TcpPos.Z;
             finalRes.IkErrorMeters = Math.Sqrt(fx * fx + fy * fy + fz * fz);
-            finalRes.IkConverged = finalRes.IkErrorMeters < 0.03;
+            finalRes.IkConverged = finalRes.IkErrorMeters < 0.025;
             return finalRes;
+        }
+
+        public static void CheckRobotEnvironmentCollision(Arm6DofChainResult chain, SpatialObstacle[] obstacles, double linkRadiusM = 0.045)
+        {
+            if (chain == null || obstacles == null) return;
+            double minClearance = 9.99;
+            int hitLink = -1;
+
+            for (int l = 1; l < 6; l++)
+            {
+                Point3DInfo a = chain.JointPositions[l];
+                Point3DInfo b = chain.JointPositions[l + 1];
+                for (int o = 0; o < obstacles.Length; o++)
+                {
+                    SpatialObstacle ob = obstacles[o];
+                    double d = PointToSegDist3D(ob.X, ob.Y, ob.Z * 0.5, a, b) - (ob.Radius + linkRadiusM);
+                    if (d < minClearance)
+                    {
+                        minClearance = d;
+                        if (d < 0.02) hitLink = l;
+                    }
+                }
+            }
+            chain.MinCollisionClearanceM = minClearance;
+            chain.CollidingLinkIndex = hitLink;
+        }
+
+        public static PickPlaceKeyframe[] BuildPickAndPlaceCycle(
+            double[] startJointsDeg, Robot6DofPreset preset,
+            Point3DInfo pickPos, Point3DInfo placePos)
+        {
+            var list = new List<PickPlaceKeyframe>();
+            Point3DInfo[] waypoints =
+            {
+                new Point3DInfo(pickPos.X, pickPos.Y, pickPos.Z + 0.22),
+                pickPos,
+                pickPos,
+                new Point3DInfo(pickPos.X, pickPos.Y, pickPos.Z + 0.26),
+                new Point3DInfo(0.5 * (pickPos.X + placePos.X), 0.5 * (pickPos.Y + placePos.Y), Math.Max(pickPos.Z, placePos.Z) + 0.34),
+                new Point3DInfo(placePos.X, placePos.Y, placePos.Z + 0.24),
+                placePos,
+                placePos,
+                new Point3DInfo(placePos.X, placePos.Y, placePos.Z + 0.22)
+            };
+            bool[] gripState = { false, false, true, true, true, true, true, false, false };
+            bool[] carryState = { false, false, true, true, true, true, true, false, false };
+            string[] labels =
+            {
+                "Approach Pick", "Descend Pick", "Grasp Part", "Lift Part",
+                "Transit Arc", "Approach Place", "Descend Place", "Release Part", "Retract"
+            };
+
+            double[] curQ = new double[6];
+            if (startJointsDeg != null) Array.Copy(startJointsDeg, curQ, Math.Min(6, startJointsDeg.Length));
+
+            for (int w = 0; w < waypoints.Length; w++)
+            {
+                Arm6DofChainResult sol = Solve6DofPositionIk(waypoints[w].X, waypoints[w].Y, waypoints[w].Z, curQ, preset);
+                int subSteps = 6;
+                for (int s = 1; s <= subSteps; s++)
+                {
+                    double alpha = (double)s / subSteps;
+                    var qInterp = new double[6];
+                    for (int j = 0; j < 6; j++)
+                        qInterp[j] = curQ[j] + alpha * (sol.JointAnglesDeg[j] - curQ[j]);
+                    list.Add(new PickPlaceKeyframe
+                    {
+                        JointsDeg = qInterp,
+                        GripperClosed = gripState[w],
+                        CarryingWorkpiece = carryState[w],
+                        PhaseLabel = labels[w]
+                    });
+                }
+                curQ = sol.JointAnglesDeg;
+            }
+            return list.ToArray();
         }
 
         // ==============================================================
@@ -305,7 +441,6 @@ namespace Enf.OcsFFT.Core.Robotics
                 hasHit[r] = hit;
             }
 
-            // ISO/TS 15066 Speed & Separation + Power & Force Limiting
             double minDist = 9.99;
             for (int o = 0; o < obstacles.Length; o++)
             {
@@ -325,14 +460,13 @@ namespace Enf.OcsFFT.Core.Robotics
             double vEff = zone == IsoSafetyZoneKind.EmergencyStopRed ? 0.0
                 : (zone == IsoSafetyZoneKind.ReducedSpeedYellow ? tcpSpeedMps * 0.35 : tcpSpeedMps);
             double kineticJ = 0.5 * effMassKg * vEff * vEff;
-            // ISO/TS 15066 quasi-static spring stiffness k_human ≈ 75 N/mm -> F = v * sqrt(mu * k)
             double contactForceN = vEff * Math.Sqrt(effMassKg * 35000.0);
 
             var tags = new[]
             {
                 new ArFiducialTag { Id = 101, Label = "Tag#101 Base Frame", X = 0.0, Y = 0.0, Z = 0.02 },
-                new ArFiducialTag { Id = 204, Label = "Tag#204 Workcell Pick", X = 0.52, Y = -0.25, Z = 0.15 },
-                new ArFiducialTag { Id = 308, Label = "Tag#308 AR Calib Target", X = 0.48, Y = 0.35, Z = 0.25 }
+                new ArFiducialTag { Id = 204, Label = "Tag#204 Conveyor Pick", X = 0.45, Y = -0.32, Z = 0.16 },
+                new ArFiducialTag { Id = 308, Label = "Tag#308 Assembly Place", X = 0.42, Y = 0.32, Z = 0.16 }
             };
             for (int i = 0; i < tags.Length; i++)
             {
@@ -366,7 +500,7 @@ namespace Enf.OcsFFT.Core.Robotics
         }
 
         // ==============================================================
-        // 4. DIFFERENTIAL-DRIVE MOBILE ROBOT & PURE-PURSUIT PATH TRACKER
+        // 4. DIFFERENTIAL-DRIVE MOBILE ROBOT & COULTER PURE-PURSUIT
         // ==============================================================
         public static MobilePathResult SimulateDifferentialDrive(
             double[] wx, double[] wy, double lookaheadM, double speedMps, double dt)
@@ -383,6 +517,7 @@ namespace Enf.OcsFFT.Core.Robotics
             double rx = wx[0], ry = wy[0];
             double th = Math.Atan2(wy[1] - wy[0], wx[1] - wx[0]);
             int maxSteps = 500;
+            int segIdx = 0;
 
             var tList = new List<double>();
             var xList = new List<double>();
@@ -412,18 +547,47 @@ namespace Enf.OcsFFT.Core.Robotics
                 double goalDist = Math.Sqrt((gx - rx) * (gx - rx) + (gy - ry) * (gy - ry));
                 if (goalDist < 0.08) break;
 
-                // Pure-Pursuit lookahead point along polyline
-                double tx = gx, ty = gy;
-                for (int s = 0; s < wx.Length - 1; s++)
+                while (segIdx < wx.Length - 2)
                 {
-                    double dEnd = Math.Sqrt((wx[s + 1] - rx) * (wx[s + 1] - rx) + (wy[s + 1] - ry) * (wy[s + 1] - ry));
-                    if (dEnd >= lookaheadM)
+                    double dNext = Math.Sqrt((wx[segIdx + 1] - rx) * (wx[segIdx + 1] - rx) + (wy[segIdx + 1] - ry) * (wy[segIdx + 1] - ry));
+                    if (dNext < lookaheadM * 0.85) segIdx++;
+                    else break;
+                }
+
+                // Circle-line intersection along active segments
+                double tx = gx, ty = gy;
+                bool found = false;
+                for (int s = segIdx; s < wx.Length - 1; s++)
+                {
+                    double dx = wx[s + 1] - wx[s], dy = wy[s + 1] - wy[s];
+                    double fx = wx[s] - rx, fy = wy[s] - ry;
+                    double a = dx * dx + dy * dy;
+                    double b = 2.0 * (fx * dx + fy * dy);
+                    double c = fx * fx + fy * fy - lookaheadM * lookaheadM;
+                    double disc = b * b - 4.0 * a * c;
+                    if (disc >= 0.0 && a > 1e-12)
                     {
-                        tx = wx[s + 1];
-                        ty = wy[s + 1];
-                        break;
+                        double sd = Math.Sqrt(disc);
+                        double t2 = (-b + sd) / (2.0 * a);
+                        double t1 = (-b - sd) / (2.0 * a);
+                        if (t2 >= 0.0 && t2 <= 1.0)
+                        {
+                            tx = wx[s] + t2 * dx; ty = wy[s] + t2 * dy;
+                            found = true; break;
+                        }
+                        if (t1 >= 0.0 && t1 <= 1.0)
+                        {
+                            tx = wx[s] + t1 * dx; ty = wy[s] + t1 * dy;
+                            found = true; break;
+                        }
                     }
                 }
+                if (!found && goalDist > lookaheadM)
+                {
+                    int nextIdx = Math.Min(segIdx + 1, wx.Length - 1);
+                    tx = wx[nextIdx]; ty = wy[nextIdx];
+                }
+
                 double alpha = WrapAngle(Math.Atan2(ty - ry, tx - rx) - th);
                 double curvature = (2.0 * Math.Sin(alpha)) / Math.Max(0.1, lookaheadM);
                 double omega = Math.Max(-3.5, Math.Min(3.5, speedMps * curvature));
@@ -453,7 +617,7 @@ namespace Enf.OcsFFT.Core.Robotics
             };
         }
 
-        // ---- Matrix & Math helpers ----
+        // ---- Matrix & Geometry helpers ----
         private static double[,] Identity4()
         {
             var m = new double[4, 4];
@@ -524,6 +688,16 @@ namespace Enf.OcsFFT.Core.Robotics
             double t = Math.Max(0.0, Math.Min(1.0, ((px - x1) * dx + (py - y1) * dy) / len2));
             double nx = x1 + t * dx, ny = y1 + t * dy;
             return Math.Sqrt((px - nx) * (px - nx) + (py - ny) * (py - ny));
+        }
+
+        private static double PointToSegDist3D(double px, double py, double pz, Point3DInfo a, Point3DInfo b)
+        {
+            double dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z;
+            double len2 = dx * dx + dy * dy + dz * dz;
+            if (len2 < 1e-12) return Math.Sqrt((px - a.X) * (px - a.X) + (py - a.Y) * (py - a.Y) + (pz - a.Z) * (pz - a.Z));
+            double t = Math.Max(0.0, Math.Min(1.0, ((px - a.X) * dx + (py - a.Y) * dy + (pz - a.Z) * dz) / len2));
+            double nx = a.X + t * dx, ny = a.Y + t * dy, nz = a.Z + t * dz;
+            return Math.Sqrt((px - nx) * (px - nx) + (py - ny) * (py - ny) + (pz - nz) * (pz - nz));
         }
 
         private static double WrapAngle(double a)

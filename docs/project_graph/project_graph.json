@@ -6,18 +6,18 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 700,
-      "text_files": 692,
-      "lines": 362211,
+      "files": 703,
+      "text_files": 695,
+      "lines": 364320,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 624
+          "files": 626
         },
         {
           "ext": "xaml",
-          "files": 58
+          "files": 59
         },
         {
           "ext": "csproj",
@@ -306,10 +306,10 @@
         "package_references": [],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 88,
-        "cs_lines": 97403,
-        "xaml_files": 51,
-        "xaml_lines": 17586,
+        "cs_files": 89,
+        "cs_lines": 98334,
+        "xaml_files": 52,
+        "xaml_lines": 18044,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -319,7 +319,7 @@
           "Enf.OcsFFT.App.Views"
         ],
         "public_type_counts": {
-          "class": 93,
+          "class": 94,
           "enum": 4
         },
         "files": [
@@ -959,6 +959,14 @@
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "RfLabWindow"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RoboticsLabWindow.xaml.cs",
+            "lines": 931,
+            "namespace": "Enf.OcsFFT.App.Views",
+            "public_types": [
+              "RoboticsLabWindow"
             ]
           },
           {
@@ -1698,8 +1706,8 @@
           "System.Web.Extensions"
         ],
         "binary_references": [],
-        "cs_files": 457,
-        "cs_lines": 202908,
+        "cs_files": 458,
+        "cs_lines": 203628,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -1731,8 +1739,8 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1173,
-          "enum": 122,
+          "class": 1182,
+          "enum": 124,
           "interface": 18,
           "struct": 27
         },
@@ -3459,6 +3467,24 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Robotics/RoboticsLabWorldEngine.cs",
+            "lines": 717,
+            "namespace": "Enf.OcsFFT.Core.Robotics",
+            "public_types": [
+              "ArFiducialTag",
+              "Arm6DofChainResult",
+              "IsoSafetyZoneKind",
+              "MobilePathResult",
+              "PickPlaceKeyframe",
+              "PlanarManipulabilityResult",
+              "Point3DInfo",
+              "Robot6DofPreset",
+              "RoboticsLabWorldEngine",
+              "SpatialLidarSafetyResult",
+              "SpatialObstacle"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Robotics/TrajectoryGenerator.cs",
             "lines": 312,
             "namespace": "Enf.OcsFFT.Core.Robotics",
@@ -3664,7 +3690,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DspLabTests.cs",
-            "lines": 749,
+            "lines": 752,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "DspLabTests"
@@ -9579,8 +9605,8 @@
         "id": "asm.OcsFFT.App",
         "kind": "assembly",
         "label": "OcsFFT.App",
-        "cs_files": 88,
-        "cs_lines": 97403,
+        "cs_files": 89,
+        "cs_lines": 98334,
         "lang_version": [
           "7.3"
         ],
@@ -9627,8 +9653,8 @@
         "id": "asm.OcsFFT.Core",
         "kind": "assembly",
         "label": "OcsFFT.Core",
-        "cs_files": 457,
-        "cs_lines": 202908,
+        "cs_files": 458,
+        "cs_lines": 203628,
         "lang_version": [
           "7.3"
         ],
@@ -9846,16 +9872,16 @@
         "id": "sub.OcsFFT.Core.Robotics",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Robotics",
-        "files": 4,
-        "lines": 1260,
-        "public_types": 24
+        "files": 5,
+        "lines": 1977,
+        "public_types": 35
       },
       {
         "id": "sub.OcsFFT.Core.SelfTest",
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 92,
-        "lines": 64267,
+        "lines": 64270,
         "public_types": 263
       },
       {
@@ -9926,9 +9952,9 @@
         "id": "sub.OcsFFT.App.Views",
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
-        "files": 58,
-        "lines": 86051,
-        "public_types": 66
+        "files": 59,
+        "lines": 86982,
+        "public_types": 67
       },
       {
         "id": "sub.OcsFFT.Transport.root",
@@ -10945,9 +10971,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3556,
+    "tracked_files": 3559,
     "nodes": 138,
     "edges": 155
   },
-  "content_hash": "960291c64c19cd5bcacfb9bbb832646055f19201c202203fbd27c071fc400b93"
+  "content_hash": "3d0e807da183d640718ee69852ff64ec7b7b2fd27306593be5f96cd9a6cda9a5"
 }

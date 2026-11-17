@@ -12,10 +12,10 @@ Every assembly, what it targets, what it depends on, and what is inside it.
 
 | Assembly | Output | Targets | Lang | C# files | C# lines | XAML | Public types |
 |---|---|---|---|---:|---:|---:|---:|
-| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 88 | 97,403 | 51 | 97 |
+| OcsFFT.App | WinExe | net10.0-windows, net472 | 7.3 | 89 | 98,334 | 52 | 98 |
 | OcsFFT.Charting | Library | net10.0-windows, net472 | 7.3 | 16 | 16,366 | 7 | 23 |
 | OcsFFT.Charting.Native | Library | net10.0-windows, net472 | 7.3 | 41 | 11,396 | 0 | 102 |
-| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 457 | 202,908 | 0 | 1340 |
+| OcsFFT.Core | Library | net10.0, net472 | 7.3 | 458 | 203,628 | 0 | 1351 |
 | OcsFFT.Core.Tests | Exe | net472 | 7.3 | 1 | 265 | 0 | 3 |
 | OcsFFT.Licensing | Library | net10.0, net472 | 7.3 | 4 | 825 | 0 | 12 |
 | OcsFFT.Transport | Library | net10.0, net472 | 7.3 | 17 | 14,485 | 0 | 49 |
@@ -85,7 +85,7 @@ One row per source folder, so a change can be located before it is made.
 | Robotics | 1 | 469 | 2 |
 | SelfTest | 1 | 1,915 | 1 |
 | Services | 11 | 3,889 | 22 |
-| Views | 58 | 86,051 | 66 |
+| Views | 59 | 86,982 | 67 |
 
 ### OcsFFT.Charting
 
@@ -124,8 +124,8 @@ One row per source folder, so a change can be located before it is made.
 | Pipeline | 1 | 400 | 8 |
 | Power | 11 | 2,812 | 36 |
 | Rf | 5 | 3,908 | 28 |
-| Robotics | 4 | 1,260 | 24 |
-| SelfTest | 92 | 64,267 | 263 |
+| Robotics | 5 | 1,977 | 35 |
+| SelfTest | 92 | 64,270 | 263 |
 | Signals | 169 | 72,077 | 477 |
 | Streams | 6 | 1,823 | 15 |
 | Ui | 6 | 935 | 11 |

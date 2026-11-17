@@ -723,11 +723,14 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(ell.YoshikawaIndex > 0.05 && !ell.IsSingular && sing.IsSingular,
                 "RoboticsLabWorldEngine: 2D Yoshikawa manipulability & singularity detection");
 
-            // 2. 3D 6-DOF D-H Forward & Numerical Inverse Kinematics
+            // 2. 3D 6-DOF D-H Forward, Gravity Torques, Collision & Numerical IK
             double[] q = { 20.0, -25.0, 60.0, -30.0, 40.0, 0.0 };
-            Arm6DofChainResult fk = RoboticsLabWorldEngine.Compute6DofFk(q);
+            Arm6DofChainResult fk = RoboticsLabWorldEngine.Compute6DofFk(q, Robot6DofPreset.Ur5eCobot, 1.5);
             Arm6DofChainResult ik = RoboticsLabWorldEngine.Solve6DofPositionIk(fk.TcpPos.X, fk.TcpPos.Y, fk.TcpPos.Z, new[] { 10.0, -10.0, 45.0, 0.0, 20.0, 0.0 });
-            SelfTest.Check(fk.JointPositions.Length == 7 && ik.IkConverged && ik.IkErrorMeters < 0.03,
+            PickPlaceKeyframe[] cycle = RoboticsLabWorldEngine.BuildPickAndPlaceCycle(q, Robot6DofPreset.Ur5eCobot, new Point3DInfo(0.42, -0.28, 0.16), new Point3DInfo(0.38, 0.30, 0.16));
+            RoboticsLabWorldEngine.CheckRobotEnvironmentCollision(fk, new[] { new SpatialObstacle { Label = "Far", X = 1.8, Y = 1.8, Z = 0.2, Radius = 0.1 } });
+            SelfTest.Check(fk.JointPositions.Length == 7 && fk.JointTorquesNm[1] > 1.0 && fk.CollidingLinkIndex == -1
+                && cycle.Length > 20 && ik.IkConverged && ik.IkErrorMeters < 0.025,
                 "RoboticsLabWorldEngine: 3D 6-DOF D-H FK & DLS Numerical IK");
 
             // 3. AR/VR Spatial Arena + 360-deg LiDAR + ISO/TS 15066 Safety Zones
