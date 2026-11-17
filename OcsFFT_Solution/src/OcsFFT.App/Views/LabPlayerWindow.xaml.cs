@@ -86,7 +86,7 @@ namespace Enf.OcsFFT.App.Views
             bool gated = false;
             if (lab.Capabilities != null)
             {
-                Enf.OcsFFT.Transport.DeviceCapabilities caps =
+                Enf.OcsFFT.Core.Devices.DeviceCapabilities caps =
                     Services.ScopeTapHub.LiveBoard != null ? Services.ScopeTapHub.LiveBoard.Capabilities : null;
                 string gateReason;
                 if (!LabGating.Check(lab.Capabilities, caps, false, null, out gateReason))
