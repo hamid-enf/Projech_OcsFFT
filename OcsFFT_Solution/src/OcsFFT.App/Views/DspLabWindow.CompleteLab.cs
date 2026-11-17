@@ -134,6 +134,7 @@ namespace Enf.OcsFFT.App.Views
             RunDdcChainSimulation();
             RunMixedSignalLab();
             InitializeAudioLab();
+            InitializeIeeeLab();
         }
 
         // ==================================================================
@@ -2022,6 +2023,23 @@ namespace Enf.OcsFFT.App.Views
                     if (AudioSubTabs != null) AudioSubTabs.SelectedIndex = 4;
                     RunAudioDigitalLab();
                 }
+                else if (idx == 11) // IEEE 1241/1057 Non-Coherent ADC & SineFit
+                {
+                    if (IeeeCoherentCheck != null) IeeeCoherentCheck.IsChecked = false;
+                    if (IeeeAdcBitsBox != null) IeeeAdcBitsBox.Text = "10";
+                    if (IeeeAdcFinBox != null) IeeeAdcFinBox.Text = "113456";
+                    MainTabs.SelectedItem = IeeeTabItem;
+                    if (IeeeSubTabs != null) IeeeSubTabs.SelectedIndex = 0;
+                    RunIeee1241Lab();
+                }
+                else if (idx == 12) // IEEE Spectral: MUSIC Super-Res & CWT
+                {
+                    if (IeeeSpecF1Box != null) IeeeSpecF1Box.Text = "1000";
+                    if (IeeeSpecF2Box != null) IeeeSpecF2Box.Text = "1022";
+                    MainTabs.SelectedItem = IeeeTabItem;
+                    if (IeeeSubTabs != null) IeeeSubTabs.SelectedIndex = 2;
+                    RunIeeeSpectralLab();
+                }
             }
             finally { _suppressUiSync = false; }
         }
@@ -2093,6 +2111,7 @@ namespace Enf.OcsFFT.App.Views
             if (_ddcResult != null) sb.AppendLine("[FPGA DDC Chain] " + WebUtility.HtmlEncode(_ddcResult.Summary));
             if (_mixResult != null) sb.AppendLine("[Mixed-Signal] " + WebUtility.HtmlEncode(_mixResult.Summary));
             AppendAudioLabHtmlSection(sb);
+            AppendIeeeLabHtmlSection(sb);
             sb.AppendLine("</pre>");
         }
     }

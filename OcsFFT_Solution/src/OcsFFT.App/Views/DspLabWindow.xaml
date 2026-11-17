@@ -55,6 +55,8 @@
                         <ComboBoxItem Content="8. IIR Q12 DF-I vs DF-II Overflow" />
                         <ComboBoxItem Content="9. Audio: Analog IMD &amp; RIAA Phono" />
                         <ComboBoxItem Content="10. Audio: TPDF Dither &amp; Farina ESS" />
+                        <ComboBoxItem Content="11. IEEE 1241/1057: Non-Coherent ADC &amp; SineFit" />
+                        <ComboBoxItem Content="12. IEEE Spectral: MUSIC Super-Res &amp; CWT" />
                     </ComboBox>
                     <TextBlock x:Name="BridgeStatusText" Text="Signal Lab bridge: no external waveform yet"
                                FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
@@ -2898,6 +2900,457 @@
                                                        Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
                                         </DockPanel>
                                         <charting:SimpleLineChart x:Name="AudDigBotChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </TabItem>
+                </TabControl>
+            </TabItem>
+
+            <!-- ============================================================ -->
+            <!-- TAB 10: IEEE STANDARDS & STATISTICAL SPECTRAL LAB            -->
+            <!-- ============================================================ -->
+            <TabItem x:Name="IeeeTabItem" Header="10. IEEE Standards &amp; Spectral Lab">
+                <TabControl x:Name="IeeeSubTabs" Margin="4" TabStripPlacement="Top">
+                    <!-- 10A: IEEE 1241 / 1658 / 1057 -->
+                    <TabItem Header="10A. IEEE 1241 · 1057 · 1658 (ADC/DAC)">
+                        <Grid Margin="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="345" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                                <StackPanel>
+                                    <GroupBox Header="IEEE 1241 / 1057 / 1658 Parameters" Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="140" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Grid.Row="0" Text="ADC Bits (6..12):" FontSize="11" VerticalAlignment="Center" />
+                                                <TextBox Grid.Row="0" Grid.Column="1" x:Name="IeeeAdcBitsBox" Text="10" Margin="0,2" />
+                                                <TextBlock Grid.Row="1" Text="Sample Rate (Hz):" FontSize="11" VerticalAlignment="Center" />
+                                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="IeeeAdcFsBox" Text="1000000" Margin="0,2" />
+                                                <TextBlock Grid.Row="2" Text="Input Freq fin (Hz):" FontSize="11" VerticalAlignment="Center" />
+                                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="IeeeAdcFinBox" Text="113456" Margin="0,2" />
+                                                <TextBlock Grid.Row="3" Text="INL Bow (LSB) / Jitter(ps):" FontSize="11" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="IeeeInlAmpBox" Text="1.2" Width="76" Margin="0,0,6,0" />
+                                                    <TextBox x:Name="IeeeAperturePsBox" Text="35" Width="80" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="4" Text="Top Chart View:" FontSize="11" VerticalAlignment="Center" />
+                                                <ComboBox Grid.Row="4" Grid.Column="1" x:Name="IeeeAdcTopViewCombo" SelectedIndex="0" Margin="0,2"
+                                                          SelectionChanged="OnIeee1241ParamChanged">
+                                                    <ComboBoxItem Content="Histogram DNL &amp; INL (LSB)" />
+                                                    <ComboBoxItem Content="IEEE 1057 4-Param Sine Fit Residual" />
+                                                </ComboBox>
+                                                <TextBlock Grid.Row="5" Text="Bottom Chart View:" FontSize="11" VerticalAlignment="Center" />
+                                                <ComboBox Grid.Row="5" Grid.Column="1" x:Name="IeeeAdcBotViewCombo" SelectedIndex="0" Margin="0,2"
+                                                          SelectionChanged="OnIeee1241ParamChanged">
+                                                    <ComboBoxItem Content="ENOB(fin) Jitter Roll-off &amp; ERBW" />
+                                                    <ComboBoxItem Content="IEEE 1658 DAC Major-Carry Glitch" />
+                                                </ComboBox>
+                                            </Grid>
+                                            <CheckBox x:Name="IeeeCoherentCheck" Content="Coherent Sampling (Prime Cycles)" IsChecked="False" Margin="0,4" />
+                                            <Button Content="Run IEEE 1241 / 1057 / 1658" Click="OnRunIeee1241Lab" Padding="10,5"
+                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="IEEE 1241 / 1057 / 1658 Metrics">
+                                        <TextBox x:Name="Ieee1241ReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
+                                                 FontFamily="Consolas" FontSize="11" Height="285"
+                                                 VerticalScrollBarVisibility="Auto" BorderThickness="0" />
+                                    </GroupBox>
+                                </StackPanel>
+                            </ScrollViewer>
+                            <Grid Grid.Column="1">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                                        BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <charting:ZoomToolbar x:Name="Ieee1241TopZoom" DockPanel.Dock="Right" />
+                                            <TextBlock x:Name="Ieee1241TopTitle" Text="IEEE 1241 CODE-DENSITY HISTOGRAM: ■ DNL  ■ INL (Endpoint)  ■ INL (Best-Fit)"
+                                                       FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <charting:SimpleLineChart x:Name="Ieee1241TopChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                                <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                                <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                                        BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <charting:ZoomToolbar x:Name="Ieee1241BotZoom" DockPanel.Dock="Right" />
+                                            <TextBlock x:Name="Ieee1241BotTitle" Text="ENOB vs INPUT FREQUENCY (APERTURE JITTER &amp; ERBW)"
+                                                       FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <charting:SimpleLineChart x:Name="Ieee1241BotChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </TabItem>
+
+                    <!-- 10B: IEEE 754 Arithmetic vs Fixed-Point -->
+                    <TabItem Header="10B. IEEE 754 (FP16/BF16/FP32) vs Q1.15">
+                        <Grid Margin="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="345" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                                <StackPanel>
+                                    <GroupBox Header="IEEE 754 vs Fixed-Point IIR Resonator" Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="140" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Grid.Row="0" Text="Pole Radius r (0.75..0.99):" FontSize="11" VerticalAlignment="Center" />
+                                                <TextBox Grid.Row="0" Grid.Column="1" x:Name="Ieee754PoleRBox" Text="0.985" Margin="0,2" />
+                                                <TextBlock Grid.Row="1" Text="Norm Freq w0/pi (0.03..0.45):" FontSize="11" VerticalAlignment="Center" />
+                                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="Ieee754FreqBox" Text="0.08" Margin="0,2" />
+                                            </Grid>
+                                            <Button Content="Run IEEE 754 / Lattice / Limit Cycle" Click="OnRunIeee754Lab" Padding="10,5" Margin="0,6,0,0"
+                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="Precision, SNR &amp; Limit Cycle Report">
+                                        <TextBox x:Name="Ieee754ReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
+                                                 FontFamily="Consolas" FontSize="11" Height="330"
+                                                 VerticalScrollBarVisibility="Auto" BorderThickness="0" />
+                                    </GroupBox>
+                                </StackPanel>
+                            </ScrollViewer>
+                            <Grid Grid.Column="1">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                                        BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <charting:ZoomToolbar x:Name="Ieee754TopZoom" DockPanel.Dock="Right" />
+                                            <TextBlock Text="SPECTRUM: ■ FP64 Ref  ■ FP16  ■ BF16  ■ Q1.15 DF-II  ■ Q1.15 Lattice"
+                                                       FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <charting:SimpleLineChart x:Name="Ieee754TopChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                                <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                                <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                                        BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <charting:ZoomToolbar x:Name="Ieee754BotZoom" DockPanel.Dock="Right" />
+                                            <TextBlock Text="ZERO-INPUT GRANULAR LIMIT CYCLES: ■ Q1.15 DF-II  ■ Q1.15 Lattice  ■ FP16"
+                                                       FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <charting:SimpleLineChart x:Name="Ieee754BotChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </TabItem>
+
+                    <!-- 10C: IEEE Statistical Spectral Estimation -->
+                    <TabItem Header="10C. Welch · Multitaper · Burg AR · MUSIC">
+                        <Grid Margin="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="345" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                                <StackPanel>
+                                    <GroupBox Header="Statistical &amp; Super-Resolution PSD" Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="140" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Grid.Row="0" Text="Sample Rate (Hz):" FontSize="11" VerticalAlignment="Center" />
+                                                <TextBox Grid.Row="0" Grid.Column="1" x:Name="IeeeSpecFsBox" Text="8000" Margin="0,2" />
+                                                <TextBlock Grid.Row="1" Text="Tone 1 / Tone 2 (Hz):" FontSize="11" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="IeeeSpecF1Box" Text="1000" Width="76" Margin="0,0,6,0" />
+                                                    <TextBox x:Name="IeeeSpecF2Box" Text="1028" Width="80" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="2" Text="AR Order p / SNR (dB):" FontSize="11" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="IeeeSpecOrderBox" Text="16" Width="76" Margin="0,0,6,0" />
+                                                    <TextBox x:Name="IeeeSpecSnrBox" Text="18" Width="80" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="3" Text="Zoom Band around Tones:" FontSize="11" VerticalAlignment="Center" />
+                                                <CheckBox Grid.Row="3" Grid.Column="1" x:Name="IeeeSpecZoomCheck" Content="Zoom +-300 Hz" IsChecked="True" Margin="0,4" />
+                                            </Grid>
+                                            <Button Content="Run Spectral Estimators" Click="OnRunIeeeSpectralLab" Padding="10,5" Margin="0,6,0,0"
+                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="Welch CI · DPSS · Burg · MUSIC Readout">
+                                        <TextBox x:Name="IeeeSpecReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
+                                                 FontFamily="Consolas" FontSize="11" Height="310"
+                                                 VerticalScrollBarVisibility="Auto" BorderThickness="0" />
+                                    </GroupBox>
+                                </StackPanel>
+                            </ScrollViewer>
+                            <Grid Grid.Column="1">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                                        BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <charting:ZoomToolbar x:Name="IeeeSpecTopZoom" DockPanel.Dock="Right" />
+                                            <TextBlock Text="NONPARAMETRIC: ■ Periodogram  ■ Welch PSD  --- 95% CI  ■ Multitaper DPSS"
+                                                       FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <charting:SimpleLineChart x:Name="IeeeSpecTopChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                                <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                                <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                                        BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <charting:ZoomToolbar x:Name="IeeeSpecBotZoom" DockPanel.Dock="Right" />
+                                            <TextBlock Text="PARAMETRIC &amp; SUBSPACE: ■ Burg AR PSD  ■ MUSIC Super-Resolution"
+                                                       FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <charting:SimpleLineChart x:Name="IeeeSpecBotChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </TabItem>
+
+                    <!-- 10D: CWT · DWT · Hilbert · Cepstrum · Coherence -->
+                    <TabItem Header="10D. CWT · DWT · Hilbert · Cepstrum · Coherence">
+                        <Grid Margin="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="345" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                                <StackPanel>
+                                    <GroupBox Header="Time-Frequency &amp; Non-Stationary Analysis" Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="140" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Grid.Row="0" Text="Sample Rate (Hz):" FontSize="11" VerticalAlignment="Center" />
+                                                <TextBox Grid.Row="0" Grid.Column="1" x:Name="IeeeTfFsBox" Text="12000" Margin="0,2" />
+                                                <TextBlock Grid.Row="1" Text="Echo Delay (ms):" FontSize="11" VerticalAlignment="Center" />
+                                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="IeeeTfEchoBox" Text="7.5" Margin="0,2" />
+                                                <TextBlock Grid.Row="2" Text="Channel SNR (dB):" FontSize="11" VerticalAlignment="Center" />
+                                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="IeeeTfSnrBox" Text="10.0" Margin="0,2" />
+                                                <TextBlock Grid.Row="3" Text="Bottom Plot View:" FontSize="11" VerticalAlignment="Center" />
+                                                <ComboBox Grid.Row="3" Grid.Column="1" x:Name="IeeeTfBotViewCombo" SelectedIndex="0" Margin="0,2"
+                                                          SelectionChanged="OnIeeeTfViewChanged">
+                                                    <ComboBoxItem Content="Hilbert Envelope &amp; Inst. Frequency" />
+                                                    <ComboBoxItem Content="Power Cepstrum (Quefrency Echo Peak)" />
+                                                    <ComboBoxItem Content="Magnitude-Squared Coherence gamma^2(f)" />
+                                                    <ComboBoxItem Content="Haar DWT Multi-Resolution Energy (%)" />
+                                                </ComboBox>
+                                            </Grid>
+                                            <Button Content="Run CWT / Hilbert / Cepstrum / Coherence" Click="OnRunIeeeTfLab" Padding="10,5" Margin="0,6,0,0"
+                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="CWT · DWT · Cepstrum · Coherence Metrics">
+                                        <TextBox x:Name="IeeeTfReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
+                                                 FontFamily="Consolas" FontSize="11" Height="305"
+                                                 VerticalScrollBarVisibility="Auto" BorderThickness="0" />
+                                    </GroupBox>
+                                </StackPanel>
+                            </ScrollViewer>
+                            <Grid Grid.Column="1">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                                        BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Grid.Row="0" Text="MORLET CONTINUOUS WAVELET TRANSFORM (CWT SCALOGRAM, dB)"
+                                                   FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,4" />
+                                        <charting:SimpleHeatmapChart x:Name="IeeeCwtHeatmapChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                                <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                                <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                                        BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <charting:ZoomToolbar x:Name="IeeeTfBotZoom" DockPanel.Dock="Right" />
+                                            <TextBlock x:Name="IeeeTfBotTitle" Text="HILBERT ANALYTIC ENVELOPE &amp; INSTANTANEOUS FREQUENCY"
+                                                       FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <charting:SimpleLineChart x:Name="IeeeTfBotChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </TabItem>
+
+                    <!-- 10E: IEEE 181 Pulse · Eye Diagram · Jitter · RLS/Kalman -->
+                    <TabItem Header="10E. IEEE 181 Pulse · Eye · Jitter · RLS/Kalman">
+                        <Grid Margin="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="345" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,8,0">
+                                <StackPanel>
+                                    <GroupBox Header="IEEE 181 / Eye / Jitter / RLS &amp; Kalman" Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="140" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Grid.Row="0" Text="Bit Rate (Mbps):" FontSize="11" VerticalAlignment="Center" />
+                                                <TextBox Grid.Row="0" Grid.Column="1" x:Name="IeeeEyeMbpsBox" Text="100" Margin="0,2" />
+                                                <TextBlock Grid.Row="1" Text="RJ / PJ (ps RMS):" FontSize="11" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,2">
+                                                    <TextBox x:Name="IeeeEyeRjBox" Text="18" Width="76" Margin="0,0,6,0" />
+                                                    <TextBox x:Name="IeeeEyePjBox" Text="35" Width="80" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Row="2" Text="Overshoot (%):" FontSize="11" VerticalAlignment="Center" />
+                                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="IeeeEyeOvBox" Text="12" Margin="0,2" />
+                                                <TextBlock Grid.Row="3" Text="Bottom View:" FontSize="11" VerticalAlignment="Center" />
+                                                <ComboBox Grid.Row="3" Grid.Column="1" x:Name="Ieee181BotViewCombo" SelectedIndex="0" Margin="0,2"
+                                                          SelectionChanged="OnIeee181ViewChanged">
+                                                    <ComboBoxItem Content="Bathtub BER Curve (TJ @ 1e-12)" />
+                                                    <ComboBoxItem Content="RLS vs NLMS Learning Curve (dB)" />
+                                                    <ComboBoxItem Content="1D Kalman State Tracker" />
+                                                </ComboBox>
+                                            </Grid>
+                                            <Button Content="Run IEEE 181 / Eye / RLS / Kalman" Click="OnRunIeee181Lab" Padding="10,5" Margin="0,6,0,0"
+                                                    Background="{DynamicResource Brush.Accent}" Foreground="White" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                    </GroupBox>
+                                    <GroupBox Header="IEEE 181 · RJ/PJ/TJ · RLS · Kalman · Farrow">
+                                        <TextBox x:Name="Ieee181ReadoutBox" IsReadOnly="True" TextWrapping="Wrap"
+                                                 FontFamily="Consolas" FontSize="11" Height="305"
+                                                 VerticalScrollBarVisibility="Auto" BorderThickness="0" />
+                                    </GroupBox>
+                                </StackPanel>
+                            </ScrollViewer>
+                            <Grid Grid.Column="1">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                                        BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <charting:ZoomToolbar x:Name="Ieee181TopZoom" DockPanel.Dock="Right" />
+                                            <TextBlock Text="SERIAL EYE DIAGRAM (2 UI OVERLAY, RJ + PJ + RINGING)"
+                                                       FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <charting:SimpleLineChart x:Name="Ieee181TopChart" Grid.Row="1" />
+                                    </Grid>
+                                </Border>
+                                <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" Background="Transparent" />
+                                <Border Grid.Row="2" Background="{DynamicResource Brush.Surface}" BorderBrush="{DynamicResource Brush.Border}"
+                                        BorderThickness="1" CornerRadius="4" Padding="6">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                        </Grid.RowDefinitions>
+                                        <DockPanel Grid.Row="0" Margin="0,0,0,4">
+                                            <charting:ZoomToolbar x:Name="Ieee181BotZoom" DockPanel.Dock="Right" />
+                                            <TextBlock x:Name="Ieee181BotTitle" Text="BATHTUB BER CURVE (log10 BER vs UI)"
+                                                       FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource Brush.Accent}" Margin="4,0,0,0" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <charting:SimpleLineChart x:Name="Ieee181BotChart" Grid.Row="1" />
                                     </Grid>
                                 </Border>
                             </Grid>

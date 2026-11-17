@@ -35,6 +35,7 @@ namespace Enf.OcsFFT.Core
             TestVivadoFftAndIfftVerification();
             TestAdvancedRnDCapabilities();
             TestCompleteAnalogDigitalLab();
+            TestIeeeStandardsLab();
         }
 
         private static void TestRcRlRlcCircuits()
@@ -500,6 +501,40 @@ namespace Enf.OcsFFT.Core
                 && nlms.CancellationDb > 12.0
                 && bus.PdmSnrDb > 30.0 && bus.I2sDecodedWords > 400 && bus.I2sSnrDb > 50.0,
                 "Audio Lab Phase-2: Dunn J-Test Jitter, ASRC 44.1->48k, NLMS ANC/AEC, PDM CIC4+HB & I2S Decoder");
+        }
+
+        private static void TestIeeeStandardsLab()
+        {
+            // 10A: IEEE 1241 / 1057 / 1658
+            Ieee1241AdcResult adc = IeeeDspStandardsEngine.AnalyzeIeee1241Adc(10, 1000000.0, 113456.0, false, 1.2, 35.0);
+            SelfTest.Check(adc.MaxAbsInlLsb > 0.2 && adc.SineFitEnob > 7.5 && adc.ErbwHz > 5000.0 && adc.DacGlitchAreaPvs > 0.0,
+                "IEEE 1241/1057/1658: Histogram INL/DNL, Non-coherent 4-Param Sine Fit ENOB, ERBW & DAC Glitch");
+
+            // 10B: IEEE 754 (FP16/BF16/FP32) vs Q1.15 & Lattice
+            Ieee754ArithmeticResult fp = IeeeDspStandardsEngine.AnalyzeIeee754AndFixedPoint(0.985, 0.08);
+            SelfTest.Check(fp.Fp32SnrDb > fp.Fp16SnrDb && fp.Fp16SnrDb > fp.Bf16SnrDb
+                && fp.Q15Df2MagDb.Length == 256 && fp.LatticeQ15MagDb.Length == 256,
+                "IEEE 754 vs Fixed-Point: FP32 > FP16 > BF16 SNR & Q1.15 DF-II / Lattice");
+
+            // 10C: Welch CI + Multitaper DPSS + Burg AR + MUSIC
+            SpectralEstimationResult sp = IeeeDspStandardsEngine.AnalyzeSpectralEstimation(8000.0, 1000.0, 1028.0, 16, 18.0);
+            SelfTest.Check(Math.Abs(sp.MusicPeak1Hz - 1000.0) < 20.0 && Math.Abs(sp.MusicPeak2Hz - 1028.0) < 20.0
+                && sp.WelchCiHighDb[10] > sp.WelchCiLowDb[10],
+                "IEEE Spectral Est: Welch 95% CI, Multitaper DPSS, Burg AR & MUSIC super-resolution");
+
+            // 10D: Morlet CWT + Haar DWT + Hilbert + Cepstrum + Coherence
+            TimeFreqAdvancedResult tf = IeeeDspStandardsEngine.AnalyzeTimeFreqHilbertCoherence(12000.0, 7.5, 10.0);
+            SelfTest.Check(tf.CwtScalogramDb.GetLength(0) == 1024
+                && Math.Abs(tf.DetectedEchoMs - 7.5) < 1.0
+                && tf.MeanCoherencePassband > 0.3 && tf.DwtBandEnergyPct.Length == 5,
+                "IEEE Time-Freq: Morlet CWT, Haar DWT, Hilbert Envelope, Cepstrum Echo & Coherence");
+
+            // 10E: IEEE 181 Pulse + Eye + RJ/PJ/TJ + RLS vs Kalman + Farrow
+            PulseEyeAdaptiveResult pe = IeeeDspStandardsEngine.AnalyzePulseEyeAndAdaptive(100.0, 18.0, 35.0, 12.0);
+            SelfTest.Check(pe.Vtop > pe.Vbase && pe.TjPsAt1e12 > pe.RjPs
+                && pe.RlsMseDb[pe.RlsMseDb.Length - 1] < -15.0
+                && pe.KalmanRmseGainDb > 2.0 && pe.FarrowDelayErrSamples < 0.05,
+                "IEEE 181/Eye/Adaptive: Pulse Histogram, RJ/PJ/TJ, RLS, Kalman & Farrow Fractional Delay");
         }
     }
 }
