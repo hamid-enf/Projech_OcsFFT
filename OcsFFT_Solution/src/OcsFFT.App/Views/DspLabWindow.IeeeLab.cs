@@ -17,7 +17,7 @@ using System.Net;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
-using Enf.OcsFFT.Charting.Views;
+using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.App.Views
@@ -33,15 +33,15 @@ namespace Enf.OcsFFT.App.Views
         private void InitializeIeeeLabCharts()
         {
             if (Ieee1241TopChart == null) return;
-            SetupChart(Ieee1241TopChart, Ieee1241TopZoom, "ADC Code", "Error (LSB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(Ieee1241BotChart, Ieee1241BotZoom, "Input Freq (Hz)", "ENOB (bits)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
-            SetupChart(Ieee754TopChart, Ieee754TopZoom, "Normalized Freq (f/fs)", "Magnitude (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(Ieee754BotChart, Ieee754BotZoom, "Sample n", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(IeeeSpecTopChart, IeeeSpecTopZoom, "Frequency (Hz)", "PSD (dB/Hz)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(IeeeSpecBotChart, IeeeSpecBotZoom, "Frequency (Hz)", "PSD / Pseudospectrum (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(IeeeTfBotChart, IeeeTfBotZoom, "Time / Freq", "Value", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(Ieee181TopChart, Ieee181TopZoom, "Unit Interval (UI)", "Voltage (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(Ieee181BotChart, Ieee181BotZoom, "Sample / UI", "Value", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(Ieee1241TopChart, "ADC Code", "Error (LSB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(Ieee1241BotChart, "Input Freq (Hz)", "ENOB (bits)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+            SetupChart(Ieee754TopChart, "Normalized Freq (f/fs)", "Magnitude (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(Ieee754BotChart, "Sample n", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(IeeeSpecTopChart, "Frequency (Hz)", "PSD (dB/Hz)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(IeeeSpecBotChart, "Frequency (Hz)", "PSD / Pseudospectrum (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(IeeeTfBotChart, "Time / Freq", "Value", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(Ieee181TopChart, "Unit Interval (UI)", "Voltage (V)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(Ieee181BotChart, "Sample / UI", "Value", AxisTickStyle.Plain, AxisTickStyle.Plain);
         }
 
         // ==================================================================

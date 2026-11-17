@@ -16,8 +16,8 @@ using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.App.Services;
-using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Audio;
 using Enf.OcsFFT.Core.Capture;
@@ -70,18 +70,18 @@ namespace Enf.OcsFFT.App.Views
         private void InitializeAudioLabCharts()
         {
             if (AudOctChart == null) return;
-            SetupChart(AudOctChart, AudOctZoom, "Frequency (Hz)", "Band Level (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
-            SetupChart(AudTimeChart, AudTimeZoom, "Time (s)", "Amplitude (FS)", AxisTickStyle.Time, AxisTickStyle.Plain);
-            SetupChart(AudAnalogTopChart, AudAnalogTopZoom, "Frequency (Hz)", "Level (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
-            SetupChart(AudAnalogBotChart, AudAnalogBotZoom, "Frequency (Hz)", "Phase / Level", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
-            SetupChart(AudRoomTopChart, AudRoomTopZoom, "Time (s)", "EDC (dB)", AxisTickStyle.Time, AxisTickStyle.Plain);
-            SetupChart(AudRoomBotChart, AudRoomBotZoom, "Time (s)", "Normalized IR (dB)", AxisTickStyle.Time, AxisTickStyle.Plain);
-            SetupChart(AudSpkTopChart, AudSpkTopZoom, "Frequency (Hz)", "Impedance |Z| (Ohm)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
-            SetupChart(AudSpkBotChart, AudSpkBotZoom, "Frequency (Hz)", "Harmonics >=7th (dB re H1)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
-            SetupChart(AudDigTopChart, AudDigTopZoom, "Frequency (Hz)", "Magnitude (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(AudDigBotChart, AudDigBotZoom, "Time / Input", "Amplitude / Output", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(AudMixTopChart, AudMixTopZoom, "Time (s)", "Amplitude (FS)", AxisTickStyle.Time, AxisTickStyle.Plain);
-            SetupChart(AudMixBotChart, AudMixBotZoom, "Frequency (Hz)", "Magnitude (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(AudOctChart, "Frequency (Hz)", "Band Level (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+            SetupChart(AudTimeChart, "Time (s)", "Amplitude (FS)", AxisTickStyle.Time, AxisTickStyle.Plain);
+            SetupChart(AudAnalogTopChart, "Frequency (Hz)", "Level (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+            SetupChart(AudAnalogBotChart, "Frequency (Hz)", "Phase / Level", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+            SetupChart(AudRoomTopChart, "Time (s)", "EDC (dB)", AxisTickStyle.Time, AxisTickStyle.Plain);
+            SetupChart(AudRoomBotChart, "Time (s)", "Normalized IR (dB)", AxisTickStyle.Time, AxisTickStyle.Plain);
+            SetupChart(AudSpkTopChart, "Frequency (Hz)", "Impedance |Z| (Ohm)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+            SetupChart(AudSpkBotChart, "Frequency (Hz)", "Harmonics >=7th (dB re H1)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+            SetupChart(AudDigTopChart, "Frequency (Hz)", "Magnitude (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(AudDigBotChart, "Time / Input", "Amplitude / Output", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(AudMixTopChart, "Time (s)", "Amplitude (FS)", AxisTickStyle.Time, AxisTickStyle.Plain);
+            SetupChart(AudMixBotChart, "Frequency (Hz)", "Magnitude (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
 
             AudTimeChart.CursorMoved += delegate { UpdateCursorReadout(AudTimeChart, AudTimeCursorReadout, true); };
         }

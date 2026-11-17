@@ -32,8 +32,8 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.App.Services;
-using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Audio;
 using Enf.OcsFFT.Core.Calibration;
@@ -233,7 +233,7 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
-            if (idx == 0 || idx == 1) DrawCircuitSchematic();
+            if (idx == 0 || idx == 1 || idx == 2) DrawCircuitSchematic();
             ApplyParamsCollapseToCurrentVisuals();
         }
 
@@ -384,25 +384,24 @@ namespace Enf.OcsFFT.App.Views
 
         private void InitializeCharts()
         {
-            SetupChart(CircuitTimeChart, CircuitTimeZoom, "Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Si);
-            SetupChart(CircuitBodeChart, CircuitBodeZoom, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
-            SetupChart(FilterMagChart, FilterMagZoom, "Frequency (Hz)", "|H(f)| (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(FilterAuxChart, FilterAuxZoom, "Sample (n)", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(VfyTimeChart, VfyTimeZoom, "Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
-            SetupChart(VfySpecChart, VfySpecZoom, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(XfftMainChart, XfftMainZoom, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(XfftPhaseChart, XfftPhaseZoom, "Frequency (Hz)", "Phase (deg) / Error (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(SbxTimeChart, SbxTimeZoom, "Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
-            SetupChart(SbxSpecChart, SbxSpecZoom, "Frequency (Hz)", "Magnitude (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(CircuitTimeChart, "Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Si);
+            SetupChart(CircuitBodeChart, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+            SetupChart(FilterMagChart, "Frequency (Hz)", "|H(f)| (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(FilterAuxChart, "Sample (n)", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(VfyTimeChart, "Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
+            SetupChart(VfySpecChart, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(XfftMainChart, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(XfftPhaseChart, "Frequency (Hz)", "Phase (deg) / Error (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(SbxTimeChart, "Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
+            SetupChart(SbxSpecChart, "Frequency (Hz)", "Magnitude (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
         }
 
-        private static void SetupChart(SimpleLineChart chart, ZoomToolbar zoom, string xTitle, string yTitle, AxisTickStyle xTick, AxisTickStyle yTick)
+        private static void SetupChart(NativeLinePlot chart, string xTitle, string yTitle, AxisTickStyle xTick, AxisTickStyle yTick)
         {
             chart.SetAxisStyle(xTitle, yTitle, xTick, yTick);
             chart.AutoStickyZoom = true;
             chart.EnableMouseDragPan = true;
             chart.IsOverviewVisible = false;
-            if (zoom != null) zoom.Target = chart;
         }
 
         // ==================================================================

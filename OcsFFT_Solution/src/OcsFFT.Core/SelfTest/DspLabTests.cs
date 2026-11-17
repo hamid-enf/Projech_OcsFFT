@@ -609,10 +609,10 @@ namespace Enf.OcsFFT.Core
             ImpedanceMatchResult lc = RfLabEngine.DesignImpedanceMatch(0, 50.0, 18.0, -24.0, 915e6);
             ImpedanceMatchResult stub = RfLabEngine.DesignImpedanceMatch(1, 50.0, 85.0, 30.0, 915e6);
             ImpedanceMatchResult qw = RfLabEngine.DesignImpedanceMatch(2, 50.0, 100.0, 0.0, 915e6);
-            int midIdx = lc.S11Db.Length / 2;
-            SelfTest.Check(lc.S11Db[midIdx] < -15.0 && stub.S11Db[midIdx] < -15.0 && qw.S11Db[midIdx] < -15.0
+            int idxF0 = (int)Math.Round(0.4 * (lc.S11Db.Length - 1)); // f = f0 at 0.2 + 2.0*0.4 = 1.0
+            SelfTest.Check(lc.S11Db[idxF0] < -20.0 && stub.S11Db[idxF0] < -20.0 && qw.S11Db[idxF0] < -20.0
                 && lc.Bandwidth10DbMhz > 0.0 && stub.Bandwidth10DbMhz > 0.0,
-                "RF Lab Engine [Diploma/BSc]: L-section, Shunt Stub & Quarter-Wave match < -15 dB at f0");
+                "RF Lab Engine [Diploma/BSc]: L-section, Shunt Stub & Quarter-Wave match < -20 dB at f0");
 
             // 3. 2-Port Rollett Stability
             var sp = new SParameterSet
@@ -643,7 +643,7 @@ namespace Enf.OcsFFT.Core
             // 5. IQ Mod + Saleh PA + OBW/ACPR + CCDF
             RfIqChainResult iqRes = RfLabEngine.SimulateRfIqChain(1, 256, 1e6, 22.0, 100.0, 1.0, 0.3, 2.0, 7.0, false);
             SelfTest.Check(iqRes.EvmPercent > 0.0 && iqRes.EvmPercent < 25.0 && iqRes.Obw99Hz > 0.0
-                && iqRes.CcdfXDb.Length == 28 && iqRes.SpecFreqHz.Length > 100,
+                && iqRes.CcdfXDb.Length == 61 && iqRes.SpecFreqHz.Length > 100,
                 "RF Lab Engine [MSc/PhD]: 16-QAM IQ Chain + Saleh PA + OBW/ACPR + CCDF");
 
             // 6. Phased Array & MIMO Waterfilling
@@ -660,6 +660,13 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(doa.EstimatedPeaksDeg.Length >= 2 && rad.HeatmapDb.GetLength(0) > 10
                 && dpd.AcprAfterDbc < dpd.AcprBeforeDbc && dpd.EvmAfterPct < dpd.EvmBeforePct,
                 "RF Lab Engine [PhD/Postdoc]: MUSIC DOA, LFM Radar Range-Doppler & Memory-Poly DPD");
+
+            // 8. Microstrip FR-4, Skin Depth, Phase Noise Jitter & FCC/ETSI Spectral Mask
+            double jitterPs = RfLabEngine.ComputePhaseNoiseRmsJitterPs(2.4e9, new[] { 1e3, 1e4, 1e5, 1e6, 1e7 }, new[] { -85.0, -105.0, -125.0, -140.0, -150.0 });
+            double[] mask = RfLabEngine.BuildSpectralMaskCurve(new[] { 0.0, 1.0e6, 3.0e6 }, 1.0e6, false);
+            SelfTest.Check(matched.MicrostripWidthMm > 2.0 && matched.MicrostripWidthMm < 4.5 && matched.SkinDepthUm > 1.0
+                && jitterPs > 0.01 && jitterPs < 50.0 && mask[0] == 0.0 && mask[2] < -40.0,
+                "RF Lab Engine [World-Class]: FR-4 Microstrip W, Cu Skin Depth, Phase Noise Jitter & Spectral Mask");
         }
     }
 }

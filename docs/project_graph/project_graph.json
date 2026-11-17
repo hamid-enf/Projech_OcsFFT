@@ -6,18 +6,18 @@
     {
       "id": "solution",
       "label": "Desktop solution (C# / WPF)",
-      "files": 692,
-      "text_files": 684,
-      "lines": 354380,
+      "files": 696,
+      "text_files": 688,
+      "lines": 359399,
       "lines_excluded_self": 0,
       "top_extensions": [
         {
           "ext": "cs",
-          "files": 617
+          "files": 620
         },
         {
           "ext": "xaml",
-          "files": 57
+          "files": 58
         },
         {
           "ext": "csproj",
@@ -306,10 +306,10 @@
         "package_references": [],
         "framework_references": [],
         "binary_references": [],
-        "cs_files": 84,
-        "cs_lines": 94332,
-        "xaml_files": 50,
-        "xaml_lines": 16435,
+        "cs_files": 85,
+        "cs_lines": 95907,
+        "xaml_files": 51,
+        "xaml_lines": 17381,
         "namespaces": [
           "Enf.OcsFFT.App",
           "Enf.OcsFFT.App.Controls",
@@ -319,7 +319,7 @@
           "Enf.OcsFFT.App.Views"
         ],
         "public_type_counts": {
-          "class": 89,
+          "class": 90,
           "enum": 3
         },
         "files": [
@@ -688,7 +688,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.AudioLab.cs",
-            "lines": 1799,
+            "lines": 1801,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DspLabWindow"
@@ -696,7 +696,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.CompleteLab.cs",
-            "lines": 2262,
+            "lines": 2589,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DspLabWindow"
@@ -712,7 +712,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.App/Views/DspLabWindow.xaml.cs",
-            "lines": 2608,
+            "lines": 2607,
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "DspLabWindow"
@@ -926,6 +926,14 @@
             "namespace": "Enf.OcsFFT.App.Views",
             "public_types": [
               "PowerProfilerWindow"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.App/Views/RfLabWindow.xaml.cs",
+            "lines": 1247,
+            "namespace": "Enf.OcsFFT.App.Views",
+            "public_types": [
+              "RfLabWindow"
             ]
           },
           {
@@ -1665,8 +1673,8 @@
           "System.Web.Extensions"
         ],
         "binary_references": [],
-        "cs_files": 454,
-        "cs_lines": 199317,
+        "cs_files": 456,
+        "cs_lines": 201815,
         "xaml_files": 0,
         "xaml_lines": 0,
         "namespaces": [
@@ -1698,8 +1706,8 @@
           "Enf.OcsFFT.Core.Units"
         ],
         "public_type_counts": {
-          "class": 1154,
-          "enum": 115,
+          "class": 1169,
+          "enum": 119,
           "interface": 18,
           "struct": 27
         },
@@ -1863,6 +1871,18 @@
               "ParametricEqKind",
               "RiaaAnalysisResult",
               "StereoCorrelationResult"
+            ]
+          },
+          {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Audio/DigitalSignalMixer.cs",
+            "lines": 454,
+            "namespace": "Enf.OcsFFT.Core.Audio",
+            "public_types": [
+              "DigitalSignalMixer",
+              "MixerChannelConfig",
+              "MixerFxConfig",
+              "MixerProcessResult",
+              "MixerWaveShape"
             ]
           },
           {
@@ -3309,6 +3329,27 @@
             ]
           },
           {
+            "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfLabEngine.cs",
+            "lines": 2031,
+            "namespace": "Enf.OcsFFT.Core.Rf",
+            "public_types": [
+              "ArrayTaperKind",
+              "DoaMusicResult",
+              "DpdLinearizationResult",
+              "ImpedanceMatchResult",
+              "LinkBudgetResult",
+              "PhasedArrayResult",
+              "RadarRangeDopplerResult",
+              "RfAcademicLevel",
+              "RfIqChainResult",
+              "RfLabEngine",
+              "RfPropagationModel",
+              "RfStageSpec",
+              "TransmissionLineResult",
+              "TwoPortStabilityResult"
+            ]
+          },
+          {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/Rf/RfMetrics.cs",
             "lines": 555,
             "namespace": "Enf.OcsFFT.Core.Rf",
@@ -3584,7 +3625,7 @@
           },
           {
             "path": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/DspLabTests.cs",
-            "lines": 659,
+            "lines": 672,
             "namespace": "Enf.OcsFFT.Core",
             "public_types": [
               "DspLabTests"
@@ -9499,8 +9540,8 @@
         "id": "asm.OcsFFT.App",
         "kind": "assembly",
         "label": "OcsFFT.App",
-        "cs_files": 84,
-        "cs_lines": 94332,
+        "cs_files": 85,
+        "cs_lines": 95907,
         "lang_version": [
           "7.3"
         ],
@@ -9547,8 +9588,8 @@
         "id": "asm.OcsFFT.Core",
         "kind": "assembly",
         "label": "OcsFFT.Core",
-        "cs_files": 454,
-        "cs_lines": 199317,
+        "cs_files": 456,
+        "cs_lines": 201815,
         "lang_version": [
           "7.3"
         ],
@@ -9654,9 +9695,9 @@
         "id": "sub.OcsFFT.Core.Audio",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Audio",
-        "files": 12,
-        "lines": 6175,
-        "public_types": 44
+        "files": 13,
+        "lines": 6629,
+        "public_types": 49
       },
       {
         "id": "sub.OcsFFT.Core.Automation",
@@ -9758,9 +9799,9 @@
         "id": "sub.OcsFFT.Core.Rf",
         "kind": "subsystem",
         "label": "OcsFFT.Core / Rf",
-        "files": 4,
-        "lines": 1763,
-        "public_types": 13
+        "files": 5,
+        "lines": 3794,
+        "public_types": 27
       },
       {
         "id": "sub.OcsFFT.Core.Robotics",
@@ -9775,7 +9816,7 @@
         "kind": "subsystem",
         "label": "OcsFFT.Core / SelfTest",
         "files": 92,
-        "lines": 64174,
+        "lines": 64187,
         "public_types": 263
       },
       {
@@ -9838,9 +9879,9 @@
         "id": "sub.OcsFFT.App.Views",
         "kind": "subsystem",
         "label": "OcsFFT.App / Views",
-        "files": 57,
-        "lines": 84132,
-        "public_types": 65
+        "files": 58,
+        "lines": 85707,
+        "public_types": 66
       },
       {
         "id": "sub.OcsFFT.Transport.root",
@@ -10851,9 +10892,9 @@
     ]
   },
   "totals": {
-    "tracked_files": 3548,
+    "tracked_files": 3552,
     "nodes": 137,
     "edges": 154
   },
-  "content_hash": "7d238ee8c2df50198cf19f8f0d02736134ef4209afe04cae35d89bb8a8b773d6"
+  "content_hash": "9f8bee8e21d66a05d76f15a45b52aad5a72ae93fbb09dcf2e062b8039e9d76ad"
 }

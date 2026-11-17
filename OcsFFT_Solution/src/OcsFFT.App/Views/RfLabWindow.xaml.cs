@@ -27,8 +27,8 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.App.Services;
-using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Audio;
 using Enf.OcsFFT.Core.Fft;
@@ -85,26 +85,25 @@ namespace Enf.OcsFFT.App.Views
 
         private void SetupAllCharts()
         {
-            SetupChart(TxSwrChart, TxSwrZoom, "Distance from Load (z/λ)", "Normalized |V(z)| / |I(z)|", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(MatchSweepChart, MatchSweepZoom, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(RfSparamChart, RfSparamZoom, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(LinkDistChart, LinkDistZoom, "Distance (km)", "Level (dBm) / SNR (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(LinkIm3Chart, LinkIm3Zoom, "Input Power Pin (dBm)", "Output Power Pout (dBm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(RfConstChart, RfConstZoom, "In-Phase (I)", "Quadrature (Q)", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(RfModSpecChart, RfModSpecZoom, "Baseband Offset (Hz)", "PSD (dBm/Hz)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(ArrPatChart, ArrPatZoom, "Angle θ (deg)", "Normalized Array Factor (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(MimoCapChart, MimoCapZoom, "SNR (dB)", "Spectral Efficiency (bps/Hz)", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(PhdTopChart, PhdTopZoom, "Angle / Freq", "Magnitude (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(PhdBotChart, PhdBotZoom, "Index / Envelope", "Value", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(TxSwrChart, "Distance from Load (z/λ)", "Normalized |V(z)| / |I(z)|", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(MatchSweepChart, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(RfSparamChart, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(LinkDistChart, "Distance (km)", "Level (dBm) / SNR (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(LinkIm3Chart, "Input Power Pin (dBm)", "Output Power Pout (dBm)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(RfConstChart, "In-Phase (I)", "Quadrature (Q)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(RfModSpecChart, "Baseband Offset (Hz)", "PSD (dBm/Hz)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(ArrPatChart, "Angle θ (deg)", "Normalized Array Factor (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(MimoCapChart, "SNR (dB)", "Spectral Efficiency (bps/Hz)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(PhdTopChart, "Angle / Freq", "Magnitude (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(PhdBotChart, "Index / Envelope", "Value", AxisTickStyle.Plain, AxisTickStyle.Plain);
         }
 
-        private static void SetupChart(SimpleLineChart chart, ZoomToolbar zoom, string xTitle, string yTitle, AxisTickStyle xTick, AxisTickStyle yTick)
+        private static void SetupChart(NativeLinePlot chart, string xTitle, string yTitle, AxisTickStyle xTick, AxisTickStyle yTick)
         {
             chart.SetAxisStyle(xTitle, yTitle, xTick, yTick);
             chart.AutoStickyZoom = true;
             chart.EnableMouseDragPan = true;
             chart.IsOverviewVisible = false;
-            if (zoom != null) zoom.Target = chart;
         }
 
         private void AnnounceRf(string msg)
@@ -378,6 +377,15 @@ namespace Enf.OcsFFT.App.Views
                 DrawSmithChart(TxSmithCanvas, _txRes.SmithTrackRe, _txRes.SmithTrackIm, _txRes.GammaLoad, _txRes.GammaIn);
         }
 
+        private void OnTxSmithModeToggle(object sender, RoutedEventArgs e)
+        {
+            bool is3d = TxSmith3DToggle != null && TxSmith3DToggle.IsChecked == true;
+            if (TxSmithCanvas != null) TxSmithCanvas.Visibility = is3d ? Visibility.Collapsed : Visibility.Visible;
+            if (TxSmith3DPlot != null) TxSmith3DPlot.Visibility = is3d ? Visibility.Visible : Visibility.Collapsed;
+            if (is3d && _txRes != null && TxSmith3DPlot != null)
+                TxSmith3DPlot.SetSmith3D(_txRes.SmithTrackRe, _txRes.SmithTrackIm, _txRes.GammaLoad, _txRes.GammaIn);
+        }
+
         private void RunTxLineSim()
         {
             double z0 = ParseD(TxZ0Box, 50.0);
@@ -391,6 +399,8 @@ namespace Enf.OcsFFT.App.Views
             _txRes = RfLabEngine.AnalyzeTransmissionLine(z0, rL, xL, fMhz * 1e6, lenM, vf, alpha);
             if (TxReadoutBox != null) TxReadoutBox.Text = _txRes.Summary;
             DrawSmithChart(TxSmithCanvas, _txRes.SmithTrackRe, _txRes.SmithTrackIm, _txRes.GammaLoad, _txRes.GammaIn);
+            if (TxSmith3DPlot != null && TxSmith3DToggle != null && TxSmith3DToggle.IsChecked == true)
+                TxSmith3DPlot.SetSmith3D(_txRes.SmithTrackRe, _txRes.SmithTrackIm, _txRes.GammaLoad, _txRes.GammaIn);
 
             TxSwrChart.ClearAll();
             TxSwrChart.SetParametricData(2, _txRes.DistZ, _txRes.StandingV);
@@ -445,6 +455,19 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private void OnMatchSmithModeToggle(object sender, RoutedEventArgs e)
+        {
+            bool is3d = MatchSmith3DToggle != null && MatchSmith3DToggle.IsChecked == true;
+            if (MatchSmithCanvas != null) MatchSmithCanvas.Visibility = is3d ? Visibility.Collapsed : Visibility.Visible;
+            if (MatchSmith3DPlot != null) MatchSmith3DPlot.Visibility = is3d ? Visibility.Visible : Visibility.Collapsed;
+            if (is3d && _matchRes != null && MatchSmith3DPlot != null)
+            {
+                Complex gL = (new Complex(_matchRes.LoadROhms, _matchRes.LoadXOhms) - _matchRes.Z0Ohms)
+                           / (new Complex(_matchRes.LoadROhms, _matchRes.LoadXOhms) + _matchRes.Z0Ohms);
+                MatchSmith3DPlot.SetSmith3D(_matchRes.SmithTrajectoryRe, _matchRes.SmithTrajectoryIm, gL, Complex.Zero);
+            }
+        }
+
         private void RunMatchSim()
         {
             int mode = MatchTopoCombo != null ? Math.Max(0, MatchTopoCombo.SelectedIndex) : 0;
@@ -458,6 +481,8 @@ namespace Enf.OcsFFT.App.Views
 
             Complex gL = (new Complex(rL, xL) - z0) / (new Complex(rL, xL) + z0);
             DrawSmithChart(MatchSmithCanvas, _matchRes.SmithTrajectoryRe, _matchRes.SmithTrajectoryIm, gL, Complex.Zero);
+            if (MatchSmith3DPlot != null && MatchSmith3DToggle != null && MatchSmith3DToggle.IsChecked == true)
+                MatchSmith3DPlot.SetSmith3D(_matchRes.SmithTrajectoryRe, _matchRes.SmithTrajectoryIm, gL, Complex.Zero);
 
             MatchSweepChart.ClearAll();
             MatchSweepChart.SetParametricData(0, _matchRes.SweepFreqHz, _matchRes.S11Db);
@@ -627,6 +652,14 @@ namespace Enf.OcsFFT.App.Views
             catch (Exception ex) { RfSparamReadoutBox.Text = "De-embed error: " + ex.Message; }
         }
 
+        private void OnSparamSmithModeToggle(object sender, RoutedEventArgs e)
+        {
+            bool is3d = SparamSmith3DToggle != null && SparamSmith3DToggle.IsChecked == true;
+            if (RfSparamSmithCanvas != null) RfSparamSmithCanvas.Visibility = is3d ? Visibility.Collapsed : Visibility.Visible;
+            if (SparamSmith3DPlot != null) SparamSmith3DPlot.Visibility = is3d ? Visibility.Visible : Visibility.Collapsed;
+            if (is3d && _sparamSet != null) DrawSparamSmith(_sparamSet);
+        }
+
         private void DrawSparamSmith(SParameterSet s)
         {
             int nf = s.FreqHz.Length;
@@ -636,6 +669,8 @@ namespace Enf.OcsFFT.App.Views
             Complex start = nf > 0 ? s.S[0, 0, 0] : Complex.Zero;
             Complex end = nf > 0 ? s.S[nf - 1, 0, 0] : Complex.Zero;
             DrawSmithChart(RfSparamSmithCanvas, re, im, start, end);
+            if (SparamSmith3DPlot != null && SparamSmith3DToggle != null && SparamSmith3DToggle.IsChecked == true)
+                SparamSmith3DPlot.SetSmith3D(re, im, start, end);
         }
 
         private void RenderSparamRightChart()
@@ -773,9 +808,20 @@ namespace Enf.OcsFFT.App.Views
             bool ccdf = RfModBotCombo != null && RfModBotCombo.SelectedIndex == 1;
             if (!ccdf)
             {
-                RfModBotTitle.Text = "IF / BASEBAND PSD (99% OBW & ACPR)";
+                RfModBotTitle.Text = "IF / BASEBAND PSD (■ Spectrum dBm/Hz  ■ FCC Spectral Mask)";
                 RfModSpecChart.SetAxisStyle("Baseband Offset (Hz)", "PSD (dBm/Hz)", AxisTickStyle.Si, AxisTickStyle.Plain);
                 RfModSpecChart.SetParametricData(1, _modRes.SpecFreqHz, _modRes.SpecDbmHz);
+                if (_modRes.SpecFreqHz != null && _modRes.SpecFreqHz.Length > 4 && _modRes.SpecDbmHz != null && _modRes.SpecDbmHz.Length > 4)
+                {
+                    double peakPsd = _modRes.SpecDbmHz[0];
+                    for (int i = 1; i < _modRes.SpecDbmHz.Length; i++)
+                        if (_modRes.SpecDbmHz[i] > peakPsd) peakPsd = _modRes.SpecDbmHz[i];
+                    double symHz = ParseD(RfModRateBox, 1000.0) * 1000.0;
+                    double[] maskRel = RfLabEngine.BuildSpectralMaskCurve(_modRes.SpecFreqHz, symHz * 1.35, false);
+                    var maskAbs = new double[maskRel.Length];
+                    for (int i = 0; i < maskRel.Length; i++) maskAbs[i] = peakPsd + maskRel[i];
+                    RfModSpecChart.SetParametricData(0, _modRes.SpecFreqHz, maskAbs);
+                }
             }
             else
             {
@@ -885,6 +931,15 @@ namespace Enf.OcsFFT.App.Views
             if (IsLoaded && _arrRes != null) DrawArrayPolarPattern(_arrRes);
         }
 
+        private void OnArrModeToggle(object sender, RoutedEventArgs e)
+        {
+            bool is3d = Arr3DToggle != null && Arr3DToggle.IsChecked == true;
+            if (ArrPolarCanvas != null) ArrPolarCanvas.Visibility = is3d ? Visibility.Collapsed : Visibility.Visible;
+            if (ArrPolar3DPlot != null) ArrPolar3DPlot.Visibility = is3d ? Visibility.Visible : Visibility.Collapsed;
+            if (is3d && _arrRes != null && ArrPolar3DPlot != null)
+                ArrPolar3DPlot.SetPolar3D(_arrRes.AnglesDeg, _arrRes.PatternDb);
+        }
+
         private void RunPhasedArraySim()
         {
             int n = Math.Max(2, (int)Math.Round(ParseD(ArrNBox, 16)));
@@ -900,6 +955,8 @@ namespace Enf.OcsFFT.App.Views
             if (ArrReadoutBox != null) ArrReadoutBox.Text = _arrRes.Summary;
 
             DrawArrayPolarPattern(_arrRes);
+            if (ArrPolar3DPlot != null && Arr3DToggle != null && Arr3DToggle.IsChecked == true)
+                ArrPolar3DPlot.SetPolar3D(_arrRes.AnglesDeg, _arrRes.PatternDb);
             ArrPatChart.ClearAll();
             ArrPatChart.SetParametricData(2, _arrRes.AnglesDeg, _arrRes.PatternDb);
             ArrPatChart.ZoomExtents();
@@ -925,15 +982,29 @@ namespace Enf.OcsFFT.App.Views
             AnnounceRf("Tab 7 PhD/Postdoc simulation completed");
         }
 
+        private void OnPhdModeToggle(object sender, RoutedEventArgs e)
+        {
+            bool is3d = Phd3DToggle != null && Phd3DToggle.IsChecked == true;
+            int mode = PhdModeCombo != null ? Math.Max(0, PhdModeCombo.SelectedIndex) : 0;
+            if (mode == 1)
+            {
+                PhdHeatmapChart.Visibility = is3d ? Visibility.Collapsed : Visibility.Visible;
+                PhdRadar3DPlot.Visibility = is3d ? Visibility.Visible : Visibility.Collapsed;
+                if (is3d && _radarRes != null) PhdRadar3DPlot.SetSurfaceData(_radarRes.HeatmapDb, -50.0, 0.0, "dB");
+            }
+        }
+
         private void RunPhdLabSim()
         {
             int mode = PhdModeCombo != null ? Math.Max(0, PhdModeCombo.SelectedIndex) : 0;
             PhdTopChart.ClearAll();
             PhdBotChart.ClearAll();
+            if (Phd3DToggle != null) Phd3DToggle.Visibility = (mode == 1) ? Visibility.Visible : Visibility.Collapsed;
 
             if (mode == 0)
             {
                 PhdHeatmapChart.Visibility = Visibility.Collapsed;
+                PhdRadar3DPlot.Visibility = Visibility.Collapsed;
                 PhdTopChart.Visibility = Visibility.Visible;
 
                 int m = Math.Max(4, (int)Math.Round(ParseD(PhdSensorsBox, 10)));
@@ -967,7 +1038,9 @@ namespace Enf.OcsFFT.App.Views
             else if (mode == 1)
             {
                 PhdTopChart.Visibility = Visibility.Collapsed;
-                PhdHeatmapChart.Visibility = Visibility.Visible;
+                bool is3d = Phd3DToggle != null && Phd3DToggle.IsChecked == true;
+                PhdHeatmapChart.Visibility = is3d ? Visibility.Collapsed : Visibility.Visible;
+                PhdRadar3DPlot.Visibility = is3d ? Visibility.Visible : Visibility.Collapsed;
 
                 double fcGhz = ParseD(PhdRadarFcBox, 10.0);
                 double bwMhz = ParseD(PhdRadarBwBox, 25.0);
@@ -986,6 +1059,7 @@ namespace Enf.OcsFFT.App.Views
                 PhdHeatmapChart.SetColorRange(-50.0, 0.0);
                 PhdHeatmapChart.ShowLegend(true);
                 PhdHeatmapChart.FitToHome();
+                if (is3d) PhdRadar3DPlot.SetSurfaceData(_radarRes.HeatmapDb, -50.0, 0.0, "dB");
 
                 PhdBotTitle.Text = "MATCHED-FILTER COMPRESSED RANGE PROFILE (Max Doppler Projection, dB)";
                 PhdBotChart.SetAxisStyle("Range (km)", "Magnitude (dB)", AxisTickStyle.Plain, AxisTickStyle.Plain);
@@ -997,6 +1071,7 @@ namespace Enf.OcsFFT.App.Views
             else
             {
                 PhdHeatmapChart.Visibility = Visibility.Collapsed;
+                PhdRadar3DPlot.Visibility = Visibility.Collapsed;
                 PhdTopChart.Visibility = Visibility.Visible;
 
                 double drive = ParseD(PhdDpdDriveBox, 1.35);
@@ -1075,6 +1150,35 @@ namespace Enf.OcsFFT.App.Views
                 }
                 cv.Children.Add(poly);
             }
+
+            // Constant-Q = 2.0 arcs (|X|/R = Q -> upper & lower impedance Q-contours)
+            var qBrush = new SolidColorBrush(Color.FromArgb(95, 110, 220, 145));
+            for (int sign = -1; sign <= 1; sign += 2)
+            {
+                var qPoly = new Polyline { Stroke = qBrush, StrokeThickness = 0.9, StrokeDashArray = new DoubleCollection { 3, 3 } };
+                for (int k = 0; k <= 72; k++)
+                {
+                    double r = 0.02 + 12.0 * k / 72.0;
+                    Complex z = new Complex(r, sign * 2.0 * r);
+                    Complex g = (z - 1.0) / (z + 1.0);
+                    qPoly.Points.Add(new Point(cx + g.Real * rad, cy - g.Imaginary * rad));
+                }
+                cv.Children.Add(qPoly);
+            }
+
+            // VSWR = 2.0 circle (|Gamma| = 1/3)
+            double rSwr2 = rad / 3.0;
+            var swr2 = new Ellipse
+            {
+                Width = 2.0 * rSwr2,
+                Height = 2.0 * rSwr2,
+                Stroke = new SolidColorBrush(Color.FromArgb(145, 242, 201, 76)),
+                StrokeThickness = 1.0,
+                StrokeDashArray = new DoubleCollection { 4, 3 }
+            };
+            Canvas.SetLeft(swr2, cx - rSwr2);
+            Canvas.SetTop(swr2, cy - rSwr2);
+            cv.Children.Add(swr2);
 
             // Trace trajectory
             if (trackRe != null && trackIm != null && trackRe.Length > 1)

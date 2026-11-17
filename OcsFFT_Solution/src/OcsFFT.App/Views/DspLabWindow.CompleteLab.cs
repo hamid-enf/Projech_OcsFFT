@@ -32,8 +32,8 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using Enf.OcsFFT.App.Controls;
 using Enf.OcsFFT.App.Services;
-using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Robotics;
@@ -93,27 +93,27 @@ namespace Enf.OcsFFT.App.Views
         private void InitializeCompleteLabCharts()
         {
             // Tab 2 charts
-            SetupChart(ActTopChart, ActTopZoom, "Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Si);
-            SetupChart(ActBottomChart, ActBottomZoom, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+            SetupChart(ActTopChart, "Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Si);
+            SetupChart(ActBottomChart, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
 
             // Tab 3 charts (Control 2x2)
-            SetupChart(CtrlStepChart, CtrlStepZoom, "Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
-            SetupChart(CtrlBodeChart, CtrlBodeZoom, "Frequency (rad/s)", "Magnitude (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
-            SetupChart(CtrlNyquistChart, CtrlNyquistZoom, "Re(L(jw))", "Im(L(jw))", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(CtrlRootLocusChart, CtrlRootZoom, "Real (sigma)", "Imag (j*omega)", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(CtrlStepChart, "Time (s)", "Amplitude", AxisTickStyle.Time, AxisTickStyle.Plain);
+            SetupChart(CtrlBodeChart, "Frequency (rad/s)", "Magnitude (dB)", AxisTickStyle.LogDecade, AxisTickStyle.Plain);
+            SetupChart(CtrlNyquistChart, "Re(L(jw))", "Im(L(jw))", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(CtrlRootLocusChart, "Real (sigma)", "Imag (j*omega)", AxisTickStyle.Plain, AxisTickStyle.Plain);
 
             // Tab 6 FPGA IP charts
-            SetupChart(CicMagChart, CicMagZoom, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(CicStemChart, CicStemZoom, "Tap (n)", "Coefficient h[n]", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(DdsSpecChart, DdsSpecZoom, "Frequency (Hz)", "Power (dBc)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(DdsTimeChart, DdsTimeZoom, "Sample (n)", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(CordicConvChart, CordicConvZoom, "Iteration (K)", "Error", AxisTickStyle.Plain, AxisTickStyle.Plain);
-            SetupChart(DdcSpecChart, DdcSpecZoom, "Frequency (Hz)", "Power (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
-            SetupChart(DdcTimeChart, DdcTimeZoom, "Time (s)", "Baseband I/Q", AxisTickStyle.Time, AxisTickStyle.Plain);
+            SetupChart(CicMagChart, "Frequency (Hz)", "Magnitude (dB)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(CicStemChart, "Tap (n)", "Coefficient h[n]", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(DdsSpecChart, "Frequency (Hz)", "Power (dBc)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(DdsTimeChart, "Sample (n)", "Amplitude", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(CordicConvChart, "Iteration (K)", "Error", AxisTickStyle.Plain, AxisTickStyle.Plain);
+            SetupChart(DdcSpecChart, "Frequency (Hz)", "Power (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(DdcTimeChart, "Time (s)", "Baseband I/Q", AxisTickStyle.Time, AxisTickStyle.Plain);
 
             // Tab 7 Mixed-Signal charts
-            SetupChart(MixTimeChart, MixTimeZoom, "Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Si);
-            SetupChart(MixSpecChart, MixSpecZoom, "Frequency (Hz)", "Magnitude (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
+            SetupChart(MixTimeChart, "Time (s)", "Voltage (V)", AxisTickStyle.Time, AxisTickStyle.Si);
+            SetupChart(MixSpecChart, "Frequency (Hz)", "Magnitude (dBFS)", AxisTickStyle.Si, AxisTickStyle.Plain);
 
             // Wire cursor readouts
             CircuitTimeChart.CursorMoved += delegate { UpdateCursorReadout(CircuitTimeChart, CircuitCursorReadout, true); };
@@ -131,7 +131,7 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // CURSOR, GHOST, STEM, AND CSV EXPORT SHARED HELPERS
         // ==================================================================
-        private static void ToggleChartCursors(SimpleLineChart chart, CheckBox check, double[] xs, double[] ys)
+        private static void ToggleChartCursors(NativeLinePlot chart, CheckBox check, double[] xs, double[] ys)
         {
             if (chart == null || check == null) return;
             bool on = check.IsChecked == true;
@@ -165,7 +165,7 @@ namespace Enf.OcsFFT.App.Views
             chart.SetCursors(true, true, x0, x1, y0, y1);
         }
 
-        private static void UpdateCursorReadout(SimpleLineChart chart, TextBlock label, bool xIsTime)
+        private static void UpdateCursorReadout(NativeLinePlot chart, TextBlock label, bool xIsTime)
         {
             if (chart == null || label == null) return;
             double a, b, c, d;
@@ -187,7 +187,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private static void PlotStemSeries(SimpleLineChart chart, int stemLine, int dotLine, double[] xs, double[] ys)
+        private static void PlotStemSeries(NativeLinePlot chart, int stemLine, int dotLine, double[] xs, double[] ys)
         {
             if (chart == null || xs == null || ys == null) return;
             int n = Math.Min(xs.Length, ys.Length);
@@ -262,33 +262,279 @@ namespace Enf.OcsFFT.App.Views
                 int m = ActModeCombo.SelectedIndex;
                 if (m == 0)
                 {
-                    AddSchematicLabel(cv, 12, 12, "TAB 2 · ACTIVE OP-AMP / SALLEN-KEY", accent, 10.5);
-                    AddSchematicDot(cv, 26, 118, orange);
-                    AddSchematicLabel(cv, 10, 96, "Vin", orange, 10);
-                    AddSchematicLine(cv, 26, 118, 56, 118, stroke, 2);
-                    AddSchematicBox(cv, 56, 106, 54, 24, orange, "R1/C1");
-                    AddSchematicLine(cv, 110, 118, 138, 118, stroke, 2);
-                    // Op-Amp triangle
-                    var tri = new Polygon
+                    var topo = ActTopoCombo != null
+                        ? (ActiveCircuitTopology)Math.Max(0, ActTopoCombo.SelectedIndex)
+                        : ActiveCircuitTopology.SallenKeyLowPass;
+                    double r1 = 1000.0, r2 = 10000.0, c1 = 10e-9, c2 = 10e-9;
+                    if (ActR1Box != null) TryParseSi(ActR1Box.Text, out r1);
+                    if (ActR2Box != null) TryParseSi(ActR2Box.Text, out r2);
+                    if (ActC1Box != null) TryParseSi(ActC1Box.Text, out c1);
+                    if (ActC2Box != null) TryParseSi(ActC2Box.Text, out c2);
+                    string r1S = FormatSiValue(r1, "Ω");
+                    string r2S = FormatSiValue(r2, "Ω");
+                    string c1S = FormatSiValue(c1, "F");
+                    string c2S = FormatSiValue(c2, "F");
+
+                    if (topo == ActiveCircuitTopology.InvertingAmp)
                     {
-                        Points = new PointCollection { new Point(138, 86), new Point(138, 158), new Point(208, 122) },
-                        Stroke = accent,
-                        StrokeThickness = 2,
-                        Fill = new SolidColorBrush(Color.FromRgb(22, 30, 42))
-                    };
-                    cv.Children.Add(tri);
-                    AddSchematicLabel(cv, 144, 108, "+", accent, 12);
-                    AddSchematicLabel(cv, 144, 129, "-", orange, 12);
-                    AddSchematicLine(cv, 120, 139, 138, 139, stroke, 2);
-                    AddSchematicLine(cv, 120, 139, 120, 186, stroke, 2);
-                    AddSchematicLine(cv, 120, 186, 228, 186, stroke, 2);
-                    AddSchematicBox(cv, 146, 174, 58, 22, green, "Rf/Cf");
-                    AddSchematicLine(cv, 208, 122, 250, 122, stroke, 2);
-                    AddSchematicLine(cv, 228, 122, 228, 186, stroke, 2);
-                    AddSchematicDot(cv, 250, 122, green);
-                    AddSchematicLabel(cv, 228, 100, "Vout", green, 10.5);
-                    if (SchematicFormulaText != null)
-                        SchematicFormulaText.Text = "Active Op-Amp Stage\r\nClosed-loop GBWP + Slew-Rate\r\ndVout/dt <= SR, |Vout| <= Vrail";
+                        AddSchematicLabel(cv, 10, 12, "TAB 2 · INVERTING OP-AMP", accent, 10.5);
+                        AddSchematicDot(cv, 20, 134, orange);
+                        AddSchematicLabel(cv, 10, 112, "Vin", orange, 10);
+                        AddSchematicLine(cv, 20, 134, 44, 134, stroke, 2);
+                        AddSchematicBox(cv, 44, 122, 54, 24, orange, "R1 " + r1S);
+                        AddSchematicLine(cv, 98, 134, 136, 134, stroke, 2);
+                        AddSchematicDot(cv, 116, 134, accent);
+                        AddSchematicLine(cv, 116, 134, 116, 62, stroke, 2);
+                        AddSchematicLine(cv, 116, 62, 136, 62, stroke, 2);
+                        AddSchematicBox(cv, 136, 50, 72, 24, green, "R2 " + r2S);
+                        AddSchematicLine(cv, 208, 62, 232, 62, stroke, 2);
+                        AddSchematicLine(cv, 232, 62, 232, 122, stroke, 2);
+                        var tri = new Polygon { Points = new PointCollection { new Point(136, 86), new Point(136, 158), new Point(206, 122) }, Stroke = accent, StrokeThickness = 2, Fill = new SolidColorBrush(Color.FromRgb(22, 30, 42)) };
+                        cv.Children.Add(tri);
+                        AddSchematicLabel(cv, 142, 124, "-", orange, 12);
+                        AddSchematicLabel(cv, 142, 101, "+", accent, 12);
+                        AddSchematicLine(cv, 112, 110, 136, 110, stroke, 2);
+                        AddSchematicLine(cv, 112, 110, 112, 188, stroke, 2);
+                        AddSchematicLine(cv, 96, 188, 128, 188, stroke, 2);
+                        AddSchematicLabel(cv, 100, 193, "GND", textBrush, 9.5);
+                        AddSchematicLine(cv, 206, 122, 256, 122, stroke, 2);
+                        AddSchematicDot(cv, 232, 122, green);
+                        AddSchematicDot(cv, 256, 122, green);
+                        AddSchematicLabel(cv, 232, 100, "Vout", green, 10.5);
+                        if (SchematicFormulaText != null)
+                            SchematicFormulaText.Text = string.Format(CultureInfo.InvariantCulture,
+                                "Inverting Amplifier (G = -{0:F2})\r\nH(s) = -(R2/R1) / (1 + s/ω_cl)\r\nR1={1}, R2={2}", r2 / Math.Max(1.0, r1), r1S, r2S);
+                    }
+                    else if (topo == ActiveCircuitTopology.NonInvertingAmp)
+                    {
+                        AddSchematicLabel(cv, 10, 12, "TAB 2 · NON-INVERTING OP-AMP", accent, 10.5);
+                        AddSchematicDot(cv, 22, 106, orange);
+                        AddSchematicLabel(cv, 10, 84, "Vin", orange, 10);
+                        AddSchematicLine(cv, 22, 106, 136, 106, stroke, 2);
+                        var tri = new Polygon { Points = new PointCollection { new Point(136, 84), new Point(136, 156), new Point(206, 120) }, Stroke = accent, StrokeThickness = 2, Fill = new SolidColorBrush(Color.FromRgb(22, 30, 42)) };
+                        cv.Children.Add(tri);
+                        AddSchematicLabel(cv, 142, 96, "+", accent, 12);
+                        AddSchematicLabel(cv, 142, 124, "-", orange, 12);
+                        AddSchematicLine(cv, 112, 134, 136, 134, stroke, 2);
+                        AddSchematicDot(cv, 112, 134, orange);
+                        AddSchematicLine(cv, 112, 134, 112, 184, stroke, 2);
+                        AddSchematicBox(cv, 44, 172, 62, 22, orange, "R1 " + r1S);
+                        AddSchematicLine(cv, 24, 183, 44, 183, stroke, 2);
+                        AddSchematicLine(cv, 24, 183, 24, 206, stroke, 2);
+                        AddSchematicLine(cv, 10, 206, 38, 206, stroke, 2);
+                        AddSchematicLabel(cv, 12, 210, "GND", textBrush, 9);
+                        AddSchematicLine(cv, 106, 183, 112, 183, stroke, 2);
+                        AddSchematicLine(cv, 112, 183, 140, 183, stroke, 2);
+                        AddSchematicBox(cv, 140, 172, 66, 22, green, "R2 " + r2S);
+                        AddSchematicLine(cv, 206, 183, 232, 183, stroke, 2);
+                        AddSchematicLine(cv, 232, 120, 232, 183, stroke, 2);
+                        AddSchematicLine(cv, 206, 120, 256, 120, stroke, 2);
+                        AddSchematicDot(cv, 256, 120, green);
+                        AddSchematicLabel(cv, 232, 98, "Vout", green, 10.5);
+                        if (SchematicFormulaText != null)
+                            SchematicFormulaText.Text = string.Format(CultureInfo.InvariantCulture,
+                                "Non-Inverting Amp (G = 1 + R2/R1 = {0:F2})\r\nZin ≈ ∞ | f_cl = GBWP / G\r\nR1={1}, R2={2}", 1.0 + r2 / Math.Max(1.0, r1), r1S, r2S);
+                    }
+                    else if (topo == ActiveCircuitTopology.SallenKeyLowPass)
+                    {
+                        AddSchematicLabel(cv, 10, 12, "TAB 2 · SALLEN-KEY 2nd-ORDER LPF", accent, 10.5);
+                        AddSchematicDot(cv, 18, 112, orange);
+                        AddSchematicLabel(cv, 10, 92, "Vin", orange, 9.5);
+                        AddSchematicLine(cv, 18, 112, 34, 112, stroke, 2);
+                        AddSchematicBox(cv, 34, 101, 46, 22, orange, r1S);
+                        AddSchematicLine(cv, 80, 112, 96, 112, stroke, 2);
+                        AddSchematicDot(cv, 88, 112, accent);
+                        AddSchematicLine(cv, 88, 112, 88, 60, stroke, 2);
+                        AddSchematicBox(cv, 108, 49, 64, 22, accent, "C1 " + c1S);
+                        AddSchematicLine(cv, 88, 60, 108, 60, stroke, 2);
+                        AddSchematicLine(cv, 172, 60, 236, 60, stroke, 2);
+                        AddSchematicLine(cv, 236, 60, 236, 126, stroke, 2);
+                        AddSchematicBox(cv, 96, 101, 46, 22, orange, r2S);
+                        AddSchematicLine(cv, 142, 112, 168, 112, stroke, 2);
+                        AddSchematicDot(cv, 155, 112, accent);
+                        AddSchematicLine(cv, 155, 112, 155, 176, stroke, 2);
+                        AddSchematicBox(cv, 124, 176, 62, 22, accent, "C2 " + c2S);
+                        AddSchematicLine(cv, 155, 198, 155, 214, stroke, 2);
+                        AddSchematicLine(cv, 141, 214, 169, 214, stroke, 2);
+                        var tri = new Polygon { Points = new PointCollection { new Point(168, 94), new Point(168, 158), new Point(224, 126) }, Stroke = accent, StrokeThickness = 2, Fill = new SolidColorBrush(Color.FromRgb(22, 30, 42)) };
+                        cv.Children.Add(tri);
+                        AddSchematicLabel(cv, 172, 104, "+", accent, 11);
+                        AddSchematicLabel(cv, 172, 130, "-", orange, 11);
+                        AddSchematicLine(cv, 156, 140, 168, 140, stroke, 2);
+                        AddSchematicLine(cv, 156, 140, 156, 166, stroke, 2);
+                        AddSchematicLine(cv, 156, 166, 236, 166, stroke, 2);
+                        AddSchematicLine(cv, 236, 126, 236, 166, stroke, 2);
+                        AddSchematicLine(cv, 224, 126, 260, 126, stroke, 2);
+                        AddSchematicDot(cv, 260, 126, green);
+                        AddSchematicLabel(cv, 236, 105, "Vout", green, 10);
+                        double fc = 1.0 / (2.0 * Math.PI * Math.Sqrt(Math.Max(1e-24, r1 * r2 * c1 * c2)));
+                        if (SchematicFormulaText != null)
+                            SchematicFormulaText.Text = string.Format(CultureInfo.InvariantCulture,
+                                "Sallen-Key 2nd-Order Low-Pass\r\nfc = 1/(2π√(R1·R2·C1·C2)) = {0}\r\nBootstrap C1->Vout sets Q", FormatSiValue(fc, "Hz"));
+                    }
+                    else if (topo == ActiveCircuitTopology.SallenKeyHighPass)
+                    {
+                        AddSchematicLabel(cv, 10, 12, "TAB 2 · SALLEN-KEY 2nd-ORDER HPF", accent, 10.5);
+                        AddSchematicDot(cv, 18, 112, orange);
+                        AddSchematicLabel(cv, 10, 92, "Vin", orange, 9.5);
+                        AddSchematicLine(cv, 18, 112, 34, 112, stroke, 2);
+                        AddSchematicBox(cv, 34, 101, 46, 22, accent, c1S);
+                        AddSchematicLine(cv, 80, 112, 96, 112, stroke, 2);
+                        AddSchematicDot(cv, 88, 112, orange);
+                        AddSchematicLine(cv, 88, 112, 88, 60, stroke, 2);
+                        AddSchematicBox(cv, 108, 49, 64, 22, orange, "R1 " + r1S);
+                        AddSchematicLine(cv, 88, 60, 108, 60, stroke, 2);
+                        AddSchematicLine(cv, 172, 60, 236, 60, stroke, 2);
+                        AddSchematicLine(cv, 236, 60, 236, 126, stroke, 2);
+                        AddSchematicBox(cv, 96, 101, 46, 22, accent, c2S);
+                        AddSchematicLine(cv, 142, 112, 168, 112, stroke, 2);
+                        AddSchematicDot(cv, 155, 112, orange);
+                        AddSchematicLine(cv, 155, 112, 155, 176, stroke, 2);
+                        AddSchematicBox(cv, 124, 176, 62, 22, orange, "R2 " + r2S);
+                        AddSchematicLine(cv, 155, 198, 155, 214, stroke, 2);
+                        AddSchematicLine(cv, 141, 214, 169, 214, stroke, 2);
+                        var tri = new Polygon { Points = new PointCollection { new Point(168, 94), new Point(168, 158), new Point(224, 126) }, Stroke = accent, StrokeThickness = 2, Fill = new SolidColorBrush(Color.FromRgb(22, 30, 42)) };
+                        cv.Children.Add(tri);
+                        AddSchematicLabel(cv, 172, 104, "+", accent, 11);
+                        AddSchematicLabel(cv, 172, 130, "-", orange, 11);
+                        AddSchematicLine(cv, 156, 140, 168, 140, stroke, 2);
+                        AddSchematicLine(cv, 156, 140, 156, 166, stroke, 2);
+                        AddSchematicLine(cv, 156, 166, 236, 166, stroke, 2);
+                        AddSchematicLine(cv, 236, 126, 236, 166, stroke, 2);
+                        AddSchematicLine(cv, 224, 126, 260, 126, stroke, 2);
+                        AddSchematicDot(cv, 260, 126, green);
+                        AddSchematicLabel(cv, 236, 105, "Vout", green, 10);
+                        double fc = 1.0 / (2.0 * Math.PI * Math.Sqrt(Math.Max(1e-24, r1 * r2 * c1 * c2)));
+                        if (SchematicFormulaText != null)
+                            SchematicFormulaText.Text = string.Format(CultureInfo.InvariantCulture,
+                                "Sallen-Key 2nd-Order High-Pass\r\nfc = 1/(2π√(R1·R2·C1·C2)) = {0}\r\n+40 dB/dec below fc", FormatSiValue(fc, "Hz"));
+                    }
+                    else if (topo == ActiveCircuitTopology.ActiveIntegrator)
+                    {
+                        AddSchematicLabel(cv, 10, 12, "TAB 2 · ACTIVE INVERTING INTEGRATOR", accent, 10.5);
+                        AddSchematicDot(cv, 20, 134, orange);
+                        AddSchematicLabel(cv, 10, 112, "Vin", orange, 10);
+                        AddSchematicLine(cv, 20, 134, 44, 134, stroke, 2);
+                        AddSchematicBox(cv, 44, 122, 54, 24, orange, "R1 " + r1S);
+                        AddSchematicLine(cv, 98, 134, 136, 134, stroke, 2);
+                        AddSchematicDot(cv, 116, 134, accent);
+                        AddSchematicLine(cv, 116, 134, 116, 62, stroke, 2);
+                        AddSchematicLine(cv, 116, 62, 136, 62, stroke, 2);
+                        AddSchematicBox(cv, 136, 50, 72, 24, accent, "C1 " + c1S);
+                        AddSchematicLine(cv, 208, 62, 232, 62, stroke, 2);
+                        AddSchematicLine(cv, 232, 62, 232, 122, stroke, 2);
+                        var tri = new Polygon { Points = new PointCollection { new Point(136, 86), new Point(136, 158), new Point(206, 122) }, Stroke = accent, StrokeThickness = 2, Fill = new SolidColorBrush(Color.FromRgb(22, 30, 42)) };
+                        cv.Children.Add(tri);
+                        AddSchematicLabel(cv, 142, 124, "-", orange, 12);
+                        AddSchematicLabel(cv, 142, 101, "+", accent, 12);
+                        AddSchematicLine(cv, 112, 110, 136, 110, stroke, 2);
+                        AddSchematicLine(cv, 112, 110, 112, 188, stroke, 2);
+                        AddSchematicLine(cv, 96, 188, 128, 188, stroke, 2);
+                        AddSchematicLabel(cv, 100, 193, "GND", textBrush, 9.5);
+                        AddSchematicLine(cv, 206, 122, 256, 122, stroke, 2);
+                        AddSchematicDot(cv, 256, 122, green);
+                        AddSchematicLabel(cv, 232, 100, "Vout", green, 10.5);
+                        if (SchematicFormulaText != null)
+                            SchematicFormulaText.Text = string.Format(CultureInfo.InvariantCulture,
+                                "Active Integrator (τ = R1·C1 = {0})\r\nVout(t) = -(1/τ) ∫ Vin dt\r\nSquare -> Triangle wave", FormatSiValue(r1 * c1, "s"));
+                    }
+                    else if (topo == ActiveCircuitTopology.ActiveDifferentiator)
+                    {
+                        AddSchematicLabel(cv, 10, 12, "TAB 2 · ACTIVE DIFFERENTIATOR", accent, 10.5);
+                        AddSchematicDot(cv, 20, 134, orange);
+                        AddSchematicLabel(cv, 10, 112, "Vin", orange, 10);
+                        AddSchematicLine(cv, 20, 134, 44, 134, stroke, 2);
+                        AddSchematicBox(cv, 44, 122, 54, 24, accent, "C1 " + c1S);
+                        AddSchematicLine(cv, 98, 134, 136, 134, stroke, 2);
+                        AddSchematicDot(cv, 116, 134, accent);
+                        AddSchematicLine(cv, 116, 134, 116, 62, stroke, 2);
+                        AddSchematicLine(cv, 116, 62, 136, 62, stroke, 2);
+                        AddSchematicBox(cv, 136, 50, 72, 24, green, "R2 " + r2S);
+                        AddSchematicLine(cv, 208, 62, 232, 62, stroke, 2);
+                        AddSchematicLine(cv, 232, 62, 232, 122, stroke, 2);
+                        var tri = new Polygon { Points = new PointCollection { new Point(136, 86), new Point(136, 158), new Point(206, 122) }, Stroke = accent, StrokeThickness = 2, Fill = new SolidColorBrush(Color.FromRgb(22, 30, 42)) };
+                        cv.Children.Add(tri);
+                        AddSchematicLabel(cv, 142, 124, "-", orange, 12);
+                        AddSchematicLabel(cv, 142, 101, "+", accent, 12);
+                        AddSchematicLine(cv, 112, 110, 136, 110, stroke, 2);
+                        AddSchematicLine(cv, 112, 110, 112, 188, stroke, 2);
+                        AddSchematicLine(cv, 96, 188, 128, 188, stroke, 2);
+                        AddSchematicLabel(cv, 100, 193, "GND", textBrush, 9.5);
+                        AddSchematicLine(cv, 206, 122, 256, 122, stroke, 2);
+                        AddSchematicDot(cv, 256, 122, green);
+                        AddSchematicLabel(cv, 232, 100, "Vout", green, 10.5);
+                        if (SchematicFormulaText != null)
+                            SchematicFormulaText.Text = string.Format(CultureInfo.InvariantCulture,
+                                "Active Differentiator (τ = R2·C1 = {0})\r\nVout(t) = -R2·C1 · dVin/dt\r\nTriangle -> Square wave", FormatSiValue(r2 * c1, "s"));
+                    }
+                    else if (topo == ActiveCircuitTopology.SchmittTrigger)
+                    {
+                        AddSchematicLabel(cv, 10, 12, "TAB 2 · SCHMITT TRIGGER (HYSTERESIS)", accent, 10.5);
+                        AddSchematicDot(cv, 22, 134, orange);
+                        AddSchematicLabel(cv, 10, 114, "Vin", orange, 10);
+                        AddSchematicLine(cv, 22, 134, 136, 134, stroke, 2);
+                        var tri = new Polygon { Points = new PointCollection { new Point(136, 84), new Point(136, 156), new Point(206, 120) }, Stroke = accent, StrokeThickness = 2, Fill = new SolidColorBrush(Color.FromRgb(22, 30, 42)) };
+                        cv.Children.Add(tri);
+                        AddSchematicLabel(cv, 142, 96, "+", green, 12);
+                        AddSchematicLabel(cv, 142, 124, "-", orange, 12);
+                        // Hysteresis loop glyph inside op-amp
+                        AddSchematicLine(cv, 158, 112, 174, 112, accent, 1.5);
+                        AddSchematicLine(cv, 174, 112, 174, 128, accent, 1.5);
+                        AddSchematicLine(cv, 162, 128, 178, 128, accent, 1.5);
+                        AddSchematicLine(cv, 162, 112, 162, 128, accent, 1.5);
+                        // Positive feedback to +
+                        AddSchematicLine(cv, 116, 106, 136, 106, stroke, 2);
+                        AddSchematicLine(cv, 116, 106, 116, 56, stroke, 2);
+                        AddSchematicBox(cv, 136, 45, 70, 22, green, "Rf " + r2S);
+                        AddSchematicLine(cv, 116, 56, 136, 56, stroke, 2);
+                        AddSchematicLine(cv, 206, 56, 232, 56, stroke, 2);
+                        AddSchematicLine(cv, 232, 56, 232, 120, stroke, 2);
+                        AddSchematicBox(cv, 44, 172, 62, 22, orange, "R1 " + r1S);
+                        AddSchematicLine(cv, 106, 183, 116, 183, stroke, 2);
+                        AddSchematicLine(cv, 116, 106, 116, 183, stroke, 1.4);
+                        AddSchematicLine(cv, 28, 183, 44, 183, stroke, 2);
+                        AddSchematicLine(cv, 28, 183, 28, 206, stroke, 2);
+                        AddSchematicLine(cv, 14, 206, 42, 206, stroke, 2);
+                        AddSchematicLine(cv, 206, 120, 256, 120, stroke, 2);
+                        AddSchematicDot(cv, 256, 120, green);
+                        AddSchematicLabel(cv, 232, 98, "Vout", green, 10.5);
+                        if (SchematicFormulaText != null)
+                            SchematicFormulaText.Text = "Schmitt Trigger (Positive Feedback)\r\nVth+ / Vth- = ±Vrail · Hyst\r\nClean noise-immune comparator";
+                    }
+                    else
+                    {
+                        AddSchematicLabel(cv, 10, 12, "TAB 2 · CASCADED 2-STAGE RC + BUFFER", accent, 10.5);
+                        AddSchematicDot(cv, 18, 112, orange);
+                        AddSchematicLabel(cv, 10, 92, "Vin", orange, 9.5);
+                        AddSchematicLine(cv, 18, 112, 32, 112, stroke, 2);
+                        AddSchematicBox(cv, 32, 101, 46, 22, orange, r1S);
+                        AddSchematicLine(cv, 78, 112, 98, 112, stroke, 2);
+                        AddSchematicDot(cv, 88, 112, accent);
+                        AddSchematicLine(cv, 88, 112, 88, 168, stroke, 2);
+                        AddSchematicBox(cv, 62, 168, 52, 22, accent, c1S);
+                        AddSchematicLine(cv, 88, 190, 88, 208, stroke, 2);
+                        AddSchematicBox(cv, 98, 101, 46, 22, orange, r2S);
+                        AddSchematicLine(cv, 144, 112, 174, 112, stroke, 2);
+                        AddSchematicDot(cv, 158, 112, accent);
+                        AddSchematicLine(cv, 158, 112, 158, 168, stroke, 2);
+                        AddSchematicBox(cv, 132, 168, 52, 22, accent, c2S);
+                        AddSchematicLine(cv, 158, 190, 158, 208, stroke, 2);
+                        AddSchematicLine(cv, 74, 208, 172, 208, stroke, 2);
+                        var tri = new Polygon { Points = new PointCollection { new Point(174, 94), new Point(174, 154), new Point(224, 124) }, Stroke = accent, StrokeThickness = 2, Fill = new SolidColorBrush(Color.FromRgb(22, 30, 42)) };
+                        cv.Children.Add(tri);
+                        AddSchematicLabel(cv, 178, 104, "+", accent, 11);
+                        AddSchematicLabel(cv, 178, 128, "-", orange, 11);
+                        AddSchematicLine(cv, 166, 138, 174, 138, stroke, 2);
+                        AddSchematicLine(cv, 166, 138, 166, 160, stroke, 2);
+                        AddSchematicLine(cv, 166, 160, 236, 160, stroke, 2);
+                        AddSchematicLine(cv, 236, 124, 236, 160, stroke, 2);
+                        AddSchematicLine(cv, 224, 124, 258, 124, stroke, 2);
+                        AddSchematicDot(cv, 258, 124, green);
+                        AddSchematicLabel(cv, 234, 102, "Vout", green, 10);
+                        if (SchematicFormulaText != null)
+                            SchematicFormulaText.Text = string.Format(CultureInfo.InvariantCulture,
+                                "Cascaded 2-Stage Passive RC + Buffer\r\nLoading term: s(R1C1+R2C2+R1C2)\r\nReal poles (ζ >= 1), -40 dB/dec");
+                    }
                 }
                 else if (m == 1)
                 {
@@ -346,6 +592,78 @@ namespace Enf.OcsFFT.App.Views
                     AddSchematicLabel(cv, 140, 196, "GND", textBrush, 9.5);
                     if (SchematicFormulaText != null)
                         SchematicFormulaText.Text = "Active Transistor Output\r\nBJT: Ic = β·Ib·(1 + Vce/Va)\r\nMOSFET: Id = ½μCox(W/L)(Vgs-Vth)²";
+                }
+                return;
+            }
+
+            if (activeTab == 2)
+            {
+                var plant = CtrlPlantCombo != null
+                    ? (ControlPlantPreset)Math.Max(0, CtrlPlantCombo.SelectedIndex)
+                    : ControlPlantPreset.SecondOrderRlc;
+                var loopKind = CtrlLoopKindCombo != null
+                    ? (ControlLoopKind)Math.Max(0, CtrlLoopKindCombo.SelectedIndex)
+                    : ControlLoopKind.Pid;
+
+                AddSchematicLabel(cv, 10, 12, "TAB 3 · CLOSED-LOOP CONTROL MODEL", accent, 10.5);
+
+                // Input r(t)
+                AddSchematicDot(cv, 18, 108, orange);
+                AddSchematicLabel(cv, 10, 86, "r(t)", orange, 10);
+                AddSchematicLine(cv, 18, 108, 46, 108, stroke, 2);
+
+                // Summing junction
+                AddSchematicCircle(cv, 46, 94, 28, accent);
+                AddSchematicLabel(cv, 54, 98, "Σ", accent, 13);
+                AddSchematicLabel(cv, 36, 92, "+", green, 10);
+                AddSchematicLabel(cv, 62, 122, "-", orange, 10.5);
+                AddSchematicLine(cv, 74, 108, 92, 108, stroke, 2);
+
+                // Controller block C(s) / C(z)
+                string ctrlLbl = loopKind == ControlLoopKind.Proportional ? "P (Kp)"
+                    : loopKind == ControlLoopKind.Pi ? "PI (s)"
+                    : loopKind == ControlLoopKind.Pd ? "PD (s)"
+                    : loopKind == ControlLoopKind.LeadLag ? "Lead-Lag"
+                    : "PID C(s)/C(z)";
+                AddSchematicBox(cv, 92, 92, 66, 32, orange, ctrlLbl);
+                AddSchematicLine(cv, 158, 108, 180, 108, stroke, 2);
+                AddSchematicLabel(cv, 162, 88, "u", textBrush, 9.5);
+
+                // Plant block G(s)
+                string plantShort = plant == ControlPlantPreset.FirstOrderRc ? "RC 1st"
+                    : plant == ControlPlantPreset.SecondOrderRlc ? "RLC ωn,ζ"
+                    : plant == ControlPlantPreset.DcServoPosition ? "DC Servo"
+                    : plant == ControlPlantPreset.DcMotorSpeed ? "DC Motor"
+                    : plant == ControlPlantPreset.ThermalLagProcess ? "Thermal τ"
+                    : plant == ControlPlantPreset.UnstableMagneticLev ? "MagLev"
+                    : "Custom G(s)";
+                AddSchematicBox(cv, 180, 92, 66, 32, accent, plantShort);
+                AddSchematicLine(cv, 246, 108, 268, 108, stroke, 2);
+                AddSchematicDot(cv, 256, 108, green);
+                AddSchematicDot(cv, 268, 108, green);
+                AddSchematicLabel(cv, 244, 86, "y(t)", green, 10);
+
+                // Negative feedback path + ZOH comparison indicator
+                AddSchematicLine(cv, 256, 108, 256, 182, stroke, 2);
+                AddSchematicLine(cv, 256, 182, 60, 182, stroke, 2);
+                AddSchematicLine(cv, 60, 182, 60, 122, stroke, 2);
+                AddSchematicBox(cv, 122, 170, 74, 22, green, "H=1 | ZOH Ts");
+
+                if (SchematicFormulaText != null)
+                {
+                    string plantEq = plant == ControlPlantPreset.FirstOrderRc ? "G(s) = K / (τs + 1)"
+                        : plant == ControlPlantPreset.SecondOrderRlc ? "G(s) = K·ωn² / (s² + 2ζωn·s + ωn²)"
+                        : plant == ControlPlantPreset.DcServoPosition ? "G(s) = K / (s·(τs + 1))"
+                        : plant == ControlPlantPreset.DcMotorSpeed ? "G(s) = K / (τs + 1)"
+                        : plant == ControlPlantPreset.ThermalLagProcess ? "G(s) = K / ((τs+1)(0.5τs+1))"
+                        : plant == ControlPlantPreset.UnstableMagneticLev ? "G(s) = K / (s² - ωn²) [RHP pole]"
+                        : "G(s) = Num(s) / Den(s)";
+                    SchematicFormulaText.Text = string.Format(CultureInfo.InvariantCulture,
+                        "Plant: {0}\r\nCtrl : {1} (Kp={2}, Ki={3}, Kd={4})\r\nCL Poles = Roots(1 + C·G = 0)",
+                        plantEq, ctrlLbl,
+                        CtrlKpBox != null ? CtrlKpBox.Text : "2.5",
+                        CtrlKiBox != null ? CtrlKiBox.Text : "8.0",
+                        CtrlKdBox != null ? CtrlKdBox.Text : "0.15");
                 }
                 return;
             }
@@ -693,7 +1011,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnActParamChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (IsLoaded && !_suppressUiSync) RunActiveLab();
+            if (IsLoaded && !_suppressUiSync)
+            {
+                RunActiveLab();
+                DrawCircuitSchematic();
+            }
         }
 
         private void OnActSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -708,7 +1030,11 @@ namespace Enf.OcsFFT.App.Views
                     ActSlewBox.Text = ActSlewSlider.Value.ToString("0.00", CultureInfo.InvariantCulture);
             }
             finally { _suppressUiSync = false; }
-            if (ActModeCombo.SelectedIndex == 0) RunActiveLab();
+            if (ActModeCombo.SelectedIndex == 0)
+            {
+                RunActiveLab();
+                DrawCircuitSchematic();
+            }
         }
 
         private void OnActPwmDutySliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -1185,6 +1511,7 @@ namespace Enf.OcsFFT.App.Views
                 + ", Ki=" + _ctrlResult.SuggestedZnGains.Ki.ToString("F2", CultureInfo.InvariantCulture)
                 + ", Kd=" + _ctrlResult.SuggestedZnGains.Kd.ToString("F3", CultureInfo.InvariantCulture));
             CtrlMetricsBox.Text = sb.ToString();
+            DrawCircuitSchematic();
         }
 
         private void OnCtrlFreqViewChanged(object sender, SelectionChangedEventArgs e)

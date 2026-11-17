@@ -70,6 +70,9 @@ namespace Enf.OcsFFT.Core.Rf
         public double TransmittedPowerPct;
         public double ElectricalLengthDeg;
         public double WavelengthMeters;
+        public double MicrostripWidthMm;
+        public double MicrostripEpsEff;
+        public double SkinDepthUm;
         public double[] SmithTrackRe = new double[0];
         public double[] SmithTrackIm = new double[0];
         public double[] DistZ = new double[0];
@@ -298,15 +301,38 @@ namespace Enf.OcsFFT.Core.Rf
             double transPct = 100.0 - refPct;
             double elecDeg = (lengthMeters / lambda) * 360.0;
 
+            // Hammerstad-Jensen microstrip synthesis on standard FR-4 (er=4.4, h=1.6 mm)
+            const double er = 4.4;
+            const double hMm = 1.6;
+            double aH = (z0 / 60.0) * Math.Sqrt((er + 1.0) * 0.5) + ((er - 1.0) / (er + 1.0)) * (0.23 + 0.11 / er);
+            double wOverH;
+            if (aH > 1.52)
+            {
+                wOverH = (8.0 * Math.Exp(aH)) / Math.Max(1e-6, Math.Exp(2.0 * aH) - 2.0);
+            }
+            else
+            {
+                double bH = (377.0 * Math.PI) / (2.0 * z0 * Math.Sqrt(er));
+                wOverH = (2.0 / Math.PI) * (bH - 1.0 - Math.Log(Math.Max(1e-6, 2.0 * bH - 1.0))
+                    + ((er - 1.0) / (2.0 * er)) * (Math.Log(Math.Max(1e-6, bH - 1.0)) + 0.39 - 0.61 / er));
+            }
+            wOverH = Math.Max(0.05, Math.Min(20.0, wOverH));
+            double epsEff = (er + 1.0) * 0.5 + (er - 1.0) * 0.5 / Math.Sqrt(1.0 + 12.0 / wOverH);
+            double ustripWidthMm = wOverH * hMm;
+            // Copper skin depth (rho = 1.68e-8 ohm*m, mu0 = 4*pi*1e-7)
+            double skinDepthUm = Math.Sqrt(1.68e-8 / (Math.PI * freqHz * 4.0 * Math.PI * 1e-7)) * 1e6;
+
             string summary = string.Format(CultureInfo.InvariantCulture,
                 "λ = {0:F4} m | Electrical Len = {1:F1}° ({2:F3} λ)\r\n" +
                 "Γ_load = {3:F4} ∠ {4:F1}° | VSWR = {5:F3}:1 | RL = {6:F2} dB | Mismatch Loss = {7:F3} dB\r\n" +
                 "Reflected Power = {8:F2}% | Transmitted = {9:F2}%\r\n" +
-                "Z_in(l) = {10:F2} {11} j{12:F2} Ω",
+                "Z_in(l) = {10:F2} {11} j{12:F2} Ω\r\n" +
+                "FR-4 Microstrip (1.6mm, εr=4.4): W = {13:F2} mm (ε_eff={14:F2}) | Cu Skin Depth δ = {15:F2} µm",
                 lambda, elecDeg, lengthMeters / lambda,
                 gammaL.Magnitude, gammaL.Phase * 180.0 / Math.PI,
                 vswr, rlDb, mlDb, refPct, transPct,
-                zIn.Real, zIn.Imaginary >= 0 ? "+" : "-", Math.Abs(zIn.Imaginary));
+                zIn.Real, zIn.Imaginary >= 0 ? "+" : "-", Math.Abs(zIn.Imaginary),
+                ustripWidthMm, epsEff, skinDepthUm);
 
             return new TransmissionLineResult
             {
@@ -320,6 +346,9 @@ namespace Enf.OcsFFT.Core.Rf
                 TransmittedPowerPct = transPct,
                 ElectricalLengthDeg = elecDeg,
                 WavelengthMeters = lambda,
+                MicrostripWidthMm = ustripWidthMm,
+                MicrostripEpsEff = epsEff,
+                SkinDepthUm = skinDepthUm,
                 SmithTrackRe = trackRe,
                 SmithTrackIm = trackIm,
                 DistZ = distZ,
@@ -349,55 +378,57 @@ namespace Enf.OcsFFT.Core.Rf
                 LoadXOhms = xLoad
             };
 
-            double lSeries = 0, cShunt = 0, qVal = 0;
-            bool shuntAtLoad = (rLoad > z0);
+            double xSerAtF0 = 0, bShAtF0 = 0, stubD = 0, stubL = 0, qwZt = 0, qVal = 0;
+            bool shuntAtLoad = false;
 
             if (modeIndex == 0)
             {
                 res.TopologyName = "L-Section Lumped Match";
-                if (rLoad > z0)
+                double gL = rLoad / (rLoad * rLoad + xLoad * xLoad);
+                double bL = -xLoad / (rLoad * rLoad + xLoad * xLoad);
+                if (1.0 / Math.Max(1e-12, gL) >= z0)
                 {
-                    // Parallel B across load, then series X
-                    double gL = rLoad / (rLoad * rLoad + xLoad * xLoad);
-                    double bL = -xLoad / (rLoad * rLoad + xLoad * xLoad);
+                    shuntAtLoad = true;
+                    // Real(1 / (gL + j*(bL + B))) = z0 -> bTot = ±sqrt(gL/z0 - gL^2)
                     double q = Math.Sqrt(Math.Max(0.0, (1.0 / (gL * z0)) - 1.0));
                     qVal = q;
-                    double b1 = q / z0 - bL;
-                    double x1 = q * z0;
-                    cShunt = Math.Abs(b1) / w0;
-                    lSeries = Math.Abs(x1) / w0;
+                    double bTot = gL * q;
+                    double b1 = bTot - bL;
+                    double x1 = bTot / (gL * gL + bTot * bTot); // = +q * z0
+                    bShAtF0 = b1;
+                    xSerAtF0 = x1;
                     res.Solution1Desc = string.Format(CultureInfo.InvariantCulture,
-                        "Low-Pass: Shunt C={0} across load + Series L={1} (Q={2:F2})",
-                        FormatEng(cShunt, "F"), FormatEng(lSeries, "H"), q);
-                    double b2 = -q / z0 - bL;
+                        "Branch 1 (Shunt at load): {0} + {1} (Q={2:F2})",
+                        FormatReactiveShunt(b1, w0), FormatReactiveSeries(x1, w0), q);
+                    double b2 = -bTot - bL;
+                    double x2 = -x1;
                     res.Solution2Desc = string.Format(CultureInfo.InvariantCulture,
-                        "High-Pass: Shunt L={0} across load + Series C={1}",
-                        FormatEng(1.0 / Math.Max(1e-18, w0 * Math.Abs(b2)), "H"),
-                        FormatEng(1.0 / Math.Max(1e-18, w0 * Math.Abs(x1)), "F"));
+                        "Branch 2 (Shunt at load): {0} + {1}",
+                        FormatReactiveShunt(b2, w0), FormatReactiveSeries(x2, w0));
                 }
                 else
                 {
-                    // Series X at load, then shunt B
+                    shuntAtLoad = false;
+                    // Re(zL + j*X) = rLoad <= z0 -> series X then shunt B
                     double q = Math.Sqrt(Math.Max(0.0, (z0 / rLoad) - 1.0));
                     qVal = q;
                     double x1 = q * rLoad - xLoad;
                     double b1 = q / z0;
-                    lSeries = Math.Abs(x1) / w0;
-                    cShunt = Math.Abs(b1) / w0;
+                    xSerAtF0 = x1;
+                    bShAtF0 = b1;
                     res.Solution1Desc = string.Format(CultureInfo.InvariantCulture,
-                        "Low-Pass: Series L={0} at load + Shunt C={1} (Q={2:F2})",
-                        FormatEng(lSeries, "H"), FormatEng(cShunt, "F"), q);
+                        "Branch 1 (Series at load): {0} + {1} (Q={2:F2})",
+                        FormatReactiveSeries(x1, w0), FormatReactiveShunt(b1, w0), q);
                     double x2 = -q * rLoad - xLoad;
+                    double b2 = -q / z0;
                     res.Solution2Desc = string.Format(CultureInfo.InvariantCulture,
-                        "High-Pass: Series C={0} at load + Shunt L={1}",
-                        FormatEng(1.0 / Math.Max(1e-18, w0 * Math.Abs(x2)), "F"),
-                        FormatEng(1.0 / Math.Max(1e-18, w0 * Math.Abs(b1)), "H"));
+                        "Branch 2 (Series at load): {0} + {1}",
+                        FormatReactiveSeries(x2, w0), FormatReactiveShunt(b2, w0));
                 }
             }
             else if (modeIndex == 1)
             {
                 res.TopologyName = "Single Shunt Stub (Short / Open)";
-                double y0 = 1.0 / z0;
                 Complex zL = new Complex(rLoad, xLoad);
                 Complex gL = (zL - z0) / (zL + z0);
                 // Scan d/lambda in [0, 0.5) where Re(y_in(d)) == 1
@@ -410,8 +441,9 @@ namespace Enf.OcsFFT.Core.Rf
                     double err = Math.Abs(yNorm.Real - 1.0);
                     if (err < bestErr) { bestErr = err; bestD1 = dLam; bestB1 = yNorm.Imaginary; }
                 }
+                // Short stub susceptance bStub = -cot(2*pi*l) -> cancel +bestB1 requires cot(2*pi*l) = +bestB1
                 double lShort = Math.Atan(1.0 / Math.Max(1e-6, Math.Abs(bestB1))) / (2.0 * Math.PI);
-                if (bestB1 > 0) lShort = 0.5 - lShort;
+                if (bestB1 < 0.0) lShort = 0.5 - lShort;
                 double lOpen = (lShort + 0.25) % 0.5;
                 res.Solution1Desc = string.Format(CultureInfo.InvariantCulture,
                     "Shorted Shunt Stub: d = {0:F4} λ, l_stub = {1:F4} λ (y = 1 {2} j{3:F3})",
@@ -420,8 +452,8 @@ namespace Enf.OcsFFT.Core.Rf
                     "Open Shunt Stub:    d = {0:F4} λ, l_stub = {1:F4} λ",
                     bestD1, lOpen);
                 qVal = Math.Abs(bestB1);
-                lSeries = bestD1; // store normalized lengths for sweep
-                cShunt = lShort;
+                stubD = bestD1;
+                stubL = lShort;
             }
             else
             {
@@ -434,11 +466,11 @@ namespace Enf.OcsFFT.Core.Rf
                     "2-Section Binomial: Z1 = {0:F2} Ω, Z2 = {1:F2} Ω",
                     Math.Pow(z0, 0.75) * Math.Pow(rEff, 0.25),
                     Math.Pow(z0, 0.25) * Math.Pow(rEff, 0.75));
-                lSeries = zT;
+                qwZt = zT;
                 qVal = Math.Abs(rEff - z0) / (2.0 * Math.Sqrt(z0 * rEff));
             }
 
-            // Frequency sweep 0.2*f0 .. 2.2*f0
+            // Frequency sweep 0.2*f0 .. 2.2*f0 (f0 sits at i = 80 for pts = 201)
             int pts = 201;
             res.SweepFreqHz = new double[pts];
             res.S11Db = new double[pts];
@@ -448,40 +480,43 @@ namespace Enf.OcsFFT.Core.Rf
             for (int i = 0; i < pts; i++)
             {
                 double f = freqHz * (0.2 + 2.0 * i / (pts - 1));
-                double w = 2.0 * Math.PI * f;
+                double fr = f / freqHz;
                 res.SweepFreqHz[i] = f;
-                Complex zLoadF = new Complex(rLoad, xLoad * (f / freqHz));
+                Complex zLoadF = new Complex(rLoad, xLoad * (xLoad >= 0 ? fr : 1.0 / fr));
                 Complex zIn;
 
                 if (modeIndex == 0)
                 {
+                    double bF = bShAtF0 >= 0 ? bShAtF0 * fr : bShAtF0 / fr;
+                    double xF = xSerAtF0 >= 0 ? xSerAtF0 * fr : xSerAtF0 / fr;
                     if (shuntAtLoad)
                     {
-                        Complex yL = Complex.One / zLoadF + new Complex(0.0, w * cShunt);
-                        zIn = Complex.One / yL + new Complex(0.0, w * lSeries);
+                        Complex yL = Complex.One / zLoadF + new Complex(0.0, bF);
+                        zIn = Complex.One / yL + new Complex(0.0, xF);
                     }
                     else
                     {
-                        Complex z1 = zLoadF + new Complex(0.0, w * lSeries);
-                        Complex yIn = Complex.One / z1 + new Complex(0.0, w * cShunt);
+                        Complex z1 = zLoadF + new Complex(0.0, xF);
+                        Complex yIn = Complex.One / z1 + new Complex(0.0, bF);
                         zIn = Complex.One / yIn;
                     }
                 }
                 else if (modeIndex == 1)
                 {
-                    double thetaD = 2.0 * Math.PI * lSeries * (f / freqHz);
-                    double thetaS = 2.0 * Math.PI * cShunt * (f / freqHz);
+                    double thetaD = 2.0 * Math.PI * stubD * fr;
+                    double thetaS = 2.0 * Math.PI * stubL * fr;
                     Complex gL = (zLoadF - z0) / (zLoadF + z0);
                     Complex gD = gL * Complex.FromPolarCoordinates(1.0, -2.0 * thetaD);
                     Complex yLine = (Complex.One - gD) / (z0 * (Complex.One + gD));
-                    double bStub = -1.0 / (z0 * Math.Tan(Math.Abs(thetaS) < 1e-4 ? 1e-4 : thetaS));
+                    double tanS = Math.Tan(thetaS);
+                    double bStub = Math.Abs(tanS) < 1e-6 ? 1e6 : -1.0 / (z0 * tanS);
                     Complex yTot = yLine + new Complex(0.0, bStub);
                     zIn = Complex.One / yTot;
                 }
                 else
                 {
-                    double zT = lSeries;
-                    double theta = 0.5 * Math.PI * (f / freqHz);
+                    double zT = qwZt;
+                    double theta = 0.5 * Math.PI * fr;
                     double tanT = Math.Tan(theta);
                     if (Math.Abs(Math.Cos(theta)) < 1e-4) zIn = new Complex(zT * zT / Math.Max(0.1, zLoadF.Real), 0.0);
                     else zIn = zT * (zLoadF + new Complex(0.0, zT * tanT)) / (new Complex(zT, 0.0) + new Complex(0.0, tanT) * zLoadF);
@@ -687,13 +722,17 @@ namespace Enf.OcsFFT.Core.Rf
                 im3Arr[i] = Math.Min(pout + 2.0, im3);
             }
 
+            double fresnelR1 = 0.5 * Math.Sqrt(lambda * Math.Max(1.0, distanceKm * 1000.0));
+            double linkMarginDb = prxDbm - mdsDbm;
+
             string summary = string.Format(CultureInfo.InvariantCulture,
                 "Path Loss ({0}): {1:F2} dB | Prx = {2:F2} dBm | Thermal kTB = {3:F2} dBm\r\n" +
-                "RX SNR = {4:F2} dB | Cascaded Gain = {5:F2} dB | Cascaded NF = {6:F2} dB\r\n" +
-                "Cascaded IIP3 = {7:F2} dBm | OIP3 = {8:F2} dBm | Out P1dB ≈ {9:F2} dBm\r\n" +
+                "RX SNR = {4:F2} dB | Link Margin (vs MDS) = {12:F2} dB | 1st Fresnel R = {13:F2} m\r\n" +
+                "Cascaded Gain = {5:F2} dB | Cascaded NF = {6:F2} dB | IIP3 = {7:F2} dBm | OIP3 = {8:F2} dBm | P1dB ≈ {9:F2} dBm\r\n" +
                 "MDS (3dB) = {10:F2} dBm | SFDR = {11:F2} dB",
                 model, plDb, prxDbm, noiseFloorDbm, snrDb,
-                cascGainDb, cascNfDb, cascIip3Dbm, cascOip3Dbm, cascP1DbOut, mdsDbm, sfdrDb);
+                cascGainDb, cascNfDb, cascIip3Dbm, cascOip3Dbm, cascP1DbOut, mdsDbm, sfdrDb,
+                linkMarginDb, fresnelR1);
 
             return new LinkBudgetResult
             {
@@ -862,13 +901,31 @@ namespace Enf.OcsFFT.Core.Rf
                 cfoComplex[k] = new Complex(rxI[k], rxQ[k]);
             }
 
+            double estCfo = ModulationMath.CarrierFreqOffsetHz(cfoComplex, symbolRateHz, order == 4 ? 4 : 1);
+
+            // Pilot-aided mean carrier phase/gain lock so static PA AM/PM delay does not spin the constellation
+            Complex crossCorr = Complex.Zero;
+            double rxPwr = 0.0;
+            for (int k = 0; k < numSymbols; k++)
+            {
+                var rk = new Complex(rxI[k], rxQ[k]);
+                var tk = new Complex(txI[k], txQ[k]);
+                crossCorr += tk * Complex.Conjugate(rk);
+                rxPwr += rk.Real * rk.Real + rk.Imaginary * rk.Imaginary;
+            }
+            Complex lockGain = rxPwr > 1e-12 ? crossCorr / rxPwr : Complex.One;
+            for (int k = 0; k < numSymbols; k++)
+            {
+                var aligned = new Complex(rxI[k], rxQ[k]) * lockGain;
+                rxI[k] = aligned.Real;
+                rxQ[k] = aligned.Imaginary;
+            }
+
             // Use Core.Signals.ModulationMath / PskApskMath directly!
             ModulationResult modRes;
             if (isPsk) modRes = PskApskMath.AnalyzePsk(rxI, rxQ, order, refLabels);
             else if (isApsk) modRes = PskApskMath.AnalyzeApsk(rxI, rxQ, order, order == 16 ? new[] { 2.85 } : new[] { 2.84, 5.27 }, refLabels);
             else modRes = ModulationMath.Analyze(rxI, rxQ, order, refLabels);
-
-            double estCfo = ModulationMath.CarrierFreqOffsetHz(cfoComplex, symbolRateHz, order == 4 ? 4 : 1);
 
             // CCDF curve 0..12 dB
             int ccdfPts = 61;
@@ -1266,10 +1323,9 @@ namespace Enf.OcsFFT.Core.Rf
             }
 
             var peaks = new List<double>();
-            for (int a = 2; a < nAng - 2; a++)
+            for (int a = 1; a < nAng - 1; a++)
             {
-                if (music[a] > -18.0 && music[a] >= music[a - 1] && music[a] >= music[a + 1]
-                    && music[a] >= music[a - 2] && music[a] >= music[a + 2])
+                if (music[a] > -24.0 && music[a] >= music[a - 1] && music[a] >= music[a + 1])
                 {
                     peaks.Add(angles[a]);
                 }
@@ -1475,33 +1531,29 @@ namespace Enf.OcsFFT.Core.Rf
             double[] inI = ConvolveSame(xI, rrc);
             double[] inQ = ConvolveSame(xQ, rrc);
 
-            // Normalize RMS
+            // Normalize RMS to 0.34 so PA operates through compression without foldback
             double pwr = 0.0;
             for (int i = 0; i < nSamp; i++) pwr += inI[i] * inI[i] + inQ[i] * inQ[i];
             double norm = Math.Sqrt(pwr / nSamp + 1e-18);
-            for (int i = 0; i < nSamp; i++) { inI[i] = (inI[i] / norm) * 0.45; inQ[i] = (inQ[i] / norm) * 0.45; }
+            for (int i = 0; i < nSamp; i++) { inI[i] = (inI[i] / norm) * 0.34; inQ[i] = (inQ[i] / norm) * 0.34; }
 
             // Nonlinear PA with memory (Memory Polynomial forward model)
             Complex[] yBefore = ApplyMemoryPa(inI, inQ, nonlinearDrive);
 
-            // Indirect Learning Architecture (ILA): regress input x[n] against y[n] basis
+            // Two-pass Indirect Learning Architecture (ILA): regress normalized y[n] -> x[n]
             int kOrders = (polyOrder + 1) / 2; // odd orders: 1, 3, 5...
-            int cols = kOrders * memoryDepth;
             var xTrain = new Complex[nSamp];
             for (int i = 0; i < nSamp; i++) xTrain[i] = new Complex(inI[i], inQ[i]);
 
-            // Solve normal equations (A^H A + reg I) w = A^H xTrain using real 2*cols system
             Complex[] dpdCoeffs = FitDpdLeastSquares(yBefore, xTrain, kOrders, memoryDepth);
-
-            // Apply DPD pre-distortion to input, then pass through same PA
             Complex[] uPre = EvalDpd(xTrain, dpdCoeffs, kOrders, memoryDepth);
-            // Clamp predistorted envelope gently to avoid PA clipping beyond max rail
+            // Smooth soft-saturation envelope ceiling (avoids harsh clipping sidelobes)
             var uI = new double[nSamp];
             var uQ = new double[nSamp];
             for (int i = 0; i < nSamp; i++)
             {
                 double m = uPre[i].Magnitude;
-                double s = m > 0.95 ? 0.95 / m : 1.0;
+                double s = m > 1e-9 ? (1.15 * Math.Tanh(m / 1.15)) / m : 1.0;
                 uI[i] = uPre[i].Real * s;
                 uQ[i] = uPre[i].Imaginary * s;
             }
@@ -1516,24 +1568,38 @@ namespace Enf.OcsFFT.Core.Rf
             double acprBefore = SpectrumMetrics.AcprDb(psdBefore, fHz, 0.0, symBw * 1.1, symBw * 1.1, symBw * 1.5);
             double acprAfter = SpectrumMetrics.AcprDb(psdAfter, fHz, 0.0, symBw * 1.1, symBw * 1.1, symBw * 1.5);
 
-            double errBef = 0.0, errAft = 0.0, refPwr = 0.0;
+            // Compute gain-normalized EVM before vs after DPD
+            Complex gBefNum = Complex.Zero, gAftNum = Complex.Zero;
+            double yBefP = 0.0, yAftP = 0.0, refPwr = 0.0;
+            for (int i = 0; i < nSamp; i++)
+            {
+                refPwr += xTrain[i].Real * xTrain[i].Real + xTrain[i].Imaginary * xTrain[i].Imaginary;
+                gBefNum += xTrain[i] * Complex.Conjugate(yBefore[i]);
+                gAftNum += xTrain[i] * Complex.Conjugate(yAfter[i]);
+                yBefP += yBefore[i].Real * yBefore[i].Real + yBefore[i].Imaginary * yBefore[i].Imaginary;
+                yAftP += yAfter[i].Real * yAfter[i].Real + yAfter[i].Imaginary * yAfter[i].Imaginary;
+            }
+            Complex gBef = yBefP > 1e-12 ? gBefNum / yBefP : Complex.One;
+            Complex gAft = yAftP > 1e-12 ? gAftNum / yAftP : Complex.One;
+
+            double errBef = 0.0, errAft = 0.0;
             int envPts = 128;
             var pinEnv = new double[envPts];
             var pBefEnv = new double[envPts];
             var pAftEnv = new double[envPts];
             for (int i = 0; i < nSamp; i++)
             {
-                double xr = inI[i], xq = inQ[i];
-                refPwr += xr * xr + xq * xq;
-                double e1r = yBefore[i].Real - xr, e1i = yBefore[i].Imaginary - xq;
-                double e2r = yAfter[i].Real - xr, e2i = yAfter[i].Imaginary - xq;
+                Complex yb = yBefore[i] * gBef;
+                Complex ya = yAfter[i] * gAft;
+                double e1r = yb.Real - xTrain[i].Real, e1i = yb.Imaginary - xTrain[i].Imaginary;
+                double e2r = ya.Real - xTrain[i].Real, e2i = ya.Imaginary - xTrain[i].Imaginary;
                 errBef += e1r * e1r + e1i * e1i;
                 errAft += e2r * e2r + e2i * e2i;
                 if (i < envPts)
                 {
-                    pinEnv[i] = Math.Sqrt(xr * xr + xq * xq);
-                    pBefEnv[i] = yBefore[i].Magnitude;
-                    pAftEnv[i] = yAfter[i].Magnitude;
+                    pinEnv[i] = xTrain[i].Magnitude;
+                    pBefEnv[i] = yb.Magnitude;
+                    pAftEnv[i] = ya.Magnitude;
                 }
             }
             double evmBef = 100.0 * Math.Sqrt(errBef / Math.Max(1e-12, refPwr));
@@ -1567,18 +1633,31 @@ namespace Enf.OcsFFT.Core.Rf
         {
             int n = xI.Length;
             var y = new Complex[n];
+            double d = Math.Max(0.25, Math.Min(1.8, drive));
             for (int i = 0; i < n; i++)
             {
-                Complex x0 = new Complex(xI[i], xQ[i]) * drive;
-                Complex x1 = i >= 1 ? new Complex(xI[i - 1], xQ[i - 1]) * drive : Complex.Zero;
+                Complex x0 = new Complex(xI[i], xQ[i]) * d;
+                Complex x1 = i >= 1 ? new Complex(xI[i - 1], xQ[i - 1]) * d : Complex.Zero;
                 double m0 = x0.Magnitude;
                 double m1 = x1.Magnitude;
-                Complex yVal = x0 * (1.02 - 0.36 * m0 * m0 + 0.08 * m0 * m0 * m0 * m0)
-                             + x0 * new Complex(0.0, 0.22 * m0 * m0)
-                             + x1 * (0.08 - 0.12 * m1 * m1);
-                y[i] = yVal / Math.Max(0.2, drive);
+                Complex yVal = x0 * (1.0 - 0.24 * m0 * m0)
+                             + x0 * new Complex(0.0, 0.16 * m0 * m0)
+                             + x1 * (0.05 - 0.06 * m1 * m1);
+                y[i] = yVal / d;
             }
             return y;
+        }
+
+        private static string FormatReactiveSeries(double xOhms, double w0)
+        {
+            if (xOhms >= 0) return "Series L=" + FormatEng(Math.Abs(xOhms) / w0, "H");
+            return "Series C=" + FormatEng(1.0 / Math.Max(1e-18, w0 * Math.Abs(xOhms)), "F");
+        }
+
+        private static string FormatReactiveShunt(double bSiemens, double w0)
+        {
+            if (bSiemens >= 0) return "Shunt C=" + FormatEng(Math.Abs(bSiemens) / w0, "F");
+            return "Shunt L=" + FormatEng(1.0 / Math.Max(1e-18, w0 * Math.Abs(bSiemens)), "H");
         }
 
         private static Complex[] FitDpdLeastSquares(Complex[] yIn, Complex[] xTarget, int kOrders, int memDepth)
@@ -1900,6 +1979,53 @@ namespace Enf.OcsFFT.Core.Rf
             if (a >= 1e-6) return (val * 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " u" + unit;
             if (a >= 1e-9) return (val * 1e9).ToString("0.###", CultureInfo.InvariantCulture) + " n" + unit;
             return (val * 1e12).ToString("0.###", CultureInfo.InvariantCulture) + " p" + unit;
+        }
+
+        // ==============================================================
+        // 10. WORLD-CLASS RF UTILITIES: PHASE NOISE JITTER & SPECTRAL MASK
+        // ==============================================================
+        public static double ComputePhaseNoiseRmsJitterPs(double carrierHz, double[] offsetHz, double[] lDbcPerHz)
+        {
+            if (!(carrierHz > 0.0) || offsetHz == null || lDbcPerHz == null) return 0.0;
+            int n = Math.Min(offsetHz.Length, lDbcPerHz.Length);
+            if (n < 2) return 0.0;
+
+            double integratedLinear = 0.0;
+            for (int i = 0; i < n - 1; i++)
+            {
+                double f1 = Math.Max(1.0, offsetHz[i]);
+                double f2 = Math.Max(f1 * 1.0001, offsetHz[i + 1]);
+                double p1 = Math.Pow(10.0, lDbcPerHz[i] / 10.0);
+                double p2 = Math.Pow(10.0, lDbcPerHz[i + 1] / 10.0);
+                // Log-log power-law segment integration
+                double slope = Math.Log10(Math.Max(1e-30, p2) / Math.Max(1e-30, p1)) / Math.Log10(f2 / f1);
+                double seg;
+                if (Math.Abs(slope + 1.0) < 1e-4)
+                    seg = p1 * f1 * Math.Log(f2 / f1);
+                else
+                    seg = (p1 * Math.Pow(f1, -slope) / (slope + 1.0)) * (Math.Pow(f2, slope + 1.0) - Math.Pow(f1, slope + 1.0));
+                if (!double.IsNaN(seg) && !double.IsInfinity(seg) && seg > 0.0) integratedLinear += seg;
+            }
+            double rmsRad = Math.Sqrt(2.0 * integratedLinear);
+            return (rmsRad / (2.0 * Math.PI * carrierHz)) * 1e12;
+        }
+
+        public static double[] BuildSpectralMaskCurve(double[] freqOffsetsHz, double channelBwHz, bool etsiNotFcc)
+        {
+            if (freqOffsetsHz == null) return new double[0];
+            if (!(channelBwHz > 1.0)) channelBwHz = 1.0e6;
+            var mask = new double[freqOffsetsHz.Length];
+            double halfBw = 0.5 * channelBwHz;
+            for (int i = 0; i < freqOffsetsHz.Length; i++)
+            {
+                double f = Math.Abs(freqOffsetsHz[i]);
+                double r = f / halfBw;
+                if (r <= 1.0) mask[i] = 0.0;
+                else if (r <= 2.0) mask[i] = etsiNotFcc ? -25.0 - 15.0 * (r - 1.0) : -20.0 - 15.0 * (r - 1.0);
+                else if (r <= 4.0) mask[i] = etsiNotFcc ? -40.0 - 7.5 * (r - 2.0) : -35.0 - 7.5 * (r - 2.0);
+                else mask[i] = etsiNotFcc ? -55.0 : -50.0;
+            }
+            return mask;
         }
     }
 }
